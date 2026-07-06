@@ -42,7 +42,7 @@ geometric fingerprint to choose one fragment or intentionally target all fragmen
 
 **Steps:**
 
-- [ ] Write `topo/name.rs`:
+- [x] Write `topo/name.rs`:
 
 ```rust
 use serde::{Deserialize, Serialize};
@@ -156,11 +156,11 @@ pub struct TopoRef {
   chamfered target edge and the adjacent named face as parents; that target edge may in
   turn have an extrude side face or sketch boundary fragment in its own parents.
 
-- [ ] Doc-comment the module (`topo.rs`) with a 10-line summary of the scheme (copy the
+- [x] Doc-comment the module (`topo.rs`) with a 10-line summary of the scheme (copy the
   paragraph at the top of this document, adjusted).
 
 **Acceptance criteria:**
-- [ ] `cargo make verify` passes (types compile, docs lint clean, serde derives work).
+- [x] `cargo make verify` passes (types compile, docs lint clean, serde derives work).
 
 **Verify:** `cargo make verify`
 

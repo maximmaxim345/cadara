@@ -1,0 +1,134 @@
+//! The vocabulary of topological names, serializable and orderable.
+
+use serde::{Deserialize, Serialize};
+use std::cmp::Ordering;
+use std::hash::{Hash, Hasher};
+use uuid::Uuid;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum SubshapeKind {
+    Face,
+    Edge,
+    Vertex,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum CapSide {
+    Start,
+    End,
+}
+
+/// Stable identity of one split sketch curve fragment in a solved profile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct CurveFragmentKey {
+    pub entity: Uuid,
+    pub fragment: u32,
+}
+
+/// Stable identity of one sketch region computed by the profile module.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct RegionKey {
+    pub sketch: Uuid,
+    pub boundary: Vec<CurveFragmentKey>,
+    /// Disambiguates genuinely identical boundary sets after deterministic sorting.
+    pub ordinal: u32,
+}
+
+/// Persistent identity of one subshape of the built model.
+///
+/// `step` is the feature step whose operation first created the subshape. `tag` encodes
+/// why it exists within that step. `parents` are the named inputs that caused this
+/// topology to exist. Names never encode B-Rep indices or coordinates.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct TopoName {
+    pub step: Uuid,
+    pub kind: SubshapeKind,
+    pub tag: NameTag,
+    pub parents: Vec<Self>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum NameTag {
+    /// Cap face of an extrude. The source region is part of the tag because
+    /// a single extrude step can extrude several profile regions.
+    ExtrudeCap { region: RegionKey, side: CapSide },
+    /// Side face swept from one profile boundary fragment.
+    ExtrudeSide { boundary: CurveFragmentKey },
+    /// Edge of an extrude cap swept from one profile boundary fragment.
+    ExtrudeCapEdge {
+        boundary: CurveFragmentKey,
+        side: CapSide,
+    },
+    /// Edge swept from one profile vertex. `incident` are the two boundary
+    /// fragments that meet at that vertex, sorted deterministically.
+    ExtrudeSpineEdge {
+        point: Uuid,
+        incident: [CurveFragmentKey; 2],
+    },
+    /// Face created by filleting the first parent edge.
+    FilletFace,
+    /// Boundary edge of a fillet face against the second parent face.
+    FilletBoundaryEdge { side: u8 },
+    /// Face created by chamfering the first parent edge.
+    ChamferFace,
+    /// Boundary edge of a chamfer face against the second parent face.
+    ChamferBoundaryEdge { side: u8 },
+    /// Internal diagnostic only. UI-persisted picks must never use this.
+    UnnamedDiagnostic { index: u32 },
+}
+
+/// Geometric snapshot used to repair references when a name no longer resolves.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Fingerprint {
+    pub centroid: [f64; 3],
+    /// Area for faces, length for edges, 0.0 for vertices.
+    pub size: f64,
+}
+
+impl Eq for Fingerprint {}
+
+impl Hash for Fingerprint {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        for c in &self.centroid {
+            c.to_bits().hash(state);
+        }
+        self.size.to_bits().hash(state);
+    }
+}
+
+impl Ord for Fingerprint {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.centroid
+            .iter()
+            .zip(&other.centroid)
+            .map(|(a, b)| a.total_cmp(b))
+            .find(|o| o.is_ne())
+            .unwrap_or_else(|| self.size.total_cmp(&other.size))
+    }
+}
+
+impl PartialOrd for Fingerprint {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+/// How a [`TopoRef`] chooses among the live fragments its name resolves to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum RefSelector {
+    /// Select every live subshape currently produced by this semantic name.
+    All,
+    /// Select one live subshape using adjacency first, then fingerprint repair.
+    Single,
+    /// Select one fragment by index into the deterministically sorted live list.
+    Fragment { index: u32 },
+}
+
+/// A user-held reference: semantic name plus enough context to choose a live fragment.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct TopoRef {
+    pub name: TopoName,
+    pub selector: RefSelector,
+    pub fingerprint: Fingerprint,
+    pub adjacency: Vec<TopoName>,
+}

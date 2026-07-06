@@ -8,6 +8,7 @@ pub mod persistent_data;
 mod persistent_user_data;
 mod session_data;
 mod shared_data;
+pub mod topo;
 
 #[derive(Debug, Clone, Default)]
 pub struct ModelingModule {}
