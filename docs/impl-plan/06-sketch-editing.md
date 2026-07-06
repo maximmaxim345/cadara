@@ -40,7 +40,7 @@ overlay rendering patterns).
 
 **Steps:**
 
-- [ ] Replace the empty struct:
+- [x] Replace the empty struct:
 
 ```rust
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -72,7 +72,7 @@ pub enum SessionChange {
   `undo_history_name` returns short labels (session data is not undo-tracked, but the
   trait requires it).
 
-- [ ] Test: apply each transaction, assert fields; `LeaveSketch` resets the tool.
+- [x] Test: apply each transaction, assert fields; `LeaveSketch` resets the tool.
 
 **Verify:** `cargo nextest run -p modeling-module session` then `cargo make verify`
 
