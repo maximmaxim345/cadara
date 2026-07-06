@@ -3,6 +3,9 @@ use modeling_module::operation::fillet::{EdgeRef, Fillet, FilletTarget};
 use modeling_module::operation::sketch::{Line, Plane, Point2D, Sketch, SketchPrimitive};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
+use modeling_module::topo::name::{
+    CapSide, CurveFragmentKey, NameTag, RegionKey, SubshapeKind, TopoName,
+};
 use module::DataSection;
 use uuid::Uuid;
 
@@ -327,4 +330,201 @@ fn disconnected_sketch_walks_without_aborting() {
     );
     // The unbuildable sketch is skipped, so the walk yields an empty shape.
     assert!(pd.shape().mesh().vertices().is_empty());
+}
+
+fn cap_name(step: Uuid, sketch_id: Uuid, prims: &[Uuid], side: CapSide) -> TopoName {
+    let mut boundary: Vec<CurveFragmentKey> = prims
+        .iter()
+        .map(|id| CurveFragmentKey {
+            entity: *id,
+            fragment: 0,
+        })
+        .collect();
+    boundary.sort_unstable();
+    TopoName {
+        step,
+        kind: SubshapeKind::Face,
+        tag: NameTag::ExtrudeCap {
+            region: RegionKey {
+                sketch: sketch_id,
+                boundary,
+                ordinal: 0,
+            },
+            side,
+        },
+        parents: vec![],
+    }
+}
+
+fn square_sketch_with_ids() -> (Sketch, Vec<Uuid>) {
+    let ids: Vec<Uuid> = (1..=4).map(Uuid::from_u128).collect();
+    let corners = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];
+    let prims = (0..4)
+        .map(|i| {
+            let (fx, fy) = corners[i];
+            let (tx, ty) = corners[(i + 1) % 4];
+            (
+                ids[i],
+                SketchPrimitive::Line(Line {
+                    from: Point2D::new(fx, fy),
+                    to: Point2D::new(tx, ty),
+                }),
+            )
+        })
+        .collect();
+    (
+        Sketch {
+            plane: Plane::XY,
+            primitives: prims,
+        },
+        ids,
+    )
+}
+
+#[test]
+fn extrude_names_caps_and_sides() {
+    let mut pd = PersistentData::default();
+    let sketch_id = Uuid::from_u128(100);
+    let (sketch, prim_ids) = square_sketch_with_ids();
+    add(&mut pd, sketch_id, ModelingOperation::Sketch(sketch));
+    add(
+        &mut pd,
+        Uuid::from_u128(200),
+        ModelingOperation::Extrude(Extrude {
+            sketch_id,
+            depth: 1.0,
+            direction: ExtrudeDirection::Normal,
+            mode: ExtrudeMode::Add,
+        }),
+    );
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+
+    let step = Uuid::from_u128(200);
+    for (side, z) in [(CapSide::Start, 0.0), (CapSide::End, 1.0)] {
+        let live = built
+            .names
+            .resolve(&cap_name(step, sketch_id, &prim_ids, side));
+        assert_eq!(live.len(), 1, "cap {side:?} should resolve to one face");
+        assert!((live[0].fingerprint.centroid[2] - z).abs() < 1e-9);
+    }
+    for id in &prim_ids {
+        let name = TopoName {
+            step,
+            kind: SubshapeKind::Face,
+            tag: NameTag::ExtrudeSide {
+                boundary: CurveFragmentKey {
+                    entity: *id,
+                    fragment: 0,
+                },
+            },
+            parents: vec![],
+        };
+        assert_eq!(
+            built.names.resolve(&name).len(),
+            1,
+            "side face of line {id} should resolve"
+        );
+    }
+}
+
+#[test]
+fn subtract_keeps_first_end_cap_resolvable() {
+    let mut pd = PersistentData::default();
+    let sketch_id = Uuid::from_u128(100);
+    let (sketch, prim_ids) = square_sketch_with_ids();
+    add(&mut pd, sketch_id, ModelingOperation::Sketch(sketch));
+    let extrude_id = Uuid::from_u128(200);
+    add(
+        &mut pd,
+        extrude_id,
+        ModelingOperation::Extrude(Extrude {
+            sketch_id,
+            depth: 1.0,
+            direction: ExtrudeDirection::Normal,
+            mode: ExtrudeMode::Add,
+        }),
+    );
+    // A small square hole cut through the middle.
+    let hole_sketch_id = Uuid::from_u128(300);
+    let hole_prims = vec![
+        (
+            Uuid::from_u128(31),
+            SketchPrimitive::Line(Line {
+                from: Point2D::new(0.25, 0.25),
+                to: Point2D::new(0.75, 0.25),
+            }),
+        ),
+        (
+            Uuid::from_u128(32),
+            SketchPrimitive::Line(Line {
+                from: Point2D::new(0.75, 0.25),
+                to: Point2D::new(0.75, 0.75),
+            }),
+        ),
+        (
+            Uuid::from_u128(33),
+            SketchPrimitive::Line(Line {
+                from: Point2D::new(0.75, 0.75),
+                to: Point2D::new(0.25, 0.75),
+            }),
+        ),
+        (
+            Uuid::from_u128(34),
+            SketchPrimitive::Line(Line {
+                from: Point2D::new(0.25, 0.75),
+                to: Point2D::new(0.25, 0.25),
+            }),
+        ),
+    ];
+    add(
+        &mut pd,
+        hole_sketch_id,
+        ModelingOperation::Sketch(Sketch {
+            plane: Plane::XY,
+            primitives: hole_prims,
+        }),
+    );
+    add(
+        &mut pd,
+        Uuid::from_u128(400),
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: hole_sketch_id,
+            depth: 1.0,
+            direction: ExtrudeDirection::Normal,
+            mode: ExtrudeMode::Subtract,
+        }),
+    );
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+
+    let live = built
+        .names
+        .resolve(&cap_name(extrude_id, sketch_id, &prim_ids, CapSide::End));
+    assert!(
+        !live.is_empty(),
+        "the first extrude's end cap must stay resolvable through a subtract"
+    );
+    for sub in live {
+        assert!((sub.fingerprint.centroid[2] - 1.0).abs() < 1e-9);
+    }
+}
+
+#[test]
+fn extrude_with_missing_sketch_reports_error() {
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        Uuid::from_u128(200),
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: Uuid::from_u128(12345),
+            depth: 1.0,
+            direction: ExtrudeDirection::Normal,
+            mode: ExtrudeMode::Add,
+        }),
+    );
+    let built = pd.build();
+    assert_eq!(built.errors.len(), 1);
+    assert_eq!(built.errors[0].step, Uuid::from_u128(200));
+    assert!(built.shape.mesh().vertices().is_empty());
 }

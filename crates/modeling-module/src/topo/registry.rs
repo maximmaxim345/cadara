@@ -1,7 +1,7 @@
 //! Bookkeeping that maps semantic names to live subshapes during a walk.
 
 use super::name::{Fingerprint, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef};
-use occara::shape::{Shape, ShapeOperation, ShapeType};
+use occara::shape::{Shape, ShapeHistory, ShapeOperation, ShapeType};
 use uuid::Uuid;
 
 /// Maps semantic [`TopoName`]s to live subshapes of the model being built.
@@ -95,48 +95,43 @@ impl NameRegistry {
 
     /// Remaps every tracked name through one kernel operation and assigns
     /// diagnostic-only names to unattributed new subshapes owned by `step`.
-    ///
-    /// # Panics
-    /// Panics if the kernel misreports a shape's type, which indicates a bug
-    /// in the occara bindings.
     pub fn apply_operation(&mut self, op: &ShapeOperation, step: Uuid, result: &Shape) {
+        self.apply_history(op, result);
+        self.name_unclaimed_diagnostics(step, result);
+    }
+
+    /// Remaps every tracked name through one kernel operation without naming
+    /// new topology, callers claim generated subshapes and diagnostics after.
+    pub fn apply_history(&mut self, history: &impl ShapeHistory, result: &Shape) {
         let mut next: Vec<(TopoName, Vec<LiveSubshape>)> = Vec::new();
 
         for (name, live_shapes) in std::mem::take(&mut self.entries) {
-            let mut remapped = Vec::new();
+            let mut remapped: Vec<LiveSubshape> = Vec::new();
+            let push = |remapped: &mut Vec<LiveSubshape>, shape: Shape| {
+                if remapped.iter().all(|x| !x.shape.is_same(&shape)) {
+                    remapped.push(LiveSubshape {
+                        fingerprint: Self::fingerprint(&shape),
+                        shape,
+                    });
+                }
+            };
             for live in live_shapes {
                 let sub = live.shape;
-                if op.is_deleted(&sub) {
+                if history.is_deleted(&sub) {
                     continue;
                 }
-                let modified = op.modified(&sub);
-                match modified.len() {
-                    0 => {
-                        // Untouched: keep it if it still exists in the result.
-                        if contains_same(result, &sub) {
-                            remapped.push(LiveSubshape {
-                                fingerprint: Self::fingerprint(&sub),
-                                shape: sub,
-                            });
-                        }
+                let modified = history.modified(&sub);
+                if modified.is_empty() {
+                    // Untouched: keep it if it still exists in the result.
+                    if contains_same(result, &sub) {
+                        push(&mut remapped, sub);
                     }
-                    1 => {
-                        let shape = modified.into_iter().next().expect("len is 1");
-                        remapped.push(LiveSubshape {
-                            fingerprint: Self::fingerprint(&shape),
-                            shape,
-                        });
-                    }
-                    _ => {
-                        // A split: the semantic name now resolves to several live
-                        // fragments. Keep them all under the original name, in
-                        // deterministic order (RefSelector::Fragment indexes into it).
-                        for frag in sorted_deterministic(modified) {
-                            remapped.push(LiveSubshape {
-                                fingerprint: Self::fingerprint(&frag),
-                                shape: frag,
-                            });
-                        }
+                } else {
+                    // A split maps the semantic name to several live fragments,
+                    // kept in deterministic order (RefSelector::Fragment
+                    // indexes into it).
+                    for frag in sorted_deterministic(modified) {
+                        push(&mut remapped, frag);
                     }
                 }
             }
@@ -149,7 +144,12 @@ impl NameRegistry {
         }
 
         self.entries = next;
-        self.name_unclaimed_diagnostics(step, result);
+    }
+
+    /// Adds all entries of `other`, used when a feature merges freshly named
+    /// topology into the model registry before a boolean remap.
+    pub(crate) fn merge(&mut self, other: Self) {
+        self.entries.extend(other.entries);
     }
 
     /// Assigns diagnostic-only names to result subshapes no semantic entry points at.

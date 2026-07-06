@@ -390,7 +390,7 @@ stop being silent.
 
 **Steps:**
 
-- [ ] Define in `persistent_data.rs`:
+- [x] Define in `persistent_data.rs`:
 
 ```rust
 /// Result of replaying all steps.
@@ -422,7 +422,7 @@ impl PersistentData {
   (`#[node(ModelNode -> !)]`, which it already is). The tracked project view already
   limits recomputation to actual data changes.
 
-- [ ] **Sketch step naming** (in `WalkState::apply_sketch`): do not register sketch
+- [x] **Sketch step naming** (in `WalkState::apply_sketch`): do not register sketch
   output in the registry at all (sketch faces are consumed by extrude, never referenced
   directly). Keep the existing `sketch_outputs: HashMap<Uuid, (Face, Plane)>` map but
   extend the stored value with the per-fragment edges so extrude can attribute side
@@ -451,7 +451,7 @@ struct SketchOutput {
   one `RegionKey { sketch: step_id, boundary, ordinal: 0 }`. Phase 4 replaces this with
   the full profile graph that splits intersections and computes multiple regions.
 
-- [ ] **Extrude step naming** (in `WalkState::apply_extrude`): switch to
+- [x] **Extrude step naming** (in `WalkState::apply_extrude`): switch to
   `face.extrude_op(&vector)` from task 1.3. On success:
 
 ```rust
@@ -524,7 +524,7 @@ names.name_unclaimed_diagnostics(step, &solid);
   **before** calling `self.names.apply_operation(&bool_op, step, &new_body)`, so both
   the old body's names and the new prism's names get remapped through the boolean.
 
-- [ ] **Fillet step naming** (in `WalkState::apply_fillet`, together with task 2.4's
+- [x] **Fillet step naming** (in `WalkState::apply_fillet`, together with task 2.4's
   target change): after a successful `builder.build()`:
   - remap: `self.names.apply_operation_fillet(...)`. `FilletBuilder` is not a
     `ShapeOperation`; add a small adapter: give `NameRegistry` a second method
@@ -550,18 +550,18 @@ pub trait ShapeHistory {
   - insert generated fillet topology **after** `apply_history` runs (it is new topology,
     not remapped), then `name_unclaimed_diagnostics(step, &result)` last.
 
-- [ ] **Silent failures become `StepError`s** throughout the walk: missing sketch id on
+- [x] **Silent failures become `StepError`s** throughout the walk: missing sketch id on
   extrude, subtract from empty body, fillet with no resolvable edges, an extrude depth
   of zero (guard `depth.abs() <= 1e-12` before calling the kernel: the prism
   constructor throws on a zero vector and WASM cannot catch it), kernel failure.
   Exact messages (full sentences), for example
   `"Extrude references a sketch step that does not exist."`.
 
-- [ ] Fix compilation fallout: `scene_nodes.rs` `ModelNode` keeps returning
+- [x] Fix compilation fallout: `scene_nodes.rs` `ModelNode` keeps returning
   `occara::shape::Shape` for now by calling `.build().shape` (phase 5 changes this),
   `cadara/src/lib.rs` needs no change (it only issues transactions).
 
-- [ ] **Tests** (extend `tests/walk.rs`): square → extrude produces named caps
+- [x] **Tests** (extend `tests/walk.rs`): square → extrude produces named caps
   (`resolve` on `ExtrudeCap { side: Start/End }` returns faces with centroid z 0 and depth);
   each of the 4 side faces resolvable via `ExtrudeSide { boundary }` with the profile
   boundary fragment used to create the square's lines; a second extrude in `Subtract`
@@ -570,8 +570,8 @@ pub trait ShapeHistory {
   at a missing sketch yields one `StepError` and an empty body rather than a panic.
 
 **Acceptance criteria:**
-- [ ] Walk tests pass, including error surfacing.
-- [ ] The demo app still runs (`cargo run -p cadara`).
+- [x] Walk tests pass, including error surfacing.
+- [x] The demo app still runs (`cargo run -p cadara`).
 
 **Verify:** `cargo nextest run -p modeling-module` then `cargo make verify`
 

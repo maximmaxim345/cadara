@@ -161,3 +161,114 @@ fn resolve_ref_returns_empty_on_hopeless_reference() {
     };
     assert!(registry.resolve_ref(&reference, 0.1).is_empty());
 }
+
+#[test]
+fn ui_pickables_are_never_diagnostic_names() {
+    use modeling_module::operation::extrude::{Extrude, ExtrudeDirection, ExtrudeMode};
+    use modeling_module::operation::fillet::{Fillet, FilletTarget};
+    use modeling_module::operation::sketch::{Line, Plane, Point2D, Sketch, SketchPrimitive};
+    use modeling_module::operation::ModelingOperation;
+    use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
+    use module::DataSection;
+
+    let mut pd = PersistentData::default();
+    let add = |pd: &mut PersistentData, id: Uuid, operation: ModelingOperation| {
+        pd.apply(ModelingTransaction::Create(Create {
+            id,
+            before: None,
+            name: "x".into(),
+            operation,
+        }));
+    };
+    let square = |x0: f64, y0: f64, side: f64, base: u128| Sketch {
+        plane: Plane::XY,
+        primitives: (0..4)
+            .map(|i| {
+                let corners = [
+                    (x0, y0),
+                    (x0 + side, y0),
+                    (x0 + side, y0 + side),
+                    (x0, y0 + side),
+                ];
+                let (fx, fy) = corners[i];
+                let (tx, ty) = corners[(i + 1) % 4];
+                (
+                    Uuid::from_u128(base + u128::try_from(i).unwrap()),
+                    SketchPrimitive::Line(Line {
+                        from: Point2D::new(fx, fy),
+                        to: Point2D::new(tx, ty),
+                    }),
+                )
+            })
+            .collect(),
+    };
+    let s1 = Uuid::from_u128(100);
+    add(
+        &mut pd,
+        s1,
+        ModelingOperation::Sketch(square(0.0, 0.0, 1.0, 10)),
+    );
+    add(
+        &mut pd,
+        Uuid::from_u128(200),
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: s1,
+            depth: 1.0,
+            direction: ExtrudeDirection::Normal,
+            mode: ExtrudeMode::Add,
+        }),
+    );
+    let s2 = Uuid::from_u128(300);
+    add(
+        &mut pd,
+        s2,
+        ModelingOperation::Sketch(square(0.25, 0.25, 0.5, 20)),
+    );
+    add(
+        &mut pd,
+        Uuid::from_u128(400),
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: s2,
+            depth: 1.0,
+            direction: ExtrudeDirection::Normal,
+            mode: ExtrudeMode::Subtract,
+        }),
+    );
+    add(
+        &mut pd,
+        Uuid::from_u128(500),
+        ModelingOperation::Fillet(Fillet {
+            radius: 0.05,
+            target: FilletTarget::WholeBody,
+        }),
+    );
+
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+
+    // Degenerate edges are never pickable: mesh_mapped gives them an empty
+    // polyline, so the UI cannot hit them.
+    let pickables: Vec<Shape> = built
+        .shape
+        .faces()
+        .map(|f| Shape::from_face(&f))
+        .chain(
+            built
+                .shape
+                .edges()
+                .filter(|e| e.length() > 1e-9)
+                .map(|e| Shape::from_edge(&e)),
+        )
+        .collect();
+    assert!(!pickables.is_empty());
+    for sub in &pickables {
+        let name = built
+            .names
+            .name_of(sub)
+            .unwrap_or_else(|| panic!("pickable without any name: {sub:?}"));
+        assert!(
+            !matches!(name.tag, NameTag::UnnamedDiagnostic { .. }),
+            "pickable holds a diagnostic-only name: {name:?}"
+        );
+    }
+}
