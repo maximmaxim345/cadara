@@ -19,6 +19,7 @@ viewport.workspace = true
 workspace.workspace = true
 modeling-workspace.workspace = true
 modeling-module.workspace = true
+sketch-solver.workspace = true
 project.workspace = true
 uuid.workspace = true
 

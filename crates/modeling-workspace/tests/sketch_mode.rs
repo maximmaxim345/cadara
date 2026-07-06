@@ -273,3 +273,123 @@ fn arc_center_matches_circumcenter() {
         "center: {center_pos:?}"
     );
 }
+
+use modeling_module::operation::sketch_solve::solve_sketch;
+use modeling_workspace::viewport::sketch_mode::{drag_release_changes, drag_solve};
+
+/// Fully constrained unit square (fixed corner, H/V sides, two dimensions).
+fn constrained_square() -> Sketch {
+    let corners = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];
+    let mut sketch = Sketch {
+        points: corners
+            .iter()
+            .enumerate()
+            .map(|(i, (x, y))| {
+                (
+                    Uuid::from_u128(1 + i as u128),
+                    SketchPoint {
+                        pos: Point2D::new(*x, *y),
+                        fixed: i == 0,
+                    },
+                )
+            })
+            .collect(),
+        entities: (0..4u128)
+            .map(|i| {
+                (
+                    Uuid::from_u128(11 + i),
+                    SketchEntity::Line {
+                        start: Uuid::from_u128(1 + i),
+                        end: Uuid::from_u128(1 + (i + 1) % 4),
+                    },
+                )
+            })
+            .collect(),
+        ..Sketch::default()
+    };
+    let constraints = [
+        SketchConstraint::Horizontal {
+            line: Uuid::from_u128(11),
+        },
+        SketchConstraint::Horizontal {
+            line: Uuid::from_u128(13),
+        },
+        SketchConstraint::Vertical {
+            line: Uuid::from_u128(12),
+        },
+        SketchConstraint::Vertical {
+            line: Uuid::from_u128(14),
+        },
+    ];
+    for (i, c) in constraints.into_iter().enumerate() {
+        sketch
+            .constraints
+            .push((Uuid::from_u128(21 + i as u128), c));
+    }
+    sketch
+}
+
+#[test]
+fn drag_emits_moves_only_on_release() {
+    let mut sketch = constrained_square();
+    // Drag the corner opposite the anchor outward.
+    let dragged = Uuid::from_u128(3);
+    let preview =
+        drag_solve(&sketch, dragged, Point2D::new(2.0, 1.5)).expect("drag solve converges");
+
+    // Nothing changed in the sketch itself during the drag.
+    assert_eq!(sketch, constrained_square());
+
+    let changes = drag_release_changes(&sketch, &preview);
+    assert!(!changes.is_empty());
+    assert!(changes
+        .iter()
+        .all(|c| matches!(c, SketchChange::MovePoint { .. })));
+    apply_all(&mut sketch, &changes);
+
+    // The square stayed rectangular: re-solving moves nothing further.
+    let solved = solve_sketch(&sketch, None);
+    assert_eq!(solved.status, sketch_solver::SolveStatus::Converged);
+    assert!(solved.positions.iter().all(|(id, pos)| {
+        let stored = sketch.points.iter().find(|(i, _)| i == id).unwrap().1.pos;
+        (stored.x - pos.x).hypot(stored.y - pos.y) < 1e-8
+    }));
+}
+
+#[test]
+fn distance_constraint_moves_points_apart() {
+    let mut sketch = Sketch {
+        points: vec![
+            (
+                Uuid::from_u128(1),
+                SketchPoint {
+                    pos: Point2D::new(0.0, 0.0),
+                    fixed: true,
+                },
+            ),
+            (Uuid::from_u128(2), pt(1.0, 0.0)),
+        ],
+        ..Sketch::default()
+    };
+    sketch.apply_change(SketchChange::AddConstraint {
+        id: Uuid::from_u128(21),
+        constraint: SketchConstraint::Distance {
+            a: Uuid::from_u128(1),
+            b: Uuid::from_u128(2),
+            value: 2.0,
+        },
+    });
+    let solved = solve_sketch(&sketch, None);
+    assert_eq!(solved.status, sketch_solver::SolveStatus::Converged);
+    apply_all(
+        &mut sketch,
+        &solved
+            .positions
+            .iter()
+            .map(|(id, pos)| SketchChange::MovePoint { id: *id, pos: *pos })
+            .collect::<Vec<_>>(),
+    );
+    let a = sketch.points[0].1.pos;
+    let b = sketch.points[1].1.pos;
+    assert!(((a.x - b.x).hypot(a.y - b.y) - 2.0).abs() < 1e-8);
+}

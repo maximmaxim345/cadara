@@ -473,3 +473,39 @@ pub fn tool_hover(tool: SketchTool, state: &mut ToolState, snap: &Snap) {
         _ => Vec::new(),
     };
 }
+
+use modeling_module::operation::sketch_solve::solve_sketch;
+use sketch_solver::SolveStatus;
+
+/// One selected sketch element.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SketchPick {
+    Point(Uuid),
+    Entity(Uuid),
+}
+
+/// Live-solves the sketch with `point` dragged to `target`.
+///
+/// Returns the solved positions, or `None` when the solver reports the
+/// constraints inconsistent (callers keep the last converged preview).
+#[must_use]
+pub fn drag_solve(sketch: &Sketch, point: Uuid, target: Point2D) -> Option<Vec<(Uuid, Point2D)>> {
+    let solved = solve_sketch(sketch, Some((point, target)));
+    (solved.status == SolveStatus::Converged).then_some(solved.positions)
+}
+
+/// `MovePoint` transactions for every previewed position that moved.
+#[must_use]
+pub fn drag_release_changes(sketch: &Sketch, preview: &[(Uuid, Point2D)]) -> Vec<SketchChange> {
+    preview
+        .iter()
+        .filter(|(id, pos)| {
+            sketch
+                .points
+                .iter()
+                .find(|(i, _)| i == id)
+                .is_some_and(|(_, p)| dist2d(p.pos, *pos) > 1e-12)
+        })
+        .map(|(id, pos)| SketchChange::MovePoint { id: *id, pos: *pos })
+        .collect()
+}

@@ -1,5 +1,5 @@
 use super::camera::Camera;
-use super::sketch_mode::ToolState;
+use super::sketch_mode::{SketchPick, ToolState};
 use modeling_module::operation::sketch::{Point2D, SketchChange};
 use modeling_module::session_data::SketchTool;
 use modeling_module::topo::name::{Fingerprint, SubshapeKind, TopoName};
@@ -39,4 +39,8 @@ pub struct ModelingViewportState {
     pub tool_state: ToolState,
     /// Tool active on the previous update, a switch clears `tool_state`.
     pub last_tool: SketchTool,
+    /// Selected sketch points and entities (Select tool).
+    pub sketch_selection: Vec<SketchPick>,
+    /// Point grabbed by the Select tool while the button is down.
+    pub drag_point: Option<Uuid>,
 }

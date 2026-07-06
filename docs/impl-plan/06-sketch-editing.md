@@ -408,7 +408,7 @@ toolbar buttons; dimensional constraints are editable.
 
 **Steps:**
 
-- [ ] Sketch-mode selection in `ModelingViewportState`:
+- [x] Sketch-mode selection in `ModelingViewportState`:
   `sketch_selection: Vec<SketchPick>` with
 
 ```rust
@@ -419,7 +419,7 @@ pub enum SketchPick { Point(Uuid), Entity(Uuid) }
   Select-tool click uses `snap` (a `Snap::Point` picks the point, `OnEntity` picks the
   entity, `Free` clears). Render selected geometry in the accent color.
 
-- [ ] Dragging (Select tool, press on a point, move, release):
+- [x] Dragging (Select tool, press on a point, move, release):
   - on press over a point: remember `drag_point = Some(id)`
   - on move: `solve_sketch(&sketch, Some((id, cursor_pos)))` (task 3.5); write the
     solved positions into `ModelingViewportState.drag_preview` (renderer already
@@ -430,7 +430,7 @@ pub enum SketchPick { Point(Uuid), Entity(Uuid) }
   - a drag with `SolveStatus::Inconsistent` keeps the preview at the last converged
     result (drop the failing solve's output).
 
-- [ ] Constraint buttons (app toolbar, enabled by current selection shape, read via
+- [x] Constraint buttons (app toolbar, enabled by current selection shape, read via
   `plugin_state`): Coincident (2 points), Horizontal/Vertical (1 line), Parallel /
   Perpendicular / EqualLength (2 lines), Tangent (line+circle/arc or 2 circles),
   Distance (2 points, opens the value field pre-filled with the current distance),
@@ -440,27 +440,27 @@ pub enum SketchPick { Point(Uuid), Entity(Uuid) }
   the same `ChangeBuilder` so the geometry immediately satisfies the new constraint.
   A non-converging solve skips the `MovePoint`s and shows the conflict state (below).
 
-- [ ] Status line (app, under the toolbar): after each sketch commit run
+- [x] Status line (app, under the toolbar): after each sketch commit run
   `solve_sketch(None)` and display `analyze()`:
   "Under-constrained (N degrees of freedom)" / "Fully constrained" / "Redundant
   constraints" / "Conflicting constraints" (from `SolveStatus::Inconsistent`).
 
-- [ ] Dimension editing: selecting a single dimensional constraint in a small
+- [x] Dimension editing: selecting a single dimensional constraint in a small
   constraint list widget (app side panel listing `sketch.constraints` with type +
   value) shows a text input; submitting parses `f64` and commits
   `SetConstraintValue` + re-solve + `MovePoint`s as above.
 
-- [ ] Tests: drag state machine (press/move/release with a stub solver call on the
+- [x] Tests: drag state machine (press/move/release with a stub solver call on the
   square sketch) emits `MovePoint` only on release and preserves constraint
   satisfaction (`solve_sketch` on the result converges with residual `< 1e-8`);
   constraint-button flow on two free points + Distance(2.0) moves them 2.0 apart.
 
 **Acceptance criteria:**
-- [ ] Manual end-to-end: draw a rectangle, add a Distance dimension, drag a corner
+- [x] Manual end-to-end: draw a rectangle, add a Distance dimension, drag a corner
       (rectangle stays rectangular), edit the dimension value, finish sketch, and the
       extruded model updates. Fillet from phase 2 still lands on its edge afterwards
       (run the demo project with the fillet step).
-- [ ] All new tests green.
+- [x] All new tests green.
 
 **Verify:** `cargo nextest run -p modeling-workspace && cargo nextest run -p modeling-module`
 then `cargo make verify`, plus the manual walkthrough reported in the task summary.
@@ -471,9 +471,9 @@ then `cargo make verify`, plus the manual walkthrough reported in the task summa
 
 ## Phase exit criteria
 
-- [ ] The manual walkthrough in task 6.6 works end to end.
-- [ ] Everything the user draws goes through `SketchChange` transactions (searchable:
+- [x] The manual walkthrough in task 6.6 works end to end.
+- [x] Everything the user draws goes through `SketchChange` transactions (searchable:
       the update node never mutates `Sketch` directly).
-- [ ] The `workspace` crate's `Tool`/`Toolgroup` stubs are still untouched: the toolbar
+- [x] The `workspace` crate's `Tool`/`Toolgroup` stubs are still untouched: the toolbar
       is app-local until a second workspace exists (deliberate, note kept in
       `crates/workspace/src/lib.rs` docs).

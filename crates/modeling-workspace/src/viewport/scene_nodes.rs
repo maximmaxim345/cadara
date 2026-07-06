@@ -10,12 +10,16 @@ use super::camera::Projection;
 use super::{
     picking::{pick, screen_ray},
     rendering::{MeshData, RenderPrimitive, Vertex},
-    sketch_mode::{cursor_on_plane, snap, tool_click, tool_hover},
+    sketch_mode::{
+        cursor_on_plane, drag_release_changes, drag_solve, snap, tool_click, tool_hover,
+        SketchPick, Snap,
+    },
     state::{ModelingViewportState, SelectedPick},
 };
 use modeling_module::operation::sketch::{compute_regions, Plane, Sketch};
 use modeling_module::session_data::SketchTool;
 use modeling_module::topo::name::CurveFragmentKey;
+use uuid::Uuid;
 
 /// Overlay data for the sketch being edited, `None` outside sketch mode.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -260,48 +264,30 @@ pub fn run(
                 _ => None,
             })
     });
-    // Cursor mapped onto the active sketch plane with snapping.
     let sketch_snap = |state: &ModelingViewportState, position: iced::Point| {
-        let (step_id, sketch) = active_sketch.as_ref()?;
-        let ray = screen_ray(&state.camera, position, event.bounds);
-        let cursor = cursor_on_plane(&ray, sketch.plane)?;
-        let px_per_world = match state.camera.projection {
-            Projection::Orthographic { height } => f64::from(event.bounds.height / height),
-            Projection::Perspective { .. } => 100.0,
-        };
-        Some((*step_id, snap(sketch, cursor, px_per_world)))
+        sketch_snap_at(state, active_sketch.as_ref(), position, event.bounds)
     };
     if let iced::Event::Mouse(m) = &event.event {
         match m {
             iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left) => {
                 state.l_button_pressed = true;
                 state.dragging = false;
+                if in_sketch_mode && session.active_tool == SketchTool::Select {
+                    state.drag_point = match sketch_snap(&state, state.cursor_position) {
+                        Some((_, Snap::Point(id, _))) => Some(id),
+                        _ => None,
+                    };
+                }
             }
             iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left) => {
                 state.l_button_pressed = false;
-                if !state.dragging {
-                    if in_sketch_mode {
-                        // Drawing tools consume stationary clicks in sketch mode.
-                        if session.active_tool != SketchTool::Select {
-                            if let Some((step_id, hit)) = sketch_snap(&state, state.cursor_position)
-                            {
-                                if let Some((_, sketch)) = active_sketch.as_ref() {
-                                    let output = tool_click(
-                                        session.active_tool,
-                                        &mut state.tool_state,
-                                        hit,
-                                        sketch,
-                                    );
-                                    state
-                                        .pending_changes
-                                        .extend(output.changes.into_iter().map(|c| (step_id, c)));
-                                }
-                            }
-                        }
-                    } else {
-                        toggle_model_pick(&mut state, mesh, event.bounds);
-                    }
-                }
+                handle_left_release(
+                    &mut state,
+                    &session,
+                    active_sketch.as_ref(),
+                    mesh,
+                    event.bounds,
+                );
             }
             iced::mouse::Event::ButtonPressed(iced::mouse::Button::Right) => {
                 state.r_button_pressed = true;
@@ -311,7 +297,24 @@ pub fn run(
             }
             iced::mouse::Event::CursorMoved { position } => {
                 let position = *position;
-                if state.l_button_pressed {
+                if state.l_button_pressed && state.drag_point.is_some() {
+                    // Live drag: solve toward the cursor, keep the last
+                    // converged preview on inconsistent intermediate states.
+                    state.dragging = true;
+                    if let (Some((_, sketch)), Some(point)) =
+                        (active_sketch.as_ref(), state.drag_point)
+                    {
+                        if let Some((
+                            _,
+                            Snap::Free(target) | Snap::Point(_, target) | Snap::OnEntity(_, target),
+                        )) = sketch_snap(&state, position)
+                        {
+                            if let Some(positions) = drag_solve(sketch, point, target) {
+                                state.drag_preview = positions;
+                            }
+                        }
+                    }
+                } else if state.l_button_pressed {
                     let c = (position - state.cursor_position) * -0.01;
                     state.camera.pan(c.x, c.y);
                     state.dragging = true;
@@ -369,6 +372,81 @@ fn apply_session_transitions(
     if session.active_tool != state.last_tool {
         state.tool_state = super::sketch_mode::ToolState::default();
         state.last_tool = session.active_tool;
+    }
+}
+
+/// Cursor mapped onto the active sketch plane with snapping.
+fn sketch_snap_at(
+    state: &ModelingViewportState,
+    active_sketch: Option<&(Uuid, Sketch)>,
+    position: iced::Point,
+    bounds: iced::Rectangle,
+) -> Option<(Uuid, Snap)> {
+    let (step_id, sketch) = active_sketch?;
+    let ray = screen_ray(&state.camera, position, bounds);
+    let cursor = cursor_on_plane(&ray, sketch.plane)?;
+    let px_per_world = match state.camera.projection {
+        Projection::Orthographic { height } => f64::from(bounds.height / height),
+        Projection::Perspective { .. } => 100.0,
+    };
+    Some((*step_id, snap(sketch, cursor, px_per_world)))
+}
+
+/// Left release: finish a point drag, apply a tool click, or toggle a pick.
+fn handle_left_release(
+    state: &mut ModelingViewportState,
+    session: &modeling_module::session_data::SessionData,
+    active_sketch: Option<&(Uuid, Sketch)>,
+    mesh: &RichMesh,
+    bounds: iced::Rectangle,
+) {
+    if state.dragging {
+        // A completed point drag commits one MovePoint batch.
+        if let (Some((step_id, sketch)), Some(_)) = (active_sketch, state.drag_point) {
+            let changes = drag_release_changes(sketch, &state.drag_preview);
+            state
+                .pending_changes
+                .extend(changes.into_iter().map(|c| (*step_id, c)));
+            state.drag_preview.clear();
+        }
+    } else if session.active_sketch.is_some() {
+        if let Some((step_id, hit)) =
+            sketch_snap_at(state, active_sketch, state.cursor_position, bounds)
+        {
+            if let Some((_, sketch)) = active_sketch {
+                if session.active_tool == SketchTool::Select {
+                    toggle_sketch_pick(state, &hit);
+                } else {
+                    let output =
+                        tool_click(session.active_tool, &mut state.tool_state, hit, sketch);
+                    state
+                        .pending_changes
+                        .extend(output.changes.into_iter().map(|c| (step_id, c)));
+                }
+            }
+        }
+    } else {
+        toggle_model_pick(state, mesh, bounds);
+    }
+    state.drag_point = None;
+}
+
+/// A Select-tool click toggles the snapped element, a miss clears.
+fn toggle_sketch_pick(state: &mut ModelingViewportState, hit: &Snap) {
+    let pick = match hit {
+        Snap::Point(id, _) => Some(SketchPick::Point(*id)),
+        Snap::OnEntity(id, _) => Some(SketchPick::Entity(*id)),
+        Snap::Free(_) => None,
+    };
+    match pick {
+        Some(pick) => {
+            if let Some(index) = state.sketch_selection.iter().position(|p| *p == pick) {
+                state.sketch_selection.remove(index);
+            } else {
+                state.sketch_selection.push(pick);
+            }
+        }
+        None => state.sketch_selection.clear(),
     }
 }
 
