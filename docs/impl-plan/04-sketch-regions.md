@@ -241,7 +241,7 @@ tests `crates/modeling-module/tests/regions.rs`.
 
 **Steps:**
 
-- [ ] Add to `operation/sketch.rs` a pure helper (used by the walk and later by the
+- [x] Add to `operation/sketch.rs` a pure helper (used by the walk and later by the
   sketch-editing UI for shading):
 
 ```rust
@@ -279,19 +279,19 @@ pub fn compute_regions(sketch_id: Uuid, sketch: &Sketch)
      boundary identity from OCCT edges.
   5. Sort regions with the profile's deterministic order.
 
-- [ ] The walk's `apply_sketch` stores regions in `SketchOutput` (extend the struct
+- [x] The walk's `apply_sketch` stores regions in `SketchOutput` (extend the struct
   from task 2.3 with `regions: Vec<SketchRegion>`), still storing the per-entity edge
   attribution for extrude side-face naming. An `Err` from `compute_regions` becomes a
   `StepError` naming the sketch step. When a sketch has open curves only, `regions`
   is empty (no error: an unfinished sketch is normal).
 
-- [ ] **Tests** `tests/regions.rs`: sketch with two overlapping circles (new data model)
+- [x] **Tests** `tests/regions.rs`: sketch with two overlapping circles (new data model)
   → 3 regions, each `boundary` lists the exact profile fragment keys around that region;
   square-with-hole sketch → ring boundary lists the 4 line fragments plus the circle
   fragments, disk lists the circle fragments only.
 
 **Acceptance criteria:**
-- [ ] Region counts and boundary attributions are deterministic across repeated calls
+- [x] Region counts and boundary attributions are deterministic across repeated calls
       (assert by computing twice and comparing).
 
 **Verify:** `cargo nextest run -p modeling-module regions` then `cargo make verify`

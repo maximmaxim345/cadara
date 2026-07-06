@@ -1,11 +1,13 @@
 use crate::operation::extrude::{Extrude, ExtrudeChange, ExtrudeDirection, ExtrudeMode};
 use crate::operation::fillet::{Fillet, FilletChange, FilletTarget};
-use crate::operation::sketch::{Plane, Point2D, Sketch, SketchChange, SketchEntity};
+use crate::operation::sketch::{
+    lift, plane_normal, Plane, Point2D, Sketch, SketchChange, SketchEntity,
+};
 use crate::operation::{ModelingOperation, Operation};
 use crate::topo::name::{CapSide, CurveFragmentKey, NameTag, RegionKey, SubshapeKind, TopoName};
 use crate::topo::registry::NameRegistry;
 use module::DataSection;
-use occara::geom::{Direction, Point, Vector};
+use occara::geom::{Direction, Vector};
 use occara::shape::{Compound, Edge, Face, Shape, ShapeOperation, Wire};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -705,25 +707,9 @@ fn body_is_empty(shape: &Shape) -> bool {
     shape.faces().next().is_none()
 }
 
-fn plane_normal(plane: Plane) -> Direction {
-    match plane {
-        Plane::XY => Direction::z(),
-        Plane::YZ => Direction::x(),
-        Plane::XZ => Direction::y(),
-    }
-}
-
 fn scaled_vector(d: &Direction, s: f64) -> Vector {
     let (dx, dy, dz) = d.get_components();
     Vector::new(dx * s, dy * s, dz * s)
-}
-
-fn lift(plane: Plane, p: Point2D) -> Point {
-    match plane {
-        Plane::XY => Point::new(p.x, p.y, 0.0),
-        Plane::YZ => Point::new(0.0, p.x, p.y),
-        Plane::XZ => Point::new(p.x, 0.0, p.y),
-    }
 }
 
 /// Builds the B-Rep edge of one sketch entity from its solved coordinates.

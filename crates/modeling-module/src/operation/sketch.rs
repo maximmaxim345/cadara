@@ -1,4 +1,9 @@
+use crate::profile::{build_profile, BuildProfileError, FragmentCurve, Profile, ProfileLoop};
+use crate::topo::name::{CurveFragmentKey, RegionKey};
+use occara::geom::{Direction, Point};
+use occara::shape::{Edge, Face, Wire};
 use serde::{Deserialize, Serialize};
+use std::f64::consts::TAU;
 use std::hash::{Hash, Hasher};
 use uuid::Uuid;
 
@@ -456,4 +461,137 @@ impl crate::operation::Operation for Sketch {
             }
         }
     }
+}
+
+pub(crate) fn plane_normal(plane: Plane) -> Direction {
+    match plane {
+        Plane::XY => Direction::z(),
+        Plane::YZ => Direction::x(),
+        Plane::XZ => Direction::y(),
+    }
+}
+
+pub(crate) fn lift(plane: Plane, p: Point2D) -> Point {
+    match plane {
+        Plane::XY => Point::new(p.x, p.y, 0.0),
+        Plane::YZ => Point::new(0.0, p.x, p.y),
+        Plane::XZ => Point::new(p.x, 0.0, p.y),
+    }
+}
+
+/// One enclosed area of the sketch, in world coordinates on the sketch plane.
+#[derive(Debug, Clone)]
+pub struct SketchRegion {
+    pub key: RegionKey,
+    pub face: Face,
+    /// Curve fragments bounding this region (sorted, deduped).
+    pub boundary: Vec<CurveFragmentKey>,
+}
+
+/// Error computing the enclosed regions of a sketch.
+#[derive(Debug, thiserror::Error)]
+pub enum ComputeRegionsError {
+    #[error(transparent)]
+    Profile(#[from] BuildProfileError),
+    #[error("A region loop could not be assembled into a wire.")]
+    Wire,
+    #[error("A region's loops do not bound a planar face.")]
+    Face,
+}
+
+/// The B-Rep edge of one profile curve fragment on the sketch plane.
+/// `None` for degenerate fragments.
+pub(crate) fn fragment_edge(curve: &FragmentCurve, plane: Plane) -> Option<Edge> {
+    match curve {
+        FragmentCurve::Line { from, to } => ((from.x - to.x).hypot(from.y - to.y) > 1e-12)
+            .then(|| Edge::line(&lift(plane, *from), &lift(plane, *to))),
+        FragmentCurve::Arc {
+            center,
+            radius,
+            start,
+            end,
+        } => {
+            if *radius <= 1e-12 {
+                return None;
+            }
+            let sweep = end - start;
+            if sweep <= 1e-9 {
+                return None;
+            }
+            let at = |angle: f64| {
+                Point2D::new(
+                    radius.mul_add(angle.cos(), center.x),
+                    radius.mul_add(angle.sin(), center.y),
+                )
+            };
+            if sweep >= TAU - 1e-9 {
+                return Some(Edge::circle(
+                    &lift(plane, *center),
+                    &plane_normal(plane),
+                    *radius,
+                ));
+            }
+            let (a, m, b) = (at(*start), at(start + sweep / 2.0), at(*end));
+            if (a.x - b.x).hypot(a.y - b.y) < 1e-12 {
+                return None;
+            }
+            Some(Edge::arc_of_circle(
+                &lift(plane, a),
+                &lift(plane, m),
+                &lift(plane, b),
+            ))
+        }
+    }
+}
+
+fn loop_wire(profile: &Profile, l: &ProfileLoop, plane: Plane) -> Option<Wire> {
+    let edges: Vec<Edge> = l
+        .fragments
+        .iter()
+        .filter_map(|key| profile.fragments.iter().find(|f| f.key == *key))
+        .filter_map(|f| fragment_edge(&f.curve, plane))
+        .collect();
+    if edges.is_empty() {
+        return None;
+    }
+    let refs: Vec<&dyn occara::shape::AddableToWire> = edges
+        .iter()
+        .map(|e| e as &dyn occara::shape::AddableToWire)
+        .collect();
+    Wire::new(&refs).ok()
+}
+
+/// Computes all regions by building a [`Profile`], then converting each
+/// profile region's loops to an `OpenCASCADE` face.
+///
+/// A sketch with only open curves is `Ok(vec![])`, an unfinished sketch is
+/// normal, not an error.
+///
+/// # Errors
+/// Returns [`ComputeRegionsError`] on unsupported overlaps and on wire or
+/// face conversion failures.
+pub fn compute_regions(
+    sketch_id: Uuid,
+    sketch: &Sketch,
+) -> Result<Vec<SketchRegion>, ComputeRegionsError> {
+    let profile = build_profile(sketch_id, sketch)?;
+    let mut out = Vec::new();
+    for region in &profile.regions {
+        let outer =
+            loop_wire(&profile, &region.outer, sketch.plane).ok_or(ComputeRegionsError::Wire)?;
+        let holes: Vec<Wire> = region
+            .holes
+            .iter()
+            .map(|h| loop_wire(&profile, h, sketch.plane))
+            .collect::<Option<_>>()
+            .ok_or(ComputeRegionsError::Wire)?;
+        let hole_refs: Vec<&Wire> = holes.iter().collect();
+        let face = Face::from_wires(&outer, &hole_refs).map_err(|_| ComputeRegionsError::Face)?;
+        out.push(SketchRegion {
+            key: region.key.clone(),
+            face,
+            boundary: region.key.boundary.clone(),
+        });
+    }
+    Ok(out)
 }
