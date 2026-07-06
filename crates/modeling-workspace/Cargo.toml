@@ -22,3 +22,6 @@ iced.workspace = true
 bytemuck.workspace = true
 glam.workspace = true
 uuid.workspace = true
+
+[dev-dependencies]
+module.workspace = true

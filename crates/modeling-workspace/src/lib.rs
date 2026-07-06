@@ -4,7 +4,7 @@
 #![allow(clippy::cognitive_complexity)]
 #![allow(clippy::cast_possible_truncation)]
 
-mod viewport;
+pub mod viewport;
 
 use ::viewport::DynamicViewportPlugin;
 

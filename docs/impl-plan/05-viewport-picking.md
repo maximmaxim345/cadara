@@ -40,11 +40,11 @@ region" UIs.
 
 **Steps:**
 
-- [ ] `ModelNode` returns `modeling_module::persistent_data::BuiltModel` instead of
+- [x] `ModelNode` returns `modeling_module::persistent_data::BuiltModel` instead of
   `Shape` (still `#[node(ModelNode -> !)]`, uncached: `BuiltModel` has no `PartialEq`,
   the tracked project view already limits recomputation to actual data changes).
 
-- [ ] `MeshingNode` consumes `&BuiltModel` and produces:
+- [x] `MeshingNode` consumes `&BuiltModel` and produces:
 
 ```rust
 #[derive(Debug, Clone, PartialEq)]
@@ -82,13 +82,13 @@ pub struct PickableEdge {
   semantics (derive is fine: names and spans are cheap to compare, `MeshData` already
   compares by content/id).
 
-- [ ] `RenderNode` takes `&RichMesh` (adjust the connection in `viewport.rs`) and passes
+- [x] `RenderNode` takes `&RichMesh` (adjust the connection in `viewport.rs`) and passes
   it through to `RenderPrimitive` unchanged for now (highlighting is task 5.4). Fix
   `MeshingNode`'s output consumers accordingly; app must still render the box.
 
 **Acceptance criteria:**
-- [ ] App renders as before (`cargo run -p cadara`).
-- [ ] New integration test `crates/modeling-workspace/tests/picking.rs::rich_mesh_names_faces`:
+- [x] App renders as before (`cargo run -p cadara`).
+- [x] New integration test `crates/modeling-workspace/tests/picking.rs::rich_mesh_names_faces`:
   build the demo project state (square sketch + extrude, reuse the setup code from
   `crates/cadara/src/lib.rs::new` reduced to project + data creation), run
   `PersistentData::build()`, mesh it the way `MeshingNode` does (factor the zip logic

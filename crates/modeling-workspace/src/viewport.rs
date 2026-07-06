@@ -3,7 +3,7 @@ use viewport::{ProjectState, RenderNodePorts, SceneGraphBuilder, UpdateNodePorts
 
 mod camera;
 mod rendering;
-mod scene_nodes;
+pub mod scene_nodes;
 mod state;
 
 #[derive(Clone, Debug)]
@@ -33,7 +33,7 @@ fn run(&self, _project: &ProjectState) -> (viewport::SceneGraph, ModelingViewpor
         .unwrap();
 
     graph
-        .connect(model_node.output(), meshing_node.input_shape())
+        .connect(model_node.output(), meshing_node.input_model())
         .expect("just created the nodes");
     graph
         .connect(meshing_node.output(), render_node.input_mesh())
