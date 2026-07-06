@@ -1,4 +1,6 @@
-use modeling_module::operation::extrude::{Extrude, ExtrudeChange, ExtrudeDirection, ExtrudeMode};
+use modeling_module::operation::extrude::{
+    Extrude, ExtrudeChange, ExtrudeDirection, ExtrudeMode, RegionSelection,
+};
 use modeling_module::operation::Operation;
 use uuid::Uuid;
 
@@ -8,6 +10,7 @@ fn ex() -> Extrude {
         depth: 1.0,
         direction: ExtrudeDirection::Normal,
         mode: ExtrudeMode::Add,
+        regions: RegionSelection::All,
     }
 }
 

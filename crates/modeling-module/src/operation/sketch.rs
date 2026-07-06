@@ -486,6 +486,9 @@ pub struct SketchRegion {
     pub face: Face,
     /// Curve fragments bounding this region (sorted, deduped).
     pub boundary: Vec<CurveFragmentKey>,
+    /// Boundary edges of `face` attributed to their profile fragments, the
+    /// source of extrude side-face naming.
+    pub boundary_edges: Vec<(CurveFragmentKey, Edge)>,
 }
 
 /// Error computing the enclosed regions of a sketch.
@@ -544,19 +547,22 @@ pub(crate) fn fragment_edge(curve: &FragmentCurve, plane: Plane) -> Option<Edge>
     }
 }
 
-fn loop_wire(profile: &Profile, l: &ProfileLoop, plane: Plane) -> Option<Wire> {
-    let edges: Vec<Edge> = l
-        .fragments
+/// Fragment-attributed edges of one loop, in loop order.
+fn loop_edges(profile: &Profile, l: &ProfileLoop, plane: Plane) -> Vec<(CurveFragmentKey, Edge)> {
+    l.fragments
         .iter()
         .filter_map(|key| profile.fragments.iter().find(|f| f.key == *key))
-        .filter_map(|f| fragment_edge(&f.curve, plane))
-        .collect();
+        .filter_map(|f| fragment_edge(&f.curve, plane).map(|e| (f.key, e)))
+        .collect()
+}
+
+fn wire_from_edges(edges: &[(CurveFragmentKey, Edge)]) -> Option<Wire> {
     if edges.is_empty() {
         return None;
     }
     let refs: Vec<&dyn occara::shape::AddableToWire> = edges
         .iter()
-        .map(|e| e as &dyn occara::shape::AddableToWire)
+        .map(|(_, e)| e as &dyn occara::shape::AddableToWire)
         .collect();
     Wire::new(&refs).ok()
 }
@@ -577,20 +583,54 @@ pub fn compute_regions(
     let profile = build_profile(sketch_id, sketch)?;
     let mut out = Vec::new();
     for region in &profile.regions {
-        let outer =
-            loop_wire(&profile, &region.outer, sketch.plane).ok_or(ComputeRegionsError::Wire)?;
-        let holes: Vec<Wire> = region
+        let outer_edges = loop_edges(&profile, &region.outer, sketch.plane);
+        let outer = wire_from_edges(&outer_edges).ok_or(ComputeRegionsError::Wire)?;
+        let hole_edges: Vec<Vec<(CurveFragmentKey, Edge)>> = region
             .holes
             .iter()
-            .map(|h| loop_wire(&profile, h, sketch.plane))
+            .map(|h| loop_edges(&profile, h, sketch.plane))
+            .collect();
+        let holes: Vec<Wire> = hole_edges
+            .iter()
+            .map(|edges| wire_from_edges(edges))
             .collect::<Option<_>>()
             .ok_or(ComputeRegionsError::Wire)?;
         let hole_refs: Vec<&Wire> = holes.iter().collect();
         let face = Face::from_wires(&outer, &hole_refs).map_err(|_| ComputeRegionsError::Face)?;
+        // Attribute the built face's own edges (the subshapes extrude history
+        // will report on) to their source fragments by centroid.
+        let built: Vec<(CurveFragmentKey, Edge)> = outer_edges
+            .into_iter()
+            .chain(hole_edges.into_iter().flatten())
+            .collect();
+        let boundary_edges = face
+            .edges()
+            .enumerate()
+            .map(|(index, edge)| {
+                let c = edge.centroid();
+                let key = built
+                    .iter()
+                    .find(|(_, b)| {
+                        let bc = b.centroid();
+                        (bc.x() - c.x()).abs() < 1e-9
+                            && (bc.y() - c.y()).abs() < 1e-9
+                            && (bc.z() - c.z()).abs() < 1e-9
+                    })
+                    .map_or_else(
+                        || CurveFragmentKey {
+                            entity: Uuid::nil(),
+                            fragment: u32::try_from(index).unwrap_or(u32::MAX),
+                        },
+                        |(k, _)| *k,
+                    );
+                (key, edge)
+            })
+            .collect();
         out.push(SketchRegion {
             key: region.key.clone(),
             face,
             boundary: region.key.boundary.clone(),
+            boundary_edges,
         });
     }
     Ok(out)

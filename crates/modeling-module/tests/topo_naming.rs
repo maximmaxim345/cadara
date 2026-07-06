@@ -187,6 +187,7 @@ fn ui_pickables_are_never_diagnostic_names() {
             depth: 1.0,
             direction: ExtrudeDirection::Normal,
             mode: ExtrudeMode::Add,
+            regions: RegionSelection::All,
         }),
     );
     let s2 = Uuid::from_u128(300);
@@ -203,6 +204,7 @@ fn ui_pickables_are_never_diagnostic_names() {
             depth: 1.0,
             direction: ExtrudeDirection::Normal,
             mode: ExtrudeMode::Subtract,
+            regions: RegionSelection::All,
         }),
     );
     add(
@@ -244,7 +246,9 @@ fn ui_pickables_are_never_diagnostic_names() {
     }
 }
 
-use modeling_module::operation::extrude::{Extrude, ExtrudeDirection, ExtrudeMode};
+use modeling_module::operation::extrude::{
+    Extrude, ExtrudeDirection, ExtrudeMode, RegionSelection,
+};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPoint,
@@ -325,6 +329,7 @@ fn box_model() -> PersistentData {
             depth: 1.0,
             direction: ExtrudeDirection::Normal,
             mode: ExtrudeMode::Add,
+            regions: RegionSelection::All,
         }),
     );
     pd

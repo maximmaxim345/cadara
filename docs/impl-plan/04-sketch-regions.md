@@ -310,7 +310,7 @@ tests `crates/modeling-module/tests/regions.rs`.
 
 **Steps:**
 
-- [ ] Data model:
+- [x] Data model:
 
 ```rust
 use crate::profile::RegionRef;
@@ -329,7 +329,7 @@ pub enum RegionSelection {
   `ExtrudeChange::SetRegions(RegionSelection)` and its `undo_history_name`
   ("Set regions").
 
-- [ ] Resolution in `apply_extrude`:
+- [x] Resolution in `apply_extrude`:
 
 ```rust
 fn resolve_region<'a>(regions: &'a [SketchRegion], r: &RegionRef, plane: Plane)
@@ -352,7 +352,7 @@ fn resolve_region<'a>(regions: &'a [SketchRegion], r: &RegionRef, plane: Plane)
   `StepError { message: "An extrude region could not be found after rebuilding." }`
   for that ref and the ref is skipped; if all refs fail, the step is skipped.
 
-- [ ] Extrusion of multiple regions: extrude each resolved region face separately with
+- [x] Extrusion of multiple regions: extrude each resolved region face separately with
   `extrude_op` (naming per task 2.3, the per-entity attribution still works because
   side faces are attributed via `op.generated(edge)` per *region boundary* edge; adapt
   the attribution source: instead of `SketchOutput.edges`, attribute each region
@@ -362,7 +362,7 @@ fn resolve_region<'a>(regions: &'a [SketchRegion], r: &RegionRef, plane: Plane)
   `RegionSelection::All` follows the same path with every region selected.
   Delete the old single-face path.
 
-- [ ] **Tests** (`tests/regions.rs`):
+- [x] **Tests** (`tests/regions.rs`):
 
 ```rust
 #[test] fn extrude_lens_of_two_circles_only() {
@@ -392,7 +392,7 @@ fn resolve_region<'a>(regions: &'a [SketchRegion], r: &RegionRef, plane: Plane)
 ```
 
 **Acceptance criteria:**
-- [ ] All four tests green: multi-area selection works and survives edits.
+- [x] All four tests green: multi-area selection works and survives edits.
 
 **Verify:** `cargo nextest run -p modeling-module` then `cargo make verify`
 
@@ -402,7 +402,7 @@ fn resolve_region<'a>(regions: &'a [SketchRegion], r: &RegionRef, plane: Plane)
 
 ## Phase exit criteria
 
-- [ ] A single sketch with overlapping curves exposes every enclosed area as an
+- [x] A single sketch with overlapping curves exposes every enclosed area as an
       individually extrudable region.
-- [ ] Region references re-resolve after sketch edits and fail loudly (as `StepError`)
+- [x] Region references re-resolve after sketch edits and fail loudly (as `StepError`)
       when the area genuinely disappears.

@@ -5,7 +5,7 @@
 
 use iced::{time, Subscription};
 use modeling_module::operation::{
-    extrude::{Extrude, ExtrudeChange, ExtrudeDirection, ExtrudeMode},
+    extrude::{Extrude, ExtrudeChange, ExtrudeDirection, ExtrudeMode, RegionSelection},
     fillet::{Fillet, FilletTarget},
     sketch::{Plane, Point2D, Sketch, SketchConstraint, SketchEntity, SketchPoint},
     ModelingOperation,
@@ -138,6 +138,7 @@ impl App {
                 depth: 0.3,
                 direction: ExtrudeDirection::Normal,
                 mode: ExtrudeMode::Add,
+                regions: RegionSelection::All,
             }),
         }));
         data.apply_persistent(ModelingTransaction::Create(Create {

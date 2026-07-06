@@ -1,14 +1,17 @@
-use crate::operation::extrude::{Extrude, ExtrudeChange, ExtrudeDirection, ExtrudeMode};
+use crate::operation::extrude::{
+    Extrude, ExtrudeChange, ExtrudeDirection, ExtrudeMode, RegionSelection,
+};
 use crate::operation::fillet::{Fillet, FilletChange, FilletTarget};
 use crate::operation::sketch::{
-    lift, plane_normal, Plane, Point2D, Sketch, SketchChange, SketchEntity,
+    compute_regions, lift, plane_normal, Plane, Sketch, SketchChange, SketchEntity, SketchRegion,
 };
 use crate::operation::{ModelingOperation, Operation};
-use crate::topo::name::{CapSide, CurveFragmentKey, NameTag, RegionKey, SubshapeKind, TopoName};
+use crate::profile::{best_boundary_overlap, RegionRef};
+use crate::topo::name::{CapSide, CurveFragmentKey, NameTag, SubshapeKind, TopoName};
 use crate::topo::registry::NameRegistry;
 use module::DataSection;
 use occara::geom::{Direction, Vector};
-use occara::shape::{Compound, Edge, Face, Shape, ShapeOperation, Wire};
+use occara::shape::{Compound, Edge, Face, Shape, ShapeOperation};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use uuid::Uuid;
@@ -194,12 +197,9 @@ impl PersistentData {
 const REF_TOLERANCE: f64 = 0.1;
 
 struct SketchOutput {
-    face: Face,
     plane: Plane,
-    /// Minimal single-loop profile key used until phase 4 adds the full profile graph.
-    region: RegionKey,
-    /// One entry per boundary edge: (owning profile fragment, the edge).
-    boundary_edges: Vec<(CurveFragmentKey, Edge)>,
+    /// All enclosed regions of the sketch, deterministically ordered.
+    regions: Vec<SketchRegion>,
 }
 
 struct WalkState {
@@ -238,76 +238,19 @@ impl WalkState {
         if sketch.entities.is_empty() {
             return;
         }
-        let mut built: Vec<(CurveFragmentKey, Edge)> = Vec::new();
-        for (id, entity) in &sketch.entities {
-            let Some(edge) = entity_edge(sketch, entity, sketch.plane) else {
-                self.fail(step_id, "A sketch entity could not be built.");
-                continue;
-            };
-            built.push((
-                CurveFragmentKey {
-                    entity: *id,
-                    fragment: 0,
-                },
-                edge,
-            ));
-        }
-        if built.is_empty() {
-            return;
-        }
-        let trait_refs: Vec<&dyn occara::shape::AddableToWire> = built
-            .iter()
-            .map(|(_, e)| e as &dyn occara::shape::AddableToWire)
-            .collect();
-        let Ok(wire) = Wire::new(&trait_refs) else {
-            self.fail(
-                step_id,
-                "The sketch edges do not connect into a single wire.",
-            );
-            return;
-        };
-        let Ok(face) = wire.face() else {
-            self.fail(step_id, "The sketch does not enclose a planar face.");
-            return;
-        };
-        // Re-match face edges to their source primitives by centroid, OCCT may
-        // re-orient but does not move edges when building the face.
-        let mut boundary_edges = Vec::new();
-        for (index, edge) in face.edges().enumerate() {
-            let c = edge.centroid();
-            let key = built
-                .iter()
-                .find(|(_, b)| {
-                    let bc = b.centroid();
-                    (bc.x() - c.x()).abs() < 1e-9
-                        && (bc.y() - c.y()).abs() < 1e-9
-                        && (bc.z() - c.z()).abs() < 1e-9
-                })
-                .map_or_else(
-                    || CurveFragmentKey {
-                        entity: Uuid::nil(),
-                        fragment: u32::try_from(index).unwrap_or(u32::MAX),
+        match compute_regions(step_id, sketch) {
+            Ok(regions) => {
+                // A sketch without enclosed areas (open curves) is normal.
+                self.sketch_outputs.insert(
+                    step_id,
+                    SketchOutput {
+                        plane: sketch.plane,
+                        regions,
                     },
-                    |(k, _)| *k,
                 );
-            boundary_edges.push((key, edge));
+            }
+            Err(e) => self.fail(step_id, &e.to_string()),
         }
-        let mut boundary: Vec<CurveFragmentKey> = boundary_edges.iter().map(|(k, _)| *k).collect();
-        boundary.sort_unstable();
-        let region = RegionKey {
-            sketch: step_id,
-            boundary,
-            ordinal: 0,
-        };
-        self.sketch_outputs.insert(
-            step_id,
-            SketchOutput {
-                face,
-                plane: sketch.plane,
-                region,
-                boundary_edges,
-            },
-        );
     }
 
     fn apply_extrude(&mut self, step: Uuid, e: &Extrude) {
@@ -322,18 +265,48 @@ impl WalkState {
             self.fail(step, "Extrude depth is zero.");
             return;
         }
-        let normal = plane_normal(sketch.plane);
-        let built = match e.direction {
-            ExtrudeDirection::Normal => {
-                extrude_prism(sketch, step, &scaled_vector(&normal, e.depth))
+        let (plane, all_regions) = (sketch.plane, sketch.regions.clone());
+        let selected = self.select_regions(step, e, plane, all_regions);
+        if selected.is_empty() {
+            if matches!(e.regions, RegionSelection::All) {
+                self.fail(step, "Extrude has no sketch regions to extrude.");
             }
-            ExtrudeDirection::Reversed => {
-                extrude_prism(sketch, step, &scaled_vector(&normal, -e.depth))
-            }
-            ExtrudeDirection::Symmetric => extrude_symmetric(sketch, step, &normal, e.depth),
-        };
-        let Ok((extrusion, new_names)) = built else {
-            self.fail(step, "The extrude failed in the kernel.");
+            return;
+        }
+        let normal = plane_normal(plane);
+        // Build and name each region's prism, fusing in deterministic order.
+        let mut combined: Option<(Shape, NameRegistry)> = None;
+        for region in &selected {
+            let built = match e.direction {
+                ExtrudeDirection::Normal => {
+                    extrude_region(region, step, &scaled_vector(&normal, e.depth))
+                }
+                ExtrudeDirection::Reversed => {
+                    extrude_region(region, step, &scaled_vector(&normal, -e.depth))
+                }
+                ExtrudeDirection::Symmetric => {
+                    extrude_region_symmetric(region, step, &normal, e.depth)
+                }
+            };
+            let Ok((solid, names)) = built else {
+                self.fail(step, "The extrude failed in the kernel.");
+                return;
+            };
+            combined = Some(match combined {
+                None => (solid, names),
+                Some((acc, mut acc_names)) => {
+                    let op = acc.fuse_op(&solid);
+                    let Ok(result) = op.shape() else {
+                        self.fail(step, "The extrude boolean failed in the kernel.");
+                        return;
+                    };
+                    acc_names.merge(names);
+                    acc_names.apply_history(&op, &result);
+                    (result, acc_names)
+                }
+            });
+        }
+        let Some((extrusion, new_names)) = combined else {
             return;
         };
         self.body = match e.mode {
@@ -368,6 +341,35 @@ impl WalkState {
                 result
             }
         };
+    }
+
+    /// Resolves the extrude's region selection against the sketch's regions.
+    fn select_regions(
+        &mut self,
+        step: Uuid,
+        e: &Extrude,
+        plane: Plane,
+        all_regions: Vec<SketchRegion>,
+    ) -> Vec<SketchRegion> {
+        match &e.regions {
+            RegionSelection::All => all_regions,
+            RegionSelection::Regions(refs) => {
+                let mut chosen: Vec<SketchRegion> = Vec::new();
+                for r in refs {
+                    if let Some(hit) = resolve_region(&all_regions, r, plane) {
+                        if chosen.iter().all(|c| c.key != hit.key) {
+                            chosen.push(hit.clone());
+                        }
+                    } else {
+                        self.fail(
+                            step,
+                            "An extrude region could not be found after rebuilding.",
+                        );
+                    }
+                }
+                chosen
+            }
+        }
     }
 
     fn apply_fillet(&mut self, step: Uuid, f: &Fillet) {
@@ -519,46 +521,63 @@ impl WalkState {
     }
 }
 
-/// Extrudes one prism and names its caps, side faces, cap edges, and spine edges.
-fn extrude_prism(
-    sketch: &SketchOutput,
+/// Resolves a stored region reference: exact key, then probe containment,
+/// then unique best boundary overlap.
+fn resolve_region<'a>(
+    regions: &'a [SketchRegion],
+    r: &RegionRef,
+    plane: Plane,
+) -> Option<&'a SketchRegion> {
+    if let Some(hit) = regions.iter().find(|reg| reg.key == r.key) {
+        return Some(hit);
+    }
+    let probe = lift(plane, r.probe);
+    if let Some(hit) = regions.iter().find(|reg| reg.face.contains_point(&probe)) {
+        return Some(hit);
+    }
+    best_boundary_overlap(regions.iter().map(|reg| (&reg.boundary, reg)), &r.boundary)
+}
+
+/// Extrudes one region and names its caps, side faces, cap edges, and spine edges.
+fn extrude_region(
+    region: &SketchRegion,
     step: Uuid,
     vector: &Vector,
 ) -> Result<(Shape, NameRegistry), ()> {
-    let op = sketch.face.extrude_op(vector);
+    let op = region.face.extrude_op(vector);
     let solid = op.shape().map_err(|_| ())?;
     let mut names = NameRegistry::default();
-    name_prism_caps(&mut names, &op, step, sketch, CapSide::Start, CapSide::End);
-    name_prism_sides_and_spines(&mut names, &op, step, sketch);
+    name_prism_caps(&mut names, &op, step, region, CapSide::Start, CapSide::End);
+    name_prism_sides_and_spines(&mut names, &op, step, region);
     Ok((solid, names))
 }
 
 /// Symmetric extrude: two half prisms fused. The outer caps carry the cap
 /// names (down's far cap is `Start`, up's far cap is `End`), the coplanar
 /// inner caps are consumed by the fuse.
-fn extrude_symmetric(
-    sketch: &SketchOutput,
+fn extrude_region_symmetric(
+    region: &SketchRegion,
     step: Uuid,
     normal: &Direction,
     depth: f64,
 ) -> Result<(Shape, NameRegistry), ()> {
     let half = depth / 2.0;
-    let up_op = sketch.face.extrude_op(&scaled_vector(normal, half));
-    let down_op = sketch.face.extrude_op(&scaled_vector(normal, -half));
+    let up_op = region.face.extrude_op(&scaled_vector(normal, half));
+    let down_op = region.face.extrude_op(&scaled_vector(normal, -half));
     let up = up_op.shape().map_err(|_| ())?;
     let down = down_op.shape().map_err(|_| ())?;
 
     let mut names = NameRegistry::default();
     if let Some(cap) = down_op.last_shape() {
-        names.insert(cap_name(step, sketch, CapSide::Start), cap.clone());
-        name_cap_edges(&mut names, &down_op, step, sketch, &cap, CapSide::Start);
+        names.insert(cap_name(step, region, CapSide::Start), cap.clone());
+        name_cap_edges(&mut names, &down_op, step, region, &cap, CapSide::Start);
     }
     if let Some(cap) = up_op.last_shape() {
-        names.insert(cap_name(step, sketch, CapSide::End), cap.clone());
-        name_cap_edges(&mut names, &up_op, step, sketch, &cap, CapSide::End);
+        names.insert(cap_name(step, region, CapSide::End), cap.clone());
+        name_cap_edges(&mut names, &up_op, step, region, &cap, CapSide::End);
     }
-    name_prism_sides_and_spines(&mut names, &up_op, step, sketch);
-    name_prism_sides_and_spines(&mut names, &down_op, step, sketch);
+    name_prism_sides_and_spines(&mut names, &up_op, step, region);
+    name_prism_sides_and_spines(&mut names, &down_op, step, region);
 
     let fuse = up.fuse_op(&down);
     let solid = fuse.shape().map_err(|_| ())?;
@@ -566,12 +585,12 @@ fn extrude_symmetric(
     Ok((solid, names))
 }
 
-fn cap_name(step: Uuid, sketch: &SketchOutput, side: CapSide) -> TopoName {
+fn cap_name(step: Uuid, region: &SketchRegion, side: CapSide) -> TopoName {
     TopoName {
         step,
         kind: SubshapeKind::Face,
         tag: NameTag::ExtrudeCap {
-            region: sketch.region.clone(),
+            region: region.key.clone(),
             side,
         },
         parents: vec![],
@@ -582,17 +601,17 @@ fn name_prism_caps(
     names: &mut NameRegistry,
     op: &ShapeOperation,
     step: Uuid,
-    sketch: &SketchOutput,
+    region: &SketchRegion,
     first: CapSide,
     last: CapSide,
 ) {
     if let Some(cap) = op.first_shape() {
-        names.insert(cap_name(step, sketch, first), cap.clone());
-        name_cap_edges(names, op, step, sketch, &cap, first);
+        names.insert(cap_name(step, region, first), cap.clone());
+        name_cap_edges(names, op, step, region, &cap, first);
     }
     if let Some(cap) = op.last_shape() {
-        names.insert(cap_name(step, sketch, last), cap.clone());
-        name_cap_edges(names, op, step, sketch, &cap, last);
+        names.insert(cap_name(step, region, last), cap.clone());
+        name_cap_edges(names, op, step, region, &cap, last);
     }
 }
 
@@ -601,9 +620,9 @@ fn name_prism_sides_and_spines(
     names: &mut NameRegistry,
     op: &ShapeOperation,
     step: Uuid,
-    sketch: &SketchOutput,
+    region: &SketchRegion,
 ) {
-    for (boundary, edge) in &sketch.boundary_edges {
+    for (boundary, edge) in &region.boundary_edges {
         for face in op.generated(&Shape::from_edge(edge)) {
             if face.as_face().is_none() {
                 continue;
@@ -621,9 +640,9 @@ fn name_prism_sides_and_spines(
             );
         }
     }
-    for vertex in Shape::from_face(&sketch.face).vertices() {
+    for vertex in Shape::from_face(&region.face).vertices() {
         let vertex = Shape::from_vertex(&vertex);
-        let mut incident: Vec<CurveFragmentKey> = sketch
+        let mut incident: Vec<CurveFragmentKey> = region
             .boundary_edges
             .iter()
             .filter(|(_, e)| edge_touches_vertex(e, &vertex))
@@ -662,14 +681,14 @@ fn name_cap_edges(
     names: &mut NameRegistry,
     op: &ShapeOperation,
     step: Uuid,
-    sketch: &SketchOutput,
+    region: &SketchRegion,
     cap: &Shape,
     side: CapSide,
 ) {
     let Some(cap_face) = cap.as_face() else {
         return;
     };
-    for (boundary, edge) in &sketch.boundary_edges {
+    for (boundary, edge) in &region.boundary_edges {
         for side_face in op.generated(&Shape::from_edge(edge)) {
             let Some(side_face) = side_face.as_face() else {
                 continue;
@@ -712,50 +731,6 @@ fn scaled_vector(d: &Direction, s: f64) -> Vector {
     Vector::new(dx * s, dy * s, dz * s)
 }
 
-/// Builds the B-Rep edge of one sketch entity from its solved coordinates.
-/// `None` for degenerate or dangling entities, GC edge makers throw on
-/// coincident or collinear inputs and that throw aborts the process.
-fn entity_edge(sketch: &Sketch, entity: &SketchEntity, plane: Plane) -> Option<Edge> {
-    let pos = |id: &Uuid| {
-        sketch
-            .points
-            .iter()
-            .find(|(i, _)| i == id)
-            .map(|(_, p)| p.pos)
-    };
-    match entity {
-        SketchEntity::Line { start, end } => {
-            let (a, b) = (pos(start)?, pos(end)?);
-            ((a.x - b.x).hypot(a.y - b.y) > 1e-12)
-                .then(|| Edge::line(&lift(plane, a), &lift(plane, b)))
-        }
-        SketchEntity::Circle { center, radius } => {
-            let c = pos(center)?;
-            (*radius > 1e-12).then(|| Edge::circle(&lift(plane, c), &plane_normal(plane), *radius))
-        }
-        SketchEntity::Arc { center, start, end } => {
-            let (c, s, e) = (pos(center)?, pos(start)?, pos(end)?);
-            let radius = (s.x - c.x).hypot(s.y - c.y);
-            if radius <= 1e-12 || (s.x - e.x).hypot(s.y - e.y) < 1e-12 {
-                return None;
-            }
-            let start_angle = (s.y - c.y).atan2(s.x - c.x);
-            let end_angle = (e.y - c.y).atan2(e.x - c.x);
-            let sweep = (end_angle - start_angle).rem_euclid(std::f64::consts::TAU);
-            let mid_angle = start_angle + sweep / 2.0;
-            let mid = Point2D::new(
-                radius.mul_add(mid_angle.cos(), c.x),
-                radius.mul_add(mid_angle.sin(), c.y),
-            );
-            Some(Edge::arc_of_circle(
-                &lift(plane, s),
-                &lift(plane, mid),
-                &lift(plane, e),
-            ))
-        }
-    }
-}
-
 fn sketch_undo_name(c: &SketchChange) -> String {
     match c {
         SketchChange::SetPlane(_) => "Set plane",
@@ -783,6 +758,7 @@ fn extrude_undo_name(c: &ExtrudeChange) -> String {
         ExtrudeChange::SetDepth(_) => "Set depth",
         ExtrudeChange::SetDirection(_) => "Set direction",
         ExtrudeChange::SetMode(_) => "Set mode",
+        ExtrudeChange::SetRegions(_) => "Set regions",
     }
     .into()
 }

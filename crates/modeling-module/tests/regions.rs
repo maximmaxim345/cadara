@@ -133,3 +133,171 @@ fn region_computation_is_deterministic() {
         .collect();
     assert_eq!(keys, keys_again);
 }
+
+use modeling_module::operation::extrude::{
+    Extrude, ExtrudeDirection, ExtrudeMode, RegionSelection,
+};
+use modeling_module::operation::sketch::SketchChange;
+use modeling_module::operation::ModelingOperation;
+use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
+use modeling_module::profile::RegionRef;
+use module::DataSection;
+use std::f64::consts::PI;
+
+const SKETCH_STEP: u128 = 100;
+const EXTRUDE_STEP: u128 = 200;
+const DEPTH: f64 = 0.5;
+
+fn add_step(pd: &mut PersistentData, id: u128, operation: ModelingOperation) {
+    pd.apply(ModelingTransaction::Create(Create {
+        id: Uuid::from_u128(id),
+        before: None,
+        name: "x".into(),
+        operation,
+    }));
+}
+
+/// Region reference for the region of `sketch` containing `probe`.
+fn region_ref_at(sketch: &Sketch, probe: Point2D) -> RegionRef {
+    let regions = compute_regions(Uuid::from_u128(SKETCH_STEP), sketch).unwrap();
+    let profile =
+        modeling_module::profile::build_profile(Uuid::from_u128(SKETCH_STEP), sketch).unwrap();
+    let region = profile
+        .region_containing(probe)
+        .expect("a region contains the probe");
+    let hit = regions
+        .iter()
+        .find(|r| r.key == region.key)
+        .expect("computed regions cover the profile");
+    RegionRef {
+        key: hit.key.clone(),
+        probe,
+        boundary: hit.boundary.clone(),
+    }
+}
+
+fn model_with_selected_region(sketch: Sketch, probe: Point2D) -> PersistentData {
+    let reference = region_ref_at(&sketch, probe);
+    let mut pd = PersistentData::default();
+    add_step(&mut pd, SKETCH_STEP, ModelingOperation::Sketch(sketch));
+    add_step(
+        &mut pd,
+        EXTRUDE_STEP,
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: Uuid::from_u128(SKETCH_STEP),
+            depth: DEPTH,
+            direction: ExtrudeDirection::Normal,
+            mode: ExtrudeMode::Add,
+            regions: RegionSelection::Regions(vec![reference]),
+        }),
+    );
+    pd
+}
+
+#[test]
+fn extrude_lens_of_two_circles_only() {
+    let pd = model_with_selected_region(overlapping_circles(), Point2D::new(0.3, 0.0));
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+
+    let lens_area = 2.0f64.mul_add(0.3f64.acos(), -(0.3 * (4.0f64 - 0.36).sqrt()));
+    let mass = built.shape.mass();
+    assert!(
+        (mass - lens_area * DEPTH).abs() < 0.02 * lens_area * DEPTH,
+        "lens solid mass: {mass}"
+    );
+    assert!(mass < PI * DEPTH, "smaller than either full cylinder");
+}
+
+#[test]
+fn extrude_ring_cuts_hole() {
+    let pd = model_with_selected_region(square_with_hole(), Point2D::new(0.1, 0.1));
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+
+    let ring_area = PI.mul_add(-(0.25 * 0.25), 1.0);
+    let mass = built.shape.mass();
+    assert!(
+        (mass - ring_area * DEPTH).abs() < 0.02 * ring_area * DEPTH,
+        "ring solid mass: {mass}"
+    );
+}
+
+#[test]
+fn region_reference_survives_resize() {
+    let mut pd = model_with_selected_region(overlapping_circles(), Point2D::new(0.3, 0.0));
+    pd.apply(ModelingTransaction::EditSketch {
+        step_id: Uuid::from_u128(SKETCH_STEP),
+        change: SketchChange::SetCircleRadius {
+            id: Uuid::from_u128(11),
+            radius: 1.2,
+        },
+    });
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let mass = built.shape.mass();
+    assert!(mass > 0.0);
+    // Still roughly a lens, far below the smaller cylinder's volume.
+    assert!(mass < PI * DEPTH, "mass after resize: {mass}");
+}
+
+#[test]
+fn dead_region_reports_error() {
+    let mut pd = model_with_selected_region(overlapping_circles(), Point2D::new(0.3, 0.0));
+    // Move the circles far apart (and away from the probe): no overlap left.
+    pd.apply(ModelingTransaction::EditSketch {
+        step_id: Uuid::from_u128(SKETCH_STEP),
+        change: SketchChange::MovePoint {
+            id: Uuid::from_u128(1),
+            pos: Point2D::new(-5.0, 0.0),
+        },
+    });
+    pd.apply(ModelingTransaction::EditSketch {
+        step_id: Uuid::from_u128(SKETCH_STEP),
+        change: SketchChange::MovePoint {
+            id: Uuid::from_u128(2),
+            pos: Point2D::new(5.0, 0.0),
+        },
+    });
+    let built = pd.build();
+    assert_eq!(built.errors.len(), 1, "{:?}", built.errors);
+    assert_eq!(built.errors[0].step, Uuid::from_u128(EXTRUDE_STEP));
+    assert!(built.errors[0].message.contains("region"));
+}
+
+#[test]
+fn region_reference_survives_added_intersection() {
+    let mut pd = model_with_selected_region(square_with_hole(), Point2D::new(0.5, 0.05));
+    // A line crossing the square splits its boundary fragments, shifting
+    // fragment ordinals on the affected entities.
+    pd.apply(ModelingTransaction::EditSketch {
+        step_id: Uuid::from_u128(SKETCH_STEP),
+        change: SketchChange::AddPoint {
+            id: Uuid::from_u128(6),
+            point: pt(-0.5, 0.1),
+        },
+    });
+    pd.apply(ModelingTransaction::EditSketch {
+        step_id: Uuid::from_u128(SKETCH_STEP),
+        change: SketchChange::AddPoint {
+            id: Uuid::from_u128(7),
+            point: pt(1.5, 0.1),
+        },
+    });
+    pd.apply(ModelingTransaction::EditSketch {
+        step_id: Uuid::from_u128(SKETCH_STEP),
+        change: SketchChange::AddEntity {
+            id: Uuid::from_u128(16),
+            entity: SketchEntity::Line {
+                start: Uuid::from_u128(6),
+                end: Uuid::from_u128(7),
+            },
+        },
+    });
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    // The probe fallback picks the strip below the new line.
+    let mass = built.shape.mass();
+    assert!(mass > 0.0);
+    assert!(mass < 0.1 * DEPTH * 1.5, "strip mass: {mass}");
+}

@@ -1,4 +1,6 @@
-use modeling_module::operation::extrude::{Extrude, ExtrudeDirection, ExtrudeMode};
+use modeling_module::operation::extrude::{
+    Extrude, ExtrudeDirection, ExtrudeMode, RegionSelection,
+};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::sketch::{Plane, Point2D, Sketch, SketchEntity, SketchPoint};
 use modeling_module::operation::ModelingOperation;
@@ -116,6 +118,7 @@ fn add_extrude_on_empty_seeds_body() {
             depth: 2.0,
             direction: ExtrudeDirection::Normal,
             mode: ExtrudeMode::Add,
+            regions: RegionSelection::All,
         }),
     );
     let (minx, maxx, miny, maxy, minz, maxz) = bbox(&pd);
@@ -153,6 +156,7 @@ fn subtract_on_empty_is_noop() {
             depth: 2.0,
             direction: ExtrudeDirection::Normal,
             mode: ExtrudeMode::Subtract,
+            regions: RegionSelection::All,
         }),
     );
     assert!(pd.shape().mesh().vertices().is_empty());
@@ -169,6 +173,7 @@ fn extrude_with_unknown_sketch_id_is_skipped() {
             depth: 1.0,
             direction: ExtrudeDirection::Normal,
             mode: ExtrudeMode::Add,
+            regions: RegionSelection::All,
         }),
     );
     assert!(pd.shape().mesh().vertices().is_empty());
@@ -191,6 +196,7 @@ fn extrude_referencing_non_sketch_step_is_skipped() {
             depth: 1.0,
             direction: ExtrudeDirection::Normal,
             mode: ExtrudeMode::Add,
+            regions: RegionSelection::All,
         }),
     );
     assert!(pd.shape().mesh().vertices().is_empty());
@@ -213,6 +219,7 @@ fn fillet_whole_body_shrinks_bounding_box_or_equal() {
             depth: 1.0,
             direction: ExtrudeDirection::Normal,
             mode: ExtrudeMode::Add,
+            regions: RegionSelection::All,
         }),
     );
     let (minx0, maxx0, _, _, _, _) = bbox(&pd);
@@ -248,6 +255,7 @@ fn fillet_with_dead_reference_is_noop() {
             depth: 1.0,
             direction: ExtrudeDirection::Normal,
             mode: ExtrudeMode::Add,
+            regions: RegionSelection::All,
         }),
     );
     let before = bbox(&pd);
@@ -291,6 +299,7 @@ fn yz_sketch_extrudes_along_x() {
             depth: 2.0,
             direction: ExtrudeDirection::Normal,
             mode: ExtrudeMode::Add,
+            regions: RegionSelection::All,
         }),
     );
     let (minx, maxx, miny, maxy, minz, maxz) = bbox(&pd);
@@ -364,6 +373,7 @@ fn disconnected_sketch_walks_without_aborting() {
             depth: 1.0,
             direction: ExtrudeDirection::Normal,
             mode: ExtrudeMode::Add,
+            regions: RegionSelection::All,
         }),
     );
     // The unbuildable sketch is skipped, so the walk yields an empty shape.
@@ -413,6 +423,7 @@ fn extrude_names_caps_and_sides() {
             depth: 1.0,
             direction: ExtrudeDirection::Normal,
             mode: ExtrudeMode::Add,
+            regions: RegionSelection::All,
         }),
     );
     let built = pd.build();
@@ -461,6 +472,7 @@ fn subtract_keeps_first_end_cap_resolvable() {
             depth: 1.0,
             direction: ExtrudeDirection::Normal,
             mode: ExtrudeMode::Add,
+            regions: RegionSelection::All,
         }),
     );
     // A small square hole cut through the middle.
@@ -478,6 +490,7 @@ fn subtract_keeps_first_end_cap_resolvable() {
             depth: 1.0,
             direction: ExtrudeDirection::Normal,
             mode: ExtrudeMode::Subtract,
+            regions: RegionSelection::All,
         }),
     );
     let built = pd.build();
@@ -506,6 +519,7 @@ fn extrude_with_missing_sketch_reports_error() {
             depth: 1.0,
             direction: ExtrudeDirection::Normal,
             mode: ExtrudeMode::Add,
+            regions: RegionSelection::All,
         }),
     );
     let built = pd.build();

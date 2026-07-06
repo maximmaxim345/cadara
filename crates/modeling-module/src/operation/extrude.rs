@@ -1,6 +1,16 @@
+use crate::profile::RegionRef;
 use serde::{Deserialize, Serialize};
 use std::hash::{Hash, Hasher};
 use uuid::Uuid;
+
+/// Which enclosed sketch areas an extrude targets.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum RegionSelection {
+    /// Every region of the sketch.
+    #[default]
+    All,
+    Regions(Vec<RegionRef>),
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Extrude {
@@ -8,6 +18,7 @@ pub struct Extrude {
     pub depth: f64,
     pub direction: ExtrudeDirection,
     pub mode: ExtrudeMode,
+    pub regions: RegionSelection,
 }
 
 impl Eq for Extrude {}
@@ -18,6 +29,7 @@ impl Hash for Extrude {
         self.depth.to_bits().hash(state);
         self.direction.hash(state);
         self.mode.hash(state);
+        self.regions.hash(state);
     }
 }
 
@@ -28,6 +40,7 @@ impl Default for Extrude {
             depth: 1.0,
             direction: ExtrudeDirection::Normal,
             mode: ExtrudeMode::Add,
+            regions: RegionSelection::All,
         }
     }
 }
@@ -53,6 +66,7 @@ pub enum ExtrudeChange {
     SetDepth(f64),
     SetDirection(ExtrudeDirection),
     SetMode(ExtrudeMode),
+    SetRegions(RegionSelection),
 }
 
 impl Eq for ExtrudeChange {}
@@ -76,6 +90,10 @@ impl Hash for ExtrudeChange {
                 3u8.hash(state);
                 m.hash(state);
             }
+            Self::SetRegions(r) => {
+                4u8.hash(state);
+                r.hash(state);
+            }
         }
     }
 }
@@ -89,6 +107,7 @@ impl crate::operation::Operation for Extrude {
             ExtrudeChange::SetDepth(d) => self.depth = d,
             ExtrudeChange::SetDirection(d) => self.direction = d,
             ExtrudeChange::SetMode(m) => self.mode = m,
+            ExtrudeChange::SetRegions(r) => self.regions = r,
         }
     }
 }
