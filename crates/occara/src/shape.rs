@@ -145,6 +145,13 @@ impl Shape {
         Mesh(ffi::Shape_mesh(&self.0))
     }
 
+    /// Mesh with per-face and per-edge mapping. Spans are index-aligned with
+    /// [`Shape::faces`] and [`Shape::edges`].
+    #[must_use]
+    pub fn mesh_mapped(&self, deflection: f64) -> MappedMesh {
+        MappedMesh(ffi::Shape_mesh_mapped(&self.0, deflection))
+    }
+
     #[must_use]
     pub fn shape_type(&self) -> ShapeType {
         ffi::Shape_shape_type(&self.0).into()
@@ -418,6 +425,74 @@ unsafe impl Send for FaceIterator {}
 // SAFETY: Safe because this type provides no shared mutable access, and the underlying
 // C++ type is designed for thread-safe read operations.
 unsafe impl Sync for FaceIterator {}
+
+pub struct MappedMesh(pub(crate) cxx::UniquePtr<ffi::MappedMesh>);
+
+/// Triangle span of one face inside a [`MappedMesh`], in [`Shape::faces`] iterator order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FaceSpan {
+    pub start: usize,
+    pub count: usize,
+}
+
+impl MappedMesh {
+    #[must_use]
+    pub fn vertices(&self) -> Vec<geom::Point> {
+        (0..ffi::MappedMesh_vertices_size(&self.0))
+            .map(|i| geom::Point(ffi::MappedMesh_vertices_at(&self.0, i)))
+            .collect()
+    }
+
+    #[must_use]
+    pub fn indices(&self) -> Vec<usize> {
+        (0..ffi::MappedMesh_indices_size(&self.0))
+            .map(|i| ffi::MappedMesh_indices_at(&self.0, i))
+            .collect()
+    }
+
+    #[must_use]
+    pub fn face_spans(&self) -> Vec<FaceSpan> {
+        (0..ffi::MappedMesh_face_count(&self.0))
+            .map(|i| FaceSpan {
+                start: ffi::MappedMesh_face_start_at(&self.0, i),
+                count: ffi::MappedMesh_face_count_at(&self.0, i),
+            })
+            .collect()
+    }
+
+    /// Polylines in [`Shape::edges`] iterator order.
+    #[must_use]
+    pub fn edge_polylines(&self) -> Vec<Vec<geom::Point>> {
+        (0..ffi::MappedMesh_edge_count(&self.0))
+            .map(|i| {
+                let start = ffi::MappedMesh_edge_start_at(&self.0, i);
+                let count = ffi::MappedMesh_edge_count_at(&self.0, i);
+                (start..start + count)
+                    .map(|j| geom::Point(ffi::MappedMesh_edge_point_at(&self.0, j)))
+                    .collect()
+            })
+            .collect()
+    }
+}
+
+impl fmt::Debug for MappedMesh {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MappedMesh")
+            .field("vertices", &ffi::MappedMesh_vertices_size(&self.0))
+            .field("indices", &ffi::MappedMesh_indices_size(&self.0))
+            .field("faces", &ffi::MappedMesh_face_count(&self.0))
+            .field("edges", &ffi::MappedMesh_edge_count(&self.0))
+            .finish()
+    }
+}
+
+// SAFETY: Safe because the underlying C++ type contains no thread-local state
+// and all internal data is properly encapsulated.
+unsafe impl Send for MappedMesh {}
+
+// SAFETY: Safe because this type provides no shared mutable access, and the underlying
+// C++ type is designed for thread-safe read operations.
+unsafe impl Sync for MappedMesh {}
 
 pub struct ShapeList(pub(crate) cxx::UniquePtr<ffi::ShapeList>);
 

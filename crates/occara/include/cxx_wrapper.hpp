@@ -687,6 +687,59 @@ inline std::unique_ptr<geom::Point> Mesh_vertices_at(const Mesh& m, size_t index
     return std::make_unique<geom::Point>(m.vertices_at(index));
 }
 
+// MappedMesh wrappers
+inline std::unique_ptr<MappedMesh> Shape_mesh_mapped(const Shape& s, double deflection) {
+    return std::make_unique<MappedMesh>(s.mesh_mapped(deflection));
+}
+
+inline size_t MappedMesh_vertices_size(const MappedMesh& m) {
+    return m.vertices_size();
+}
+
+inline std::unique_ptr<geom::Point> MappedMesh_vertices_at(const MappedMesh& m, size_t index) {
+    return std::make_unique<geom::Point>(m.vertices_at(index));
+}
+
+inline size_t MappedMesh_indices_size(const MappedMesh& m) {
+    return m.indices_size();
+}
+
+inline size_t MappedMesh_indices_at(const MappedMesh& m, size_t index) {
+    return m.indices_at(index);
+}
+
+inline size_t MappedMesh_face_count(const MappedMesh& m) {
+    return m.face_count();
+}
+
+inline size_t MappedMesh_face_start_at(const MappedMesh& m, size_t index) {
+    return m.face_start_at(index);
+}
+
+inline size_t MappedMesh_face_count_at(const MappedMesh& m, size_t index) {
+    return m.face_count_at(index);
+}
+
+inline size_t MappedMesh_edge_points_size(const MappedMesh& m) {
+    return m.edge_points_size();
+}
+
+inline std::unique_ptr<geom::Point> MappedMesh_edge_point_at(const MappedMesh& m, size_t index) {
+    return std::make_unique<geom::Point>(m.edge_point_at(index));
+}
+
+inline size_t MappedMesh_edge_count(const MappedMesh& m) {
+    return m.edge_count();
+}
+
+inline size_t MappedMesh_edge_start_at(const MappedMesh& m, size_t index) {
+    return m.edge_start_at(index);
+}
+
+inline size_t MappedMesh_edge_count_at(const MappedMesh& m, size_t index) {
+    return m.edge_count_at(index);
+}
+
 } // namespace shape
 } // namespace occara
 

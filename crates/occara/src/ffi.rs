@@ -247,6 +247,8 @@ pub mod ffi {
         type ShapeList;
         #[namespace = "occara::shape"]
         type ShapeOperation;
+        #[namespace = "occara::shape"]
+        type MappedMesh;
 
         // Vertex functions
         #[namespace = "occara::shape"]
@@ -486,6 +488,34 @@ pub mod ffi {
         fn Mesh_indices_at(mesh: &Mesh, index: usize) -> usize;
         #[namespace = "occara::shape"]
         fn Mesh_vertices_at(mesh: &Mesh, index: usize) -> UniquePtr<Point>;
+
+        // MappedMesh functions
+        #[namespace = "occara::shape"]
+        fn Shape_mesh_mapped(shape: &Shape, deflection: f64) -> UniquePtr<MappedMesh>;
+        #[namespace = "occara::shape"]
+        fn MappedMesh_vertices_size(mesh: &MappedMesh) -> usize;
+        #[namespace = "occara::shape"]
+        fn MappedMesh_vertices_at(mesh: &MappedMesh, index: usize) -> UniquePtr<Point>;
+        #[namespace = "occara::shape"]
+        fn MappedMesh_indices_size(mesh: &MappedMesh) -> usize;
+        #[namespace = "occara::shape"]
+        fn MappedMesh_indices_at(mesh: &MappedMesh, index: usize) -> usize;
+        #[namespace = "occara::shape"]
+        fn MappedMesh_face_count(mesh: &MappedMesh) -> usize;
+        #[namespace = "occara::shape"]
+        fn MappedMesh_face_start_at(mesh: &MappedMesh, index: usize) -> usize;
+        #[namespace = "occara::shape"]
+        fn MappedMesh_face_count_at(mesh: &MappedMesh, index: usize) -> usize;
+        #[namespace = "occara::shape"]
+        fn MappedMesh_edge_points_size(mesh: &MappedMesh) -> usize;
+        #[namespace = "occara::shape"]
+        fn MappedMesh_edge_point_at(mesh: &MappedMesh, index: usize) -> UniquePtr<Point>;
+        #[namespace = "occara::shape"]
+        fn MappedMesh_edge_count(mesh: &MappedMesh) -> usize;
+        #[namespace = "occara::shape"]
+        fn MappedMesh_edge_start_at(mesh: &MappedMesh, index: usize) -> usize;
+        #[namespace = "occara::shape"]
+        fn MappedMesh_edge_count_at(mesh: &MappedMesh, index: usize) -> usize;
 
         // MakeBottle function (in global namespace, returns occara::shape::Shape)
         fn MakeBottle_wrapper(theWidth: f64, theHeight: f64, theThickness: f64)

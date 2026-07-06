@@ -72,6 +72,79 @@ fn edge_length_and_endpoints_match_unit_box() {
 }
 
 #[wasm_bindgen_test(unsupported = test)]
+fn mapped_mesh_spans_align_with_iterators() {
+    wasm_libc::init();
+    let b = unit_box();
+    let mesh = b.mesh_mapped(0.01);
+
+    let spans = mesh.face_spans();
+    let polylines = mesh.edge_polylines();
+    assert_eq!(spans.len(), b.faces().count());
+    assert_eq!(polylines.len(), b.edges().count());
+
+    // Spans tile `indices` exactly: cumulative starts, counts sum to the total.
+    let indices = mesh.indices();
+    let mut expected_start = 0;
+    for span in &spans {
+        assert_eq!(span.start, expected_start);
+        assert!(span.count > 0);
+        assert_eq!(span.count % 3, 0);
+        expected_start += span.count;
+    }
+    assert_eq!(expected_start, indices.len());
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn mapped_mesh_triangles_lie_on_their_faces() {
+    wasm_libc::init();
+    let b = unit_box();
+    let mesh = b.mesh_mapped(0.01);
+    let vertices = mesh.vertices();
+    let indices = mesh.indices();
+
+    for (span, face) in mesh.face_spans().iter().zip(b.faces()) {
+        // A box face is planar with one constant coordinate, read off its centroid.
+        let c = face.centroid();
+        let centroid = [c.x(), c.y(), c.z()];
+        let axis = centroid
+            .iter()
+            .position(|v| v.abs() < 1e-9 || (v - 1.0).abs() < 1e-9)
+            .expect("box face centroid has a coordinate on the surface");
+        for &vertex_index in &indices[span.start..span.start + span.count] {
+            let v = &vertices[vertex_index];
+            let coords = [v.x(), v.y(), v.z()];
+            assert!(
+                (coords[axis] - centroid[axis]).abs() < 1e-6,
+                "triangle vertex off its face plane: {coords:?}"
+            );
+        }
+    }
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn mapped_mesh_edge_polylines_match_edge_endpoints() {
+    wasm_libc::init();
+    let b = unit_box();
+    let mesh = b.mesh_mapped(0.01);
+
+    for (polyline, edge) in mesh.edge_polylines().iter().zip(b.edges()) {
+        assert!(polyline.len() >= 2);
+        let (first, last) = edge.endpoints();
+        let ends = [
+            [first.x(), first.y(), first.z()],
+            [last.x(), last.y(), last.z()],
+        ];
+        let poly_ends = [polyline.first().unwrap(), polyline.last().unwrap()];
+        let dist = |a: &[f64; 3], b: &occara::geom::Point| {
+            ((a[0] - b.x()).powi(2) + (a[1] - b.y()).powi(2) + (a[2] - b.z()).powi(2)).sqrt()
+        };
+        let straight = dist(&ends[0], poly_ends[0]) < 1e-6 && dist(&ends[1], poly_ends[1]) < 1e-6;
+        let flipped = dist(&ends[0], poly_ends[1]) < 1e-6 && dist(&ends[1], poly_ends[0]) < 1e-6;
+        assert!(straight || flipped, "polyline endpoints do not match edge");
+    }
+}
+
+#[wasm_bindgen_test(unsupported = test)]
 fn is_same_distinguishes_subshapes() {
     wasm_libc::init();
     let b = unit_box();

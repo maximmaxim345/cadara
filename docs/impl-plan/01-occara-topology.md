@@ -329,7 +329,7 @@ order** of `faces()`/`edges()` so callers can zip them.
 
 **Steps:**
 
-- [ ] **C++**: new struct returned by value behind `unique_ptr`:
+- [x] **C++**: new struct returned by value behind `unique_ptr`:
 
 ```cpp
 struct MappedMesh {
@@ -362,7 +362,7 @@ MappedMesh Shape_mesh_mapped(const Shape &s, double deflection);
      points and spans. An edge with no curve (degenerate) gets an empty span.
   4. Never throw. A face with a null triangulation contributes an empty span.
 
-- [ ] **Rust** in `shape.rs`:
+- [x] **Rust** in `shape.rs`:
 
 ```rust
 pub struct MappedMesh(pub(crate) cxx::UniquePtr<ffi::MappedMesh>);
@@ -386,7 +386,7 @@ impl Shape {
 }
 ```
 
-- [ ] **Tests** (in `topology.rs`):
+- [x] **Tests** (in `topology.rs`):
   - `mesh_mapped(0.01)` on `unit_box()`: `face_spans().len() == b.faces().count()`,
     `edge_polylines().len() == b.edges().count()` (the ordering invariant).
   - Every face span is non-empty and `count % 3 == 0`; the union of spans covers
@@ -398,8 +398,8 @@ impl Shape {
     `endpoints()` within `1e-6` (in either order).
 
 **Acceptance criteria:**
-- [ ] Ordering invariant test passes.
-- [ ] Box triangles verifiably lie on their mapped faces.
+- [x] Ordering invariant test passes.
+- [x] Box triangles verifiably lie on their mapped faces.
 
 **Verify:** `cargo nextest run -p occara topology` then `cargo make verify`
 

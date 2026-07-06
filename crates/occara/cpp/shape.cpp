@@ -5,8 +5,13 @@
 #include "BRepPrimAPI_MakeCylinder.hxx"
 #include <BRepGProp.hxx>
 #include <BRepLib.hxx>
+#include <BRepAdaptor_Curve.hxx>
+#include <GCPnts_TangentialDeflection.hxx>
 #include <GProp_GProps.hxx>
+#include <Geom_Curve.hxx>
+#include <Poly_PolygonOnTriangulation.hxx>
 #include <TopExp.hxx>
+#include <TopTools_IndexedDataMapOfShapeListOfShape.hxx>
 #include <iterator>
 #include <memory>
 
@@ -175,6 +180,100 @@ Mesh Shape::mesh() const {
       indices,
       vertices,
   };
+}
+
+MappedMesh Shape::mesh_mapped(Standard_Real deflection) const {
+  IMeshTools_Parameters meshParams;
+  meshParams.Deflection = deflection;
+  meshParams.Angle = 0.5;
+  meshParams.Relative = Standard_False;
+  meshParams.InParallel = Standard_True;
+  meshParams.MinSize = Precision::Confusion();
+  meshParams.InternalVerticesMode = Standard_True;
+  meshParams.ControlSurfaceDeflection = Standard_True;
+
+  BRepMesh_IncrementalMesh mesher(shape, meshParams);
+
+  MappedMesh result;
+
+  // Reuse the iterator structs so span order matches faces()/edges() exactly.
+  for (FaceIterator it = FaceIterator::create(*this); it.more();) {
+    const Face face = it.next();
+    const size_t start = result.indices.size();
+    TopLoc_Location loc;
+    Handle(Poly_Triangulation) triangulation =
+        BRep_Tool::Triangulation(face.face, loc);
+    if (!triangulation.IsNull()) {
+      const size_t base = result.vertices.size();
+      const gp_Trsf &transform = loc.Transformation();
+      for (Standard_Integer i = 1; i <= triangulation->NbNodes(); ++i) {
+        const gp_Pnt p = triangulation->Node(i).Transformed(transform);
+        result.vertices.push_back(geom::Point{p});
+      }
+      const bool reversed = face.face.Orientation() == TopAbs_REVERSED;
+      for (Standard_Integer i = 1; i <= triangulation->NbTriangles(); ++i) {
+        Standard_Integer n1, n2, n3;
+        triangulation->Triangle(i).Get(n1, n2, n3);
+        if (reversed) {
+          std::swap(n2, n3);
+        }
+        result.indices.push_back(base + static_cast<size_t>(n1) - 1);
+        result.indices.push_back(base + static_cast<size_t>(n2) - 1);
+        result.indices.push_back(base + static_cast<size_t>(n3) - 1);
+      }
+    }
+    result.face_starts.push_back(start);
+    result.face_counts.push_back(result.indices.size() - start);
+  }
+
+  TopTools_IndexedDataMapOfShapeListOfShape edge_face_map;
+  TopExp::MapShapesAndAncestors(shape, TopAbs_EDGE, TopAbs_FACE, edge_face_map);
+
+  for (EdgeIterator it = EdgeIterator::create(*this); it.more();) {
+    const Edge edge = it.next();
+    const size_t start = result.edge_points.size();
+    bool done = false;
+    if (edge_face_map.Contains(edge.edge)) {
+      const TopTools_ListOfShape &adjacent =
+          edge_face_map.FindFromKey(edge.edge);
+      if (!adjacent.IsEmpty()) {
+        const TopoDS_Face &face = TopoDS::Face(adjacent.First());
+        TopLoc_Location loc;
+        Handle(Poly_Triangulation) triangulation =
+            BRep_Tool::Triangulation(face, loc);
+        Handle(Poly_PolygonOnTriangulation) polygon =
+            BRep_Tool::PolygonOnTriangulation(edge.edge, triangulation, loc);
+        if (!triangulation.IsNull() && !polygon.IsNull()) {
+          const gp_Trsf &transform = loc.Transformation();
+          const TColStd_Array1OfInteger &nodes = polygon->Nodes();
+          for (Standard_Integer i = nodes.Lower(); i <= nodes.Upper(); ++i) {
+            const gp_Pnt p =
+                triangulation->Node(nodes(i)).Transformed(transform);
+            result.edge_points.push_back(geom::Point{p});
+          }
+          done = true;
+        }
+      }
+    }
+    if (!done) {
+      // Fall back to sampling the 3D curve. A degenerate edge without a
+      // curve keeps an empty span.
+      Standard_Real first, last;
+      Handle(Geom_Curve) curve = BRep_Tool::Curve(edge.edge, first, last);
+      if (!curve.IsNull()) {
+        const BRepAdaptor_Curve adaptor(edge.edge);
+        const GCPnts_TangentialDeflection discretizer(adaptor, 0.35,
+                                                      deflection);
+        for (Standard_Integer i = 1; i <= discretizer.NbPoints(); ++i) {
+          result.edge_points.push_back(geom::Point{discretizer.Value(i)});
+        }
+      }
+    }
+    result.edge_starts.push_back(start);
+    result.edge_counts.push_back(result.edge_points.size() - start);
+  }
+
+  return result;
 }
 
 ShapeType Shape::shape_type() const {
