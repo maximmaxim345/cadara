@@ -236,3 +236,161 @@ fn collinear_overlap_is_rejected() {
         Err(BuildProfileError::UnsupportedOverlap)
     );
 }
+
+fn square_sketch() -> Sketch {
+    let corners = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];
+    Sketch {
+        points: corners
+            .iter()
+            .enumerate()
+            .map(|(i, (x, y))| (Uuid::from_u128(1 + i as u128), pt(*x, *y)))
+            .collect(),
+        entities: (0..4u128)
+            .map(|i| {
+                (
+                    Uuid::from_u128(11 + i),
+                    SketchEntity::Line {
+                        start: Uuid::from_u128(1 + i),
+                        end: Uuid::from_u128(1 + (i + 1) % 4),
+                    },
+                )
+            })
+            .collect(),
+        ..Sketch::default()
+    }
+}
+
+#[test]
+fn square_yields_one_region() {
+    let profile = build_profile(sketch_id(), &square_sketch()).unwrap();
+    assert_eq!(profile.fragments.len(), 4);
+    assert_eq!(profile.loops.len(), 1);
+    assert_eq!(profile.regions.len(), 1);
+    let region = &profile.regions[0];
+    assert!(region.holes.is_empty());
+    assert_eq!(region.outer.fragments.len(), 4);
+    // The probe lies inside the square.
+    assert!(region.probe.x > 0.0 && region.probe.x < 1.0);
+    assert!(region.probe.y > 0.0 && region.probe.y < 1.0);
+}
+
+#[test]
+fn square_with_hole_yields_ring_and_disk() {
+    let mut sketch = square_sketch();
+    sketch.points.push((Uuid::from_u128(5), pt(0.5, 0.5)));
+    sketch.entities.push((
+        Uuid::from_u128(15),
+        SketchEntity::Circle {
+            center: Uuid::from_u128(5),
+            radius: 0.25,
+        },
+    ));
+    let profile = build_profile(sketch_id(), &sketch).unwrap();
+    assert_eq!(profile.regions.len(), 2);
+    // Exactly one region has a hole (the ring), the other is the disk.
+    let ring = profile
+        .regions
+        .iter()
+        .find(|r| !r.holes.is_empty())
+        .expect("ring region with the circle as hole");
+    let disk = profile
+        .regions
+        .iter()
+        .find(|r| r.holes.is_empty())
+        .expect("disk region");
+    assert_eq!(ring.outer.fragments.len(), 4);
+    assert_eq!(ring.holes.len(), 1);
+    assert_eq!(
+        disk.outer.fragments[0].entity,
+        Uuid::from_u128(15),
+        "disk is bounded by the circle"
+    );
+}
+
+#[test]
+fn overlapping_circles_yield_three_stable_regions() {
+    let sketch = Sketch {
+        points: vec![
+            (Uuid::from_u128(1), pt(0.0, 0.0)),
+            (Uuid::from_u128(2), pt(0.6, 0.0)),
+        ],
+        entities: vec![
+            (
+                Uuid::from_u128(11),
+                SketchEntity::Circle {
+                    center: Uuid::from_u128(1),
+                    radius: 1.0,
+                },
+            ),
+            (
+                Uuid::from_u128(12),
+                SketchEntity::Circle {
+                    center: Uuid::from_u128(2),
+                    radius: 1.0,
+                },
+            ),
+        ],
+        ..Sketch::default()
+    };
+    let profile = build_profile(sketch_id(), &sketch).unwrap();
+    assert_eq!(profile.regions.len(), 3);
+    // Region keys are stable across two builds.
+    let again = build_profile(sketch_id(), &sketch).unwrap();
+    let keys: Vec<_> = profile.regions.iter().map(|r| r.key.clone()).collect();
+    let keys_again: Vec<_> = again.regions.iter().map(|r| r.key.clone()).collect();
+    assert_eq!(keys, keys_again);
+    // The lens contains the midpoint between the centers.
+    let lens = profile
+        .region_containing(Point2D::new(0.3, 0.0))
+        .expect("lens region");
+    assert_eq!(lens.outer.fragments.len(), 2);
+}
+
+#[test]
+fn open_polyline_has_fragments_but_no_regions() {
+    let sketch = Sketch {
+        points: vec![
+            (Uuid::from_u128(1), pt(0.0, 0.0)),
+            (Uuid::from_u128(2), pt(1.0, 0.0)),
+            (Uuid::from_u128(3), pt(2.0, 1.0)),
+        ],
+        entities: vec![
+            (
+                Uuid::from_u128(11),
+                SketchEntity::Line {
+                    start: Uuid::from_u128(1),
+                    end: Uuid::from_u128(2),
+                },
+            ),
+            (
+                Uuid::from_u128(12),
+                SketchEntity::Line {
+                    start: Uuid::from_u128(2),
+                    end: Uuid::from_u128(3),
+                },
+            ),
+        ],
+        ..Sketch::default()
+    };
+    let profile = build_profile(sketch_id(), &sketch).unwrap();
+    assert_eq!(profile.fragments.len(), 2);
+    assert!(profile.regions.is_empty());
+}
+
+#[test]
+fn resolve_region_falls_back_to_probe() {
+    use modeling_module::profile::RegionRef;
+    let profile = build_profile(sketch_id(), &square_sketch()).unwrap();
+    let region = &profile.regions[0];
+    // A reference whose key no longer matches (different sketch uuid inside
+    // the key) still resolves through the contained probe.
+    let mut dead_key = region.key.clone();
+    dead_key.sketch = Uuid::from_u128(9999);
+    let reference = RegionRef {
+        key: dead_key,
+        probe: Point2D::new(0.5, 0.5),
+        boundary: region.key.boundary.clone(),
+    };
+    let resolved = profile.resolve_region(&reference).expect("probe fallback");
+    assert_eq!(resolved.key, region.key);
+}

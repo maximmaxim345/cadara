@@ -14,6 +14,9 @@ use uuid::Uuid;
 /// Positions closer than this are the same profile vertex.
 const POINT_TOLERANCE: f64 = 1e-7;
 
+/// Loops with absolute area below this are degenerate.
+const AREA_EPS: f64 = 1e-12;
+
 /// The complete 2D decomposition of one sketch.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Profile {
@@ -540,11 +543,559 @@ pub fn build_profile(sketch_id: Uuid, sketch: &Sketch) -> Result<Profile, BuildP
     }
     fragments.sort_by_key(|f| f.key);
 
-    // Loops and regions are assembled in the follow-up commit.
-    let _ = sketch_id;
+    let (loops, regions) = assemble_regions(sketch_id, &fragments);
     Ok(Profile {
         fragments,
-        loops: vec![],
-        regions: vec![],
+        loops,
+        regions,
     })
+}
+
+impl Profile {
+    /// Smallest region containing the point, `None` when the point lies in
+    /// no enclosed area.
+    #[must_use]
+    pub fn region_containing(&self, p: Point2D) -> Option<&ProfileRegion> {
+        let mut best: Option<(&ProfileRegion, f64)> = None;
+        for region in &self.regions {
+            if !region_contains(self, region, p) {
+                continue;
+            }
+            let area = loop_area(self, &region.outer).abs();
+            if best.is_none_or(|(_, a)| area < a) {
+                best = Some((region, area));
+            }
+        }
+        best.map(|(r, _)| r)
+    }
+
+    /// Resolves a persistent region reference: exact key first, then the
+    /// region containing the probe, then best boundary overlap.
+    #[must_use]
+    pub fn resolve_region(&self, reference: &RegionRef) -> Option<&ProfileRegion> {
+        if let Some(hit) = self.regions.iter().find(|r| r.key == reference.key) {
+            return Some(hit);
+        }
+        if let Some(hit) = self.region_containing(reference.probe) {
+            return Some(hit);
+        }
+        best_boundary_overlap(
+            self.regions.iter().map(|r| (&r.key.boundary, r)),
+            &reference.boundary,
+        )
+    }
+}
+
+/// Unique best Jaccard overlap above 0.5, `None` on ties or weak overlap.
+pub(crate) fn best_boundary_overlap<'a, T>(
+    candidates: impl Iterator<Item = (&'a Vec<CurveFragmentKey>, T)>,
+    target: &[CurveFragmentKey],
+) -> Option<T> {
+    let mut best: Option<(f64, T)> = None;
+    let mut tied = false;
+    for (boundary, value) in candidates {
+        let intersection = boundary.iter().filter(|k| target.contains(k)).count();
+        let union = boundary.len() + target.len() - intersection;
+        if union == 0 {
+            continue;
+        }
+        #[allow(clippy::cast_precision_loss)]
+        let jaccard = intersection as f64 / union as f64;
+        match &best {
+            Some((b, _)) if (jaccard - b).abs() < 1e-12 => tied = true,
+            Some((b, _)) if jaccard > *b => {
+                best = Some((jaccard, value));
+                tied = false;
+            }
+            None => {
+                best = Some((jaccard, value));
+                tied = false;
+            }
+            _ => {}
+        }
+    }
+    match best {
+        Some((score, value)) if score > 0.5 && !tied => Some(value),
+        _ => None,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Loop and region assembly
+// ---------------------------------------------------------------------------
+
+/// A fragment traversed in one direction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct HalfEdge {
+    fragment: usize,
+    forward: bool,
+}
+
+const fn fragment_endpoints(f: &CurveFragment) -> (ProfileVertex, ProfileVertex) {
+    (f.start, f.end)
+}
+
+fn half_edge_origin(fragments: &[CurveFragment], h: HalfEdge) -> ProfileVertex {
+    let (s, e) = fragment_endpoints(&fragments[h.fragment]);
+    if h.forward {
+        s
+    } else {
+        e
+    }
+}
+
+fn half_edge_target(fragments: &[CurveFragment], h: HalfEdge) -> ProfileVertex {
+    let (s, e) = fragment_endpoints(&fragments[h.fragment]);
+    if h.forward {
+        e
+    } else {
+        s
+    }
+}
+
+/// Departure direction: angle from the origin toward a point slightly along
+/// the curve. Deterministic tie-breaking comes from the fragment order.
+fn departure_angle(fragments: &[CurveFragment], h: HalfEdge) -> f64 {
+    let fragment = &fragments[h.fragment];
+    match &fragment.curve {
+        FragmentCurve::Line { from, to } => {
+            let (a, b) = if h.forward { (from, to) } else { (to, from) };
+            (b.y - a.y).atan2(b.x - a.x)
+        }
+        FragmentCurve::Arc {
+            center,
+            radius,
+            start,
+            end,
+        } => {
+            let sweep = end - start;
+            let delta = (sweep * 1e-4).min(1e-4 / radius.max(1e-9)).max(1e-9);
+            let (origin_angle, sample_angle) = if h.forward {
+                (*start, start + delta)
+            } else {
+                (*end, end - delta)
+            };
+            let at = |angle: f64| {
+                Point2D::new(
+                    radius.mul_add(angle.cos(), center.x),
+                    radius.mul_add(angle.sin(), center.y),
+                )
+            };
+            let a = at(origin_angle);
+            let b = at(sample_angle);
+            (b.y - a.y).atan2(b.x - a.x)
+        }
+    }
+}
+
+/// Signed area contribution of one directed fragment (Green's theorem).
+fn directed_area(fragment: &CurveFragment, forward: bool) -> f64 {
+    let raw = match &fragment.curve {
+        FragmentCurve::Line { from, to } => cross((from.x, from.y), (to.x, to.y)) / 2.0,
+        FragmentCurve::Arc {
+            center,
+            radius,
+            start,
+            end,
+        } => {
+            let sweep = end - start;
+            0.5 * (radius * radius).mul_add(
+                sweep,
+                radius
+                    * center.x.mul_add(
+                        end.sin() - start.sin(),
+                        -(center.y * (end.cos() - start.cos())),
+                    ),
+            )
+        }
+    };
+    if forward {
+        raw
+    } else {
+        -raw
+    }
+}
+
+/// Polyline approximation of one directed fragment, excluding the end point.
+fn polyline(fragment: &CurveFragment, forward: bool) -> Vec<Point2D> {
+    match &fragment.curve {
+        FragmentCurve::Line { from, to } => {
+            if forward {
+                vec![*from]
+            } else {
+                vec![*to]
+            }
+        }
+        FragmentCurve::Arc {
+            center,
+            radius,
+            start,
+            end,
+        } => {
+            let sweep = end - start;
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let steps = ((sweep / TAU * 256.0).ceil() as usize).max(2);
+            (0..steps)
+                .map(|i| {
+                    #[allow(clippy::cast_precision_loss)]
+                    let t = i as f64 / steps as f64;
+                    let angle = if forward {
+                        sweep.mul_add(t, *start)
+                    } else {
+                        sweep.mul_add(-t, *end)
+                    };
+                    Point2D::new(
+                        radius.mul_add(angle.cos(), center.x),
+                        radius.mul_add(angle.sin(), center.y),
+                    )
+                })
+                .collect()
+        }
+    }
+}
+
+/// Even-odd point-in-polygon over a closed polyline.
+fn point_in_polygon(polygon: &[Point2D], point: Point2D) -> bool {
+    let mut inside = false;
+    let count = polygon.len();
+    for i in 0..count {
+        let seg_a = polygon[i];
+        let seg_b = polygon[(i + 1) % count];
+        if (seg_a.y > point.y) != (seg_b.y > point.y) {
+            let crossing_x =
+                (seg_b.x - seg_a.x) * (point.y - seg_a.y) / (seg_b.y - seg_a.y) + seg_a.x;
+            if point.x < crossing_x {
+                inside = !inside;
+            }
+        }
+    }
+    inside
+}
+
+struct LoopData {
+    keys: Vec<CurveFragmentKey>,
+    half_edges: Vec<HalfEdge>,
+    area: f64,
+    polygon: Vec<Point2D>,
+}
+
+fn loop_polygon(fragments: &[CurveFragment], half_edges: &[HalfEdge]) -> Vec<Point2D> {
+    half_edges
+        .iter()
+        .flat_map(|h| polyline(&fragments[h.fragment], h.forward))
+        .collect()
+}
+
+fn find_fragment(profile: &Profile, key: CurveFragmentKey) -> Option<&CurveFragment> {
+    profile.fragments.iter().find(|f| f.key == key)
+}
+
+/// Signed area of a loop as stored on a region (fragments traversed in the
+/// direction that walks the loop; recomputed from directed polylines).
+fn loop_area(profile: &Profile, l: &ProfileLoop) -> f64 {
+    // Region loops store their traversal implicitly via the polygonized
+    // boundary; approximate the area from the polygon.
+    let polygon = region_loop_polygon(profile, l);
+    polygon_area(&polygon)
+}
+
+fn polygon_area(polygon: &[Point2D]) -> f64 {
+    let n = polygon.len();
+    let mut area = 0.0;
+    for i in 0..n {
+        let a = polygon[i];
+        let b = polygon[(i + 1) % n];
+        area += cross((a.x, a.y), (b.x, b.y));
+    }
+    area / 2.0
+}
+
+/// Polygonization of a region loop by chaining its fragments end to end.
+fn region_loop_polygon(profile: &Profile, l: &ProfileLoop) -> Vec<Point2D> {
+    let mut points = Vec::new();
+    let mut cursor: Option<ProfileVertex> = None;
+    for key in &l.fragments {
+        let Some(fragment) = find_fragment(profile, *key) else {
+            continue;
+        };
+        let forward = cursor.is_none_or(|v| fragment.start == v);
+        points.extend(polyline(fragment, forward));
+        cursor = Some(if forward {
+            fragment.end
+        } else {
+            fragment.start
+        });
+    }
+    points
+}
+
+fn region_contains(profile: &Profile, region: &ProfileRegion, p: Point2D) -> bool {
+    if !point_in_polygon(&region_loop_polygon(profile, &region.outer), p) {
+        return false;
+    }
+    region
+        .holes
+        .iter()
+        .all(|hole| !point_in_polygon(&region_loop_polygon(profile, hole), p))
+}
+
+/// Iteratively drops dangling fragments (an endpoint used only once).
+fn prune_dangles(fragments: &[CurveFragment]) -> Vec<bool> {
+    let mut alive: Vec<bool> = fragments
+        .iter()
+        .map(|f| f.start != f.end || matches!(f.curve, FragmentCurve::Arc { .. }))
+        .collect();
+    loop {
+        let mut degree: std::collections::HashMap<ProfileVertex, usize> =
+            std::collections::HashMap::new();
+        for (i, f) in fragments.iter().enumerate() {
+            if !alive[i] {
+                continue;
+            }
+            if f.start == f.end {
+                *degree.entry(f.start).or_default() += 2;
+            } else {
+                *degree.entry(f.start).or_default() += 1;
+                *degree.entry(f.end).or_default() += 1;
+            }
+        }
+        let mut changed = false;
+        for (i, f) in fragments.iter().enumerate() {
+            if alive[i]
+                && (degree.get(&f.start).copied().unwrap_or(0) < 2
+                    || degree.get(&f.end).copied().unwrap_or(0) < 2)
+            {
+                alive[i] = false;
+                changed = true;
+            }
+        }
+        if !changed {
+            return alive;
+        }
+    }
+}
+
+/// Traverses all half-edges into closed loops.
+fn traverse_loops(fragments: &[CurveFragment], alive: &[bool]) -> Vec<LoopData> {
+    // Outgoing half-edges per vertex, sorted counterclockwise by departure.
+    let mut outgoing: std::collections::HashMap<ProfileVertex, Vec<HalfEdge>> =
+        std::collections::HashMap::new();
+    for (i, _) in fragments.iter().enumerate().filter(|(i, _)| alive[*i]) {
+        for forward in [true, false] {
+            let h = HalfEdge {
+                fragment: i,
+                forward,
+            };
+            outgoing
+                .entry(half_edge_origin(fragments, h))
+                .or_default()
+                .push(h);
+        }
+    }
+    for list in outgoing.values_mut() {
+        list.sort_by(|a, b| {
+            departure_angle(fragments, *a)
+                .total_cmp(&departure_angle(fragments, *b))
+                .then_with(|| (a.fragment, a.forward).cmp(&(b.fragment, b.forward)))
+        });
+    }
+
+    // Face traversal: next(h) is the clockwise neighbor of h's twin at the
+    // target vertex, yielding bounded faces as counterclockwise loops.
+    let next = |h: HalfEdge| -> HalfEdge {
+        let target = half_edge_target(fragments, h);
+        let twin = HalfEdge {
+            fragment: h.fragment,
+            forward: !h.forward,
+        };
+        let list = &outgoing[&target];
+        let idx = list
+            .iter()
+            .position(|x| *x == twin)
+            .expect("twin is registered at its origin vertex");
+        list[(idx + list.len() - 1) % list.len()]
+    };
+
+    let mut visited: std::collections::HashSet<(usize, bool)> = std::collections::HashSet::new();
+    let mut loops: Vec<LoopData> = Vec::new();
+    let mut starts: Vec<HalfEdge> = outgoing.values().flatten().copied().collect();
+    starts.sort_by_key(|h| (h.fragment, !h.forward));
+    for start in starts {
+        if visited.contains(&(start.fragment, start.forward)) {
+            continue;
+        }
+        let mut chain = Vec::new();
+        let mut h = start;
+        loop {
+            if !visited.insert((h.fragment, h.forward)) {
+                break;
+            }
+            chain.push(h);
+            h = next(h);
+            if h == start {
+                break;
+            }
+        }
+        let area: f64 = chain
+            .iter()
+            .map(|h| directed_area(&fragments[h.fragment], h.forward))
+            .sum();
+        let polygon = loop_polygon(fragments, &chain);
+        loops.push(LoopData {
+            keys: chain.iter().map(|h| fragments[h.fragment].key).collect(),
+            half_edges: chain,
+            area,
+            polygon,
+        });
+    }
+    loops
+}
+
+/// Assembles loops via half-edge traversal, then groups them into regions.
+fn assemble_regions(
+    sketch_id: Uuid,
+    fragments: &[CurveFragment],
+) -> (Vec<ProfileLoop>, Vec<ProfileRegion>) {
+    let alive = prune_dangles(fragments);
+    let loops = traverse_loops(fragments, &alive);
+
+    let ccw: Vec<&LoopData> = loops.iter().filter(|l| l.area > AREA_EPS).collect();
+    let cw: Vec<&LoopData> = loops.iter().filter(|l| l.area < -AREA_EPS).collect();
+
+    // Assign each clockwise loop as a hole of the smallest counterclockwise
+    // loop containing a point just outside the clockwise loop's interior.
+    let mut hole_assignment: Vec<Option<usize>> = vec![None; cw.len()];
+    for (hole_idx, hole) in cw.iter().enumerate() {
+        let Some(sample) = sample_outside(fragments, hole) else {
+            continue;
+        };
+        let mut best: Option<(usize, f64)> = None;
+        for (region_idx, outer) in ccw.iter().enumerate() {
+            if point_in_polygon(&outer.polygon, sample) && best.is_none_or(|(_, a)| outer.area < a)
+            {
+                best = Some((region_idx, outer.area));
+            }
+        }
+        hole_assignment[hole_idx] = best.map(|(i, _)| i);
+    }
+
+    let mut profile_loops: Vec<ProfileLoop> = Vec::new();
+    let mut regions: Vec<ProfileRegion> = Vec::new();
+    for (region_idx, outer) in ccw.iter().enumerate() {
+        let outer_loop = ProfileLoop {
+            fragments: outer.keys.clone(),
+            clockwise: false,
+        };
+        let holes: Vec<ProfileLoop> = cw
+            .iter()
+            .enumerate()
+            .filter(|(hole_idx, _)| hole_assignment[*hole_idx] == Some(region_idx))
+            .map(|(_, hole)| ProfileLoop {
+                fragments: hole.keys.clone(),
+                clockwise: true,
+            })
+            .collect();
+
+        let mut boundary: Vec<CurveFragmentKey> = outer
+            .keys
+            .iter()
+            .chain(holes.iter().flat_map(|h| &h.fragments))
+            .copied()
+            .collect();
+        boundary.sort_unstable();
+        boundary.dedup();
+
+        let hole_polygons: Vec<Vec<Point2D>> = cw
+            .iter()
+            .enumerate()
+            .filter(|(hole_idx, _)| hole_assignment[*hole_idx] == Some(region_idx))
+            .map(|(_, hole)| hole.polygon.clone())
+            .collect();
+        let Some(probe) = representative_point(&outer.polygon, &hole_polygons) else {
+            continue;
+        };
+
+        let ordinal = regions
+            .iter()
+            .filter(|r: &&ProfileRegion| r.key.boundary == boundary)
+            .count();
+        regions.push(ProfileRegion {
+            key: RegionKey {
+                sketch: sketch_id,
+                boundary,
+                ordinal: u32::try_from(ordinal).unwrap_or(u32::MAX),
+            },
+            outer: outer_loop.clone(),
+            holes: holes.clone(),
+            probe,
+        });
+        profile_loops.push(outer_loop);
+        profile_loops.extend(holes);
+    }
+    regions.sort_by(|a, b| a.key.cmp(&b.key));
+
+    (profile_loops, regions)
+}
+
+/// A point just outside a clockwise loop's enclosed area, inside whatever
+/// surrounds it.
+fn sample_outside(fragments: &[CurveFragment], hole: &LoopData) -> Option<Point2D> {
+    let h = *hole.half_edges.first()?;
+    let fragment = &fragments[h.fragment];
+    let (a, b) = match (&fragment.curve, h.forward) {
+        (FragmentCurve::Line { from, to }, true) => (*from, *to),
+        (FragmentCurve::Line { from, to }, false) => (*to, *from),
+        (FragmentCurve::Arc { .. }, _) => {
+            let polygon = polyline(fragment, h.forward);
+            if polygon.len() < 2 {
+                return None;
+            }
+            (polygon[0], polygon[1])
+        }
+    };
+    let mid = Point2D::new(f64::midpoint(a.x, b.x), f64::midpoint(a.y, b.y));
+    let d = sub(b, a);
+    let len = d.0.hypot(d.1).max(1e-12);
+    // Left normal of the traversal direction points away from the enclosed
+    // area of a clockwise loop.
+    let eps = 1e-6 * (1.0 + len);
+    Some(Point2D::new(
+        (-d.1 / len).mul_add(eps, mid.x),
+        (d.0 / len).mul_add(eps, mid.y),
+    ))
+}
+
+/// Deterministic interior point of a region given its polygonized boundary.
+fn representative_point(outer: &[Point2D], holes: &[Vec<Point2D>]) -> Option<Point2D> {
+    let (min_y, max_y) = outer
+        .iter()
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| {
+            (lo.min(p.y), hi.max(p.y))
+        });
+    for k in 1..64u32 {
+        let y = (max_y - min_y).mul_add(f64::from(k) / 64.0, min_y);
+        let mut crossings: Vec<f64> = Vec::new();
+        for polygon in std::iter::once(outer).chain(holes.iter().map(Vec::as_slice)) {
+            let n = polygon.len();
+            for i in 0..n {
+                let a = polygon[i];
+                let b = polygon[(i + 1) % n];
+                if (a.y > y) != (b.y > y) {
+                    crossings.push((b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x);
+                }
+            }
+        }
+        crossings.sort_by(f64::total_cmp);
+        let mut best: Option<(f64, Point2D)> = None;
+        for pair in crossings.chunks_exact(2) {
+            let width = pair[1] - pair[0];
+            if width > 1e-9 && best.is_none_or(|(w, _)| width > w) {
+                best = Some((width, Point2D::new(f64::midpoint(pair[0], pair[1]), y)));
+            }
+        }
+        if let Some((_, p)) = best {
+            return Some(p);
+        }
+    }
+    None
 }
