@@ -13,3 +13,4 @@
 //! fingerprint to choose one fragment or intentionally target all fragments.
 
 pub mod name;
+pub mod registry;

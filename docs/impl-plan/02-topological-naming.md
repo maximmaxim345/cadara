@@ -177,7 +177,7 @@ remaps them through operations.
 
 **Steps:**
 
-- [ ] Write `topo/registry.rs`:
+- [x] Write `topo/registry.rs`:
 
 ```rust
 use super::name::{Fingerprint, NameTag, SubshapeKind, TopoName, TopoRef};
@@ -318,7 +318,7 @@ fn sorted_deterministic(shapes: Vec<Shape>) -> Vec<Shape> { ... }
   `kind_of`/`subshapes_of_kind`: small private helpers over `shape_type()` and the three
   iterators, mapping through `Shape::from_face` etc.
 
-- [ ] **Resolution with fallback** (public, used by features):
+- [x] **Resolution with fallback** (public, used by features):
 
 ```rust
 /// Resolves a user reference: exact semantic name first, then selector/adjacency,
@@ -339,7 +339,7 @@ pub fn resolve_ref(&self, r: &TopoRef, tolerance: f64) -> Vec<&Shape>;
   5. Return an empty vector on ambiguity or no acceptable candidate. Walk code turns that
      into a `StepError`; it never silently picks an arbitrary candidate.
 
-- [ ] **Tests** in `tests/topo_naming.rs` (pure registry, no walk yet):
+- [x] **Tests** in `tests/topo_naming.rs` (pure registry, no walk yet):
 
 ```rust
 // build face + extrude via occara directly, then:
@@ -367,8 +367,8 @@ pub fn resolve_ref(&self, r: &TopoRef, tolerance: f64) -> Vec<&Shape>;
 ```
 
 **Acceptance criteria:**
-- [ ] The four tests pass.
-- [ ] `NameRegistry` is `Send + Sync` (compile-time assert in the test file:
+- [x] The four tests pass.
+- [x] `NameRegistry` is `Send + Sync` (compile-time assert in the test file:
       `fn assert_send_sync<T: Send + Sync>() {}` called with the type).
 
 **Verify:** `cargo nextest run -p modeling-module topo_naming` then `cargo make verify`

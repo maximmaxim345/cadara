@@ -1,0 +1,322 @@
+//! Bookkeeping that maps semantic names to live subshapes during a walk.
+
+use super::name::{Fingerprint, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef};
+use occara::shape::{Shape, ShapeOperation, ShapeType};
+use uuid::Uuid;
+
+/// Maps semantic [`TopoName`]s to live subshapes of the model being built.
+///
+/// Backed by a plain vector, model sizes stay small at this stage.
+// ponytail: linear scans, switch to an id-keyed map if walks get slow
+#[derive(Debug, Clone, Default)]
+pub struct NameRegistry {
+    entries: Vec<(TopoName, Vec<LiveSubshape>)>,
+}
+
+/// One live B-Rep subshape a semantic name currently resolves to.
+#[derive(Debug, Clone)]
+pub struct LiveSubshape {
+    pub shape: Shape,
+    pub fingerprint: Fingerprint,
+}
+
+impl NameRegistry {
+    /// Returns the live subshapes this name currently resolves to.
+    #[must_use]
+    pub fn resolve(&self, name: &TopoName) -> &[LiveSubshape] {
+        self.entries
+            .iter()
+            .find(|(n, _)| n == name)
+            .map_or(&[], |(_, live)| live.as_slice())
+    }
+
+    /// Returns the semantic name pointing at this subshape, if any.
+    #[must_use]
+    pub fn name_of(&self, sub: &Shape) -> Option<&TopoName> {
+        self.entries
+            .iter()
+            .find(|(_, live)| live.iter().any(|s| s.shape.is_same(sub)))
+            .map(|(n, _)| n)
+    }
+
+    /// Registers a subshape created by the current step. Ignores duplicates under
+    /// the same semantic name so callers can over-report safely.
+    pub fn insert(&mut self, name: TopoName, sub: Shape) {
+        let live = LiveSubshape {
+            fingerprint: Self::fingerprint(&sub),
+            shape: sub,
+        };
+        if let Some((_, existing)) = self.entries.iter_mut().find(|(n, _)| *n == name) {
+            if existing.iter().all(|s| !s.shape.is_same(&live.shape)) {
+                existing.push(live);
+            }
+        } else {
+            self.entries.push((name, vec![live]));
+        }
+    }
+
+    /// Geometric snapshot of a subshape: centroid plus area/length/0.0.
+    ///
+    /// # Panics
+    /// Panics if the kernel misreports a shape's type, which indicates a bug
+    /// in the occara bindings.
+    #[must_use]
+    pub fn fingerprint(sub: &Shape) -> Fingerprint {
+        match sub.shape_type() {
+            ShapeType::Face => {
+                let face = sub.as_face().expect("shape type checked above");
+                let c = face.centroid();
+                Fingerprint {
+                    centroid: [c.x(), c.y(), c.z()],
+                    size: face.area(),
+                }
+            }
+            ShapeType::Edge => {
+                let edge = sub.as_edge().expect("shape type checked above");
+                let c = edge.centroid();
+                Fingerprint {
+                    centroid: [c.x(), c.y(), c.z()],
+                    size: edge.length(),
+                }
+            }
+            ShapeType::Vertex => {
+                let p = sub.as_vertex().expect("shape type checked above").point();
+                Fingerprint {
+                    centroid: [p.x(), p.y(), p.z()],
+                    size: 0.0,
+                }
+            }
+            _ => Fingerprint {
+                centroid: [0.0; 3],
+                size: 0.0,
+            },
+        }
+    }
+
+    /// Remaps every tracked name through one kernel operation and assigns
+    /// diagnostic-only names to unattributed new subshapes owned by `step`.
+    ///
+    /// # Panics
+    /// Panics if the kernel misreports a shape's type, which indicates a bug
+    /// in the occara bindings.
+    pub fn apply_operation(&mut self, op: &ShapeOperation, step: Uuid, result: &Shape) {
+        let mut next: Vec<(TopoName, Vec<LiveSubshape>)> = Vec::new();
+
+        for (name, live_shapes) in std::mem::take(&mut self.entries) {
+            let mut remapped = Vec::new();
+            for live in live_shapes {
+                let sub = live.shape;
+                if op.is_deleted(&sub) {
+                    continue;
+                }
+                let modified = op.modified(&sub);
+                match modified.len() {
+                    0 => {
+                        // Untouched: keep it if it still exists in the result.
+                        if contains_same(result, &sub) {
+                            remapped.push(LiveSubshape {
+                                fingerprint: Self::fingerprint(&sub),
+                                shape: sub,
+                            });
+                        }
+                    }
+                    1 => {
+                        let shape = modified.into_iter().next().expect("len is 1");
+                        remapped.push(LiveSubshape {
+                            fingerprint: Self::fingerprint(&shape),
+                            shape,
+                        });
+                    }
+                    _ => {
+                        // A split: the semantic name now resolves to several live
+                        // fragments. Keep them all under the original name, in
+                        // deterministic order (RefSelector::Fragment indexes into it).
+                        for frag in sorted_deterministic(modified) {
+                            remapped.push(LiveSubshape {
+                                fingerprint: Self::fingerprint(&frag),
+                                shape: frag,
+                            });
+                        }
+                    }
+                }
+            }
+            if !remapped.is_empty() {
+                next.push((name, remapped));
+            }
+            // Generated topology (for example fillet faces) is claimed by the
+            // caller via `generated`, not here, because the correct tag depends
+            // on the operation.
+        }
+
+        self.entries = next;
+        self.name_unclaimed_diagnostics(step, result);
+    }
+
+    /// Assigns diagnostic-only names to result subshapes no semantic entry points at.
+    /// Deterministic: candidates sorted by centroid before indexing.
+    pub fn name_unclaimed_diagnostics(&mut self, step: Uuid, result: &Shape) {
+        for kind in [SubshapeKind::Face, SubshapeKind::Edge, SubshapeKind::Vertex] {
+            let unclaimed: Vec<Shape> = subshapes_of_kind(result, kind)
+                .into_iter()
+                .filter(|s| self.name_of(s).is_none())
+                .collect();
+            let first = self.diagnostic_count(step, kind);
+            for (index, sub) in (first..).zip(sorted_deterministic(unclaimed)) {
+                self.insert(
+                    TopoName {
+                        step,
+                        kind,
+                        tag: NameTag::UnnamedDiagnostic { index },
+                        parents: vec![],
+                    },
+                    sub,
+                );
+            }
+        }
+    }
+
+    /// Resolves a user reference: exact semantic name first, then selector/adjacency,
+    /// then nearest fingerprint repair of the same kind.
+    ///
+    /// Returns an empty vector on ambiguity or no acceptable candidate, callers
+    /// turn that into a step error rather than picking arbitrarily.
+    #[must_use]
+    pub fn resolve_ref(&self, r: &TopoRef, tolerance: f64) -> Vec<&Shape> {
+        let live = self.resolve(&r.name);
+        if live.is_empty() {
+            return self.fingerprint_repair(r, tolerance).into_iter().collect();
+        }
+        match r.selector {
+            RefSelector::All => live.iter().map(|l| &l.shape).collect(),
+            RefSelector::Fragment { index } => {
+                let mut sorted: Vec<&LiveSubshape> = live.iter().collect();
+                sorted.sort_by_key(|a| a.fingerprint);
+                sorted
+                    .get(index as usize)
+                    .map(|l| vec![&l.shape])
+                    .unwrap_or_default()
+            }
+            RefSelector::Single => {
+                if let [only] = live {
+                    return vec![&only.shape];
+                }
+                let scores: Vec<usize> = live
+                    .iter()
+                    .map(|c| self.adjacency_score(&c.shape, &r.adjacency))
+                    .collect();
+                let max = scores.iter().copied().max().unwrap_or(0);
+                let best: Vec<&LiveSubshape> = live
+                    .iter()
+                    .zip(&scores)
+                    .filter(|(_, s)| **s == max)
+                    .map(|(l, _)| l)
+                    .collect();
+                if let [only] = best.as_slice() {
+                    return vec![&only.shape];
+                }
+                pick_by_fingerprint(&best, &r.fingerprint, tolerance)
+                    .into_iter()
+                    .collect()
+            }
+        }
+    }
+
+    fn diagnostic_count(&self, step: Uuid, kind: SubshapeKind) -> u32 {
+        u32::try_from(
+            self.entries
+                .iter()
+                .filter(|(n, _)| {
+                    n.step == step
+                        && n.kind == kind
+                        && matches!(n.tag, NameTag::UnnamedDiagnostic { .. })
+                })
+                .count(),
+        )
+        .expect("diagnostic name count fits u32")
+    }
+
+    fn adjacency_score(&self, candidate: &Shape, adjacency: &[TopoName]) -> usize {
+        adjacency
+            .iter()
+            .filter(|n| self.resolve(n).iter().any(|l| touches(candidate, &l.shape)))
+            .count()
+    }
+
+    fn fingerprint_repair(&self, r: &TopoRef, tolerance: f64) -> Option<&Shape> {
+        let candidates: Vec<&LiveSubshape> = self
+            .entries
+            .iter()
+            .filter(|(n, _)| n.kind == r.name.kind)
+            .flat_map(|(_, live)| live)
+            .collect();
+        pick_by_fingerprint(&candidates, &r.fingerprint, tolerance)
+    }
+}
+
+/// Nearest candidate by centroid, accepted only within tolerance and 10% size.
+fn pick_by_fingerprint<'a>(
+    candidates: &[&'a LiveSubshape],
+    target: &Fingerprint,
+    tolerance: f64,
+) -> Option<&'a Shape> {
+    let winner = candidates.iter().min_by(|a, b| {
+        centroid_distance(&a.fingerprint, target)
+            .total_cmp(&centroid_distance(&b.fingerprint, target))
+    })?;
+    let distance = centroid_distance(&winner.fingerprint, target);
+    let size_ok = (winner.fingerprint.size - target.size).abs() <= 0.1 * target.size.max(1e-9);
+    (distance < tolerance && size_ok).then_some(&winner.shape)
+}
+
+fn centroid_distance(a: &Fingerprint, b: &Fingerprint) -> f64 {
+    a.centroid
+        .iter()
+        .zip(&b.centroid)
+        .map(|(x, y)| (x - y).powi(2))
+        .sum::<f64>()
+        .sqrt()
+}
+
+/// Whether two subshapes share at least one vertex.
+fn touches(a: &Shape, b: &Shape) -> bool {
+    a.vertices().any(|va| {
+        let va = Shape::from_vertex(&va);
+        b.vertices().any(|vb| va.is_same(&Shape::from_vertex(&vb)))
+    })
+}
+
+fn contains_same(shape: &Shape, sub: &Shape) -> bool {
+    kind_of(sub).is_some_and(|kind| {
+        subshapes_of_kind(shape, kind)
+            .into_iter()
+            .any(|s| s.is_same(sub))
+    })
+}
+
+fn kind_of(sub: &Shape) -> Option<SubshapeKind> {
+    match sub.shape_type() {
+        ShapeType::Face => Some(SubshapeKind::Face),
+        ShapeType::Edge => Some(SubshapeKind::Edge),
+        ShapeType::Vertex => Some(SubshapeKind::Vertex),
+        _ => None,
+    }
+}
+
+fn subshapes_of_kind(shape: &Shape, kind: SubshapeKind) -> Vec<Shape> {
+    match kind {
+        SubshapeKind::Face => shape.faces().map(|f| Shape::from_face(&f)).collect(),
+        SubshapeKind::Edge => shape.edges().map(|e| Shape::from_edge(&e)).collect(),
+        SubshapeKind::Vertex => shape.vertices().map(|v| Shape::from_vertex(&v)).collect(),
+    }
+}
+
+/// Total order on shapes by centroid then size, `f64::total_cmp` per component.
+/// Used everywhere a set of subshapes needs a reproducible order.
+fn sorted_deterministic(shapes: Vec<Shape>) -> Vec<Shape> {
+    let mut keyed: Vec<(Fingerprint, Shape)> = shapes
+        .into_iter()
+        .map(|s| (NameRegistry::fingerprint(&s), s))
+        .collect();
+    keyed.sort_by_key(|(a, _)| *a);
+    keyed.into_iter().map(|(_, s)| s).collect()
+}
