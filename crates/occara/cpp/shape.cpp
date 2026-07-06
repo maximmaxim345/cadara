@@ -6,6 +6,7 @@
 #include <BRepGProp.hxx>
 #include <BRepLib.hxx>
 #include <GProp_GProps.hxx>
+#include <TopExp.hxx>
 
 namespace occara::shape {
 
@@ -192,6 +193,25 @@ Edge Edge::from_2d_curve(const occara::geom::Curve2D &curve,
 
 Edge Edge::clone() const { return *this; }
 
+geom::Point Edge::centroid() const {
+  GProp_GProps props;
+  BRepGProp::LinearProperties(edge, props);
+  return geom::Point{props.CentreOfMass()};
+}
+
+Standard_Real Edge::length() const {
+  GProp_GProps props;
+  BRepGProp::LinearProperties(edge, props);
+  return props.Mass();
+}
+
+void Edge::endpoints(Vertex &first, Vertex &last) const {
+  TopoDS_Vertex v1, v2;
+  TopExp::Vertices(edge, v1, v2);
+  first.vertex = v1;
+  last.vertex = v2;
+}
+
 // EdgeIterator
 
 EdgeIterator EdgeIterator::create(const Shape &shape) {
@@ -237,6 +257,18 @@ Shape Face::extrude(const occara::geom::Vector &vector) const {
 
 geom::Surface Face::surface() const {
   return geom::Surface{BRep_Tool::Surface(face)};
+}
+
+geom::Point Face::centroid() const {
+  GProp_GProps props;
+  BRepGProp::SurfaceProperties(face, props);
+  return geom::Point{props.CentreOfMass()};
+}
+
+Standard_Real Face::area() const {
+  GProp_GProps props;
+  BRepGProp::SurfaceProperties(face, props);
+  return props.Mass();
 }
 
 // FaceIterator

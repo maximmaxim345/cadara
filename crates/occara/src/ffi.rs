@@ -328,6 +328,14 @@ pub mod ffi {
         fn Edge_from_2d_curve(curve: &Curve2D, surface: &Surface) -> UniquePtr<Edge>;
         #[namespace = "occara::shape"]
         fn Edge_circle(center: &Point, normal: &Direction, radius: f64) -> UniquePtr<Edge>;
+        #[namespace = "occara::shape"]
+        fn Edge_centroid(edge: &Edge) -> UniquePtr<Point>;
+        #[namespace = "occara::shape"]
+        fn Edge_length(edge: &Edge) -> f64;
+        #[namespace = "occara::shape"]
+        fn Edge_first_vertex(edge: &Edge) -> UniquePtr<Vertex>;
+        #[namespace = "occara::shape"]
+        fn Edge_last_vertex(edge: &Edge) -> UniquePtr<Vertex>;
 
         // EdgeIterator functions
         #[namespace = "occara::shape"]
@@ -348,6 +356,10 @@ pub mod ffi {
         fn Face_extrude(face: &Face, vector: &Vector) -> UniquePtr<Shape>;
         #[namespace = "occara::shape"]
         fn Face_surface(face: &Face) -> UniquePtr<Surface>;
+        #[namespace = "occara::shape"]
+        fn Face_centroid(face: &Face) -> UniquePtr<Point>;
+        #[namespace = "occara::shape"]
+        fn Face_area(face: &Face) -> f64;
 
         // FaceIterator functions
         #[namespace = "occara::shape"]

@@ -120,6 +120,10 @@ struct Edge {
   Edge clone() const;
   static Edge from_2d_curve(const occara::geom::Curve2D &curve,
                             const occara::geom::Surface &surface);
+
+  geom::Point centroid() const;
+  Standard_Real length() const;
+  void endpoints(Vertex &first, Vertex &last) const;
 };
 
 // Iterators deduplicate with a seen-set: TopExp_Explorer visits shared
@@ -143,6 +147,9 @@ struct Face {
 
   Shape extrude(const occara::geom::Vector &vector) const;
   geom::Surface surface() const;
+
+  geom::Point centroid() const;
+  Standard_Real area() const;
 };
 
 struct FaceIterator {

@@ -548,6 +548,24 @@ impl Edge {
     pub fn new_with_surface(curve: &geom::Curve2D, surface: &geom::Surface) -> Self {
         Self(ffi::Edge_from_2d_curve(&curve.0, &surface.0))
     }
+
+    #[must_use]
+    pub fn centroid(&self) -> geom::Point {
+        geom::Point(ffi::Edge_centroid(&self.0))
+    }
+
+    #[must_use]
+    pub fn length(&self) -> f64 {
+        ffi::Edge_length(&self.0)
+    }
+
+    #[must_use]
+    pub fn endpoints(&self) -> (Vertex, Vertex) {
+        (
+            Vertex(ffi::Edge_first_vertex(&self.0)),
+            Vertex(ffi::Edge_last_vertex(&self.0)),
+        )
+    }
 }
 
 impl Clone for Edge {
@@ -593,6 +611,16 @@ impl Face {
     #[must_use]
     pub fn surface(&self) -> geom::Surface {
         geom::Surface(ffi::Face_surface(&self.0))
+    }
+
+    #[must_use]
+    pub fn centroid(&self) -> geom::Point {
+        geom::Point(ffi::Face_centroid(&self.0))
+    }
+
+    #[must_use]
+    pub fn area(&self) -> f64 {
+        ffi::Face_area(&self.0)
     }
 }
 

@@ -128,7 +128,7 @@ topological-naming fingerprints (phase 2), deterministic ordering, and picking.
 
 **Steps:**
 
-- [ ] **C++** (include `BRepGProp.hxx`, `GProp_GProps.hxx`, `TopExp.hxx`):
+- [x] **C++** (include `BRepGProp.hxx`, `GProp_GProps.hxx`, `TopExp.hxx`):
 
 ```cpp
 // On Face:
@@ -140,7 +140,7 @@ Standard_Real length() const;
 void endpoints(Vertex &first, Vertex &last) const; // TopExp::Vertices(edge, v1, v2)
 ```
 
-- [ ] **Rust**:
+- [x] **Rust**:
 
 ```rust
 impl Face {
@@ -154,12 +154,12 @@ impl Edge {
 }
 ```
 
-- [ ] **Tests** (on `unit_box()`): total face area `6.0` within `1e-9`; each edge length
+- [x] **Tests** (on `unit_box()`): total face area `6.0` within `1e-9`; each edge length
   `1.0`; the centroid of every face lies on the box surface (one coordinate is exactly
   `0.0` or `1.0`, the others `0.5`); `endpoints` of any edge are `1.0` apart.
 
 **Acceptance criteria:**
-- [ ] All measures match the analytic values for the unit box within `1e-9`.
+- [x] All measures match the analytic values for the unit box within `1e-9`.
 
 **Verify:** `cargo nextest run -p occara topology` then `cargo make verify`
 

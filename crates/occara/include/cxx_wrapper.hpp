@@ -397,6 +397,26 @@ inline std::unique_ptr<Edge> Edge_from_2d_curve(const geom::Curve2D& curve, cons
     return std::make_unique<Edge>(Edge::from_2d_curve(curve, surface));
 }
 
+inline std::unique_ptr<geom::Point> Edge_centroid(const Edge& e) {
+    return std::make_unique<geom::Point>(e.centroid());
+}
+
+inline Standard_Real Edge_length(const Edge& e) {
+    return e.length();
+}
+
+inline std::unique_ptr<Vertex> Edge_first_vertex(const Edge& e) {
+    Vertex first, last;
+    e.endpoints(first, last);
+    return std::make_unique<Vertex>(first);
+}
+
+inline std::unique_ptr<Vertex> Edge_last_vertex(const Edge& e) {
+    Vertex first, last;
+    e.endpoints(first, last);
+    return std::make_unique<Vertex>(last);
+}
+
 inline std::unique_ptr<Edge> Edge_circle(
     const geom::Point& center,
     const geom::Direction& normal,
@@ -442,6 +462,14 @@ inline std::unique_ptr<Shape> Face_extrude(const Face& f, const geom::Vector& ve
 
 inline std::unique_ptr<geom::Surface> Face_surface(const Face& f) {
     return std::make_unique<geom::Surface>(f.surface());
+}
+
+inline std::unique_ptr<geom::Point> Face_centroid(const Face& f) {
+    return std::make_unique<geom::Point>(f.centroid());
+}
+
+inline Standard_Real Face_area(const Face& f) {
+    return f.area();
 }
 
 // FaceIterator wrappers
