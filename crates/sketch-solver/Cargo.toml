@@ -1,0 +1,15 @@
+[package]
+name = "sketch-solver"
+description = "2D geometric constraint solver for parametric sketches."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+categories.workspace = true
+keywords.workspace = true
+publish = false
+
+[dependencies]
+nalgebra.workspace = true

@@ -41,7 +41,7 @@ plus `nalgebra = "0.34"`).
 
 **Steps:**
 
-- [ ] `crates/sketch-solver/Cargo.toml`:
+- [x] `crates/sketch-solver/Cargo.toml`:
 
 ```toml
 [package]
@@ -62,7 +62,7 @@ nalgebra = { workspace = true }
   nalgebra is MIT licensed (well within the `deny.toml` allowlist, verify runs
   cargo-deny). No serde needed: solver types are transient, never persisted.
 
-- [ ] `src/lib.rs` with the standard lint header and crate docs containing a runnable
+- [x] `src/lib.rs` with the standard lint header and crate docs containing a runnable
   doctest (rectangle example from task 3.3). `src/system.rs`:
 
 ```rust
@@ -100,7 +100,7 @@ impl System {
   excluded from the solve vector (see task 3.3), which keeps residual code uniform.
 
 **Acceptance criteria:**
-- [ ] Workspace builds; `cargo make verify` passes with the new crate (docs lint means
+- [x] Workspace builds; `cargo make verify` passes with the new crate (docs lint means
       every public item above needs a doc comment).
 
 **Verify:** `cargo make verify`
