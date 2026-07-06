@@ -11,6 +11,8 @@
 //! deterministic transaction replay, callers solve in the UI and persist the
 //! resulting coordinates.
 
+mod constraint;
 mod system;
 
+pub use constraint::Constraint;
 pub use system::{PointHandle, ScalarHandle, System};

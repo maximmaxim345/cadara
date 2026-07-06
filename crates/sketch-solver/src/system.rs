@@ -1,5 +1,7 @@
 //! Variables of a constraint system and their handles.
 
+use crate::constraint::Constraint;
+
 /// Handle to a 2D point variable pair.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct PointHandle(pub(crate) usize);
@@ -19,6 +21,7 @@ pub struct System {
     point_slots: Vec<usize>,
     /// Var slot of each scalar handle.
     scalar_slots: Vec<usize>,
+    pub(crate) constraints: Vec<Constraint>,
 }
 
 impl System {
@@ -44,6 +47,11 @@ impl System {
         self.vars.push(value);
         self.frozen.push(false);
         ScalarHandle(self.scalar_slots.len() - 1)
+    }
+
+    /// Adds a constraint between existing variables.
+    pub fn constrain(&mut self, c: Constraint) {
+        self.constraints.push(c);
     }
 
     /// Current coordinates of a point.

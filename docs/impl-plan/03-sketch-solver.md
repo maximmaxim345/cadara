@@ -117,7 +117,7 @@ impl System {
 
 **Steps:**
 
-- [ ] Define (P = `PointHandle`, S = `ScalarHandle`):
+- [x] Define (P = `PointHandle`, S = `ScalarHandle`):
 
 ```rust
 #[derive(Debug, Clone, PartialEq)]
@@ -159,7 +159,7 @@ pub enum Constraint {
 }
 ```
 
-- [ ] Residual evaluation, one function, exact formulas (`d(u,v) = v - u`,
+- [x] Residual evaluation, one function, exact formulas (`d(u,v) = v - u`,
   `cross((x1,y1),(x2,y2)) = x1*y2 - y1*x2`, `dot` standard, `len` Euclidean):
 
 ```rust
@@ -196,7 +196,7 @@ impl Constraint {
   across constraint types; keep them exactly as written.
 
 **Acceptance criteria:**
-- [ ] A unit-style integration test `tests/solving.rs::residuals_are_zero_on_satisfied_configurations`
+- [x] A unit-style integration test `tests/solving.rs::residuals_are_zero_on_satisfied_configurations`
       constructs each constraint in an exactly-satisfied configuration and asserts every
       residual is `< 1e-12` (one assert per variant, all 17).
 
