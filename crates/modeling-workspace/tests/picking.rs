@@ -110,3 +110,127 @@ fn rich_mesh_names_faces() {
         .count();
     assert_eq!((spines, cap_edges), (4, 8));
 }
+
+use glam::Vec3;
+use modeling_module::topo::name::SubshapeKind;
+use modeling_workspace::viewport::camera::Camera;
+use modeling_workspace::viewport::picking::{pick, ray_triangle, screen_ray, Ray};
+use std::f32::consts::FRAC_PI_2;
+
+/// Camera at (0.5, 0.5, 5) looking down -Z at the demo box.
+fn test_camera() -> Camera {
+    Camera {
+        pos: Vec3::new(0.5, 0.5, 5.0),
+        yaw: -FRAC_PI_2,
+        pitch: 0.0,
+        aspect: 1.0,
+        ..Camera::default()
+    }
+}
+
+fn test_bounds() -> iced::Rectangle {
+    iced::Rectangle {
+        x: 0.0,
+        y: 0.0,
+        width: 800.0,
+        height: 800.0,
+    }
+}
+
+#[test]
+fn screen_ray_through_center_points_along_front() {
+    let camera = test_camera();
+    let ray = screen_ray(&camera, iced::Point::new(400.0, 400.0), test_bounds());
+    let front = camera.front();
+    assert!((ray.dir - front).length() < 1e-4, "dir: {:?}", ray.dir);
+}
+
+#[test]
+fn ray_triangle_hits_and_misses() {
+    let ray = Ray {
+        origin: Vec3::new(0.25, 0.25, 1.0),
+        dir: Vec3::new(0.0, 0.0, -1.0),
+    };
+    let (a, b, c) = (Vec3::ZERO, Vec3::X, Vec3::Y);
+    let t = ray_triangle(&ray, a, b, c).expect("hit");
+    assert!((t - 1.0).abs() < 1e-6);
+
+    let miss = Ray {
+        origin: Vec3::new(2.0, 2.0, 1.0),
+        dir: Vec3::new(0.0, 0.0, -1.0),
+    };
+    assert!(ray_triangle(&miss, a, b, c).is_none());
+
+    let parallel = Ray {
+        origin: Vec3::new(0.25, 0.25, 1.0),
+        dir: Vec3::new(1.0, 0.0, 0.0),
+    };
+    assert!(ray_triangle(&parallel, a, b, c).is_none());
+}
+
+#[test]
+fn pick_center_hits_end_cap() {
+    let mesh = rich_mesh(&demo_box());
+    let hit = pick(
+        &mesh,
+        &test_camera(),
+        iced::Point::new(400.0, 400.0),
+        test_bounds(),
+    )
+    .expect("the box is under the cursor");
+    assert_eq!(hit.kind, SubshapeKind::Face);
+    assert!(
+        matches!(
+            hit.name.tag,
+            NameTag::ExtrudeCap {
+                side: CapSide::End,
+                ..
+            }
+        ),
+        "expected the near cap, got {:?}",
+        hit.name
+    );
+}
+
+#[test]
+fn pick_on_silhouette_edge_hits_spine() {
+    // Side view along -X: the vertical edge at (1, 1, z) lies on the
+    // silhouette of the x = 1 face (looking front-on, every spine edge is
+    // occluded behind the near cap).
+    let camera = Camera {
+        pos: Vec3::new(5.0, 0.5, 0.15),
+        yaw: std::f32::consts::PI,
+        pitch: 0.0,
+        aspect: 1.0,
+        ..Camera::default()
+    };
+    let bounds = test_bounds();
+    let mesh = rich_mesh(&demo_box());
+    // Project the box's vertical edge (x=1, y=1, z in 0..0.3) midpoint into
+    // pixels and pick there.
+    let mid = Vec3::new(1.0, 1.0, 0.15);
+    let ndc = camera.view_projection_matrix().project_point3(mid);
+    let px = iced::Point::new(
+        (ndc.x + 1.0) / 2.0 * bounds.width,
+        (1.0 - ndc.y) / 2.0 * bounds.height,
+    );
+    let hit = pick(&mesh, &camera, px, bounds).expect("edge under cursor");
+    assert_eq!(hit.kind, SubshapeKind::Edge);
+    assert!(
+        matches!(hit.name.tag, NameTag::ExtrudeSpineEdge { .. }),
+        "expected a spine edge, got {:?}",
+        hit.name
+    );
+}
+
+#[test]
+fn pick_in_empty_space_returns_none() {
+    let mesh = rich_mesh(&demo_box());
+    assert!(pick(
+        &mesh,
+        &test_camera(),
+        iced::Point::new(5.0, 5.0),
+        test_bounds()
+    )
+    .is_none());
+}

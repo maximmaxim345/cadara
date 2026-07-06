@@ -114,7 +114,7 @@ pub struct PickableEdge {
 
 **Steps:**
 
-- [ ] Ray construction (`Camera` uses `Mat4::perspective_rh`, wgpu 0..1 depth):
+- [x] Ray construction (`Camera` uses `Mat4::perspective_rh`, wgpu 0..1 depth):
 
 ```rust
 use glam::{Mat4, Vec3};
@@ -136,7 +136,7 @@ pub fn screen_ray(camera: &Camera, cursor: iced::Point, bounds: iced::Rectangle)
 }
 ```
 
-- [ ] Möller-Trumbore (implement exactly, epsilon `1e-9`, backface culling **off**):
+- [x] Möller-Trumbore (implement exactly, epsilon `1e-9`, backface culling **off**):
 
 ```rust
 /// Distance `t` along the ray to the triangle, `None` when missed.
@@ -159,7 +159,7 @@ pub fn ray_triangle(ray: &Ray, a: Vec3, b: Vec3, c: Vec3) -> Option<f32> {
 }
 ```
 
-- [ ] Pick over a `RichMesh`:
+- [x] Pick over a `RichMesh`:
 
 ```rust
 #[derive(Debug, Clone, PartialEq)]
@@ -197,7 +197,7 @@ pub fn pick(
   3. Combine per the doc comment. Ties inside one kind resolve by smaller `t` /
      smaller distance; diagnostic-only topology never enters the pickable lists.
 
-- [ ] **Tests** (pure math, no GPU): put the camera at `(0.5, 0.5, 5)` looking down
+- [x] **Tests** (pure math, no GPU): put the camera at `(0.5, 0.5, 5)` looking down
   `-Z` at the demo box (`yaw = -FRAC_PI_2`... derive from `Camera::front`:
   `front = (cos yaw cos pitch, sin pitch, sin yaw cos pitch)`, so `yaw = -PI/2,
   pitch = 0` gives `(0,0,-1)`; set `aspect = 1.0`), `bounds = 800x800 at (0,0)`.
@@ -210,7 +210,7 @@ pub fn pick(
     viewport (empty space) returns `None`.
 
 **Acceptance criteria:**
-- [ ] All picking math tests green without a window or GPU.
+- [x] All picking math tests green without a window or GPU.
 
 **Verify:** `cargo nextest run -p modeling-workspace picking` then `cargo make verify`
 

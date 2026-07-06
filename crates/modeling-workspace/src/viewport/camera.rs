@@ -30,28 +30,34 @@ impl Camera {
         self.aspect = width / height;
     }
 
+    #[must_use]
     pub fn front(&self) -> Vec3 {
         let (sy, cy) = self.yaw.sin_cos();
         let (sp, cp) = self.pitch.sin_cos();
         Vec3::new(cy * cp, sp, sy * cp).normalize()
     }
 
+    #[must_use]
     pub fn right(&self) -> Vec3 {
         self.front().cross(Vec3::Y).normalize()
     }
 
+    #[must_use]
     pub fn up(&self) -> Vec3 {
         self.front().cross(self.right()).normalize()
     }
 
+    #[must_use]
     pub fn view_matrix(&self) -> Mat4 {
         Mat4::look_to_rh(self.pos, self.front(), Vec3::Y)
     }
 
+    #[must_use]
     pub fn projection_matrix(&self) -> Mat4 {
         Mat4::perspective_rh(self.fov, self.aspect, self.near, self.far)
     }
 
+    #[must_use]
     pub fn view_projection_matrix(&self) -> Mat4 {
         self.projection_matrix() * self.view_matrix()
     }
