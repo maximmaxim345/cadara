@@ -98,12 +98,28 @@ pub struct ViewportState {
     state: Arc<Mutex<pipeline::ViewportPipelineState>>,
 }
 
+impl ViewportState {
+    /// Returns a clone of the plugin state, `None` before the first update or
+    /// on a type mismatch.
+    ///
+    /// # Panics
+    /// Panics when the state mutex is poisoned.
+    #[must_use]
+    pub fn plugin_state<T: Clone + 'static>(&self) -> Option<T> {
+        let guard = self.state.lock().unwrap();
+        guard.plugin_state()
+    }
+}
+
 #[derive(Clone)]
 pub struct Viewport {
     pub pipeline: ViewportPipeline,
     pub project_view: Arc<ProjectView>,
     pub prev_project_view: Option<Arc<ProjectView>>,
     pub project_view_version: u64,
+    /// Interior-mutable pipeline state, readable by the application through
+    /// [`ViewportState::plugin_state`].
+    pub state: ViewportState,
 }
 
 impl Viewport {
@@ -114,6 +130,7 @@ impl Viewport {
             project_view,
             prev_project_view: None,
             project_view_version: 1,
+            state: ViewportState::default(),
         }
     }
 
@@ -125,13 +142,13 @@ impl Viewport {
 }
 
 impl<Message> shader::Program<Message> for Viewport {
-    type State = ViewportState;
+    type State = ();
 
     type Primitive = ShaderPrimitive;
 
     fn update(
         &self,
-        state: &mut Self::State,
+        _state: &mut Self::State,
         event: &iced::Event,
         bounds: iced::Rectangle,
         cursor: iced::advanced::mouse::Cursor,
@@ -143,7 +160,7 @@ impl<Message> shader::Program<Message> for Viewport {
         };
         self.pipeline
             .update(
-                &mut state.state.lock().unwrap(),
+                &mut self.state.state.lock().unwrap(),
                 event,
                 self.project_view.clone(),
                 self.project_view_version,
@@ -154,13 +171,13 @@ impl<Message> shader::Program<Message> for Viewport {
 
     fn draw(
         &self,
-        state: &Self::State,
+        _state: &Self::State,
         _cursor: iced::advanced::mouse::Cursor,
         _bounds: iced::Rectangle,
     ) -> Self::Primitive {
         ShaderPrimitive {
             pipeline: self.pipeline.clone(),
-            state: state.clone(),
+            state: self.state.clone(),
             project_view: self.project_view.clone(),
             prev_project_view: self.prev_project_view.clone(),
             project_view_version: self.project_view_version,

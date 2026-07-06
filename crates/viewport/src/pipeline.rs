@@ -193,6 +193,15 @@ pub struct ViewportPipelineState {
     pipeline_cache: ViewportCache,
 }
 
+impl ViewportPipelineState {
+    /// Returns a clone of the plugin state, `None` before the first update or
+    /// on a type mismatch.
+    #[must_use]
+    pub fn plugin_state<T: Clone + 'static>(&self) -> Option<T> {
+        self.state.as_ref()?.as_any().downcast_ref::<T>().cloned()
+    }
+}
+
 /// Represents the position of a plugin in the viewport pipeline.
 #[derive(Debug, Clone)]
 enum PluginPosition {

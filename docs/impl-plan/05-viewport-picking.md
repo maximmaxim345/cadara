@@ -228,7 +228,7 @@ into the update node), `crates/viewport/src/lib.rs` + `src/pipeline.rs` (accesso
 
 **Steps:**
 
-- [ ] Extend the plugin state (`state.rs`):
+- [x] Extend the plugin state (`state.rs`):
 
 ```rust
 #[derive(Default, Clone, Debug, PartialEq)]
@@ -268,7 +268,7 @@ pub struct SelectedPick {
   created deliberately (for example pattern instances in phase 8), never from a
   plain click.
 
-- [ ] `UpdateStateNode` gains a `mesh: &RichMesh` input (connect
+- [x] `UpdateStateNode` gains a `mesh: &RichMesh` input (connect
   `meshing_node.output()` to it in `viewport.rs`; one output may feed several
   consumers). Event handling changes:
   - `CursorMoved` with a button down: existing camera logic, set `dragging = true`.
@@ -281,7 +281,7 @@ pub struct SelectedPick {
     Modifier-key additive selection is deferred until keyboard state is tracked
     (iced supplies `keyboard::Event`s; not this task).
 
-- [ ] Typed plugin-state accessor in the viewport crate:
+- [x] Typed plugin-state accessor in the viewport crate:
 
 ```rust
 // crates/viewport/src/lib.rs
@@ -314,15 +314,15 @@ impl ViewportPipelineState {
   refactor touches only `crates/viewport/src/lib.rs` internals (`Program` impl +
   `ShaderPrimitive` already clones the state wrapper).
 
-- [ ] Name collision warning: `viewport::ViewportState` (pipeline wrapper) and
+- [x] Name collision warning: `viewport::ViewportState` (pipeline wrapper) and
   modeling-workspace's plugin `ViewportState` are different types. Rename the plugin
   one to `ModelingViewportState` in this task to keep the accessor call sites readable
   (mechanical rename inside `modeling-workspace`).
 
 **Acceptance criteria:**
-- [ ] Running the app: moving the mouse over the box and clicking runs without panics;
+- [x] Running the app: moving the mouse over the box and clicking runs without panics;
       camera orbit/pan/zoom still work (drag vs click distinction).
-- [ ] Integration test `tests/picking.rs::click_toggles_selection`: drive
+- [x] Integration test `tests/picking.rs::click_toggles_selection`: drive
       `UpdateStateNode::run` directly (construct the node, feed a synthetic
       `ViewportEvent` press + release at a cursor over the box center with a known
       state/mesh/project) and assert the cap name lands in `selected`; a second

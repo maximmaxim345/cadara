@@ -7,8 +7,9 @@ use project::TrackedDataView;
 use viewport::{ErasedPrimitive, ProjectState, ViewportEvent};
 
 use super::{
+    picking::pick,
     rendering::{MeshData, RenderPrimitive, Vertex},
-    state::ViewportState,
+    state::{ModelingViewportState, SelectedPick},
 };
 
 /// A tessellated model whose triangles and polylines carry topological names.
@@ -132,7 +133,7 @@ fn run(&self, model: &BuiltModel) -> RichMesh {
 pub struct RenderNode {}
 
 #[node(RenderNode -> !)]
-fn run(&self, state: &ViewportState, mesh: &RichMesh) -> Box<dyn ErasedPrimitive> {
+fn run(&self, state: &ModelingViewportState, mesh: &RichMesh) -> Box<dyn ErasedPrimitive> {
     // TODO: remove cloning to reduce overhead once computegraph allows that
     Box::new(RenderPrimitive {
         state: (*state).clone(),
@@ -146,12 +147,18 @@ pub struct UpdateStateNode {
 }
 
 #[node(UpdateStateNode)]
-fn run(
+/// Applies one viewport event to the plugin state.
+///
+/// # Panics
+/// Panics when the project no longer contains the plugin's data id.
+#[must_use]
+pub fn run(
     &self,
     event: &ViewportEvent,
-    state: &ViewportState,
+    state: &ModelingViewportState,
     project: &ProjectState,
-) -> ViewportState {
+    mesh: &RichMesh,
+) -> ModelingViewportState {
     let mut state = (*state).clone();
     let _data_view: TrackedDataView<modeling_module::ModelingModule> =
         project.open_data_by_id(self.data_uuid).unwrap();
@@ -159,9 +166,26 @@ fn run(
         match m {
             iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left) => {
                 state.l_button_pressed = true;
+                state.dragging = false;
             }
             iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left) => {
                 state.l_button_pressed = false;
+                if !state.dragging {
+                    // A stationary click toggles the pick under the cursor.
+                    match pick(mesh, &state.camera, state.cursor_position, event.bounds) {
+                        Some(hit) => {
+                            let entry = SelectedPick {
+                                name: hit.name,
+                                kind: hit.kind,
+                                fingerprint: hit.fingerprint,
+                            };
+                            if !state.selected.remove(&entry) {
+                                state.selected.insert(entry);
+                            }
+                        }
+                        None => state.selected.clear(),
+                    }
+                }
             }
             iced::mouse::Event::ButtonPressed(iced::mouse::Button::Right) => {
                 state.r_button_pressed = true;
@@ -174,9 +198,14 @@ fn run(
                 if state.l_button_pressed {
                     let c = (position - state.cursor_position) * -0.01;
                     state.camera.pan(c.x, c.y);
+                    state.dragging = true;
                 } else if state.r_button_pressed {
                     let c = position - state.cursor_position;
                     state.camera.rotate(-c.x * 0.003, c.y * 0.003);
+                    state.dragging = true;
+                } else {
+                    state.hovered =
+                        pick(mesh, &state.camera, position, event.bounds).map(|h| h.name);
                 }
                 state.cursor_position = position;
             }
@@ -194,6 +223,6 @@ fn run(
 pub struct InitStateNode {}
 
 #[node(InitStateNode)]
-fn run(&self) -> ViewportState {
-    ViewportState::default()
+fn run(&self) -> ModelingViewportState {
+    ModelingViewportState::default()
 }

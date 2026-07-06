@@ -234,3 +234,72 @@ fn pick_in_empty_space_returns_none() {
     )
     .is_none());
 }
+
+#[test]
+fn click_toggles_selection() {
+    use modeling_workspace::viewport::scene_nodes::UpdateStateNode;
+    use modeling_workspace::viewport::state::ModelingViewportState;
+    use viewport::{ProjectState, ViewportEvent};
+
+    // A real project holding the demo data, as the update node reads it.
+    let mut reg = project::ModuleRegistry::new();
+    reg.register::<modeling_module::ModelingModule>();
+    let mut proj = project::Project::new();
+    let view = proj.create_view(&reg).unwrap();
+    let mut cb = project::ChangeBuilder::from(&view);
+    let doc = *view.create_document(&mut cb, "/doc".try_into().unwrap());
+    proj.apply_changes(cb, &reg).unwrap();
+    let mut cb = project::ChangeBuilder::from(&proj);
+    let view = proj.create_view(&reg).unwrap();
+    let data_uuid = *view
+        .open_document(doc)
+        .unwrap()
+        .create_data::<modeling_module::ModelingModule>(&mut cb);
+    proj.apply_changes(cb, &reg).unwrap();
+    let view = std::sync::Arc::new(proj.create_view(&reg).unwrap());
+    let (tracked, _recorder) = project::TrackedProjectView::new(view);
+    let project_state = ProjectState::Valid(tracked, 1);
+
+    let mesh = rich_mesh(&demo_box());
+    let node = UpdateStateNode { data_uuid };
+    let bounds = test_bounds();
+    let center = iced::Point::new(400.0, 400.0);
+    let mut state = ModelingViewportState {
+        camera: test_camera(),
+        cursor_position: center,
+        ..ModelingViewportState::default()
+    };
+
+    let click = |state: &ModelingViewportState, kind: iced::Event| {
+        node.run(
+            &ViewportEvent {
+                event: kind,
+                bounds,
+                cursor: iced::advanced::mouse::Cursor::Available(center),
+            },
+            state,
+            &project_state,
+            &mesh,
+        )
+    };
+    let press = iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left));
+    let release = iced::Event::Mouse(iced::mouse::Event::ButtonReleased(
+        iced::mouse::Button::Left,
+    ));
+
+    state = click(&state, press.clone());
+    state = click(&state, release.clone());
+    assert_eq!(state.selected.len(), 1);
+    let selected = state.selected.first().unwrap();
+    assert!(matches!(
+        selected.name.tag,
+        NameTag::ExtrudeCap {
+            side: CapSide::End,
+            ..
+        }
+    ));
+
+    state = click(&state, press);
+    state = click(&state, release);
+    assert!(state.selected.is_empty(), "second click deselects");
+}

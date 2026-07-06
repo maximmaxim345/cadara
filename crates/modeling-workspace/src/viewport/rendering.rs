@@ -4,12 +4,12 @@ use viewport::ErasedPrimitive;
 
 use super::{
     camera::{Camera, CameraUniform},
-    state::ViewportState,
+    state::ModelingViewportState,
 };
 
 #[derive(Debug)]
 pub struct RenderPrimitive {
-    pub state: ViewportState,
+    pub state: ModelingViewportState,
     pub mesh: MeshData,
 }
 

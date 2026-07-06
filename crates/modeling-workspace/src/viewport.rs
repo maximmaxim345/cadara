@@ -5,7 +5,7 @@ pub mod camera;
 pub mod picking;
 mod rendering;
 pub mod scene_nodes;
-mod state;
+pub mod state;
 
 #[derive(Clone, Debug)]
 pub struct ModelingViewportPluginOutput {}
@@ -48,6 +48,9 @@ fn run(&self, _project: &ProjectState) -> (viewport::SceneGraph, ModelingViewpor
             "update".to_string(),
         )
         .unwrap();
+    graph
+        .connect(meshing_node.output(), update_node.input_mesh())
+        .expect("just created the nodes");
     let init_node = graph
         .add_node(scene_nodes::InitStateNode {}, "init".to_string())
         .unwrap();

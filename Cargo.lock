@@ -2227,6 +2227,7 @@ dependencies = [
  "glam 0.33.1",
  "iced",
  "modeling-module",
+ "module",
  "occara",
  "project",
  "uuid",
