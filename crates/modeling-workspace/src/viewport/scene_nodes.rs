@@ -11,6 +11,78 @@ use super::{
     rendering::{MeshData, RenderPrimitive, Vertex},
     state::{ModelingViewportState, SelectedPick},
 };
+use modeling_module::operation::sketch::{compute_regions, Plane, Sketch};
+use modeling_module::topo::name::CurveFragmentKey;
+
+/// Overlay data for the sketch being edited, `None` outside sketch mode.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct SketchDrawData {
+    pub sketch: Option<ActiveSketchDraw>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ActiveSketchDraw {
+    pub step_id: uuid::Uuid,
+    pub plane: Plane,
+    /// Cloned sketch data for render-time tessellation.
+    pub sketch: Sketch,
+    /// Shaded triangles per enclosed region.
+    pub region_meshes: Vec<RegionMesh>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct RegionMesh {
+    pub vertices: Vec<glam::Vec3>,
+    pub indices: Vec<u32>,
+    pub boundary: Vec<CurveFragmentKey>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SketchOverlayNode {
+    pub data_uuid: project::DataId,
+}
+
+#[node(SketchOverlayNode)]
+fn run(&self, project: &ProjectState) -> SketchDrawData {
+    let data_view: TrackedDataView<modeling_module::ModelingModule> =
+        project.open_data_by_id(self.data_uuid).unwrap();
+    let Some(step_id) = data_view.session_data().active_sketch else {
+        return SketchDrawData::default();
+    };
+    let persistent = data_view.persistent();
+    let Some(step) = persistent.steps().iter().find(|s| s.id == step_id) else {
+        return SketchDrawData::default();
+    };
+    let modeling_module::operation::ModelingOperation::Sketch(sketch) = &step.operation else {
+        return SketchDrawData::default();
+    };
+    // A broken sketch simply shades no regions while being edited.
+    let regions = compute_regions(step_id, sketch).unwrap_or_default();
+    let region_meshes = regions
+        .into_iter()
+        .map(|region| {
+            let shape = occara::shape::Shape::from_face(&region.face);
+            let mapped = shape.mesh_mapped(0.05);
+            RegionMesh {
+                vertices: mapped
+                    .vertices()
+                    .iter()
+                    .map(|p| glam::Vec3::new(p.x() as f32, p.y() as f32, p.z() as f32))
+                    .collect(),
+                indices: mapped.indices().iter().map(|i| *i as u32).collect(),
+                boundary: region.boundary,
+            }
+        })
+        .collect();
+    SketchDrawData {
+        sketch: Some(ActiveSketchDraw {
+            step_id,
+            plane: sketch.plane,
+            sketch: sketch.clone(),
+            region_meshes,
+        }),
+    }
+}
 
 /// A tessellated model whose triangles and polylines carry topological names.
 #[derive(Debug, Clone, PartialEq)]
@@ -133,11 +205,17 @@ fn run(&self, model: &BuiltModel) -> RichMesh {
 pub struct RenderNode {}
 
 #[node(RenderNode -> !)]
-fn run(&self, state: &ModelingViewportState, mesh: &RichMesh) -> Box<dyn ErasedPrimitive> {
+fn run(
+    &self,
+    state: &ModelingViewportState,
+    mesh: &RichMesh,
+    sketch: &SketchDrawData,
+) -> Box<dyn ErasedPrimitive> {
     // TODO: remove cloning to reduce overhead once computegraph allows that
     Box::new(RenderPrimitive {
         state: (*state).clone(),
         mesh: (*mesh).clone(),
+        sketch: (*sketch).clone(),
     })
 }
 
@@ -160,8 +238,30 @@ pub fn run(
     mesh: &RichMesh,
 ) -> ModelingViewportState {
     let mut state = (*state).clone();
-    let _data_view: TrackedDataView<modeling_module::ModelingModule> =
+    let data_view: TrackedDataView<modeling_module::ModelingModule> =
         project.open_data_by_id(self.data_uuid).unwrap();
+    let session = (*data_view.session_data()).clone();
+    if session.active_sketch != state.last_active_sketch {
+        // Entering or leaving sketch mode flips the camera.
+        match session.active_sketch {
+            Some(step_id) => {
+                let plane = data_view
+                    .persistent()
+                    .steps()
+                    .iter()
+                    .find(|s| s.id == step_id)
+                    .and_then(|s| match &s.operation {
+                        modeling_module::operation::ModelingOperation::Sketch(sk) => Some(sk.plane),
+                        _ => None,
+                    })
+                    .unwrap_or_default();
+                state.camera.align_to(plane);
+            }
+            None => state.camera.default_perspective(),
+        }
+        state.last_active_sketch = session.active_sketch;
+    }
+    let in_sketch_mode = session.active_sketch.is_some();
     if let iced::Event::Mouse(m) = &event.event {
         match m {
             iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left) => {
@@ -199,7 +299,8 @@ pub fn run(
                     let c = (position - state.cursor_position) * -0.01;
                     state.camera.pan(c.x, c.y);
                     state.dragging = true;
-                } else if state.r_button_pressed {
+                } else if state.r_button_pressed && !in_sketch_mode {
+                    // Rotation is locked while sketching on a plane.
                     let c = position - state.cursor_position;
                     state.camera.rotate(-c.x * 0.003, c.y * 0.003);
                     state.dragging = true;

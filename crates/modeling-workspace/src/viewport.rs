@@ -5,6 +5,7 @@ pub mod camera;
 pub mod picking;
 mod rendering;
 pub mod scene_nodes;
+pub mod sketch_mode;
 pub mod state;
 
 #[derive(Clone, Debug)]
@@ -32,12 +33,23 @@ fn run(&self, _project: &ProjectState) -> (viewport::SceneGraph, ModelingViewpor
     let render_node = graph
         .add_node(scene_nodes::RenderNode {}, "render".to_string())
         .unwrap();
+    let sketch_overlay_node = graph
+        .add_node(
+            scene_nodes::SketchOverlayNode {
+                data_uuid: self.data_uuid,
+            },
+            "sketch_overlay".to_string(),
+        )
+        .unwrap();
 
     graph
         .connect(model_node.output(), meshing_node.input_model())
         .expect("just created the nodes");
     graph
         .connect(meshing_node.output(), render_node.input_mesh())
+        .expect("just created the nodes");
+    graph
+        .connect(sketch_overlay_node.output(), render_node.input_sketch())
         .expect("just created the nodes");
 
     let update_node = graph

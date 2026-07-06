@@ -463,7 +463,9 @@ impl crate::operation::Operation for Sketch {
     }
 }
 
-pub(crate) fn plane_normal(plane: Plane) -> Direction {
+/// Normal direction of a sketch plane.
+#[must_use]
+pub fn plane_normal(plane: Plane) -> Direction {
     match plane {
         Plane::XY => Direction::z(),
         Plane::YZ => Direction::x(),
@@ -471,7 +473,9 @@ pub(crate) fn plane_normal(plane: Plane) -> Direction {
     }
 }
 
-pub(crate) fn lift(plane: Plane, p: Point2D) -> Point {
+/// Lifts a 2D sketch point onto its plane in world coordinates.
+#[must_use]
+pub fn lift(plane: Plane, p: Point2D) -> Point {
     match plane {
         Plane::XY => Point::new(p.x, p.y, 0.0),
         Plane::YZ => Point::new(0.0, p.x, p.y),

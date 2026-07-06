@@ -3,21 +3,28 @@ use iced::widget::shader;
 use viewport::ErasedPrimitive;
 
 use super::{
-    camera::{Camera, CameraUniform},
-    scene_nodes::RichMesh,
+    camera::{Camera, CameraUniform, Projection},
+    scene_nodes::{RichMesh, SketchDrawData},
+    sketch_mode::tessellate_entity,
     state::ModelingViewportState,
 };
+use modeling_module::operation::sketch::{lift, Plane, Point2D};
 use modeling_module::topo::name::TopoName;
 
 /// Highlight and edge colors.
 const HOVER_COLOR: [f32; 4] = [0.35, 0.55, 0.85, 1.0];
 const SELECTED_COLOR: [f32; 4] = [0.95, 0.60, 0.15, 1.0];
 const EDGE_COLOR: [f32; 4] = [0.15, 0.15, 0.15, 1.0];
+/// Sketch overlay colors.
+const REGION_FILL_COLOR: [f32; 4] = [0.4, 0.6, 0.9, 0.25];
+const SKETCH_LINE_COLOR: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
+const DIM_COLOR: [f32; 4] = [0.08, 0.08, 0.1, 0.55];
 
 #[derive(Debug)]
 pub struct RenderPrimitive {
     pub state: ModelingViewportState,
     pub mesh: RichMesh,
+    pub sketch: SketchDrawData,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
@@ -164,6 +171,22 @@ impl MeshBuffers {
     }
 }
 
+fn create_color_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("color_bind_group_layout"),
+        entries: &[wgpu::BindGroupLayoutEntry {
+            binding: 0,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Uniform,
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+            count: None,
+        }],
+    })
+}
+
 fn create_camera_binding(
     device: &wgpu::Device,
 ) -> (wgpu::BindGroupLayout, wgpu::Buffer, wgpu::BindGroup) {
@@ -219,15 +242,39 @@ fn create_depth_texture(
     (texture, view)
 }
 
-/// Overlay pipeline drawing with a flat color, depth-biased toward the
-/// camera so it reads over the base faces.
+/// Depth handling of a flat overlay pipeline.
+#[derive(Clone, Copy)]
+enum OverlayDepth {
+    /// Depth-tested with a bias toward the camera (highlights over faces).
+    Biased,
+    /// Drawn regardless of depth with alpha blending (sketch overlay).
+    Ignore,
+}
+
+/// Overlay pipeline drawing with a flat color.
 fn create_flat_pipeline(
     device: &wgpu::Device,
     shader: &wgpu::ShaderModule,
     layout: &wgpu::PipelineLayout,
     format: wgpu::TextureFormat,
     topology: wgpu::PrimitiveTopology,
+    depth: OverlayDepth,
 ) -> wgpu::RenderPipeline {
+    let (depth_compare, bias, blend) = match depth {
+        OverlayDepth::Biased => (
+            wgpu::CompareFunction::LessEqual,
+            wgpu::DepthBiasState {
+                constant: -2,
+                ..Default::default()
+            },
+            None,
+        ),
+        OverlayDepth::Ignore => (
+            wgpu::CompareFunction::Always,
+            wgpu::DepthBiasState::default(),
+            Some(wgpu::BlendState::ALPHA_BLENDING),
+        ),
+    };
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("flat overlay"),
         layout: Some(layout),
@@ -243,7 +290,7 @@ fn create_flat_pipeline(
             compilation_options: wgpu::PipelineCompilationOptions::default(),
             targets: &[Some(wgpu::ColorTargetState {
                 format,
-                blend: None,
+                blend,
                 write_mask: wgpu::ColorWrites::ALL,
             })],
         }),
@@ -254,12 +301,9 @@ fn create_flat_pipeline(
         depth_stencil: Some(DepthStencilState {
             format: wgpu::TextureFormat::Depth32Float,
             depth_write_enabled: false,
-            depth_compare: wgpu::CompareFunction::LessEqual,
+            depth_compare,
             stencil: wgpu::StencilState::default(),
-            bias: wgpu::DepthBiasState {
-                constant: -2,
-                ..Default::default()
-            },
+            bias,
         }),
         multisample: wgpu::MultisampleState::default(),
         multiview: None,
@@ -292,17 +336,33 @@ impl ColorBinding {
     }
 }
 
+/// GPU buffers of the sketch overlay, rebuilt every frame in sketch mode.
+#[derive(Debug)]
+struct OverlayBuffers {
+    region_vertex: wgpu::Buffer,
+    region_index: wgpu::Buffer,
+    region_index_count: u32,
+    line_vertex: wgpu::Buffer,
+    line_vertex_count: u32,
+}
+
 #[derive(Debug)]
 struct RenderPipeline {
     pipeline: wgpu::RenderPipeline,
     highlight_pipeline: wgpu::RenderPipeline,
     edge_pipeline: wgpu::RenderPipeline,
+    translucent_pipeline: wgpu::RenderPipeline,
+    overlay_line_pipeline: wgpu::RenderPipeline,
     camera_bind_group: wgpu::BindGroup,
     camera: wgpu::Buffer,
     hover_color: ColorBinding,
     selected_color: ColorBinding,
     edge_color: ColorBinding,
+    region_color: ColorBinding,
+    sketch_line_color: ColorBinding,
+    dim_color: ColorBinding,
     mesh: Option<MeshBuffers>,
+    overlay: Option<OverlayBuffers>,
     depth_texture: wgpu::Texture,
     depth_texture_view: wgpu::TextureView,
     /// Index spans of faces to tint, recomputed every update.
@@ -344,20 +404,7 @@ impl RenderPipeline {
 
         let (camera_bind_group_layout, camera, camera_bind_group) = create_camera_binding(device);
 
-        let color_bind_group_layout =
-            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("color_bind_group_layout"),
-                entries: &[wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                }],
-            });
+        let color_bind_group_layout = create_color_layout(device);
 
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
@@ -406,24 +453,30 @@ impl RenderPipeline {
         // the camera so highlights and edges read over the base faces.
         // Flat-color overlay pipelines share the depth buffer but bias toward
         // the camera so highlights and edges read over the base faces.
-        let highlight_pipeline = create_flat_pipeline(
-            device,
-            &shader,
-            &flat_pipeline_layout,
-            format,
-            wgpu::PrimitiveTopology::TriangleList,
-        );
-        let edge_pipeline = create_flat_pipeline(
-            device,
-            &shader,
-            &flat_pipeline_layout,
-            format,
-            wgpu::PrimitiveTopology::LineList,
-        );
+        let flat = |topology, depth| {
+            create_flat_pipeline(
+                device,
+                &shader,
+                &flat_pipeline_layout,
+                format,
+                topology,
+                depth,
+            )
+        };
+        let highlight_pipeline = flat(wgpu::PrimitiveTopology::TriangleList, OverlayDepth::Biased);
+        let edge_pipeline = flat(wgpu::PrimitiveTopology::LineList, OverlayDepth::Biased);
+        // The sketch overlay always reads over the (dimmed) model.
+        let translucent_pipeline =
+            flat(wgpu::PrimitiveTopology::TriangleList, OverlayDepth::Ignore);
+        let overlay_line_pipeline = flat(wgpu::PrimitiveTopology::LineList, OverlayDepth::Ignore);
 
-        let hover_color = ColorBinding::new(device, &color_bind_group_layout, HOVER_COLOR);
-        let selected_color = ColorBinding::new(device, &color_bind_group_layout, SELECTED_COLOR);
-        let edge_color = ColorBinding::new(device, &color_bind_group_layout, EDGE_COLOR);
+        let color = |c| ColorBinding::new(device, &color_bind_group_layout, c);
+        let hover_color = color(HOVER_COLOR);
+        let selected_color = color(SELECTED_COLOR);
+        let edge_color = color(EDGE_COLOR);
+        let region_color = color(REGION_FILL_COLOR);
+        let sketch_line_color = color(SKETCH_LINE_COLOR);
+        let dim_color = color(DIM_COLOR);
 
         let (depth_texture, depth_texture_view) = create_depth_texture(device, target_size);
 
@@ -431,12 +484,18 @@ impl RenderPipeline {
             pipeline,
             highlight_pipeline,
             edge_pipeline,
+            translucent_pipeline,
+            overlay_line_pipeline,
             camera_bind_group,
             camera,
             hover_color,
             selected_color,
             edge_color,
+            region_color,
+            sketch_line_color,
+            dim_color,
             mesh: None,
+            overlay: None,
             depth_texture,
             depth_texture_view,
             hover_face_spans: Vec::new(),
@@ -471,7 +530,24 @@ impl RenderPipeline {
             _ => self.mesh = Some(MeshBuffers::build(device, &primitive.mesh)),
         }
 
-        // Recompute highlight spans from the current hover/selection.
+        // Sketch overlay buffers: small data, rebuilt every frame while in
+        // sketch mode.
+        // ponytail: per-frame buffer rebuild, cache by sketch content if slow
+        self.overlay = primitive
+            .sketch
+            .sketch
+            .as_ref()
+            .map(|active| build_overlay_buffers(device, active, &primitive.state, bounds));
+
+        // Recompute highlight spans from the current hover/selection. Model
+        // highlights are suppressed while sketching.
+        if self.overlay.is_some() {
+            self.hover_face_spans.clear();
+            self.selected_face_spans.clear();
+            self.hover_edge_ranges.clear();
+            self.selected_edge_ranges.clear();
+            return;
+        }
         let state = &primitive.state;
         let is_selected = |name: &TopoName| state.selected.iter().any(|pick| &pick.name == name);
         let is_hovered = |name: &TopoName| state.hovered.as_ref() == Some(name);
@@ -584,6 +660,143 @@ impl RenderPipeline {
             for range in &self.hover_edge_ranges {
                 render_pass.draw(range.clone(), 0..1);
             }
+
+            // Sketch overlay: dim the model, shade regions, draw the sketch.
+            if let Some(overlay) = &self.overlay {
+                render_pass.set_pipeline(&self.translucent_pipeline);
+                render_pass.set_vertex_buffer(0, mesh.vertex.slice(..));
+                render_pass.set_index_buffer(mesh.index.slice(..), wgpu::IndexFormat::Uint32);
+                render_pass.set_bind_group(1, &self.dim_color.bind_group, &[]);
+                render_pass.draw_indexed(0..mesh.index.size() as u32 / 4, 0, 0..1);
+
+                if overlay.region_index_count > 0 {
+                    render_pass.set_vertex_buffer(0, overlay.region_vertex.slice(..));
+                    render_pass.set_index_buffer(
+                        overlay.region_index.slice(..),
+                        wgpu::IndexFormat::Uint32,
+                    );
+                    render_pass.set_bind_group(1, &self.region_color.bind_group, &[]);
+                    render_pass.draw_indexed(0..overlay.region_index_count, 0, 0..1);
+                }
+
+                if overlay.line_vertex_count > 0 {
+                    render_pass.set_pipeline(&self.overlay_line_pipeline);
+                    render_pass.set_vertex_buffer(0, overlay.line_vertex.slice(..));
+                    render_pass.set_bind_group(1, &self.sketch_line_color.bind_group, &[]);
+                    render_pass.draw(0..overlay.line_vertex_count, 0..1);
+                }
+            }
         }
+    }
+}
+
+/// In-plane axes used to draw fixed-pixel-size point markers.
+const fn plane_axes(plane: Plane) -> (glam::Vec3, glam::Vec3) {
+    match plane {
+        Plane::XY => (glam::Vec3::X, glam::Vec3::Y),
+        Plane::YZ => (glam::Vec3::Y, glam::Vec3::Z),
+        Plane::XZ => (glam::Vec3::X, glam::Vec3::Z),
+    }
+}
+
+fn lift_vec3(plane: Plane, p: Point2D) -> glam::Vec3 {
+    let point = lift(plane, p);
+    glam::Vec3::new(point.x() as f32, point.y() as f32, point.z() as f32)
+}
+
+fn build_overlay_buffers(
+    device: &wgpu::Device,
+    active: &super::scene_nodes::ActiveSketchDraw,
+    state: &ModelingViewportState,
+    bounds: iced::Rectangle,
+) -> OverlayBuffers {
+    // Regions: concatenate every region mesh into one buffer pair.
+    let mut region_vertices: Vec<Vertex> = Vec::new();
+    let mut region_indices: Vec<u32> = Vec::new();
+    for mesh in &active.region_meshes {
+        let base = region_vertices.len() as u32;
+        region_vertices.extend(mesh.vertices.iter().map(|p| Vertex { pos: *p }));
+        region_indices.extend(mesh.indices.iter().map(|i| i + base));
+    }
+
+    // Entities as line lists, honoring drag previews.
+    let mut lines: Vec<Vertex> = Vec::new();
+    for (id, _) in &active.sketch.entities {
+        let Some(polyline) = tessellate_entity(&active.sketch, *id, &state.drag_preview) else {
+            continue;
+        };
+        for pair in polyline.windows(2) {
+            lines.push(Vertex {
+                pos: lift_vec3(active.plane, pair[0]),
+            });
+            lines.push(Vertex {
+                pos: lift_vec3(active.plane, pair[1]),
+            });
+        }
+    }
+    // Points as fixed-pixel-size crosses (anchored points get a second,
+    // rotated cross).
+    let half = match state.camera.projection {
+        Projection::Orthographic { height } => 6.0 * height / bounds.height.max(1.0),
+        Projection::Perspective { .. } => 0.02,
+    };
+    let (axis_x, axis_y) = plane_axes(active.plane);
+    for (id, point) in &active.sketch.points {
+        let pos = state
+            .drag_preview
+            .iter()
+            .find(|(i, _)| i == id)
+            .map_or(point.pos, |(_, p)| *p);
+        let center = lift_vec3(active.plane, pos);
+        let mut arm = |dir: glam::Vec3| {
+            lines.push(Vertex {
+                pos: center - dir * half,
+            });
+            lines.push(Vertex {
+                pos: center + dir * half,
+            });
+        };
+        arm(axis_x);
+        arm(axis_y);
+        if point.fixed {
+            arm((axis_x + axis_y).normalize());
+            arm((axis_x - axis_y).normalize());
+        }
+    }
+
+    // Empty buffers are invalid in wgpu, keep one degenerate element.
+    if region_vertices.is_empty() {
+        region_vertices.push(Vertex {
+            pos: glam::Vec3::ZERO,
+        });
+    }
+    if lines.is_empty() {
+        lines.extend(
+            [Vertex {
+                pos: glam::Vec3::ZERO,
+            }; 2],
+        );
+    }
+    let region_vertex = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("Region Vertex Buffer"),
+        contents: bytemuck::cast_slice(&region_vertices),
+        usage: wgpu::BufferUsages::VERTEX,
+    });
+    let region_index = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("Region Index Buffer"),
+        contents: bytemuck::cast_slice(&region_indices),
+        usage: wgpu::BufferUsages::INDEX,
+    });
+    let line_vertex = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("Sketch Line Buffer"),
+        contents: bytemuck::cast_slice(&lines),
+        usage: wgpu::BufferUsages::VERTEX,
+    });
+    OverlayBuffers {
+        region_vertex,
+        region_index,
+        region_index_count: region_indices.len() as u32,
+        line_vertex,
+        line_vertex_count: lines.len() as u32,
     }
 }

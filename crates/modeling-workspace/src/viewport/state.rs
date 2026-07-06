@@ -1,5 +1,5 @@
 use super::camera::Camera;
-use modeling_module::operation::sketch::SketchChange;
+use modeling_module::operation::sketch::{Point2D, SketchChange};
 use modeling_module::topo::name::{Fingerprint, SubshapeKind, TopoName};
 use std::collections::BTreeSet;
 use uuid::Uuid;
@@ -29,4 +29,8 @@ pub struct ModelingViewportState {
     /// Each change is stamped with the sketch step it was produced for, so a
     /// sketch switch between gesture and drain cannot misapply changes.
     pub pending_changes: Vec<(Uuid, SketchChange)>,
+    /// Preview point positions while dragging, consumed by the overlay.
+    pub drag_preview: Vec<(Uuid, Point2D)>,
+    /// Sketch that was active on the previous update, drives camera flips.
+    pub last_active_sketch: Option<Uuid>,
 }

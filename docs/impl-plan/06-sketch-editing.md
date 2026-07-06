@@ -170,7 +170,7 @@ drawn: entities as lines, points as markers, regions shaded.
 
 **Steps:**
 
-- [ ] Camera: add a projection mode.
+- [x] Camera: add a projection mode.
 
 ```rust
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -189,7 +189,7 @@ pub enum Projection {
   looking at the origin, ortho `height = 4.0`; and `Camera::default_perspective()`
   restoring the old defaults.
 
-- [ ] Tessellation helpers in `sketch_mode.rs` (pure, 2D in, 3D out via the existing
+- [x] Tessellation helpers in `sketch_mode.rs` (pure, 2D in, 3D out via the existing
   `lift`):
 
 ```rust
@@ -202,7 +202,7 @@ pub fn tessellate_entity(sketch: &Sketch, id: Uuid, overrides: &[(Uuid, Point2D)
   `overrides` are preview positions (dragging, task 6.6); a point id in `overrides`
   replaces its stored position everywhere.
 
-- [ ] New cached scene node `SketchOverlayNode { data_uuid }` (Recipe B) consuming
+- [x] New cached scene node `SketchOverlayNode { data_uuid }` (Recipe B) consuming
   `ProjectState`, output:
 
 ```rust
@@ -227,7 +227,7 @@ pub struct ActiveSketchDraw {
   region's `boundary` ids. `PartialEq` derives from the contained data (cheap: sketch
   data is small).
 
-- [ ] `RenderNode` gains the `SketchDrawData` input (wire in `viewport.rs`).
+- [x] `RenderNode` gains the `SketchDrawData` input (wire in `viewport.rs`).
   `rendering.rs` draws, when `sketch.is_some()`:
   - region meshes translucent (`(0.4, 0.6, 0.9, 0.25)`, alpha blend state on a third
     pipeline reusing the face shader with a color uniform)
@@ -240,15 +240,15 @@ pub struct ActiveSketchDraw {
   In sketch mode, suppress hover/selection highlighting of the 3D model and dim the
   base mesh (draw with a darker uniform color).
 
-- [ ] Entering/leaving sketch mode flips the camera: the update node detects the
+- [x] Entering/leaving sketch mode flips the camera: the update node detects the
   session `active_sketch` transition (compare with a `last_active_sketch` field it
   keeps in `ModelingViewportState`) and calls `align_to`/`default_perspective`. In
   sketch mode, right-drag rotation is disabled.
 
 **Acceptance criteria:**
-- [ ] Manual: entering the demo square sketch shows an orthographic top view with 4
+- [x] Manual: entering the demo square sketch shows an orthographic top view with 4
       white lines, corner crosses, one shaded region. Leaving restores the 3D view.
-- [ ] `cargo make verify` green (tessellation helpers get a unit-style integration
+- [x] `cargo make verify` green (tessellation helpers get a unit-style integration
       test: 64-segment circle polyline endpoints close the loop; an override moves
       exactly the affected polylines).
 
