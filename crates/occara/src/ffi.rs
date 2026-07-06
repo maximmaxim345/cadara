@@ -232,6 +232,8 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         type FaceIterator;
         #[namespace = "occara::shape"]
+        type VertexIterator;
+        #[namespace = "occara::shape"]
         type Wire;
         #[namespace = "occara::shape"]
         type WireBuilder;
@@ -300,6 +302,22 @@ pub mod ffi {
         fn Shape_is_closed(shape: &Shape) -> bool;
         #[namespace = "occara::shape"]
         fn Shape_mass(shape: &Shape) -> f64;
+        #[namespace = "occara::shape"]
+        fn Shape_is_same(shape: &Shape, other: &Shape) -> bool;
+        #[namespace = "occara::shape"]
+        fn Shape_is_partner(shape: &Shape, other: &Shape) -> bool;
+        #[namespace = "occara::shape"]
+        fn Shape_from_face(face: &Face) -> UniquePtr<Shape>;
+        #[namespace = "occara::shape"]
+        fn Shape_from_edge(edge: &Edge) -> UniquePtr<Shape>;
+        #[namespace = "occara::shape"]
+        fn Shape_from_vertex(vertex: &Vertex) -> UniquePtr<Shape>;
+        #[namespace = "occara::shape"]
+        fn Shape_as_face(shape: &Shape) -> UniquePtr<Face>;
+        #[namespace = "occara::shape"]
+        fn Shape_as_edge(shape: &Shape) -> UniquePtr<Edge>;
+        #[namespace = "occara::shape"]
+        fn Shape_as_vertex(shape: &Shape) -> UniquePtr<Vertex>;
 
         // Edge functions
         #[namespace = "occara::shape"]
@@ -340,6 +358,16 @@ pub mod ffi {
         fn FaceIterator_more(face_iterator: &FaceIterator) -> bool;
         #[namespace = "occara::shape"]
         fn FaceIterator_next(face_iterator: Pin<&mut FaceIterator>) -> UniquePtr<Face>;
+
+        // VertexIterator functions
+        #[namespace = "occara::shape"]
+        fn VertexIterator_create(shape: &Shape) -> UniquePtr<VertexIterator>;
+        #[namespace = "occara::shape"]
+        fn VertexIterator_clone(vertex_iterator: &VertexIterator) -> UniquePtr<VertexIterator>;
+        #[namespace = "occara::shape"]
+        fn VertexIterator_more(vertex_iterator: &VertexIterator) -> bool;
+        #[namespace = "occara::shape"]
+        fn VertexIterator_next(vertex_iterator: Pin<&mut VertexIterator>) -> UniquePtr<Vertex>;
 
         // Wire functions
         #[namespace = "occara::shape"]

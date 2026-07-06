@@ -28,7 +28,7 @@ list in `crates/opencascade-sys/src/lib.rs` (search for `"TKBO"` to find it).
 
 **Steps:**
 
-- [ ] **C++**: add to `struct Shape` in `shape.hpp` and implement in `shape.cpp`:
+- [x] **C++**: add to `struct Shape` in `shape.hpp` and implement in `shape.cpp`:
 
 ```cpp
 bool is_same(const Shape &other) const;    // shape.IsSame(other.shape)
@@ -43,7 +43,7 @@ bool is_partner(const Shape &other) const; // shape.IsPartner(other.shape)
   (check first: if `EdgeIterator_create` already dedups, leave it). Dedup changes what
   existing code sees, so run the full test suite after.
 
-- [ ] **C++ upcasts** (needed so history and registries can hold any subshape as `Shape`):
+- [x] **C++ upcasts** (needed so history and registries can hold any subshape as `Shape`):
 
 ```cpp
 static Shape from_face(const Face &face);       // Shape{face.face}
@@ -55,7 +55,7 @@ Edge as_edge() const;     // Edge{TopoDS::Edge(shape)}
 Vertex as_vertex() const; // Vertex{TopoDS::Vertex(shape)}
 ```
 
-- [ ] **Rust API** in `shape.rs`:
+- [x] **Rust API** in `shape.rs`:
 
 ```rust
 impl Shape {
@@ -75,7 +75,7 @@ impl Shape {
   Guard the downcasts in Rust by checking `shape_type()` first so the C++ side never
   sees a mismatched cast.
 
-- [ ] **Test** `crates/occara/tests/topology.rs`:
+- [x] **Test** `crates/occara/tests/topology.rs`:
 
 ```rust
 use occara::shape::{Shape, ShapeType};
@@ -110,8 +110,8 @@ fn is_same_distinguishes_subshapes() {
 ```
 
 **Acceptance criteria:**
-- [ ] Counts test passes (proves dedup works).
-- [ ] `is_same` is true for the same subshape reached twice, false for different ones.
+- [x] Counts test passes (proves dedup works).
+- [x] `is_same` is true for the same subshape reached twice, false for different ones.
 
 **Verify:** `cargo nextest run -p occara topology` then `cargo make verify`
 

@@ -9,6 +9,15 @@
 
 namespace occara::shape {
 
+namespace {
+// Advance past subshapes already returned by this iterator.
+void skip_seen(TopExp_Explorer &explorer, const TopTools_MapOfShape &seen) {
+  while (explorer.More() && seen.Contains(explorer.Current())) {
+    explorer.Next();
+  }
+}
+} // namespace
+
 // Vertex
 
 Vertex Vertex::create(const geom::Point &point) {
@@ -150,6 +159,26 @@ Standard_Real Shape::mass() const {
   return props.Mass();
 }
 
+bool Shape::is_same(const Shape &other) const {
+  return shape.IsSame(other.shape);
+}
+
+bool Shape::is_partner(const Shape &other) const {
+  return shape.IsPartner(other.shape);
+}
+
+Shape Shape::from_face(const Face &face) { return Shape{face.face}; }
+
+Shape Shape::from_edge(const Edge &edge) { return Shape{edge.edge}; }
+
+Shape Shape::from_vertex(const Vertex &vertex) { return Shape{vertex.vertex}; }
+
+Face Shape::as_face() const { return Face{TopoDS::Face(shape)}; }
+
+Edge Shape::as_edge() const { return Edge{TopoDS::Edge(shape)}; }
+
+Vertex Shape::as_vertex() const { return Vertex{TopoDS::Vertex(shape)}; }
+
 // Edge
 
 Edge Edge::from_curve(const occara::geom::TrimmedCurve &curve) {
@@ -168,12 +197,22 @@ Edge Edge::clone() const { return *this; }
 EdgeIterator EdgeIterator::create(const Shape &shape) {
   EdgeIterator it;
   it.explorer = std::make_shared<TopExp_Explorer>(shape.shape, TopAbs_EDGE);
+  it.seen = std::make_shared<TopTools_MapOfShape>();
+  return it;
+}
+
+EdgeIterator EdgeIterator::create_from_face(const Face &face) {
+  EdgeIterator it;
+  it.explorer = std::make_shared<TopExp_Explorer>(face.face, TopAbs_EDGE);
+  it.seen = std::make_shared<TopTools_MapOfShape>();
   return it;
 }
 
 EdgeIterator EdgeIterator::clone() const {
   EdgeIterator it;
   it.explorer = std::make_shared<TopExp_Explorer>(*explorer);
+  it.seen = std::make_shared<TopTools_MapOfShape>();
+  it.seen->Assign(*seen);
   return it;
 }
 
@@ -182,7 +221,9 @@ bool EdgeIterator::more() const { return explorer->More(); }
 Edge EdgeIterator::next() {
   Edge edge{TopoDS::Edge(explorer->Current())};
   // We ensure in rust that the next element exists before calling next
+  seen->Add(explorer->Current());
   explorer->Next();
+  skip_seen(*explorer, *seen);
   return edge;
 }
 
@@ -203,12 +244,15 @@ geom::Surface Face::surface() const {
 FaceIterator FaceIterator::create(const Shape &shape) {
   FaceIterator it;
   it.explorer = std::make_shared<TopExp_Explorer>(shape.shape, TopAbs_FACE);
+  it.seen = std::make_shared<TopTools_MapOfShape>();
   return it;
 }
 
 FaceIterator FaceIterator::clone() const {
   FaceIterator it;
   it.explorer = std::make_shared<TopExp_Explorer>(*explorer);
+  it.seen = std::make_shared<TopTools_MapOfShape>();
+  it.seen->Assign(*seen);
   return it;
 }
 
@@ -217,8 +261,38 @@ bool FaceIterator::more() const { return explorer->More(); }
 Face FaceIterator::next() {
   Face face{TopoDS::Face(explorer->Current())};
   // We ensure in rust that the next element exists before calling next
+  seen->Add(explorer->Current());
   explorer->Next();
+  skip_seen(*explorer, *seen);
   return face;
+}
+
+// VertexIterator
+
+VertexIterator VertexIterator::create(const Shape &shape) {
+  VertexIterator it;
+  it.explorer = std::make_shared<TopExp_Explorer>(shape.shape, TopAbs_VERTEX);
+  it.seen = std::make_shared<TopTools_MapOfShape>();
+  return it;
+}
+
+VertexIterator VertexIterator::clone() const {
+  VertexIterator it;
+  it.explorer = std::make_shared<TopExp_Explorer>(*explorer);
+  it.seen = std::make_shared<TopTools_MapOfShape>();
+  it.seen->Assign(*seen);
+  return it;
+}
+
+bool VertexIterator::more() const { return explorer->More(); }
+
+Vertex VertexIterator::next() {
+  Vertex vertex{TopoDS::Vertex(explorer->Current())};
+  // We ensure in rust that the next element exists before calling next
+  seen->Add(explorer->Current());
+  explorer->Next();
+  skip_seen(*explorer, *seen);
+  return vertex;
 }
 
 // Wire

@@ -164,6 +164,58 @@ impl Shape {
     pub fn mass(&self) -> f64 {
         ffi::Shape_mass(&self.0)
     }
+
+    /// Returns whether both shapes share the same underlying `TShape` and
+    /// location, ignoring orientation.
+    #[must_use]
+    pub fn is_same(&self, other: &Self) -> bool {
+        ffi::Shape_is_same(&self.0, &other.0)
+    }
+
+    /// Returns whether both shapes share the same underlying `TShape`,
+    /// ignoring location and orientation.
+    #[must_use]
+    pub fn is_partner(&self, other: &Self) -> bool {
+        ffi::Shape_is_partner(&self.0, &other.0)
+    }
+
+    #[must_use]
+    pub fn vertices(&self) -> VertexIterator {
+        VertexIterator(ffi::VertexIterator_create(&self.0))
+    }
+
+    #[must_use]
+    pub fn from_face(face: &Face) -> Self {
+        Self(ffi::Shape_from_face(&face.0))
+    }
+
+    #[must_use]
+    pub fn from_edge(edge: &Edge) -> Self {
+        Self(ffi::Shape_from_edge(&edge.0))
+    }
+
+    #[must_use]
+    pub fn from_vertex(vertex: &Vertex) -> Self {
+        Self(ffi::Shape_from_vertex(&vertex.0))
+    }
+
+    /// Returns `None` if [`Self::shape_type`] is not [`ShapeType::Face`].
+    #[must_use]
+    pub fn as_face(&self) -> Option<Face> {
+        (self.shape_type() == ShapeType::Face).then(|| Face(ffi::Shape_as_face(&self.0)))
+    }
+
+    /// Returns `None` if [`Self::shape_type`] is not [`ShapeType::Edge`].
+    #[must_use]
+    pub fn as_edge(&self) -> Option<Edge> {
+        (self.shape_type() == ShapeType::Edge).then(|| Edge(ffi::Shape_as_edge(&self.0)))
+    }
+
+    /// Returns `None` if [`Self::shape_type`] is not [`ShapeType::Vertex`].
+    #[must_use]
+    pub fn as_vertex(&self) -> Option<Vertex> {
+        (self.shape_type() == ShapeType::Vertex).then(|| Vertex(ffi::Shape_as_vertex(&self.0)))
+    }
 }
 
 impl Clone for Shape {
@@ -351,6 +403,40 @@ unsafe impl Send for FaceIterator {}
 // SAFETY: Safe because this type provides no shared mutable access, and the underlying
 // C++ type is designed for thread-safe read operations.
 unsafe impl Sync for FaceIterator {}
+
+pub struct VertexIterator(pub(crate) cxx::UniquePtr<ffi::VertexIterator>);
+
+impl Iterator for VertexIterator {
+    type Item = Vertex;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if ffi::VertexIterator_more(&self.0) {
+            Some(Vertex(ffi::VertexIterator_next(self.0.pin_mut())))
+        } else {
+            None
+        }
+    }
+}
+
+impl Clone for VertexIterator {
+    fn clone(&self) -> Self {
+        Self(ffi::VertexIterator_clone(&self.0))
+    }
+}
+
+impl fmt::Debug for VertexIterator {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("VertexIterator").finish()
+    }
+}
+
+// SAFETY: Safe because the underlying C++ type contains no thread-local state
+// and all internal data is properly encapsulated.
+unsafe impl Send for VertexIterator {}
+
+// SAFETY: Safe because this type provides no shared mutable access, and the underlying
+// C++ type is designed for thread-safe read operations.
+unsafe impl Sync for VertexIterator {}
 
 pub struct FilletBuilder(pub(crate) cxx::UniquePtr<ffi::FilletBuilder>);
 

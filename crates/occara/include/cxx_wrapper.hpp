@@ -310,6 +310,38 @@ inline Standard_Real Shape_mass(const Shape& s) {
     return s.mass();
 }
 
+inline bool Shape_is_same(const Shape& s, const Shape& other) {
+    return s.is_same(other);
+}
+
+inline bool Shape_is_partner(const Shape& s, const Shape& other) {
+    return s.is_partner(other);
+}
+
+inline std::unique_ptr<Shape> Shape_from_face(const Face& face) {
+    return std::make_unique<Shape>(Shape::from_face(face));
+}
+
+inline std::unique_ptr<Shape> Shape_from_edge(const Edge& edge) {
+    return std::make_unique<Shape>(Shape::from_edge(edge));
+}
+
+inline std::unique_ptr<Shape> Shape_from_vertex(const Vertex& vertex) {
+    return std::make_unique<Shape>(Shape::from_vertex(vertex));
+}
+
+inline std::unique_ptr<Face> Shape_as_face(const Shape& s) {
+    return std::make_unique<Face>(s.as_face());
+}
+
+inline std::unique_ptr<Edge> Shape_as_edge(const Shape& s) {
+    return std::make_unique<Edge>(s.as_edge());
+}
+
+inline std::unique_ptr<Vertex> Shape_as_vertex(const Shape& s) {
+    return std::make_unique<Vertex>(s.as_vertex());
+}
+
 // FilletBuilder wrappers
 inline std::unique_ptr<FilletBuilder> FilletBuilder_clone(const FilletBuilder& f) {
     return std::make_unique<FilletBuilder>(f.clone());
@@ -384,9 +416,7 @@ inline std::unique_ptr<EdgeIterator> EdgeIterator_create(const Shape& shape) {
 }
 
 inline std::unique_ptr<EdgeIterator> EdgeIterator_create_from_face(const Face& face) {
-    EdgeIterator it;
-    it.explorer = std::make_shared<TopExp_Explorer>(face.face, TopAbs_EDGE);
-    return std::make_unique<EdgeIterator>(std::move(it));
+    return std::make_unique<EdgeIterator>(EdgeIterator::create_from_face(face));
 }
 
 inline std::unique_ptr<EdgeIterator> EdgeIterator_clone(const EdgeIterator& it) {
@@ -429,6 +459,23 @@ inline bool FaceIterator_more(const FaceIterator& it) {
 
 inline std::unique_ptr<Face> FaceIterator_next(FaceIterator& it) {
     return std::make_unique<Face>(it.next());
+}
+
+// VertexIterator wrappers
+inline std::unique_ptr<VertexIterator> VertexIterator_create(const Shape& shape) {
+    return std::make_unique<VertexIterator>(VertexIterator::create(shape));
+}
+
+inline std::unique_ptr<VertexIterator> VertexIterator_clone(const VertexIterator& it) {
+    return std::make_unique<VertexIterator>(it.clone());
+}
+
+inline bool VertexIterator_more(const VertexIterator& it) {
+    return it.more();
+}
+
+inline std::unique_ptr<Vertex> VertexIterator_next(VertexIterator& it) {
+    return std::make_unique<Vertex>(it.next());
 }
 
 // Wire wrappers

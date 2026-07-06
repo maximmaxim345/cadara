@@ -13,6 +13,7 @@
 #include "IMeshData_Status.hxx"
 #include "IMeshTools_Parameters.hxx"
 #include "TopExp_Explorer.hxx"
+#include "TopTools_MapOfShape.hxx"
 #include "TopoDS.hxx"
 #include "TopoDS_Edge.hxx"
 #include "TopoDS_Vertex.hxx"
@@ -30,6 +31,7 @@ struct Edge;
 struct EdgeIterator;
 struct Face;
 struct FaceIterator;
+struct VertexIterator;
 struct Wire;
 struct WireBuilder;
 struct Loft;
@@ -98,6 +100,17 @@ struct Shape {
   Standard_Boolean is_null() const;
   Standard_Boolean is_closed() const;
   Standard_Real mass() const;
+
+  bool is_same(const Shape &other) const;
+  bool is_partner(const Shape &other) const;
+
+  static Shape from_face(const Face &face);
+  static Shape from_edge(const Edge &edge);
+  static Shape from_vertex(const Vertex &vertex);
+  // Downcasts are only valid after checking shape_type().
+  Face as_face() const;
+  Edge as_edge() const;
+  Vertex as_vertex() const;
 };
 
 struct Edge {
@@ -109,10 +122,14 @@ struct Edge {
                             const occara::geom::Surface &surface);
 };
 
+// Iterators deduplicate with a seen-set: TopExp_Explorer visits shared
+// subshapes once per owner (a box edge borders two faces).
 struct EdgeIterator {
   std::shared_ptr<TopExp_Explorer> explorer;
+  std::shared_ptr<TopTools_MapOfShape> seen;
 
   static EdgeIterator create(const Shape &shape);
+  static EdgeIterator create_from_face(const Face &face);
   EdgeIterator clone() const;
 
   bool more() const;
@@ -130,12 +147,24 @@ struct Face {
 
 struct FaceIterator {
   std::shared_ptr<TopExp_Explorer> explorer;
+  std::shared_ptr<TopTools_MapOfShape> seen;
 
   static FaceIterator create(const Shape &shape);
   FaceIterator clone() const;
 
   bool more() const;
   Face next();
+};
+
+struct VertexIterator {
+  std::shared_ptr<TopExp_Explorer> explorer;
+  std::shared_ptr<TopTools_MapOfShape> seen;
+
+  static VertexIterator create(const Shape &shape);
+  VertexIterator clone() const;
+
+  bool more() const;
+  Vertex next();
 };
 
 struct Wire {
