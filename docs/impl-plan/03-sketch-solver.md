@@ -214,7 +214,7 @@ impl Constraint {
 
 **Steps:**
 
-- [ ] Public API:
+- [x] Public API:
 
 ```rust
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -238,7 +238,7 @@ impl System {
 }
 ```
 
-- [ ] Algorithm (implement exactly; `n` = number of unfrozen variables, `m` = total
+- [x] Algorithm (implement exactly; `n` = number of unfrozen variables, `m` = total
   residual count, `DMatrix`/`DVector` from nalgebra):
 
   1. Collect the free-variable index list `free: Vec<usize>` (skip frozen slots).
@@ -259,7 +259,7 @@ impl System {
      - stop when `r.amax() < 1e-10` (converged) or iteration cap hit
   5. Status: converged tolerance met → `Converged`, else `Inconsistent`.
 
-- [ ] Tests in `tests/solving.rs` (assert both status and geometry, tolerance `1e-8`):
+- [x] Tests in `tests/solving.rs` (assert both status and geometry, tolerance `1e-8`):
 
 ```rust
 #[test] fn solves_rectangle_from_rough_input() {
@@ -285,11 +285,11 @@ impl System {
 }
 ```
 
-- [ ] `tests/thread_safety.rs`: `System`, `SolveResult` are `Send + Sync`
+- [x] `tests/thread_safety.rs`: `System`, `SolveResult` are `Send + Sync`
   (compile-time assert).
 
 **Acceptance criteria:**
-- [ ] All solving tests green in < 1s total (numeric Jacobian at this scale is fast; if
+- [x] All solving tests green in < 1s total (numeric Jacobian at this scale is fast; if
       slow, the residual function is allocating, fix that by reusing buffers).
 
 **Verify:** `cargo nextest run -p sketch-solver` then `cargo make verify`

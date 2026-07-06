@@ -1,0 +1,127 @@
+//! Damped least-squares (Levenberg-Marquardt) solving.
+
+use crate::system::System;
+use nalgebra::{DMatrix, DVector};
+
+/// Outcome of a [`System::solve`] run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SolveStatus {
+    /// All residuals below tolerance.
+    Converged,
+    /// Solver stalled with residuals remaining: constraints contradict each other.
+    Inconsistent,
+}
+
+/// Solve statistics returned by [`System::solve`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct SolveResult {
+    /// Whether the residuals vanished.
+    pub status: SolveStatus,
+    /// Number of LM iterations spent.
+    pub iterations: usize,
+    /// Infinity norm of the final residual vector.
+    pub residual: f64,
+}
+
+const TOLERANCE: f64 = 1e-10;
+const MAX_ITERATIONS: usize = 200;
+
+impl System {
+    /// Moves free variables until all constraint residuals vanish.
+    pub fn solve(&mut self) -> SolveResult {
+        let free = self.free_slots();
+        if free.is_empty() || self.constraints.is_empty() {
+            return SolveResult {
+                status: SolveStatus::Converged,
+                iterations: 0,
+                residual: 0.0,
+            };
+        }
+        let free_count = free.len();
+        let mut residuals = self.residual_vector();
+        let residual_count = residuals.len();
+        let mut jacobian = self.numeric_jacobian(&free, residual_count);
+        let mut lambda = 1e-3;
+        let mut iterations = 0;
+
+        while iterations < MAX_ITERATIONS && residuals.amax() >= TOLERANCE {
+            iterations += 1;
+            let damped = jacobian.transpose() * &jacobian
+                + DMatrix::identity(free_count, free_count) * lambda;
+            let gradient = jacobian.transpose() * &residuals;
+            let Some(cholesky) = damped.cholesky() else {
+                lambda *= 10.0;
+                if lambda > 1e10 {
+                    break;
+                }
+                continue;
+            };
+            let step = cholesky.solve(&(-gradient));
+
+            let saved: Vec<f64> = free.iter().map(|&slot| self.vars[slot]).collect();
+            for (col, &slot) in free.iter().enumerate() {
+                self.vars[slot] += step[col];
+            }
+            let new_residuals = self.residual_vector();
+            if new_residuals.norm() < residuals.norm() {
+                residuals = new_residuals;
+                lambda = (lambda / 10.0).max(1e-12);
+                jacobian = self.numeric_jacobian(&free, residual_count);
+            } else {
+                for (col, &slot) in free.iter().enumerate() {
+                    self.vars[slot] = saved[col];
+                }
+                lambda *= 10.0;
+                if lambda > 1e10 {
+                    break;
+                }
+            }
+        }
+
+        let residual = residuals.amax();
+        SolveResult {
+            status: if residual < TOLERANCE {
+                SolveStatus::Converged
+            } else {
+                SolveStatus::Inconsistent
+            },
+            iterations,
+            residual,
+        }
+    }
+
+    pub(crate) fn free_slots(&self) -> Vec<usize> {
+        self.frozen
+            .iter()
+            .enumerate()
+            .filter(|(_, frozen)| !**frozen)
+            .map(|(i, _)| i)
+            .collect()
+    }
+
+    pub(crate) fn residual_vector(&self) -> DVector<f64> {
+        let mut out = Vec::new();
+        for c in &self.constraints {
+            c.residuals(self, &mut out);
+        }
+        DVector::from_vec(out)
+    }
+
+    /// Central-difference Jacobian over the free variables.
+    pub(crate) fn numeric_jacobian(&mut self, free: &[usize], m: usize) -> DMatrix<f64> {
+        let mut jacobian = DMatrix::zeros(m, free.len());
+        for (col, &slot) in free.iter().enumerate() {
+            let original = self.vars[slot];
+            let h = 1e-7 * original.abs().max(1.0);
+            self.vars[slot] = original + h;
+            let r_plus = self.residual_vector();
+            self.vars[slot] = original - h;
+            let r_minus = self.residual_vector();
+            self.vars[slot] = original;
+            for row in 0..m {
+                jacobian[(row, col)] = (r_plus[row] - r_minus[row]) / (2.0 * h);
+            }
+        }
+        jacobian
+    }
+}

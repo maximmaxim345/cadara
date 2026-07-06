@@ -154,3 +154,93 @@ fn residuals_are_zero_on_satisfied_configurations() {
         },
     );
 }
+
+use sketch_solver::SolveStatus;
+
+fn dist(a: (f64, f64), b: (f64, f64)) -> f64 {
+    (a.0 - b.0).hypot(a.1 - b.1)
+}
+
+#[test]
+fn solves_rectangle_from_rough_input() {
+    let mut sys = System::new();
+    let p0 = sys.add_fixed_point(0.0, 0.1);
+    let p1 = sys.add_point(2.1, 0.0);
+    let p2 = sys.add_point(1.9, 0.9);
+    let p3 = sys.add_point(0.2, 1.0);
+    sys.constrain(Constraint::Horizontal(p0, p1));
+    sys.constrain(Constraint::Horizontal(p3, p2));
+    sys.constrain(Constraint::Vertical(p0, p3));
+    sys.constrain(Constraint::Vertical(p1, p2));
+    sys.constrain(Constraint::Distance(p0, p1, 2.0));
+    sys.constrain(Constraint::Distance(p0, p3, 1.0));
+
+    let result = sys.solve();
+    assert_eq!(result.status, SolveStatus::Converged);
+    let (p0, p1, p3) = (sys.point(p0), sys.point(p1), sys.point(p3));
+    assert!((p1.1 - p0.1).abs() < 1e-8);
+    assert!((p3.0 - p0.0).abs() < 1e-8);
+    assert!((dist(p0, p1) - 2.0).abs() < 1e-8);
+    assert!((dist(p0, p3) - 1.0).abs() < 1e-8);
+}
+
+#[test]
+fn tangent_circle_to_line() {
+    let mut sys = System::new();
+    let a = sys.add_fixed_point(0.0, 0.0);
+    let b = sys.add_fixed_point(4.0, 0.0);
+    let center = sys.add_point(1.0, 2.3);
+    let radius = sys.add_scalar(1.0);
+    sys.constrain(Constraint::ScalarValue(radius, 1.0));
+    sys.constrain(Constraint::TangentLineCircle {
+        a,
+        b,
+        center,
+        radius,
+    });
+
+    let result = sys.solve();
+    assert_eq!(result.status, SolveStatus::Converged);
+    assert!((sys.point(center).1.abs() - 1.0).abs() < 1e-8);
+    assert!((sys.scalar(radius) - 1.0).abs() < 1e-8);
+}
+
+#[test]
+fn contradictory_distances_report_inconsistent() {
+    let mut sys = System::new();
+    let p0 = sys.add_fixed_point(0.0, 0.0);
+    let p1 = sys.add_point(1.0, 0.0);
+    sys.constrain(Constraint::Distance(p0, p1, 1.0));
+    sys.constrain(Constraint::Distance(p0, p1, 2.0));
+
+    let result = sys.solve();
+    assert_eq!(result.status, SolveStatus::Inconsistent);
+    assert!(result.residual > 0.1);
+}
+
+#[test]
+fn arc_membership_keeps_endpoints_on_circle() {
+    let mut sys = System::new();
+    let center = sys.add_fixed_point(0.0, 0.0);
+    let radius = sys.add_scalar(1.0);
+    let start = sys.add_point(1.2, 0.1);
+    let end = sys.add_point(0.1, 1.3);
+    sys.constrain(Constraint::ScalarValue(radius, 1.0));
+    sys.constrain(Constraint::PointAtRadius {
+        center,
+        point: start,
+        radius,
+    });
+    sys.constrain(Constraint::PointAtRadius {
+        center,
+        point: end,
+        radius,
+    });
+    sys.constrain(Constraint::Distance(start, end, 1.9));
+
+    let result = sys.solve();
+    assert_eq!(result.status, SolveStatus::Converged);
+    let c = sys.point(center);
+    assert!((dist(c, sys.point(start)) - 1.0).abs() < 1e-8);
+    assert!((dist(c, sys.point(end)) - 1.0).abs() < 1e-8);
+}
