@@ -267,7 +267,7 @@ pub struct ActiveSketchDraw {
 
 **Steps:**
 
-- [ ] Plane intersection (inverse of `lift` from `persistent_data.rs`; move `lift` into
+- [x] Plane intersection (inverse of `lift` from `persistent_data.rs`; move `lift` into
   `operation/sketch.rs` as `pub fn lift(plane, p2d) -> (f64, f64, f64)` returning plain
   floats so both crates use one definition, occara `Point` built at call sites):
 
@@ -281,7 +281,7 @@ pub fn cursor_on_plane(ray: &Ray, plane: Plane) -> Option<Point2D>;
   `t = -dot(n, origin) / dot(n, dir)`, require `t > 0`, drop the normal coordinate to
   get 2D (inverse of `lift`'s coordinate placement).
 
-- [ ] Snapping:
+- [x] Snapping:
 
 ```rust
 #[derive(Debug, Clone, PartialEq)]
@@ -303,7 +303,7 @@ pub fn snap(sketch: &Sketch, cursor: Point2D, px_per_world: f64) -> Snap;
   to an arc, additionally require the angle within the ccw sweep. Nearest candidate
   within its radius wins.
 
-- [ ] Tests: exact-hit snapping, radius boundary (11 px away → `Free`), point beats
+- [x] Tests: exact-hit snapping, radius boundary (11 px away → `Free`), point beats
   entity when both within range, `cursor_on_plane` round-trips `lift` for all three
   planes.
 
