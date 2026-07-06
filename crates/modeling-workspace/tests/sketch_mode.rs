@@ -119,3 +119,157 @@ fn snapping_prefers_points_within_radius() {
         Snap::Free(_)
     ));
 }
+
+use modeling_module::operation::sketch::{SketchChange, SketchConstraint};
+use modeling_module::operation::Operation;
+use modeling_module::session_data::SketchTool;
+use modeling_workspace::viewport::sketch_mode::{tool_click, ToolState};
+
+fn apply_all(sketch: &mut Sketch, changes: &[SketchChange]) {
+    for change in changes {
+        sketch.apply_change(change.clone());
+    }
+}
+
+fn free(x: f64, y: f64) -> Snap {
+    Snap::Free(Point2D::new(x, y))
+}
+
+#[test]
+fn line_chain_shares_points() {
+    let mut sketch = Sketch::default();
+    let mut state = ToolState::default();
+    let mut all: Vec<SketchChange> = Vec::new();
+
+    let first = tool_click(SketchTool::Line, &mut state, free(0.0, 0.0), &sketch);
+    assert!(first.changes.is_empty() && !first.committed);
+    for click in [free(1.0, 0.5), free(2.0, 0.0)] {
+        let out = tool_click(SketchTool::Line, &mut state, click, &sketch);
+        assert!(out.committed);
+        apply_all(&mut sketch, &out.changes);
+        all.extend(out.changes);
+    }
+
+    // 3 points, 2 lines, the middle point shared between the segments.
+    assert_eq!(sketch.points.len(), 3);
+    assert_eq!(sketch.entities.len(), 2);
+    let (_, SketchEntity::Line { end: end0, .. }) = &sketch.entities[0] else {
+        panic!("line expected")
+    };
+    let (_, SketchEntity::Line { start: start1, .. }) = &sketch.entities[1] else {
+        panic!("line expected")
+    };
+    assert_eq!(end0, start1, "chained segments share the middle point");
+    assert_eq!(
+        all.iter()
+            .filter(|c| matches!(c, SketchChange::AddPoint { .. }))
+            .count(),
+        3
+    );
+}
+
+#[test]
+fn closing_click_reuses_snapped_point() {
+    let mut sketch = Sketch::default();
+    let mut state = ToolState::default();
+    let _ = tool_click(SketchTool::Line, &mut state, free(0.0, 0.0), &sketch);
+    let out = tool_click(SketchTool::Line, &mut state, free(2.0, 0.1), &sketch);
+    apply_all(&mut sketch, &out.changes);
+    let first_id = sketch.points[0].0;
+    let out = tool_click(SketchTool::Line, &mut state, free(1.0, 2.0), &sketch);
+    apply_all(&mut sketch, &out.changes);
+    // Close the triangle by snapping onto the first point.
+    let close = tool_click(
+        SketchTool::Line,
+        &mut state,
+        Snap::Point(first_id, sketch.points[0].1.pos),
+        &sketch,
+    );
+    assert!(
+        !close
+            .changes
+            .iter()
+            .any(|c| matches!(c, SketchChange::AddPoint { .. })),
+        "closing click must not add a point"
+    );
+    apply_all(&mut sketch, &close.changes);
+    assert_eq!(sketch.points.len(), 3);
+    assert_eq!(sketch.entities.len(), 3);
+}
+
+#[test]
+fn rectangle_emits_twelve_changes() {
+    let mut sketch = Sketch::default();
+    let mut state = ToolState::default();
+    let _ = tool_click(SketchTool::Rectangle, &mut state, free(0.0, 0.0), &sketch);
+    let out = tool_click(SketchTool::Rectangle, &mut state, free(2.0, 1.0), &sketch);
+    assert!(out.committed);
+    assert_eq!(out.changes.len(), 12, "{:#?}", out.changes);
+    apply_all(&mut sketch, &out.changes);
+    assert_eq!(sketch.points.len(), 4);
+    assert_eq!(sketch.entities.len(), 4);
+    assert_eq!(sketch.constraints.len(), 4);
+    // Every line's endpoints exist and adjacent lines share corners.
+    for (_, entity) in &sketch.entities {
+        let SketchEntity::Line { start, end } = entity else {
+            panic!("rectangle is made of lines")
+        };
+        assert!(sketch.points.iter().any(|(i, _)| i == start));
+        assert!(sketch.points.iter().any(|(i, _)| i == end));
+    }
+}
+
+#[test]
+fn near_horizontal_line_gets_constraint() {
+    let sketch = Sketch::default();
+    let mut state = ToolState::default();
+    let _ = tool_click(SketchTool::Line, &mut state, free(0.0, 0.0), &sketch);
+    // 1 degree off horizontal.
+    let out = tool_click(
+        SketchTool::Line,
+        &mut state,
+        free(2.0, 2.0 * 1.0_f64.to_radians().tan()),
+        &sketch,
+    );
+    assert!(out.changes.iter().any(|c| matches!(
+        c,
+        SketchChange::AddConstraint {
+            constraint: SketchConstraint::Horizontal { .. },
+            ..
+        }
+    )));
+}
+
+#[test]
+fn arc_center_matches_circumcenter() {
+    let mut sketch = Sketch::default();
+    let mut state = ToolState::default();
+    // Points on the unit circle around (3, 4).
+    let s = free(4.0, 4.0);
+    let e = free(3.0, 5.0);
+    let m = free(3.0 + 0.5f64.sqrt(), 4.0 + 0.5f64.sqrt());
+    let _ = tool_click(SketchTool::Arc, &mut state, s, &sketch);
+    let _ = tool_click(SketchTool::Arc, &mut state, e, &sketch);
+    let out = tool_click(SketchTool::Arc, &mut state, m, &sketch);
+    assert!(out.committed);
+    apply_all(&mut sketch, &out.changes);
+    let (_, SketchEntity::Arc { center, .. }) = sketch
+        .entities
+        .iter()
+        .find(|(_, e)| matches!(e, SketchEntity::Arc { .. }))
+        .unwrap()
+    else {
+        panic!("arc expected")
+    };
+    let center_pos = sketch
+        .points
+        .iter()
+        .find(|(i, _)| i == center)
+        .unwrap()
+        .1
+        .pos;
+    assert!(
+        (center_pos.x - 3.0).abs() < 1e-9 && (center_pos.y - 4.0).abs() < 1e-9,
+        "center: {center_pos:?}"
+    );
+}

@@ -198,3 +198,278 @@ pub fn snap(sketch: &Sketch, cursor: Point2D, px_per_world: f64) -> Snap {
     }
     Snap::Free(cursor)
 }
+
+use modeling_module::operation::sketch::{SketchChange, SketchConstraint, SketchPoint};
+use modeling_module::session_data::SketchTool;
+
+/// Auto horizontal/vertical constraint threshold.
+const AUTO_CONSTRAINT_DEGREES: f64 = 3.0;
+
+/// Clicks accumulated toward the current shape plus preview geometry.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ToolState {
+    /// Clicks accumulated toward the current shape (sketch coords + snap info).
+    pub pending: Vec<Snap>,
+    /// Live preview geometry for the renderer (rubber band).
+    pub preview: Vec<Point2D>,
+}
+
+/// Transactions produced by one tool interaction.
+#[derive(Debug, Default)]
+pub struct ToolOutput {
+    pub changes: Vec<SketchChange>,
+    /// True when the shape completed and pending was reset.
+    pub committed: bool,
+}
+
+/// Resolves a snap to a point id, emitting the changes that materialize it.
+fn materialize(snap: &Snap, changes: &mut Vec<SketchChange>) -> Uuid {
+    match snap {
+        Snap::Point(id, _) => *id,
+        Snap::OnEntity(entity, p) => {
+            let id = Uuid::new_v4();
+            changes.push(SketchChange::AddPoint {
+                id,
+                point: SketchPoint {
+                    pos: *p,
+                    fixed: false,
+                },
+            });
+            changes.push(SketchChange::AddConstraint {
+                id: Uuid::new_v4(),
+                constraint: SketchConstraint::PointOnEntity {
+                    point: id,
+                    entity: *entity,
+                },
+            });
+            id
+        }
+        Snap::Free(p) => {
+            let id = Uuid::new_v4();
+            changes.push(SketchChange::AddPoint {
+                id,
+                point: SketchPoint {
+                    pos: *p,
+                    fixed: false,
+                },
+            });
+            id
+        }
+    }
+}
+
+/// Adds a `Horizontal`/`Vertical` constraint when the segment is within 3
+/// degrees of one.
+fn auto_axis_constraint(line: Uuid, from: Point2D, to: Point2D, changes: &mut Vec<SketchChange>) {
+    let angle = (to.y - from.y).atan2(to.x - from.x).abs().to_degrees();
+    let constraint =
+        if !(AUTO_CONSTRAINT_DEGREES..=180.0 - AUTO_CONSTRAINT_DEGREES).contains(&angle) {
+            Some(SketchConstraint::Horizontal { line })
+        } else if (angle - 90.0).abs() < AUTO_CONSTRAINT_DEGREES {
+            Some(SketchConstraint::Vertical { line })
+        } else {
+            None
+        };
+    if let Some(constraint) = constraint {
+        changes.push(SketchChange::AddConstraint {
+            id: Uuid::new_v4(),
+            constraint,
+        });
+    }
+}
+
+/// Circumcenter of three points, `None` when collinear.
+fn circumcenter(a: Point2D, b: Point2D, c: Point2D) -> Option<Point2D> {
+    let d = 2.0
+        * (a.x
+            .mul_add(b.y - c.y, b.x.mul_add(c.y - a.y, c.x * (a.y - b.y))));
+    if d.abs() < 1e-12 {
+        return None;
+    }
+    let a_sq = a.x.mul_add(a.x, a.y * a.y);
+    let b_sq = b.x.mul_add(b.x, b.y * b.y);
+    let c_sq = c.x.mul_add(c.x, c.y * c.y);
+    Some(Point2D::new(
+        (a_sq.mul_add(b.y - c.y, b_sq.mul_add(c.y - a.y, c_sq * (a.y - b.y)))) / d,
+        (a_sq.mul_add(c.x - b.x, b_sq.mul_add(a.x - c.x, c_sq * (b.x - a.x)))) / d,
+    ))
+}
+
+/// Feed one primary click into the active tool.
+#[must_use]
+pub fn tool_click(
+    tool: SketchTool,
+    state: &mut ToolState,
+    snap: Snap,
+    _sketch: &Sketch,
+) -> ToolOutput {
+    let mut out = ToolOutput::default();
+    match tool {
+        SketchTool::Select => {}
+        SketchTool::Line => line_click(state, snap, &mut out),
+        SketchTool::Rectangle => rectangle_click(state, snap, &mut out),
+        SketchTool::Circle => circle_click(state, snap, &mut out),
+        SketchTool::Arc => arc_click(state, snap, &mut out),
+    }
+    if out.committed {
+        state.preview.clear();
+    }
+    out
+}
+
+fn line_click(state: &mut ToolState, snap: Snap, out: &mut ToolOutput) {
+    let Some(start_snap) = state.pending.first().cloned() else {
+        state.pending.push(snap);
+        return;
+    };
+    let start_pos = start_snap.pos();
+    let end_pos = snap.pos();
+    if dist2d(start_pos, end_pos) < 1e-12 {
+        return;
+    }
+    let start = materialize(&start_snap, &mut out.changes);
+    let end = materialize(&snap, &mut out.changes);
+    let line = Uuid::new_v4();
+    out.changes.push(SketchChange::AddEntity {
+        id: line,
+        entity: SketchEntity::Line { start, end },
+    });
+    auto_axis_constraint(line, start_pos, end_pos, &mut out.changes);
+    out.committed = true;
+    // Chain: the end becomes the next start, already materialized.
+    state.pending = vec![Snap::Point(end, end_pos)];
+}
+
+fn rectangle_click(state: &mut ToolState, snap: Snap, out: &mut ToolOutput) {
+    let Some(first) = state.pending.first().cloned() else {
+        state.pending.push(snap);
+        return;
+    };
+    let c0 = first.pos();
+    let c2 = snap.pos();
+    if (c0.x - c2.x).abs() < 1e-12 || (c0.y - c2.y).abs() < 1e-12 {
+        state.pending.clear();
+        return;
+    }
+    let p0 = materialize(&first, &mut out.changes);
+    let p2 = materialize(&snap, &mut out.changes);
+    let p1 = materialize(&Snap::Free(Point2D::new(c2.x, c0.y)), &mut out.changes);
+    let p3 = materialize(&Snap::Free(Point2D::new(c0.x, c2.y)), &mut out.changes);
+    let lines: Vec<Uuid> = (0..4).map(|_| Uuid::new_v4()).collect();
+    for (line, (start, end)) in lines.iter().zip([(p0, p1), (p1, p2), (p2, p3), (p3, p0)]) {
+        out.changes.push(SketchChange::AddEntity {
+            id: *line,
+            entity: SketchEntity::Line { start, end },
+        });
+    }
+    for constraint in [
+        SketchConstraint::Horizontal { line: lines[0] },
+        SketchConstraint::Horizontal { line: lines[2] },
+        SketchConstraint::Vertical { line: lines[1] },
+        SketchConstraint::Vertical { line: lines[3] },
+    ] {
+        out.changes.push(SketchChange::AddConstraint {
+            id: Uuid::new_v4(),
+            constraint,
+        });
+    }
+    out.committed = true;
+    state.pending.clear();
+}
+
+fn circle_click(state: &mut ToolState, snap: Snap, out: &mut ToolOutput) {
+    let Some(center_snap) = state.pending.first().cloned() else {
+        state.pending.push(snap);
+        return;
+    };
+    let radius = dist2d(center_snap.pos(), snap.pos());
+    if radius < 1e-12 {
+        state.pending.clear();
+        return;
+    }
+    let center = materialize(&center_snap, &mut out.changes);
+    out.changes.push(SketchChange::AddEntity {
+        id: Uuid::new_v4(),
+        entity: SketchEntity::Circle { center, radius },
+    });
+    out.committed = true;
+    state.pending.clear();
+}
+
+fn arc_click(state: &mut ToolState, snap: Snap, out: &mut ToolOutput) {
+    if state.pending.len() < 2 {
+        state.pending.push(snap);
+        return;
+    }
+    let (start_snap, end_snap) = (state.pending[0].clone(), state.pending[1].clone());
+    let (s, e, m) = (start_snap.pos(), end_snap.pos(), snap.pos());
+    let Some(center) = circumcenter(s, e, m) else {
+        state.pending.clear();
+        return;
+    };
+    let start_angle = (s.y - center.y).atan2(s.x - center.x);
+    let end_angle = (e.y - center.y).atan2(e.x - center.x);
+    let mid_angle = (m.y - center.y).atan2(m.x - center.x);
+    let sweep = (end_angle - start_angle).rem_euclid(TAU);
+    let mid_offset = (mid_angle - start_angle).rem_euclid(TAU);
+    // Flip so the ccw sweep passes through the third click.
+    let flipped = mid_offset > sweep;
+    let center_id = materialize(&Snap::Free(center), &mut out.changes);
+    let start_id = materialize(&start_snap, &mut out.changes);
+    let end_id = materialize(&end_snap, &mut out.changes);
+    let (start, end) = if flipped {
+        (end_id, start_id)
+    } else {
+        (start_id, end_id)
+    };
+    out.changes.push(SketchChange::AddEntity {
+        id: Uuid::new_v4(),
+        entity: SketchEntity::Arc {
+            center: center_id,
+            start,
+            end,
+        },
+    });
+    out.committed = true;
+    state.pending.clear();
+}
+
+/// Update the rubber-band preview for the current cursor position.
+pub fn tool_hover(tool: SketchTool, state: &mut ToolState, snap: &Snap) {
+    let cursor = snap.pos();
+    state.preview = match (tool, state.pending.as_slice()) {
+        (SketchTool::Line, [start, ..]) | (SketchTool::Arc, [start]) => {
+            vec![start.pos(), cursor]
+        }
+        (SketchTool::Rectangle, [first, ..]) => {
+            let c0 = first.pos();
+            vec![
+                c0,
+                Point2D::new(cursor.x, c0.y),
+                cursor,
+                Point2D::new(c0.x, cursor.y),
+                c0,
+            ]
+        }
+        (SketchTool::Circle, [center, ..]) => {
+            arc_polyline(center.pos(), dist2d(center.pos(), cursor), 0.0, TAU)
+        }
+        (SketchTool::Arc, [start, end, ..]) => circumcenter(start.pos(), end.pos(), cursor)
+            .map_or_else(
+                || vec![start.pos(), end.pos()],
+                |center| {
+                    let radius = dist2d(start.pos(), center);
+                    let sa = (start.pos().y - center.y).atan2(start.pos().x - center.x);
+                    let ea = (end.pos().y - center.y).atan2(end.pos().x - center.x);
+                    let ma = (cursor.y - center.y).atan2(cursor.x - center.x);
+                    let sweep = (ea - sa).rem_euclid(TAU);
+                    if (ma - sa).rem_euclid(TAU) > sweep {
+                        arc_polyline(center, radius, ea, TAU - sweep)
+                    } else {
+                        arc_polyline(center, radius, sa, sweep)
+                    }
+                },
+            ),
+        _ => Vec::new(),
+    };
+}

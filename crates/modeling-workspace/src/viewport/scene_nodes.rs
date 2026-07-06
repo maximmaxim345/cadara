@@ -6,12 +6,15 @@ use occara::shape::Shape;
 use project::TrackedDataView;
 use viewport::{ErasedPrimitive, ProjectState, ViewportEvent};
 
+use super::camera::Projection;
 use super::{
-    picking::pick,
+    picking::{pick, screen_ray},
     rendering::{MeshData, RenderPrimitive, Vertex},
+    sketch_mode::{cursor_on_plane, snap, tool_click, tool_hover},
     state::{ModelingViewportState, SelectedPick},
 };
 use modeling_module::operation::sketch::{compute_regions, Plane, Sketch};
+use modeling_module::session_data::SketchTool;
 use modeling_module::topo::name::CurveFragmentKey;
 
 /// Overlay data for the sketch being edited, `None` outside sketch mode.
@@ -241,27 +244,33 @@ pub fn run(
     let data_view: TrackedDataView<modeling_module::ModelingModule> =
         project.open_data_by_id(self.data_uuid).unwrap();
     let session = (*data_view.session_data()).clone();
-    if session.active_sketch != state.last_active_sketch {
-        // Entering or leaving sketch mode flips the camera.
-        match session.active_sketch {
-            Some(step_id) => {
-                let plane = data_view
-                    .persistent()
-                    .steps()
-                    .iter()
-                    .find(|s| s.id == step_id)
-                    .and_then(|s| match &s.operation {
-                        modeling_module::operation::ModelingOperation::Sketch(sk) => Some(sk.plane),
-                        _ => None,
-                    })
-                    .unwrap_or_default();
-                state.camera.align_to(plane);
-            }
-            None => state.camera.default_perspective(),
-        }
-        state.last_active_sketch = session.active_sketch;
-    }
+    apply_session_transitions(&mut state, &session, &data_view);
     let in_sketch_mode = session.active_sketch.is_some();
+    // The sketch being edited, for tool gestures.
+    let active_sketch = session.active_sketch.and_then(|step_id| {
+        data_view
+            .persistent()
+            .steps()
+            .iter()
+            .find(|s| s.id == step_id)
+            .and_then(|s| match &s.operation {
+                modeling_module::operation::ModelingOperation::Sketch(sk) => {
+                    Some((step_id, sk.clone()))
+                }
+                _ => None,
+            })
+    });
+    // Cursor mapped onto the active sketch plane with snapping.
+    let sketch_snap = |state: &ModelingViewportState, position: iced::Point| {
+        let (step_id, sketch) = active_sketch.as_ref()?;
+        let ray = screen_ray(&state.camera, position, event.bounds);
+        let cursor = cursor_on_plane(&ray, sketch.plane)?;
+        let px_per_world = match state.camera.projection {
+            Projection::Orthographic { height } => f64::from(event.bounds.height / height),
+            Projection::Perspective { .. } => 100.0,
+        };
+        Some((*step_id, snap(sketch, cursor, px_per_world)))
+    };
     if let iced::Event::Mouse(m) = &event.event {
         match m {
             iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left) => {
@@ -271,19 +280,26 @@ pub fn run(
             iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left) => {
                 state.l_button_pressed = false;
                 if !state.dragging {
-                    // A stationary click toggles the pick under the cursor.
-                    match pick(mesh, &state.camera, state.cursor_position, event.bounds) {
-                        Some(hit) => {
-                            let entry = SelectedPick {
-                                name: hit.name,
-                                kind: hit.kind,
-                                fingerprint: hit.fingerprint,
-                            };
-                            if !state.selected.remove(&entry) {
-                                state.selected.insert(entry);
+                    if in_sketch_mode {
+                        // Drawing tools consume stationary clicks in sketch mode.
+                        if session.active_tool != SketchTool::Select {
+                            if let Some((step_id, hit)) = sketch_snap(&state, state.cursor_position)
+                            {
+                                if let Some((_, sketch)) = active_sketch.as_ref() {
+                                    let output = tool_click(
+                                        session.active_tool,
+                                        &mut state.tool_state,
+                                        hit,
+                                        sketch,
+                                    );
+                                    state
+                                        .pending_changes
+                                        .extend(output.changes.into_iter().map(|c| (step_id, c)));
+                                }
                             }
                         }
-                        None => state.selected.clear(),
+                    } else {
+                        toggle_model_pick(&mut state, mesh, event.bounds);
                     }
                 }
             }
@@ -304,6 +320,11 @@ pub fn run(
                     let c = position - state.cursor_position;
                     state.camera.rotate(-c.x * 0.003, c.y * 0.003);
                     state.dragging = true;
+                } else if in_sketch_mode {
+                    state.hovered = None;
+                    if let Some((_, hit)) = sketch_snap(&state, position) {
+                        tool_hover(session.active_tool, &mut state.tool_state, &hit);
+                    }
                 } else {
                     state.hovered =
                         pick(mesh, &state.camera, position, event.bounds).map(|h| h.name);
@@ -318,6 +339,54 @@ pub fn run(
         }
     }
     state
+}
+
+/// Flips the camera on sketch enter/leave and resets tools on switches.
+fn apply_session_transitions(
+    state: &mut ModelingViewportState,
+    session: &modeling_module::session_data::SessionData,
+    data_view: &TrackedDataView<modeling_module::ModelingModule>,
+) {
+    if session.active_sketch != state.last_active_sketch {
+        match session.active_sketch {
+            Some(step_id) => {
+                let plane = data_view
+                    .persistent()
+                    .steps()
+                    .iter()
+                    .find(|s| s.id == step_id)
+                    .and_then(|s| match &s.operation {
+                        modeling_module::operation::ModelingOperation::Sketch(sk) => Some(sk.plane),
+                        _ => None,
+                    })
+                    .unwrap_or_default();
+                state.camera.align_to(plane);
+            }
+            None => state.camera.default_perspective(),
+        }
+        state.last_active_sketch = session.active_sketch;
+    }
+    if session.active_tool != state.last_tool {
+        state.tool_state = super::sketch_mode::ToolState::default();
+        state.last_tool = session.active_tool;
+    }
+}
+
+/// A stationary model-mode click toggles the pick under the cursor.
+fn toggle_model_pick(state: &mut ModelingViewportState, mesh: &RichMesh, bounds: iced::Rectangle) {
+    match pick(mesh, &state.camera, state.cursor_position, bounds) {
+        Some(hit) => {
+            let entry = SelectedPick {
+                name: hit.name,
+                kind: hit.kind,
+                fingerprint: hit.fingerprint,
+            };
+            if !state.selected.remove(&entry) {
+                state.selected.insert(entry);
+            }
+        }
+        None => state.selected.clear(),
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

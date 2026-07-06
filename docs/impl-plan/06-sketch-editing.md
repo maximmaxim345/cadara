@@ -323,7 +323,7 @@ auto-constraints.
 
 **Steps:**
 
-- [ ] Tool state machine, pure (event in, transactions out), stored in
+- [x] Tool state machine, pure (event in, transactions out), stored in
   `ModelingViewportState`:
 
 ```rust
@@ -369,7 +369,7 @@ pub fn tool_hover(tool: SketchTool, state: &mut ToolState, snap: &Snap);
   UI-side only, determinism is not required here (the resulting transactions carry the
   ids).
 
-- [ ] Update-node routing: in sketch mode, left click release (no drag) maps cursor →
+- [x] Update-node routing: in sketch mode, left click release (no drag) maps cursor →
   `cursor_on_plane` → `snap` → `tool_click`; append `output.changes` to
   `pending_changes`, each stamped with the active sketch id. `CursorMoved` calls `tool_hover`. `Escape` clears `ToolState`.
   Caution: the shader widget never takes keyboard focus, so iced may not deliver key
@@ -378,7 +378,7 @@ pub fn tool_hover(tool: SketchTool, state: &mut ToolState, snap: &Snap);
   through `with_plugin_state_mut` (task 7.5 adds that subscription anyway). The
   renderer draws `ToolState::preview` as a plain thin polyline.
 
-- [ ] Tests (pure, no viewport): line chain of 3 clicks yields 3 `AddPoint` + 2
+- [x] Tests (pure, no viewport): line chain of 3 clicks yields 3 `AddPoint` + 2
   `AddEntity` and shares the middle point id; snapping the final click onto the first
   point closes a triangle with a reused id and no duplicate `AddPoint`; rectangle emits
   the 12 expected changes with shared corner ids; near-horizontal line gets the
@@ -388,9 +388,9 @@ pub fn tool_hover(tool: SketchTool, state: &mut ToolState, snap: &Snap);
   emitted transactions are well-formed).
 
 **Acceptance criteria:**
-- [ ] Manual: drawing a closed profile in the running app produces a shaded region once
+- [x] Manual: drawing a closed profile in the running app produces a shaded region once
       closed, and `Finish sketch` + an extrude step (still created in code) builds it.
-- [ ] All state-machine tests green.
+- [x] All state-machine tests green.
 
 **Verify:** `cargo nextest run -p modeling-workspace` then `cargo make verify`
 

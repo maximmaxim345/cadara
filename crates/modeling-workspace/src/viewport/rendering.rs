@@ -734,6 +734,16 @@ fn build_overlay_buffers(
             });
         }
     }
+    // Rubber-band preview of the active drawing tool.
+    for pair in state.tool_state.preview.windows(2) {
+        lines.push(Vertex {
+            pos: lift_vec3(active.plane, pair[0]),
+        });
+        lines.push(Vertex {
+            pos: lift_vec3(active.plane, pair[1]),
+        });
+    }
+
     // Points as fixed-pixel-size crosses (anchored points get a second,
     // rotated cross).
     let half = match state.camera.projection {

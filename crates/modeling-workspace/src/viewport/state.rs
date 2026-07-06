@@ -1,5 +1,7 @@
 use super::camera::Camera;
+use super::sketch_mode::ToolState;
 use modeling_module::operation::sketch::{Point2D, SketchChange};
+use modeling_module::session_data::SketchTool;
 use modeling_module::topo::name::{Fingerprint, SubshapeKind, TopoName};
 use std::collections::BTreeSet;
 use uuid::Uuid;
@@ -33,4 +35,8 @@ pub struct ModelingViewportState {
     pub drag_preview: Vec<(Uuid, Point2D)>,
     /// Sketch that was active on the previous update, drives camera flips.
     pub last_active_sketch: Option<Uuid>,
+    /// In-progress drawing-tool clicks and rubber-band preview.
+    pub tool_state: ToolState,
+    /// Tool active on the previous update, a switch clears `tool_state`.
+    pub last_tool: SketchTool,
 }
