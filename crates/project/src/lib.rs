@@ -366,10 +366,10 @@ impl ChangeBuilder {
     /// Returns an [`AppendError`] if `self` and `other` stem from different projects.
     pub fn append(&mut self, mut other: Self) -> Result<(), AppendError> {
         if self.is_same_source_as(&other) {
-            Err(AppendError { other })
-        } else {
             self.changes.append(&mut other.changes);
             Ok(())
+        } else {
+            Err(AppendError { other })
         }
     }
 }

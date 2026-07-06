@@ -85,7 +85,7 @@ done first or in parallel.
 
 ## Preliminary fix (do before phase 1)
 
-- [ ] `ChangeBuilder::append` (`crates/project/src/lib.rs:367`) has an inverted guard: it
+- [x] `ChangeBuilder::append` (`crates/project/src/lib.rs:367`) has an inverted guard: it
   rejects builders from the same project and merges builders from different projects,
   the opposite of its doc comment and error message. Negate the condition and add a
   regression test in `crates/project/tests/undo_redo.rs` asserting that two appended

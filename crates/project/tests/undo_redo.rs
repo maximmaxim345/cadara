@@ -86,3 +86,60 @@ fn undo_on_empty_active_is_noop() {
 fn redo_on_empty_buffer_is_noop() {
     assert_eq!(run_sequence(&[5, -1]), 5);
 }
+
+#[test]
+fn appended_builders_undo_as_one_unit() {
+    let mut reg = ModuleRegistry::new();
+    reg.register::<MinimalTestModule>();
+
+    let mut project = Project::new();
+
+    let mut cb = ChangeBuilder::from(&project);
+    let view = project.create_view(&reg).unwrap();
+    let doc = *view.create_document(&mut cb, "/d".try_into().unwrap());
+    project.apply_changes(cb, &reg).unwrap();
+
+    let mut cb = ChangeBuilder::from(&project);
+    let view = project.create_view(&reg).unwrap();
+    let data_id = *view
+        .open_document(doc)
+        .unwrap()
+        .create_data::<MinimalTestModule>(&mut cb);
+    project.apply_changes(cb, &reg).unwrap();
+
+    project.reset_session();
+
+    let mut cb = ChangeBuilder::from(&project);
+    let view = project.create_view(&reg).unwrap();
+    view.open_data_by_id::<MinimalTestModule>(data_id)
+        .unwrap()
+        .apply_persistent(6, &mut cb);
+    project.apply_changes(cb, &reg).unwrap();
+
+    let mut cb1 = ChangeBuilder::from(&project);
+    let mut cb2 = ChangeBuilder::from(&project);
+    let view = project.create_view(&reg).unwrap();
+    let data = view.open_data_by_id::<MinimalTestModule>(data_id).unwrap();
+    data.apply_persistent(7, &mut cb1);
+    data.apply_persistent(8, &mut cb2);
+    cb1.append(cb2).unwrap();
+    project.apply_changes(cb1, &reg).unwrap();
+
+    let view = project.create_view(&reg).unwrap();
+    let num = view
+        .open_data_by_id::<MinimalTestModule>(data_id)
+        .unwrap()
+        .persistent
+        .num;
+    assert_eq!(num, 8);
+
+    // One undo reverts both appended changes, back to the pre-append state.
+    project.undo();
+    let view = project.create_view(&reg).unwrap();
+    let num = view
+        .open_data_by_id::<MinimalTestModule>(data_id)
+        .unwrap()
+        .persistent
+        .num;
+    assert_eq!(num, 6);
+}
