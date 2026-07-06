@@ -359,6 +359,94 @@ inline std::unique_ptr<Shape> FilletBuilder_build(FilletBuilder& f) {
     }
 }
 
+inline size_t FilletBuilder_edge_count(const FilletBuilder& f) {
+    return f.edge_count();
+}
+
+inline std::unique_ptr<ShapeList> FilletBuilder_modified(const FilletBuilder& f, const Shape& sub) {
+    return std::make_unique<ShapeList>(f.modified(sub));
+}
+
+inline std::unique_ptr<ShapeList> FilletBuilder_generated(const FilletBuilder& f, const Shape& sub) {
+    return std::make_unique<ShapeList>(f.generated(sub));
+}
+
+inline bool FilletBuilder_is_deleted(const FilletBuilder& f, const Shape& sub) {
+    return f.is_deleted(sub);
+}
+
+// ShapeList wrappers
+inline size_t ShapeList_size(const ShapeList& list) {
+    return list.size();
+}
+
+inline std::unique_ptr<Shape> ShapeList_at(const ShapeList& list, size_t index) {
+    return std::make_unique<Shape>(list.at(index));
+}
+
+// ShapeOperation wrappers. Construction catches Standard_Failure as a
+// native-side backstop (WASM cannot unwind); a caught failure yields an
+// operation whose is_done() is false.
+inline std::unique_ptr<ShapeOperation> Shape_fuse_op(const Shape& a, const Shape& b) {
+    try {
+        return std::make_unique<ShapeOperation>(ShapeOperation::fuse(a, b));
+    } catch (const Standard_Failure&) {
+        return std::make_unique<ShapeOperation>();
+    }
+}
+
+inline std::unique_ptr<ShapeOperation> Shape_subtract_op(const Shape& a, const Shape& b) {
+    try {
+        return std::make_unique<ShapeOperation>(ShapeOperation::subtract(a, b));
+    } catch (const Standard_Failure&) {
+        return std::make_unique<ShapeOperation>();
+    }
+}
+
+inline std::unique_ptr<ShapeOperation> Shape_intersect_op(const Shape& a, const Shape& b) {
+    try {
+        return std::make_unique<ShapeOperation>(ShapeOperation::intersect(a, b));
+    } catch (const Standard_Failure&) {
+        return std::make_unique<ShapeOperation>();
+    }
+}
+
+inline std::unique_ptr<ShapeOperation> Face_extrude_op(const Face& f, const geom::Vector& v) {
+    try {
+        return std::make_unique<ShapeOperation>(ShapeOperation::extrude(f, v));
+    } catch (const Standard_Failure&) {
+        return std::make_unique<ShapeOperation>();
+    }
+}
+
+inline std::unique_ptr<Shape> ShapeOperation_shape(const ShapeOperation& op) {
+    return std::make_unique<Shape>(op.shape());
+}
+
+inline bool ShapeOperation_is_done(const ShapeOperation& op) {
+    return op.is_done();
+}
+
+inline std::unique_ptr<ShapeList> ShapeOperation_modified(const ShapeOperation& op, const Shape& sub) {
+    return std::make_unique<ShapeList>(op.modified(sub));
+}
+
+inline std::unique_ptr<ShapeList> ShapeOperation_generated(const ShapeOperation& op, const Shape& sub) {
+    return std::make_unique<ShapeList>(op.generated(sub));
+}
+
+inline bool ShapeOperation_is_deleted(const ShapeOperation& op, const Shape& sub) {
+    return op.is_deleted(sub);
+}
+
+inline std::unique_ptr<Shape> ShapeOperation_first_shape(const ShapeOperation& op) {
+    return std::make_unique<Shape>(op.first_shape());
+}
+
+inline std::unique_ptr<Shape> ShapeOperation_last_shape(const ShapeOperation& op) {
+    return std::make_unique<Shape>(op.last_shape());
+}
+
 // ShellBuilder wrappers
 inline std::unique_ptr<ShellBuilder> ShellBuilder_create(const Shape& shape) {
     return std::make_unique<ShellBuilder>(ShellBuilder::create(shape));

@@ -243,6 +243,10 @@ pub mod ffi {
         type Compound;
         #[namespace = "occara::shape"]
         type Mesh;
+        #[namespace = "occara::shape"]
+        type ShapeList;
+        #[namespace = "occara::shape"]
+        type ShapeOperation;
 
         // Vertex functions
         #[namespace = "occara::shape"]
@@ -264,6 +268,54 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn FilletBuilder_build(fillet_builder: Pin<&mut FilletBuilder>)
             -> Result<UniquePtr<Shape>>;
+        #[namespace = "occara::shape"]
+        fn FilletBuilder_edge_count(fillet_builder: &FilletBuilder) -> usize;
+        #[namespace = "occara::shape"]
+        fn FilletBuilder_modified(
+            fillet_builder: &FilletBuilder,
+            sub: &Shape,
+        ) -> UniquePtr<ShapeList>;
+        #[namespace = "occara::shape"]
+        fn FilletBuilder_generated(
+            fillet_builder: &FilletBuilder,
+            sub: &Shape,
+        ) -> UniquePtr<ShapeList>;
+        #[namespace = "occara::shape"]
+        fn FilletBuilder_is_deleted(fillet_builder: &FilletBuilder, sub: &Shape) -> bool;
+
+        // ShapeList functions
+        #[namespace = "occara::shape"]
+        fn ShapeList_size(shape_list: &ShapeList) -> usize;
+        #[namespace = "occara::shape"]
+        fn ShapeList_at(shape_list: &ShapeList, index: usize) -> UniquePtr<Shape>;
+
+        // ShapeOperation functions
+        #[namespace = "occara::shape"]
+        fn Shape_fuse_op(a: &Shape, b: &Shape) -> UniquePtr<ShapeOperation>;
+        #[namespace = "occara::shape"]
+        fn Shape_subtract_op(a: &Shape, b: &Shape) -> UniquePtr<ShapeOperation>;
+        #[namespace = "occara::shape"]
+        fn Shape_intersect_op(a: &Shape, b: &Shape) -> UniquePtr<ShapeOperation>;
+        #[namespace = "occara::shape"]
+        fn Face_extrude_op(face: &Face, vector: &Vector) -> UniquePtr<ShapeOperation>;
+        #[namespace = "occara::shape"]
+        fn ShapeOperation_shape(operation: &ShapeOperation) -> UniquePtr<Shape>;
+        #[namespace = "occara::shape"]
+        fn ShapeOperation_is_done(operation: &ShapeOperation) -> bool;
+        #[namespace = "occara::shape"]
+        fn ShapeOperation_modified(operation: &ShapeOperation, sub: &Shape)
+            -> UniquePtr<ShapeList>;
+        #[namespace = "occara::shape"]
+        fn ShapeOperation_generated(
+            operation: &ShapeOperation,
+            sub: &Shape,
+        ) -> UniquePtr<ShapeList>;
+        #[namespace = "occara::shape"]
+        fn ShapeOperation_is_deleted(operation: &ShapeOperation, sub: &Shape) -> bool;
+        #[namespace = "occara::shape"]
+        fn ShapeOperation_first_shape(operation: &ShapeOperation) -> UniquePtr<Shape>;
+        #[namespace = "occara::shape"]
+        fn ShapeOperation_last_shape(operation: &ShapeOperation) -> UniquePtr<Shape>;
 
         // ShellBuilder functions
         #[namespace = "occara::shape"]

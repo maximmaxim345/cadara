@@ -2,8 +2,16 @@ use std::{sync::Arc, thread};
 
 use occara::{
     geom::{Direction, Point},
-    shape::Shape,
+    shape::{Shape, ShapeList, ShapeOperation},
 };
+
+fn assert_send_sync<T: Send + Sync>() {}
+
+#[test]
+fn shape_history_types_are_send_sync() {
+    assert_send_sync::<ShapeOperation>();
+    assert_send_sync::<ShapeList>();
+}
 
 #[test]
 fn test_thread_safety() {

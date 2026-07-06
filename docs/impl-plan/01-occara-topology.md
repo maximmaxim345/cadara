@@ -177,7 +177,7 @@ naming.
 
 **Steps:**
 
-- [ ] **C++** in `shape.hpp`/`shape.cpp` (include `BRepAlgoAPI_Fuse.hxx`,
+- [x] **C++** in `shape.hpp`/`shape.cpp` (include `BRepAlgoAPI_Fuse.hxx`,
   `BRepAlgoAPI_Cut.hxx`, `BRepAlgoAPI_Common.hxx`, `BRepPrimAPI_MakePrism.hxx`):
 
 ```cpp
@@ -219,13 +219,13 @@ ShapeOperation Face_extrude_op(const Face &f, const geom::Vector &v); // BRepPri
   Note `Modified`/`Generated` on a subshape not involved in the operation returns an
   empty list, that is fine and expected.
 
-- [ ] **FilletBuilder history**: `FilletBuilder` already owns a
+- [x] **FilletBuilder history**: `FilletBuilder` already owns a
   `BRepFilletAPI_MakeFillet` (a `MakeShape` subclass). Add the same three accessors
   (`modified`, `generated`, `is_deleted`) directly to it. They are only valid after
   `build()` succeeded; document that. Also add `FilletBuilder::edge_count()` returning
   `make_fillet.NbEdges()` so callers can detect "nothing was added".
 
-- [ ] **Rust** in `shape.rs`:
+- [x] **Rust** in `shape.rs`:
 
 ```rust
 pub struct ShapeList(pub(crate) cxx::UniquePtr<ffi::ShapeList>);
@@ -268,7 +268,7 @@ impl Face {
   them as `self.fuse_op(other).shape().expect("boolean on valid inputs")` only if their
   current FFI functions become redundant; otherwise leave them untouched (smallest diff).
 
-- [ ] **Tests** `crates/occara/tests/history.rs`:
+- [x] **Tests** `crates/occara/tests/history.rs`:
 
 ```rust
 #[test]
@@ -307,10 +307,10 @@ fn cut_reports_deleted_subshapes() {
   naming the OCCT version assumption.
 
 **Acceptance criteria:**
-- [ ] Extrude history exposes caps via `first_shape`/`last_shape` and exactly one side
+- [x] Extrude history exposes caps via `first_shape`/`last_shape` and exactly one side
       face per input edge.
-- [ ] Boolean history reports modified faces that `is_same`-match faces in the result.
-- [ ] `ShapeOperation` and `ShapeList` are `Send + Sync` (add to
+- [x] Boolean history reports modified faces that `is_same`-match faces in the result.
+- [x] `ShapeOperation` and `ShapeList` are `Send + Sync` (add to
       `crates/occara/tests/thread_safety.rs` following the existing pattern there).
 
 **Verify:** `cargo nextest run -p occara history` then `cargo make verify`

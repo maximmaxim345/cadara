@@ -7,6 +7,8 @@
 #include <BRepLib.hxx>
 #include <GProp_GProps.hxx>
 #include <TopExp.hxx>
+#include <iterator>
+#include <memory>
 
 namespace occara::shape {
 
@@ -40,6 +42,35 @@ void FilletBuilder::add_edge(Standard_Real radius, const Edge &edge) {
 }
 
 Shape FilletBuilder::build() { return Shape{make_fillet.Shape()}; }
+
+size_t FilletBuilder::edge_count() const {
+  size_t count = 0;
+  // NbContours/NbEdges are non-const in OCCT but do not mutate the builder.
+  auto &fillet = const_cast<BRepFilletAPI_MakeFillet &>(make_fillet);
+  for (Standard_Integer i = 1; i <= fillet.NbContours(); ++i) {
+    count += static_cast<size_t>(fillet.NbEdges(i));
+  }
+  return count;
+}
+
+ShapeList FilletBuilder::modified(const Shape &sub) const {
+  ShapeList list;
+  list.shapes =
+      const_cast<BRepFilletAPI_MakeFillet &>(make_fillet).Modified(sub.shape);
+  return list;
+}
+
+ShapeList FilletBuilder::generated(const Shape &sub) const {
+  ShapeList list;
+  list.shapes =
+      const_cast<BRepFilletAPI_MakeFillet &>(make_fillet).Generated(sub.shape);
+  return list;
+}
+
+bool FilletBuilder::is_deleted(const Shape &sub) const {
+  return const_cast<BRepFilletAPI_MakeFillet &>(make_fillet)
+      .IsDeleted(sub.shape);
+}
 
 // ShellBuilder
 
@@ -179,6 +210,86 @@ Face Shape::as_face() const { return Face{TopoDS::Face(shape)}; }
 Edge Shape::as_edge() const { return Edge{TopoDS::Edge(shape)}; }
 
 Vertex Shape::as_vertex() const { return Vertex{TopoDS::Vertex(shape)}; }
+
+// ShapeList
+
+size_t ShapeList::size() const { return static_cast<size_t>(shapes.Extent()); }
+
+Shape ShapeList::at(size_t index) const {
+  auto it = shapes.begin();
+  std::advance(it, index);
+  return Shape{*it};
+}
+
+// ShapeOperation
+
+ShapeOperation ShapeOperation::fuse(const Shape &a, const Shape &b) {
+  ShapeOperation op;
+  op.maker = std::make_unique<BRepAlgoAPI_Fuse>(a.shape, b.shape);
+  return op;
+}
+
+ShapeOperation ShapeOperation::subtract(const Shape &a, const Shape &b) {
+  ShapeOperation op;
+  op.maker = std::make_unique<BRepAlgoAPI_Cut>(a.shape, b.shape);
+  return op;
+}
+
+ShapeOperation ShapeOperation::intersect(const Shape &a, const Shape &b) {
+  ShapeOperation op;
+  op.maker = std::make_unique<BRepAlgoAPI_Common>(a.shape, b.shape);
+  return op;
+}
+
+ShapeOperation ShapeOperation::extrude(const Face &face,
+                                       const occara::geom::Vector &vector) {
+  ShapeOperation op;
+  op.maker = std::make_unique<BRepPrimAPI_MakePrism>(face.face, vector.vector);
+  return op;
+}
+
+Shape ShapeOperation::shape() const {
+  if (!is_done()) {
+    return Shape{TopoDS_Shape()};
+  }
+  return Shape{maker->Shape()};
+}
+
+bool ShapeOperation::is_done() const { return maker && maker->IsDone(); }
+
+ShapeList ShapeOperation::modified(const Shape &sub) const {
+  ShapeList list;
+  if (maker) {
+    list.shapes = maker->Modified(sub.shape);
+  }
+  return list;
+}
+
+ShapeList ShapeOperation::generated(const Shape &sub) const {
+  ShapeList list;
+  if (maker) {
+    list.shapes = maker->Generated(sub.shape);
+  }
+  return list;
+}
+
+bool ShapeOperation::is_deleted(const Shape &sub) const {
+  return maker && maker->IsDeleted(sub.shape);
+}
+
+Shape ShapeOperation::first_shape() const {
+  if (auto *prism = dynamic_cast<BRepPrimAPI_MakePrism *>(maker.get())) {
+    return Shape{prism->FirstShape()};
+  }
+  return Shape{TopoDS_Shape()};
+}
+
+Shape ShapeOperation::last_shape() const {
+  if (auto *prism = dynamic_cast<BRepPrimAPI_MakePrism *>(maker.get())) {
+    return Shape{prism->LastShape()};
+  }
+  return Shape{TopoDS_Shape()};
+}
 
 // Edge
 

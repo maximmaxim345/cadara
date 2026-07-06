@@ -216,6 +216,21 @@ impl Shape {
     pub fn as_vertex(&self) -> Option<Vertex> {
         (self.shape_type() == ShapeType::Vertex).then(|| Vertex(ffi::Shape_as_vertex(&self.0)))
     }
+
+    #[must_use]
+    pub fn fuse_op(&self, other: &Self) -> ShapeOperation {
+        ShapeOperation(ffi::Shape_fuse_op(&self.0, &other.0))
+    }
+
+    #[must_use]
+    pub fn subtract_op(&self, other: &Self) -> ShapeOperation {
+        ShapeOperation(ffi::Shape_subtract_op(&self.0, &other.0))
+    }
+
+    #[must_use]
+    pub fn intersect_op(&self, other: &Self) -> ShapeOperation {
+        ShapeOperation(ffi::Shape_intersect_op(&self.0, &other.0))
+    }
 }
 
 impl Clone for Shape {
@@ -404,6 +419,115 @@ unsafe impl Send for FaceIterator {}
 // C++ type is designed for thread-safe read operations.
 unsafe impl Sync for FaceIterator {}
 
+pub struct ShapeList(pub(crate) cxx::UniquePtr<ffi::ShapeList>);
+
+impl ShapeList {
+    #[must_use]
+    pub fn len(&self) -> usize {
+        ffi::ShapeList_size(&self.0)
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    #[must_use]
+    pub fn get(&self, index: usize) -> Option<Shape> {
+        (index < self.len()).then(|| Shape(ffi::ShapeList_at(&self.0, index)))
+    }
+
+    #[must_use]
+    pub fn to_vec(&self) -> Vec<Shape> {
+        (0..self.len())
+            .map(|i| Shape(ffi::ShapeList_at(&self.0, i)))
+            .collect()
+    }
+}
+
+impl fmt::Debug for ShapeList {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ShapeList")
+            .field("len", &self.len())
+            .finish()
+    }
+}
+
+// SAFETY: Safe because the underlying C++ type contains no thread-local state
+// and all internal data is properly encapsulated.
+unsafe impl Send for ShapeList {}
+
+// SAFETY: Safe because this type provides no shared mutable access, and the underlying
+// C++ type is designed for thread-safe read operations.
+unsafe impl Sync for ShapeList {}
+
+/// Error returned when a modeling operation fails to produce a result.
+#[derive(Debug, thiserror::Error)]
+#[error("The kernel operation did not produce a valid result.")]
+pub struct OperationError;
+
+/// A modeling operation with kernel shape history: per input subshape, what
+/// it became ([`Self::modified`]/[`Self::generated`]) or whether it was
+/// removed ([`Self::is_deleted`]).
+pub struct ShapeOperation(pub(crate) cxx::UniquePtr<ffi::ShapeOperation>);
+
+impl ShapeOperation {
+    /// # Errors
+    /// Returns [`OperationError`] when the underlying algorithm reports failure.
+    pub fn shape(&self) -> Result<Shape, OperationError> {
+        if ffi::ShapeOperation_is_done(&self.0) {
+            Ok(Shape(ffi::ShapeOperation_shape(&self.0)))
+        } else {
+            Err(OperationError)
+        }
+    }
+
+    #[must_use]
+    pub fn modified(&self, sub: &Shape) -> Vec<Shape> {
+        ShapeList(ffi::ShapeOperation_modified(&self.0, &sub.0)).to_vec()
+    }
+
+    #[must_use]
+    pub fn generated(&self, sub: &Shape) -> Vec<Shape> {
+        ShapeList(ffi::ShapeOperation_generated(&self.0, &sub.0)).to_vec()
+    }
+
+    #[must_use]
+    pub fn is_deleted(&self, sub: &Shape) -> bool {
+        ffi::ShapeOperation_is_deleted(&self.0, &sub.0)
+    }
+
+    /// Bottom cap of an extrusion. `None` when the operation is not a prism.
+    #[must_use]
+    pub fn first_shape(&self) -> Option<Shape> {
+        let shape = Shape(ffi::ShapeOperation_first_shape(&self.0));
+        (!shape.is_null()).then_some(shape)
+    }
+
+    /// Top cap of an extrusion. `None` when the operation is not a prism.
+    #[must_use]
+    pub fn last_shape(&self) -> Option<Shape> {
+        let shape = Shape(ffi::ShapeOperation_last_shape(&self.0));
+        (!shape.is_null()).then_some(shape)
+    }
+}
+
+impl fmt::Debug for ShapeOperation {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ShapeOperation")
+            .field("is_done", &ffi::ShapeOperation_is_done(&self.0))
+            .finish()
+    }
+}
+
+// SAFETY: Safe because the underlying C++ type contains no thread-local state
+// and all internal data is properly encapsulated.
+unsafe impl Send for ShapeOperation {}
+
+// SAFETY: Safe because this type provides no shared mutable access, and the underlying
+// C++ type is designed for thread-safe read operations.
+unsafe impl Sync for ShapeOperation {}
+
 pub struct VertexIterator(pub(crate) cxx::UniquePtr<ffi::VertexIterator>);
 
 impl Iterator for VertexIterator {
@@ -456,6 +580,30 @@ impl FilletBuilder {
         ffi::FilletBuilder_build(self.0.pin_mut())
             .map(Shape)
             .map_err(|e| FilletError(e.what().to_string()))
+    }
+
+    /// Number of edges added so far, letting callers detect "nothing was added".
+    #[must_use]
+    pub fn edge_count(&self) -> usize {
+        ffi::FilletBuilder_edge_count(&self.0)
+    }
+
+    /// Result subshapes modified from `sub`. Only valid after [`Self::build`] succeeded.
+    #[must_use]
+    pub fn modified(&self, sub: &Shape) -> Vec<Shape> {
+        ShapeList(ffi::FilletBuilder_modified(&self.0, &sub.0)).to_vec()
+    }
+
+    /// Result subshapes generated by `sub`. Only valid after [`Self::build`] succeeded.
+    #[must_use]
+    pub fn generated(&self, sub: &Shape) -> Vec<Shape> {
+        ShapeList(ffi::FilletBuilder_generated(&self.0, &sub.0)).to_vec()
+    }
+
+    /// Whether `sub` was removed. Only valid after [`Self::build`] succeeded.
+    #[must_use]
+    pub fn is_deleted(&self, sub: &Shape) -> bool {
+        ffi::FilletBuilder_is_deleted(&self.0, &sub.0)
     }
 }
 
@@ -621,6 +769,11 @@ impl Face {
     #[must_use]
     pub fn area(&self) -> f64 {
         ffi::Face_area(&self.0)
+    }
+
+    #[must_use]
+    pub fn extrude_op(&self, vec: &geom::Vector) -> ShapeOperation {
+        ShapeOperation(ffi::Face_extrude_op(&self.0, &vec.0))
     }
 }
 

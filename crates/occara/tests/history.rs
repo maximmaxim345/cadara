@@ -1,0 +1,106 @@
+use occara::{
+    geom::{Point, Vector},
+    shape::{Edge, Face, Shape, ShapeType, Wire},
+};
+use wasm_bindgen_test::*;
+
+/// Square face parallel to XY with corner at (x0, y0, z0) and the given side length.
+fn square_face(x0: f64, y0: f64, z0: f64, side: f64) -> Face {
+    let p1 = Point::new(x0, y0, z0);
+    let p2 = Point::new(x0 + side, y0, z0);
+    let p3 = Point::new(x0 + side, y0 + side, z0);
+    let p4 = Point::new(x0, y0 + side, z0);
+    Wire::new(&[
+        &Edge::line(&p1, &p2),
+        &Edge::line(&p2, &p3),
+        &Edge::line(&p3, &p4),
+        &Edge::line(&p4, &p1),
+    ])
+    .face()
+}
+
+fn unit_box_at(x0: f64, y0: f64, z0: f64) -> Shape {
+    square_face(x0, y0, z0, 1.0).extrude(&Vector::new(0.0, 0.0, 1.0))
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn extrude_history_names_caps_and_sides() {
+    wasm_libc::init();
+    let face = square_face(0.0, 0.0, 0.0, 1.0);
+    let op = face.extrude_op(&Vector::new(0.0, 0.0, 1.0));
+
+    assert_eq!(op.shape().unwrap().faces().count(), 6);
+
+    let first = op.first_shape().unwrap();
+    let last = op.last_shape().unwrap();
+    assert_eq!(first.shape_type(), ShapeType::Face);
+    assert_eq!(last.shape_type(), ShapeType::Face);
+    assert!(first.as_face().unwrap().centroid().z().abs() < 1e-9);
+    assert!((last.as_face().unwrap().centroid().z() - 1.0).abs() < 1e-9);
+
+    for edge in face.edges() {
+        let generated = op.generated(&Shape::from_edge(&edge));
+        assert_eq!(generated.len(), 1);
+        assert_eq!(generated[0].shape_type(), ShapeType::Face);
+    }
+    for vertex in Shape::from_face(&face).vertices() {
+        let generated = op.generated(&Shape::from_vertex(&vertex));
+        assert_eq!(generated.len(), 1);
+        assert_eq!(generated[0].shape_type(), ShapeType::Edge);
+    }
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn fuse_history_reports_modified_faces() {
+    wasm_libc::init();
+    let a = unit_box_at(0.0, 0.0, 0.0);
+    // Diagonal offset: the +X cap of A is only partially covered by B, so the
+    // boolean splits it instead of deleting it outright.
+    let b = unit_box_at(0.5, 0.5, 0.5);
+    let x_cap = a
+        .faces()
+        .find(|f| {
+            let c = f.centroid();
+            (c.x() - 1.0).abs() < 1e-9 && (c.y() - 0.5).abs() < 1e-9 && (c.z() - 0.5).abs() < 1e-9
+        })
+        .expect("unit box has a +X cap face");
+
+    let op = a.fuse_op(&b);
+    let result = op.shape().unwrap();
+    let modified = op.modified(&Shape::from_face(&x_cap));
+    assert!(!modified.is_empty());
+    for shape in &modified {
+        assert_eq!(shape.shape_type(), ShapeType::Face);
+        assert!(
+            result.faces().any(|f| Shape::from_face(&f).is_same(shape)),
+            "modified face not present in the fuse result"
+        );
+    }
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn cut_reports_deleted_subshapes() {
+    wasm_libc::init();
+    let a = unit_box_at(0.0, 0.0, 0.0);
+    // Cutter strictly containing the +X half of box A, swallowing its +X cap.
+    let p1 = Point::new(0.5, -1.0, -1.0);
+    let p2 = Point::new(3.5, -1.0, -1.0);
+    let p3 = Point::new(3.5, 2.0, -1.0);
+    let p4 = Point::new(0.5, 2.0, -1.0);
+    let cutter = Wire::new(&[
+        &Edge::line(&p1, &p2),
+        &Edge::line(&p2, &p3),
+        &Edge::line(&p3, &p4),
+        &Edge::line(&p4, &p1),
+    ])
+    .face()
+    .extrude(&Vector::new(0.0, 0.0, 3.0));
+
+    let op = a.subtract_op(&cutter);
+    assert!(op.shape().is_ok());
+    let deleted = a
+        .faces()
+        .filter(|f| op.is_deleted(&Shape::from_face(f)))
+        .count();
+    assert!(deleted >= 1, "expected at least one deleted input face");
+}

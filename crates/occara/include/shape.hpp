@@ -1,6 +1,7 @@
 #pragma once
 #include "BRepBuilderAPI_MakeEdge.hxx"
 #include "BRepBuilderAPI_MakeFace.hxx"
+#include "BRepBuilderAPI_MakeShape.hxx"
 #include "BRepBuilderAPI_MakeVertex.hxx"
 #include "BRepBuilderAPI_MakeWire.hxx"
 #include "BRepBuilderAPI_Transform.hxx"
@@ -37,6 +38,8 @@ struct WireBuilder;
 struct Loft;
 struct Compound;
 struct Mesh;
+struct ShapeList;
+struct ShapeOperation;
 
 struct Vertex {
   TopoDS_Vertex vertex;
@@ -54,6 +57,11 @@ struct FilletBuilder {
 
   void add_edge(Standard_Real radius, const Edge &edge);
   Shape build();
+  size_t edge_count() const;
+  // History accessors are only valid after build() succeeded.
+  ShapeList modified(const Shape &sub) const;
+  ShapeList generated(const Shape &sub) const;
+  bool is_deleted(const Shape &sub) const;
 };
 
 struct ShellBuilder {
@@ -219,6 +227,35 @@ struct Compound {
   void init();
   void add_shape(const Shape &shape);
   Shape build();
+};
+
+struct ShapeList {
+  TopTools_ListOfShape shapes;
+
+  size_t size() const;
+  Shape at(size_t index) const;
+};
+
+// Wraps a BRepBuilderAPI_MakeShape so callers can query, per input subshape,
+// what it became (the kernel-level basis of topological naming). A null maker
+// represents a failed operation: is_done() is false and shape() is null.
+struct ShapeOperation {
+  std::unique_ptr<BRepBuilderAPI_MakeShape> maker;
+
+  static ShapeOperation fuse(const Shape &a, const Shape &b);
+  static ShapeOperation subtract(const Shape &a, const Shape &b);
+  static ShapeOperation intersect(const Shape &a, const Shape &b);
+  static ShapeOperation extrude(const Face &face,
+                                const occara::geom::Vector &vector);
+
+  Shape shape() const;
+  bool is_done() const;
+  ShapeList modified(const Shape &sub) const;
+  ShapeList generated(const Shape &sub) const;
+  bool is_deleted(const Shape &sub) const;
+  // Prism-only extrusion caps, null Shape for other makers.
+  Shape first_shape() const;
+  Shape last_shape() const;
 };
 
 struct Mesh {
