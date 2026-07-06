@@ -1,3 +1,4 @@
+use crate::topo::name::TopoRef;
 use serde::{Deserialize, Serialize};
 use std::hash::{Hash, Hasher};
 
@@ -28,18 +29,9 @@ impl Default for Fillet {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum FilletTarget {
     WholeBody,
-    Face(FaceRef),
-    Edges(Vec<EdgeRef>),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct FaceRef {
-    pub index: usize,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct EdgeRef {
-    pub index: usize,
+    /// All edges of the referenced face.
+    Face(TopoRef),
+    Edges(Vec<TopoRef>),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -45,7 +45,27 @@ fn extrude_set_mode_changes_only_mode() {
     assert_eq!(e.depth, 1.0);
 }
 
-use modeling_module::operation::fillet::{EdgeRef, FaceRef, Fillet, FilletChange, FilletTarget};
+use modeling_module::operation::fillet::{Fillet, FilletChange, FilletTarget};
+use modeling_module::topo::name::{
+    Fingerprint, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
+};
+
+fn test_ref(kind: SubshapeKind, marker: u128) -> TopoRef {
+    TopoRef {
+        name: TopoName {
+            step: Uuid::from_u128(marker),
+            kind,
+            tag: NameTag::FilletFace,
+            parents: vec![],
+        },
+        selector: RefSelector::Single,
+        fingerprint: Fingerprint {
+            centroid: [0.0; 3],
+            size: 0.0,
+        },
+        adjacency: vec![],
+    }
+}
 
 #[test]
 fn fillet_default_is_whole_body() {
@@ -70,17 +90,24 @@ fn fillet_set_target_replaces_target_leaves_radius() {
         radius: 0.5,
         target: FilletTarget::WholeBody,
     };
-    f.apply_change(FilletChange::SetTarget(FilletTarget::Face(FaceRef {
-        index: 3,
-    })));
-    assert_eq!(f.target, FilletTarget::Face(FaceRef { index: 3 }));
+    f.apply_change(FilletChange::SetTarget(FilletTarget::Face(test_ref(
+        SubshapeKind::Face,
+        3,
+    ))));
+    assert_eq!(
+        f.target,
+        FilletTarget::Face(test_ref(SubshapeKind::Face, 3))
+    );
     assert_eq!(f.radius, 0.5);
 }
 
 #[test]
 fn fillet_set_target_to_edges() {
     let mut f = Fillet::default();
-    let edges = vec![EdgeRef { index: 0 }, EdgeRef { index: 2 }];
+    let edges = vec![
+        test_ref(SubshapeKind::Edge, 0),
+        test_ref(SubshapeKind::Edge, 2),
+    ];
     f.apply_change(FilletChange::SetTarget(FilletTarget::Edges(edges.clone())));
     assert_eq!(f.target, FilletTarget::Edges(edges));
 }

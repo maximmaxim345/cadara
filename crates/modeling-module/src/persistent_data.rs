@@ -188,6 +188,9 @@ impl PersistentData {
     }
 }
 
+/// Centroid tolerance for fingerprint repair when resolving user references.
+const REF_TOLERANCE: f64 = 0.1;
+
 struct SketchOutput {
     face: Face,
     plane: Plane,
@@ -362,26 +365,47 @@ impl WalkState {
     }
 
     fn apply_fillet(&mut self, step: Uuid, f: &Fillet) {
-        let edges: Vec<Edge> = self.body.edges().collect();
+        let mut unresolved = false;
         let chosen: Vec<Edge> = match &f.target {
-            FilletTarget::WholeBody => edges,
-            FilletTarget::Face(face_ref) => {
-                let Some(face) = self.body.faces().nth(face_ref.index) else {
-                    self.fail(
-                        step,
-                        "A fillet reference could not be resolved after rebuilding.",
-                    );
-                    return;
-                };
-                face.edges().collect()
+            FilletTarget::WholeBody => self.body.edges().collect(),
+            FilletTarget::Face(r) => {
+                // A face ref must resolve to exactly one live face, which is
+                // then expanded to its boundary edges.
+                let resolved = self.names.resolve_ref(r, REF_TOLERANCE);
+                match resolved.as_slice() {
+                    [single] => single.as_face().map(|face| face.edges().collect()),
+                    _ => None,
+                }
+                .unwrap_or_else(|| {
+                    unresolved = true;
+                    Vec::new()
+                })
             }
-            FilletTarget::Edges(refs) => refs
-                .iter()
-                .filter_map(|er| edges.get(er.index).cloned())
-                .collect(),
+            FilletTarget::Edges(refs) => {
+                let mut edges = Vec::new();
+                for r in refs {
+                    let resolved = self.names.resolve_ref(r, REF_TOLERANCE);
+                    let live: Vec<Edge> = resolved.iter().filter_map(|s| s.as_edge()).collect();
+                    // Resolved shapes of any other kind count as unresolved.
+                    if live.is_empty() || live.len() != resolved.len() {
+                        unresolved = true;
+                        continue;
+                    }
+                    edges.extend(live);
+                }
+                edges
+            }
         };
+        if unresolved {
+            self.fail(
+                step,
+                "A fillet reference could not be resolved after rebuilding.",
+            );
+        }
         if chosen.is_empty() {
-            self.fail(step, "Fillet has no resolvable target edges.");
+            if !unresolved {
+                self.fail(step, "Fillet has no resolvable target edges.");
+            }
             return;
         }
         let mut builder = self.body.fillet();

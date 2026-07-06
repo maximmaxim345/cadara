@@ -590,7 +590,7 @@ tests `crates/modeling-module/tests/topo_naming.rs`.
 
 **Steps:**
 
-- [ ] Replace in `fillet.rs` (delete `FaceRef`/`EdgeRef`):
+- [x] Replace in `fillet.rs` (delete `FaceRef`/`EdgeRef`):
 
 ```rust
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -604,7 +604,7 @@ pub enum FilletTarget {
 
   (`TopoRef` got `Eq`/`Hash`/`Ord` in task 2.1.)
 
-- [ ] Resolution in `apply_fillet`: `self.names.resolve_ref(r, 0.1)` per target, with
+- [x] Resolution in `apply_fillet`: `self.names.resolve_ref(r, 0.1)` per target, with
   kind rules: an `Edges` ref must resolve to `SubshapeKind::Edge` shapes only, and a
   `Face` ref to a single `SubshapeKind::Face`, which is then expanded to its boundary
   edges (`face.edges()`). Resolved shapes of any other kind count as unresolved. A
@@ -612,7 +612,7 @@ pub enum FilletTarget {
   (`"A fillet reference could not be resolved after rebuilding."`) and is skipped; if
   no target yields at least one live edge, the whole step is skipped with that error.
 
-- [ ] **The acceptance test of this whole phase** (in `tests/topo_naming.rs`):
+- [x] **The acceptance test of this whole phase** (in `tests/topo_naming.rs`):
 
 ```rust
 #[test]
@@ -640,7 +640,7 @@ fn fillet_reports_error_when_reference_dies() {
 ```
 
 **Acceptance criteria:**
-- [ ] Both tests pass. The first one is the definition of "topological naming works".
+- [x] Both tests pass. The first one is the definition of "topological naming works".
 
 **Verify:** `cargo nextest run -p modeling-module` then `cargo make verify`
 
@@ -650,8 +650,8 @@ fn fillet_reports_error_when_reference_dies() {
 
 ## Phase exit criteria
 
-- [ ] `fillet_reference_survives_sketch_edit` green.
-- [ ] No index-based subshape references remain
+- [x] `fillet_reference_survives_sketch_edit` green.
+- [x] No index-based subshape references remain
       (`grep -rn "index: usize" crates/modeling-module/src/operation/` is empty).
-- [ ] No UI-pickable face or edge uses `NameTag::UnnamedDiagnostic`.
-- [ ] Walk never panics on malformed step lists (errors surface in `BuiltModel.errors`).
+- [x] No UI-pickable face or edge uses `NameTag::UnnamedDiagnostic`.
+- [x] Walk never panics on malformed step lists (errors surface in `BuiltModel.errors`).

@@ -1,11 +1,12 @@
 use modeling_module::operation::extrude::{Extrude, ExtrudeDirection, ExtrudeMode};
-use modeling_module::operation::fillet::{EdgeRef, Fillet, FilletTarget};
+use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::sketch::{Line, Plane, Point2D, Sketch, SketchPrimitive};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
 use modeling_module::topo::name::{
     CapSide, CurveFragmentKey, NameTag, RegionKey, SubshapeKind, TopoName,
 };
+use modeling_module::topo::name::{Fingerprint, RefSelector, TopoRef};
 use module::DataSection;
 use uuid::Uuid;
 
@@ -224,7 +225,7 @@ fn fillet_whole_body_shrinks_bounding_box_or_equal() {
 }
 
 #[test]
-fn fillet_with_all_out_of_range_edges_is_noop() {
+fn fillet_with_dead_reference_is_noop() {
     let mut pd = PersistentData::default();
     let sketch_id = Uuid::new_v4();
     add(
@@ -248,7 +249,20 @@ fn fillet_with_all_out_of_range_edges_is_noop() {
         Uuid::new_v4(),
         ModelingOperation::Fillet(Fillet {
             radius: 0.1,
-            target: FilletTarget::Edges(vec![EdgeRef { index: 9999 }]),
+            target: FilletTarget::Edges(vec![TopoRef {
+                name: TopoName {
+                    step: Uuid::from_u128(777),
+                    kind: SubshapeKind::Edge,
+                    tag: NameTag::UnnamedDiagnostic { index: 0 },
+                    parents: vec![],
+                },
+                selector: RefSelector::Single,
+                fingerprint: Fingerprint {
+                    centroid: [50.0, 50.0, 50.0],
+                    size: 1.0,
+                },
+                adjacency: vec![],
+            }]),
         }),
     );
     let after = bbox(&pd);

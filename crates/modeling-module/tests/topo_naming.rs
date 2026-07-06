@@ -272,3 +272,216 @@ fn ui_pickables_are_never_diagnostic_names() {
         );
     }
 }
+
+use modeling_module::operation::extrude::{Extrude, ExtrudeDirection, ExtrudeMode};
+use modeling_module::operation::fillet::{Fillet, FilletTarget};
+use modeling_module::operation::sketch::{
+    Line, LineChange, Plane, Point2D, PrimitiveChange, Sketch, SketchChange, SketchPrimitive,
+};
+use modeling_module::operation::ModelingOperation;
+use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
+use module::DataSection;
+
+const LINE_IDS: [u128; 4] = [10, 11, 12, 13];
+const SKETCH_ID: u128 = 100;
+const EXTRUDE_ID: u128 = 200;
+const FILLET_ID: u128 = 500;
+
+fn add_step(pd: &mut PersistentData, id: u128, operation: ModelingOperation) {
+    pd.apply(ModelingTransaction::Create(Create {
+        id: Uuid::from_u128(id),
+        before: None,
+        name: "x".into(),
+        operation,
+    }));
+}
+
+/// Square sketch + extrude. Lines run corner-to-corner counterclockwise, so
+/// line 10 and line 11 share the corner at (1, 0).
+fn box_model() -> PersistentData {
+    let mut pd = PersistentData::default();
+    let corners = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];
+    let prims = (0..4)
+        .map(|i| {
+            let (fx, fy) = corners[i];
+            let (tx, ty) = corners[(i + 1) % 4];
+            (
+                Uuid::from_u128(LINE_IDS[i]),
+                SketchPrimitive::Line(Line {
+                    from: Point2D::new(fx, fy),
+                    to: Point2D::new(tx, ty),
+                }),
+            )
+        })
+        .collect();
+    add_step(
+        &mut pd,
+        SKETCH_ID,
+        ModelingOperation::Sketch(Sketch {
+            plane: Plane::XY,
+            primitives: prims,
+        }),
+    );
+    add_step(
+        &mut pd,
+        EXTRUDE_ID,
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: Uuid::from_u128(SKETCH_ID),
+            depth: 1.0,
+            direction: ExtrudeDirection::Normal,
+            mode: ExtrudeMode::Add,
+        }),
+    );
+    pd
+}
+
+/// The spine edge swept from the corner shared by lines 10 and 11.
+fn corner_spine_name() -> TopoName {
+    TopoName {
+        step: Uuid::from_u128(EXTRUDE_ID),
+        kind: SubshapeKind::Edge,
+        tag: NameTag::ExtrudeSpineEdge {
+            point: Uuid::nil(),
+            incident: [
+                CurveFragmentKey {
+                    entity: Uuid::from_u128(LINE_IDS[0]),
+                    fragment: 0,
+                },
+                CurveFragmentKey {
+                    entity: Uuid::from_u128(LINE_IDS[1]),
+                    fragment: 0,
+                },
+            ],
+        },
+        parents: vec![],
+    }
+}
+
+fn fillet_face_name(parents: Vec<TopoName>) -> TopoName {
+    TopoName {
+        step: Uuid::from_u128(FILLET_ID),
+        kind: SubshapeKind::Face,
+        tag: NameTag::FilletFace,
+        parents,
+    }
+}
+
+#[test]
+fn fillet_reference_survives_sketch_edit() {
+    let mut pd = box_model();
+
+    // Take the fingerprint of the target edge from a first build.
+    let first_build = pd.build();
+    let spine = corner_spine_name();
+    let live = first_build.names.resolve(&spine);
+    assert_eq!(live.len(), 1, "corner spine edge should resolve uniquely");
+    let fingerprint = live[0].fingerprint;
+
+    add_step(
+        &mut pd,
+        FILLET_ID,
+        ModelingOperation::Fillet(Fillet {
+            radius: 0.1,
+            target: FilletTarget::Edges(vec![TopoRef {
+                name: spine.clone(),
+                selector: RefSelector::Single,
+                fingerprint,
+                adjacency: vec![],
+            }]),
+        }),
+    );
+
+    let filleted = pd.build();
+    assert!(filleted.errors.is_empty(), "{:?}", filleted.errors);
+    assert!(
+        filleted.shape.faces().count() > first_build.shape.faces().count(),
+        "the fillet must add a rolled face"
+    );
+    let fillet_face = fillet_face_name(vec![spine.clone()]);
+    assert_eq!(filleted.names.resolve(&fillet_face).len(), 1);
+
+    // Move the shared corner outward, making the box asymmetric.
+    let new_corner = Point2D::new(1.5, -0.5);
+    pd.apply(ModelingTransaction::EditSketch {
+        step_id: Uuid::from_u128(SKETCH_ID),
+        change: SketchChange::EditPrimitive {
+            id: Uuid::from_u128(LINE_IDS[0]),
+            change: PrimitiveChange::Line(LineChange::SetTo(new_corner)),
+        },
+    });
+    pd.apply(ModelingTransaction::EditSketch {
+        step_id: Uuid::from_u128(SKETCH_ID),
+        change: SketchChange::EditPrimitive {
+            id: Uuid::from_u128(LINE_IDS[1]),
+            change: PrimitiveChange::Line(LineChange::SetFrom(new_corner)),
+        },
+    });
+
+    let rebuilt = pd.build();
+    assert!(rebuilt.errors.is_empty(), "{:?}", rebuilt.errors);
+    let live = rebuilt.names.resolve(&fillet_face_name(vec![spine]));
+    assert_eq!(live.len(), 1, "the fillet must survive the sketch edit");
+    let c = live[0].fingerprint.centroid;
+    let to_new = ((c[0] - 1.5).powi(2) + (c[1] + 0.5).powi(2)).sqrt();
+    let to_old = ((c[0] - 1.0).powi(2) + c[1].powi(2)).sqrt();
+    assert!(
+        to_new < 0.5 && to_new < to_old,
+        "fillet face must sit at the moved corner, centroid {c:?}"
+    );
+}
+
+#[test]
+fn fillet_reports_error_when_reference_dies() {
+    let mut pd = box_model();
+    let first_build = pd.build();
+    let spine = corner_spine_name();
+    let fingerprint = first_build.names.resolve(&spine)[0].fingerprint;
+
+    add_step(
+        &mut pd,
+        FILLET_ID,
+        ModelingOperation::Fillet(Fillet {
+            radius: 0.1,
+            target: FilletTarget::Edges(vec![TopoRef {
+                name: spine,
+                selector: RefSelector::Single,
+                fingerprint,
+                adjacency: vec![],
+            }]),
+        }),
+    );
+
+    // Delete both lines meeting at the referenced corner and close the
+    // profile as a triangle instead.
+    for id in [LINE_IDS[0], LINE_IDS[1]] {
+        pd.apply(ModelingTransaction::EditSketch {
+            step_id: Uuid::from_u128(SKETCH_ID),
+            change: SketchChange::DeletePrimitive {
+                id: Uuid::from_u128(id),
+            },
+        });
+    }
+    pd.apply(ModelingTransaction::EditSketch {
+        step_id: Uuid::from_u128(SKETCH_ID),
+        change: SketchChange::AddPrimitive {
+            id: Uuid::from_u128(14),
+            primitive: SketchPrimitive::Line(Line {
+                from: Point2D::new(0.0, 0.0),
+                to: Point2D::new(1.0, 1.0),
+            }),
+        },
+    });
+
+    let rebuilt = pd.build();
+    assert!(
+        rebuilt
+            .errors
+            .iter()
+            .any(|e| e.step == Uuid::from_u128(FILLET_ID)
+                && e.message.contains("could not be resolved")),
+        "expected an unresolved-reference error, got {:?}",
+        rebuilt.errors
+    );
+    // The walk continued: the body is the un-filleted triangular prism.
+    assert_eq!(rebuilt.shape.faces().count(), 5);
+}
