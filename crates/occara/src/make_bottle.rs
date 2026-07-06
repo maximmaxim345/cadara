@@ -21,6 +21,7 @@ pub fn make_bottle_rust(width: f64, height: f64, thickness: f64) -> Shape {
         let segment2 = Edge::line(&point4, &point5);
 
         Wire::new(&[&segment1, &arc_of_circle, &segment2])
+            .expect("profile edges connect end to end")
     };
 
     // Mirror the profile to get the full profile
@@ -31,11 +32,14 @@ pub fn make_bottle_rust(width: f64, height: f64, thickness: f64) -> Shape {
     };
 
     // Combine the two for the full profile of the bottle
-    let bottle_profile = Wire::new(&[&wire, &mirrored_wire]);
+    let bottle_profile =
+        Wire::new(&[&wire, &mirrored_wire]).expect("mirrored halves share their endpoints");
 
     // Extrude the profile to get the body of the bottle
     let body = {
-        let face_profile = bottle_profile.face();
+        let face_profile = bottle_profile
+            .face()
+            .expect("bottle profile is a closed planar wire");
         let extrude_vec = Vector::new(0.0, 0.0, height);
 
         face_profile.extrude(&extrude_vec)
@@ -109,11 +113,13 @@ pub fn make_bottle_rust(width: f64, height: f64, thickness: f64) -> Shape {
             &Edge::new_with_surface(&(&arc1).into(), &(&cylinder1).into()),
             &Edge::new_with_surface(&(&segment).into(), &(&cylinder1).into()),
         ])
+        .expect("threading curves connect on the cylinder")
         .build_curves_3d();
         let threading_wire2 = Wire::new(&[
             &Edge::new_with_surface(&(&arc2).into(), &(&cylinder2).into()),
             &Edge::new_with_surface(&(&segment).into(), &(&cylinder2).into()),
         ])
+        .expect("threading curves connect on the cylinder")
         .build_curves_3d();
 
         Loft::new_solid()

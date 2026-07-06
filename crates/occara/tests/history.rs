@@ -16,7 +16,9 @@ fn square_face(x0: f64, y0: f64, z0: f64, side: f64) -> Face {
         &Edge::line(&p3, &p4),
         &Edge::line(&p4, &p1),
     ])
+    .unwrap()
     .face()
+    .unwrap()
 }
 
 fn unit_box_at(x0: f64, y0: f64, z0: f64) -> Shape {
@@ -93,7 +95,9 @@ fn cut_reports_deleted_subshapes() {
         &Edge::line(&p3, &p4),
         &Edge::line(&p4, &p1),
     ])
+    .unwrap()
     .face()
+    .unwrap()
     .extrude(&Vector::new(0.0, 0.0, 3.0));
 
     let op = a.subtract_op(&cutter);

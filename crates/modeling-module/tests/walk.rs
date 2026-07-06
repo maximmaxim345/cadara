@@ -286,3 +286,45 @@ fn yz_sketch_extrudes_along_x() {
         maxz - minz
     );
 }
+
+#[test]
+fn disconnected_sketch_walks_without_aborting() {
+    let mut pd = PersistentData::default();
+    let sketch_id = Uuid::new_v4();
+    let prims = vec![
+        (
+            Uuid::new_v4(),
+            SketchPrimitive::Line(Line {
+                from: Point2D::new(0.0, 0.0),
+                to: Point2D::new(1.0, 0.0),
+            }),
+        ),
+        (
+            Uuid::new_v4(),
+            SketchPrimitive::Line(Line {
+                from: Point2D::new(5.0, 5.0),
+                to: Point2D::new(6.0, 5.0),
+            }),
+        ),
+    ];
+    add(
+        &mut pd,
+        sketch_id,
+        ModelingOperation::Sketch(Sketch {
+            plane: Plane::XY,
+            primitives: prims,
+        }),
+    );
+    add(
+        &mut pd,
+        Uuid::new_v4(),
+        ModelingOperation::Extrude(Extrude {
+            sketch_id,
+            depth: 1.0,
+            direction: ExtrudeDirection::Normal,
+            mode: ExtrudeMode::Add,
+        }),
+    );
+    // The unbuildable sketch is skipped, so the walk yields an empty shape.
+    assert!(pd.shape().mesh().vertices().is_empty());
+}

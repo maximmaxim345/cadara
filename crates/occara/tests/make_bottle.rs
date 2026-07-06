@@ -79,7 +79,7 @@ fn test_make_bottle_rust_minimal() {
     println!("Edges created");
 
     println!("Creating wire...");
-    let wire = Wire::new(&[&segment1, &arc_of_circle, &segment2]);
+    let wire = Wire::new(&[&segment1, &arc_of_circle, &segment2]).unwrap();
     println!("Wire created successfully!");
 
     println!("Creating transformation...");
@@ -93,11 +93,11 @@ fn test_make_bottle_rust_minimal() {
     println!("Mirrored wire created");
 
     println!("Combining wires...");
-    let bottle_profile = Wire::new(&[&wire, &mirrored_wire]);
+    let bottle_profile = Wire::new(&[&wire, &mirrored_wire]).unwrap();
     println!("Bottle profile created");
 
     println!("Creating face...");
-    let face_profile = bottle_profile.face();
+    let face_profile = bottle_profile.face().unwrap();
     println!("Face created");
 
     println!("Extruding...");

@@ -36,8 +36,8 @@ fn test_circle_edge_forms_closed_wire() {
     let normal = Direction::z();
     let edge = Edge::circle(&center, &normal, 1.5);
 
-    let wire = Wire::new(&[&edge]);
-    let face = wire.face();
+    let wire = Wire::new(&[&edge]).unwrap();
+    let face = wire.face().unwrap();
 
     let mesh = face
         .extrude(&occara::geom::Vector::new(0.0, 0.0, 0.5))
@@ -76,8 +76,9 @@ fn test_face_edges_returns_face_boundary() {
         &Edge::line(&p2, &p3),
         &Edge::line(&p3, &p4),
         &Edge::line(&p4, &p1),
-    ]);
-    let face = wire.face();
+    ])
+    .unwrap();
+    let face = wire.face().unwrap();
     let edge_count = face.edges().count();
     assert!(
         edge_count >= 4,

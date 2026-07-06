@@ -437,13 +437,13 @@ pub mod ffi {
 
         // Wire functions
         #[namespace = "occara::shape"]
-        fn Wire_create(make_wire: Pin<&mut WireBuilder>) -> UniquePtr<Wire>;
+        fn Wire_create(make_wire: Pin<&mut WireBuilder>) -> Result<UniquePtr<Wire>>;
         #[namespace = "occara::shape"]
         fn Wire_clone(wire: &Wire) -> UniquePtr<Wire>;
         #[namespace = "occara::shape"]
         fn Wire_transform(wire: &Wire, transformation: &Transformation) -> UniquePtr<Wire>;
         #[namespace = "occara::shape"]
-        fn Wire_face(wire: &Wire) -> UniquePtr<Face>;
+        fn Wire_face(wire: &Wire) -> Result<UniquePtr<Face>>;
         #[namespace = "occara::shape"]
         fn Wire_build_curves_3d(wire: Pin<&mut Wire>);
 

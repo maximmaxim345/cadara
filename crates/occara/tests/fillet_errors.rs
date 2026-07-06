@@ -16,8 +16,9 @@ fn test_huge_fillet_returns_err_not_crash() {
         &Edge::line(&p2, &p3),
         &Edge::line(&p3, &p4),
         &Edge::line(&p4, &p1),
-    ]);
-    let cube = wire.face().extrude(&Vector::new(0.0, 0.0, 1.0));
+    ])
+    .unwrap();
+    let cube = wire.face().unwrap().extrude(&Vector::new(0.0, 0.0, 1.0));
     let edges: Vec<_> = cube.edges().collect();
     let mut builder = cube.fillet();
     for e in &edges {

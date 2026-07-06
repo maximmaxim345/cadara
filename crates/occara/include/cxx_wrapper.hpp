@@ -594,9 +594,17 @@ inline std::unique_ptr<Vertex> VertexIterator_next(VertexIterator& it) {
     return std::make_unique<Vertex>(it.next());
 }
 
-// Wire wrappers
+// Wire wrappers. Exception-to-cxx::Result translation happens only here, at
+// the FFI boundary, following the FilletBuilder_build pattern.
 inline std::unique_ptr<Wire> Wire_create(WireBuilder& make_wire) {
-    return std::make_unique<Wire>(Wire::create(make_wire));
+    if (!make_wire.make_wire.IsDone()) {
+        throw std::runtime_error("The edges do not connect into a single wire.");
+    }
+    try {
+        return std::make_unique<Wire>(Wire::create(make_wire));
+    } catch (const Standard_Failure& e) {
+        throw std::runtime_error(e.GetMessageString());
+    }
 }
 
 inline std::unique_ptr<Wire> Wire_clone(const Wire& w) {
@@ -608,7 +616,20 @@ inline std::unique_ptr<Wire> Wire_transform(const Wire& w, const geom::Transform
 }
 
 inline std::unique_ptr<Face> Wire_face(const Wire& w) {
-    return std::make_unique<Face>(w.face());
+    // MakeFace accepts an open wire, so check closure explicitly: a wire is
+    // closed when every vertex is shared by two of its edges.
+    if (!BRep_Tool::IsClosed(w.wire)) {
+        throw std::runtime_error("Cannot build a face from an open wire.");
+    }
+    try {
+        BRepBuilderAPI_MakeFace make_face(w.wire);
+        if (!make_face.IsDone()) {
+            throw std::runtime_error("Cannot build a planar face from the wire.");
+        }
+        return std::make_unique<Face>(Face{make_face.Face()});
+    } catch (const Standard_Failure& e) {
+        throw std::runtime_error(e.GetMessageString());
+    }
 }
 
 inline void Wire_build_curves_3d(Wire& w) {

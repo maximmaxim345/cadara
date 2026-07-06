@@ -421,22 +421,22 @@ valid `EditSketch` transactions today (two disconnected line primitives), and ph
 
 **Steps:**
 
-- [ ] Follow the `FilletBuilder_build` pattern (the only fallible bridge function,
+- [x] Follow the `FilletBuilder_build` pattern (the only fallible bridge function,
   `ffi.rs:263`): `Wire_create` and `Wire_face` return `Result<UniquePtr<...>>`, with
   exception-to-`cxx::Result` translation only at the FFI wrapper in
   `cxx_wrapper.hpp`. Check `IsDone()` where the maker exposes it instead of relying
   on the throw.
-- [ ] Rust: `Wire::new` returns `Result<Self, WireError>` and `Wire::face` returns
+- [x] Rust: `Wire::new` returns `Result<Self, WireError>` and `Wire::face` returns
   `Result<Face, FaceError>` (`thiserror`, one enum per operation, full-sentence
   messages). Update callers: `make_bottle.rs` uses `expect` with the invariant
   stated; the modeling-module walk skips the sketch step on error (matching its
   current silent behavior until phase 2 turns walk failures into `StepError`s).
-- [ ] Tests: two disconnected edges make `Wire::new` return an error; an open wire
+- [x] Tests: two disconnected edges make `Wire::new` return an error; an open wire
   makes `face()` return an error. Cover the failure path on native and WASM
   (the Recipe A rule for new fallible wrappers).
 
 **Acceptance criteria:**
-- [ ] A sketch step with two disconnected lines walks without aborting the process.
+- [x] A sketch step with two disconnected lines walks without aborting the process.
 
 **Verify:** `cargo nextest run -p occara` then `cargo make verify`
 

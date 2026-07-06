@@ -196,8 +196,14 @@ impl WalkState {
             .iter()
             .map(|e| *e as &dyn occara::shape::AddableToWire)
             .collect();
-        let wire = Wire::new(&trait_refs);
-        let face = wire.face();
+        // Skip unbuildable sketches (disconnected or open wires) until walk
+        // failures surface as step errors.
+        let Ok(wire) = Wire::new(&trait_refs) else {
+            return;
+        };
+        let Ok(face) = wire.face() else {
+            return;
+        };
         self.sketch_outputs.insert(step_id, (face, sketch.plane));
     }
 

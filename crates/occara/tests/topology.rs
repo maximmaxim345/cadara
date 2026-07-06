@@ -14,8 +14,9 @@ fn unit_box() -> Shape {
         &Edge::line(&p2, &p3),
         &Edge::line(&p3, &p4),
         &Edge::line(&p4, &p1),
-    ]);
-    wire.face().extrude(&Vector::new(0.0, 0.0, 1.0))
+    ])
+    .unwrap();
+    wire.face().unwrap().extrude(&Vector::new(0.0, 0.0, 1.0))
 }
 
 #[wasm_bindgen_test(unsupported = test)]
@@ -142,6 +143,23 @@ fn mapped_mesh_edge_polylines_match_edge_endpoints() {
         let flipped = dist(&ends[0], poly_ends[1]) < 1e-6 && dist(&ends[1], poly_ends[0]) < 1e-6;
         assert!(straight || flipped, "polyline endpoints do not match edge");
     }
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn disconnected_edges_fail_wire_building() {
+    wasm_libc::init();
+    let e1 = Edge::line(&Point::new(0.0, 0.0, 0.0), &Point::new(1.0, 0.0, 0.0));
+    let e2 = Edge::line(&Point::new(5.0, 5.0, 0.0), &Point::new(6.0, 5.0, 0.0));
+    assert!(Wire::new(&[&e1, &e2]).is_err());
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn open_wire_fails_face_building() {
+    wasm_libc::init();
+    let e1 = Edge::line(&Point::new(0.0, 0.0, 0.0), &Point::new(1.0, 0.0, 0.0));
+    let e2 = Edge::line(&Point::new(1.0, 0.0, 0.0), &Point::new(1.0, 1.0, 0.0));
+    let wire = Wire::new(&[&e1, &e2]).unwrap();
+    assert!(wire.face().is_err());
 }
 
 #[wasm_bindgen_test(unsupported = test)]

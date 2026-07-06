@@ -875,19 +875,37 @@ unsafe impl Sync for Face {}
 
 pub struct Wire(pub(crate) cxx::UniquePtr<ffi::Wire>);
 
+/// Error returned when edges cannot be assembled into a wire, usually because
+/// they do not connect end to end.
+#[derive(Debug, thiserror::Error)]
+#[error("Failed to build wire: {0}")]
+pub struct WireError(String);
+
+/// Error returned when a wire cannot be turned into a face, usually because
+/// the wire is open or not planar.
+#[derive(Debug, thiserror::Error)]
+#[error("Failed to build face: {0}")]
+pub struct FaceError(String);
+
 impl Wire {
-    #[must_use]
-    pub fn new(edges: &[&dyn AddableToWire]) -> Self {
+    /// # Errors
+    /// Returns [`WireError`] when the edges do not connect into a single wire.
+    pub fn new(edges: &[&dyn AddableToWire]) -> Result<Self, WireError> {
         let mut w = ffi::WireBuilder_new();
         for edge in edges {
             edge.add_to_wire(w.pin_mut());
         }
-        Self(ffi::Wire_create(w.pin_mut()))
+        ffi::Wire_create(w.pin_mut())
+            .map(Self)
+            .map_err(|e| WireError(e.what().to_string()))
     }
 
-    #[must_use]
-    pub fn face(&self) -> Face {
-        Face(ffi::Wire_face(&self.0))
+    /// # Errors
+    /// Returns [`FaceError`] when no planar face can be built from the wire.
+    pub fn face(&self) -> Result<Face, FaceError> {
+        ffi::Wire_face(&self.0)
+            .map(Face)
+            .map_err(|e| FaceError(e.what().to_string()))
     }
 
     #[must_use]
