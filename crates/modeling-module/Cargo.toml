@@ -17,3 +17,4 @@ uuid.workspace = true
 serde.workspace = true
 occara.workspace = true
 sketch-solver.workspace = true
+thiserror.workspace = true

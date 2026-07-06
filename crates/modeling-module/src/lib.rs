@@ -6,6 +6,7 @@
 pub mod operation;
 pub mod persistent_data;
 mod persistent_user_data;
+pub mod profile;
 mod session_data;
 mod shared_data;
 pub mod topo;
