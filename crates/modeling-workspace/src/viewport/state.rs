@@ -1,6 +1,8 @@
 use super::camera::Camera;
+use modeling_module::operation::sketch::SketchChange;
 use modeling_module::topo::name::{Fingerprint, SubshapeKind, TopoName};
 use std::collections::BTreeSet;
+use uuid::Uuid;
 
 /// One selected pickable: the semantic name plus the picked fragment's
 /// fingerprint, enough to build a `TopoRef` later without re-querying the mesh.
@@ -23,4 +25,8 @@ pub struct ModelingViewportState {
     /// True while the left button moved between press and release
     /// (drag = camera, click = pick).
     pub dragging: bool,
+    /// Sketch transactions produced by viewport gestures, drained by the app.
+    /// Each change is stamped with the sketch step it was produced for, so a
+    /// sketch switch between gesture and drain cannot misapply changes.
+    pub pending_changes: Vec<(Uuid, SketchChange)>,
 }

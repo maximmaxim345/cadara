@@ -91,7 +91,7 @@ minimal toolbar switches tools and enters/leaves sketch mode.
 
 **Steps:**
 
-- [ ] Mutable plugin-state access, mirroring task 5.3's read accessor:
+- [x] Mutable plugin-state access, mirroring task 5.3's read accessor:
 
 ```rust
 // crates/viewport/src/lib.rs
@@ -105,7 +105,7 @@ impl ViewportState {
   Route through `ViewportPipelineState` using `SendSyncAny::as_mut_any` (already
   present in `crates/computegraph/src/lib.rs`).
 
-- [ ] `ModelingViewportState` gains:
+- [x] `ModelingViewportState` gains:
 
 ```rust
 /// Sketch transactions produced by viewport gestures, drained by the app.
@@ -115,7 +115,7 @@ impl ViewportState {
 pub pending_changes: Vec<(Uuid, modeling_module::operation::sketch::SketchChange)>,
 ```
 
-- [ ] App commit loop in `App::update` (`Message::Tick` arm), **before** the viewport
+- [x] App commit loop in `App::update` (`Message::Tick` arm), **before** the viewport
   redraw call:
 
 ```rust
@@ -138,7 +138,7 @@ if !drained.is_empty() {
   tick subscription itself: it drives redraws and this drain loop; see the comment in
   the file explaining why).
 
-- [ ] Toolbar (in `App::view`): an `iced::widget::row` above the viewport with:
+- [x] Toolbar (in `App::view`): an `iced::widget::row` above the viewport with:
   - a `pick_list` of the sketch steps of the model (names from
     `data.persistent().steps()`), selecting one sends `Message::EnterSketch(step_id)`
   - buttons `Select | Line | Rect | Circle | Arc` sending `Message::SetTool(...)`,
@@ -149,9 +149,9 @@ if !drained.is_empty() {
   `Message` variants replace the single `Tick`-only enum.
 
 **Acceptance criteria:**
-- [ ] Manual: toolbar shows, entering a sketch and switching tools round-trips (verify
+- [x] Manual: toolbar shows, entering a sketch and switching tools round-trips (verify
       by logging session data in the update node once, then remove the log).
-- [ ] The old auto-animation is gone; the box only changes on real edits.
+- [x] The old auto-animation is gone; the box only changes on real edits.
 
 **Verify:** `cargo run -p cadara` (manual), then `cargo make verify`
 

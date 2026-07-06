@@ -109,6 +109,16 @@ impl ViewportState {
         let guard = self.state.lock().unwrap();
         guard.plugin_state()
     }
+
+    /// Runs `f` on the plugin state. `None` before the first update or on a
+    /// type mismatch.
+    ///
+    /// # Panics
+    /// Panics when the state mutex is poisoned.
+    pub fn with_plugin_state_mut<T: 'static, R>(&self, f: impl FnOnce(&mut T) -> R) -> Option<R> {
+        let mut guard = self.state.lock().unwrap();
+        guard.with_plugin_state_mut(f)
+    }
 }
 
 #[derive(Clone)]

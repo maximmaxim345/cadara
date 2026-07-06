@@ -200,6 +200,15 @@ impl ViewportPipelineState {
     pub fn plugin_state<T: Clone + 'static>(&self) -> Option<T> {
         self.state.as_ref()?.as_any().downcast_ref::<T>().cloned()
     }
+
+    /// Runs `f` on the plugin state. `None` before the first update or on a
+    /// type mismatch.
+    pub fn with_plugin_state_mut<T: 'static, R>(
+        &mut self,
+        f: impl FnOnce(&mut T) -> R,
+    ) -> Option<R> {
+        self.state.as_mut()?.as_mut_any().downcast_mut::<T>().map(f)
+    }
 }
 
 /// Represents the position of a plugin in the viewport pipeline.
