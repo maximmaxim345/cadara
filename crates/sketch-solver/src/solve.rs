@@ -23,6 +23,20 @@ pub struct SolveResult {
     pub residual: f64,
 }
 
+/// Constraint coverage of a system, reported by [`System::analyze`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConstraintState {
+    /// Some variables remain free to move.
+    UnderConstrained {
+        /// Number of remaining degrees of freedom.
+        dof: usize,
+    },
+    /// Every variable is pinned by exactly enough constraints.
+    FullyConstrained,
+    /// Constraints are consistent but some are redundant.
+    Redundant,
+}
+
 const TOLERANCE: f64 = 1e-10;
 const MAX_ITERATIONS: usize = 200;
 
@@ -87,6 +101,33 @@ impl System {
             },
             iterations,
             residual,
+        }
+    }
+
+    /// Reports degrees of freedom at the current variable values. Call after
+    /// a converged solve. Drag constraints are ignored.
+    #[must_use]
+    pub fn analyze(&self) -> ConstraintState {
+        let mut sys = self.clone();
+        sys.constraints
+            .retain(|c| !matches!(c, crate::Constraint::Drag { .. }));
+        let free = sys.free_slots();
+        if free.is_empty() {
+            return ConstraintState::FullyConstrained;
+        }
+        if sys.constraints.is_empty() {
+            return ConstraintState::UnderConstrained { dof: free.len() };
+        }
+        let residual_count = sys.residual_vector().len();
+        let jacobian = sys.numeric_jacobian(&free, residual_count);
+        let rank = jacobian.rank(1e-8);
+        let dof = free.len() - rank;
+        if dof > 0 {
+            ConstraintState::UnderConstrained { dof }
+        } else if residual_count > rank {
+            ConstraintState::Redundant
+        } else {
+            ConstraintState::FullyConstrained
         }
     }
 

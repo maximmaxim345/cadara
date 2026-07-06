@@ -306,7 +306,7 @@ impl System {
 
 **Steps:**
 
-- [ ] API:
+- [x] API:
 
 ```rust
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -328,13 +328,13 @@ impl System {
   `dof = n - rank`. If `dof > 0` → `UnderConstrained { dof }`. Else if `m > rank`
   → `Redundant`, else `FullyConstrained`. Exclude `Drag` rows from this Jacobian.
 
-- [ ] Tests: the rectangle of task 3.3 without the two distance constraints reports
+- [x] Tests: the rectangle of task 3.3 without the two distance constraints reports
   `UnderConstrained { dof: 2 }` (two lengths free); with them, and one corner fixed,
   `FullyConstrained`; adding `EqualLength` of two opposite sides on top reports
   `Redundant`.
 
 **Acceptance criteria:**
-- [ ] The three diagnostic tests pass with the exact expected variants.
+- [x] The three diagnostic tests pass with the exact expected variants.
 
 **Verify:** `cargo nextest run -p sketch-solver diagnostics` then `cargo make verify`
 
