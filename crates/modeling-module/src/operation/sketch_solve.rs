@@ -1,0 +1,245 @@
+//! Mapping between the sketch data model and the constraint solver.
+//!
+//! Solving never happens inside transaction replay: the UI calls
+//! [`solve_sketch`] and turns the result into `MovePoint`/`SetCircleRadius`
+//! transactions with explicit coordinates.
+
+use super::sketch::{Point2D, Sketch, SketchConstraint, SketchEntity};
+use sketch_solver::{Constraint, ConstraintState, PointHandle, ScalarHandle, SolveStatus, System};
+use std::collections::HashMap;
+use uuid::Uuid;
+
+/// Positions and radii after solving. Never applied automatically; the UI
+/// turns this into `MovePoint`/`SetCircleRadius` transactions.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SolvedSketch {
+    pub status: SolveStatus,
+    /// Constraint coverage, present when the solve converged.
+    pub state: Option<ConstraintState>,
+    pub positions: Vec<(Uuid, Point2D)>,
+    /// Solved radii of circle entities.
+    pub radii: Vec<(Uuid, f64)>,
+}
+
+/// Line endpoints as solver handles, `None` when the entity is not a line or
+/// references missing points.
+fn line_handles(
+    sketch: &Sketch,
+    points: &HashMap<Uuid, PointHandle>,
+    id: Uuid,
+) -> Option<(PointHandle, PointHandle)> {
+    let (_, SketchEntity::Line { start, end }) = sketch.entities.iter().find(|(i, _)| *i == id)?
+    else {
+        return None;
+    };
+    Some((*points.get(start)?, *points.get(end)?))
+}
+
+/// Center and radius scalar of a circle or arc entity.
+fn round_handles(
+    sketch: &Sketch,
+    points: &HashMap<Uuid, PointHandle>,
+    scalars: &HashMap<Uuid, ScalarHandle>,
+    id: Uuid,
+) -> Option<(PointHandle, ScalarHandle)> {
+    let (_, entity) = sketch.entities.iter().find(|(i, _)| *i == id)?;
+    let center = match entity {
+        SketchEntity::Circle { center, .. } | SketchEntity::Arc { center, .. } => center,
+        SketchEntity::Line { .. } => return None,
+    };
+    Some((*points.get(center)?, *scalars.get(&id)?))
+}
+
+/// Builds a solver system from the sketch, optionally with a drag target, and
+/// solves it.
+#[must_use]
+pub fn solve_sketch(sketch: &Sketch, drag: Option<(Uuid, Point2D)>) -> SolvedSketch {
+    let mut sys = System::new();
+    let mut points: HashMap<Uuid, PointHandle> = HashMap::new();
+    let mut scalars: HashMap<Uuid, ScalarHandle> = HashMap::new();
+
+    for (id, p) in &sketch.points {
+        let handle = if p.fixed {
+            sys.add_fixed_point(p.pos.x, p.pos.y)
+        } else {
+            sys.add_point(p.pos.x, p.pos.y)
+        };
+        points.insert(*id, handle);
+    }
+
+    let pos_of = |id: &Uuid| {
+        sketch
+            .points
+            .iter()
+            .find(|(i, _)| i == id)
+            .map(|(_, p)| p.pos)
+    };
+    for (id, entity) in &sketch.entities {
+        match entity {
+            SketchEntity::Circle { radius, .. } => {
+                scalars.insert(*id, sys.add_scalar(*radius));
+            }
+            SketchEntity::Arc { center, start, end } => {
+                let (Some(c), Some(s)) = (pos_of(center), pos_of(start)) else {
+                    continue;
+                };
+                let scalar = sys.add_scalar((s.x - c.x).hypot(s.y - c.y));
+                scalars.insert(*id, scalar);
+                if let (Some(&center), Some(&start), Some(&end)) =
+                    (points.get(center), points.get(start), points.get(end))
+                {
+                    sys.constrain(Constraint::PointAtRadius {
+                        center,
+                        point: start,
+                        radius: scalar,
+                    });
+                    sys.constrain(Constraint::PointAtRadius {
+                        center,
+                        point: end,
+                        radius: scalar,
+                    });
+                }
+            }
+            SketchEntity::Line { .. } => {}
+        }
+    }
+
+    // Constraints referencing missing ids are skipped, data may be mid-edit.
+    for (_, constraint) in &sketch.constraints {
+        translate_constraint(sketch, &points, &scalars, constraint, &mut sys);
+    }
+    if let Some((id, target)) = drag {
+        if let Some(&p) = points.get(&id) {
+            sys.constrain(Constraint::Drag {
+                p,
+                target: (target.x, target.y),
+                weight: 0.05,
+            });
+        }
+    }
+
+    let result = sys.solve();
+    let state = (result.status == SolveStatus::Converged).then(|| sys.analyze());
+    let positions = sketch
+        .points
+        .iter()
+        .map(|(id, _)| {
+            let (x, y) = sys.point(points[id]);
+            (*id, Point2D::new(x, y))
+        })
+        .collect();
+    let radii = sketch
+        .entities
+        .iter()
+        .filter(|(_, e)| matches!(e, SketchEntity::Circle { .. }))
+        .filter_map(|(id, _)| scalars.get(id).map(|s| (*id, sys.scalar(*s))))
+        .collect();
+    SolvedSketch {
+        status: result.status,
+        state,
+        positions,
+        radii,
+    }
+}
+
+fn translate_constraint(
+    sketch: &Sketch,
+    points: &HashMap<Uuid, PointHandle>,
+    scalars: &HashMap<Uuid, ScalarHandle>,
+    constraint: &SketchConstraint,
+    sys: &mut System,
+) {
+    let point = |id: &Uuid| points.get(id).copied();
+    let line = |id: Uuid| line_handles(sketch, points, id);
+    let round = |id: Uuid| round_handles(sketch, points, scalars, id);
+    match *constraint {
+        SketchConstraint::Coincident { a, b } => {
+            if let (Some(a), Some(b)) = (point(&a), point(&b)) {
+                sys.constrain(Constraint::Coincident(a, b));
+            }
+        }
+        SketchConstraint::Horizontal { line: id } => {
+            if let Some((a, b)) = line(id) {
+                sys.constrain(Constraint::Horizontal(a, b));
+            }
+        }
+        SketchConstraint::Vertical { line: id } => {
+            if let Some((a, b)) = line(id) {
+                sys.constrain(Constraint::Vertical(a, b));
+            }
+        }
+        SketchConstraint::Distance { a, b, value } => {
+            if let (Some(a), Some(b)) = (point(&a), point(&b)) {
+                sys.constrain(Constraint::Distance(a, b, value));
+            }
+        }
+        SketchConstraint::Radius { entity, value } => {
+            if let Some(&scalar) = scalars.get(&entity) {
+                sys.constrain(Constraint::ScalarValue(scalar, value));
+            }
+        }
+        SketchConstraint::Parallel { a, b } => {
+            if let (Some(a), Some(b)) = (line(a), line(b)) {
+                sys.constrain(Constraint::Parallel { a, b });
+            }
+        }
+        SketchConstraint::Perpendicular { a, b } => {
+            if let (Some(a), Some(b)) = (line(a), line(b)) {
+                sys.constrain(Constraint::Perpendicular { a, b });
+            }
+        }
+        SketchConstraint::Angle { a, b, radians } => {
+            if let (Some(a), Some(b)) = (line(a), line(b)) {
+                sys.constrain(Constraint::Angle { a, b, radians });
+            }
+        }
+        SketchConstraint::EqualLength { a, b } => {
+            if let (Some(a), Some(b)) = (line(a), line(b)) {
+                sys.constrain(Constraint::EqualLength { a, b });
+            }
+        }
+        SketchConstraint::Tangent { a, b } => match (line(a), round(a), line(b), round(b)) {
+            (Some((la, lb)), _, _, Some((center, radius)))
+            | (_, Some((center, radius)), Some((la, lb)), _) => {
+                sys.constrain(Constraint::TangentLineCircle {
+                    a: la,
+                    b: lb,
+                    center,
+                    radius,
+                });
+            }
+            (_, Some((c1, r1)), _, Some((c2, r2))) => {
+                sys.constrain(Constraint::TangentCircles {
+                    c1,
+                    r1,
+                    c2,
+                    r2,
+                    internal: false,
+                });
+            }
+            _ => debug_assert!(false, "unsupported tangent pair"),
+        },
+        SketchConstraint::PointOnEntity { point: p, entity } => {
+            let Some(p) = point(&p) else { return };
+            if let Some((a, b)) = line(entity) {
+                sys.constrain(Constraint::PointOnLine { point: p, a, b });
+            } else if let Some((center, radius)) = round(entity) {
+                sys.constrain(Constraint::PointAtRadius {
+                    center,
+                    point: p,
+                    radius,
+                });
+            }
+        }
+        SketchConstraint::Symmetric { a, b, axis } => {
+            if let (Some(p), Some(q), Some((la, lb))) = (point(&a), point(&b), line(axis)) {
+                sys.constrain(Constraint::Symmetric { p, q, a: la, b: lb });
+            }
+        }
+        SketchConstraint::Midpoint { point: p, line: id } => {
+            if let (Some(p), Some((a, b))) = (point(&p), line(id)) {
+                sys.constrain(Constraint::Midpoint { p, a, b });
+            }
+        }
+    }
+}

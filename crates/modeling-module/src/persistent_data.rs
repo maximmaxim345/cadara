@@ -1,6 +1,6 @@
 use crate::operation::extrude::{Extrude, ExtrudeChange, ExtrudeDirection, ExtrudeMode};
 use crate::operation::fillet::{Fillet, FilletChange, FilletTarget};
-use crate::operation::sketch::{Plane, Point2D, Sketch, SketchChange, SketchPrimitive};
+use crate::operation::sketch::{Plane, Point2D, Sketch, SketchChange, SketchEntity};
 use crate::operation::{ModelingOperation, Operation};
 use crate::topo::name::{CapSide, CurveFragmentKey, NameTag, RegionKey, SubshapeKind, TopoName};
 use crate::topo::registry::NameRegistry;
@@ -233,22 +233,26 @@ impl WalkState {
     }
 
     fn apply_sketch(&mut self, step_id: Uuid, sketch: &Sketch) {
-        if sketch.primitives.is_empty() {
+        if sketch.entities.is_empty() {
             return;
         }
-        let built: Vec<(CurveFragmentKey, Edge)> = sketch
-            .primitives
-            .iter()
-            .map(|(id, p)| {
-                (
-                    CurveFragmentKey {
-                        entity: *id,
-                        fragment: 0,
-                    },
-                    build_edge(p, sketch.plane),
-                )
-            })
-            .collect();
+        let mut built: Vec<(CurveFragmentKey, Edge)> = Vec::new();
+        for (id, entity) in &sketch.entities {
+            let Some(edge) = entity_edge(sketch, entity, sketch.plane) else {
+                self.fail(step_id, "A sketch entity could not be built.");
+                continue;
+            };
+            built.push((
+                CurveFragmentKey {
+                    entity: *id,
+                    fragment: 0,
+                },
+                edge,
+            ));
+        }
+        if built.is_empty() {
+            return;
+        }
         let trait_refs: Vec<&dyn occara::shape::AddableToWire> = built
             .iter()
             .map(|(_, e)| e as &dyn occara::shape::AddableToWire)
@@ -722,23 +726,46 @@ fn lift(plane: Plane, p: Point2D) -> Point {
     }
 }
 
-fn build_edge(prim: &SketchPrimitive, plane: Plane) -> Edge {
-    match prim {
-        SketchPrimitive::Line(l) => {
-            let a = lift(plane, l.from);
-            let b = lift(plane, l.to);
-            Edge::line(&a, &b)
+/// Builds the B-Rep edge of one sketch entity from its solved coordinates.
+/// `None` for degenerate or dangling entities, GC edge makers throw on
+/// coincident or collinear inputs and that throw aborts the process.
+fn entity_edge(sketch: &Sketch, entity: &SketchEntity, plane: Plane) -> Option<Edge> {
+    let pos = |id: &Uuid| {
+        sketch
+            .points
+            .iter()
+            .find(|(i, _)| i == id)
+            .map(|(_, p)| p.pos)
+    };
+    match entity {
+        SketchEntity::Line { start, end } => {
+            let (a, b) = (pos(start)?, pos(end)?);
+            ((a.x - b.x).hypot(a.y - b.y) > 1e-12)
+                .then(|| Edge::line(&lift(plane, a), &lift(plane, b)))
         }
-        SketchPrimitive::Circle(c) => {
-            let center = lift(plane, c.center);
-            let normal = plane_normal(plane);
-            Edge::circle(&center, &normal, c.radius)
+        SketchEntity::Circle { center, radius } => {
+            let c = pos(center)?;
+            (*radius > 1e-12).then(|| Edge::circle(&lift(plane, c), &plane_normal(plane), *radius))
         }
-        SketchPrimitive::Arc(a) => {
-            let p1 = lift(plane, a.from);
-            let p2 = lift(plane, a.through);
-            let p3 = lift(plane, a.to);
-            Edge::arc_of_circle(&p1, &p2, &p3)
+        SketchEntity::Arc { center, start, end } => {
+            let (c, s, e) = (pos(center)?, pos(start)?, pos(end)?);
+            let radius = (s.x - c.x).hypot(s.y - c.y);
+            if radius <= 1e-12 || (s.x - e.x).hypot(s.y - e.y) < 1e-12 {
+                return None;
+            }
+            let start_angle = (s.y - c.y).atan2(s.x - c.x);
+            let end_angle = (e.y - c.y).atan2(e.x - c.x);
+            let sweep = (end_angle - start_angle).rem_euclid(std::f64::consts::TAU);
+            let mid_angle = start_angle + sweep / 2.0;
+            let mid = Point2D::new(
+                radius.mul_add(mid_angle.cos(), c.x),
+                radius.mul_add(mid_angle.sin(), c.y),
+            );
+            Some(Edge::arc_of_circle(
+                &lift(plane, s),
+                &lift(plane, mid),
+                &lift(plane, e),
+            ))
         }
     }
 }
@@ -746,13 +773,20 @@ fn build_edge(prim: &SketchPrimitive, plane: Plane) -> Edge {
 fn sketch_undo_name(c: &SketchChange) -> String {
     match c {
         SketchChange::SetPlane(_) => "Set plane",
-        SketchChange::AddPrimitive { primitive, .. } => match primitive {
-            SketchPrimitive::Line(_) => "Add line",
-            SketchPrimitive::Circle(_) => "Add circle",
-            SketchPrimitive::Arc(_) => "Add arc",
+        SketchChange::AddPoint { .. } => "Add point",
+        SketchChange::MovePoint { .. } => "Move point",
+        SketchChange::SetPointFixed { .. } => "Anchor point",
+        SketchChange::DeletePoint { .. } => "Del point",
+        SketchChange::AddEntity { entity, .. } => match entity {
+            SketchEntity::Line { .. } => "Add line",
+            SketchEntity::Circle { .. } => "Add circle",
+            SketchEntity::Arc { .. } => "Add arc",
         },
-        SketchChange::DeletePrimitive { .. } => "Del primitive",
-        SketchChange::EditPrimitive { .. } => "Edit primitive",
+        SketchChange::DeleteEntity { .. } => "Del entity",
+        SketchChange::SetCircleRadius { .. } => "Set radius",
+        SketchChange::AddConstraint { .. } => "Add constraint",
+        SketchChange::DeleteConstraint { .. } => "Del constraint",
+        SketchChange::SetConstraintValue { .. } => "Set dimension",
     }
     .into()
 }

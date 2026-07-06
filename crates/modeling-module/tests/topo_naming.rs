@@ -164,13 +164,6 @@ fn resolve_ref_returns_empty_on_hopeless_reference() {
 
 #[test]
 fn ui_pickables_are_never_diagnostic_names() {
-    use modeling_module::operation::extrude::{Extrude, ExtrudeDirection, ExtrudeMode};
-    use modeling_module::operation::fillet::{Fillet, FilletTarget};
-    use modeling_module::operation::sketch::{Line, Plane, Point2D, Sketch, SketchPrimitive};
-    use modeling_module::operation::ModelingOperation;
-    use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
-    use module::DataSection;
-
     let mut pd = PersistentData::default();
     let add = |pd: &mut PersistentData, id: Uuid, operation: ModelingOperation| {
         pd.apply(ModelingTransaction::Create(Create {
@@ -180,33 +173,11 @@ fn ui_pickables_are_never_diagnostic_names() {
             operation,
         }));
     };
-    let square = |x0: f64, y0: f64, side: f64, base: u128| Sketch {
-        plane: Plane::XY,
-        primitives: (0..4)
-            .map(|i| {
-                let corners = [
-                    (x0, y0),
-                    (x0 + side, y0),
-                    (x0 + side, y0 + side),
-                    (x0, y0 + side),
-                ];
-                let (fx, fy) = corners[i];
-                let (tx, ty) = corners[(i + 1) % 4];
-                (
-                    Uuid::from_u128(base + u128::try_from(i).unwrap()),
-                    SketchPrimitive::Line(Line {
-                        from: Point2D::new(fx, fy),
-                        to: Point2D::new(tx, ty),
-                    }),
-                )
-            })
-            .collect(),
-    };
     let s1 = Uuid::from_u128(100);
     add(
         &mut pd,
         s1,
-        ModelingOperation::Sketch(square(0.0, 0.0, 1.0, 10)),
+        ModelingOperation::Sketch(square_sketch(0.0, 0.0, 1.0, 910, 10)),
     );
     add(
         &mut pd,
@@ -222,7 +193,7 @@ fn ui_pickables_are_never_diagnostic_names() {
     add(
         &mut pd,
         s2,
-        ModelingOperation::Sketch(square(0.25, 0.25, 0.5, 20)),
+        ModelingOperation::Sketch(square_sketch(0.25, 0.25, 0.5, 920, 20)),
     );
     add(
         &mut pd,
@@ -276,13 +247,54 @@ fn ui_pickables_are_never_diagnostic_names() {
 use modeling_module::operation::extrude::{Extrude, ExtrudeDirection, ExtrudeMode};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::sketch::{
-    Line, LineChange, Plane, Point2D, PrimitiveChange, Sketch, SketchChange, SketchPrimitive,
+    Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPoint,
 };
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
 use module::DataSection;
 
+/// Unit square in the new data model: 4 shared points, 4 lines. Point ids
+/// start at `point_base`, line ids at `line_base`.
+fn square_sketch(x0: f64, y0: f64, side: f64, point_base: u128, line_base: u128) -> Sketch {
+    let point_ids: Vec<Uuid> = (0..4).map(|i| Uuid::from_u128(point_base + i)).collect();
+    let corners = [
+        (x0, y0),
+        (x0 + side, y0),
+        (x0 + side, y0 + side),
+        (x0, y0 + side),
+    ];
+    Sketch {
+        plane: Plane::XY,
+        points: corners
+            .iter()
+            .zip(&point_ids)
+            .map(|((x, y), id)| {
+                (
+                    *id,
+                    SketchPoint {
+                        pos: Point2D::new(*x, *y),
+                        fixed: false,
+                    },
+                )
+            })
+            .collect(),
+        entities: (0..4)
+            .map(|i| {
+                (
+                    Uuid::from_u128(line_base + u128::try_from(i).unwrap()),
+                    SketchEntity::Line {
+                        start: point_ids[i],
+                        end: point_ids[(i + 1) % 4],
+                    },
+                )
+            })
+            .collect(),
+        constraints: vec![],
+    }
+}
+
 const LINE_IDS: [u128; 4] = [10, 11, 12, 13];
+const POINT_BASE: u128 = 50;
 const SKETCH_ID: u128 = 100;
 const EXTRUDE_ID: u128 = 200;
 const FILLET_ID: u128 = 500;
@@ -297,30 +309,13 @@ fn add_step(pd: &mut PersistentData, id: u128, operation: ModelingOperation) {
 }
 
 /// Square sketch + extrude. Lines run corner-to-corner counterclockwise, so
-/// line 10 and line 11 share the corner at (1, 0).
+/// line 10 and line 11 share the corner point 51 at (1, 0).
 fn box_model() -> PersistentData {
     let mut pd = PersistentData::default();
-    let corners = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];
-    let prims = (0..4)
-        .map(|i| {
-            let (fx, fy) = corners[i];
-            let (tx, ty) = corners[(i + 1) % 4];
-            (
-                Uuid::from_u128(LINE_IDS[i]),
-                SketchPrimitive::Line(Line {
-                    from: Point2D::new(fx, fy),
-                    to: Point2D::new(tx, ty),
-                }),
-            )
-        })
-        .collect();
     add_step(
         &mut pd,
         SKETCH_ID,
-        ModelingOperation::Sketch(Sketch {
-            plane: Plane::XY,
-            primitives: prims,
-        }),
+        ModelingOperation::Sketch(square_sketch(0.0, 0.0, 1.0, POINT_BASE, LINE_IDS[0])),
     );
     add_step(
         &mut pd,
@@ -401,19 +396,11 @@ fn fillet_reference_survives_sketch_edit() {
     assert_eq!(filleted.names.resolve(&fillet_face).len(), 1);
 
     // Move the shared corner outward, making the box asymmetric.
-    let new_corner = Point2D::new(1.5, -0.5);
     pd.apply(ModelingTransaction::EditSketch {
         step_id: Uuid::from_u128(SKETCH_ID),
-        change: SketchChange::EditPrimitive {
-            id: Uuid::from_u128(LINE_IDS[0]),
-            change: PrimitiveChange::Line(LineChange::SetTo(new_corner)),
-        },
-    });
-    pd.apply(ModelingTransaction::EditSketch {
-        step_id: Uuid::from_u128(SKETCH_ID),
-        change: SketchChange::EditPrimitive {
-            id: Uuid::from_u128(LINE_IDS[1]),
-            change: PrimitiveChange::Line(LineChange::SetFrom(new_corner)),
+        change: SketchChange::MovePoint {
+            id: Uuid::from_u128(POINT_BASE + 1),
+            pos: Point2D::new(1.5, -0.5),
         },
     });
 
@@ -456,19 +443,19 @@ fn fillet_reports_error_when_reference_dies() {
     for id in [LINE_IDS[0], LINE_IDS[1]] {
         pd.apply(ModelingTransaction::EditSketch {
             step_id: Uuid::from_u128(SKETCH_ID),
-            change: SketchChange::DeletePrimitive {
+            change: SketchChange::DeleteEntity {
                 id: Uuid::from_u128(id),
             },
         });
     }
     pd.apply(ModelingTransaction::EditSketch {
         step_id: Uuid::from_u128(SKETCH_ID),
-        change: SketchChange::AddPrimitive {
+        change: SketchChange::AddEntity {
             id: Uuid::from_u128(14),
-            primitive: SketchPrimitive::Line(Line {
-                from: Point2D::new(0.0, 0.0),
-                to: Point2D::new(1.0, 1.0),
-            }),
+            entity: SketchEntity::Line {
+                start: Uuid::from_u128(POINT_BASE),
+                end: Uuid::from_u128(POINT_BASE + 2),
+            },
         },
     });
 

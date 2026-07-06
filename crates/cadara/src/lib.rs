@@ -7,7 +7,7 @@ use iced::{time, Subscription};
 use modeling_module::operation::{
     extrude::{Extrude, ExtrudeChange, ExtrudeDirection, ExtrudeMode},
     fillet::{Fillet, FilletTarget},
-    sketch::{Line, Plane, Point2D, Sketch, SketchPrimitive},
+    sketch::{Plane, Point2D, Sketch, SketchConstraint, SketchEntity, SketchPoint},
     ModelingOperation,
 };
 use modeling_module::persistent_data::{Create, ModelingTransaction};
@@ -39,15 +39,73 @@ enum Message {
 }
 
 fn square_xy() -> Sketch {
-    let mk = |from, to| (Uuid::new_v4(), SketchPrimitive::Line(Line { from, to }));
+    let corners = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];
+    let point_ids: Vec<Uuid> = corners.iter().map(|_| Uuid::new_v4()).collect();
+    let points = corners
+        .iter()
+        .zip(&point_ids)
+        .enumerate()
+        .map(|(i, ((x, y), id))| {
+            (
+                *id,
+                SketchPoint {
+                    pos: Point2D::new(*x, *y),
+                    fixed: i == 0,
+                },
+            )
+        })
+        .collect();
+    let line_ids: Vec<Uuid> = (0..4).map(|_| Uuid::new_v4()).collect();
+    let entities = (0..4)
+        .map(|i| {
+            (
+                line_ids[i],
+                SketchEntity::Line {
+                    start: point_ids[i],
+                    end: point_ids[(i + 1) % 4],
+                },
+            )
+        })
+        .collect();
+    let constraints = vec![
+        (
+            Uuid::new_v4(),
+            SketchConstraint::Horizontal { line: line_ids[0] },
+        ),
+        (
+            Uuid::new_v4(),
+            SketchConstraint::Horizontal { line: line_ids[2] },
+        ),
+        (
+            Uuid::new_v4(),
+            SketchConstraint::Vertical { line: line_ids[1] },
+        ),
+        (
+            Uuid::new_v4(),
+            SketchConstraint::Vertical { line: line_ids[3] },
+        ),
+        (
+            Uuid::new_v4(),
+            SketchConstraint::Distance {
+                a: point_ids[0],
+                b: point_ids[1],
+                value: 1.0,
+            },
+        ),
+        (
+            Uuid::new_v4(),
+            SketchConstraint::Distance {
+                a: point_ids[0],
+                b: point_ids[3],
+                value: 1.0,
+            },
+        ),
+    ];
     Sketch {
         plane: Plane::XY,
-        primitives: vec![
-            mk(Point2D::new(0.0, 0.0), Point2D::new(1.0, 0.0)),
-            mk(Point2D::new(1.0, 0.0), Point2D::new(1.0, 1.0)),
-            mk(Point2D::new(1.0, 1.0), Point2D::new(0.0, 1.0)),
-            mk(Point2D::new(0.0, 1.0), Point2D::new(0.0, 0.0)),
-        ],
+        points,
+        entities,
+        constraints,
     }
 }
 

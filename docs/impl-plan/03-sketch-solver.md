@@ -354,7 +354,7 @@ modeling-module tests that construct sketches.
 
 **Steps:**
 
-- [ ] New data model (keep `Plane` and `Point2D` as they are):
+- [x] New data model (keep `Plane` and `Point2D` as they are):
 
 ```rust
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -402,7 +402,7 @@ pub enum SketchConstraint {
 
   Float-bearing types get manual `Eq`/`Hash` via `to_bits()` (existing pattern).
 
-- [ ] New `SketchChange` (replaces the old one entirely):
+- [x] New `SketchChange` (replaces the old one entirely):
 
 ```rust
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -430,7 +430,7 @@ pub enum SketchChange {
   in a fixed order: constraints first, then entities, then the point.
   `undo_history_name` gets one short label per variant ("Add point", "Move point", ...).
 
-- [ ] **Solver mapping**, new file `operation/sketch_solve.rs`:
+- [x] **Solver mapping**, new file `operation/sketch_solve.rs`:
 
 ```rust
 /// Positions and radii after solving. Never applied automatically; the UI
@@ -464,7 +464,7 @@ pub fn solve_sketch(sketch: &Sketch, drag: Option<(Uuid, Point2D)>) -> SolvedSke
   - a drag becomes `Constraint::Drag { weight: 0.05 }`
   - constraints referencing missing ids are skipped (data may be mid-edit)
 
-- [ ] **Walk update** in `persistent_data.rs`: `build_edge` is replaced by entity-based
+- [x] **Walk update** in `persistent_data.rs`: `build_edge` is replaced by entity-based
   building. Positions come straight from `sketch.points` (already solved by the UI):
 
 ```rust
@@ -487,11 +487,11 @@ fn entity_edge(sketch: &Sketch, entity: &SketchEntity, plane: Plane) -> Option<E
   `CurveFragmentKey.entity` now carries the entity id and the walk's
   `boundary_edges` attribution matches entities instead of primitives.
 
-- [ ] Update `square_xy()` in `crates/cadara/src/lib.rs` to the new model: 4 points
+- [x] Update `square_xy()` in `crates/cadara/src/lib.rs` to the new model: 4 points
   (one fixed), 4 lines sharing them, constraints `Horizontal`, `Vertical`,
   `Distance(1.0)` twice. Update every modeling-module test that constructs sketches.
 
-- [ ] Rewrite `tests/sketch_changes.rs` for the new transactions: add/move/delete point,
+- [x] Rewrite `tests/sketch_changes.rs` for the new transactions: add/move/delete point,
   cascade rules (deleting a corner point removes both lines and their constraints),
   duplicate-add idempotence, `SetConstraintValue` on a `Distance`.
   Add `tests/sketch_solving.rs`: build the square sketch, corrupt one point by
@@ -499,9 +499,9 @@ fn entity_edge(sketch: &Sketch, entity: &SketchEntity, plane: Plane) -> Option<E
   `1e-8` and `state == Some(FullyConstrained)`.
 
 **Acceptance criteria:**
-- [ ] All modeling-module tests green, demo app runs and still shows the box
+- [x] All modeling-module tests green, demo app runs and still shows the box
       (`cargo run -p cadara`).
-- [ ] `solve_sketch` restores a perturbed fully-constrained square.
+- [x] `solve_sketch` restores a perturbed fully-constrained square.
 
 **Verify:** `cargo nextest run -p modeling-module && cargo nextest run -p cadara`
 then `cargo make verify`
@@ -514,7 +514,7 @@ then `cargo make verify`
 
 ## Phase exit criteria
 
-- [ ] A fully-constrained sketch re-solves to the same geometry after perturbation.
-- [ ] Contradictory constraints are reported, not silently absorbed.
-- [ ] No solver calls anywhere inside `DataSection::apply`
+- [x] A fully-constrained sketch re-solves to the same geometry after perturbation.
+- [x] Contradictory constraints are reported, not silently absorbed.
+- [x] No solver calls anywhere inside `DataSection::apply`
       (`grep -rn "solve" crates/modeling-module/src/persistent_data.rs` is empty).

@@ -4,6 +4,7 @@ use std::{fmt::Debug, hash::Hash};
 pub mod extrude;
 pub mod fillet;
 pub mod sketch;
+pub mod sketch_solve;
 
 pub trait Operation:
     Clone + Debug + Eq + Hash + Serialize + for<'de> Deserialize<'de> + Send + Sync

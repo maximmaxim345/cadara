@@ -2213,6 +2213,7 @@ dependencies = [
  "module",
  "occara",
  "serde",
+ "sketch-solver",
  "uuid",
 ]
 

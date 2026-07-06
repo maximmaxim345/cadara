@@ -1,6 +1,6 @@
 use modeling_module::operation::extrude::{Extrude, ExtrudeDirection, ExtrudeMode};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
-use modeling_module::operation::sketch::{Line, Plane, Point2D, Sketch, SketchPrimitive};
+use modeling_module::operation::sketch::{Plane, Point2D, Sketch, SketchEntity, SketchPoint};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
 use modeling_module::topo::name::{
@@ -19,41 +19,48 @@ fn add(pd: &mut PersistentData, id: Uuid, op: ModelingOperation) {
     }));
 }
 
-fn square_sketch_xy() -> Sketch {
-    let prims = vec![
-        (
-            Uuid::new_v4(),
-            SketchPrimitive::Line(Line {
-                from: Point2D::new(0.0, 0.0),
-                to: Point2D::new(1.0, 0.0),
-            }),
-        ),
-        (
-            Uuid::new_v4(),
-            SketchPrimitive::Line(Line {
-                from: Point2D::new(1.0, 0.0),
-                to: Point2D::new(1.0, 1.0),
-            }),
-        ),
-        (
-            Uuid::new_v4(),
-            SketchPrimitive::Line(Line {
-                from: Point2D::new(1.0, 1.0),
-                to: Point2D::new(0.0, 1.0),
-            }),
-        ),
-        (
-            Uuid::new_v4(),
-            SketchPrimitive::Line(Line {
-                from: Point2D::new(0.0, 1.0),
-                to: Point2D::new(0.0, 0.0),
-            }),
-        ),
+/// Unit square: 4 shared points, 4 lines. Line ids start at `line_base` so
+/// tests can predict `CurveFragmentKey`s.
+fn square_sketch(x0: f64, y0: f64, side: f64, point_base: u128, line_base: u128) -> Sketch {
+    let point_ids: Vec<Uuid> = (0..4).map(|i| Uuid::from_u128(point_base + i)).collect();
+    let corners = [
+        (x0, y0),
+        (x0 + side, y0),
+        (x0 + side, y0 + side),
+        (x0, y0 + side),
     ];
     Sketch {
         plane: Plane::XY,
-        primitives: prims,
+        points: corners
+            .iter()
+            .zip(&point_ids)
+            .map(|((x, y), id)| {
+                (
+                    *id,
+                    SketchPoint {
+                        pos: Point2D::new(*x, *y),
+                        fixed: false,
+                    },
+                )
+            })
+            .collect(),
+        entities: (0..4)
+            .map(|i| {
+                (
+                    Uuid::from_u128(line_base + u128::try_from(i).unwrap()),
+                    SketchEntity::Line {
+                        start: point_ids[i],
+                        end: point_ids[(i + 1) % 4],
+                    },
+                )
+            })
+            .collect(),
+        constraints: vec![],
     }
+}
+
+fn square_sketch_xy() -> Sketch {
+    square_sketch(0.0, 0.0, 1.0, 900, 1)
 }
 
 fn bbox(pd: &PersistentData) -> (f64, f64, f64, f64, f64, f64) {
@@ -308,20 +315,35 @@ fn yz_sketch_extrudes_along_x() {
 fn disconnected_sketch_walks_without_aborting() {
     let mut pd = PersistentData::default();
     let sketch_id = Uuid::new_v4();
-    let prims = vec![
+    let coords = [(0.0, 0.0), (1.0, 0.0), (5.0, 5.0), (6.0, 5.0)];
+    let point_ids: Vec<Uuid> = (30..34).map(Uuid::from_u128).collect();
+    let points = coords
+        .iter()
+        .zip(&point_ids)
+        .map(|((x, y), id)| {
+            (
+                *id,
+                SketchPoint {
+                    pos: Point2D::new(*x, *y),
+                    fixed: false,
+                },
+            )
+        })
+        .collect();
+    let entities = vec![
         (
-            Uuid::new_v4(),
-            SketchPrimitive::Line(Line {
-                from: Point2D::new(0.0, 0.0),
-                to: Point2D::new(1.0, 0.0),
-            }),
+            Uuid::from_u128(40),
+            SketchEntity::Line {
+                start: point_ids[0],
+                end: point_ids[1],
+            },
         ),
         (
-            Uuid::new_v4(),
-            SketchPrimitive::Line(Line {
-                from: Point2D::new(5.0, 5.0),
-                to: Point2D::new(6.0, 5.0),
-            }),
+            Uuid::from_u128(41),
+            SketchEntity::Line {
+                start: point_ids[2],
+                end: point_ids[3],
+            },
         ),
     ];
     add(
@@ -329,7 +351,9 @@ fn disconnected_sketch_walks_without_aborting() {
         sketch_id,
         ModelingOperation::Sketch(Sketch {
             plane: Plane::XY,
-            primitives: prims,
+            points,
+            entities,
+            constraints: vec![],
         }),
     );
     add(
@@ -372,27 +396,7 @@ fn cap_name(step: Uuid, sketch_id: Uuid, prims: &[Uuid], side: CapSide) -> TopoN
 
 fn square_sketch_with_ids() -> (Sketch, Vec<Uuid>) {
     let ids: Vec<Uuid> = (1..=4).map(Uuid::from_u128).collect();
-    let corners = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];
-    let prims = (0..4)
-        .map(|i| {
-            let (fx, fy) = corners[i];
-            let (tx, ty) = corners[(i + 1) % 4];
-            (
-                ids[i],
-                SketchPrimitive::Line(Line {
-                    from: Point2D::new(fx, fy),
-                    to: Point2D::new(tx, ty),
-                }),
-            )
-        })
-        .collect();
-    (
-        Sketch {
-            plane: Plane::XY,
-            primitives: prims,
-        },
-        ids,
-    )
+    (square_sketch(0.0, 0.0, 1.0, 900, 1), ids)
 }
 
 #[test]
@@ -461,43 +465,10 @@ fn subtract_keeps_first_end_cap_resolvable() {
     );
     // A small square hole cut through the middle.
     let hole_sketch_id = Uuid::from_u128(300);
-    let hole_prims = vec![
-        (
-            Uuid::from_u128(31),
-            SketchPrimitive::Line(Line {
-                from: Point2D::new(0.25, 0.25),
-                to: Point2D::new(0.75, 0.25),
-            }),
-        ),
-        (
-            Uuid::from_u128(32),
-            SketchPrimitive::Line(Line {
-                from: Point2D::new(0.75, 0.25),
-                to: Point2D::new(0.75, 0.75),
-            }),
-        ),
-        (
-            Uuid::from_u128(33),
-            SketchPrimitive::Line(Line {
-                from: Point2D::new(0.75, 0.75),
-                to: Point2D::new(0.25, 0.75),
-            }),
-        ),
-        (
-            Uuid::from_u128(34),
-            SketchPrimitive::Line(Line {
-                from: Point2D::new(0.25, 0.75),
-                to: Point2D::new(0.25, 0.25),
-            }),
-        ),
-    ];
     add(
         &mut pd,
         hole_sketch_id,
-        ModelingOperation::Sketch(Sketch {
-            plane: Plane::XY,
-            primitives: hole_prims,
-        }),
+        ModelingOperation::Sketch(square_sketch(0.25, 0.25, 0.5, 950, 31)),
     );
     add(
         &mut pd,
