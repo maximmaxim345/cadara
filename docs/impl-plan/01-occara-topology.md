@@ -446,6 +446,6 @@ valid `EditSketch` transactions today (two disconnected line primitives), and ph
 
 ## Phase exit criteria
 
-- [ ] All five tasks committed, `cargo make verify` green.
-- [ ] No behavior change in the running app (`cargo run -p cadara` still shows the
+- [x] All five tasks committed, `cargo make verify` green.
+- [x] No behavior change in the running app (`cargo run -p cadara` still shows the
       filleted animated box).
