@@ -343,10 +343,10 @@ already receives `&ModelingViewportState`).
 
 **Steps:**
 
-- [ ] Extend `RenderPrimitive` to carry `mesh: RichMesh` (it already carries the state,
+- [x] Extend `RenderPrimitive` to carry `mesh: RichMesh` (it already carries the state,
   which holds `hovered`/`selected`).
 
-- [ ] Edge drawing: build a line-list vertex buffer from every `PickableEdge` polyline
+- [x] Edge drawing: build a line-list vertex buffer from every `PickableEdge` polyline
   (consecutive point pairs). Add a second `wgpu::RenderPipeline` in `RenderPipeline`
   (same shader file, new entry points) with
   `PrimitiveTopology::LineList` and a color uniform. Draw all edges dark gray, then
@@ -354,21 +354,21 @@ already receives `&ModelingViewportState`).
   `depth_compare: LessEqual` and a small depth bias
   (`DepthBiasState { constant: -2, ..Default::default() }`) so they read over faces.
 
-- [ ] Face highlight: draw call per highlighted face using its index span
+- [x] Face highlight: draw call per highlighted face using its index span
   (`render_pass.draw_indexed(start..start + count, 0, 0..1)`) with the highlight
   pipeline (same vertex layout, fragment color from a uniform: hover color vs selected
   color). Rebuild nothing per frame: buffers change only when `mesh.id` changes;
   highlight spans are just extra draw calls. Copy the existing buffer-caching pattern
   (`MeshBuffers`, compared by `mesh.id`).
 
-- [ ] Colors (hardcoded constants in `rendering.rs`): base `0.55 gray`, hover
+- [x] Colors (hardcoded constants in `rendering.rs`): base `0.55 gray`, hover
   `(0.35, 0.55, 0.85)`, selected `(0.95, 0.60, 0.15)`, edges `(0.15, 0.15, 0.15)`.
 
 **Acceptance criteria:**
-- [ ] Manual check (`cargo run -p cadara`): edges visible on the box, hovering tints a
+- [x] Manual check (`cargo run -p cadara`): edges visible on the box, hovering tints a
       face, clicking keeps it tinted in the selected color, clicking empty space clears.
       Report what you see; screenshot if the environment allows.
-- [ ] `cargo make verify` green (rendering has no headless test harness in this repo,
+- [x] `cargo make verify` green (rendering has no headless test harness in this repo,
       correctness here is visual; picking logic itself is covered by 5.2/5.3 tests).
 
 **Verify:** `cargo make verify` and a manual run description.
@@ -379,6 +379,6 @@ already receives `&ModelingViewportState`).
 
 ## Phase exit criteria
 
-- [ ] Clicking the model selects real `TopoName`s readable by the application via
+- [x] Clicking the model selects real `TopoName`s readable by the application via
       `viewport.state.plugin_state::<ModelingViewportState>()`.
-- [ ] Selection survives camera motion and re-tessellation (names, not triangle ids).
+- [x] Selection survives camera motion and re-tessellation (names, not triangle ids).

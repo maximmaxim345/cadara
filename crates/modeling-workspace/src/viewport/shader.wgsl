@@ -37,8 +37,23 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let dy = dpdy(in.world_position);
     let normal = normalize(cross(dy, dx));
 
-    // Map the normal to color space
-    let color = normal * 0.5 + 0.5;
+    // Neutral gray with a fixed-direction diffuse term for depth perception.
+    let light = normalize(vec3<f32>(0.4, 0.8, 0.45));
+    let diffuse = 0.4 + 0.6 * max(dot(normal, light), 0.0);
+    let gray = 0.55 * diffuse;
 
-    return vec4<f32>(color, 1.0);
+    return vec4<f32>(gray, gray, gray, 1.0);
+}
+
+struct ColorUniform {
+    color: vec4<f32>,
+}
+
+@group(1) @binding(0)
+var<uniform> flat_color: ColorUniform;
+
+// Flat-color fragment entry point shared by edge drawing and highlights.
+@fragment
+fn fs_flat(in: VertexOutput) -> @location(0) vec4<f32> {
+    return flat_color.color;
 }

@@ -137,7 +137,7 @@ fn run(&self, state: &ModelingViewportState, mesh: &RichMesh) -> Box<dyn ErasedP
     // TODO: remove cloning to reduce overhead once computegraph allows that
     Box::new(RenderPrimitive {
         state: (*state).clone(),
-        mesh: mesh.mesh.clone(),
+        mesh: (*mesh).clone(),
     })
 }
 
