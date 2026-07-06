@@ -160,6 +160,7 @@ struct Face {
 
   geom::Point centroid() const;
   Standard_Real area() const;
+  bool contains_point(const geom::Point &point) const;
 };
 
 struct FaceIterator {

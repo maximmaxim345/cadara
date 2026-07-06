@@ -287,6 +287,10 @@ pub mod ffi {
 
         // ShapeList functions
         #[namespace = "occara::shape"]
+        fn ShapeList_new() -> UniquePtr<ShapeList>;
+        #[namespace = "occara::shape"]
+        fn ShapeList_push_wire(shape_list: Pin<&mut ShapeList>, wire: &Wire);
+        #[namespace = "occara::shape"]
         fn ShapeList_size(shape_list: &ShapeList) -> usize;
         #[namespace = "occara::shape"]
         fn ShapeList_at(shape_list: &ShapeList, index: usize) -> UniquePtr<Shape>;
@@ -414,6 +418,10 @@ pub mod ffi {
         fn Face_centroid(face: &Face) -> UniquePtr<Point>;
         #[namespace = "occara::shape"]
         fn Face_area(face: &Face) -> f64;
+        #[namespace = "occara::shape"]
+        fn Face_contains_point(face: &Face, point: &Point) -> bool;
+        #[namespace = "occara::shape"]
+        fn Face_from_wires(outer: &Wire, holes: &ShapeList) -> Result<UniquePtr<Face>>;
 
         // FaceIterator functions
         #[namespace = "occara::shape"]

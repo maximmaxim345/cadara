@@ -888,7 +888,32 @@ impl Face {
     pub fn extrude_op(&self, vec: &geom::Vector) -> ShapeOperation {
         ShapeOperation(ffi::Face_extrude_op(&self.0, &vec.0))
     }
+
+    /// Planar face from one outer loop wire and its hole wires.
+    ///
+    /// # Errors
+    /// Returns [`FromWiresError`] when the loops do not bound a valid planar face.
+    pub fn from_wires(outer: &Wire, holes: &[&Wire]) -> Result<Self, FromWiresError> {
+        let mut list = ffi::ShapeList_new();
+        for hole in holes {
+            ffi::ShapeList_push_wire(list.pin_mut(), &hole.0);
+        }
+        ffi::Face_from_wires(&outer.0, &list)
+            .map(Face)
+            .map_err(|e| FromWiresError(e.what().to_string()))
+    }
+
+    /// True when the point lies inside or on the boundary of the face.
+    #[must_use]
+    pub fn contains_point(&self, point: &geom::Point) -> bool {
+        ffi::Face_contains_point(&self.0, &point.0)
+    }
 }
+
+/// Error returned when loops cannot be turned into a planar face.
+#[derive(Debug, thiserror::Error)]
+#[error("Failed to build face from wires: {0}")]
+pub struct FromWiresError(String);
 
 impl Clone for Face {
     fn clone(&self) -> Self {

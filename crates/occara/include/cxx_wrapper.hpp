@@ -376,6 +376,14 @@ inline bool FilletBuilder_is_deleted(const FilletBuilder& f, const Shape& sub) {
 }
 
 // ShapeList wrappers
+inline std::unique_ptr<ShapeList> ShapeList_new() {
+    return std::make_unique<ShapeList>();
+}
+
+inline void ShapeList_push_wire(ShapeList& list, const Wire& wire) {
+    list.shapes.Append(wire.wire);
+}
+
 inline size_t ShapeList_size(const ShapeList& list) {
     return list.size();
 }
@@ -558,6 +566,30 @@ inline std::unique_ptr<geom::Point> Face_centroid(const Face& f) {
 
 inline Standard_Real Face_area(const Face& f) {
     return f.area();
+}
+
+inline bool Face_contains_point(const Face& f, const geom::Point& point) {
+    return f.contains_point(point);
+}
+
+// Builds one planar face from an outer wire and hole wires. Fallible via the
+// FilletBuilder_build exception-to-Result pattern.
+inline std::unique_ptr<Face> Face_from_wires(const Wire& outer, const ShapeList& holes) {
+    if (!BRep_Tool::IsClosed(outer.wire)) {
+        throw std::runtime_error("Cannot build a face from an open outer wire.");
+    }
+    try {
+        BRepBuilderAPI_MakeFace make_face(outer.wire);
+        for (const TopoDS_Shape& hole : holes.shapes) {
+            make_face.Add(TopoDS::Wire(hole.Reversed()));
+        }
+        if (!make_face.IsDone()) {
+            throw std::runtime_error("The loops do not bound a valid planar face.");
+        }
+        return std::make_unique<Face>(Face{make_face.Face()});
+    } catch (const Standard_Failure& e) {
+        throw std::runtime_error(e.GetMessageString());
+    }
 }
 
 // FaceIterator wrappers

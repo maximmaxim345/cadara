@@ -173,7 +173,7 @@ as a face.
 
 **Steps:**
 
-- [ ] **C++** (include `BRepBuilderAPI_MakeFace.hxx`, `BRepClass_FaceClassifier.hxx`):
+- [x] **C++** (include `BRepBuilderAPI_MakeFace.hxx`, `BRepClass_FaceClassifier.hxx`):
 
 ```cpp
 // Free function in occara::shape. Builds one planar face from an outer wire and
@@ -195,7 +195,7 @@ bool contains_point(const geom::Point &point) const;
   `TopoDS::Wire`. The wires themselves come from task 1.5's fallible `Wire::new` on
   the Rust side, so a disconnected loop fails there, before OCCT sees it.
 
-- [ ] **Rust**:
+- [x] **Rust**:
 
 ```rust
 impl Face {
@@ -211,7 +211,7 @@ impl Face {
 }
 ```
 
-- [ ] **Tests** `crates/occara/tests/regions.rs` (all on the XY plane, z = 0):
+- [x] **Tests** `crates/occara/tests/regions.rs` (all on the XY plane, z = 0):
   - square outer wire + circle hole wire → one face with area `1 - pi r^2`; the
     circle alone as outer → one face with area `pi r^2`.
   - lens outer loop (the two arcs of overlapping unit circles, centers 0.6 apart) →
@@ -221,7 +221,7 @@ impl Face {
   - `contains_point`: center of the square is inside, `(2, 2, 0)` is not.
 
 **Acceptance criteria:**
-- [ ] Hole and lens cases produce the exact areas above; failures are `Err`, never a
+- [x] Hole and lens cases produce the exact areas above; failures are `Err`, never a
       process abort.
 
 **Verify:** `cargo nextest run -p occara regions` then `cargo make verify`

@@ -6,6 +6,7 @@
 #include <BRepGProp.hxx>
 #include <BRepLib.hxx>
 #include <BRepAdaptor_Curve.hxx>
+#include <BRepClass_FaceClassifier.hxx>
 #include <GCPnts_TangentialDeflection.hxx>
 #include <GProp_GProps.hxx>
 #include <Geom_Curve.hxx>
@@ -479,6 +480,11 @@ Standard_Real Face::area() const {
   GProp_GProps props;
   BRepGProp::SurfaceProperties(face, props);
   return props.Mass();
+}
+
+bool Face::contains_point(const geom::Point &point) const {
+  BRepClass_FaceClassifier classifier(face, point.point, 1e-9);
+  return classifier.State() == TopAbs_IN || classifier.State() == TopAbs_ON;
 }
 
 // FaceIterator
