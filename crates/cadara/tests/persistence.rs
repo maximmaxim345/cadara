@@ -1,0 +1,101 @@
+use cadara_lib::ui::files::{deserialize_project, serialize_project};
+use modeling_module::operation::extrude::{
+    Extrude, ExtrudeDirection, ExtrudeMode, RegionSelection,
+};
+use modeling_module::operation::fillet::{Fillet, FilletTarget};
+use modeling_module::operation::sketch::{Plane, Point2D, Sketch, SketchEntity, SketchPoint};
+use modeling_module::operation::ModelingOperation;
+use modeling_module::persistent_data::{Create, ModelingTransaction};
+use modeling_module::ModelingModule;
+use uuid::Uuid;
+
+fn square_sketch() -> Sketch {
+    let corners = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];
+    Sketch {
+        plane: Plane::XY,
+        points: corners
+            .iter()
+            .enumerate()
+            .map(|(i, (x, y))| {
+                (
+                    Uuid::from_u128(1 + i as u128),
+                    SketchPoint {
+                        pos: Point2D::new(*x, *y),
+                        fixed: false,
+                    },
+                )
+            })
+            .collect(),
+        entities: (0..4u128)
+            .map(|i| {
+                (
+                    Uuid::from_u128(11 + i),
+                    SketchEntity::Line {
+                        start: Uuid::from_u128(1 + i),
+                        end: Uuid::from_u128(1 + (i + 1) % 4),
+                    },
+                )
+            })
+            .collect(),
+        constraints: vec![],
+    }
+}
+
+#[test]
+fn project_round_trips_through_json() {
+    let mut reg = project::ModuleRegistry::new();
+    reg.register::<ModelingModule>();
+    let mut project = project::Project::new();
+    let view = project.create_view(&reg).unwrap();
+    let mut cb = project::ChangeBuilder::from(&view);
+    let mut doc = view.create_document(&mut cb, "/doc".try_into().unwrap());
+    let mut data = doc.create_data::<ModelingModule>();
+    let sketch_id = Uuid::from_u128(100);
+    data.apply_persistent(ModelingTransaction::Create(Create {
+        id: sketch_id,
+        before: None,
+        name: "sketch".into(),
+        operation: ModelingOperation::Sketch(square_sketch()),
+    }));
+    data.apply_persistent(ModelingTransaction::Create(Create {
+        id: Uuid::from_u128(200),
+        before: None,
+        name: "extrude".into(),
+        operation: ModelingOperation::Extrude(Extrude {
+            sketch_id,
+            depth: 0.5,
+            direction: ExtrudeDirection::Normal,
+            mode: ExtrudeMode::Add,
+            regions: RegionSelection::All,
+        }),
+    }));
+    data.apply_persistent(ModelingTransaction::Create(Create {
+        id: Uuid::from_u128(300),
+        before: None,
+        name: "fillet".into(),
+        operation: ModelingOperation::Fillet(Fillet {
+            radius: 0.05,
+            target: FilletTarget::WholeBody,
+        }),
+    }));
+    project.apply_changes(cb, &reg).unwrap();
+
+    let original_view = project.create_view(&reg).unwrap();
+    let original = original_view
+        .open_data_by_type::<ModelingModule>()
+        .next()
+        .unwrap();
+    let original_steps: Vec<_> = original.persistent.steps().to_vec();
+    let original_mass = original.persistent.shape().mass();
+
+    let bytes = serialize_project(&project).unwrap();
+    let loaded = deserialize_project(&bytes, &reg).unwrap();
+    let loaded_view = loaded.create_view(&reg).unwrap();
+    let loaded_data = loaded_view
+        .open_data_by_type::<ModelingModule>()
+        .next()
+        .unwrap();
+
+    assert_eq!(loaded_data.persistent.steps(), original_steps.as_slice());
+    assert!((loaded_data.persistent.shape().mass() - original_mass).abs() < 1e-9);
+}

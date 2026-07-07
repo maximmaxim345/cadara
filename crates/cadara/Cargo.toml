@@ -20,11 +20,16 @@ workspace.workspace = true
 modeling-workspace.workspace = true
 modeling-module.workspace = true
 sketch-solver.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+log.workspace = true
 project.workspace = true
 uuid.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 tracing-subscriber.workspace = true
+rfd.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-libc.workspace = true

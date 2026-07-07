@@ -193,12 +193,12 @@ pub enum PickMode {
 
 **Steps:**
 
-- [ ] Serialization format: JSON via `serde_json` (already a workspace dep), extension
+- [x] Serialization format: JSON via `serde_json` (already a workspace dep), extension
   `.cadara`. Save: `serde_json::to_vec(&self.project)`. Load:
   `ProjectDeserializer { registry: &self.reg }.deserialize(&mut serde_json::Deserializer::from_slice(&bytes))`
   (the exact pattern is a doctest at the top of `crates/project/src/lib.rs`, follow it).
 
-- [ ] UI: `Save` / `Open` buttons in a top row (with the toolbar). Native:
+- [x] UI: `Save` / `Open` buttons in a top row (with the toolbar). Native:
   `rfd::FileDialog::new().add_filter("CADara project", &["cadara"]).save_file()` /
   `.pick_file()` on the iced main thread is acceptable at this stage (blocking dialog;
   note `// ponytail: blocking dialog, switch to rfd async + iced Task if it bothers`).
@@ -209,14 +209,14 @@ pub enum PickMode {
   (`thiserror`, variants for io and format).
   Under `cfg(target_arch = "wasm32")` the buttons are hidden.
 
-- [ ] Round-trip test (`crates/cadara/tests/persistence.rs`): build a project with one
+- [x] Round-trip test (`crates/cadara/tests/persistence.rs`): build a project with one
   of each step kind in code, serialize, deserialize through `ProjectDeserializer`,
   assert the step list and a rebuilt `shape().mass()` match the original within
   `1e-9`.
 
 **Acceptance criteria:**
-- [ ] Manual: save, restart the app, open, the model and feature tree are back.
-- [ ] Round-trip test green.
+- [x] Manual: save, restart the app, open, the model and feature tree are back.
+- [x] Round-trip test green.
 
 **Verify:** `cargo nextest run -p cadara persistence`, manual run, `cargo make verify`
 

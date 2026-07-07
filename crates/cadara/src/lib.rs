@@ -83,6 +83,8 @@ enum Message {
     PickRegions,
     FinishPick,
     SetSketchPlane(Plane),
+    SaveProject,
+    OpenProject,
 }
 
 /// Step kinds offered by the add buttons.
@@ -237,6 +239,8 @@ impl App {
             | Message::PickRegions
             | Message::FinishPick
             | Message::SetSketchPlane(_) => self.update_params(&message),
+            Message::SaveProject => self.save_project(),
+            Message::OpenProject => self.open_project(),
             Message::RenameDraft(text) => self.rename_draft = text,
             Message::CommitRename => {
                 if let Some(id) = self.selected_step {
@@ -262,6 +266,72 @@ impl App {
                 });
             }
         }
+    }
+
+    /// Saves the project through a blocking native dialog.
+    // ponytail: blocking dialog, switch to rfd async + iced Task if it bothers
+    fn save_project(&self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let Some(path) = rfd::FileDialog::new()
+                .add_filter("CADara project", &["cadara"])
+                .save_file()
+            else {
+                return;
+            };
+            match ui::files::serialize_project(&self.project) {
+                Ok(bytes) => {
+                    if let Err(e) = std::fs::write(&path, bytes) {
+                        log::error!("saving failed: {e}");
+                    }
+                }
+                Err(e) => log::error!("serialization failed: {e}"),
+            }
+        }
+    }
+
+    /// Opens a project through a blocking native dialog. Failures log and
+    /// leave the current project untouched.
+    fn open_project(&mut self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let Some(path) = rfd::FileDialog::new()
+                .add_filter("CADara project", &["cadara"])
+                .pick_file()
+            else {
+                return;
+            };
+            match self.try_load(&path) {
+                Ok(()) => {}
+                Err(e) => log::error!("loading failed: {e}"),
+            }
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn try_load(&mut self, path: &std::path::Path) -> Result<(), ui::files::LoadError> {
+        let bytes = std::fs::read(path)?;
+        let mut project = ui::files::deserialize_project(&bytes, &self.reg)?;
+        // Undo must not unwind the load itself.
+        project.reset_session();
+        let view = Arc::new(project.create_view(&self.reg).unwrap());
+        // The first ModelingModule data becomes the edited model.
+        let data_uuid = view
+            .open_data_by_type::<ModelingModule>()
+            .next()
+            .map(|d| d.id)
+            .expect("a CADara project holds one modeling data");
+        self.project = project;
+        self.project_view = view;
+        self.data_uuid = data_uuid;
+        self.selected_step = None;
+        self.edge_pick_for = None;
+        self.region_pick_for = None;
+        // Leave any sketch mode from the previous project.
+        self.commit(|data, cb| {
+            data.apply_session(SessionChange::LeaveSketch, cb);
+        });
+        Ok(())
     }
 
     /// Parameter-panel message handling: add steps, edit values, pick flows.
@@ -590,8 +660,13 @@ impl App {
             .into()
         };
         let model_toolbar = || -> iced::Element<'_, Message> {
-            // The feature tree is the entry point for editing steps.
-            row![text("CADara")].spacing(4).into()
+            row![
+                text("CADara"),
+                button(text("Save").size(12)).on_press(Message::SaveProject),
+                button(text("Open").size(12)).on_press(Message::OpenProject),
+            ]
+            .spacing(4)
+            .into()
         };
         let toolbar: iced::Element<'_, Message> = session
             .active_sketch

@@ -62,6 +62,7 @@ wasm-bindgen-test = "0.3"
 js-sys = "0.3"
 dagga = "0.2.3"
 nalgebra = "0.34"
+rfd = "0.15"
 
 [workspace.package]
 version = "0.1.0"
