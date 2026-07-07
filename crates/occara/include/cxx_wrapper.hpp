@@ -541,7 +541,23 @@ inline void ShellBuilder_set_tolerance(ShellBuilder& s, Standard_Real tolerance)
 }
 
 inline std::unique_ptr<Shape> ShellBuilder_build(ShellBuilder& s) {
-    return std::make_unique<Shape>(s.build());
+    try {
+        return std::make_unique<Shape>(s.build());
+    } catch (const Standard_Failure& e) {
+        throw std::runtime_error(e.GetMessageString());
+    }
+}
+
+inline std::unique_ptr<ShapeList> ShellBuilder_modified(const ShellBuilder& s, const Shape& sub) {
+    return std::make_unique<ShapeList>(s.modified(sub));
+}
+
+inline std::unique_ptr<ShapeList> ShellBuilder_generated(const ShellBuilder& s, const Shape& sub) {
+    return std::make_unique<ShapeList>(s.generated(sub));
+}
+
+inline bool ShellBuilder_is_deleted(const ShellBuilder& s, const Shape& sub) {
+    return s.is_deleted(sub);
 }
 
 // Edge wrappers

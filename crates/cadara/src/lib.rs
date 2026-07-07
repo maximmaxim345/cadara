@@ -84,6 +84,7 @@ enum Message {
     PickEdges,
     PickRegions,
     FinishPick,
+    UseSelectedFaces,
     SetSketchPlane(SketchPlane),
     SaveProject,
     OpenProject,
@@ -110,6 +111,7 @@ enum StepKind {
     Chamfer,
     Datum,
     Hole,
+    Shell,
 }
 
 impl App {
@@ -259,6 +261,7 @@ impl App {
             | Message::PickEdges
             | Message::PickRegions
             | Message::FinishPick
+            | Message::UseSelectedFaces
             | Message::SetSketchPlane(_) => self.update_params(&message),
             Message::SaveProject => self.save_project(),
             Message::OpenProject => self.open_project(),
@@ -416,6 +419,12 @@ impl App {
                         ),
                         "Datum",
                     ),
+                    StepKind::Shell => (
+                        ModelingOperation::Shell(
+                            modeling_module::operation::shell::Shell::default(),
+                        ),
+                        "Shell",
+                    ),
                 };
                 let count = steps
                     .iter()
@@ -512,6 +521,14 @@ impl App {
                             ),
                         });
                     }
+                    ModelingOperation::Shell(_) => {
+                        self.commit_tx(ModelingTransaction::EditShell {
+                            step_id,
+                            change: modeling_module::operation::shell::ShellChange::SetThickness(
+                                value,
+                            ),
+                        });
+                    }
                     ModelingOperation::Sketch(_) => {}
                 }
             }
@@ -595,6 +612,18 @@ impl App {
                 }
             }
             Message::FinishPick => self.finish_pick(),
+            Message::UseSelectedFaces => {
+                let Some(step_id) = self.selected_step else {
+                    return;
+                };
+                let refs = self.selected_face_refs();
+                if !refs.is_empty() {
+                    self.commit_tx(ModelingTransaction::EditShell {
+                        step_id,
+                        change: modeling_module::operation::shell::ShellChange::SetFaces(refs),
+                    });
+                }
+            }
             Message::SetSketchPlane(plane) => {
                 if let Some(step_id) = self.selected_step {
                     self.commit_tx(ModelingTransaction::EditSketch {
@@ -609,24 +638,28 @@ impl App {
 
     /// A reference to the single selected face, when there is exactly one.
     fn picked_face_ref(&self) -> Option<TopoRef> {
-        let selection = self
-            .viewport
+        let [face] = self.selected_face_refs().try_into().ok()?;
+        Some(face)
+    }
+
+    /// References to every selected face.
+    fn selected_face_refs(&self) -> Vec<TopoRef> {
+        self.viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .map(|s| s.selected)?;
-        let faces: Vec<_> = selection
-            .iter()
-            .filter(|p| p.kind == modeling_module::topo::name::SubshapeKind::Face)
-            .collect();
-        let [face] = faces.as_slice() else {
-            return None;
-        };
-        Some(TopoRef {
-            name: face.name.clone(),
-            selector: RefSelector::Single,
-            fingerprint: face.fingerprint,
-            adjacency: vec![],
-        })
+            .map(|s| {
+                s.selected
+                    .iter()
+                    .filter(|p| p.kind == modeling_module::topo::name::SubshapeKind::Face)
+                    .map(|p| TopoRef {
+                        name: p.name.clone(),
+                        selector: RefSelector::Single,
+                        fingerprint: p.fingerprint,
+                        adjacency: vec![],
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 
     /// A `SetSketchPlane(Face)` message when exactly one face is selected.
@@ -892,6 +925,7 @@ impl App {
                 modeling_module::operation::ModelingOperation::Chamfer(_) => "Chamfer",
                 modeling_module::operation::ModelingOperation::Hole(_) => "Hole",
                 modeling_module::operation::ModelingOperation::Datum(_) => "Datum",
+                modeling_module::operation::ModelingOperation::Shell(_) => "Shell",
             };
             let selected = Some(step.id) == self.selected_step;
             let marker = if selected { "> " } else { "" };
@@ -937,6 +971,7 @@ impl App {
             button(text("+ Chamfer").size(12)).on_press(Message::AddStep(StepKind::Chamfer)),
             button(text("+ Hole").size(12)).on_press(Message::AddStep(StepKind::Hole)),
             button(text("+ Datum").size(12)).on_press(Message::AddStep(StepKind::Datum)),
+            button(text("+ Shell").size(12)).on_press(Message::AddStep(StepKind::Shell)),
         ]
         .spacing(2);
 
@@ -1053,6 +1088,26 @@ impl App {
                         .on_submit(Message::CommitValue)
                         .size(12)
                         .width(140),
+                );
+            }
+            ModelingOperation::Shell(shell) => {
+                panel = panel.push(
+                    row![
+                        text(format!("Thickness: {:.3}", shell.thickness)).size(12),
+                        text_input("thickness", &self.value_input)
+                            .on_input(Message::ValueInput)
+                            .on_submit(Message::CommitValue)
+                            .size(12)
+                            .width(70),
+                    ]
+                    .spacing(4),
+                );
+                panel =
+                    panel.push(text(format!("Openings: {} face(s)", shell.faces.len())).size(12));
+                panel = panel.push(
+                    row![button(text("Use selected faces").size(11))
+                        .on_press(Message::UseSelectedFaces)]
+                    .spacing(2),
                 );
             }
             ModelingOperation::Datum(datum) => {

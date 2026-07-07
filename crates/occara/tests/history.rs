@@ -81,6 +81,34 @@ fn fuse_history_reports_modified_faces() {
 }
 
 #[wasm_bindgen_test(unsupported = test)]
+fn shell_history_reports_offset_and_rim_faces() {
+    wasm_libc::init();
+    let body = unit_box_at(0.0, 0.0, 0.0);
+    let top = body
+        .faces()
+        .find(|f| (f.centroid().z() - 1.0).abs() < 1e-9)
+        .expect("unit box has a top face");
+    let mut builder = body.shell();
+    builder.faces_to_remove(&[&top]).offset(-0.1);
+    let result = builder.build().unwrap();
+    assert_eq!(result.faces().count(), 11);
+    // Kept faces generate their inner offset counterpart.
+    for face in body.faces() {
+        let sub = Shape::from_face(&face);
+        if sub.is_same(&Shape::from_face(&top)) {
+            continue;
+        }
+        let generated = builder.generated(&sub);
+        assert_eq!(generated.len(), 1);
+        assert_eq!(generated[0].shape_type(), ShapeType::Face);
+    }
+    // The removed face is modified into the opening rim ring.
+    let modified = builder.modified(&Shape::from_face(&top));
+    assert_eq!(modified.len(), 1);
+    assert_eq!(modified[0].shape_type(), ShapeType::Face);
+}
+
+#[wasm_bindgen_test(unsupported = test)]
 fn cut_reports_deleted_subshapes() {
     wasm_libc::init();
     let a = unit_box_at(0.0, 0.0, 0.0);

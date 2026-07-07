@@ -78,6 +78,8 @@ pub enum NameTag {
     HoleWall { center: u32, section: u8 },
     /// Rim edge of a hole against the face it pierces.
     HoleRim { center: u32, side: u8 },
+    /// Inner face of a shell, offset from the first parent face.
+    ShellInnerFace,
     /// Internal diagnostic only. UI-persisted picks must never use this.
     UnnamedDiagnostic { index: u32 },
 }

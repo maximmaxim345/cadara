@@ -1,0 +1,209 @@
+use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
+use modeling_module::operation::shell::Shell;
+use modeling_module::operation::sketch::{
+    Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
+};
+use modeling_module::operation::ModelingOperation;
+use modeling_module::persistent_data::{BuiltModel, Create, ModelingTransaction, PersistentData};
+use modeling_module::topo::name::{
+    CapSide, Fingerprint, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
+};
+use module::DataSection;
+use occara::shape::Shape;
+use uuid::Uuid;
+
+const SKETCH: u128 = 100;
+const EXTRUDE: u128 = 200;
+const SHELL: u128 = 500;
+
+fn add(pd: &mut PersistentData, id: u128, operation: ModelingOperation) {
+    pd.apply(ModelingTransaction::Create(Create {
+        id: Uuid::from_u128(id),
+        before: None,
+        name: "x".into(),
+        operation,
+    }));
+}
+
+fn box_model() -> PersistentData {
+    let corners = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];
+    let sketch = Sketch {
+        plane: SketchPlane::World(Plane::XY),
+        points: corners
+            .iter()
+            .enumerate()
+            .map(|(i, (x, y))| {
+                (
+                    Uuid::from_u128(10 + i as u128),
+                    SketchPoint {
+                        pos: Point2D::new(*x, *y),
+                        fixed: false,
+                    },
+                )
+            })
+            .collect(),
+        entities: (0..4u128)
+            .map(|i| {
+                (
+                    Uuid::from_u128(20 + i),
+                    SketchEntity::Line {
+                        start: Uuid::from_u128(10 + i),
+                        end: Uuid::from_u128(10 + (i + 1) % 4),
+                    },
+                )
+            })
+            .collect(),
+        constraints: vec![],
+    };
+    let mut pd = PersistentData::default();
+    add(&mut pd, SKETCH, ModelingOperation::Sketch(sketch));
+    add(
+        &mut pd,
+        EXTRUDE,
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: Uuid::from_u128(SKETCH),
+            extent: ExtrudeExtent::Blind { depth: 1.0 },
+            mode: ExtrudeMode::Add,
+            regions: RegionSelection::All,
+        }),
+    );
+    pd
+}
+
+/// Reference to the top extrude cap of the built box.
+fn top_cap_ref(built: &BuiltModel) -> TopoRef {
+    let (name, fingerprint) = built
+        .shape
+        .faces()
+        .find_map(|f| {
+            let sub = Shape::from_face(&f);
+            let name = built.names.name_of(&sub)?;
+            matches!(
+                name.tag,
+                NameTag::ExtrudeCap {
+                    side: CapSide::End,
+                    ..
+                }
+            )
+            .then(|| {
+                (
+                    name.clone(),
+                    modeling_module::topo::registry::NameRegistry::fingerprint(&sub),
+                )
+            })
+        })
+        .expect("the box has a named top cap");
+    TopoRef {
+        name,
+        selector: RefSelector::Single,
+        fingerprint,
+        adjacency: vec![],
+    }
+}
+
+fn shelled_box() -> PersistentData {
+    let mut pd = box_model();
+    let cap = top_cap_ref(&pd.build());
+    add(
+        &mut pd,
+        SHELL,
+        ModelingOperation::Shell(Shell {
+            thickness: -0.1,
+            faces: vec![cap],
+        }),
+    );
+    pd
+}
+
+#[test]
+fn shell_hollows_box_and_names_inner_faces() {
+    let pd = shelled_box();
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    // Open-top box with 0.1 walls: 1.0 minus the 0.8 x 0.8 x 0.9 cavity.
+    let expected = 0.8f64.mul_add(-(0.8 * 0.9), 1.0);
+    assert!(
+        (built.shape.mass() - expected).abs() < 1e-6,
+        "mass: {} vs {expected}",
+        built.shape.mass()
+    );
+    // Inner offset faces carry shell names with their source face as parent.
+    let inner: Vec<TopoName> = built
+        .shape
+        .faces()
+        .filter_map(|f| built.names.name_of(&Shape::from_face(&f)).cloned())
+        .filter(|n| matches!(n.tag, NameTag::ShellInnerFace))
+        .collect();
+    assert_eq!(inner.len(), 5, "one inner face per kept box face");
+    assert!(inner
+        .iter()
+        .all(|n| n.step == Uuid::from_u128(SHELL) && n.parents.len() == 1));
+    // The removed cap's name lives on as the opening rim face.
+    let cap = top_cap_ref(&pd.build());
+    assert_eq!(built.names.resolve(&cap.name).len(), 1);
+}
+
+#[test]
+fn shell_reference_survives_sketch_edit() {
+    let mut pd = shelled_box();
+    // Stretch the box to 1.5 along x; the picked cap ref must still resolve.
+    pd.apply(ModelingTransaction::EditSketch {
+        step_id: Uuid::from_u128(SKETCH),
+        change: SketchChange::MovePoint {
+            id: Uuid::from_u128(11),
+            pos: Point2D::new(1.5, 0.0),
+        },
+    });
+    pd.apply(ModelingTransaction::EditSketch {
+        step_id: Uuid::from_u128(SKETCH),
+        change: SketchChange::MovePoint {
+            id: Uuid::from_u128(12),
+            pos: Point2D::new(1.5, 1.0),
+        },
+    });
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let expected = 1.3f64.mul_add(-(0.8 * 0.9), 1.5);
+    assert!(
+        (built.shape.mass() - expected).abs() < 1e-6,
+        "mass: {} vs {expected}",
+        built.shape.mass()
+    );
+}
+
+#[test]
+fn shell_with_dead_reference_reports_error() {
+    let mut pd = box_model();
+    add(
+        &mut pd,
+        SHELL,
+        ModelingOperation::Shell(Shell {
+            thickness: -0.1,
+            faces: vec![TopoRef {
+                name: TopoName {
+                    step: Uuid::from_u128(999),
+                    kind: SubshapeKind::Face,
+                    tag: NameTag::FilletFace,
+                    parents: vec![],
+                },
+                selector: RefSelector::Single,
+                fingerprint: Fingerprint {
+                    centroid: [99.0, 99.0, 99.0],
+                    size: 1.0,
+                },
+                adjacency: vec![],
+            }],
+        }),
+    );
+    let built = pd.build();
+    assert!(
+        built
+            .errors
+            .iter()
+            .any(|e| e.step == Uuid::from_u128(SHELL)),
+        "{:?}",
+        built.errors
+    );
+    // The body is left un-shelled rather than half-applied.
+    assert!((built.shape.mass() - 1.0).abs() < 1e-6);
+}

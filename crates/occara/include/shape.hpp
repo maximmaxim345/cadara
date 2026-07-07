@@ -86,6 +86,8 @@ struct ShellBuilder {
   TopTools_ListOfShape faces_to_remove = TopTools_ListOfShape();
   Standard_Real tolerance = 1.e-3;
   Standard_Real offset = 0.0;
+  // Kept after build() so history queries can run against it.
+  std::shared_ptr<BRepOffsetAPI_MakeThickSolid> maker;
 
   static ShellBuilder create(const Shape &shape);
   ShellBuilder clone() const;
@@ -94,6 +96,10 @@ struct ShellBuilder {
   void set_offset(Standard_Real offset);
   void set_tolerance(Standard_Real tolerance);
   Shape build();
+  // History accessors are only valid after build() succeeded.
+  ShapeList modified(const Shape &sub) const;
+  ShapeList generated(const Shape &sub) const;
+  bool is_deleted(const Shape &sub) const;
 };
 
 // This is equal to TopAbs_ShapeEnum

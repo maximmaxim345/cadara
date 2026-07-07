@@ -5,6 +5,7 @@ use crate::operation::extrude::{
 };
 use crate::operation::fillet::{Fillet, FilletChange, FilletTarget};
 use crate::operation::hole::{Hole, HoleChange, HoleKind};
+use crate::operation::shell::{Shell, ShellChange};
 use crate::operation::sketch::{
     compute_regions, PlaneFrame, Point2D, ResolvedFrame, Sketch, SketchChange, SketchEntity,
     SketchPlane, SketchRegion,
@@ -68,6 +69,10 @@ pub enum ModelingTransaction {
     EditHole {
         step_id: Uuid,
         change: HoleChange,
+    },
+    EditShell {
+        step_id: Uuid,
+        change: ShellChange,
     },
 }
 
@@ -178,6 +183,13 @@ impl DataSection for PersistentData {
                     }
                 }
             }
+            ModelingTransaction::EditShell { step_id, change } => {
+                if let Some(s) = self.steps.iter_mut().find(|s| s.id == step_id) {
+                    if let ModelingOperation::Shell(ref mut op) = s.operation {
+                        op.apply_change(change);
+                    }
+                }
+            }
         }
     }
 
@@ -203,6 +215,10 @@ impl DataSection for PersistentData {
                 HoleChange::SetCenters(_) => "Set centers".into(),
                 HoleChange::SetKind(_) => "Set hole kind".into(),
                 HoleChange::SetExtent(_) => "Set extent".into(),
+            },
+            ModelingTransaction::EditShell { change, .. } => match change {
+                ShellChange::SetThickness(_) => "Set thickness".into(),
+                ShellChange::SetFaces(_) => "Set faces".into(),
             },
         }
     }
@@ -335,6 +351,7 @@ impl WalkState {
             ModelingOperation::Chamfer(c) => self.apply_chamfer(step.id, c),
             ModelingOperation::Datum(d) => self.apply_datum(step.id, d),
             ModelingOperation::Hole(h) => self.apply_hole(step.id, h),
+            ModelingOperation::Shell(s) => self.apply_shell(step.id, s),
         }
     }
 
@@ -891,6 +908,76 @@ impl WalkState {
             regions: RegionSelection::All,
         };
         self.resolve_extent(&stand_in, frame, &[])
+    }
+
+    fn apply_shell(&mut self, step: Uuid, shell: &Shell) {
+        if shell.faces.is_empty() {
+            return;
+        }
+        if body_is_empty(&self.body) {
+            self.fail(step, "A shell has no body to hollow.");
+            return;
+        }
+        let mut unresolved = false;
+        let mut chosen: Vec<Face> = Vec::new();
+        for r in &shell.faces {
+            let resolved = self.names.resolve_ref(r, REF_TOLERANCE);
+            let live: Vec<Face> = resolved.iter().filter_map(|s| s.as_face()).collect();
+            // Resolved shapes of any other kind count as unresolved.
+            if live.is_empty() || live.len() != resolved.len() {
+                unresolved = true;
+                continue;
+            }
+            chosen.extend(live);
+        }
+        if unresolved {
+            self.fail(
+                step,
+                "A shell reference could not be resolved after rebuilding.",
+            );
+        }
+        if chosen.is_empty() {
+            return;
+        }
+        let mut builder = self.body.shell();
+        let picked: Vec<&Face> = chosen.iter().collect();
+        builder.faces_to_remove(&picked).offset(shell.thickness);
+        let Ok(result) = builder.build() else {
+            self.fail(step, "The shell failed in the kernel.");
+            return;
+        };
+        // Capture source face names before the remap.
+        let sources: Vec<(Shape, Option<TopoName>)> = self
+            .body
+            .faces()
+            .map(|f| {
+                let sub = Shape::from_face(&f);
+                let name = self.names.name_of(&sub).cloned();
+                (sub, name)
+            })
+            .collect();
+        // Removed faces are reported as modified into the opening rim, so
+        // the history remap carries their names onto the rim faces.
+        self.names.apply_history(&builder, &result);
+        // Kept faces generate their inner offset counterpart.
+        for (face, name) in &sources {
+            let parents: Vec<TopoName> = name.clone().into_iter().collect();
+            for generated in builder.generated(face) {
+                if generated.as_face().is_some() {
+                    self.names.insert(
+                        TopoName {
+                            step,
+                            kind: SubshapeKind::Face,
+                            tag: NameTag::ShellInnerFace,
+                            parents: parents.clone(),
+                        },
+                        generated,
+                    );
+                }
+            }
+        }
+        self.names.name_unclaimed_diagnostics(step, &result);
+        self.body = result;
     }
 
     /// Shared fillet/chamfer path: build, remap names through kernel

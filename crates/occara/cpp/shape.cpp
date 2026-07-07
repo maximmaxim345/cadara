@@ -121,7 +121,9 @@ bool ChamferBuilder::is_deleted(const Shape &sub) const {
 // ShellBuilder
 
 ShellBuilder ShellBuilder::create(const Shape &shape) {
-  return ShellBuilder{shape.shape};
+  ShellBuilder builder;
+  builder.shape = shape.shape;
+  return builder;
 }
 
 ShellBuilder ShellBuilder::clone() const { return *this; }
@@ -137,10 +139,29 @@ void ShellBuilder::set_tolerance(Standard_Real tolerance) {
 }
 
 Shape ShellBuilder::build() {
-  BRepOffsetAPI_MakeThickSolid make_thick_solid;
-  make_thick_solid.MakeThickSolidByJoin(shape, faces_to_remove, offset,
-                                        tolerance);
-  return Shape{make_thick_solid.Shape()};
+  maker = std::make_shared<BRepOffsetAPI_MakeThickSolid>();
+  maker->MakeThickSolidByJoin(shape, faces_to_remove, offset, tolerance);
+  return Shape{maker->Shape()};
+}
+
+ShapeList ShellBuilder::modified(const Shape &sub) const {
+  ShapeList list;
+  if (maker) {
+    list.shapes = maker->Modified(sub.shape);
+  }
+  return list;
+}
+
+ShapeList ShellBuilder::generated(const Shape &sub) const {
+  ShapeList list;
+  if (maker) {
+    list.shapes = maker->Generated(sub.shape);
+  }
+  return list;
+}
+
+bool ShellBuilder::is_deleted(const Shape &sub) const {
+  return maker && maker->IsDeleted(sub.shape);
 }
 
 // Shape

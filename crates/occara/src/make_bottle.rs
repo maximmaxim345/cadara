@@ -89,6 +89,7 @@ pub fn make_bottle_rust(width: f64, height: f64, thickness: f64) -> Shape {
             .offset(-thickness / 50.0)
             .tolerance(1.0e-3)
             .build()
+            .expect("bottle shell offset is valid")
     };
 
     // Add threading to the neck
