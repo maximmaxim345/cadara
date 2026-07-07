@@ -322,3 +322,87 @@ fn rich_mesh_carries_walk_errors() {
     assert_eq!(mesh.errors.len(), 1);
     assert_eq!(mesh.errors[0].step, Uuid::from_u128(200));
 }
+
+#[test]
+fn first_line_lands_in_a_fresh_empty_sketch() {
+    use modeling_module::operation::sketch::Sketch;
+    use modeling_module::session_data::{SessionChange, SketchTool};
+    use modeling_workspace::viewport::scene_nodes::UpdateStateNode;
+    use modeling_workspace::viewport::state::ModelingViewportState;
+    use viewport::{ProjectState, ViewportEvent};
+
+    let sketch_id = Uuid::from_u128(77);
+    let create = ModelingTransaction::Create(Create {
+        id: sketch_id,
+        before: None,
+        name: "sketch".into(),
+        operation: ModelingOperation::Sketch(Sketch::default()),
+    });
+
+    let mut reg = project::ModuleRegistry::new();
+    reg.register::<modeling_module::ModelingModule>();
+    let mut proj = project::Project::new();
+    let view = proj.create_view(&reg).unwrap();
+    let mut cb = project::ChangeBuilder::from(&view);
+    let mut doc = view.create_document(&mut cb, "/doc".try_into().unwrap());
+    let mut data = doc.create_data::<modeling_module::ModelingModule>();
+    let data_uuid = *data;
+    data.apply_persistent(create.clone());
+    data.apply_session(SessionChange::EnterSketch(sketch_id));
+    data.apply_session(SessionChange::SetTool(SketchTool::Line));
+    proj.apply_changes(cb, &reg).unwrap();
+    let view = std::sync::Arc::new(proj.create_view(&reg).unwrap());
+    let (tracked, _recorder) = project::TrackedProjectView::new(view);
+    let project_state = ProjectState::Valid(tracked, 1);
+
+    // The mesh of the same model: empty body, but the frame must be there.
+    let mut pd = PersistentData::default();
+    pd.apply(create);
+    let mesh = rich_mesh(&pd.build());
+    assert!(
+        mesh.sketch_frames.iter().any(|(id, _)| *id == sketch_id),
+        "an empty sketch still resolves its frame"
+    );
+
+    let node = UpdateStateNode { data_uuid };
+    let bounds = test_bounds();
+    let mut state = ModelingViewportState::default();
+    let send = |state: &ModelingViewportState, kind: iced::Event| {
+        node.run(
+            &ViewportEvent {
+                event: kind,
+                bounds,
+                cursor: iced::advanced::mouse::Cursor::Available(state.cursor_position),
+            },
+            state,
+            &project_state,
+            &mesh,
+        )
+    };
+    let press = iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left));
+    let release = iced::Event::Mouse(iced::mouse::Event::ButtonReleased(
+        iced::mouse::Button::Left,
+    ));
+    let moved =
+        |p: iced::Point| iced::Event::Mouse(iced::mouse::Event::CursorMoved { position: p });
+
+    // Two clicks at different screen positions draw the first line.
+    state = send(&state, moved(iced::Point::new(300.0, 400.0)));
+    state = send(&state, press.clone());
+    state = send(&state, release.clone());
+    state = send(&state, moved(iced::Point::new(500.0, 400.0)));
+    state = send(&state, press);
+    state = send(&state, release);
+
+    assert!(
+        state.pending_changes.iter().any(|(id, change)| {
+            *id == sketch_id
+                && matches!(
+                    change,
+                    modeling_module::operation::sketch::SketchChange::AddEntity { .. }
+                )
+        }),
+        "clicking twice creates the first line: {:?}",
+        state.pending_changes
+    );
+}

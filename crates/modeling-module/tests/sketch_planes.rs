@@ -240,3 +240,29 @@ fn dead_face_reference_reports_error() {
         built.errors
     );
 }
+
+#[test]
+fn empty_sketch_still_resolves_its_frame() {
+    // The viewport needs the frame before the first entity exists,
+    // otherwise nothing can ever be drawn into a fresh sketch.
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        SKETCH1,
+        ModelingOperation::Sketch(Sketch {
+            plane: SketchPlane::World(Plane::YZ),
+            points: vec![],
+            entities: vec![],
+            constraints: vec![],
+            construction: vec![],
+        }),
+    );
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let (_, frame) = built
+        .sketch_frames
+        .iter()
+        .find(|(id, _)| *id == Uuid::from_u128(SKETCH1))
+        .expect("the empty sketch has a resolved frame");
+    assert_eq!(frame.normal, [1.0, 0.0, 0.0]);
+}

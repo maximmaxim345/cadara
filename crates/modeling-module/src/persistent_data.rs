@@ -555,10 +555,9 @@ impl WalkState {
         ))
     }
 
+    // Empty sketches still resolve their frame: the viewport needs it to
+    // place the very first entity.
     fn apply_sketch(&mut self, step_id: Uuid, sketch: &Sketch) {
-        if sketch.entities.is_empty() {
-            return;
-        }
         let frame = match self.resolve_sketch_plane(&sketch.plane) {
             Ok(frame) => frame,
             Err(message) => {
