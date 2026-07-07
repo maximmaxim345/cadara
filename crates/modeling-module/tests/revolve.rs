@@ -78,6 +78,7 @@ fn ring_sketch() -> Sketch {
         points,
         entities,
         constraints: vec![],
+        construction: vec![],
     }
 }
 

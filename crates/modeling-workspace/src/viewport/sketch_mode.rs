@@ -8,7 +8,11 @@ use uuid::Uuid;
 const CIRCLE_SEGMENTS: f64 = 64.0;
 
 /// Position of a sketch point, honoring preview overrides.
-fn point_pos(sketch: &Sketch, id: Uuid, overrides: &[(Uuid, Point2D)]) -> Option<Point2D> {
+pub(crate) fn point_pos(
+    sketch: &Sketch,
+    id: Uuid,
+    overrides: &[(Uuid, Point2D)],
+) -> Option<Point2D> {
     if let Some((_, p)) = overrides.iter().find(|(i, _)| *i == id) {
         return Some(*p);
     }
@@ -46,6 +50,8 @@ pub fn tessellate_entity(
             let sweep = (end_angle - start_angle).rem_euclid(TAU);
             Some(arc_polyline(c, radius, start_angle, sweep))
         }
+        // Projected edges coincide with the model edges already drawn.
+        SketchEntity::ProjectedEdge { .. } => None,
     }
 }
 
@@ -167,6 +173,7 @@ fn closest_on_entity(sketch: &Sketch, entity: &SketchEntity, cursor: Point2D) ->
                 radius.mul_add(cursor_angle.sin(), c.y),
             ))
         }
+        SketchEntity::ProjectedEdge { .. } => None,
     }
 }
 
@@ -303,7 +310,7 @@ pub fn tool_click(
     tool: SketchTool,
     state: &mut ToolState,
     snap: Snap,
-    _sketch: &Sketch,
+    sketch: &Sketch,
 ) -> ToolOutput {
     let mut out = ToolOutput::default();
     match tool {
@@ -312,11 +319,67 @@ pub fn tool_click(
         SketchTool::Rectangle => rectangle_click(state, snap, &mut out),
         SketchTool::Circle => circle_click(state, snap, &mut out),
         SketchTool::Arc => arc_click(state, snap, &mut out),
+        SketchTool::Trim => trim_click(&snap, sketch, &mut out),
+        SketchTool::Extend => extend_click(&snap, sketch, &mut out),
     }
     if out.committed {
         state.preview.clear();
     }
     out
+}
+
+/// Trims the fragment of the nearest line under the click.
+fn trim_click(snap: &Snap, sketch: &Sketch, out: &mut ToolOutput) {
+    let at = snap.pos();
+    let Some(entity) = nearest_line_entity(sketch, at) else {
+        return;
+    };
+    if let Some(changes) =
+        modeling_module::operation::sketch_edit::trim_changes(sketch, entity, at, Uuid::new_v4)
+    {
+        out.changes.extend(changes);
+        out.committed = true;
+    }
+}
+
+/// Extends the nearest line endpoint to the first line it would hit.
+fn extend_click(snap: &Snap, sketch: &Sketch, out: &mut ToolOutput) {
+    let at = snap.pos();
+    let mut best: Option<(f64, Uuid, Uuid)> = None;
+    for (id, entity) in &sketch.entities {
+        let SketchEntity::Line { start, end } = entity else {
+            continue;
+        };
+        for endpoint in [start, end] {
+            let Some(pos) = point_pos(sketch, *endpoint, &[]) else {
+                continue;
+            };
+            let d = dist2d(pos, at);
+            if best.is_none_or(|(b, _, _)| d < b) {
+                best = Some((d, *id, *endpoint));
+            }
+        }
+    }
+    let Some((_, entity, endpoint)) = best else {
+        return;
+    };
+    if let Some(changes) =
+        modeling_module::operation::sketch_edit::extend_changes(sketch, entity, endpoint)
+    {
+        out.changes.extend(changes);
+        out.committed = true;
+    }
+}
+
+/// The line entity whose curve is nearest to the cursor.
+fn nearest_line_entity(sketch: &Sketch, at: Point2D) -> Option<Uuid> {
+    sketch
+        .entities
+        .iter()
+        .filter(|(_, e)| matches!(e, SketchEntity::Line { .. }))
+        .filter_map(|(id, e)| Some((*id, dist2d(closest_on_entity(sketch, e, at)?, at))))
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(id, _)| id)
 }
 
 fn line_click(state: &mut ToolState, snap: Snap, out: &mut ToolOutput) {

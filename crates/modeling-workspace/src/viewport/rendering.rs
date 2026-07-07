@@ -8,7 +8,7 @@ use super::{
     sketch_mode::tessellate_entity,
     state::ModelingViewportState,
 };
-use modeling_module::operation::sketch::{Point2D, ResolvedFrame};
+use modeling_module::operation::sketch::{Point2D, ResolvedFrame, SketchConstraint, SketchEntity};
 use modeling_module::topo::name::TopoName;
 
 /// Highlight and edge colors.
@@ -734,6 +734,54 @@ fn lift_vec3(frame: &ResolvedFrame, p: Point2D) -> glam::Vec3 {
     glam::Vec3::new(point.x() as f32, point.y() as f32, point.z() as f32)
 }
 
+/// Dimension leader lines for distance and radius constraints. Values
+/// stay editable in the panel; in-viewport text is out of scope.
+fn push_dimension_leaders(
+    lines: &mut Vec<Vertex>,
+    active: &super::scene_nodes::ActiveSketchDraw,
+    state: &ModelingViewportState,
+) {
+    let point =
+        |id: &uuid::Uuid| super::sketch_mode::point_pos(&active.sketch, *id, &state.drag_preview);
+    let mut leader = |from: Point2D, to: Point2D| {
+        lines.push(Vertex {
+            pos: lift_vec3(&active.frame, from),
+        });
+        lines.push(Vertex {
+            pos: lift_vec3(&active.frame, to),
+        });
+    };
+    for (_, constraint) in &active.sketch.constraints {
+        match constraint {
+            SketchConstraint::Distance { a, b, .. } => {
+                if let (Some(a), Some(b)) = (point(a), point(b)) {
+                    leader(a, b);
+                }
+            }
+            SketchConstraint::Radius { entity, .. } => {
+                let center = active.sketch.entities.iter().find_map(|(id, e)| {
+                    (id == entity)
+                        .then(|| match e {
+                            SketchEntity::Circle { center, radius } => {
+                                Some((point(center)?, *radius))
+                            }
+                            _ => None,
+                        })
+                        .flatten()
+                });
+                if let Some((c, radius)) = center {
+                    let rim = Point2D::new(
+                        radius.mul_add(std::f64::consts::FRAC_1_SQRT_2, c.x),
+                        radius.mul_add(std::f64::consts::FRAC_1_SQRT_2, c.y),
+                    );
+                    leader(c, rim);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 fn build_overlay_buffers(
     device: &wgpu::Device,
     active: &super::scene_nodes::ActiveSketchDraw,
@@ -772,6 +820,8 @@ fn build_overlay_buffers(
             });
         }
     }
+    push_dimension_leaders(&mut lines, active, state);
+
     // Rubber-band preview of the active drawing tool.
     for pair in state.tool_state.preview.windows(2) {
         lines.push(Vertex {

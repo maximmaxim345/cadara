@@ -56,6 +56,7 @@ fn profile_sketch() -> Sketch {
             })
             .collect(),
         constraints: vec![],
+        construction: vec![],
     }
 }
 
@@ -77,6 +78,7 @@ fn path_sketch(points: Vec<(u128, (f64, f64))>, entity: SketchEntity) -> Sketch 
             .collect(),
         entities: vec![(Uuid::from_u128(PATH_ENTITY), entity)],
         constraints: vec![],
+        construction: vec![],
     }
 }
 

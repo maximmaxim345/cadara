@@ -92,6 +92,8 @@ enum Message {
     SetSweepPathEntity(Uuid),
     AddLoftSection(Uuid),
     ClearLoftSections,
+    ToggleConstruction,
+    ProjectSelectedEdges,
     SetPatternSource(Uuid),
     SetPatternMirror(Plane),
     SetPatternLinear([f64; 3]),
@@ -242,6 +244,8 @@ impl App {
                     data.apply_session(SessionChange::LeaveSketch, cb);
                 });
             }
+            Message::ToggleConstruction => self.toggle_construction(),
+            Message::ProjectSelectedEdges => self.project_selected_edges(),
             Message::SetTool(tool) => {
                 self.commit(|data, cb| {
                     data.apply_session(SessionChange::SetTool(tool), cb);
@@ -879,6 +883,81 @@ impl App {
         }))
     }
 
+    /// Flips the construction flag of every selected sketch entity.
+    fn toggle_construction(&mut self) {
+        let Some((step_id, sketch)) = self.active_sketch() else {
+            return;
+        };
+        let selection = self
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .map(|s| s.sketch_selection)
+            .unwrap_or_default();
+        let changes: Vec<SketchChange> = selection
+            .iter()
+            .filter_map(|pick| match pick {
+                SketchPick::Entity(id) => Some(SketchChange::SetConstruction {
+                    id: *id,
+                    construction: !sketch.construction.contains(id),
+                }),
+                SketchPick::Point(_) => None,
+            })
+            .collect();
+        if changes.is_empty() {
+            return;
+        }
+        self.commit(|data, cb| {
+            for change in changes {
+                data.apply_persistent(ModelingTransaction::EditSketch { step_id, change }, cb);
+            }
+        });
+    }
+
+    /// Adds projected-edge entities for the model edges picked before the
+    /// sketch was opened.
+    fn project_selected_edges(&mut self) {
+        let Some((step_id, _)) = self.active_sketch() else {
+            return;
+        };
+        let refs: Vec<TopoRef> = self
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .map(|s| {
+                s.selected
+                    .iter()
+                    .filter(|p| p.kind == modeling_module::topo::name::SubshapeKind::Edge)
+                    .map(|p| TopoRef {
+                        name: p.name.clone(),
+                        selector: RefSelector::Single,
+                        fingerprint: p.fingerprint,
+                        adjacency: vec![],
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        if refs.is_empty() {
+            return;
+        }
+        self.commit(|data, cb| {
+            for reference in refs {
+                data.apply_persistent(
+                    ModelingTransaction::EditSketch {
+                        step_id,
+                        change: SketchChange::AddEntity {
+                            id: Uuid::new_v4(),
+                            entity: SketchEntity::ProjectedEdge {
+                                reference: Box::new(reference),
+                            },
+                        },
+                    },
+                    cb,
+                );
+            }
+        });
+    }
+
     /// Commits an edit to the selected pattern step.
     fn edit_pattern(
         &mut self,
@@ -1100,6 +1179,10 @@ impl App {
                 tool_button("Rect", SketchTool::Rectangle),
                 tool_button("Circle", SketchTool::Circle),
                 tool_button("Arc", SketchTool::Arc),
+                tool_button("Trim", SketchTool::Trim),
+                tool_button("Extend", SketchTool::Extend),
+                button(text("Constr")).on_press(Message::ToggleConstruction),
+                button(text("Project")).on_press(Message::ProjectSelectedEdges),
                 button(text("Finish sketch")).on_press(Message::LeaveSketch),
                 text(
                     data.persistent
@@ -1946,7 +2029,7 @@ fn constraint_buttons<'a>(sketch: &Sketch, selection: &[SketchPick]) -> iced::El
                         let (c, s) = (point_pos(&center)?, point_pos(&start)?);
                         (c.x - s.x).hypot(c.y - s.y)
                     }
-                    SketchEntity::Line { .. } => return None,
+                    SketchEntity::Line { .. } | SketchEntity::ProjectedEdge { .. } => return None,
                 };
                 Some(SketchConstraint::Radius {
                     entity: rounds[0],

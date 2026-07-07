@@ -55,6 +55,7 @@ fn box_model() -> PersistentData {
             })
             .collect(),
         constraints: vec![],
+        construction: vec![],
     };
     let mut pd = PersistentData::default();
     add(&mut pd, SKETCH, ModelingOperation::Sketch(sketch));

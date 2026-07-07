@@ -81,6 +81,7 @@ fn constrained_square() -> Sketch {
         points,
         entities,
         constraints,
+        construction: vec![],
     }
 }
 

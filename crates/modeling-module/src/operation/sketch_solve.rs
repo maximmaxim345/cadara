@@ -45,7 +45,7 @@ fn round_handles(
     let (_, entity) = sketch.entities.iter().find(|(i, _)| *i == id)?;
     let center = match entity {
         SketchEntity::Circle { center, .. } | SketchEntity::Arc { center, .. } => center,
-        SketchEntity::Line { .. } => return None,
+        SketchEntity::Line { .. } | SketchEntity::ProjectedEdge { .. } => return None,
     };
     Some((*points.get(center)?, *scalars.get(&id)?))
 }
@@ -100,7 +100,7 @@ pub fn solve_sketch(sketch: &Sketch, drag: Option<(Uuid, Point2D)>) -> SolvedSke
                     });
                 }
             }
-            SketchEntity::Line { .. } => {}
+            SketchEntity::Line { .. } | SketchEntity::ProjectedEdge { .. } => {}
         }
     }
 

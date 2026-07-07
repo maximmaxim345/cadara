@@ -57,6 +57,7 @@ fn square(x0: f64, y0: f64, side: f64, base: u128) -> Sketch {
             })
             .collect(),
         constraints: vec![],
+        construction: vec![],
     }
 }
 

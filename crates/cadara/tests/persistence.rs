@@ -38,6 +38,7 @@ fn square_sketch() -> Sketch {
             })
             .collect(),
         constraints: vec![],
+        construction: vec![],
     }
 }
 

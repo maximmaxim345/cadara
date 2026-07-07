@@ -11,6 +11,7 @@ pub mod pattern;
 pub mod revolve;
 pub mod shell;
 pub mod sketch;
+pub mod sketch_edit;
 pub mod sketch_solve;
 pub mod sweep;
 

@@ -422,6 +422,8 @@ fn entity_geom(sketch: &Sketch, entity: &SketchEntity) -> Option<EntityGeom> {
                 sweep,
             })
         }
+        // The walk replaces projected edges with lines before profiles run.
+        SketchEntity::ProjectedEdge { .. } => None,
     }
 }
 
@@ -454,6 +456,7 @@ pub fn build_profile(sketch_id: Uuid, sketch: &Sketch) -> Result<Profile, BuildP
     let geoms: Vec<(Uuid, EntityGeom)> = sketch
         .entities
         .iter()
+        .filter(|(id, _)| !sketch.construction.contains(id))
         .filter_map(|(id, e)| entity_geom(sketch, e).map(|g| (*id, g)))
         .collect();
 

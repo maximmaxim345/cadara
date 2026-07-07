@@ -11,6 +11,8 @@ pub enum SketchTool {
     Rectangle,
     Circle,
     Arc,
+    Trim,
+    Extend,
 }
 
 /// Per-session editing context, not persisted and not undo-tracked.

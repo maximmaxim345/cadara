@@ -249,6 +249,9 @@ pub struct Sketch {
     pub points: Vec<(Uuid, SketchPoint)>,
     pub entities: Vec<(Uuid, SketchEntity)>,
     pub constraints: Vec<(Uuid, SketchConstraint)>,
+    /// Entities excluded from profile regions. They still constrain and snap.
+    #[serde(default)]
+    pub construction: Vec<Uuid>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -285,6 +288,12 @@ pub enum SketchEntity {
         start: Uuid,
         end: Uuid,
     },
+    /// A model edge projected into the sketch plane. Resolved on every
+    /// rebuild; only straight edges are supported.
+    ProjectedEdge {
+        /// Boxed: a reference dwarfs the other variants.
+        reference: Box<TopoRef>,
+    },
 }
 
 impl Eq for SketchEntity {}
@@ -307,6 +316,10 @@ impl Hash for SketchEntity {
                 center.hash(state);
                 start.hash(state);
                 end.hash(state);
+            }
+            Self::ProjectedEdge { reference } => {
+                3u8.hash(state);
+                reference.hash(state);
             }
         }
     }
@@ -497,6 +510,10 @@ pub enum SketchChange {
         id: Uuid,
         value: f64,
     },
+    SetConstruction {
+        id: Uuid,
+        construction: bool,
+    },
 }
 
 impl Eq for SketchChange {}
@@ -555,6 +572,11 @@ impl Hash for SketchChange {
                 id.hash(state);
                 value.to_bits().hash(state);
             }
+            Self::SetConstruction { id, construction } => {
+                11u8.hash(state);
+                id.hash(state);
+                construction.hash(state);
+            }
         }
     }
 }
@@ -566,6 +588,7 @@ pub fn entity_points(entity: &SketchEntity) -> Vec<Uuid> {
         SketchEntity::Line { start, end } => vec![*start, *end],
         SketchEntity::Circle { center, .. } => vec![*center],
         SketchEntity::Arc { center, start, end } => vec![*center, *start, *end],
+        SketchEntity::ProjectedEdge { .. } => vec![],
     }
 }
 
@@ -659,6 +682,12 @@ impl crate::operation::Operation for Sketch {
                 )) = self.constraints.iter_mut().find(|(i, _)| *i == id)
                 {
                     *v = value;
+                }
+            }
+            SketchChange::SetConstruction { id, construction } => {
+                self.construction.retain(|i| *i != id);
+                if construction {
+                    self.construction.push(id);
                 }
             }
         }

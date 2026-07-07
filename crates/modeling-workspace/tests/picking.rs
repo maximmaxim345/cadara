@@ -41,6 +41,7 @@ fn demo_box() -> BuiltModel {
             })
             .collect(),
         constraints: vec![],
+        construction: vec![],
     };
     let mut pd = PersistentData::default();
     pd.apply(ModelingTransaction::Create(Create {

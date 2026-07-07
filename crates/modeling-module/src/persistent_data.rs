@@ -11,7 +11,7 @@ use crate::operation::revolve::{Revolve, RevolveChange};
 use crate::operation::shell::{Shell, ShellChange};
 use crate::operation::sketch::{
     compute_regions, PlaneFrame, Point2D, ResolvedFrame, Sketch, SketchChange, SketchEntity,
-    SketchPlane, SketchRegion,
+    SketchPlane, SketchPoint, SketchRegion,
 };
 use crate::operation::sweep::{Sweep, SweepChange};
 use crate::operation::{ModelingOperation, Operation};
@@ -520,6 +520,7 @@ impl WalkState {
                 return;
             }
         };
+        let sketch = &self.resolve_projected_edges(step_id, sketch, &frame);
         match compute_regions(step_id, sketch, &frame) {
             Ok(regions) => {
                 let lines = sketch
@@ -554,6 +555,63 @@ impl WalkState {
             }
             Err(e) => self.fail(step_id, &e.to_string()),
         }
+    }
+
+    /// Replaces projected-edge entities with plain lines at their projected
+    /// endpoint positions, keeping entity ids stable for fragment keys.
+    fn resolve_projected_edges(
+        &mut self,
+        step: Uuid,
+        sketch: &Sketch,
+        frame: &ResolvedFrame,
+    ) -> Sketch {
+        // Salts deriving deterministic synthetic point ids from entity ids.
+        const START_SALT: u128 = 0x9e37_79b9_7f4a_7c15_f39c_c060_5ced_c834;
+        const END_SALT: u128 = 0x2545_f491_4f6c_dd1d_8a5c_d9d0_46b9_7bc3;
+        let mut out = sketch.clone();
+        for i in 0..out.entities.len() {
+            let (id, SketchEntity::ProjectedEdge { reference }) = &out.entities[i] else {
+                continue;
+            };
+            let id = *id;
+            let resolved = self.names.resolve_ref(reference, REF_TOLERANCE);
+            let edge = match resolved.as_slice() {
+                [single] => single.as_edge(),
+                _ => None,
+            };
+            let Some(edge) = edge else {
+                self.fail(
+                    step,
+                    "A projected edge reference could not be resolved after rebuilding.",
+                );
+                continue;
+            };
+            let (a, b) = edge.endpoints();
+            let (a, b) = (a.point(), b.point());
+            let start = frame.project([a.x(), a.y(), a.z()]);
+            let end = frame.project([b.x(), b.y(), b.z()]);
+            let start_id = Uuid::from_u128(id.as_u128() ^ START_SALT);
+            let end_id = Uuid::from_u128(id.as_u128() ^ END_SALT);
+            out.points.push((
+                start_id,
+                SketchPoint {
+                    pos: start,
+                    fixed: true,
+                },
+            ));
+            out.points.push((
+                end_id,
+                SketchPoint {
+                    pos: end,
+                    fixed: true,
+                },
+            ));
+            out.entities[i].1 = SketchEntity::Line {
+                start: start_id,
+                end: end_id,
+            };
+        }
+        out
     }
 
     fn apply_extrude(&mut self, step: Uuid, e: &Extrude) {
@@ -1857,6 +1915,7 @@ fn entity_edge(
             let c = pos(center)?;
             (*radius > 1e-12).then(|| Edge::circle(&frame.lift(c), &frame.normal_dir(), *radius))
         }
+        SketchEntity::ProjectedEdge { .. } => None,
         SketchEntity::Arc { center, start, end } => {
             let (c, s, e) = (pos(center)?, pos(start)?, pos(end)?);
             let radius = (s.x - c.x).hypot(s.y - c.y);
@@ -2171,12 +2230,14 @@ fn sketch_undo_name(c: &SketchChange) -> String {
             SketchEntity::Line { .. } => "Add line",
             SketchEntity::Circle { .. } => "Add circle",
             SketchEntity::Arc { .. } => "Add arc",
+            SketchEntity::ProjectedEdge { .. } => "Project edge",
         },
         SketchChange::DeleteEntity { .. } => "Del entity",
         SketchChange::SetCircleRadius { .. } => "Set radius",
         SketchChange::AddConstraint { .. } => "Add constraint",
         SketchChange::DeleteConstraint { .. } => "Del constraint",
         SketchChange::SetConstraintValue { .. } => "Set dimension",
+        SketchChange::SetConstruction { .. } => "Toggle construction",
     }
     .into()
 }

@@ -54,6 +54,7 @@ fn square_sketch(plane: SketchPlane, id_base: u128, half: f64) -> Sketch {
             })
             .collect(),
         constraints: vec![],
+        construction: vec![],
     }
 }
 
