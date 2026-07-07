@@ -87,6 +87,9 @@ enum Message {
     UseSelectedFaces,
     SetRevolveSketch(Uuid),
     SetRevolveAxis(Uuid),
+    SetSweepProfileSketch(Uuid),
+    SetSweepPathSketch(Uuid),
+    SetSweepPathEntity(Uuid),
     SetSketchPlane(SketchPlane),
     SaveProject,
     OpenProject,
@@ -115,6 +118,7 @@ enum StepKind {
     Hole,
     Shell,
     Revolve,
+    Sweep,
 }
 
 impl App {
@@ -267,6 +271,9 @@ impl App {
             | Message::UseSelectedFaces
             | Message::SetRevolveSketch(_)
             | Message::SetRevolveAxis(_)
+            | Message::SetSweepProfileSketch(_)
+            | Message::SetSweepPathSketch(_)
+            | Message::SetSweepPathEntity(_)
             | Message::SetSketchPlane(_) => self.update_params(&message),
             Message::SaveProject => self.save_project(),
             Message::OpenProject => self.open_project(),
@@ -436,6 +443,12 @@ impl App {
                         ),
                         "Revolve",
                     ),
+                    StepKind::Sweep => (
+                        ModelingOperation::Sweep(
+                            modeling_module::operation::sweep::Sweep::default(),
+                        ),
+                        "Sweep",
+                    ),
                 };
                 let count = steps
                     .iter()
@@ -548,7 +561,7 @@ impl App {
                             ),
                         });
                     }
-                    ModelingOperation::Sketch(_) => {}
+                    ModelingOperation::Sweep(_) | ModelingOperation::Sketch(_) => {}
                 }
             }
             Message::SetExtrudeSketch(sketch_id) => {
@@ -592,6 +605,11 @@ impl App {
                     self.commit_tx(ModelingTransaction::EditRevolve {
                         step_id,
                         change: modeling_module::operation::revolve::RevolveChange::SetMode(*mode),
+                    });
+                } else if matches!(kind, Some(ModelingOperation::Sweep(_))) {
+                    self.commit_tx(ModelingTransaction::EditSweep {
+                        step_id,
+                        change: modeling_module::operation::sweep::SweepChange::SetMode(*mode),
                     });
                 } else {
                     self.commit_tx(ModelingTransaction::EditExtrude {
@@ -659,6 +677,36 @@ impl App {
                     self.commit_tx(ModelingTransaction::EditRevolve {
                         step_id,
                         change: modeling_module::operation::revolve::RevolveChange::SetAxisEntity(
+                            *entity,
+                        ),
+                    });
+                }
+            }
+            Message::SetSweepProfileSketch(sketch_id) => {
+                if let Some(step_id) = self.selected_step {
+                    self.commit_tx(ModelingTransaction::EditSweep {
+                        step_id,
+                        change: modeling_module::operation::sweep::SweepChange::SetProfileSketch(
+                            *sketch_id,
+                        ),
+                    });
+                }
+            }
+            Message::SetSweepPathSketch(sketch_id) => {
+                if let Some(step_id) = self.selected_step {
+                    self.commit_tx(ModelingTransaction::EditSweep {
+                        step_id,
+                        change: modeling_module::operation::sweep::SweepChange::SetPathSketch(
+                            *sketch_id,
+                        ),
+                    });
+                }
+            }
+            Message::SetSweepPathEntity(entity) => {
+                if let Some(step_id) = self.selected_step {
+                    self.commit_tx(ModelingTransaction::EditSweep {
+                        step_id,
+                        change: modeling_module::operation::sweep::SweepChange::SetPathEntity(
                             *entity,
                         ),
                     });
@@ -979,6 +1027,7 @@ impl App {
                 modeling_module::operation::ModelingOperation::Datum(_) => "Datum",
                 modeling_module::operation::ModelingOperation::Shell(_) => "Shell",
                 modeling_module::operation::ModelingOperation::Revolve(_) => "Revolve",
+                modeling_module::operation::ModelingOperation::Sweep(_) => "Sweep",
             };
             let selected = Some(step.id) == self.selected_step;
             let marker = if selected { "> " } else { "" };
@@ -1026,6 +1075,7 @@ impl App {
             button(text("+ Datum").size(12)).on_press(Message::AddStep(StepKind::Datum)),
             button(text("+ Shell").size(12)).on_press(Message::AddStep(StepKind::Shell)),
             button(text("+ Revolve").size(12)).on_press(Message::AddStep(StepKind::Revolve)),
+            button(text("+ Sweep").size(12)).on_press(Message::AddStep(StepKind::Sweep)),
         ]
         .spacing(2);
 
@@ -1220,6 +1270,66 @@ impl App {
                         );
                     }
                     panel = panel.push(axis_row);
+                }
+                panel = panel.push(
+                    row![
+                        button(text("Add").size(11))
+                            .on_press(Message::SetExtrudeMode(ExtrudeMode::Add)),
+                        button(text("Subtract").size(11))
+                            .on_press(Message::SetExtrudeMode(ExtrudeMode::Subtract)),
+                    ]
+                    .spacing(2),
+                );
+            }
+            ModelingOperation::Sweep(sweep) => {
+                let name_of = |id: Uuid| {
+                    self.steps()
+                        .iter()
+                        .find(|s| s.id == id)
+                        .map_or_else(|| "none".into(), |s| s.name.clone())
+                };
+                panel = panel.push(
+                    text(format!(
+                        "Profile: {} | Path: {}",
+                        name_of(sweep.profile_sketch),
+                        name_of(sweep.path_sketch)
+                    ))
+                    .size(12),
+                );
+                let mut profile_row = row![text("Profile:").size(11)].spacing(2);
+                let mut path_row = row![text("Path:").size(11)].spacing(2);
+                for candidate in self
+                    .steps()
+                    .iter()
+                    .filter(|s| matches!(s.operation, ModelingOperation::Sketch(_)))
+                {
+                    profile_row = profile_row.push(
+                        button(text(candidate.name.clone()).size(11))
+                            .on_press(Message::SetSweepProfileSketch(candidate.id)),
+                    );
+                    path_row = path_row.push(
+                        button(text(candidate.name.clone()).size(11))
+                            .on_press(Message::SetSweepPathSketch(candidate.id)),
+                    );
+                }
+                panel = panel.push(profile_row);
+                panel = panel.push(path_row);
+                // Path entity candidates from the chosen path sketch.
+                if let Some(ModelingOperation::Sketch(sketch)) = self
+                    .steps()
+                    .into_iter()
+                    .find(|s| s.id == sweep.path_sketch)
+                    .map(|s| s.operation)
+                {
+                    let mut entity_row = row![].spacing(2);
+                    for (i, (id, _)) in sketch.entities.iter().enumerate() {
+                        let marker = if *id == sweep.path_entity { "*" } else { "" };
+                        entity_row = entity_row.push(
+                            button(text(format!("Path E{}{marker}", i + 1)).size(11))
+                                .on_press(Message::SetSweepPathEntity(*id)),
+                        );
+                    }
+                    panel = panel.push(entity_row);
                 }
                 panel = panel.push(
                     row![

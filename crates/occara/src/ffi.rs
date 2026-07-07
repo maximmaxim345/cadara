@@ -311,6 +311,14 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Face_revolve_op(face: &Face, axis: &Axis, angle: f64) -> UniquePtr<ShapeOperation>;
         #[namespace = "occara::shape"]
+        fn Face_pipe_op(face: &Face, spine: &Wire) -> Result<UniquePtr<ShapeOperation>>;
+        #[namespace = "occara::shape"]
+        fn ShapeOperation_generated_pipe(
+            operation: &ShapeOperation,
+            spine_sub: &Shape,
+            profile_sub: &Shape,
+        ) -> UniquePtr<ShapeList>;
+        #[namespace = "occara::shape"]
         fn ShapeOperation_shape(operation: &ShapeOperation) -> UniquePtr<Shape>;
         #[namespace = "occara::shape"]
         fn ShapeOperation_is_done(operation: &ShapeOperation) -> bool;

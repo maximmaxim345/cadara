@@ -11,6 +11,7 @@
 #include "BRepOffsetAPI_MakeThickSolid.hxx"
 #include "BRepOffsetAPI_ThruSections.hxx"
 #include "BRepPrimAPI_MakePrism.hxx"
+#include "BRepOffsetAPI_MakePipe.hxx"
 #include "BRepPrimAPI_MakeRevol.hxx"
 #include "BRep_Tool.hxx"
 #include "IMeshData_Status.hxx"
@@ -278,6 +279,11 @@ struct ShapeOperation {
                                 const occara::geom::Vector &vector);
   static ShapeOperation revolve(const Face &face, const occara::geom::Axis &axis,
                                 Standard_Real angle);
+  static ShapeOperation pipe(const Face &profile, const Wire &spine);
+  // Pipe-only two-argument history: faces swept from a profile subshape
+  // along a spine subshape. Empty for other makers.
+  ShapeList generated_pipe(const Shape &spine_sub,
+                           const Shape &profile_sub) const;
 
   Shape shape() const;
   bool is_done() const;

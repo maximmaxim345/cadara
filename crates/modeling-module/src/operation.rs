@@ -10,6 +10,7 @@ pub mod revolve;
 pub mod shell;
 pub mod sketch;
 pub mod sketch_solve;
+pub mod sweep;
 
 pub trait Operation:
     Clone + Debug + Eq + Hash + Serialize + for<'de> Deserialize<'de> + Send + Sync
@@ -28,4 +29,5 @@ pub enum ModelingOperation {
     Hole(hole::Hole),
     Shell(shell::Shell),
     Revolve(revolve::Revolve),
+    Sweep(sweep::Sweep),
 }

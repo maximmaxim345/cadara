@@ -11,6 +11,7 @@ use crate::operation::sketch::{
     compute_regions, PlaneFrame, Point2D, ResolvedFrame, Sketch, SketchChange, SketchEntity,
     SketchPlane, SketchRegion,
 };
+use crate::operation::sweep::{Sweep, SweepChange};
 use crate::operation::{ModelingOperation, Operation};
 use crate::profile::{best_boundary_overlap, RegionRef};
 use crate::topo::name::{CapSide, CurveFragmentKey, NameTag, SubshapeKind, TopoName};
@@ -78,6 +79,10 @@ pub enum ModelingTransaction {
     EditRevolve {
         step_id: Uuid,
         change: RevolveChange,
+    },
+    EditSweep {
+        step_id: Uuid,
+        change: SweepChange,
     },
 }
 
@@ -202,6 +207,13 @@ impl DataSection for PersistentData {
                     }
                 }
             }
+            ModelingTransaction::EditSweep { step_id, change } => {
+                if let Some(s) = self.steps.iter_mut().find(|s| s.id == step_id) {
+                    if let ModelingOperation::Sweep(ref mut op) = s.operation {
+                        op.apply_change(change);
+                    }
+                }
+            }
         }
     }
 
@@ -238,6 +250,13 @@ impl DataSection for PersistentData {
                 RevolveChange::SetAngle(_) => "Set angle".into(),
                 RevolveChange::SetMode(_) => "Set mode".into(),
                 RevolveChange::SetRegions(_) => "Set regions".into(),
+            },
+            ModelingTransaction::EditSweep { change, .. } => match change {
+                SweepChange::SetProfileSketch(_) => "Set profile sketch".into(),
+                SweepChange::SetRegions(_) => "Set regions".into(),
+                SweepChange::SetPathSketch(_) => "Set path sketch".into(),
+                SweepChange::SetPathEntity(_) => "Set path".into(),
+                SweepChange::SetMode(_) => "Set mode".into(),
             },
         }
     }
@@ -335,6 +354,8 @@ struct SketchOutput {
     regions: Vec<SketchRegion>,
     /// Endpoint positions of line entities, for revolve axes.
     lines: HashMap<Uuid, (Point2D, Point2D)>,
+    /// World-space edge of each entity, for sweep paths.
+    entity_edges: HashMap<Uuid, Edge>,
 }
 
 struct WalkState {
@@ -374,6 +395,7 @@ impl WalkState {
             ModelingOperation::Hole(h) => self.apply_hole(step.id, h),
             ModelingOperation::Shell(s) => self.apply_shell(step.id, s),
             ModelingOperation::Revolve(r) => self.apply_revolve(step.id, r),
+            ModelingOperation::Sweep(s) => self.apply_sweep(step.id, s),
         }
     }
 
@@ -452,6 +474,13 @@ impl WalkState {
                         Some((*id, (a, b)))
                     })
                     .collect();
+                let entity_edges = sketch
+                    .entities
+                    .iter()
+                    .filter_map(|(id, entity)| {
+                        Some((*id, entity_edge(entity, &sketch.points, &frame)?))
+                    })
+                    .collect();
                 // A sketch without enclosed areas (open curves) is normal.
                 self.sketch_outputs.insert(
                     step_id,
@@ -459,6 +488,7 @@ impl WalkState {
                         frame,
                         regions,
                         lines,
+                        entity_edges,
                     },
                 );
             }
@@ -493,7 +523,7 @@ impl WalkState {
         };
         let normal = frame.normal_dir();
         // Build and name each region's prism, fusing in deterministic order.
-        let mut combined: Option<(Shape, NameRegistry)> = None;
+        let mut parts: Vec<(Shape, NameRegistry)> = Vec::new();
         for region in &selected {
             let built = match span {
                 ExtentSpan::OneSided(depth) => {
@@ -503,16 +533,33 @@ impl WalkState {
                     extrude_region_two_sided(region, step, &normal, start, end)
                 }
             };
-            let Ok((solid, names)) = built else {
+            let Ok(part) = built else {
                 self.fail(step, "The extrude failed in the kernel.");
                 return;
             };
+            parts.push(part);
+        }
+        self.merge_feature_tool(step, parts, e.mode, "extrude");
+    }
+
+    /// Fuses per-region solids and applies the add/subtract mode to the
+    /// body, remapping names through every boolean.
+    fn merge_feature_tool(
+        &mut self,
+        step: Uuid,
+        parts: Vec<(Shape, NameRegistry)>,
+        mode: ExtrudeMode,
+        feature: &str,
+    ) {
+        let boolean_error = format!("The {feature} boolean failed in the kernel.");
+        let mut combined: Option<(Shape, NameRegistry)> = None;
+        for (solid, names) in parts {
             combined = Some(match combined {
                 None => (solid, names),
                 Some((acc, mut acc_names)) => {
                     let op = acc.fuse_op(&solid);
                     let Ok(result) = op.shape() else {
-                        self.fail(step, "The extrude boolean failed in the kernel.");
+                        self.fail(step, &boolean_error);
                         return;
                     };
                     acc_names.merge(names);
@@ -521,19 +568,19 @@ impl WalkState {
                 }
             });
         }
-        let Some((extrusion, new_names)) = combined else {
+        let Some((tool, new_names)) = combined else {
             return;
         };
-        self.body = match e.mode {
+        self.body = match mode {
             ExtrudeMode::Add => {
                 if body_is_empty(&self.body) {
                     self.names.merge(new_names);
-                    self.names.name_unclaimed_diagnostics(step, &extrusion);
-                    extrusion
+                    self.names.name_unclaimed_diagnostics(step, &tool);
+                    tool
                 } else {
-                    let op = self.body.fuse_op(&extrusion);
+                    let op = self.body.fuse_op(&tool);
                     let Ok(result) = op.shape() else {
-                        self.fail(step, "The extrude boolean failed in the kernel.");
+                        self.fail(step, &boolean_error);
                         return;
                     };
                     self.names.merge(new_names);
@@ -543,12 +590,15 @@ impl WalkState {
             }
             ExtrudeMode::Subtract => {
                 if body_is_empty(&self.body) {
-                    self.fail(step, "Subtract extrude has no body to cut from.");
+                    self.fail(
+                        step,
+                        &format!("Subtract {feature} has no body to cut from."),
+                    );
                     return;
                 }
-                let op = self.body.subtract_op(&extrusion);
+                let op = self.body.subtract_op(&tool);
                 let Ok(result) = op.shape() else {
-                    self.fail(step, "The extrude boolean failed in the kernel.");
+                    self.fail(step, &boolean_error);
                     return;
                 };
                 self.names.merge(new_names);
@@ -780,61 +830,58 @@ impl WalkState {
             }
             return;
         }
-        let mut combined: Option<(Shape, NameRegistry)> = None;
+        let mut parts: Vec<(Shape, NameRegistry)> = Vec::new();
         for region in &selected {
-            let Ok((solid, names)) = revolve_region(region, step, &axis, r.angle) else {
+            let Ok(part) = revolve_region(region, step, &axis, r.angle) else {
                 self.fail(step, "The revolve failed in the kernel.");
                 return;
             };
-            combined = Some(match combined {
-                None => (solid, names),
-                Some((acc, mut acc_names)) => {
-                    let op = acc.fuse_op(&solid);
-                    let Ok(result) = op.shape() else {
-                        self.fail(step, "The revolve boolean failed in the kernel.");
-                        return;
-                    };
-                    acc_names.merge(names);
-                    acc_names.apply_history(&op, &result);
-                    (result, acc_names)
-                }
-            });
+            parts.push(part);
         }
-        let Some((revolution, new_names)) = combined else {
+        self.merge_feature_tool(step, parts, r.mode, "revolve");
+    }
+
+    fn apply_sweep(&mut self, step: Uuid, s: &Sweep) {
+        let Some(profile) = self.sketch_outputs.get(&s.profile_sketch) else {
+            self.fail(
+                step,
+                "Sweep references a profile sketch that does not exist.",
+            );
             return;
         };
-        self.body = match r.mode {
-            ExtrudeMode::Add => {
-                if body_is_empty(&self.body) {
-                    self.names.merge(new_names);
-                    self.names.name_unclaimed_diagnostics(step, &revolution);
-                    revolution
-                } else {
-                    let op = self.body.fuse_op(&revolution);
-                    let Ok(result) = op.shape() else {
-                        self.fail(step, "The revolve boolean failed in the kernel.");
-                        return;
-                    };
-                    self.names.merge(new_names);
-                    self.names.apply_operation(&op, step, &result);
-                    result
-                }
-            }
-            ExtrudeMode::Subtract => {
-                if body_is_empty(&self.body) {
-                    self.fail(step, "Subtract revolve has no body to cut from.");
-                    return;
-                }
-                let op = self.body.subtract_op(&revolution);
-                let Ok(result) = op.shape() else {
-                    self.fail(step, "The revolve boolean failed in the kernel.");
-                    return;
-                };
-                self.names.merge(new_names);
-                self.names.apply_operation(&op, step, &result);
-                result
-            }
+        let (frame, all_regions) = (profile.frame.clone(), profile.regions.clone());
+        let Some(path) = self.sketch_outputs.get(&s.path_sketch) else {
+            self.fail(step, "Sweep references a path sketch that does not exist.");
+            return;
         };
+        let Some(path_edge) = path.entity_edges.get(&s.path_entity).cloned() else {
+            self.fail(step, "The sweep path entity is not in the path sketch.");
+            return;
+        };
+        let Ok(spine) = occara::shape::Wire::new(&[&path_edge]) else {
+            self.fail(step, "The sweep path could not form a spine wire.");
+            return;
+        };
+        let selected = self.select_regions(step, &s.regions, &frame, all_regions);
+        if selected.is_empty() {
+            if matches!(s.regions, RegionSelection::All) {
+                self.fail(step, "Sweep has no sketch regions to sweep.");
+            }
+            return;
+        }
+        let path_key = CurveFragmentKey {
+            entity: s.path_entity,
+            fragment: 0,
+        };
+        let mut parts: Vec<(Shape, NameRegistry)> = Vec::new();
+        for region in &selected {
+            let Ok(part) = sweep_region(region, step, &spine, &path_edge, path_key) else {
+                self.fail(step, "The sweep failed in the kernel.");
+                return;
+            };
+            parts.push(part);
+        }
+        self.merge_feature_tool(step, parts, s.mode, "sweep");
     }
 
     fn apply_fillet(&mut self, step: Uuid, f: &Fillet) {
@@ -1345,6 +1392,91 @@ fn revolve_region(
     }
     name_prism_sides_and_spines(&mut names, &op, step, region);
     Ok((solid, names))
+}
+
+/// Sweeps one region along the spine, naming caps like extrudes and side
+/// faces from (profile fragment, path fragment) pairs.
+fn sweep_region(
+    region: &SketchRegion,
+    step: Uuid,
+    spine: &occara::shape::Wire,
+    path_edge: &Edge,
+    path_key: CurveFragmentKey,
+) -> Result<(Shape, NameRegistry), ()> {
+    let op = region.face.pipe_op(spine).map_err(|_| ())?;
+    let solid = op.shape().map_err(|_| ())?;
+    let mut names = NameRegistry::default();
+    if let Some(cap) = op.first_shape() {
+        names.insert(cap_name(step, region, CapSide::Start), cap);
+    }
+    if let Some(cap) = op.last_shape() {
+        names.insert(cap_name(step, region, CapSide::End), cap);
+    }
+    let spine_sub = Shape::from_edge(path_edge);
+    for (boundary, edge) in &region.boundary_edges {
+        for face in op.generated_pipe(&spine_sub, &Shape::from_edge(edge)) {
+            if face.as_face().is_none() {
+                continue;
+            }
+            names.insert(
+                TopoName {
+                    step,
+                    kind: SubshapeKind::Face,
+                    tag: NameTag::SweepSide {
+                        profile: *boundary,
+                        path: path_key,
+                    },
+                    parents: vec![],
+                },
+                face,
+            );
+        }
+    }
+    Ok((solid, names))
+}
+
+/// World-space B-Rep edge of one raw sketch entity, `None` when degenerate.
+fn entity_edge(
+    entity: &SketchEntity,
+    points: &[(Uuid, crate::operation::sketch::SketchPoint)],
+    frame: &ResolvedFrame,
+) -> Option<Edge> {
+    use std::f64::consts::TAU;
+    let pos = |id: &Uuid| points.iter().find(|(pid, _)| pid == id).map(|(_, p)| p.pos);
+    match entity {
+        SketchEntity::Line { start, end } => {
+            let (a, b) = (pos(start)?, pos(end)?);
+            ((a.x - b.x).hypot(a.y - b.y) > 1e-12)
+                .then(|| Edge::line(&frame.lift(a), &frame.lift(b)))
+        }
+        SketchEntity::Circle { center, radius } => {
+            let c = pos(center)?;
+            (*radius > 1e-12).then(|| Edge::circle(&frame.lift(c), &frame.normal_dir(), *radius))
+        }
+        SketchEntity::Arc { center, start, end } => {
+            let (c, s, e) = (pos(center)?, pos(start)?, pos(end)?);
+            let radius = (s.x - c.x).hypot(s.y - c.y);
+            if radius <= 1e-12 {
+                return None;
+            }
+            let a0 = (s.y - c.y).atan2(s.x - c.x);
+            let a1 = (e.y - c.y).atan2(e.x - c.x);
+            let sweep = (a1 - a0).rem_euclid(TAU);
+            if sweep <= 1e-9 || sweep >= TAU - 1e-9 {
+                return None;
+            }
+            let mid_angle = sweep.mul_add(0.5, a0);
+            let m = Point2D::new(
+                radius.mul_add(mid_angle.cos(), c.x),
+                radius.mul_add(mid_angle.sin(), c.y),
+            );
+            Some(Edge::arc_of_circle(
+                &frame.lift(s),
+                &frame.lift(m),
+                &frame.lift(e),
+            ))
+        }
+    }
 }
 
 fn cap_name(step: Uuid, region: &SketchRegion, side: CapSide) -> TopoName {

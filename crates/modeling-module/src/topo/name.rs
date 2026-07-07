@@ -80,6 +80,11 @@ pub enum NameTag {
     HoleRim { center: u32, side: u8 },
     /// Inner face of a shell, offset from the first parent face.
     ShellInnerFace,
+    /// Side face of a sweep: one profile fragment swept along one path fragment.
+    SweepSide {
+        profile: CurveFragmentKey,
+        path: CurveFragmentKey,
+    },
     /// Internal diagnostic only. UI-persisted picks must never use this.
     UnnamedDiagnostic { index: u32 },
 }

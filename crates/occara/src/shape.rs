@@ -640,6 +640,18 @@ impl ShapeOperation {
         ffi::ShapeOperation_is_deleted(&self.0, &sub.0)
     }
 
+    /// Faces swept from `profile_sub` along `spine_sub`. Empty for
+    /// non-pipe operations.
+    #[must_use]
+    pub fn generated_pipe(&self, spine_sub: &Shape, profile_sub: &Shape) -> Vec<Shape> {
+        ShapeList(ffi::ShapeOperation_generated_pipe(
+            &self.0,
+            &spine_sub.0,
+            &profile_sub.0,
+        ))
+        .to_vec()
+    }
+
     /// Bottom cap of an extrusion. `None` when the operation is not a prism.
     #[must_use]
     pub fn first_shape(&self) -> Option<Shape> {
@@ -903,6 +915,11 @@ impl ShellBuilder {
 #[error("Failed to shell the solid: {0}")]
 pub struct ShellError(String);
 
+/// Error returned when OCCT cannot sweep a profile along a spine.
+#[derive(Debug, thiserror::Error)]
+#[error("Failed to sweep the profile: {0}")]
+pub struct PipeError(String);
+
 impl ShapeHistory for ShellBuilder {
     fn modified(&self, sub: &Shape) -> Vec<Shape> {
         Self::modified(self, sub)
@@ -1044,6 +1061,16 @@ impl Face {
     #[must_use]
     pub fn revolve_op(&self, axis: &geom::Axis, angle: f64) -> ShapeOperation {
         ShapeOperation(ffi::Face_revolve_op(&self.0, &axis.0, angle))
+    }
+
+    /// Sweep of this face along `spine`, with history.
+    ///
+    /// # Errors
+    /// Returns [`PipeError`] when OCCT cannot sweep the profile.
+    pub fn pipe_op(&self, spine: &Wire) -> Result<ShapeOperation, PipeError> {
+        ffi::Face_pipe_op(&self.0, &spine.0)
+            .map(ShapeOperation)
+            .map_err(|e| PipeError(e.what().to_string()))
     }
 
     /// Planar face from one outer loop wire and its hole wires.

@@ -427,6 +427,21 @@ ShapeOperation ShapeOperation::revolve(const Face &face,
   return op;
 }
 
+ShapeOperation ShapeOperation::pipe(const Face &profile, const Wire &spine) {
+  ShapeOperation op;
+  op.maker = std::make_unique<BRepOffsetAPI_MakePipe>(spine.wire, profile.face);
+  return op;
+}
+
+ShapeList ShapeOperation::generated_pipe(const Shape &spine_sub,
+                                         const Shape &profile_sub) const {
+  ShapeList list;
+  if (auto *pipe = dynamic_cast<BRepOffsetAPI_MakePipe *>(maker.get())) {
+    list.shapes.Append(pipe->Generated(spine_sub.shape, profile_sub.shape));
+  }
+  return list;
+}
+
 Shape ShapeOperation::shape() const {
   if (!is_done()) {
     return Shape{TopoDS_Shape()};
@@ -463,6 +478,9 @@ Shape ShapeOperation::first_shape() const {
   if (auto *revol = dynamic_cast<BRepPrimAPI_MakeRevol *>(maker.get())) {
     return Shape{revol->FirstShape()};
   }
+  if (auto *pipe = dynamic_cast<BRepOffsetAPI_MakePipe *>(maker.get())) {
+    return Shape{pipe->FirstShape()};
+  }
   return Shape{TopoDS_Shape()};
 }
 
@@ -472,6 +490,9 @@ Shape ShapeOperation::last_shape() const {
   }
   if (auto *revol = dynamic_cast<BRepPrimAPI_MakeRevol *>(maker.get())) {
     return Shape{revol->LastShape()};
+  }
+  if (auto *pipe = dynamic_cast<BRepOffsetAPI_MakePipe *>(maker.get())) {
+    return Shape{pipe->LastShape()};
   }
   return Shape{TopoDS_Shape()};
 }
