@@ -272,7 +272,7 @@ All manual walkthroughs reported working:
 - [ ] Edit the first sketch afterwards; the fillet and the subtracted region survive
       (topological naming + region references, the point of this whole plan).
 - [ ] Save, reopen, continue editing. Undo/redo work.
-- [ ] `cargo make verify-all` green (includes the slow occara comparison tests).
+- [x] `cargo make verify-all` green (includes the slow occara comparison tests).
 
 ## After the MVP
 
