@@ -682,6 +682,8 @@ pub fn lift(plane: Plane, p: Point2D) -> Point {
 pub struct SketchRegion {
     pub key: RegionKey,
     pub face: Face,
+    /// Outer loop wire of `face`, the loft section boundary.
+    pub outer: Wire,
     /// Curve fragments bounding this region (sorted, deduped).
     pub boundary: Vec<CurveFragmentKey>,
     /// Boundary edges of `face` attributed to their profile fragments, the
@@ -832,6 +834,7 @@ pub fn compute_regions(
         out.push(SketchRegion {
             key: region.key.clone(),
             face,
+            outer,
             boundary: region.key.boundary.clone(),
             boundary_edges,
         });

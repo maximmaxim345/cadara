@@ -127,6 +127,7 @@ pub fn make_bottle_rust(width: f64, height: f64, thickness: f64) -> Shape {
             .add_wires(&[&threading_wire1, &threading_wire2])
             .ensure_wire_compatibility(false)
             .build()
+            .expect("threading wires are loftable")
     };
 
     Compound::builder().add(&body).add(&threading).build()

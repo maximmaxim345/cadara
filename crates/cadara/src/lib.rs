@@ -90,6 +90,8 @@ enum Message {
     SetSweepProfileSketch(Uuid),
     SetSweepPathSketch(Uuid),
     SetSweepPathEntity(Uuid),
+    AddLoftSection(Uuid),
+    ClearLoftSections,
     SetSketchPlane(SketchPlane),
     SaveProject,
     OpenProject,
@@ -119,6 +121,7 @@ enum StepKind {
     Shell,
     Revolve,
     Sweep,
+    Loft,
 }
 
 impl App {
@@ -274,6 +277,8 @@ impl App {
             | Message::SetSweepProfileSketch(_)
             | Message::SetSweepPathSketch(_)
             | Message::SetSweepPathEntity(_)
+            | Message::AddLoftSection(_)
+            | Message::ClearLoftSections
             | Message::SetSketchPlane(_) => self.update_params(&message),
             Message::SaveProject => self.save_project(),
             Message::OpenProject => self.open_project(),
@@ -449,6 +454,10 @@ impl App {
                         ),
                         "Sweep",
                     ),
+                    StepKind::Loft => (
+                        ModelingOperation::Loft(modeling_module::operation::loft::Loft::default()),
+                        "Loft",
+                    ),
                 };
                 let count = steps
                     .iter()
@@ -561,7 +570,9 @@ impl App {
                             ),
                         });
                     }
-                    ModelingOperation::Sweep(_) | ModelingOperation::Sketch(_) => {}
+                    ModelingOperation::Sweep(_)
+                    | ModelingOperation::Loft(_)
+                    | ModelingOperation::Sketch(_) => {}
                 }
             }
             Message::SetExtrudeSketch(sketch_id) => {
@@ -610,6 +621,11 @@ impl App {
                     self.commit_tx(ModelingTransaction::EditSweep {
                         step_id,
                         change: modeling_module::operation::sweep::SweepChange::SetMode(*mode),
+                    });
+                } else if matches!(kind, Some(ModelingOperation::Loft(_))) {
+                    self.commit_tx(ModelingTransaction::EditLoft {
+                        step_id,
+                        change: modeling_module::operation::loft::LoftChange::SetMode(*mode),
                     });
                 } else {
                     self.commit_tx(ModelingTransaction::EditExtrude {
@@ -709,6 +725,33 @@ impl App {
                         change: modeling_module::operation::sweep::SweepChange::SetPathEntity(
                             *entity,
                         ),
+                    });
+                }
+            }
+            Message::AddLoftSection(sketch_id) => {
+                let Some(step_id) = self.selected_step else {
+                    return;
+                };
+                let Some(ModelingOperation::Loft(loft)) = self
+                    .steps()
+                    .into_iter()
+                    .find(|s| s.id == step_id)
+                    .map(|s| s.operation)
+                else {
+                    return;
+                };
+                let mut sections = loft.sections;
+                sections.push(*sketch_id);
+                self.commit_tx(ModelingTransaction::EditLoft {
+                    step_id,
+                    change: modeling_module::operation::loft::LoftChange::SetSections(sections),
+                });
+            }
+            Message::ClearLoftSections => {
+                if let Some(step_id) = self.selected_step {
+                    self.commit_tx(ModelingTransaction::EditLoft {
+                        step_id,
+                        change: modeling_module::operation::loft::LoftChange::SetSections(vec![]),
                     });
                 }
             }
@@ -1028,6 +1071,7 @@ impl App {
                 modeling_module::operation::ModelingOperation::Shell(_) => "Shell",
                 modeling_module::operation::ModelingOperation::Revolve(_) => "Revolve",
                 modeling_module::operation::ModelingOperation::Sweep(_) => "Sweep",
+                modeling_module::operation::ModelingOperation::Loft(_) => "Loft",
             };
             let selected = Some(step.id) == self.selected_step;
             let marker = if selected { "> " } else { "" };
@@ -1076,6 +1120,7 @@ impl App {
             button(text("+ Shell").size(12)).on_press(Message::AddStep(StepKind::Shell)),
             button(text("+ Revolve").size(12)).on_press(Message::AddStep(StepKind::Revolve)),
             button(text("+ Sweep").size(12)).on_press(Message::AddStep(StepKind::Sweep)),
+            button(text("+ Loft").size(12)).on_press(Message::AddStep(StepKind::Loft)),
         ]
         .spacing(2);
 
@@ -1333,6 +1378,42 @@ impl App {
                 }
                 panel = panel.push(
                     row![
+                        button(text("Add").size(11))
+                            .on_press(Message::SetExtrudeMode(ExtrudeMode::Add)),
+                        button(text("Subtract").size(11))
+                            .on_press(Message::SetExtrudeMode(ExtrudeMode::Subtract)),
+                    ]
+                    .spacing(2),
+                );
+            }
+            ModelingOperation::Loft(loft) => {
+                let section_names: Vec<String> = loft
+                    .sections
+                    .iter()
+                    .map(|id| {
+                        self.steps()
+                            .iter()
+                            .find(|s| s.id == *id)
+                            .map_or_else(|| "?".into(), |s| s.name.clone())
+                    })
+                    .collect();
+                panel =
+                    panel.push(text(format!("Sections: {}", section_names.join(" > "))).size(12));
+                let mut add_row = row![text("Add:").size(11)].spacing(2);
+                for candidate in self
+                    .steps()
+                    .iter()
+                    .filter(|s| matches!(s.operation, ModelingOperation::Sketch(_)))
+                {
+                    add_row = add_row.push(
+                        button(text(candidate.name.clone()).size(11))
+                            .on_press(Message::AddLoftSection(candidate.id)),
+                    );
+                }
+                panel = panel.push(add_row);
+                panel = panel.push(
+                    row![
+                        button(text("Clear").size(11)).on_press(Message::ClearLoftSections),
                         button(text("Add").size(11))
                             .on_press(Message::SetExtrudeMode(ExtrudeMode::Add)),
                         button(text("Subtract").size(11))

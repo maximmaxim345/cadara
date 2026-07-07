@@ -5,6 +5,7 @@ use crate::operation::extrude::{
 };
 use crate::operation::fillet::{Fillet, FilletChange, FilletTarget};
 use crate::operation::hole::{Hole, HoleChange, HoleKind};
+use crate::operation::loft::{Loft, LoftChange};
 use crate::operation::revolve::{Revolve, RevolveChange};
 use crate::operation::shell::{Shell, ShellChange};
 use crate::operation::sketch::{
@@ -39,6 +40,12 @@ impl PersistentData {
     #[must_use]
     pub fn steps(&self) -> &[Step] {
         &self.steps
+    }
+
+    fn edit_step(steps: &mut [Step], step_id: Uuid, edit: impl FnOnce(&mut ModelingOperation)) {
+        if let Some(s) = steps.iter_mut().find(|s| s.id == step_id) {
+            edit(&mut s.operation);
+        }
     }
 }
 
@@ -83,6 +90,10 @@ pub enum ModelingTransaction {
     EditSweep {
         step_id: Uuid,
         change: SweepChange,
+    },
+    EditLoft {
+        step_id: Uuid,
+        change: LoftChange,
     },
 }
 
@@ -151,114 +162,142 @@ impl DataSection for PersistentData {
                     .unwrap_or(self.steps.len());
                 self.steps.insert(to, item);
             }
-            ModelingTransaction::EditSketch { step_id, change } => {
-                if let Some(s) = self.steps.iter_mut().find(|s| s.id == step_id) {
-                    if let ModelingOperation::Sketch(ref mut op) = s.operation {
-                        op.apply_change(change);
-                    }
-                }
-            }
-            ModelingTransaction::EditExtrude { step_id, change } => {
-                if let Some(s) = self.steps.iter_mut().find(|s| s.id == step_id) {
-                    if let ModelingOperation::Extrude(ref mut op) = s.operation {
-                        op.apply_change(change);
-                    }
-                }
-            }
-            ModelingTransaction::EditFillet { step_id, change } => {
-                if let Some(s) = self.steps.iter_mut().find(|s| s.id == step_id) {
-                    if let ModelingOperation::Fillet(ref mut op) = s.operation {
-                        op.apply_change(change);
-                    }
-                }
-            }
-            ModelingTransaction::EditDatum { step_id, change } => {
-                if let Some(s) = self.steps.iter_mut().find(|s| s.id == step_id) {
-                    if let ModelingOperation::Datum(ref mut op) = s.operation {
-                        op.apply_change(change);
-                    }
-                }
-            }
-            ModelingTransaction::EditChamfer { step_id, change } => {
-                if let Some(s) = self.steps.iter_mut().find(|s| s.id == step_id) {
-                    if let ModelingOperation::Chamfer(ref mut op) = s.operation {
-                        op.apply_change(change);
-                    }
-                }
-            }
-            ModelingTransaction::EditHole { step_id, change } => {
-                if let Some(s) = self.steps.iter_mut().find(|s| s.id == step_id) {
-                    if let ModelingOperation::Hole(ref mut op) = s.operation {
-                        op.apply_change(change);
-                    }
-                }
-            }
-            ModelingTransaction::EditShell { step_id, change } => {
-                if let Some(s) = self.steps.iter_mut().find(|s| s.id == step_id) {
-                    if let ModelingOperation::Shell(ref mut op) = s.operation {
-                        op.apply_change(change);
-                    }
-                }
-            }
-            ModelingTransaction::EditRevolve { step_id, change } => {
-                if let Some(s) = self.steps.iter_mut().find(|s| s.id == step_id) {
-                    if let ModelingOperation::Revolve(ref mut op) = s.operation {
-                        op.apply_change(change);
-                    }
-                }
-            }
-            ModelingTransaction::EditSweep { step_id, change } => {
-                if let Some(s) = self.steps.iter_mut().find(|s| s.id == step_id) {
-                    if let ModelingOperation::Sweep(ref mut op) = s.operation {
-                        op.apply_change(change);
-                    }
-                }
-            }
+            other => Self::apply_edit(&mut self.steps, other),
         }
     }
 
     fn undo_history_name(args: &Self::Args) -> String {
+        undo_name(args)
+    }
+}
+
+impl PersistentData {
+    /// Applies one of the per-step edit transactions.
+    fn apply_edit(steps: &mut [Step], args: ModelingTransaction) {
         match args {
-            ModelingTransaction::Create(_) => "Create".into(),
-            ModelingTransaction::Delete(_) => "Delete".into(),
-            ModelingTransaction::Rename(_) => "Rename".into(),
-            ModelingTransaction::Reorder(_) => "Reorder".into(),
-            ModelingTransaction::EditSketch { change, .. } => sketch_undo_name(change),
-            ModelingTransaction::EditExtrude { change, .. } => extrude_undo_name(change),
-            ModelingTransaction::EditFillet { change, .. } => fillet_undo_name(change),
-            ModelingTransaction::EditDatum { change, .. } => match change {
-                DatumChange::SetBase(_) => "Set base".into(),
-                DatumChange::SetOffset(_) => "Set offset".into(),
-            },
-            ModelingTransaction::EditChamfer { change, .. } => match change {
-                ChamferChange::SetDistance(_) => "Set distance".into(),
-                ChamferChange::SetTarget(_) => "Set target".into(),
-            },
-            ModelingTransaction::EditHole { change, .. } => match change {
-                HoleChange::SetPlane(_) => "Set plane".into(),
-                HoleChange::SetCenters(_) => "Set centers".into(),
-                HoleChange::SetKind(_) => "Set hole kind".into(),
-                HoleChange::SetExtent(_) => "Set extent".into(),
-            },
-            ModelingTransaction::EditShell { change, .. } => match change {
-                ShellChange::SetThickness(_) => "Set thickness".into(),
-                ShellChange::SetFaces(_) => "Set faces".into(),
-            },
-            ModelingTransaction::EditRevolve { change, .. } => match change {
-                RevolveChange::SetSketchId(_) => "Set sketch".into(),
-                RevolveChange::SetAxisEntity(_) => "Set axis".into(),
-                RevolveChange::SetAngle(_) => "Set angle".into(),
-                RevolveChange::SetMode(_) => "Set mode".into(),
-                RevolveChange::SetRegions(_) => "Set regions".into(),
-            },
-            ModelingTransaction::EditSweep { change, .. } => match change {
-                SweepChange::SetProfileSketch(_) => "Set profile sketch".into(),
-                SweepChange::SetRegions(_) => "Set regions".into(),
-                SweepChange::SetPathSketch(_) => "Set path sketch".into(),
-                SweepChange::SetPathEntity(_) => "Set path".into(),
-                SweepChange::SetMode(_) => "Set mode".into(),
-            },
+            ModelingTransaction::Create(_)
+            | ModelingTransaction::Delete(_)
+            | ModelingTransaction::Rename(_)
+            | ModelingTransaction::Reorder(_) => {}
+            ModelingTransaction::EditSketch { step_id, change } => {
+                Self::edit_step(steps, step_id, |op| {
+                    if let ModelingOperation::Sketch(op) = op {
+                        op.apply_change(change);
+                    }
+                });
+            }
+            ModelingTransaction::EditExtrude { step_id, change } => {
+                Self::edit_step(steps, step_id, |op| {
+                    if let ModelingOperation::Extrude(op) = op {
+                        op.apply_change(change);
+                    }
+                });
+            }
+            ModelingTransaction::EditFillet { step_id, change } => {
+                Self::edit_step(steps, step_id, |op| {
+                    if let ModelingOperation::Fillet(op) = op {
+                        op.apply_change(change);
+                    }
+                });
+            }
+            ModelingTransaction::EditDatum { step_id, change } => {
+                Self::edit_step(steps, step_id, |op| {
+                    if let ModelingOperation::Datum(op) = op {
+                        op.apply_change(change);
+                    }
+                });
+            }
+            ModelingTransaction::EditChamfer { step_id, change } => {
+                Self::edit_step(steps, step_id, |op| {
+                    if let ModelingOperation::Chamfer(op) = op {
+                        op.apply_change(change);
+                    }
+                });
+            }
+            ModelingTransaction::EditHole { step_id, change } => {
+                Self::edit_step(steps, step_id, |op| {
+                    if let ModelingOperation::Hole(op) = op {
+                        op.apply_change(change);
+                    }
+                });
+            }
+            ModelingTransaction::EditShell { step_id, change } => {
+                Self::edit_step(steps, step_id, |op| {
+                    if let ModelingOperation::Shell(op) = op {
+                        op.apply_change(change);
+                    }
+                });
+            }
+            ModelingTransaction::EditRevolve { step_id, change } => {
+                Self::edit_step(steps, step_id, |op| {
+                    if let ModelingOperation::Revolve(op) = op {
+                        op.apply_change(change);
+                    }
+                });
+            }
+            ModelingTransaction::EditSweep { step_id, change } => {
+                Self::edit_step(steps, step_id, |op| {
+                    if let ModelingOperation::Sweep(op) = op {
+                        op.apply_change(change);
+                    }
+                });
+            }
+            ModelingTransaction::EditLoft { step_id, change } => {
+                Self::edit_step(steps, step_id, |op| {
+                    if let ModelingOperation::Loft(op) = op {
+                        op.apply_change(change);
+                    }
+                });
+            }
         }
+    }
+}
+
+fn undo_name(args: &ModelingTransaction) -> String {
+    match args {
+        ModelingTransaction::Create(_) => "Create".into(),
+        ModelingTransaction::Delete(_) => "Delete".into(),
+        ModelingTransaction::Rename(_) => "Rename".into(),
+        ModelingTransaction::Reorder(_) => "Reorder".into(),
+        ModelingTransaction::EditSketch { change, .. } => sketch_undo_name(change),
+        ModelingTransaction::EditExtrude { change, .. } => extrude_undo_name(change),
+        ModelingTransaction::EditFillet { change, .. } => fillet_undo_name(change),
+        ModelingTransaction::EditDatum { change, .. } => match change {
+            DatumChange::SetBase(_) => "Set base".into(),
+            DatumChange::SetOffset(_) => "Set offset".into(),
+        },
+        ModelingTransaction::EditChamfer { change, .. } => match change {
+            ChamferChange::SetDistance(_) => "Set distance".into(),
+            ChamferChange::SetTarget(_) => "Set target".into(),
+        },
+        ModelingTransaction::EditHole { change, .. } => match change {
+            HoleChange::SetPlane(_) => "Set plane".into(),
+            HoleChange::SetCenters(_) => "Set centers".into(),
+            HoleChange::SetKind(_) => "Set hole kind".into(),
+            HoleChange::SetExtent(_) => "Set extent".into(),
+        },
+        ModelingTransaction::EditShell { change, .. } => match change {
+            ShellChange::SetThickness(_) => "Set thickness".into(),
+            ShellChange::SetFaces(_) => "Set faces".into(),
+        },
+        ModelingTransaction::EditRevolve { change, .. } => match change {
+            RevolveChange::SetSketchId(_) => "Set sketch".into(),
+            RevolveChange::SetAxisEntity(_) => "Set axis".into(),
+            RevolveChange::SetAngle(_) => "Set angle".into(),
+            RevolveChange::SetMode(_) => "Set mode".into(),
+            RevolveChange::SetRegions(_) => "Set regions".into(),
+        },
+        ModelingTransaction::EditSweep { change, .. } => match change {
+            SweepChange::SetProfileSketch(_) => "Set profile sketch".into(),
+            SweepChange::SetRegions(_) => "Set regions".into(),
+            SweepChange::SetPathSketch(_) => "Set path sketch".into(),
+            SweepChange::SetPathEntity(_) => "Set path".into(),
+            SweepChange::SetMode(_) => "Set mode".into(),
+        },
+        ModelingTransaction::EditLoft { change, .. } => match change {
+            LoftChange::SetSections(_) => "Set sections".into(),
+            LoftChange::SetMode(_) => "Set mode".into(),
+        },
     }
 }
 
@@ -396,6 +435,7 @@ impl WalkState {
             ModelingOperation::Shell(s) => self.apply_shell(step.id, s),
             ModelingOperation::Revolve(r) => self.apply_revolve(step.id, r),
             ModelingOperation::Sweep(s) => self.apply_sweep(step.id, s),
+            ModelingOperation::Loft(l) => self.apply_loft(step.id, l),
         }
     }
 
@@ -882,6 +922,79 @@ impl WalkState {
             parts.push(part);
         }
         self.merge_feature_tool(step, parts, s.mode, "sweep");
+    }
+
+    #[allow(clippy::cast_possible_truncation)]
+    fn apply_loft(&mut self, step: Uuid, l: &Loft) {
+        if l.sections.is_empty() {
+            return;
+        }
+        if l.sections.len() < 2 {
+            self.fail(step, "Loft needs at least two section sketches.");
+            return;
+        }
+        let mut sections: Vec<SketchRegion> = Vec::new();
+        for sketch_id in &l.sections {
+            let Some(output) = self.sketch_outputs.get(sketch_id) else {
+                self.fail(step, "Loft references a sketch step that does not exist.");
+                return;
+            };
+            let [region] = output.regions.as_slice() else {
+                self.fail(
+                    step,
+                    "Each loft section sketch must contain exactly one region.",
+                );
+                return;
+            };
+            sections.push(region.clone());
+        }
+        let mut loft = occara::shape::Loft::new_solid();
+        let wires: Vec<&occara::shape::Wire> = sections.iter().map(|r| &r.outer).collect();
+        loft.add_wires(&wires).ensure_wire_compatibility(true);
+        let Ok(solid) = loft.build() else {
+            self.fail(
+                step,
+                "The loft sections are incompatible or failed in the kernel.",
+            );
+            return;
+        };
+        let mut names = NameRegistry::default();
+        if let Some(cap) = loft.first_shape() {
+            names.insert(cap_name(step, &sections[0], CapSide::Start), cap);
+        }
+        if let Some(cap) = loft.last_shape() {
+            let last = sections.len() - 1;
+            names.insert(cap_name(step, &sections[last], CapSide::End), cap);
+        }
+        // The kernel remakes lateral edges, so lateral faces are attributed
+        // geometrically: a lateral face has corners at both endpoints of the
+        // section fragment it was skinned from.
+        for face in solid.faces() {
+            let sub = Shape::from_face(&face);
+            if names.name_of(&sub).is_some() {
+                continue;
+            }
+            'sections: for (ordinal, region) in sections.iter().enumerate() {
+                for (key, edge) in &region.boundary_edges {
+                    if face_touches_edge_endpoints(&sub, edge) {
+                        names.insert(
+                            TopoName {
+                                step,
+                                kind: SubshapeKind::Face,
+                                tag: NameTag::LoftSide {
+                                    section: ordinal as u32,
+                                    boundary: *key,
+                                },
+                                parents: vec![],
+                            },
+                            sub.clone(),
+                        );
+                        break 'sections;
+                    }
+                }
+            }
+        }
+        self.merge_feature_tool(step, vec![(solid, names)], l.mode, "loft");
     }
 
     fn apply_fillet(&mut self, step: Uuid, f: &Fillet) {
@@ -1605,6 +1718,19 @@ fn name_cap_edges(
             }
         }
     }
+}
+
+/// True when the face has corner vertices at both endpoints of the edge.
+fn face_touches_edge_endpoints(face: &Shape, edge: &Edge) -> bool {
+    let (a, b) = edge.endpoints();
+    let close = |target: &occara::shape::Vertex| {
+        let t = target.point();
+        face.vertices().any(|v| {
+            let p = v.point();
+            (p.x() - t.x()).hypot(p.y() - t.y()).hypot(p.z() - t.z()) < 1e-7
+        })
+    };
+    close(&a) && close(&b)
 }
 
 fn face_has_edge(face: &Face, edge: &Shape) -> bool {

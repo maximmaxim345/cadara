@@ -85,6 +85,12 @@ pub enum NameTag {
         profile: CurveFragmentKey,
         path: CurveFragmentKey,
     },
+    /// Lateral face of a loft, attributed to one fragment of the lower of
+    /// the two sections it spans.
+    LoftSide {
+        section: u32,
+        boundary: CurveFragmentKey,
+    },
     /// Internal diagnostic only. UI-persisted picks must never use this.
     UnnamedDiagnostic { index: u32 },
 }

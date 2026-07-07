@@ -145,6 +145,34 @@ fn shell_history_reports_offset_and_rim_faces() {
 }
 
 #[wasm_bindgen_test(unsupported = test)]
+fn loft_reports_caps_and_builds_fallibly() {
+    wasm_libc::init();
+    let bottom = square_face(0.0, 0.0, 0.0, 1.0);
+    let top = square_face(0.25, 0.25, 1.0, 0.5);
+    let wire_of = |face: &Face| {
+        let edges: Vec<Edge> = face.edges().collect();
+        let refs: Vec<&dyn occara::shape::AddableToWire> = edges
+            .iter()
+            .map(|e| e as &dyn occara::shape::AddableToWire)
+            .collect();
+        Wire::new(&refs).unwrap()
+    };
+    let bottom_wire = wire_of(&bottom);
+    let top_wire = wire_of(&top);
+    let mut loft = occara::shape::Loft::new_solid();
+    loft.add_wires(&[&bottom_wire, &top_wire])
+        .ensure_wire_compatibility(true);
+    let solid = loft.build().unwrap();
+    assert!(solid.mass() > 0.0);
+    let first = loft.first_shape().expect("closed loft has a start cap");
+    let last = loft.last_shape().expect("closed loft has an end cap");
+    assert_eq!(first.shape_type(), ShapeType::Face);
+    assert_eq!(last.shape_type(), ShapeType::Face);
+    assert!(first.as_face().unwrap().centroid().z().abs() < 1e-9);
+    assert!((last.as_face().unwrap().centroid().z() - 1.0).abs() < 1e-9);
+}
+
+#[wasm_bindgen_test(unsupported = test)]
 fn cut_reports_deleted_subshapes() {
     wasm_libc::init();
     let a = unit_box_at(0.0, 0.0, 0.0);

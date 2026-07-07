@@ -694,6 +694,32 @@ void Loft::ensure_wire_compatibility(Standard_Boolean check) {
 
 Shape Loft::build() { return Shape{loft.Shape()}; }
 
+ShapeList Loft::modified(const Shape &sub) const {
+  ShapeList list;
+  list.shapes =
+      const_cast<BRepOffsetAPI_ThruSections &>(loft).Modified(sub.shape);
+  return list;
+}
+
+ShapeList Loft::generated(const Shape &sub) const {
+  ShapeList list;
+  list.shapes =
+      const_cast<BRepOffsetAPI_ThruSections &>(loft).Generated(sub.shape);
+  return list;
+}
+
+bool Loft::is_deleted(const Shape &sub) const {
+  return const_cast<BRepOffsetAPI_ThruSections &>(loft).IsDeleted(sub.shape);
+}
+
+Shape Loft::first_shape() const {
+  return Shape{const_cast<BRepOffsetAPI_ThruSections &>(loft).FirstShape()};
+}
+
+Shape Loft::last_shape() const {
+  return Shape{const_cast<BRepOffsetAPI_ThruSections &>(loft).LastShape()};
+}
+
 // Compound
 
 // Since Compound is self-referential, we require a separate initialization

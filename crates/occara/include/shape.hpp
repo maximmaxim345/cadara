@@ -241,6 +241,12 @@ struct Loft {
   void add_wire(const Wire &wire);
   void ensure_wire_compatibility(Standard_Boolean check);
   Shape build();
+  // History accessors are only valid after build() succeeded.
+  ShapeList modified(const Shape &sub) const;
+  ShapeList generated(const Shape &sub) const;
+  bool is_deleted(const Shape &sub) const;
+  Shape first_shape() const;
+  Shape last_shape() const;
 };
 
 struct Compound {

@@ -799,7 +799,31 @@ inline void Loft_ensure_wire_compatibility(Loft& l, Standard_Boolean check) {
 }
 
 inline std::unique_ptr<Shape> Loft_build(Loft& l) {
-    return std::make_unique<Shape>(l.build());
+    try {
+        return std::make_unique<Shape>(l.build());
+    } catch (const Standard_Failure& e) {
+        throw std::runtime_error(e.GetMessageString());
+    }
+}
+
+inline std::unique_ptr<ShapeList> Loft_modified(const Loft& l, const Shape& sub) {
+    return std::make_unique<ShapeList>(l.modified(sub));
+}
+
+inline std::unique_ptr<ShapeList> Loft_generated(const Loft& l, const Shape& sub) {
+    return std::make_unique<ShapeList>(l.generated(sub));
+}
+
+inline bool Loft_is_deleted(const Loft& l, const Shape& sub) {
+    return l.is_deleted(sub);
+}
+
+inline std::unique_ptr<Shape> Loft_first_shape(const Loft& l) {
+    return std::make_unique<Shape>(l.first_shape());
+}
+
+inline std::unique_ptr<Shape> Loft_last_shape(const Loft& l) {
+    return std::make_unique<Shape>(l.last_shape());
 }
 
 // Compound wrappers
