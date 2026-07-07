@@ -3,7 +3,9 @@ use modeling_module::operation::extrude::{
     Extrude, ExtrudeDirection, ExtrudeMode, RegionSelection,
 };
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
-use modeling_module::operation::sketch::{Plane, Point2D, Sketch, SketchEntity, SketchPoint};
+use modeling_module::operation::sketch::{
+    Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
+};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{Create, ModelingTransaction};
 use modeling_module::ModelingModule;
@@ -12,7 +14,7 @@ use uuid::Uuid;
 fn square_sketch() -> Sketch {
     let corners = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];
     Sketch {
-        plane: Plane::XY,
+        plane: SketchPlane::World(Plane::XY),
         points: corners
             .iter()
             .enumerate()

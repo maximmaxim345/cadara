@@ -1,5 +1,5 @@
 use modeling_module::operation::sketch::{
-    Plane, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPoint,
+    Plane, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPlane, SketchPoint,
 };
 use modeling_module::operation::sketch_solve::solve_sketch;
 use modeling_module::operation::Operation;
@@ -77,7 +77,7 @@ fn constrained_square() -> Sketch {
         ),
     ];
     Sketch {
-        plane: Plane::XY,
+        plane: SketchPlane::World(Plane::XY),
         points,
         entities,
         constraints,

@@ -213,6 +213,10 @@ inline std::unique_ptr<Point> Plane_location(const Plane& p) {
     return std::make_unique<Point>(p.location());
 }
 
+inline std::unique_ptr<Direction> Plane_normal(const Plane& p) {
+    return std::make_unique<Direction>(p.normal());
+}
+
 // Surface wrappers
 inline std::unique_ptr<Surface> Surface_from_cylindrical_surface(const CylindricalSurface& surface) {
     return std::make_unique<Surface>(Surface::from_cylindrical_surface(surface));

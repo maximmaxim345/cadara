@@ -2,7 +2,9 @@ use modeling_module::operation::extrude::{
     Extrude, ExtrudeDirection, ExtrudeMode, RegionSelection,
 };
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
-use modeling_module::operation::sketch::{Plane, Point2D, Sketch, SketchEntity, SketchPoint};
+use modeling_module::operation::sketch::{
+    Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
+};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
 use modeling_module::topo::name::{
@@ -32,7 +34,7 @@ fn square_sketch(x0: f64, y0: f64, side: f64, point_base: u128, line_base: u128)
         (x0, y0 + side),
     ];
     Sketch {
-        plane: Plane::XY,
+        plane: SketchPlane::World(Plane::XY),
         points: corners
             .iter()
             .zip(&point_ids)
@@ -289,7 +291,7 @@ fn yz_sketch_extrudes_along_x() {
     let mut pd = PersistentData::default();
     let sketch_id = Uuid::new_v4();
     let mut s = square_sketch_xy();
-    s.plane = Plane::YZ;
+    s.plane = SketchPlane::World(Plane::YZ);
     add(&mut pd, sketch_id, ModelingOperation::Sketch(s));
     add(
         &mut pd,
@@ -359,7 +361,7 @@ fn disconnected_sketch_walks_without_aborting() {
         &mut pd,
         sketch_id,
         ModelingOperation::Sketch(Sketch {
-            plane: Plane::XY,
+            plane: SketchPlane::World(Plane::XY),
             points,
             entities,
             constraints: vec![],

@@ -16,7 +16,7 @@ use super::{
     },
     state::{ModelingViewportState, PickMode, SelectedPick},
 };
-use modeling_module::operation::sketch::{compute_regions, Plane, Sketch};
+use modeling_module::operation::sketch::{compute_regions, ResolvedFrame, Sketch};
 use modeling_module::session_data::SketchTool;
 use modeling_module::topo::name::CurveFragmentKey;
 use uuid::Uuid;
@@ -30,7 +30,8 @@ pub struct SketchDrawData {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ActiveSketchDraw {
     pub step_id: uuid::Uuid,
-    pub plane: Plane,
+    /// Resolved world frame the sketch lives on.
+    pub frame: ResolvedFrame,
     /// Cloned sketch data for render-time tessellation.
     pub sketch: Sketch,
     /// Shaded triangles per enclosed region.
@@ -50,7 +51,7 @@ pub struct SketchOverlayNode {
 }
 
 #[node(SketchOverlayNode)]
-fn run(&self, project: &ProjectState) -> SketchDrawData {
+fn run(&self, project: &ProjectState, mesh: &RichMesh) -> SketchDrawData {
     let data_view: TrackedDataView<modeling_module::ModelingModule> =
         project.open_data_by_id(self.data_uuid).unwrap();
     let Some(step_id) = data_view.session_data().active_sketch else {
@@ -63,8 +64,18 @@ fn run(&self, project: &ProjectState) -> SketchDrawData {
     let modeling_module::operation::ModelingOperation::Sketch(sketch) = &step.operation else {
         return SketchDrawData::default();
     };
+    // The walk resolved the sketch frame; a sketch it never reached (broken
+    // plane reference) shows no overlay geometry.
+    let Some(frame) = mesh
+        .sketch_frames
+        .iter()
+        .find(|(id, _)| *id == step_id)
+        .map(|(_, f)| f.clone())
+    else {
+        return SketchDrawData::default();
+    };
     // A broken sketch simply shades no regions while being edited.
-    let regions = compute_regions(step_id, sketch).unwrap_or_default();
+    let regions = compute_regions(step_id, sketch, &frame).unwrap_or_default();
     let region_meshes = regions
         .into_iter()
         .map(|region| {
@@ -84,7 +95,7 @@ fn run(&self, project: &ProjectState) -> SketchDrawData {
     SketchDrawData {
         sketch: Some(ActiveSketchDraw {
             step_id,
-            plane: sketch.plane,
+            frame,
             sketch: sketch.clone(),
             region_meshes,
         }),
@@ -103,6 +114,8 @@ pub struct RichMesh {
     pub unnamed: usize,
     /// Steps the walk skipped, surfaced to the feature tree.
     pub errors: Vec<StepError>,
+    /// Resolved world frame of every sketch step.
+    pub sketch_frames: Vec<(uuid::Uuid, ResolvedFrame)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -187,6 +200,7 @@ pub fn rich_mesh(built: &BuiltModel) -> RichMesh {
         edges,
         unnamed,
         errors: built.errors.clone(),
+        sketch_frames: built.sketch_frames.clone(),
     }
 }
 
@@ -251,13 +265,15 @@ pub fn run(
     let data_view: TrackedDataView<modeling_module::ModelingModule> =
         project.open_data_by_id(self.data_uuid).unwrap();
     let session = (*data_view.session_data()).clone();
-    apply_session_transitions(&mut state, &session, &data_view);
-    if state.step_errors != mesh.errors {
-        state.step_errors.clone_from(&mesh.errors);
-    }
+    apply_session_transitions(&mut state, &session, mesh);
     let in_sketch_mode = session.active_sketch.is_some();
-    // The sketch being edited, for tool gestures.
+    // The sketch being edited plus its resolved frame, for tool gestures.
     let active_sketch = session.active_sketch.and_then(|step_id| {
+        let frame = mesh
+            .sketch_frames
+            .iter()
+            .find(|(id, _)| *id == step_id)
+            .map(|(_, f)| f.clone())?;
         data_view
             .persistent()
             .steps()
@@ -265,7 +281,7 @@ pub fn run(
             .find(|s| s.id == step_id)
             .and_then(|s| match &s.operation {
                 modeling_module::operation::ModelingOperation::Sketch(sk) => {
-                    Some((step_id, sk.clone()))
+                    Some((step_id, sk.clone(), frame))
                 }
                 _ => None,
             })
@@ -307,7 +323,7 @@ pub fn run(
                     // Live drag: solve toward the cursor, keep the last
                     // converged preview on inconsistent intermediate states.
                     state.dragging = true;
-                    if let (Some((_, sketch)), Some(point)) =
+                    if let (Some((_, sketch, _)), Some(point)) =
                         (active_sketch.as_ref(), state.drag_point)
                     {
                         if let Some((
@@ -354,22 +370,20 @@ pub fn run(
 fn apply_session_transitions(
     state: &mut ModelingViewportState,
     session: &modeling_module::session_data::SessionData,
-    data_view: &TrackedDataView<modeling_module::ModelingModule>,
+    mesh: &RichMesh,
 ) {
     if session.active_sketch != state.last_active_sketch {
         match session.active_sketch {
             Some(step_id) => {
-                let plane = data_view
-                    .persistent()
-                    .steps()
+                let frame = mesh
+                    .sketch_frames
                     .iter()
-                    .find(|s| s.id == step_id)
-                    .and_then(|s| match &s.operation {
-                        modeling_module::operation::ModelingOperation::Sketch(sk) => Some(sk.plane),
-                        _ => None,
-                    })
-                    .unwrap_or_default();
-                state.camera.align_to(plane);
+                    .find(|(id, _)| *id == step_id)
+                    .map_or_else(
+                        || ResolvedFrame::world(modeling_module::operation::sketch::Plane::XY),
+                        |(_, f)| f.clone(),
+                    );
+                state.camera.align_to(&frame);
             }
             None => state.camera.default_perspective(),
         }
@@ -379,18 +393,21 @@ fn apply_session_transitions(
         state.tool_state = super::sketch_mode::ToolState::default();
         state.last_tool = session.active_tool;
     }
+    if state.step_errors != mesh.errors {
+        state.step_errors.clone_from(&mesh.errors);
+    }
 }
 
 /// Cursor mapped onto the active sketch plane with snapping.
 fn sketch_snap_at(
     state: &ModelingViewportState,
-    active_sketch: Option<&(Uuid, Sketch)>,
+    active_sketch: Option<&(Uuid, Sketch, ResolvedFrame)>,
     position: iced::Point,
     bounds: iced::Rectangle,
 ) -> Option<(Uuid, Snap)> {
-    let (step_id, sketch) = active_sketch?;
+    let (step_id, sketch, frame) = active_sketch?;
     let ray = screen_ray(&state.camera, position, bounds);
-    let cursor = cursor_on_plane(&ray, sketch.plane)?;
+    let cursor = cursor_on_plane(&ray, frame)?;
     let px_per_world = match state.camera.projection {
         Projection::Orthographic { height } => f64::from(bounds.height / height),
         Projection::Perspective { .. } => 100.0,
@@ -402,13 +419,13 @@ fn sketch_snap_at(
 fn handle_left_release(
     state: &mut ModelingViewportState,
     session: &modeling_module::session_data::SessionData,
-    active_sketch: Option<&(Uuid, Sketch)>,
+    active_sketch: Option<&(Uuid, Sketch, ResolvedFrame)>,
     mesh: &RichMesh,
     bounds: iced::Rectangle,
 ) {
     if state.dragging {
         // A completed point drag commits one MovePoint batch.
-        if let (Some((step_id, sketch)), Some(_)) = (active_sketch, state.drag_point) {
+        if let (Some((step_id, sketch, _)), Some(_)) = (active_sketch, state.drag_point) {
             let changes = drag_release_changes(sketch, &state.drag_preview);
             state
                 .pending_changes
@@ -419,7 +436,7 @@ fn handle_left_release(
         if let Some((step_id, hit)) =
             sketch_snap_at(state, active_sketch, state.cursor_position, bounds)
         {
-            if let Some((_, sketch)) = active_sketch {
+            if let Some((_, sketch, _)) = active_sketch {
                 if state.pick_mode == PickMode::Regions {
                     toggle_region_pick(state, sketch, step_id, hit.pos());
                 } else if session.active_tool == SketchTool::Select {

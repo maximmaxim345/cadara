@@ -1,0 +1,242 @@
+use modeling_module::operation::datum::DatumPlane;
+use modeling_module::operation::extrude::{
+    Extrude, ExtrudeChange, ExtrudeDirection, ExtrudeMode, RegionSelection,
+};
+use modeling_module::operation::sketch::{
+    Plane, PlaneFrame, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
+};
+use modeling_module::operation::ModelingOperation;
+use modeling_module::persistent_data::{Create, Delete, ModelingTransaction, PersistentData};
+use modeling_module::topo::name::{
+    CapSide, CurveFragmentKey, NameTag, RefSelector, RegionKey, SubshapeKind, TopoName, TopoRef,
+};
+use module::DataSection;
+use uuid::Uuid;
+
+const SKETCH1: u128 = 100;
+const EXTRUDE1: u128 = 200;
+
+fn add(pd: &mut PersistentData, id: u128, operation: ModelingOperation) {
+    pd.apply(ModelingTransaction::Create(Create {
+        id: Uuid::from_u128(id),
+        before: None,
+        name: "x".into(),
+        operation,
+    }));
+}
+
+/// Unit square with the given plane; point ids from `base`, line ids follow.
+fn square(plane: SketchPlane, x0: f64, y0: f64, side: f64, base: u128) -> Sketch {
+    let corners = [
+        (x0, y0),
+        (x0 + side, y0),
+        (x0 + side, y0 + side),
+        (x0, y0 + side),
+    ];
+    Sketch {
+        plane,
+        points: corners
+            .iter()
+            .enumerate()
+            .map(|(i, (x, y))| {
+                (
+                    Uuid::from_u128(base + i as u128),
+                    SketchPoint {
+                        pos: Point2D::new(*x, *y),
+                        fixed: false,
+                    },
+                )
+            })
+            .collect(),
+        entities: (0..4u128)
+            .map(|i| {
+                (
+                    Uuid::from_u128(base + 10 + i),
+                    SketchEntity::Line {
+                        start: Uuid::from_u128(base + i),
+                        end: Uuid::from_u128(base + (i + 1) % 4),
+                    },
+                )
+            })
+            .collect(),
+        constraints: vec![],
+    }
+}
+
+fn extrude(sketch_id: u128, depth: f64) -> ModelingOperation {
+    ModelingOperation::Extrude(Extrude {
+        sketch_id: Uuid::from_u128(sketch_id),
+        depth,
+        direction: ExtrudeDirection::Normal,
+        mode: ExtrudeMode::Add,
+        regions: RegionSelection::All,
+    })
+}
+
+fn bbox_z(pd: &PersistentData) -> (f64, f64) {
+    let verts = pd.shape().mesh().vertices();
+    verts
+        .iter()
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| {
+            (lo.min(v.z()), hi.max(v.z()))
+        })
+}
+
+#[test]
+fn sketch_on_offset_plane_extrudes_from_the_offset() {
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        SKETCH1,
+        ModelingOperation::Sketch(square(
+            SketchPlane::Offset {
+                base: Plane::XY,
+                distance: 0.3,
+            },
+            0.0,
+            0.0,
+            1.0,
+            10,
+        )),
+    );
+    add(&mut pd, EXTRUDE1, extrude(SKETCH1, 0.2));
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let (lo, hi) = bbox_z(&pd);
+    assert!(
+        (lo - 0.3).abs() < 1e-6 && (hi - 0.5).abs() < 1e-6,
+        "z: {lo}..{hi}"
+    );
+}
+
+#[test]
+fn sketch_on_datum_plane_follows_its_offset() {
+    let mut pd = PersistentData::default();
+    let datum = 50u128;
+    add(
+        &mut pd,
+        datum,
+        ModelingOperation::Datum(DatumPlane {
+            base: SketchPlane::World(Plane::XY),
+            offset: 1.0,
+        }),
+    );
+    add(
+        &mut pd,
+        SKETCH1,
+        ModelingOperation::Sketch(square(
+            SketchPlane::Datum(Uuid::from_u128(datum)),
+            0.0,
+            0.0,
+            1.0,
+            10,
+        )),
+    );
+    add(&mut pd, EXTRUDE1, extrude(SKETCH1, 0.2));
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let (lo, _) = bbox_z(&pd);
+    assert!((lo - 1.0).abs() < 1e-6, "sketch sits on the datum: z {lo}");
+}
+
+/// The end cap name of the base extrude, as the walk assigns it.
+fn top_cap_ref() -> TopoRef {
+    let mut boundary: Vec<CurveFragmentKey> = (0..4u128)
+        .map(|i| CurveFragmentKey {
+            entity: Uuid::from_u128(10 + 10 + i),
+            fragment: 0,
+        })
+        .collect();
+    boundary.sort_unstable();
+    TopoRef {
+        name: TopoName {
+            step: Uuid::from_u128(EXTRUDE1),
+            kind: SubshapeKind::Face,
+            tag: NameTag::ExtrudeCap {
+                region: RegionKey {
+                    sketch: Uuid::from_u128(SKETCH1),
+                    boundary,
+                    ordinal: 0,
+                },
+                side: CapSide::End,
+            },
+            parents: vec![],
+        },
+        selector: RefSelector::Single,
+        fingerprint: modeling_module::topo::name::Fingerprint {
+            centroid: [0.5, 0.5, 0.5],
+            size: 1.0,
+        },
+        adjacency: vec![],
+    }
+}
+
+fn face_sketch_model() -> PersistentData {
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        SKETCH1,
+        ModelingOperation::Sketch(square(SketchPlane::World(Plane::XY), 0.0, 0.0, 1.0, 10)),
+    );
+    add(&mut pd, EXTRUDE1, extrude(SKETCH1, 0.5));
+    add(
+        &mut pd,
+        300,
+        ModelingOperation::Sketch(square(
+            SketchPlane::Face {
+                reference: Box::new(top_cap_ref()),
+                frame_hint: PlaneFrame {
+                    origin_hint: [0.5, 0.5, 0.5],
+                    x_hint: [1.0, 0.0, 0.0],
+                },
+            },
+            -0.2,
+            -0.2,
+            0.4,
+            30,
+        )),
+    );
+    add(&mut pd, 400, extrude(300, 0.2));
+    pd
+}
+
+#[test]
+fn face_sketch_follows_the_moved_face() {
+    let mut pd = face_sketch_model();
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let base_mass = 0.5;
+    assert!(pd.shape().mass() > base_mass, "boss added on the face");
+
+    // Growing the base extrude moves the face; the sketch must follow.
+    pd.apply(ModelingTransaction::EditExtrude {
+        step_id: Uuid::from_u128(EXTRUDE1),
+        change: ExtrudeChange::SetDepth(0.8),
+    });
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let (_, hi) = bbox_z(&pd);
+    assert!(
+        (hi - 1.0).abs() < 1e-6,
+        "boss follows the face to z = 0.8 + 0.2: top {hi}"
+    );
+}
+
+#[test]
+fn dead_face_reference_reports_error() {
+    let mut pd = face_sketch_model();
+    // Removing the base extrude kills the referenced face entirely.
+    pd.apply(ModelingTransaction::Delete(Delete {
+        id: Uuid::from_u128(EXTRUDE1),
+    }));
+    let built = pd.build();
+    assert!(
+        built
+            .errors
+            .iter()
+            .any(|e| e.step == Uuid::from_u128(300)
+                && e.message.contains("sketch plane face reference")),
+        "{:?}",
+        built.errors
+    );
+}

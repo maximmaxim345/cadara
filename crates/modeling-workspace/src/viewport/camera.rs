@@ -1,5 +1,5 @@
 use glam::{Mat4, Vec3};
-use modeling_module::operation::sketch::Plane;
+use modeling_module::operation::sketch::ResolvedFrame;
 
 /// How the camera projects the scene.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -102,18 +102,34 @@ impl Camera {
         }
     }
 
-    /// Orthographic view straight onto a sketch plane.
-    pub fn align_to(&mut self, plane: Plane) {
-        use std::f32::consts::{FRAC_PI_2, PI};
-        let (pos, yaw, pitch) = match plane {
-            Plane::XY => (Vec3::new(0.0, 0.0, 5.0), -FRAC_PI_2, 0.0),
-            Plane::YZ => (Vec3::new(5.0, 0.0, 0.0), PI, 0.0),
-            // Exactly straight down degenerates against the Y-up view basis.
-            Plane::XZ => (Vec3::new(0.0, 5.0, 0.0), -FRAC_PI_2, -89.0_f32.to_radians()),
+    /// Orthographic view straight onto a sketch frame.
+    pub fn align_to(&mut self, frame: &ResolvedFrame) {
+        #[allow(clippy::cast_possible_truncation)]
+        let normal = Vec3::new(
+            frame.normal[0] as f32,
+            frame.normal[1] as f32,
+            frame.normal[2] as f32,
+        )
+        .normalize();
+        #[allow(clippy::cast_possible_truncation)]
+        let origin = Vec3::new(
+            frame.origin[0] as f32,
+            frame.origin[1] as f32,
+            frame.origin[2] as f32,
+        );
+        self.pos = origin + normal * 5.0;
+        // Derive yaw/pitch so the camera faces along -normal.
+        let front = -normal;
+        self.pitch = front
+            .y
+            .asin()
+            .clamp(-89.0_f32.to_radians(), 89.0_f32.to_radians());
+        self.yaw = if front.x.abs() < 1e-6 && front.z.abs() < 1e-6 {
+            // Straight up/down: any yaw works, keep a stable default.
+            -std::f32::consts::FRAC_PI_2
+        } else {
+            front.z.atan2(front.x)
         };
-        self.pos = pos;
-        self.yaw = yaw;
-        self.pitch = pitch;
         self.projection = Projection::Orthographic { height: 4.0 };
     }
 

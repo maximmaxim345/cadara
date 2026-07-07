@@ -1,5 +1,5 @@
 use crate::profile::{build_profile, BuildProfileError, FragmentCurve, Profile, ProfileLoop};
-use crate::topo::name::{CurveFragmentKey, RegionKey};
+use crate::topo::name::{CurveFragmentKey, RegionKey, TopoRef};
 use occara::geom::{Direction, Point};
 use occara::shape::{Edge, Face, Wire};
 use serde::{Deserialize, Serialize};
@@ -37,13 +37,215 @@ pub enum Plane {
     XZ,
 }
 
+/// Where a sketch lives: a world plane, an offset of one, a datum step, or a
+/// planar face of the model.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum SketchPlane {
+    World(Plane),
+    Offset {
+        base: Plane,
+        distance: f64,
+    },
+    Datum(Uuid),
+    Face {
+        /// Boxed: a face reference dwarfs the other variants.
+        reference: Box<TopoRef>,
+        frame_hint: PlaneFrame,
+    },
+}
+
+impl Default for SketchPlane {
+    fn default() -> Self {
+        Self::World(Plane::XY)
+    }
+}
+
+impl Eq for SketchPlane {}
+
+impl Hash for SketchPlane {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        match self {
+            Self::World(p) => {
+                0u8.hash(state);
+                p.hash(state);
+            }
+            Self::Offset { base, distance } => {
+                1u8.hash(state);
+                base.hash(state);
+                distance.to_bits().hash(state);
+            }
+            Self::Datum(id) => {
+                2u8.hash(state);
+                id.hash(state);
+            }
+            Self::Face {
+                reference,
+                frame_hint,
+            } => {
+                3u8.hash(state);
+                reference.hash(state);
+                frame_hint.hash(state);
+            }
+        }
+    }
+}
+
+/// Frame hints recorded when a face sketch plane is picked, re-projected onto
+/// the resolved face plane on every rebuild.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PlaneFrame {
+    /// Sketch origin, recorded at pick time.
+    pub origin_hint: [f64; 3],
+    /// Preferred sketch X direction. Repaired by projection when possible.
+    pub x_hint: [f64; 3],
+}
+
+impl Eq for PlaneFrame {}
+
+impl Hash for PlaneFrame {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        for v in self.origin_hint.iter().chain(&self.x_hint) {
+            v.to_bits().hash(state);
+        }
+    }
+}
+
+/// A resolved world-space sketch coordinate frame.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ResolvedFrame {
+    pub origin: [f64; 3],
+    pub x_axis: [f64; 3],
+    pub y_axis: [f64; 3],
+    pub normal: [f64; 3],
+}
+
+fn vec_sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+fn vec_dot(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a[2].mul_add(b[2], a[0].mul_add(b[0], a[1] * b[1]))
+}
+
+fn vec_cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [
+        a[1].mul_add(b[2], -(a[2] * b[1])),
+        a[2].mul_add(b[0], -(a[0] * b[2])),
+        a[0].mul_add(b[1], -(a[1] * b[0])),
+    ]
+}
+
+fn vec_scale(a: [f64; 3], s: f64) -> [f64; 3] {
+    [a[0] * s, a[1] * s, a[2] * s]
+}
+
+fn vec_norm(a: [f64; 3]) -> f64 {
+    vec_dot(a, a).sqrt()
+}
+
+impl ResolvedFrame {
+    /// Canonical frame of a world plane, matching the historical `lift`
+    /// coordinate placement.
+    #[must_use]
+    pub const fn world(plane: Plane) -> Self {
+        match plane {
+            Plane::XY => Self {
+                origin: [0.0; 3],
+                x_axis: [1.0, 0.0, 0.0],
+                y_axis: [0.0, 1.0, 0.0],
+                normal: [0.0, 0.0, 1.0],
+            },
+            Plane::YZ => Self {
+                origin: [0.0; 3],
+                x_axis: [0.0, 1.0, 0.0],
+                y_axis: [0.0, 0.0, 1.0],
+                normal: [1.0, 0.0, 0.0],
+            },
+            Plane::XZ => Self {
+                origin: [0.0; 3],
+                x_axis: [1.0, 0.0, 0.0],
+                y_axis: [0.0, 0.0, 1.0],
+                normal: [0.0, 1.0, 0.0],
+            },
+        }
+    }
+
+    /// The frame moved along its normal.
+    #[must_use]
+    pub fn offset(&self, distance: f64) -> Self {
+        let mut moved = self.clone();
+        moved.origin = [
+            self.normal[0].mul_add(distance, self.origin[0]),
+            self.normal[1].mul_add(distance, self.origin[1]),
+            self.normal[2].mul_add(distance, self.origin[2]),
+        ];
+        moved
+    }
+
+    /// Builds a frame on a resolved planar face from pick-time hints.
+    ///
+    /// The origin is the hint projected onto the plane; the X axis is the
+    /// projected hint direction, falling back to any perpendicular of the
+    /// normal when near-parallel.
+    #[must_use]
+    pub fn on_plane(origin_on_plane: [f64; 3], normal: [f64; 3], hint: &PlaneFrame) -> Self {
+        let normal = vec_scale(normal, 1.0 / vec_norm(normal).max(1e-12));
+        let to_hint = vec_sub(hint.origin_hint, origin_on_plane);
+        let origin = vec_sub(
+            hint.origin_hint,
+            vec_scale(normal, vec_dot(normal, to_hint)),
+        );
+        let mut x_axis = vec_sub(hint.x_hint, vec_scale(normal, vec_dot(normal, hint.x_hint)));
+        if vec_norm(x_axis) < 1e-9 {
+            // Fall back to any direction perpendicular to the normal.
+            let seed = if normal[0].abs() < 0.9 {
+                [1.0, 0.0, 0.0]
+            } else {
+                [0.0, 1.0, 0.0]
+            };
+            x_axis = vec_cross(normal, seed);
+        }
+        let x_axis = vec_scale(x_axis, 1.0 / vec_norm(x_axis).max(1e-12));
+        let y_axis = vec_cross(normal, x_axis);
+        Self {
+            origin,
+            x_axis,
+            y_axis,
+            normal,
+        }
+    }
+
+    /// Lifts a 2D sketch point into world coordinates.
+    #[must_use]
+    pub fn lift(&self, p: Point2D) -> Point {
+        Point::new(
+            self.x_axis[0].mul_add(p.x, self.y_axis[0].mul_add(p.y, self.origin[0])),
+            self.x_axis[1].mul_add(p.x, self.y_axis[1].mul_add(p.y, self.origin[1])),
+            self.x_axis[2].mul_add(p.x, self.y_axis[2].mul_add(p.y, self.origin[2])),
+        )
+    }
+
+    /// Projects a world point into sketch coordinates.
+    #[must_use]
+    pub fn project(&self, p: [f64; 3]) -> Point2D {
+        let rel = vec_sub(p, self.origin);
+        Point2D::new(vec_dot(rel, self.x_axis), vec_dot(rel, self.y_axis))
+    }
+
+    /// The frame normal as an occara direction.
+    #[must_use]
+    pub fn normal_dir(&self) -> Direction {
+        Direction::new(self.normal[0], self.normal[1], self.normal[2])
+    }
+}
+
 /// A parametric sketch: shared points, entities referencing them, constraints.
 ///
 /// Coordinates are always explicit and already solved, the constraint solver
 /// runs in the UI and commits plain [`SketchChange::MovePoint`] transactions.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Sketch {
-    pub plane: Plane,
+    pub plane: SketchPlane,
     pub points: Vec<(Uuid, SketchPoint)>,
     pub entities: Vec<(Uuid, SketchEntity)>,
     pub constraints: Vec<(Uuid, SketchConstraint)>,
@@ -253,7 +455,7 @@ impl Hash for SketchConstraint {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum SketchChange {
-    SetPlane(Plane),
+    SetPlane(SketchPlane),
     AddPoint {
         id: Uuid,
         point: SketchPoint,
@@ -463,24 +665,16 @@ impl crate::operation::Operation for Sketch {
     }
 }
 
-/// Normal direction of a sketch plane.
+/// Normal direction of a world sketch plane.
 #[must_use]
 pub fn plane_normal(plane: Plane) -> Direction {
-    match plane {
-        Plane::XY => Direction::z(),
-        Plane::YZ => Direction::x(),
-        Plane::XZ => Direction::y(),
-    }
+    ResolvedFrame::world(plane).normal_dir()
 }
 
-/// Lifts a 2D sketch point onto its plane in world coordinates.
+/// Lifts a 2D sketch point onto a world plane.
 #[must_use]
 pub fn lift(plane: Plane, p: Point2D) -> Point {
-    match plane {
-        Plane::XY => Point::new(p.x, p.y, 0.0),
-        Plane::YZ => Point::new(0.0, p.x, p.y),
-        Plane::XZ => Point::new(p.x, 0.0, p.y),
-    }
+    ResolvedFrame::world(plane).lift(p)
 }
 
 /// One enclosed area of the sketch, in world coordinates on the sketch plane.
@@ -508,10 +702,10 @@ pub enum ComputeRegionsError {
 
 /// The B-Rep edge of one profile curve fragment on the sketch plane.
 /// `None` for degenerate fragments.
-pub(crate) fn fragment_edge(curve: &FragmentCurve, plane: Plane) -> Option<Edge> {
+pub(crate) fn fragment_edge(curve: &FragmentCurve, frame: &ResolvedFrame) -> Option<Edge> {
     match curve {
         FragmentCurve::Line { from, to } => ((from.x - to.x).hypot(from.y - to.y) > 1e-12)
-            .then(|| Edge::line(&lift(plane, *from), &lift(plane, *to))),
+            .then(|| Edge::line(&frame.lift(*from), &frame.lift(*to))),
         FragmentCurve::Arc {
             center,
             radius,
@@ -533,8 +727,8 @@ pub(crate) fn fragment_edge(curve: &FragmentCurve, plane: Plane) -> Option<Edge>
             };
             if sweep >= TAU - 1e-9 {
                 return Some(Edge::circle(
-                    &lift(plane, *center),
-                    &plane_normal(plane),
+                    &frame.lift(*center),
+                    &frame.normal_dir(),
                     *radius,
                 ));
             }
@@ -543,20 +737,24 @@ pub(crate) fn fragment_edge(curve: &FragmentCurve, plane: Plane) -> Option<Edge>
                 return None;
             }
             Some(Edge::arc_of_circle(
-                &lift(plane, a),
-                &lift(plane, m),
-                &lift(plane, b),
+                &frame.lift(a),
+                &frame.lift(m),
+                &frame.lift(b),
             ))
         }
     }
 }
 
 /// Fragment-attributed edges of one loop, in loop order.
-fn loop_edges(profile: &Profile, l: &ProfileLoop, plane: Plane) -> Vec<(CurveFragmentKey, Edge)> {
+fn loop_edges(
+    profile: &Profile,
+    l: &ProfileLoop,
+    frame: &ResolvedFrame,
+) -> Vec<(CurveFragmentKey, Edge)> {
     l.fragments
         .iter()
         .filter_map(|key| profile.fragments.iter().find(|f| f.key == *key))
-        .filter_map(|f| fragment_edge(&f.curve, plane).map(|e| (f.key, e)))
+        .filter_map(|f| fragment_edge(&f.curve, frame).map(|e| (f.key, e)))
         .collect()
 }
 
@@ -583,16 +781,17 @@ fn wire_from_edges(edges: &[(CurveFragmentKey, Edge)]) -> Option<Wire> {
 pub fn compute_regions(
     sketch_id: Uuid,
     sketch: &Sketch,
+    frame: &ResolvedFrame,
 ) -> Result<Vec<SketchRegion>, ComputeRegionsError> {
     let profile = build_profile(sketch_id, sketch)?;
     let mut out = Vec::new();
     for region in &profile.regions {
-        let outer_edges = loop_edges(&profile, &region.outer, sketch.plane);
+        let outer_edges = loop_edges(&profile, &region.outer, frame);
         let outer = wire_from_edges(&outer_edges).ok_or(ComputeRegionsError::Wire)?;
         let hole_edges: Vec<Vec<(CurveFragmentKey, Edge)>> = region
             .holes
             .iter()
-            .map(|h| loop_edges(&profile, h, sketch.plane))
+            .map(|h| loop_edges(&profile, h, frame))
             .collect();
         let holes: Vec<Wire> = hole_edges
             .iter()

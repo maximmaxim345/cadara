@@ -1,9 +1,11 @@
+use crate::operation::datum::{DatumChange, DatumPlane};
 use crate::operation::extrude::{
     Extrude, ExtrudeChange, ExtrudeDirection, ExtrudeMode, RegionSelection,
 };
 use crate::operation::fillet::{Fillet, FilletChange, FilletTarget};
 use crate::operation::sketch::{
-    compute_regions, lift, plane_normal, Plane, Sketch, SketchChange, SketchEntity, SketchRegion,
+    compute_regions, PlaneFrame, ResolvedFrame, Sketch, SketchChange, SketchEntity, SketchPlane,
+    SketchRegion,
 };
 use crate::operation::{ModelingOperation, Operation};
 use crate::profile::{best_boundary_overlap, RegionRef};
@@ -52,6 +54,10 @@ pub enum ModelingTransaction {
     EditFillet {
         step_id: Uuid,
         change: FilletChange,
+    },
+    EditDatum {
+        step_id: Uuid,
+        change: DatumChange,
     },
 }
 
@@ -141,6 +147,13 @@ impl DataSection for PersistentData {
                     }
                 }
             }
+            ModelingTransaction::EditDatum { step_id, change } => {
+                if let Some(s) = self.steps.iter_mut().find(|s| s.id == step_id) {
+                    if let ModelingOperation::Datum(ref mut op) = s.operation {
+                        op.apply_change(change);
+                    }
+                }
+            }
         }
     }
 
@@ -153,6 +166,10 @@ impl DataSection for PersistentData {
             ModelingTransaction::EditSketch { change, .. } => sketch_undo_name(change),
             ModelingTransaction::EditExtrude { change, .. } => extrude_undo_name(change),
             ModelingTransaction::EditFillet { change, .. } => fillet_undo_name(change),
+            ModelingTransaction::EditDatum { change, .. } => match change {
+                DatumChange::SetBase(_) => "Set base".into(),
+                DatumChange::SetOffset(_) => "Set offset".into(),
+            },
         }
     }
 }
@@ -163,6 +180,8 @@ pub struct BuiltModel {
     pub shape: Shape,
     pub names: NameRegistry,
     pub errors: Vec<StepError>,
+    /// Resolved world frame of every sketch step, for viewport display.
+    pub sketch_frames: Vec<(Uuid, ResolvedFrame)>,
 }
 
 /// A step that could not be applied. The walk skips it and continues.
@@ -183,6 +202,11 @@ impl PersistentData {
             shape: state.body,
             names: state.names,
             errors: state.errors,
+            sketch_frames: state
+                .sketch_outputs
+                .iter()
+                .map(|(id, out)| (*id, out.frame.clone()))
+                .collect(),
         }
     }
 
@@ -197,7 +221,8 @@ impl PersistentData {
 const REF_TOLERANCE: f64 = 0.1;
 
 struct SketchOutput {
-    plane: Plane,
+    /// Resolved world-space frame the sketch lives on.
+    frame: ResolvedFrame,
     /// All enclosed regions of the sketch, deterministically ordered.
     regions: Vec<SketchRegion>,
 }
@@ -207,6 +232,8 @@ struct WalkState {
     names: NameRegistry,
     errors: Vec<StepError>,
     sketch_outputs: HashMap<Uuid, SketchOutput>,
+    /// Resolved frames of datum plane steps walked so far.
+    datum_frames: HashMap<Uuid, ResolvedFrame>,
 }
 
 impl WalkState {
@@ -216,6 +243,7 @@ impl WalkState {
             names: NameRegistry::default(),
             errors: Vec::new(),
             sketch_outputs: HashMap::new(),
+            datum_frames: HashMap::new(),
         }
     }
 
@@ -231,23 +259,76 @@ impl WalkState {
             ModelingOperation::Sketch(s) => self.apply_sketch(step.id, s),
             ModelingOperation::Extrude(e) => self.apply_extrude(step.id, e),
             ModelingOperation::Fillet(f) => self.apply_fillet(step.id, f),
+            ModelingOperation::Datum(d) => self.apply_datum(step.id, d),
         }
+    }
+
+    fn apply_datum(&mut self, step_id: Uuid, datum: &DatumPlane) {
+        match self.resolve_sketch_plane(&datum.base) {
+            Ok(frame) => {
+                self.datum_frames
+                    .insert(step_id, frame.offset(datum.offset));
+            }
+            Err(message) => self.fail(step_id, &message),
+        }
+    }
+
+    /// Resolves a sketch plane against the model walked so far.
+    fn resolve_sketch_plane(&self, plane: &SketchPlane) -> Result<ResolvedFrame, String> {
+        match plane {
+            SketchPlane::World(p) => Ok(ResolvedFrame::world(*p)),
+            SketchPlane::Offset { base, distance } => {
+                Ok(ResolvedFrame::world(*base).offset(*distance))
+            }
+            SketchPlane::Datum(id) => {
+                self.datum_frames.get(id).cloned().ok_or_else(|| {
+                    "The sketch references a datum plane that does not exist.".into()
+                })
+            }
+            SketchPlane::Face {
+                reference,
+                frame_hint,
+            } => self.resolve_face_frame(reference, frame_hint),
+        }
+    }
+
+    fn resolve_face_frame(
+        &self,
+        reference: &crate::topo::name::TopoRef,
+        hint: &PlaneFrame,
+    ) -> Result<ResolvedFrame, String> {
+        const ERROR: &str = "A sketch plane face reference could not be resolved after rebuilding.";
+        let resolved = self.names.resolve_ref(reference, REF_TOLERANCE);
+        let [single] = resolved.as_slice() else {
+            return Err(ERROR.into());
+        };
+        let face = single.as_face().ok_or_else(|| ERROR.to_string())?;
+        let plane = face.surface().as_plane().ok_or_else(|| ERROR.to_string())?;
+        let location = plane.location();
+        let normal = plane.normal().get_components();
+        Ok(ResolvedFrame::on_plane(
+            [location.x(), location.y(), location.z()],
+            normal.into(),
+            hint,
+        ))
     }
 
     fn apply_sketch(&mut self, step_id: Uuid, sketch: &Sketch) {
         if sketch.entities.is_empty() {
             return;
         }
-        match compute_regions(step_id, sketch) {
+        let frame = match self.resolve_sketch_plane(&sketch.plane) {
+            Ok(frame) => frame,
+            Err(message) => {
+                self.fail(step_id, &message);
+                return;
+            }
+        };
+        match compute_regions(step_id, sketch, &frame) {
             Ok(regions) => {
                 // A sketch without enclosed areas (open curves) is normal.
-                self.sketch_outputs.insert(
-                    step_id,
-                    SketchOutput {
-                        plane: sketch.plane,
-                        regions,
-                    },
-                );
+                self.sketch_outputs
+                    .insert(step_id, SketchOutput { frame, regions });
             }
             Err(e) => self.fail(step_id, &e.to_string()),
         }
@@ -265,15 +346,15 @@ impl WalkState {
             self.fail(step, "Extrude depth is zero.");
             return;
         }
-        let (plane, all_regions) = (sketch.plane, sketch.regions.clone());
-        let selected = self.select_regions(step, e, plane, all_regions);
+        let (frame, all_regions) = (sketch.frame.clone(), sketch.regions.clone());
+        let selected = self.select_regions(step, e, &frame, all_regions);
         if selected.is_empty() {
             if matches!(e.regions, RegionSelection::All) {
                 self.fail(step, "Extrude has no sketch regions to extrude.");
             }
             return;
         }
-        let normal = plane_normal(plane);
+        let normal = frame.normal_dir();
         // Build and name each region's prism, fusing in deterministic order.
         let mut combined: Option<(Shape, NameRegistry)> = None;
         for region in &selected {
@@ -348,7 +429,7 @@ impl WalkState {
         &mut self,
         step: Uuid,
         e: &Extrude,
-        plane: Plane,
+        frame: &ResolvedFrame,
         all_regions: Vec<SketchRegion>,
     ) -> Vec<SketchRegion> {
         match &e.regions {
@@ -356,7 +437,7 @@ impl WalkState {
             RegionSelection::Regions(refs) => {
                 let mut chosen: Vec<SketchRegion> = Vec::new();
                 for r in refs {
-                    if let Some(hit) = resolve_region(&all_regions, r, plane) {
+                    if let Some(hit) = resolve_region(&all_regions, r, frame) {
                         if chosen.iter().all(|c| c.key != hit.key) {
                             chosen.push(hit.clone());
                         }
@@ -526,12 +607,12 @@ impl WalkState {
 fn resolve_region<'a>(
     regions: &'a [SketchRegion],
     r: &RegionRef,
-    plane: Plane,
+    frame: &ResolvedFrame,
 ) -> Option<&'a SketchRegion> {
     if let Some(hit) = regions.iter().find(|reg| reg.key == r.key) {
         return Some(hit);
     }
-    let probe = lift(plane, r.probe);
+    let probe = frame.lift(r.probe);
     if let Some(hit) = regions.iter().find(|reg| reg.face.contains_point(&probe)) {
         return Some(hit);
     }

@@ -9,7 +9,9 @@ use modeling_module::operation::Operation;
 use modeling_module::operation::{
     extrude::{Extrude, ExtrudeChange, ExtrudeDirection, ExtrudeMode, RegionSelection},
     fillet::{Fillet, FilletChange, FilletTarget},
-    sketch::{Plane, Sketch, SketchChange, SketchConstraint, SketchEntity},
+    sketch::{
+        Plane, PlaneFrame, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPlane,
+    },
     ModelingOperation,
 };
 use modeling_module::persistent_data::{Create, ModelingTransaction};
@@ -82,7 +84,7 @@ enum Message {
     PickEdges,
     PickRegions,
     FinishPick,
-    SetSketchPlane(Plane),
+    SetSketchPlane(SketchPlane),
     SaveProject,
     OpenProject,
     ExportStep,
@@ -96,6 +98,7 @@ enum StepKind {
     Sketch,
     Extrude,
     Fillet,
+    Datum,
 }
 
 impl App {
@@ -386,6 +389,12 @@ impl App {
                         (ModelingOperation::Extrude(Extrude::default()), "Extrude")
                     }
                     StepKind::Fillet => (ModelingOperation::Fillet(Fillet::default()), "Fillet"),
+                    StepKind::Datum => (
+                        ModelingOperation::Datum(
+                            modeling_module::operation::datum::DatumPlane::default(),
+                        ),
+                        "Datum",
+                    ),
                 };
                 let count = steps
                     .iter()
@@ -429,6 +438,14 @@ impl App {
                         self.commit_tx(ModelingTransaction::EditFillet {
                             step_id,
                             change: FilletChange::SetRadius(value),
+                        });
+                    }
+                    ModelingOperation::Datum(_) => {
+                        self.commit_tx(ModelingTransaction::EditDatum {
+                            step_id,
+                            change: modeling_module::operation::datum::DatumChange::SetOffset(
+                                value,
+                            ),
                         });
                     }
                     ModelingOperation::Sketch(_) => {}
@@ -506,12 +523,40 @@ impl App {
                 if let Some(step_id) = self.selected_step {
                     self.commit_tx(ModelingTransaction::EditSketch {
                         step_id,
-                        change: SketchChange::SetPlane(*plane),
+                        change: SketchChange::SetPlane(plane.clone()),
                     });
                 }
             }
             _ => {}
         }
+    }
+
+    /// A `SetSketchPlane(Face)` message when exactly one face is selected.
+    fn picked_face_plane(&self) -> Option<Message> {
+        let selection = self
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .map(|s| s.selected)?;
+        let faces: Vec<_> = selection
+            .iter()
+            .filter(|p| p.kind == modeling_module::topo::name::SubshapeKind::Face)
+            .collect();
+        let [face] = faces.as_slice() else {
+            return None;
+        };
+        Some(Message::SetSketchPlane(SketchPlane::Face {
+            reference: Box::new(TopoRef {
+                name: face.name.clone(),
+                selector: RefSelector::Single,
+                fingerprint: face.fingerprint,
+                adjacency: vec![],
+            }),
+            frame_hint: PlaneFrame {
+                origin_hint: face.fingerprint.centroid,
+                x_hint: [1.0, 0.0, 0.0],
+            },
+        }))
     }
 
     /// Turns the accumulated pick into the step's target and leaves pick mode.
@@ -744,6 +789,7 @@ impl App {
                 modeling_module::operation::ModelingOperation::Sketch(_) => "Sketch",
                 modeling_module::operation::ModelingOperation::Extrude(_) => "Extrude",
                 modeling_module::operation::ModelingOperation::Fillet(_) => "Fillet",
+                modeling_module::operation::ModelingOperation::Datum(_) => "Datum",
             };
             let selected = Some(step.id) == self.selected_step;
             let marker = if selected { "> " } else { "" };
@@ -786,6 +832,7 @@ impl App {
             button(text("+ Sketch").size(12)).on_press(Message::AddStep(StepKind::Sketch)),
             button(text("+ Extrude").size(12)).on_press(Message::AddStep(StepKind::Extrude)),
             button(text("+ Fillet").size(12)).on_press(Message::AddStep(StepKind::Fillet)),
+            button(text("+ Datum").size(12)).on_press(Message::AddStep(StepKind::Datum)),
         ]
         .spacing(2);
 
@@ -813,11 +860,68 @@ impl App {
                 panel = panel.push(text(format!("Plane: {:?}", sketch.plane)).size(12));
                 panel = panel.push(
                     row![
-                        button(text("XY").size(12)).on_press(Message::SetSketchPlane(Plane::XY)),
-                        button(text("YZ").size(12)).on_press(Message::SetSketchPlane(Plane::YZ)),
-                        button(text("XZ").size(12)).on_press(Message::SetSketchPlane(Plane::XZ)),
+                        button(text("XY").size(12))
+                            .on_press(Message::SetSketchPlane(SketchPlane::World(Plane::XY))),
+                        button(text("YZ").size(12))
+                            .on_press(Message::SetSketchPlane(SketchPlane::World(Plane::YZ))),
+                        button(text("XZ").size(12))
+                            .on_press(Message::SetSketchPlane(SketchPlane::World(Plane::XZ))),
                     ]
                     .spacing(2),
+                );
+                // Offset planes reuse the value field as the distance.
+                if let Ok(distance) = self.value_input.parse::<f64>() {
+                    panel = panel.push(
+                        row![
+                            button(text("Offset XY").size(11)).on_press(Message::SetSketchPlane(
+                                SketchPlane::Offset {
+                                    base: Plane::XY,
+                                    distance,
+                                }
+                            )),
+                            button(text("Use picked face").size(11))
+                                .on_press_maybe(self.picked_face_plane()),
+                        ]
+                        .spacing(2),
+                    );
+                } else {
+                    panel = panel.push(
+                        row![button(text("Use picked face").size(11))
+                            .on_press_maybe(self.picked_face_plane())]
+                        .spacing(2),
+                    );
+                }
+                panel = panel.push(
+                    text_input("offset distance", &self.value_input)
+                        .on_input(Message::ValueInput)
+                        .size(12)
+                        .width(100),
+                );
+                let mut datum_row = row![].spacing(2);
+                for datum in self
+                    .steps()
+                    .iter()
+                    .filter(|s| matches!(s.operation, ModelingOperation::Datum(_)))
+                {
+                    datum_row = datum_row.push(
+                        button(text(datum.name.clone()).size(11))
+                            .on_press(Message::SetSketchPlane(SketchPlane::Datum(datum.id))),
+                    );
+                }
+                panel = panel.push(datum_row);
+            }
+            ModelingOperation::Datum(datum) => {
+                panel = panel.push(text(format!("Base: {:?}", datum.base)).size(12));
+                panel = panel.push(
+                    row![
+                        text(format!("Offset: {:.3}", datum.offset)).size(12),
+                        text_input("offset", &self.value_input)
+                            .on_input(Message::ValueInput)
+                            .on_submit(Message::CommitValue)
+                            .size(12)
+                            .width(70),
+                    ]
+                    .spacing(4),
                 );
             }
             ModelingOperation::Extrude(extrude) => {

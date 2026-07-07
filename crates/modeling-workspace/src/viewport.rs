@@ -51,6 +51,9 @@ fn run(&self, _project: &ProjectState) -> (viewport::SceneGraph, ModelingViewpor
     graph
         .connect(sketch_overlay_node.output(), render_node.input_sketch())
         .expect("just created the nodes");
+    graph
+        .connect(meshing_node.output(), sketch_overlay_node.input_mesh())
+        .expect("just created the nodes");
 
     let update_node = graph
         .add_node(

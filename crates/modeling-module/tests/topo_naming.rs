@@ -251,7 +251,7 @@ use modeling_module::operation::extrude::{
 };
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::sketch::{
-    Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPoint,
+    Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
 };
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
@@ -268,7 +268,7 @@ fn square_sketch(x0: f64, y0: f64, side: f64, point_base: u128, line_base: u128)
         (x0, y0 + side),
     ];
     Sketch {
-        plane: Plane::XY,
+        plane: SketchPlane::World(Plane::XY),
         points: corners
             .iter()
             .zip(&point_ids)

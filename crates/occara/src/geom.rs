@@ -625,6 +625,11 @@ impl Plane {
     pub fn location(&self) -> Point {
         Point(ffi::Plane_location(&self.0))
     }
+
+    #[must_use]
+    pub fn normal(&self) -> Direction {
+        Direction(ffi::Plane_normal(&self.0))
+    }
 }
 
 impl Clone for Plane {

@@ -1,5 +1,5 @@
 use modeling_module::operation::sketch::{
-    Plane, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPoint,
+    Plane, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPlane, SketchPoint,
 };
 use modeling_module::operation::Operation;
 use uuid::Uuid;
@@ -45,9 +45,9 @@ fn square() -> Sketch {
 #[test]
 fn set_plane_updates_plane() {
     let mut s = Sketch::default();
-    assert_eq!(s.plane, Plane::XY);
-    s.apply_change(SketchChange::SetPlane(Plane::YZ));
-    assert_eq!(s.plane, Plane::YZ);
+    assert_eq!(s.plane, SketchPlane::World(Plane::XY));
+    s.apply_change(SketchChange::SetPlane(SketchPlane::World(Plane::YZ)));
+    assert_eq!(s.plane, SketchPlane::World(Plane::YZ));
 }
 
 #[test]

@@ -1,6 +1,6 @@
 //! Pure sketch-mode logic: tessellation, plane math, snapping, tools.
 
-use modeling_module::operation::sketch::{Plane, Point2D, Sketch, SketchEntity};
+use modeling_module::operation::sketch::{Point2D, ResolvedFrame, Sketch, SketchEntity};
 use std::f64::consts::TAU;
 use uuid::Uuid;
 
@@ -72,28 +72,30 @@ const POINT_SNAP_PX: f64 = 10.0;
 const ENTITY_SNAP_PX: f64 = 6.0;
 
 /// Ray-plane intersection in sketch coordinates, `None` when parallel or
-/// behind the ray origin. Inverse of `lift`'s coordinate placement.
+/// behind the ray origin. Inverse of the frame's `lift`.
 #[must_use]
-pub fn cursor_on_plane(ray: &Ray, plane: Plane) -> Option<Point2D> {
-    let normal = match plane {
-        Plane::XY => glam::Vec3::Z,
-        Plane::YZ => glam::Vec3::X,
-        Plane::XZ => glam::Vec3::Y,
-    };
+#[allow(clippy::cast_possible_truncation)]
+pub fn cursor_on_plane(ray: &Ray, frame: &ResolvedFrame) -> Option<Point2D> {
+    let normal = glam::Vec3::new(
+        frame.normal[0] as f32,
+        frame.normal[1] as f32,
+        frame.normal[2] as f32,
+    );
+    let origin = glam::Vec3::new(
+        frame.origin[0] as f32,
+        frame.origin[1] as f32,
+        frame.origin[2] as f32,
+    );
     let denom = normal.dot(ray.dir);
     if denom.abs() < 1e-9 {
         return None;
     }
-    let t = -normal.dot(ray.origin) / denom;
+    let t = normal.dot(origin - ray.origin) / denom;
     if t <= 0.0 {
         return None;
     }
     let p = ray.origin + ray.dir * t;
-    Some(match plane {
-        Plane::XY => Point2D::new(f64::from(p.x), f64::from(p.y)),
-        Plane::YZ => Point2D::new(f64::from(p.y), f64::from(p.z)),
-        Plane::XZ => Point2D::new(f64::from(p.x), f64::from(p.z)),
-    })
+    Some(frame.project([f64::from(p.x), f64::from(p.y), f64::from(p.z)]))
 }
 
 /// Where a cursor position lands relative to existing sketch geometry.

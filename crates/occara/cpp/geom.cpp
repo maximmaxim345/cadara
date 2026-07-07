@@ -1,4 +1,5 @@
 #include "geom.hpp"
+#include <gp_Pln.hxx>
 #include "GCE2d_MakeSegment.hxx"
 
 namespace occara::geom {
@@ -176,6 +177,10 @@ Curve2D Ellipse2D::curve() const {
 Plane Plane::clone() const { return *this; }
 
 Point Plane::location() const { return Point{plane->Location()}; }
+
+Direction Plane::normal() const {
+  return Direction{plane->Pln().Axis().Direction()};
+}
 
 // Surface
 

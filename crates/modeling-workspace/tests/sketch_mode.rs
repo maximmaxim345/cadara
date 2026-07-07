@@ -55,7 +55,7 @@ fn override_moves_only_affected_polylines() {
 }
 
 use glam::Vec3;
-use modeling_module::operation::sketch::{lift, Plane};
+use modeling_module::operation::sketch::{lift, Plane, ResolvedFrame};
 use modeling_workspace::viewport::picking::Ray;
 use modeling_workspace::viewport::sketch_mode::{cursor_on_plane, snap, Snap};
 
@@ -75,7 +75,8 @@ fn cursor_on_plane_round_trips_lift() {
             origin,
             dir: (target - origin).normalize(),
         };
-        let mapped = cursor_on_plane(&ray, plane).expect("ray hits the plane");
+        let mapped =
+            cursor_on_plane(&ray, &ResolvedFrame::world(plane)).expect("ray hits the plane");
         assert!(
             (mapped.x - p2d.x).abs() < 1e-5 && (mapped.y - p2d.y).abs() < 1e-5,
             "{plane:?}: {mapped:?}"

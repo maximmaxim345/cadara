@@ -1,5 +1,5 @@
 use modeling_module::operation::sketch::{
-    compute_regions, Point2D, Sketch, SketchEntity, SketchPoint,
+    compute_regions, Plane, Point2D, ResolvedFrame, Sketch, SketchEntity, SketchPoint,
 };
 use modeling_module::profile::build_profile;
 use uuid::Uuid;
@@ -76,7 +76,7 @@ fn square_with_hole() -> Sketch {
 #[test]
 fn overlapping_circles_expose_three_regions() {
     let sketch = overlapping_circles();
-    let regions = compute_regions(sketch_id(), &sketch).unwrap();
+    let regions = compute_regions(sketch_id(), &sketch, &ResolvedFrame::world(Plane::XY)).unwrap();
     assert_eq!(regions.len(), 3);
 
     // Boundaries carry the exact profile fragment keys of each region.
@@ -95,7 +95,7 @@ fn overlapping_circles_expose_three_regions() {
 #[test]
 fn square_with_hole_boundaries_are_attributed() {
     let sketch = square_with_hole();
-    let regions = compute_regions(sketch_id(), &sketch).unwrap();
+    let regions = compute_regions(sketch_id(), &sketch, &ResolvedFrame::world(Plane::XY)).unwrap();
     assert_eq!(regions.len(), 2);
 
     let circle = Uuid::from_u128(15);
@@ -121,8 +121,8 @@ fn square_with_hole_boundaries_are_attributed() {
 #[test]
 fn region_computation_is_deterministic() {
     let sketch = overlapping_circles();
-    let first = compute_regions(sketch_id(), &sketch).unwrap();
-    let second = compute_regions(sketch_id(), &sketch).unwrap();
+    let first = compute_regions(sketch_id(), &sketch, &ResolvedFrame::world(Plane::XY)).unwrap();
+    let second = compute_regions(sketch_id(), &sketch, &ResolvedFrame::world(Plane::XY)).unwrap();
     let keys: Vec<_> = first
         .iter()
         .map(|r| (r.key.clone(), r.boundary.clone()))
@@ -159,7 +159,12 @@ fn add_step(pd: &mut PersistentData, id: u128, operation: ModelingOperation) {
 
 /// Region reference for the region of `sketch` containing `probe`.
 fn region_ref_at(sketch: &Sketch, probe: Point2D) -> RegionRef {
-    let regions = compute_regions(Uuid::from_u128(SKETCH_STEP), sketch).unwrap();
+    let regions = compute_regions(
+        Uuid::from_u128(SKETCH_STEP),
+        sketch,
+        &ResolvedFrame::world(Plane::XY),
+    )
+    .unwrap();
     let profile =
         modeling_module::profile::build_profile(Uuid::from_u128(SKETCH_STEP), sketch).unwrap();
     let region = profile

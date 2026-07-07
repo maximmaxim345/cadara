@@ -8,7 +8,7 @@ use super::{
     sketch_mode::tessellate_entity,
     state::ModelingViewportState,
 };
-use modeling_module::operation::sketch::{lift, Plane, Point2D};
+use modeling_module::operation::sketch::{Point2D, ResolvedFrame};
 use modeling_module::topo::name::TopoName;
 
 /// Highlight and edge colors.
@@ -713,16 +713,24 @@ impl RenderPipeline {
 }
 
 /// In-plane axes used to draw fixed-pixel-size point markers.
-const fn plane_axes(plane: Plane) -> (glam::Vec3, glam::Vec3) {
-    match plane {
-        Plane::XY => (glam::Vec3::X, glam::Vec3::Y),
-        Plane::YZ => (glam::Vec3::Y, glam::Vec3::Z),
-        Plane::XZ => (glam::Vec3::X, glam::Vec3::Z),
-    }
+#[allow(clippy::cast_possible_truncation)]
+const fn plane_axes(frame: &ResolvedFrame) -> (glam::Vec3, glam::Vec3) {
+    (
+        glam::Vec3::new(
+            frame.x_axis[0] as f32,
+            frame.x_axis[1] as f32,
+            frame.x_axis[2] as f32,
+        ),
+        glam::Vec3::new(
+            frame.y_axis[0] as f32,
+            frame.y_axis[1] as f32,
+            frame.y_axis[2] as f32,
+        ),
+    )
 }
 
-fn lift_vec3(plane: Plane, p: Point2D) -> glam::Vec3 {
-    let point = lift(plane, p);
+fn lift_vec3(frame: &ResolvedFrame, p: Point2D) -> glam::Vec3 {
+    let point = frame.lift(p);
     glam::Vec3::new(point.x() as f32, point.y() as f32, point.z() as f32)
 }
 
@@ -757,20 +765,20 @@ fn build_overlay_buffers(
         };
         for pair in polyline.windows(2) {
             lines.push(Vertex {
-                pos: lift_vec3(active.plane, pair[0]),
+                pos: lift_vec3(&active.frame, pair[0]),
             });
             lines.push(Vertex {
-                pos: lift_vec3(active.plane, pair[1]),
+                pos: lift_vec3(&active.frame, pair[1]),
             });
         }
     }
     // Rubber-band preview of the active drawing tool.
     for pair in state.tool_state.preview.windows(2) {
         lines.push(Vertex {
-            pos: lift_vec3(active.plane, pair[0]),
+            pos: lift_vec3(&active.frame, pair[0]),
         });
         lines.push(Vertex {
-            pos: lift_vec3(active.plane, pair[1]),
+            pos: lift_vec3(&active.frame, pair[1]),
         });
     }
 
@@ -780,14 +788,14 @@ fn build_overlay_buffers(
         Projection::Orthographic { height } => 6.0 * height / bounds.height.max(1.0),
         Projection::Perspective { .. } => 0.02,
     };
-    let (axis_x, axis_y) = plane_axes(active.plane);
+    let (axis_x, axis_y) = plane_axes(&active.frame);
     for (id, point) in &active.sketch.points {
         let pos = state
             .drag_preview
             .iter()
             .find(|(i, _)| i == id)
             .map_or(point.pos, |(_, p)| *p);
-        let center = lift_vec3(active.plane, pos);
+        let center = lift_vec3(&active.frame, pos);
         let mut arm = |dir: glam::Vec3| {
             lines.push(Vertex {
                 pos: center - dir * half,

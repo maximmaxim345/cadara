@@ -1,7 +1,9 @@
 use modeling_module::operation::extrude::{
     Extrude, ExtrudeDirection, ExtrudeMode, RegionSelection,
 };
-use modeling_module::operation::sketch::{Plane, Point2D, Sketch, SketchEntity, SketchPoint};
+use modeling_module::operation::sketch::{
+    Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
+};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, Create, ModelingTransaction, PersistentData};
 use modeling_module::topo::name::{CapSide, NameTag};
@@ -15,7 +17,7 @@ const SKETCH_STEP: u128 = 100;
 fn demo_box() -> BuiltModel {
     let corners = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];
     let sketch = Sketch {
-        plane: Plane::XY,
+        plane: SketchPlane::World(Plane::XY),
         points: corners
             .iter()
             .enumerate()

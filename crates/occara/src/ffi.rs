@@ -180,6 +180,8 @@ pub mod ffi {
         fn Plane_clone(plane: &Plane) -> UniquePtr<Plane>;
         #[namespace = "occara::geom"]
         fn Plane_location(plane: &Plane) -> UniquePtr<Point>;
+        #[namespace = "occara::geom"]
+        fn Plane_normal(plane: &Plane) -> UniquePtr<Direction>;
 
         // Surface functions
         #[namespace = "occara::geom"]
