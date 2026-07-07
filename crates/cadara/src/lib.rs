@@ -85,6 +85,8 @@ enum Message {
     SetSketchPlane(Plane),
     SaveProject,
     OpenProject,
+    Undo,
+    Redo,
 }
 
 /// Step kinds offered by the add buttons.
@@ -132,6 +134,38 @@ impl App {
         }
     }
 
+    /// Drains pending viewport gestures into one committed batch, then
+    /// requests a redraw.
+    fn tick(&mut self) {
+        // Drain sketch transactions produced by viewport gestures and commit
+        // them through the normal change pipeline (one tick of latency,
+        // imperceptible). One batch = one ChangeBuilder = one undo step.
+        let drained = self
+            .viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                std::mem::take(&mut s.pending_changes)
+            })
+            .unwrap_or_default();
+        if !drained.is_empty() {
+            self.commit(|data, cb| {
+                for (sketch_id, change) in drained {
+                    data.apply_persistent(
+                        ModelingTransaction::EditSketch {
+                            step_id: sketch_id,
+                            change,
+                        },
+                        cb,
+                    );
+                }
+            });
+        }
+        // Ticks also drive redraws: Program::update mutates camera state
+        // through a Mutex but does not request a redraw on its own, so
+        // without them rotation, panning and resize never reach the screen.
+        self.viewport.update(self.project_view.clone());
+    }
+
     /// Commits one persistent transaction and refreshes the project view.
     fn commit_tx(&mut self, tx: ModelingTransaction) {
         self.commit(|data, cb| {
@@ -165,35 +199,7 @@ impl App {
 
     fn update(&mut self, message: Message) {
         match message {
-            Message::Tick => {
-                // Drain sketch transactions produced by viewport gestures and
-                // commit them through the normal change pipeline (one tick of
-                // latency, imperceptible).
-                let drained = self
-                    .viewport
-                    .state
-                    .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                        std::mem::take(&mut s.pending_changes)
-                    })
-                    .unwrap_or_default();
-                if !drained.is_empty() {
-                    self.commit(|data, cb| {
-                        for (sketch_id, change) in drained {
-                            data.apply_persistent(
-                                ModelingTransaction::EditSketch {
-                                    step_id: sketch_id,
-                                    change,
-                                },
-                                cb,
-                            );
-                        }
-                    });
-                }
-                // Ticks also drive redraws: Program::update mutates camera state
-                // through a Mutex but does not request a redraw on its own, so
-                // without them rotation, panning and resize never reach the screen.
-                self.viewport.update(self.project_view.clone());
-            }
+            Message::Tick => self.tick(),
             Message::EnterSketch(step_id) => {
                 self.commit(|data, cb| {
                     data.apply_session(SessionChange::EnterSketch(step_id), cb);
@@ -241,6 +247,14 @@ impl App {
             | Message::SetSketchPlane(_) => self.update_params(&message),
             Message::SaveProject => self.save_project(),
             Message::OpenProject => self.open_project(),
+            Message::Undo | Message::Redo => {
+                if matches!(message, Message::Undo) {
+                    self.project.undo();
+                } else {
+                    self.project.redo();
+                }
+                self.project_view = Arc::new(self.project.create_view(&self.reg).unwrap());
+            }
             Message::RenameDraft(text) => self.rename_draft = text,
             Message::CommitRename => {
                 if let Some(id) = self.selected_step {
@@ -664,6 +678,8 @@ impl App {
                 text("CADara"),
                 button(text("Save").size(12)).on_press(Message::SaveProject),
                 button(text("Open").size(12)).on_press(Message::OpenProject),
+                button(text("Undo").size(12)).on_press(Message::Undo),
+                button(text("Redo").size(12)).on_press(Message::Redo),
             ]
             .spacing(4)
             .into()
@@ -923,7 +939,22 @@ impl App {
 
     #[expect(clippy::unused_self, reason = "iced subscription takes &self")]
     fn subscription(&self) -> Subscription<Message> {
-        time::every(time::Duration::from_millis(20)).map(|_| Message::Tick)
+        let ticks = time::every(time::Duration::from_millis(20)).map(|_| Message::Tick);
+        let keys = iced::event::listen_with(|event, _status, _window| match event {
+            iced::Event::Keyboard(iced::keyboard::Event::KeyPressed { key, modifiers, .. }) => {
+                let primary = modifiers.command() || modifiers.control();
+                match key.as_ref() {
+                    iced::keyboard::Key::Character("z") if primary && modifiers.shift() => {
+                        Some(Message::Redo)
+                    }
+                    iced::keyboard::Key::Character("z") if primary => Some(Message::Undo),
+                    iced::keyboard::Key::Character("y") if primary => Some(Message::Redo),
+                    _ => None,
+                }
+            }
+            _ => None,
+        });
+        Subscription::batch([ticks, keys])
     }
 }
 

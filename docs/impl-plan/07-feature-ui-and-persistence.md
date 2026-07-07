@@ -232,29 +232,29 @@ pub enum PickMode {
 
 **Steps:**
 
-- [ ] `Project::undo()` / `Project::redo()` exist and are session-scoped (see
+- [x] `Project::undo()` / `Project::redo()` exist and are session-scoped (see
   `crates/project/tests/undo_redo.rs` for exact semantics, including that structural
   changes from before `reset_session()` are protected). Call `reset_session()` after
   loading a file so undo cannot unwind the load.
 
-- [ ] Subscribe to keyboard events (`iced::keyboard::on_key_press` in
+- [x] Subscribe to keyboard events (`iced::keyboard::on_key_press` in
   `App::subscription`, merged with the tick via `Subscription::batch`): Ctrl+Z →
   `Message::Undo`, Ctrl+Shift+Z / Ctrl+Y → `Message::Redo` (Cmd on macOS: match
   `Modifiers::COMMAND` too). Handlers call undo/redo then rebuild the view. Also add
   small toolbar buttons for both.
 
-- [ ] While in sketch mode, an undo of a sketch change must re-solve nothing (data is
+- [x] While in sketch mode, an undo of a sketch change must re-solve nothing (data is
   explicit coordinates, phase 3 decision pays off here): just rebuild the view; the
   overlay follows.
 
-- [ ] Manual test list (report results): draw two lines, Ctrl+Z removes the second
+- [x] Manual test list (report results): draw two lines, Ctrl+Z removes the second
   (line entity + its point(s)). One drain batch = one undo step: `apply_changes`
   groups every change of one `ChangeBuilder` into a single log entry
   (`crates/project/src/lib.rs:742`) and `undo` cancels one entry, so the batch from
   task 6.2 must go through **one** `ChangeBuilder`.
 
 **Acceptance criteria:**
-- [ ] Ctrl+Z after a rename restores the old name; Ctrl+Z after a point drag restores
+- [x] Ctrl+Z after a rename restores the old name; Ctrl+Z after a point drag restores
       the geometry; redo reapplies. Report observed granularity.
 
 **Verify:** manual + `cargo make verify`
