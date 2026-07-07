@@ -1,6 +1,6 @@
 use modeling_module::operation::datum::DatumPlane;
 use modeling_module::operation::extrude::{
-    Extrude, ExtrudeChange, ExtrudeDirection, ExtrudeMode, RegionSelection,
+    Extrude, ExtrudeChange, ExtrudeExtent, ExtrudeMode, RegionSelection,
 };
 use modeling_module::operation::sketch::{
     Plane, PlaneFrame, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
@@ -66,8 +66,7 @@ fn square(plane: SketchPlane, x0: f64, y0: f64, side: f64, base: u128) -> Sketch
 fn extrude(sketch_id: u128, depth: f64) -> ModelingOperation {
     ModelingOperation::Extrude(Extrude {
         sketch_id: Uuid::from_u128(sketch_id),
-        depth,
-        direction: ExtrudeDirection::Normal,
+        extent: ExtrudeExtent::Blind { depth },
         mode: ExtrudeMode::Add,
         regions: RegionSelection::All,
     })
@@ -211,7 +210,7 @@ fn face_sketch_follows_the_moved_face() {
     // Growing the base extrude moves the face; the sketch must follow.
     pd.apply(ModelingTransaction::EditExtrude {
         step_id: Uuid::from_u128(EXTRUDE1),
-        change: ExtrudeChange::SetDepth(0.8),
+        change: ExtrudeChange::SetExtent(ExtrudeExtent::Blind { depth: 0.8 }),
     });
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);

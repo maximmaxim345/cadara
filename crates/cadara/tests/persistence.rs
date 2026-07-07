@@ -1,7 +1,5 @@
 use cadara_lib::ui::files::{deserialize_project, serialize_project};
-use modeling_module::operation::extrude::{
-    Extrude, ExtrudeDirection, ExtrudeMode, RegionSelection,
-};
+use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
@@ -65,8 +63,7 @@ fn project_round_trips_through_json() {
         name: "extrude".into(),
         operation: ModelingOperation::Extrude(Extrude {
             sketch_id,
-            depth: 0.5,
-            direction: ExtrudeDirection::Normal,
+            extent: ExtrudeExtent::Blind { depth: 0.5 },
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
         }),

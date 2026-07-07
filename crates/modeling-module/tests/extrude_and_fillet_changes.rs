@@ -1,5 +1,5 @@
 use modeling_module::operation::extrude::{
-    Extrude, ExtrudeChange, ExtrudeDirection, ExtrudeMode, RegionSelection,
+    Extrude, ExtrudeChange, ExtrudeExtent, ExtrudeMode, RegionSelection,
 };
 use modeling_module::operation::Operation;
 use uuid::Uuid;
@@ -7,19 +7,19 @@ use uuid::Uuid;
 fn ex() -> Extrude {
     Extrude {
         sketch_id: Uuid::nil(),
-        depth: 1.0,
-        direction: ExtrudeDirection::Normal,
+        extent: ExtrudeExtent::Blind { depth: 1.0 },
         mode: ExtrudeMode::Add,
         regions: RegionSelection::All,
     }
 }
 
 #[test]
-fn extrude_set_depth_changes_only_depth() {
+fn extrude_set_extent_changes_only_extent() {
     let mut e = ex();
-    e.apply_change(ExtrudeChange::SetDepth(7.5));
-    assert_eq!(e.depth, 7.5);
-    assert_eq!(e.direction, ExtrudeDirection::Normal);
+    e.apply_change(ExtrudeChange::SetExtent(ExtrudeExtent::Symmetric {
+        depth: 7.5,
+    }));
+    assert_eq!(e.extent, ExtrudeExtent::Symmetric { depth: 7.5 });
     assert_eq!(e.mode, ExtrudeMode::Add);
 }
 
@@ -29,15 +29,7 @@ fn extrude_set_sketch_id_changes_only_sketch_id() {
     let new_id = Uuid::new_v4();
     e.apply_change(ExtrudeChange::SetSketchId(new_id));
     assert_eq!(e.sketch_id, new_id);
-    assert_eq!(e.depth, 1.0);
-}
-
-#[test]
-fn extrude_set_direction_changes_only_direction() {
-    let mut e = ex();
-    e.apply_change(ExtrudeChange::SetDirection(ExtrudeDirection::Symmetric));
-    assert_eq!(e.direction, ExtrudeDirection::Symmetric);
-    assert_eq!(e.depth, 1.0);
+    assert_eq!(e.extent, ExtrudeExtent::Blind { depth: 1.0 });
 }
 
 #[test]
@@ -45,7 +37,7 @@ fn extrude_set_mode_changes_only_mode() {
     let mut e = ex();
     e.apply_change(ExtrudeChange::SetMode(ExtrudeMode::Subtract));
     assert_eq!(e.mode, ExtrudeMode::Subtract);
-    assert_eq!(e.depth, 1.0);
+    assert_eq!(e.extent, ExtrudeExtent::Blind { depth: 1.0 });
 }
 
 use modeling_module::operation::fillet::{Fillet, FilletChange, FilletTarget};

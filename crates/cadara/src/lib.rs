@@ -7,7 +7,7 @@ use iced::{time, Subscription};
 use modeling_module::operation::sketch_solve::solve_sketch;
 use modeling_module::operation::Operation;
 use modeling_module::operation::{
-    extrude::{Extrude, ExtrudeChange, ExtrudeDirection, ExtrudeMode, RegionSelection},
+    extrude::{Extrude, ExtrudeChange, ExtrudeExtent, ExtrudeMode, RegionSelection},
     fillet::{Fillet, FilletChange, FilletTarget},
     sketch::{
         Plane, PlaneFrame, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPlane,
@@ -78,7 +78,7 @@ enum Message {
     ValueInput(String),
     CommitValue,
     SetExtrudeSketch(Uuid),
-    SetExtrudeDirection(ExtrudeDirection),
+    SetExtrudeExtent(ExtentKind),
     SetExtrudeMode(ExtrudeMode),
     UseWholeBody,
     PickEdges,
@@ -90,6 +90,15 @@ enum Message {
     ExportStep,
     Undo,
     Redo,
+}
+
+/// Extent kinds the panel can switch to; blind depth comes from the value field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ExtentKind {
+    Blind,
+    Symmetric,
+    ThroughAll,
+    UpToPickedFace,
 }
 
 /// Step kinds offered by the add buttons.
@@ -242,7 +251,7 @@ impl App {
             | Message::ValueInput(_)
             | Message::CommitValue
             | Message::SetExtrudeSketch(_)
-            | Message::SetExtrudeDirection(_)
+            | Message::SetExtrudeExtent(_)
             | Message::SetExtrudeMode(_)
             | Message::UseWholeBody
             | Message::PickEdges
@@ -431,7 +440,7 @@ impl App {
                     ModelingOperation::Extrude(_) => {
                         self.commit_tx(ModelingTransaction::EditExtrude {
                             step_id,
-                            change: ExtrudeChange::SetDepth(value),
+                            change: ExtrudeChange::SetExtent(ExtrudeExtent::Blind { depth: value }),
                         });
                     }
                     ModelingOperation::Fillet(_) => {
@@ -459,11 +468,23 @@ impl App {
                     });
                 }
             }
-            Message::SetExtrudeDirection(direction) => {
-                if let Some(step_id) = self.selected_step {
+            Message::SetExtrudeExtent(kind) => {
+                let Some(step_id) = self.selected_step else {
+                    return;
+                };
+                let depth = self.value_input.parse::<f64>().unwrap_or(1.0);
+                let extent = match kind {
+                    ExtentKind::Blind => Some(ExtrudeExtent::Blind { depth }),
+                    ExtentKind::Symmetric => Some(ExtrudeExtent::Symmetric { depth }),
+                    ExtentKind::ThroughAll => Some(ExtrudeExtent::ThroughAll),
+                    ExtentKind::UpToPickedFace => self
+                        .picked_face_ref()
+                        .map(|r| ExtrudeExtent::UpToFace(Box::new(r))),
+                };
+                if let Some(extent) = extent {
                     self.commit_tx(ModelingTransaction::EditExtrude {
                         step_id,
-                        change: ExtrudeChange::SetDirection(*direction),
+                        change: ExtrudeChange::SetExtent(extent),
                     });
                 }
             }
@@ -531,8 +552,8 @@ impl App {
         }
     }
 
-    /// A `SetSketchPlane(Face)` message when exactly one face is selected.
-    fn picked_face_plane(&self) -> Option<Message> {
+    /// A reference to the single selected face, when there is exactly one.
+    fn picked_face_ref(&self) -> Option<TopoRef> {
         let selection = self
             .viewport
             .state
@@ -545,15 +566,22 @@ impl App {
         let [face] = faces.as_slice() else {
             return None;
         };
+        Some(TopoRef {
+            name: face.name.clone(),
+            selector: RefSelector::Single,
+            fingerprint: face.fingerprint,
+            adjacency: vec![],
+        })
+    }
+
+    /// A `SetSketchPlane(Face)` message when exactly one face is selected.
+    fn picked_face_plane(&self) -> Option<Message> {
+        let reference = self.picked_face_ref()?;
+        let origin_hint = reference.fingerprint.centroid;
         Some(Message::SetSketchPlane(SketchPlane::Face {
-            reference: Box::new(TopoRef {
-                name: face.name.clone(),
-                selector: RefSelector::Single,
-                fingerprint: face.fingerprint,
-                adjacency: vec![],
-            }),
+            reference: Box::new(reference),
             frame_hint: PlaneFrame {
-                origin_hint: face.fingerprint.centroid,
+                origin_hint,
                 x_hint: [1.0, 0.0, 0.0],
             },
         }))
@@ -945,7 +973,7 @@ impl App {
                 panel = panel.push(sketch_buttons);
                 panel = panel.push(
                     row![
-                        text(format!("Depth: {:.3}", extrude.depth)).size(12),
+                        text(format!("Extent: {:?}", extrude.extent)).size(12),
                         text_input("depth", &self.value_input)
                             .on_input(Message::ValueInput)
                             .on_submit(Message::CommitValue)
@@ -956,12 +984,14 @@ impl App {
                 );
                 panel = panel.push(
                     row![
-                        button(text("Normal").size(11))
-                            .on_press(Message::SetExtrudeDirection(ExtrudeDirection::Normal)),
-                        button(text("Reversed").size(11))
-                            .on_press(Message::SetExtrudeDirection(ExtrudeDirection::Reversed)),
+                        button(text("Blind").size(11))
+                            .on_press(Message::SetExtrudeExtent(ExtentKind::Blind)),
                         button(text("Symmetric").size(11))
-                            .on_press(Message::SetExtrudeDirection(ExtrudeDirection::Symmetric)),
+                            .on_press(Message::SetExtrudeExtent(ExtentKind::Symmetric)),
+                        button(text("Through all").size(11))
+                            .on_press(Message::SetExtrudeExtent(ExtentKind::ThroughAll)),
+                        button(text("To picked face").size(11))
+                            .on_press(Message::SetExtrudeExtent(ExtentKind::UpToPickedFace)),
                     ]
                     .spacing(2),
                 );

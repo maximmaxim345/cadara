@@ -184,8 +184,7 @@ fn ui_pickables_are_never_diagnostic_names() {
         Uuid::from_u128(200),
         ModelingOperation::Extrude(Extrude {
             sketch_id: s1,
-            depth: 1.0,
-            direction: ExtrudeDirection::Normal,
+            extent: ExtrudeExtent::Blind { depth: 1.0 },
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
         }),
@@ -201,8 +200,7 @@ fn ui_pickables_are_never_diagnostic_names() {
         Uuid::from_u128(400),
         ModelingOperation::Extrude(Extrude {
             sketch_id: s2,
-            depth: 1.0,
-            direction: ExtrudeDirection::Normal,
+            extent: ExtrudeExtent::Blind { depth: 1.0 },
             mode: ExtrudeMode::Subtract,
             regions: RegionSelection::All,
         }),
@@ -246,9 +244,7 @@ fn ui_pickables_are_never_diagnostic_names() {
     }
 }
 
-use modeling_module::operation::extrude::{
-    Extrude, ExtrudeDirection, ExtrudeMode, RegionSelection,
-};
+use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
@@ -326,8 +322,7 @@ fn box_model() -> PersistentData {
         EXTRUDE_ID,
         ModelingOperation::Extrude(Extrude {
             sketch_id: Uuid::from_u128(SKETCH_ID),
-            depth: 1.0,
-            direction: ExtrudeDirection::Normal,
+            extent: ExtrudeExtent::Blind { depth: 1.0 },
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
         }),

@@ -1,6 +1,6 @@
 use crate::operation::datum::{DatumChange, DatumPlane};
 use crate::operation::extrude::{
-    Extrude, ExtrudeChange, ExtrudeDirection, ExtrudeMode, RegionSelection,
+    Extrude, ExtrudeChange, ExtrudeExtent, ExtrudeMode, RegionSelection,
 };
 use crate::operation::fillet::{Fillet, FilletChange, FilletTarget};
 use crate::operation::sketch::{
@@ -220,6 +220,15 @@ impl PersistentData {
 /// Centroid tolerance for fingerprint repair when resolving user references.
 const REF_TOLERANCE: f64 = 0.1;
 
+/// Concrete distances an extent resolved to.
+#[derive(Debug, Clone, Copy)]
+enum ExtentSpan {
+    /// One prism along the normal (negative goes backward).
+    OneSided(f64),
+    /// Prisms behind (`start`) and in front (`end`) of the sketch plane.
+    TwoSided { start: f64, end: f64 },
+}
+
 struct SketchOutput {
     /// Resolved world-space frame the sketch lives on.
     frame: ResolvedFrame,
@@ -342,10 +351,6 @@ impl WalkState {
             );
             return;
         };
-        if e.depth.abs() <= 1e-12 {
-            self.fail(step, "Extrude depth is zero.");
-            return;
-        }
         let (frame, all_regions) = (sketch.frame.clone(), sketch.regions.clone());
         let selected = self.select_regions(step, e, &frame, all_regions);
         if selected.is_empty() {
@@ -354,19 +359,25 @@ impl WalkState {
             }
             return;
         }
+        // Resolve the extent to concrete distances behind/in front of the
+        // sketch plane before touching the kernel.
+        let span = match self.resolve_extent(e, &frame, &selected) {
+            Ok(span) => span,
+            Err(message) => {
+                self.fail(step, &message);
+                return;
+            }
+        };
         let normal = frame.normal_dir();
         // Build and name each region's prism, fusing in deterministic order.
         let mut combined: Option<(Shape, NameRegistry)> = None;
         for region in &selected {
-            let built = match e.direction {
-                ExtrudeDirection::Normal => {
-                    extrude_region(region, step, &scaled_vector(&normal, e.depth))
+            let built = match span {
+                ExtentSpan::OneSided(depth) => {
+                    extrude_region(region, step, &scaled_vector(&normal, depth))
                 }
-                ExtrudeDirection::Reversed => {
-                    extrude_region(region, step, &scaled_vector(&normal, -e.depth))
-                }
-                ExtrudeDirection::Symmetric => {
-                    extrude_region_symmetric(region, step, &normal, e.depth)
+                ExtentSpan::TwoSided { start, end } => {
+                    extrude_region_two_sided(region, step, &normal, start, end)
                 }
             };
             let Ok((solid, names)) = built else {
@@ -422,6 +433,154 @@ impl WalkState {
                 result
             }
         };
+    }
+
+    /// Turns an [`ExtrudeExtent`] into concrete distances along the normal.
+    fn resolve_extent(
+        &self,
+        e: &Extrude,
+        frame: &ResolvedFrame,
+        regions: &[SketchRegion],
+    ) -> Result<ExtentSpan, String> {
+        const ZERO: &str = "Extrude depth is zero.";
+        match &e.extent {
+            ExtrudeExtent::Blind { depth } => {
+                if depth.abs() <= 1e-12 {
+                    return Err(ZERO.into());
+                }
+                Ok(ExtentSpan::OneSided(*depth))
+            }
+            ExtrudeExtent::Symmetric { depth } => {
+                if depth.abs() <= 1e-12 {
+                    return Err(ZERO.into());
+                }
+                Ok(ExtentSpan::TwoSided {
+                    start: depth / 2.0,
+                    end: depth / 2.0,
+                })
+            }
+            ExtrudeExtent::TwoSides { start, end } => {
+                if start.abs() <= 1e-12 && end.abs() <= 1e-12 {
+                    return Err(ZERO.into());
+                }
+                Ok(ExtentSpan::TwoSided {
+                    start: *start,
+                    end: *end,
+                })
+            }
+            ExtrudeExtent::ThroughAll => {
+                if body_is_empty(&self.body) {
+                    return Err("A through-all extrude has no body to pass through.".into());
+                }
+                // A prism long enough to pass the whole body in both
+                // directions. ponytail: bbox-diagonal bound via mesh vertices
+                let reach = self.body_reach(frame);
+                Ok(ExtentSpan::TwoSided {
+                    start: reach,
+                    end: reach,
+                })
+            }
+            ExtrudeExtent::UpToFace(reference) => {
+                const ERROR: &str = "The extrude end face could not be resolved after rebuilding.";
+                let resolved = self.names.resolve_ref(reference, REF_TOLERANCE);
+                let [single] = resolved.as_slice() else {
+                    return Err(ERROR.into());
+                };
+                let face = single.as_face().ok_or_else(|| ERROR.to_string())?;
+                let plane = face.surface().as_plane().ok_or_else(|| ERROR.to_string())?;
+                // Distance from the sketch plane to the target along the normal.
+                let location = plane.location();
+                let target_normal = plane.normal().get_components();
+                let to_target = [
+                    location.x() - frame.origin[0],
+                    location.y() - frame.origin[1],
+                    location.z() - frame.origin[2],
+                ];
+                let target_n: [f64; 3] = target_normal.into();
+                let denom = frame.normal[0].mul_add(
+                    target_n[0],
+                    frame.normal[1].mul_add(target_n[1], frame.normal[2] * target_n[2]),
+                );
+                if denom.abs() < 1e-9 {
+                    return Err(ERROR.into());
+                }
+                let numerator = to_target[0].mul_add(
+                    target_n[0],
+                    to_target[1].mul_add(target_n[1], to_target[2] * target_n[2]),
+                );
+                let depth = numerator / denom;
+                if depth.abs() <= 1e-12 {
+                    return Err(ZERO.into());
+                }
+                Ok(ExtentSpan::OneSided(depth))
+            }
+            ExtrudeExtent::UpToNext => {
+                if body_is_empty(&self.body) {
+                    return Err("An up-to-next extrude has no body to reach.".into());
+                }
+                // Farthest first-hit over the selected regions, so every
+                // region reaches its next face.
+                let depth = regions
+                    .iter()
+                    .filter_map(|region| self.first_hit_along_normal(frame, region))
+                    .fold(f64::NAN, f64::max);
+                if !depth.is_finite() || depth.abs() <= 1e-12 {
+                    return Err(
+                        "An up-to-next extrude does not hit the body along the normal.".into(),
+                    );
+                }
+                Ok(ExtentSpan::OneSided(depth))
+            }
+        }
+    }
+
+    /// Distance from a region's centroid to the first body triangle along
+    /// the sketch normal (backward hits count negative).
+    fn first_hit_along_normal(&self, frame: &ResolvedFrame, region: &SketchRegion) -> Option<f64> {
+        let c = region.face.centroid();
+        let origin = [c.x(), c.y(), c.z()];
+        let mesh = self.body.mesh();
+        let vertices = mesh.vertices();
+        let indices = mesh.indices();
+        let mut best: Option<f64> = None;
+        for triangle in indices.chunks_exact(3) {
+            let corner = |i: usize| {
+                let v = &vertices[triangle[i]];
+                [v.x(), v.y(), v.z()]
+            };
+            for direction in [1.0, -1.0] {
+                let dir = [
+                    frame.normal[0] * direction,
+                    frame.normal[1] * direction,
+                    frame.normal[2] * direction,
+                ];
+                if let Some(t) = ray_triangle_f64(origin, dir, corner(0), corner(1), corner(2)) {
+                    let signed = t * direction;
+                    if best.is_none_or(|b: f64| t < b.abs()) {
+                        best = Some(signed);
+                    }
+                }
+            }
+        }
+        best
+    }
+
+    /// A distance guaranteed to span the whole body from the sketch plane.
+    fn body_reach(&self, frame: &ResolvedFrame) -> f64 {
+        let mut reach: f64 = 1.0;
+        for v in self.body.mesh().vertices() {
+            let rel = [
+                v.x() - frame.origin[0],
+                v.y() - frame.origin[1],
+                v.z() - frame.origin[2],
+            ];
+            let along = rel[0].mul_add(
+                frame.normal[0],
+                rel[1].mul_add(frame.normal[1], rel[2] * frame.normal[2]),
+            );
+            reach = reach.max(along.abs() * 2.0);
+        }
+        reach
     }
 
     /// Resolves the extrude's region selection against the sketch's regions.
@@ -636,15 +795,24 @@ fn extrude_region(
 /// Symmetric extrude: two half prisms fused. The outer caps carry the cap
 /// names (down's far cap is `Start`, up's far cap is `End`), the coplanar
 /// inner caps are consumed by the fuse.
-fn extrude_region_symmetric(
+/// Two prisms fused, `start` behind and `end` in front of the sketch plane.
+/// The outer caps carry the cap names, the coplanar inner caps are consumed
+/// by the fuse. One zero side degrades to a single prism.
+fn extrude_region_two_sided(
     region: &SketchRegion,
     step: Uuid,
     normal: &Direction,
-    depth: f64,
+    start: f64,
+    end: f64,
 ) -> Result<(Shape, NameRegistry), ()> {
-    let half = depth / 2.0;
-    let up_op = region.face.extrude_op(&scaled_vector(normal, half));
-    let down_op = region.face.extrude_op(&scaled_vector(normal, -half));
+    if start.abs() <= 1e-12 {
+        return extrude_region(region, step, &scaled_vector(normal, end));
+    }
+    if end.abs() <= 1e-12 {
+        return extrude_region(region, step, &scaled_vector(normal, -start));
+    }
+    let up_op = region.face.extrude_op(&scaled_vector(normal, end));
+    let down_op = region.face.extrude_op(&scaled_vector(normal, -start));
     let up = up_op.shape().map_err(|_| ())?;
     let down = down_op.shape().map_err(|_| ())?;
 
@@ -803,6 +971,45 @@ fn edge_touches_vertex(edge: &Edge, vertex: &Shape) -> bool {
     Shape::from_vertex(&a).is_same(vertex) || Shape::from_vertex(&b).is_same(vertex)
 }
 
+/// Möller-Trumbore in f64, `None` on miss or grazing hits.
+fn ray_triangle_f64(
+    origin: [f64; 3],
+    dir: [f64; 3],
+    v0: [f64; 3],
+    v1: [f64; 3],
+    v2: [f64; 3],
+) -> Option<f64> {
+    let sub = |a: [f64; 3], b: [f64; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    let cross = |a: [f64; 3], b: [f64; 3]| {
+        [
+            a[1].mul_add(b[2], -(a[2] * b[1])),
+            a[2].mul_add(b[0], -(a[0] * b[2])),
+            a[0].mul_add(b[1], -(a[1] * b[0])),
+        ]
+    };
+    let dot = |a: [f64; 3], b: [f64; 3]| a[2].mul_add(b[2], a[0].mul_add(b[0], a[1] * b[1]));
+    let e1 = sub(v1, v0);
+    let e2 = sub(v2, v0);
+    let pvec = cross(dir, e2);
+    let det = dot(e1, pvec);
+    if det.abs() < 1e-12 {
+        return None;
+    }
+    let inv_det = 1.0 / det;
+    let svec = sub(origin, v0);
+    let u = dot(svec, pvec) * inv_det;
+    if !(0.0..=1.0).contains(&u) {
+        return None;
+    }
+    let qvec = cross(svec, e1);
+    let v = dot(dir, qvec) * inv_det;
+    if v < 0.0 || u + v > 1.0 {
+        return None;
+    }
+    let t = dot(e2, qvec) * inv_det;
+    (t > 1e-9).then_some(t)
+}
+
 fn body_is_empty(shape: &Shape) -> bool {
     shape.faces().next().is_none()
 }
@@ -836,8 +1043,7 @@ fn sketch_undo_name(c: &SketchChange) -> String {
 fn extrude_undo_name(c: &ExtrudeChange) -> String {
     match c {
         ExtrudeChange::SetSketchId(_) => "Set sketch",
-        ExtrudeChange::SetDepth(_) => "Set depth",
-        ExtrudeChange::SetDirection(_) => "Set direction",
+        ExtrudeChange::SetExtent(_) => "Set extent",
         ExtrudeChange::SetMode(_) => "Set mode",
         ExtrudeChange::SetRegions(_) => "Set regions",
     }

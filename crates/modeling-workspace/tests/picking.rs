@@ -1,6 +1,4 @@
-use modeling_module::operation::extrude::{
-    Extrude, ExtrudeDirection, ExtrudeMode, RegionSelection,
-};
+use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
@@ -57,8 +55,7 @@ fn demo_box() -> BuiltModel {
         name: "extrude".into(),
         operation: ModelingOperation::Extrude(Extrude {
             sketch_id: Uuid::from_u128(SKETCH_STEP),
-            depth: 0.3,
-            direction: ExtrudeDirection::Normal,
+            extent: ExtrudeExtent::Blind { depth: 0.3 },
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
         }),
@@ -315,8 +312,7 @@ fn rich_mesh_carries_walk_errors() {
         name: "extrude".into(),
         operation: ModelingOperation::Extrude(Extrude {
             sketch_id: Uuid::from_u128(12345),
-            depth: 1.0,
-            direction: ExtrudeDirection::Normal,
+            extent: ExtrudeExtent::Blind { depth: 1.0 },
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
         }),

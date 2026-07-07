@@ -134,9 +134,7 @@ fn region_computation_is_deterministic() {
     assert_eq!(keys, keys_again);
 }
 
-use modeling_module::operation::extrude::{
-    Extrude, ExtrudeDirection, ExtrudeMode, RegionSelection,
-};
+use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::sketch::SketchChange;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
@@ -190,8 +188,7 @@ fn model_with_selected_region(sketch: Sketch, probe: Point2D) -> PersistentData 
         EXTRUDE_STEP,
         ModelingOperation::Extrude(Extrude {
             sketch_id: Uuid::from_u128(SKETCH_STEP),
-            depth: DEPTH,
-            direction: ExtrudeDirection::Normal,
+            extent: ExtrudeExtent::Blind { depth: DEPTH },
             mode: ExtrudeMode::Add,
             regions: RegionSelection::Regions(vec![reference]),
         }),

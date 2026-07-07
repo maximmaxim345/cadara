@@ -1,6 +1,4 @@
-use modeling_module::operation::extrude::{
-    Extrude, ExtrudeDirection, ExtrudeMode, RegionSelection,
-};
+use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
@@ -117,8 +115,7 @@ fn add_extrude_on_empty_seeds_body() {
         Uuid::new_v4(),
         ModelingOperation::Extrude(Extrude {
             sketch_id,
-            depth: 2.0,
-            direction: ExtrudeDirection::Normal,
+            extent: ExtrudeExtent::Blind { depth: 2.0 },
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
         }),
@@ -155,8 +152,7 @@ fn subtract_on_empty_is_noop() {
         Uuid::new_v4(),
         ModelingOperation::Extrude(Extrude {
             sketch_id,
-            depth: 2.0,
-            direction: ExtrudeDirection::Normal,
+            extent: ExtrudeExtent::Blind { depth: 2.0 },
             mode: ExtrudeMode::Subtract,
             regions: RegionSelection::All,
         }),
@@ -172,8 +168,7 @@ fn extrude_with_unknown_sketch_id_is_skipped() {
         Uuid::new_v4(),
         ModelingOperation::Extrude(Extrude {
             sketch_id: Uuid::new_v4(),
-            depth: 1.0,
-            direction: ExtrudeDirection::Normal,
+            extent: ExtrudeExtent::Blind { depth: 1.0 },
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
         }),
@@ -195,8 +190,7 @@ fn extrude_referencing_non_sketch_step_is_skipped() {
         Uuid::new_v4(),
         ModelingOperation::Extrude(Extrude {
             sketch_id: fillet_id,
-            depth: 1.0,
-            direction: ExtrudeDirection::Normal,
+            extent: ExtrudeExtent::Blind { depth: 1.0 },
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
         }),
@@ -218,8 +212,7 @@ fn fillet_whole_body_shrinks_bounding_box_or_equal() {
         Uuid::new_v4(),
         ModelingOperation::Extrude(Extrude {
             sketch_id,
-            depth: 1.0,
-            direction: ExtrudeDirection::Normal,
+            extent: ExtrudeExtent::Blind { depth: 1.0 },
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
         }),
@@ -254,8 +247,7 @@ fn fillet_with_dead_reference_is_noop() {
         Uuid::new_v4(),
         ModelingOperation::Extrude(Extrude {
             sketch_id,
-            depth: 1.0,
-            direction: ExtrudeDirection::Normal,
+            extent: ExtrudeExtent::Blind { depth: 1.0 },
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
         }),
@@ -298,8 +290,7 @@ fn yz_sketch_extrudes_along_x() {
         Uuid::new_v4(),
         ModelingOperation::Extrude(Extrude {
             sketch_id,
-            depth: 2.0,
-            direction: ExtrudeDirection::Normal,
+            extent: ExtrudeExtent::Blind { depth: 2.0 },
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
         }),
@@ -372,8 +363,7 @@ fn disconnected_sketch_walks_without_aborting() {
         Uuid::new_v4(),
         ModelingOperation::Extrude(Extrude {
             sketch_id,
-            depth: 1.0,
-            direction: ExtrudeDirection::Normal,
+            extent: ExtrudeExtent::Blind { depth: 1.0 },
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
         }),
@@ -422,8 +412,7 @@ fn extrude_names_caps_and_sides() {
         Uuid::from_u128(200),
         ModelingOperation::Extrude(Extrude {
             sketch_id,
-            depth: 1.0,
-            direction: ExtrudeDirection::Normal,
+            extent: ExtrudeExtent::Blind { depth: 1.0 },
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
         }),
@@ -471,8 +460,7 @@ fn subtract_keeps_first_end_cap_resolvable() {
         extrude_id,
         ModelingOperation::Extrude(Extrude {
             sketch_id,
-            depth: 1.0,
-            direction: ExtrudeDirection::Normal,
+            extent: ExtrudeExtent::Blind { depth: 1.0 },
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
         }),
@@ -489,8 +477,7 @@ fn subtract_keeps_first_end_cap_resolvable() {
         Uuid::from_u128(400),
         ModelingOperation::Extrude(Extrude {
             sketch_id: hole_sketch_id,
-            depth: 1.0,
-            direction: ExtrudeDirection::Normal,
+            extent: ExtrudeExtent::Blind { depth: 1.0 },
             mode: ExtrudeMode::Subtract,
             regions: RegionSelection::All,
         }),
@@ -518,8 +505,7 @@ fn extrude_with_missing_sketch_reports_error() {
         Uuid::from_u128(200),
         ModelingOperation::Extrude(Extrude {
             sketch_id: Uuid::from_u128(12345),
-            depth: 1.0,
-            direction: ExtrudeDirection::Normal,
+            extent: ExtrudeExtent::Blind { depth: 1.0 },
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
         }),
