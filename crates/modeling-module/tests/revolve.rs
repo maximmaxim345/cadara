@@ -1,0 +1,219 @@
+use modeling_module::operation::extrude::{ExtrudeMode, RegionSelection};
+use modeling_module::operation::revolve::Revolve;
+use modeling_module::operation::sketch::{
+    Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
+};
+use modeling_module::operation::ModelingOperation;
+use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
+use modeling_module::topo::name::{CapSide, NameTag, RefSelector, TopoRef};
+use modeling_module::topo::registry::NameRegistry;
+use module::DataSection;
+use occara::shape::Shape;
+use std::f64::consts::{PI, TAU};
+use uuid::Uuid;
+
+const SKETCH: u128 = 100;
+const REVOLVE: u128 = 300;
+const AXIS_LINE: u128 = 30;
+
+fn add(pd: &mut PersistentData, id: u128, operation: ModelingOperation) {
+    pd.apply(ModelingTransaction::Create(Create {
+        id: Uuid::from_u128(id),
+        before: None,
+        name: "x".into(),
+        operation,
+    }));
+}
+
+/// Unit square at x in [1, 2] plus a detached axis line along the y axis.
+fn ring_sketch() -> Sketch {
+    let corners = [(1.0, 0.0), (2.0, 0.0), (2.0, 1.0), (1.0, 1.0)];
+    let mut points: Vec<(Uuid, SketchPoint)> = corners
+        .iter()
+        .enumerate()
+        .map(|(i, (x, y))| {
+            (
+                Uuid::from_u128(10 + i as u128),
+                SketchPoint {
+                    pos: Point2D::new(*x, *y),
+                    fixed: false,
+                },
+            )
+        })
+        .collect();
+    points.push((
+        Uuid::from_u128(14),
+        SketchPoint {
+            pos: Point2D::new(0.0, 0.0),
+            fixed: false,
+        },
+    ));
+    points.push((
+        Uuid::from_u128(15),
+        SketchPoint {
+            pos: Point2D::new(0.0, 1.0),
+            fixed: false,
+        },
+    ));
+    let mut entities: Vec<(Uuid, SketchEntity)> = (0..4u128)
+        .map(|i| {
+            (
+                Uuid::from_u128(20 + i),
+                SketchEntity::Line {
+                    start: Uuid::from_u128(10 + i),
+                    end: Uuid::from_u128(10 + (i + 1) % 4),
+                },
+            )
+        })
+        .collect();
+    entities.push((
+        Uuid::from_u128(AXIS_LINE),
+        SketchEntity::Line {
+            start: Uuid::from_u128(14),
+            end: Uuid::from_u128(15),
+        },
+    ));
+    Sketch {
+        plane: SketchPlane::World(Plane::XY),
+        points,
+        entities,
+        constraints: vec![],
+    }
+}
+
+fn revolved_ring(angle: f64) -> PersistentData {
+    let mut pd = PersistentData::default();
+    add(&mut pd, SKETCH, ModelingOperation::Sketch(ring_sketch()));
+    add(
+        &mut pd,
+        REVOLVE,
+        ModelingOperation::Revolve(Revolve {
+            sketch_id: Uuid::from_u128(SKETCH),
+            axis_entity: Uuid::from_u128(AXIS_LINE),
+            angle,
+            mode: ExtrudeMode::Add,
+            regions: RegionSelection::All,
+        }),
+    );
+    pd
+}
+
+#[test]
+fn full_revolution_builds_ring() {
+    let pd = revolved_ring(TAU);
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let expected = PI * 3.0;
+    assert!(
+        (built.shape.mass() - expected).abs() < 1e-6,
+        "mass: {} vs {expected}",
+        built.shape.mass()
+    );
+    // Side faces carry revolve step names from profile fragments.
+    assert!(built
+        .shape
+        .faces()
+        .filter_map(|f| built.names.name_of(&Shape::from_face(&f)).cloned())
+        .any(
+            |n| n.step == Uuid::from_u128(REVOLVE) && matches!(n.tag, NameTag::ExtrudeSide { .. })
+        ));
+}
+
+#[test]
+fn partial_revolution_names_caps() {
+    let pd = revolved_ring(PI);
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let expected = PI * 3.0 / 2.0;
+    assert!(
+        (built.shape.mass() - expected).abs() < 1e-6,
+        "mass: {} vs {expected}",
+        built.shape.mass()
+    );
+    let cap_sides: Vec<CapSide> = built
+        .shape
+        .faces()
+        .filter_map(|f| built.names.name_of(&Shape::from_face(&f)).cloned())
+        .filter(|n| n.step == Uuid::from_u128(REVOLVE))
+        .filter_map(|n| match n.tag {
+            NameTag::ExtrudeCap { side, .. } => Some(side),
+            _ => None,
+        })
+        .collect();
+    assert!(cap_sides.contains(&CapSide::Start), "{cap_sides:?}");
+    assert!(cap_sides.contains(&CapSide::End), "{cap_sides:?}");
+}
+
+#[test]
+fn revolve_side_ref_survives_sketch_edit() {
+    let mut pd = revolved_ring(TAU);
+    let first = pd.build();
+    let side_ref = first
+        .shape
+        .faces()
+        .find_map(|f| {
+            let sub = Shape::from_face(&f);
+            let name = first.names.name_of(&sub)?;
+            matches!(name.tag, NameTag::ExtrudeSide { .. }).then(|| TopoRef {
+                name: name.clone(),
+                selector: RefSelector::Single,
+                fingerprint: NameRegistry::fingerprint(&sub),
+                adjacency: vec![],
+            })
+        })
+        .expect("the ring has a named side face");
+    // Widen the profile: outer radius 2 -> 2.5.
+    pd.apply(ModelingTransaction::EditSketch {
+        step_id: Uuid::from_u128(SKETCH),
+        change: SketchChange::MovePoint {
+            id: Uuid::from_u128(11),
+            pos: Point2D::new(2.5, 0.0),
+        },
+    });
+    pd.apply(ModelingTransaction::EditSketch {
+        step_id: Uuid::from_u128(SKETCH),
+        change: SketchChange::MovePoint {
+            id: Uuid::from_u128(12),
+            pos: Point2D::new(2.5, 1.0),
+        },
+    });
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let expected = PI * (2.5 * 2.5 - 1.0);
+    assert!(
+        (built.shape.mass() - expected).abs() < 1e-6,
+        "mass: {} vs {expected}",
+        built.shape.mass()
+    );
+    assert_eq!(
+        built.names.resolve(&side_ref.name).len(),
+        1,
+        "the picked side face still resolves after the sketch edit"
+    );
+}
+
+#[test]
+fn revolve_with_missing_axis_reports_error() {
+    let mut pd = PersistentData::default();
+    add(&mut pd, SKETCH, ModelingOperation::Sketch(ring_sketch()));
+    add(
+        &mut pd,
+        REVOLVE,
+        ModelingOperation::Revolve(Revolve {
+            sketch_id: Uuid::from_u128(SKETCH),
+            axis_entity: Uuid::from_u128(999),
+            angle: TAU,
+            mode: ExtrudeMode::Add,
+            regions: RegionSelection::All,
+        }),
+    );
+    let built = pd.build();
+    assert!(
+        built
+            .errors
+            .iter()
+            .any(|e| e.step == Uuid::from_u128(REVOLVE)),
+        "{:?}",
+        built.errors
+    );
+}

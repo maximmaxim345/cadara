@@ -6,6 +6,7 @@ pub mod datum;
 pub mod extrude;
 pub mod fillet;
 pub mod hole;
+pub mod revolve;
 pub mod shell;
 pub mod sketch;
 pub mod sketch_solve;
@@ -26,4 +27,5 @@ pub enum ModelingOperation {
     Datum(datum::DatumPlane),
     Hole(hole::Hole),
     Shell(shell::Shell),
+    Revolve(revolve::Revolve),
 }

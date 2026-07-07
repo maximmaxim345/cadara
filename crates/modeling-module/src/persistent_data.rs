@@ -5,6 +5,7 @@ use crate::operation::extrude::{
 };
 use crate::operation::fillet::{Fillet, FilletChange, FilletTarget};
 use crate::operation::hole::{Hole, HoleChange, HoleKind};
+use crate::operation::revolve::{Revolve, RevolveChange};
 use crate::operation::shell::{Shell, ShellChange};
 use crate::operation::sketch::{
     compute_regions, PlaneFrame, Point2D, ResolvedFrame, Sketch, SketchChange, SketchEntity,
@@ -73,6 +74,10 @@ pub enum ModelingTransaction {
     EditShell {
         step_id: Uuid,
         change: ShellChange,
+    },
+    EditRevolve {
+        step_id: Uuid,
+        change: RevolveChange,
     },
 }
 
@@ -190,6 +195,13 @@ impl DataSection for PersistentData {
                     }
                 }
             }
+            ModelingTransaction::EditRevolve { step_id, change } => {
+                if let Some(s) = self.steps.iter_mut().find(|s| s.id == step_id) {
+                    if let ModelingOperation::Revolve(ref mut op) = s.operation {
+                        op.apply_change(change);
+                    }
+                }
+            }
         }
     }
 
@@ -219,6 +231,13 @@ impl DataSection for PersistentData {
             ModelingTransaction::EditShell { change, .. } => match change {
                 ShellChange::SetThickness(_) => "Set thickness".into(),
                 ShellChange::SetFaces(_) => "Set faces".into(),
+            },
+            ModelingTransaction::EditRevolve { change, .. } => match change {
+                RevolveChange::SetSketchId(_) => "Set sketch".into(),
+                RevolveChange::SetAxisEntity(_) => "Set axis".into(),
+                RevolveChange::SetAngle(_) => "Set angle".into(),
+                RevolveChange::SetMode(_) => "Set mode".into(),
+                RevolveChange::SetRegions(_) => "Set regions".into(),
             },
         }
     }
@@ -314,6 +333,8 @@ struct SketchOutput {
     frame: ResolvedFrame,
     /// All enclosed regions of the sketch, deterministically ordered.
     regions: Vec<SketchRegion>,
+    /// Endpoint positions of line entities, for revolve axes.
+    lines: HashMap<Uuid, (Point2D, Point2D)>,
 }
 
 struct WalkState {
@@ -352,6 +373,7 @@ impl WalkState {
             ModelingOperation::Datum(d) => self.apply_datum(step.id, d),
             ModelingOperation::Hole(h) => self.apply_hole(step.id, h),
             ModelingOperation::Shell(s) => self.apply_shell(step.id, s),
+            ModelingOperation::Revolve(r) => self.apply_revolve(step.id, r),
         }
     }
 
@@ -418,9 +440,27 @@ impl WalkState {
         };
         match compute_regions(step_id, sketch, &frame) {
             Ok(regions) => {
+                let lines = sketch
+                    .entities
+                    .iter()
+                    .filter_map(|(id, entity)| {
+                        let SketchEntity::Line { start, end } = entity else {
+                            return None;
+                        };
+                        let a = sketch.points.iter().find(|(pid, _)| pid == start)?.1.pos;
+                        let b = sketch.points.iter().find(|(pid, _)| pid == end)?.1.pos;
+                        Some((*id, (a, b)))
+                    })
+                    .collect();
                 // A sketch without enclosed areas (open curves) is normal.
-                self.sketch_outputs
-                    .insert(step_id, SketchOutput { frame, regions });
+                self.sketch_outputs.insert(
+                    step_id,
+                    SketchOutput {
+                        frame,
+                        regions,
+                        lines,
+                    },
+                );
             }
             Err(e) => self.fail(step_id, &e.to_string()),
         }
@@ -435,7 +475,7 @@ impl WalkState {
             return;
         };
         let (frame, all_regions) = (sketch.frame.clone(), sketch.regions.clone());
-        let selected = self.select_regions(step, e, &frame, all_regions);
+        let selected = self.select_regions(step, &e.regions, &frame, all_regions);
         if selected.is_empty() {
             if matches!(e.regions, RegionSelection::All) {
                 self.fail(step, "Extrude has no sketch regions to extrude.");
@@ -666,15 +706,15 @@ impl WalkState {
         reach
     }
 
-    /// Resolves the extrude's region selection against the sketch's regions.
+    /// Resolves a region selection against the sketch's regions.
     fn select_regions(
         &mut self,
         step: Uuid,
-        e: &Extrude,
+        selection: &RegionSelection,
         frame: &ResolvedFrame,
         all_regions: Vec<SketchRegion>,
     ) -> Vec<SketchRegion> {
-        match &e.regions {
+        match selection {
             RegionSelection::All => all_regions,
             RegionSelection::Regions(refs) => {
                 let mut chosen: Vec<SketchRegion> = Vec::new();
@@ -693,6 +733,108 @@ impl WalkState {
                 chosen
             }
         }
+    }
+
+    fn apply_revolve(&mut self, step: Uuid, r: &Revolve) {
+        let Some(sketch) = self.sketch_outputs.get(&r.sketch_id) else {
+            self.fail(
+                step,
+                "Revolve references a sketch step that does not exist.",
+            );
+            return;
+        };
+        let (frame, all_regions) = (sketch.frame.clone(), sketch.regions.clone());
+        let Some((a, b)) = sketch.lines.get(&r.axis_entity).copied() else {
+            self.fail(step, "The revolve axis line is not in the sketch.");
+            return;
+        };
+        if r.angle.abs() <= 1e-9 {
+            self.fail(step, "Revolve angle is zero.");
+            return;
+        }
+        let origin = frame.lift(a);
+        let tip = frame.lift(b);
+        let axis_vec = [
+            tip.x() - origin.x(),
+            tip.y() - origin.y(),
+            tip.z() - origin.z(),
+        ];
+        let length = axis_vec[0]
+            .mul_add(
+                axis_vec[0],
+                axis_vec[1].mul_add(axis_vec[1], axis_vec[2] * axis_vec[2]),
+            )
+            .sqrt();
+        if length <= 1e-12 {
+            self.fail(step, "The revolve axis line is degenerate.");
+            return;
+        }
+        let axis = geom::Axis::new(
+            &origin,
+            &Direction::new(axis_vec[0], axis_vec[1], axis_vec[2]),
+        );
+        let selected = self.select_regions(step, &r.regions, &frame, all_regions);
+        if selected.is_empty() {
+            if matches!(r.regions, RegionSelection::All) {
+                self.fail(step, "Revolve has no sketch regions to revolve.");
+            }
+            return;
+        }
+        let mut combined: Option<(Shape, NameRegistry)> = None;
+        for region in &selected {
+            let Ok((solid, names)) = revolve_region(region, step, &axis, r.angle) else {
+                self.fail(step, "The revolve failed in the kernel.");
+                return;
+            };
+            combined = Some(match combined {
+                None => (solid, names),
+                Some((acc, mut acc_names)) => {
+                    let op = acc.fuse_op(&solid);
+                    let Ok(result) = op.shape() else {
+                        self.fail(step, "The revolve boolean failed in the kernel.");
+                        return;
+                    };
+                    acc_names.merge(names);
+                    acc_names.apply_history(&op, &result);
+                    (result, acc_names)
+                }
+            });
+        }
+        let Some((revolution, new_names)) = combined else {
+            return;
+        };
+        self.body = match r.mode {
+            ExtrudeMode::Add => {
+                if body_is_empty(&self.body) {
+                    self.names.merge(new_names);
+                    self.names.name_unclaimed_diagnostics(step, &revolution);
+                    revolution
+                } else {
+                    let op = self.body.fuse_op(&revolution);
+                    let Ok(result) = op.shape() else {
+                        self.fail(step, "The revolve boolean failed in the kernel.");
+                        return;
+                    };
+                    self.names.merge(new_names);
+                    self.names.apply_operation(&op, step, &result);
+                    result
+                }
+            }
+            ExtrudeMode::Subtract => {
+                if body_is_empty(&self.body) {
+                    self.fail(step, "Subtract revolve has no body to cut from.");
+                    return;
+                }
+                let op = self.body.subtract_op(&revolution);
+                let Ok(result) = op.shape() else {
+                    self.fail(step, "The revolve boolean failed in the kernel.");
+                    return;
+                };
+                self.names.merge(new_names);
+                self.names.apply_operation(&op, step, &result);
+                result
+            }
+        };
     }
 
     fn apply_fillet(&mut self, step: Uuid, f: &Fillet) {
@@ -1185,6 +1327,23 @@ fn extrude_region_two_sided(
     let fuse = up.fuse_op(&down);
     let solid = fuse.shape().map_err(|_| ())?;
     names.apply_history(&fuse, &solid);
+    Ok((solid, names))
+}
+
+/// A full revolution has no caps, so cap naming only happens on partial sweeps.
+fn revolve_region(
+    region: &SketchRegion,
+    step: Uuid,
+    axis: &geom::Axis,
+    angle: f64,
+) -> Result<(Shape, NameRegistry), ()> {
+    let op = region.face.revolve_op(axis, angle);
+    let solid = op.shape().map_err(|_| ())?;
+    let mut names = NameRegistry::default();
+    if angle.abs() < std::f64::consts::TAU - 1e-9 {
+        name_prism_caps(&mut names, &op, step, region, CapSide::Start, CapSide::End);
+    }
+    name_prism_sides_and_spines(&mut names, &op, step, region);
     Ok((solid, names))
 }
 

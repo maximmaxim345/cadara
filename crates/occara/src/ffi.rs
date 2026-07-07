@@ -309,6 +309,8 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Face_extrude_op(face: &Face, vector: &Vector) -> UniquePtr<ShapeOperation>;
         #[namespace = "occara::shape"]
+        fn Face_revolve_op(face: &Face, axis: &Axis, angle: f64) -> UniquePtr<ShapeOperation>;
+        #[namespace = "occara::shape"]
         fn ShapeOperation_shape(operation: &ShapeOperation) -> UniquePtr<Shape>;
         #[namespace = "occara::shape"]
         fn ShapeOperation_is_done(operation: &ShapeOperation) -> bool;

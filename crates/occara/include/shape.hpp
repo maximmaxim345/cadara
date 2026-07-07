@@ -11,6 +11,7 @@
 #include "BRepOffsetAPI_MakeThickSolid.hxx"
 #include "BRepOffsetAPI_ThruSections.hxx"
 #include "BRepPrimAPI_MakePrism.hxx"
+#include "BRepPrimAPI_MakeRevol.hxx"
 #include "BRep_Tool.hxx"
 #include "IMeshData_Status.hxx"
 #include "IMeshTools_Parameters.hxx"
@@ -275,6 +276,8 @@ struct ShapeOperation {
   static ShapeOperation intersect(const Shape &a, const Shape &b);
   static ShapeOperation extrude(const Face &face,
                                 const occara::geom::Vector &vector);
+  static ShapeOperation revolve(const Face &face, const occara::geom::Axis &axis,
+                                Standard_Real angle);
 
   Shape shape() const;
   bool is_done() const;

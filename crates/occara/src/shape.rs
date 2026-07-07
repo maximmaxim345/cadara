@@ -1040,6 +1040,12 @@ impl Face {
         ShapeOperation(ffi::Face_extrude_op(&self.0, &vec.0))
     }
 
+    /// Revolution of this face around `axis` by `angle` radians, with history.
+    #[must_use]
+    pub fn revolve_op(&self, axis: &geom::Axis, angle: f64) -> ShapeOperation {
+        ShapeOperation(ffi::Face_revolve_op(&self.0, &axis.0, angle))
+    }
+
     /// Planar face from one outer loop wire and its hole wires.
     ///
     /// # Errors

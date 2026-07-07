@@ -419,6 +419,14 @@ ShapeOperation ShapeOperation::extrude(const Face &face,
   return op;
 }
 
+ShapeOperation ShapeOperation::revolve(const Face &face,
+                                       const occara::geom::Axis &axis,
+                                       Standard_Real angle) {
+  ShapeOperation op;
+  op.maker = std::make_unique<BRepPrimAPI_MakeRevol>(face.face, axis.axis, angle);
+  return op;
+}
+
 Shape ShapeOperation::shape() const {
   if (!is_done()) {
     return Shape{TopoDS_Shape()};
@@ -452,12 +460,18 @@ Shape ShapeOperation::first_shape() const {
   if (auto *prism = dynamic_cast<BRepPrimAPI_MakePrism *>(maker.get())) {
     return Shape{prism->FirstShape()};
   }
+  if (auto *revol = dynamic_cast<BRepPrimAPI_MakeRevol *>(maker.get())) {
+    return Shape{revol->FirstShape()};
+  }
   return Shape{TopoDS_Shape()};
 }
 
 Shape ShapeOperation::last_shape() const {
   if (auto *prism = dynamic_cast<BRepPrimAPI_MakePrism *>(maker.get())) {
     return Shape{prism->LastShape()};
+  }
+  if (auto *revol = dynamic_cast<BRepPrimAPI_MakeRevol *>(maker.get())) {
+    return Shape{revol->LastShape()};
   }
   return Shape{TopoDS_Shape()};
 }

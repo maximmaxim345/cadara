@@ -446,6 +446,10 @@ inline std::unique_ptr<ShapeOperation> Shape_intersect_op(const Shape& a, const 
     }
 }
 
+inline std::unique_ptr<ShapeOperation> Face_revolve_op(const Face& f, const geom::Axis& axis, double angle) {
+    return std::make_unique<ShapeOperation>(ShapeOperation::revolve(f, axis, angle));
+}
+
 inline std::unique_ptr<ShapeOperation> Face_extrude_op(const Face& f, const geom::Vector& v) {
     try {
         return std::make_unique<ShapeOperation>(ShapeOperation::extrude(f, v));

@@ -1,5 +1,5 @@
 use occara::{
-    geom::{Point, Vector},
+    geom::{Axis, Direction, Point, Vector},
     shape::{Edge, Face, Shape, ShapeType, Wire},
 };
 use wasm_bindgen_test::*;
@@ -77,6 +77,42 @@ fn fuse_history_reports_modified_faces() {
             result.faces().any(|f| Shape::from_face(&f).is_same(shape)),
             "modified face not present in the fuse result"
         );
+    }
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn revolve_history_names_caps_and_sides() {
+    wasm_libc::init();
+    // Unit square at x in [1, 2], revolved a half turn around the y axis.
+    let p1 = Point::new(1.0, 0.0, 0.0);
+    let p2 = Point::new(2.0, 0.0, 0.0);
+    let p3 = Point::new(2.0, 1.0, 0.0);
+    let p4 = Point::new(1.0, 1.0, 0.0);
+    let face = Wire::new(&[
+        &Edge::line(&p1, &p2),
+        &Edge::line(&p2, &p3),
+        &Edge::line(&p3, &p4),
+        &Edge::line(&p4, &p1),
+    ])
+    .unwrap()
+    .face()
+    .unwrap();
+    let axis = Axis::new(&Point::new(0.0, 0.0, 0.0), &Direction::y());
+    let op = face.revolve_op(&axis, std::f64::consts::PI);
+
+    let solid = op.shape().unwrap();
+    let expected = std::f64::consts::PI * (4.0 - 1.0) / 2.0;
+    assert!((solid.mass() - expected).abs() < 1e-6, "{}", solid.mass());
+
+    let first = op.first_shape().unwrap();
+    let last = op.last_shape().unwrap();
+    assert_eq!(first.shape_type(), ShapeType::Face);
+    assert_eq!(last.shape_type(), ShapeType::Face);
+
+    for edge in face.edges() {
+        let generated = op.generated(&Shape::from_edge(&edge));
+        assert_eq!(generated.len(), 1);
+        assert_eq!(generated[0].shape_type(), ShapeType::Face);
     }
 }
 

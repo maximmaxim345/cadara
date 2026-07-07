@@ -85,6 +85,8 @@ enum Message {
     PickRegions,
     FinishPick,
     UseSelectedFaces,
+    SetRevolveSketch(Uuid),
+    SetRevolveAxis(Uuid),
     SetSketchPlane(SketchPlane),
     SaveProject,
     OpenProject,
@@ -112,6 +114,7 @@ enum StepKind {
     Datum,
     Hole,
     Shell,
+    Revolve,
 }
 
 impl App {
@@ -262,6 +265,8 @@ impl App {
             | Message::PickRegions
             | Message::FinishPick
             | Message::UseSelectedFaces
+            | Message::SetRevolveSketch(_)
+            | Message::SetRevolveAxis(_)
             | Message::SetSketchPlane(_) => self.update_params(&message),
             Message::SaveProject => self.save_project(),
             Message::OpenProject => self.open_project(),
@@ -425,6 +430,12 @@ impl App {
                         ),
                         "Shell",
                     ),
+                    StepKind::Revolve => (
+                        ModelingOperation::Revolve(
+                            modeling_module::operation::revolve::Revolve::default(),
+                        ),
+                        "Revolve",
+                    ),
                 };
                 let count = steps
                     .iter()
@@ -529,6 +540,14 @@ impl App {
                             ),
                         });
                     }
+                    ModelingOperation::Revolve(_) => {
+                        self.commit_tx(ModelingTransaction::EditRevolve {
+                            step_id,
+                            change: modeling_module::operation::revolve::RevolveChange::SetAngle(
+                                value.to_radians(),
+                            ),
+                        });
+                    }
                     ModelingOperation::Sketch(_) => {}
                 }
             }
@@ -561,7 +580,20 @@ impl App {
                 }
             }
             Message::SetExtrudeMode(mode) => {
-                if let Some(step_id) = self.selected_step {
+                let Some(step_id) = self.selected_step else {
+                    return;
+                };
+                let kind = self
+                    .steps()
+                    .into_iter()
+                    .find(|s| s.id == step_id)
+                    .map(|s| s.operation);
+                if matches!(kind, Some(ModelingOperation::Revolve(_))) {
+                    self.commit_tx(ModelingTransaction::EditRevolve {
+                        step_id,
+                        change: modeling_module::operation::revolve::RevolveChange::SetMode(*mode),
+                    });
+                } else {
                     self.commit_tx(ModelingTransaction::EditExtrude {
                         step_id,
                         change: ExtrudeChange::SetMode(*mode),
@@ -612,6 +644,26 @@ impl App {
                 }
             }
             Message::FinishPick => self.finish_pick(),
+            Message::SetRevolveSketch(sketch_id) => {
+                if let Some(step_id) = self.selected_step {
+                    self.commit_tx(ModelingTransaction::EditRevolve {
+                        step_id,
+                        change: modeling_module::operation::revolve::RevolveChange::SetSketchId(
+                            *sketch_id,
+                        ),
+                    });
+                }
+            }
+            Message::SetRevolveAxis(entity) => {
+                if let Some(step_id) = self.selected_step {
+                    self.commit_tx(ModelingTransaction::EditRevolve {
+                        step_id,
+                        change: modeling_module::operation::revolve::RevolveChange::SetAxisEntity(
+                            *entity,
+                        ),
+                    });
+                }
+            }
             Message::UseSelectedFaces => {
                 let Some(step_id) = self.selected_step else {
                     return;
@@ -926,6 +978,7 @@ impl App {
                 modeling_module::operation::ModelingOperation::Hole(_) => "Hole",
                 modeling_module::operation::ModelingOperation::Datum(_) => "Datum",
                 modeling_module::operation::ModelingOperation::Shell(_) => "Shell",
+                modeling_module::operation::ModelingOperation::Revolve(_) => "Revolve",
             };
             let selected = Some(step.id) == self.selected_step;
             let marker = if selected { "> " } else { "" };
@@ -972,6 +1025,7 @@ impl App {
             button(text("+ Hole").size(12)).on_press(Message::AddStep(StepKind::Hole)),
             button(text("+ Datum").size(12)).on_press(Message::AddStep(StepKind::Datum)),
             button(text("+ Shell").size(12)).on_press(Message::AddStep(StepKind::Shell)),
+            button(text("+ Revolve").size(12)).on_press(Message::AddStep(StepKind::Revolve)),
         ]
         .spacing(2);
 
@@ -1107,6 +1161,73 @@ impl App {
                 panel = panel.push(
                     row![button(text("Use selected faces").size(11))
                         .on_press(Message::UseSelectedFaces)]
+                    .spacing(2),
+                );
+            }
+            ModelingOperation::Revolve(revolve) => {
+                let sketch_name = self
+                    .steps()
+                    .iter()
+                    .find(|s| s.id == revolve.sketch_id)
+                    .map_or_else(|| "none".into(), |s| s.name.clone());
+                panel = panel.push(text(format!("Sketch: {sketch_name}")).size(12));
+                let mut sketch_buttons = row![].spacing(2);
+                for candidate in self
+                    .steps()
+                    .iter()
+                    .filter(|s| matches!(s.operation, ModelingOperation::Sketch(_)))
+                {
+                    sketch_buttons = sketch_buttons.push(
+                        button(text(candidate.name.clone()).size(11))
+                            .on_press(Message::SetRevolveSketch(candidate.id)),
+                    );
+                }
+                panel = panel.push(sketch_buttons);
+                panel = panel.push(
+                    row![
+                        text(format!("Angle: {:.1} deg", revolve.angle.to_degrees())).size(12),
+                        text_input("angle deg", &self.value_input)
+                            .on_input(Message::ValueInput)
+                            .on_submit(Message::CommitValue)
+                            .size(12)
+                            .width(70),
+                    ]
+                    .spacing(4),
+                );
+                // Axis candidates: the sketch's line entities in order.
+                if let Some(ModelingOperation::Sketch(sketch)) = self
+                    .steps()
+                    .into_iter()
+                    .find(|s| s.id == revolve.sketch_id)
+                    .map(|s| s.operation)
+                {
+                    let mut axis_row = row![].spacing(2);
+                    for (i, (id, _)) in sketch
+                        .entities
+                        .iter()
+                        .filter(|(_, e)| {
+                            matches!(
+                                e,
+                                modeling_module::operation::sketch::SketchEntity::Line { .. }
+                            )
+                        })
+                        .enumerate()
+                    {
+                        let marker = if *id == revolve.axis_entity { "*" } else { "" };
+                        axis_row = axis_row.push(
+                            button(text(format!("Axis L{}{marker}", i + 1)).size(11))
+                                .on_press(Message::SetRevolveAxis(*id)),
+                        );
+                    }
+                    panel = panel.push(axis_row);
+                }
+                panel = panel.push(
+                    row![
+                        button(text("Add").size(11))
+                            .on_press(Message::SetExtrudeMode(ExtrudeMode::Add)),
+                        button(text("Subtract").size(11))
+                            .on_press(Message::SetExtrudeMode(ExtrudeMode::Subtract)),
+                    ]
                     .spacing(2),
                 );
             }
