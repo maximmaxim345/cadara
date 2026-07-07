@@ -22,6 +22,8 @@ use std::sync::Arc;
 use uuid::Uuid;
 use workspace::Workspace;
 
+pub mod ui;
+
 struct App {
     viewport: viewport::Viewport,
     project: project::Project,
@@ -32,6 +34,10 @@ struct App {
     dimension_input: String,
     /// Dimensional constraint currently being edited.
     selected_dimension: Option<Uuid>,
+    /// Step selected in the feature tree.
+    selected_step: Option<Uuid>,
+    /// Rename field contents for the selected step.
+    rename_draft: String,
 }
 
 impl Default for App {
@@ -52,6 +58,12 @@ enum Message {
     SelectDimension(Uuid),
     DimensionInput(String),
     CommitDimension,
+    SelectStep(Uuid),
+    MoveStepUp,
+    MoveStepDown,
+    DeleteStep,
+    RenameDraft(String),
+    CommitRename,
 }
 
 fn square_xy() -> Sketch {
@@ -183,7 +195,16 @@ impl App {
             data_uuid,
             dimension_input: String::new(),
             selected_dimension: None,
+            selected_step: None,
+            rename_draft: String::new(),
         }
+    }
+
+    /// Commits one persistent transaction and refreshes the project view.
+    fn commit_tx(&mut self, tx: ModelingTransaction) {
+        self.commit(|data, cb| {
+            data.apply_persistent(tx, cb);
+        });
     }
 
     /// Commits one batch of recorded changes and refreshes the project view.
@@ -257,26 +278,10 @@ impl App {
                 });
             }
             Message::AddConstraint(constraint) => {
-                if let Some((step_id, mut sketch)) = self.active_sketch() {
-                    let change = SketchChange::AddConstraint {
-                        id: Uuid::new_v4(),
-                        constraint,
-                    };
-                    sketch.apply_change(change.clone());
-                    let moves = converged_moves(&sketch);
-                    self.commit(|data, cb| {
-                        data.apply_persistent(
-                            ModelingTransaction::EditSketch { step_id, change },
-                            cb,
-                        );
-                        for change in moves {
-                            data.apply_persistent(
-                                ModelingTransaction::EditSketch { step_id, change },
-                                cb,
-                            );
-                        }
-                    });
-                }
+                self.commit_sketch_change_with_resolve(SketchChange::AddConstraint {
+                    id: Uuid::new_v4(),
+                    constraint,
+                });
             }
             Message::SelectDimension(id) => {
                 self.selected_dimension = Some(id);
@@ -287,31 +292,103 @@ impl App {
                     .unwrap_or_default();
             }
             Message::DimensionInput(text) => self.dimension_input = text,
+            Message::SelectStep(_)
+            | Message::MoveStepUp
+            | Message::MoveStepDown
+            | Message::DeleteStep => self.update_tree(&message),
+            Message::RenameDraft(text) => self.rename_draft = text,
+            Message::CommitRename => {
+                if let Some(id) = self.selected_step {
+                    if !self.rename_draft.is_empty() {
+                        self.commit_tx(ModelingTransaction::Rename(
+                            modeling_module::persistent_data::Rename {
+                                id,
+                                new_name: self.rename_draft.clone(),
+                            },
+                        ));
+                    }
+                }
+            }
             Message::CommitDimension => {
                 let (Some(id), Ok(value)) =
                     (self.selected_dimension, self.dimension_input.parse::<f64>())
                 else {
                     return;
                 };
-                if let Some((step_id, mut sketch)) = self.active_sketch() {
-                    let change = SketchChange::SetConstraintValue { id, value };
-                    sketch.apply_change(change.clone());
-                    let moves = converged_moves(&sketch);
-                    self.commit(|data, cb| {
-                        data.apply_persistent(
-                            ModelingTransaction::EditSketch { step_id, change },
-                            cb,
-                        );
-                        for change in moves {
-                            data.apply_persistent(
-                                ModelingTransaction::EditSketch { step_id, change },
-                                cb,
-                            );
-                        }
-                    });
-                }
+                self.commit_sketch_change_with_resolve(SketchChange::SetConstraintValue {
+                    id,
+                    value,
+                });
             }
         }
+    }
+
+    /// Applies a sketch change plus the `MovePoint`s that keep the geometry
+    /// satisfying its constraints, in one undo step.
+    fn commit_sketch_change_with_resolve(&mut self, change: SketchChange) {
+        if let Some((step_id, mut sketch)) = self.active_sketch() {
+            sketch.apply_change(change.clone());
+            let moves = converged_moves(&sketch);
+            self.commit(|data, cb| {
+                data.apply_persistent(ModelingTransaction::EditSketch { step_id, change }, cb);
+                for change in moves {
+                    data.apply_persistent(ModelingTransaction::EditSketch { step_id, change }, cb);
+                }
+            });
+        }
+    }
+
+    /// Feature-tree message handling: select, reorder, delete.
+    fn update_tree(&mut self, message: &Message) {
+        match message {
+            Message::SelectStep(id) => {
+                self.selected_step = Some(*id);
+                self.rename_draft = self
+                    .steps()
+                    .iter()
+                    .find(|s| s.id == *id)
+                    .map(|s| s.name.clone())
+                    .unwrap_or_default();
+            }
+            Message::MoveStepUp | Message::MoveStepDown => {
+                let steps = self.steps();
+                let Some(index) = steps.iter().position(|s| Some(s.id) == self.selected_step)
+                else {
+                    return;
+                };
+                let target = if matches!(message, Message::MoveStepUp) {
+                    ui::tree::reorder_up_target(&steps, index)
+                } else {
+                    ui::tree::reorder_down_target(&steps, index)
+                };
+                if let Some(before) = target {
+                    self.commit_tx(ModelingTransaction::Reorder(
+                        modeling_module::persistent_data::Reorder {
+                            id: steps[index].id,
+                            before,
+                        },
+                    ));
+                }
+            }
+            Message::DeleteStep => {
+                if let Some(id) = self.selected_step.take() {
+                    self.commit_tx(ModelingTransaction::Delete(
+                        modeling_module::persistent_data::Delete { id },
+                    ));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Steps of the model, cloned from the project view.
+    fn steps(&self) -> Vec<modeling_module::persistent_data::Step> {
+        self.project_view
+            .open_data_by_id::<ModelingModule>(self.data_uuid)
+            .unwrap()
+            .persistent
+            .steps()
+            .to_vec()
     }
 
     /// The sketch currently being edited, cloned from the project view.
@@ -334,7 +411,7 @@ impl App {
     }
 
     fn view(&self) -> iced::Element<'_, Message> {
-        use iced::widget::{button, pick_list, row, text};
+        use iced::widget::{button, row, text};
 
         let viewport_shader = iced::widget::shader(&self.viewport)
             .width(iced::Length::Fill)
@@ -373,29 +450,8 @@ impl App {
             .into()
         };
         let model_toolbar = || -> iced::Element<'_, Message> {
-            let sketches: Vec<SketchChoice> = data
-                .persistent
-                .steps()
-                .iter()
-                .filter(|s| {
-                    matches!(
-                        s.operation,
-                        modeling_module::operation::ModelingOperation::Sketch(_)
-                    )
-                })
-                .map(|s| SketchChoice {
-                    id: s.id,
-                    name: s.name.clone(),
-                })
-                .collect();
-            row![
-                text("Edit sketch:"),
-                pick_list(sketches, None::<SketchChoice>, |choice| {
-                    Message::EnterSketch(choice.id)
-                })
-            ]
-            .spacing(4)
-            .into()
+            // The feature tree is the entry point for editing steps.
+            row![text("CADara")].spacing(4).into()
         };
         let toolbar: iced::Element<'_, Message> = session
             .active_sketch
@@ -407,10 +463,61 @@ impl App {
             .active_sketch()
             .map(|(_, sketch)| self.sketch_panel(&sketch));
 
-        match sketch_panel {
+        let main_column: iced::Element<'_, Message> = match sketch_panel {
             Some(panel) => iced::widget::column!(toolbar, panel, viewport_shader).into(),
             None => iced::widget::column!(toolbar, viewport_shader).into(),
+        };
+        iced::widget::row![self.tree_panel(), main_column].into()
+    }
+
+    /// Left panel: scrollable step list with rename/reorder/delete controls.
+    fn tree_panel(&self) -> iced::Element<'_, Message> {
+        use iced::widget::{button, column, container, row, scrollable, text, text_input};
+
+        let mut list = column![].spacing(2);
+        for step in self.steps() {
+            let kind = match step.operation {
+                modeling_module::operation::ModelingOperation::Sketch(_) => "Sketch",
+                modeling_module::operation::ModelingOperation::Extrude(_) => "Extrude",
+                modeling_module::operation::ModelingOperation::Fillet(_) => "Fillet",
+            };
+            let selected = Some(step.id) == self.selected_step;
+            let marker = if selected { "> " } else { "" };
+            list = list.push(
+                button(text(format!("{marker}{} [{kind}]", step.name)).size(13))
+                    .on_press(Message::SelectStep(step.id))
+                    .width(iced::Length::Fill),
+            );
+            if selected {
+                let mut controls = row![
+                    button(text("up").size(12)).on_press(Message::MoveStepUp),
+                    button(text("down").size(12)).on_press(Message::MoveStepDown),
+                    button(text("x").size(12)).on_press(Message::DeleteStep),
+                ]
+                .spacing(2);
+                if matches!(
+                    step.operation,
+                    modeling_module::operation::ModelingOperation::Sketch(_)
+                ) {
+                    controls = controls.push(
+                        button(text("Edit sketch").size(12))
+                            .on_press(Message::EnterSketch(step.id)),
+                    );
+                }
+                list = list.push(controls);
+                list = list.push(
+                    text_input("name", &self.rename_draft)
+                        .on_input(Message::RenameDraft)
+                        .on_submit(Message::CommitRename)
+                        .size(13),
+                );
+            }
         }
+        container(scrollable(list))
+            .width(240)
+            .height(iced::Length::Fill)
+            .padding(4)
+            .into()
     }
 
     /// Constraint buttons, solver status, and dimension editing.
@@ -493,19 +600,6 @@ pub fn run_cadara() {
         .subscription(App::subscription)
         .run()
         .unwrap();
-}
-
-/// One sketch step offered in the toolbar's pick list.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct SketchChoice {
-    id: Uuid,
-    name: String,
-}
-
-impl std::fmt::Display for SketchChoice {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", self.name)
-    }
 }
 
 /// Solves the sketch and returns `MovePoint`s for the converged positions.

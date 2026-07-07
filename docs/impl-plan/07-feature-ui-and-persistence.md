@@ -33,12 +33,12 @@ deleted.
 
 **Steps:**
 
-- [ ] Layout in `App::view`: `iced::widget::row![tree_panel, main_column]` where
+- [x] Layout in `App::view`: `iced::widget::row![tree_panel, main_column]` where
   `main_column` = toolbar (phase 6) over viewport, `tree_panel` is a fixed-width (240)
   `column` in a `container` with a `scrollable` list of steps from
   `data.persistent().steps()`.
 
-- [ ] Per step row: name text (click → `Message::SelectStep(id)`, selected row
+- [x] Per step row: name text (click → `Message::SelectStep(id)`, selected row
   highlighted via container style), a kind label ("Sketch"/"Extrude"/"Fillet" from the
   `ModelingOperation` variant), and when selected: small buttons `up`/`down` (emit
   `Reorder` with the computed `before` id), `x` (emit `Delete`), and a rename text
@@ -55,17 +55,17 @@ fn commit(&mut self, tx: ModelingTransaction) {
 }
 ```
 
-- [ ] App state: `selected_step: Option<Uuid>`, `rename_draft: String`. Pure helpers
+- [x] App state: `selected_step: Option<Uuid>`, `rename_draft: String`. Pure helpers
   (reorder target computation: moving step `i` up means `before = steps[i-1].id`,
   down means `before` = the id after the next step or `None` at the end) go in a
   plain module and get tests in `crates/cadara/tests/app_state.rs` (3 cases: up from
   middle, down to end, up from top is a no-op).
 
-- [ ] "Edit sketch" on a selected sketch step replaces the phase 6 pick_list
+- [x] "Edit sketch" on a selected sketch step replaces the phase 6 pick_list
   (delete the pick_list; the tree is now the entry point).
 
 **Acceptance criteria:**
-- [ ] Manual: rename/reorder/delete visibly work and rebuild the model; reorder tests
+- [x] Manual: rename/reorder/delete visibly work and rebuild the model; reorder tests
       green.
 
 **Verify:** `cargo nextest run -p cadara`, manual run, `cargo make verify`
