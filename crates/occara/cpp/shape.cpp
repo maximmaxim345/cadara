@@ -2,6 +2,7 @@
 #include "BRepAlgoAPI_Common.hxx"
 #include "BRepAlgoAPI_Cut.hxx"
 #include "BRepAlgoAPI_Fuse.hxx"
+#include "BRepPrimAPI_MakeCone.hxx"
 #include "BRepPrimAPI_MakeCylinder.hxx"
 #include <BRepGProp.hxx>
 #include <BRepLib.hxx>
@@ -170,6 +171,12 @@ Shape Shape::cylinder(const occara::geom::PlaneAxis &axis, Standard_Real radius,
                       Standard_Real height) {
   BRepPrimAPI_MakeCylinder cylinder(axis.axis, radius, height);
   return Shape{cylinder.Shape()};
+}
+
+Shape Shape::cone(const occara::geom::PlaneAxis &axis, Standard_Real radius1,
+                  Standard_Real radius2, Standard_Real height) {
+  BRepPrimAPI_MakeCone cone(axis.axis, radius1, radius2, height);
+  return Shape{cone.Shape()};
 }
 
 Mesh Shape::mesh() const {

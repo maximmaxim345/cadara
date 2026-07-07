@@ -145,6 +145,12 @@ impl Shape {
         Self(ffi::Shape_cylinder(&axis.0, radius, height))
     }
 
+    /// A cone frustum from `radius1` at the base to `radius2` at the top.
+    #[must_use]
+    pub fn cone(axis: &geom::PlaneAxis, radius1: f64, radius2: f64, height: f64) -> Self {
+        Self(ffi::Shape_cone(&axis.0, radius1, radius2, height))
+    }
+
     #[must_use]
     pub fn mesh(&self) -> Mesh {
         Mesh(ffi::Shape_mesh(&self.0))

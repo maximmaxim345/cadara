@@ -109,6 +109,7 @@ enum StepKind {
     Fillet,
     Chamfer,
     Datum,
+    Hole,
 }
 
 impl App {
@@ -405,6 +406,10 @@ impl App {
                         ),
                         "Chamfer",
                     ),
+                    StepKind::Hole => (
+                        ModelingOperation::Hole(modeling_module::operation::hole::Hole::default()),
+                        "Hole",
+                    ),
                     StepKind::Datum => (
                         ModelingOperation::Datum(
                             modeling_module::operation::datum::DatumPlane::default(),
@@ -435,6 +440,31 @@ impl App {
             }
             Message::ValueInput(text) => self.value_input.clone_from(text),
             Message::CommitValue => {
+                // Hole centers accept "x,y;x,y" in the same field.
+                if let Some(step_id) = self.selected_step {
+                    if self.value_input.contains(',') {
+                        let centers: Vec<modeling_module::operation::sketch::Point2D> = self
+                            .value_input
+                            .split(';')
+                            .filter_map(|pair| {
+                                let (x, y) = pair.split_once(',')?;
+                                Some(modeling_module::operation::sketch::Point2D::new(
+                                    x.trim().parse().ok()?,
+                                    y.trim().parse().ok()?,
+                                ))
+                            })
+                            .collect();
+                        if !centers.is_empty() {
+                            self.commit_tx(ModelingTransaction::EditHole {
+                                step_id,
+                                change: modeling_module::operation::hole::HoleChange::SetCenters(
+                                    centers,
+                                ),
+                            });
+                            return;
+                        }
+                    }
+                }
                 let (Some(step_id), Ok(value)) =
                     (self.selected_step, self.value_input.parse::<f64>())
                 else {
@@ -454,6 +484,16 @@ impl App {
                         self.commit_tx(ModelingTransaction::EditFillet {
                             step_id,
                             change: FilletChange::SetRadius(value),
+                        });
+                    }
+                    ModelingOperation::Hole(_) => {
+                        self.commit_tx(ModelingTransaction::EditHole {
+                            step_id,
+                            change: modeling_module::operation::hole::HoleChange::SetKind(
+                                modeling_module::operation::hole::HoleKind::Simple {
+                                    diameter: value,
+                                },
+                            ),
                         });
                     }
                     ModelingOperation::Chamfer(_) => {
@@ -850,6 +890,7 @@ impl App {
                 modeling_module::operation::ModelingOperation::Extrude(_) => "Extrude",
                 modeling_module::operation::ModelingOperation::Fillet(_) => "Fillet",
                 modeling_module::operation::ModelingOperation::Chamfer(_) => "Chamfer",
+                modeling_module::operation::ModelingOperation::Hole(_) => "Hole",
                 modeling_module::operation::ModelingOperation::Datum(_) => "Datum",
             };
             let selected = Some(step.id) == self.selected_step;
@@ -894,6 +935,7 @@ impl App {
             button(text("+ Extrude").size(12)).on_press(Message::AddStep(StepKind::Extrude)),
             button(text("+ Fillet").size(12)).on_press(Message::AddStep(StepKind::Fillet)),
             button(text("+ Chamfer").size(12)).on_press(Message::AddStep(StepKind::Chamfer)),
+            button(text("+ Hole").size(12)).on_press(Message::AddStep(StepKind::Hole)),
             button(text("+ Datum").size(12)).on_press(Message::AddStep(StepKind::Datum)),
         ]
         .spacing(2);
@@ -993,6 +1035,24 @@ impl App {
                         button(text("Done").size(11)).on_press(Message::FinishPick),
                     ]
                     .spacing(2),
+                );
+            }
+            ModelingOperation::Hole(hole) => {
+                panel = panel.push(text(format!("Kind: {:?}", hole.kind)).size(12));
+                panel = panel.push(
+                    text(format!(
+                        "Centers: {} | Extent: {:?}",
+                        hole.centers.len(),
+                        hole.extent
+                    ))
+                    .size(12),
+                );
+                panel = panel.push(
+                    text_input("diameter or x,y;x,y", &self.value_input)
+                        .on_input(Message::ValueInput)
+                        .on_submit(Message::CommitValue)
+                        .size(12)
+                        .width(140),
                 );
             }
             ModelingOperation::Datum(datum) => {

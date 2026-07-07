@@ -298,6 +298,10 @@ inline std::unique_ptr<Shape> Shape_cylinder(const geom::PlaneAxis& axis, Standa
     return std::make_unique<Shape>(Shape::cylinder(axis, radius, height));
 }
 
+inline std::unique_ptr<Shape> Shape_cone(const geom::PlaneAxis& axis, Standard_Real radius1, Standard_Real radius2, Standard_Real height) {
+    return std::make_unique<Shape>(Shape::cone(axis, radius1, radius2, height));
+}
+
 inline std::unique_ptr<Mesh> Shape_mesh(const Shape& s) {
     return std::make_unique<Mesh>(s.mesh());
 }

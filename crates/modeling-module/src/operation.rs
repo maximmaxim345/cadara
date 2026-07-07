@@ -5,6 +5,7 @@ pub mod chamfer;
 pub mod datum;
 pub mod extrude;
 pub mod fillet;
+pub mod hole;
 pub mod sketch;
 pub mod sketch_solve;
 
@@ -22,4 +23,5 @@ pub enum ModelingOperation {
     Fillet(fillet::Fillet),
     Chamfer(chamfer::Chamfer),
     Datum(datum::DatumPlane),
+    Hole(hole::Hole),
 }

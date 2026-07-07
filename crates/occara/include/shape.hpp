@@ -121,6 +121,8 @@ struct Shape {
   Shape intersect(const Shape &other) const;
   static Shape cylinder(const occara::geom::PlaneAxis &axis,
                         Standard_Real radius, Standard_Real height);
+  static Shape cone(const occara::geom::PlaneAxis &axis, Standard_Real radius1,
+                    Standard_Real radius2, Standard_Real height);
   Mesh mesh() const;
   MappedMesh mesh_mapped(Standard_Real deflection) const;
   ShapeType shape_type() const;

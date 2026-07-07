@@ -73,6 +73,11 @@ pub enum NameTag {
     ChamferFace,
     /// Boundary edge of a chamfer face against the second parent face.
     ChamferBoundaryEdge { side: u8 },
+    /// Cylindrical or conical wall of one drilled hole. `section` orders the
+    /// counterbore/countersink segments from the surface inward.
+    HoleWall { center: u32, section: u8 },
+    /// Rim edge of a hole against the face it pierces.
+    HoleRim { center: u32, side: u8 },
     /// Internal diagnostic only. UI-persisted picks must never use this.
     UnnamedDiagnostic { index: u32 },
 }

@@ -385,6 +385,13 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Shape_cylinder(axis: &PlaneAxis, radius: f64, height: f64) -> UniquePtr<Shape>;
         #[namespace = "occara::shape"]
+        fn Shape_cone(
+            axis: &PlaneAxis,
+            radius1: f64,
+            radius2: f64,
+            height: f64,
+        ) -> UniquePtr<Shape>;
+        #[namespace = "occara::shape"]
         fn Shape_mesh(shape: &Shape) -> UniquePtr<Mesh>;
         #[namespace = "occara::shape"]
         fn Shape_shape_type(shape: &Shape) -> u32;
