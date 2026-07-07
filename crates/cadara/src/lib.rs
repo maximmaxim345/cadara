@@ -1286,22 +1286,36 @@ impl App {
                 );
             }
         }
-        let add_row = row![
-            button(text("+ Sketch").size(12)).on_press(Message::AddStep(StepKind::Sketch)),
-            button(text("+ Extrude").size(12)).on_press(Message::AddStep(StepKind::Extrude)),
-            button(text("+ Fillet").size(12)).on_press(Message::AddStep(StepKind::Fillet)),
-            button(text("+ Chamfer").size(12)).on_press(Message::AddStep(StepKind::Chamfer)),
-            button(text("+ Hole").size(12)).on_press(Message::AddStep(StepKind::Hole)),
-            button(text("+ Datum").size(12)).on_press(Message::AddStep(StepKind::Datum)),
-            button(text("+ Shell").size(12)).on_press(Message::AddStep(StepKind::Shell)),
-            button(text("+ Revolve").size(12)).on_press(Message::AddStep(StepKind::Revolve)),
-            button(text("+ Sweep").size(12)).on_press(Message::AddStep(StepKind::Sweep)),
-            button(text("+ Loft").size(12)).on_press(Message::AddStep(StepKind::Loft)),
-            button(text("+ Pattern").size(12)).on_press(Message::AddStep(StepKind::Pattern)),
+        let add_button =
+            |label, kind| button(text(label).size(12)).on_press(Message::AddStep(kind));
+        let add_rows = column![
+            row![
+                add_button("+ Sketch", StepKind::Sketch),
+                add_button("+ Extrude", StepKind::Extrude),
+                add_button("+ Datum", StepKind::Datum),
+            ]
+            .spacing(2),
+            row![
+                add_button("+ Fillet", StepKind::Fillet),
+                add_button("+ Chamfer", StepKind::Chamfer),
+                add_button("+ Hole", StepKind::Hole),
+            ]
+            .spacing(2),
+            row![
+                add_button("+ Shell", StepKind::Shell),
+                add_button("+ Revolve", StepKind::Revolve),
+                add_button("+ Sweep", StepKind::Sweep),
+            ]
+            .spacing(2),
+            row![
+                add_button("+ Loft", StepKind::Loft),
+                add_button("+ Pattern", StepKind::Pattern),
+            ]
+            .spacing(2),
         ]
         .spacing(2);
 
-        container(column![add_row, scrollable(list), self.param_panel()].spacing(6))
+        container(column![add_rows, scrollable(list), self.param_panel()].spacing(6))
             .width(240)
             .height(iced::Length::Fill)
             .padding(4)
