@@ -243,6 +243,18 @@ inline std::unique_ptr<Transformation> Transformation_clone(const Transformation
     return std::make_unique<Transformation>(t.clone());
 }
 
+inline void Transformation_mirror_plane(Transformation& t, const PlaneAxis& plane) {
+    t.mirror_plane(plane);
+}
+
+inline void Transformation_translate(Transformation& t, const Vector& vector) {
+    t.translate(vector);
+}
+
+inline void Transformation_rotate(Transformation& t, const Axis& axis, double angle) {
+    t.rotate(axis, angle);
+}
+
 inline void Transformation_mirror(Transformation& t, const Axis& axis) {
     t.mirror(axis);
 }
@@ -444,6 +456,10 @@ inline std::unique_ptr<ShapeOperation> Shape_intersect_op(const Shape& a, const 
     } catch (const Standard_Failure&) {
         return std::make_unique<ShapeOperation>();
     }
+}
+
+inline std::unique_ptr<ShapeOperation> Shape_transform_op(const Shape& s, const geom::Transformation& t) {
+    return std::make_unique<ShapeOperation>(ShapeOperation::transform(s, t));
 }
 
 inline std::unique_ptr<ShapeOperation> Face_pipe_op(const Face& f, const Wire& spine) {

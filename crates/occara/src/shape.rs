@@ -253,6 +253,12 @@ impl Shape {
         ShapeOperation(ffi::Shape_fuse_op(&self.0, &other.0))
     }
 
+    /// Transformed copy of this shape, with per-subshape history.
+    #[must_use]
+    pub fn transform_op(&self, transformation: &geom::Transformation) -> ShapeOperation {
+        ShapeOperation(ffi::Shape_transform_op(&self.0, &transformation.0))
+    }
+
     #[must_use]
     pub fn subtract_op(&self, other: &Self) -> ShapeOperation {
         ShapeOperation(ffi::Shape_subtract_op(&self.0, &other.0))

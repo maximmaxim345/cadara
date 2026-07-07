@@ -91,6 +91,9 @@ pub enum NameTag {
         section: u32,
         boundary: CurveFragmentKey,
     },
+    /// Subshape copied by a pattern instance. The first parent is the
+    /// source subshape's name.
+    PatternInstance { index: u32 },
     /// Internal diagnostic only. UI-persisted picks must never use this.
     UnnamedDiagnostic { index: u32 },
 }

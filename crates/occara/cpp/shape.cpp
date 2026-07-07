@@ -442,6 +442,15 @@ ShapeList ShapeOperation::generated_pipe(const Shape &spine_sub,
   return list;
 }
 
+ShapeOperation
+ShapeOperation::transform(const Shape &shape,
+                          const occara::geom::Transformation &transformation) {
+  ShapeOperation op;
+  op.maker = std::make_unique<BRepBuilderAPI_Transform>(
+      shape.shape, transformation.transformation, Standard_True);
+  return op;
+}
+
 Shape ShapeOperation::shape() const {
   if (!is_done()) {
     return Shape{TopoDS_Shape()};

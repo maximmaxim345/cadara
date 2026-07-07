@@ -6,6 +6,7 @@ use crate::operation::extrude::{
 use crate::operation::fillet::{Fillet, FilletChange, FilletTarget};
 use crate::operation::hole::{Hole, HoleChange, HoleKind};
 use crate::operation::loft::{Loft, LoftChange};
+use crate::operation::pattern::{AxisRef, Pattern, PatternChange};
 use crate::operation::revolve::{Revolve, RevolveChange};
 use crate::operation::shell::{Shell, ShellChange};
 use crate::operation::sketch::{
@@ -94,6 +95,10 @@ pub enum ModelingTransaction {
     EditLoft {
         step_id: Uuid,
         change: LoftChange,
+    },
+    EditPattern {
+        step_id: Uuid,
+        change: PatternChange,
     },
 }
 
@@ -249,6 +254,13 @@ impl PersistentData {
                     }
                 });
             }
+            ModelingTransaction::EditPattern { step_id, change } => {
+                Self::edit_step(steps, step_id, |op| {
+                    if let ModelingOperation::Pattern(op) = op {
+                        op.apply_change(change);
+                    }
+                });
+            }
         }
     }
 }
@@ -297,6 +309,9 @@ fn undo_name(args: &ModelingTransaction) -> String {
         ModelingTransaction::EditLoft { change, .. } => match change {
             LoftChange::SetSections(_) => "Set sections".into(),
             LoftChange::SetMode(_) => "Set mode".into(),
+        },
+        ModelingTransaction::EditPattern { change, .. } => match change {
+            PatternChange::Set(_) => "Set pattern".into(),
         },
     }
 }
@@ -404,6 +419,8 @@ struct WalkState {
     sketch_outputs: HashMap<Uuid, SketchOutput>,
     /// Resolved frames of datum plane steps walked so far.
     datum_frames: HashMap<Uuid, ResolvedFrame>,
+    /// Body after each step walked so far, in step order, for patterns.
+    snapshots: Vec<(Uuid, Shape)>,
 }
 
 impl WalkState {
@@ -414,6 +431,7 @@ impl WalkState {
             errors: Vec::new(),
             sketch_outputs: HashMap::new(),
             datum_frames: HashMap::new(),
+            snapshots: Vec::new(),
         }
     }
 
@@ -436,7 +454,9 @@ impl WalkState {
             ModelingOperation::Revolve(r) => self.apply_revolve(step.id, r),
             ModelingOperation::Sweep(s) => self.apply_sweep(step.id, s),
             ModelingOperation::Loft(l) => self.apply_loft(step.id, l),
+            ModelingOperation::Pattern(p) => self.apply_pattern(step.id, p),
         }
+        self.snapshots.push((step.id, self.body.clone()));
     }
 
     fn apply_datum(&mut self, step_id: Uuid, datum: &DatumPlane) {
@@ -995,6 +1015,277 @@ impl WalkState {
             }
         }
         self.merge_feature_tool(step, vec![(solid, names)], l.mode, "loft");
+    }
+
+    fn apply_pattern(&mut self, step: Uuid, p: &Pattern) {
+        if p.source_steps().is_empty() {
+            return;
+        }
+        let mut indices: Vec<usize> = Vec::new();
+        for id in p.source_steps() {
+            let Some(i) = self.snapshots.iter().position(|(s, _)| s == id) else {
+                self.fail(
+                    step,
+                    "A pattern source step does not exist before the pattern.",
+                );
+                return;
+            };
+            indices.push(i);
+        }
+        let first = *indices.iter().min().expect("sources checked non-empty");
+        let last = *indices.iter().max().expect("sources checked non-empty");
+        let before = if first == 0 {
+            Compound::builder().build()
+        } else {
+            self.snapshots[first - 1].1.clone()
+        };
+        let after = self.snapshots[last].1.clone();
+        // Material the source range added and removed.
+        let empty = || Compound::builder().build();
+        let delta_add = if body_is_empty(&before) {
+            after.clone()
+        } else {
+            let op = after.subtract_op(&before);
+            let Ok(delta) = op.shape() else {
+                self.fail(step, "The pattern delta boolean failed in the kernel.");
+                return;
+            };
+            delta
+        };
+        let delta_sub = if body_is_empty(&before) || body_is_empty(&after) {
+            empty()
+        } else {
+            let op = before.subtract_op(&after);
+            let Ok(delta) = op.shape() else {
+                self.fail(step, "The pattern delta boolean failed in the kernel.");
+                return;
+            };
+            delta
+        };
+        if body_is_empty(&delta_add) && body_is_empty(&delta_sub) {
+            self.fail(step, "The pattern source steps changed no material.");
+            return;
+        }
+        let Some(transforms) = self.pattern_transforms(step, p) else {
+            return;
+        };
+        for (offset, transformation) in transforms.iter().enumerate() {
+            let index = u32::try_from(offset).unwrap_or(u32::MAX).saturating_add(1);
+            if !self.apply_pattern_instance(step, index, transformation, &delta_add, &delta_sub) {
+                return;
+            }
+        }
+    }
+
+    /// Applies one transformed copy of the pattern deltas to the body.
+    /// Returns false when a kernel boolean failed.
+    fn apply_pattern_instance(
+        &mut self,
+        step: Uuid,
+        index: u32,
+        transformation: &geom::Transformation,
+        delta_add: &Shape,
+        delta_sub: &Shape,
+    ) -> bool {
+        for (delta, subtract) in [(delta_add, false), (delta_sub, true)] {
+            if body_is_empty(delta) {
+                continue;
+            }
+            let op = delta.transform_op(transformation);
+            let Ok(copy) = op.shape() else {
+                self.fail(step, "The pattern transform failed in the kernel.");
+                return false;
+            };
+            // Copied faces inherit their source subshape's name as parent.
+            let mut names = NameRegistry::default();
+            for face in delta.faces() {
+                let sub = Shape::from_face(&face);
+                let Some(source) = self.names.name_of(&sub).cloned() else {
+                    continue;
+                };
+                for moved in op.modified(&sub) {
+                    names.insert(
+                        TopoName {
+                            step,
+                            kind: SubshapeKind::Face,
+                            tag: NameTag::PatternInstance { index },
+                            parents: vec![source.clone()],
+                        },
+                        moved,
+                    );
+                }
+            }
+            if subtract {
+                if body_is_empty(&self.body) {
+                    continue;
+                }
+                let bop = self.body.subtract_op(&copy);
+                let Ok(result) = bop.shape() else {
+                    self.fail(step, "The pattern boolean failed in the kernel.");
+                    return false;
+                };
+                self.names.merge(names);
+                self.names.apply_operation(&bop, step, &result);
+                self.body = result;
+            } else if body_is_empty(&self.body) {
+                self.names.merge(names);
+                self.names.name_unclaimed_diagnostics(step, &copy);
+                self.body = copy;
+            } else {
+                let bop = self.body.fuse_op(&copy);
+                let Ok(result) = bop.shape() else {
+                    self.fail(step, "The pattern boolean failed in the kernel.");
+                    return false;
+                };
+                self.names.merge(names);
+                self.names.apply_operation(&bop, step, &result);
+                self.body = result;
+            }
+        }
+        true
+    }
+
+    /// Instance transforms of a pattern, without the identity instance.
+    fn pattern_transforms(&mut self, step: Uuid, p: &Pattern) -> Option<Vec<geom::Transformation>> {
+        match p {
+            Pattern::Mirror { plane, .. } => match self.resolve_sketch_plane(plane) {
+                Ok(frame) => {
+                    let origin = Point::new(frame.origin[0], frame.origin[1], frame.origin[2]);
+                    let normal = frame.normal_dir();
+                    let mirror_plane = origin.plane_axis_with(&normal);
+                    Some(vec![geom::Transformation::plane_mirror(&mirror_plane)])
+                }
+                Err(message) => {
+                    self.fail(step, &message);
+                    None
+                }
+            },
+            Pattern::Linear {
+                direction,
+                count,
+                spacing,
+                ..
+            } => {
+                if *count < 2 {
+                    self.fail(step, "Pattern count must be at least two.");
+                    return None;
+                }
+                let length = direction[0]
+                    .mul_add(
+                        direction[0],
+                        direction[1].mul_add(direction[1], direction[2] * direction[2]),
+                    )
+                    .sqrt();
+                if length <= 1e-12 {
+                    self.fail(step, "The pattern direction is degenerate.");
+                    return None;
+                }
+                Some(
+                    (1..*count)
+                        .map(|i| {
+                            let d = f64::from(i) * spacing / length;
+                            geom::Transformation::translation(&Vector::new(
+                                direction[0] * d,
+                                direction[1] * d,
+                                direction[2] * d,
+                            ))
+                        })
+                        .collect(),
+                )
+            }
+            Pattern::Circular {
+                axis, count, angle, ..
+            } => {
+                if *count < 2 {
+                    self.fail(step, "Pattern count must be at least two.");
+                    return None;
+                }
+                let axis = match self.resolve_axis(axis) {
+                    Ok(axis) => axis,
+                    Err(message) => {
+                        self.fail(step, &message);
+                        return None;
+                    }
+                };
+                let per_instance = angle / f64::from(*count);
+                Some(
+                    (1..*count)
+                        .map(|i| geom::Transformation::rotation(&axis, per_instance * f64::from(i)))
+                        .collect(),
+                )
+            }
+        }
+    }
+
+    /// Resolves an [`AxisRef`] against the model walked so far.
+    fn resolve_axis(&self, r: &AxisRef) -> Result<geom::Axis, String> {
+        match r {
+            AxisRef::Datum(id) => {
+                let frame = self
+                    .datum_frames
+                    .get(id)
+                    .ok_or("The pattern axis references a datum plane that does not exist.")?;
+                Ok(geom::Axis::new(
+                    &Point::new(frame.origin[0], frame.origin[1], frame.origin[2]),
+                    &frame.normal_dir(),
+                ))
+            }
+            AxisRef::SketchLine { sketch, entity } => {
+                let output = self
+                    .sketch_outputs
+                    .get(sketch)
+                    .ok_or("The pattern axis references a sketch that does not exist.")?;
+                let (a, b) = output
+                    .lines
+                    .get(entity)
+                    .copied()
+                    .ok_or("The pattern axis line is not in the sketch.")?;
+                let origin = output.frame.lift(a);
+                let tip = output.frame.lift(b);
+                let direction = [
+                    tip.x() - origin.x(),
+                    tip.y() - origin.y(),
+                    tip.z() - origin.z(),
+                ];
+                let length = direction[0]
+                    .mul_add(
+                        direction[0],
+                        direction[1].mul_add(direction[1], direction[2] * direction[2]),
+                    )
+                    .sqrt();
+                if length <= 1e-12 {
+                    return Err("The pattern axis line is degenerate.".into());
+                }
+                Ok(geom::Axis::new(
+                    &origin,
+                    &Direction::new(direction[0], direction[1], direction[2]),
+                ))
+            }
+            AxisRef::Edge(reference) => {
+                const ERROR: &str = "The pattern axis edge could not be resolved.";
+                let resolved = self.names.resolve_ref(reference, REF_TOLERANCE);
+                let [single] = resolved.as_slice() else {
+                    return Err(ERROR.into());
+                };
+                let edge = single.as_edge().ok_or_else(|| ERROR.to_string())?;
+                let (a, b) = edge.endpoints();
+                let (a, b) = (a.point(), b.point());
+                let direction = [b.x() - a.x(), b.y() - a.y(), b.z() - a.z()];
+                let length = direction[0]
+                    .mul_add(
+                        direction[0],
+                        direction[1].mul_add(direction[1], direction[2] * direction[2]),
+                    )
+                    .sqrt();
+                if length <= 1e-12 {
+                    return Err(ERROR.into());
+                }
+                Ok(geom::Axis::new(
+                    &a,
+                    &Direction::new(direction[0], direction[1], direction[2]),
+                ))
+            }
+        }
     }
 
     fn apply_fillet(&mut self, step: Uuid, f: &Fillet) {

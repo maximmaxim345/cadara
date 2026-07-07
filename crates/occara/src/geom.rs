@@ -710,6 +710,29 @@ impl Transformation {
         Self(transformation)
     }
 
+    /// Reflection across the plane.
+    #[must_use]
+    pub fn plane_mirror(plane: &PlaneAxis) -> Self {
+        let mut transformation = ffi::Transformation_new();
+        ffi::Transformation_mirror_plane(transformation.pin_mut(), &plane.0);
+        Self(transformation)
+    }
+
+    #[must_use]
+    pub fn translation(vector: &Vector) -> Self {
+        let mut transformation = ffi::Transformation_new();
+        ffi::Transformation_translate(transformation.pin_mut(), &vector.0);
+        Self(transformation)
+    }
+
+    /// Rotation around `axis` by `angle` radians.
+    #[must_use]
+    pub fn rotation(axis: &Axis, angle: f64) -> Self {
+        let mut transformation = ffi::Transformation_new();
+        ffi::Transformation_rotate(transformation.pin_mut(), &axis.0, angle);
+        Self(transformation)
+    }
+
     #[must_use]
     pub fn apply<T: Transformable>(&self, object: &T) -> T {
         object.transform(self)

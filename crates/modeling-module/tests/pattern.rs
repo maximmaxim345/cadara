@@ -1,0 +1,283 @@
+use modeling_module::operation::datum::DatumPlane;
+use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
+use modeling_module::operation::hole::{Hole, HoleKind};
+use modeling_module::operation::pattern::{AxisRef, Pattern};
+use modeling_module::operation::sketch::{
+    Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
+};
+use modeling_module::operation::ModelingOperation;
+use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
+use modeling_module::topo::name::NameTag;
+use module::DataSection;
+use occara::shape::Shape;
+use std::f64::consts::{PI, TAU};
+use uuid::Uuid;
+
+const BASE_SKETCH: u128 = 100;
+const BASE_EXTRUDE: u128 = 200;
+const BUMP_SKETCH: u128 = 300;
+const BUMP_EXTRUDE: u128 = 400;
+const HOLE: u128 = 500;
+const DATUM: u128 = 600;
+const PATTERN: u128 = 700;
+
+fn add(pd: &mut PersistentData, id: u128, operation: ModelingOperation) {
+    pd.apply(ModelingTransaction::Create(Create {
+        id: Uuid::from_u128(id),
+        before: None,
+        name: "x".into(),
+        operation,
+    }));
+}
+
+fn rectangle_sketch(plane: SketchPlane, id_base: u128, corners: [(f64, f64); 4]) -> Sketch {
+    Sketch {
+        plane,
+        points: corners
+            .iter()
+            .enumerate()
+            .map(|(i, (x, y))| {
+                (
+                    Uuid::from_u128(id_base + i as u128),
+                    SketchPoint {
+                        pos: Point2D::new(*x, *y),
+                        fixed: false,
+                    },
+                )
+            })
+            .collect(),
+        entities: (0..4u128)
+            .map(|i| {
+                (
+                    Uuid::from_u128(id_base + 10 + i),
+                    SketchEntity::Line {
+                        start: Uuid::from_u128(id_base + i),
+                        end: Uuid::from_u128(id_base + (i + 1) % 4),
+                    },
+                )
+            })
+            .collect(),
+        constraints: vec![],
+    }
+}
+
+fn extrude_of(sketch: u128, depth: f64) -> ModelingOperation {
+    ModelingOperation::Extrude(Extrude {
+        sketch_id: Uuid::from_u128(sketch),
+        extent: ExtrudeExtent::Blind { depth },
+        mode: ExtrudeMode::Add,
+        regions: RegionSelection::All,
+    })
+}
+
+/// 3 x 1 x 0.2 plate with one through hole at (0.5, 0.5).
+fn plate_with_hole(corners: [(f64, f64); 4]) -> PersistentData {
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        BASE_SKETCH,
+        ModelingOperation::Sketch(rectangle_sketch(SketchPlane::World(Plane::XY), 10, corners)),
+    );
+    add(&mut pd, BASE_EXTRUDE, extrude_of(BASE_SKETCH, 0.2));
+    add(
+        &mut pd,
+        HOLE,
+        ModelingOperation::Hole(Hole {
+            plane: SketchPlane::World(Plane::XY),
+            centers: vec![Point2D::new(0.5, 0.5)],
+            kind: HoleKind::Simple { diameter: 0.2 },
+            extent: ExtrudeExtent::ThroughAll,
+        }),
+    );
+    pd
+}
+
+fn hole_volume() -> f64 {
+    PI * 0.1 * 0.1 * 0.2
+}
+
+#[test]
+fn linear_pattern_repeats_holes() {
+    let mut pd = plate_with_hole([(0.0, 0.0), (3.0, 0.0), (3.0, 1.0), (0.0, 1.0)]);
+    add(
+        &mut pd,
+        PATTERN,
+        ModelingOperation::Pattern(Pattern::Linear {
+            source_steps: vec![Uuid::from_u128(HOLE)],
+            direction: [1.0, 0.0, 0.0],
+            count: 3,
+            spacing: 1.0,
+        }),
+    );
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let expected = 3.0f64.mul_add(0.2, -(3.0 * hole_volume()));
+    assert!(
+        (built.shape.mass() - expected).abs() < 1e-6,
+        "mass: {} vs {expected}",
+        built.shape.mass()
+    );
+    // Copied hole walls carry instance names with the source wall as parent.
+    let instances: Vec<u32> = built
+        .shape
+        .faces()
+        .filter_map(|f| built.names.name_of(&Shape::from_face(&f)).cloned())
+        .filter(|n| n.step == Uuid::from_u128(PATTERN))
+        .filter_map(|n| match n.tag {
+            NameTag::PatternInstance { index } => {
+                assert!(
+                    n.parents
+                        .iter()
+                        .any(|p| matches!(p.tag, NameTag::HoleWall { .. })),
+                    "instance face missing its source parent: {n:?}"
+                );
+                Some(index)
+            }
+            _ => None,
+        })
+        .collect();
+    assert!(instances.contains(&1), "{instances:?}");
+    assert!(instances.contains(&2), "{instances:?}");
+}
+
+#[test]
+fn circular_pattern_repeats_holes_around_datum() {
+    let mut pd = plate_with_hole([(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]);
+    add(
+        &mut pd,
+        DATUM,
+        ModelingOperation::Datum(DatumPlane {
+            base: SketchPlane::World(Plane::XY),
+            offset: 0.0,
+        }),
+    );
+    add(
+        &mut pd,
+        PATTERN,
+        ModelingOperation::Pattern(Pattern::Circular {
+            source_steps: vec![Uuid::from_u128(HOLE)],
+            axis: AxisRef::Datum(Uuid::from_u128(DATUM)),
+            count: 4,
+            angle: TAU,
+        }),
+    );
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let expected = 4.0f64.mul_add(-hole_volume(), 2.0 * 2.0 * 0.2);
+    assert!(
+        (built.shape.mass() - expected).abs() < 1e-6,
+        "mass: {} vs {expected}",
+        built.shape.mass()
+    );
+}
+
+/// Unit plate with a bump on top near its +X edge, mirrored across x = 1.
+fn mirrored_bump() -> PersistentData {
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        BASE_SKETCH,
+        ModelingOperation::Sketch(rectangle_sketch(
+            SketchPlane::World(Plane::XY),
+            10,
+            [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)],
+        )),
+    );
+    add(&mut pd, BASE_EXTRUDE, extrude_of(BASE_SKETCH, 0.3));
+    add(
+        &mut pd,
+        BUMP_SKETCH,
+        ModelingOperation::Sketch(rectangle_sketch(
+            SketchPlane::Offset {
+                base: Plane::XY,
+                distance: 0.3,
+            },
+            40,
+            [(0.5, 0.25), (1.0, 0.25), (1.0, 0.75), (0.5, 0.75)],
+        )),
+    );
+    add(&mut pd, BUMP_EXTRUDE, extrude_of(BUMP_SKETCH, 0.3));
+    add(
+        &mut pd,
+        PATTERN,
+        ModelingOperation::Pattern(Pattern::Mirror {
+            source_steps: vec![Uuid::from_u128(BUMP_SKETCH), Uuid::from_u128(BUMP_EXTRUDE)],
+            plane: SketchPlane::Offset {
+                base: Plane::YZ,
+                distance: 1.0,
+            },
+        }),
+    );
+    pd
+}
+
+#[test]
+fn mirror_copies_protrusion() {
+    let pd = mirrored_bump();
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let bump = 0.5 * 0.5 * 0.3;
+    let expected = 2.0f64.mul_add(bump, 0.3);
+    assert!(
+        (built.shape.mass() - expected).abs() < 1e-6,
+        "mass: {} vs {expected}",
+        built.shape.mass()
+    );
+    assert!(
+        built
+            .shape
+            .faces()
+            .filter_map(|f| built.names.name_of(&Shape::from_face(&f)).cloned())
+            .any(|n| n.step == Uuid::from_u128(PATTERN)
+                && matches!(n.tag, NameTag::PatternInstance { index: 1 })),
+        "the mirrored protrusion has instance names"
+    );
+}
+
+#[test]
+fn pattern_instances_follow_source_sketch_edit() {
+    let mut pd = mirrored_bump();
+    // Deepen the bump profile from 0.5 to 0.75 along y.
+    for (id, (x, y)) in [(42, (1.0, 1.0)), (43, (0.5, 1.0))] {
+        pd.apply(ModelingTransaction::EditSketch {
+            step_id: Uuid::from_u128(BUMP_SKETCH),
+            change: SketchChange::MovePoint {
+                id: Uuid::from_u128(id),
+                pos: Point2D::new(x, y),
+            },
+        });
+    }
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let bump = 0.5 * 0.75 * 0.3;
+    let expected = 2.0f64.mul_add(bump, 0.3);
+    assert!(
+        (built.shape.mass() - expected).abs() < 1e-6,
+        "mass: {} vs {expected}",
+        built.shape.mass()
+    );
+}
+
+#[test]
+fn pattern_with_missing_source_reports_error() {
+    let mut pd = plate_with_hole([(0.0, 0.0), (3.0, 0.0), (3.0, 1.0), (0.0, 1.0)]);
+    add(
+        &mut pd,
+        PATTERN,
+        ModelingOperation::Pattern(Pattern::Linear {
+            source_steps: vec![Uuid::from_u128(999)],
+            direction: [1.0, 0.0, 0.0],
+            count: 3,
+            spacing: 1.0,
+        }),
+    );
+    let built = pd.build();
+    assert!(
+        built
+            .errors
+            .iter()
+            .any(|e| e.step == Uuid::from_u128(PATTERN)),
+        "{:?}",
+        built.errors
+    );
+}

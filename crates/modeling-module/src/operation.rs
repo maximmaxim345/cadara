@@ -7,6 +7,7 @@ pub mod extrude;
 pub mod fillet;
 pub mod hole;
 pub mod loft;
+pub mod pattern;
 pub mod revolve;
 pub mod shell;
 pub mod sketch;
@@ -32,4 +33,5 @@ pub enum ModelingOperation {
     Revolve(revolve::Revolve),
     Sweep(sweep::Sweep),
     Loft(loft::Loft),
+    Pattern(pattern::Pattern),
 }

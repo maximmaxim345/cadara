@@ -185,6 +185,9 @@ struct Transformation {
   Transformation clone() const;
 
   void mirror(const Axis &axis);
+  void mirror_plane(const PlaneAxis &plane);
+  void translate(const Vector &vector);
+  void rotate(const Axis &axis, Standard_Real angle);
 };
 
 struct CylindricalSurface {

@@ -92,6 +92,10 @@ enum Message {
     SetSweepPathEntity(Uuid),
     AddLoftSection(Uuid),
     ClearLoftSections,
+    SetPatternSource(Uuid),
+    SetPatternMirror(Plane),
+    SetPatternLinear([f64; 3]),
+    SetPatternCircular(Uuid),
     SetSketchPlane(SketchPlane),
     SaveProject,
     OpenProject,
@@ -122,6 +126,7 @@ enum StepKind {
     Revolve,
     Sweep,
     Loft,
+    Pattern,
 }
 
 impl App {
@@ -279,6 +284,10 @@ impl App {
             | Message::SetSweepPathEntity(_)
             | Message::AddLoftSection(_)
             | Message::ClearLoftSections
+            | Message::SetPatternSource(_)
+            | Message::SetPatternMirror(_)
+            | Message::SetPatternLinear(_)
+            | Message::SetPatternCircular(_)
             | Message::SetSketchPlane(_) => self.update_params(&message),
             Message::SaveProject => self.save_project(),
             Message::OpenProject => self.open_project(),
@@ -458,6 +467,12 @@ impl App {
                         ModelingOperation::Loft(modeling_module::operation::loft::Loft::default()),
                         "Loft",
                     ),
+                    StepKind::Pattern => (
+                        ModelingOperation::Pattern(
+                            modeling_module::operation::pattern::Pattern::default(),
+                        ),
+                        "Pattern",
+                    ),
                 };
                 let count = steps
                     .iter()
@@ -572,6 +587,7 @@ impl App {
                     }
                     ModelingOperation::Sweep(_)
                     | ModelingOperation::Loft(_)
+                    | ModelingOperation::Pattern(_)
                     | ModelingOperation::Sketch(_) => {}
                 }
             }
@@ -755,6 +771,51 @@ impl App {
                     });
                 }
             }
+            Message::SetPatternSource(source) => {
+                self.edit_pattern(|pattern| {
+                    use modeling_module::operation::pattern::Pattern;
+                    match pattern {
+                        Pattern::Mirror { source_steps, .. }
+                        | Pattern::Linear { source_steps, .. }
+                        | Pattern::Circular { source_steps, .. } => {
+                            *source_steps = vec![*source];
+                        }
+                    }
+                });
+            }
+            Message::SetPatternMirror(plane) => {
+                self.edit_pattern(|pattern| {
+                    use modeling_module::operation::pattern::Pattern;
+                    *pattern = Pattern::Mirror {
+                        source_steps: pattern.source_steps().to_vec(),
+                        plane: SketchPlane::World(*plane),
+                    };
+                });
+            }
+            Message::SetPatternLinear(direction) => {
+                let (count, spacing) = self.parsed_count_value(3, 1.0);
+                self.edit_pattern(|pattern| {
+                    use modeling_module::operation::pattern::Pattern;
+                    *pattern = Pattern::Linear {
+                        source_steps: pattern.source_steps().to_vec(),
+                        direction: *direction,
+                        count,
+                        spacing,
+                    };
+                });
+            }
+            Message::SetPatternCircular(datum) => {
+                let (count, angle_deg) = self.parsed_count_value(4, 360.0);
+                self.edit_pattern(|pattern| {
+                    use modeling_module::operation::pattern::{AxisRef, Pattern};
+                    *pattern = Pattern::Circular {
+                        source_steps: pattern.source_steps().to_vec(),
+                        axis: AxisRef::Datum(*datum),
+                        count,
+                        angle: angle_deg.to_radians(),
+                    };
+                });
+            }
             Message::UseSelectedFaces => {
                 let Some(step_id) = self.selected_step else {
                     return;
@@ -816,6 +877,37 @@ impl App {
                 x_hint: [1.0, 0.0, 0.0],
             },
         }))
+    }
+
+    /// Commits an edit to the selected pattern step.
+    fn edit_pattern(
+        &mut self,
+        edit: impl FnOnce(&mut modeling_module::operation::pattern::Pattern),
+    ) {
+        let Some(step_id) = self.selected_step else {
+            return;
+        };
+        let Some(ModelingOperation::Pattern(mut pattern)) = self
+            .steps()
+            .into_iter()
+            .find(|s| s.id == step_id)
+            .map(|s| s.operation)
+        else {
+            return;
+        };
+        edit(&mut pattern);
+        self.commit_tx(ModelingTransaction::EditPattern {
+            step_id,
+            change: modeling_module::operation::pattern::PatternChange::Set(pattern),
+        });
+    }
+
+    /// Parses "count,value" from the value field, with defaults.
+    fn parsed_count_value(&self, default_count: u32, default_value: f64) -> (u32, f64) {
+        self.value_input
+            .split_once(',')
+            .and_then(|(c, v)| Some((c.trim().parse().ok()?, v.trim().parse().ok()?)))
+            .unwrap_or((default_count, default_value))
     }
 
     /// Turns the accumulated pick into the step's target and leaves pick mode.
@@ -1072,6 +1164,7 @@ impl App {
                 modeling_module::operation::ModelingOperation::Revolve(_) => "Revolve",
                 modeling_module::operation::ModelingOperation::Sweep(_) => "Sweep",
                 modeling_module::operation::ModelingOperation::Loft(_) => "Loft",
+                modeling_module::operation::ModelingOperation::Pattern(_) => "Pattern",
             };
             let selected = Some(step.id) == self.selected_step;
             let marker = if selected { "> " } else { "" };
@@ -1121,6 +1214,7 @@ impl App {
             button(text("+ Revolve").size(12)).on_press(Message::AddStep(StepKind::Revolve)),
             button(text("+ Sweep").size(12)).on_press(Message::AddStep(StepKind::Sweep)),
             button(text("+ Loft").size(12)).on_press(Message::AddStep(StepKind::Loft)),
+            button(text("+ Pattern").size(12)).on_press(Message::AddStep(StepKind::Pattern)),
         ]
         .spacing(2);
 
@@ -1421,6 +1515,58 @@ impl App {
                     ]
                     .spacing(2),
                 );
+            }
+            ModelingOperation::Pattern(pattern) => {
+                panel = panel.push(text(format!("{pattern:?}")).size(11));
+                let mut source_row = row![text("Source:").size(11)].spacing(2);
+                for candidate in self.steps().iter().filter(|s| {
+                    !matches!(
+                        s.operation,
+                        ModelingOperation::Pattern(_) | ModelingOperation::Datum(_)
+                    ) && Some(s.id) != self.selected_step
+                }) {
+                    source_row = source_row.push(
+                        button(text(candidate.name.clone()).size(11))
+                            .on_press(Message::SetPatternSource(candidate.id)),
+                    );
+                }
+                panel = panel.push(source_row);
+                panel = panel.push(
+                    row![
+                        button(text("Mirror XY").size(11))
+                            .on_press(Message::SetPatternMirror(Plane::XY)),
+                        button(text("Mirror YZ").size(11))
+                            .on_press(Message::SetPatternMirror(Plane::YZ)),
+                        button(text("Mirror XZ").size(11))
+                            .on_press(Message::SetPatternMirror(Plane::XZ)),
+                    ]
+                    .spacing(2),
+                );
+                panel = panel.push(
+                    row![
+                        button(text("Linear X").size(11))
+                            .on_press(Message::SetPatternLinear([1.0, 0.0, 0.0])),
+                        button(text("Linear Y").size(11))
+                            .on_press(Message::SetPatternLinear([0.0, 1.0, 0.0])),
+                        text_input("count,spacing", &self.value_input)
+                            .on_input(Message::ValueInput)
+                            .size(12)
+                            .width(110),
+                    ]
+                    .spacing(2),
+                );
+                let mut circular_row = row![text("Circular:").size(11)].spacing(2);
+                for datum in self
+                    .steps()
+                    .iter()
+                    .filter(|s| matches!(s.operation, ModelingOperation::Datum(_)))
+                {
+                    circular_row = circular_row.push(
+                        button(text(datum.name.clone()).size(11))
+                            .on_press(Message::SetPatternCircular(datum.id)),
+                    );
+                }
+                panel = panel.push(circular_row);
             }
             ModelingOperation::Datum(datum) => {
                 panel = panel.push(text(format!("Base: {:?}", datum.base)).size(12));

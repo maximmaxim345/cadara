@@ -286,6 +286,9 @@ struct ShapeOperation {
   static ShapeOperation revolve(const Face &face, const occara::geom::Axis &axis,
                                 Standard_Real angle);
   static ShapeOperation pipe(const Face &profile, const Wire &spine);
+  // Transformed copy of the shape, with per-subshape history.
+  static ShapeOperation
+  transform(const Shape &shape, const occara::geom::Transformation &transformation);
   // Pipe-only two-argument history: faces swept from a profile subshape
   // along a spine subshape. Empty for other makers.
   ShapeList generated_pipe(const Shape &spine_sub,

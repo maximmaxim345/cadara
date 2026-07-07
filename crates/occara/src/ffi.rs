@@ -200,6 +200,12 @@ pub mod ffi {
         fn Transformation_clone(transformation: &Transformation) -> UniquePtr<Transformation>;
         #[namespace = "occara::geom"]
         fn Transformation_mirror(transformation: Pin<&mut Transformation>, axis: &Axis);
+        #[namespace = "occara::geom"]
+        fn Transformation_mirror_plane(transformation: Pin<&mut Transformation>, plane: &PlaneAxis);
+        #[namespace = "occara::geom"]
+        fn Transformation_translate(transformation: Pin<&mut Transformation>, vector: &Vector);
+        #[namespace = "occara::geom"]
+        fn Transformation_rotate(transformation: Pin<&mut Transformation>, axis: &Axis, angle: f64);
 
         // CylindricalSurface functions
         #[namespace = "occara::geom"]
@@ -312,6 +318,11 @@ pub mod ffi {
         fn Face_revolve_op(face: &Face, axis: &Axis, angle: f64) -> UniquePtr<ShapeOperation>;
         #[namespace = "occara::shape"]
         fn Face_pipe_op(face: &Face, spine: &Wire) -> Result<UniquePtr<ShapeOperation>>;
+        #[namespace = "occara::shape"]
+        fn Shape_transform_op(
+            shape: &Shape,
+            transformation: &Transformation,
+        ) -> UniquePtr<ShapeOperation>;
         #[namespace = "occara::shape"]
         fn ShapeOperation_generated_pipe(
             operation: &ShapeOperation,

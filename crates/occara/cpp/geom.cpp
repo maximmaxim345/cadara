@@ -206,6 +206,18 @@ void Transformation::mirror(const Axis &axis) {
   transformation.SetMirror(axis.axis);
 }
 
+void Transformation::mirror_plane(const PlaneAxis &plane) {
+  transformation.SetMirror(plane.axis);
+}
+
+void Transformation::translate(const Vector &vector) {
+  transformation.SetTranslation(vector.vector);
+}
+
+void Transformation::rotate(const Axis &axis, Standard_Real angle) {
+  transformation.SetRotation(axis.axis, angle);
+}
+
 // CylindricalSurface
 
 CylindricalSurface CylindricalSurface::create(const PlaneAxis &axis,
