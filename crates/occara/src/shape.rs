@@ -224,6 +224,19 @@ impl Shape {
         (self.shape_type() == ShapeType::Vertex).then(|| Vertex(ffi::Shape_as_vertex(&self.0)))
     }
 
+    /// Exports this shape as a STEP file.
+    ///
+    /// # Errors
+    /// Returns [`StepExportError`] when OCCT cannot transfer or write the shape.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn write_step(&self, path: &str) -> Result<(), StepExportError> {
+        if ffi::Shape_write_step(&self.0, path) {
+            Ok(())
+        } else {
+            Err(StepExportError)
+        }
+    }
+
     #[must_use]
     pub fn fuse_op(&self, other: &Self) -> ShapeOperation {
         ShapeOperation(ffi::Shape_fuse_op(&self.0, &other.0))
@@ -535,6 +548,12 @@ unsafe impl Send for ShapeList {}
 // SAFETY: Safe because this type provides no shared mutable access, and the underlying
 // C++ type is designed for thread-safe read operations.
 unsafe impl Sync for ShapeList {}
+
+/// Error returned when OCCT cannot transfer or write a shape as STEP.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Debug, thiserror::Error)]
+#[error("The shape could not be exported as a STEP file.")]
+pub struct StepExportError;
 
 /// Error returned when a modeling operation fails to produce a result.
 #[derive(Debug, thiserror::Error)]

@@ -117,6 +117,13 @@ impl OpenCascadeSource {
                 .define("USE_TBB", "OFF")
                 .define("USE_VTK", "OFF");
 
+            // STEP export needs TKDESTEP (and its dependency closure), but
+            // only on native targets: WASM stays minimal for binary size.
+            let target_arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
+            if target_arch != "wasm32" {
+                config.define("BUILD_ADDITIONAL_TOOLKITS", "TKDESTEP");
+            }
+
             // Set the installation directories
             config
                 .define("INSTALL_DIR_LIB", LIB_DIR)
@@ -199,7 +206,25 @@ impl OpenCascadeBuild {
     pub fn link(&self) {
         println!("cargo:rustc-link-search=native={}", self.lib_dir.display());
         // I don't know why this order works, but it does, so I'm not going to mess with it for now
-        let lib_linking_order = vec![
+        let target_arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
+        let mut lib_linking_order = if target_arch == "wasm32" {
+            vec![]
+        } else {
+            // STEP export toolkits, dependents before dependencies.
+            vec![
+                "TKDESTEP",
+                "TKXCAF",
+                "TKVCAF",
+                "TKV3d",
+                "TKService",
+                "TKCAF",
+                "TKLCAF",
+                "TKCDF",
+                "TKXSBase",
+                "TKDE",
+            ]
+        };
+        lib_linking_order.extend(vec![
             "TKBO",
             "TKBool",
             "TKBRep",
@@ -217,7 +242,7 @@ impl OpenCascadeBuild {
             "TKShHealing",
             "TKTopAlgo",
             "TKernel",
-        ];
+        ]);
 
         let target_os = env::var("CARGO_CFG_TARGET_OS").unwrap();
 

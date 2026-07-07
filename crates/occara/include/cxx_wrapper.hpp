@@ -3,6 +3,10 @@
 #include "shape.hpp"
 #include <Standard_Failure.hxx>
 #include <gp_Circ.hxx>
+#if !defined(__wasm__)
+#include <STEPControl_Writer.hxx>
+#include <rust/cxx.h>
+#endif
 #include <memory>
 #include <stdexcept>
 
@@ -309,6 +313,21 @@ inline Standard_Boolean Shape_is_closed(const Shape& s) {
 inline Standard_Real Shape_mass(const Shape& s) {
     return s.mass();
 }
+
+#if !defined(__wasm__)
+// STEP export is native-only: the WASM OCCT build omits the STEP toolkits.
+inline bool Shape_write_step(const Shape& s, rust::Str path) {
+    try {
+        STEPControl_Writer writer;
+        if (writer.Transfer(s.shape, STEPControl_AsIs) != IFSelect_RetDone) {
+            return false;
+        }
+        return writer.Write(std::string(path).c_str()) == IFSelect_RetDone;
+    } catch (const Standard_Failure&) {
+        return false;
+    }
+}
+#endif
 
 inline bool Shape_is_same(const Shape& s, const Shape& other) {
     return s.is_same(other);

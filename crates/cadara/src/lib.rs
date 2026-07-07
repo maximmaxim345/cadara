@@ -85,6 +85,7 @@ enum Message {
     SetSketchPlane(Plane),
     SaveProject,
     OpenProject,
+    ExportStep,
     Undo,
     Redo,
 }
@@ -247,6 +248,7 @@ impl App {
             | Message::SetSketchPlane(_) => self.update_params(&message),
             Message::SaveProject => self.save_project(),
             Message::OpenProject => self.open_project(),
+            Message::ExportStep => self.export_step(),
             Message::Undo | Message::Redo => {
                 if matches!(message, Message::Undo) {
                     self.project.undo();
@@ -346,6 +348,30 @@ impl App {
             data.apply_session(SessionChange::LeaveSketch, cb);
         });
         Ok(())
+    }
+
+    /// Exports the current body as a STEP file (native only).
+    fn export_step(&self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let Some(path) = rfd::FileDialog::new()
+                .add_filter("STEP", &["step", "stp"])
+                .save_file()
+            else {
+                return;
+            };
+            let shape = self
+                .project_view
+                .open_data_by_id::<ModelingModule>(self.data_uuid)
+                .unwrap()
+                .persistent
+                .shape();
+            match path.to_str().map(|p| shape.write_step(p)) {
+                Some(Ok(())) => {}
+                Some(Err(e)) => log::error!("STEP export failed: {e}"),
+                None => log::error!("STEP export failed: invalid path"),
+            }
+        }
     }
 
     /// Parameter-panel message handling: add steps, edit values, pick flows.
@@ -678,6 +704,7 @@ impl App {
                 text("CADara"),
                 button(text("Save").size(12)).on_press(Message::SaveProject),
                 button(text("Open").size(12)).on_press(Message::OpenProject),
+                button(text("Export STEP").size(12)).on_press(Message::ExportStep),
                 button(text("Undo").size(12)).on_press(Message::Undo),
                 button(text("Redo").size(12)).on_press(Message::Redo),
             ]
