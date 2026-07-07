@@ -782,6 +782,42 @@ fn push_dimension_leaders(
     }
 }
 
+/// Entity polylines, plane axes, dimension leaders, and the tool preview
+/// as one line list.
+fn overlay_line_list(
+    active: &super::scene_nodes::ActiveSketchDraw,
+    state: &ModelingViewportState,
+) -> Vec<Vertex> {
+    let mut lines: Vec<Vertex> = Vec::new();
+    let mut segment = |from: Point2D, to: Point2D| {
+        lines.push(Vertex {
+            pos: lift_vec3(&active.frame, from),
+        });
+        lines.push(Vertex {
+            pos: lift_vec3(&active.frame, to),
+        });
+    };
+    // Entities as line lists, honoring drag previews.
+    for (id, _) in &active.sketch.entities {
+        let Some(polyline) = tessellate_entity(&active.sketch, *id, &state.drag_preview) else {
+            continue;
+        };
+        for pair in polyline.windows(2) {
+            segment(pair[0], pair[1]);
+        }
+    }
+    // Plane axes through the sketch origin, so a fresh empty sketch shows
+    // where drawing will land.
+    segment(Point2D::new(-1.0, 0.0), Point2D::new(1.0, 0.0));
+    segment(Point2D::new(0.0, -1.0), Point2D::new(0.0, 1.0));
+    // Rubber-band preview of the active drawing tool.
+    for pair in state.tool_state.preview.windows(2) {
+        segment(pair[0], pair[1]);
+    }
+    push_dimension_leaders(&mut lines, active, state);
+    lines
+}
+
 fn build_overlay_buffers(
     device: &wgpu::Device,
     active: &super::scene_nodes::ActiveSketchDraw,
@@ -805,32 +841,7 @@ fn build_overlay_buffers(
         region_ranges.push((start..region_indices.len() as u32, picked));
     }
 
-    // Entities as line lists, honoring drag previews.
-    let mut lines: Vec<Vertex> = Vec::new();
-    for (id, _) in &active.sketch.entities {
-        let Some(polyline) = tessellate_entity(&active.sketch, *id, &state.drag_preview) else {
-            continue;
-        };
-        for pair in polyline.windows(2) {
-            lines.push(Vertex {
-                pos: lift_vec3(&active.frame, pair[0]),
-            });
-            lines.push(Vertex {
-                pos: lift_vec3(&active.frame, pair[1]),
-            });
-        }
-    }
-    push_dimension_leaders(&mut lines, active, state);
-
-    // Rubber-band preview of the active drawing tool.
-    for pair in state.tool_state.preview.windows(2) {
-        lines.push(Vertex {
-            pos: lift_vec3(&active.frame, pair[0]),
-        });
-        lines.push(Vertex {
-            pos: lift_vec3(&active.frame, pair[1]),
-        });
-    }
+    let mut lines = overlay_line_list(active, state);
 
     // Points as fixed-pixel-size crosses (anchored points get a second,
     // rotated cross).
