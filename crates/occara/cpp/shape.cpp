@@ -78,6 +78,45 @@ bool FilletBuilder::is_deleted(const Shape &sub) const {
       .IsDeleted(sub.shape);
 }
 
+// ChamferBuilder
+
+ChamferBuilder ChamferBuilder::clone() const { return *this; }
+
+void ChamferBuilder::add_edge(Standard_Real distance, const Edge &edge) {
+  make_chamfer.Add(distance, edge.edge);
+}
+
+Shape ChamferBuilder::build() { return Shape{make_chamfer.Shape()}; }
+
+size_t ChamferBuilder::edge_count() const {
+  size_t count = 0;
+  // NbContours/NbEdges are non-const in OCCT but do not mutate the builder.
+  auto &chamfer = const_cast<BRepFilletAPI_MakeChamfer &>(make_chamfer);
+  for (Standard_Integer i = 1; i <= chamfer.NbContours(); ++i) {
+    count += static_cast<size_t>(chamfer.NbEdges(i));
+  }
+  return count;
+}
+
+ShapeList ChamferBuilder::modified(const Shape &sub) const {
+  ShapeList list;
+  list.shapes =
+      const_cast<BRepFilletAPI_MakeChamfer &>(make_chamfer).Modified(sub.shape);
+  return list;
+}
+
+ShapeList ChamferBuilder::generated(const Shape &sub) const {
+  ShapeList list;
+  list.shapes = const_cast<BRepFilletAPI_MakeChamfer &>(make_chamfer)
+                    .Generated(sub.shape);
+  return list;
+}
+
+bool ChamferBuilder::is_deleted(const Shape &sub) const {
+  return const_cast<BRepFilletAPI_MakeChamfer &>(make_chamfer)
+      .IsDeleted(sub.shape);
+}
+
 // ShellBuilder
 
 ShellBuilder ShellBuilder::create(const Shape &shape) {
@@ -109,6 +148,10 @@ Shape Shape::clone() const { return *this; }
 
 FilletBuilder Shape::fillet() const {
   return FilletBuilder{BRepFilletAPI_MakeFillet(shape)};
+}
+
+ChamferBuilder Shape::chamfer() const {
+  return ChamferBuilder{BRepFilletAPI_MakeChamfer(shape)};
 }
 
 Shape Shape::fuse(const Shape &other) const {

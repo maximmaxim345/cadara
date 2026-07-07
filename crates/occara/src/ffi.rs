@@ -222,6 +222,8 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         type FilletBuilder;
         #[namespace = "occara::shape"]
+        type ChamferBuilder;
+        #[namespace = "occara::shape"]
         type ShellBuilder;
         #[namespace = "occara::shape"]
         type Shape;
@@ -324,6 +326,36 @@ pub mod ffi {
         fn ShapeOperation_first_shape(operation: &ShapeOperation) -> UniquePtr<Shape>;
         #[namespace = "occara::shape"]
         fn ShapeOperation_last_shape(operation: &ShapeOperation) -> UniquePtr<Shape>;
+
+        // ChamferBuilder functions
+        #[namespace = "occara::shape"]
+        fn Shape_chamfer(shape: &Shape) -> UniquePtr<ChamferBuilder>;
+        #[namespace = "occara::shape"]
+        fn ChamferBuilder_clone(chamfer_builder: &ChamferBuilder) -> UniquePtr<ChamferBuilder>;
+        #[namespace = "occara::shape"]
+        fn ChamferBuilder_add_edge(
+            chamfer_builder: Pin<&mut ChamferBuilder>,
+            distance: f64,
+            edge: &Edge,
+        );
+        #[namespace = "occara::shape"]
+        fn ChamferBuilder_build(
+            chamfer_builder: Pin<&mut ChamferBuilder>,
+        ) -> Result<UniquePtr<Shape>>;
+        #[namespace = "occara::shape"]
+        fn ChamferBuilder_edge_count(chamfer_builder: &ChamferBuilder) -> usize;
+        #[namespace = "occara::shape"]
+        fn ChamferBuilder_modified(
+            chamfer_builder: &ChamferBuilder,
+            sub: &Shape,
+        ) -> UniquePtr<ShapeList>;
+        #[namespace = "occara::shape"]
+        fn ChamferBuilder_generated(
+            chamfer_builder: &ChamferBuilder,
+            sub: &Shape,
+        ) -> UniquePtr<ShapeList>;
+        #[namespace = "occara::shape"]
+        fn ChamferBuilder_is_deleted(chamfer_builder: &ChamferBuilder, sub: &Shape) -> bool;
 
         // ShellBuilder functions
         #[namespace = "occara::shape"]

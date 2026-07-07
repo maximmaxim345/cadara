@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::{fmt::Debug, hash::Hash};
 
+pub mod chamfer;
 pub mod datum;
 pub mod extrude;
 pub mod fillet;
@@ -19,5 +20,6 @@ pub enum ModelingOperation {
     Sketch(sketch::Sketch),
     Extrude(extrude::Extrude),
     Fillet(fillet::Fillet),
+    Chamfer(chamfer::Chamfer),
     Datum(datum::DatumPlane),
 }

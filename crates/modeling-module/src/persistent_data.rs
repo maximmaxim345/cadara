@@ -1,3 +1,4 @@
+use crate::operation::chamfer::{Chamfer, ChamferChange, ChamferTarget};
 use crate::operation::datum::{DatumChange, DatumPlane};
 use crate::operation::extrude::{
     Extrude, ExtrudeChange, ExtrudeExtent, ExtrudeMode, RegionSelection,
@@ -58,6 +59,10 @@ pub enum ModelingTransaction {
     EditDatum {
         step_id: Uuid,
         change: DatumChange,
+    },
+    EditChamfer {
+        step_id: Uuid,
+        change: ChamferChange,
     },
 }
 
@@ -154,6 +159,13 @@ impl DataSection for PersistentData {
                     }
                 }
             }
+            ModelingTransaction::EditChamfer { step_id, change } => {
+                if let Some(s) = self.steps.iter_mut().find(|s| s.id == step_id) {
+                    if let ModelingOperation::Chamfer(ref mut op) = s.operation {
+                        op.apply_change(change);
+                    }
+                }
+            }
         }
     }
 
@@ -169,6 +181,10 @@ impl DataSection for PersistentData {
             ModelingTransaction::EditDatum { change, .. } => match change {
                 DatumChange::SetBase(_) => "Set base".into(),
                 DatumChange::SetOffset(_) => "Set offset".into(),
+            },
+            ModelingTransaction::EditChamfer { change, .. } => match change {
+                ChamferChange::SetDistance(_) => "Set distance".into(),
+                ChamferChange::SetTarget(_) => "Set target".into(),
             },
         }
     }
@@ -220,6 +236,36 @@ impl PersistentData {
 /// Centroid tolerance for fingerprint repair when resolving user references.
 const REF_TOLERANCE: f64 = 0.1;
 
+/// Edge feature kind shared by the fillet and chamfer walk path.
+#[derive(Debug, Clone, Copy)]
+enum EdgeFeature {
+    Fillet { radius: f64 },
+    Chamfer { distance: f64 },
+}
+
+impl EdgeFeature {
+    const fn face_tag(self) -> NameTag {
+        match self {
+            Self::Fillet { .. } => NameTag::FilletFace,
+            Self::Chamfer { .. } => NameTag::ChamferFace,
+        }
+    }
+
+    const fn boundary_edge_tag(self, side: u8) -> NameTag {
+        match self {
+            Self::Fillet { .. } => NameTag::FilletBoundaryEdge { side },
+            Self::Chamfer { .. } => NameTag::ChamferBoundaryEdge { side },
+        }
+    }
+
+    const fn kernel_error(self) -> &'static str {
+        match self {
+            Self::Fillet { .. } => "The fillet failed in the kernel.",
+            Self::Chamfer { .. } => "The chamfer failed in the kernel.",
+        }
+    }
+}
+
 /// Concrete distances an extent resolved to.
 #[derive(Debug, Clone, Copy)]
 enum ExtentSpan {
@@ -268,6 +314,7 @@ impl WalkState {
             ModelingOperation::Sketch(s) => self.apply_sketch(step.id, s),
             ModelingOperation::Extrude(e) => self.apply_extrude(step.id, e),
             ModelingOperation::Fillet(f) => self.apply_fillet(step.id, f),
+            ModelingOperation::Chamfer(c) => self.apply_chamfer(step.id, c),
             ModelingOperation::Datum(d) => self.apply_datum(step.id, d),
         }
     }
@@ -656,12 +703,81 @@ impl WalkState {
             }
             return;
         }
-        let mut builder = self.body.fillet();
-        for edge in &chosen {
-            builder.add(f.radius, edge);
+        self.apply_edge_feature(step, &chosen, EdgeFeature::Fillet { radius: f.radius });
+    }
+
+    fn apply_chamfer(&mut self, step: Uuid, c: &Chamfer) {
+        let mut unresolved = false;
+        let ChamferTarget::Edges(refs) = &c.target;
+        let mut chosen: Vec<Edge> = Vec::new();
+        for r in refs {
+            let resolved = self.names.resolve_ref(r, REF_TOLERANCE);
+            let live: Vec<Edge> = resolved.iter().filter_map(|s| s.as_edge()).collect();
+            // Resolved shapes of any other kind count as unresolved.
+            if live.is_empty() || live.len() != resolved.len() {
+                unresolved = true;
+                continue;
+            }
+            chosen.extend(live);
         }
-        let Ok(filleted) = builder.build() else {
-            self.fail(step, "The fillet failed in the kernel.");
+        if unresolved {
+            self.fail(
+                step,
+                "A chamfer reference could not be resolved after rebuilding.",
+            );
+        }
+        if chosen.is_empty() {
+            if !unresolved {
+                self.fail(step, "Chamfer has no resolvable target edges.");
+            }
+            return;
+        }
+        self.apply_edge_feature(
+            step,
+            &chosen,
+            EdgeFeature::Chamfer {
+                distance: c.distance,
+            },
+        );
+    }
+
+    /// Shared fillet/chamfer path: build, remap names through kernel
+    /// history, and name the created faces and their boundary edges.
+    fn apply_edge_feature(&mut self, step: Uuid, chosen: &[Edge], feature: EdgeFeature) {
+        let built: Result<(Shape, Box<dyn occara::shape::ShapeHistory>), ()> = match feature {
+            EdgeFeature::Fillet { radius } => {
+                let mut builder = self.body.fillet();
+                for edge in chosen {
+                    builder.add(radius, edge);
+                }
+                builder
+                    .build()
+                    .map(|shape| {
+                        (
+                            shape,
+                            Box::new(builder) as Box<dyn occara::shape::ShapeHistory>,
+                        )
+                    })
+                    .map_err(|_| ())
+            }
+            EdgeFeature::Chamfer { distance } => {
+                let mut builder = self.body.chamfer();
+                for edge in chosen {
+                    builder.add(distance, edge);
+                }
+                builder
+                    .build()
+                    .map(|shape| {
+                        (
+                            shape,
+                            Box::new(builder) as Box<dyn occara::shape::ShapeHistory>,
+                        )
+                    })
+                    .map_err(|_| ())
+            }
+        };
+        let Ok((result, history)) = built else {
+            self.fail(step, feature.kernel_error());
             return;
         };
         // Capture target names and body vertices before the remap.
@@ -674,16 +790,16 @@ impl WalkState {
             .vertices()
             .map(|v| Shape::from_vertex(&v))
             .collect();
-        self.names.apply_history(&builder, &filleted);
+        self.names.apply_history(&*history, &result);
 
-        // Fillet faces: rolled faces from each target edge, plus corner
-        // patches generated from vertices where filleted edges meet.
-        let mut fillet_faces: Vec<(Shape, Vec<TopoName>)> = Vec::new();
+        // Created faces: rolled/flattened faces from each target edge, plus
+        // corner patches generated from vertices where target edges meet.
+        let mut created_faces: Vec<(Shape, Vec<TopoName>)> = Vec::new();
         for (edge, target_name) in &targets {
             let parents: Vec<TopoName> = target_name.clone().into_iter().collect();
-            for generated in builder.generated(&Shape::from_edge(edge)) {
+            for generated in history.generated(&Shape::from_edge(edge)) {
                 if generated.as_face().is_some() {
-                    fillet_faces.push((generated, parents.clone()));
+                    created_faces.push((generated, parents.clone()));
                 }
             }
         }
@@ -694,42 +810,43 @@ impl WalkState {
                 .filter_map(|(_, n)| n.clone())
                 .collect();
             parents.sort_unstable();
-            for generated in builder.generated(vertex) {
+            for generated in history.generated(vertex) {
                 if generated.as_face().is_some() {
-                    fillet_faces.push((generated, parents.clone()));
+                    created_faces.push((generated, parents.clone()));
                 }
             }
         }
-        for (face, parents) in &fillet_faces {
+        for (face, parents) in &created_faces {
             self.names.insert(
                 TopoName {
                     step,
                     kind: SubshapeKind::Face,
-                    tag: NameTag::FilletFace,
+                    tag: feature.face_tag(),
                     parents: parents.clone(),
                 },
                 face.clone(),
             );
         }
-        // Boundary edges only after every fillet face carries its name, an
-        // edge between two fillet faces needs both to be named.
-        for (face, parents) in &fillet_faces {
-            self.name_fillet_boundary_edges(step, face, parents, &filleted);
+        // Boundary edges only after every created face carries its name, an
+        // edge between two created faces needs both to be named.
+        for (face, parents) in &created_faces {
+            self.name_feature_boundary_edges(step, face, parents, &result, feature);
         }
-        self.names.name_unclaimed_diagnostics(step, &filleted);
-        self.body = filleted;
+        self.names.name_unclaimed_diagnostics(step, &result);
+        self.body = result;
     }
 
-    /// Names each boundary edge of a fillet face after the adjacent named face
-    /// it runs along.
-    fn name_fillet_boundary_edges(
+    /// Names each boundary edge of a created face after the adjacent named
+    /// face it runs along.
+    fn name_feature_boundary_edges(
         &mut self,
         step: Uuid,
-        fillet_face: &Shape,
+        created_face: &Shape,
         target_parents: &[TopoName],
         result: &Shape,
+        feature: EdgeFeature,
     ) {
-        let Some(face) = fillet_face.as_face() else {
+        let Some(face) = created_face.as_face() else {
             return;
         };
         let mut boundary: Vec<Shape> = face.edges().map(|e| Shape::from_edge(&e)).collect();
@@ -737,7 +854,7 @@ impl WalkState {
         for (side, edge) in boundary.into_iter().enumerate() {
             let adjacent = result.faces().find(|f| {
                 let candidate = Shape::from_face(f);
-                !candidate.is_same(fillet_face)
+                !candidate.is_same(created_face)
                     && face_has_edge(f, &edge)
                     && self.names.name_of(&candidate).is_some()
             });
@@ -750,9 +867,7 @@ impl WalkState {
                 TopoName {
                     step,
                     kind: SubshapeKind::Edge,
-                    tag: NameTag::FilletBoundaryEdge {
-                        side: u8::try_from(side).unwrap_or(u8::MAX),
-                    },
+                    tag: feature.boundary_edge_tag(u8::try_from(side).unwrap_or(u8::MAX)),
                     parents,
                 },
                 edge,

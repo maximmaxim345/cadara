@@ -478,6 +478,43 @@ inline std::unique_ptr<Shape> ShapeOperation_last_shape(const ShapeOperation& op
     return std::make_unique<Shape>(op.last_shape());
 }
 
+// ChamferBuilder wrappers
+inline std::unique_ptr<ChamferBuilder> Shape_chamfer(const Shape& s) {
+    return std::make_unique<ChamferBuilder>(s.chamfer());
+}
+
+inline std::unique_ptr<ChamferBuilder> ChamferBuilder_clone(const ChamferBuilder& c) {
+    return std::make_unique<ChamferBuilder>(c.clone());
+}
+
+inline void ChamferBuilder_add_edge(ChamferBuilder& c, Standard_Real distance, const Edge& edge) {
+    c.add_edge(distance, edge);
+}
+
+inline std::unique_ptr<Shape> ChamferBuilder_build(ChamferBuilder& c) {
+    try {
+        return std::make_unique<Shape>(c.build());
+    } catch (const Standard_Failure& e) {
+        throw std::runtime_error(e.GetMessageString());
+    }
+}
+
+inline size_t ChamferBuilder_edge_count(const ChamferBuilder& c) {
+    return c.edge_count();
+}
+
+inline std::unique_ptr<ShapeList> ChamferBuilder_modified(const ChamferBuilder& c, const Shape& sub) {
+    return std::make_unique<ShapeList>(c.modified(sub));
+}
+
+inline std::unique_ptr<ShapeList> ChamferBuilder_generated(const ChamferBuilder& c, const Shape& sub) {
+    return std::make_unique<ShapeList>(c.generated(sub));
+}
+
+inline bool ChamferBuilder_is_deleted(const ChamferBuilder& c, const Shape& sub) {
+    return c.is_deleted(sub);
+}
+
 // ShellBuilder wrappers
 inline std::unique_ptr<ShellBuilder> ShellBuilder_create(const Shape& shape) {
     return std::make_unique<ShellBuilder>(ShellBuilder::create(shape));

@@ -102,7 +102,7 @@ impl NameRegistry {
 
     /// Remaps every tracked name through one kernel operation without naming
     /// new topology, callers claim generated subshapes and diagnostics after.
-    pub fn apply_history(&mut self, history: &impl ShapeHistory, result: &Shape) {
+    pub fn apply_history(&mut self, history: &(impl ShapeHistory + ?Sized), result: &Shape) {
         let mut next: Vec<(TopoName, Vec<LiveSubshape>)> = Vec::new();
 
         for (name, live_shapes) in std::mem::take(&mut self.entries) {

@@ -107,6 +107,7 @@ enum StepKind {
     Sketch,
     Extrude,
     Fillet,
+    Chamfer,
     Datum,
 }
 
@@ -398,6 +399,12 @@ impl App {
                         (ModelingOperation::Extrude(Extrude::default()), "Extrude")
                     }
                     StepKind::Fillet => (ModelingOperation::Fillet(Fillet::default()), "Fillet"),
+                    StepKind::Chamfer => (
+                        ModelingOperation::Chamfer(
+                            modeling_module::operation::chamfer::Chamfer::default(),
+                        ),
+                        "Chamfer",
+                    ),
                     StepKind::Datum => (
                         ModelingOperation::Datum(
                             modeling_module::operation::datum::DatumPlane::default(),
@@ -447,6 +454,14 @@ impl App {
                         self.commit_tx(ModelingTransaction::EditFillet {
                             step_id,
                             change: FilletChange::SetRadius(value),
+                        });
+                    }
+                    ModelingOperation::Chamfer(_) => {
+                        self.commit_tx(ModelingTransaction::EditChamfer {
+                            step_id,
+                            change: modeling_module::operation::chamfer::ChamferChange::SetDistance(
+                                value,
+                            ),
                         });
                     }
                     ModelingOperation::Datum(_) => {
@@ -608,10 +623,27 @@ impl App {
                 })
                 .unwrap_or_default();
             if !refs.is_empty() {
-                self.commit_tx(ModelingTransaction::EditFillet {
-                    step_id,
-                    change: FilletChange::SetTarget(FilletTarget::Edges(refs)),
-                });
+                let kind = self
+                    .steps()
+                    .into_iter()
+                    .find(|s| s.id == step_id)
+                    .map(|s| s.operation);
+                match kind {
+                    Some(ModelingOperation::Chamfer(_)) => {
+                        self.commit_tx(ModelingTransaction::EditChamfer {
+                            step_id,
+                            change: modeling_module::operation::chamfer::ChamferChange::SetTarget(
+                                modeling_module::operation::chamfer::ChamferTarget::Edges(refs),
+                            ),
+                        });
+                    }
+                    _ => {
+                        self.commit_tx(ModelingTransaction::EditFillet {
+                            step_id,
+                            change: FilletChange::SetTarget(FilletTarget::Edges(refs)),
+                        });
+                    }
+                }
             }
         }
         if let Some(step_id) = self.region_pick_for.take() {
@@ -817,6 +849,7 @@ impl App {
                 modeling_module::operation::ModelingOperation::Sketch(_) => "Sketch",
                 modeling_module::operation::ModelingOperation::Extrude(_) => "Extrude",
                 modeling_module::operation::ModelingOperation::Fillet(_) => "Fillet",
+                modeling_module::operation::ModelingOperation::Chamfer(_) => "Chamfer",
                 modeling_module::operation::ModelingOperation::Datum(_) => "Datum",
             };
             let selected = Some(step.id) == self.selected_step;
@@ -860,6 +893,7 @@ impl App {
             button(text("+ Sketch").size(12)).on_press(Message::AddStep(StepKind::Sketch)),
             button(text("+ Extrude").size(12)).on_press(Message::AddStep(StepKind::Extrude)),
             button(text("+ Fillet").size(12)).on_press(Message::AddStep(StepKind::Fillet)),
+            button(text("+ Chamfer").size(12)).on_press(Message::AddStep(StepKind::Chamfer)),
             button(text("+ Datum").size(12)).on_press(Message::AddStep(StepKind::Datum)),
         ]
         .spacing(2);
@@ -937,6 +971,29 @@ impl App {
                     );
                 }
                 panel = panel.push(datum_row);
+            }
+            ModelingOperation::Chamfer(chamfer) => {
+                panel = panel.push(
+                    row![
+                        text(format!("Distance: {:.3}", chamfer.distance)).size(12),
+                        text_input("distance", &self.value_input)
+                            .on_input(Message::ValueInput)
+                            .on_submit(Message::CommitValue)
+                            .size(12)
+                            .width(70),
+                    ]
+                    .spacing(4),
+                );
+                let modeling_module::operation::chamfer::ChamferTarget::Edges(edges) =
+                    &chamfer.target;
+                panel = panel.push(text(format!("Target: {} edge(s)", edges.len())).size(12));
+                panel = panel.push(
+                    row![
+                        button(text("Pick edges").size(11)).on_press(Message::PickEdges),
+                        button(text("Done").size(11)).on_press(Message::FinishPick),
+                    ]
+                    .spacing(2),
+                );
             }
             ModelingOperation::Datum(datum) => {
                 panel = panel.push(text(format!("Base: {:?}", datum.base)).size(12));

@@ -5,6 +5,7 @@
 #include "BRepBuilderAPI_MakeVertex.hxx"
 #include "BRepBuilderAPI_MakeWire.hxx"
 #include "BRepBuilderAPI_Transform.hxx"
+#include "BRepFilletAPI_MakeChamfer.hxx"
 #include "BRepFilletAPI_MakeFillet.hxx"
 #include "BRepMesh_IncrementalMesh.hxx"
 #include "BRepOffsetAPI_MakeThickSolid.hxx"
@@ -26,6 +27,7 @@ namespace occara::shape {
 // Forward declarations
 struct Vertex;
 struct FilletBuilder;
+struct ChamferBuilder;
 struct ShellBuilder;
 struct Shape;
 struct Edge;
@@ -57,6 +59,20 @@ struct FilletBuilder {
   FilletBuilder clone() const;
 
   void add_edge(Standard_Real radius, const Edge &edge);
+  Shape build();
+  size_t edge_count() const;
+  // History accessors are only valid after build() succeeded.
+  ShapeList modified(const Shape &sub) const;
+  ShapeList generated(const Shape &sub) const;
+  bool is_deleted(const Shape &sub) const;
+};
+
+struct ChamferBuilder {
+  BRepFilletAPI_MakeChamfer make_chamfer;
+
+  ChamferBuilder clone() const;
+
+  void add_edge(Standard_Real distance, const Edge &edge);
   Shape build();
   size_t edge_count() const;
   // History accessors are only valid after build() succeeded.
@@ -99,6 +115,7 @@ struct Shape {
   Shape clone() const;
 
   FilletBuilder fillet() const;
+  ChamferBuilder chamfer() const;
   Shape fuse(const Shape &other) const;
   Shape subtract(const Shape &other) const;
   Shape intersect(const Shape &other) const;
