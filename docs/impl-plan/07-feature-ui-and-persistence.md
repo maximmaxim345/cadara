@@ -161,20 +161,20 @@ pub enum PickMode {
 
 **Steps:**
 
-- [ ] Add `pub errors: Vec<StepError>` to `RichMesh`, copied from `BuiltModel` in
+- [x] Add `pub errors: Vec<StepError>` to `RichMesh`, copied from `BuiltModel` in
   `rich_mesh`. The update node mirrors them into
   `ModelingViewportState.step_errors: Vec<StepError>` (cheap clone, small vec) so the
   app polls them with the rest of the plugin state.
 
-- [ ] Tree rows whose step id appears in `step_errors` show a warning marker (`!` text
+- [x] Tree rows whose step id appears in `step_errors` show a warning marker (`!` text
   styled red/orange) and the panel shows the error message(s) verbatim under a
   "Problems" heading.
 
-- [ ] Test (modeling-workspace): `rich_mesh` of a `BuiltModel` from a walk with a
+- [x] Test (modeling-workspace): `rich_mesh` of a `BuiltModel` from a walk with a
   dangling extrude carries exactly one error naming the extrude step.
 
 **Acceptance criteria:**
-- [ ] Deleting a sketch that an extrude references marks the extrude step in the tree
+- [x] Deleting a sketch that an extrude references marks the extrude step in the tree
       and the model shows the remaining geometry (walk-continues behavior from phase 2).
 
 **Verify:** `cargo nextest run -p modeling-workspace` then `cargo make verify`

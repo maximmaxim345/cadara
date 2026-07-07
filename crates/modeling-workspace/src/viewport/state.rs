@@ -1,6 +1,7 @@
 use super::camera::Camera;
 use super::sketch_mode::{SketchPick, ToolState};
 use modeling_module::operation::sketch::{Point2D, SketchChange};
+use modeling_module::persistent_data::StepError;
 use modeling_module::profile::RegionRef;
 use modeling_module::session_data::SketchTool;
 use modeling_module::topo::name::{Fingerprint, SubshapeKind, TopoName};
@@ -48,6 +49,8 @@ pub struct ModelingViewportState {
     pub pick_mode: PickMode,
     /// Regions picked for an extrude while in region pick mode.
     pub picked_regions: Vec<RegionRef>,
+    /// Walk errors of the last build, mirrored for the application.
+    pub step_errors: Vec<StepError>,
 }
 
 /// What the viewport picks on click.

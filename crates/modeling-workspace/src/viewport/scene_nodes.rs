@@ -1,5 +1,5 @@
 use computegraph::node;
-use modeling_module::persistent_data::BuiltModel;
+use modeling_module::persistent_data::{BuiltModel, StepError};
 use modeling_module::topo::name::{Fingerprint, NameTag, TopoName};
 use modeling_module::topo::registry::NameRegistry;
 use occara::shape::Shape;
@@ -101,6 +101,8 @@ pub struct RichMesh {
     /// Subshapes that had no semantic name and are therefore not pickable.
     /// Zero for supported feature chains.
     pub unnamed: usize,
+    /// Steps the walk skipped, surfaced to the feature tree.
+    pub errors: Vec<StepError>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -184,6 +186,7 @@ pub fn rich_mesh(built: &BuiltModel) -> RichMesh {
         faces,
         edges,
         unnamed,
+        errors: built.errors.clone(),
     }
 }
 
@@ -249,6 +252,9 @@ pub fn run(
         project.open_data_by_id(self.data_uuid).unwrap();
     let session = (*data_view.session_data()).clone();
     apply_session_transitions(&mut state, &session, &data_view);
+    if state.step_errors != mesh.errors {
+        state.step_errors.clone_from(&mesh.errors);
+    }
     let in_sketch_mode = session.active_sketch.is_some();
     // The sketch being edited, for tool gestures.
     let active_sketch = session.active_sketch.and_then(|step_id| {

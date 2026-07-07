@@ -614,6 +614,12 @@ impl App {
     fn tree_panel(&self) -> iced::Element<'_, Message> {
         use iced::widget::{button, column, container, row, scrollable, text, text_input};
 
+        let step_errors = self
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .map(|s| s.step_errors)
+            .unwrap_or_default();
         let mut list = column![].spacing(2);
         for step in self.steps() {
             let kind = match step.operation {
@@ -623,8 +629,13 @@ impl App {
             };
             let selected = Some(step.id) == self.selected_step;
             let marker = if selected { "> " } else { "" };
+            let warn = if step_errors.iter().any(|e| e.step == step.id) {
+                " !"
+            } else {
+                ""
+            };
             list = list.push(
-                button(text(format!("{marker}{} [{kind}]", step.name)).size(13))
+                button(text(format!("{marker}{} [{kind}]{warn}", step.name)).size(13))
                     .on_press(Message::SelectStep(step.id))
                     .width(iced::Length::Fill),
             );

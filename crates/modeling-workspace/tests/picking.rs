@@ -303,3 +303,23 @@ fn click_toggles_selection() {
     state = click(&state, release);
     assert!(state.selected.is_empty(), "second click deselects");
 }
+
+#[test]
+fn rich_mesh_carries_walk_errors() {
+    let mut pd = PersistentData::default();
+    pd.apply(ModelingTransaction::Create(Create {
+        id: Uuid::from_u128(200),
+        before: None,
+        name: "extrude".into(),
+        operation: ModelingOperation::Extrude(Extrude {
+            sketch_id: Uuid::from_u128(12345),
+            depth: 1.0,
+            direction: ExtrudeDirection::Normal,
+            mode: ExtrudeMode::Add,
+            regions: RegionSelection::All,
+        }),
+    }));
+    let mesh = rich_mesh(&pd.build());
+    assert_eq!(mesh.errors.len(), 1);
+    assert_eq!(mesh.errors[0].step, Uuid::from_u128(200));
+}
