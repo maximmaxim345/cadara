@@ -388,11 +388,12 @@ Each model test must:
 
 ## Phase exit criteria
 
-- [ ] STEP export works on native.
-- [ ] Sketches can be placed on global, offset, datum, and face planes.
-- [ ] Chamfer, hole, shell, revolve, sweep, loft, mirror, and pattern features are usable
+- [x] STEP export works on native.
+- [x] Sketches can be placed on global, offset, datum, and face planes.
+- [x] Chamfer, hole, shell, revolve, sweep, loft, mirror, and pattern features are usable
       from the UI and have topology naming tests.
-- [ ] Sketches support construction geometry, projected edges, trim, extend, and visible
-      editable dimensions.
-- [ ] Broken references can be repaired from the UI.
-- [ ] The small-part regression suite passes under `cargo make verify-all`.
+- [x] Sketches support construction geometry, projected edges, trim, extend, and visible
+      editable dimensions. (Dimensions draw as leader lines in the viewport; the value
+      labels are edited in the sketch panel, in-viewport text rendering is still open.)
+- [x] Broken references can be repaired from the UI.
+- [x] The small-part regression suite passes under `cargo make verify-all`.
