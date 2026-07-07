@@ -1,6 +1,7 @@
 use super::camera::Camera;
 use super::sketch_mode::{SketchPick, ToolState};
 use modeling_module::operation::sketch::{Point2D, SketchChange};
+use modeling_module::profile::RegionRef;
 use modeling_module::session_data::SketchTool;
 use modeling_module::topo::name::{Fingerprint, SubshapeKind, TopoName};
 use std::collections::BTreeSet;
@@ -43,4 +44,19 @@ pub struct ModelingViewportState {
     pub sketch_selection: Vec<SketchPick>,
     /// Point grabbed by the Select tool while the button is down.
     pub drag_point: Option<Uuid>,
+    /// What clicks pick right now (feature parameter panels set this).
+    pub pick_mode: PickMode,
+    /// Regions picked for an extrude while in region pick mode.
+    pub picked_regions: Vec<RegionRef>,
+}
+
+/// What the viewport picks on click.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PickMode {
+    #[default]
+    Normal,
+    /// Only edges are pickable; face hits are ignored.
+    Edges,
+    /// Sketch regions are pickable (sketch display active).
+    Regions,
 }

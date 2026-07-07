@@ -84,13 +84,13 @@ edge and region picking.
 
 **Steps:**
 
-- [ ] "Add step" buttons above the tree: `+ Sketch`, `+ Extrude`, `+ Fillet`. Each emits
+- [x] "Add step" buttons above the tree: `+ Sketch`, `+ Extrude`, `+ Fillet`. Each emits
   `Create` with a fresh `Uuid`, `before: None` (append), a default name
   ("Sketch 3": count existing of that kind + 1), and default operation
   (`Sketch::default()` on the XY plane, `Extrude::default()`, `Fillet::default()`);
   then selects the step. A new sketch immediately enters sketch mode.
 
-- [ ] Parameter panel (right side or below the tree, one `column`) for the selected
+- [x] Parameter panel (right side or below the tree, one `column`) for the selected
   step:
   - **Sketch:** plane `pick_list` (XY/YZ/XZ, emits `EditSketch(SetPlane)`),
     `Edit sketch` button.
@@ -100,7 +100,7 @@ edge and region picking.
   - **Fillet:** radius `text_input` (`SetRadius`), target display ("whole body" /
     "N edges"), `Pick edges` and `Use whole body` buttons.
 
-- [ ] **Edge picking for fillet:** `Pick edges` enters pick mode: app sets
+- [x] **Edge picking for fillet:** `Pick edges` enters pick mode: app sets
   `pick_mode: PickMode` in the plugin state (via `with_plugin_state_mut`):
 
 ```rust
@@ -122,7 +122,7 @@ pub enum PickMode {
   `adjacency` left empty for now (fingerprint repair covers the MVP). `Done` emits
   `SetTarget(Edges(refs))`, clears pick mode and selection.
 
-- [ ] **Region picking for extrude:** `Pick regions` requires the extrude to reference a
+- [x] **Region picking for extrude:** `Pick regions` requires the extrude to reference a
   sketch; the app enters the sketch display (session `EnterSketch` on the referenced
   sketch, but with `pick_mode: Regions` and the drawing toolbar hidden: add
   `region_pick_for: Option<Uuid /*extrude step*/>` to the app state). Clicking inside a
@@ -133,12 +133,12 @@ pub enum PickMode {
   selected color. `Done` emits `EditExtrude(SetRegions(Regions(list)))` (empty list =
   `All`), leaves sketch display.
 
-- [ ] Delete the remaining hardcoded demo geometry from `App::new` (start with an empty
+- [x] Delete the remaining hardcoded demo geometry from `App::new` (start with an empty
   project: no document contents besides one empty `ModelingModule` data). Keep
   `square_xy()` only if a test uses it; otherwise remove.
 
 **Acceptance criteria:**
-- [ ] Manual end-to-end **from an empty project**: add sketch → draw closed profile →
+- [x] Manual end-to-end **from an empty project**: add sketch → draw closed profile →
       add extrude → set depth 0.5 → add a second sketch on the XY plane (face and
       offset planes arrive in phase 8; the base plane works because the cut prism
       passes through the body) → draw a circle overlapping the solid footprint →

@@ -19,6 +19,7 @@ const EDGE_COLOR: [f32; 4] = [0.15, 0.15, 0.15, 1.0];
 const REGION_FILL_COLOR: [f32; 4] = [0.4, 0.6, 0.9, 0.25];
 const SKETCH_LINE_COLOR: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 const DIM_COLOR: [f32; 4] = [0.08, 0.08, 0.1, 0.55];
+const PICKED_REGION_COLOR: [f32; 4] = [0.95, 0.60, 0.15, 0.45];
 
 #[derive(Debug)]
 pub struct RenderPrimitive {
@@ -342,6 +343,8 @@ struct OverlayBuffers {
     region_vertex: wgpu::Buffer,
     region_index: wgpu::Buffer,
     region_index_count: u32,
+    /// Per-region index range and whether the region is picked.
+    region_ranges: Vec<(std::ops::Range<u32>, bool)>,
     line_vertex: wgpu::Buffer,
     line_vertex_count: u32,
 }
@@ -359,6 +362,7 @@ struct RenderPipeline {
     selected_color: ColorBinding,
     edge_color: ColorBinding,
     region_color: ColorBinding,
+    picked_region_color: ColorBinding,
     sketch_line_color: ColorBinding,
     dim_color: ColorBinding,
     mesh: Option<MeshBuffers>,
@@ -475,6 +479,7 @@ impl RenderPipeline {
         let selected_color = color(SELECTED_COLOR);
         let edge_color = color(EDGE_COLOR);
         let region_color = color(REGION_FILL_COLOR);
+        let picked_region_color = color(PICKED_REGION_COLOR);
         let sketch_line_color = color(SKETCH_LINE_COLOR);
         let dim_color = color(DIM_COLOR);
 
@@ -492,6 +497,7 @@ impl RenderPipeline {
             selected_color,
             edge_color,
             region_color,
+            picked_region_color,
             sketch_line_color,
             dim_color,
             mesh: None,
@@ -631,7 +637,12 @@ impl RenderPipeline {
             1.0,
         );
         render_pass.set_bind_group(0, &self.camera_bind_group, &[]);
-        if let Some(mesh) = &self.mesh {
+        // An empty model produces zero-size buffers whose slices panic.
+        let mesh_drawable = self
+            .mesh
+            .as_ref()
+            .is_some_and(|m| m.vertex.size() > 0 && m.index.size() > 0);
+        if let Some(mesh) = self.mesh.as_ref().filter(|_| mesh_drawable) {
             render_pass.set_vertex_buffer(0, mesh.vertex.slice(..));
             render_pass.set_index_buffer(mesh.index.slice(..), wgpu::IndexFormat::Uint32);
             render_pass.draw_indexed(0..mesh.index.size() as u32 / 4, 0, 0..1);
@@ -660,23 +671,34 @@ impl RenderPipeline {
             for range in &self.hover_edge_ranges {
                 render_pass.draw(range.clone(), 0..1);
             }
+        }
 
-            // Sketch overlay: dim the model, shade regions, draw the sketch.
-            if let Some(overlay) = &self.overlay {
+        // Sketch overlay: dim the model, shade regions, draw the sketch.
+        if let Some(overlay) = &self.overlay {
+            if let Some(mesh) = self.mesh.as_ref().filter(|_| mesh_drawable) {
                 render_pass.set_pipeline(&self.translucent_pipeline);
                 render_pass.set_vertex_buffer(0, mesh.vertex.slice(..));
                 render_pass.set_index_buffer(mesh.index.slice(..), wgpu::IndexFormat::Uint32);
                 render_pass.set_bind_group(1, &self.dim_color.bind_group, &[]);
                 render_pass.draw_indexed(0..mesh.index.size() as u32 / 4, 0, 0..1);
-
+            }
+            {
+                render_pass.set_pipeline(&self.translucent_pipeline);
                 if overlay.region_index_count > 0 {
                     render_pass.set_vertex_buffer(0, overlay.region_vertex.slice(..));
                     render_pass.set_index_buffer(
                         overlay.region_index.slice(..),
                         wgpu::IndexFormat::Uint32,
                     );
-                    render_pass.set_bind_group(1, &self.region_color.bind_group, &[]);
-                    render_pass.draw_indexed(0..overlay.region_index_count, 0, 0..1);
+                    for (range, picked) in &overlay.region_ranges {
+                        let binding = if *picked {
+                            &self.picked_region_color.bind_group
+                        } else {
+                            &self.region_color.bind_group
+                        };
+                        render_pass.set_bind_group(1, binding, &[]);
+                        render_pass.draw_indexed(range.clone(), 0, 0..1);
+                    }
                 }
 
                 if overlay.line_vertex_count > 0 {
@@ -710,13 +732,21 @@ fn build_overlay_buffers(
     state: &ModelingViewportState,
     bounds: iced::Rectangle,
 ) -> OverlayBuffers {
-    // Regions: concatenate every region mesh into one buffer pair.
+    // Regions: concatenate every region mesh into one buffer pair, tracking
+    // per-region ranges so picked regions draw in the accent color.
     let mut region_vertices: Vec<Vertex> = Vec::new();
     let mut region_indices: Vec<u32> = Vec::new();
+    let mut region_ranges: Vec<(std::ops::Range<u32>, bool)> = Vec::new();
     for mesh in &active.region_meshes {
         let base = region_vertices.len() as u32;
+        let start = region_indices.len() as u32;
         region_vertices.extend(mesh.vertices.iter().map(|p| Vertex { pos: *p }));
         region_indices.extend(mesh.indices.iter().map(|i| i + base));
+        let picked = state
+            .picked_regions
+            .iter()
+            .any(|r| r.boundary == mesh.boundary);
+        region_ranges.push((start..region_indices.len() as u32, picked));
     }
 
     // Entities as line lists, honoring drag previews.
@@ -806,6 +836,7 @@ fn build_overlay_buffers(
         region_vertex,
         region_index,
         region_index_count: region_indices.len() as u32,
+        region_ranges,
         line_vertex,
         line_vertex_count: lines.len() as u32,
     }

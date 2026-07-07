@@ -14,7 +14,7 @@ use super::{
         cursor_on_plane, drag_release_changes, drag_solve, snap, tool_click, tool_hover,
         SketchPick, Snap,
     },
-    state::{ModelingViewportState, SelectedPick},
+    state::{ModelingViewportState, PickMode, SelectedPick},
 };
 use modeling_module::operation::sketch::{compute_regions, Plane, Sketch};
 use modeling_module::session_data::SketchTool;
@@ -414,7 +414,9 @@ fn handle_left_release(
             sketch_snap_at(state, active_sketch, state.cursor_position, bounds)
         {
             if let Some((_, sketch)) = active_sketch {
-                if session.active_tool == SketchTool::Select {
+                if state.pick_mode == PickMode::Regions {
+                    toggle_region_pick(state, sketch, step_id, hit.pos());
+                } else if session.active_tool == SketchTool::Select {
                     toggle_sketch_pick(state, &hit);
                 } else {
                     let output =
@@ -429,6 +431,36 @@ fn handle_left_release(
         toggle_model_pick(state, mesh, bounds);
     }
     state.drag_point = None;
+}
+
+/// A region-mode click toggles the enclosed area under the cursor.
+fn toggle_region_pick(
+    state: &mut ModelingViewportState,
+    sketch: &Sketch,
+    step_id: Uuid,
+    cursor: modeling_module::operation::sketch::Point2D,
+) {
+    let Ok(profile) = modeling_module::profile::build_profile(step_id, sketch) else {
+        return;
+    };
+    let Some(region) = profile.region_containing(cursor) else {
+        return;
+    };
+    if let Some(index) = state
+        .picked_regions
+        .iter()
+        .position(|r| r.key == region.key)
+    {
+        state.picked_regions.remove(index);
+    } else {
+        state
+            .picked_regions
+            .push(modeling_module::profile::RegionRef {
+                key: region.key.clone(),
+                probe: cursor,
+                boundary: region.key.boundary.clone(),
+            });
+    }
 }
 
 /// A Select-tool click toggles the snapped element, a miss clears.
@@ -451,9 +483,15 @@ fn toggle_sketch_pick(state: &mut ModelingViewportState, hit: &Snap) {
 }
 
 /// A stationary model-mode click toggles the pick under the cursor.
+/// In edge pick mode, face hits are ignored and misses never clear.
 fn toggle_model_pick(state: &mut ModelingViewportState, mesh: &RichMesh, bounds: iced::Rectangle) {
     match pick(mesh, &state.camera, state.cursor_position, bounds) {
         Some(hit) => {
+            if state.pick_mode == PickMode::Edges
+                && hit.kind != modeling_module::topo::name::SubshapeKind::Edge
+            {
+                return;
+            }
             let entry = SelectedPick {
                 name: hit.name,
                 kind: hit.kind,
@@ -463,7 +501,11 @@ fn toggle_model_pick(state: &mut ModelingViewportState, mesh: &RichMesh, bounds:
                 state.selected.insert(entry);
             }
         }
-        None => state.selected.clear(),
+        None => {
+            if state.pick_mode == PickMode::Normal {
+                state.selected.clear();
+            }
+        }
     }
 }
 

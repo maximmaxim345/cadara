@@ -7,16 +7,18 @@ use iced::{time, Subscription};
 use modeling_module::operation::sketch_solve::solve_sketch;
 use modeling_module::operation::Operation;
 use modeling_module::operation::{
-    extrude::{Extrude, ExtrudeDirection, ExtrudeMode, RegionSelection},
-    fillet::{Fillet, FilletTarget},
-    sketch::{Plane, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPoint},
+    extrude::{Extrude, ExtrudeChange, ExtrudeDirection, ExtrudeMode, RegionSelection},
+    fillet::{Fillet, FilletChange, FilletTarget},
+    sketch::{Plane, Sketch, SketchChange, SketchConstraint, SketchEntity},
     ModelingOperation,
 };
 use modeling_module::persistent_data::{Create, ModelingTransaction};
 use modeling_module::session_data::{SessionChange, SketchTool};
+use modeling_module::topo::name::{RefSelector, TopoRef};
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::sketch_mode::SketchPick;
 use modeling_workspace::viewport::state::ModelingViewportState;
+use modeling_workspace::viewport::state::PickMode;
 use sketch_solver::{ConstraintState, SolveStatus};
 use std::sync::Arc;
 use uuid::Uuid;
@@ -38,6 +40,12 @@ struct App {
     selected_step: Option<Uuid>,
     /// Rename field contents for the selected step.
     rename_draft: String,
+    /// Depth/radius field contents for the selected step's panel.
+    value_input: String,
+    /// Fillet step waiting for `Done` on an edge pick.
+    edge_pick_for: Option<Uuid>,
+    /// Extrude step waiting for `Done` on a region pick.
+    region_pick_for: Option<Uuid>,
 }
 
 impl Default for App {
@@ -64,77 +72,25 @@ enum Message {
     DeleteStep,
     RenameDraft(String),
     CommitRename,
+    AddStep(StepKind),
+    ValueInput(String),
+    CommitValue,
+    SetExtrudeSketch(Uuid),
+    SetExtrudeDirection(ExtrudeDirection),
+    SetExtrudeMode(ExtrudeMode),
+    UseWholeBody,
+    PickEdges,
+    PickRegions,
+    FinishPick,
+    SetSketchPlane(Plane),
 }
 
-fn square_xy() -> Sketch {
-    let corners = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];
-    let point_ids: Vec<Uuid> = corners.iter().map(|_| Uuid::new_v4()).collect();
-    let points = corners
-        .iter()
-        .zip(&point_ids)
-        .enumerate()
-        .map(|(i, ((x, y), id))| {
-            (
-                *id,
-                SketchPoint {
-                    pos: Point2D::new(*x, *y),
-                    fixed: i == 0,
-                },
-            )
-        })
-        .collect();
-    let line_ids: Vec<Uuid> = (0..4).map(|_| Uuid::new_v4()).collect();
-    let entities = (0..4)
-        .map(|i| {
-            (
-                line_ids[i],
-                SketchEntity::Line {
-                    start: point_ids[i],
-                    end: point_ids[(i + 1) % 4],
-                },
-            )
-        })
-        .collect();
-    let constraints = vec![
-        (
-            Uuid::new_v4(),
-            SketchConstraint::Horizontal { line: line_ids[0] },
-        ),
-        (
-            Uuid::new_v4(),
-            SketchConstraint::Horizontal { line: line_ids[2] },
-        ),
-        (
-            Uuid::new_v4(),
-            SketchConstraint::Vertical { line: line_ids[1] },
-        ),
-        (
-            Uuid::new_v4(),
-            SketchConstraint::Vertical { line: line_ids[3] },
-        ),
-        (
-            Uuid::new_v4(),
-            SketchConstraint::Distance {
-                a: point_ids[0],
-                b: point_ids[1],
-                value: 1.0,
-            },
-        ),
-        (
-            Uuid::new_v4(),
-            SketchConstraint::Distance {
-                a: point_ids[0],
-                b: point_ids[3],
-                value: 1.0,
-            },
-        ),
-    ];
-    Sketch {
-        plane: Plane::XY,
-        points,
-        entities,
-        constraints,
-    }
+/// Step kinds offered by the add buttons.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StepKind {
+    Sketch,
+    Extrude,
+    Fillet,
 }
 
 impl App {
@@ -146,38 +102,9 @@ impl App {
         let mut cb = project::ChangeBuilder::from(&project_view);
 
         let mut doc = project_view.create_document(&mut cb, "/doc".try_into().unwrap());
-        let mut data = doc.create_data::<ModelingModule>();
+        let data = doc.create_data::<ModelingModule>();
         let data_uuid = *data;
 
-        let sketch_id = Uuid::new_v4();
-        data.apply_persistent(ModelingTransaction::Create(Create {
-            id: sketch_id,
-            before: None,
-            name: "sketch".into(),
-            operation: ModelingOperation::Sketch(square_xy()),
-        }));
-        let extrude_id = Uuid::new_v4();
-        data.apply_persistent(ModelingTransaction::Create(Create {
-            id: extrude_id,
-            before: None,
-            name: "extrude".into(),
-            operation: ModelingOperation::Extrude(Extrude {
-                sketch_id,
-                depth: 0.3,
-                direction: ExtrudeDirection::Normal,
-                mode: ExtrudeMode::Add,
-                regions: RegionSelection::All,
-            }),
-        }));
-        data.apply_persistent(ModelingTransaction::Create(Create {
-            id: Uuid::new_v4(),
-            before: None,
-            name: "fillet".into(),
-            operation: ModelingOperation::Fillet(Fillet {
-                radius: 0.1,
-                target: FilletTarget::WholeBody,
-            }),
-        }));
         project.apply_changes(cb, &reg).unwrap();
 
         let project_view = Arc::new(project.create_view(&reg).unwrap());
@@ -197,6 +124,9 @@ impl App {
             selected_dimension: None,
             selected_step: None,
             rename_draft: String::new(),
+            value_input: String::new(),
+            edge_pick_for: None,
+            region_pick_for: None,
         }
     }
 
@@ -296,6 +226,17 @@ impl App {
             | Message::MoveStepUp
             | Message::MoveStepDown
             | Message::DeleteStep => self.update_tree(&message),
+            Message::AddStep(_)
+            | Message::ValueInput(_)
+            | Message::CommitValue
+            | Message::SetExtrudeSketch(_)
+            | Message::SetExtrudeDirection(_)
+            | Message::SetExtrudeMode(_)
+            | Message::UseWholeBody
+            | Message::PickEdges
+            | Message::PickRegions
+            | Message::FinishPick
+            | Message::SetSketchPlane(_) => self.update_params(&message),
             Message::RenameDraft(text) => self.rename_draft = text,
             Message::CommitRename => {
                 if let Some(id) = self.selected_step {
@@ -321,6 +262,205 @@ impl App {
                 });
             }
         }
+    }
+
+    /// Parameter-panel message handling: add steps, edit values, pick flows.
+    #[allow(clippy::too_many_lines)]
+    fn update_params(&mut self, message: &Message) {
+        match message {
+            Message::AddStep(kind) => {
+                let steps = self.steps();
+                let (operation, label) = match kind {
+                    StepKind::Sketch => (ModelingOperation::Sketch(Sketch::default()), "Sketch"),
+                    StepKind::Extrude => {
+                        (ModelingOperation::Extrude(Extrude::default()), "Extrude")
+                    }
+                    StepKind::Fillet => (ModelingOperation::Fillet(Fillet::default()), "Fillet"),
+                };
+                let count = steps
+                    .iter()
+                    .filter(|s| {
+                        std::mem::discriminant(&s.operation) == std::mem::discriminant(&operation)
+                    })
+                    .count();
+                let id = Uuid::new_v4();
+                self.commit_tx(ModelingTransaction::Create(Create {
+                    id,
+                    before: None,
+                    name: format!("{label} {}", count + 1),
+                    operation,
+                }));
+                self.selected_step = Some(id);
+                self.rename_draft = format!("{label} {}", count + 1);
+                if matches!(kind, StepKind::Sketch) {
+                    self.commit(|data, cb| {
+                        data.apply_session(SessionChange::EnterSketch(id), cb);
+                    });
+                }
+            }
+            Message::ValueInput(text) => self.value_input.clone_from(text),
+            Message::CommitValue => {
+                let (Some(step_id), Ok(value)) =
+                    (self.selected_step, self.value_input.parse::<f64>())
+                else {
+                    return;
+                };
+                let Some(step) = self.steps().into_iter().find(|s| s.id == step_id) else {
+                    return;
+                };
+                match step.operation {
+                    ModelingOperation::Extrude(_) => {
+                        self.commit_tx(ModelingTransaction::EditExtrude {
+                            step_id,
+                            change: ExtrudeChange::SetDepth(value),
+                        });
+                    }
+                    ModelingOperation::Fillet(_) => {
+                        self.commit_tx(ModelingTransaction::EditFillet {
+                            step_id,
+                            change: FilletChange::SetRadius(value),
+                        });
+                    }
+                    ModelingOperation::Sketch(_) => {}
+                }
+            }
+            Message::SetExtrudeSketch(sketch_id) => {
+                if let Some(step_id) = self.selected_step {
+                    self.commit_tx(ModelingTransaction::EditExtrude {
+                        step_id,
+                        change: ExtrudeChange::SetSketchId(*sketch_id),
+                    });
+                }
+            }
+            Message::SetExtrudeDirection(direction) => {
+                if let Some(step_id) = self.selected_step {
+                    self.commit_tx(ModelingTransaction::EditExtrude {
+                        step_id,
+                        change: ExtrudeChange::SetDirection(*direction),
+                    });
+                }
+            }
+            Message::SetExtrudeMode(mode) => {
+                if let Some(step_id) = self.selected_step {
+                    self.commit_tx(ModelingTransaction::EditExtrude {
+                        step_id,
+                        change: ExtrudeChange::SetMode(*mode),
+                    });
+                }
+            }
+            Message::UseWholeBody => {
+                if let Some(step_id) = self.selected_step {
+                    self.commit_tx(ModelingTransaction::EditFillet {
+                        step_id,
+                        change: FilletChange::SetTarget(FilletTarget::WholeBody),
+                    });
+                }
+            }
+            Message::PickEdges => {
+                self.edge_pick_for = self.selected_step;
+                self.viewport
+                    .state
+                    .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                        s.pick_mode = PickMode::Edges;
+                        s.selected.clear();
+                    });
+            }
+            Message::PickRegions => {
+                let Some(step_id) = self.selected_step else {
+                    return;
+                };
+                let Some(ModelingOperation::Extrude(extrude)) = self
+                    .steps()
+                    .into_iter()
+                    .find(|s| s.id == step_id)
+                    .map(|s| s.operation)
+                else {
+                    return;
+                };
+                // Region picking happens in the referenced sketch's display.
+                if self.steps().iter().any(|s| s.id == extrude.sketch_id) {
+                    self.region_pick_for = Some(step_id);
+                    self.commit(|data, cb| {
+                        data.apply_session(SessionChange::EnterSketch(extrude.sketch_id), cb);
+                    });
+                    self.viewport
+                        .state
+                        .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                            s.pick_mode = PickMode::Regions;
+                            s.picked_regions.clear();
+                        });
+                }
+            }
+            Message::FinishPick => self.finish_pick(),
+            Message::SetSketchPlane(plane) => {
+                if let Some(step_id) = self.selected_step {
+                    self.commit_tx(ModelingTransaction::EditSketch {
+                        step_id,
+                        change: SketchChange::SetPlane(*plane),
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Turns the accumulated pick into the step's target and leaves pick mode.
+    fn finish_pick(&mut self) {
+        if let Some(step_id) = self.edge_pick_for.take() {
+            let refs: Vec<TopoRef> = self
+                .viewport
+                .state
+                .plugin_state::<ModelingViewportState>()
+                .map(|s| {
+                    s.selected
+                        .iter()
+                        .filter(|p| p.kind == modeling_module::topo::name::SubshapeKind::Edge)
+                        .map(|p| TopoRef {
+                            name: p.name.clone(),
+                            selector: RefSelector::Single,
+                            fingerprint: p.fingerprint,
+                            adjacency: vec![],
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            if !refs.is_empty() {
+                self.commit_tx(ModelingTransaction::EditFillet {
+                    step_id,
+                    change: FilletChange::SetTarget(FilletTarget::Edges(refs)),
+                });
+            }
+        }
+        if let Some(step_id) = self.region_pick_for.take() {
+            let picked = self
+                .viewport
+                .state
+                .plugin_state::<ModelingViewportState>()
+                .map(|s| s.picked_regions)
+                .unwrap_or_default();
+            let selection = if picked.is_empty() {
+                RegionSelection::All
+            } else {
+                RegionSelection::Regions(picked)
+            };
+            self.commit(|data, cb| {
+                data.apply_persistent(
+                    ModelingTransaction::EditExtrude {
+                        step_id,
+                        change: ExtrudeChange::SetRegions(selection),
+                    },
+                    cb,
+                );
+                data.apply_session(SessionChange::LeaveSketch, cb);
+            });
+        }
+        self.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.pick_mode = PickMode::Normal;
+                s.selected.clear();
+                s.picked_regions.clear();
+            });
     }
 
     /// Applies a sketch change plus the `MovePoint`s that keep the geometry
@@ -513,11 +653,136 @@ impl App {
                 );
             }
         }
-        container(scrollable(list))
+        let add_row = row![
+            button(text("+ Sketch").size(12)).on_press(Message::AddStep(StepKind::Sketch)),
+            button(text("+ Extrude").size(12)).on_press(Message::AddStep(StepKind::Extrude)),
+            button(text("+ Fillet").size(12)).on_press(Message::AddStep(StepKind::Fillet)),
+        ]
+        .spacing(2);
+
+        container(column![add_row, scrollable(list), self.param_panel()].spacing(6))
             .width(240)
             .height(iced::Length::Fill)
             .padding(4)
             .into()
+    }
+
+    /// Parameters of the selected step.
+    #[allow(clippy::too_many_lines)]
+    fn param_panel(&self) -> iced::Element<'_, Message> {
+        use iced::widget::{button, column, row, text, text_input};
+
+        let Some(step) = self
+            .selected_step
+            .and_then(|id| self.steps().into_iter().find(|s| s.id == id))
+        else {
+            return column![].into();
+        };
+        let mut panel = column![].spacing(3);
+        match &step.operation {
+            ModelingOperation::Sketch(sketch) => {
+                panel = panel.push(text(format!("Plane: {:?}", sketch.plane)).size(12));
+                panel = panel.push(
+                    row![
+                        button(text("XY").size(12)).on_press(Message::SetSketchPlane(Plane::XY)),
+                        button(text("YZ").size(12)).on_press(Message::SetSketchPlane(Plane::YZ)),
+                        button(text("XZ").size(12)).on_press(Message::SetSketchPlane(Plane::XZ)),
+                    ]
+                    .spacing(2),
+                );
+            }
+            ModelingOperation::Extrude(extrude) => {
+                let sketch_name = self
+                    .steps()
+                    .iter()
+                    .find(|s| s.id == extrude.sketch_id)
+                    .map_or_else(|| "none".into(), |s| s.name.clone());
+                panel = panel.push(text(format!("Sketch: {sketch_name}")).size(12));
+                let mut sketch_buttons = row![].spacing(2);
+                for candidate in self
+                    .steps()
+                    .iter()
+                    .filter(|s| matches!(s.operation, ModelingOperation::Sketch(_)))
+                {
+                    sketch_buttons = sketch_buttons.push(
+                        button(text(candidate.name.clone()).size(11))
+                            .on_press(Message::SetExtrudeSketch(candidate.id)),
+                    );
+                }
+                panel = panel.push(sketch_buttons);
+                panel = panel.push(
+                    row![
+                        text(format!("Depth: {:.3}", extrude.depth)).size(12),
+                        text_input("depth", &self.value_input)
+                            .on_input(Message::ValueInput)
+                            .on_submit(Message::CommitValue)
+                            .size(12)
+                            .width(70),
+                    ]
+                    .spacing(4),
+                );
+                panel = panel.push(
+                    row![
+                        button(text("Normal").size(11))
+                            .on_press(Message::SetExtrudeDirection(ExtrudeDirection::Normal)),
+                        button(text("Reversed").size(11))
+                            .on_press(Message::SetExtrudeDirection(ExtrudeDirection::Reversed)),
+                        button(text("Symmetric").size(11))
+                            .on_press(Message::SetExtrudeDirection(ExtrudeDirection::Symmetric)),
+                    ]
+                    .spacing(2),
+                );
+                panel = panel.push(
+                    row![
+                        button(text("Add").size(11))
+                            .on_press(Message::SetExtrudeMode(ExtrudeMode::Add)),
+                        button(text("Subtract").size(11))
+                            .on_press(Message::SetExtrudeMode(ExtrudeMode::Subtract)),
+                    ]
+                    .spacing(2),
+                );
+                let regions = match &extrude.regions {
+                    RegionSelection::All => "all regions".to_string(),
+                    RegionSelection::Regions(list) => format!("{} region(s)", list.len()),
+                };
+                panel = panel.push(text(format!("Regions: {regions}")).size(12));
+                panel = panel.push(
+                    row![
+                        button(text("Pick regions").size(11)).on_press(Message::PickRegions),
+                        button(text("Done").size(11)).on_press(Message::FinishPick),
+                    ]
+                    .spacing(2),
+                );
+            }
+            ModelingOperation::Fillet(fillet) => {
+                panel = panel.push(
+                    row![
+                        text(format!("Radius: {:.3}", fillet.radius)).size(12),
+                        text_input("radius", &self.value_input)
+                            .on_input(Message::ValueInput)
+                            .on_submit(Message::CommitValue)
+                            .size(12)
+                            .width(70),
+                    ]
+                    .spacing(4),
+                );
+                let target = match &fillet.target {
+                    FilletTarget::WholeBody => "whole body".to_string(),
+                    FilletTarget::Face(_) => "1 face".to_string(),
+                    FilletTarget::Edges(edges) => format!("{} edge(s)", edges.len()),
+                };
+                panel = panel.push(text(format!("Target: {target}")).size(12));
+                panel = panel.push(
+                    row![
+                        button(text("Pick edges").size(11)).on_press(Message::PickEdges),
+                        button(text("Whole body").size(11)).on_press(Message::UseWholeBody),
+                        button(text("Done").size(11)).on_press(Message::FinishPick),
+                    ]
+                    .spacing(2),
+                );
+            }
+        }
+        panel.into()
     }
 
     /// Constraint buttons, solver status, and dimension editing.
