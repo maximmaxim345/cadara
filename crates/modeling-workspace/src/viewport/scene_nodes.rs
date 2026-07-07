@@ -1,5 +1,5 @@
 use computegraph::node;
-use modeling_module::persistent_data::{BuiltModel, StepError};
+use modeling_module::persistent_data::{BuiltModel, StepError, StepProblem};
 use modeling_module::topo::name::{Fingerprint, NameTag, TopoName};
 use modeling_module::topo::registry::NameRegistry;
 use occara::shape::Shape;
@@ -114,6 +114,8 @@ pub struct RichMesh {
     pub unnamed: usize,
     /// Steps the walk skipped, surfaced to the feature tree.
     pub errors: Vec<StepError>,
+    /// The same failures with repairability context, for the panels.
+    pub problems: Vec<StepProblem>,
     /// Resolved world frame of every sketch step.
     pub sketch_frames: Vec<(uuid::Uuid, ResolvedFrame)>,
 }
@@ -200,6 +202,7 @@ pub fn rich_mesh(built: &BuiltModel) -> RichMesh {
         edges,
         unnamed,
         errors: built.errors.clone(),
+        problems: built.problems.clone(),
         sketch_frames: built.sketch_frames.clone(),
     }
 }
@@ -395,6 +398,9 @@ fn apply_session_transitions(
     }
     if state.step_errors != mesh.errors {
         state.step_errors.clone_from(&mesh.errors);
+    }
+    if state.step_problems != mesh.problems {
+        state.step_problems.clone_from(&mesh.problems);
     }
 }
 

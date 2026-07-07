@@ -1320,6 +1320,52 @@ impl App {
             return column![].into();
         };
         let mut panel = column![].spacing(3);
+        // Problems of the selected step, with a repair pick where possible.
+        let problems = self
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .map(|s| s.step_problems)
+            .unwrap_or_default();
+        for problem in &problems {
+            use modeling_module::persistent_data::{RepairTransactionHint, StepProblem};
+            match problem {
+                StepProblem::Error(e) if e.step == step.id => {
+                    panel = panel.push(text(format!("! {}", e.message)).size(11));
+                }
+                StepProblem::RepairableReference {
+                    step: problem_step,
+                    transaction_hint,
+                    message,
+                } if *problem_step == step.id => {
+                    panel = panel.push(text(format!("! {message}")).size(11));
+                    let repair: Option<(&str, Message)> = match transaction_hint {
+                        RepairTransactionHint::FilletTarget
+                        | RepairTransactionHint::ChamferTarget => {
+                            Some(("Repair: pick edges", Message::PickEdges))
+                        }
+                        RepairTransactionHint::ShellFaces => {
+                            Some(("Repair: use selected faces", Message::UseSelectedFaces))
+                        }
+                        RepairTransactionHint::ExtrudeUpToFace => Some((
+                            "Repair: to picked face",
+                            Message::SetExtrudeExtent(ExtentKind::UpToPickedFace),
+                        )),
+                        RepairTransactionHint::ExtrudeRegions => {
+                            Some(("Repair: pick regions", Message::PickRegions))
+                        }
+                        RepairTransactionHint::SketchPlaneFace => self
+                            .picked_face_plane()
+                            .map(|m| ("Repair: use picked face", m)),
+                        RepairTransactionHint::ProjectedEdge => None,
+                    };
+                    if let Some((label, message)) = repair {
+                        panel = panel.push(button(text(label).size(11)).on_press(message));
+                    }
+                }
+                _ => {}
+            }
+        }
         match &step.operation {
             ModelingOperation::Sketch(sketch) => {
                 panel = panel.push(text(format!("Plane: {:?}", sketch.plane)).size(12));

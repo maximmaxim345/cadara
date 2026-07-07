@@ -322,6 +322,8 @@ pub struct BuiltModel {
     pub shape: Shape,
     pub names: NameRegistry,
     pub errors: Vec<StepError>,
+    /// The same failures as `errors`, with repairability context.
+    pub problems: Vec<StepProblem>,
     /// Resolved world frame of every sketch step, for viewport display.
     pub sketch_frames: Vec<(Uuid, ResolvedFrame)>,
 }
@@ -331,6 +333,30 @@ pub struct BuiltModel {
 pub struct StepError {
     pub step: Uuid,
     pub message: String,
+}
+
+/// A step failure, distinguishing broken references the UI can repair by
+/// reselecting from plain errors.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StepProblem {
+    Error(StepError),
+    RepairableReference {
+        step: Uuid,
+        transaction_hint: RepairTransactionHint,
+        message: String,
+    },
+}
+
+/// Which reselect flow repairs a broken reference.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RepairTransactionHint {
+    FilletTarget,
+    ChamferTarget,
+    ShellFaces,
+    SketchPlaneFace,
+    ExtrudeUpToFace,
+    ExtrudeRegions,
+    ProjectedEdge,
 }
 
 impl PersistentData {
@@ -344,6 +370,7 @@ impl PersistentData {
             shape: state.body,
             names: state.names,
             errors: state.errors,
+            problems: state.problems,
             sketch_frames: state
                 .sketch_outputs
                 .iter()
@@ -421,6 +448,7 @@ struct WalkState {
     datum_frames: HashMap<Uuid, ResolvedFrame>,
     /// Body after each step walked so far, in step order, for patterns.
     snapshots: Vec<(Uuid, Shape)>,
+    problems: Vec<StepProblem>,
 }
 
 impl WalkState {
@@ -432,12 +460,30 @@ impl WalkState {
             sketch_outputs: HashMap::new(),
             datum_frames: HashMap::new(),
             snapshots: Vec::new(),
+            problems: Vec::new(),
         }
     }
 
     fn fail(&mut self, step: Uuid, message: &str) {
         self.errors.push(StepError {
             step,
+            message: message.into(),
+        });
+        self.problems.push(StepProblem::Error(StepError {
+            step,
+            message: message.into(),
+        }));
+    }
+
+    /// A reference-resolution failure the UI can repair by reselecting.
+    fn fail_repairable(&mut self, step: Uuid, message: &str, hint: RepairTransactionHint) {
+        self.errors.push(StepError {
+            step,
+            message: message.into(),
+        });
+        self.problems.push(StepProblem::RepairableReference {
+            step,
+            transaction_hint: hint,
             message: message.into(),
         });
     }
@@ -516,7 +562,11 @@ impl WalkState {
         let frame = match self.resolve_sketch_plane(&sketch.plane) {
             Ok(frame) => frame,
             Err(message) => {
-                self.fail(step_id, &message);
+                if matches!(sketch.plane, SketchPlane::Face { .. }) {
+                    self.fail_repairable(step_id, &message, RepairTransactionHint::SketchPlaneFace);
+                } else {
+                    self.fail(step_id, &message);
+                }
                 return;
             }
         };
@@ -580,9 +630,10 @@ impl WalkState {
                 _ => None,
             };
             let Some(edge) = edge else {
-                self.fail(
+                self.fail_repairable(
                     step,
                     "A projected edge reference could not be resolved after rebuilding.",
+                    RepairTransactionHint::ProjectedEdge,
                 );
                 continue;
             };
@@ -635,7 +686,11 @@ impl WalkState {
         let span = match self.resolve_extent(e, &frame, &selected) {
             Ok(span) => span,
             Err(message) => {
-                self.fail(step, &message);
+                if matches!(e.extent, ExtrudeExtent::UpToFace(_)) {
+                    self.fail_repairable(step, &message, RepairTransactionHint::ExtrudeUpToFace);
+                } else {
+                    self.fail(step, &message);
+                }
                 return;
             }
         };
@@ -892,9 +947,10 @@ impl WalkState {
                             chosen.push(hit.clone());
                         }
                     } else {
-                        self.fail(
+                        self.fail_repairable(
                             step,
                             "An extrude region could not be found after rebuilding.",
+                            RepairTransactionHint::ExtrudeRegions,
                         );
                     }
                 }
@@ -1379,9 +1435,10 @@ impl WalkState {
             }
         };
         if unresolved {
-            self.fail(
+            self.fail_repairable(
                 step,
                 "A fillet reference could not be resolved after rebuilding.",
+                RepairTransactionHint::FilletTarget,
             );
         }
         if chosen.is_empty() {
@@ -1408,9 +1465,10 @@ impl WalkState {
             chosen.extend(live);
         }
         if unresolved {
-            self.fail(
+            self.fail_repairable(
                 step,
                 "A chamfer reference could not be resolved after rebuilding.",
+                RepairTransactionHint::ChamferTarget,
             );
         }
         if chosen.is_empty() {
@@ -1582,9 +1640,10 @@ impl WalkState {
             chosen.extend(live);
         }
         if unresolved {
-            self.fail(
+            self.fail_repairable(
                 step,
                 "A shell reference could not be resolved after rebuilding.",
+                RepairTransactionHint::ShellFaces,
             );
         }
         if chosen.is_empty() {
