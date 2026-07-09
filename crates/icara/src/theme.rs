@@ -1,0 +1,176 @@
+//! Palette and widget styles of the `CADara` design language.
+
+use iced::border::Radius;
+use iced::widget::{button, container, text};
+use iced::{Background, Border, Color, Element, Font, Shadow, Theme, Vector};
+
+/// Paper-gray application canvas behind the viewport.
+pub const CANVAS: Color = Color::from_rgb(0.795, 0.795, 0.795);
+/// Floating panel background.
+pub const PANEL: Color = Color::from_rgb(0.937, 0.933, 0.922);
+/// Thin dark outline drawn around panels and buttons.
+pub const OUTLINE: Color = Color::from_rgb(0.10, 0.10, 0.10);
+/// Primary text.
+pub const INK: Color = Color::from_rgb(0.08, 0.08, 0.08);
+/// Pressed/active fill of buttons and tabs.
+pub const ACTIVE_FILL: Color = Color::from_rgb(0.80, 0.80, 0.78);
+/// Hovered fill of buttons.
+pub const HOVER_FILL: Color = Color::from_rgb(0.88, 0.88, 0.86);
+/// Accent for previews and selection highlights.
+pub const ACCENT: Color = Color::from_rgb(0.30, 0.55, 0.90);
+
+/// The application theme: a light palette matching the mockups.
+#[must_use]
+pub fn theme() -> Theme {
+    Theme::custom(
+        "CADara",
+        iced::theme::Palette {
+            background: CANVAS,
+            text: INK,
+            primary: ACCENT,
+            success: Color::from_rgb(0.25, 0.60, 0.30),
+            warning: Color::from_rgb(0.85, 0.60, 0.10),
+            danger: Color::from_rgb(0.80, 0.20, 0.20),
+        },
+    )
+}
+
+fn outline(width: f32, radius: impl Into<Radius>) -> Border {
+    Border {
+        color: OUTLINE,
+        width,
+        radius: radius.into(),
+    }
+}
+
+/// Soft drop shadow under floating panels.
+const fn panel_shadow() -> Shadow {
+    Shadow {
+        color: Color::from_rgba(0.0, 0.0, 0.0, 0.25),
+        offset: Vector::new(0.0, 2.0),
+        blur_radius: 8.0,
+    }
+}
+
+/// Style of a floating panel.
+#[must_use]
+pub fn panel_style(_theme: &Theme) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(PANEL)),
+        border: outline(1.5, 12),
+        shadow: panel_shadow(),
+        text_color: Some(INK),
+        snap: false,
+    }
+}
+
+/// Style of a grouped toolbar strip.
+#[must_use]
+pub fn toolbar_group_style(_theme: &Theme) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(PANEL)),
+        border: outline(1.5, 10),
+        shadow: Shadow::default(),
+        text_color: Some(INK),
+        snap: false,
+    }
+}
+
+/// An outlined toolbar strip holding a row of buttons.
+pub fn toolbar_group<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+) -> container::Container<'a, Message> {
+    container::Container::new(content)
+        .style(toolbar_group_style)
+        .padding(4)
+}
+
+/// Serif heading used as panel titles.
+pub fn heading<'a>(label: impl text::IntoFragment<'a>) -> text::Text<'a> {
+    text(label)
+        .font(Font {
+            family: iced::font::Family::Serif,
+            weight: iced::font::Weight::Semibold,
+            ..Font::DEFAULT
+        })
+        .size(19)
+        .color(INK)
+}
+
+const fn button_fill(status: button::Status, active: bool) -> Color {
+    match status {
+        _ if active => ACTIVE_FILL,
+        button::Status::Hovered | button::Status::Pressed => HOVER_FILL,
+        _ => PANEL,
+    }
+}
+
+/// Pill-shaped labelled button, the default control of panels.
+pub fn pill_button<'a, Message: Clone + 'a>(
+    label: impl text::IntoFragment<'a>,
+    on_press: Option<Message>,
+) -> button::Button<'a, Message> {
+    button(text(label).size(13).color(INK))
+        .style(|_theme, status| button::Style {
+            background: Some(Background::Color(button_fill(status, false))),
+            text_color: INK,
+            border: outline(1.2, 8),
+            shadow: Shadow::default(),
+            snap: false,
+        })
+        .padding([4, 10])
+        .on_press_maybe(on_press)
+}
+
+/// Compact borderless icon button for toolbar strips.
+pub fn icon_button<'a, Message: Clone + 'a>(
+    glyph: impl text::IntoFragment<'a>,
+    on_press: Option<Message>,
+) -> button::Button<'a, Message> {
+    button(text(glyph).size(17).color(INK))
+        .style(|_theme, status| button::Style {
+            background: Some(Background::Color(button_fill(status, false))),
+            text_color: INK,
+            border: outline(0.0, 6),
+            shadow: Shadow::default(),
+            snap: false,
+        })
+        .padding([2, 8])
+        .on_press_maybe(on_press)
+}
+
+/// Tool button that shows a pressed state while its tool is active.
+pub fn tool_button<'a, Message: Clone + 'a>(
+    label: impl text::IntoFragment<'a>,
+    active: bool,
+    on_press: Option<Message>,
+) -> button::Button<'a, Message> {
+    button(text(label).size(13).color(INK))
+        .style(move |_theme, status| button::Style {
+            background: Some(Background::Color(button_fill(status, active))),
+            text_color: INK,
+            border: outline(1.2, 8),
+            shadow: Shadow::default(),
+            snap: false,
+        })
+        .padding([4, 10])
+        .on_press_maybe(on_press)
+}
+
+/// One choice of a segmented control, squared so segments visually join.
+pub fn segment_button<'a, Message: Clone + 'a>(
+    label: impl text::IntoFragment<'a>,
+    active: bool,
+    on_press: Option<Message>,
+) -> button::Button<'a, Message> {
+    button(text(label).size(13).color(INK))
+        .style(move |_theme, status| button::Style {
+            background: Some(Background::Color(button_fill(status, active))),
+            text_color: INK,
+            border: outline(1.2, 0),
+            shadow: Shadow::default(),
+            snap: false,
+        })
+        .padding([4, 10])
+        .on_press_maybe(on_press)
+}

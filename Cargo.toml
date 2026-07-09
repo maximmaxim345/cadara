@@ -7,6 +7,7 @@ members = [
   "crates/computegraph",
   "crates/computegraph_macros",
   "crates/cadara",
+  "crates/icara",
   "crates/module",
   "crates/workspace",
   "crates/modeling-workspace",
@@ -63,6 +64,7 @@ js-sys = "0.3"
 dagga = "0.2.3"
 nalgebra = "0.34"
 rfd = "0.15"
+icara = { path = "crates/icara" }
 
 [workspace.package]
 version = "0.1.0"
