@@ -19,9 +19,11 @@ impl Hash for Fillet {
 
 impl Default for Fillet {
     fn default() -> Self {
+        // No target yet: a freshly added fillet stays inert until the user
+        // picks edges, so the pickable edges remain the upstream ones.
         Self {
             radius: 0.1,
-            target: FilletTarget::WholeBody,
+            target: FilletTarget::Edges(Vec::new()),
         }
     }
 }

@@ -63,9 +63,10 @@ fn test_ref(kind: SubshapeKind, marker: u128) -> TopoRef {
 }
 
 #[test]
-fn fillet_default_is_whole_body() {
+fn fillet_default_has_no_target_yet() {
+    // Inert until picked: the pickable edges stay the upstream ones.
     let f = Fillet::default();
-    assert_eq!(f.target, FilletTarget::WholeBody);
+    assert_eq!(f.target, FilletTarget::Edges(Vec::new()));
 }
 
 #[test]

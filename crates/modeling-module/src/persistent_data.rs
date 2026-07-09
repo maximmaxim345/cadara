@@ -1440,10 +1440,8 @@ impl WalkState {
                 RepairTransactionHint::FilletTarget,
             );
         }
+        // An empty pick list is a fillet still being set up, not an error.
         if chosen.is_empty() {
-            if !unresolved {
-                self.fail(step, "Fillet has no resolvable target edges.");
-            }
             return;
         }
         self.apply_edge_feature(step, &chosen, EdgeFeature::Fillet { radius: f.radius });
@@ -1470,10 +1468,8 @@ impl WalkState {
                 RepairTransactionHint::ChamferTarget,
             );
         }
+        // An empty pick list is a chamfer still being set up, not an error.
         if chosen.is_empty() {
-            if !unresolved {
-                self.fail(step, "Chamfer has no resolvable target edges.");
-            }
             return;
         }
         self.apply_edge_feature(
