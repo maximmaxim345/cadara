@@ -96,6 +96,8 @@ pub struct ViewportEvent {
 #[derive(Clone, Debug, Default)]
 pub struct ViewportState {
     state: Arc<Mutex<pipeline::ViewportPipelineState>>,
+    /// Widget bounds of the last real event, for synthetic event injection.
+    bounds: Arc<Mutex<iced::Rectangle>>,
 }
 
 impl ViewportState {
@@ -149,6 +151,36 @@ impl Viewport {
         self.prev_project_view = Some(std::mem::replace(&mut self.project_view, project_view));
         self.project_view_version += 1;
     }
+
+    /// Widget bounds of the last real event this viewport processed.
+    ///
+    /// # Panics
+    /// Panics when the bounds mutex is poisoned.
+    #[must_use]
+    pub fn bounds(&self) -> iced::Rectangle {
+        *self.state.bounds.lock().unwrap()
+    }
+
+    /// Feeds a synthetic event through the same path as real shader events,
+    /// using the last observed widget bounds. Debug automation only.
+    ///
+    /// # Panics
+    /// Panics when the pipeline update fails or a state mutex is poisoned.
+    pub fn inject_event(&self, event: iced::Event, cursor: iced::Point) {
+        let event = ViewportEvent {
+            event,
+            bounds: self.bounds(),
+            cursor: iced::advanced::mouse::Cursor::Available(cursor),
+        };
+        self.pipeline
+            .update(
+                &mut self.state.state.lock().unwrap(),
+                event,
+                self.project_view.clone(),
+                self.project_view_version,
+            )
+            .unwrap();
+    }
 }
 
 impl<Message> shader::Program<Message> for Viewport {
@@ -163,6 +195,7 @@ impl<Message> shader::Program<Message> for Viewport {
         bounds: iced::Rectangle,
         cursor: iced::advanced::mouse::Cursor,
     ) -> Option<shader::Action<Message>> {
+        *self.state.bounds.lock().unwrap() = bounds;
         let event = ViewportEvent {
             event: event.clone(),
             bounds,

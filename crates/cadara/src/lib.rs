@@ -26,6 +26,8 @@ use std::sync::Arc;
 use uuid::Uuid;
 use workspace::Workspace;
 
+#[cfg(not(target_arch = "wasm32"))]
+mod debug_driver;
 pub mod ui;
 
 struct App {
@@ -48,6 +50,9 @@ struct App {
     edge_pick_for: Option<Uuid>,
     /// Extrude step waiting for `Done` on a region pick.
     region_pick_for: Option<Uuid>,
+    /// File-driven UI automation, `None` outside debug sessions.
+    #[cfg(not(target_arch = "wasm32"))]
+    debug: Option<debug_driver::DebugDriver>,
 }
 
 impl Default for App {
@@ -104,6 +109,8 @@ enum Message {
     ExportStep,
     Undo,
     Redo,
+    #[cfg(not(target_arch = "wasm32"))]
+    DebugWriteShot(iced::window::Screenshot, String),
 }
 
 /// Extent kinds the panel can switch to; blind depth comes from the value field.
@@ -165,12 +172,14 @@ impl App {
             value_input: String::new(),
             edge_pick_for: None,
             region_pick_for: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            debug: debug_driver::DebugDriver::from_env(),
         }
     }
 
     /// Drains pending viewport gestures into one committed batch, then
     /// requests a redraw.
-    fn tick(&mut self) {
+    fn tick(&mut self) -> iced::Task<Message> {
         // Drain sketch transactions produced by viewport gestures and commit
         // them through the normal change pipeline (one tick of latency,
         // imperceptible). One batch = one ChangeBuilder = one undo step.
@@ -198,6 +207,159 @@ impl App {
         // through a Mutex but does not request a redraw on its own, so
         // without them rotation, panning and resize never reach the screen.
         self.viewport.update(self.project_view.clone());
+        self.run_debug_commands()
+    }
+
+    /// Executes pending debug automation, returning its follow-up tasks.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn run_debug_commands(&mut self) -> iced::Task<Message> {
+        let Some(mut driver) = self.debug.take() else {
+            return iced::Task::none();
+        };
+        let mut tasks = Vec::new();
+        for line in driver.poll() {
+            tasks.push(self.run_debug_line(&mut driver, &line));
+        }
+        self.debug = Some(driver);
+        iced::Task::batch(tasks)
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn run_debug_commands(&mut self) -> iced::Task<Message> {
+        iced::Task::none()
+    }
+
+    /// One debug automation line: synthetic viewport input, a screenshot,
+    /// or an application message by name.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn run_debug_line(
+        &mut self,
+        driver: &mut debug_driver::DebugDriver,
+        line: &str,
+    ) -> iced::Task<Message> {
+        use iced::mouse::{Button, Event as Mouse};
+        let mut parts = line.split_whitespace();
+        let inject = |app: &Self, event: Mouse, cursor: iced::Point| {
+            app.viewport.inject_event(iced::Event::Mouse(event), cursor);
+        };
+        match parts.next() {
+            Some("move") => {
+                let (Some(x), Some(y)) = (
+                    parts.next().and_then(|v| v.parse().ok()),
+                    parts.next().and_then(|v| v.parse().ok()),
+                ) else {
+                    return iced::Task::none();
+                };
+                driver.cursor = iced::Point::new(x, y);
+                inject(
+                    self,
+                    Mouse::CursorMoved {
+                        position: driver.cursor,
+                    },
+                    driver.cursor,
+                );
+            }
+            Some("press") => inject(self, Mouse::ButtonPressed(Button::Left), driver.cursor),
+            Some("release") => inject(self, Mouse::ButtonReleased(Button::Left), driver.cursor),
+            Some("rpress") => inject(self, Mouse::ButtonPressed(Button::Right), driver.cursor),
+            Some("rrelease") => inject(self, Mouse::ButtonReleased(Button::Right), driver.cursor),
+            Some("scroll") => {
+                let y = parts.next().and_then(|v| v.parse().ok()).unwrap_or(0.0);
+                inject(
+                    self,
+                    Mouse::WheelScrolled {
+                        delta: iced::mouse::ScrollDelta::Lines { x: 0.0, y },
+                    },
+                    driver.cursor,
+                );
+            }
+            Some("shot") => {
+                if let Some(path) = parts.next() {
+                    let path = path.to_string();
+                    return iced::window::latest()
+                        .and_then(iced::window::screenshot)
+                        .map(move |shot| Message::DebugWriteShot(shot, path.clone()));
+                }
+            }
+            Some("msg") => {
+                if let Some(message) = parts.next().and_then(|name| self.debug_message(name)) {
+                    return self.update(message);
+                }
+            }
+            _ => {}
+        }
+        iced::Task::none()
+    }
+
+    /// Maps a debug command name to an application message.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[allow(clippy::too_many_lines)]
+    fn debug_message(&self, name: &str) -> Option<Message> {
+        let (head, arg) = name.split_once(':').unwrap_or((name, ""));
+        let nth_step = |n: &str| {
+            let steps = self.steps();
+            n.parse::<usize>()
+                .ok()
+                .and_then(|i| steps.get(i).map(|s| s.id))
+        };
+        Some(match head {
+            "add" => Message::AddStep(match arg {
+                "sketch" => StepKind::Sketch,
+                "extrude" => StepKind::Extrude,
+                "fillet" => StepKind::Fillet,
+                "chamfer" => StepKind::Chamfer,
+                "hole" => StepKind::Hole,
+                "datum" => StepKind::Datum,
+                "shell" => StepKind::Shell,
+                "revolve" => StepKind::Revolve,
+                "sweep" => StepKind::Sweep,
+                "loft" => StepKind::Loft,
+                "pattern" => StepKind::Pattern,
+                _ => return None,
+            }),
+            "plane" => Message::SetSketchPlane(SketchPlane::World(match arg {
+                "xy" => Plane::XY,
+                "yz" => Plane::YZ,
+                "xz" => Plane::XZ,
+                _ => return None,
+            })),
+            "tool" => Message::SetTool(match arg {
+                "select" => SketchTool::Select,
+                "line" => SketchTool::Line,
+                "rect" => SketchTool::Rectangle,
+                "circle" => SketchTool::Circle,
+                "arc" => SketchTool::Arc,
+                "trim" => SketchTool::Trim,
+                "extend" => SketchTool::Extend,
+                _ => return None,
+            }),
+            "select" => Message::SelectStep(nth_step(arg)?),
+            "edit" => Message::EnterSketch(nth_step(arg)?),
+            "esketch" => Message::SetExtrudeSketch(nth_step(arg)?),
+            "value" => Message::ValueInput(arg.into()),
+            "commit" => Message::CommitValue,
+            "extent" => Message::SetExtrudeExtent(match arg {
+                "blind" => ExtentKind::Blind,
+                "symmetric" => ExtentKind::Symmetric,
+                "through" => ExtentKind::ThroughAll,
+                "topicked" => ExtentKind::UpToPickedFace,
+                _ => return None,
+            }),
+            "emode" => Message::SetExtrudeMode(match arg {
+                "add" => ExtrudeMode::Add,
+                "subtract" => ExtrudeMode::Subtract,
+                _ => return None,
+            }),
+            "pick_edges" => Message::PickEdges,
+            "pick_regions" => Message::PickRegions,
+            "done" => Message::FinishPick,
+            "use_faces" => Message::UseSelectedFaces,
+            "finish" => Message::LeaveSketch,
+            "undo" => Message::Undo,
+            "redo" => Message::Redo,
+            "delete" => Message::DeleteStep,
+            _ => return None,
+        })
     }
 
     /// Commits one persistent transaction and refreshes the project view.
@@ -231,9 +393,9 @@ impl App {
             .clone()
     }
 
-    fn update(&mut self, message: Message) {
+    fn update(&mut self, message: Message) -> iced::Task<Message> {
         match message {
-            Message::Tick => self.tick(),
+            Message::Tick => return self.tick(),
             Message::EnterSketch(step_id) => {
                 self.commit(|data, cb| {
                     data.apply_session(SessionChange::EnterSketch(step_id), cb);
@@ -304,6 +466,10 @@ impl App {
                 }
                 self.project_view = Arc::new(self.project.create_view(&self.reg).unwrap());
             }
+            #[cfg(not(target_arch = "wasm32"))]
+            Message::DebugWriteShot(shot, path) => {
+                debug_driver::write_raw_screenshot(&shot, &path);
+            }
             Message::RenameDraft(text) => self.rename_draft = text,
             Message::CommitRename => {
                 if let Some(id) = self.selected_step {
@@ -317,18 +483,18 @@ impl App {
                     }
                 }
             }
-            Message::CommitDimension => {
-                let (Some(id), Ok(value)) =
-                    (self.selected_dimension, self.dimension_input.parse::<f64>())
-                else {
-                    return;
-                };
-                self.commit_sketch_change_with_resolve(SketchChange::SetConstraintValue {
-                    id,
-                    value,
-                });
-            }
+            Message::CommitDimension => self.commit_dimension(),
         }
+        iced::Task::none()
+    }
+
+    /// Applies the edited dimension value to its constraint.
+    fn commit_dimension(&mut self) {
+        let (Some(id), Ok(value)) = (self.selected_dimension, self.dimension_input.parse::<f64>())
+        else {
+            return;
+        };
+        self.commit_sketch_change_with_resolve(SketchChange::SetConstraintValue { id, value });
     }
 
     /// Saves the project through a blocking native dialog.
