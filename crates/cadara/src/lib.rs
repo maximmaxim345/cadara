@@ -1319,80 +1319,143 @@ impl App {
     }
 
     fn view(&self) -> iced::Element<'_, Message> {
-        use iced::widget::{button, row, text};
+        use iced::widget::{container, stack};
+        use iced::Length::Fill;
 
         let viewport_shader = iced::widget::shader(&self.viewport)
-            .width(iced::Length::Fill)
-            .height(iced::Length::Fill);
+            .width(Fill)
+            .height(Fill);
 
-        let data = self
-            .project_view
-            .open_data_by_id::<ModelingModule>(self.data_uuid)
-            .unwrap();
-        let session = self.session();
-
-        let sketch_toolbar = |active: Uuid| -> iced::Element<'_, Message> {
-            let tool_button = |label, tool| {
-                let mut b = button(text(label));
-                if session.active_tool != tool {
-                    b = b.on_press(Message::SetTool(tool));
-                }
-                b
-            };
-            row![
-                tool_button("Select", SketchTool::Select),
-                tool_button("Line", SketchTool::Line),
-                tool_button("Rect", SketchTool::Rectangle),
-                tool_button("Circle", SketchTool::Circle),
-                tool_button("Arc", SketchTool::Arc),
-                tool_button("Trim", SketchTool::Trim),
-                tool_button("Extend", SketchTool::Extend),
-                button(text("Constr")).on_press(Message::ToggleConstruction),
-                button(text("Project")).on_press(Message::ProjectSelectedEdges),
-                button(text("Finish sketch")).on_press(Message::LeaveSketch),
-                text(
-                    data.persistent
-                        .steps()
-                        .iter()
-                        .find(|s| s.id == active)
-                        .map_or_else(|| "?".into(), |s| s.name.clone())
-                ),
-            ]
-            .spacing(4)
-            .into()
+        // The sketch header is taller (tools plus constraints), push the
+        // floating panels below it.
+        let panel_top = if self.session().active_sketch.is_some() {
+            200.0
+        } else {
+            110.0
         };
-        let model_toolbar = || -> iced::Element<'_, Message> {
-            row![
-                text("CADara"),
-                button(text("Save").size(12)).on_press(Message::SaveProject),
-                button(text("Open").size(12)).on_press(Message::OpenProject),
-                button(text("Export STEP").size(12)).on_press(Message::ExportStep),
-                button(text("Undo").size(12)).on_press(Message::Undo),
-                button(text("Redo").size(12)).on_press(Message::Redo),
-            ]
-            .spacing(4)
-            .into()
-        };
-        let toolbar: iced::Element<'_, Message> = session
-            .active_sketch
-            .map_or_else(model_toolbar, sketch_toolbar);
-
-        // Constraint buttons, solver status, and dimension editing while a
-        // sketch is open.
-        let sketch_panel: Option<iced::Element<'_, Message>> = self
-            .active_sketch()
-            .map(|(_, sketch)| self.sketch_panel(&sketch));
-
-        let main_column: iced::Element<'_, Message> = match sketch_panel {
-            Some(panel) => iced::widget::column!(toolbar, panel, viewport_shader).into(),
-            None => iced::widget::column!(toolbar, viewport_shader).into(),
-        };
-        iced::widget::row![self.tree_panel(), main_column].into()
+        let mut layers = stack![viewport_shader];
+        layers = layers.push(container(self.header()).padding(8));
+        layers = layers.push(container(self.design_panel()).padding(iced::Padding {
+            top: panel_top,
+            left: 10.0,
+            right: 0.0,
+            bottom: 10.0,
+        }));
+        if let Some(dialog) = self.param_dialog() {
+            layers = layers.push(
+                container(dialog)
+                    .width(Fill)
+                    .align_x(iced::alignment::Horizontal::Right)
+                    .padding(iced::Padding {
+                        top: panel_top,
+                        right: 10.0,
+                        left: 0.0,
+                        bottom: 10.0,
+                    }),
+            );
+        }
+        layers.into()
     }
 
-    /// Left panel: scrollable step list with rename/reorder/delete controls.
-    fn tree_panel(&self) -> iced::Element<'_, Message> {
-        use iced::widget::{button, column, container, row, scrollable, text, text_input};
+    /// Tab bar plus the toolbar groups floating along the top edge.
+    fn header(&self) -> iced::Element<'_, Message> {
+        use iced::widget::{column, row};
+
+        let session = self.session();
+        let tabs = row![
+            icara::tab("Projects", false, Option::<Message>::None),
+            icara::tab("Part 1", true, Option::<Message>::None),
+        ]
+        .spacing(4);
+        let document = icara::toolbar_group(
+            row![
+                icara::pill_button("Save", Some(Message::SaveProject)),
+                icara::pill_button("Open", Some(Message::OpenProject)),
+                icara::pill_button("Export STEP", Some(Message::ExportStep)),
+                icara::pill_button("Undo", Some(Message::Undo)),
+                icara::pill_button("Redo", Some(Message::Redo)),
+            ]
+            .spacing(3),
+        );
+        let second: iced::Element<'_, Message> = session
+            .active_sketch
+            .map_or_else(Self::create_toolbar, |active| {
+                self.sketch_toolbar(active, session.active_tool)
+            });
+        column![row![tabs, document].spacing(14), second]
+            .spacing(6)
+            .into()
+    }
+
+    /// The step-creation toolbar shown in model mode.
+    fn create_toolbar<'a>() -> iced::Element<'a, Message> {
+        use iced::widget::row;
+        let add = |label, kind| icara::pill_button(label, Some(Message::AddStep(kind)));
+        icara::toolbar_group(
+            row![
+                add("Sketch", StepKind::Sketch),
+                add("Extrude", StepKind::Extrude),
+                add("Revolve", StepKind::Revolve),
+                add("Sweep", StepKind::Sweep),
+                add("Loft", StepKind::Loft),
+                add("Fillet", StepKind::Fillet),
+                add("Chamfer", StepKind::Chamfer),
+                add("Hole", StepKind::Hole),
+                add("Shell", StepKind::Shell),
+                add("Pattern", StepKind::Pattern),
+                add("Datum", StepKind::Datum),
+            ]
+            .spacing(3),
+        )
+        .into()
+    }
+
+    /// The sketch tool strip plus constraint/status rows while sketching.
+    fn sketch_toolbar(&self, active: Uuid, active_tool: SketchTool) -> iced::Element<'_, Message> {
+        use iced::widget::{column, row, text};
+
+        let tool = |label, tool: SketchTool| {
+            let message = (active_tool != tool).then_some(Message::SetTool(tool));
+            icara::tool_button(label, active_tool == tool, message)
+        };
+        let tools = icara::toolbar_group(
+            row![
+                tool("Select", SketchTool::Select),
+                tool("Line", SketchTool::Line),
+                tool("Rect", SketchTool::Rectangle),
+                tool("Circle", SketchTool::Circle),
+                tool("Arc", SketchTool::Arc),
+                tool("Trim", SketchTool::Trim),
+                tool("Extend", SketchTool::Extend),
+                icara::pill_button("Constr", Some(Message::ToggleConstruction)),
+                icara::pill_button("Project", Some(Message::ProjectSelectedEdges)),
+            ]
+            .spacing(3),
+        );
+        let name = self
+            .steps()
+            .iter()
+            .find(|s| s.id == active)
+            .map_or_else(|| "?".into(), |s| s.name.clone());
+        let first = row![
+            tools,
+            icara::pill_button("Finish sketch", Some(Message::LeaveSketch)),
+            text(name).size(14),
+        ]
+        .spacing(8)
+        .align_y(iced::Alignment::Center);
+        match self.active_sketch() {
+            Some((_, sketch)) => {
+                let panel = icara::toolbar_group(self.sketch_panel(&sketch));
+                column![first, panel].spacing(6).into()
+            }
+            None => first.into(),
+        }
+    }
+
+    /// Left floating panel: the feature tree with its inline controls.
+    fn design_panel(&self) -> iced::Element<'_, Message> {
+        use iced::widget::{column, row, scrollable, text, text_input};
 
         let step_errors = self
             .viewport
@@ -1400,7 +1463,7 @@ impl App {
             .plugin_state::<ModelingViewportState>()
             .map(|s| s.step_errors)
             .unwrap_or_default();
-        let mut list = column![].spacing(2);
+        let mut list = column![].spacing(3);
         for step in self.steps() {
             let kind = match step.operation {
                 modeling_module::operation::ModelingOperation::Sketch(_) => "Sketch",
@@ -1416,32 +1479,34 @@ impl App {
                 modeling_module::operation::ModelingOperation::Pattern(_) => "Pattern",
             };
             let selected = Some(step.id) == self.selected_step;
-            let marker = if selected { "> " } else { "" };
             let warn = if step_errors.iter().any(|e| e.step == step.id) {
                 " !"
             } else {
                 ""
             };
             list = list.push(
-                button(text(format!("{marker}{} [{kind}]{warn}", step.name)).size(13))
-                    .on_press(Message::SelectStep(step.id))
-                    .width(iced::Length::Fill),
+                icara::tool_button(
+                    format!("{} [{kind}]{warn}", step.name),
+                    selected,
+                    Some(Message::SelectStep(step.id)),
+                )
+                .width(iced::Length::Fill),
             );
             if selected {
                 let mut controls = row![
-                    button(text("up").size(12)).on_press(Message::MoveStepUp),
-                    button(text("down").size(12)).on_press(Message::MoveStepDown),
-                    button(text("x").size(12)).on_press(Message::DeleteStep),
+                    icara::pill_button("up", Some(Message::MoveStepUp)),
+                    icara::pill_button("down", Some(Message::MoveStepDown)),
+                    icara::pill_button("x", Some(Message::DeleteStep)),
                 ]
-                .spacing(2);
+                .spacing(3);
                 if matches!(
                     step.operation,
                     modeling_module::operation::ModelingOperation::Sketch(_)
                 ) {
-                    controls = controls.push(
-                        button(text("Edit sketch").size(12))
-                            .on_press(Message::EnterSketch(step.id)),
-                    );
+                    controls = controls.push(icara::pill_button(
+                        "Edit sketch",
+                        Some(Message::EnterSketch(step.id)),
+                    ));
                 }
                 list = list.push(controls);
                 list = list.push(
@@ -1452,46 +1517,45 @@ impl App {
                 );
             }
         }
-        let add_button =
-            |label, kind| button(text(label).size(12)).on_press(Message::AddStep(kind));
-        let add_rows = column![
-            row![
-                add_button("+ Sketch", StepKind::Sketch),
-                add_button("+ Extrude", StepKind::Extrude),
-                add_button("+ Datum", StepKind::Datum),
-            ]
-            .spacing(2),
-            row![
-                add_button("+ Fillet", StepKind::Fillet),
-                add_button("+ Chamfer", StepKind::Chamfer),
-                add_button("+ Hole", StepKind::Hole),
-            ]
-            .spacing(2),
-            row![
-                add_button("+ Shell", StepKind::Shell),
-                add_button("+ Revolve", StepKind::Revolve),
-                add_button("+ Sweep", StepKind::Sweep),
-            ]
-            .spacing(2),
-            row![
-                add_button("+ Loft", StepKind::Loft),
-                add_button("+ Pattern", StepKind::Pattern),
-            ]
-            .spacing(2),
-        ]
-        .spacing(2);
-
-        container(column![add_rows, scrollable(list), self.param_panel()].spacing(6))
-            .width(240)
-            .height(iced::Length::Fill)
-            .padding(4)
+        if self.steps().is_empty() {
+            list = list.push(text("No steps yet").size(13));
+        }
+        icara::panel("Design", scrollable(list).width(iced::Length::Fill))
+            .width(250)
             .into()
+    }
+
+    /// Right floating dialog with the selected step's parameters.
+    fn param_dialog(&self) -> Option<iced::Element<'_, Message>> {
+        let step = self
+            .selected_step
+            .and_then(|id| self.steps().into_iter().find(|s| s.id == id))?;
+        Some(
+            icara::dialog(
+                match step.operation {
+                    modeling_module::operation::ModelingOperation::Sketch(_) => "Sketch",
+                    modeling_module::operation::ModelingOperation::Extrude(_) => "Extrude",
+                    modeling_module::operation::ModelingOperation::Fillet(_) => "Fillet",
+                    modeling_module::operation::ModelingOperation::Chamfer(_) => "Chamfer",
+                    modeling_module::operation::ModelingOperation::Hole(_) => "Hole",
+                    modeling_module::operation::ModelingOperation::Datum(_) => "Datum",
+                    modeling_module::operation::ModelingOperation::Shell(_) => "Shell",
+                    modeling_module::operation::ModelingOperation::Revolve(_) => "Revolve",
+                    modeling_module::operation::ModelingOperation::Sweep(_) => "Sweep",
+                    modeling_module::operation::ModelingOperation::Loft(_) => "Loft",
+                    modeling_module::operation::ModelingOperation::Pattern(_) => "Pattern",
+                },
+                self.param_panel(),
+            )
+            .width(300)
+            .into(),
+        )
     }
 
     /// Parameters of the selected step.
     #[allow(clippy::too_many_lines)]
     fn param_panel(&self) -> iced::Element<'_, Message> {
-        use iced::widget::{button, column, row, text, text_input};
+        use iced::widget::{column, row, text, text_input};
 
         let Some(step) = self
             .selected_step
@@ -1540,7 +1604,7 @@ impl App {
                         RepairTransactionHint::ProjectedEdge => None,
                     };
                     if let Some((label, message)) = repair {
-                        panel = panel.push(button(text(label).size(11)).on_press(message));
+                        panel = panel.push(icara::pill_button(label, None).on_press(message));
                     }
                 }
                 _ => {}
@@ -1551,11 +1615,11 @@ impl App {
                 panel = panel.push(text(format!("Plane: {:?}", sketch.plane)).size(12));
                 panel = panel.push(
                     row![
-                        button(text("XY").size(12))
+                        icara::pill_button("XY", None)
                             .on_press(Message::SetSketchPlane(SketchPlane::World(Plane::XY))),
-                        button(text("YZ").size(12))
+                        icara::pill_button("YZ", None)
                             .on_press(Message::SetSketchPlane(SketchPlane::World(Plane::YZ))),
-                        button(text("XZ").size(12))
+                        icara::pill_button("XZ", None)
                             .on_press(Message::SetSketchPlane(SketchPlane::World(Plane::XZ))),
                     ]
                     .spacing(2),
@@ -1564,20 +1628,20 @@ impl App {
                 if let Ok(distance) = self.value_input.parse::<f64>() {
                     panel = panel.push(
                         row![
-                            button(text("Offset XY").size(11)).on_press(Message::SetSketchPlane(
-                                SketchPlane::Offset {
+                            icara::pill_button("Offset XY", None).on_press(
+                                Message::SetSketchPlane(SketchPlane::Offset {
                                     base: Plane::XY,
                                     distance,
-                                }
-                            )),
-                            button(text("Use picked face").size(11))
+                                })
+                            ),
+                            icara::pill_button("Use picked face", None)
                                 .on_press_maybe(self.picked_face_plane()),
                         ]
                         .spacing(2),
                     );
                 } else {
                     panel = panel.push(
-                        row![button(text("Use picked face").size(11))
+                        row![icara::pill_button("Use picked face", None)
                             .on_press_maybe(self.picked_face_plane())]
                         .spacing(2),
                     );
@@ -1595,7 +1659,7 @@ impl App {
                     .filter(|s| matches!(s.operation, ModelingOperation::Datum(_)))
                 {
                     datum_row = datum_row.push(
-                        button(text(datum.name.clone()).size(11))
+                        icara::pill_button(datum.name.clone(), None)
                             .on_press(Message::SetSketchPlane(SketchPlane::Datum(datum.id))),
                     );
                 }
@@ -1618,8 +1682,8 @@ impl App {
                 panel = panel.push(text(format!("Target: {} edge(s)", edges.len())).size(12));
                 panel = panel.push(
                     row![
-                        button(text("Pick edges").size(11)).on_press(Message::PickEdges),
-                        button(text("Done").size(11)).on_press(Message::FinishPick),
+                        icara::pill_button("Pick edges", None).on_press(Message::PickEdges),
+                        icara::pill_button("Done", None).on_press(Message::FinishPick),
                     ]
                     .spacing(2),
                 );
@@ -1657,7 +1721,7 @@ impl App {
                 panel =
                     panel.push(text(format!("Openings: {} face(s)", shell.faces.len())).size(12));
                 panel = panel.push(
-                    row![button(text("Use selected faces").size(11))
+                    row![icara::pill_button("Use selected faces", None)
                         .on_press(Message::UseSelectedFaces)]
                     .spacing(2),
                 );
@@ -1676,7 +1740,7 @@ impl App {
                     .filter(|s| matches!(s.operation, ModelingOperation::Sketch(_)))
                 {
                     sketch_buttons = sketch_buttons.push(
-                        button(text(candidate.name.clone()).size(11))
+                        icara::pill_button(candidate.name.clone(), None)
                             .on_press(Message::SetRevolveSketch(candidate.id)),
                     );
                 }
@@ -1713,7 +1777,7 @@ impl App {
                     {
                         let marker = if *id == revolve.axis_entity { "*" } else { "" };
                         axis_row = axis_row.push(
-                            button(text(format!("Axis L{}{marker}", i + 1)).size(11))
+                            icara::pill_button(format!("Axis L{}{marker}", i + 1), None)
                                 .on_press(Message::SetRevolveAxis(*id)),
                         );
                     }
@@ -1721,9 +1785,9 @@ impl App {
                 }
                 panel = panel.push(
                     row![
-                        button(text("Add").size(11))
+                        icara::pill_button("Add", None)
                             .on_press(Message::SetExtrudeMode(ExtrudeMode::Add)),
-                        button(text("Subtract").size(11))
+                        icara::pill_button("Subtract", None)
                             .on_press(Message::SetExtrudeMode(ExtrudeMode::Subtract)),
                     ]
                     .spacing(2),
@@ -1752,11 +1816,11 @@ impl App {
                     .filter(|s| matches!(s.operation, ModelingOperation::Sketch(_)))
                 {
                     profile_row = profile_row.push(
-                        button(text(candidate.name.clone()).size(11))
+                        icara::pill_button(candidate.name.clone(), None)
                             .on_press(Message::SetSweepProfileSketch(candidate.id)),
                     );
                     path_row = path_row.push(
-                        button(text(candidate.name.clone()).size(11))
+                        icara::pill_button(candidate.name.clone(), None)
                             .on_press(Message::SetSweepPathSketch(candidate.id)),
                     );
                 }
@@ -1773,7 +1837,7 @@ impl App {
                     for (i, (id, _)) in sketch.entities.iter().enumerate() {
                         let marker = if *id == sweep.path_entity { "*" } else { "" };
                         entity_row = entity_row.push(
-                            button(text(format!("Path E{}{marker}", i + 1)).size(11))
+                            icara::pill_button(format!("Path E{}{marker}", i + 1), None)
                                 .on_press(Message::SetSweepPathEntity(*id)),
                         );
                     }
@@ -1781,9 +1845,9 @@ impl App {
                 }
                 panel = panel.push(
                     row![
-                        button(text("Add").size(11))
+                        icara::pill_button("Add", None)
                             .on_press(Message::SetExtrudeMode(ExtrudeMode::Add)),
-                        button(text("Subtract").size(11))
+                        icara::pill_button("Subtract", None)
                             .on_press(Message::SetExtrudeMode(ExtrudeMode::Subtract)),
                     ]
                     .spacing(2),
@@ -1809,17 +1873,17 @@ impl App {
                     .filter(|s| matches!(s.operation, ModelingOperation::Sketch(_)))
                 {
                     add_row = add_row.push(
-                        button(text(candidate.name.clone()).size(11))
+                        icara::pill_button(candidate.name.clone(), None)
                             .on_press(Message::AddLoftSection(candidate.id)),
                     );
                 }
                 panel = panel.push(add_row);
                 panel = panel.push(
                     row![
-                        button(text("Clear").size(11)).on_press(Message::ClearLoftSections),
-                        button(text("Add").size(11))
+                        icara::pill_button("Clear", None).on_press(Message::ClearLoftSections),
+                        icara::pill_button("Add", None)
                             .on_press(Message::SetExtrudeMode(ExtrudeMode::Add)),
-                        button(text("Subtract").size(11))
+                        icara::pill_button("Subtract", None)
                             .on_press(Message::SetExtrudeMode(ExtrudeMode::Subtract)),
                     ]
                     .spacing(2),
@@ -1835,27 +1899,27 @@ impl App {
                     ) && Some(s.id) != self.selected_step
                 }) {
                     source_row = source_row.push(
-                        button(text(candidate.name.clone()).size(11))
+                        icara::pill_button(candidate.name.clone(), None)
                             .on_press(Message::SetPatternSource(candidate.id)),
                     );
                 }
                 panel = panel.push(source_row);
                 panel = panel.push(
                     row![
-                        button(text("Mirror XY").size(11))
+                        icara::pill_button("Mirror XY", None)
                             .on_press(Message::SetPatternMirror(Plane::XY)),
-                        button(text("Mirror YZ").size(11))
+                        icara::pill_button("Mirror YZ", None)
                             .on_press(Message::SetPatternMirror(Plane::YZ)),
-                        button(text("Mirror XZ").size(11))
+                        icara::pill_button("Mirror XZ", None)
                             .on_press(Message::SetPatternMirror(Plane::XZ)),
                     ]
                     .spacing(2),
                 );
                 panel = panel.push(
                     row![
-                        button(text("Linear X").size(11))
+                        icara::pill_button("Linear X", None)
                             .on_press(Message::SetPatternLinear([1.0, 0.0, 0.0])),
-                        button(text("Linear Y").size(11))
+                        icara::pill_button("Linear Y", None)
                             .on_press(Message::SetPatternLinear([0.0, 1.0, 0.0])),
                         text_input("count,spacing", &self.value_input)
                             .on_input(Message::ValueInput)
@@ -1871,7 +1935,7 @@ impl App {
                     .filter(|s| matches!(s.operation, ModelingOperation::Datum(_)))
                 {
                     circular_row = circular_row.push(
-                        button(text(datum.name.clone()).size(11))
+                        icara::pill_button(datum.name.clone(), None)
                             .on_press(Message::SetPatternCircular(datum.id)),
                     );
                 }
@@ -1905,7 +1969,7 @@ impl App {
                     .filter(|s| matches!(s.operation, ModelingOperation::Sketch(_)))
                 {
                     sketch_buttons = sketch_buttons.push(
-                        button(text(candidate.name.clone()).size(11))
+                        icara::pill_button(candidate.name.clone(), None)
                             .on_press(Message::SetExtrudeSketch(candidate.id)),
                     );
                 }
@@ -1923,22 +1987,22 @@ impl App {
                 );
                 panel = panel.push(
                     row![
-                        button(text("Blind").size(11))
+                        icara::pill_button("Blind", None)
                             .on_press(Message::SetExtrudeExtent(ExtentKind::Blind)),
-                        button(text("Symmetric").size(11))
+                        icara::pill_button("Symmetric", None)
                             .on_press(Message::SetExtrudeExtent(ExtentKind::Symmetric)),
-                        button(text("Through all").size(11))
+                        icara::pill_button("Through all", None)
                             .on_press(Message::SetExtrudeExtent(ExtentKind::ThroughAll)),
-                        button(text("To picked face").size(11))
+                        icara::pill_button("To picked face", None)
                             .on_press(Message::SetExtrudeExtent(ExtentKind::UpToPickedFace)),
                     ]
                     .spacing(2),
                 );
                 panel = panel.push(
                     row![
-                        button(text("Add").size(11))
+                        icara::pill_button("Add", None)
                             .on_press(Message::SetExtrudeMode(ExtrudeMode::Add)),
-                        button(text("Subtract").size(11))
+                        icara::pill_button("Subtract", None)
                             .on_press(Message::SetExtrudeMode(ExtrudeMode::Subtract)),
                     ]
                     .spacing(2),
@@ -1950,8 +2014,8 @@ impl App {
                 panel = panel.push(text(format!("Regions: {regions}")).size(12));
                 panel = panel.push(
                     row![
-                        button(text("Pick regions").size(11)).on_press(Message::PickRegions),
-                        button(text("Done").size(11)).on_press(Message::FinishPick),
+                        icara::pill_button("Pick regions", None).on_press(Message::PickRegions),
+                        icara::pill_button("Done", None).on_press(Message::FinishPick),
                     ]
                     .spacing(2),
                 );
@@ -1976,9 +2040,9 @@ impl App {
                 panel = panel.push(text(format!("Target: {target}")).size(12));
                 panel = panel.push(
                     row![
-                        button(text("Pick edges").size(11)).on_press(Message::PickEdges),
-                        button(text("Whole body").size(11)).on_press(Message::UseWholeBody),
-                        button(text("Done").size(11)).on_press(Message::FinishPick),
+                        icara::pill_button("Pick edges", None).on_press(Message::PickEdges),
+                        icara::pill_button("Whole body", None).on_press(Message::UseWholeBody),
+                        icara::pill_button("Done", None).on_press(Message::FinishPick),
                     ]
                     .spacing(2),
                 );
@@ -1989,7 +2053,7 @@ impl App {
 
     /// Constraint buttons, solver status, and dimension editing.
     fn sketch_panel(&self, sketch: &Sketch) -> iced::Element<'_, Message> {
-        use iced::widget::{button, row, text};
+        use iced::widget::{row, text};
 
         let selection = self
             .viewport
@@ -2021,7 +2085,7 @@ impl App {
                 _ => continue,
             };
             dimensions = dimensions
-                .push(button(text(label).size(12)).on_press(Message::SelectDimension(*id)));
+                .push(icara::pill_button(label, None).on_press(Message::SelectDimension(*id)));
         }
         if self.selected_dimension.is_some() {
             dimensions = dimensions.push(
@@ -2079,6 +2143,7 @@ pub fn run_cadara() {
 
     iced::application(App::new, App::update, App::view)
         .title("CADara")
+        .theme(|_app: &App| icara::theme())
         .subscription(App::subscription)
         .run()
         .unwrap();
@@ -2122,7 +2187,7 @@ fn dimension_value(sketch: &Sketch, id: Uuid) -> Option<f64> {
 /// Constraint buttons enabled by the current selection shape.
 #[allow(clippy::too_many_lines)]
 fn constraint_buttons<'a>(sketch: &Sketch, selection: &[SketchPick]) -> iced::Element<'a, Message> {
-    use iced::widget::{button, row, text};
+    use iced::widget::row;
 
     let points: Vec<Uuid> = selection
         .iter()
@@ -2173,7 +2238,7 @@ fn constraint_buttons<'a>(sketch: &Sketch, selection: &[SketchPick]) -> iced::El
 
     let mut items: Vec<iced::Element<'a, Message>> = Vec::new();
     let mut add = |label: &'static str, constraint: Option<SketchConstraint>| {
-        let mut b = button(text(label).size(12));
+        let mut b = icara::pill_button(label, None);
         if let Some(constraint) = constraint {
             b = b.on_press(Message::AddConstraint(constraint));
         }

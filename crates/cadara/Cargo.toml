@@ -16,6 +16,7 @@ iced.workspace = true
 tracing-subscriber.workspace = true
 getrandom.workspace = true          # Required for the wasm_js backend on wasm builds
 viewport.workspace = true
+icara.workspace = true
 workspace.workspace = true
 modeling-workspace.workspace = true
 modeling-module.workspace = true
