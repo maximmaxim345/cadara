@@ -7,7 +7,7 @@ use glam::Vec3;
 use modeling_module::topo::name::{Fingerprint, SubshapeKind, TopoName};
 
 /// Cursor-to-edge pick radius in logical pixels.
-const EDGE_PICK_RADIUS: f32 = 6.0;
+const EDGE_PICK_RADIUS: f32 = 12.0;
 
 /// A world-space ray from the camera through a screen point.
 #[derive(Debug, Clone, Copy, PartialEq)]
