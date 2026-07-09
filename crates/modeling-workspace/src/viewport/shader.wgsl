@@ -37,12 +37,12 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let dy = dpdy(in.world_position);
     let normal = normalize(cross(dy, dx));
 
-    // Neutral gray with a fixed-direction diffuse term for depth perception.
+    // Blue-gray metal with a fixed-direction diffuse term, per the mockups.
     let light = normalize(vec3<f32>(0.4, 0.8, 0.45));
-    let diffuse = 0.4 + 0.6 * max(dot(normal, light), 0.0);
-    let gray = 0.55 * diffuse;
+    let diffuse = 0.45 + 0.55 * max(dot(normal, light), 0.0);
+    let base = vec3<f32>(0.72, 0.76, 0.88);
 
-    return vec4<f32>(gray, gray, gray, 1.0);
+    return vec4<f32>(base * diffuse, 1.0);
 }
 
 struct ColorUniform {
