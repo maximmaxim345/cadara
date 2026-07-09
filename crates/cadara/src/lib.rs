@@ -281,6 +281,15 @@ impl App {
                         .map(move |shot| Message::DebugWriteShot(shot, path.clone()));
                 }
             }
+            Some("dump") => {
+                let state = self.viewport.state.plugin_state::<ModelingViewportState>();
+                log::error!(
+                    "debug dump: edge_pick_for={:?} region_pick_for={:?} state={:?}",
+                    self.edge_pick_for,
+                    self.region_pick_for,
+                    state.map(|s| (s.pick_mode, s.selected.len(), s.hovered.is_some()))
+                );
+            }
             Some("msg") => {
                 if let Some(message) = parts.next().and_then(|name| self.debug_message(name)) {
                     return self.update(message);
