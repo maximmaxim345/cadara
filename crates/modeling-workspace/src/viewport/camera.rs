@@ -18,6 +18,8 @@ pub struct Camera {
     pub pos: Vec3,
     pub yaw: f32,
     pub pitch: f32,
+    /// Orbit center: rotation pivots and zoom moves toward this point.
+    pub target: Vec3,
     pub projection: Projection,
     pub aspect: f32,
     pub near: f32,
@@ -26,17 +28,21 @@ pub struct Camera {
 
 impl Default for Camera {
     fn default() -> Self {
-        Self {
+        // A three-quarter view onto the origin from the +X +Y +Z octant.
+        let mut camera = Self {
             pos: Vec3::ZERO,
-            yaw: 0.0,
-            pitch: 0.0,
+            yaw: -0.75 * std::f32::consts::PI,
+            pitch: -std::f32::consts::FRAC_PI_6,
+            target: Vec3::ZERO,
             projection: Projection::Perspective {
                 fov: 60.0_f32.to_radians(),
             },
             aspect: 1.0,
             near: 0.1,
             far: 1000.0,
-        }
+        };
+        camera.set_distance(6.0);
+        camera
     }
 }
 
@@ -92,9 +98,25 @@ impl Camera {
         self.projection_matrix() * self.view_matrix()
     }
 
+    /// Distance from the camera to its orbit target.
+    #[must_use]
+    pub fn distance(&self) -> f32 {
+        (self.pos - self.target).length()
+    }
+
+    /// Places the camera on its current view direction at `distance`
+    /// behind the target.
+    pub fn set_distance(&mut self, distance: f32) {
+        self.pos = self.target - self.front() * distance.max(0.05);
+    }
+
     pub fn move_forward(&mut self, distance: f32) {
         match &mut self.projection {
-            Projection::Perspective { .. } => self.pos += self.front() * distance,
+            // Zoom toward the orbit target without crossing it.
+            Projection::Perspective { .. } => {
+                let scaled = self.distance() * distance.mul_add(-0.1, 1.0);
+                self.set_distance(scaled);
+            }
             // Zooming in orthographic mode shrinks the visible area instead.
             Projection::Orthographic { height } => {
                 *height *= distance.mul_add(-0.1, 1.0);
@@ -118,6 +140,7 @@ impl Camera {
             frame.origin[2] as f32,
         );
         self.pos = origin + normal * 5.0;
+        self.target = origin;
         // Derive yaw/pitch so the camera faces along -normal.
         let front = -normal;
         self.pitch = front
@@ -139,15 +162,20 @@ impl Camera {
     }
 
     pub fn pan(&mut self, x: f32, y: f32) {
-        self.pos += self.right() * x + self.up() * y;
+        let shift = self.right() * x + self.up() * y;
+        self.pos += shift;
+        self.target += shift;
     }
 
+    /// Orbits the camera around its target.
     pub fn rotate(&mut self, yaw_delta: f32, pitch_delta: f32) {
+        let distance = self.distance();
         self.yaw += yaw_delta;
         self.pitch += pitch_delta;
         self.pitch = self
             .pitch
             .clamp(-89.0_f32.to_radians(), 89.0_f32.to_radians());
+        self.set_distance(distance);
     }
 }
 
