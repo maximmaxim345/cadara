@@ -16,7 +16,7 @@ use crate::operation::sketch::{
 use crate::operation::sweep::{Sweep, SweepChange};
 use crate::operation::{ModelingOperation, Operation};
 use crate::profile::{best_boundary_overlap, RegionRef};
-use crate::topo::name::{CapSide, CurveFragmentKey, NameTag, SubshapeKind, TopoName};
+use crate::topo::name::{CapSide, CurveFragmentKey, NameTag, SubshapeKind, TopoName, TopoRef};
 use crate::topo::registry::NameRegistry;
 use module::DataSection;
 use occara::geom::{self, Direction, Point, Vector};
@@ -326,6 +326,40 @@ pub struct BuiltModel {
     pub problems: Vec<StepProblem>,
     /// Resolved world frame of every sketch step, for viewport display.
     pub sketch_frames: Vec<(Uuid, ResolvedFrame)>,
+}
+
+impl BuiltModel {
+    /// Semantic references to the boundary edges of the given faces.
+    #[must_use]
+    pub fn face_boundary_edges(&self, faces: &[crate::topo::name::Fingerprint]) -> Vec<TopoRef> {
+        let mut refs: Vec<TopoRef> = Vec::new();
+        for face in self.shape.faces() {
+            let sub = Shape::from_face(&face);
+            if !faces.contains(&NameRegistry::fingerprint(&sub)) {
+                continue;
+            }
+            for edge in sub.edges() {
+                let esub = Shape::from_edge(&edge);
+                let Some(name) = self
+                    .names
+                    .name_of(&esub)
+                    .filter(|n| !matches!(n.tag, NameTag::UnnamedDiagnostic { .. }))
+                else {
+                    continue;
+                };
+                let fingerprint = NameRegistry::fingerprint(&esub);
+                if refs.iter().all(|r| r.fingerprint != fingerprint) {
+                    refs.push(TopoRef {
+                        name: name.clone(),
+                        selector: crate::topo::name::RefSelector::Single,
+                        fingerprint,
+                        adjacency: vec![],
+                    });
+                }
+            }
+        }
+        refs
+    }
 }
 
 /// A step that could not be applied. The walk skips it and continues.

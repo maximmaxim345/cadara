@@ -684,19 +684,65 @@ impl App {
                     })
                     .count();
                 let id = Uuid::new_v4();
-                self.commit_tx(ModelingTransaction::Create(Create {
-                    id,
-                    before: None,
-                    name: format!("{label} {}", count + 1),
-                    operation,
-                }));
+                // A selection made before pressing the tool is consumed as
+                // the natural target: a face becomes a sketch plane, face
+                // boundaries become fillet/chamfer edges.
+                let face_plane = matches!(kind, StepKind::Sketch)
+                    .then(|| self.picked_face_sketch_plane())
+                    .flatten();
+                let edge_target = matches!(kind, StepKind::Fillet | StepKind::Chamfer)
+                    .then(|| self.selected_face_edge_refs())
+                    .filter(|refs| !refs.is_empty());
+                let consumed = face_plane.is_some() || edge_target.is_some();
+                self.commit(|data, cb| {
+                    data.apply_persistent(
+                        ModelingTransaction::Create(Create {
+                            id,
+                            before: None,
+                            name: format!("{label} {}", count + 1),
+                            operation,
+                        }),
+                        cb,
+                    );
+                    if let Some(plane) = &face_plane {
+                        data.apply_persistent(
+                            ModelingTransaction::EditSketch {
+                                step_id: id,
+                                change: SketchChange::SetPlane(plane.clone()),
+                            },
+                            cb,
+                        );
+                    }
+                    if let Some(refs) = &edge_target {
+                        let tx = if matches!(kind, StepKind::Chamfer) {
+                            ModelingTransaction::EditChamfer {
+                                step_id: id,
+                                change:
+                                    modeling_module::operation::chamfer::ChamferChange::SetTarget(
+                                        modeling_module::operation::chamfer::ChamferTarget::Edges(
+                                            refs.clone(),
+                                        ),
+                                    ),
+                            }
+                        } else {
+                            ModelingTransaction::EditFillet {
+                                step_id: id,
+                                change: FilletChange::SetTarget(FilletTarget::Edges(refs.clone())),
+                            }
+                        };
+                        data.apply_persistent(tx, cb);
+                    }
+                    if matches!(kind, StepKind::Sketch) {
+                        data.apply_session(SessionChange::EnterSketch(id), cb);
+                    }
+                });
+                if consumed {
+                    self.viewport
+                        .state
+                        .with_plugin_state_mut(|s: &mut ModelingViewportState| s.selected.clear());
+                }
                 self.selected_step = Some(id);
                 self.rename_draft = format!("{label} {}", count + 1);
-                if matches!(kind, StepKind::Sketch) {
-                    self.commit(|data, cb| {
-                        data.apply_session(SessionChange::EnterSketch(id), cb);
-                    });
-                }
             }
             Message::ValueInput(text) => self.value_input.clone_from(text),
             Message::CommitValue => {
@@ -1069,17 +1115,48 @@ impl App {
             .unwrap_or_default()
     }
 
-    /// A `SetSketchPlane(Face)` message when exactly one face is selected.
-    fn picked_face_plane(&self) -> Option<Message> {
+    /// Boundary edge references of every selected face, resolved on the
+    /// freshly built model.
+    fn selected_face_edge_refs(&self) -> Vec<TopoRef> {
+        let faces: Vec<modeling_module::topo::name::Fingerprint> = self
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .map(|s| {
+                s.selected
+                    .iter()
+                    .filter(|p| p.kind == modeling_module::topo::name::SubshapeKind::Face)
+                    .map(|p| p.fingerprint)
+                    .collect()
+            })
+            .unwrap_or_default();
+        if faces.is_empty() {
+            return vec![];
+        }
+        self.project_view
+            .open_data_by_id::<ModelingModule>(self.data_uuid)
+            .unwrap()
+            .persistent
+            .build()
+            .face_boundary_edges(&faces)
+    }
+
+    /// The sketch plane on the selected face, when exactly one is selected.
+    fn picked_face_sketch_plane(&self) -> Option<SketchPlane> {
         let reference = self.picked_face_ref()?;
         let origin_hint = reference.fingerprint.centroid;
-        Some(Message::SetSketchPlane(SketchPlane::Face {
+        Some(SketchPlane::Face {
             reference: Box::new(reference),
             frame_hint: PlaneFrame {
                 origin_hint,
                 x_hint: [1.0, 0.0, 0.0],
             },
-        }))
+        })
+    }
+
+    /// A `SetSketchPlane(Face)` message when exactly one face is selected.
+    fn picked_face_plane(&self) -> Option<Message> {
+        Some(Message::SetSketchPlane(self.picked_face_sketch_plane()?))
     }
 
     /// Flips the construction flag of every selected sketch entity.
