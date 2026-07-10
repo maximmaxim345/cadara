@@ -94,6 +94,7 @@ enum Message {
     UseSelectedFaces,
     AcceptStep,
     CancelStep,
+    Escape,
     SetRevolveSketch(Uuid),
     SetRevolveAxis(Uuid),
     SetSweepProfileSketch(Uuid),
@@ -412,6 +413,7 @@ impl App {
             }
             "dimval" => Message::DimensionInput(arg.into()),
             "dimcommit" => Message::CommitDimension,
+            "escape" => Message::Escape,
             "accept" => Message::AcceptStep,
             "cancel" => Message::CancelStep,
             "finish" => Message::LeaveSketch,
@@ -490,6 +492,7 @@ impl App {
             Message::DimensionInput(text) => self.dimension_input = text,
             Message::AcceptStep
             | Message::CancelStep
+            | Message::Escape
             | Message::SelectStep(_)
             | Message::MoveStepUp
             | Message::MoveStepDown
@@ -1552,6 +1555,29 @@ impl App {
                     ));
                 }
             }
+            // Escape backs out: leaves pick modes without applying, clears
+            // in-progress tool clicks, drops the selection.
+            Message::Escape => {
+                self.edge_pick_for = None;
+                if self.region_pick_for.take().is_some() {
+                    self.commit(|data, cb| {
+                        data.apply_session(SessionChange::LeaveSketch, cb);
+                    });
+                }
+                self.viewport
+                    .state
+                    .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                        s.pick_mode = PickMode::Normal;
+                        s.picked_regions.clear();
+                        s.selected.clear();
+                        s.sketch_selection.clear();
+                        s.tool_state =
+                            modeling_workspace::viewport::sketch_mode::ToolState::default();
+                    });
+                self.pending_step = None;
+                self.selected_step = None;
+                self.selected_dimension = None;
+            }
             // Accept keeps the step and closes its dialog. Cancel deletes a
             // still-pending step, otherwise it just closes.
             Message::AcceptStep => {
@@ -1700,10 +1726,14 @@ impl App {
             ]
             .spacing(3),
         );
-        let second: iced::Element<'_, Message> = session.active_sketch.map_or_else(
-            || self.create_toolbar(),
-            |active| self.sketch_toolbar(active, session.active_tool),
-        );
+        let second: iced::Element<'_, Message> = if self.region_pick_for.is_some() {
+            self.region_pick_toolbar()
+        } else {
+            session.active_sketch.map_or_else(
+                || self.create_toolbar(),
+                |active| self.sketch_toolbar(active, session.active_tool),
+            )
+        };
         column![row![tabs, document].spacing(14), second]
             .spacing(6)
             .into()
@@ -1751,6 +1781,32 @@ impl App {
             ]
             .spacing(3),
         )
+    }
+
+    /// Minimal strip while picking extrude regions: hint, live count,
+    /// and the accept/cancel pair.
+    fn region_pick_toolbar(&self) -> iced::Element<'_, Message> {
+        use iced::widget::{row, text};
+        let picked = self
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .map_or(0, |s| s.picked_regions.len());
+        let count = if picked == 0 {
+            "none picked yet (all regions extrude)".to_string()
+        } else {
+            format!("{picked} picked")
+        };
+        icara::toolbar_group(
+            row![
+                text(format!("Click the areas to extrude: {count}")).size(13),
+                icara::pill_button("Cancel", Some(Message::CancelStep)),
+                icara::pill_button("Accept", Some(Message::AcceptStep)),
+            ]
+            .spacing(8)
+            .align_y(iced::Alignment::Center),
+        )
+        .into()
     }
 
     /// The sketch tool strip plus constraint/status rows while sketching.
@@ -2491,6 +2547,9 @@ impl App {
                     }
                     iced::keyboard::Key::Character("z") if primary => Some(Message::Undo),
                     iced::keyboard::Key::Character("y") if primary => Some(Message::Redo),
+                    iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape) => {
+                        Some(Message::Escape)
+                    }
                     _ => None,
                 }
             }
