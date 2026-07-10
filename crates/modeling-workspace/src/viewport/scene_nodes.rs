@@ -375,23 +375,29 @@ fn apply_session_transitions(
     session: &modeling_module::session_data::SessionData,
     mesh: &RichMesh,
 ) {
+    // The camera realigns whenever the edited sketch or its resolved plane
+    // changes, so plane switches mid-edit keep clicks projectable.
+    let frame = session.active_sketch.map(|step_id| {
+        mesh.sketch_frames
+            .iter()
+            .find(|(id, _)| *id == step_id)
+            .map_or_else(
+                || ResolvedFrame::world(modeling_module::operation::sketch::Plane::XY),
+                |(_, f)| f.clone(),
+            )
+    });
     if session.active_sketch != state.last_active_sketch {
-        match session.active_sketch {
-            Some(step_id) => {
-                let frame = mesh
-                    .sketch_frames
-                    .iter()
-                    .find(|(id, _)| *id == step_id)
-                    .map_or_else(
-                        || ResolvedFrame::world(modeling_module::operation::sketch::Plane::XY),
-                        |(_, f)| f.clone(),
-                    );
-                state.camera.align_to(&frame);
-            }
+        match &frame {
+            Some(frame) => state.camera.align_to(frame),
             None => state.camera.default_perspective(),
         }
         state.last_active_sketch = session.active_sketch;
+    } else if let Some(frame) = &frame {
+        if state.last_sketch_frame.as_ref() != Some(frame) {
+            state.camera.align_to(frame);
+        }
     }
+    state.last_sketch_frame = frame;
     if session.active_tool != state.last_tool {
         state.tool_state = super::sketch_mode::ToolState::default();
         state.last_tool = session.active_tool;

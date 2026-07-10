@@ -37,6 +37,9 @@ pub struct ModelingViewportState {
     pub drag_preview: Vec<(Uuid, Point2D)>,
     /// Sketch that was active on the previous update, drives camera flips.
     pub last_active_sketch: Option<Uuid>,
+    /// Resolved frame the camera was last aligned to, to realign when the
+    /// active sketch's plane changes.
+    pub last_sketch_frame: Option<modeling_module::operation::sketch::ResolvedFrame>,
     /// In-progress drawing-tool clicks and rubber-band preview.
     pub tool_state: ToolState,
     /// Tool active on the previous update, a switch clears `tool_state`.

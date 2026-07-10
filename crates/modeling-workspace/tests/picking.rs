@@ -406,3 +406,78 @@ fn first_line_lands_in_a_fresh_empty_sketch() {
         state.pending_changes
     );
 }
+
+#[test]
+fn camera_realigns_when_active_sketch_plane_changes() {
+    use modeling_module::operation::sketch::{Plane, Sketch, SketchChange, SketchPlane};
+    use modeling_module::session_data::SessionChange;
+    use modeling_workspace::viewport::scene_nodes::UpdateStateNode;
+    use modeling_workspace::viewport::state::ModelingViewportState;
+    use viewport::{ProjectState, ViewportEvent};
+
+    let sketch_id = Uuid::from_u128(88);
+    let mut reg = project::ModuleRegistry::new();
+    reg.register::<modeling_module::ModelingModule>();
+    let mut proj = project::Project::new();
+    let view = proj.create_view(&reg).unwrap();
+    let mut cb = project::ChangeBuilder::from(&view);
+    let mut doc = view.create_document(&mut cb, "/doc".try_into().unwrap());
+    let mut data = doc.create_data::<modeling_module::ModelingModule>();
+    let data_uuid = *data;
+    data.apply_persistent(ModelingTransaction::Create(Create {
+        id: sketch_id,
+        before: None,
+        name: "sketch".into(),
+        operation: ModelingOperation::Sketch(Sketch::default()),
+    }));
+    data.apply_session(SessionChange::EnterSketch(sketch_id));
+    proj.apply_changes(cb, &reg).unwrap();
+
+    let node = UpdateStateNode { data_uuid };
+    let bounds = test_bounds();
+    let tick = |proj: &project::Project, state: &ModelingViewportState| {
+        let view = std::sync::Arc::new(proj.create_view(&reg).unwrap());
+        let (tracked, _rec) = project::TrackedProjectView::new(view.clone());
+        let pd = view
+            .open_data_by_id::<modeling_module::ModelingModule>(data_uuid)
+            .unwrap()
+            .persistent
+            .clone();
+        node.run(
+            &ViewportEvent {
+                event: iced::Event::Mouse(iced::mouse::Event::CursorMoved {
+                    position: iced::Point::new(1.0, 1.0),
+                }),
+                bounds,
+                cursor: iced::advanced::mouse::Cursor::Available(iced::Point::new(1.0, 1.0)),
+            },
+            state,
+            &ProjectState::Valid(tracked, 1),
+            &rich_mesh(&pd.build()),
+        )
+    };
+    let state = tick(&proj, &ModelingViewportState::default());
+    // Aligned onto the default XY plane: looking along -Z.
+    assert!(state.camera.front().z < -0.99, "{:?}", state.camera.front());
+
+    // Switching the plane mid-edit realigns onto the new plane.
+    let view = proj.create_view(&reg).unwrap();
+    let mut cb = project::ChangeBuilder::from(&view);
+    let data = view
+        .open_data_by_id::<modeling_module::ModelingModule>(data_uuid)
+        .unwrap();
+    data.apply_persistent(
+        ModelingTransaction::EditSketch {
+            step_id: sketch_id,
+            change: SketchChange::SetPlane(SketchPlane::World(Plane::YZ)),
+        },
+        &mut cb,
+    );
+    proj.apply_changes(cb, &reg).unwrap();
+    let state = tick(&proj, &state);
+    assert!(
+        state.camera.front().x < -0.99,
+        "camera still looks along {:?} after the plane switch",
+        state.camera.front()
+    );
+}
