@@ -25,21 +25,12 @@ the fitting priority.
 
 ## Medium: discoverability and safety
 
-- [ ] **Region count during picking**: the extrude panel shows the stored
-  region selection, not the in-progress picked count. Update live while in
-  pick mode.
-- [ ] **Hide the sketch tool strip during region picking**: entering an
-  extrude's region pick shows the full sketch header (tools, constraints,
-  Finish sketch), which does not apply in pick mode and "Finish sketch"
-  bypasses the pick flow.
-- [ ] **Escape cancels** the active pick mode / drawing tool; general
-  keyboard shortcuts (Cmd+Z works, little else).
 - [ ] **Regions across several sketches**: an extrude binds to one sketch;
   clicking a region of a different sketch during picking should reassign
   instead of doing nothing.
-- [ ] **Subtract extrude from a face requires a negative depth** to cut into
-  the body. Novices expect subtract to default into the material. Consider
-  flipping the default direction for subtract, or a direction toggle.
+- [ ] **Drag preview lags solver radius changes**: while dragging, circles
+  render with their stored radius; the adjusted radius appears only on
+  release. Preview radii need to flow through the overlay tessellation.
 - [ ] **New Body extrude mode** (mockup shows Add / Subtract / New Body) and
   a Parts panel listing bodies with visibility eyes.
 - [ ] **Hover highlight in sketch mode**: entities/points under the cursor
@@ -78,3 +69,12 @@ the fitting priority.
 - Finished sketches stay visible as curves in 3D.
 - Toolbars use labeled icons with group captions; tree entries carry
   step glyphs.
+- Camera is Z-up; parts stand upright in the default view.
+- Blind subtracts flip into the body when they would miss it.
+- Dimension values render as clickable pills in the viewport and edit
+  in place.
+- Escape backs out of picks/tools; region picking shows a live count in
+  a dedicated strip.
+- Only planar faces can host sketch planes.
+- Viewport gestures re-solve the sketch, so tangent/radius adjustments
+  survive drags.
