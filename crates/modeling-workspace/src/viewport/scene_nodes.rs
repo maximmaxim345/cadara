@@ -292,11 +292,16 @@ pub fn run(
     let sketch_snap = |state: &ModelingViewportState, position: iced::Point| {
         sketch_snap_at(state, active_sketch.as_ref(), position, event.bounds)
     };
+    if let iced::Event::Keyboard(iced::keyboard::Event::ModifiersChanged(modifiers)) = &event.event
+    {
+        state.modifiers = *modifiers;
+    }
     if let iced::Event::Mouse(m) = &event.event {
         match m {
             iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left) => {
                 state.l_button_pressed = true;
                 state.dragging = false;
+                state.press_position = Some(state.cursor_position);
                 if in_sketch_mode && session.active_tool == SketchTool::Select {
                     state.drag_point = match sketch_snap(&state, state.cursor_position) {
                         Some((_, Snap::Point(id, _))) => Some(id),
@@ -321,43 +326,14 @@ pub fn run(
                 state.r_button_pressed = false;
             }
             iced::mouse::Event::CursorMoved { position } => {
-                let position = *position;
-                if state.l_button_pressed && state.drag_point.is_some() {
-                    // Live drag: solve toward the cursor, keep the last
-                    // converged preview on inconsistent intermediate states.
-                    state.dragging = true;
-                    if let (Some((_, sketch, _)), Some(point)) =
-                        (active_sketch.as_ref(), state.drag_point)
-                    {
-                        if let Some((
-                            _,
-                            Snap::Free(target) | Snap::Point(_, target) | Snap::OnEntity(_, target),
-                        )) = sketch_snap(&state, position)
-                        {
-                            if let Some(positions) = drag_solve(sketch, point, target) {
-                                state.drag_preview = positions;
-                            }
-                        }
-                    }
-                } else if state.l_button_pressed {
-                    let c = (position - state.cursor_position) * -0.01;
-                    state.camera.pan(c.x, c.y);
-                    state.dragging = true;
-                } else if state.r_button_pressed && !in_sketch_mode {
-                    // Rotation is locked while sketching on a plane.
-                    let c = position - state.cursor_position;
-                    state.camera.rotate(-c.x * 0.003, c.y * 0.003);
-                    state.dragging = true;
-                } else if in_sketch_mode {
-                    state.hovered = None;
-                    if let Some((_, hit)) = sketch_snap(&state, position) {
-                        tool_hover(session.active_tool, &mut state.tool_state, &hit);
-                    }
-                } else {
-                    state.hovered =
-                        pick(mesh, &state.camera, position, event.bounds).map(|h| h.name);
-                }
-                state.cursor_position = position;
+                handle_cursor_moved(
+                    &mut state,
+                    *position,
+                    session.active_tool,
+                    active_sketch.as_ref(),
+                    mesh,
+                    event.bounds,
+                );
             }
             iced::mouse::Event::WheelScrolled { delta } => match delta {
                 iced::mouse::ScrollDelta::Lines { x: _, y } => state.camera.move_forward(y * 0.08),
@@ -367,6 +343,64 @@ pub fn run(
         }
     }
     state
+}
+
+/// Cursor movement: camera drags past the click threshold, live point
+/// drags, and hover updates.
+fn handle_cursor_moved(
+    state: &mut ModelingViewportState,
+    position: iced::Point,
+    active_tool: SketchTool,
+    active_sketch: Option<&(Uuid, Sketch, ResolvedFrame)>,
+    mesh: &RichMesh,
+    bounds: iced::Rectangle,
+) {
+    let in_sketch_mode = active_sketch.is_some() || state.last_active_sketch.is_some();
+    // Touchpads wiggle the cursor during a click: below this travel a
+    // press stays a click instead of becoming a drag.
+    let past_threshold = state.dragging
+        || state
+            .press_position
+            .is_some_and(|p| p.distance(position) >= 4.0);
+    if state.l_button_pressed && !past_threshold {
+    } else if state.l_button_pressed && state.drag_point.is_some() {
+        // Live drag: solve toward the cursor, keep the last converged
+        // preview on inconsistent intermediate states.
+        state.dragging = true;
+        if let (Some((_, sketch, _)), Some(point)) = (active_sketch, state.drag_point) {
+            if let Some((
+                _,
+                Snap::Free(target) | Snap::Point(_, target) | Snap::OnEntity(_, target),
+            )) = sketch_snap_at(state, active_sketch, position, bounds)
+            {
+                if let Some(positions) = drag_solve(sketch, point, target) {
+                    state.drag_preview = positions;
+                }
+            }
+        }
+    } else if state.l_button_pressed && state.modifiers.shift() && !in_sketch_mode {
+        // Shift-drag orbits, the touchpad-friendly rotate.
+        let c = position - state.cursor_position;
+        state.camera.rotate(-c.x * 0.003, c.y * 0.003);
+        state.dragging = true;
+    } else if state.l_button_pressed {
+        let c = (position - state.cursor_position) * -0.01;
+        state.camera.pan(c.x, c.y);
+        state.dragging = true;
+    } else if state.r_button_pressed && !in_sketch_mode {
+        // Rotation is locked while sketching on a plane.
+        let c = position - state.cursor_position;
+        state.camera.rotate(-c.x * 0.003, c.y * 0.003);
+        state.dragging = true;
+    } else if in_sketch_mode {
+        state.hovered = None;
+        if let Some((_, hit)) = sketch_snap_at(state, active_sketch, position, bounds) {
+            tool_hover(active_tool, &mut state.tool_state, &hit);
+        }
+    } else {
+        state.hovered = pick(mesh, &state.camera, position, bounds).map(|h| h.name);
+    }
+    state.cursor_position = position;
 }
 
 /// Flips the camera on sketch enter/leave and resets tools on switches.

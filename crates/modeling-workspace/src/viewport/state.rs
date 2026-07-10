@@ -29,6 +29,10 @@ pub struct ModelingViewportState {
     /// True while the left button moved between press and release
     /// (drag = camera, click = pick).
     pub dragging: bool,
+    /// Cursor position at the last left press, for the click-drag threshold.
+    pub press_position: Option<iced::Point>,
+    /// Keyboard modifiers, tracked for modifier-drag camera gestures.
+    pub modifiers: iced::keyboard::Modifiers,
     /// Sketch transactions produced by viewport gestures, drained by the app.
     /// Each change is stamped with the sketch step it was produced for, so a
     /// sketch switch between gesture and drain cannot misapply changes.
