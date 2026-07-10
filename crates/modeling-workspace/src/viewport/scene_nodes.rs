@@ -162,6 +162,8 @@ pub struct RichMesh {
 pub struct PickableFace {
     pub name: TopoName,
     pub fingerprint: Fingerprint,
+    /// Planar faces can host sketch planes.
+    pub planar: bool,
     /// Range into `mesh.indices`, length is a multiple of 3.
     pub start: usize,
     pub count: usize,
@@ -203,6 +205,7 @@ pub fn rich_mesh(built: &BuiltModel) -> RichMesh {
             faces.push(PickableFace {
                 name,
                 fingerprint: NameRegistry::fingerprint(&sub),
+                planar: face.surface().as_plane().is_some(),
                 start: span.start,
                 count: span.count,
             });
@@ -607,6 +610,7 @@ fn toggle_model_pick(state: &mut ModelingViewportState, mesh: &RichMesh, bounds:
                 name: hit.name,
                 kind: hit.kind,
                 fingerprint: hit.fingerprint,
+                planar: hit.planar,
             };
             if !state.selected.remove(&entry) {
                 state.selected.insert(entry);

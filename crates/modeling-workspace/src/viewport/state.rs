@@ -15,6 +15,8 @@ pub struct SelectedPick {
     pub name: TopoName,
     pub kind: SubshapeKind,
     pub fingerprint: Fingerprint,
+    /// For faces: whether the surface is planar (sketchable).
+    pub planar: bool,
 }
 
 /// Interactive state of the modeling viewport plugin.

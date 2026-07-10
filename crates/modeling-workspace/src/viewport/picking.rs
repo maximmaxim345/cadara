@@ -64,6 +64,8 @@ pub struct PickHit {
     pub kind: SubshapeKind,
     /// Fingerprint of the specific pickable (fragment) that was hit.
     pub fingerprint: Fingerprint,
+    /// For faces: whether the surface is planar. Edges are always true.
+    pub planar: bool,
     /// Ray parameter of the hit (world distance).
     pub t: f32,
 }
@@ -95,6 +97,7 @@ pub fn pick(
                         name: face.name.clone(),
                         kind: SubshapeKind::Face,
                         fingerprint: face.fingerprint,
+                        planar: face.planar,
                         t,
                     });
                 }
@@ -133,6 +136,7 @@ pub fn pick(
                         name: edge.name.clone(),
                         kind: SubshapeKind::Edge,
                         fingerprint: edge.fingerprint,
+                        planar: true,
                         t,
                     },
                     distance,

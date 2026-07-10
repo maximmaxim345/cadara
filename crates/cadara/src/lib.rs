@@ -1127,8 +1127,29 @@ impl App {
 
     /// A reference to the single selected face, when there is exactly one.
     fn picked_face_ref(&self) -> Option<TopoRef> {
-        let [face] = self.selected_face_refs().try_into().ok()?;
-        Some(face)
+        let picks: Vec<_> = self
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .map(|s| {
+                s.selected
+                    .iter()
+                    .filter(|p| p.kind == modeling_module::topo::name::SubshapeKind::Face)
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default();
+        // Only a planar face can host a sketch plane.
+        let [pick] = picks.try_into().ok()?;
+        if !pick.planar {
+            return None;
+        }
+        Some(TopoRef {
+            name: pick.name,
+            selector: RefSelector::Single,
+            fingerprint: pick.fingerprint,
+            adjacency: vec![],
+        })
     }
 
     /// References to every selected face.
