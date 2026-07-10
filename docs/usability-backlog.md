@@ -7,32 +7,36 @@ the fitting priority.
 
 ## High: core workflow feel
 
-- [ ] **Pending-step previews with Accept/Cancel** (`docs/mockups/extrude.png`).
-  Steps currently commit live with default parameters. The mockup flow is: a
-  dialog opens, the viewport shows a tinted preview of the pending result
-  (green additive, red subtractive), nothing commits until Accept. Needs a
-  preview slot in the walk (build with the pending step applied but
-  uncommitted) and tinted rendering.
-- [ ] **Icon toolbars with text labels beneath each icon** and a group label
-  above each toolbar group ("Document", "Create"), per the mockups. Simple
-  placeholder glyphs are fine for now; the text label below is the
-  load-bearing part.
-- [ ] **Design tree per mockup**: per-step icons, per-step visibility (eye)
-  toggle, timeline rail connecting steps, steps after the rollback point
-  greyed (`docs/mockups/extrude.png`, `modeling.png`).
-- [ ] **Show pickable regions whenever an extrude step is selected**, not
-  only after pressing "Pick regions". A user should see what is selectable
-  before committing to a mode.
+- [ ] **In-viewport dimension labels and edit fields**: dimension values
+  (radius, distance) should render next to their leader lines in the
+  viewport and be editable there. The panel-side pills are hard to find.
+  Needs in-viewport text rendering.
+- [ ] **Constraint glyphs in the viewport** next to the constrained
+  geometry (non-overlapping placement), so users see what is constrained.
+  Same text-rendering dependency as above.
+- [ ] **Design tree per mockup**: per-step visibility (eye) toggle,
+  timeline rail connecting steps, steps after the rollback point greyed
+  (`docs/mockups/extrude.png`, `modeling.png`). Icons are done.
 - [ ] **Value inputs with units** ("10mm"), commit on focus loss, and live
-  preview updates while typing (ties into previews).
+  preview updates while typing.
+- [ ] **True pending previews**: the preview tints the committed result of
+  the selected step; the mockup previews the not-yet-committed result while
+  typing a new depth. Needs a preview slot in the walk.
 
 ## Medium: discoverability and safety
 
 - [ ] **Region count during picking**: the extrude panel shows the stored
   region selection, not the in-progress picked count. Update live while in
   pick mode.
+- [ ] **Hide the sketch tool strip during region picking**: entering an
+  extrude's region pick shows the full sketch header (tools, constraints,
+  Finish sketch), which does not apply in pick mode and "Finish sketch"
+  bypasses the pick flow.
 - [ ] **Escape cancels** the active pick mode / drawing tool; general
   keyboard shortcuts (Cmd+Z works, little else).
+- [ ] **Regions across several sketches**: an extrude binds to one sketch;
+  clicking a region of a different sketch during picking should reassign
+  instead of doing nothing.
 - [ ] **Subtract extrude from a face requires a negative depth** to cut into
   the body. Novices expect subtract to default into the material. Consider
   flipping the default direction for subtract, or a direction toggle.
@@ -67,3 +71,10 @@ the fitting priority.
 - Select-first flows: picked face becomes the sketch plane on Add Sketch;
   picked faces become boundary-edge targets on Fillet/Chamfer.
 - Step buttons grey out until a sketch/solid exists for them to apply to.
+- Radius (and other solved) dimensions apply: solved circle radii commit.
+- Duplicate constraints are blocked at the buttons.
+- Selected step tints green/red in the viewport; new steps get
+  Cancel/Accept; new extrudes open region picking on the latest sketch.
+- Finished sketches stay visible as curves in 3D.
+- Toolbars use labeled icons with group captions; tree entries carry
+  step glyphs.
