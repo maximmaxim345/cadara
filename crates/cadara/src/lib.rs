@@ -2295,7 +2295,7 @@ fn converged_moves(sketch: &Sketch) -> Vec<SketchChange> {
     if solved.status != SolveStatus::Converged {
         return Vec::new();
     }
-    solved
+    let moves = solved
         .positions
         .into_iter()
         .filter(|(id, pos)| {
@@ -2305,8 +2305,18 @@ fn converged_moves(sketch: &Sketch) -> Vec<SketchChange> {
                 .find(|(i, _)| i == id)
                 .is_some_and(|(_, p)| (p.pos.x - pos.x).hypot(p.pos.y - pos.y) > 1e-12)
         })
-        .map(|(id, pos)| SketchChange::MovePoint { id, pos })
-        .collect()
+        .map(|(id, pos)| SketchChange::MovePoint { id, pos });
+    let radii = solved
+        .radii
+        .into_iter()
+        .filter(|(id, radius)| {
+            sketch.entities.iter().any(|(i, e)| {
+                i == id
+                    && matches!(e, SketchEntity::Circle { radius: r, .. } if (r - radius).abs() > 1e-12)
+            })
+        })
+        .map(|(id, radius)| SketchChange::SetCircleRadius { id, radius });
+    moves.chain(radii).collect()
 }
 
 /// Current value of a dimensional constraint.
@@ -2338,6 +2348,63 @@ fn constraint_buttons<'a>(sketch: &Sketch, selection: &[SketchPick]) -> iced::El
         })
         .collect();
     row(items).spacing(4).into()
+}
+
+/// Placeholder glyph of a step kind, shown above toolbar labels and in
+/// the design tree.
+const fn step_glyph(kind: StepKind) -> &'static str {
+    match kind {
+        StepKind::Sketch => "\u{270e}",
+        StepKind::Extrude => "\u{21a5}",
+        StepKind::Revolve => "\u{21bb}",
+        StepKind::Sweep => "\u{21dd}",
+        StepKind::Loft => "\u{224b}",
+        StepKind::Fillet => "\u{25dc}",
+        StepKind::Chamfer => "\u{25e3}",
+        StepKind::Hole => "\u{25c9}",
+        StepKind::Shell => "\u{25a3}",
+        StepKind::Pattern => "\u{25a6}",
+        StepKind::Datum => "\u{25b1}",
+    }
+}
+
+/// True when an equivalent constraint (same kind on the same geometry,
+/// ignoring dimension values) is already in the sketch.
+fn constraint_exists(sketch: &Sketch, candidate: &SketchConstraint) -> bool {
+    use SketchConstraint as C;
+    let pair = |a1: &Uuid, b1: &Uuid, a2: &Uuid, b2: &Uuid| {
+        (a1 == a2 && b1 == b2) || (a1 == b2 && b1 == a2)
+    };
+    sketch
+        .constraints
+        .iter()
+        .any(|(_, e)| match (e, candidate) {
+            (C::Coincident { a, b }, C::Coincident { a: a2, b: b2 })
+            | (C::Distance { a, b, .. }, C::Distance { a: a2, b: b2, .. })
+            | (C::Parallel { a, b }, C::Parallel { a: a2, b: b2 })
+            | (C::Perpendicular { a, b }, C::Perpendicular { a: a2, b: b2 })
+            | (C::Angle { a, b, .. }, C::Angle { a: a2, b: b2, .. })
+            | (C::EqualLength { a, b }, C::EqualLength { a: a2, b: b2 })
+            | (C::Tangent { a, b }, C::Tangent { a: a2, b: b2 }) => pair(a, b, a2, b2),
+            (C::Horizontal { line }, C::Horizontal { line: l2 })
+            | (C::Vertical { line }, C::Vertical { line: l2 }) => line == l2,
+            (C::Radius { entity, .. }, C::Radius { entity: e2, .. }) => entity == e2,
+            (
+                C::PointOnEntity { point, entity },
+                C::PointOnEntity {
+                    point: p2,
+                    entity: e2,
+                },
+            ) => point == p2 && entity == e2,
+            (
+                C::Midpoint { point, line },
+                C::Midpoint {
+                    point: p2,
+                    line: l2,
+                },
+            ) => point == p2 && line == l2,
+            _ => false,
+        })
 }
 
 /// Every constraint kind with the instance the current selection would
@@ -2396,7 +2463,7 @@ fn available_constraints(
 
     let mut items: Vec<(&'static str, Option<SketchConstraint>)> = Vec::new();
     let mut add = |label: &'static str, constraint: Option<SketchConstraint>| {
-        items.push((label, constraint));
+        items.push((label, constraint.filter(|c| !constraint_exists(sketch, c))));
     };
 
     add(
