@@ -1543,9 +1543,9 @@ impl App {
         // The sketch header is taller (tools plus constraints), push the
         // floating panels below it.
         let panel_top = if self.session().active_sketch.is_some() {
-            200.0
+            240.0
         } else {
-            110.0
+            140.0
         };
         // Every floating layer is opaque: clicks on panels, headers, and
         // disabled buttons must never leak into the viewport below.
@@ -1585,13 +1585,15 @@ impl App {
             icara::tab("Part 1", true, Option::<Message>::None),
         ]
         .spacing(4);
-        let document = icara::toolbar_group(
+        let doc = |glyph, label, message| icara::labeled_button(glyph, label, false, Some(message));
+        let document = icara::captioned_group(
+            "Document",
             row![
-                icara::pill_button("Save", Some(Message::SaveProject)),
-                icara::pill_button("Open", Some(Message::OpenProject)),
-                icara::pill_button("Export STEP", Some(Message::ExportStep)),
-                icara::pill_button("Undo", Some(Message::Undo)),
-                icara::pill_button("Redo", Some(Message::Redo)),
+                doc("\u{2913}", "Save", Message::SaveProject),
+                doc("\u{2912}", "Open", Message::OpenProject),
+                doc("\u{21d7}", "Export", Message::ExportStep),
+                doc("\u{21b6}", "Undo", Message::Undo),
+                doc("\u{21b7}", "Redo", Message::Redo),
             ]
             .spacing(3),
         );
@@ -1622,9 +1624,15 @@ impl App {
             )
         });
         let add = |label, kind, enabled: bool| {
-            icara::pill_button(label, enabled.then_some(Message::AddStep(kind)))
+            icara::labeled_button(
+                step_glyph(kind),
+                label,
+                false,
+                enabled.then_some(Message::AddStep(kind)),
+            )
         };
-        icara::toolbar_group(
+        icara::captioned_group(
+            "Create",
             row![
                 add("Sketch", StepKind::Sketch, true),
                 add("Extrude", StepKind::Extrude, has_sketch),
@@ -1640,28 +1648,38 @@ impl App {
             ]
             .spacing(3),
         )
-        .into()
     }
 
     /// The sketch tool strip plus constraint/status rows while sketching.
     fn sketch_toolbar(&self, active: Uuid, active_tool: SketchTool) -> iced::Element<'_, Message> {
         use iced::widget::{column, row, text};
 
-        let tool = |label, tool: SketchTool| {
+        let tool = |glyph, label, tool: SketchTool| {
             let message = (active_tool != tool).then_some(Message::SetTool(tool));
-            icara::tool_button(label, active_tool == tool, message)
+            icara::labeled_button(glyph, label, active_tool == tool, message)
         };
-        let tools = icara::toolbar_group(
+        let tools = icara::captioned_group(
+            "Sketch",
             row![
-                tool("Select", SketchTool::Select),
-                tool("Line", SketchTool::Line),
-                tool("Rect", SketchTool::Rectangle),
-                tool("Circle", SketchTool::Circle),
-                tool("Arc", SketchTool::Arc),
-                tool("Trim", SketchTool::Trim),
-                tool("Extend", SketchTool::Extend),
-                icara::pill_button("Constr", Some(Message::ToggleConstruction)),
-                icara::pill_button("Project", Some(Message::ProjectSelectedEdges)),
+                tool("\u{2196}", "Select", SketchTool::Select),
+                tool("\u{2571}", "Line", SketchTool::Line),
+                tool("\u{25ad}", "Rect", SketchTool::Rectangle),
+                tool("\u{25ef}", "Circle", SketchTool::Circle),
+                tool("\u{25e0}", "Arc", SketchTool::Arc),
+                tool("\u{2702}", "Trim", SketchTool::Trim),
+                tool("\u{21e2}", "Extend", SketchTool::Extend),
+                icara::labeled_button(
+                    "\u{254d}",
+                    "Constr",
+                    false,
+                    Some(Message::ToggleConstruction)
+                ),
+                icara::labeled_button(
+                    "\u{21e9}",
+                    "Project",
+                    false,
+                    Some(Message::ProjectSelectedEdges)
+                ),
             ]
             .spacing(3),
         );
@@ -1699,17 +1717,17 @@ impl App {
         let mut list = column![].spacing(3);
         for step in self.steps() {
             let kind = match step.operation {
-                modeling_module::operation::ModelingOperation::Sketch(_) => "Sketch",
-                modeling_module::operation::ModelingOperation::Extrude(_) => "Extrude",
-                modeling_module::operation::ModelingOperation::Fillet(_) => "Fillet",
-                modeling_module::operation::ModelingOperation::Chamfer(_) => "Chamfer",
-                modeling_module::operation::ModelingOperation::Hole(_) => "Hole",
-                modeling_module::operation::ModelingOperation::Datum(_) => "Datum",
-                modeling_module::operation::ModelingOperation::Shell(_) => "Shell",
-                modeling_module::operation::ModelingOperation::Revolve(_) => "Revolve",
-                modeling_module::operation::ModelingOperation::Sweep(_) => "Sweep",
-                modeling_module::operation::ModelingOperation::Loft(_) => "Loft",
-                modeling_module::operation::ModelingOperation::Pattern(_) => "Pattern",
+                modeling_module::operation::ModelingOperation::Sketch(_) => StepKind::Sketch,
+                modeling_module::operation::ModelingOperation::Extrude(_) => StepKind::Extrude,
+                modeling_module::operation::ModelingOperation::Fillet(_) => StepKind::Fillet,
+                modeling_module::operation::ModelingOperation::Chamfer(_) => StepKind::Chamfer,
+                modeling_module::operation::ModelingOperation::Hole(_) => StepKind::Hole,
+                modeling_module::operation::ModelingOperation::Datum(_) => StepKind::Datum,
+                modeling_module::operation::ModelingOperation::Shell(_) => StepKind::Shell,
+                modeling_module::operation::ModelingOperation::Revolve(_) => StepKind::Revolve,
+                modeling_module::operation::ModelingOperation::Sweep(_) => StepKind::Sweep,
+                modeling_module::operation::ModelingOperation::Loft(_) => StepKind::Loft,
+                modeling_module::operation::ModelingOperation::Pattern(_) => StepKind::Pattern,
             };
             let selected = Some(step.id) == self.selected_step;
             let warn = if step_errors.iter().any(|e| e.step == step.id) {
@@ -1719,7 +1737,7 @@ impl App {
             };
             list = list.push(
                 icara::tool_button(
-                    format!("{} [{kind}]{warn}", step.name),
+                    format!("{} {}{warn}", step_glyph(kind), step.name),
                     selected,
                     Some(Message::SelectStep(step.id)),
                 )

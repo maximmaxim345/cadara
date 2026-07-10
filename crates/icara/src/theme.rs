@@ -156,6 +156,36 @@ pub fn icon_button<'a, Message: Clone + 'a>(
         .on_press_maybe(on_press)
 }
 
+/// Icon-over-label toolbar button. The text label keeps placeholder
+/// glyphs legible for users who do not know the icon yet.
+pub fn labeled_button<'a, Message: Clone + 'a>(
+    glyph: impl text::IntoFragment<'a>,
+    label: impl text::IntoFragment<'a>,
+    active: bool,
+    on_press: Option<Message>,
+) -> button::Button<'a, Message> {
+    let content = iced::widget::column![
+        text(glyph).size(17).align_x(iced::Alignment::Center),
+        text(label).size(10).align_x(iced::Alignment::Center),
+    ]
+    .align_x(iced::Alignment::Center)
+    .spacing(1);
+    button(content)
+        .style(move |_theme, status| button_style(status, active, 1.2, 8.0))
+        .padding([3, 8])
+        .on_press_maybe(on_press)
+}
+
+/// Toolbar group with a small caption above it, per the mockups.
+pub fn captioned_group<'a, Message: 'a>(
+    caption: impl text::IntoFragment<'a>,
+    content: impl Into<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    iced::widget::column![text(caption).size(11), toolbar_group(content)]
+        .spacing(1)
+        .into()
+}
+
 /// Tool button that shows a pressed state while its tool is active.
 pub fn tool_button<'a, Message: Clone + 'a>(
     label: impl text::IntoFragment<'a>,

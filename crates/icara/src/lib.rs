@@ -16,5 +16,6 @@ pub mod theme;
 pub use panel::{dialog, panel};
 pub use tab::tab;
 pub use theme::{
-    heading, icon_button, pill_button, segment_button, theme, tool_button, toolbar_group,
+    captioned_group, heading, icon_button, labeled_button, pill_button, segment_button, theme,
+    tool_button, toolbar_group,
 };
