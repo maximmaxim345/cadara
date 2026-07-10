@@ -57,6 +57,79 @@ cargo nextest run -p <crate-name> <test-name>
 cargo nextest run -p computegraph test_basic_node
 ```
 
+## GUI Debugging: Drive the Real App
+
+The app has a built-in automation driver so agents can verify GUI behavior
+without OS-level screen recording or accessibility permissions. This is the
+required way to verify UI changes: launch the app, drive it, screenshot it,
+and **look at the screenshot**.
+
+### Protocol
+
+Launch with `CADARA_DEBUG_DRIVER=<path>` pointing at a command file. Every
+20 ms tick the app reads the file, deletes it, and executes its lines:
+
+- `move X Y` / `press` / `release` / `rpress` / `rrelease` - synthetic mouse
+  events in window-logical coordinates, injected through the same pipeline as
+  real input
+- `scroll DY` - wheel scroll (zoom)
+- `shot PATH` - write a screenshot as raw RGBA (`u32le width, u32le height,
+  pixels`), taken via `iced::window::screenshot`
+- `dump` - log pick/selection state (`edge_pick_for`, `pick_mode`, selection
+  count) at ERROR level
+- `msg NAME` - dispatch an application message by name, e.g. `msg add:sketch`,
+  `msg plane:yz`, `msg tool:circle`, `msg esketch:0`, `msg value:0.8`,
+  `msg extent:blind`, `msg pick_edges`, `msg done`, `msg finish`, `msg undo`.
+  See `debug_message` in `crates/cadara/src/lib.rs` for the full list
+
+Write commands atomically (write to a temp file, then `mv` onto the command
+path), then poll until the file disappears plus ~0.3 s for the tick to apply.
+
+### Typical session
+
+```bash
+S=/tmp/cadara-debug
+mkdir -p "$S"
+cargo build -p cadara
+CADARA_DEBUG_DRIVER="$S/cmds" ./target/debug/cadara &
+sleep 4
+printf 'msg add:sketch\nmsg tool:rect\n' > "$S/c.tmp" && mv "$S/c.tmp" "$S/cmds"
+sleep 0.6
+printf 'move 450 350\npress\nrelease\n' > "$S/c.tmp" && mv "$S/c.tmp" "$S/cmds"
+sleep 0.6
+printf 'shot %s/shot.raw\n' "$S" > "$S/c.tmp" && mv "$S/c.tmp" "$S/cmds"
+```
+
+Convert the raw screenshot to PNG with stdlib-only Python (read `w`/`h` from
+the 8-byte header, wrap rows with filter byte 0, zlib-compress into a minimal
+IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
+
+### Lessons that cost real debugging time
+
+- **Batching hides timing bugs.** Commands in one file apply within one tick.
+  A human clicks across many frames. To reproduce user-reported bugs, split
+  steps into separate command files with `sleep` between them (this is how the
+  camera-not-realigning-on-plane-change bug reproduced).
+- **Synthetic clicks are pixel-perfect; real ones are not.** Touchpad clicks
+  wiggle 1-3 px between press and release. Add jitter (`press`, `move x+2 y+1`,
+  `release`) when verifying click handling. The viewport treats sub-4 px travel
+  as a click, more as a camera drag.
+- A blank or unchanged screenshot is a finding, not a failure to test. Compare
+  against what the change should look like.
+- Kill leftover instances before relaunching: `pkill -f target/debug/cadara`.
+
+### Viewport interaction semantics
+
+- Camera orbits `camera.target`: shift-drag or right-drag rotates, plain drag
+  pans, scroll zooms toward the target. Rotation is locked in sketch mode.
+- Entering a sketch aligns the camera orthographically onto the plane; the
+  camera realigns whenever the active sketch's resolved frame changes.
+- Picking: faces by ray-triangle, edges win within 12 px of their polyline.
+  `PickMode::Edges`/`Regions` restrict what clicks toggle.
+- New fillets/chamfers start with an empty edge list and stay inert until
+  edges are picked (a whole-body default would make every pickable edge
+  self-referential).
+
 ## Architecture
 
 ### Workspace Structure
@@ -75,6 +148,11 @@ The project is organized as a Cargo workspace with the following key crates:
 - **`workspace`**: Workspace trait defining tools and viewport plugins
 - **`modeling-module`**: Concrete module implementation for parametric modeling features
 - **`modeling-workspace`**: Concrete workspace for part modeling
+- **`icara`**: Widget library and design language of the UI (light paper theme,
+  outlined floating panels, serif headings, pill/tab/segment buttons). The look
+  follows `docs/mockups/*.png`; new UI goes through `icara` styles, not ad-hoc
+  iced styling
+- **`sketch-solver`**: Levenberg-Marquardt constraint solver for 2D sketches
 
 ### Core Architectural Concepts
 
@@ -203,6 +281,20 @@ Viewport plugins are ComputeGraph nodes that build scene graphs:
    - Return `SceneGraphBuilder` with initial state, render node, and update node ports
 4. Register plugin in workspace's `viewport_plugins()` method
 5. See `crates/modeling-workspace/src/viewport.rs` for complete example
+
+### UI Development
+
+- `App::view()` (`crates/cadara/src/lib.rs`) is an `iced::widget::stack`: the
+  fullscreen viewport shader sits at the bottom, floating layers above it
+  (header with tab bar and toolbar groups, the `Design` tree panel, the
+  per-step parameter dialog). The stack delivers events topmost-first and
+  stops on capture, so buttons never leak clicks into the viewport.
+- Build controls from `icara` (`pill_button`, `tool_button`, `segment_button`,
+  `tab`, `panel`, `dialog`, `toolbar_group`); palette constants and container
+  styles live in `icara::theme`. Match `docs/mockups/*.png` before inventing
+  new visuals.
+- After any UI change, verify with the debug driver and a screenshot, not
+  just by compiling.
 
 ### Working with ComputeGraph
 
