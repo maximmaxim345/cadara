@@ -46,6 +46,8 @@ struct App {
     rename_draft: String,
     /// Depth/radius field contents for the selected step's panel.
     value_input: String,
+    /// Newly created step awaiting Accept or Cancel in its dialog.
+    pending_step: Option<Uuid>,
     /// Fillet step waiting for `Done` on an edge pick.
     edge_pick_for: Option<Uuid>,
     /// Extrude step waiting for `Done` on a region pick.
@@ -90,6 +92,8 @@ enum Message {
     PickRegions,
     FinishPick,
     UseSelectedFaces,
+    AcceptStep,
+    CancelStep,
     SetRevolveSketch(Uuid),
     SetRevolveAxis(Uuid),
     SetSweepProfileSketch(Uuid),
@@ -169,6 +173,7 @@ impl App {
             selected_dimension: None,
             selected_step: None,
             rename_draft: String::new(),
+            pending_step: None,
             value_input: String::new(),
             edge_pick_for: None,
             region_pick_for: None,
@@ -207,6 +212,7 @@ impl App {
         // through a Mutex but does not request a redraw on its own, so
         // without them rotation, panning and resize never reach the screen.
         self.viewport.update(self.project_view.clone());
+        self.sync_preview();
         self.run_debug_commands()
     }
 
@@ -387,6 +393,27 @@ impl App {
             "pick_regions" => Message::PickRegions,
             "done" => Message::FinishPick,
             "use_faces" => Message::UseSelectedFaces,
+            "dim" => {
+                let (_, sketch) = self.active_sketch()?;
+                let dims: Vec<Uuid> = sketch
+                    .constraints
+                    .iter()
+                    .filter(|(_, c)| {
+                        matches!(
+                            c,
+                            SketchConstraint::Distance { .. }
+                                | SketchConstraint::Radius { .. }
+                                | SketchConstraint::Angle { .. }
+                        )
+                    })
+                    .map(|(i, _)| *i)
+                    .collect();
+                Message::SelectDimension(*dims.get(arg.parse::<usize>().ok()?)?)
+            }
+            "dimval" => Message::DimensionInput(arg.into()),
+            "dimcommit" => Message::CommitDimension,
+            "accept" => Message::AcceptStep,
+            "cancel" => Message::CancelStep,
             "finish" => Message::LeaveSketch,
             "undo" => Message::Undo,
             "redo" => Message::Redo,
@@ -461,7 +488,9 @@ impl App {
                     .unwrap_or_default();
             }
             Message::DimensionInput(text) => self.dimension_input = text,
-            Message::SelectStep(_)
+            Message::AcceptStep
+            | Message::CancelStep
+            | Message::SelectStep(_)
             | Message::MoveStepUp
             | Message::MoveStepDown
             | Message::DeleteStep => self.update_tree(&message),
@@ -741,8 +770,27 @@ impl App {
                         .state
                         .with_plugin_state_mut(|s: &mut ModelingViewportState| s.selected.clear());
                 }
+                self.pending_step = (!matches!(kind, StepKind::Sketch)).then_some(id);
                 self.selected_step = Some(id);
                 self.rename_draft = format!("{label} {}", count + 1);
+                // A new extrude binds to the latest sketch and goes straight
+                // into region picking: the sketch's areas are the natural
+                // first thing to choose.
+                if matches!(kind, StepKind::Extrude) {
+                    let last_sketch = self
+                        .steps()
+                        .iter()
+                        .rev()
+                        .find(|s| matches!(s.operation, ModelingOperation::Sketch(_)))
+                        .map(|s| s.id);
+                    if let Some(sketch_id) = last_sketch {
+                        self.commit_tx(ModelingTransaction::EditExtrude {
+                            step_id: id,
+                            change: ExtrudeChange::SetSketchId(sketch_id),
+                        });
+                        self.start_region_pick(id, sketch_id);
+                    }
+                }
             }
             Message::ValueInput(text) => self.value_input.clone_from(text),
             Message::CommitValue => {
@@ -928,19 +976,7 @@ impl App {
                 else {
                     return;
                 };
-                // Region picking happens in the referenced sketch's display.
-                if self.steps().iter().any(|s| s.id == extrude.sketch_id) {
-                    self.region_pick_for = Some(step_id);
-                    self.commit(|data, cb| {
-                        data.apply_session(SessionChange::EnterSketch(extrude.sketch_id), cb);
-                    });
-                    self.viewport
-                        .state
-                        .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                            s.pick_mode = PickMode::Regions;
-                            s.picked_regions.clear();
-                        });
-                }
+                self.start_region_pick(step_id, extrude.sketch_id);
             }
             Message::FinishPick => self.finish_pick(),
             Message::SetRevolveSketch(sketch_id) => {
@@ -1113,6 +1149,42 @@ impl App {
                     .collect()
             })
             .unwrap_or_default()
+    }
+
+    /// Enters region picking for an extrude in its sketch's display.
+    fn start_region_pick(&mut self, step_id: Uuid, sketch_id: Uuid) {
+        if !self.steps().iter().any(|s| s.id == sketch_id) {
+            return;
+        }
+        self.region_pick_for = Some(step_id);
+        self.commit(|data, cb| {
+            data.apply_session(SessionChange::EnterSketch(sketch_id), cb);
+        });
+        self.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.pick_mode = PickMode::Regions;
+                s.picked_regions.clear();
+            });
+    }
+
+    /// Mirrors the selected step into the viewport preview tint: red for
+    /// material-removing steps, green otherwise, none for sketches/datums.
+    fn sync_preview(&self) {
+        let preview = self.selected_step.and_then(|id| {
+            let steps = self.steps();
+            let step = steps.iter().find(|s| s.id == id)?;
+            let subtractive = match &step.operation {
+                ModelingOperation::Extrude(e) => e.mode == ExtrudeMode::Subtract,
+                ModelingOperation::Hole(_) | ModelingOperation::Shell(_) => true,
+                ModelingOperation::Sketch(_) | ModelingOperation::Datum(_) => return None,
+                _ => false,
+            };
+            Some((id, subtractive))
+        });
+        self.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.preview = preview);
     }
 
     /// Boundary edge references of every selected face, resolved on the
@@ -1395,6 +1467,38 @@ impl App {
                     ));
                 }
             }
+            // Accept keeps the step and closes its dialog. Cancel deletes a
+            // still-pending step, otherwise it just closes.
+            Message::AcceptStep => {
+                if self.region_pick_for.is_some() || self.edge_pick_for.is_some() {
+                    self.finish_pick();
+                }
+                self.pending_step = None;
+                self.selected_step = None;
+            }
+            Message::CancelStep => {
+                self.edge_pick_for = None;
+                if self.region_pick_for.take().is_some() {
+                    self.commit(|data, cb| {
+                        data.apply_session(SessionChange::LeaveSketch, cb);
+                    });
+                }
+                self.viewport
+                    .state
+                    .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                        s.pick_mode = PickMode::Normal;
+                        s.picked_regions.clear();
+                        s.selected.clear();
+                    });
+                if self.pending_step.take() == self.selected_step {
+                    if let Some(id) = self.selected_step.take() {
+                        self.commit_tx(ModelingTransaction::Delete(
+                            modeling_module::persistent_data::Delete { id },
+                        ));
+                    }
+                }
+                self.selected_step = None;
+            }
             _ => {}
         }
     }
@@ -1674,7 +1778,20 @@ impl App {
                     modeling_module::operation::ModelingOperation::Loft(_) => "Loft",
                     modeling_module::operation::ModelingOperation::Pattern(_) => "Pattern",
                 },
-                self.param_panel(),
+                {
+                    let actions = if self.pending_step.is_some()
+                        && self.pending_step == self.selected_step
+                    {
+                        iced::widget::row![
+                            icara::pill_button("Cancel", Some(Message::CancelStep)),
+                            icara::pill_button("Accept", Some(Message::AcceptStep)),
+                        ]
+                    } else {
+                        iced::widget::row![icara::pill_button("Close", Some(Message::AcceptStep))]
+                    }
+                    .spacing(4);
+                    iced::widget::column![self.param_panel(), actions].spacing(8)
+                },
             )
             .width(300)
             .into(),
