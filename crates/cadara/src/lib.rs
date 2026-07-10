@@ -1189,6 +1189,70 @@ impl App {
             });
     }
 
+    /// Screen-anchored dimension labels of the active sketch: id, text,
+    /// and the projected anchor position.
+    fn dimension_labels(&self) -> Vec<(Uuid, String, iced::Point)> {
+        let Some((_, sketch)) = self.active_sketch() else {
+            return vec![];
+        };
+        let Some(state) = self.viewport.state.plugin_state::<ModelingViewportState>() else {
+            return vec![];
+        };
+        let Some(frame) = state.last_sketch_frame.clone() else {
+            return vec![];
+        };
+        let bounds = self.viewport.bounds();
+        let point = |id: &Uuid| {
+            sketch
+                .points
+                .iter()
+                .find(|(i, _)| i == id)
+                .map(|(_, p)| p.pos)
+        };
+        let mut out = Vec::new();
+        for (id, constraint) in &sketch.constraints {
+            let (anchor, label) = match constraint {
+                SketchConstraint::Distance { a, b, value } => {
+                    let (Some(a), Some(b)) = (point(a), point(b)) else {
+                        continue;
+                    };
+                    (
+                        modeling_module::operation::sketch::Point2D::new(
+                            f64::midpoint(a.x, b.x),
+                            f64::midpoint(a.y, b.y),
+                        ),
+                        format!("{value:.3}"),
+                    )
+                }
+                SketchConstraint::Radius { entity, value } => {
+                    let center = sketch.entities.iter().find_map(|(i, e)| match e {
+                        SketchEntity::Circle { center, radius } if i == entity => {
+                            Some((point(center)?, *radius))
+                        }
+                        _ => None,
+                    });
+                    let Some((c, radius)) = center else {
+                        continue;
+                    };
+                    let half = radius * std::f64::consts::FRAC_1_SQRT_2 / 2.0;
+                    (
+                        modeling_module::operation::sketch::Point2D::new(c.x + half, c.y + half),
+                        format!("R{value:.3}"),
+                    )
+                }
+                _ => continue,
+            };
+            let world = frame.lift(anchor);
+            if let Some(pos) = state
+                .camera
+                .world_to_screen([world.x(), world.y(), world.z()], bounds)
+            {
+                out.push((*id, label, pos));
+            }
+        }
+        out
+    }
+
     /// Mirrors the selected step into the viewport preview tint: red for
     /// material-removing steps, green otherwise, none for sketches/datums.
     fn sync_preview(&self) {
@@ -1571,6 +1635,24 @@ impl App {
         // Every floating layer is opaque: clicks on panels, headers, and
         // disabled buttons must never leak into the viewport below.
         let mut layers = stack![viewport_shader];
+        for (id, label, pos) in self.dimension_labels() {
+            let widget: iced::Element<'_, Message> = if self.selected_dimension == Some(id) {
+                iced::widget::text_input("value", &self.dimension_input)
+                    .on_input(Message::DimensionInput)
+                    .on_submit(Message::CommitDimension)
+                    .size(12)
+                    .width(70)
+                    .into()
+            } else {
+                icara::pill_button(label, Some(Message::SelectDimension(id))).into()
+            };
+            layers = layers.push(container(widget).padding(iced::Padding {
+                top: (pos.y - 12.0).max(0.0),
+                left: (pos.x + 6.0).max(0.0),
+                right: 0.0,
+                bottom: 0.0,
+            }));
+        }
         layers = layers.push(container(opaque(self.header())).padding(8));
         layers = layers.push(
             container(opaque(self.design_panel())).padding(iced::Padding {

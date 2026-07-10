@@ -168,6 +168,27 @@ impl Camera {
         *self = Self::default();
     }
 
+    /// Screen position of a world point inside the widget bounds, `None`
+    /// when it falls outside the camera's depth range.
+    #[must_use]
+    #[allow(clippy::cast_possible_truncation)]
+    pub fn world_to_screen(&self, world: [f64; 3], bounds: iced::Rectangle) -> Option<iced::Point> {
+        let mut camera = self.clone();
+        camera.set_aspect(bounds.width, bounds.height);
+        let ndc = camera.view_projection_matrix().project_point3(Vec3::new(
+            world[0] as f32,
+            world[1] as f32,
+            world[2] as f32,
+        ));
+        if !(0.0..=1.0).contains(&ndc.z) {
+            return None;
+        }
+        Some(iced::Point::new(
+            f32::midpoint(ndc.x, 1.0).mul_add(bounds.width, bounds.x),
+            ((1.0 - ndc.y) / 2.0).mul_add(bounds.height, bounds.y),
+        ))
+    }
+
     pub fn pan(&mut self, x: f32, y: f32) {
         let shift = self.right() * x + self.up() * y;
         self.pos += shift;
