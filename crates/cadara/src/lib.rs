@@ -1352,7 +1352,7 @@ impl App {
     }
 
     fn view(&self) -> iced::Element<'_, Message> {
-        use iced::widget::{container, stack};
+        use iced::widget::{container, opaque, stack};
         use iced::Length::Fill;
 
         let viewport_shader = iced::widget::shader(&self.viewport)
@@ -1366,17 +1366,21 @@ impl App {
         } else {
             110.0
         };
+        // Every floating layer is opaque: clicks on panels, headers, and
+        // disabled buttons must never leak into the viewport below.
         let mut layers = stack![viewport_shader];
-        layers = layers.push(container(self.header()).padding(8));
-        layers = layers.push(container(self.design_panel()).padding(iced::Padding {
-            top: panel_top,
-            left: 10.0,
-            right: 0.0,
-            bottom: 10.0,
-        }));
+        layers = layers.push(container(opaque(self.header())).padding(8));
+        layers = layers.push(
+            container(opaque(self.design_panel())).padding(iced::Padding {
+                top: panel_top,
+                left: 10.0,
+                right: 0.0,
+                bottom: 10.0,
+            }),
+        );
         if let Some(dialog) = self.param_dialog() {
             layers = layers.push(
-                container(dialog)
+                container(opaque(dialog))
                     .width(Fill)
                     .align_x(iced::alignment::Horizontal::Right)
                     .padding(iced::Padding {
