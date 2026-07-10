@@ -728,6 +728,7 @@ impl WalkState {
             }
         };
         let normal = frame.normal_dir();
+        let span = self.subtract_span_into_body(e.mode, span, &normal, &selected);
         // Build and name each region's prism, fusing in deterministic order.
         let mut parts: Vec<(Shape, NameRegistry)> = Vec::new();
         for region in &selected {
@@ -746,6 +747,36 @@ impl WalkState {
             parts.push(part);
         }
         self.merge_feature_tool(step, parts, e.mode, "extrude");
+    }
+
+    /// Flips a blind subtract whose tool would miss the body entirely, so
+    /// a positive depth cuts into the material regardless of which way the
+    /// sketch plane faces.
+    fn subtract_span_into_body(
+        &self,
+        mode: ExtrudeMode,
+        span: ExtentSpan,
+        normal: &Direction,
+        regions: &[SketchRegion],
+    ) -> ExtentSpan {
+        let (ExtrudeMode::Subtract, ExtentSpan::OneSided(depth)) = (mode, span) else {
+            return span;
+        };
+        if body_is_empty(&self.body) {
+            return span;
+        }
+        let Some(region) = regions.first() else {
+            return span;
+        };
+        let cuts = |depth: f64| {
+            extrude_region(region, Uuid::nil(), &scaled_vector(normal, depth))
+                .is_ok_and(|(tool, _)| self.body.intersect(&tool).mass() > 1e-9)
+        };
+        if !cuts(depth) && cuts(-depth) {
+            ExtentSpan::OneSided(-depth)
+        } else {
+            span
+        }
     }
 
     /// Fuses per-region solids and applies the add/subtract mode to the

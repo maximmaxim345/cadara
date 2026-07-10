@@ -517,3 +517,50 @@ fn extrude_with_missing_sketch_reports_error() {
     assert_eq!(built.errors[0].step, Uuid::from_u128(200));
     assert!(built.shape.mesh().vertices().is_empty());
 }
+
+#[test]
+fn blind_subtract_cuts_into_the_body_from_either_side() {
+    let mut pd = PersistentData::default();
+    let base_sketch = Uuid::from_u128(100);
+    add(
+        &mut pd,
+        base_sketch,
+        ModelingOperation::Sketch(square_sketch(0.0, 0.0, 1.0, 900, 1)),
+    );
+    add(
+        &mut pd,
+        Uuid::from_u128(200),
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: base_sketch,
+            extent: ExtrudeExtent::Blind { depth: 1.0 },
+            mode: ExtrudeMode::Add,
+            regions: RegionSelection::All,
+        }),
+    );
+    // A sketch on top of the body whose normal points away from it: a
+    // positive blind subtract must still cut into the material.
+    let mut top = square_sketch(0.25, 0.25, 0.5, 950, 11);
+    top.plane = SketchPlane::Offset {
+        base: Plane::XY,
+        distance: 1.0,
+    };
+    let top_sketch = Uuid::from_u128(300);
+    add(&mut pd, top_sketch, ModelingOperation::Sketch(top));
+    add(
+        &mut pd,
+        Uuid::from_u128(400),
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: top_sketch,
+            extent: ExtrudeExtent::Blind { depth: 0.5 },
+            mode: ExtrudeMode::Subtract,
+            regions: RegionSelection::All,
+        }),
+    );
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let mass = built.shape.mass();
+    assert!(
+        (mass - 0.875).abs() < 1e-6,
+        "expected a 0.125 pocket cut from the unit cube, got mass {mass}"
+    );
+}
