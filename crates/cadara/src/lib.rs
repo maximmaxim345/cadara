@@ -1645,7 +1645,15 @@ impl App {
         }
         match &step.operation {
             ModelingOperation::Sketch(sketch) => {
-                panel = panel.push(text(format!("Plane: {:?}", sketch.plane)).size(12));
+                let plane_label = match &sketch.plane {
+                    SketchPlane::World(plane) => format!("Plane: World {plane:?}"),
+                    SketchPlane::Offset { base, distance } => {
+                        format!("Plane: {base:?} offset {distance}")
+                    }
+                    SketchPlane::Datum(_) => "Plane: Datum".into(),
+                    SketchPlane::Face { .. } => "Plane: Picked face".into(),
+                };
+                panel = panel.push(text(plane_label).size(12));
                 panel = panel.push(
                     row![
                         icara::pill_button("XY", None)
