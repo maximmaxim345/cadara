@@ -784,7 +784,7 @@ fn loop_edges(
 ) -> Vec<(CurveFragmentKey, Edge)> {
     l.fragments
         .iter()
-        .filter_map(|key| profile.fragments.iter().find(|f| f.key == *key))
+        .filter_map(|(key, _)| profile.fragments.iter().find(|f| f.key == *key))
         .filter_map(|f| fragment_edge(&f.curve, frame).map(|e| (f.key, e)))
         .collect()
 }

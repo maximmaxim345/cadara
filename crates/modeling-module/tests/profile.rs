@@ -301,7 +301,7 @@ fn square_with_hole_yields_ring_and_disk() {
     assert_eq!(ring.outer.fragments.len(), 4);
     assert_eq!(ring.holes.len(), 1);
     assert_eq!(
-        disk.outer.fragments[0].entity,
+        disk.outer.fragments[0].0.entity,
         Uuid::from_u128(15),
         "disk is bounded by the circle"
     );
@@ -393,4 +393,38 @@ fn resolve_region_falls_back_to_probe() {
     };
     let resolved = profile.resolve_region(&reference).expect("probe fallback");
     assert_eq!(resolved.key, region.key);
+}
+
+#[test]
+fn region_containment_is_independent_of_entity_id_order() {
+    // A clockwise rectangle, like the rect tool draws top-left to
+    // bottom-right. Fragments sort by entity id, so every rotation of the
+    // id assignment must agree on containment.
+    let corners = [(0.0, 1.0), (1.0, 1.0), (1.0, 0.0), (0.0, 0.0)];
+    for rotation in 0..4u128 {
+        let sketch = Sketch {
+            points: corners
+                .iter()
+                .enumerate()
+                .map(|(i, (x, y))| (Uuid::from_u128(1 + i as u128), pt(*x, *y)))
+                .collect(),
+            entities: (0..4u128)
+                .map(|i| {
+                    (
+                        Uuid::from_u128(11 + (i + rotation) % 4),
+                        SketchEntity::Line {
+                            start: Uuid::from_u128(1 + i),
+                            end: Uuid::from_u128(1 + (i + 1) % 4),
+                        },
+                    )
+                })
+                .collect(),
+            ..Sketch::default()
+        };
+        let profile = build_profile(sketch_id(), &sketch).unwrap();
+        assert!(
+            profile.region_containing(Point2D::new(0.7, 0.9)).is_some(),
+            "point inside the rectangle, id rotation {rotation}"
+        );
+    }
 }

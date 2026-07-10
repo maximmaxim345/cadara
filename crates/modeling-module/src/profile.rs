@@ -64,7 +64,8 @@ pub enum FragmentCurve {
 /// One closed chain of fragments.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProfileLoop {
-    pub fragments: Vec<CurveFragmentKey>,
+    /// Fragments in traversal order with their direction (true = forward).
+    pub fragments: Vec<(CurveFragmentKey, bool)>,
     pub clockwise: bool,
 }
 
@@ -813,21 +814,14 @@ fn polygon_area(polygon: &[Point2D]) -> f64 {
     area / 2.0
 }
 
-/// Polygonization of a region loop by chaining its fragments end to end.
+/// Polygonization of a region loop from its stored fragment directions.
 fn region_loop_polygon(profile: &Profile, l: &ProfileLoop) -> Vec<Point2D> {
     let mut points = Vec::new();
-    let mut cursor: Option<ProfileVertex> = None;
-    for key in &l.fragments {
+    for (key, forward) in &l.fragments {
         let Some(fragment) = find_fragment(profile, *key) else {
             continue;
         };
-        let forward = cursor.is_none_or(|v| fragment.start == v);
-        points.extend(polyline(fragment, forward));
-        cursor = Some(if forward {
-            fragment.end
-        } else {
-            fragment.start
-        });
+        points.extend(polyline(fragment, *forward));
     }
     points
 }
@@ -985,8 +979,15 @@ fn assemble_regions(
     let mut profile_loops: Vec<ProfileLoop> = Vec::new();
     let mut regions: Vec<ProfileRegion> = Vec::new();
     for (region_idx, outer) in ccw.iter().enumerate() {
+        let directed = |l: &&LoopData| -> Vec<(CurveFragmentKey, bool)> {
+            l.keys
+                .iter()
+                .zip(&l.half_edges)
+                .map(|(key, h)| (*key, h.forward))
+                .collect()
+        };
         let outer_loop = ProfileLoop {
-            fragments: outer.keys.clone(),
+            fragments: directed(outer),
             clockwise: false,
         };
         let holes: Vec<ProfileLoop> = cw
@@ -994,7 +995,7 @@ fn assemble_regions(
             .enumerate()
             .filter(|(hole_idx, _)| hole_assignment[*hole_idx] == Some(region_idx))
             .map(|(_, hole)| ProfileLoop {
-                fragments: hole.keys.clone(),
+                fragments: directed(hole),
                 clockwise: true,
             })
             .collect();
@@ -1002,8 +1003,12 @@ fn assemble_regions(
         let mut boundary: Vec<CurveFragmentKey> = outer
             .keys
             .iter()
-            .chain(holes.iter().flat_map(|h| &h.fragments))
             .copied()
+            .chain(
+                holes
+                    .iter()
+                    .flat_map(|h| h.fragments.iter().map(|(key, _)| *key)),
+            )
             .collect();
         boundary.sort_unstable();
         boundary.dedup();
