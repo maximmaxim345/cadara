@@ -18,6 +18,10 @@ pub const ACTIVE_FILL: Color = Color::from_rgb(0.80, 0.80, 0.78);
 pub const HOVER_FILL: Color = Color::from_rgb(0.88, 0.88, 0.86);
 /// Accent for previews and selection highlights.
 pub const ACCENT: Color = Color::from_rgb(0.30, 0.55, 0.90);
+/// Text of disabled controls.
+pub const DISABLED_INK: Color = Color::from_rgb(0.58, 0.58, 0.56);
+/// Outline of disabled controls.
+pub const DISABLED_OUTLINE: Color = Color::from_rgb(0.62, 0.62, 0.60);
 
 /// The application theme: a light palette matching the mockups.
 #[must_use]
@@ -98,10 +102,35 @@ pub fn heading<'a>(label: impl text::IntoFragment<'a>) -> text::Text<'a> {
 }
 
 const fn button_fill(status: button::Status, active: bool) -> Color {
+    if active {
+        return ACTIVE_FILL;
+    }
     match status {
-        _ if active => ACTIVE_FILL,
         button::Status::Hovered | button::Status::Pressed => HOVER_FILL,
-        _ => PANEL,
+        button::Status::Active | button::Status::Disabled => PANEL,
+    }
+}
+
+/// Outlined button style, greyed out when disabled. An active button never
+/// greys: the pressed-in look also marks the current tool, which takes no
+/// clicks.
+fn button_style(
+    status: button::Status,
+    active: bool,
+    border_width: f32,
+    radius: f32,
+) -> button::Style {
+    let disabled = matches!(status, button::Status::Disabled) && !active;
+    button::Style {
+        background: Some(Background::Color(button_fill(status, active))),
+        text_color: if disabled { DISABLED_INK } else { INK },
+        border: Border {
+            color: if disabled { DISABLED_OUTLINE } else { OUTLINE },
+            width: border_width,
+            radius: radius.into(),
+        },
+        shadow: Shadow::default(),
+        snap: false,
     }
 }
 
@@ -110,14 +139,8 @@ pub fn pill_button<'a, Message: Clone + 'a>(
     label: impl text::IntoFragment<'a>,
     on_press: Option<Message>,
 ) -> button::Button<'a, Message> {
-    button(text(label).size(13).color(INK))
-        .style(|_theme, status| button::Style {
-            background: Some(Background::Color(button_fill(status, false))),
-            text_color: INK,
-            border: outline(1.2, 8),
-            shadow: Shadow::default(),
-            snap: false,
-        })
+    button(text(label).size(13))
+        .style(|_theme, status| button_style(status, false, 1.2, 8.0))
         .padding([4, 10])
         .on_press_maybe(on_press)
 }
@@ -127,14 +150,8 @@ pub fn icon_button<'a, Message: Clone + 'a>(
     glyph: impl text::IntoFragment<'a>,
     on_press: Option<Message>,
 ) -> button::Button<'a, Message> {
-    button(text(glyph).size(17).color(INK))
-        .style(|_theme, status| button::Style {
-            background: Some(Background::Color(button_fill(status, false))),
-            text_color: INK,
-            border: outline(0.0, 6),
-            shadow: Shadow::default(),
-            snap: false,
-        })
+    button(text(glyph).size(17))
+        .style(|_theme, status| button_style(status, false, 0.0, 6.0))
         .padding([2, 8])
         .on_press_maybe(on_press)
 }
@@ -145,14 +162,8 @@ pub fn tool_button<'a, Message: Clone + 'a>(
     active: bool,
     on_press: Option<Message>,
 ) -> button::Button<'a, Message> {
-    button(text(label).size(13).color(INK))
-        .style(move |_theme, status| button::Style {
-            background: Some(Background::Color(button_fill(status, active))),
-            text_color: INK,
-            border: outline(1.2, 8),
-            shadow: Shadow::default(),
-            snap: false,
-        })
+    button(text(label).size(13))
+        .style(move |_theme, status| button_style(status, active, 1.2, 8.0))
         .padding([4, 10])
         .on_press_maybe(on_press)
 }
@@ -163,14 +174,8 @@ pub fn segment_button<'a, Message: Clone + 'a>(
     active: bool,
     on_press: Option<Message>,
 ) -> button::Button<'a, Message> {
-    button(text(label).size(13).color(INK))
-        .style(move |_theme, status| button::Style {
-            background: Some(Background::Color(button_fill(status, active))),
-            text_color: INK,
-            border: outline(1.2, 0),
-            shadow: Shadow::default(),
-            snap: false,
-        })
+    button(text(label).size(13))
+        .style(move |_theme, status| button_style(status, active, 1.2, 0.0))
         .padding([4, 10])
         .on_press_maybe(on_press)
 }
