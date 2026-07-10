@@ -122,7 +122,7 @@ fn test_camera() -> Camera {
     Camera {
         pos: Vec3::new(0.5, 0.5, 5.0),
         yaw: -FRAC_PI_2,
-        pitch: 0.0,
+        pitch: -FRAC_PI_2,
         aspect: 1.0,
         ..Camera::default()
     }

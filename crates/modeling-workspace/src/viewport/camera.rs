@@ -55,22 +55,32 @@ impl Camera {
     pub fn front(&self) -> Vec3 {
         let (sy, cy) = self.yaw.sin_cos();
         let (sp, cp) = self.pitch.sin_cos();
-        Vec3::new(cy * cp, sp, sy * cp).normalize()
+        Vec3::new(cy * cp, sy * cp, sp).normalize()
+    }
+
+    /// World up is +Z; straight top-down/bottom-up views fall back to +Y
+    /// so the basis stays well defined at the poles.
+    fn up_reference(&self) -> Vec3 {
+        if self.front().z.abs() > 0.999 {
+            Vec3::Y
+        } else {
+            Vec3::Z
+        }
     }
 
     #[must_use]
     pub fn right(&self) -> Vec3 {
-        self.front().cross(Vec3::Y).normalize()
+        self.front().cross(self.up_reference()).normalize()
     }
 
     #[must_use]
     pub fn up(&self) -> Vec3 {
-        self.front().cross(self.right()).normalize()
+        self.right().cross(self.front()).normalize()
     }
 
     #[must_use]
     pub fn view_matrix(&self) -> Mat4 {
-        Mat4::look_to_rh(self.pos, self.front(), Vec3::Y)
+        Mat4::look_to_rh(self.pos, self.front(), self.up_reference())
     }
 
     #[must_use]
@@ -143,15 +153,12 @@ impl Camera {
         self.target = origin;
         // Derive yaw/pitch so the camera faces along -normal.
         let front = -normal;
-        self.pitch = front
-            .y
-            .asin()
-            .clamp(-89.0_f32.to_radians(), 89.0_f32.to_radians());
-        self.yaw = if front.x.abs() < 1e-6 && front.z.abs() < 1e-6 {
+        self.pitch = front.z.asin();
+        self.yaw = if front.x.abs() < 1e-6 && front.y.abs() < 1e-6 {
             // Straight up/down: any yaw works, keep a stable default.
             -std::f32::consts::FRAC_PI_2
         } else {
-            front.z.atan2(front.x)
+            front.y.atan2(front.x)
         };
         self.projection = Projection::Orthographic { height: 4.0 };
     }
