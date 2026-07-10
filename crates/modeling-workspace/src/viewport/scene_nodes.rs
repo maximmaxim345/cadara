@@ -11,8 +11,8 @@ use super::{
     picking::{pick, screen_ray},
     rendering::{MeshData, RenderPrimitive, Vertex},
     sketch_mode::{
-        cursor_on_plane, drag_release_changes, drag_solve, snap, tool_click, tool_hover,
-        SketchPick, Snap,
+        cursor_on_plane, drag_release_changes, drag_solve, snap, tessellate_entity, tool_click,
+        tool_hover, SketchPick, Snap,
     },
     state::{ModelingViewportState, PickMode, SelectedPick},
 };
@@ -25,6 +25,9 @@ use uuid::Uuid;
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct SketchDrawData {
     pub sketch: Option<ActiveSketchDraw>,
+    /// World-space polylines of every sketch that is not being edited,
+    /// so finished sketches stay visible in the 3D view.
+    pub idle_curves: Vec<Vec<glam::Vec3>>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -54,15 +57,49 @@ pub struct SketchOverlayNode {
 fn run(&self, project: &ProjectState, mesh: &RichMesh) -> SketchDrawData {
     let data_view: TrackedDataView<modeling_module::ModelingModule> =
         project.open_data_by_id(self.data_uuid).unwrap();
-    let Some(step_id) = data_view.session_data().active_sketch else {
-        return SketchDrawData::default();
-    };
+    let active_id = data_view.session_data().active_sketch;
     let persistent = data_view.persistent();
+
+    // Finished sketches stay visible as world-space curves.
+    let mut idle_curves: Vec<Vec<glam::Vec3>> = Vec::new();
+    for step in persistent.steps() {
+        if Some(step.id) == active_id {
+            continue;
+        }
+        let modeling_module::operation::ModelingOperation::Sketch(sk) = &step.operation else {
+            continue;
+        };
+        let Some(frame) = mesh.sketch_frames.iter().find(|(id, _)| *id == step.id) else {
+            continue;
+        };
+        for (entity_id, _) in &sk.entities {
+            if let Some(polyline) = tessellate_entity(sk, *entity_id, &[]) {
+                idle_curves.push(
+                    polyline
+                        .iter()
+                        .map(|p| {
+                            let point = frame.1.lift(*p);
+                            #[allow(clippy::cast_possible_truncation)]
+                            glam::Vec3::new(point.x() as f32, point.y() as f32, point.z() as f32)
+                        })
+                        .collect(),
+                );
+            }
+        }
+    }
+    let idle = |idle_curves: Vec<Vec<glam::Vec3>>| SketchDrawData {
+        sketch: None,
+        idle_curves,
+    };
+
+    let Some(step_id) = active_id else {
+        return idle(idle_curves);
+    };
     let Some(step) = persistent.steps().iter().find(|s| s.id == step_id) else {
-        return SketchDrawData::default();
+        return idle(idle_curves);
     };
     let modeling_module::operation::ModelingOperation::Sketch(sketch) = &step.operation else {
-        return SketchDrawData::default();
+        return idle(idle_curves);
     };
     // The walk resolved the sketch frame; a sketch it never reached (broken
     // plane reference) shows no overlay geometry.
@@ -72,7 +109,7 @@ fn run(&self, project: &ProjectState, mesh: &RichMesh) -> SketchDrawData {
         .find(|(id, _)| *id == step_id)
         .map(|(_, f)| f.clone())
     else {
-        return SketchDrawData::default();
+        return idle(idle_curves);
     };
     // A broken sketch simply shades no regions while being edited.
     let regions = compute_regions(step_id, sketch, &frame).unwrap_or_default();
@@ -99,6 +136,7 @@ fn run(&self, project: &ProjectState, mesh: &RichMesh) -> SketchDrawData {
             sketch: sketch.clone(),
             region_meshes,
         }),
+        idle_curves,
     }
 }
 

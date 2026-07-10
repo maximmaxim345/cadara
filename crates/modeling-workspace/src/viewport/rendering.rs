@@ -20,6 +20,11 @@ const REGION_FILL_COLOR: [f32; 4] = [0.4, 0.6, 0.9, 0.25];
 const SKETCH_LINE_COLOR: [f32; 4] = [0.10, 0.10, 0.12, 1.0];
 const DIM_COLOR: [f32; 4] = [0.08, 0.08, 0.1, 0.55];
 const PICKED_REGION_COLOR: [f32; 4] = [0.95, 0.60, 0.15, 0.45];
+/// Pending-step preview tints (mockups: green adds, red subtracts).
+const PREVIEW_ADD_COLOR: [f32; 4] = [0.30, 0.70, 0.35, 1.0];
+const PREVIEW_SUB_COLOR: [f32; 4] = [0.85, 0.30, 0.25, 1.0];
+/// Curves of sketches that are not being edited.
+const IDLE_SKETCH_COLOR: [f32; 4] = [0.20, 0.28, 0.45, 1.0];
 
 #[derive(Debug)]
 pub struct RenderPrimitive {
@@ -312,6 +317,39 @@ fn create_flat_pipeline(
     })
 }
 
+/// Every flat color the overlay pipelines draw with.
+#[derive(Debug)]
+struct Colors {
+    hover: ColorBinding,
+    selected: ColorBinding,
+    edge: ColorBinding,
+    region: ColorBinding,
+    picked_region: ColorBinding,
+    sketch_line: ColorBinding,
+    dim: ColorBinding,
+    preview_add: ColorBinding,
+    preview_sub: ColorBinding,
+    idle_sketch: ColorBinding,
+}
+
+impl Colors {
+    fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> Self {
+        let color = |c| ColorBinding::new(device, layout, c);
+        Self {
+            hover: color(HOVER_COLOR),
+            selected: color(SELECTED_COLOR),
+            edge: color(EDGE_COLOR),
+            region: color(REGION_FILL_COLOR),
+            picked_region: color(PICKED_REGION_COLOR),
+            sketch_line: color(SKETCH_LINE_COLOR),
+            dim: color(DIM_COLOR),
+            preview_add: color(PREVIEW_ADD_COLOR),
+            preview_sub: color(PREVIEW_SUB_COLOR),
+            idle_sketch: color(IDLE_SKETCH_COLOR),
+        }
+    }
+}
+
 /// One flat-color uniform + bind group for the highlight/edge pipelines.
 #[derive(Debug)]
 struct ColorBinding {
@@ -358,20 +396,18 @@ struct RenderPipeline {
     overlay_line_pipeline: wgpu::RenderPipeline,
     camera_bind_group: wgpu::BindGroup,
     camera: wgpu::Buffer,
-    hover_color: ColorBinding,
-    selected_color: ColorBinding,
-    edge_color: ColorBinding,
-    region_color: ColorBinding,
-    picked_region_color: ColorBinding,
-    sketch_line_color: ColorBinding,
-    dim_color: ColorBinding,
+    colors: Colors,
     mesh: Option<MeshBuffers>,
+    /// Line-list buffer of idle sketch curves plus its vertex count.
+    idle_lines: Option<(wgpu::Buffer, u32)>,
     overlay: Option<OverlayBuffers>,
     depth_texture: wgpu::Texture,
     depth_texture_view: wgpu::TextureView,
     /// Index spans of faces to tint, recomputed every update.
     hover_face_spans: Vec<std::ops::Range<u32>>,
     selected_face_spans: Vec<std::ops::Range<u32>>,
+    /// Faces of the previewed step, with the subtractive flag.
+    preview_face_spans: (Vec<std::ops::Range<u32>>, bool),
     hover_edge_ranges: Vec<std::ops::Range<u32>>,
     selected_edge_ranges: Vec<std::ops::Range<u32>>,
 }
@@ -474,14 +510,7 @@ impl RenderPipeline {
             flat(wgpu::PrimitiveTopology::TriangleList, OverlayDepth::Ignore);
         let overlay_line_pipeline = flat(wgpu::PrimitiveTopology::LineList, OverlayDepth::Ignore);
 
-        let color = |c| ColorBinding::new(device, &color_bind_group_layout, c);
-        let hover_color = color(HOVER_COLOR);
-        let selected_color = color(SELECTED_COLOR);
-        let edge_color = color(EDGE_COLOR);
-        let region_color = color(REGION_FILL_COLOR);
-        let picked_region_color = color(PICKED_REGION_COLOR);
-        let sketch_line_color = color(SKETCH_LINE_COLOR);
-        let dim_color = color(DIM_COLOR);
+        let colors = Colors::new(device, &color_bind_group_layout);
 
         let (depth_texture, depth_texture_view) = create_depth_texture(device, target_size);
 
@@ -493,19 +522,15 @@ impl RenderPipeline {
             overlay_line_pipeline,
             camera_bind_group,
             camera,
-            hover_color,
-            selected_color,
-            edge_color,
-            region_color,
-            picked_region_color,
-            sketch_line_color,
-            dim_color,
+            colors,
             mesh: None,
             overlay: None,
             depth_texture,
             depth_texture_view,
             hover_face_spans: Vec::new(),
             selected_face_spans: Vec::new(),
+            preview_face_spans: (Vec::new(), false),
+            idle_lines: None,
             hover_edge_ranges: Vec::new(),
             selected_edge_ranges: Vec::new(),
         }
@@ -545,6 +570,28 @@ impl RenderPipeline {
             .as_ref()
             .map(|active| build_overlay_buffers(device, active, &primitive.state, bounds));
 
+        // Idle sketch curves as one line list.
+        // ponytail: rebuilt every frame, cache by content if slow
+        let mut idle_vertices: Vec<Vertex> = Vec::new();
+        for polyline in &primitive.sketch.idle_curves {
+            for pair in polyline.windows(2) {
+                idle_vertices.push(Vertex { pos: pair[0] });
+                idle_vertices.push(Vertex { pos: pair[1] });
+            }
+        }
+        #[allow(clippy::cast_possible_truncation)]
+        let idle_count = idle_vertices.len() as u32;
+        self.idle_lines = (idle_count > 0).then(|| {
+            (
+                device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("idle sketch lines"),
+                    contents: bytemuck::cast_slice(&idle_vertices),
+                    usage: wgpu::BufferUsages::VERTEX,
+                }),
+                idle_count,
+            )
+        });
+
         // Recompute highlight spans from the current hover/selection. Model
         // highlights are suppressed while sketching.
         if self.overlay.is_some() {
@@ -552,6 +599,7 @@ impl RenderPipeline {
             self.selected_face_spans.clear();
             self.hover_edge_ranges.clear();
             self.selected_edge_ranges.clear();
+            self.preview_face_spans.0.clear();
             return;
         }
         let state = &primitive.state;
@@ -571,6 +619,18 @@ impl RenderPipeline {
             .filter(|f| is_hovered(&f.name) && !is_selected(&f.name))
             .map(|f| f.start as u32..(f.start + f.count) as u32)
             .collect();
+        self.preview_face_spans = state.preview.map_or((Vec::new(), false), |(step, sub)| {
+            (
+                primitive
+                    .mesh
+                    .faces
+                    .iter()
+                    .filter(|f| f.name.step == step && !is_selected(&f.name))
+                    .map(|f| f.start as u32..(f.start + f.count) as u32)
+                    .collect(),
+                sub,
+            )
+        });
         if let Some(mesh) = &self.mesh {
             self.selected_edge_ranges = mesh
                 .edge_ranges
@@ -649,11 +709,21 @@ impl RenderPipeline {
 
             // Face highlights: extra draw calls over the tinted spans.
             render_pass.set_pipeline(&self.highlight_pipeline);
-            render_pass.set_bind_group(1, &self.selected_color.bind_group, &[]);
+            let (preview_spans, subtractive) = &self.preview_face_spans;
+            let preview_binding = if *subtractive {
+                &self.colors.preview_sub.bind_group
+            } else {
+                &self.colors.preview_add.bind_group
+            };
+            render_pass.set_bind_group(1, preview_binding, &[]);
+            for span in preview_spans {
+                render_pass.draw_indexed(span.clone(), 0, 0..1);
+            }
+            render_pass.set_bind_group(1, &self.colors.selected.bind_group, &[]);
             for span in &self.selected_face_spans {
                 render_pass.draw_indexed(span.clone(), 0, 0..1);
             }
-            render_pass.set_bind_group(1, &self.hover_color.bind_group, &[]);
+            render_pass.set_bind_group(1, &self.colors.hover.bind_group, &[]);
             for span in &self.hover_face_spans {
                 render_pass.draw_indexed(span.clone(), 0, 0..1);
             }
@@ -661,53 +731,68 @@ impl RenderPipeline {
             // Edges: all in dark gray, then hovered/selected in accent color.
             render_pass.set_pipeline(&self.edge_pipeline);
             render_pass.set_vertex_buffer(0, mesh.edge_vertex.slice(..));
-            render_pass.set_bind_group(1, &self.edge_color.bind_group, &[]);
+            render_pass.set_bind_group(1, &self.colors.edge.bind_group, &[]);
             render_pass.draw(0..mesh.edge_vertex_count, 0..1);
-            render_pass.set_bind_group(1, &self.selected_color.bind_group, &[]);
+            render_pass.set_bind_group(1, &self.colors.selected.bind_group, &[]);
             for range in &self.selected_edge_ranges {
                 render_pass.draw(range.clone(), 0..1);
             }
-            render_pass.set_bind_group(1, &self.hover_color.bind_group, &[]);
+            render_pass.set_bind_group(1, &self.colors.hover.bind_group, &[]);
             for range in &self.hover_edge_ranges {
                 render_pass.draw(range.clone(), 0..1);
             }
         }
 
+        // Finished sketches stay visible while modeling.
+        if self.overlay.is_none() {
+            if let Some((buffer, count)) = &self.idle_lines {
+                render_pass.set_pipeline(&self.edge_pipeline);
+                render_pass.set_vertex_buffer(0, buffer.slice(..));
+                render_pass.set_bind_group(1, &self.colors.idle_sketch.bind_group, &[]);
+                render_pass.draw(0..*count, 0..1);
+            }
+        }
+
         // Sketch overlay: dim the model, shade regions, draw the sketch.
         if let Some(overlay) = &self.overlay {
-            if let Some(mesh) = self.mesh.as_ref().filter(|_| mesh_drawable) {
-                render_pass.set_pipeline(&self.translucent_pipeline);
-                render_pass.set_vertex_buffer(0, mesh.vertex.slice(..));
-                render_pass.set_index_buffer(mesh.index.slice(..), wgpu::IndexFormat::Uint32);
-                render_pass.set_bind_group(1, &self.dim_color.bind_group, &[]);
-                render_pass.draw_indexed(0..mesh.index.size() as u32 / 4, 0, 0..1);
-            }
-            {
-                render_pass.set_pipeline(&self.translucent_pipeline);
-                if overlay.region_index_count > 0 {
-                    render_pass.set_vertex_buffer(0, overlay.region_vertex.slice(..));
-                    render_pass.set_index_buffer(
-                        overlay.region_index.slice(..),
-                        wgpu::IndexFormat::Uint32,
-                    );
-                    for (range, picked) in &overlay.region_ranges {
-                        let binding = if *picked {
-                            &self.picked_region_color.bind_group
-                        } else {
-                            &self.region_color.bind_group
-                        };
-                        render_pass.set_bind_group(1, binding, &[]);
-                        render_pass.draw_indexed(range.clone(), 0, 0..1);
-                    }
-                }
+            self.draw_overlay(&mut render_pass, overlay, mesh_drawable);
+        }
+    }
 
-                if overlay.line_vertex_count > 0 {
-                    render_pass.set_pipeline(&self.overlay_line_pipeline);
-                    render_pass.set_vertex_buffer(0, overlay.line_vertex.slice(..));
-                    render_pass.set_bind_group(1, &self.sketch_line_color.bind_group, &[]);
-                    render_pass.draw(0..overlay.line_vertex_count, 0..1);
-                }
+    /// Draws the sketch-mode overlay: dimmed model, region fills, curves.
+    fn draw_overlay(
+        &self,
+        render_pass: &mut wgpu::RenderPass<'_>,
+        overlay: &OverlayBuffers,
+        mesh_drawable: bool,
+    ) {
+        if let Some(mesh) = self.mesh.as_ref().filter(|_| mesh_drawable) {
+            render_pass.set_pipeline(&self.translucent_pipeline);
+            render_pass.set_vertex_buffer(0, mesh.vertex.slice(..));
+            render_pass.set_index_buffer(mesh.index.slice(..), wgpu::IndexFormat::Uint32);
+            render_pass.set_bind_group(1, &self.colors.dim.bind_group, &[]);
+            render_pass.draw_indexed(0..mesh.index.size() as u32 / 4, 0, 0..1);
+        }
+        render_pass.set_pipeline(&self.translucent_pipeline);
+        if overlay.region_index_count > 0 {
+            render_pass.set_vertex_buffer(0, overlay.region_vertex.slice(..));
+            render_pass.set_index_buffer(overlay.region_index.slice(..), wgpu::IndexFormat::Uint32);
+            for (range, picked) in &overlay.region_ranges {
+                let binding = if *picked {
+                    &self.colors.picked_region.bind_group
+                } else {
+                    &self.colors.region.bind_group
+                };
+                render_pass.set_bind_group(1, binding, &[]);
+                render_pass.draw_indexed(range.clone(), 0, 0..1);
             }
+        }
+
+        if overlay.line_vertex_count > 0 {
+            render_pass.set_pipeline(&self.overlay_line_pipeline);
+            render_pass.set_vertex_buffer(0, overlay.line_vertex.slice(..));
+            render_pass.set_bind_group(1, &self.colors.sketch_line.bind_group, &[]);
+            render_pass.draw(0..overlay.line_vertex_count, 0..1);
         }
     }
 }

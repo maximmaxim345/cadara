@@ -52,6 +52,10 @@ pub struct ModelingViewportState {
     pub sketch_selection: Vec<SketchPick>,
     /// Point grabbed by the Select tool while the button is down.
     pub drag_point: Option<Uuid>,
+    /// Step whose faces tint as a preview, with `true` for subtractive
+    /// (red) instead of additive (green). Set by the application while a
+    /// step's parameter panel is open.
+    pub preview: Option<(Uuid, bool)>,
     /// What clicks pick right now (feature parameter panels set this).
     pub pick_mode: PickMode,
     /// Regions picked for an extrude while in region pick mode.
