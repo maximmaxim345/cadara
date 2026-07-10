@@ -265,6 +265,10 @@ pub fn run(
     mesh: &RichMesh,
 ) -> ModelingViewportState {
     let mut state = (*state).clone();
+    // Keep the pick camera on the aspect the renderer draws with.
+    state
+        .camera
+        .set_aspect(event.bounds.width, event.bounds.height);
     let data_view: TrackedDataView<modeling_module::ModelingModule> =
         project.open_data_by_id(self.data_uuid).unwrap();
     let session = (*data_view.session_data()).clone();
