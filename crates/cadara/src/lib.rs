@@ -1491,33 +1491,48 @@ impl App {
             ]
             .spacing(3),
         );
-        let second: iced::Element<'_, Message> = session
-            .active_sketch
-            .map_or_else(Self::create_toolbar, |active| {
-                self.sketch_toolbar(active, session.active_tool)
-            });
+        let second: iced::Element<'_, Message> = session.active_sketch.map_or_else(
+            || self.create_toolbar(),
+            |active| self.sketch_toolbar(active, session.active_tool),
+        );
         column![row![tabs, document].spacing(14), second]
             .spacing(6)
             .into()
     }
 
-    /// The step-creation toolbar shown in model mode.
-    fn create_toolbar<'a>() -> iced::Element<'a, Message> {
+    /// The step-creation toolbar shown in model mode. Steps that cannot
+    /// apply yet (no sketch to extrude, no solid to fillet) render disabled.
+    fn create_toolbar(&self) -> iced::Element<'_, Message> {
         use iced::widget::row;
-        let add = |label, kind| icara::pill_button(label, Some(Message::AddStep(kind)));
+        let steps = self.steps();
+        let has_sketch = steps
+            .iter()
+            .any(|s| matches!(s.operation, ModelingOperation::Sketch(_)));
+        let has_solid = steps.iter().any(|s| {
+            matches!(
+                s.operation,
+                ModelingOperation::Extrude(_)
+                    | ModelingOperation::Revolve(_)
+                    | ModelingOperation::Sweep(_)
+                    | ModelingOperation::Loft(_)
+            )
+        });
+        let add = |label, kind, enabled: bool| {
+            icara::pill_button(label, enabled.then_some(Message::AddStep(kind)))
+        };
         icara::toolbar_group(
             row![
-                add("Sketch", StepKind::Sketch),
-                add("Extrude", StepKind::Extrude),
-                add("Revolve", StepKind::Revolve),
-                add("Sweep", StepKind::Sweep),
-                add("Loft", StepKind::Loft),
-                add("Fillet", StepKind::Fillet),
-                add("Chamfer", StepKind::Chamfer),
-                add("Hole", StepKind::Hole),
-                add("Shell", StepKind::Shell),
-                add("Pattern", StepKind::Pattern),
-                add("Datum", StepKind::Datum),
+                add("Sketch", StepKind::Sketch, true),
+                add("Extrude", StepKind::Extrude, has_sketch),
+                add("Revolve", StepKind::Revolve, has_sketch),
+                add("Sweep", StepKind::Sweep, has_sketch),
+                add("Loft", StepKind::Loft, has_sketch),
+                add("Fillet", StepKind::Fillet, has_solid),
+                add("Chamfer", StepKind::Chamfer, has_solid),
+                add("Hole", StepKind::Hole, has_solid),
+                add("Shell", StepKind::Shell, has_solid),
+                add("Pattern", StepKind::Pattern, has_solid),
+                add("Datum", StepKind::Datum, true),
             ]
             .spacing(3),
         )
@@ -2186,7 +2201,7 @@ impl App {
         let constraint_row = constraint_buttons(sketch, &selection);
 
         let solved = solve_sketch(sketch, None);
-        let status = match (solved.status, solved.state) {
+        let mut status = match (solved.status, solved.state) {
             (SolveStatus::Inconsistent, _) => "Conflicting constraints".to_string(),
             (_, Some(ConstraintState::UnderConstrained { dof })) => {
                 format!("Under-constrained ({dof} degrees of freedom)")
@@ -2195,6 +2210,9 @@ impl App {
             (_, Some(ConstraintState::Redundant)) => "Redundant constraints".into(),
             (_, None) => String::new(),
         };
+        if selection.is_empty() {
+            status = format!("Select geometry (Select tool) to add constraints. {status}");
+        }
 
         let mut dimensions = row![].spacing(4);
         for (id, constraint) in &sketch.constraints {
