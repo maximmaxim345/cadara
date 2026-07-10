@@ -287,7 +287,14 @@ impl App {
                     "debug dump: edge_pick_for={:?} region_pick_for={:?} state={:?}",
                     self.edge_pick_for,
                     self.region_pick_for,
-                    state.map(|s| (s.pick_mode, s.selected.len(), s.hovered.is_some()))
+                    state.map(|s| (
+                        s.pick_mode,
+                        s.selected.len(),
+                        s.hovered.is_some(),
+                        s.sketch_selection.clone(),
+                        s.picked_regions.len(),
+                        s.tool_state.pending.len(),
+                    ))
                 );
             }
             Some("msg") => {
@@ -326,12 +333,15 @@ impl App {
                 "pattern" => StepKind::Pattern,
                 _ => return None,
             }),
-            "plane" => Message::SetSketchPlane(SketchPlane::World(match arg {
-                "xy" => Plane::XY,
-                "yz" => Plane::YZ,
-                "xz" => Plane::XZ,
-                _ => return None,
-            })),
+            "plane" => match arg {
+                "face" => return self.picked_face_plane(),
+                _ => Message::SetSketchPlane(SketchPlane::World(match arg {
+                    "xy" => Plane::XY,
+                    "yz" => Plane::YZ,
+                    "xz" => Plane::XZ,
+                    _ => return None,
+                })),
+            },
             "tool" => Message::SetTool(match arg {
                 "select" => SketchTool::Select,
                 "line" => SketchTool::Line,
@@ -359,6 +369,20 @@ impl App {
                 "subtract" => ExtrudeMode::Subtract,
                 _ => return None,
             }),
+            "constraint" => {
+                let selection = self
+                    .viewport
+                    .state
+                    .plugin_state::<ModelingViewportState>()
+                    .map(|s| s.sketch_selection)
+                    .unwrap_or_default();
+                let (_, sketch) = self.active_sketch()?;
+                let constraint = available_constraints(&sketch, &selection)
+                    .into_iter()
+                    .find(|(label, _)| label.eq_ignore_ascii_case(arg))?
+                    .1?;
+                Message::AddConstraint(constraint)
+            }
             "pick_edges" => Message::PickEdges,
             "pick_regions" => Message::PickRegions,
             "done" => Message::FinishPick,
@@ -2194,10 +2218,28 @@ fn dimension_value(sketch: &Sketch, id: Uuid) -> Option<f64> {
 }
 
 /// Constraint buttons enabled by the current selection shape.
-#[allow(clippy::too_many_lines)]
 fn constraint_buttons<'a>(sketch: &Sketch, selection: &[SketchPick]) -> iced::Element<'a, Message> {
     use iced::widget::row;
+    let items: Vec<iced::Element<'a, Message>> = available_constraints(sketch, selection)
+        .into_iter()
+        .map(|(label, constraint)| {
+            let mut b = icara::pill_button(label, None);
+            if let Some(constraint) = constraint {
+                b = b.on_press(Message::AddConstraint(constraint));
+            }
+            b.into()
+        })
+        .collect();
+    row(items).spacing(4).into()
+}
 
+/// Every constraint kind with the instance the current selection would
+/// create, `None` when the selection shape does not fit.
+#[allow(clippy::too_many_lines)]
+fn available_constraints(
+    sketch: &Sketch,
+    selection: &[SketchPick],
+) -> Vec<(&'static str, Option<SketchConstraint>)> {
     let points: Vec<Uuid> = selection
         .iter()
         .filter_map(|p| match p {
@@ -2245,13 +2287,9 @@ fn constraint_buttons<'a>(sketch: &Sketch, selection: &[SketchPick]) -> iced::El
             .map(|(_, p)| p.pos)
     };
 
-    let mut items: Vec<iced::Element<'a, Message>> = Vec::new();
+    let mut items: Vec<(&'static str, Option<SketchConstraint>)> = Vec::new();
     let mut add = |label: &'static str, constraint: Option<SketchConstraint>| {
-        let mut b = icara::pill_button(label, None);
-        if let Some(constraint) = constraint {
-            b = b.on_press(Message::AddConstraint(constraint));
-        }
-        items.push(b.into());
+        items.push((label, constraint));
     };
 
     add(
@@ -2338,5 +2376,5 @@ fn constraint_buttons<'a>(sketch: &Sketch, selection: &[SketchPick]) -> iced::El
             })
             .flatten(),
     );
-    row(items).spacing(4).into()
+    items
 }
