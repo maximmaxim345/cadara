@@ -71,7 +71,10 @@ Launch with `CADARA_DEBUG_DRIVER=<path>` pointing at a command file. Every
 
 - `move X Y` / `press` / `release` / `rpress` / `rrelease` - synthetic mouse
   events in window-logical coordinates, injected through the same pipeline as
-  real input
+  real input. These reach ONLY the viewport, never iced widgets
+- `uimove X Y` / `uipress` / `uirelease` - synthetic mouse events replayed
+  into the whole widget tree, so real buttons, pills, and text inputs are
+  clickable (use these to test UI controls end to end)
 - `scroll DY` - wheel scroll (zoom)
 - `shot PATH` - write a screenshot as raw RGBA (`u32le width, u32le height,
   pixels`), taken via `iced::window::screenshot`
