@@ -7,18 +7,9 @@ the fitting priority.
 
 ## High: core workflow feel
 
-- [ ] **In-viewport dimension labels and edit fields**: dimension values
-  (radius, distance) should render next to their leader lines in the
-  viewport and be editable there. The panel-side pills are hard to find.
-  Needs in-viewport text rendering.
-- [ ] **Constraint glyphs in the viewport** next to the constrained
-  geometry (non-overlapping placement), so users see what is constrained.
-  Same text-rendering dependency as above.
 - [ ] **Design tree per mockup**: per-step visibility (eye) toggle,
   timeline rail connecting steps, steps after the rollback point greyed
   (`docs/mockups/extrude.png`, `modeling.png`). Icons are done.
-- [ ] **Value inputs with units** ("10mm"), commit on focus loss, and live
-  preview updates while typing.
 - [ ] **True pending previews**: the preview tints the committed result of
   the selected step; the mockup previews the not-yet-committed result while
   typing a new depth. Needs a preview slot in the walk.
@@ -28,9 +19,10 @@ the fitting priority.
 - [ ] **Regions across several sketches**: an extrude binds to one sketch;
   clicking a region of a different sketch during picking should reassign
   instead of doing nothing.
-- [ ] **Drag preview lags solver radius changes**: while dragging, circles
-  render with their stored radius; the adjusted radius appears only on
-  release. Preview radii need to flow through the overlay tessellation.
+- [ ] **Region fills lag during drags**: shaded regions recompute on
+  commit, so the blue fill trails the live preview curves while dragging.
+- [ ] **Angle constraint has no creation button** (only renders if present
+  in data); add it to the constraint row for two selected lines.
 - [ ] **New Body extrude mode** (mockup shows Add / Subtract / New Body) and
   a Parts panel listing bodies with visibility eyes.
 - [ ] **Hover highlight in sketch mode**: entities/points under the cursor
@@ -78,3 +70,7 @@ the fitting priority.
 - Only planar faces can host sketch planes.
 - Viewport gestures re-solve the sketch, so tangent/radius adjustments
   survive drags.
+- Dimension pills and constraint glyphs render in the viewport; both are
+  selectable and deletable there. Values accept unit suffixes (mm base).
+- Sketch hover/selection accents; drag previews include solver radii.
+- Debug driver can click real widgets (`uimove`/`uipress`/`uirelease`).
