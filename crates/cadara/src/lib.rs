@@ -583,7 +583,8 @@ impl App {
 
     /// Applies the edited dimension value to its constraint.
     fn commit_dimension(&mut self) {
-        let (Some(id), Ok(value)) = (self.selected_dimension, self.dimension_input.parse::<f64>())
+        let (Some(id), Some(value)) =
+            (self.selected_dimension, parse_length(&self.dimension_input))
         else {
             return;
         };
@@ -850,8 +851,8 @@ impl App {
                         }
                     }
                 }
-                let (Some(step_id), Ok(value)) =
-                    (self.selected_step, self.value_input.parse::<f64>())
+                let (Some(step_id), Some(value)) =
+                    (self.selected_step, parse_length(&self.value_input))
                 else {
                     return;
                 };
@@ -931,7 +932,7 @@ impl App {
                 let Some(step_id) = self.selected_step else {
                     return;
                 };
-                let depth = self.value_input.parse::<f64>().unwrap_or(1.0);
+                let depth = parse_length(&self.value_input).unwrap_or(1.0);
                 let extent = match kind {
                     ExtentKind::Blind => Some(ExtrudeExtent::Blind { depth }),
                     ExtentKind::Symmetric => Some(ExtrudeExtent::Symmetric { depth }),
@@ -2243,7 +2244,7 @@ impl App {
                     .spacing(2),
                 );
                 // Offset planes reuse the value field as the distance.
-                if let Ok(distance) = self.value_input.parse::<f64>() {
+                if let Some(distance) = parse_length(&self.value_input) {
                     panel = panel.push(
                         row![
                             icara::pill_button("Offset XY", None).on_press(
@@ -2832,6 +2833,18 @@ fn constraint_buttons<'a>(sketch: &Sketch, selection: &[SketchPick]) -> iced::El
         })
         .collect();
     row(items).spacing(4).into()
+}
+
+/// Parses a length, accepting unit suffixes (model units are mm):
+/// "0.5", "10mm", "1.2cm", "0.5in", "2m".
+fn parse_length(input: &str) -> Option<f64> {
+    let t = input.trim();
+    for (suffix, factor) in [("mm", 1.0), ("cm", 10.0), ("in", 25.4), ("m", 1000.0)] {
+        if let Some(v) = t.strip_suffix(suffix) {
+            return v.trim().parse::<f64>().ok().map(|n| n * factor);
+        }
+    }
+    t.parse::<f64>().ok()
 }
 
 /// Placeholder glyph of a step kind, shown above toolbar labels and in
