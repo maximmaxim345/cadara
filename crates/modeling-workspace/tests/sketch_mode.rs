@@ -25,7 +25,7 @@ fn circle_sketch() -> Sketch {
 
 #[test]
 fn circle_tessellation_closes_the_loop() {
-    let polyline = tessellate_entity(&circle_sketch(), Uuid::from_u128(11), &[]).unwrap();
+    let polyline = tessellate_entity(&circle_sketch(), Uuid::from_u128(11), &[], &[]).unwrap();
     assert_eq!(polyline.len(), 65, "64 segments need 65 points");
     let first = polyline.first().unwrap();
     let last = polyline.last().unwrap();
@@ -46,11 +46,11 @@ fn override_moves_only_affected_polylines() {
     ));
 
     let moved = [(Uuid::from_u128(3), Point2D::new(2.0, 5.0))];
-    let line = tessellate_entity(&sketch, Uuid::from_u128(12), &moved).unwrap();
+    let line = tessellate_entity(&sketch, Uuid::from_u128(12), &moved, &[]).unwrap();
     assert_eq!(line[1], Point2D::new(2.0, 5.0));
     // The circle does not reference the moved point and stays put.
-    let circle_before = tessellate_entity(&sketch, Uuid::from_u128(11), &[]).unwrap();
-    let circle_after = tessellate_entity(&sketch, Uuid::from_u128(11), &moved).unwrap();
+    let circle_before = tessellate_entity(&sketch, Uuid::from_u128(11), &[], &[]).unwrap();
+    let circle_after = tessellate_entity(&sketch, Uuid::from_u128(11), &moved, &[]).unwrap();
     assert_eq!(circle_before, circle_after);
 }
 
@@ -335,7 +335,7 @@ fn drag_emits_moves_only_on_release() {
     let mut sketch = constrained_square();
     // Drag the corner opposite the anchor outward.
     let dragged = Uuid::from_u128(3);
-    let preview =
+    let (preview, _radii) =
         drag_solve(&sketch, dragged, Point2D::new(2.0, 1.5)).expect("drag solve converges");
 
     // Nothing changed in the sketch itself during the drag.

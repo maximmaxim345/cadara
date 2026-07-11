@@ -24,12 +24,14 @@ pub(crate) fn point_pos(
 }
 
 /// Polyline for one entity, 2D sketch coordinates. Circles and arcs use 64
-/// segments. `overrides` replace stored point positions (drag previews).
+/// segments. `overrides` replace stored point positions and `radii` stored
+/// circle radii (drag previews).
 #[must_use]
 pub fn tessellate_entity(
     sketch: &Sketch,
     id: Uuid,
     overrides: &[(Uuid, Point2D)],
+    radii: &[(Uuid, f64)],
 ) -> Option<Vec<Point2D>> {
     let (_, entity) = sketch.entities.iter().find(|(i, _)| *i == id)?;
     let pos = |id: &Uuid| point_pos(sketch, *id, overrides);
@@ -37,7 +39,11 @@ pub fn tessellate_entity(
         SketchEntity::Line { start, end } => Some(vec![pos(start)?, pos(end)?]),
         SketchEntity::Circle { center, radius } => {
             let c = pos(center)?;
-            Some(arc_polyline(c, *radius, 0.0, TAU))
+            let radius = radii
+                .iter()
+                .find(|(i, _)| *i == id)
+                .map_or(*radius, |(_, r)| *r);
+            Some(arc_polyline(c, radius, 0.0, TAU))
         }
         SketchEntity::Arc { center, start, end } => {
             let (c, s, e) = (pos(center)?, pos(start)?, pos(end)?);
@@ -549,14 +555,18 @@ pub enum SketchPick {
     Entity(Uuid),
 }
 
+/// Solved point positions plus circle radii from a live drag.
+pub type DragPreview = (Vec<(Uuid, Point2D)>, Vec<(Uuid, f64)>);
+
 /// Live-solves the sketch with `point` dragged to `target`.
 ///
-/// Returns the solved positions, or `None` when the solver reports the
-/// constraints inconsistent (callers keep the last converged preview).
+/// Returns the solved positions and circle radii, or `None` when the
+/// solver reports the constraints inconsistent (callers keep the last
+/// converged preview).
 #[must_use]
-pub fn drag_solve(sketch: &Sketch, point: Uuid, target: Point2D) -> Option<Vec<(Uuid, Point2D)>> {
+pub fn drag_solve(sketch: &Sketch, point: Uuid, target: Point2D) -> Option<DragPreview> {
     let solved = solve_sketch(sketch, Some((point, target)));
-    (solved.status == SolveStatus::Converged).then_some(solved.positions)
+    (solved.status == SolveStatus::Converged).then_some((solved.positions, solved.radii))
 }
 
 /// `MovePoint` transactions for every previewed position that moved.

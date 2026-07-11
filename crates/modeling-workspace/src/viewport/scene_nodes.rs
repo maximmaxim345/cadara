@@ -73,7 +73,7 @@ fn run(&self, project: &ProjectState, mesh: &RichMesh) -> SketchDrawData {
             continue;
         };
         for (entity_id, _) in &sk.entities {
-            if let Some(polyline) = tessellate_entity(sk, *entity_id, &[]) {
+            if let Some(polyline) = tessellate_entity(sk, *entity_id, &[], &[]) {
                 idle_curves.push(
                     polyline
                         .iter()
@@ -418,8 +418,9 @@ fn handle_cursor_moved(
                 Snap::Free(target) | Snap::Point(_, target) | Snap::OnEntity(_, target),
             )) = sketch_snap_at(state, active_sketch, position, bounds)
             {
-                if let Some(positions) = drag_solve(sketch, point, target) {
+                if let Some((positions, radii)) = drag_solve(sketch, point, target) {
                     state.drag_preview = positions;
+                    state.drag_radii = radii;
                 }
             }
         }
@@ -440,7 +441,14 @@ fn handle_cursor_moved(
     } else if in_sketch_mode {
         state.hovered = None;
         if let Some((_, hit)) = sketch_snap_at(state, active_sketch, position, bounds) {
+            state.sketch_hover = match (&hit, active_tool) {
+                (Snap::Point(id, _), SketchTool::Select) => Some(SketchPick::Point(*id)),
+                (Snap::OnEntity(id, _), SketchTool::Select) => Some(SketchPick::Entity(*id)),
+                _ => None,
+            };
             tool_hover(active_tool, &mut state.tool_state, &hit);
+        } else {
+            state.sketch_hover = None;
         }
     } else {
         state.hovered = pick(mesh, &state.camera, position, bounds).map(|h| h.name);
@@ -522,6 +530,7 @@ fn handle_left_release(
                 .pending_changes
                 .extend(changes.into_iter().map(|c| (*step_id, c)));
             state.drag_preview.clear();
+            state.drag_radii.clear();
         }
     } else if session.active_sketch.is_some() {
         if let Some((step_id, hit)) =

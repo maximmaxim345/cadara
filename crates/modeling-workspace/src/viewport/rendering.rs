@@ -385,6 +385,8 @@ struct OverlayBuffers {
     region_ranges: Vec<(std::ops::Range<u32>, bool)>,
     line_vertex: wgpu::Buffer,
     line_vertex_count: u32,
+    /// Vertex ranges drawn over the base lines: 1 = hovered, 2 = selected.
+    line_highlights: Vec<(std::ops::Range<u32>, u8)>,
 }
 
 #[derive(Debug)]
@@ -793,6 +795,15 @@ impl RenderPipeline {
             render_pass.set_vertex_buffer(0, overlay.line_vertex.slice(..));
             render_pass.set_bind_group(1, &self.colors.sketch_line.bind_group, &[]);
             render_pass.draw(0..overlay.line_vertex_count, 0..1);
+            for (range, class) in &overlay.line_highlights {
+                let binding = if *class == 2 {
+                    &self.colors.selected.bind_group
+                } else {
+                    &self.colors.hover.bind_group
+                };
+                render_pass.set_bind_group(1, binding, &[]);
+                render_pass.draw(range.clone(), 0..1);
+            }
         }
     }
 }
@@ -869,12 +880,23 @@ fn push_dimension_leaders(
 
 /// Entity polylines, plane axes, dimension leaders, and the tool preview
 /// as one line list.
+/// 0 = plain, 1 = hovered, 2 = selected, for the accent redraw ranges.
+fn highlight_class(state: &ModelingViewportState, pick: &super::sketch_mode::SketchPick) -> u8 {
+    if state.sketch_selection.contains(pick) {
+        2
+    } else {
+        u8::from(state.sketch_hover.as_ref() == Some(pick))
+    }
+}
+
 fn overlay_line_list(
     active: &super::scene_nodes::ActiveSketchDraw,
     state: &ModelingViewportState,
-) -> Vec<Vertex> {
+) -> (Vec<Vertex>, Vec<(std::ops::Range<u32>, u8)>) {
+    use super::sketch_mode::SketchPick;
     let mut lines: Vec<Vertex> = Vec::new();
-    let mut segment = |from: Point2D, to: Point2D| {
+    let mut highlights: Vec<(std::ops::Range<u32>, u8)> = Vec::new();
+    let segment_into = |lines: &mut Vec<Vertex>, from: Point2D, to: Point2D| {
         lines.push(Vertex {
             pos: lift_vec3(&active.frame, from),
         });
@@ -882,15 +904,26 @@ fn overlay_line_list(
             pos: lift_vec3(&active.frame, to),
         });
     };
-    // Entities as line lists, honoring drag previews.
+    // Entities as line lists, honoring drag previews. Selected and hovered
+    // entities record their vertex range for an accent redraw.
     for (id, _) in &active.sketch.entities {
-        let Some(polyline) = tessellate_entity(&active.sketch, *id, &state.drag_preview) else {
+        let Some(polyline) =
+            tessellate_entity(&active.sketch, *id, &state.drag_preview, &state.drag_radii)
+        else {
             continue;
         };
+        #[allow(clippy::cast_possible_truncation)]
+        let start = lines.len() as u32;
         for pair in polyline.windows(2) {
-            segment(pair[0], pair[1]);
+            segment_into(&mut lines, pair[0], pair[1]);
+        }
+        let class = highlight_class(state, &SketchPick::Entity(*id));
+        if class != 0 {
+            #[allow(clippy::cast_possible_truncation)]
+            highlights.push((start..lines.len() as u32, class));
         }
     }
+    let mut segment = |from: Point2D, to: Point2D| segment_into(&mut lines, from, to);
     // Plane axes through the sketch origin, so a fresh empty sketch shows
     // where drawing will land.
     segment(Point2D::new(-1.0, 0.0), Point2D::new(1.0, 0.0));
@@ -900,7 +933,7 @@ fn overlay_line_list(
         segment(pair[0], pair[1]);
     }
     push_dimension_leaders(&mut lines, active, state);
-    lines
+    (lines, highlights)
 }
 
 fn build_overlay_buffers(
@@ -926,10 +959,10 @@ fn build_overlay_buffers(
         region_ranges.push((start..region_indices.len() as u32, picked));
     }
 
-    let mut lines = overlay_line_list(active, state);
+    let (mut lines, mut line_highlights) = overlay_line_list(active, state);
 
     // Points as fixed-pixel-size crosses (anchored points get a second,
-    // rotated cross).
+    // rotated cross). Selected and hovered points redraw in accent color.
     let half = match state.camera.projection {
         Projection::Orthographic { height } => 6.0 * height / bounds.height.max(1.0),
         Projection::Perspective { .. } => 0.02,
@@ -942,6 +975,8 @@ fn build_overlay_buffers(
             .find(|(i, _)| i == id)
             .map_or(point.pos, |(_, p)| *p);
         let center = lift_vec3(&active.frame, pos);
+        #[allow(clippy::cast_possible_truncation)]
+        let start = lines.len() as u32;
         let mut arm = |dir: glam::Vec3| {
             lines.push(Vertex {
                 pos: center - dir * half,
@@ -955,6 +990,11 @@ fn build_overlay_buffers(
         if point.fixed {
             arm((axis_x + axis_y).normalize());
             arm((axis_x - axis_y).normalize());
+        }
+        let class = highlight_class(state, &super::sketch_mode::SketchPick::Point(*id));
+        if class != 0 {
+            #[allow(clippy::cast_possible_truncation)]
+            line_highlights.push((start..lines.len() as u32, class));
         }
     }
 
@@ -993,5 +1033,6 @@ fn build_overlay_buffers(
         region_ranges,
         line_vertex,
         line_vertex_count: lines.len() as u32,
+        line_highlights,
     }
 }

@@ -41,6 +41,8 @@ pub struct ModelingViewportState {
     pub pending_changes: Vec<(Uuid, SketchChange)>,
     /// Preview point positions while dragging, consumed by the overlay.
     pub drag_preview: Vec<(Uuid, Point2D)>,
+    /// Preview circle radii while dragging, keyed by entity.
+    pub drag_radii: Vec<(Uuid, f64)>,
     /// Sketch that was active on the previous update, drives camera flips.
     pub last_active_sketch: Option<Uuid>,
     /// Resolved frame the camera was last aligned to, to realign when the
@@ -52,6 +54,8 @@ pub struct ModelingViewportState {
     pub last_tool: SketchTool,
     /// Selected sketch points and entities (Select tool).
     pub sketch_selection: Vec<SketchPick>,
+    /// Sketch element under the cursor (Select tool).
+    pub sketch_hover: Option<SketchPick>,
     /// Point grabbed by the Select tool while the button is down.
     pub drag_point: Option<Uuid>,
     /// Step whose faces tint as a preview, with `true` for subtractive
