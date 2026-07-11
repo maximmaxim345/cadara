@@ -167,6 +167,10 @@ impl<Message> iced::advanced::Widget<Message, iced::Theme, iced::Renderer> for I
         let synthetic_cursor =
             iced::advanced::mouse::Cursor::Available(*self.injector.cursor.lock().unwrap());
         for synthetic in &queued {
+            // A fresh shell per event: the real event's captured flag (or a
+            // previous synthetic one's) must not swallow the replay.
+            let mut messages = Vec::new();
+            let mut local = iced::advanced::Shell::new(&mut messages);
             self.content.as_widget_mut().update(
                 tree,
                 synthetic,
@@ -174,9 +178,10 @@ impl<Message> iced::advanced::Widget<Message, iced::Theme, iced::Renderer> for I
                 synthetic_cursor,
                 renderer,
                 clipboard,
-                shell,
+                &mut local,
                 viewport,
             );
+            shell.merge(local, std::convert::identity);
         }
         shell.request_redraw();
     }
