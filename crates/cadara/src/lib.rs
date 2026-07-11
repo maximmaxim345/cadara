@@ -298,6 +298,30 @@ impl App {
                     driver.cursor,
                 );
             }
+            // `ui*` commands go into the widget tree instead of the
+            // viewport, so real buttons and inputs are clickable.
+            Some("uimove") => {
+                let (Some(x), Some(y)) = (
+                    parts.next().and_then(|v| v.parse().ok()),
+                    parts.next().and_then(|v| v.parse().ok()),
+                ) else {
+                    return iced::Task::none();
+                };
+                *driver.ui.cursor.lock().unwrap() = iced::Point::new(x, y);
+                driver.ui.push(iced::Event::Mouse(Mouse::CursorMoved {
+                    position: iced::Point::new(x, y),
+                }));
+            }
+            Some("uipress") => {
+                driver
+                    .ui
+                    .push(iced::Event::Mouse(Mouse::ButtonPressed(Button::Left)));
+            }
+            Some("uirelease") => {
+                driver
+                    .ui
+                    .push(iced::Event::Mouse(Mouse::ButtonReleased(Button::Left)));
+            }
             Some("press") => inject(self, Mouse::ButtonPressed(Button::Left), driver.cursor),
             Some("release") => inject(self, Mouse::ButtonReleased(Button::Left), driver.cursor),
             Some("rpress") => inject(self, Mouse::ButtonPressed(Button::Right), driver.cursor),
@@ -1888,6 +1912,10 @@ impl App {
                         bottom: 10.0,
                     }),
             );
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(debug) = &self.debug {
+            return debug_driver::inject(layers, debug.ui.clone());
         }
         layers.into()
     }

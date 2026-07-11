@@ -12,6 +12,8 @@ pub struct DebugDriver {
     command_file: PathBuf,
     /// Last synthetic cursor position, in window coordinates.
     pub cursor: iced::Point,
+    /// Queue replayed into the whole widget tree (`ui*` commands).
+    pub ui: UiInjector,
 }
 
 impl DebugDriver {
@@ -19,6 +21,7 @@ impl DebugDriver {
         std::env::var("CADARA_DEBUG_DRIVER").ok().map(|p| Self {
             command_file: p.into(),
             cursor: iced::Point::ORIGIN,
+            ui: UiInjector::default(),
         })
     }
 
@@ -45,5 +48,162 @@ pub fn write_raw_screenshot(shot: &iced::window::Screenshot, path: &str) {
     out.extend_from_slice(&shot.rgba);
     if let Err(e) = std::fs::write(path, out) {
         log::error!("debug screenshot write failed: {e}");
+    }
+}
+
+use std::sync::{Arc, Mutex};
+
+/// Synthetic events waiting to be replayed into the whole widget tree,
+/// with the UI-level cursor they carry.
+#[derive(Clone, Default)]
+pub struct UiInjector {
+    pub queue: Arc<Mutex<Vec<iced::Event>>>,
+    pub cursor: Arc<Mutex<iced::Point>>,
+}
+
+impl UiInjector {
+    pub fn push(&self, event: iced::Event) {
+        self.queue.lock().unwrap().push(event);
+    }
+}
+
+/// Wraps the application root and replays queued synthetic events into it
+/// with the injector's cursor, so the debug driver can click real widgets.
+pub fn inject<'a, Message: 'a>(
+    content: impl Into<iced::Element<'a, Message>>,
+    injector: UiInjector,
+) -> iced::Element<'a, Message> {
+    iced::Element::new(Inject {
+        content: content.into(),
+        injector,
+    })
+}
+
+struct Inject<'a, Message> {
+    content: iced::Element<'a, Message>,
+    injector: UiInjector,
+}
+
+impl<Message> iced::advanced::Widget<Message, iced::Theme, iced::Renderer> for Inject<'_, Message> {
+    fn tag(&self) -> iced::advanced::widget::tree::Tag {
+        self.content.as_widget().tag()
+    }
+
+    fn state(&self) -> iced::advanced::widget::tree::State {
+        self.content.as_widget().state()
+    }
+
+    fn children(&self) -> Vec<iced::advanced::widget::Tree> {
+        self.content.as_widget().children()
+    }
+
+    fn diff(&self, tree: &mut iced::advanced::widget::Tree) {
+        self.content.as_widget().diff(tree);
+    }
+
+    fn size(&self) -> iced::Size<iced::Length> {
+        self.content.as_widget().size()
+    }
+
+    fn size_hint(&self) -> iced::Size<iced::Length> {
+        self.content.as_widget().size_hint()
+    }
+
+    fn layout(
+        &mut self,
+        tree: &mut iced::advanced::widget::Tree,
+        renderer: &iced::Renderer,
+        limits: &iced::advanced::layout::Limits,
+    ) -> iced::advanced::layout::Node {
+        self.content.as_widget_mut().layout(tree, renderer, limits)
+    }
+
+    fn draw(
+        &self,
+        tree: &iced::advanced::widget::Tree,
+        renderer: &mut iced::Renderer,
+        theme: &iced::Theme,
+        style: &iced::advanced::renderer::Style,
+        layout: iced::advanced::Layout<'_>,
+        cursor: iced::advanced::mouse::Cursor,
+        viewport: &iced::Rectangle,
+    ) {
+        self.content
+            .as_widget()
+            .draw(tree, renderer, theme, style, layout, cursor, viewport);
+    }
+
+    fn operate(
+        &mut self,
+        tree: &mut iced::advanced::widget::Tree,
+        layout: iced::advanced::Layout<'_>,
+        renderer: &iced::Renderer,
+        operation: &mut dyn iced::advanced::widget::Operation,
+    ) {
+        self.content
+            .as_widget_mut()
+            .operate(tree, layout, renderer, operation);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn update(
+        &mut self,
+        tree: &mut iced::advanced::widget::Tree,
+        event: &iced::Event,
+        layout: iced::advanced::Layout<'_>,
+        cursor: iced::advanced::mouse::Cursor,
+        renderer: &iced::Renderer,
+        clipboard: &mut dyn iced::advanced::Clipboard,
+        shell: &mut iced::advanced::Shell<'_, Message>,
+        viewport: &iced::Rectangle,
+    ) {
+        self.content.as_widget_mut().update(
+            tree, event, layout, cursor, renderer, clipboard, shell, viewport,
+        );
+        let queued: Vec<iced::Event> = std::mem::take(&mut self.injector.queue.lock().unwrap());
+        if queued.is_empty() {
+            return;
+        }
+        let synthetic_cursor =
+            iced::advanced::mouse::Cursor::Available(*self.injector.cursor.lock().unwrap());
+        for synthetic in &queued {
+            self.content.as_widget_mut().update(
+                tree,
+                synthetic,
+                layout,
+                synthetic_cursor,
+                renderer,
+                clipboard,
+                shell,
+                viewport,
+            );
+        }
+        shell.request_redraw();
+    }
+
+    fn mouse_interaction(
+        &self,
+        tree: &iced::advanced::widget::Tree,
+        layout: iced::advanced::Layout<'_>,
+        cursor: iced::advanced::mouse::Cursor,
+        viewport: &iced::Rectangle,
+        renderer: &iced::Renderer,
+    ) -> iced::advanced::mouse::Interaction {
+        self.content
+            .as_widget()
+            .mouse_interaction(tree, layout, cursor, viewport, renderer)
+    }
+
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut iced::advanced::widget::Tree,
+        layout: iced::advanced::Layout<'b>,
+        renderer: &iced::Renderer,
+        viewport: &iced::Rectangle,
+        translation: iced::Vector,
+    ) -> Option<iced::advanced::overlay::Element<'b, Message, iced::Theme, iced::Renderer>> {
+        self.content
+            .as_widget_mut()
+            .overlay(tree, layout, renderer, viewport, translation)
     }
 }
