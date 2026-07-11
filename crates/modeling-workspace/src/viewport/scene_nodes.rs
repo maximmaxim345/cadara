@@ -21,6 +21,9 @@ use modeling_module::session_data::SketchTool;
 use modeling_module::topo::name::CurveFragmentKey;
 use uuid::Uuid;
 
+/// Half side length of the displayed datum plane quad.
+const DATUM_HALF: f64 = 1.2;
+
 /// Overlay data for the sketch being edited, `None` outside sketch mode.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct SketchDrawData {
@@ -28,6 +31,8 @@ pub struct SketchDrawData {
     /// World-space polylines of every sketch that is not being edited,
     /// so finished sketches stay visible in the 3D view.
     pub idle_curves: Vec<Vec<glam::Vec3>>,
+    /// Corner quads of visible datum planes.
+    pub datum_planes: Vec<[glam::Vec3; 4]>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -59,7 +64,7 @@ fn run(&self, project: &ProjectState, mesh: &RichMesh) -> SketchDrawData {
         project.open_data_by_id(self.data_uuid).unwrap();
     let session = data_view.session_data();
     let active_id = session.active_sketch;
-    let hidden = session.hidden_sketches.clone();
+    let hidden = session.hidden_steps.clone();
     let persistent = data_view.persistent();
 
     // Finished sketches stay visible as world-space curves, unless the
@@ -90,9 +95,29 @@ fn run(&self, project: &ProjectState, mesh: &RichMesh) -> SketchDrawData {
             }
         }
     }
-    let idle = |idle_curves: Vec<Vec<glam::Vec3>>| SketchDrawData {
+    // Datum planes render as fixed-size quads on their resolved frame.
+    let mut datum_planes: Vec<[glam::Vec3; 4]> = Vec::new();
+    for (id, frame) in &mesh.datum_frames {
+        if hidden.contains(id) {
+            continue;
+        }
+        let corner = |x: f64, y: f64| {
+            let p = frame.lift(modeling_module::operation::sketch::Point2D::new(x, y));
+            #[allow(clippy::cast_possible_truncation)]
+            glam::Vec3::new(p.x() as f32, p.y() as f32, p.z() as f32)
+        };
+        datum_planes.push([
+            corner(-DATUM_HALF, -DATUM_HALF),
+            corner(DATUM_HALF, -DATUM_HALF),
+            corner(DATUM_HALF, DATUM_HALF),
+            corner(-DATUM_HALF, DATUM_HALF),
+        ]);
+    }
+    let datum_for_idle = datum_planes.clone();
+    let idle = move |idle_curves: Vec<Vec<glam::Vec3>>| SketchDrawData {
         sketch: None,
         idle_curves,
+        datum_planes: datum_for_idle,
     };
 
     let Some(step_id) = active_id else {
@@ -140,6 +165,7 @@ fn run(&self, project: &ProjectState, mesh: &RichMesh) -> SketchDrawData {
             region_meshes,
         }),
         idle_curves,
+        datum_planes,
     }
 }
 
@@ -159,6 +185,8 @@ pub struct RichMesh {
     pub problems: Vec<StepProblem>,
     /// Resolved world frame of every sketch step.
     pub sketch_frames: Vec<(uuid::Uuid, ResolvedFrame)>,
+    /// Resolved world frame of every datum plane step.
+    pub datum_frames: Vec<(uuid::Uuid, ResolvedFrame)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -248,6 +276,7 @@ pub fn rich_mesh(built: &BuiltModel) -> RichMesh {
         errors: built.errors.clone(),
         problems: built.problems.clone(),
         sketch_frames: built.sketch_frames.clone(),
+        datum_frames: built.datum_frames.clone(),
     }
 }
 

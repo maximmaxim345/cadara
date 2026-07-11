@@ -78,7 +78,8 @@ enum Message {
     SelectConstraint(Uuid),
     DeleteConstraint,
     DeleteDimension,
-    ToggleSketchVisibility(Uuid),
+    ToggleStepVisibility(Uuid),
+    ToggleDesignPanel,
     DimensionInput(String),
     CommitDimension,
     SelectStep(Uuid),
@@ -530,9 +531,10 @@ impl App {
                     data.apply_session(SessionChange::LeaveSketch, cb);
                 });
             }
-            Message::ToggleSketchVisibility(step_id) => {
+            Message::ToggleDesignPanel => self.design_collapsed = !self.design_collapsed,
+            Message::ToggleStepVisibility(step_id) => {
                 self.commit(|data, cb| {
-                    data.apply_session(SessionChange::ToggleSketchVisibility(step_id), cb);
+                    data.apply_session(SessionChange::ToggleStepVisibility(step_id), cb);
                 });
             }
             Message::ToggleConstruction => self.toggle_construction(),
@@ -2141,14 +2143,14 @@ impl App {
                 Some(Message::SelectStep(step.id)),
             )
             .width(iced::Length::Fill);
-            if matches!(kind, StepKind::Sketch) {
-                let hidden = self.session().hidden_sketches.contains(&step.id);
+            if matches!(kind, StepKind::Sketch | StepKind::Datum) {
+                let hidden = self.session().hidden_steps.contains(&step.id);
                 list = list.push(
                     row![
                         entry,
                         icara::icon_button(
                             if hidden { "\u{2298}" } else { "\u{2299}" },
-                            Some(Message::ToggleSketchVisibility(step.id)),
+                            Some(Message::ToggleStepVisibility(step.id)),
                         ),
                     ]
                     .spacing(2)

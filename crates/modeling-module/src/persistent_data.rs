@@ -326,6 +326,8 @@ pub struct BuiltModel {
     pub problems: Vec<StepProblem>,
     /// Resolved world frame of every sketch step, for viewport display.
     pub sketch_frames: Vec<(Uuid, ResolvedFrame)>,
+    /// Resolved world frame of every datum plane step.
+    pub datum_frames: Vec<(Uuid, ResolvedFrame)>,
 }
 
 impl BuiltModel {
@@ -409,6 +411,11 @@ impl PersistentData {
                 .sketch_outputs
                 .iter()
                 .map(|(id, out)| (*id, out.frame.clone()))
+                .collect(),
+            datum_frames: state
+                .datum_frames
+                .iter()
+                .map(|(id, frame)| (*id, frame.clone()))
                 .collect(),
         }
     }

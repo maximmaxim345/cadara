@@ -25,6 +25,9 @@ const PREVIEW_ADD_COLOR: [f32; 4] = [0.30, 0.70, 0.35, 1.0];
 const PREVIEW_SUB_COLOR: [f32; 4] = [0.85, 0.30, 0.25, 1.0];
 /// Curves of sketches that are not being edited.
 const IDLE_SKETCH_COLOR: [f32; 4] = [0.20, 0.28, 0.45, 1.0];
+/// Datum plane fill and outline.
+const DATUM_FILL_COLOR: [f32; 4] = [0.45, 0.55, 0.70, 0.12];
+const DATUM_EDGE_COLOR: [f32; 4] = [0.35, 0.45, 0.60, 0.9];
 
 #[derive(Debug)]
 pub struct RenderPrimitive {
@@ -330,6 +333,8 @@ struct Colors {
     preview_add: ColorBinding,
     preview_sub: ColorBinding,
     idle_sketch: ColorBinding,
+    datum_fill: ColorBinding,
+    datum_edge: ColorBinding,
 }
 
 impl Colors {
@@ -346,6 +351,8 @@ impl Colors {
             preview_add: color(PREVIEW_ADD_COLOR),
             preview_sub: color(PREVIEW_SUB_COLOR),
             idle_sketch: color(IDLE_SKETCH_COLOR),
+            datum_fill: color(DATUM_FILL_COLOR),
+            datum_edge: color(DATUM_EDGE_COLOR),
         }
     }
 }
@@ -402,6 +409,9 @@ struct RenderPipeline {
     mesh: Option<MeshBuffers>,
     /// Line-list buffer of idle sketch curves plus its vertex count.
     idle_lines: Option<(wgpu::Buffer, u32)>,
+    /// Datum quads: triangle-list fill and line-list outline buffers.
+    datum_fill: Option<(wgpu::Buffer, u32)>,
+    datum_outline: Option<(wgpu::Buffer, u32)>,
     overlay: Option<OverlayBuffers>,
     depth_texture: wgpu::Texture,
     depth_texture_view: wgpu::TextureView,
@@ -533,6 +543,8 @@ impl RenderPipeline {
             selected_face_spans: Vec::new(),
             preview_face_spans: (Vec::new(), false),
             idle_lines: None,
+            datum_fill: None,
+            datum_outline: None,
             hover_edge_ranges: Vec::new(),
             selected_edge_ranges: Vec::new(),
         }
@@ -572,27 +584,11 @@ impl RenderPipeline {
             .as_ref()
             .map(|active| build_overlay_buffers(device, active, &primitive.state, bounds));
 
-        // Idle sketch curves as one line list.
-        // ponytail: rebuilt every frame, cache by content if slow
-        let mut idle_vertices: Vec<Vertex> = Vec::new();
-        for polyline in &primitive.sketch.idle_curves {
-            for pair in polyline.windows(2) {
-                idle_vertices.push(Vertex { pos: pair[0] });
-                idle_vertices.push(Vertex { pos: pair[1] });
-            }
-        }
-        #[allow(clippy::cast_possible_truncation)]
-        let idle_count = idle_vertices.len() as u32;
-        self.idle_lines = (idle_count > 0).then(|| {
-            (
-                device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("idle sketch lines"),
-                    contents: bytemuck::cast_slice(&idle_vertices),
-                    usage: wgpu::BufferUsages::VERTEX,
-                }),
-                idle_count,
-            )
-        });
+        // Idle sketch curves and datum quads, rebuilt per frame.
+        // ponytail: cache by content if slow
+        self.idle_lines = idle_line_buffer(device, &primitive.sketch.idle_curves);
+        (self.datum_fill, self.datum_outline) =
+            datum_buffers(device, &primitive.sketch.datum_planes);
 
         // Recompute highlight spans from the current hover/selection. Model
         // highlights are suppressed while sketching.
@@ -745,12 +741,24 @@ impl RenderPipeline {
             }
         }
 
-        // Finished sketches stay visible while modeling.
+        // Finished sketches and datum planes stay visible while modeling.
         if self.overlay.is_none() {
             if let Some((buffer, count)) = &self.idle_lines {
                 render_pass.set_pipeline(&self.edge_pipeline);
                 render_pass.set_vertex_buffer(0, buffer.slice(..));
                 render_pass.set_bind_group(1, &self.colors.idle_sketch.bind_group, &[]);
+                render_pass.draw(0..*count, 0..1);
+            }
+            if let Some((buffer, count)) = &self.datum_fill {
+                render_pass.set_pipeline(&self.translucent_pipeline);
+                render_pass.set_vertex_buffer(0, buffer.slice(..));
+                render_pass.set_bind_group(1, &self.colors.datum_fill.bind_group, &[]);
+                render_pass.draw(0..*count, 0..1);
+            }
+            if let Some((buffer, count)) = &self.datum_outline {
+                render_pass.set_pipeline(&self.edge_pipeline);
+                render_pass.set_vertex_buffer(0, buffer.slice(..));
+                render_pass.set_bind_group(1, &self.colors.datum_edge.bind_group, &[]);
                 render_pass.draw(0..*count, 0..1);
             }
         }
@@ -934,6 +942,71 @@ fn overlay_line_list(
     }
     push_dimension_leaders(&mut lines, active, state);
     (lines, highlights)
+}
+
+/// One line-list buffer of every idle sketch polyline.
+fn idle_line_buffer(
+    device: &wgpu::Device,
+    idle_curves: &[Vec<glam::Vec3>],
+) -> Option<(wgpu::Buffer, u32)> {
+    let mut vertices: Vec<Vertex> = Vec::new();
+    for polyline in idle_curves {
+        for pair in polyline.windows(2) {
+            vertices.push(Vertex { pos: pair[0] });
+            vertices.push(Vertex { pos: pair[1] });
+        }
+    }
+    #[allow(clippy::cast_possible_truncation)]
+    let count = vertices.len() as u32;
+    (count > 0).then(|| {
+        (
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("idle sketch lines"),
+                contents: bytemuck::cast_slice(&vertices),
+                usage: wgpu::BufferUsages::VERTEX,
+            }),
+            count,
+        )
+    })
+}
+
+/// Translucent fill and outline buffers of the datum quads.
+#[allow(clippy::type_complexity)]
+fn datum_buffers(
+    device: &wgpu::Device,
+    quads: &[[glam::Vec3; 4]],
+) -> (Option<(wgpu::Buffer, u32)>, Option<(wgpu::Buffer, u32)>) {
+    let mut fill: Vec<Vertex> = Vec::new();
+    let mut outline: Vec<Vertex> = Vec::new();
+    for quad in quads {
+        for i in [0usize, 1, 2, 0, 2, 3] {
+            fill.push(Vertex { pos: quad[i] });
+        }
+        for i in 0..4usize {
+            outline.push(Vertex { pos: quad[i] });
+            outline.push(Vertex {
+                pos: quad[(i + 1) % 4],
+            });
+        }
+    }
+    let buffer = |vertices: &[Vertex], label| {
+        #[allow(clippy::cast_possible_truncation)]
+        let count = vertices.len() as u32;
+        (count > 0).then(|| {
+            (
+                device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some(label),
+                    contents: bytemuck::cast_slice(vertices),
+                    usage: wgpu::BufferUsages::VERTEX,
+                }),
+                count,
+            )
+        })
+    };
+    (
+        buffer(&fill, "datum fill"),
+        buffer(&outline, "datum outline"),
+    )
 }
 
 fn build_overlay_buffers(
