@@ -13,7 +13,7 @@ pub mod panel;
 pub mod tab;
 pub mod theme;
 
-pub use panel::{dialog, panel};
+pub use panel::{collapsible_panel, dialog, panel};
 pub use tab::tab;
 pub use theme::{
     captioned_group, header_band_style, heading, icon_button, labeled_button, pill_button,

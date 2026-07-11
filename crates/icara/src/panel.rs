@@ -27,6 +27,31 @@ pub fn panel<'a, Message: 'a>(
     .padding(4)
 }
 
+/// A titled panel whose body collapses behind a chevron in the heading.
+pub fn collapsible_panel<'a, Message: Clone + 'a>(
+    title: &'a str,
+    collapsed: bool,
+    on_toggle: Message,
+    content: impl Into<Element<'a, Message>>,
+) -> container::Container<'a, Message> {
+    let chevron = if collapsed { "\u{2304}" } else { "\u{2303}" };
+    let header = iced::widget::row![
+        container::Container::new(heading(title)).padding([2, 8]),
+        iced::widget::space().width(iced::Length::Fill),
+        crate::theme::icon_button(chevron, Some(on_toggle)),
+    ]
+    .align_y(iced::Alignment::Center);
+    let mut body = column![header];
+    if !collapsed {
+        body = body
+            .push(rule::horizontal(1).style(heading_rule))
+            .push(container::Container::new(content).padding(8));
+    }
+    container::Container::new(body.spacing(2))
+        .style(crate::theme::panel_style)
+        .padding(4)
+}
+
 /// A floating dialog panel without inner padding rules, for tool options.
 pub fn dialog<'a, Message: 'a>(
     title: &'a str,

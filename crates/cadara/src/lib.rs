@@ -42,6 +42,8 @@ struct App {
     selected_dimension: Option<Uuid>,
     /// Constraint selected via its viewport glyph.
     selected_constraint: Option<Uuid>,
+    /// Design tree collapsed to its heading.
+    design_collapsed: bool,
     /// Step selected in the feature tree.
     selected_step: Option<Uuid>,
     /// Rename field contents for the selected step.
@@ -182,6 +184,7 @@ impl App {
             selected_step: None,
             rename_draft: String::new(),
             selected_constraint: None,
+            design_collapsed: false,
             pending_step: None,
             value_input: String::new(),
             edge_pick_for: None,
@@ -2187,9 +2190,23 @@ impl App {
         if self.steps().is_empty() {
             list = list.push(text("No steps yet").size(13));
         }
-        icara::panel("Design", scrollable(list).width(iced::Length::Fill))
-            .width(250)
-            .into()
+        // Timeline rail beside the steps, per the mockups.
+        let body = scrollable(
+            row![
+                iced::widget::rule::vertical(2),
+                list.width(iced::Length::Fill)
+            ]
+            .spacing(6),
+        )
+        .width(iced::Length::Fill);
+        icara::collapsible_panel(
+            "Design",
+            self.design_collapsed,
+            Message::ToggleDesignPanel,
+            body,
+        )
+        .width(250)
+        .into()
     }
 
     /// Right floating dialog with the selected step's parameters.
