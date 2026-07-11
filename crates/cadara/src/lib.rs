@@ -3064,6 +3064,33 @@ fn available_constraints(
         }),
     );
     add(
+        "Angle",
+        (lines.len() == 2)
+            .then(|| {
+                let ends = |id: &Uuid| {
+                    sketch.entities.iter().find_map(|(i, e)| match e {
+                        SketchEntity::Line { start, end } if i == id => {
+                            Some((point_pos(start)?, point_pos(end)?))
+                        }
+                        _ => None,
+                    })
+                };
+                let (a1, a2) = ends(&lines[0])?;
+                let (b1, b2) = ends(&lines[1])?;
+                let da = (a2.x - a1.x, a2.y - a1.y);
+                let db = (b2.x - b1.x, b2.y - b1.y);
+                Some(SketchConstraint::Angle {
+                    a: lines[0],
+                    b: lines[1],
+                    radians: f64::atan2(
+                        da.0.mul_add(db.1, -(da.1 * db.0)),
+                        da.0.mul_add(db.0, da.1 * db.1),
+                    ),
+                })
+            })
+            .flatten(),
+    );
+    add(
         "Distance",
         (points.len() == 2)
             .then(|| {
