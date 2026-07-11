@@ -1308,6 +1308,7 @@ impl App {
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.pick_mode = PickMode::Regions;
                 s.picked_regions.clear();
+                s.sketch_selection.clear();
             });
     }
 
@@ -2679,13 +2680,14 @@ impl App {
                     RegionSelection::Regions(list) => format!("{} region(s)", list.len()),
                 };
                 panel = panel.push(text(format!("Regions: {regions}")).size(12));
-                panel = panel.push(
-                    row![
-                        icara::pill_button("Pick regions", None).on_press(Message::PickRegions),
-                        icara::pill_button("Done", None).on_press(Message::FinishPick),
-                    ]
-                    .spacing(2),
-                );
+                if self.region_pick_for.is_none() {
+                    panel = panel.push(
+                        row![
+                            icara::pill_button("Pick regions", None).on_press(Message::PickRegions)
+                        ]
+                        .spacing(2),
+                    );
+                }
             }
             ModelingOperation::Fillet(fillet) => {
                 panel = panel.push(

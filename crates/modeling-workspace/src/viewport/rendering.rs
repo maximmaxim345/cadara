@@ -947,7 +947,14 @@ fn build_overlay_buffers(
     let mut region_vertices: Vec<Vertex> = Vec::new();
     let mut region_indices: Vec<u32> = Vec::new();
     let mut region_ranges: Vec<(std::ops::Range<u32>, bool)> = Vec::new();
-    for mesh in &active.region_meshes {
+    // Fills recompute on commit only, so they lag live drags: hide them
+    // until the drag lands instead of showing stale shapes.
+    let region_meshes: &[super::scene_nodes::RegionMesh] = if state.drag_preview.is_empty() {
+        &active.region_meshes
+    } else {
+        &[]
+    };
+    for mesh in region_meshes {
         let base = region_vertices.len() as u32;
         let start = region_indices.len() as u32;
         region_vertices.extend(mesh.vertices.iter().map(|p| Vertex { pos: *p }));
