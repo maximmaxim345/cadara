@@ -78,6 +78,7 @@ enum Message {
     SelectConstraint(Uuid),
     DeleteConstraint,
     DeleteDimension,
+    ToggleSketchVisibility(Uuid),
     DimensionInput(String),
     CommitDimension,
     SelectStep(Uuid),
@@ -527,6 +528,11 @@ impl App {
             Message::LeaveSketch => {
                 self.commit(|data, cb| {
                     data.apply_session(SessionChange::LeaveSketch, cb);
+                });
+            }
+            Message::ToggleSketchVisibility(step_id) => {
+                self.commit(|data, cb| {
+                    data.apply_session(SessionChange::ToggleSketchVisibility(step_id), cb);
                 });
             }
             Message::ToggleConstruction => self.toggle_construction(),
@@ -2110,14 +2116,28 @@ impl App {
             } else {
                 ""
             };
-            list = list.push(
-                icara::tool_button(
-                    format!("{} {}{warn}", step_glyph(kind), step.name),
-                    selected,
-                    Some(Message::SelectStep(step.id)),
-                )
-                .width(iced::Length::Fill),
-            );
+            let entry = icara::tool_button(
+                format!("{} {}{warn}", step_glyph(kind), step.name),
+                selected,
+                Some(Message::SelectStep(step.id)),
+            )
+            .width(iced::Length::Fill);
+            if matches!(kind, StepKind::Sketch) {
+                let hidden = self.session().hidden_sketches.contains(&step.id);
+                list = list.push(
+                    row![
+                        entry,
+                        icara::icon_button(
+                            if hidden { "\u{2298}" } else { "\u{2299}" },
+                            Some(Message::ToggleSketchVisibility(step.id)),
+                        ),
+                    ]
+                    .spacing(2)
+                    .align_y(iced::Alignment::Center),
+                );
+            } else {
+                list = list.push(entry);
+            }
             if selected {
                 let mut controls = row![
                     icara::pill_button("up", Some(Message::MoveStepUp)),

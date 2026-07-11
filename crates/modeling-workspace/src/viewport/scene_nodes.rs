@@ -57,13 +57,16 @@ pub struct SketchOverlayNode {
 fn run(&self, project: &ProjectState, mesh: &RichMesh) -> SketchDrawData {
     let data_view: TrackedDataView<modeling_module::ModelingModule> =
         project.open_data_by_id(self.data_uuid).unwrap();
-    let active_id = data_view.session_data().active_sketch;
+    let session = data_view.session_data();
+    let active_id = session.active_sketch;
+    let hidden = session.hidden_sketches.clone();
     let persistent = data_view.persistent();
 
-    // Finished sketches stay visible as world-space curves.
+    // Finished sketches stay visible as world-space curves, unless the
+    // user hid them from the tree.
     let mut idle_curves: Vec<Vec<glam::Vec3>> = Vec::new();
     for step in persistent.steps() {
-        if Some(step.id) == active_id {
+        if Some(step.id) == active_id || hidden.contains(&step.id) {
             continue;
         }
         let modeling_module::operation::ModelingOperation::Sketch(sk) = &step.operation else {

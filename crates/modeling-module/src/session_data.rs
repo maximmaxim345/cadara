@@ -1,5 +1,6 @@
 use module::DataSection;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use uuid::Uuid;
 
 /// The active sketch-editing tool.
@@ -21,6 +22,8 @@ pub struct SessionData {
     /// Sketch step currently being edited, `None` in model mode.
     pub active_sketch: Option<Uuid>,
     pub active_tool: SketchTool,
+    /// Sketches whose curves are hidden in the 3D view.
+    pub hidden_sketches: BTreeSet<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -28,6 +31,7 @@ pub enum SessionChange {
     EnterSketch(Uuid),
     LeaveSketch,
     SetTool(SketchTool),
+    ToggleSketchVisibility(Uuid),
 }
 
 impl DataSection for SessionData {
@@ -41,6 +45,11 @@ impl DataSection for SessionData {
                 self.active_tool = SketchTool::Select;
             }
             SessionChange::SetTool(tool) => self.active_tool = tool,
+            SessionChange::ToggleSketchVisibility(id) => {
+                if !self.hidden_sketches.remove(&id) {
+                    self.hidden_sketches.insert(id);
+                }
+            }
         }
     }
 
@@ -49,6 +58,7 @@ impl DataSection for SessionData {
             SessionChange::EnterSketch(_) => "Enter sketch",
             SessionChange::LeaveSketch => "Leave sketch",
             SessionChange::SetTool(_) => "Set tool",
+            SessionChange::ToggleSketchVisibility(_) => "Toggle sketch visibility",
         }
         .into()
     }
