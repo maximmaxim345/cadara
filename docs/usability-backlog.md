@@ -29,8 +29,9 @@ the fitting priority.
   clicking a region of a different sketch during picking should reassign
   instead of doing nothing.
 
-- [ ] **New Body extrude mode** (mockup shows Add / Subtract / New Body) and
-  a Parts panel listing bodies with visibility eyes.
+- [ ] **Parts panel** listing bodies with visibility eyes: needs per-body
+  identity through the walk (`New Body` mode itself is done; bodies live
+  as compound members without names of their own yet).
 - [ ] **Hover highlight in sketch mode**: entities/points under the cursor
   should highlight before clicking, like model faces/edges do.
 - [ ] **Multiple sketches in extrude picker**: region picking is scoped to
@@ -84,3 +85,5 @@ the fitting priority.
   hide while dragging; header sits on a full-width band per the mockups.
 - Datum planes render as translucent quads with eye toggles; the design
   tree has its timeline rail and collapse chevron.
+- New body mode for extrude/revolve/sweep/loft; mode segments highlight
+  the active choice.
