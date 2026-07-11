@@ -435,6 +435,7 @@ impl App {
             "emode" => Message::SetExtrudeMode(match arg {
                 "add" => ExtrudeMode::Add,
                 "subtract" => ExtrudeMode::Subtract,
+                "newbody" => ExtrudeMode::NewBody,
                 _ => return None,
             }),
             "constraint" => {
@@ -2488,15 +2489,7 @@ impl App {
                     }
                     panel = panel.push(axis_row);
                 }
-                panel = panel.push(
-                    row![
-                        icara::pill_button("Add", None)
-                            .on_press(Message::SetExtrudeMode(ExtrudeMode::Add)),
-                        icara::pill_button("Subtract", None)
-                            .on_press(Message::SetExtrudeMode(ExtrudeMode::Subtract)),
-                    ]
-                    .spacing(2),
-                );
+                panel = panel.push(mode_row(revolve.mode));
             }
             ModelingOperation::Sweep(sweep) => {
                 let name_of = |id: Uuid| {
@@ -2548,15 +2541,7 @@ impl App {
                     }
                     panel = panel.push(entity_row);
                 }
-                panel = panel.push(
-                    row![
-                        icara::pill_button("Add", None)
-                            .on_press(Message::SetExtrudeMode(ExtrudeMode::Add)),
-                        icara::pill_button("Subtract", None)
-                            .on_press(Message::SetExtrudeMode(ExtrudeMode::Subtract)),
-                    ]
-                    .spacing(2),
-                );
+                panel = panel.push(mode_row(sweep.mode));
             }
             ModelingOperation::Loft(loft) => {
                 let section_names: Vec<String> = loft
@@ -2584,15 +2569,10 @@ impl App {
                 }
                 panel = panel.push(add_row);
                 panel = panel.push(
-                    row![
-                        icara::pill_button("Clear", None).on_press(Message::ClearLoftSections),
-                        icara::pill_button("Add", None)
-                            .on_press(Message::SetExtrudeMode(ExtrudeMode::Add)),
-                        icara::pill_button("Subtract", None)
-                            .on_press(Message::SetExtrudeMode(ExtrudeMode::Subtract)),
-                    ]
-                    .spacing(2),
+                    row![icara::pill_button("Clear", None).on_press(Message::ClearLoftSections)]
+                        .spacing(2),
                 );
+                panel = panel.push(mode_row(loft.mode));
             }
             ModelingOperation::Pattern(pattern) => {
                 panel = panel.push(text(format!("{pattern:?}")).size(11));
@@ -2703,15 +2683,7 @@ impl App {
                     ]
                     .spacing(2),
                 );
-                panel = panel.push(
-                    row![
-                        icara::pill_button("Add", None)
-                            .on_press(Message::SetExtrudeMode(ExtrudeMode::Add)),
-                        icara::pill_button("Subtract", None)
-                            .on_press(Message::SetExtrudeMode(ExtrudeMode::Subtract)),
-                    ]
-                    .spacing(2),
-                );
+                panel = panel.push(mode_row(extrude.mode));
                 let regions = match &extrude.regions {
                     RegionSelection::All => "all regions".to_string(),
                     RegionSelection::Regions(list) => format!("{} region(s)", list.len()),
@@ -2920,6 +2892,19 @@ fn constraint_buttons<'a>(sketch: &Sketch, selection: &[SketchPick]) -> iced::El
         })
         .collect();
     row(items).spacing(4).into()
+}
+
+/// Add / Subtract / New body segment row highlighting the active mode.
+fn mode_row<'a>(current: ExtrudeMode) -> iced::Element<'a, Message> {
+    let seg = |label, mode| {
+        icara::segment_button(label, current == mode, Some(Message::SetExtrudeMode(mode)))
+    };
+    iced::widget::row![
+        seg("Add", ExtrudeMode::Add),
+        seg("Subtract", ExtrudeMode::Subtract),
+        seg("New body", ExtrudeMode::NewBody),
+    ]
+    .into()
 }
 
 /// Parses a length, accepting unit suffixes (model units are mm):
