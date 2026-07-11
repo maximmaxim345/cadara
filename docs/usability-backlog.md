@@ -11,15 +11,14 @@ the fitting priority.
   tab bar needs a project tab with icon and close button plus a window
   close control (`modeling.png`); the Design panel needs the timeline
   rail with a rollback arrow, collapse chevrons, the document
-  description box above it, and a drag handle; datum planes are not
-  rendered in the viewport at all (mockup shows Plane steps with eyes);
-  a Parts panel with per-body visibility requires multi-body support;
+  description box above it, and a drag handle; a Parts panel with
+  per-body visibility requires multi-body support;
   the ghosted "Scanned Reference" underlay implies mesh import (far
   future). The header band, icon groups with captions, dialogs with
   Cancel/Accept, and sketch eyes now match.
-- [ ] **Design tree per mockup**: per-step visibility (eye) toggle,
-  timeline rail connecting steps, steps after the rollback point greyed
-  (`docs/mockups/extrude.png`, `modeling.png`). Icons are done.
+- [ ] **Design tree rollback**: steps after an insertion point greyed
+  with a movable rollback marker (`docs/mockups/extrude.png`). Rail,
+  icons, eyes, and collapse are done.
 - [ ] **True pending previews**: the preview tints the committed result of
   the selected step; the mockup previews the not-yet-committed result while
   typing a new depth. Needs a preview slot in the walk.
@@ -83,3 +82,5 @@ the fitting priority.
 - Debug driver can click real widgets (`uimove`/`uipress`/`uirelease`).
 - Sketch eyes hide idle curves; Angle constraint creatable; region fills
   hide while dragging; header sits on a full-width band per the mockups.
+- Datum planes render as translucent quads with eye toggles; the design
+  tree has its timeline rail and collapse chevron.
