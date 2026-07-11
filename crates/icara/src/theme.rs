@@ -80,6 +80,18 @@ pub fn toolbar_group_style(_theme: &Theme) -> container::Style {
     }
 }
 
+/// Full-width band behind the header rows, per the mockups.
+#[must_use]
+pub fn header_band_style(_theme: &Theme) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(PANEL)),
+        border: outline(1.5, 0),
+        shadow: Shadow::default(),
+        text_color: Some(INK),
+        snap: false,
+    }
+}
+
 /// An outlined toolbar strip holding a row of buttons.
 pub fn toolbar_group<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,

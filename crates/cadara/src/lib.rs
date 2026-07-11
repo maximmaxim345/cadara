@@ -1949,16 +1949,30 @@ impl App {
             ]
             .spacing(3),
         );
-        let second: iced::Element<'_, Message> = if self.region_pick_for.is_some() {
-            self.region_pick_toolbar()
+        let (second, constraints): (
+            iced::Element<'_, Message>,
+            Option<iced::Element<'_, Message>>,
+        ) = if self.region_pick_for.is_some() {
+            (self.region_pick_toolbar(), None)
+        } else if let Some(active) = session.active_sketch {
+            self.sketch_toolbar(active, session.active_tool)
         } else {
-            session.active_sketch.map_or_else(
-                || self.create_toolbar(),
-                |active| self.sketch_toolbar(active, session.active_tool),
-            )
+            (self.create_toolbar(), None)
         };
-        column![row![tabs, document].spacing(14), second]
-            .spacing(6)
+        let mut band = column![
+            tabs,
+            row![document, second]
+                .spacing(14)
+                .align_y(iced::Alignment::Start),
+        ]
+        .spacing(6);
+        if let Some(constraints) = constraints {
+            band = band.push(constraints);
+        }
+        iced::widget::container(band)
+            .width(iced::Length::Fill)
+            .padding(8)
+            .style(icara::header_band_style)
             .into()
     }
 
@@ -2033,8 +2047,15 @@ impl App {
     }
 
     /// The sketch tool strip plus constraint/status rows while sketching.
-    fn sketch_toolbar(&self, active: Uuid, active_tool: SketchTool) -> iced::Element<'_, Message> {
-        use iced::widget::{column, row, text};
+    fn sketch_toolbar(
+        &self,
+        active: Uuid,
+        active_tool: SketchTool,
+    ) -> (
+        iced::Element<'_, Message>,
+        Option<iced::Element<'_, Message>>,
+    ) {
+        use iced::widget::{row, text};
 
         let tool = |glyph, label, tool: SketchTool| {
             let message = (active_tool != tool).then_some(Message::SetTool(tool));
@@ -2077,13 +2098,10 @@ impl App {
         ]
         .spacing(8)
         .align_y(iced::Alignment::Center);
-        match self.active_sketch() {
-            Some((_, sketch)) => {
-                let panel = icara::toolbar_group(self.sketch_panel(&sketch));
-                column![first, panel].spacing(6).into()
-            }
-            None => first.into(),
-        }
+        let constraints = self
+            .active_sketch()
+            .map(|(_, sketch)| icara::toolbar_group(self.sketch_panel(&sketch)).into());
+        (first.into(), constraints)
     }
 
     /// Left floating panel: the feature tree with its inline controls.
