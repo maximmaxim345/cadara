@@ -40,6 +40,8 @@ struct App {
     dimension_input: String,
     /// Dimensional constraint currently being edited.
     selected_dimension: Option<Uuid>,
+    /// Constraint selected via its viewport glyph.
+    selected_constraint: Option<Uuid>,
     /// Step selected in the feature tree.
     selected_step: Option<Uuid>,
     /// Rename field contents for the selected step.
@@ -73,6 +75,9 @@ enum Message {
     /// re-solves and commits the moved points.
     AddConstraint(SketchConstraint),
     SelectDimension(Uuid),
+    SelectConstraint(Uuid),
+    DeleteConstraint,
+    DeleteDimension,
     DimensionInput(String),
     CommitDimension,
     SelectStep(Uuid),
@@ -174,6 +179,7 @@ impl App {
             selected_dimension: None,
             selected_step: None,
             rename_draft: String::new(),
+            selected_constraint: None,
             pending_step: None,
             value_input: String::new(),
             edge_pick_for: None,
@@ -437,6 +443,11 @@ impl App {
                     .collect();
                 Message::SelectDimension(*dims.get(arg.parse::<usize>().ok()?)?)
             }
+            "selcon" => {
+                let (_, sketch) = self.active_sketch()?;
+                Message::SelectConstraint(sketch.constraints.get(arg.parse::<usize>().ok()?)?.0)
+            }
+            "delcon" => Message::DeleteConstraint,
             "dimval" => Message::DimensionInput(arg.into()),
             "dimcommit" => Message::CommitDimension,
             "escape" => Message::Escape,
@@ -501,21 +512,12 @@ impl App {
                     data.apply_session(SessionChange::SetTool(tool), cb);
                 });
             }
-            Message::AddConstraint(constraint) => {
-                self.commit_sketch_change_with_resolve(SketchChange::AddConstraint {
-                    id: Uuid::new_v4(),
-                    constraint,
-                });
-            }
-            Message::SelectDimension(id) => {
-                self.selected_dimension = Some(id);
-                self.dimension_input = self
-                    .active_sketch()
-                    .and_then(|(_, sketch)| dimension_value(&sketch, id))
-                    .map(|v| format!("{v}"))
-                    .unwrap_or_default();
-            }
-            Message::DimensionInput(text) => self.dimension_input = text,
+            Message::AddConstraint(_)
+            | Message::SelectDimension(_)
+            | Message::SelectConstraint(_)
+            | Message::DeleteConstraint
+            | Message::DeleteDimension
+            | Message::DimensionInput(_) => self.update_constraints(message),
             Message::AcceptStep
             | Message::CancelStep
             | Message::Escape
@@ -1201,6 +1203,66 @@ impl App {
             .unwrap_or_default()
     }
 
+    /// Constraint and dimension editing messages.
+    fn update_constraints(&mut self, message: Message) {
+        match message {
+            Message::AddConstraint(constraint) => {
+                self.commit_sketch_change_with_resolve(SketchChange::AddConstraint {
+                    id: Uuid::new_v4(),
+                    constraint,
+                });
+            }
+            Message::SelectDimension(id) => {
+                self.selected_dimension = Some(id);
+                self.dimension_input = self
+                    .active_sketch()
+                    .and_then(|(_, sketch)| dimension_value(&sketch, id))
+                    .map(|v| format!("{v}"))
+                    .unwrap_or_default();
+            }
+            Message::SelectConstraint(id) => {
+                self.selected_constraint = (self.selected_constraint != Some(id)).then_some(id);
+            }
+            Message::DeleteConstraint | Message::DeleteDimension => {
+                let id = if matches!(message, Message::DeleteConstraint) {
+                    self.selected_constraint.take()
+                } else {
+                    self.selected_dimension.take()
+                };
+                if let Some(id) = id {
+                    self.commit_sketch_change_with_resolve(SketchChange::DeleteConstraint { id });
+                }
+                self.selected_dimension = None;
+            }
+            Message::DimensionInput(text) => self.dimension_input = text,
+            _ => {}
+        }
+    }
+
+    /// Escape backs out: leaves pick modes without applying, clears
+    /// in-progress tool clicks, drops every selection.
+    fn escape(&mut self) {
+        self.edge_pick_for = None;
+        if self.region_pick_for.take().is_some() {
+            self.commit(|data, cb| {
+                data.apply_session(SessionChange::LeaveSketch, cb);
+            });
+        }
+        self.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.pick_mode = PickMode::Normal;
+                s.picked_regions.clear();
+                s.selected.clear();
+                s.sketch_selection.clear();
+                s.tool_state = modeling_workspace::viewport::sketch_mode::ToolState::default();
+            });
+        self.pending_step = None;
+        self.selected_step = None;
+        self.selected_dimension = None;
+        self.selected_constraint = None;
+    }
+
     /// Enters region picking for an extrude in its sketch's display.
     fn start_region_pick(&mut self, step_id: Uuid, sketch_id: Uuid) {
         if !self.steps().iter().any(|s| s.id == sketch_id) {
@@ -1277,6 +1339,82 @@ impl App {
                 .world_to_screen([world.x(), world.y(), world.z()], bounds)
             {
                 out.push((*id, label, pos));
+            }
+        }
+        out
+    }
+
+    /// Screen-anchored glyphs for the active sketch's geometric
+    /// constraints (dimensional ones render as value pills instead).
+    fn constraint_glyphs(&self) -> Vec<(Uuid, &'static str, iced::Point)> {
+        let Some((_, sketch)) = self.active_sketch() else {
+            return vec![];
+        };
+        let Some(state) = self.viewport.state.plugin_state::<ModelingViewportState>() else {
+            return vec![];
+        };
+        let Some(frame) = state.last_sketch_frame.clone() else {
+            return vec![];
+        };
+        let bounds = self.viewport.bounds();
+        let point = |id: &Uuid| {
+            sketch
+                .points
+                .iter()
+                .find(|(i, _)| i == id)
+                .map(|(_, p)| p.pos)
+        };
+        // Lines anchor at their midpoint, circles left of center.
+        let entity_anchor = |id: &Uuid| {
+            sketch.entities.iter().find_map(|(i, e)| {
+                if i != id {
+                    return None;
+                }
+                match e {
+                    SketchEntity::Line { start, end } => {
+                        let (a, b) = (point(start)?, point(end)?);
+                        Some(modeling_module::operation::sketch::Point2D::new(
+                            f64::midpoint(a.x, b.x),
+                            f64::midpoint(a.y, b.y),
+                        ))
+                    }
+                    SketchEntity::Circle { center, radius } => {
+                        let c = point(center)?;
+                        let half = radius * std::f64::consts::FRAC_1_SQRT_2 / 2.0;
+                        Some(modeling_module::operation::sketch::Point2D::new(
+                            c.x - half,
+                            c.y + half,
+                        ))
+                    }
+                    SketchEntity::Arc { center, .. } => point(center),
+                    SketchEntity::ProjectedEdge { .. } => None,
+                }
+            })
+        };
+        let mut out = Vec::new();
+        for (id, constraint) in &sketch.constraints {
+            use SketchConstraint as C;
+            let (glyph, anchors) = match constraint {
+                C::Horizontal { line } => ("H", vec![entity_anchor(line)]),
+                C::Vertical { line } => ("V", vec![entity_anchor(line)]),
+                C::Parallel { a, b } => ("\u{2225}", vec![entity_anchor(a), entity_anchor(b)]),
+                C::Perpendicular { a, b } => ("\u{22a5}", vec![entity_anchor(a), entity_anchor(b)]),
+                C::EqualLength { a, b } => ("=", vec![entity_anchor(a), entity_anchor(b)]),
+                C::Tangent { a, b } => ("\u{25e0}", vec![entity_anchor(a), entity_anchor(b)]),
+                C::Coincident { a, .. } => ("\u{2299}", vec![point(a)]),
+                C::PointOnEntity { point: p, .. } => ("\u{2295}", vec![point(p)]),
+                C::Symmetric { a, .. } => ("S", vec![point(a)]),
+                C::Midpoint { point: p, .. } => ("M", vec![point(p)]),
+                C::Distance { .. } | C::Radius { .. } | C::Angle { .. } => continue,
+            };
+            for anchor in anchors.into_iter().flatten() {
+                let world = frame.lift(anchor);
+                if let Some(pos) = state
+                    .camera
+                    .world_to_screen([world.x(), world.y(), world.z()], bounds)
+                {
+                    out.push((*id, glyph, pos));
+                }
             }
         }
         out
@@ -1581,29 +1719,7 @@ impl App {
                     ));
                 }
             }
-            // Escape backs out: leaves pick modes without applying, clears
-            // in-progress tool clicks, drops the selection.
-            Message::Escape => {
-                self.edge_pick_for = None;
-                if self.region_pick_for.take().is_some() {
-                    self.commit(|data, cb| {
-                        data.apply_session(SessionChange::LeaveSketch, cb);
-                    });
-                }
-                self.viewport
-                    .state
-                    .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                        s.pick_mode = PickMode::Normal;
-                        s.picked_regions.clear();
-                        s.selected.clear();
-                        s.sketch_selection.clear();
-                        s.tool_state =
-                            modeling_workspace::viewport::sketch_mode::ToolState::default();
-                    });
-                self.pending_step = None;
-                self.selected_step = None;
-                self.selected_dimension = None;
-            }
+            Message::Escape => self.escape(),
             // Accept keeps the step and closes its dialog. Cancel deletes a
             // still-pending step, otherwise it just closes.
             Message::AcceptStep => {
@@ -1687,18 +1803,63 @@ impl App {
         // Every floating layer is opaque: clicks on panels, headers, and
         // disabled buttons must never leak into the viewport below.
         let mut layers = stack![viewport_shader];
-        for (id, label, pos) in self.dimension_labels() {
-            let widget: iced::Element<'_, Message> = if self.selected_dimension == Some(id) {
-                iced::widget::text_input("value", &self.dimension_input)
-                    .on_input(Message::DimensionInput)
-                    .on_submit(Message::CommitDimension)
-                    .size(12)
-                    .width(70)
-                    .into()
+        // Sketch annotations: dimension pills and constraint glyphs, nudged
+        // apart so overlapping anchors stay readable.
+        let mut annotations: Vec<(Uuid, String, iced::Point, bool)> = self
+            .dimension_labels()
+            .into_iter()
+            .map(|(id, label, pos)| (id, label, pos, true))
+            .collect();
+        annotations.extend(
+            self.constraint_glyphs()
+                .into_iter()
+                .map(|(id, glyph, pos)| (id, glyph.to_string(), pos, false)),
+        );
+        for i in 1..annotations.len() {
+            let (before, after) = annotations.split_at_mut(i);
+            let pos = &mut after[0].2;
+            while before
+                .iter()
+                .any(|(_, _, p, _)| (p.x - pos.x).abs() < 34.0 && (p.y - pos.y).abs() < 14.0)
+            {
+                pos.y += 16.0;
+            }
+        }
+        for (id, label, pos, dimensional) in annotations {
+            let editing = dimensional && self.selected_dimension == Some(id);
+            let selected = !dimensional && self.selected_constraint == Some(id);
+            let mut row = iced::widget::row![].spacing(2);
+            if editing {
+                row = row.push(
+                    iced::widget::text_input("value", &self.dimension_input)
+                        .on_input(Message::DimensionInput)
+                        .on_submit(Message::CommitDimension)
+                        .size(12)
+                        .width(70),
+                );
+                row = row.push(icara::pill_button(
+                    "\u{2715}",
+                    Some(Message::DeleteDimension),
+                ));
+            } else if dimensional {
+                row = row.push(icara::pill_button(
+                    label,
+                    Some(Message::SelectDimension(id)),
+                ));
             } else {
-                icara::pill_button(label, Some(Message::SelectDimension(id))).into()
-            };
-            layers = layers.push(container(widget).padding(iced::Padding {
+                row = row.push(icara::tool_button(
+                    label,
+                    selected,
+                    Some(Message::SelectConstraint(id)),
+                ));
+                if selected {
+                    row = row.push(icara::pill_button(
+                        "\u{2715}",
+                        Some(Message::DeleteConstraint),
+                    ));
+                }
+            }
+            layers = layers.push(container(row).padding(iced::Padding {
                 top: (pos.y - 12.0).max(0.0),
                 left: (pos.x + 6.0).max(0.0),
                 right: 0.0,
