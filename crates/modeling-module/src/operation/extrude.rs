@@ -99,6 +99,8 @@ pub enum ExtrudeMode {
     #[default]
     Add,
     Subtract,
+    /// Adds a disjoint solid to the part instead of fusing.
+    NewBody,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

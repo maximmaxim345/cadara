@@ -564,3 +564,48 @@ fn blind_subtract_cuts_into_the_body_from_either_side() {
         "expected a 0.125 pocket cut from the unit cube, got mass {mass}"
     );
 }
+
+#[test]
+fn new_body_places_a_disjoint_solid() {
+    let mut pd = PersistentData::default();
+    let sketch_a = Uuid::from_u128(100);
+    add(
+        &mut pd,
+        sketch_a,
+        ModelingOperation::Sketch(square_sketch(0.0, 0.0, 1.0, 900, 1)),
+    );
+    add(
+        &mut pd,
+        Uuid::from_u128(200),
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: sketch_a,
+            extent: ExtrudeExtent::Blind { depth: 1.0 },
+            mode: ExtrudeMode::Add,
+            regions: RegionSelection::All,
+        }),
+    );
+    // A second square far away becomes its own body.
+    let sketch_b = Uuid::from_u128(300);
+    add(
+        &mut pd,
+        sketch_b,
+        ModelingOperation::Sketch(square_sketch(5.0, 5.0, 1.0, 950, 11)),
+    );
+    add(
+        &mut pd,
+        Uuid::from_u128(400),
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: sketch_b,
+            extent: ExtrudeExtent::Blind { depth: 2.0 },
+            mode: ExtrudeMode::NewBody,
+            regions: RegionSelection::All,
+        }),
+    );
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let mass = built.shape.mass();
+    assert!(
+        (mass - 3.0).abs() < 1e-6,
+        "expected two disjoint bodies totaling 3.0, got {mass}"
+    );
+}

@@ -849,6 +849,19 @@ impl WalkState {
                 self.names.apply_operation(&op, step, &result);
                 result
             }
+            // Places the tool as a separate solid: no boolean touches the
+            // existing body, so both name sets carry over unchanged.
+            ExtrudeMode::NewBody => {
+                if body_is_empty(&self.body) {
+                    self.names.merge(new_names);
+                    self.names.name_unclaimed_diagnostics(step, &tool);
+                    tool
+                } else {
+                    let combined = Compound::builder().add(&self.body).add(&tool).build();
+                    self.names.merge(new_names);
+                    combined
+                }
+            }
         };
     }
 
