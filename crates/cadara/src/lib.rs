@@ -15,7 +15,7 @@ use modeling_module::operation::{
     ModelingOperation,
 };
 use modeling_module::persistent_data::{Create, ModelingTransaction};
-use modeling_module::session_data::{SessionChange, SketchTool};
+use modeling_module::session_data::{Rollback, SessionChange, SketchTool};
 use modeling_module::topo::name::{RefSelector, TopoRef};
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::sketch_mode::SketchPick;
@@ -56,6 +56,8 @@ struct App {
     edge_pick_for: Option<Uuid>,
     /// Extrude step waiting for `Done` on a region pick.
     region_pick_for: Option<Uuid>,
+    /// The rollback handle is being dragged along the tree.
+    dragging_rollback: bool,
     /// File-driven UI automation, `None` outside debug sessions.
     #[cfg(not(target_arch = "wasm32"))]
     debug: Option<debug_driver::DebugDriver>,
@@ -118,6 +120,9 @@ enum Message {
     SetPatternLinear([f64; 3]),
     SetPatternCircular(Uuid),
     SetSketchPlane(SketchPlane),
+    RollbackDragStart,
+    RollbackHover(Rollback),
+    RollbackDragEnd,
     SaveProject,
     OpenProject,
     ExportStep,
@@ -189,6 +194,7 @@ impl App {
             value_input: String::new(),
             edge_pick_for: None,
             region_pick_for: None,
+            dragging_rollback: false,
             #[cfg(not(target_arch = "wasm32"))]
             debug: debug_driver::DebugDriver::from_env(),
         }
@@ -590,6 +596,9 @@ impl App {
             | Message::SetPatternLinear(_)
             | Message::SetPatternCircular(_)
             | Message::SetSketchPlane(_) => self.update_params(&message),
+            Message::RollbackDragStart | Message::RollbackDragEnd | Message::RollbackHover(_) => {
+                self.update_rollback(&message);
+            }
             Message::SaveProject => self.save_project(),
             Message::OpenProject => self.open_project(),
             Message::ExportStep => self.export_step(),
@@ -787,6 +796,18 @@ impl App {
                     })
                     .count();
                 let id = Uuid::new_v4();
+                // A rolled-back tree inserts new steps at the bar, and the
+                // bar advances to include them.
+                let rollback = self.session().rollback;
+                let insert_before = match rollback {
+                    Rollback::End => None,
+                    Rollback::Start => steps.first().map(|s| s.id),
+                    Rollback::After(after) => {
+                        let mut it = steps.iter().skip_while(|s| s.id != after);
+                        it.next();
+                        it.next().map(|s| s.id)
+                    }
+                };
                 // A selection made before pressing the tool is consumed as
                 // the natural target: a face becomes a sketch plane, face
                 // boundaries become fillet/chamfer edges.
@@ -801,12 +822,15 @@ impl App {
                     data.apply_persistent(
                         ModelingTransaction::Create(Create {
                             id,
-                            before: None,
+                            before: insert_before,
                             name: format!("{label} {}", count + 1),
                             operation,
                         }),
                         cb,
                     );
+                    if rollback != Rollback::End {
+                        data.apply_session(SessionChange::SetRollback(Rollback::After(id)), cb);
+                    }
                     if let Some(plane) = &face_plane {
                         data.apply_persistent(
                             ModelingTransaction::EditSketch {
@@ -1725,6 +1749,24 @@ impl App {
     }
 
     /// Feature-tree message handling: select, reorder, delete.
+    /// Rollback-bar drag lifecycle: press the handle, hover rows to move
+    /// the bar live, release anywhere to drop it.
+    fn update_rollback(&mut self, message: &Message) {
+        match message {
+            Message::RollbackDragStart => self.dragging_rollback = true,
+            Message::RollbackDragEnd => self.dragging_rollback = false,
+            Message::RollbackHover(rollback)
+                if self.dragging_rollback && self.session().rollback != *rollback =>
+            {
+                let rollback = *rollback;
+                self.commit(|data, cb| {
+                    data.apply_session(SessionChange::SetRollback(rollback), cb);
+                });
+            }
+            _ => {}
+        }
+    }
+
     fn update_tree(&mut self, message: &Message) {
         match message {
             Message::SelectStep(id) => {
@@ -2125,92 +2167,18 @@ impl App {
 
     /// Left floating panel: the feature tree with its inline controls.
     fn design_panel(&self) -> iced::Element<'_, Message> {
-        use iced::widget::{column, row, scrollable, text, text_input};
+        use iced::widget::{row, scrollable};
 
-        let step_errors = self
-            .viewport
-            .state
-            .plugin_state::<ModelingViewportState>()
-            .map(|s| s.step_errors)
-            .unwrap_or_default();
-        let mut list = column![].spacing(3);
-        for step in self.steps() {
-            let kind = match step.operation {
-                modeling_module::operation::ModelingOperation::Sketch(_) => StepKind::Sketch,
-                modeling_module::operation::ModelingOperation::Extrude(_) => StepKind::Extrude,
-                modeling_module::operation::ModelingOperation::Fillet(_) => StepKind::Fillet,
-                modeling_module::operation::ModelingOperation::Chamfer(_) => StepKind::Chamfer,
-                modeling_module::operation::ModelingOperation::Hole(_) => StepKind::Hole,
-                modeling_module::operation::ModelingOperation::Datum(_) => StepKind::Datum,
-                modeling_module::operation::ModelingOperation::Shell(_) => StepKind::Shell,
-                modeling_module::operation::ModelingOperation::Revolve(_) => StepKind::Revolve,
-                modeling_module::operation::ModelingOperation::Sweep(_) => StepKind::Sweep,
-                modeling_module::operation::ModelingOperation::Loft(_) => StepKind::Loft,
-                modeling_module::operation::ModelingOperation::Pattern(_) => StepKind::Pattern,
-            };
-            let selected = Some(step.id) == self.selected_step;
-            let warn = if step_errors.iter().any(|e| e.step == step.id) {
-                " !"
-            } else {
-                ""
-            };
-            let entry = icara::tool_button(
-                format!("{} {}{warn}", step_glyph(kind), step.name),
-                selected,
-                Some(Message::SelectStep(step.id)),
-            )
-            .width(iced::Length::Fill);
-            if matches!(kind, StepKind::Sketch | StepKind::Datum) {
-                let hidden = self.session().hidden_steps.contains(&step.id);
-                list = list.push(
-                    row![
-                        entry,
-                        icara::icon_button(
-                            if hidden { "\u{2298}" } else { "\u{2299}" },
-                            Some(Message::ToggleStepVisibility(step.id)),
-                        ),
-                    ]
-                    .spacing(2)
-                    .align_y(iced::Alignment::Center),
-                );
-            } else {
-                list = list.push(entry);
-            }
-            if selected {
-                let mut controls = row![
-                    icara::pill_button("up", Some(Message::MoveStepUp)),
-                    icara::pill_button("down", Some(Message::MoveStepDown)),
-                    icara::pill_button("x", Some(Message::DeleteStep)),
-                ]
-                .spacing(3);
-                if matches!(
-                    step.operation,
-                    modeling_module::operation::ModelingOperation::Sketch(_)
-                ) {
-                    controls = controls.push(icara::pill_button(
-                        "Edit sketch",
-                        Some(Message::EnterSketch(step.id)),
-                    ));
-                }
-                list = list.push(controls);
-                list = list.push(
-                    text_input("name", &self.rename_draft)
-                        .on_input(Message::RenameDraft)
-                        .on_submit(Message::CommitRename)
-                        .size(13),
-                );
-            }
-        }
-        if self.steps().is_empty() {
-            list = list.push(text("No steps yet").size(13));
-        }
         // Timeline rail beside the steps, per the mockups.
         let body = scrollable(
-            row![
-                iced::widget::rule::vertical(2),
-                list.width(iced::Length::Fill)
-            ]
-            .spacing(6),
+            iced::widget::mouse_area(
+                row![
+                    iced::widget::rule::vertical(2),
+                    self.tree_rows().width(iced::Length::Fill)
+                ]
+                .spacing(6),
+            )
+            .on_release(Message::RollbackDragEnd),
         )
         .width(iced::Length::Fill);
         icara::collapsible_panel(
@@ -2221,6 +2189,124 @@ impl App {
         )
         .width(250)
         .into()
+    }
+
+    /// Step entries with the rollback bar woven between them. Steps past
+    /// the bar are not built: their rows render inert and greyed.
+    fn tree_rows(&self) -> iced::widget::Column<'_, Message> {
+        use iced::widget::{column, text, text_input};
+
+        let step_errors = self
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .map(|s| s.step_errors)
+            .unwrap_or_default();
+        let rollback = self.session().rollback;
+        let dragging = self.dragging_rollback;
+        let mut list = column![].spacing(3);
+        list = list.push(rollback_hover_target(
+            dragging,
+            text("\u{25cf}").size(9).into(),
+            Rollback::Start,
+        ));
+        let mut past_bar = rollback == Rollback::Start;
+        if past_bar {
+            list = list.push(rollback_marker());
+        }
+        for step in self.steps() {
+            let selected = Some(step.id) == self.selected_step;
+            let warn = step_errors.iter().any(|e| e.step == step.id);
+            list = list.push(rollback_hover_target(
+                dragging,
+                self.step_row(&step, selected, warn, past_bar),
+                Rollback::After(step.id),
+            ));
+            if rollback == Rollback::After(step.id) {
+                list = list.push(rollback_marker());
+                past_bar = true;
+            }
+            if selected {
+                list = list.push(Self::step_controls(&step));
+                list = list.push(
+                    text_input("name", &self.rename_draft)
+                        .on_input(Message::RenameDraft)
+                        .on_submit(Message::CommitRename)
+                        .size(13),
+                );
+            }
+        }
+        if rollback == Rollback::End {
+            list = list.push(rollback_marker());
+        }
+        if self.steps().is_empty() {
+            list = list.push(text("No steps yet").size(13));
+        }
+        list
+    }
+
+    /// One tree entry: glyph, name, error mark, and an eye for steps
+    /// that can hide.
+    fn step_row(
+        &self,
+        step: &modeling_module::persistent_data::Step,
+        selected: bool,
+        warn: bool,
+        past_bar: bool,
+    ) -> iced::Element<'_, Message> {
+        use iced::widget::row;
+
+        let kind = step_kind(&step.operation);
+        let entry = icara::tool_button(
+            format!(
+                "{} {}{}",
+                step_glyph(kind),
+                step.name,
+                if warn { " !" } else { "" }
+            ),
+            selected,
+            (!past_bar).then_some(Message::SelectStep(step.id)),
+        )
+        .width(iced::Length::Fill);
+        if matches!(kind, StepKind::Sketch | StepKind::Datum) {
+            let hidden = self.session().hidden_steps.contains(&step.id);
+            row![
+                entry,
+                icara::icon_button(
+                    if hidden { "\u{2298}" } else { "\u{2299}" },
+                    (!past_bar).then_some(Message::ToggleStepVisibility(step.id)),
+                ),
+            ]
+            .spacing(2)
+            .align_y(iced::Alignment::Center)
+            .into()
+        } else {
+            entry.into()
+        }
+    }
+
+    /// Reorder, delete, and edit controls under the selected entry.
+    fn step_controls<'a>(
+        step: &modeling_module::persistent_data::Step,
+    ) -> iced::Element<'a, Message> {
+        use iced::widget::row;
+
+        let mut controls = row![
+            icara::pill_button("up", Some(Message::MoveStepUp)),
+            icara::pill_button("down", Some(Message::MoveStepDown)),
+            icara::pill_button("x", Some(Message::DeleteStep)),
+        ]
+        .spacing(3);
+        if matches!(
+            step.operation,
+            modeling_module::operation::ModelingOperation::Sketch(_)
+        ) {
+            controls = controls.push(icara::pill_button(
+                "Edit sketch",
+                Some(Message::EnterSketch(step.id)),
+            ));
+        }
+        controls.into()
     }
 
     /// Right floating dialog with the selected step's parameters.
@@ -2781,6 +2867,9 @@ impl App {
     fn subscription(&self) -> Subscription<Message> {
         let ticks = time::every(time::Duration::from_millis(20)).map(|_| Message::Tick);
         let keys = iced::event::listen_with(|event, _status, _window| match event {
+            iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left)) => {
+                Some(Message::RollbackDragEnd)
+            }
             iced::Event::Keyboard(iced::keyboard::Event::KeyPressed { key, modifiers, .. }) => {
                 let primary = modifiers.command() || modifiers.control();
                 match key.as_ref() {
@@ -2927,6 +3016,54 @@ fn parse_length(input: &str) -> Option<f64> {
         }
     }
     t.parse::<f64>().ok()
+}
+
+/// Rollback marker row: the rail arrow plus the six-dot drag handle.
+fn rollback_marker<'a>() -> iced::Element<'a, Message> {
+    iced::widget::row![
+        iced::widget::text("\u{21b3}").size(15),
+        iced::widget::space().width(iced::Length::Fill),
+        iced::widget::mouse_area(iced::widget::text("\u{283f}").size(15))
+            .on_press(Message::RollbackDragStart)
+            .on_release(Message::RollbackDragEnd)
+            .interaction(iced::mouse::Interaction::Grab),
+    ]
+    .spacing(4)
+    .align_y(iced::Alignment::Center)
+    .into()
+}
+
+/// While the handle drags, tree rows become drop targets that move the
+/// bar live.
+fn rollback_hover_target(
+    dragging: bool,
+    element: iced::Element<'_, Message>,
+    at: Rollback,
+) -> iced::Element<'_, Message> {
+    if dragging {
+        iced::widget::mouse_area(element)
+            .on_enter(Message::RollbackHover(at))
+            .into()
+    } else {
+        element
+    }
+}
+
+/// Step kind of an operation, for glyphs and per-kind tree controls.
+const fn step_kind(operation: &ModelingOperation) -> StepKind {
+    match operation {
+        ModelingOperation::Sketch(_) => StepKind::Sketch,
+        ModelingOperation::Extrude(_) => StepKind::Extrude,
+        ModelingOperation::Fillet(_) => StepKind::Fillet,
+        ModelingOperation::Chamfer(_) => StepKind::Chamfer,
+        ModelingOperation::Hole(_) => StepKind::Hole,
+        ModelingOperation::Datum(_) => StepKind::Datum,
+        ModelingOperation::Shell(_) => StepKind::Shell,
+        ModelingOperation::Revolve(_) => StepKind::Revolve,
+        ModelingOperation::Sweep(_) => StepKind::Sweep,
+        ModelingOperation::Loft(_) => StepKind::Loft,
+        ModelingOperation::Pattern(_) => StepKind::Pattern,
+    }
 }
 
 /// Placeholder glyph of a step kind, shown above toolbar labels and in
