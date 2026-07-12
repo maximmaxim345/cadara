@@ -9,11 +9,13 @@
 //! floating panels with rounded corners and thin dark outlines, serif
 //! panel headings, and grouped pill-shaped tool buttons.
 
+pub mod card;
 pub mod panel;
 pub mod shield;
 pub mod tab;
 pub mod theme;
 
+pub use card::{card, card_row, display_heading};
 pub use panel::{collapsible_panel, dialog, panel};
 pub use shield::shield;
 pub use tab::{tab, tab_strip};
