@@ -653,3 +653,51 @@ fn rollback_bar_stops_the_walk_after_its_step() {
         "walk with the bar at the end builds the solid"
     );
 }
+
+#[test]
+fn adjacent_region_extrude_produces_a_seamless_solid() {
+    // A circle inscribed in a square splits it into a disk and the rest.
+    // Extruding both must yield the plain box: 6 faces, no seam edges
+    // left to break a later chamfer.
+    let mut sketch = square_sketch_xy();
+    let center = Uuid::from_u128(950);
+    sketch.points.push((
+        center,
+        SketchPoint {
+            pos: Point2D::new(0.5, 0.5),
+            fixed: false,
+        },
+    ));
+    sketch.entities.push((
+        Uuid::from_u128(10),
+        SketchEntity::Circle {
+            center,
+            radius: 0.25,
+        },
+    ));
+    let mut pd = PersistentData::default();
+    let sketch_id = Uuid::new_v4();
+    add(&mut pd, sketch_id, ModelingOperation::Sketch(sketch));
+    add(
+        &mut pd,
+        Uuid::new_v4(),
+        ModelingOperation::Extrude(Extrude {
+            sketch_id,
+            extent: ExtrudeExtent::Blind { depth: 1.0 },
+            mode: ExtrudeMode::Add,
+            regions: RegionSelection::All,
+        }),
+    );
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "walk errors: {:?}", built.errors);
+    assert!(
+        (built.shape.mass() - 1.0).abs() < 1e-6,
+        "expected the full 1x1x1 box, got mass {}",
+        built.shape.mass()
+    );
+    let faces = built.shape.faces().count();
+    assert_eq!(
+        faces, 6,
+        "expected a seamless box, got {faces} faces (split caps remain)"
+    );
+}

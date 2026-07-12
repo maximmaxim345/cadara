@@ -10,8 +10,8 @@ use crate::operation::pattern::{AxisRef, Pattern, PatternChange};
 use crate::operation::revolve::{Revolve, RevolveChange};
 use crate::operation::shell::{Shell, ShellChange};
 use crate::operation::sketch::{
-    compute_regions, PlaneFrame, Point2D, ResolvedFrame, Sketch, SketchChange, SketchEntity,
-    SketchPlane, SketchPoint, SketchRegion,
+    compute_regions, merge_regions, PlaneFrame, Point2D, ResolvedFrame, Sketch, SketchChange,
+    SketchEntity, SketchPlane, SketchPoint, SketchRegion,
 };
 use crate::operation::sweep::{Sweep, SweepChange};
 use crate::operation::{ModelingOperation, Operation};
@@ -484,6 +484,8 @@ enum ExtentSpan {
 struct SketchOutput {
     /// Resolved world-space frame the sketch lives on.
     frame: ResolvedFrame,
+    /// The sketch as built (projected edges resolved), for region merging.
+    sketch: Sketch,
     /// All enclosed regions of the sketch, deterministically ordered.
     regions: Vec<SketchRegion>,
     /// Endpoint positions of line entities, for revolve axes.
@@ -649,6 +651,7 @@ impl WalkState {
                     step_id,
                     SketchOutput {
                         frame,
+                        sketch: sketch.clone(),
                         regions,
                         lines,
                         entity_edges,
@@ -725,8 +728,19 @@ impl WalkState {
             );
             return;
         };
-        let (frame, all_regions) = (sketch.frame.clone(), sketch.regions.clone());
-        let selected = self.select_regions(step, &e.regions, &frame, all_regions);
+        let (frame, all_regions, sketch_2d) = (
+            sketch.frame.clone(),
+            sketch.regions.clone(),
+            sketch.sketch.clone(),
+        );
+        let selected = self.select_regions(
+            step,
+            &e.regions,
+            e.sketch_id,
+            &sketch_2d,
+            &frame,
+            all_regions,
+        );
         if selected.is_empty() {
             if matches!(e.regions, RegionSelection::All) {
                 self.fail(step, "Extrude has no sketch regions to extrude.");
@@ -1030,10 +1044,12 @@ impl WalkState {
         &mut self,
         step: Uuid,
         selection: &RegionSelection,
+        sketch_id: Uuid,
+        sketch: &Sketch,
         frame: &ResolvedFrame,
         all_regions: Vec<SketchRegion>,
     ) -> Vec<SketchRegion> {
-        match selection {
+        let chosen = match selection {
             RegionSelection::All => all_regions,
             RegionSelection::Regions(refs) => {
                 let mut chosen: Vec<SketchRegion> = Vec::new();
@@ -1052,7 +1068,10 @@ impl WalkState {
                 }
                 chosen
             }
-        }
+        };
+        // Adjacent picks union into one profile: no interior seams to
+        // split faces and hinder later fillets/chamfers.
+        merge_regions(sketch_id, sketch, frame, chosen)
     }
 
     fn apply_revolve(&mut self, step: Uuid, r: &Revolve) {
@@ -1063,7 +1082,11 @@ impl WalkState {
             );
             return;
         };
-        let (frame, all_regions) = (sketch.frame.clone(), sketch.regions.clone());
+        let (frame, all_regions, sketch_2d) = (
+            sketch.frame.clone(),
+            sketch.regions.clone(),
+            sketch.sketch.clone(),
+        );
         let Some((a, b)) = sketch.lines.get(&r.axis_entity).copied() else {
             self.fail(step, "The revolve axis line is not in the sketch.");
             return;
@@ -1093,7 +1116,14 @@ impl WalkState {
             &origin,
             &Direction::new(axis_vec[0], axis_vec[1], axis_vec[2]),
         );
-        let selected = self.select_regions(step, &r.regions, &frame, all_regions);
+        let selected = self.select_regions(
+            step,
+            &r.regions,
+            r.sketch_id,
+            &sketch_2d,
+            &frame,
+            all_regions,
+        );
         if selected.is_empty() {
             if matches!(r.regions, RegionSelection::All) {
                 self.fail(step, "Revolve has no sketch regions to revolve.");
@@ -1119,7 +1149,11 @@ impl WalkState {
             );
             return;
         };
-        let (frame, all_regions) = (profile.frame.clone(), profile.regions.clone());
+        let (frame, all_regions, sketch_2d) = (
+            profile.frame.clone(),
+            profile.regions.clone(),
+            profile.sketch.clone(),
+        );
         let Some(path) = self.sketch_outputs.get(&s.path_sketch) else {
             self.fail(step, "Sweep references a path sketch that does not exist.");
             return;
@@ -1132,7 +1166,14 @@ impl WalkState {
             self.fail(step, "The sweep path could not form a spine wire.");
             return;
         };
-        let selected = self.select_regions(step, &s.regions, &frame, all_regions);
+        let selected = self.select_regions(
+            step,
+            &s.regions,
+            s.profile_sketch,
+            &sketch_2d,
+            &frame,
+            all_regions,
+        );
         if selected.is_empty() {
             if matches!(s.regions, RegionSelection::All) {
                 self.fail(step, "Sweep has no sketch regions to sweep.");

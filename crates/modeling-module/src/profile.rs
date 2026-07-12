@@ -624,6 +624,40 @@ pub(crate) fn best_boundary_overlap<'a, T>(
     }
 }
 
+/// Union of the selected regions: fragments bounding two selected regions
+/// are interior seams and drop out, and the remaining boundary
+/// re-assembles. Assembled areas lying outside the selection (possible
+/// when selected regions are disjoint) are discarded.
+pub(crate) fn merge_profile_regions(
+    sketch_id: Uuid,
+    profile: &Profile,
+    selected: &[&ProfileRegion],
+) -> Vec<ProfileRegion> {
+    let mut counts: std::collections::HashMap<CurveFragmentKey, usize> =
+        std::collections::HashMap::new();
+    for region in selected {
+        let loops = std::iter::once(&region.outer).chain(region.holes.iter());
+        for (key, _) in loops.flat_map(|l| l.fragments.iter()) {
+            *counts.entry(*key).or_default() += 1;
+        }
+    }
+    let boundary: Vec<CurveFragment> = profile
+        .fragments
+        .iter()
+        .filter(|f| counts.get(&f.key) == Some(&1))
+        .cloned()
+        .collect();
+    let (_, merged) = assemble_regions(sketch_id, &boundary);
+    merged
+        .into_iter()
+        .filter(|m| {
+            selected
+                .iter()
+                .any(|s| region_contains(profile, s, m.probe))
+        })
+        .collect()
+}
+
 // ---------------------------------------------------------------------------
 // Loop and region assembly
 // ---------------------------------------------------------------------------
