@@ -609,3 +609,47 @@ fn new_body_places_a_disjoint_solid() {
         "expected two disjoint bodies totaling 3.0, got {mass}"
     );
 }
+
+#[test]
+fn rollback_bar_stops_the_walk_after_its_step() {
+    use modeling_module::session_data::Rollback;
+
+    let mut pd = PersistentData::default();
+    let sketch_id = Uuid::new_v4();
+    add(
+        &mut pd,
+        sketch_id,
+        ModelingOperation::Sketch(square_sketch_xy()),
+    );
+    add(
+        &mut pd,
+        Uuid::new_v4(),
+        ModelingOperation::Extrude(Extrude {
+            sketch_id,
+            extent: ExtrudeExtent::Blind { depth: 2.0 },
+            mode: ExtrudeMode::Add,
+            regions: RegionSelection::All,
+        }),
+    );
+    let rolled = pd.build_until(Rollback::After(sketch_id));
+    assert!(
+        rolled.shape.mesh().vertices().is_empty(),
+        "walk rolled back to the sketch must not build the extrude"
+    );
+    assert!(
+        pd.build_until(Rollback::Start)
+            .shape
+            .mesh()
+            .vertices()
+            .is_empty(),
+        "walk rolled back to the start must build nothing"
+    );
+    assert!(
+        !pd.build_until(Rollback::End)
+            .shape
+            .mesh()
+            .vertices()
+            .is_empty(),
+        "walk with the bar at the end builds the solid"
+    );
+}

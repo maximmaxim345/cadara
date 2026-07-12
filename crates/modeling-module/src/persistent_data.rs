@@ -398,9 +398,21 @@ pub enum RepairTransactionHint {
 impl PersistentData {
     #[must_use]
     pub fn build(&self) -> BuiltModel {
+        self.build_until(crate::session_data::Rollback::End)
+    }
+
+    /// Replays steps up to the session's rollback bar.
+    #[must_use]
+    pub fn build_until(&self, rollback: crate::session_data::Rollback) -> BuiltModel {
+        use crate::session_data::Rollback;
         let mut state = WalkState::new();
-        for step in &self.steps {
-            state.apply(step);
+        if rollback != Rollback::Start {
+            for step in &self.steps {
+                state.apply(step);
+                if rollback == Rollback::After(step.id) {
+                    break;
+                }
+            }
         }
         BuiltModel {
             shape: state.body,

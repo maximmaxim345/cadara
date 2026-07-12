@@ -16,6 +16,18 @@ pub enum SketchTool {
     Extend,
 }
 
+/// Where this session's design walk stops: the rollback bar of the tree.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Rollback {
+    /// Build every step.
+    #[default]
+    End,
+    /// Build steps up to and including this one.
+    After(Uuid),
+    /// Build nothing.
+    Start,
+}
+
 /// Per-session editing context, not persisted and not undo-tracked.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionData {
@@ -24,6 +36,8 @@ pub struct SessionData {
     pub active_tool: SketchTool,
     /// Steps (sketches, datum planes) hidden in the 3D view.
     pub hidden_steps: BTreeSet<Uuid>,
+    /// Rollback bar position of this session's design tree.
+    pub rollback: Rollback,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -32,6 +46,7 @@ pub enum SessionChange {
     LeaveSketch,
     SetTool(SketchTool),
     ToggleStepVisibility(Uuid),
+    SetRollback(Rollback),
 }
 
 impl DataSection for SessionData {
@@ -50,6 +65,7 @@ impl DataSection for SessionData {
                     self.hidden_steps.insert(id);
                 }
             }
+            SessionChange::SetRollback(rollback) => self.rollback = rollback,
         }
     }
 
@@ -59,6 +75,7 @@ impl DataSection for SessionData {
             SessionChange::LeaveSketch => "Leave sketch",
             SessionChange::SetTool(_) => "Set tool",
             SessionChange::ToggleStepVisibility(_) => "Toggle step visibility",
+            SessionChange::SetRollback(_) => "Move rollback bar",
         }
         .into()
     }
