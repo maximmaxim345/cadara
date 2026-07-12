@@ -168,6 +168,36 @@ pub fn icon_button<'a, Message: Clone + 'a>(
         .on_press_maybe(on_press)
 }
 
+/// Bare annotation glyph rendered over the viewport. Clickable, but drawn
+/// as a plain marker: no chrome until hovered or selected.
+pub fn glyph_button<'a, Message: Clone + 'a>(
+    glyph: impl text::IntoFragment<'a>,
+    selected: bool,
+    on_press: Option<Message>,
+) -> button::Button<'a, Message> {
+    button(text(glyph).size(13))
+        .style(move |_theme, status| {
+            let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+            button::Style {
+                background: (selected || hovered).then_some(Background::Color(if selected {
+                    ACTIVE_FILL
+                } else {
+                    HOVER_FILL
+                })),
+                text_color: INK,
+                border: Border {
+                    color: OUTLINE,
+                    width: if selected { 1.0 } else { 0.0 },
+                    radius: 6.0.into(),
+                },
+                shadow: Shadow::default(),
+                snap: false,
+            }
+        })
+        .padding([1, 4])
+        .on_press_maybe(on_press)
+}
+
 /// Icon-over-label toolbar button. The text label keeps placeholder
 /// glyphs legible for users who do not know the icon yet.
 pub fn labeled_button<'a, Message: Clone + 'a>(
