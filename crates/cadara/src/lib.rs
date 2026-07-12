@@ -1898,7 +1898,7 @@ impl App {
                     Some(Message::SelectDimension(id)),
                 ));
             } else {
-                row = row.push(icara::tool_button(
+                row = row.push(icara::glyph_button(
                     label,
                     selected,
                     Some(Message::SelectConstraint(id)),
@@ -2119,7 +2119,7 @@ impl App {
         .align_y(iced::Alignment::Center);
         let constraints = self
             .active_sketch()
-            .map(|(_, sketch)| icara::toolbar_group(self.sketch_panel(&sketch)).into());
+            .map(|(_, sketch)| self.sketch_panel(&sketch));
         (first.into(), constraints)
     }
 
@@ -2765,34 +2765,16 @@ impl App {
             (_, None) => String::new(),
         };
         if selection.is_empty() {
-            status = format!("Select geometry (Select tool) to add constraints. {status}");
+            status = format!("Select geometry to add constraints. {status}");
         }
 
-        let mut dimensions = row![].spacing(4);
-        for (id, constraint) in &sketch.constraints {
-            let label = match constraint {
-                SketchConstraint::Distance { value, .. } => format!("Distance {value:.3}"),
-                SketchConstraint::Radius { value, .. } => format!("Radius {value:.3}"),
-                SketchConstraint::Angle { radians, .. } => {
-                    format!("Angle {:.1}", radians.to_degrees())
-                }
-                _ => continue,
-            };
-            dimensions = dimensions
-                .push(icara::pill_button(label, None).on_press(Message::SelectDimension(*id)));
-        }
-        if self.selected_dimension.is_some() {
-            dimensions = dimensions.push(
-                iced::widget::text_input("value", &self.dimension_input)
-                    .on_input(Message::DimensionInput)
-                    .on_submit(Message::CommitDimension)
-                    .width(100),
-            );
-        }
-
-        iced::widget::column![constraint_row, text(status).size(12), dimensions]
-            .spacing(2)
-            .into()
+        row![
+            icara::captioned_group("Constraints", constraint_row),
+            text(status).size(12),
+        ]
+        .spacing(10)
+        .align_y(iced::Alignment::Center)
+        .into()
     }
 
     #[expect(clippy::unused_self, reason = "iced subscription takes &self")]
@@ -2894,17 +2876,32 @@ fn dimension_value(sketch: &Sketch, id: Uuid) -> Option<f64> {
 /// Constraint buttons enabled by the current selection shape.
 fn constraint_buttons<'a>(sketch: &Sketch, selection: &[SketchPick]) -> iced::Element<'a, Message> {
     use iced::widget::row;
+    let glyph = |label| match label {
+        "Coincident" => "\u{2299}",
+        "Horizontal" => "H",
+        "Vertical" => "V",
+        "Parallel" => "\u{2225}",
+        "Perpendicular" => "\u{22a5}",
+        "Equal" => "=",
+        "Tangent" => "\u{25e0}",
+        "Angle" => "\u{2220}",
+        "Distance" => "\u{2194}",
+        "Radius" => "R",
+        _ => "\u{2022}",
+    };
     let items: Vec<iced::Element<'a, Message>> = available_constraints(sketch, selection)
         .into_iter()
         .map(|(label, constraint)| {
-            let mut b = icara::pill_button(label, None);
-            if let Some(constraint) = constraint {
-                b = b.on_press(Message::AddConstraint(constraint));
-            }
-            b.into()
+            icara::labeled_button(
+                glyph(label),
+                label,
+                false,
+                constraint.map(Message::AddConstraint),
+            )
+            .into()
         })
         .collect();
-    row(items).spacing(4).into()
+    row(items).spacing(3).into()
 }
 
 /// Add / Subtract / New body segment row highlighting the active mode.
