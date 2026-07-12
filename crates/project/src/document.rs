@@ -33,6 +33,10 @@ impl fmt::Display for DocumentId {
 #[derive(Debug, Serialize, Deserialize, Default, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Document {
     pub data: Vec<DataId>,
+    /// Location and name of the document, `None` for documents created
+    /// before paths were recorded.
+    #[serde(default)]
+    pub path: Option<Path>,
 }
 
 /// A read-only view to a `Document` within a [`ProjectView`].
@@ -62,6 +66,33 @@ impl From<DocumentView<'_>> for DocumentId {
 }
 
 impl DocumentView<'_> {
+    /// The name of this document, the last component of its [`Path`].
+    #[must_use]
+    pub fn name(&self) -> Cow<'_, str> {
+        self.document
+            .path
+            .as_ref()
+            .map_or(Cow::Borrowed("Untitled"), Path::get_name)
+    }
+
+    /// Plans renaming this document, keeping its folder.
+    ///
+    /// This will not modify the [`crate::Project`], just record this change to `cb`.
+    ///
+    /// # Panics
+    /// If a [`ChangeBuilder`] of a different [`crate::Project`] was passed.
+    pub fn rename(&self, cb: &mut ChangeBuilder, new_name: &str) {
+        assert!(
+            cb.is_same_source_as(self),
+            "ChangeBuilder must stem from the same project"
+        );
+        cb.changes
+            .push(PendingChange::Change(Change::RenameDocument {
+                id: self.id,
+                new_name: new_name.to_string(),
+            }));
+    }
+
     /// Opens a read only [`DataView`] to data contained in this document.
     ///
     /// # Arguments
@@ -456,6 +487,13 @@ impl Path {
 
             Cow::Owned(unescaped)
         }
+    }
+
+    /// Returns this path with its name component replaced, escaping `name`.
+    #[must_use]
+    pub fn with_name(&self, name: &str) -> Self {
+        let stem_len = self.0.len() - self.get_name_escaped().len();
+        Self(format!("{}{}", &self.0[..stem_len], Self::escape(name)))
     }
 
     /// Increments the numeric suffix of a name, or adds one if not present.

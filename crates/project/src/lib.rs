@@ -857,8 +857,14 @@ fn apply_change(
     reg: &ModuleRegistry,
 ) -> Result<(), ProjectViewError> {
     match change {
-        Change::CreateDocument { id, path: _ } => {
-            documents.insert(*id, Document::default());
+        Change::CreateDocument { id, path } => {
+            documents.insert(
+                *id,
+                Document {
+                    data: Vec::new(),
+                    path: Some(path.clone()),
+                },
+            );
         }
         Change::DeleteDocument(document_id) => {
             if let Some((_, document)) = documents.remove_entry(document_id) {
@@ -867,7 +873,16 @@ fn apply_change(
                 }
             }
         }
-        Change::RenameDocument { .. } | Change::MoveDocument { .. } | Change::MoveFolder { .. } => {
+        Change::RenameDocument { id, new_name } => {
+            if let Some(document) = documents.get_mut(id) {
+                document.path = document
+                    .path
+                    .as_ref()
+                    .map(|path| path.with_name(new_name))
+                    .or_else(|| Path::new(format!("/{}", Path::escape(new_name))).ok());
+            }
+        }
+        Change::MoveDocument { .. } | Change::MoveFolder { .. } => {
             // Pre-existing TODO: folder support. Intentionally no-op.
         }
         Change::CreateData { id, module, owner } => {

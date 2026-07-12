@@ -58,6 +58,16 @@ impl ProjectView {
         })
     }
 
+    /// Iterates read only views of every document in the project.
+    pub fn documents(&self) -> impl Iterator<Item = DocumentView<'_>> + '_ {
+        self.documents.iter().map(|(id, document)| DocumentView {
+            id: *id,
+            project: self,
+            document,
+            uuid: self.uuid,
+        })
+    }
+
     /// Plans the creation of a new empty document.
     ///
     /// This will not modify the [`crate::Project`], just record this change to `cb`.
