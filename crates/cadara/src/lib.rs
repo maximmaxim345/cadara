@@ -461,22 +461,8 @@ impl App {
                         .map(move |shot| Message::DebugWriteShot(shot, path.clone()));
                 }
             }
-            Some("dump") => {
-                let state = self.viewport.state.plugin_state::<ModelingViewportState>();
-                log::error!(
-                    "debug dump: edge_pick_for={:?} region_pick_for={:?} state={:?}",
-                    self.edge_pick_for,
-                    self.region_pick_for,
-                    state.map(|s| (
-                        s.pick_mode,
-                        s.selected.len(),
-                        s.hovered.is_some(),
-                        s.sketch_selection.clone(),
-                        s.picked_regions.len(),
-                        s.tool_state.pending.len(),
-                    ))
-                );
-            }
+            Some("meshdump") => self.debug_meshdump(),
+            Some("dump") => self.debug_dump(),
             Some("msg") => {
                 if let Some(message) = parts.next().and_then(|name| self.debug_message(name)) {
                     return self.update(message);
@@ -485,6 +471,59 @@ impl App {
             _ => {}
         }
         iced::Task::none()
+    }
+
+    /// Logs the pickable mesh of the current document: faces, edges, and
+    /// their names, for debugging picking issues.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn debug_meshdump(&self) {
+        let built = self
+            .project_view
+            .open_data_by_id::<ModelingModule>(self.data_uuid)
+            .unwrap()
+            .persistent
+            .build();
+        let mesh = modeling_workspace::viewport::scene_nodes::rich_mesh(&built);
+        log::error!(
+            "meshdump: faces={} edges={} unnamed={}",
+            mesh.faces.len(),
+            mesh.edges.len(),
+            mesh.unnamed
+        );
+        for edge in &mesh.edges {
+            let first = edge.polyline.first();
+            let last = edge.polyline.last();
+            log::error!(
+                "meshdump edge: {:?} pts={} {first:?}..{last:?}",
+                edge.name.tag,
+                edge.polyline.len()
+            );
+        }
+    }
+
+    /// Logs pick and selection state, including hover and selected names.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn debug_dump(&self) {
+        let state = self.viewport.state.plugin_state::<ModelingViewportState>();
+        log::error!(
+            "debug dump: edge_pick_for={:?} region_pick_for={:?} state={:?}",
+            self.edge_pick_for,
+            self.region_pick_for,
+            state.as_ref().map(|s| (
+                s.pick_mode,
+                s.selected.len(),
+                s.hovered.is_some(),
+                s.sketch_selection.clone(),
+                s.picked_regions.len(),
+                s.tool_state.pending.len(),
+            ))
+        );
+        if let Some(s) = state {
+            log::error!("debug dump hovered: {:?}", s.hovered);
+            for pick in &s.selected {
+                log::error!("debug dump selected: {:?} {:?}", pick.kind, pick.name);
+            }
+        }
     }
 
     /// Maps a debug command name to an application message.
