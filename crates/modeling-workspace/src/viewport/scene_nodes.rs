@@ -388,13 +388,17 @@ pub fn run(
             }
             iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left) => {
                 state.l_button_pressed = false;
-                handle_left_release(
-                    &mut state,
-                    &session,
-                    active_sketch.as_ref(),
-                    mesh,
-                    event.bounds,
-                );
+                // A press captured by the UI never reaches the viewport, so
+                // its release must not click either.
+                if state.press_position.take().is_some() {
+                    handle_left_release(
+                        &mut state,
+                        &session,
+                        active_sketch.as_ref(),
+                        mesh,
+                        event.bounds,
+                    );
+                }
             }
             iced::mouse::Event::ButtonPressed(iced::mouse::Button::Right) => {
                 state.r_button_pressed = true;
