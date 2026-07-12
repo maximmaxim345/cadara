@@ -36,6 +36,10 @@ struct App {
     project_view: Arc<project::ProjectView>,
     reg: project::ModuleRegistry,
     data_uuid: project::DataId,
+    /// Document holding the edited data, for the title box and tab.
+    document_id: project::DocumentId,
+    /// Draft in the document title's rename field, `None` while idle.
+    doc_rename: Option<String>,
     /// Dimension value field contents.
     dimension_input: String,
     /// Dimensional constraint currently being edited.
@@ -120,6 +124,9 @@ enum Message {
     SetPatternLinear([f64; 3]),
     SetPatternCircular(Uuid),
     SetSketchPlane(SketchPlane),
+    StartDocRename,
+    DocRenameDraft(String),
+    CommitDocRename,
     RollbackDragStart,
     RollbackHover(Rollback),
     RollbackDragEnd,
@@ -165,7 +172,8 @@ impl App {
         let project_view = project.create_view(&reg).unwrap();
         let mut cb = project::ChangeBuilder::from(&project_view);
 
-        let mut doc = project_view.create_document(&mut cb, "/doc".try_into().unwrap());
+        let mut doc = project_view.create_document(&mut cb, "/Part 1".try_into().unwrap());
+        let document_id = doc.id;
         let data = doc.create_data::<ModelingModule>();
         let data_uuid = *data;
 
@@ -184,6 +192,8 @@ impl App {
             project_view,
             reg,
             data_uuid,
+            document_id,
+            doc_rename: None,
             dimension_input: String::new(),
             selected_dimension: None,
             selected_step: None,
@@ -491,6 +501,8 @@ impl App {
             }
             "delcon" => Message::DeleteConstraint,
             "dimval" => Message::DimensionInput(arg.into()),
+            "docname" => Message::DocRenameDraft(arg.into()),
+            "doccommit" => Message::CommitDocRename,
             "dimcommit" => Message::CommitDimension,
             "escape" => Message::Escape,
             "accept" => Message::AcceptStep,
@@ -596,6 +608,9 @@ impl App {
             | Message::SetPatternLinear(_)
             | Message::SetPatternCircular(_)
             | Message::SetSketchPlane(_) => self.update_params(&message),
+            Message::StartDocRename | Message::DocRenameDraft(_) | Message::CommitDocRename => {
+                self.update_doc_rename(message);
+            }
             Message::RollbackDragStart | Message::RollbackDragEnd | Message::RollbackHover(_) => {
                 self.update_rollback(&message);
             }
@@ -696,6 +711,10 @@ impl App {
             .map(|d| d.id)
             .expect("a CADara project holds one modeling data");
         self.project = project;
+        self.document_id = view
+            .documents()
+            .find(|d| d.open_data_by_id::<ModelingModule>(data_uuid).is_some())
+            .map_or(self.document_id, |d| d.id);
         self.project_view = view;
         self.data_uuid = data_uuid;
         self.selected_step = None;
@@ -1749,6 +1768,31 @@ impl App {
     }
 
     /// Feature-tree message handling: select, reorder, delete.
+    /// Document title rename lifecycle: press the title, edit the draft,
+    /// submit to commit.
+    fn update_doc_rename(&mut self, message: Message) {
+        match message {
+            Message::StartDocRename => self.doc_rename = Some(self.document_name()),
+            Message::DocRenameDraft(draft) => self.doc_rename = Some(draft),
+            Message::CommitDocRename => {
+                let Some(name) = self.doc_rename.take() else {
+                    return;
+                };
+                let trimmed = name.trim();
+                if trimmed.is_empty() {
+                    return;
+                }
+                let mut cb = project::ChangeBuilder::from(self.project_view.as_ref());
+                if let Some(doc) = self.project_view.open_document(self.document_id) {
+                    doc.rename(&mut cb, trimmed);
+                }
+                self.project.apply_changes(cb, &self.reg).unwrap();
+                self.project_view = Arc::new(self.project.create_view(&self.reg).unwrap());
+            }
+            _ => {}
+        }
+    }
+
     /// Rollback-bar drag lifecycle: press the handle, hover rows to move
     /// the bar live, release anywhere to drop it.
     fn update_rollback(&mut self, message: &Message) {
@@ -1896,8 +1940,48 @@ impl App {
         // Every floating layer is shielded: presses and wheel scrolls on
         // panels, headers, and disabled buttons never reach the viewport.
         let mut layers = stack![viewport_shader];
-        // Sketch annotations: dimension pills and constraint glyphs, nudged
-        // apart so overlapping anchors stay readable.
+        for overlay in self.annotation_overlays() {
+            layers = layers.push(overlay);
+        }
+        layers = layers.push(shield(self.header()));
+        layers = layers.push(
+            container(shield(
+                iced::widget::column![self.doc_title(), self.design_panel()]
+                    .spacing(8)
+                    .width(250),
+            ))
+            .padding(iced::Padding {
+                top: panel_top,
+                left: 10.0,
+                right: 0.0,
+                bottom: 10.0,
+            }),
+        );
+        if let Some(dialog) = self.param_dialog() {
+            layers = layers.push(
+                container(shield(dialog))
+                    .width(Fill)
+                    .align_x(iced::alignment::Horizontal::Right)
+                    .padding(iced::Padding {
+                        top: panel_top,
+                        right: 10.0,
+                        left: 0.0,
+                        bottom: 10.0,
+                    }),
+            );
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(debug) = &self.debug {
+            return debug_driver::inject(layers, debug.ui.clone());
+        }
+        layers.into()
+    }
+
+    /// Sketch annotations: dimension pills and constraint glyphs, nudged
+    /// apart so overlapping anchors stay readable.
+    fn annotation_overlays(&self) -> Vec<iced::Element<'_, Message>> {
+        use iced::widget::container;
+
         let mut annotations: Vec<(Uuid, String, iced::Point, bool)> = self
             .dimension_labels()
             .into_iter()
@@ -1918,6 +2002,7 @@ impl App {
                 pos.y += 16.0;
             }
         }
+        let mut overlays = Vec::new();
         for (id, label, pos, dimensional) in annotations {
             let editing = dimensional && self.selected_dimension == Some(id);
             let selected = !dimensional && self.selected_constraint == Some(id);
@@ -1952,40 +2037,18 @@ impl App {
                     ));
                 }
             }
-            layers = layers.push(container(row).padding(iced::Padding {
-                top: (pos.y - 12.0).max(0.0),
-                left: (pos.x + 6.0).max(0.0),
-                right: 0.0,
-                bottom: 0.0,
-            }));
-        }
-        layers = layers.push(shield(self.header()));
-        layers = layers.push(
-            container(shield(self.design_panel())).padding(iced::Padding {
-                top: panel_top,
-                left: 10.0,
-                right: 0.0,
-                bottom: 10.0,
-            }),
-        );
-        if let Some(dialog) = self.param_dialog() {
-            layers = layers.push(
-                container(shield(dialog))
-                    .width(Fill)
-                    .align_x(iced::alignment::Horizontal::Right)
+            overlays.push(
+                container(row)
                     .padding(iced::Padding {
-                        top: panel_top,
-                        right: 10.0,
-                        left: 0.0,
-                        bottom: 10.0,
-                    }),
+                        top: (pos.y - 12.0).max(0.0),
+                        left: (pos.x + 6.0).max(0.0),
+                        right: 0.0,
+                        bottom: 0.0,
+                    })
+                    .into(),
             );
         }
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(debug) = &self.debug {
-            return debug_driver::inject(layers, debug.ui.clone());
-        }
-        layers.into()
+        overlays
     }
 
     /// Tab bar plus the toolbar groups floating along the top edge.
@@ -1995,7 +2058,7 @@ impl App {
         let session = self.session();
         let tabs = row![
             icara::tab("Projects", false, Option::<Message>::None),
-            icara::tab("Part 1", true, Option::<Message>::None),
+            icara::tab(self.document_name(), true, Option::<Message>::None),
         ]
         .spacing(4);
         let doc = |glyph, label, message| icara::labeled_button(glyph, label, false, Some(message));
@@ -2166,6 +2229,37 @@ impl App {
     }
 
     /// Left floating panel: the feature tree with its inline controls.
+    /// The document's name, shown on its tab and title box.
+    fn document_name(&self) -> String {
+        self.project_view
+            .open_document(self.document_id)
+            .map_or_else(|| "Untitled".into(), |d| d.name().into_owned())
+    }
+
+    /// Floating document title above the design tree. Pressing it opens
+    /// the rename field in place.
+    fn doc_title(&self) -> iced::Element<'_, Message> {
+        self.doc_rename.as_ref().map_or_else(
+            || {
+                icara::tool_button(self.document_name(), false, Some(Message::StartDocRename))
+                    .width(iced::Length::Fill)
+                    .into()
+            },
+            |draft| {
+                iced::widget::container(
+                    iced::widget::text_input("document name", draft)
+                        .on_input(Message::DocRenameDraft)
+                        .on_submit(Message::CommitDocRename)
+                        .size(13),
+                )
+                .style(icara::theme::toolbar_group_style)
+                .padding(4)
+                .width(iced::Length::Fill)
+                .into()
+            },
+        )
+    }
+
     fn design_panel(&self) -> iced::Element<'_, Message> {
         use iced::widget::{row, scrollable};
 
@@ -2205,6 +2299,9 @@ impl App {
         let rollback = self.session().rollback;
         let dragging = self.dragging_rollback;
         let mut list = column![].spacing(3);
+        if self.steps().is_empty() {
+            return list.push(text("No steps yet").size(13));
+        }
         list = list.push(rollback_hover_target(
             dragging,
             text("\u{25cf}").size(9).into(),
@@ -2238,9 +2335,6 @@ impl App {
         }
         if rollback == Rollback::End {
             list = list.push(rollback_marker());
-        }
-        if self.steps().is_empty() {
-            list = list.push(text("No steps yet").size(13));
         }
         list
     }
