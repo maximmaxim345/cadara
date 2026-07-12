@@ -620,3 +620,33 @@ fn rich_mesh_names_merged_touching_rectangles() {
     assert_eq!(mesh.edges.len(), 12);
     assert_eq!(mesh.unnamed, 0, "everything pickable must be named");
 }
+
+#[test]
+fn pick_mid_edge_wins_over_the_adjacent_face() {
+    // Orbit view onto the box's top cap and front wall. The cursor sits a
+    // few pixels below the shared cap edge, on the wall, whose hit point
+    // is closer to the camera than the edge. The visible edge must still
+    // win the pick along its whole length, not only near its corners.
+    let camera = Camera {
+        pos: Vec3::new(0.5, -2.0, 1.8),
+        yaw: FRAC_PI_2,
+        pitch: -0.583,
+        aspect: 1.0,
+        ..Camera::default()
+    };
+    let bounds = test_bounds();
+    let mesh = rich_mesh(&demo_box());
+    let on_wall = Vec3::new(0.5, 0.0, 0.28);
+    let ndc = camera.view_projection_matrix().project_point3(on_wall);
+    let px = iced::Point::new(
+        (ndc.x + 1.0) / 2.0 * bounds.width,
+        (1.0 - ndc.y) / 2.0 * bounds.height,
+    );
+    let hit = pick(&mesh, &camera, px, bounds).expect("box under cursor");
+    assert_eq!(
+        hit.kind,
+        SubshapeKind::Edge,
+        "expected the cap edge, got {:?}",
+        hit.name
+    );
+}

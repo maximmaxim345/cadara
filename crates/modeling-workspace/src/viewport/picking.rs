@@ -72,9 +72,9 @@ pub struct PickHit {
 
 /// Nearest face hit, then edge override.
 ///
-/// An edge wins when its screen-space distance to the cursor is below 6 px
-/// and it is not hidden behind the face hit (its depth is within `1e-3 * t`
-/// of or in front of it).
+/// An edge wins when its screen-space distance to the cursor is within the
+/// pick radius and no face occludes its own hit point, so every visible
+/// edge is pickable along its whole length.
 #[must_use]
 pub fn pick(
     mesh: &RichMesh,
@@ -118,7 +118,7 @@ pub fn pick(
         Some((glam::Vec2::new(x, y), (p - ray.origin).length()))
     };
     let cursor_px = glam::Vec2::new(cursor.x, cursor.y);
-    let mut edge_hit: Option<(PickHit, f32)> = None; // (hit, screen distance)
+    let mut edge_hit: Option<(PickHit, f32, Vec3)> = None; // (hit, screen distance, world point)
     for edge in &mesh.edges {
         for pair in edge.polyline.windows(2) {
             let (Some((a_px, a_t)), Some((b_px, b_t))) = (to_pixels(pair[0]), to_pixels(pair[1]))
@@ -130,7 +130,10 @@ pub fn pick(
                 continue;
             }
             let t = (b_t - a_t).mul_add(along, a_t);
-            if edge_hit.as_ref().is_none_or(|(_, best)| distance < *best) {
+            if edge_hit
+                .as_ref()
+                .is_none_or(|(_, best, _)| distance < *best)
+            {
                 edge_hit = Some((
                     PickHit {
                         name: edge.name.clone(),
@@ -140,24 +143,56 @@ pub fn pick(
                         t,
                     },
                     distance,
+                    pair[0] + (pair[1] - pair[0]) * along,
                 ));
             }
         }
     }
 
     match (face_hit, edge_hit) {
-        (Some(face), Some((edge, _))) => {
-            // The edge wins unless it is clearly behind the face hit.
-            if edge.t <= face.t.mul_add(1e-3, face.t) {
-                Some(edge)
-            } else {
+        (Some(face), Some((edge, _, point))) => {
+            // The edge wins whenever it is itself visible: no face may lie
+            // strictly in front of the edge's own hit point. Comparing
+            // against the face hit under the cursor instead would let an
+            // adjacent face steal the pick along most of the edge.
+            if edge_point_occluded(mesh, ray.origin, point) {
                 Some(face)
+            } else {
+                Some(edge)
             }
         }
         (Some(face), None) => Some(face),
-        (None, Some((edge, _))) => Some(edge),
+        (None, Some((edge, _, _))) => Some(edge),
         (None, None) => None,
     }
+}
+
+/// Whether any face lies strictly between the camera and an edge point.
+/// Faces adjacent to the edge meet the ray at the point itself and do not
+/// count as blockers.
+fn edge_point_occluded(mesh: &RichMesh, origin: Vec3, point: Vec3) -> bool {
+    let distance = (point - origin).length();
+    if distance < 1e-6 {
+        return false;
+    }
+    let ray = Ray {
+        origin,
+        dir: (point - origin) / distance,
+    };
+    // Slack covers mesh deflection: triangles and polylines approximate
+    // curved geometry to ~0.01 world units.
+    let limit = distance - (distance * 1e-3).max(0.02);
+    for face in &mesh.faces {
+        for triangle in mesh.mesh.indices[face.start..face.start + face.count].chunks_exact(3) {
+            let a = mesh.mesh.vertices[triangle[0] as usize].pos;
+            let b = mesh.mesh.vertices[triangle[1] as usize].pos;
+            let c = mesh.mesh.vertices[triangle[2] as usize].pos;
+            if ray_triangle(&ray, a, b, c).is_some_and(|t| t < limit) {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// Distance from a point to a segment plus the normalized position along it.
