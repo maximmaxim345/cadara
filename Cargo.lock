@@ -184,6 +184,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "assembly-module"
+version = "0.1.0"
+dependencies = [
+ "module",
+ "project",
+ "serde",
+ "uuid",
+]
+
+[[package]]
 name = "async-broadcast"
 version = "0.7.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -472,6 +482,7 @@ checksum = "1e748733b7cbc798e1434b6ac524f0c1ff2ab456fe201501e6497c8417a4fc33"
 name = "cadara"
 version = "0.1.0"
 dependencies = [
+ "assembly-module",
  "console_error_panic_hook",
  "console_log",
  "getrandom 0.4.2",
@@ -2411,6 +2422,7 @@ dependencies = [
 name = "modeling-workspace"
 version = "0.1.0"
 dependencies = [
+ "assembly-module",
  "bytemuck",
  "computegraph",
  "glam 0.33.1",
