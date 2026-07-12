@@ -10,10 +10,12 @@
 //! panel headings, and grouped pill-shaped tool buttons.
 
 pub mod panel;
+pub mod shield;
 pub mod tab;
 pub mod theme;
 
 pub use panel::{collapsible_panel, dialog, panel};
+pub use shield::shield;
 pub use tab::tab;
 pub use theme::{
     captioned_group, header_band_style, heading, icon_button, labeled_button, pill_button,
