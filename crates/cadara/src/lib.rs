@@ -720,6 +720,12 @@ impl App {
         self.project_view = Arc::new(self.project.create_view(&self.reg).unwrap());
     }
 
+    /// Enters sketch edit mode, ending any pick aimed at another step.
+    fn enter_sketch(&mut self, step_id: Uuid) {
+        self.finish_stale_pick();
+        self.commit_session(SessionChange::EnterSketch(step_id));
+    }
+
     /// Commits one session change through the normal pipeline.
     fn commit_session(&mut self, change: SessionChange) {
         self.commit(|data, cb| {
@@ -739,9 +745,7 @@ impl App {
     fn update(&mut self, message: Message) -> iced::Task<Message> {
         match message {
             Message::Tick => return self.tick(),
-            Message::EnterSketch(step_id) => {
-                self.commit_session(SessionChange::EnterSketch(step_id));
-            }
+            Message::EnterSketch(step_id) => self.enter_sketch(step_id),
             Message::LeaveSketch => self.commit_session(SessionChange::LeaveSketch),
             Message::ToggleDesignPanel => self.design_collapsed = !self.design_collapsed,
             Message::ToggleStepVisibility(step_id) => {
@@ -962,6 +966,9 @@ impl App {
     fn update_params(&mut self, message: &Message) {
         match message {
             Message::AddStep(kind) => {
+                self.finish_stale_pick();
+                // The value draft belongs to the previous step's panel.
+                self.value_input.clear();
                 let steps = self.steps();
                 let (operation, label) = match kind {
                     StepKind::Sketch => (ModelingOperation::Sketch(Sketch::default()), "Sketch"),
@@ -1534,18 +1541,10 @@ impl App {
     /// Escape backs out: leaves pick modes without applying, clears
     /// in-progress tool clicks, drops every selection.
     fn escape(&mut self) {
-        self.edge_pick_for = None;
-        if self.region_pick_for.take().is_some() {
-            self.commit(|data, cb| {
-                data.apply_session(SessionChange::LeaveSketch, cb);
-            });
-        }
+        self.cancel_pick();
         self.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.pick_mode = PickMode::Normal;
-                s.picked_regions.clear();
-                s.selected.clear();
                 s.sketch_selection.clear();
                 s.tool_state = modeling_workspace::viewport::sketch_mode::ToolState::default();
             });
@@ -1880,6 +1879,31 @@ impl App {
             .split_once(',')
             .and_then(|(c, v)| Some((c.trim().parse().ok()?, v.trim().parse().ok()?)))
             .unwrap_or((default_count, default_value))
+    }
+
+    /// Finishes an in-progress pick when the user moves on to other work,
+    /// so no stale pick banner outlives its step.
+    fn finish_stale_pick(&mut self) {
+        if self.region_pick_for.is_some() || self.edge_pick_for.is_some() {
+            self.finish_pick();
+        }
+    }
+
+    /// Drops an active pick session without applying it.
+    fn cancel_pick(&mut self) {
+        self.edge_pick_for = None;
+        if self.region_pick_for.take().is_some() {
+            self.commit(|data, cb| {
+                data.apply_session(SessionChange::LeaveSketch, cb);
+            });
+        }
+        self.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.pick_mode = PickMode::Normal;
+                s.picked_regions.clear();
+                s.selected.clear();
+            });
     }
 
     /// Turns the accumulated pick into the step's target and leaves pick mode.
@@ -2361,6 +2385,15 @@ impl App {
     fn update_tree(&mut self, message: &Message) {
         match message {
             Message::SelectStep(id) => {
+                // Selecting another step ends a pick aimed at the old one.
+                if self.edge_pick_for.is_some_and(|p| p != *id)
+                    || self.region_pick_for.is_some_and(|p| p != *id)
+                {
+                    self.finish_pick();
+                }
+                if self.selected_step != Some(*id) {
+                    self.value_input.clear();
+                }
                 self.selected_step = Some(*id);
                 self.rename_draft = self
                     .steps()
@@ -2391,6 +2424,10 @@ impl App {
             }
             Message::DeleteStep => {
                 if let Some(id) = self.selected_step.take() {
+                    // A pick aimed at the deleted step dies with it.
+                    if self.edge_pick_for == Some(id) || self.region_pick_for == Some(id) {
+                        self.cancel_pick();
+                    }
                     // Deleting the sketch being edited also leaves sketch mode.
                     if self.session().active_sketch == Some(id) {
                         self.commit(|data, cb| {
@@ -2413,19 +2450,7 @@ impl App {
                 self.selected_step = None;
             }
             Message::CancelStep => {
-                self.edge_pick_for = None;
-                if self.region_pick_for.take().is_some() {
-                    self.commit(|data, cb| {
-                        data.apply_session(SessionChange::LeaveSketch, cb);
-                    });
-                }
-                self.viewport
-                    .state
-                    .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                        s.pick_mode = PickMode::Normal;
-                        s.picked_regions.clear();
-                        s.selected.clear();
-                    });
+                self.cancel_pick();
                 if self.pending_step.take() == self.selected_step {
                     if let Some(id) = self.selected_step.take() {
                         self.commit_tx(ModelingTransaction::Delete(
