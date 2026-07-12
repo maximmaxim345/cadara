@@ -558,8 +558,7 @@ fn region_ref_at(sketch_step: u128, sketch: &Sketch, probe: Point2D) -> RegionRe
         &ResolvedFrame::world(Plane::XY),
     )
     .unwrap();
-    let profile =
-        modeling_module::profile::build_profile(Uuid::from_u128(sketch_step), sketch).unwrap();
+    let profile = modeling_module::profile::build_profile(Uuid::from_u128(sketch_step), sketch);
     let region = profile
         .region_containing(probe)
         .expect("a region contains the probe");

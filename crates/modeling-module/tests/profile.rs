@@ -1,5 +1,5 @@
 use modeling_module::operation::sketch::{Point2D, Sketch, SketchEntity, SketchPoint};
-use modeling_module::profile::{build_profile, BuildProfileError};
+use modeling_module::profile::build_profile;
 use uuid::Uuid;
 
 fn pt(x: f64, y: f64) -> SketchPoint {
@@ -15,7 +15,7 @@ fn sketch_id() -> Uuid {
 
 /// Fragment counts per entity id.
 fn fragment_counts(sketch: &Sketch) -> Vec<(Uuid, usize)> {
-    let profile = build_profile(sketch_id(), sketch).unwrap();
+    let profile = build_profile(sketch_id(), sketch);
     let mut counts: Vec<(Uuid, usize)> = Vec::new();
     for f in &profile.fragments {
         if let Some(slot) = counts.iter_mut().find(|(id, _)| *id == f.source_entity) {
@@ -60,7 +60,7 @@ fn crossing_lines_split_at_shared_vertex() {
         vec![(Uuid::from_u128(11), 2), (Uuid::from_u128(12), 2)]
     );
     // The four fragments meet in one shared virtual vertex at the origin.
-    let profile = build_profile(sketch_id(), &sketch).unwrap();
+    let profile = build_profile(sketch_id(), &sketch);
     let mut vertices: Vec<_> = profile
         .fragments
         .iter()
@@ -205,7 +205,7 @@ fn disjoint_entities_stay_whole() {
 }
 
 #[test]
-fn collinear_overlap_is_rejected() {
+fn collinear_overlap_splits_and_shares_the_common_span() {
     let sketch = Sketch {
         points: vec![
             (Uuid::from_u128(1), pt(0.0, 0.0)),
@@ -231,10 +231,88 @@ fn collinear_overlap_is_rejected() {
         ],
         ..Sketch::default()
     };
+    // [0,2] and [1,3] split at 1 and 2; the [1,2] span belongs to the
+    // first entity only.
     assert_eq!(
-        build_profile(sketch_id(), &sketch),
-        Err(BuildProfileError::UnsupportedOverlap)
+        fragment_counts(&sketch),
+        vec![(Uuid::from_u128(11), 2), (Uuid::from_u128(12), 1)]
     );
+}
+
+/// Two unit squares side by side sharing the edge x = 1, drawn with
+/// duplicate corner points like the rectangle tool produces.
+fn touching_squares_sketch() -> Sketch {
+    let corners = [
+        (0.0, 0.0),
+        (1.0, 0.0),
+        (1.0, 1.0),
+        (0.0, 1.0),
+        (1.0, 0.0),
+        (2.0, 0.0),
+        (2.0, 1.0),
+        (1.0, 1.0),
+    ];
+    Sketch {
+        points: corners
+            .iter()
+            .enumerate()
+            .map(|(i, (x, y))| (Uuid::from_u128(1 + i as u128), pt(*x, *y)))
+            .collect(),
+        entities: (0..8u128)
+            .map(|i| {
+                (
+                    Uuid::from_u128(11 + i),
+                    SketchEntity::Line {
+                        start: Uuid::from_u128(1 + i),
+                        end: Uuid::from_u128(1 + (i / 4) * 4 + (i + 1) % 4),
+                    },
+                )
+            })
+            .collect(),
+        ..Sketch::default()
+    }
+}
+
+#[test]
+fn touching_rectangles_yield_two_regions_sharing_one_fragment() {
+    let profile = build_profile(sketch_id(), &touching_squares_sketch());
+    assert_eq!(profile.regions.len(), 2);
+    // The coincident edges collapsed into exactly one fragment bounding
+    // both regions.
+    let shared: Vec<_> = profile.regions[0]
+        .key
+        .boundary
+        .iter()
+        .filter(|key| profile.regions[1].key.boundary.contains(key))
+        .collect();
+    assert_eq!(shared.len(), 1);
+}
+
+#[test]
+fn stacked_identical_circles_collapse_into_one_region() {
+    let sketch = Sketch {
+        points: vec![(Uuid::from_u128(1), pt(0.0, 0.0))],
+        entities: vec![
+            (
+                Uuid::from_u128(11),
+                SketchEntity::Circle {
+                    center: Uuid::from_u128(1),
+                    radius: 1.0,
+                },
+            ),
+            (
+                Uuid::from_u128(12),
+                SketchEntity::Circle {
+                    center: Uuid::from_u128(1),
+                    radius: 1.0,
+                },
+            ),
+        ],
+        ..Sketch::default()
+    };
+    let profile = build_profile(sketch_id(), &sketch);
+    assert_eq!(profile.fragments.len(), 1);
+    assert_eq!(profile.regions.len(), 1);
 }
 
 fn square_sketch() -> Sketch {
@@ -262,7 +340,7 @@ fn square_sketch() -> Sketch {
 
 #[test]
 fn square_yields_one_region() {
-    let profile = build_profile(sketch_id(), &square_sketch()).unwrap();
+    let profile = build_profile(sketch_id(), &square_sketch());
     assert_eq!(profile.fragments.len(), 4);
     assert_eq!(profile.loops.len(), 1);
     assert_eq!(profile.regions.len(), 1);
@@ -285,7 +363,7 @@ fn square_with_hole_yields_ring_and_disk() {
             radius: 0.25,
         },
     ));
-    let profile = build_profile(sketch_id(), &sketch).unwrap();
+    let profile = build_profile(sketch_id(), &sketch);
     assert_eq!(profile.regions.len(), 2);
     // Exactly one region has a hole (the ring), the other is the disk.
     let ring = profile
@@ -332,10 +410,10 @@ fn overlapping_circles_yield_three_stable_regions() {
         ],
         ..Sketch::default()
     };
-    let profile = build_profile(sketch_id(), &sketch).unwrap();
+    let profile = build_profile(sketch_id(), &sketch);
     assert_eq!(profile.regions.len(), 3);
     // Region keys are stable across two builds.
-    let again = build_profile(sketch_id(), &sketch).unwrap();
+    let again = build_profile(sketch_id(), &sketch);
     let keys: Vec<_> = profile.regions.iter().map(|r| r.key.clone()).collect();
     let keys_again: Vec<_> = again.regions.iter().map(|r| r.key.clone()).collect();
     assert_eq!(keys, keys_again);
@@ -372,7 +450,7 @@ fn open_polyline_has_fragments_but_no_regions() {
         ],
         ..Sketch::default()
     };
-    let profile = build_profile(sketch_id(), &sketch).unwrap();
+    let profile = build_profile(sketch_id(), &sketch);
     assert_eq!(profile.fragments.len(), 2);
     assert!(profile.regions.is_empty());
 }
@@ -380,7 +458,7 @@ fn open_polyline_has_fragments_but_no_regions() {
 #[test]
 fn resolve_region_falls_back_to_probe() {
     use modeling_module::profile::RegionRef;
-    let profile = build_profile(sketch_id(), &square_sketch()).unwrap();
+    let profile = build_profile(sketch_id(), &square_sketch());
     let region = &profile.regions[0];
     // A reference whose key no longer matches (different sketch uuid inside
     // the key) still resolves through the contained probe.
@@ -421,7 +499,7 @@ fn region_containment_is_independent_of_entity_id_order() {
                 .collect(),
             ..Sketch::default()
         };
-        let profile = build_profile(sketch_id(), &sketch).unwrap();
+        let profile = build_profile(sketch_id(), &sketch);
         assert!(
             profile.region_containing(Point2D::new(0.7, 0.9)).is_some(),
             "point inside the rectangle, id rotation {rotation}"

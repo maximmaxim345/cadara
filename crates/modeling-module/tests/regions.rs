@@ -80,7 +80,7 @@ fn overlapping_circles_expose_three_regions() {
     assert_eq!(regions.len(), 3);
 
     // Boundaries carry the exact profile fragment keys of each region.
-    let profile = build_profile(sketch_id(), &sketch).unwrap();
+    let profile = build_profile(sketch_id(), &sketch);
     for (computed, profiled) in regions.iter().zip(&profile.regions) {
         assert_eq!(computed.key, profiled.key);
         assert_eq!(computed.boundary, profiled.key.boundary);
@@ -163,8 +163,7 @@ fn region_ref_at(sketch: &Sketch, probe: Point2D) -> RegionRef {
         &ResolvedFrame::world(Plane::XY),
     )
     .unwrap();
-    let profile =
-        modeling_module::profile::build_profile(Uuid::from_u128(SKETCH_STEP), sketch).unwrap();
+    let profile = modeling_module::profile::build_profile(Uuid::from_u128(SKETCH_STEP), sketch);
     let region = profile
         .region_containing(probe)
         .expect("a region contains the probe");

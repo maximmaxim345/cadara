@@ -71,7 +71,7 @@ pub fn trim_changes(
     ) {
         return None;
     }
-    let profile = build_profile(Uuid::nil(), sketch).ok()?;
+    let profile = build_profile(Uuid::nil(), sketch);
     let fragments: Vec<&crate::profile::CurveFragment> = profile
         .fragments
         .iter()

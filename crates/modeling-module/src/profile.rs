@@ -100,13 +100,6 @@ impl std::hash::Hash for RegionRef {
     }
 }
 
-/// Error building a profile from a sketch.
-#[derive(Debug, thiserror::Error, Clone, PartialEq, Eq)]
-pub enum BuildProfileError {
-    #[error("The sketch contains unsupported overlapping curve segments.")]
-    UnsupportedOverlap,
-}
-
 /// Resolved geometry of one sketch entity, parametrized for splitting.
 #[derive(Debug, Clone, Copy)]
 enum EntityGeom {
@@ -194,71 +187,54 @@ impl EntityGeom {
     }
 }
 
-/// Intersection points of two entity geometries.
-fn intersections(a: &EntityGeom, b: &EntityGeom) -> Result<Vec<Point2D>, BuildProfileError> {
+/// Split-point candidates of two entity geometries: proper intersections,
+/// plus curve endpoints when the geometries overlap along a shared span.
+/// Callers keep only candidates lying on both curves.
+fn intersections(a: &EntityGeom, b: &EntityGeom) -> Vec<Point2D> {
     match (a, b) {
         (EntityGeom::Line { a: a1, b: b1 }, EntityGeom::Line { a: a2, b: b2 }) => {
             line_line(*a1, *b1, *a2, *b2)
         }
         (EntityGeom::Line { a: la, b: lb }, EntityGeom::Arc { c, r, .. })
         | (EntityGeom::Arc { c, r, .. }, EntityGeom::Line { a: la, b: lb }) => {
-            Ok(line_circle(*la, *lb, *c, *r))
+            line_circle(*la, *lb, *c, *r)
         }
         (EntityGeom::Arc { c: c1, r: r1, .. }, EntityGeom::Arc { c: c2, r: r2, .. }) => {
+            if dist(*c1, *c2) < POINT_TOLERANCE && (r1 - r2).abs() < POINT_TOLERANCE {
+                // Same circle: split each arc at the other's endpoints, the
+                // coincident spans deduplicate into one fragment later.
+                return [a, b]
+                    .iter()
+                    .filter(|g| !g.is_full_circle())
+                    .flat_map(|g| [g.point_at(0.0), g.point_at(g.param_end())])
+                    .collect();
+            }
             circle_circle(*c1, *r1, *c2, *r2)
         }
     }
 }
 
-fn line_line(
-    a1: Point2D,
-    b1: Point2D,
-    a2: Point2D,
-    b2: Point2D,
-) -> Result<Vec<Point2D>, BuildProfileError> {
+fn line_line(a1: Point2D, b1: Point2D, a2: Point2D, b2: Point2D) -> Vec<Point2D> {
     let d1 = sub(b1, a1);
     let d2 = sub(b2, a2);
     let denom = cross(d1, d2);
     let offset = sub(a2, a1);
     if denom.abs() < 1e-12 {
-        // Parallel. Collinear segments overlapping in more than a point are
-        // unsupported.
+        // Parallel. Off the shared line there is no intersection; on it,
+        // splitting at all four endpoints handles touching and overlapping
+        // spans alike (overlaps deduplicate into one fragment later).
         if cross(d1, offset).abs() > POINT_TOLERANCE {
-            return Ok(vec![]);
+            return vec![];
         }
-        let len1 = d1.0.hypot(d1.1);
-        if len1 < POINT_TOLERANCE {
-            return Ok(vec![]);
-        }
-        let t_of = |p: Point2D| (p.x - a1.x).mul_add(d1.0, (p.y - a1.y) * d1.1) / len1.powi(2);
-        let (mut t2a, mut t2b) = (t_of(a2), t_of(b2));
-        if t2a > t2b {
-            std::mem::swap(&mut t2a, &mut t2b);
-        }
-        let lo = t2a.max(0.0);
-        let hi = t2b.min(1.0);
-        if hi - lo > POINT_TOLERANCE {
-            return Err(BuildProfileError::UnsupportedOverlap);
-        }
-        if (hi - lo).abs() <= POINT_TOLERANCE && hi >= lo {
-            let t = f64::midpoint(lo, hi);
-            return Ok(vec![Point2D::new(
-                d1.0.mul_add(t, a1.x),
-                d1.1.mul_add(t, a1.y),
-            )]);
-        }
-        return Ok(vec![]);
+        return vec![a1, b1, a2, b2];
     }
     let t = cross(offset, d2) / denom;
     let u = cross(offset, d1) / denom;
     let tol = 1e-9;
     if (-tol..=1.0 + tol).contains(&t) && (-tol..=1.0 + tol).contains(&u) {
-        Ok(vec![Point2D::new(
-            d1.0.mul_add(t, a1.x),
-            d1.1.mul_add(t, a1.y),
-        )])
+        vec![Point2D::new(d1.0.mul_add(t, a1.x), d1.1.mul_add(t, a1.y))]
     } else {
-        Ok(vec![])
+        vec![]
     }
 }
 
@@ -294,22 +270,16 @@ fn line_circle(line_a: Point2D, line_b: Point2D, center: Point2D, radius: f64) -
     out
 }
 
-fn circle_circle(
-    c1: Point2D,
-    r1: f64,
-    c2: Point2D,
-    r2: f64,
-) -> Result<Vec<Point2D>, BuildProfileError> {
+/// Intersections of two distinct circles (coincident circles are split at
+/// arc endpoints by the caller instead).
+fn circle_circle(c1: Point2D, r1: f64, c2: Point2D, r2: f64) -> Vec<Point2D> {
     let d = dist(c1, c2);
     if d < POINT_TOLERANCE {
-        if (r1 - r2).abs() < POINT_TOLERANCE {
-            return Err(BuildProfileError::UnsupportedOverlap);
-        }
-        return Ok(vec![]);
+        return vec![];
     }
     let tol = 1e-9;
     if d > r1 + r2 + tol || d < (r1 - r2).abs() - tol {
-        return Ok(vec![]);
+        return vec![];
     }
     // Distance from c1 to the chord line along the center axis.
     let along = (d.mul_add(d, r1.mul_add(r1, -(r2 * r2)))) / (2.0 * d);
@@ -318,13 +288,13 @@ fn circle_circle(
     let uy = (c2.y - c1.y) / d;
     let base = Point2D::new(ux.mul_add(along, c1.x), uy.mul_add(along, c1.y));
     if h_sq <= tol {
-        return Ok(vec![base]);
+        return vec![base];
     }
     let h = h_sq.sqrt();
-    Ok(vec![
+    vec![
         Point2D::new((-uy).mul_add(h, base.x), ux.mul_add(h, base.y)),
         Point2D::new(uy.mul_add(h, base.x), (-ux).mul_add(h, base.y)),
-    ])
+    ]
 }
 
 /// Deterministic id for positions: sketch point id when close to one,
@@ -449,11 +419,10 @@ fn parameter_spans(geom: &EntityGeom, unique: &[f64]) -> Vec<(f64, f64)> {
 /// Builds deterministic curve fragments, loops, and regions from a sketch.
 ///
 /// Open curves are allowed; they simply do not contribute to regions.
-///
-/// # Errors
-/// Returns [`BuildProfileError::UnsupportedOverlap`] when curves overlap in
-/// more than isolated points.
-pub fn build_profile(sketch_id: Uuid, sketch: &Sketch) -> Result<Profile, BuildProfileError> {
+/// Coincident curve spans (touching rectangles sharing an edge, stacked
+/// circles) collapse into one shared fragment.
+#[must_use]
+pub fn build_profile(sketch_id: Uuid, sketch: &Sketch) -> Profile {
     let geoms: Vec<(Uuid, EntityGeom)> = sketch
         .entities
         .iter()
@@ -475,7 +444,7 @@ pub fn build_profile(sketch_id: Uuid, sketch: &Sketch) -> Result<Profile, BuildP
     let mut crossing_points: Vec<Point2D> = Vec::new();
     for i in 0..geoms.len() {
         for j in (i + 1)..geoms.len() {
-            for p in intersections(&geoms[i].1, &geoms[j].1)? {
+            for p in intersections(&geoms[i].1, &geoms[j].1) {
                 let (Some(pi), Some(pj)) =
                     (geoms[i].1.param_of(p, 1e-7), geoms[j].1.param_of(p, 1e-7))
                 else {
@@ -546,13 +515,65 @@ pub fn build_profile(sketch_id: Uuid, sketch: &Sketch) -> Result<Profile, BuildP
         }
     }
     fragments.sort_by_key(|f| f.key);
+    let fragments = dedupe_coincident(fragments);
 
     let (loops, regions) = assemble_regions(sketch_id, &fragments);
-    Ok(Profile {
+    Profile {
         fragments,
         loops,
         regions,
-    })
+    }
+}
+
+/// Coincident spans from different entities become one shared fragment,
+/// so adjacent regions meet on it instead of stacking duplicate walls.
+fn dedupe_coincident(fragments: Vec<CurveFragment>) -> Vec<CurveFragment> {
+    let mut deduped: Vec<CurveFragment> = Vec::new();
+    for fragment in fragments {
+        if deduped
+            .iter()
+            .all(|kept| !coincident_curves(&kept.curve, &fragment.curve))
+        {
+            deduped.push(fragment);
+        }
+    }
+    deduped
+}
+
+/// Start, end, and midpoint of a fragment curve, its geometric fingerprint.
+fn curve_samples(curve: &FragmentCurve) -> (Point2D, Point2D, Point2D) {
+    match curve {
+        FragmentCurve::Line { from, to } => (
+            *from,
+            *to,
+            Point2D::new(f64::midpoint(from.x, to.x), f64::midpoint(from.y, to.y)),
+        ),
+        FragmentCurve::Arc {
+            center,
+            radius,
+            start,
+            end,
+        } => {
+            let at = |angle: f64| {
+                Point2D::new(
+                    radius.mul_add(angle.cos(), center.x),
+                    radius.mul_add(angle.sin(), center.y),
+                )
+            };
+            (at(*start), at(*end), at(f64::midpoint(*start, *end)))
+        }
+    }
+}
+
+/// Whether two fragment curves trace the same span, in either direction.
+fn coincident_curves(a: &FragmentCurve, b: &FragmentCurve) -> bool {
+    let (a0, a1, am) = curve_samples(a);
+    let (b0, b1, bm) = curve_samples(b);
+    if dist(am, bm) >= POINT_TOLERANCE {
+        return false;
+    }
+    (dist(a0, b0) < POINT_TOLERANCE && dist(a1, b1) < POINT_TOLERANCE)
+        || (dist(a0, b1) < POINT_TOLERANCE && dist(a1, b0) < POINT_TOLERANCE)
 }
 
 impl Profile {

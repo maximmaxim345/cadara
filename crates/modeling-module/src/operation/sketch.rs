@@ -1,4 +1,4 @@
-use crate::profile::{build_profile, BuildProfileError, FragmentCurve, Profile, ProfileLoop};
+use crate::profile::{build_profile, FragmentCurve, Profile, ProfileLoop};
 use crate::topo::name::{CurveFragmentKey, RegionKey, TopoRef};
 use occara::geom::{Direction, Point};
 use occara::shape::{Edge, Face, Wire};
@@ -723,8 +723,6 @@ pub struct SketchRegion {
 /// Error computing the enclosed regions of a sketch.
 #[derive(Debug, thiserror::Error)]
 pub enum ComputeRegionsError {
-    #[error(transparent)]
-    Profile(#[from] BuildProfileError),
     #[error("A region loop could not be assembled into a wire.")]
     Wire,
     #[error("A region's loops do not bound a planar face.")]
@@ -776,16 +774,146 @@ pub(crate) fn fragment_edge(curve: &FragmentCurve, frame: &ResolvedFrame) -> Opt
     }
 }
 
-/// Fragment-attributed edges of one loop, in loop order.
+/// One boundary curve traversed in loop direction, the unit of joining.
+#[derive(Clone, Copy)]
+enum DirectedCurve {
+    Seg {
+        a: Point2D,
+        b: Point2D,
+    },
+    /// Signed sweep, positive counterclockwise.
+    Arc {
+        center: Point2D,
+        radius: f64,
+        from: f64,
+        sweep: f64,
+    },
+}
+
+fn directed_curve(curve: &FragmentCurve, forward: bool) -> DirectedCurve {
+    match *curve {
+        FragmentCurve::Line { from, to } => {
+            let (a, b) = if forward { (from, to) } else { (to, from) };
+            DirectedCurve::Seg { a, b }
+        }
+        FragmentCurve::Arc {
+            center,
+            radius,
+            start,
+            end,
+        } => DirectedCurve::Arc {
+            center,
+            radius,
+            from: if forward { start } else { end },
+            sweep: if forward { end - start } else { start - end },
+        },
+    }
+}
+
+fn arc_point(center: Point2D, radius: f64, angle: f64) -> Point2D {
+    Point2D::new(
+        radius.mul_add(angle.cos(), center.x),
+        radius.mul_add(angle.sin(), center.y),
+    )
+}
+
+/// Joins two consecutive boundary curves when they continue the same line
+/// or circle, so interior loop vertices do not split the built edge.
+fn join_curves(first: &DirectedCurve, second: &DirectedCurve) -> Option<DirectedCurve> {
+    const TOL: f64 = 1e-7;
+    match (*first, *second) {
+        (DirectedCurve::Seg { a, b }, DirectedCurve::Seg { a: c, b: d }) => {
+            if (b.x - c.x).hypot(b.y - c.y) >= TOL {
+                return None;
+            }
+            let d1 = (b.x - a.x, b.y - a.y);
+            let d2 = (d.x - c.x, d.y - c.y);
+            let cross = d1.0.mul_add(d2.1, -(d1.1 * d2.0));
+            let dot = d1.0.mul_add(d2.0, d1.1 * d2.1);
+            let len = d1.0.hypot(d1.1) * d2.0.hypot(d2.1);
+            (dot > 0.0 && cross.abs() < 1e-9 * len.max(1e-12))
+                .then_some(DirectedCurve::Seg { a, b: d })
+        }
+        (
+            DirectedCurve::Arc {
+                center,
+                radius,
+                from,
+                sweep,
+            },
+            DirectedCurve::Arc {
+                center: c2,
+                radius: r2,
+                from: f2,
+                sweep: s2,
+            },
+        ) => {
+            let contact = arc_point(center, radius, from + sweep);
+            let onset = arc_point(c2, r2, f2);
+            let same_circle = (center.x - c2.x).hypot(center.y - c2.y) < TOL
+                && (radius - r2).abs() < TOL
+                && (contact.x - onset.x).hypot(contact.y - onset.y) < TOL;
+            (same_circle && sweep.signum() == s2.signum() && (sweep + s2).abs() <= TAU + 1e-9)
+                .then_some(DirectedCurve::Arc {
+                    center,
+                    radius,
+                    from,
+                    sweep: sweep + s2,
+                })
+        }
+        _ => None,
+    }
+}
+
+fn directed_edge(c: &DirectedCurve, frame: &ResolvedFrame) -> Option<Edge> {
+    let curve = match *c {
+        DirectedCurve::Seg { a, b } => FragmentCurve::Line { from: a, to: b },
+        DirectedCurve::Arc {
+            center,
+            radius,
+            from,
+            sweep,
+        } => FragmentCurve::Arc {
+            center,
+            radius,
+            start: if sweep >= 0.0 { from } else { from + sweep },
+            end: if sweep >= 0.0 { from + sweep } else { from },
+        },
+    };
+    fragment_edge(&curve, frame)
+}
+
+/// Fragment-attributed edges of one loop, in loop order. Runs of collinear
+/// segments or same-circle arcs become one edge, credited to the run's
+/// first fragment.
 fn loop_edges(
     profile: &Profile,
     l: &ProfileLoop,
     frame: &ResolvedFrame,
 ) -> Vec<(CurveFragmentKey, Edge)> {
-    l.fragments
-        .iter()
-        .filter_map(|(key, _)| profile.fragments.iter().find(|f| f.key == *key))
-        .filter_map(|f| fragment_edge(&f.curve, frame).map(|e| (f.key, e)))
+    let mut runs: Vec<(CurveFragmentKey, DirectedCurve)> = Vec::new();
+    for (key, forward) in &l.fragments {
+        let Some(f) = profile.fragments.iter().find(|f| f.key == *key) else {
+            continue;
+        };
+        let curve = directed_curve(&f.curve, *forward);
+        if let Some((_, last)) = runs.last_mut() {
+            if let Some(joined) = join_curves(last, &curve) {
+                *last = joined;
+                continue;
+            }
+        }
+        runs.push((*key, curve));
+    }
+    // The loop is cyclic: the last run may continue into the first.
+    if runs.len() >= 2 {
+        if let Some(joined) = join_curves(&runs[runs.len() - 1].1, &runs[0].1) {
+            runs[0].1 = joined;
+            runs.pop();
+        }
+    }
+    runs.into_iter()
+        .filter_map(|(key, c)| directed_edge(&c, frame).map(|e| (key, e)))
         .collect()
 }
 
@@ -807,14 +935,13 @@ fn wire_from_edges(edges: &[(CurveFragmentKey, Edge)]) -> Option<Wire> {
 /// normal, not an error.
 ///
 /// # Errors
-/// Returns [`ComputeRegionsError`] on unsupported overlaps and on wire or
-/// face conversion failures.
+/// Returns [`ComputeRegionsError`] on wire or face conversion failures.
 pub fn compute_regions(
     sketch_id: Uuid,
     sketch: &Sketch,
     frame: &ResolvedFrame,
 ) -> Result<Vec<SketchRegion>, ComputeRegionsError> {
-    let profile = build_profile(sketch_id, sketch)?;
+    let profile = build_profile(sketch_id, sketch);
     profile
         .regions
         .iter()
@@ -837,9 +964,7 @@ pub fn merge_regions(
     if selected.len() < 2 {
         return selected;
     }
-    let Ok(profile) = build_profile(sketch_id, sketch) else {
-        return selected;
-    };
+    let profile = build_profile(sketch_id, sketch);
     let chosen: Option<Vec<&crate::profile::ProfileRegion>> = selected
         .iter()
         .map(|s| profile.regions.iter().find(|r| r.key == s.key))

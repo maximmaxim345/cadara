@@ -560,3 +560,63 @@ fn jittery_touchpad_click_still_draws() {
         state.pending_changes
     );
 }
+
+/// Two touching unit squares extruded as one slab: the merged profile
+/// must still name every face and edge, or nothing is pickable.
+#[test]
+fn rich_mesh_names_merged_touching_rectangles() {
+    let mut points: Vec<(Uuid, SketchPoint)> = Vec::new();
+    let mut entities: Vec<(Uuid, SketchEntity)> = Vec::new();
+    for (base, x0) in [(0u128, 0.0f64), (40u128, 1.0)] {
+        let corners = [(x0, 0.0), (x0 + 1.0, 0.0), (x0 + 1.0, 1.0), (x0, 1.0)];
+        for (i, (x, y)) in corners.iter().enumerate() {
+            points.push((
+                Uuid::from_u128(1 + base + i as u128),
+                SketchPoint {
+                    pos: Point2D::new(*x, *y),
+                    fixed: false,
+                },
+            ));
+        }
+        for i in 0..4u128 {
+            entities.push((
+                Uuid::from_u128(11 + base + i),
+                SketchEntity::Line {
+                    start: Uuid::from_u128(1 + base + i),
+                    end: Uuid::from_u128(1 + base + (i + 1) % 4),
+                },
+            ));
+        }
+    }
+    let sketch = Sketch {
+        plane: SketchPlane::World(Plane::XY),
+        points,
+        entities,
+        constraints: vec![],
+        construction: vec![],
+    };
+    let mut pd = PersistentData::default();
+    pd.apply(ModelingTransaction::Create(Create {
+        id: Uuid::from_u128(SKETCH_STEP),
+        before: None,
+        name: "sketch".into(),
+        operation: ModelingOperation::Sketch(sketch),
+    }));
+    pd.apply(ModelingTransaction::Create(Create {
+        id: Uuid::from_u128(200),
+        before: None,
+        name: "extrude".into(),
+        operation: ModelingOperation::Extrude(Extrude {
+            sketch_id: Uuid::from_u128(SKETCH_STEP),
+            extent: ExtrudeExtent::Blind { depth: 0.5 },
+            mode: ExtrudeMode::Add,
+            regions: RegionSelection::All,
+        }),
+    }));
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let mesh = rich_mesh(&built);
+    assert_eq!(mesh.faces.len(), 6);
+    assert_eq!(mesh.edges.len(), 12);
+    assert_eq!(mesh.unnamed, 0, "everything pickable must be named");
+}

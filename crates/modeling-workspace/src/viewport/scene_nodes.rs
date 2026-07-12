@@ -636,9 +636,7 @@ fn toggle_region_pick(
     step_id: Uuid,
     cursor: modeling_module::operation::sketch::Point2D,
 ) -> bool {
-    let Ok(profile) = modeling_module::profile::build_profile(step_id, sketch) else {
-        return false;
-    };
+    let profile = modeling_module::profile::build_profile(step_id, sketch);
     let Some(region) = profile.region_containing(cursor) else {
         return false;
     };
@@ -672,9 +670,7 @@ fn reassign_region_pick(
         let Some(cursor) = cursor_on_plane(&ray, frame) else {
             continue;
         };
-        let Ok(profile) = modeling_module::profile::build_profile(*step_id, sketch) else {
-            continue;
-        };
+        let profile = modeling_module::profile::build_profile(*step_id, sketch);
         let Some(region) = profile.region_containing(cursor) else {
             continue;
         };

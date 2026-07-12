@@ -701,3 +701,39 @@ fn adjacent_region_extrude_produces_a_seamless_solid() {
         "expected a seamless box, got {faces} faces (split caps remain)"
     );
 }
+
+#[test]
+fn touching_rectangles_extrude_produces_a_seamless_solid() {
+    // Two unit squares sharing the edge x = 1, drawn as separate
+    // rectangles. Extruding both must fuse into one 2x1 slab with no
+    // seam wall where the coincident edges met.
+    let mut sketch = square_sketch_xy();
+    let second = square_sketch(1.0, 0.0, 1.0, 960, 21);
+    sketch.points.extend(second.points);
+    sketch.entities.extend(second.entities);
+    let mut pd = PersistentData::default();
+    let sketch_id = Uuid::new_v4();
+    add(&mut pd, sketch_id, ModelingOperation::Sketch(sketch));
+    add(
+        &mut pd,
+        Uuid::new_v4(),
+        ModelingOperation::Extrude(Extrude {
+            sketch_id,
+            extent: ExtrudeExtent::Blind { depth: 0.5 },
+            mode: ExtrudeMode::Add,
+            regions: RegionSelection::All,
+        }),
+    );
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "walk errors: {:?}", built.errors);
+    assert!(
+        (built.shape.mass() - 1.0).abs() < 1e-6,
+        "expected the full 2x1x0.5 slab, got mass {}",
+        built.shape.mass()
+    );
+    let faces = built.shape.faces().count();
+    assert_eq!(
+        faces, 6,
+        "expected a seamless slab, got {faces} faces (a seam wall remains)"
+    );
+}
