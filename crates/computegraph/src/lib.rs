@@ -1600,7 +1600,7 @@ impl ComputeGraph {
         if let Some(cache) = cache {
             // Discard all cached values of nodes that are no longer in the graph.
             computed_results.retain(|node, _cache| self.nodes.iter().any(|n| n.handle == *node));
-            for (_, c) in computed_results.iter_mut() {
+            for c in computed_results.values_mut() {
                 for a in &mut c.outputs {
                     a.changed = false;
                 }
