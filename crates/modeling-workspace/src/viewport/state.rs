@@ -70,6 +70,9 @@ pub struct ModelingViewportState {
     pub step_errors: Vec<StepError>,
     /// The same failures with repairability context.
     pub step_problems: Vec<StepProblem>,
+    /// A region-mode click landed in another sketch: that sketch and the
+    /// clicked region, drained by the application to rebind the pick.
+    pub region_reassign: Option<(Uuid, RegionRef)>,
 }
 
 /// What the viewport picks on click.

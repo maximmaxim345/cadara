@@ -370,6 +370,7 @@ pub fn run(
     let sketch_snap = |state: &ModelingViewportState, position: iced::Point| {
         sketch_snap_at(state, active_sketch.as_ref(), position, event.bounds)
     };
+    let other_sketches = region_pick_fallbacks(&state, &session, &data_view, mesh);
     if let iced::Event::Keyboard(iced::keyboard::Event::ModifiersChanged(modifiers)) = &event.event
     {
         state.modifiers = *modifiers;
@@ -396,6 +397,7 @@ pub fn run(
                         &mut state,
                         &session,
                         active_sketch.as_ref(),
+                        &other_sketches,
                         mesh,
                         event.bounds,
                     );
@@ -551,11 +553,42 @@ fn sketch_snap_at(
     Some((*step_id, snap(sketch, cursor, px_per_world)))
 }
 
+/// Other sketches with resolved frames: region-mode clicks that miss
+/// the bound sketch fall through to these.
+fn region_pick_fallbacks(
+    state: &ModelingViewportState,
+    session: &modeling_module::session_data::SessionData,
+    data_view: &TrackedDataView<modeling_module::ModelingModule>,
+    mesh: &RichMesh,
+) -> Vec<(Uuid, Sketch, ResolvedFrame)> {
+    if state.pick_mode != PickMode::Regions {
+        return Vec::new();
+    }
+    data_view
+        .persistent()
+        .steps()
+        .iter()
+        .filter(|s| Some(s.id) != session.active_sketch)
+        .filter_map(|s| match &s.operation {
+            modeling_module::operation::ModelingOperation::Sketch(sk) => {
+                let frame = mesh
+                    .sketch_frames
+                    .iter()
+                    .find(|(id, _)| *id == s.id)
+                    .map(|(_, f)| f.clone())?;
+                Some((s.id, sk.clone(), frame))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
 /// Left release: finish a point drag, apply a tool click, or toggle a pick.
 fn handle_left_release(
     state: &mut ModelingViewportState,
     session: &modeling_module::session_data::SessionData,
     active_sketch: Option<&(Uuid, Sketch, ResolvedFrame)>,
+    other_sketches: &[(Uuid, Sketch, ResolvedFrame)],
     mesh: &RichMesh,
     bounds: iced::Rectangle,
 ) {
@@ -575,7 +608,9 @@ fn handle_left_release(
         {
             if let Some((_, sketch, _)) = active_sketch {
                 if state.pick_mode == PickMode::Regions {
-                    toggle_region_pick(state, sketch, step_id, hit.pos());
+                    if !toggle_region_pick(state, sketch, step_id, hit.pos()) {
+                        reassign_region_pick(state, other_sketches, bounds);
+                    }
                 } else if session.active_tool == SketchTool::Select {
                     toggle_sketch_pick(state, &hit);
                 } else {
@@ -594,17 +629,18 @@ fn handle_left_release(
 }
 
 /// A region-mode click toggles the enclosed area under the cursor.
+/// Returns false when no region of this sketch contains the cursor.
 fn toggle_region_pick(
     state: &mut ModelingViewportState,
     sketch: &Sketch,
     step_id: Uuid,
     cursor: modeling_module::operation::sketch::Point2D,
-) {
+) -> bool {
     let Ok(profile) = modeling_module::profile::build_profile(step_id, sketch) else {
-        return;
+        return false;
     };
     let Some(region) = profile.region_containing(cursor) else {
-        return;
+        return false;
     };
     if let Some(index) = state
         .picked_regions
@@ -620,6 +656,37 @@ fn toggle_region_pick(
                 probe: cursor,
                 boundary: region.key.boundary.clone(),
             });
+    }
+    true
+}
+
+/// A region-mode click outside the bound sketch: when it lands in a
+/// region of another sketch, record the rebind for the application.
+fn reassign_region_pick(
+    state: &mut ModelingViewportState,
+    other_sketches: &[(Uuid, Sketch, ResolvedFrame)],
+    bounds: iced::Rectangle,
+) {
+    let ray = screen_ray(&state.camera, state.cursor_position, bounds);
+    for (step_id, sketch, frame) in other_sketches {
+        let Some(cursor) = cursor_on_plane(&ray, frame) else {
+            continue;
+        };
+        let Ok(profile) = modeling_module::profile::build_profile(*step_id, sketch) else {
+            continue;
+        };
+        let Some(region) = profile.region_containing(cursor) else {
+            continue;
+        };
+        state.region_reassign = Some((
+            *step_id,
+            modeling_module::profile::RegionRef {
+                key: region.key.clone(),
+                probe: cursor,
+                boundary: region.key.boundary.clone(),
+            },
+        ));
+        return;
     }
 }
 
