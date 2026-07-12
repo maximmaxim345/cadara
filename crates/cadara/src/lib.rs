@@ -28,6 +28,7 @@ use workspace::Workspace;
 
 #[cfg(not(target_arch = "wasm32"))]
 mod debug_driver;
+mod home;
 pub mod ui;
 
 struct App {
@@ -62,6 +63,16 @@ struct App {
     region_pick_for: Option<Uuid>,
     /// The rollback handle is being dragged along the tree.
     dragging_rollback: bool,
+    /// Which top-level tab is showing.
+    active_tab: home::ActiveTab,
+    /// Page inside the Projects tab.
+    home_view: home::HomeView,
+    /// Search field contents of the Projects tab.
+    home_search: String,
+    /// Cached scan of the projects folder.
+    home_listing: home::Listing,
+    /// File the opened project was loaded from or saved to.
+    project_path: Option<std::path::PathBuf>,
     /// File-driven UI automation, `None` outside debug sessions.
     #[cfg(not(target_arch = "wasm32"))]
     debug: Option<debug_driver::DebugDriver>,
@@ -127,6 +138,15 @@ enum Message {
     StartDocRename,
     DocRenameDraft(String),
     CommitDocRename,
+    ShowProjects,
+    ShowDocument,
+    HomeBack,
+    HomeSearch(String),
+    OpenCollection(String),
+    OpenProjectFile(std::path::PathBuf),
+    NewProject(String),
+    OpenDocument(project::DocumentId),
+    NewPartDocument,
     RollbackDragStart,
     RollbackHover(Rollback),
     RollbackDragEnd,
@@ -168,18 +188,7 @@ impl App {
     fn new() -> Self {
         let mut reg = project::ModuleRegistry::new();
         reg.register::<ModelingModule>();
-        let mut project = project::Project::new();
-        let project_view = project.create_view(&reg).unwrap();
-        let mut cb = project::ChangeBuilder::from(&project_view);
-
-        let mut doc = project_view.create_document(&mut cb, "/Part 1".try_into().unwrap());
-        let document_id = doc.id;
-        let data = doc.create_data::<ModelingModule>();
-        let data_uuid = *data;
-
-        project.apply_changes(cb, &reg).unwrap();
-
-        let project_view = Arc::new(project.create_view(&reg).unwrap());
+        let (project, project_view, data_uuid, document_id) = Self::blank_project(&reg);
 
         let mut viewport = viewport::Viewport::new(project_view.clone());
         let workspace = modeling_workspace::ModelingWorkspace { data_uuid };
@@ -205,9 +214,34 @@ impl App {
             edge_pick_for: None,
             region_pick_for: None,
             dragging_rollback: false,
+            active_tab: home::ActiveTab::default(),
+            home_view: home::HomeView::default(),
+            home_search: String::new(),
+            home_listing: home::Listing::default(),
+            project_path: None,
             #[cfg(not(target_arch = "wasm32"))]
             debug: debug_driver::DebugDriver::from_env(),
         }
+    }
+
+    /// A fresh project holding one empty part document.
+    fn blank_project(
+        reg: &project::ModuleRegistry,
+    ) -> (
+        project::Project,
+        Arc<project::ProjectView>,
+        project::DataId,
+        project::DocumentId,
+    ) {
+        let mut project = project::Project::new();
+        let project_view = project.create_view(reg).unwrap();
+        let mut cb = project::ChangeBuilder::from(&project_view);
+        let mut doc = project_view.create_document(&mut cb, "/Part 1".try_into().unwrap());
+        let document_id = doc.id;
+        let data_uuid = *doc.create_data::<ModelingModule>();
+        project.apply_changes(cb, reg).unwrap();
+        let project_view = Arc::new(project.create_view(reg).unwrap());
+        (project, project_view, data_uuid, document_id)
     }
 
     /// Drains pending viewport gestures into one committed batch, then
@@ -532,6 +566,10 @@ impl App {
             "dimval" => Message::DimensionInput(arg.into()),
             "docname" => Message::DocRenameDraft(arg.into()),
             "doccommit" => Message::CommitDocRename,
+            "home" => Message::ShowProjects,
+            "doctab" => Message::ShowDocument,
+            "newproject" => Message::NewProject(arg.into()),
+            "newpart" => Message::NewPartDocument,
             "dimcommit" => Message::CommitDimension,
             "escape" => Message::Escape,
             "accept" => Message::AcceptStep,
@@ -566,6 +604,13 @@ impl App {
         self.project_view = Arc::new(self.project.create_view(&self.reg).unwrap());
     }
 
+    /// Commits one session change through the normal pipeline.
+    fn commit_session(&mut self, change: SessionChange) {
+        self.commit(|data, cb| {
+            data.apply_session(change, cb);
+        });
+    }
+
     /// The session state as seen by the current project view.
     fn session(&self) -> modeling_module::session_data::SessionData {
         self.project_view
@@ -579,28 +624,16 @@ impl App {
         match message {
             Message::Tick => return self.tick(),
             Message::EnterSketch(step_id) => {
-                self.commit(|data, cb| {
-                    data.apply_session(SessionChange::EnterSketch(step_id), cb);
-                });
+                self.commit_session(SessionChange::EnterSketch(step_id));
             }
-            Message::LeaveSketch => {
-                self.commit(|data, cb| {
-                    data.apply_session(SessionChange::LeaveSketch, cb);
-                });
-            }
+            Message::LeaveSketch => self.commit_session(SessionChange::LeaveSketch),
             Message::ToggleDesignPanel => self.design_collapsed = !self.design_collapsed,
             Message::ToggleStepVisibility(step_id) => {
-                self.commit(|data, cb| {
-                    data.apply_session(SessionChange::ToggleStepVisibility(step_id), cb);
-                });
+                self.commit_session(SessionChange::ToggleStepVisibility(step_id));
             }
             Message::ToggleConstruction => self.toggle_construction(),
             Message::ProjectSelectedEdges => self.project_selected_edges(),
-            Message::SetTool(tool) => {
-                self.commit(|data, cb| {
-                    data.apply_session(SessionChange::SetTool(tool), cb);
-                });
-            }
+            Message::SetTool(tool) => self.commit_session(SessionChange::SetTool(tool)),
             Message::AddConstraint(_)
             | Message::SelectDimension(_)
             | Message::SelectConstraint(_)
@@ -640,12 +673,21 @@ impl App {
             Message::StartDocRename | Message::DocRenameDraft(_) | Message::CommitDocRename => {
                 self.update_doc_rename(message);
             }
+            Message::ShowProjects
+            | Message::ShowDocument
+            | Message::HomeBack
+            | Message::HomeSearch(_)
+            | Message::OpenCollection(_)
+            | Message::OpenProjectFile(_)
+            | Message::NewProject(_)
+            | Message::OpenDocument(_)
+            | Message::NewPartDocument
+            | Message::SaveProject
+            | Message::OpenProject
+            | Message::ExportStep => self.update_files(message),
             Message::RollbackDragStart | Message::RollbackDragEnd | Message::RollbackHover(_) => {
                 self.update_rollback(&message);
             }
-            Message::SaveProject => self.save_project(),
-            Message::OpenProject => self.open_project(),
-            Message::ExportStep => self.export_step(),
             Message::Undo | Message::Redo => {
                 if matches!(message, Message::Undo) {
                     self.project.undo();
@@ -688,14 +730,22 @@ impl App {
 
     /// Saves the project through a blocking native dialog.
     // ponytail: blocking dialog, switch to rfd async + iced Task if it bothers
-    fn save_project(&self) {
+    fn save_project(&mut self) {
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let Some(path) = rfd::FileDialog::new()
-                .add_filter("CADara project", &["cadara"])
-                .save_file()
-            else {
-                return;
+            // A project loaded from or already saved to a file writes back
+            // in place, only unsaved projects ask where to go.
+            let path = if let Some(path) = &self.project_path {
+                path.clone()
+            } else {
+                let Some(path) = rfd::FileDialog::new()
+                    .add_filter("CADara project", &["cadara"])
+                    .save_file()
+                else {
+                    return;
+                };
+                self.project_path = Some(path.clone());
+                path
             };
             match ui::files::serialize_project(&self.project) {
                 Ok(bytes) => {
@@ -749,6 +799,10 @@ impl App {
         self.selected_step = None;
         self.edge_pick_for = None;
         self.region_pick_for = None;
+        self.project_path = Some(path.to_path_buf());
+        // The viewport plugin binds one data id: rebind it to the loaded
+        // project's data.
+        self.rebuild_viewport();
         // Leave any sketch mode from the previous project.
         self.commit(|data, cb| {
             data.apply_session(SessionChange::LeaveSketch, cb);
@@ -1822,6 +1876,125 @@ impl App {
         }
     }
 
+    /// File actions and Projects-tab navigation.
+    fn update_files(&mut self, message: Message) {
+        match message {
+            Message::SaveProject => self.save_project(),
+            Message::OpenProject => self.open_project(),
+            Message::ExportStep => self.export_step(),
+            other => self.update_home(other),
+        }
+    }
+
+    /// Projects-tab navigation: pages, search, and opening projects,
+    /// documents, and new parts.
+    fn update_home(&mut self, message: Message) {
+        match message {
+            Message::ShowProjects => {
+                self.active_tab = home::ActiveTab::Projects;
+                self.home_listing = home::scan(&home::projects_root());
+            }
+            Message::ShowDocument => self.active_tab = home::ActiveTab::Document,
+            Message::HomeBack => {
+                self.home_view = match &self.home_view {
+                    home::HomeView::ProjectOverview => {
+                        let collection = self
+                            .project_path
+                            .as_deref()
+                            .and_then(|p| self.home_listing.projects.iter().find(|c| c.path == p))
+                            .map(|c| c.collection.clone());
+                        collection.map_or(home::HomeView::Overview, home::HomeView::Collection)
+                    }
+                    _ => home::HomeView::Overview,
+                };
+            }
+            Message::HomeSearch(text) => self.home_search = text,
+            Message::OpenCollection(name) => self.home_view = home::HomeView::Collection(name),
+            #[cfg(not(target_arch = "wasm32"))]
+            Message::OpenProjectFile(path) => match self.try_load(&path) {
+                Ok(()) => self.home_view = home::HomeView::ProjectOverview,
+                Err(e) => log::error!("loading failed: {e}"),
+            },
+            Message::NewProject(collection) => self.new_project(&collection),
+            Message::OpenDocument(document_id) => {
+                let data = self
+                    .project_view
+                    .open_document(document_id)
+                    .and_then(|d| d.open_data_by_type::<ModelingModule>().next().map(|v| v.id));
+                if let Some(data_uuid) = data {
+                    self.document_id = document_id;
+                    self.data_uuid = data_uuid;
+                    self.selected_step = None;
+                    self.rebuild_viewport();
+                    self.active_tab = home::ActiveTab::Document;
+                }
+            }
+            Message::NewPartDocument => {
+                let count = self.project_view.documents().count();
+                let mut cb = project::ChangeBuilder::from(self.project_view.as_ref());
+                let path = format!("/Part {}", count + 1);
+                let Ok(path) = project::Path::try_from(path) else {
+                    return;
+                };
+                let mut doc = self.project_view.create_document(&mut cb, path);
+                let document_id = doc.id;
+                let data_uuid = *doc.create_data::<ModelingModule>();
+                self.project.apply_changes(cb, &self.reg).unwrap();
+                self.project_view = Arc::new(self.project.create_view(&self.reg).unwrap());
+                self.document_id = document_id;
+                self.data_uuid = data_uuid;
+                self.selected_step = None;
+                self.rebuild_viewport();
+                self.active_tab = home::ActiveTab::Document;
+            }
+            _ => {}
+        }
+    }
+
+    /// Creates a blank project in the collection, saves it, and opens
+    /// its overview.
+    fn new_project(&mut self, collection: &str) {
+        let root = home::projects_root();
+        let path = home::new_project_path(&root, collection);
+        let (project, view, data_uuid, document_id) = Self::blank_project(&self.reg);
+        self.project = project;
+        self.project_view = view;
+        self.data_uuid = data_uuid;
+        self.document_id = document_id;
+        self.selected_step = None;
+        self.rebuild_viewport();
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            if let Some(dir) = path.parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            match ui::files::serialize_project(&self.project) {
+                Ok(bytes) => {
+                    if let Err(e) = std::fs::write(&path, bytes) {
+                        log::error!("saving new project failed: {e}");
+                    }
+                }
+                Err(e) => log::error!("serializing new project failed: {e}"),
+            }
+            self.home_listing = home::scan(&root);
+        }
+        self.project_path = Some(path);
+        self.home_view = home::HomeView::ProjectOverview;
+    }
+
+    /// Points the viewport pipeline at the current project and data id.
+    /// Required after loading or switching documents: the plugin binds
+    /// one data id at construction.
+    fn rebuild_viewport(&mut self) {
+        let mut viewport = viewport::Viewport::new(self.project_view.clone());
+        let workspace = modeling_workspace::ModelingWorkspace {
+            data_uuid: self.data_uuid,
+        };
+        let plugin = workspace.viewport_plugins()[0].clone();
+        viewport.pipeline.add_dynamic_plugin(plugin).unwrap();
+        self.viewport = viewport;
+    }
+
     /// Rollback-bar drag lifecycle: press the handle, hover rows to move
     /// the bar live, release anywhere to drop it.
     fn update_rollback(&mut self, message: &Message) {
@@ -1951,6 +2124,50 @@ impl App {
     }
 
     fn view(&self) -> iced::Element<'_, Message> {
+        let content = match self.active_tab {
+            home::ActiveTab::Projects => self.home_page(),
+            home::ActiveTab::Document => self.document_page(),
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(debug) = &self.debug {
+            return debug_driver::inject(content, debug.ui.clone());
+        }
+        content
+    }
+
+    /// The Projects tab: tab strip over the projects browser.
+    fn home_page(&self) -> iced::Element<'_, Message> {
+        let documents: Vec<(project::DocumentId, String)> = {
+            let mut docs: Vec<(project::DocumentId, String)> = self
+                .project_view
+                .documents()
+                .map(|d| (d.id, d.name().into_owned()))
+                .collect();
+            docs.sort_by(|a, b| a.1.cmp(&b.1));
+            docs
+        };
+        let project_name = self.project_path.as_deref().map_or_else(
+            || "Unsaved project".to_string(),
+            |p| {
+                p.file_stem()
+                    .map_or_else(String::new, |s| s.to_string_lossy().into_owned())
+            },
+        );
+        iced::widget::column![
+            icara::tab_strip(self.tab_bar()),
+            home::page(
+                &self.home_view,
+                &self.home_listing,
+                &self.home_search,
+                &project_name,
+                &documents,
+            ),
+        ]
+        .into()
+    }
+
+    /// The document tab: the modeling workspace stack.
+    fn document_page(&self) -> iced::Element<'_, Message> {
         use icara::shield;
         use iced::widget::{container, stack};
         use iced::Length::Fill;
@@ -1998,10 +2215,6 @@ impl App {
                         bottom: 10.0,
                     }),
             );
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(debug) = &self.debug {
-            return debug_driver::inject(layers, debug.ui.clone());
         }
         layers.into()
     }
@@ -2085,11 +2298,7 @@ impl App {
         use iced::widget::{column, row};
 
         let session = self.session();
-        let tabs = row![
-            icara::tab("Projects", false, Option::<Message>::None),
-            icara::tab(self.document_name(), true, Option::<Message>::None),
-        ]
-        .spacing(4);
+        let tabs = self.tab_bar();
         let doc = |glyph, label, message| icara::labeled_button(glyph, label, false, Some(message));
         let document = icara::captioned_group(
             "Document",
@@ -2126,6 +2335,21 @@ impl App {
                 .padding(8)
                 .style(icara::header_band_style),
         ]
+        .into()
+    }
+
+    /// The two top-level tabs, active per the showing view.
+    fn tab_bar(&self) -> iced::Element<'_, Message> {
+        let on_projects = self.active_tab == home::ActiveTab::Projects;
+        iced::widget::row![
+            icara::tab("Projects", on_projects, Some(Message::ShowProjects)),
+            icara::tab(
+                format!("P  {}", self.document_name()),
+                !on_projects,
+                Some(Message::ShowDocument)
+            ),
+        ]
+        .spacing(4)
         .into()
     }
 
