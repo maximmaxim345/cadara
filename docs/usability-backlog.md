@@ -40,6 +40,10 @@ the fitting priority.
 
 ## Low: polish
 
+- [ ] Trim/Extend do not drag-draw; a drag with them pans. Consider a
+  swipe-to-trim gesture like the shape tools' drag-to-draw.
+- [ ] A sub-8px wiggle with a shape tool still counts as a click; very
+  small intended drags fall back to click-click.
 - [ ] Sketch panel "Plane: Datum" should name the datum step.
 - [ ] Panel drag handles (mockups show movable floating panels).
 - [ ] Step rename field is always visible below the tree; mockups imply
@@ -53,6 +57,26 @@ the fitting priority.
   project-wide search.
 
 ## Recently fixed (context for the items above)
+
+- Touching or overlapping sketch shapes (two rectangles sharing an edge,
+  stacked circles, collinear segments) build one shared profile fragment
+  instead of erroring, and extruding adjacent regions yields a seamless
+  solid whose long edges chamfer in one pick. Failed region builds keep
+  the drawn curves visible.
+- Edges are pickable along their whole length: the pick only yields to a
+  face when the face actually occludes the edge point, not merely
+  because the cursor sat a few pixels inside an adjacent face.
+- Dragging with a shape tool draws the shape (press-drag-release), like
+  every drawing app; panning stays on the Select tool. Sloppy 4-8 px
+  clicks no longer turn into accidental pans that swallow the click.
+- Region/edge pick sessions end when the user adds, selects, or edits
+  another step, deletes the picked-for step, so the "Click the areas to
+  extrude" banner cannot go stale. The shared value draft clears on step
+  switches (an extrude depth no longer leaks into the sketch offset
+  field).
+- Undo that removes the sketch being edited (or the selected step)
+  leaves sketch mode and closes the dialog instead of pointing at a dead
+  step.
 
 - Assemblies: an assembly document places part documents of the same
   project with translation offsets and mates (fixed, fastened, axis
