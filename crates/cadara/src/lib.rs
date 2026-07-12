@@ -327,6 +327,12 @@ impl App {
                     .ui
                     .push(iced::Event::Mouse(Mouse::ButtonReleased(Button::Left)));
             }
+            Some("uiscroll") => {
+                let y = parts.next().and_then(|v| v.parse().ok()).unwrap_or(0.0);
+                driver.ui.push(iced::Event::Mouse(Mouse::WheelScrolled {
+                    delta: iced::mouse::ScrollDelta::Lines { x: 0.0, y },
+                }));
+            }
             Some("press") => inject(self, Mouse::ButtonPressed(Button::Left), driver.cursor),
             Some("release") => inject(self, Mouse::ButtonReleased(Button::Left), driver.cursor),
             Some("rpress") => inject(self, Mouse::ButtonPressed(Button::Right), driver.cursor),
@@ -1824,7 +1830,8 @@ impl App {
     }
 
     fn view(&self) -> iced::Element<'_, Message> {
-        use iced::widget::{container, opaque, stack};
+        use icara::shield;
+        use iced::widget::{container, stack};
         use iced::Length::Fill;
 
         let viewport_shader = iced::widget::shader(&self.viewport)
@@ -1838,8 +1845,8 @@ impl App {
         } else {
             140.0
         };
-        // Every floating layer is opaque: clicks on panels, headers, and
-        // disabled buttons must never leak into the viewport below.
+        // Every floating layer is shielded: presses and wheel scrolls on
+        // panels, headers, and disabled buttons never reach the viewport.
         let mut layers = stack![viewport_shader];
         // Sketch annotations: dimension pills and constraint glyphs, nudged
         // apart so overlapping anchors stay readable.
@@ -1904,9 +1911,9 @@ impl App {
                 bottom: 0.0,
             }));
         }
-        layers = layers.push(container(opaque(self.header())).padding(8));
+        layers = layers.push(container(shield(self.header())).padding(8));
         layers = layers.push(
-            container(opaque(self.design_panel())).padding(iced::Padding {
+            container(shield(self.design_panel())).padding(iced::Padding {
                 top: panel_top,
                 left: 10.0,
                 right: 0.0,
@@ -1915,7 +1922,7 @@ impl App {
         );
         if let Some(dialog) = self.param_dialog() {
             layers = layers.push(
-                container(opaque(dialog))
+                container(shield(dialog))
                     .width(Fill)
                     .align_x(iced::alignment::Horizontal::Right)
                     .padding(iced::Padding {
