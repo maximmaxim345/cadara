@@ -7,83 +7,76 @@ the fitting priority.
 
 ## High: core workflow feel
 
-- [ ] **Mockup comparison (2026-07-11)**, remaining structural gaps:
-  tab bar needs a project tab with icon and close button plus a window
-  close control (`modeling.png`); the Design panel needs the timeline
-  rail with a rollback arrow, collapse chevrons, the document
-  description box above it, and a drag handle; a Parts panel with
-  per-body visibility requires multi-body support;
-  the ghosted "Scanned Reference" underlay implies mesh import (far
-  future). The header band, icon groups with captions, dialogs with
-  Cancel/Accept, and sketch eyes now match.
-- [ ] **Design tree rollback**: steps after an insertion point greyed
-  with a movable rollback marker (`docs/mockups/extrude.png`). Rail,
-  icons, eyes, and collapse are done.
+- [ ] **Assemblies**: a document that places instances of other documents
+  from the same project, live updated when the parts change (Notes.md
+  "Assemble" workspace). Needs an assembly module, a viewport plugin that
+  builds referenced parts, and per-document workspace selection in the app.
 - [ ] **True pending previews**: the preview tints the committed result of
   the selected step; the mockup previews the not-yet-committed result while
   typing a new depth. Needs a preview slot in the walk.
-
-## Medium: discoverability and safety
-
-- [ ] **Regions across several sketches**: an extrude binds to one sketch;
-  clicking a region of a different sketch during picking should reassign
-  instead of doing nothing.
-
 - [ ] **Parts panel** listing bodies with visibility eyes: needs per-body
   identity through the walk (`New Body` mode itself is done; bodies live
   as compound members without names of their own yet).
+
+## Medium: discoverability and safety
+
+- [ ] **Document tab close button** per `modeling.png`: needs a safe
+  close flow (prompt on unsaved changes) before the ✕ can act.
+- [ ] **Custom window chrome**: the mockups draw the tab strip in the
+  title-bar region with an in-app window close. Requires an undecorated
+  window plus drag/resize handling; the strip currently sits flush below
+  native decorations.
+- [ ] **Project/collection descriptions, tags, members** (`collection.png`,
+  `project.png` side panels): need project-level metadata storage; cards
+  currently show only name and collection.
+- [ ] **Rollback rebuild cost**: dragging the bar rebuilds the walk on
+  every row change with no per-step caching; fine for small trees, will
+  need walk caching for big ones.
 - [ ] **Hover highlight in sketch mode**: entities/points under the cursor
   should highlight before clicking, like model faces/edges do.
-- [ ] **Multiple sketches in extrude picker**: region picking is scoped to
-  one sketch; combining regions of several sketches is undefined UX.
+- [ ] **Open on the home view** once the projects browser has settled
+  (Notes.md wants the overview as the start page; the debug driver and
+  muscle memory currently assume the modeling view).
 
 ## Low: polish
 
 - [ ] Sketch panel "Plane: Datum" should name the datum step.
-- [ ] Dimension pills (`Distance 1.042`) should open the edit field on the
-  spot rather than a separate input appearing at the row end.
-- [ ] Panel drag/collapse (mockups show collapsible panels with chevrons).
-- [ ] Tab bar: project tab with icon and close button per mockup; "Projects"
-  tab is a dead button today.
+- [ ] Panel drag handles (mockups show movable floating panels).
 - [ ] Step rename field is always visible below the tree; mockups imply
   rename-in-place on the tree entry.
 - [ ] Region picking on touchpads: region toggle requires a sub-4px
   press-release travel; consider a small tolerance bump if users report
   missed picks while zoomed out.
+- [ ] Cursor moves over floating panels still update viewport hover
+  highlights behind them (visual noise only, clicks are shielded).
+- [ ] Home search only filters the current page; the mockup implies
+  project-wide search.
 
 ## Recently fixed (context for the items above)
 
-- Pick camera aspect mismatch: all click-to-world mappings were off in x.
-- `ProfileLoop` orientation: region containment flaked on entity uuid order.
-- Clicks on panels and disabled buttons no longer fall through into the
-  viewport (opaque stack layers).
-- Disabled buttons render grey; active tool stays pressed-in.
-- Select-first flows: picked face becomes the sketch plane on Add Sketch;
-  picked faces become boundary-edge targets on Fillet/Chamfer.
-- Step buttons grey out until a sketch/solid exists for them to apply to.
-- Radius (and other solved) dimensions apply: solved circle radii commit.
-- Duplicate constraints are blocked at the buttons.
-- Selected step tints green/red in the viewport; new steps get
-  Cancel/Accept; new extrudes open region picking on the latest sketch.
-- Finished sketches stay visible as curves in 3D.
-- Toolbars use labeled icons with group captions; tree entries carry
-  step glyphs.
-- Camera is Z-up; parts stand upright in the default view.
-- Blind subtracts flip into the body when they would miss it.
-- Dimension values render as clickable pills in the viewport and edit
-  in place.
-- Escape backs out of picks/tools; region picking shows a live count in
-  a dedicated strip.
-- Only planar faces can host sketch planes.
-- Viewport gestures re-solve the sketch, so tangent/radius adjustments
-  survive drags.
-- Dimension pills and constraint glyphs render in the viewport; both are
-  selectable and deletable there. Values accept unit suffixes (mm base).
-- Sketch hover/selection accents; drag previews include solver radii.
-- Debug driver can click real widgets (`uimove`/`uipress`/`uirelease`).
-- Sketch eyes hide idle curves; Angle constraint creatable; region fills
-  hide while dragging; header sits on a full-width band per the mockups.
-- Datum planes render as translucent quads with eye toggles; the design
-  tree has its timeline rail and collapse chevron.
-- New body mode for extrude/revolve/sweep/loft; mode segments highlight
-  the active choice.
+- Presses and wheel scrolls over any floating layer no longer reach the
+  viewport (`icara::shield`); a release without a viewport-seen press no
+  longer places tool points (tab-bar clicks drew rectangles before).
+- Deleting the sketch being edited leaves sketch mode.
+- Constraints are a captioned glyph+label toolbar group with the solver
+  status beside it; viewport H/V markers render as bare glyphs that only
+  gain chrome when hovered/selected.
+- Window-top tab strip flush with the header band, active tab merges
+  into it; header padding removed.
+- Design tree rollback bar: rail dot, arrow marker, and a draggable
+  six-dot handle; steps past the bar grey out and the walk stops at the
+  bar (per-session). New steps insert at the bar.
+- Document titles: stored per document, title box above the tree renames
+  in place, the tab shows the live name.
+- Adjacent picked regions union into one profile before extruding:
+  square-plus-circle extrudes to a seamless 6-face box (no seam edges to
+  hinder chamfers). Applies to extrude/revolve/sweep.
+- Region picking rebinds to another sketch when its region is clicked.
+- Projects tab: overview (recent projects, collections, learning-center
+  placeholders), collection pages with new-project cards, project
+  overview listing part documents with open/new-part, breadcrumb and
+  search. Projects live as `.cadara` files under `~/CADara` (or
+  `$CADARA_PROJECTS_DIR`), collections are its subfolders.
+- Loading or switching projects rebinds the viewport plugin to the new
+  data id (loading crashed the pipeline before); Save writes back to the
+  known file without a dialog.
