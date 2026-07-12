@@ -625,41 +625,43 @@ impl WalkState {
             }
         };
         let sketch = &self.resolve_projected_edges(step_id, sketch, &frame);
-        match compute_regions(step_id, sketch, &frame) {
-            Ok(regions) => {
-                let lines = sketch
-                    .entities
-                    .iter()
-                    .filter_map(|(id, entity)| {
-                        let SketchEntity::Line { start, end } = entity else {
-                            return None;
-                        };
-                        let a = sketch.points.iter().find(|(pid, _)| pid == start)?.1.pos;
-                        let b = sketch.points.iter().find(|(pid, _)| pid == end)?.1.pos;
-                        Some((*id, (a, b)))
-                    })
-                    .collect();
-                let entity_edges = sketch
-                    .entities
-                    .iter()
-                    .filter_map(|(id, entity)| {
-                        Some((*id, entity_edge(entity, &sketch.points, &frame)?))
-                    })
-                    .collect();
-                // A sketch without enclosed areas (open curves) is normal.
-                self.sketch_outputs.insert(
-                    step_id,
-                    SketchOutput {
-                        frame,
-                        sketch: sketch.clone(),
-                        regions,
-                        lines,
-                        entity_edges,
-                    },
-                );
+        // A failed region build still outputs the sketch, so the drawn
+        // curves stay visible while the user repairs them.
+        let regions = match compute_regions(step_id, sketch, &frame) {
+            Ok(regions) => regions,
+            Err(e) => {
+                self.fail(step_id, &e.to_string());
+                Vec::new()
             }
-            Err(e) => self.fail(step_id, &e.to_string()),
-        }
+        };
+        let lines = sketch
+            .entities
+            .iter()
+            .filter_map(|(id, entity)| {
+                let SketchEntity::Line { start, end } = entity else {
+                    return None;
+                };
+                let a = sketch.points.iter().find(|(pid, _)| pid == start)?.1.pos;
+                let b = sketch.points.iter().find(|(pid, _)| pid == end)?.1.pos;
+                Some((*id, (a, b)))
+            })
+            .collect();
+        let entity_edges = sketch
+            .entities
+            .iter()
+            .filter_map(|(id, entity)| Some((*id, entity_edge(entity, &sketch.points, &frame)?)))
+            .collect();
+        // A sketch without enclosed areas (open curves) is normal.
+        self.sketch_outputs.insert(
+            step_id,
+            SketchOutput {
+                frame,
+                sketch: sketch.clone(),
+                regions,
+                lines,
+                entity_edges,
+            },
+        );
     }
 
     /// Replaces projected-edge entities with plain lines at their projected
