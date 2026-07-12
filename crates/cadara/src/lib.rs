@@ -639,6 +639,7 @@ impl App {
             }
             "delcon" => Message::DeleteConstraint,
             "dimval" => Message::DimensionInput(arg.into()),
+            "save" => Message::SaveProject,
             "docname" => Message::DocRenameDraft(arg.into()),
             "doccommit" => Message::CommitDocRename,
             "home" => Message::ShowProjects,
