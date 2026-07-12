@@ -118,7 +118,7 @@ pub fn page<'a>(
     listing: &Listing,
     search: &str,
     project_name: &str,
-    documents: &[(project::DocumentId, String)],
+    documents: &[(project::DocumentId, String, bool)],
 ) -> iced::Element<'a, Message> {
     use iced::widget::{column, scrollable};
 
@@ -297,36 +297,43 @@ fn collection_page<'a>(name: &str, listing: &Listing, search: &str) -> iced::Ele
     sections.into()
 }
 
-/// Documents of the opened project.
+/// Documents of the opened project: parts and assemblies.
 fn project_page<'a>(
     project_name: &str,
-    documents: &[(project::DocumentId, String)],
+    documents: &[(project::DocumentId, String, bool)],
 ) -> iced::Element<'a, Message> {
     use iced::widget::{column, row, text};
 
-    let mut list = column![].spacing(8);
-    list = list.push(
-        row![text("\u{1f5c0}").size(16), text("Parts").size(16)]
+    let folder = |label: &'static str| {
+        row![text("\u{1f5c0}").size(16), text(label).size(16)]
             .spacing(10)
-            .align_y(iced::Alignment::Center),
-    );
-    for (id, name) in documents {
-        list = list.push(
-            row![
-                iced::widget::space().width(24),
-                icara::tool_button(name.clone(), false, Some(Message::OpenDocument(*id)))
-                    .width(320),
-            ]
-            .align_y(iced::Alignment::Center),
-        );
-    }
-    list = list.push(
+            .align_y(iced::Alignment::Center)
+    };
+    let entry = |id: project::DocumentId, name: &str| {
         row![
             iced::widget::space().width(24),
-            icara::pill_button("New Part", Some(Message::NewPartDocument)),
+            icara::tool_button(name.to_string(), false, Some(Message::OpenDocument(id))).width(320),
         ]
-        .align_y(iced::Alignment::Center),
-    );
+        .align_y(iced::Alignment::Center)
+    };
+    let action = |label: &'static str, message: Message| {
+        row![
+            iced::widget::space().width(24),
+            icara::pill_button(label, Some(message)),
+        ]
+        .align_y(iced::Alignment::Center)
+    };
+    let mut list = column![].spacing(8);
+    list = list.push(folder("Parts"));
+    for (id, name, _) in documents.iter().filter(|(_, _, assembly)| !assembly) {
+        list = list.push(entry(*id, name));
+    }
+    list = list.push(action("New Part", Message::NewPartDocument));
+    list = list.push(folder("Assemblies"));
+    for (id, name, _) in documents.iter().filter(|(_, _, assembly)| *assembly) {
+        list = list.push(entry(*id, name));
+    }
+    list = list.push(action("New Assembly", Message::NewAssemblyDocument));
     column![icara::display_heading(project_name.to_string()), list]
         .spacing(20)
         .into()

@@ -20,6 +20,7 @@ icara.workspace = true
 workspace.workspace = true
 modeling-workspace.workspace = true
 modeling-module.workspace = true
+assembly-module.workspace = true
 sketch-solver.workspace = true
 serde.workspace = true
 serde_json.workspace = true
