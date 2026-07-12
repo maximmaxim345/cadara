@@ -380,6 +380,7 @@ pub fn run(
             iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left) => {
                 state.l_button_pressed = true;
                 state.dragging = false;
+                state.tool_drag = false;
                 state.press_position = Some(state.cursor_position);
                 if in_sketch_mode && session.active_tool == SketchTool::Select {
                     state.drag_point = match sketch_snap(&state, state.cursor_position) {
@@ -429,6 +430,14 @@ pub fn run(
     state
 }
 
+/// Tools whose shape can be dragged out in one press-move-release.
+const fn drag_draws(tool: SketchTool) -> bool {
+    matches!(
+        tool,
+        SketchTool::Line | SketchTool::Rectangle | SketchTool::Circle | SketchTool::Arc
+    )
+}
+
 /// Cursor movement: camera drags past the click threshold, live point
 /// drags, and hover updates.
 fn handle_cursor_moved(
@@ -462,6 +471,38 @@ fn handle_cursor_moved(
                     state.drag_radii = radii;
                 }
             }
+        }
+    } else if state.l_button_pressed
+        && in_sketch_mode
+        && state.pick_mode == PickMode::Normal
+        && drag_draws(active_tool)
+    {
+        // Drag-to-draw: the press point is the shape's first click and the
+        // release will be the second, like dragging a rectangle out in any
+        // drawing app. Panning stays on the Select tool.
+        let engaged = state.tool_drag
+            || state
+                .press_position
+                .is_some_and(|p| p.distance(position) >= 8.0);
+        if engaged {
+            state.dragging = true;
+            if !state.tool_drag {
+                state.tool_drag = true;
+                if state.tool_state.pending.is_empty() {
+                    let press_hit = state
+                        .press_position
+                        .and_then(|press| sketch_snap_at(state, active_sketch, press, bounds));
+                    if let (Some((sid, hit)), Some((_, sketch, _))) = (press_hit, active_sketch) {
+                        let output = tool_click(active_tool, &mut state.tool_state, hit, sketch);
+                        state
+                            .pending_changes
+                            .extend(output.changes.into_iter().map(|c| (sid, c)));
+                    }
+                }
+            }
+        }
+        if let Some((_, hit)) = sketch_snap_at(state, active_sketch, position, bounds) {
+            tool_hover(active_tool, &mut state.tool_state, &hit);
         }
     } else if state.l_button_pressed && state.modifiers.shift() && !in_sketch_mode {
         // Shift-drag orbits, the touchpad-friendly rotate.
@@ -593,6 +634,25 @@ fn handle_left_release(
     bounds: iced::Rectangle,
 ) {
     if state.dragging {
+        if state.tool_drag {
+            // The drag's release is the shape's second click. One drag
+            // draws one segment, so a line chain ends here.
+            state.tool_drag = false;
+            if let Some((_, sketch, _)) = active_sketch {
+                if let Some((sid, hit)) =
+                    sketch_snap_at(state, active_sketch, state.cursor_position, bounds)
+                {
+                    let output =
+                        tool_click(session.active_tool, &mut state.tool_state, hit, sketch);
+                    state
+                        .pending_changes
+                        .extend(output.changes.into_iter().map(|c| (sid, c)));
+                }
+            }
+            if session.active_tool == SketchTool::Line {
+                state.tool_state = super::sketch_mode::ToolState::default();
+            }
+        }
         // A completed point drag commits one MovePoint batch.
         if let (Some((step_id, sketch, _)), Some(_)) = (active_sketch, state.drag_point) {
             let changes = drag_release_changes(sketch, &state.drag_preview);

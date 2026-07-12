@@ -21,6 +21,8 @@ pub struct SelectedPick {
 
 /// Interactive state of the modeling viewport plugin.
 #[derive(Default, Clone, Debug, PartialEq)]
+// Input state is naturally a set of independent flags.
+#[allow(clippy::struct_excessive_bools)]
 pub struct ModelingViewportState {
     pub l_button_pressed: bool,
     pub r_button_pressed: bool,
@@ -58,6 +60,9 @@ pub struct ModelingViewportState {
     pub sketch_hover: Option<SketchPick>,
     /// Point grabbed by the Select tool while the button is down.
     pub drag_point: Option<Uuid>,
+    /// True while a shape tool drags out its shape (press = first click,
+    /// release = second) instead of panning the camera.
+    pub tool_drag: bool,
     /// Step whose faces tint as a preview, with `true` for subtractive
     /// (red) instead of additive (green). Set by the application while a
     /// step's parameter panel is open.
