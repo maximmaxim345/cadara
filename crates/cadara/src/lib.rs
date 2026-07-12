@@ -262,12 +262,41 @@ impl App {
                 }
             });
         }
+        self.apply_region_reassign();
         // Ticks also drive redraws: Program::update mutates camera state
         // through a Mutex but does not request a redraw on its own, so
         // without them rotation, panning and resize never reach the screen.
         self.viewport.update(self.project_view.clone());
         self.sync_preview();
         self.run_debug_commands()
+    }
+
+    /// A region-mode click in another sketch rebinds the extrude being
+    /// picked to that sketch, starting from the clicked region.
+    fn apply_region_reassign(&mut self) {
+        let Some((sketch_id, region)) = self
+            .viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.region_reassign.take())
+            .flatten()
+        else {
+            return;
+        };
+        let Some(step_id) = self.region_pick_for else {
+            return;
+        };
+        self.commit_tx(ModelingTransaction::EditExtrude {
+            step_id,
+            change: ExtrudeChange::SetSketchId(sketch_id),
+        });
+        self.commit(|data, cb| {
+            data.apply_session(SessionChange::EnterSketch(sketch_id), cb);
+        });
+        self.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.picked_regions = vec![region];
+            });
     }
 
     /// Executes pending debug automation, returning its follow-up tasks.
