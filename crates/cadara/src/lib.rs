@@ -1917,7 +1917,7 @@ impl App {
                 bottom: 0.0,
             }));
         }
-        layers = layers.push(container(shield(self.header())).padding(8));
+        layers = layers.push(shield(self.header()));
         layers = layers.push(
             container(shield(self.design_panel())).padding(iced::Padding {
                 top: panel_top,
@@ -1978,21 +1978,21 @@ impl App {
         } else {
             (self.create_toolbar(), None)
         };
-        let mut band = column![
-            tabs,
-            row![document, second]
-                .spacing(14)
-                .align_y(iced::Alignment::Start),
-        ]
+        let mut band = column![row![document, second]
+            .spacing(14)
+            .align_y(iced::Alignment::Start)]
         .spacing(6);
         if let Some(constraints) = constraints {
             band = band.push(constraints);
         }
-        iced::widget::container(band)
-            .width(iced::Length::Fill)
-            .padding(8)
-            .style(icara::header_band_style)
-            .into()
+        column![
+            icara::tab_strip(tabs),
+            iced::widget::container(band)
+                .width(iced::Length::Fill)
+                .padding(8)
+                .style(icara::header_band_style),
+        ]
+        .into()
     }
 
     /// The step-creation toolbar shown in model mode. Steps that cannot

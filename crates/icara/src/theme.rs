@@ -6,6 +6,8 @@ use iced::{Background, Border, Color, Element, Font, Shadow, Theme, Vector};
 
 /// Paper-gray application canvas behind the viewport.
 pub const CANVAS: Color = Color::from_rgb(0.795, 0.795, 0.795);
+/// Window-top strip holding the document tabs.
+pub const STRIP: Color = Color::from_rgb(0.70, 0.70, 0.70);
 /// Floating panel background.
 pub const PANEL: Color = Color::from_rgb(0.937, 0.933, 0.922);
 /// Thin dark outline drawn around panels and buttons.
