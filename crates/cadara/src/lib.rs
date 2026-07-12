@@ -1758,6 +1758,12 @@ impl App {
             }
             Message::DeleteStep => {
                 if let Some(id) = self.selected_step.take() {
+                    // Deleting the sketch being edited also leaves sketch mode.
+                    if self.session().active_sketch == Some(id) {
+                        self.commit(|data, cb| {
+                            data.apply_session(SessionChange::LeaveSketch, cb);
+                        });
+                    }
                     self.commit_tx(ModelingTransaction::Delete(
                         modeling_module::persistent_data::Delete { id },
                     ));
