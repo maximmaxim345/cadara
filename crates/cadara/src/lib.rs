@@ -718,6 +718,20 @@ impl App {
             self.project.redo();
         }
         self.project_view = Arc::new(self.project.create_view(&self.reg).unwrap());
+        // Undo can remove the sketch being edited: leave sketch mode
+        // instead of editing a step that no longer exists.
+        if let Some(active) = self.session().active_sketch {
+            if !self.steps().iter().any(|s| s.id == active) {
+                self.commit_session(SessionChange::LeaveSketch);
+            }
+        }
+        // The selected step can vanish the same way, taking its dialog.
+        if let Some(selected) = self.selected_step {
+            if !self.steps().iter().any(|s| s.id == selected) {
+                self.selected_step = None;
+                self.pending_step = None;
+            }
+        }
     }
 
     /// Enters sketch edit mode, ending any pick aimed at another step.
