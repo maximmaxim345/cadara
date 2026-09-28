@@ -662,6 +662,44 @@ impl Project {
         self.log.len()
     }
 
+    /// Wall-clock time of the latest logged change to each document of
+    /// `view`, by the document or any data it holds in `view`.
+    #[must_use]
+    pub fn document_edit_times(
+        &self,
+        view: &ProjectView,
+    ) -> HashMap<DocumentId, std::time::SystemTime> {
+        let owner: HashMap<DataId, DocumentId> = view
+            .documents
+            .iter()
+            .flat_map(|(id, d)| d.data.iter().map(move |data| (*data, *id)))
+            .collect();
+        let mut times: HashMap<DocumentId, std::time::SystemTime> = HashMap::new();
+        for entry in &self.log {
+            let (LogPayload::Changes(changes), Some(time)) = (&entry.payload, entry.wall_clock)
+            else {
+                continue;
+            };
+            for change in changes {
+                let document = match change {
+                    Change::CreateDocument { id, .. }
+                    | Change::RenameDocument { id, .. }
+                    | Change::MoveDocument { id, .. } => Some(*id),
+                    Change::CreateData { id, .. }
+                    | Change::MoveData { id, .. }
+                    | Change::Transaction { id, .. }
+                    | Change::UserTransaction { id, .. } => owner.get(id).copied(),
+                    _ => None,
+                };
+                if let Some(document) = document.filter(|d| view.documents.contains_key(d)) {
+                    let latest = times.entry(document).or_insert(time);
+                    *latest = (*latest).max(time);
+                }
+            }
+        }
+        times
+    }
+
     /// Locally switch to `branch`. Does not touch the log; future
     /// `NewSession` entries tag with the new branch.
     pub fn switch_branch(&mut self, branch: BranchId) {
