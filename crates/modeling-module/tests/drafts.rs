@@ -239,3 +239,62 @@ fn session_build_walks_up_to_the_draft() {
         "a draft outside the preview stops the walk before it, got {mass}"
     );
 }
+
+#[test]
+fn edits_to_reproduce_every_changed_field() {
+    use modeling_module::operation::extrude::{ExtrudeMode, RegionSelection};
+    use modeling_module::operation::hole::{Hole, HoleKind};
+    use modeling_module::operation::revolve::Revolve;
+    use modeling_module::operation::sweep::Sweep;
+    let pairs = [
+        (
+            extrude(1.0),
+            ModelingOperation::Extrude(Extrude {
+                sketch_id: Uuid::from_u128(7),
+                extent: ExtrudeExtent::ThroughAll,
+                mode: ExtrudeMode::Subtract,
+                regions: RegionSelection::Regions(vec![]),
+            }),
+        ),
+        (
+            ModelingOperation::Hole(Hole::default()),
+            ModelingOperation::Hole(Hole {
+                plane: SketchPlane::World(Plane::YZ),
+                centers: vec![Point2D::new(1.0, 2.0)],
+                kind: HoleKind::Simple { diameter: 3.0 },
+                extent: ExtrudeExtent::Blind { depth: 4.0 },
+            }),
+        ),
+        (
+            ModelingOperation::Revolve(Revolve::default()),
+            ModelingOperation::Revolve(Revolve {
+                sketch_id: Uuid::from_u128(7),
+                axis_entity: Uuid::from_u128(8),
+                angle: 1.0,
+                mode: ExtrudeMode::NewBody,
+                regions: RegionSelection::Regions(vec![]),
+            }),
+        ),
+        (
+            ModelingOperation::Sweep(Sweep::default()),
+            ModelingOperation::Sweep(Sweep {
+                profile_sketch: Uuid::from_u128(7),
+                regions: RegionSelection::Regions(vec![]),
+                path_sketch: Uuid::from_u128(8),
+                path_entity: Uuid::from_u128(9),
+                mode: ExtrudeMode::Subtract,
+            }),
+        ),
+    ];
+    for (from, to) in pairs {
+        let mut step = Step {
+            id: Uuid::from_u128(3),
+            name: String::new(),
+            operation: from,
+        };
+        for edit in step.edits_to(&to) {
+            step.apply_edit(edit);
+        }
+        assert_eq!(step.operation, to);
+    }
+}
