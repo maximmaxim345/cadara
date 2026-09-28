@@ -1,6 +1,9 @@
 use glam::{Mat4, Vec3};
 use modeling_module::operation::sketch::ResolvedFrame;
 
+/// Closest the camera gets to its target.
+const MIN_DISTANCE: f32 = 0.05;
+
 /// How the camera projects the scene.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Projection {
@@ -18,7 +21,7 @@ pub struct Camera {
     pub pos: Vec3,
     pub yaw: f32,
     pub pitch: f32,
-    /// Orbit center: rotation pivots and zoom moves toward this point.
+    /// Orbit center: rotation pivots around this point.
     pub target: Vec3,
     pub projection: Projection,
     pub aspect: f32,
@@ -117,21 +120,38 @@ impl Camera {
     /// Places the camera on its current view direction at `distance`
     /// behind the target.
     pub fn set_distance(&mut self, distance: f32) {
-        self.pos = self.target - self.front() * distance.max(0.05);
+        self.pos = self.target - self.front() * distance.max(MIN_DISTANCE);
     }
 
-    pub fn move_forward(&mut self, distance: f32) {
-        match &mut self.projection {
-            // Zoom toward the orbit target without crossing it.
+    /// Scales the view by `factor` around `point`, which keeps its screen
+    /// position. Below 1 zooms in.
+    pub fn zoom_at(&mut self, factor: f32, point: Vec3) {
+        match self.projection {
             Projection::Perspective { .. } => {
-                let scaled = self.distance() * distance.mul_add(-0.1, 1.0);
-                self.set_distance(scaled);
+                let factor = factor.max(MIN_DISTANCE / self.distance());
+                self.pos = point + (self.pos - point) * factor;
+                self.target = point + (self.target - point) * factor;
             }
-            // Zooming in orthographic mode shrinks the visible area instead.
+            // Only sideways moves: depth must keep the sketch plane in range.
             Projection::Orthographic { height } => {
-                *height *= distance.mul_add(-0.1, 1.0);
+                self.projection = Projection::Orthographic {
+                    height: height * factor,
+                };
+                let front = self.front();
+                let offset = point - self.target;
+                let shift = (offset - front * offset.dot(front)) * (1.0 - factor);
+                self.pos += shift;
+                self.target += shift;
             }
         }
+    }
+
+    /// Where a view ray crosses the plane through the target facing the
+    /// camera.
+    #[must_use]
+    pub fn focal_point(&self, origin: Vec3, dir: Vec3) -> Vec3 {
+        let front = self.front();
+        origin + dir * ((self.target - origin).dot(front) / dir.dot(front))
     }
 
     /// Orthographic view straight onto a sketch frame.

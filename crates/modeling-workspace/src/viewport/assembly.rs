@@ -208,10 +208,15 @@ pub fn run(
                 }
                 state.cursor_position = *position;
             }
-            iced::mouse::Event::WheelScrolled { delta } => match delta {
-                iced::mouse::ScrollDelta::Lines { x: _, y } => state.camera.move_forward(y * 0.08),
-                iced::mouse::ScrollDelta::Pixels { x: _, y } => state.camera.move_forward(y * 0.01),
-            },
+            iced::mouse::Event::WheelScrolled { delta } => {
+                super::scene_nodes::wheel_zoom(
+                    &mut state.camera,
+                    *delta,
+                    state.cursor_position,
+                    mesh,
+                    event.bounds,
+                );
+            }
             _ => {}
         }
     }

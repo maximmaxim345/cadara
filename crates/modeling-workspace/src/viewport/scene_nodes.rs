@@ -6,7 +6,7 @@ use occara::shape::Shape;
 use project::TrackedDataView;
 use viewport::{ErasedPrimitive, ProjectState, ViewportEvent};
 
-use super::camera::Projection;
+use super::camera::{Camera, Projection};
 use super::{
     picking::{pick, screen_ray},
     rendering::{MeshData, RenderPrimitive, Vertex},
@@ -420,14 +420,40 @@ pub fn run(
                     event.bounds,
                 );
             }
-            iced::mouse::Event::WheelScrolled { delta } => match delta {
-                iced::mouse::ScrollDelta::Lines { x: _, y } => state.camera.move_forward(y * 0.08),
-                iced::mouse::ScrollDelta::Pixels { x: _, y } => state.camera.move_forward(y * 0.01),
-            },
+            iced::mouse::Event::WheelScrolled { delta } => {
+                wheel_zoom(
+                    &mut state.camera,
+                    *delta,
+                    state.cursor_position,
+                    mesh,
+                    event.bounds,
+                );
+            }
             _ => {}
         }
     }
     state
+}
+
+/// Zooms toward the model point under the cursor, or toward the focal
+/// plane where the cursor misses the model.
+pub(super) fn wheel_zoom(
+    camera: &mut Camera,
+    delta: iced::mouse::ScrollDelta,
+    cursor: iced::Point,
+    mesh: &RichMesh,
+    bounds: iced::Rectangle,
+) {
+    let (y, per_step) = match delta {
+        iced::mouse::ScrollDelta::Lines { x: _, y } => (y, 0.15),
+        iced::mouse::ScrollDelta::Pixels { x: _, y } => (y, 0.005),
+    };
+    let ray = screen_ray(camera, cursor, bounds);
+    let point = pick(mesh, camera, cursor, bounds).map_or_else(
+        || camera.focal_point(ray.origin, ray.dir),
+        |hit| ray.origin + ray.dir * hit.t,
+    );
+    camera.zoom_at((-y * per_step).exp(), point);
 }
 
 /// Tools whose shape can be dragged out in one press-move-release.
