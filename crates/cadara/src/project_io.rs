@@ -1,6 +1,5 @@
-//! Saving, opening, and exporting projects.
+//! Autosaving, opening, and exporting projects.
 
-#[cfg(not(target_arch = "wasm32"))]
 use crate::ui;
 use crate::App;
 #[cfg(not(target_arch = "wasm32"))]
@@ -11,33 +10,45 @@ use modeling_module::ModelingModule;
 use std::sync::Arc;
 
 impl App {
-    /// Saves the project through a blocking native dialog.
-    // ponytail: blocking dialog, switch to rfd async + iced Task if it bothers
-    pub(crate) fn save_project(&mut self) {
+    pub(crate) fn project_path(&self) -> Option<&std::path::Path> {
+        self.autosave.as_ref().map(ui::files::Autosave::path)
+    }
+
+    /// Autosaves the opened project once its changes settle.
+    pub(crate) fn poll_autosave(&mut self) {
         #[cfg(not(target_arch = "wasm32"))]
         {
-            // A project loaded from or already saved to a file writes back
-            // in place, only unsaved projects ask where to go.
-            let path = if let Some(path) = &self.project_path {
-                path.clone()
-            } else {
-                let Some(path) = rfd::FileDialog::new()
-                    .add_filter("CADara project", &["cadara"])
-                    .save_file()
-                else {
-                    return;
-                };
-                self.project_path = Some(path.clone());
-                path
+            let Some(autosave) = &mut self.autosave else {
+                return;
             };
-            match ui::files::serialize_project(&self.project) {
-                Ok(bytes) => {
-                    if let Err(e) = std::fs::write(&path, bytes) {
-                        log::error!("saving failed: {e}");
-                    }
-                }
-                Err(e) => log::error!("serialization failed: {e}"),
+            if let Some(Err(e)) = autosave.poll(&self.project, std::time::Instant::now()) {
+                log::error!("autosave failed: {e}");
             }
+        }
+    }
+
+    /// Writes pending changes of the opened project right away.
+    pub(crate) fn flush_autosave(&mut self) -> Result<(), ui::files::SaveError> {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(autosave) = &mut self.autosave {
+            if let Err(e) = autosave.flush(&self.project) {
+                log::error!("autosave failed: {e}");
+                return Err(e);
+            }
+        }
+        Ok(())
+    }
+
+    /// Opens a project file and shows its overview. Keeps the current
+    /// project when its pending changes cannot be written first.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn open_project_file(&mut self, path: &std::path::Path) {
+        if self.flush_autosave().is_err() {
+            return;
+        }
+        match self.try_load(path) {
+            Ok(()) => self.home_view = crate::home::HomeView::ProjectOverview,
+            Err(e) => log::error!("loading failed: {e}"),
         }
     }
 
@@ -52,10 +63,7 @@ impl App {
             else {
                 return;
             };
-            match self.try_load(&path) {
-                Ok(()) => {}
-                Err(e) => log::error!("loading failed: {e}"),
-            }
+            self.open_project_file(&path);
         }
     }
 
@@ -82,7 +90,6 @@ impl App {
         self.selected_step = None;
         self.edge_pick_for = None;
         self.region_pick_for = None;
-        self.project_path = Some(path.to_path_buf());
         self.assembly_data = None;
         // The viewport plugin binds one data id: rebind it to the loaded
         // project's data.
@@ -91,6 +98,8 @@ impl App {
         self.commit(|data, cb| {
             data.apply_session(SessionChange::LeaveSketch, cb);
         });
+        // Only later edits write back: opening alone leaves the file as is.
+        self.autosave = Some(ui::files::Autosave::new(path.to_path_buf(), &self.project));
         Ok(())
     }
 

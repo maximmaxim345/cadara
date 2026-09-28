@@ -1,0 +1,124 @@
+use cadara_lib::ui::files::{deserialize_project, write_project, Autosave};
+use modeling_module::operation::sketch::Sketch;
+use modeling_module::operation::ModelingOperation;
+use modeling_module::persistent_data::{Create, ModelingTransaction};
+use modeling_module::ModelingModule;
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+use uuid::Uuid;
+
+struct Fixture {
+    reg: project::ModuleRegistry,
+    project: project::Project,
+    data_id: project::DataId,
+    dir: PathBuf,
+    path: PathBuf,
+}
+
+impl Fixture {
+    /// A project with one empty part, already written to a fresh directory.
+    fn new() -> Self {
+        let mut reg = project::ModuleRegistry::new();
+        reg.register::<ModelingModule>();
+        let mut project = project::Project::new();
+        let view = project.create_view(&reg).unwrap();
+        let mut cb = project::ChangeBuilder::from(&view);
+        let mut doc = view.create_document(&mut cb, "/Part 1".try_into().unwrap());
+        let data_id = *doc.create_data::<ModelingModule>();
+        project.apply_changes(cb, &reg).unwrap();
+        let dir = std::env::temp_dir().join(format!("cadara-autosave-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("Project.cadara");
+        write_project(&path, &project).unwrap();
+        Self {
+            reg,
+            project,
+            data_id,
+            dir,
+            path,
+        }
+    }
+
+    fn add_sketch(&mut self) {
+        let view = self.project.create_view(&self.reg).unwrap();
+        let data = view
+            .open_data_by_id::<ModelingModule>(self.data_id)
+            .unwrap();
+        let mut cb = project::ChangeBuilder::from(&view);
+        data.apply_persistent(
+            ModelingTransaction::Create(Create {
+                id: Uuid::new_v4(),
+                before: None,
+                name: "Sketch".into(),
+                operation: ModelingOperation::Sketch(Sketch::default()),
+            }),
+            &mut cb,
+        );
+        self.project.apply_changes(cb, &self.reg).unwrap();
+    }
+
+    fn steps_on_disk(&self, path: &Path) -> usize {
+        let bytes = std::fs::read(path).unwrap();
+        let project = deserialize_project(&bytes, &self.reg).unwrap();
+        let view = project.create_view(&self.reg).unwrap();
+        let steps = view
+            .open_data_by_id::<ModelingModule>(self.data_id)
+            .unwrap()
+            .persistent
+            .steps()
+            .len();
+        steps
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+#[test]
+fn flush_writes_committed_changes() {
+    let mut f = Fixture::new();
+    let mut autosave = Autosave::new(f.path.clone(), &f.project);
+    f.add_sketch();
+    autosave.flush(&f.project).unwrap();
+    assert_eq!(f.steps_on_disk(&f.path), 1);
+    f.project.undo();
+    autosave.flush(&f.project).unwrap();
+    assert_eq!(f.steps_on_disk(&f.path), 0);
+}
+
+#[test]
+fn poll_writes_once_changes_settle() {
+    let mut f = Fixture::new();
+    let mut autosave = Autosave::new(f.path.clone(), &f.project);
+    let start = Instant::now();
+    f.add_sketch();
+    assert!(autosave.poll(&f.project, start).is_none());
+    assert_eq!(f.steps_on_disk(&f.path), 0);
+    assert!(matches!(
+        autosave.poll(&f.project, start + Autosave::QUIET),
+        Some(Ok(()))
+    ));
+    assert_eq!(f.steps_on_disk(&f.path), 1);
+}
+
+#[test]
+fn poll_writes_during_continuous_changes() {
+    let mut f = Fixture::new();
+    let mut autosave = Autosave::new(f.path.clone(), &f.project);
+    let start = Instant::now();
+    let step = Autosave::QUIET / 2;
+    let mut now = start;
+    let mut added = 0;
+    while now - start < Autosave::MAX_DELAY {
+        f.add_sketch();
+        added += 1;
+        assert!(autosave.poll(&f.project, now).is_none());
+        now += step;
+    }
+    f.add_sketch();
+    assert!(matches!(autosave.poll(&f.project, now), Some(Ok(()))));
+    assert_eq!(f.steps_on_disk(&f.path), added + 1);
+}

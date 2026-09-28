@@ -73,8 +73,8 @@ struct App {
     home_search: String,
     /// Cached scan of the projects folder.
     home_listing: home::Listing,
-    /// File the opened project was loaded from or saved to.
-    project_path: Option<std::path::PathBuf>,
+    /// Writes the opened project back to its file.
+    autosave: Option<ui::files::Autosave>,
     /// Assembly data shown in the document tab, `None` when a part is open.
     /// `data_uuid` always stays a part's modeling data.
     assembly_data: Option<project::DataId>,
@@ -173,7 +173,7 @@ enum Message {
     RollbackDragStart,
     RollbackHover(Rollback),
     RollbackDragEnd,
-    SaveProject,
+    FlushProject,
     OpenProject,
     ExportStep,
     Undo,
@@ -238,11 +238,11 @@ impl App {
             edge_pick_for: None,
             region_pick_for: None,
             dragging_rollback: false,
-            active_tab: home::ActiveTab::default(),
+            active_tab: home::ActiveTab::Projects,
             home_view: home::HomeView::default(),
             home_search: String::new(),
-            home_listing: home::Listing::default(),
-            project_path: None,
+            home_listing: home::scan(&home::projects_root()),
+            autosave: None,
             assembly_data: None,
             offset_draft: [String::new(), String::new(), String::new()],
             mate_axis: 0,
@@ -275,6 +275,7 @@ impl App {
     /// Drains pending viewport gestures into one committed batch, then
     /// requests a redraw.
     fn tick(&mut self) -> iced::Task<Message> {
+        self.poll_autosave();
         // Drain sketch transactions produced by viewport gestures and commit
         // them through the normal change pipeline (one tick of latency,
         // imperceptible). One batch = one ChangeBuilder = one undo step.
@@ -495,7 +496,7 @@ impl App {
             | Message::OpenDocument(_)
             | Message::NewPartDocument
             | Message::NewAssemblyDocument
-            | Message::SaveProject
+            | Message::FlushProject
             | Message::OpenProject
             | Message::ExportStep => self.update_files(message),
             Message::PlacePart(_)
@@ -580,7 +581,9 @@ impl App {
     /// File actions and Projects-tab navigation.
     fn update_files(&mut self, message: Message) {
         match message {
-            Message::SaveProject => self.save_project(),
+            Message::FlushProject => {
+                let _ = self.flush_autosave();
+            }
             Message::OpenProject => self.open_project(),
             Message::ExportStep => self.export_step(),
             other => self.update_home(other),
@@ -600,8 +603,7 @@ impl App {
                 self.home_view = match &self.home_view {
                     home::HomeView::ProjectOverview => {
                         let collection = self
-                            .project_path
-                            .as_deref()
+                            .project_path()
                             .and_then(|p| self.home_listing.projects.iter().find(|c| c.path == p))
                             .map(|c| c.collection.clone());
                         collection.map_or(home::HomeView::Overview, home::HomeView::Collection)
@@ -612,10 +614,7 @@ impl App {
             Message::HomeSearch(text) => self.home_search = text,
             Message::OpenCollection(name) => self.home_view = home::HomeView::Collection(name),
             #[cfg(not(target_arch = "wasm32"))]
-            Message::OpenProjectFile(path) => match self.try_load(&path) {
-                Ok(()) => self.home_view = home::HomeView::ProjectOverview,
-                Err(e) => log::error!("loading failed: {e}"),
-            },
+            Message::OpenProjectFile(path) => self.open_project_file(&path),
             Message::NewProject(collection) => self.new_project(&collection),
             Message::OpenDocument(document_id) => {
                 let (assembly, part) = {
@@ -694,6 +693,9 @@ impl App {
     /// Creates a blank project in the collection, saves it, and opens
     /// its overview.
     fn new_project(&mut self, collection: &str) {
+        if self.flush_autosave().is_err() {
+            return;
+        }
         let root = home::projects_root();
         let path = home::new_project_path(&root, collection);
         let (project, view, data_uuid, document_id) = Self::blank_project(&self.reg);
@@ -708,17 +710,12 @@ impl App {
             if let Some(dir) = path.parent() {
                 let _ = std::fs::create_dir_all(dir);
             }
-            match ui::files::serialize_project(&self.project) {
-                Ok(bytes) => {
-                    if let Err(e) = std::fs::write(&path, bytes) {
-                        log::error!("saving new project failed: {e}");
-                    }
-                }
-                Err(e) => log::error!("serializing new project failed: {e}"),
+            if let Err(e) = ui::files::write_project(&path, &self.project) {
+                log::error!("saving new project failed: {e}");
             }
             self.home_listing = home::scan(&root);
         }
-        self.project_path = Some(path);
+        self.autosave = Some(ui::files::Autosave::new(path, &self.project));
         self.home_view = home::HomeView::ProjectOverview;
     }
 
@@ -801,13 +798,10 @@ impl App {
             docs.sort_by(|a, b| a.1.cmp(&b.1));
             docs
         };
-        let project_name = self.project_path.as_deref().map_or_else(
-            || "Unsaved project".to_string(),
-            |p| {
-                p.file_stem()
-                    .map_or_else(String::new, |s| s.to_string_lossy().into_owned())
-            },
-        );
+        let project_name = self
+            .project_path()
+            .and_then(std::path::Path::file_stem)
+            .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
         iced::widget::column![
             icara::tab_strip(self.tab_bar()),
             home::page(
@@ -965,7 +959,6 @@ impl App {
         let document = icara::captioned_group(
             "Document",
             row![
-                doc("\u{2913}", "Save", Message::SaveProject),
                 doc("\u{2912}", "Open", Message::OpenProject),
                 doc("\u{21d7}", "Export", Message::ExportStep),
                 doc("\u{21b6}", "Undo", Message::Undo),
@@ -1007,19 +1000,23 @@ impl App {
         .into()
     }
 
-    /// The two top-level tabs, active per the showing view.
+    /// The Projects tab, plus the document tab once a project is open.
     fn tab_bar(&self) -> iced::Element<'_, Message> {
         let on_projects = self.active_tab == home::ActiveTab::Projects;
-        iced::widget::row![
-            icara::tab("Projects", on_projects, Some(Message::ShowProjects)),
-            icara::tab(
+        let mut tabs = iced::widget::row![icara::tab(
+            "Projects",
+            on_projects,
+            Some(Message::ShowProjects)
+        )]
+        .spacing(4);
+        if self.autosave.is_some() {
+            tabs = tabs.push(icara::tab(
                 format!("P  {}", self.document_name()),
                 !on_projects,
-                Some(Message::ShowDocument)
-            ),
-        ]
-        .spacing(4)
-        .into()
+                Some(Message::ShowDocument),
+            ));
+        }
+        tabs.into()
     }
 
     /// The step-creation toolbar shown in model mode. Steps that cannot

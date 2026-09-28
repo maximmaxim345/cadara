@@ -90,12 +90,19 @@ path), then poll until the file disappears plus ~0.3 s for the tick to apply.
 
 ### Typical session
 
+The app starts on the Projects page and autosaves every opened project into
+the projects root. Always point `CADARA_PROJECTS_DIR` at a scratch folder so
+debug sessions never write into the user's `~/CADara`. `msg save` forces
+pending changes to disk.
+
 ```bash
 S=/tmp/cadara-debug
-mkdir -p "$S"
+mkdir -p "$S/projects"
 cargo build -p cadara
-CADARA_DEBUG_DRIVER="$S/cmds" ./target/debug/cadara &
+CADARA_DEBUG_DRIVER="$S/cmds" CADARA_PROJECTS_DIR="$S/projects" ./target/debug/cadara &
 sleep 4
+printf 'msg newproject:Personal\nmsg opendoc:0\n' > "$S/c.tmp" && mv "$S/c.tmp" "$S/cmds"
+sleep 0.6
 printf 'msg add:sketch\nmsg tool:rect\n' > "$S/c.tmp" && mv "$S/c.tmp" "$S/cmds"
 sleep 0.6
 printf 'move 450 350\npress\nrelease\n' > "$S/c.tmp" && mv "$S/c.tmp" "$S/cmds"
