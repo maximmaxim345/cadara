@@ -24,6 +24,8 @@ pub const ACCENT: Color = Color::from_rgb(0.30, 0.55, 0.90);
 pub const DISABLED_INK: Color = Color::from_rgb(0.58, 0.58, 0.56);
 /// Outline of disabled controls.
 pub const DISABLED_OUTLINE: Color = Color::from_rgb(0.62, 0.62, 0.60);
+/// Danger color of the theme palette, also outlining error notices.
+pub const DANGER: Color = Color::from_rgb(0.80, 0.20, 0.20);
 
 /// The application theme: a light palette matching the mockups.
 #[must_use]
@@ -36,7 +38,7 @@ pub fn theme() -> Theme {
             primary: ACCENT,
             success: Color::from_rgb(0.25, 0.60, 0.30),
             warning: Color::from_rgb(0.85, 0.60, 0.10),
-            danger: Color::from_rgb(0.80, 0.20, 0.20),
+            danger: DANGER,
         },
     )
 }
@@ -92,6 +94,31 @@ pub fn header_band_style(_theme: &Theme) -> container::Style {
         text_color: Some(INK),
         snap: false,
     }
+}
+
+/// Style of an error notice: a floating panel outlined in [`DANGER`].
+#[must_use]
+pub fn error_banner_style(_theme: &Theme) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(PANEL)),
+        border: Border {
+            color: DANGER,
+            width: 1.5,
+            radius: 10.0.into(),
+        },
+        shadow: panel_shadow(),
+        text_color: Some(INK),
+        snap: false,
+    }
+}
+
+/// Non-blocking error notice shown over a page.
+pub fn error_banner<'a, Message: 'a>(
+    message: impl text::IntoFragment<'a>,
+) -> container::Container<'a, Message> {
+    container::Container::new(text(message).size(13))
+        .style(error_banner_style)
+        .padding([6, 12])
 }
 
 /// An outlined toolbar strip holding a row of buttons.

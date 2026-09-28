@@ -20,6 +20,6 @@ pub use panel::{collapsible_panel, dialog, panel};
 pub use shield::shield;
 pub use tab::{tab, tab_strip};
 pub use theme::{
-    captioned_group, glyph_button, header_band_style, heading, icon_button, labeled_button,
-    pill_button, segment_button, theme, tool_button, toolbar_group,
+    captioned_group, error_banner, glyph_button, header_band_style, heading, icon_button,
+    labeled_button, pill_button, segment_button, theme, tool_button, toolbar_group,
 };
