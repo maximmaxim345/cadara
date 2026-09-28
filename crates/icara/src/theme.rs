@@ -136,6 +136,15 @@ pub fn error_banner<'a, Message: 'a>(
         .padding([6, 12])
 }
 
+/// Small outlined label that follows the cursor, naming what is under it.
+pub fn tip<'a, Message: 'a>(
+    label: impl text::IntoFragment<'a>,
+) -> container::Container<'a, Message> {
+    container::Container::new(text(label).size(12))
+        .style(toolbar_group_style)
+        .padding([2, 6])
+}
+
 /// An outlined toolbar strip holding a row of buttons.
 pub fn toolbar_group<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,
