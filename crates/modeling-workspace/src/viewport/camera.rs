@@ -297,6 +297,13 @@ impl Camera {
         };
     }
 
+    /// A world direction as the perspective projection shows it at a screen point.
+    #[must_use]
+    pub fn apparent_direction(&self, dir: Vec3, at: iced::Point, bounds: iced::Rectangle) -> Vec3 {
+        let ray = super::picking::screen_ray(self, at, bounds).dir;
+        dir - ray * (dir.dot(self.front()) / ray.dot(self.front()))
+    }
+
     /// Screen position of a world point inside the widget bounds, `None`
     /// when it falls outside the camera's depth range.
     #[must_use]

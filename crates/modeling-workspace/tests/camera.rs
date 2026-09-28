@@ -170,3 +170,24 @@ fn basis_stays_continuous_leaving_top_and_bottom() {
         );
     }
 }
+
+#[test]
+fn apparent_direction_matches_the_projected_axis_off_center() {
+    let mut camera = camera();
+    camera.rotate(0.7, -0.3);
+    let at = iced::Point::new(120.0, 540.0);
+    let ray = screen_ray(&camera, at, bounds());
+    let point = ray.origin + ray.dir * 8.0;
+
+    for axis in [Vec3::X, Vec3::Y, Vec3::Z] {
+        let moved = world_to_screen(&camera, point + axis * 0.01) - world_to_screen(&camera, point);
+        let apparent = camera.apparent_direction(axis, at, bounds());
+        let expected = glam::Vec2::new(moved.x, moved.y).normalize();
+        let got =
+            glam::Vec2::new(apparent.dot(camera.right()), -apparent.dot(camera.up())).normalize();
+        assert!(
+            got.dot(expected) > 0.9999,
+            "{axis:?}: {got:?} vs {expected:?}"
+        );
+    }
+}

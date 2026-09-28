@@ -741,7 +741,8 @@ impl RenderPipeline {
         );
         self.triad_size = TRIAD_SIZE * scale_factor;
         self.triad_left = primitive.state.free_frame.map_or(0.0, |frame| frame.x);
-        self.triad = color_buffer(device, &triad_triangles(&camera), "axis triad");
+        let triad = triad_triangles(&camera, bounds, self.triad_left);
+        self.triad = color_buffer(device, &triad, "axis triad");
         // The sketch overlay brings its own plane axes, the ground grid
         // only shows while modeling.
         self.grid = if primitive.sketch.sketch.is_none() {
@@ -1258,8 +1259,8 @@ type LetterStroke = ((f32, f32), (f32, f32));
 
 /// Triangle list of the axis triad: one flat bar per world axis plus its
 /// letter at the tip, drawn in the view plane so they keep their width
-/// while orbiting.
-fn triad_triangles(camera: &Camera) -> Vec<ColorVertex> {
+/// while orbiting, pointing the way the world axes appear where it sits.
+fn triad_triangles(camera: &Camera, bounds: iced::Rectangle, left: f32) -> Vec<ColorVertex> {
     let (front, right, up) = (camera.front(), camera.right(), camera.up());
     let mut triangles = Vec::new();
     let mut bar = |from: glam::Vec3, to: glam::Vec3, width: f32, color: [f32; 4]| {
@@ -1295,18 +1296,24 @@ fn triad_triangles(camera: &Camera) -> Vec<ColorVertex> {
             ((-1.0, -1.0), (1.0, -1.0)),
         ],
     ];
-    for ((axis, color), letter) in [
-        (glam::Vec3::X, X_AXIS_COLOR),
-        (glam::Vec3::Y, Y_AXIS_COLOR),
-        (glam::Vec3::Z, Z_AXIS_COLOR),
-    ]
-    .into_iter()
-    .zip(letters)
+    let center = iced::Point::new(
+        bounds.width.mul_add(left, bounds.x) + TRIAD_MARGIN + TRIAD_SIZE / 2.0,
+        bounds.y + bounds.height - TRIAD_MARGIN - TRIAD_SIZE / 2.0,
+    );
+    let directions = [glam::Vec3::X, glam::Vec3::Y, glam::Vec3::Z]
+        .map(|axis| camera.apparent_direction(axis, center, bounds));
+    // Rays far off center stretch the axes, keep the longest inside the box.
+    let scale = 1.0 / directions.iter().map(|d| d.length()).fold(1.0, f32::max);
+    for ((direction, color), letter) in directions
+        .into_iter()
+        .zip([X_AXIS_COLOR, Y_AXIS_COLOR, Z_AXIS_COLOR])
+        .zip(letters)
     {
         // An axis pointing at the viewer would stack its letter on the origin.
-        if axis.dot(front).abs() > 0.97 {
+        if direction.length() * scale < 0.25 {
             continue;
         }
+        let axis = direction * scale;
         let color = [color[0], color[1], color[2], 1.0];
         bar(glam::Vec3::ZERO, axis, 0.1, color);
         let tip = axis * 1.25;
