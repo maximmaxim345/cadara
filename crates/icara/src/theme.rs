@@ -276,6 +276,25 @@ pub fn tool_button<'a, Message: Clone + 'a>(
         .on_press_maybe(on_press)
 }
 
+/// Greyed but filled tree entry marking where a not yet created step inserts.
+pub fn pending_entry<'a, Message: Clone + 'a>(
+    label: impl text::IntoFragment<'a>,
+) -> button::Button<'a, Message> {
+    button(text(label).size(13))
+        .style(|_theme, _status| button::Style {
+            background: Some(Background::Color(ACTIVE_FILL)),
+            text_color: DISABLED_INK,
+            border: Border {
+                color: DISABLED_OUTLINE,
+                width: 1.2,
+                radius: 8.0.into(),
+            },
+            shadow: Shadow::default(),
+            snap: false,
+        })
+        .padding([4, 10])
+}
+
 /// One choice of a segmented control, squared so segments visually join.
 pub fn segment_button<'a, Message: Clone + 'a>(
     label: impl text::IntoFragment<'a>,

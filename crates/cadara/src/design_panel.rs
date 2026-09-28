@@ -222,11 +222,11 @@ impl App {
             let selected = Some(step.id) == self.selected_step;
             let warn = step_errors.iter().any(|e| e.step == step.id);
             let row = if new_draft == Some(step.id) {
-                icara::tool_button(
-                    format!("{} {}", step_glyph(step_kind(&step.operation)), step.name),
-                    false,
-                    None,
-                )
+                icara::pending_entry(format!(
+                    "{} {}",
+                    step_glyph(step_kind(&step.operation)),
+                    step.name
+                ))
                 .width(iced::Length::Fill)
                 .into()
             } else {
