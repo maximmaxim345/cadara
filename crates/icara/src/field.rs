@@ -112,3 +112,10 @@ impl<'a, Message: Clone + 'a> From<ValueField<'a, Message>> for Element<'a, Mess
             .into()
     }
 }
+
+/// One-line instruction under a dialog title, in [`ACCENT`](crate::theme::ACCENT) while blinking.
+pub fn prompt_line<'a>(prompt: impl text::IntoFragment<'a>, blink: bool) -> text::Text<'a> {
+    text(prompt)
+        .size(12)
+        .color(if blink { crate::theme::ACCENT } else { INK })
+}
