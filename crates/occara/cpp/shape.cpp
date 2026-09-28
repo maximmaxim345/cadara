@@ -374,6 +374,15 @@ bool Shape::bounding_box(double *out) const {
   return true;
 }
 
+ShapeList Shape::solids() const {
+  ShapeList list;
+  for (TopExp_Explorer explorer(shape, TopAbs_SOLID); explorer.More();
+       explorer.Next()) {
+    list.shapes.Append(explorer.Current());
+  }
+  return list;
+}
+
 bool Shape::is_same(const Shape &other) const {
   return shape.IsSame(other.shape);
 }

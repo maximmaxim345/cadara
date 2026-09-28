@@ -338,6 +338,10 @@ inline bool Shape_bounding_box(const Shape& s, rust::Slice<double> out) {
     return out.size() == 6 && s.bounding_box(out.data());
 }
 
+inline std::unique_ptr<ShapeList> Shape_solids(const Shape& s) {
+    return std::make_unique<ShapeList>(s.solids());
+}
+
 #if !defined(__wasm__)
 // STEP export is native-only: the WASM OCCT build omits the STEP toolkits.
 inline bool Shape_write_step(const Shape& s, rust::Str path) {

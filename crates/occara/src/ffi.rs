@@ -435,6 +435,8 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Shape_bounding_box(shape: &Shape, out: &mut [f64]) -> bool;
         #[namespace = "occara::shape"]
+        fn Shape_solids(shape: &Shape) -> UniquePtr<ShapeList>;
+        #[namespace = "occara::shape"]
         #[cfg(not(target_arch = "wasm32"))]
         fn Shape_write_step(shape: &Shape, path: &str) -> bool;
         #[namespace = "occara::shape"]

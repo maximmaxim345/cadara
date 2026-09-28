@@ -191,6 +191,12 @@ impl Shape {
             .then(|| ([out[0], out[1], out[2]], [out[3], out[4], out[5]]))
     }
 
+    /// The solids of this shape in explorer order.
+    #[must_use]
+    pub fn solids(&self) -> Vec<Self> {
+        ShapeList(ffi::Shape_solids(&self.0)).to_vec()
+    }
+
     /// Returns whether both shapes share the same underlying `TShape` and
     /// location, ignoring orientation.
     #[must_use]
