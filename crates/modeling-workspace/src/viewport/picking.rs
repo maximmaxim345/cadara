@@ -84,29 +84,7 @@ pub fn pick(
 ) -> Option<PickHit> {
     let ray = screen_ray(camera, cursor, bounds);
 
-    // Face pass: nearest triangle hit over every face span.
-    let mut face_hit: Option<PickHit> = None;
-    for face in &mesh.faces {
-        for triangle in mesh.mesh.indices[face.start..face.start + face.count]
-            .as_chunks::<3>()
-            .0
-        {
-            let a = mesh.mesh.vertices[triangle[0] as usize].pos;
-            let b = mesh.mesh.vertices[triangle[1] as usize].pos;
-            let c = mesh.mesh.vertices[triangle[2] as usize].pos;
-            if let Some(t) = ray_triangle(&ray, a, b, c) {
-                if face_hit.as_ref().is_none_or(|hit| t < hit.t) {
-                    face_hit = Some(PickHit {
-                        name: face.name.clone(),
-                        kind: SubshapeKind::Face,
-                        fingerprint: face.fingerprint,
-                        planar: face.planar,
-                        t,
-                    });
-                }
-            }
-        }
-    }
+    let face_hit = face_hit(mesh, &ray);
 
     // Edge pass: best screen-space distance to any polyline segment.
     let view_proj = camera.view_projection_matrix();
@@ -168,6 +146,34 @@ pub fn pick(
         (None, Some((edge, _, _))) => Some(edge),
         (None, None) => None,
     }
+}
+
+/// Nearest face along the ray, ignoring edges.
+#[must_use]
+pub fn face_hit(mesh: &RichMesh, ray: &Ray) -> Option<PickHit> {
+    let mut face_hit: Option<PickHit> = None;
+    for face in &mesh.faces {
+        for triangle in mesh.mesh.indices[face.start..face.start + face.count]
+            .as_chunks::<3>()
+            .0
+        {
+            let a = mesh.mesh.vertices[triangle[0] as usize].pos;
+            let b = mesh.mesh.vertices[triangle[1] as usize].pos;
+            let c = mesh.mesh.vertices[triangle[2] as usize].pos;
+            if let Some(t) = ray_triangle(ray, a, b, c) {
+                if face_hit.as_ref().is_none_or(|hit| t < hit.t) {
+                    face_hit = Some(PickHit {
+                        name: face.name.clone(),
+                        kind: SubshapeKind::Face,
+                        fingerprint: face.fingerprint,
+                        planar: face.planar,
+                        t,
+                    });
+                }
+            }
+        }
+    }
+    face_hit
 }
 
 /// Whether any face lies strictly between the camera and an edge point.
