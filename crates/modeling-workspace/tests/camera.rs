@@ -1,5 +1,5 @@
 use glam::Vec3;
-use modeling_workspace::viewport::camera::{Camera, Projection};
+use modeling_workspace::viewport::camera::{Camera, Projection, StandardView};
 use modeling_workspace::viewport::picking::screen_ray;
 
 fn bounds() -> iced::Rectangle {
@@ -66,4 +66,29 @@ fn drag_pan_moves_target_depth_point_with_the_cursor() {
     camera.drag_pan(delta, bounds().height);
 
     assert_near(world_to_screen(&camera, point), cursor + delta);
+}
+
+#[test]
+fn basis_stays_continuous_leaving_top_and_bottom() {
+    for view in [StandardView::Top, StandardView::Bottom] {
+        let mut camera = camera();
+        camera.set_view(view);
+        assert!(
+            camera.right().dot(Vec3::X) > 0.999,
+            "{view:?} has +X to the left"
+        );
+        let (right, up) = (camera.right(), camera.up());
+
+        let away_from_pole = if view == StandardView::Top {
+            0.05
+        } else {
+            -0.05
+        };
+        camera.rotate(0.0, away_from_pole);
+
+        assert!(
+            camera.right().dot(right) > 0.99 && camera.up().dot(up) > 0.99,
+            "{view:?} flips when orbiting away"
+        );
+    }
 }
