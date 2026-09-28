@@ -11,6 +11,8 @@ const DEPTH_OFFSET_PX: f32 = 3.0;
 /// Flat color class of a stroke.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stroke {
+    Sketch,
+    Idle,
     Hovered,
     Selected,
 }
@@ -19,15 +21,18 @@ impl Stroke {
     /// Curve width in logical pixels.
     pub const fn width(self) -> f32 {
         match self {
+            Self::Sketch | Self::Idle => 2.0,
             Self::Hovered => 3.0,
             Self::Selected => 4.0,
         }
     }
 
     /// Point dot size in logical pixels.
-    pub const fn dot_width(self) -> f32 {
-        match self {
-            Self::Hovered | Self::Selected => 9.0,
+    pub fn dot_width(self) -> f32 {
+        if self == Self::Sketch {
+            6.0
+        } else {
+            9.0
         }
     }
 }
@@ -118,7 +123,7 @@ struct StrokeUniform {
 /// targets allow only two bind groups.
 #[derive(Debug)]
 pub struct StrokeRenderer {
-    /// Depth-tested against the model, for model edges.
+    /// Depth-tested against the model, for model edges and idle sketches.
     tested: wgpu::RenderPipeline,
     /// Drawn over everything, for the sketch overlay.
     overlay: wgpu::RenderPipeline,

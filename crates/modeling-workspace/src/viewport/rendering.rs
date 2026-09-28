@@ -418,6 +418,8 @@ struct Colors {
 impl Colors {
     const fn stroke(&self, stroke: Stroke) -> &wgpu::BindGroup {
         match stroke {
+            Stroke::Sketch => &self.sketch_line.bind_group,
+            Stroke::Idle => &self.idle_sketch.bind_group,
             Stroke::Hovered => &self.hover.bind_group,
             Stroke::Selected => &self.selected.bind_group,
         }
@@ -476,6 +478,9 @@ struct OverlayBuffers {
     /// Per-region index range and whether the region is picked.
     region_ranges: Vec<(std::ops::Range<u32>, bool)>,
     line_vertex: wgpu::Buffer,
+    /// The plane axes lead the line list and draw under the strokes, the
+    /// preview, dimension leaders and anchor crosses after them.
+    axis_vertex_count: u32,
     line_vertex_count: u32,
     strokes: Option<StrokeBuffer>,
 }
@@ -505,8 +510,7 @@ struct RenderPipeline {
     triad_left: f32,
     colors: Colors,
     mesh: Option<MeshBuffers>,
-    /// Line-list buffer of idle sketch curves plus its vertex count.
-    idle_lines: Option<(wgpu::Buffer, u32)>,
+    idle_lines: Option<StrokeBuffer>,
     strokes: StrokeRenderer,
     /// Datum quads: triangle-list fill and line-list outline buffers.
     datum_fill: Option<(wgpu::Buffer, u32)>,
@@ -758,15 +762,14 @@ impl RenderPipeline {
         // sketch mode.
         // ponytail: per-frame buffer rebuild, cache by sketch content and
         // selection if slow
-        self.overlay = primitive
-            .sketch
-            .sketch
-            .as_ref()
-            .map(|active| build_overlay_buffers(device, active, &primitive.state, bounds));
+        self.overlay =
+            primitive.sketch.sketch.as_ref().map(|active| {
+                build_overlay_buffers(device, active, &primitive.state, &camera, bounds)
+            });
 
         // Idle sketch curves and datum quads, rebuilt per frame.
         // ponytail: cache by content if slow
-        self.idle_lines = idle_line_buffer(device, &primitive.sketch.idle_curves);
+        self.idle_lines = idle_strokes(device, &primitive.sketch.idle_curves);
         (self.datum_fill, self.datum_outline) =
             datum_buffers(device, &primitive.sketch.datum_planes);
 
@@ -930,11 +933,14 @@ impl RenderPipeline {
 
         // Finished sketches and datum planes stay visible while modeling.
         if self.overlay.is_none() {
-            if let Some((buffer, count)) = &self.idle_lines {
-                render_pass.set_pipeline(&self.edge_pipeline);
-                render_pass.set_vertex_buffer(0, buffer.slice(..));
-                render_pass.set_bind_group(1, &self.colors.idle_sketch.bind_group, &[]);
-                render_pass.draw(0..*count, 0..1);
+            if let Some(idle_lines) = &self.idle_lines {
+                self.strokes.draw(
+                    &mut render_pass,
+                    idle_lines,
+                    true,
+                    |s| self.colors.stroke(s),
+                    &self.camera_bind_group,
+                );
             }
             if let Some((buffer, count)) = &self.datum_fill {
                 render_pass.set_pipeline(&self.translucent_pipeline);
@@ -1007,12 +1013,13 @@ impl RenderPipeline {
             }
         }
 
-        if overlay.line_vertex_count > 0 {
+        let lines = |render_pass: &mut wgpu::RenderPass<'_>, range: std::ops::Range<u32>| {
             render_pass.set_pipeline(&self.overlay_line_pipeline);
             render_pass.set_vertex_buffer(0, overlay.line_vertex.slice(..));
             render_pass.set_bind_group(1, &self.colors.sketch_line.bind_group, &[]);
-            render_pass.draw(0..overlay.line_vertex_count, 0..1);
-        }
+            render_pass.draw(range, 0..1);
+        };
+        lines(render_pass, 0..overlay.axis_vertex_count);
         if let Some(strokes) = &overlay.strokes {
             self.strokes.draw(
                 render_pass,
@@ -1022,6 +1029,10 @@ impl RenderPipeline {
                 &self.camera_bind_group,
             );
         }
+        lines(
+            render_pass,
+            overlay.axis_vertex_count..overlay.line_vertex_count,
+        );
     }
 }
 
@@ -1095,23 +1106,19 @@ fn push_dimension_leaders(
     }
 }
 
-/// Highlight stroke of a selected or hovered sketch element.
-fn sketch_stroke(
-    state: &ModelingViewportState,
-    pick: &super::sketch_mode::SketchPick,
-) -> Option<Stroke> {
+/// Stroke of a sketch element, from its selection and hover state.
+fn sketch_stroke(state: &ModelingViewportState, pick: &super::sketch_mode::SketchPick) -> Stroke {
     if state.sketch_selection.contains(pick) {
-        Some(Stroke::Selected)
+        Stroke::Selected
     } else if state.sketch_hover.as_ref() == Some(pick) {
-        Some(Stroke::Hovered)
+        Stroke::Hovered
     } else {
-        None
+        Stroke::Sketch
     }
 }
 
-/// Entity polylines, plane axes, dimension leaders, and the tool preview
-/// as one line list, plus highlight strokes over selected and hovered
-/// entities.
+/// Plane axes, dimension leaders, and the tool preview as one line list,
+/// plus the entity polylines as strokes.
 fn overlay_line_list(
     active: &super::scene_nodes::ActiveSketchDraw,
     state: &ModelingViewportState,
@@ -1127,23 +1134,19 @@ fn overlay_line_list(
             pos: lift_vec3(&active.frame, to),
         });
     };
-    // Entities as line lists, honoring drag previews.
+    // Entities honor drag previews.
     for (id, _) in &active.sketch.entities {
         let Some(polyline) =
             tessellate_entity(&active.sketch, *id, &state.drag_preview, &state.drag_radii)
         else {
             continue;
         };
-        for pair in polyline.windows(2) {
-            segment_into(&mut lines, pair[0], pair[1]);
-        }
-        if let Some(stroke) = sketch_stroke(state, &SketchPick::Entity(*id)) {
-            let points: Vec<glam::Vec3> = polyline
-                .iter()
-                .map(|p| lift_vec3(&active.frame, *p))
-                .collect();
-            strokes.push((stroke, Segment::polyline(&points, stroke.width()).collect()));
-        }
+        let stroke = sketch_stroke(state, &SketchPick::Entity(*id));
+        let points: Vec<glam::Vec3> = polyline
+            .iter()
+            .map(|p| lift_vec3(&active.frame, *p))
+            .collect();
+        strokes.push((stroke, Segment::polyline(&points, stroke.width()).collect()));
     }
     let mut segment = |from: Point2D, to: Point2D| segment_into(&mut lines, from, to);
     // Plane axes through the sketch origin, so a fresh empty sketch shows
@@ -1315,30 +1318,12 @@ fn triad_triangles(camera: &Camera) -> Vec<ColorVertex> {
     triangles
 }
 
-/// One line-list buffer of every idle sketch polyline.
-fn idle_line_buffer(
-    device: &wgpu::Device,
-    idle_curves: &[Vec<glam::Vec3>],
-) -> Option<(wgpu::Buffer, u32)> {
-    let mut vertices: Vec<Vertex> = Vec::new();
-    for polyline in idle_curves {
-        for pair in polyline.windows(2) {
-            vertices.push(Vertex { pos: pair[0] });
-            vertices.push(Vertex { pos: pair[1] });
-        }
-    }
-    #[allow(clippy::cast_possible_truncation)]
-    let count = vertices.len() as u32;
-    (count > 0).then(|| {
-        (
-            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("idle sketch lines"),
-                contents: bytemuck::cast_slice(&vertices),
-                usage: wgpu::BufferUsages::VERTEX,
-            }),
-            count,
-        )
-    })
+fn idle_strokes(device: &wgpu::Device, idle_curves: &[Vec<glam::Vec3>]) -> Option<StrokeBuffer> {
+    let segments = idle_curves
+        .iter()
+        .flat_map(|polyline| Segment::polyline(polyline, Stroke::Idle.width()))
+        .collect();
+    StrokeBuffer::build(device, [(Stroke::Idle, segments)])
 }
 
 /// Translucent fill and outline buffers of the datum quads.
@@ -1384,6 +1369,7 @@ fn build_overlay_buffers(
     device: &wgpu::Device,
     active: &super::scene_nodes::ActiveSketchDraw,
     state: &ModelingViewportState,
+    camera: &Camera,
     bounds: iced::Rectangle,
 ) -> OverlayBuffers {
     // Regions: concatenate every region mesh into one buffer pair, tracking
@@ -1412,9 +1398,9 @@ fn build_overlay_buffers(
 
     let (mut lines, mut strokes) = overlay_line_list(active, state);
 
-    // Points as fixed-pixel-size crosses (anchored points get a second,
-    // rotated cross). Selected and hovered points add a dot.
-    let half = match state.camera.projection {
+    // Points as square dots over the curves. Anchored points add two
+    // fixed-pixel-size crosses.
+    let half = match camera.projection {
         Projection::Orthographic { height } => 6.0 * height / bounds.height.max(1.0),
         Projection::Perspective { .. } => 0.02,
     };
@@ -1426,30 +1412,29 @@ fn build_overlay_buffers(
             .find(|(i, _)| i == id)
             .map_or(point.pos, |(_, p)| *p);
         let center = lift_vec3(&active.frame, pos);
-        let mut arm = |dir: glam::Vec3| {
-            lines.push(Vertex {
-                pos: center - dir * half,
-            });
-            lines.push(Vertex {
-                pos: center + dir * half,
-            });
-        };
-        arm(axis_x);
-        arm(axis_y);
         if point.fixed {
+            let mut arm = |dir: glam::Vec3| {
+                lines.push(Vertex {
+                    pos: center - dir * half,
+                });
+                lines.push(Vertex {
+                    pos: center + dir * half,
+                });
+            };
+            arm(axis_x);
+            arm(axis_y);
             arm((axis_x + axis_y).normalize());
             arm((axis_x - axis_y).normalize());
         }
-        if let Some(stroke) = sketch_stroke(state, &super::sketch_mode::SketchPick::Point(*id)) {
-            strokes.push((
-                stroke,
-                vec![Segment {
-                    a: center,
-                    b: center,
-                    width: stroke.dot_width(),
-                }],
-            ));
-        }
+        let stroke = sketch_stroke(state, &super::sketch_mode::SketchPick::Point(*id));
+        strokes.push((
+            stroke,
+            vec![Segment {
+                a: center,
+                b: center,
+                width: stroke.dot_width(),
+            }],
+        ));
     }
     let strokes = StrokeBuffer::build(device, strokes);
 
@@ -1487,6 +1472,7 @@ fn build_overlay_buffers(
         region_index_count: region_indices.len() as u32,
         region_ranges,
         line_vertex,
+        axis_vertex_count: 4,
         line_vertex_count: lines.len() as u32,
         strokes,
     }
