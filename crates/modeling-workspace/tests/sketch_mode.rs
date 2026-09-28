@@ -394,3 +394,44 @@ fn distance_constraint_moves_points_apart() {
     let b = sketch.points[1].1.pos;
     assert!(((a.x - b.x).hypot(a.y - b.y) - 2.0).abs() < 1e-8);
 }
+
+#[test]
+fn deleting_a_line_drops_only_its_unshared_endpoints() {
+    use modeling_workspace::viewport::sketch_mode::{delete_changes, SketchPick};
+
+    let (a, b, c) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
+    let (ab, bc) = (Uuid::from_u128(11), Uuid::from_u128(12));
+    let mut sketch = Sketch {
+        points: vec![(a, pt(0.0, 0.0)), (b, pt(1.0, 0.0)), (c, pt(1.0, 1.0))],
+        entities: vec![
+            (ab, SketchEntity::Line { start: a, end: b }),
+            (bc, SketchEntity::Line { start: b, end: c }),
+        ],
+        ..Sketch::default()
+    };
+    let changes = delete_changes(&sketch, &[SketchPick::Entity(ab)]);
+    apply_all(&mut sketch, &changes);
+    let entities: Vec<Uuid> = sketch.entities.iter().map(|(id, _)| *id).collect();
+    let points: Vec<Uuid> = sketch.points.iter().map(|(id, _)| *id).collect();
+    assert_eq!(entities, vec![bc]);
+    assert_eq!(points, vec![b, c], "the shared corner stays");
+}
+
+#[test]
+fn deleting_a_point_drops_its_lines_and_their_orphaned_endpoints() {
+    use modeling_workspace::viewport::sketch_mode::{delete_changes, SketchPick};
+
+    let (a, b, c) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
+    let mut sketch = Sketch {
+        points: vec![(a, pt(0.0, 0.0)), (b, pt(1.0, 0.0)), (c, pt(1.0, 1.0))],
+        entities: vec![
+            (Uuid::from_u128(11), SketchEntity::Line { start: a, end: b }),
+            (Uuid::from_u128(12), SketchEntity::Line { start: b, end: c }),
+        ],
+        ..Sketch::default()
+    };
+    let changes = delete_changes(&sketch, &[SketchPick::Point(b)]);
+    apply_all(&mut sketch, &changes);
+    assert!(sketch.entities.is_empty());
+    assert!(sketch.points.is_empty(), "no orphaned endpoints remain");
+}

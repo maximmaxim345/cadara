@@ -214,7 +214,9 @@ pub fn snap(sketch: &Sketch, cursor: Point2D, px_per_world: f64) -> Snap {
     Snap::Free(cursor)
 }
 
-use modeling_module::operation::sketch::{SketchChange, SketchConstraint, SketchPoint};
+use modeling_module::operation::sketch::{
+    entity_points, SketchChange, SketchConstraint, SketchPoint,
+};
 use modeling_module::session_data::SketchTool;
 
 /// Auto horizontal/vertical constraint threshold.
@@ -582,5 +584,51 @@ pub fn drag_release_changes(sketch: &Sketch, preview: &[(Uuid, Point2D)]) -> Vec
                 .is_some_and(|(_, p)| dist2d(p.pos, *pos) > 1e-12)
         })
         .map(|(id, pos)| SketchChange::MovePoint { id: *id, pos: *pos })
+        .collect()
+}
+
+/// Changes deleting the picked elements plus the endpoints of deleted
+/// entities that no remaining entity uses.
+#[must_use]
+pub fn delete_changes(sketch: &Sketch, picks: &[SketchPick]) -> Vec<SketchChange> {
+    let mut points: Vec<Uuid> = picks
+        .iter()
+        .filter_map(|pick| match pick {
+            SketchPick::Point(id) => Some(*id),
+            SketchPick::Entity(_) => None,
+        })
+        .collect();
+    // A deleted point takes the entities built on it along.
+    let entities: Vec<Uuid> = sketch
+        .entities
+        .iter()
+        .filter(|(id, entity)| {
+            picks.contains(&SketchPick::Entity(*id))
+                || entity_points(entity).iter().any(|p| points.contains(p))
+        })
+        .map(|(id, _)| *id)
+        .collect();
+    let deleted_endpoints = sketch
+        .entities
+        .iter()
+        .filter(|(id, _)| entities.contains(id))
+        .flat_map(|(_, entity)| entity_points(entity));
+    for point in deleted_endpoints {
+        let still_used = sketch
+            .entities
+            .iter()
+            .any(|(id, entity)| !entities.contains(id) && entity_points(entity).contains(&point));
+        if !still_used && !points.contains(&point) {
+            points.push(point);
+        }
+    }
+    entities
+        .into_iter()
+        .map(|id| SketchChange::DeleteEntity { id })
+        .chain(
+            points
+                .into_iter()
+                .map(|id| SketchChange::DeletePoint { id }),
+        )
         .collect()
 }

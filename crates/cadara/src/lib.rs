@@ -108,6 +108,10 @@ enum Message {
     EnterSketch(Uuid),
     LeaveSketch,
     SetTool(SketchTool),
+    /// A tool's keyboard shortcut, ignored unless the sketch tools show.
+    ToolKey(SketchTool),
+    /// Deletes the sketch selection while sketching.
+    DeleteSelection,
     /// Adds a constraint built from the current sketch selection, then
     /// re-solves and commits the moved points.
     AddConstraint(SketchConstraint),
@@ -469,6 +473,16 @@ impl App {
             Message::ToggleConstruction => self.toggle_construction(),
             Message::ProjectSelectedEdges => self.project_selected_edges(),
             Message::SetTool(tool) => self.commit_session(SessionChange::SetTool(tool)),
+            // Tool keys and Delete act on the open part document only.
+            Message::ToolKey(_) | Message::DeleteSelection
+                if self.active_tab != home::ActiveTab::Document || self.assembly_data.is_some() => {
+            }
+            Message::ToolKey(tool) => {
+                if self.region_pick_for.is_none() && self.session().active_sketch.is_some() {
+                    self.commit_session(SessionChange::SetTool(tool));
+                }
+            }
+            Message::DeleteSelection => self.delete_selection(),
             Message::AddConstraint(_)
             | Message::SelectDimension(_)
             | Message::SelectConstraint(_)
@@ -568,6 +582,39 @@ impl App {
         self.selected_step = None;
         self.selected_dimension = None;
         self.selected_constraint = None;
+    }
+
+    fn delete_selection(&mut self) {
+        let Some((step_id, sketch)) = self.active_sketch() else {
+            return;
+        };
+        let picks = self
+            .viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                std::mem::take(&mut s.sketch_selection)
+            })
+            .unwrap_or_default();
+        let constraints = [
+            self.selected_constraint.take(),
+            self.selected_dimension.take(),
+        ];
+        let changes: Vec<SketchChange> = constraints
+            .into_iter()
+            .flatten()
+            .map(|id| SketchChange::DeleteConstraint { id })
+            .chain(modeling_workspace::viewport::sketch_mode::delete_changes(
+                &sketch, &picks,
+            ))
+            .collect();
+        if changes.is_empty() {
+            return;
+        }
+        self.commit(|data, cb| {
+            for change in changes {
+                data.apply_persistent(ModelingTransaction::EditSketch { step_id, change }, cb);
+            }
+        });
     }
 
     /// Feature-tree message handling: select, reorder, delete.
@@ -1204,28 +1251,48 @@ impl App {
     #[expect(clippy::unused_self, reason = "iced subscription takes &self")]
     fn subscription(&self) -> Subscription<Message> {
         let ticks = time::every(time::Duration::from_millis(20)).map(|_| Message::Tick);
-        let keys = iced::event::listen_with(|event, _status, _window| match event {
+        let keys = iced::event::listen_with(|event, status, _window| match event {
             iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left)) => {
                 Some(Message::RollbackDragEnd)
             }
-            iced::Event::Keyboard(iced::keyboard::Event::KeyPressed { key, modifiers, .. }) => {
-                let primary = modifiers.command() || modifiers.control();
-                match key.as_ref() {
-                    iced::keyboard::Key::Character("z") if primary && modifiers.shift() => {
-                        Some(Message::Redo)
-                    }
-                    iced::keyboard::Key::Character("z") if primary => Some(Message::Undo),
-                    iced::keyboard::Key::Character("y") if primary => Some(Message::Redo),
-                    iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape) => {
-                        Some(Message::Escape)
-                    }
-                    _ => None,
-                }
-            }
-            _ => None,
+            _ => shortcut(&event, status),
         });
         let close = iced::window::close_requests().map(Message::CloseRequested);
         Subscription::batch([ticks, keys, close])
+    }
+}
+
+/// The message bound to a key press, plain keys only when no widget captured it.
+fn shortcut(event: &iced::Event, status: iced::event::Status) -> Option<Message> {
+    use iced::keyboard::{key::Named, Key};
+    let iced::Event::Keyboard(iced::keyboard::Event::KeyPressed { key, modifiers, .. }) = event
+    else {
+        return None;
+    };
+    let primary = modifiers.command() || modifiers.control();
+    let plain = status == iced::event::Status::Ignored
+        && !primary
+        && !modifiers.alt()
+        && !modifiers.shift();
+    match key.as_ref() {
+        Key::Character("z") if primary && modifiers.shift() => Some(Message::Redo),
+        Key::Character("z") if primary => Some(Message::Undo),
+        Key::Character("y") if primary => Some(Message::Redo),
+        Key::Character("s") if primary => Some(Message::FlushProject),
+        Key::Named(Named::Escape) => Some(Message::Escape),
+        Key::Named(Named::Delete | Named::Backspace) if plain => Some(Message::DeleteSelection),
+        Key::Character(c) if plain => {
+            let tool = match c.to_ascii_lowercase().as_str() {
+                "l" => SketchTool::Line,
+                "r" => SketchTool::Rectangle,
+                "c" => SketchTool::Circle,
+                "a" => SketchTool::Arc,
+                "t" => SketchTool::Trim,
+                _ => return None,
+            };
+            Some(Message::ToolKey(tool))
+        }
+        _ => None,
     }
 }
 
