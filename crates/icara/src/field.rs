@@ -1,0 +1,114 @@
+//! Labelled input rows of dialogs.
+
+use crate::theme::{DANGER, DISABLED_INK, DISABLED_OUTLINE, INK, OUTLINE, PANEL};
+use iced::widget::{column, container, row, text, text_input};
+use iced::{Background, Border, Element, Length};
+
+/// A labelled numeric field with its unit inside the box, built with [`value_field`].
+pub struct ValueField<'a, Message> {
+    label: &'a str,
+    value: &'a str,
+    unit: &'a str,
+    on_input: Option<Box<dyn Fn(String) -> Message + 'a>>,
+    on_submit: Option<Message>,
+    error: Option<&'a str>,
+}
+
+/// A field for `value` in `unit` with its label on the left, disabled without `on_input`.
+#[must_use]
+pub const fn value_field<'a, Message>(
+    label: &'a str,
+    value: &'a str,
+    unit: &'a str,
+) -> ValueField<'a, Message> {
+    ValueField {
+        label,
+        value,
+        unit,
+        on_input: None,
+        on_submit: None,
+        error: None,
+    }
+}
+
+impl<'a, Message> ValueField<'a, Message> {
+    #[must_use]
+    pub fn on_input(mut self, on_input: impl Fn(String) -> Message + 'a) -> Self {
+        self.on_input = Some(Box::new(on_input));
+        self
+    }
+
+    #[must_use]
+    pub fn on_submit(mut self, message: Message) -> Self {
+        self.on_submit = Some(message);
+        self
+    }
+
+    /// Outlines the field in [`DANGER`] with `hint` below it.
+    #[must_use]
+    pub const fn error(mut self, hint: Option<&'a str>) -> Self {
+        self.error = hint;
+        self
+    }
+}
+
+impl<'a, Message: Clone + 'a> From<ValueField<'a, Message>> for Element<'a, Message> {
+    fn from(field: ValueField<'a, Message>) -> Self {
+        let enabled = field.on_input.is_some();
+        let mut input = text_input("", field.value)
+            .size(12)
+            .padding([2, 4])
+            .width(Length::Fill)
+            .style(move |_theme, _status| text_input::Style {
+                background: Background::Color(iced::Color::TRANSPARENT),
+                border: Border::default(),
+                icon: INK,
+                placeholder: DISABLED_INK,
+                value: if enabled { INK } else { DISABLED_INK },
+                selection: crate::theme::ACCENT,
+            });
+        if let Some(on_input) = field.on_input {
+            input = input.on_input(on_input);
+        }
+        if let Some(message) = field.on_submit {
+            input = input.on_submit(message);
+        }
+        let invalid = field.error.is_some();
+        let boxed = container(
+            row![input, text(field.unit).size(12).color(DISABLED_INK)]
+                .spacing(2)
+                .align_y(iced::Alignment::Center),
+        )
+        .padding([1, 6])
+        .width(110)
+        .style(move |_theme| container::Style {
+            background: Some(Background::Color(PANEL)),
+            border: Border {
+                color: if invalid {
+                    DANGER
+                } else if enabled {
+                    OUTLINE
+                } else {
+                    DISABLED_OUTLINE
+                },
+                width: if invalid { 1.5 } else { 1.0 },
+                radius: 6.0.into(),
+            },
+            ..container::Style::default()
+        });
+        let line = row![
+            text(field.label)
+                .size(12)
+                .color(if enabled { INK } else { DISABLED_INK })
+                .width(Length::Fill),
+            boxed,
+        ]
+        .spacing(8)
+        .align_y(iced::Alignment::Center);
+        // One shape with or without the hint, so the input keeps its focus.
+        column![line]
+            .push(field.error.map(|hint| text(hint).size(11).color(DANGER)))
+            .spacing(2)
+            .into()
+    }
+}

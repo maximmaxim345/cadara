@@ -11,6 +11,7 @@
 
 pub mod card;
 pub mod explorer;
+pub mod field;
 pub mod icon;
 pub mod inline_text;
 pub mod menu;
@@ -24,6 +25,7 @@ pub mod tooltip;
 
 pub use card::{aside_card, card, card_row, card_title, display_heading, under_construction_card};
 pub use explorer::{empty_state, file_row, thumbnail, FileRow, RowLead};
+pub use field::value_field;
 pub use icon::{icon, Icon};
 pub use inline_text::inline_text;
 pub use menu::{context_menu, menu_item, MenuItem};
