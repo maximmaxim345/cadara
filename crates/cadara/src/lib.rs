@@ -75,6 +75,8 @@ struct App {
     home_listing: home::Listing,
     /// Writes the opened project back to its file.
     autosave: Option<ui::files::Autosave>,
+    /// Last failed file operation and whether its banner was dismissed.
+    file_error: Option<(String, bool)>,
     /// Assembly data shown in the document tab, `None` when a part is open.
     /// `data_uuid` always stays a part's modeling data.
     assembly_data: Option<project::DataId>,
@@ -174,6 +176,7 @@ enum Message {
     RollbackHover(Rollback),
     RollbackDragEnd,
     FlushProject,
+    DismissFileError,
     OpenProject,
     ExportStep,
     Undo,
@@ -243,6 +246,7 @@ impl App {
             home_search: String::new(),
             home_listing: home::scan(&home::projects_root()),
             autosave: None,
+            file_error: None,
             assembly_data: None,
             offset_draft: [String::new(), String::new(), String::new()],
             mate_axis: 0,
@@ -497,6 +501,7 @@ impl App {
             | Message::NewPartDocument
             | Message::NewAssemblyDocument
             | Message::FlushProject
+            | Message::DismissFileError
             | Message::OpenProject
             | Message::ExportStep => self.update_files(message),
             Message::PlacePart(_)
@@ -583,6 +588,11 @@ impl App {
         match message {
             Message::FlushProject => {
                 let _ = self.flush_autosave();
+            }
+            Message::DismissFileError => {
+                if let Some((_, dismissed)) = &mut self.file_error {
+                    *dismissed = true;
+                }
             }
             Message::OpenProject => self.open_project(),
             Message::ExportStep => self.export_step(),
@@ -712,6 +722,7 @@ impl App {
             }
             if let Err(e) = ui::files::write_project(&path, &self.project) {
                 log::error!("saving new project failed: {e}");
+                self.report_file_error(format!("Creating the project failed. {e}"));
             }
             self.home_listing = home::scan(&root);
         }
@@ -802,7 +813,7 @@ impl App {
             .project_path()
             .and_then(std::path::Path::file_stem)
             .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
-        iced::widget::column![
+        let page = iced::widget::column![
             icara::tab_strip(self.tab_bar()),
             home::page(
                 &self.home_view,
@@ -811,8 +822,11 @@ impl App {
                 &project_name,
                 &documents,
             ),
-        ]
-        .into()
+        ];
+        match self.file_error_banner() {
+            Some(banner) => iced::widget::stack![page, banner].into(),
+            None => page.into(),
+        }
     }
 
     /// The document tab: the modeling workspace stack.
@@ -859,6 +873,9 @@ impl App {
                 bottom: 10.0,
             }),
         );
+        if let Some(banner) = self.file_error_banner() {
+            layers = layers.push(banner);
+        }
         if let Some(dialog) = self.param_dialog() {
             layers = layers.push(
                 container(shield(dialog))
@@ -1017,6 +1034,28 @@ impl App {
             ));
         }
         tabs.into()
+    }
+
+    /// Bottom-centered notice of the last failed file operation.
+    fn file_error_banner(&self) -> Option<iced::Element<'_, Message>> {
+        let Some((error, false)) = &self.file_error else {
+            return None;
+        };
+        let banner = iced::widget::row![
+            icara::error_banner(error.as_str()),
+            icara::pill_button("\u{2715}", Some(Message::DismissFileError)),
+        ]
+        .spacing(6)
+        .align_y(iced::Alignment::Center);
+        Some(
+            iced::widget::container(icara::shield(banner))
+                .width(iced::Length::Fill)
+                .height(iced::Length::Fill)
+                .align_x(iced::alignment::Horizontal::Center)
+                .align_y(iced::alignment::Vertical::Bottom)
+                .padding(16)
+                .into(),
+        )
     }
 
     /// The step-creation toolbar shown in model mode. Steps that cannot

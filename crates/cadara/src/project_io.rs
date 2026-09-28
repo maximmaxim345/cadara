@@ -21,8 +21,13 @@ impl App {
             let Some(autosave) = &mut self.autosave else {
                 return;
             };
-            if let Some(Err(e)) = autosave.poll(&self.project, std::time::Instant::now()) {
-                log::error!("autosave failed: {e}");
+            match autosave.poll(&self.project, std::time::Instant::now()) {
+                None => {}
+                Some(Ok(())) => self.file_error = None,
+                Some(Err(e)) => {
+                    log::error!("autosave failed: {e}");
+                    self.report_file_error(format!("Autosave failed, retrying. {e}"));
+                }
             }
         }
     }
@@ -33,10 +38,25 @@ impl App {
         if let Some(autosave) = &mut self.autosave {
             if let Err(e) = autosave.flush(&self.project) {
                 log::error!("autosave failed: {e}");
+                self.report_file_error(format!("Autosave failed. {e}"));
                 return Err(e);
             }
+            self.file_error = None;
         }
         Ok(())
+    }
+
+    /// Shows `message` in the file error banner, unless that same error is
+    /// already showing or was dismissed.
+    pub(crate) fn report_file_error(&mut self, message: String) {
+        if self
+            .file_error
+            .as_ref()
+            .is_some_and(|(shown, _)| *shown == message)
+        {
+            return;
+        }
+        self.file_error = Some((message, false));
     }
 
     /// Opens a project file and shows its overview. Keeps the current
@@ -48,7 +68,10 @@ impl App {
         }
         match self.try_load(path) {
             Ok(()) => self.home_view = crate::home::HomeView::ProjectOverview,
-            Err(e) => log::error!("loading failed: {e}"),
+            Err(e) => {
+                log::error!("loading failed: {e}");
+                self.report_file_error(format!("Opening failed. {e}"));
+            }
         }
     }
 
