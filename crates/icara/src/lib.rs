@@ -37,6 +37,6 @@ pub use tab::{document_tab, ellipsize_middle, tab, tab_strip};
 pub use theme::{
     captioned_group, cube_face_button, error_banner, glyph_button, header_band_style, heading,
     icon_button, labeled_button, pending_entry, pill_button, segment_button, theme, tip,
-    tool_button, toolbar_group, CUBE_FACE_WIDTH, DIALOG_WIDTH, SIDE_PANEL_WIDTH,
+    tool_button, toolbar_group, with_tip, CUBE_FACE_WIDTH, DIALOG_WIDTH, SIDE_PANEL_WIDTH,
 };
 pub use tooltip::tooltip;

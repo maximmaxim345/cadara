@@ -145,6 +145,16 @@ pub fn tip<'a, Message: 'a>(
         .padding([2, 6])
 }
 
+/// Shows `label` as a [`tip`] below `content` while it is hovered.
+pub fn with_tip<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+    label: impl text::IntoFragment<'a>,
+) -> Element<'a, Message> {
+    iced::widget::tooltip(content, tip(label), iced::widget::tooltip::Position::Bottom)
+        .gap(4)
+        .into()
+}
+
 /// An outlined toolbar strip holding a row of buttons.
 pub fn toolbar_group<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,
