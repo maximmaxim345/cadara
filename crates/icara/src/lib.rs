@@ -16,6 +16,7 @@ pub mod inline_text;
 pub mod menu;
 pub mod panel;
 pub mod search;
+pub mod selection_field;
 pub mod shield;
 pub mod tab;
 pub mod theme;
@@ -28,6 +29,7 @@ pub use inline_text::inline_text;
 pub use menu::{context_menu, menu_item, MenuItem};
 pub use panel::{collapsible_panel, dialog, hairline, panel};
 pub use search::{breadcrumb, results_dropdown, search_field, wordmark, SearchResult};
+pub use selection_field::selection_field;
 pub use shield::shield;
 pub use tab::{document_tab, ellipsize_middle, tab, tab_strip};
 pub use theme::{
