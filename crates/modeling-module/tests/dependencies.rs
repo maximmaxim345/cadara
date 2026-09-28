@@ -1,0 +1,109 @@
+use modeling_module::operation::extrude::Extrude;
+use modeling_module::operation::fillet::{Fillet, FilletTarget};
+use modeling_module::operation::insert::Placement;
+use modeling_module::operation::joint::{Joint, PartRef, Snap, SnapGeometry};
+use modeling_module::operation::pattern::WorldAxis;
+use modeling_module::operation::sketch::Sketch;
+use modeling_module::operation::ModelingOperation;
+use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
+use modeling_module::topo::name::{
+    Fingerprint, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
+};
+use module::DataSection;
+use uuid::Uuid;
+
+mod common;
+
+fn add(pd: &mut PersistentData, id: Uuid, operation: ModelingOperation) {
+    pd.apply(ModelingTransaction::Create(Create {
+        id,
+        before: None,
+        name: String::new(),
+        operation,
+    }));
+}
+
+#[test]
+fn dependents_follow_references_through_later_steps() {
+    let (sketch, other, extrude, fillet) = (
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+    );
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        sketch,
+        ModelingOperation::Sketch(Sketch::default()),
+    );
+    add(&mut pd, other, ModelingOperation::Sketch(Sketch::default()));
+    add(
+        &mut pd,
+        extrude,
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: sketch,
+            ..Extrude::default()
+        }),
+    );
+    let edge = TopoRef {
+        name: TopoName {
+            step: extrude,
+            kind: SubshapeKind::Edge,
+            tag: NameTag::UnnamedDiagnostic { index: 0 },
+            parents: vec![],
+        },
+        selector: RefSelector::Single,
+        fingerprint: Fingerprint {
+            centroid: [0.0; 3],
+            size: 1.0,
+        },
+        adjacency: vec![],
+    };
+    add(
+        &mut pd,
+        fillet,
+        ModelingOperation::Fillet(Fillet {
+            target: FilletTarget::Edges(vec![edge]),
+            ..Fillet::default()
+        }),
+    );
+
+    assert_eq!(pd.dependents(sketch), vec![extrude, fillet]);
+    assert!(pd.dependents(other).is_empty());
+}
+
+#[test]
+fn a_joint_depends_on_the_inserts_it_snaps_to() {
+    let (insert, other, joint) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    let mut pd = PersistentData::default();
+    let source = common::document_id();
+    add(
+        &mut pd,
+        insert,
+        common::insert_of(source, Placement::default()),
+    );
+    add(
+        &mut pd,
+        other,
+        common::insert_of(source, Placement::default()),
+    );
+    let snap = |part| {
+        Some(Box::new(Snap {
+            part,
+            at: SnapGeometry::Origin { axis: WorldAxis::Z },
+        }))
+    };
+    add(
+        &mut pd,
+        joint,
+        ModelingOperation::Joint(Joint {
+            moving: snap(PartRef::Insert(insert)),
+            fixed: snap(PartRef::Own),
+            ..Joint::default()
+        }),
+    );
+
+    assert_eq!(pd.dependents(insert), vec![joint]);
+    assert!(pd.dependents(other).is_empty());
+}
