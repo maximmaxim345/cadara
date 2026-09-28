@@ -1,4 +1,4 @@
-//! Autosaving, opening, and exporting projects.
+//! Autosaving, opening, importing, and exporting projects.
 
 use crate::ui;
 use crate::{App, Message};
@@ -88,34 +88,67 @@ impl App {
         }
     }
 
-    /// Opens a project through a blocking native dialog. Failures log and
-    /// leave the current project untouched.
-    pub(crate) fn open_project(&mut self) {
+    /// Copies a picked project file into the projects root and opens it.
+    pub(crate) fn import_project(&mut self) {
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let Some(path) = rfd::FileDialog::new()
+            if self.flush_autosave().is_err() {
+                return;
+            }
+            let Some(source) = rfd::FileDialog::new()
                 .add_filter("CADara project", &["cadara"])
                 .pick_file()
             else {
                 return;
             };
-            self.open_project_file(&path);
+            let project = match self.read_project(&source) {
+                Ok((project, _, _)) => project,
+                Err(e) => {
+                    self.report_file_error(format!("Import failed. {e}"));
+                    return;
+                }
+            };
+            let root = crate::home::projects_root();
+            let stem = source
+                .file_stem()
+                .map_or_else(|| "Imported".into(), |s| s.to_string_lossy().into_owned());
+            let target = crate::home::free_project_path(&root, &stem);
+            if let Err(e) = std::fs::create_dir_all(&root)
+                .map_err(ui::files::SaveError::from)
+                .and_then(|()| ui::files::write_project(&target, &project))
+            {
+                self.report_file_error(format!("Import failed. {e}"));
+                return;
+            }
+            self.home_listing = crate::home::scan(&root);
+            self.open_project_file(&target);
         }
     }
 
+    /// Reads a project file, its view, and the modeling data it opens on.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn try_load(&mut self, path: &std::path::Path) -> Result<(), ui::files::LoadError> {
+    fn read_project(
+        &self,
+        path: &std::path::Path,
+    ) -> Result<(project::Project, Arc<project::ProjectView>, project::DataId), ui::files::LoadError>
+    {
         let bytes = std::fs::read(path)?;
-        let mut project = ui::files::deserialize_project(&bytes, &self.reg)?;
-        // Undo must not unwind the load itself.
-        project.reset_session();
+        let project = ui::files::deserialize_project(&bytes, &self.reg)?;
         let view = Arc::new(project.create_view(&self.reg).unwrap());
         // The first ModelingModule data becomes the edited model.
         let data_uuid = view
             .open_data_by_type::<ModelingModule>()
             .next()
             .map(|d| d.id)
-            .expect("a CADara project holds one modeling data");
+            .ok_or(ui::files::LoadError::NoPart)?;
+        Ok((project, view, data_uuid))
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn try_load(&mut self, path: &std::path::Path) -> Result<(), ui::files::LoadError> {
+        let (mut project, view, data_uuid) = self.read_project(path)?;
+        // Undo must not unwind the load itself.
+        project.reset_session();
         self.project = project;
         self.document_id = view
             .documents()

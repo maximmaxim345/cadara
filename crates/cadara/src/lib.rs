@@ -178,7 +178,7 @@ enum Message {
     FlushProject,
     DismissFileError,
     CloseRequested(iced::window::Id),
-    OpenProject,
+    ImportProject,
     ExportStep,
     Undo,
     Redo,
@@ -504,7 +504,7 @@ impl App {
             | Message::NewAssemblyDocument
             | Message::FlushProject
             | Message::DismissFileError
-            | Message::OpenProject
+            | Message::ImportProject
             | Message::ExportStep => self.update_files(message),
             Message::PlacePart(_)
             | Message::RemoveInstance(_)
@@ -596,7 +596,7 @@ impl App {
                     *dismissed = true;
                 }
             }
-            Message::OpenProject => self.open_project(),
+            Message::ImportProject => self.import_project(),
             Message::ExportStep => self.export_step(),
             other => self.update_home(other),
         }
@@ -978,7 +978,6 @@ impl App {
         let document = icara::captioned_group(
             "Document",
             row![
-                doc("\u{2912}", "Open", Message::OpenProject),
                 doc("\u{21d7}", "Export", Message::ExportStep),
                 doc("\u{21b6}", "Undo", Message::Undo),
                 doc("\u{21b7}", "Redo", Message::Redo),

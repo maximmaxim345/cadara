@@ -10,6 +10,8 @@ pub enum LoadError {
     Io(#[from] std::io::Error),
     #[error("The file is not a valid CADara project.")]
     Format(#[from] serde_json::Error),
+    #[error("The project holds no part to open.")]
+    NoPart,
 }
 
 /// Serializes a project to JSON bytes.

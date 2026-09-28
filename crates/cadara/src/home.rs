@@ -151,7 +151,8 @@ pub fn page<'a>(
     .into()
 }
 
-/// Navigation arrows, wordmark, breadcrumb, and the search field.
+/// Navigation arrows, wordmark, breadcrumb, the Import button, and the
+/// search field.
 fn chrome_row<'a>(view: &HomeView, search: &str, project_name: &str) -> iced::Element<'a, Message> {
     use iced::widget::{row, text};
 
@@ -167,6 +168,10 @@ fn chrome_row<'a>(view: &HomeView, search: &str, project_name: &str) -> iced::El
         icara::heading("CADara"),
         text(crumb).size(15),
         iced::widget::space().width(iced::Length::Fill),
+        icara::pill_button(
+            "Import",
+            cfg!(not(target_arch = "wasm32")).then_some(Message::ImportProject)
+        ),
         iced::widget::text_input("Search", search)
             .on_input(Message::HomeSearch)
             .size(14)
