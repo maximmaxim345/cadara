@@ -104,16 +104,26 @@ fn run(&self, project: &ProjectState) -> BuiltModel {
     let data_view: TrackedDataView<assembly_module::AssemblyModule> =
         project.open_data_by_id(self.data_uuid).unwrap();
     let assembly = (*data_view.persistent()).clone();
+    build_assembly(&assembly, |document| {
+        project.open_document(document).and_then(|d| {
+            d.open_data_by_type::<modeling_module::ModelingModule>()
+                .next()
+                .map(|part| part.persistent().build())
+        })
+    })
+}
+
+/// Builds the compound of all placed parts at their solved positions,
+/// using `build_part` to build the part document an instance places.
+pub fn build_assembly(
+    assembly: &assembly_module::persistent_data::PersistentData,
+    build_part: impl Fn(project::DocumentId) -> Option<BuiltModel>,
+) -> BuiltModel {
     let positions = assembly.solve_positions();
     let mut compound = Compound::builder();
     let mut errors: Vec<StepError> = Vec::new();
     for instance in &assembly.instances {
-        let built = project.open_document(instance.document).and_then(|d| {
-            d.open_data_by_type::<modeling_module::ModelingModule>()
-                .next()
-                .map(|part| part.persistent().build())
-        });
-        let Some(built) = built else {
+        let Some(built) = build_part(instance.document) else {
             errors.push(StepError {
                 step: instance.id,
                 message: "The placed document no longer exists in this project.".into(),
