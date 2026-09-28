@@ -119,3 +119,41 @@ pub fn prompt_line<'a>(prompt: impl text::IntoFragment<'a>, blink: bool) -> text
         .size(12)
         .color(if blink { crate::theme::ACCENT } else { INK })
 }
+
+/// A paper-theme checkbox with its label on the right.
+pub fn checkbox<'a, Message: 'a>(
+    label: impl text::IntoFragment<'a>,
+    checked: bool,
+    on_toggle: impl Fn(bool) -> Message + 'a,
+) -> iced::widget::Checkbox<'a, Message> {
+    iced::widget::checkbox(checked)
+        .label(label)
+        .on_toggle(on_toggle)
+        .size(14)
+        .text_size(12)
+        .style(|_theme, status| {
+            use iced::widget::checkbox::Status;
+            let (checked, hovered) = match status {
+                Status::Active { is_checked } | Status::Disabled { is_checked } => {
+                    (is_checked, false)
+                }
+                Status::Hovered { is_checked } => (is_checked, true),
+            };
+            iced::widget::checkbox::Style {
+                background: Background::Color(if checked {
+                    crate::theme::ACTIVE_FILL
+                } else if hovered {
+                    crate::theme::HOVER_FILL
+                } else {
+                    PANEL
+                }),
+                icon_color: INK,
+                border: Border {
+                    color: OUTLINE,
+                    width: 1.2,
+                    radius: 4.0.into(),
+                },
+                text_color: Some(INK),
+            }
+        })
+}
