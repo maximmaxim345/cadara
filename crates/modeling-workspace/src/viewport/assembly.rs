@@ -10,8 +10,11 @@ use project::TrackedDataView;
 use viewport::{ProjectState, RenderNodePorts, SceneGraphBuilder, UpdateNodePorts, ViewportEvent};
 
 use super::picking::pick;
-use super::scene_nodes::{InitStateNode, MeshingNode, RenderNode, RichMesh, SketchDrawData};
-use super::state::ModelingViewportState;
+use super::scene_nodes::{
+    fit_new_body, is_fit_key, InitStateNode, MeshingNode, RenderNode, RichMesh, SceneBoundsNode,
+    SketchDrawData,
+};
+use super::state::{ModelingViewportState, SceneBounds};
 
 #[derive(Clone, Debug)]
 pub struct AssemblyViewportPluginOutput {}
@@ -54,6 +57,18 @@ fn run(&self, _project: &ProjectState) -> (viewport::SceneGraph, AssemblyViewpor
         .unwrap();
     graph
         .connect(meshing_node.output(), update_node.input_mesh())
+        .expect("just created the nodes");
+    let bounds_node = graph
+        .add_node(SceneBoundsNode {}, "scene_bounds".to_string())
+        .unwrap();
+    graph
+        .connect(meshing_node.output(), bounds_node.input_mesh())
+        .expect("just created the nodes");
+    graph
+        .connect(overlay_node.output(), bounds_node.input_sketch())
+        .expect("just created the nodes");
+    graph
+        .connect(bounds_node.output(), update_node.input_scene_bounds())
         .expect("just created the nodes");
     let init_node = graph
         .add_node(InitStateNode {}, "init".to_string())
@@ -154,6 +169,7 @@ pub fn run(
     event: &ViewportEvent,
     state: &ModelingViewportState,
     mesh: &RichMesh,
+    scene_bounds: &SceneBounds,
 ) -> ModelingViewportState {
     let mut state = (*state).clone();
     state
@@ -162,9 +178,14 @@ pub fn run(
     if state.step_errors != mesh.errors {
         state.step_errors.clone_from(&mesh.errors);
     }
+    state.scene_bounds = *scene_bounds;
+    fit_new_body(&mut state, mesh, false);
     if let iced::Event::Keyboard(iced::keyboard::Event::ModifiersChanged(modifiers)) = &event.event
     {
         state.modifiers = *modifiers;
+    }
+    if is_fit_key(&event.event) {
+        state.fit_all();
     }
     if let iced::Event::Mouse(m) = &event.event {
         match m {
@@ -217,6 +238,7 @@ pub fn run(
                     mesh,
                     event.bounds,
                 );
+                state.camera.clip_to(state.scene_bounds);
             }
             _ => {}
         }

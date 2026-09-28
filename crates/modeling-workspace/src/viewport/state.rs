@@ -78,6 +78,38 @@ pub struct ModelingViewportState {
     /// A region-mode click landed in another sketch: that sketch and the
     /// clicked region, drained by the application to rebind the pick.
     pub region_reassign: Option<(Uuid, RegionRef)>,
+    /// World box around the model and visible sketches, `None` when empty.
+    pub scene_bounds: SceneBounds,
+    /// Whether the model had a body on the previous update, so the first
+    /// body to appear gets framed.
+    pub had_body: bool,
+    /// Part of the view not covered by floating panels, in fractions of
+    /// its size, `None` until the application reports it.
+    pub free_frame: Option<iced::Rectangle>,
+}
+
+/// Minimum and maximum corner of a world-space box.
+pub type SceneBounds = Option<(glam::Vec3, glam::Vec3)>;
+
+impl ModelingViewportState {
+    /// Frames the whole scene. An empty scene keeps the view.
+    pub fn fit_all(&mut self) {
+        if let Some((min, max)) = self.scene_bounds {
+            let frame = self.free_frame.unwrap_or(iced::Rectangle {
+                x: 0.0,
+                y: 0.0,
+                width: 1.0,
+                height: 1.0,
+            });
+            self.camera.fit(min, max, frame);
+        }
+    }
+
+    /// Returns to the default view direction and frames the scene.
+    pub fn fit_default_view(&mut self) {
+        self.camera.default_perspective();
+        self.fit_all();
+    }
 }
 
 /// What the viewport picks on click.

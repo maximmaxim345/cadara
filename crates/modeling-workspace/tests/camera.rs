@@ -68,6 +68,84 @@ fn drag_pan_moves_target_depth_point_with_the_cursor() {
     assert_near(world_to_screen(&camera, point), cursor + delta);
 }
 
+/// Right three quarters and bottom two thirds of the view, like the area
+/// left free by the header and side panel.
+fn free_frame() -> iced::Rectangle {
+    iced::Rectangle {
+        x: 0.25,
+        y: 0.33,
+        width: 0.75,
+        height: 0.67,
+    }
+}
+
+/// Every corner of the box lands inside the free frame, and the box spans
+/// most of the frame along its tighter axis.
+fn assert_frames(camera: &Camera, min: Vec3, max: Vec3) {
+    let frame = free_frame();
+    let px = iced::Rectangle {
+        x: frame.x * bounds().width,
+        y: frame.y * bounds().height,
+        width: frame.width * bounds().width,
+        height: frame.height * bounds().height,
+    };
+    let corners: Vec<iced::Point> = (0..8)
+        .map(|i| {
+            world_to_screen(
+                camera,
+                Vec3::new(
+                    if i & 1 == 0 { min.x } else { max.x },
+                    if i & 2 == 0 { min.y } else { max.y },
+                    if i & 4 == 0 { min.z } else { max.z },
+                ),
+            )
+        })
+        .collect();
+    for c in &corners {
+        assert!(px.contains(*c), "{c:?} outside {px:?}");
+    }
+    let span = |f: fn(&iced::Point) -> f32| {
+        let values = corners.iter().map(f);
+        values.clone().fold(f32::MIN, f32::max) - values.fold(f32::MAX, f32::min)
+    };
+    let fill = (span(|p| p.x) / px.width).max(span(|p| p.y) / px.height);
+    assert!(fill > 0.8, "box fills only {fill} of the frame");
+}
+
+#[test]
+fn perspective_fit_frames_a_deep_box_in_the_free_area() {
+    let mut camera = camera();
+    camera.set_view(StandardView::Top);
+    let (min, max) = (Vec3::new(10.0, -3.0, 0.0), Vec3::new(14.0, 1.0, 30.0));
+
+    camera.fit(min, max, free_frame());
+
+    assert_frames(&camera, min, max);
+}
+
+#[test]
+fn orthographic_fit_frames_the_box_in_the_free_area() {
+    let mut camera = camera();
+    camera.projection = Projection::Orthographic { height: 4.0 };
+    let (min, max) = (Vec3::new(-40.0, 5.0, -2.0), Vec3::new(-10.0, 25.0, 2.0));
+
+    camera.fit(min, max, free_frame());
+
+    assert_frames(&camera, min, max);
+}
+
+#[test]
+fn orbiting_after_a_fit_keeps_the_box_center_in_place() {
+    let mut camera = camera();
+    let (min, max) = (Vec3::new(10.0, -3.0, 0.0), Vec3::new(14.0, 1.0, 30.0));
+    camera.fit(min, max, free_frame());
+    let center = world_to_screen(&camera, (min + max) / 2.0);
+
+    camera.rotate(0.4, -0.2);
+
+    assert_near(world_to_screen(&camera, (min + max) / 2.0), center);
+}
+
 #[test]
 fn basis_stays_continuous_leaving_top_and_bottom() {
     for view in [StandardView::Top, StandardView::Bottom] {

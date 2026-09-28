@@ -280,6 +280,7 @@ fn click_toggles_selection() {
             state,
             &project_state,
             &mesh,
+            &None,
         )
     };
     let press = iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left));
@@ -377,6 +378,7 @@ fn first_line_lands_in_a_fresh_empty_sketch() {
             state,
             &project_state,
             &mesh,
+            &None,
         )
     };
     let press = iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left));
@@ -454,6 +456,7 @@ fn camera_realigns_when_active_sketch_plane_changes() {
             state,
             &ProjectState::Valid(tracked, 1),
             &rich_mesh(&pd.build()),
+            &None,
         )
     };
     let state = tick(&proj, &ModelingViewportState::default());
@@ -529,6 +532,7 @@ fn jittery_touchpad_click_still_draws() {
             state,
             &project_state,
             &mesh,
+            &None,
         )
     };
     let press = iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left));
@@ -700,6 +704,7 @@ fn dragging_with_the_rectangle_tool_draws_instead_of_panning() {
             state,
             &project_state,
             &mesh,
+            &None,
         )
     };
     let press = iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left));

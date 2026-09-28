@@ -14,7 +14,7 @@ use super::{
         cursor_on_plane, drag_release_changes, drag_solve, snap, tessellate_entity, tool_click,
         tool_hover, SketchPick, Snap,
     },
-    state::{ModelingViewportState, PickMode, SelectedPick},
+    state::{ModelingViewportState, PickMode, SceneBounds, SelectedPick},
 };
 use modeling_module::operation::sketch::{compute_regions, ResolvedFrame, Sketch};
 use modeling_module::session_data::SketchTool;
@@ -167,6 +167,35 @@ fn run(&self, project: &ProjectState, mesh: &RichMesh) -> SketchDrawData {
         idle_curves,
         datum_planes,
     }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SceneBoundsNode {}
+
+#[node(SceneBoundsNode)]
+fn run(&self, mesh: &RichMesh, sketch: &SketchDrawData) -> SceneBounds {
+    let mut points: Vec<glam::Vec3> = mesh.mesh.vertices.iter().map(|v| v.pos).collect();
+    points.extend(sketch.idle_curves.iter().flatten());
+    points.extend(sketch.datum_planes.iter().flatten());
+    if let Some(active) = &sketch.sketch {
+        for (entity_id, _) in &active.sketch.entities {
+            for p in tessellate_entity(&active.sketch, *entity_id, &[], &[]).unwrap_or_default() {
+                let point = active.frame.lift(p);
+                #[allow(clippy::cast_possible_truncation)]
+                points.push(glam::Vec3::new(
+                    point.x() as f32,
+                    point.y() as f32,
+                    point.z() as f32,
+                ));
+            }
+        }
+    }
+    let first = *points.first()?;
+    Some(
+        points
+            .iter()
+            .fold((first, first), |(min, max), p| (min.min(*p), max.max(*p))),
+    )
 }
 
 /// A tessellated model whose triangles and polylines carry topological names.
@@ -337,6 +366,7 @@ pub fn run(
     state: &ModelingViewportState,
     project: &ProjectState,
     mesh: &RichMesh,
+    scene_bounds: &SceneBounds,
 ) -> ModelingViewportState {
     let mut state = (*state).clone();
     // Keep the pick camera on the aspect the renderer draws with.
@@ -346,6 +376,7 @@ pub fn run(
     let data_view: TrackedDataView<modeling_module::ModelingModule> =
         project.open_data_by_id(self.data_uuid).unwrap();
     let session = (*data_view.session_data()).clone();
+    state.scene_bounds = *scene_bounds;
     apply_session_transitions(&mut state, &session, mesh);
     let in_sketch_mode = session.active_sketch.is_some();
     // The sketch being edited plus its resolved frame, for tool gestures.
@@ -374,6 +405,9 @@ pub fn run(
     if let iced::Event::Keyboard(iced::keyboard::Event::ModifiersChanged(modifiers)) = &event.event
     {
         state.modifiers = *modifiers;
+    }
+    if is_fit_key(&event.event) {
+        state.fit_all();
     }
     if let iced::Event::Mouse(m) = &event.event {
         match m {
@@ -428,11 +462,36 @@ pub fn run(
                     mesh,
                     event.bounds,
                 );
+                state.camera.clip_to(state.scene_bounds);
             }
             _ => {}
         }
     }
     state
+}
+
+/// A plain `F` press frames the scene. Focused text fields capture it
+/// before it reaches the viewport.
+pub(super) fn is_fit_key(event: &iced::Event) -> bool {
+    matches!(
+        event,
+        iced::Event::Keyboard(iced::keyboard::Event::KeyPressed { key, modifiers, .. })
+            if modifiers.is_empty() && *key == iced::keyboard::Key::Character("f".into())
+    )
+}
+
+/// Frames the first body to appear in an empty scene. A step still being
+/// edited in its dialog waits for its final size, and every fit waits
+/// until the application reports the free part of the view.
+pub(super) fn fit_new_body(state: &mut ModelingViewportState, mesh: &RichMesh, in_sketch: bool) {
+    if state.preview.is_some() || state.free_frame.is_none() {
+        return;
+    }
+    let has_body = !mesh.mesh.indices.is_empty();
+    if has_body && !state.had_body && !in_sketch {
+        state.fit_all();
+    }
+    state.had_body = has_body;
 }
 
 /// Zooms toward the model point under the cursor, or toward the focal
@@ -583,7 +642,7 @@ fn apply_session_transitions(
     if session.active_sketch != state.last_active_sketch {
         match &frame {
             Some(frame) => state.camera.align_to(frame),
-            None => state.camera.default_perspective(),
+            None => state.fit_default_view(),
         }
         state.last_active_sketch = session.active_sketch;
     } else if let Some(frame) = &frame {
@@ -592,6 +651,7 @@ fn apply_session_transitions(
         }
     }
     state.last_sketch_frame = frame;
+    fit_new_body(state, mesh, session.active_sketch.is_some());
     if session.active_tool != state.last_tool {
         state.tool_state = super::sketch_mode::ToolState::default();
         state.last_tool = session.active_tool;

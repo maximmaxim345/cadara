@@ -1,4 +1,4 @@
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Vec2, Vec3};
 use modeling_module::operation::sketch::ResolvedFrame;
 
 /// Closest the camera gets to its target.
@@ -27,6 +27,9 @@ pub struct Camera {
     pub aspect: f32,
     pub near: f32,
     pub far: f32,
+    /// Normalized device offset of the image, so the view center can sit
+    /// in the part of the view that floating panels leave free.
+    pub lens_shift: Vec2,
 }
 
 /// Named view directions, with +Z up and the front looking along +Y.
@@ -74,6 +77,7 @@ impl Default for Camera {
             aspect: 1.0,
             near: 0.1,
             far: 1000.0,
+            lens_shift: Vec2::ZERO,
         };
         camera.set_distance(6.0);
         camera
@@ -112,7 +116,7 @@ impl Camera {
 
     #[must_use]
     pub fn projection_matrix(&self) -> Mat4 {
-        match self.projection {
+        let projection = match self.projection {
             Projection::Perspective { fov } => {
                 Mat4::perspective_rh(fov, self.aspect, self.near, self.far)
             }
@@ -127,7 +131,8 @@ impl Camera {
                     self.far,
                 )
             }
-        }
+        };
+        Mat4::from_translation(self.lens_shift.extend(0.0)) * projection
     }
 
     #[must_use]
@@ -185,6 +190,73 @@ impl Camera {
         self.set_distance(distance);
     }
 
+    /// Frames an axis-aligned box inside `frame`, the unobstructed part of
+    /// the view in fractions of its size, keeping the view direction.
+    pub fn fit(&mut self, min: Vec3, max: Vec3, frame: iced::Rectangle) {
+        // Share of the frame the box may fill along its tighter axis.
+        const FILL: f32 = 0.85;
+        // Keeps a straight line seen end-on from putting the camera on it.
+        const MIN_EXTENT: f32 = 1.0;
+        let center = (min + max) / 2.0;
+        let half = ((max - min) / 2.0).max(Vec3::splat(MIN_EXTENT / 2.0));
+        let (right, up, front) = (self.right(), self.up(), self.front());
+        // Corners in camera axes relative to the box center.
+        let corners = (0..8).map(|i| {
+            let c = Vec3::new(
+                if i & 1 == 0 { -half.x } else { half.x },
+                if i & 2 == 0 { -half.y } else { half.y },
+                if i & 4 == 0 { -half.z } else { half.z },
+            );
+            Vec3::new(c.dot(right), c.dot(up), c.dot(front))
+        });
+        // Half extents the box may fill, in normalized device coordinates.
+        let (fill_x, fill_y) = (frame.width * FILL, frame.height * FILL);
+        match self.projection {
+            Projection::Perspective { fov } => {
+                let tan_y = (fov / 2.0).tan() * fill_y;
+                let tan_x = (fov / 2.0).tan() * self.aspect * fill_x;
+                // Each corner needs the camera far enough back that it lies
+                // inside both the horizontal and the vertical frustum edge.
+                let distance = corners
+                    .map(|c| (c.x.abs() / tan_x).max(c.y.abs() / tan_y) - c.z)
+                    .fold(0.0, f32::max);
+                self.target = center;
+                self.set_distance(distance);
+                self.clip_to(Some((min, max)));
+            }
+            Projection::Orthographic { .. } => {
+                let half_height = corners
+                    .map(|c| (c.y.abs() / fill_y).max(c.x.abs() / (fill_x * self.aspect)))
+                    .fold(0.0, f32::max);
+                self.projection = Projection::Orthographic {
+                    height: 2.0 * half_height,
+                };
+                let offset = center - self.target;
+                let shift = offset - front * offset.dot(front);
+                self.pos += shift;
+                self.target += shift;
+            }
+        }
+        // The box center sits on the view axis, so it also stays in place
+        // while orbiting. The lens shift moves it to the frame center.
+        self.lens_shift = Vec2::new(
+            2.0f32.mul_add(frame.center_x(), -1.0),
+            2.0f32.mul_add(-frame.center_y(), 1.0),
+        );
+    }
+
+    /// Keeps the perspective clip planes around the target and the scene.
+    pub fn clip_to(&mut self, scene: Option<(Vec3, Vec3)>) {
+        if let Projection::Perspective { .. } = self.projection {
+            let distance = self.distance();
+            let reach = scene.map_or(0.0, |(min, max)| {
+                (self.pos - (min + max) / 2.0).length() + (max - min).length() / 2.0
+            });
+            self.near = distance * 0.01;
+            self.far = (distance * 100.0).max(reach * 1.1);
+        }
+    }
+
     /// Orthographic view straight onto a sketch frame.
     pub fn align_to(&mut self, frame: &ResolvedFrame) {
         #[allow(clippy::cast_possible_truncation)]
@@ -213,11 +285,16 @@ impl Camera {
             front.y.atan2(front.x)
         };
         self.projection = Projection::Orthographic { height: 4.0 };
+        let defaults = Self::default();
+        (self.near, self.far) = (defaults.near, defaults.far);
     }
 
     /// Restores the default perspective view after sketch mode.
     pub fn default_perspective(&mut self) {
-        *self = Self::default();
+        *self = Self {
+            aspect: self.aspect,
+            ..Self::default()
+        };
     }
 
     /// Screen position of a world point inside the widget bounds, `None`
