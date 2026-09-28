@@ -9,7 +9,7 @@ use modeling_module::operation::{
     ModelingOperation,
 };
 use modeling_module::persistent_data::{Create, ModelingTransaction};
-use modeling_module::session_data::{Rollback, SessionChange};
+use modeling_module::session_data::{DraftOrigin, Rollback, SessionChange};
 use modeling_module::topo::name::{RefSelector, TopoRef};
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -21,6 +21,8 @@ impl App {
     #[allow(clippy::too_many_lines)]
     pub(crate) fn update_params(&mut self, message: &Message) {
         match message {
+            // The toolbar disables adding while a dialog is open.
+            Message::AddStep(_) if self.draft().is_some() => {}
             Message::AddStep(kind) => {
                 self.finish_stale_pick();
                 // The value draft belongs to the previous step's panel.
@@ -106,6 +108,16 @@ impl App {
                     .then(|| self.selected_face_edge_refs())
                     .filter(|refs| !refs.is_empty());
                 let consumed = face_plane.is_some() || edge_target.is_some();
+                if crate::draft::uses_draft(&operation) {
+                    self.add_draft_step(
+                        operation,
+                        id,
+                        format!("{label} {}", count + 1),
+                        insert_before,
+                        edge_target,
+                    );
+                    return;
+                }
                 self.commit(|data, cb| {
                     data.apply_persistent(
                         ModelingTransaction::Create(Create {
@@ -159,26 +171,17 @@ impl App {
                 self.pending_step = (!matches!(kind, StepKind::Sketch)).then_some(id);
                 self.selected_step = Some(id);
                 self.rename_draft = format!("{label} {}", count + 1);
-                // A new extrude binds to the latest sketch and goes straight
-                // into region picking: the sketch's areas are the natural
-                // first thing to choose.
-                if matches!(kind, StepKind::Extrude) {
-                    let last_sketch = self
-                        .steps()
-                        .iter()
-                        .rev()
-                        .find(|s| matches!(s.operation, ModelingOperation::Sketch(_)))
-                        .map(|s| s.id);
-                    if let Some(sketch_id) = last_sketch {
-                        self.commit_tx(ModelingTransaction::EditExtrude {
-                            step_id: id,
-                            change: ExtrudeChange::SetSketchId(sketch_id),
-                        });
-                        self.start_region_pick(id, sketch_id);
-                    }
+            }
+            Message::ValueInput(text) => {
+                self.value_input.clone_from(text);
+                self.value_edited = true;
+                if self.selected_step.is_some_and(|id| self.drafting(id)) {
+                    self.apply_draft_value();
                 }
             }
-            Message::ValueInput(text) => self.value_input.clone_from(text),
+            Message::CommitValue if self.selected_step.is_some_and(|id| self.drafting(id)) => {
+                self.apply_draft_value();
+            }
             Message::CommitValue => {
                 // Hole centers accept "x,y;x,y" in the same field.
                 if let Some(step_id) = self.selected_step {
@@ -276,17 +279,34 @@ impl App {
             }
             Message::SetExtrudeSketch(sketch_id) => {
                 if let Some(step_id) = self.selected_step {
-                    self.commit_tx(ModelingTransaction::EditExtrude {
+                    self.edit_step(
                         step_id,
-                        change: ExtrudeChange::SetSketchId(*sketch_id),
-                    });
+                        ModelingTransaction::EditExtrude {
+                            step_id,
+                            change: ExtrudeChange::SetSketchId(*sketch_id),
+                        },
+                    );
                 }
             }
             Message::SetExtrudeExtent(kind) => {
                 let Some(step_id) = self.selected_step else {
                     return;
                 };
-                let depth = parse_length(&self.value_input).unwrap_or(1.0);
+                let depth = parse_length(&self.value_input).unwrap_or_else(|| {
+                    let sketch = self.step(step_id).and_then(|s| match s.operation {
+                        ModelingOperation::Extrude(e) => self.step(e.sketch_id),
+                        _ => None,
+                    });
+                    match sketch.map(|s| s.operation) {
+                        Some(ModelingOperation::Sketch(sketch)) => {
+                            crate::draft::default_depth(&sketch)
+                        }
+                        _ => 1.0,
+                    }
+                });
+                if matches!(kind, ExtentKind::Blind | ExtentKind::Symmetric) {
+                    self.value_input = crate::draft::format_length(depth);
+                }
                 let extent = match kind {
                     ExtentKind::Blind => Some(ExtrudeExtent::Blind { depth }),
                     ExtentKind::Symmetric => Some(ExtrudeExtent::Symmetric { depth }),
@@ -296,21 +316,20 @@ impl App {
                         .map(|r| ExtrudeExtent::UpToFace(Box::new(r))),
                 };
                 if let Some(extent) = extent {
-                    self.commit_tx(ModelingTransaction::EditExtrude {
+                    self.edit_step(
                         step_id,
-                        change: ExtrudeChange::SetExtent(extent),
-                    });
+                        ModelingTransaction::EditExtrude {
+                            step_id,
+                            change: ExtrudeChange::SetExtent(extent),
+                        },
+                    );
                 }
             }
             Message::SetExtrudeMode(mode) => {
                 let Some(step_id) = self.selected_step else {
                     return;
                 };
-                let kind = self
-                    .steps()
-                    .into_iter()
-                    .find(|s| s.id == step_id)
-                    .map(|s| s.operation);
+                let kind = self.step(step_id).map(|s| s.operation);
                 if matches!(kind, Some(ModelingOperation::Revolve(_))) {
                     self.commit_tx(ModelingTransaction::EditRevolve {
                         step_id,
@@ -327,38 +346,37 @@ impl App {
                         change: modeling_module::operation::loft::LoftChange::SetMode(*mode),
                     });
                 } else {
-                    self.commit_tx(ModelingTransaction::EditExtrude {
+                    self.edit_step(
                         step_id,
-                        change: ExtrudeChange::SetMode(*mode),
-                    });
+                        ModelingTransaction::EditExtrude {
+                            step_id,
+                            change: ExtrudeChange::SetMode(*mode),
+                        },
+                    );
                 }
             }
             Message::UseWholeBody => {
                 if let Some(step_id) = self.selected_step {
-                    self.commit_tx(ModelingTransaction::EditFillet {
+                    self.edit_step(
                         step_id,
-                        change: FilletChange::SetTarget(FilletTarget::WholeBody),
-                    });
+                        ModelingTransaction::EditFillet {
+                            step_id,
+                            change: FilletChange::SetTarget(FilletTarget::WholeBody),
+                        },
+                    );
                 }
             }
             Message::PickEdges => {
-                self.edge_pick_for = self.selected_step;
-                self.viewport
-                    .state
-                    .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                        s.pick_mode = PickMode::Edges;
-                        s.selected.clear();
-                    });
+                if let Some(step_id) = self.selected_step {
+                    self.start_edge_pick(step_id);
+                }
             }
             Message::PickRegions => {
                 let Some(step_id) = self.selected_step else {
                     return;
                 };
-                let Some(ModelingOperation::Extrude(extrude)) = self
-                    .steps()
-                    .into_iter()
-                    .find(|s| s.id == step_id)
-                    .map(|s| s.operation)
+                let Some(ModelingOperation::Extrude(extrude)) =
+                    self.step(step_id).map(|s| s.operation)
                 else {
                     return;
                 };
@@ -633,6 +651,20 @@ impl App {
             .unwrap_or((default_count, default_value))
     }
 
+    /// Enters edge picking, hiding a drafted step's preview so picks reference upstream edges.
+    pub(crate) fn start_edge_pick(&mut self, step_id: Uuid) {
+        self.edge_pick_for = Some(step_id);
+        if self.drafting(step_id) {
+            self.commit_session(SessionChange::SetDraftPreview(false));
+        }
+        self.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.pick_mode = PickMode::Edges;
+                s.selected.clear();
+            });
+    }
+
     /// Enters region picking for an extrude in its sketch's display.
     pub(crate) fn start_region_pick(&mut self, step_id: Uuid, sketch_id: Uuid) {
         if !self.steps().iter().any(|s| s.id == sketch_id) {
@@ -661,7 +693,13 @@ impl App {
 
     /// Drops an active pick session without applying it.
     pub(crate) fn cancel_pick(&mut self) {
-        self.edge_pick_for = None;
+        if self
+            .edge_pick_for
+            .take()
+            .is_some_and(|id| self.drafting(id))
+        {
+            self.commit_session(SessionChange::SetDraftPreview(true));
+        }
         if self.region_pick_for.take().is_some() {
             self.commit(|data, cb| {
                 data.apply_session(SessionChange::LeaveSketch, cb);
@@ -696,13 +734,9 @@ impl App {
                         .collect()
                 })
                 .unwrap_or_default();
+            let drafting = self.drafting(step_id);
             if !refs.is_empty() {
-                let kind = self
-                    .steps()
-                    .into_iter()
-                    .find(|s| s.id == step_id)
-                    .map(|s| s.operation);
-                match kind {
+                match self.step(step_id).map(|s| s.operation) {
                     Some(ModelingOperation::Chamfer(_)) => {
                         self.commit_tx(ModelingTransaction::EditChamfer {
                             step_id,
@@ -711,13 +745,39 @@ impl App {
                             ),
                         });
                     }
-                    _ => {
-                        self.commit_tx(ModelingTransaction::EditFillet {
-                            step_id,
-                            change: FilletChange::SetTarget(FilletTarget::Edges(refs)),
+                    Some(ModelingOperation::Fillet(fillet)) => {
+                        // The first pick of a new fillet sizes its default
+                        // radius to the picked edges.
+                        let new_draft = self.draft().is_some_and(|d| {
+                            d.step.id == step_id && matches!(d.origin, DraftOrigin::New { .. })
                         });
+                        let first_pick = new_draft
+                            && !self.value_edited
+                            && matches!(&fillet.target, FilletTarget::Edges(e) if e.is_empty());
+                        if first_pick {
+                            let radius = crate::draft::default_radius(&refs);
+                            self.value_input = crate::draft::format_length(radius);
+                            self.edit_step(
+                                step_id,
+                                ModelingTransaction::EditFillet {
+                                    step_id,
+                                    change: FilletChange::SetRadius(radius),
+                                },
+                            );
+                        }
+                        self.edit_step(
+                            step_id,
+                            ModelingTransaction::EditFillet {
+                                step_id,
+                                change: FilletChange::SetTarget(FilletTarget::Edges(refs)),
+                            },
+                        );
                     }
+                    _ => {}
                 }
+            }
+            if drafting {
+                self.commit_session(SessionChange::SetDraftPreview(true));
             }
         }
         if let Some(step_id) = self.region_pick_for.take() {
@@ -732,13 +792,16 @@ impl App {
             } else {
                 RegionSelection::Regions(picked)
             };
+            let to_draft = self.drafting(step_id);
             self.commit(|data, cb| {
-                data.apply_persistent(
+                crate::draft::record_edit(
+                    data,
+                    cb,
+                    to_draft,
                     ModelingTransaction::EditExtrude {
                         step_id,
                         change: ExtrudeChange::SetRegions(selection),
                     },
-                    cb,
                 );
                 data.apply_session(SessionChange::LeaveSketch, cb);
             });
@@ -755,9 +818,15 @@ impl App {
     /// Mirrors the selected step into the viewport preview tint: red for
     /// material-removing steps, green otherwise, none for sketches/datums.
     pub(crate) fn sync_preview(&self) {
+        let draft = self.draft();
         let preview = self.selected_step.and_then(|id| {
-            let steps = self.steps();
-            let step = steps.iter().find(|s| s.id == id)?;
+            // An open draft previews only while the walk includes it.
+            if let Some(draft) = draft.as_ref().filter(|d| d.step.id == id) {
+                if !draft.preview {
+                    return None;
+                }
+            }
+            let step = self.step(id)?;
             let subtractive = match &step.operation {
                 ModelingOperation::Extrude(e) => e.mode == ExtrudeMode::Subtract,
                 ModelingOperation::Hole(_) | ModelingOperation::Shell(_) => true,

@@ -28,6 +28,7 @@ mod debug_commands;
 mod debug_driver;
 mod design_panel;
 mod dialogs;
+mod draft;
 mod home;
 mod params;
 mod project_io;
@@ -61,6 +62,8 @@ struct App {
     value_input: String,
     /// Newly created step awaiting Accept or Cancel in its dialog.
     pending_step: Option<Uuid>,
+    /// The value field was typed into since the dialog opened.
+    value_edited: bool,
     /// Fillet step waiting for `Done` on an edge pick.
     edge_pick_for: Option<Uuid>,
     /// Extrude step waiting for `Done` on a region pick.
@@ -242,6 +245,7 @@ impl App {
             selected_constraint: None,
             design_collapsed: false,
             pending_step: None,
+            value_edited: false,
             value_input: String::new(),
             edge_pick_for: None,
             region_pick_for: None,
@@ -358,10 +362,13 @@ impl App {
         let Some(step_id) = self.region_pick_for else {
             return;
         };
-        self.commit_tx(ModelingTransaction::EditExtrude {
+        self.edit_step(
             step_id,
-            change: ExtrudeChange::SetSketchId(sketch_id),
-        });
+            ModelingTransaction::EditExtrude {
+                step_id,
+                change: ExtrudeChange::SetSketchId(sketch_id),
+            },
+        );
         self.commit(|data, cb| {
             data.apply_session(SessionChange::EnterSketch(sketch_id), cb);
         });
@@ -401,6 +408,9 @@ impl App {
 
     /// Steps the change log one entry back or forward.
     fn undo_redo(&mut self, undo: bool) {
+        if self.draft().is_some() {
+            return;
+        }
         if undo {
             self.project.undo();
         } else {
@@ -534,18 +544,7 @@ impl App {
                 debug_driver::write_raw_screenshot(&shot, &path);
             }
             Message::RenameDraft(text) => self.rename_draft = text,
-            Message::CommitRename => {
-                if let Some(id) = self.selected_step {
-                    if !self.rename_draft.is_empty() {
-                        self.commit_tx(ModelingTransaction::Rename(
-                            modeling_module::persistent_data::Rename {
-                                id,
-                                new_name: self.rename_draft.clone(),
-                            },
-                        ));
-                    }
-                }
-            }
+            Message::CommitRename => self.commit_rename(),
             Message::CommitDimension => self.commit_dimension(),
         }
         iced::Task::none()
@@ -554,7 +553,11 @@ impl App {
     /// Escape backs out: leaves pick modes without applying, clears
     /// in-progress tool clicks, drops every selection.
     fn escape(&mut self) {
-        self.cancel_pick();
+        if self.draft().is_some() {
+            self.cancel_draft();
+        } else {
+            self.cancel_pick();
+        }
         self.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
@@ -595,6 +598,14 @@ impl App {
 
     /// File actions and Projects-tab navigation.
     fn update_files(&mut self, message: Message) {
+        // A dialog belongs to the document it was opened in.
+        if matches!(
+            message,
+            Message::OpenDocument(_) | Message::NewPartDocument | Message::NewAssemblyDocument
+        ) && self.draft().is_some()
+        {
+            self.cancel_draft();
+        }
         match message {
             Message::FlushProject => {
                 let _ = self.flush_autosave();
@@ -995,12 +1006,20 @@ impl App {
         let session = self.session();
         let tabs = self.tab_bar();
         let doc = |glyph, label, message| icara::labeled_button(glyph, label, false, Some(message));
+        let history = |glyph, label, message| {
+            icara::labeled_button(
+                glyph,
+                label,
+                false,
+                session.draft.is_none().then_some(message),
+            )
+        };
         let document = icara::captioned_group(
             "Document",
             row![
                 doc("\u{21d7}", "Export", Message::ExportStep),
-                doc("\u{21b6}", "Undo", Message::Undo),
-                doc("\u{21b7}", "Redo", Message::Redo),
+                history("\u{21b6}", "Undo", Message::Undo),
+                history("\u{21b7}", "Redo", Message::Redo),
             ]
             .spacing(3),
         );
@@ -1096,12 +1115,13 @@ impl App {
                     | ModelingOperation::Loft(_)
             )
         });
+        let no_draft = self.draft().is_none();
         let add = |label, kind, enabled: bool| {
             icara::labeled_button(
                 step_glyph(kind),
                 label,
                 false,
-                enabled.then_some(Message::AddStep(kind)),
+                (enabled && no_draft).then_some(Message::AddStep(kind)),
             )
         };
         icara::captioned_group(

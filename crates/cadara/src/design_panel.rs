@@ -4,7 +4,7 @@ use crate::ui;
 use crate::{step_glyph, step_kind};
 use crate::{App, Message, StepKind};
 use modeling_module::persistent_data::ModelingTransaction;
-use modeling_module::session_data::{Rollback, SessionChange};
+use modeling_module::session_data::{DraftOrigin, Rollback, SessionChange};
 use modeling_workspace::viewport::state::ModelingViewportState;
 
 impl App {
@@ -12,7 +12,7 @@ impl App {
     /// the bar live, release anywhere to drop it.
     pub(crate) fn update_rollback(&mut self, message: &Message) {
         match message {
-            Message::RollbackDragStart => self.dragging_rollback = true,
+            Message::RollbackDragStart => self.dragging_rollback = self.draft().is_none(),
             Message::RollbackDragEnd => self.dragging_rollback = false,
             Message::RollbackHover(rollback)
                 if self.dragging_rollback && self.session().rollback != *rollback =>
@@ -27,6 +27,25 @@ impl App {
     }
 
     pub(crate) fn update_tree(&mut self, message: &Message) {
+        let mut draft = self.draft();
+        let restructure = matches!(
+            message,
+            Message::MoveStepUp | Message::MoveStepDown | Message::DeleteStep
+        );
+        // Moving or deleting an edited step drops the edit first.
+        if let Some(edited) = draft
+            .as_ref()
+            .filter(|d| restructure && matches!(d.origin, DraftOrigin::Edit { .. }))
+            .map(|d| d.step.id)
+        {
+            self.cancel_draft();
+            self.selected_step = Some(edited);
+            draft = None;
+        }
+        // The open dialog keeps the tree fixed until accepted or cancelled.
+        if draft.is_some() && (restructure || matches!(message, Message::SelectStep(_))) {
+            return;
+        }
         match message {
             Message::SelectStep(id) => {
                 // Selecting another step ends a pick aimed at the old one.
@@ -45,6 +64,13 @@ impl App {
                     .find(|s| s.id == *id)
                     .map(|s| s.name.clone())
                     .unwrap_or_default();
+                if let Some(step) = self
+                    .steps()
+                    .into_iter()
+                    .find(|s| s.id == *id && crate::draft::uses_draft(&s.operation))
+                {
+                    self.open_edit_draft(step);
+                }
             }
             Message::MoveStepUp | Message::MoveStepDown => {
                 let steps = self.steps();
@@ -84,7 +110,9 @@ impl App {
                 }
             }
             Message::Escape => self.escape(),
-            // Accept keeps the step and closes its dialog. Cancel deletes a
+            Message::AcceptStep if draft.is_some() => self.accept_draft(),
+            Message::CancelStep if draft.is_some() => self.cancel_draft(),
+            // Without a draft, Accept keeps the step and closes its dialog. Cancel deletes a
             // still-pending step, otherwise it just closes.
             Message::AcceptStep => {
                 if self.region_pick_for.is_some() || self.edge_pick_for.is_some() {
@@ -105,6 +133,23 @@ impl App {
                 self.selected_step = None;
             }
             _ => {}
+        }
+    }
+
+    /// Renames the selected step, or the open draft until it is accepted.
+    pub(crate) fn commit_rename(&mut self) {
+        if self.rename_draft.is_empty() {
+            return;
+        }
+        if self.draft().is_some() {
+            self.commit_session(SessionChange::RenameDraft(self.rename_draft.clone()));
+        } else if let Some(id) = self.selected_step {
+            self.commit_tx(ModelingTransaction::Rename(
+                modeling_module::persistent_data::Rename {
+                    id,
+                    new_name: self.rename_draft.clone(),
+                },
+            ));
         }
     }
 
@@ -144,10 +189,24 @@ impl App {
             .plugin_state::<ModelingViewportState>()
             .map(|s| s.step_errors)
             .unwrap_or_default();
-        let rollback = self.session().rollback;
+        let session = self.session();
+        // An open dialog builds up to its step, so the bar shows there.
+        let rollback = session
+            .draft
+            .as_ref()
+            .map_or(session.rollback, |d| Rollback::After(d.step.id));
         let dragging = self.dragging_rollback;
+        let mut steps = self.steps();
+        if let Some(draft) = &session.draft {
+            draft.splice_into(&mut steps);
+        }
+        let new_draft = session
+            .draft
+            .as_ref()
+            .filter(|d| matches!(d.origin, DraftOrigin::New { .. }))
+            .map(|d| d.step.id);
         let mut list = column![].spacing(3);
-        if self.steps().is_empty() {
+        if steps.is_empty() {
             return list.push(text("No steps yet").size(13));
         }
         list = list.push(rollback_hover_target(
@@ -159,12 +218,23 @@ impl App {
         if past_bar {
             list = list.push(rollback_marker());
         }
-        for step in self.steps() {
+        for step in steps {
             let selected = Some(step.id) == self.selected_step;
             let warn = step_errors.iter().any(|e| e.step == step.id);
+            let row = if new_draft == Some(step.id) {
+                icara::tool_button(
+                    format!("{} {}", step_glyph(step_kind(&step.operation)), step.name),
+                    false,
+                    None,
+                )
+                .width(iced::Length::Fill)
+                .into()
+            } else {
+                self.step_row(&step, selected, warn, past_bar)
+            };
             list = list.push(rollback_hover_target(
                 dragging,
-                self.step_row(&step, selected, warn, past_bar),
+                row,
                 Rollback::After(step.id),
             ));
             if rollback == Rollback::After(step.id) {
@@ -172,7 +242,9 @@ impl App {
                 past_bar = true;
             }
             if selected {
-                list = list.push(Self::step_controls(&step));
+                if new_draft.is_none() {
+                    list = list.push(Self::step_controls(&step));
+                }
                 list = list.push(
                     text_input("name", &self.rename_draft)
                         .on_input(Message::RenameDraft)

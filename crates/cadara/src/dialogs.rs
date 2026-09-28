@@ -13,9 +13,7 @@ use uuid::Uuid;
 impl App {
     /// Right floating dialog with the selected step's parameters.
     pub(crate) fn param_dialog(&self) -> Option<iced::Element<'_, Message>> {
-        let step = self
-            .selected_step
-            .and_then(|id| self.steps().into_iter().find(|s| s.id == id))?;
+        let step = self.selected_step.and_then(|id| self.step(id))?;
         Some(
             icara::dialog(
                 match step.operation {
@@ -32,8 +30,8 @@ impl App {
                     modeling_module::operation::ModelingOperation::Pattern(_) => "Pattern",
                 },
                 {
-                    let actions = if self.pending_step.is_some()
-                        && self.pending_step == self.selected_step
+                    let actions = if self.draft().is_some()
+                        || (self.pending_step.is_some() && self.pending_step == self.selected_step)
                     {
                         iced::widget::row![
                             icara::pill_button("Cancel", Some(Message::CancelStep)),
@@ -56,10 +54,7 @@ impl App {
     pub(crate) fn param_panel(&self) -> iced::Element<'_, Message> {
         use iced::widget::{column, row, text, text_input};
 
-        let Some(step) = self
-            .selected_step
-            .and_then(|id| self.steps().into_iter().find(|s| s.id == id))
-        else {
+        let Some(step) = self.selected_step.and_then(|id| self.step(id)) else {
             return column![].into();
         };
         let mut panel = column![].spacing(3);
