@@ -28,6 +28,15 @@ const IDLE_SKETCH_COLOR: [f32; 4] = [0.20, 0.28, 0.45, 1.0];
 /// Datum plane fill and outline.
 const DATUM_FILL_COLOR: [f32; 4] = [0.45, 0.55, 0.70, 0.12];
 const DATUM_EDGE_COLOR: [f32; 4] = [0.35, 0.45, 0.60, 0.9];
+/// Ground grid lines and the colored world axes on it.
+const GRID_MINOR_COLOR: [f32; 4] = [0.30, 0.30, 0.33, 0.10];
+const GRID_MAJOR_COLOR: [f32; 4] = [0.25, 0.25, 0.28, 0.25];
+const X_AXIS_COLOR: [f32; 4] = [0.85, 0.25, 0.20, 0.9];
+const Y_AXIS_COLOR: [f32; 4] = [0.25, 0.62, 0.28, 0.9];
+const Z_AXIS_COLOR: [f32; 4] = [0.22, 0.42, 0.85, 0.9];
+/// Side length and corner margin of the axis triad, in logical pixels.
+const TRIAD_SIZE: f32 = 84.0;
+const TRIAD_MARGIN: f32 = 12.0;
 
 #[derive(Debug)]
 pub struct RenderPrimitive {
@@ -64,6 +73,32 @@ pub struct MeshData {
     ///
     /// Two [`MeshData`] objects with the same `id` can be assumed to contain the same data.
     pub id: uuid::Uuid,
+}
+
+/// Vertex of the colored grid and triad. It fades out toward radius
+/// `fade[2]` around `fade[0..2]` on the XY plane, a zero radius never fades.
+#[derive(Copy, Clone, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+#[repr(C)]
+struct ColorVertex {
+    pos: glam::Vec3,
+    color: [f32; 4],
+    fade: [f32; 3],
+}
+
+impl ColorVertex {
+    const ATTRIBS: [wgpu::VertexAttribute; 3] = wgpu::vertex_attr_array![
+        0 => Float32x3,
+        1 => Float32x4,
+        2 => Float32x3,
+    ];
+
+    const fn desc<'a>() -> wgpu::VertexBufferLayout<'a> {
+        wgpu::VertexBufferLayout {
+            array_stride: size_of::<Self>() as wgpu::BufferAddress,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &Self::ATTRIBS,
+        }
+    }
 }
 
 impl ErasedPrimitive for RenderPrimitive {
@@ -320,6 +355,52 @@ fn create_flat_pipeline(
     })
 }
 
+/// Alpha-blended pipeline drawing [`ColorVertex`] geometry.
+fn create_color_pipeline(
+    device: &wgpu::Device,
+    shader: &wgpu::ShaderModule,
+    layout: &wgpu::PipelineLayout,
+    format: wgpu::TextureFormat,
+    topology: wgpu::PrimitiveTopology,
+    depth_compare: wgpu::CompareFunction,
+    bias: wgpu::DepthBiasState,
+) -> wgpu::RenderPipeline {
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("color lines"),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some("vs_color"),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            buffers: &[ColorVertex::desc()],
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some("fs_color"),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        primitive: wgpu::PrimitiveState {
+            topology,
+            ..wgpu::PrimitiveState::default()
+        },
+        depth_stencil: Some(DepthStencilState {
+            format: wgpu::TextureFormat::Depth32Float,
+            depth_write_enabled: false,
+            depth_compare,
+            stencil: wgpu::StencilState::default(),
+            bias,
+        }),
+        multisample: wgpu::MultisampleState::default(),
+        multiview: None,
+        cache: None,
+    })
+}
+
 /// Every flat color the overlay pipelines draw with.
 #[derive(Debug)]
 struct Colors {
@@ -403,8 +484,22 @@ struct RenderPipeline {
     edge_pipeline: wgpu::RenderPipeline,
     translucent_pipeline: wgpu::RenderPipeline,
     overlay_line_pipeline: wgpu::RenderPipeline,
+    /// Ground grid, depth-tested so the model hides it.
+    grid_pipeline: wgpu::RenderPipeline,
+    /// Axis triad, drawn over everything in its corner.
+    triad_pipeline: wgpu::RenderPipeline,
     camera_bind_group: wgpu::BindGroup,
     camera: wgpu::Buffer,
+    /// Rotation-only camera of the axis triad.
+    triad_camera_bind_group: wgpu::BindGroup,
+    triad_camera: wgpu::Buffer,
+    grid: Option<(wgpu::Buffer, u32)>,
+    triad: Option<(wgpu::Buffer, u32)>,
+    /// Triad side length in physical pixels.
+    triad_size: f32,
+    /// Left edge of the free part of the view, in fractions of its width,
+    /// so the triad clears the side panel.
+    triad_left: f32,
     colors: Colors,
     mesh: Option<MeshBuffers>,
     /// Line-list buffer of idle sketch curves plus its vertex count.
@@ -441,6 +536,7 @@ impl shader::Pipeline for RenderPipeline {
 }
 
 impl RenderPipeline {
+    #[allow(clippy::too_many_lines)]
     fn new(
         device: &wgpu::Device,
         _queue: &wgpu::Queue,
@@ -524,6 +620,47 @@ impl RenderPipeline {
 
         let colors = Colors::new(device, &color_bind_group_layout);
 
+        let color_pipeline = |topology, depth_compare, bias| {
+            create_color_pipeline(
+                device,
+                &shader,
+                &pipeline_layout,
+                format,
+                topology,
+                depth_compare,
+                bias,
+            )
+        };
+        // The grid biases away from the camera so faces on the XY plane
+        // cover it instead of fighting it.
+        let grid_pipeline = color_pipeline(
+            wgpu::PrimitiveTopology::LineList,
+            wgpu::CompareFunction::Less,
+            wgpu::DepthBiasState {
+                constant: 2,
+                ..Default::default()
+            },
+        );
+        let triad_pipeline = color_pipeline(
+            wgpu::PrimitiveTopology::TriangleList,
+            wgpu::CompareFunction::Always,
+            wgpu::DepthBiasState::default(),
+        );
+        let triad_camera = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("triad camera"),
+            size: size_of::<CameraUniform>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let triad_camera_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &camera_bind_group_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: triad_camera.as_entire_binding(),
+            }],
+        });
+
         let (depth_texture, depth_texture_view) = create_depth_texture(device, target_size);
 
         Self {
@@ -532,8 +669,16 @@ impl RenderPipeline {
             edge_pipeline,
             translucent_pipeline,
             overlay_line_pipeline,
+            grid_pipeline,
+            triad_pipeline,
             camera_bind_group,
             camera,
+            triad_camera_bind_group,
+            triad_camera,
+            grid: None,
+            triad: None,
+            triad_size: TRIAD_SIZE,
+            triad_left: 0.0,
             colors,
             mesh: None,
             overlay: None,
@@ -557,7 +702,7 @@ impl RenderPipeline {
         queue: &wgpu::Queue,
         bounds: iced::Rectangle,
         target_size: iced::Size<u32>,
-        _scale_factor: f32,
+        scale_factor: f32,
         primitive: &RenderPrimitive,
     ) {
         let mesh_data = &primitive.mesh.mesh;
@@ -566,6 +711,32 @@ impl RenderPipeline {
         let camera_uniform = CameraUniform::from(&camera);
 
         queue.write_buffer(&self.camera, 0, bytemuck::cast_slice(&[camera_uniform]));
+
+        let triad_camera = Camera {
+            pos: -camera.front() * 3.0,
+            target: glam::Vec3::ZERO,
+            projection: Projection::Orthographic { height: 2.9 },
+            aspect: 1.0,
+            near: 0.1,
+            far: 10.0,
+            lens_shift: glam::Vec2::ZERO,
+            ..camera.clone()
+        };
+        queue.write_buffer(
+            &self.triad_camera,
+            0,
+            bytemuck::cast_slice(&[CameraUniform::from(&triad_camera)]),
+        );
+        self.triad_size = TRIAD_SIZE * scale_factor;
+        self.triad_left = primitive.state.free_frame.map_or(0.0, |frame| frame.x);
+        self.triad = color_buffer(device, &triad_triangles(&camera), "axis triad");
+        // The sketch overlay brings its own plane axes, the ground grid
+        // only shows while modeling.
+        self.grid = if primitive.sketch.sketch.is_none() {
+            color_buffer(device, &grid_lines(&camera), "ground grid")
+        } else {
+            None
+        };
 
         // Update the vertex/index buffers if the mesh has changed
         match self.mesh {
@@ -654,6 +825,7 @@ impl RenderPipeline {
         }
     }
 
+    #[allow(clippy::too_many_lines)]
     fn render(
         &self,
         encoder: &mut wgpu::CommandEncoder,
@@ -741,6 +913,12 @@ impl RenderPipeline {
             }
         }
 
+        if let Some((buffer, count)) = &self.grid {
+            render_pass.set_pipeline(&self.grid_pipeline);
+            render_pass.set_vertex_buffer(0, buffer.slice(..));
+            render_pass.draw(0..*count, 0..1);
+        }
+
         // Finished sketches and datum planes stay visible while modeling.
         if self.overlay.is_none() {
             if let Some((buffer, count)) = &self.idle_lines {
@@ -766,6 +944,28 @@ impl RenderPipeline {
         // Sketch overlay: dim the model, shade regions, draw the sketch.
         if let Some(overlay) = &self.overlay {
             self.draw_overlay(&mut render_pass, overlay, mesh_drawable);
+        }
+
+        self.draw_triad(&mut render_pass, viewport);
+    }
+
+    /// Draws the axis triad into the bottom-left corner of the free view.
+    fn draw_triad(&self, render_pass: &mut wgpu::RenderPass<'_>, viewport: iced::Rectangle<u32>) {
+        if let Some((buffer, count)) = &self.triad {
+            let margin = self.triad_size / TRIAD_SIZE * TRIAD_MARGIN;
+            #[allow(clippy::cast_precision_loss)]
+            render_pass.set_viewport(
+                (viewport.width as f32).mul_add(self.triad_left, viewport.x as f32) + margin,
+                (viewport.y + viewport.height) as f32 - margin - self.triad_size,
+                self.triad_size,
+                self.triad_size,
+                0.0,
+                1.0,
+            );
+            render_pass.set_pipeline(&self.triad_pipeline);
+            render_pass.set_bind_group(0, &self.triad_camera_bind_group, &[]);
+            render_pass.set_vertex_buffer(0, buffer.slice(..));
+            render_pass.draw(0..*count, 0..1);
         }
     }
 
@@ -942,6 +1142,163 @@ fn overlay_line_list(
     }
     push_dimension_leaders(&mut lines, active, state);
     (lines, highlights)
+}
+
+fn color_buffer(
+    device: &wgpu::Device,
+    vertices: &[ColorVertex],
+    label: &str,
+) -> Option<(wgpu::Buffer, u32)> {
+    #[allow(clippy::cast_possible_truncation)]
+    let count = vertices.len() as u32;
+    (count > 0).then(|| {
+        (
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some(label),
+                contents: bytemuck::cast_slice(vertices),
+                usage: wgpu::BufferUsages::VERTEX,
+            }),
+            count,
+        )
+    })
+}
+
+/// Line list of the ground grid on the XY plane around the camera target.
+/// Spacing follows powers of ten of the camera distance, with a major
+/// line every tenth minor line and the X and Y axes in color.
+fn grid_lines(camera: &Camera) -> Vec<ColorVertex> {
+    let distance = camera.distance();
+    let major = 10.0_f32.powf(distance.log10().floor());
+    let center = glam::Vec2::new(camera.target.x, camera.target.y);
+    let mut lines = Vec::new();
+    let mut add = |from: glam::Vec2, to: glam::Vec2, color: [f32; 4], radius: f32| {
+        let fade = [center.x, center.y, radius];
+        lines.push(ColorVertex {
+            pos: from.extend(0.0),
+            color,
+            fade,
+        });
+        lines.push(ColorVertex {
+            pos: to.extend(0.0),
+            color,
+            fade,
+        });
+    };
+    for (minor, spacing, radius, color) in [
+        (true, major / 10.0, distance * 1.5, GRID_MINOR_COLOR),
+        (false, major, distance * 4.0, GRID_MAJOR_COLOR),
+    ] {
+        #[allow(clippy::cast_possible_truncation)]
+        let steps = |c: f32| {
+            ((c - radius) / spacing).floor() as i32..=((c + radius) / spacing).ceil() as i32
+        };
+        for i in steps(center.x) {
+            #[allow(clippy::cast_precision_loss)]
+            let x = i as f32 * spacing;
+            // Minor lines under major ones and the Y axis are drawn separately.
+            if i == 0 || (minor && i % 10 == 0) {
+                continue;
+            }
+            add(
+                glam::Vec2::new(x, center.y - radius),
+                glam::Vec2::new(x, center.y + radius),
+                color,
+                radius,
+            );
+        }
+        for i in steps(center.y) {
+            #[allow(clippy::cast_precision_loss)]
+            let y = i as f32 * spacing;
+            if i == 0 || (minor && i % 10 == 0) {
+                continue;
+            }
+            add(
+                glam::Vec2::new(center.x - radius, y),
+                glam::Vec2::new(center.x + radius, y),
+                color,
+                radius,
+            );
+        }
+    }
+    let radius = distance * 4.0;
+    add(
+        glam::Vec2::new(center.x - radius, 0.0),
+        glam::Vec2::new(center.x + radius, 0.0),
+        X_AXIS_COLOR,
+        radius,
+    );
+    add(
+        glam::Vec2::new(0.0, center.y - radius),
+        glam::Vec2::new(0.0, center.y + radius),
+        Y_AXIS_COLOR,
+        radius,
+    );
+    lines
+}
+
+/// Start and end of a letter stroke in a unit box around the letter center.
+type LetterStroke = ((f32, f32), (f32, f32));
+
+/// Triangle list of the axis triad: one flat bar per world axis plus its
+/// letter at the tip, drawn in the view plane so they keep their width
+/// while orbiting.
+fn triad_triangles(camera: &Camera) -> Vec<ColorVertex> {
+    let (front, right, up) = (camera.front(), camera.right(), camera.up());
+    let mut triangles = Vec::new();
+    let mut bar = |from: glam::Vec3, to: glam::Vec3, width: f32, color: [f32; 4]| {
+        let Some(side) = (to - from).cross(front).try_normalize() else {
+            return;
+        };
+        let side = side * width / 2.0;
+        for pos in [
+            from - side,
+            from + side,
+            to + side,
+            from - side,
+            to + side,
+            to - side,
+        ] {
+            triangles.push(ColorVertex {
+                pos,
+                color,
+                fade: [0.0; 3],
+            });
+        }
+    };
+    let letters: [&[LetterStroke]; 3] = [
+        &[((-1.0, -1.0), (1.0, 1.0)), ((-1.0, 1.0), (1.0, -1.0))],
+        &[
+            ((-1.0, 1.0), (0.0, 0.0)),
+            ((1.0, 1.0), (0.0, 0.0)),
+            ((0.0, 0.0), (0.0, -1.0)),
+        ],
+        &[
+            ((-1.0, 1.0), (1.0, 1.0)),
+            ((1.0, 1.0), (-1.0, -1.0)),
+            ((-1.0, -1.0), (1.0, -1.0)),
+        ],
+    ];
+    for ((axis, color), letter) in [
+        (glam::Vec3::X, X_AXIS_COLOR),
+        (glam::Vec3::Y, Y_AXIS_COLOR),
+        (glam::Vec3::Z, Z_AXIS_COLOR),
+    ]
+    .into_iter()
+    .zip(letters)
+    {
+        // An axis pointing at the viewer would stack its letter on the origin.
+        if axis.dot(front).abs() > 0.97 {
+            continue;
+        }
+        let color = [color[0], color[1], color[2], 1.0];
+        bar(glam::Vec3::ZERO, axis, 0.1, color);
+        let tip = axis * 1.25;
+        let glyph = |(x, y): (f32, f32)| tip + (right * x + up * y) * 0.12;
+        for (from, to) in letter {
+            bar(glyph(*from), glyph(*to), 0.05, color);
+        }
+    }
+    triangles
 }
 
 /// One line-list buffer of every idle sketch polyline.

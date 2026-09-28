@@ -57,3 +57,35 @@ var<uniform> flat_color: ColorUniform;
 fn fs_flat(in: VertexOutput) -> @location(0) vec4<f32> {
     return flat_color.color;
 }
+
+struct ColorVertex {
+    @location(0) pos: vec3<f32>,
+    @location(1) color: vec4<f32>,
+    @location(2) fade: vec3<f32>,
+}
+
+struct ColorOutput {
+    @builtin(position) clip_position: vec4<f32>,
+    @location(0) color: vec4<f32>,
+    @location(1) world_xy: vec2<f32>,
+    @location(2) fade: vec3<f32>,
+}
+
+@vertex
+fn vs_color(vertex: ColorVertex) -> ColorOutput {
+    var out: ColorOutput;
+    out.clip_position = camera.view_proj * vec4<f32>(vertex.pos, 1.0);
+    out.color = vertex.color;
+    out.world_xy = vertex.pos.xy;
+    out.fade = vertex.fade;
+    return out;
+}
+
+@fragment
+fn fs_color(in: ColorOutput) -> @location(0) vec4<f32> {
+    var alpha = in.color.a;
+    if in.fade.z > 0.0 {
+        alpha *= 1.0 - smoothstep(0.3 * in.fade.z, in.fade.z, distance(in.world_xy, in.fade.xy));
+    }
+    return vec4<f32>(in.color.rgb, alpha);
+}
