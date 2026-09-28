@@ -63,6 +63,9 @@ pub struct ModelingViewportState {
     /// True while a shape tool drags out its shape (press = first click,
     /// release = second) instead of panning the camera.
     pub tool_drag: bool,
+    /// The drawing tool completed its shape, drained by the application to
+    /// return to selection.
+    pub tool_done: bool,
     /// Step whose faces tint as a preview, with `true` for subtractive
     /// (red) instead of additive (green). Set by the application while a
     /// step's parameter panel is open.

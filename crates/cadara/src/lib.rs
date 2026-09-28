@@ -296,11 +296,14 @@ impl App {
         // Drain sketch transactions produced by viewport gestures and commit
         // them through the normal change pipeline (one tick of latency,
         // imperceptible). One batch = one ChangeBuilder = one undo step.
-        let drained = self
+        let (drained, tool_done) = self
             .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                std::mem::take(&mut s.pending_changes)
+                (
+                    std::mem::take(&mut s.pending_changes),
+                    std::mem::take(&mut s.tool_done),
+                )
             })
             .unwrap_or_default();
         if !drained.is_empty() {
@@ -341,6 +344,9 @@ impl App {
                     );
                 }
             });
+        }
+        if tool_done {
+            self.commit_session(SessionChange::SetTool(SketchTool::Select));
         }
         self.apply_region_reassign();
         // Ticks also drive redraws: Program::update mutates camera state

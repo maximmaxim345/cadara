@@ -178,6 +178,7 @@ fn closing_click_reuses_snapped_point() {
     apply_all(&mut sketch, &out.changes);
     let first_id = sketch.points[0].0;
     let out = tool_click(SketchTool::Line, &mut state, free(1.0, 2.0), &sketch);
+    assert!(!out.finished, "an open chain keeps the tool");
     apply_all(&mut sketch, &out.changes);
     // Close the triangle by snapping onto the first point.
     let close = tool_click(
@@ -193,6 +194,7 @@ fn closing_click_reuses_snapped_point() {
             .any(|c| matches!(c, SketchChange::AddPoint { .. })),
         "closing click must not add a point"
     );
+    assert!(close.finished, "closing the chain ends the tool");
     apply_all(&mut sketch, &close.changes);
     assert_eq!(sketch.points.len(), 3);
     assert_eq!(sketch.entities.len(), 3);

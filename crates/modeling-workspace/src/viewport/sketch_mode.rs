@@ -229,6 +229,8 @@ pub struct ToolState {
     pub pending: Vec<Snap>,
     /// Live preview geometry for the renderer (rubber band).
     pub preview: Vec<Point2D>,
+    /// First point of the line chain being drawn.
+    pub chain_start: Option<Uuid>,
 }
 
 /// Transactions produced by one tool interaction.
@@ -237,6 +239,8 @@ pub struct ToolOutput {
     pub changes: Vec<SketchChange>,
     /// True when the shape completed and pending was reset.
     pub committed: bool,
+    /// True when the tool is done and hands back to selection.
+    pub finished: bool,
 }
 
 /// Resolves a snap to a point id, emitting the changes that materialize it.
@@ -333,6 +337,11 @@ pub fn tool_click(
     if out.committed {
         state.preview.clear();
     }
+    out.finished |= out.committed
+        && matches!(
+            tool,
+            SketchTool::Rectangle | SketchTool::Circle | SketchTool::Arc
+        );
     out
 }
 
@@ -409,6 +418,12 @@ fn line_click(state: &mut ToolState, snap: Snap, out: &mut ToolOutput) {
     });
     auto_axis_constraint(line, start_pos, end_pos, &mut out.changes);
     out.committed = true;
+    if end == *state.chain_start.get_or_insert(start) {
+        out.finished = true;
+        state.pending.clear();
+        state.chain_start = None;
+        return;
+    }
     // Chain: the end becomes the next start, already materialized.
     state.pending = vec![Snap::Point(end, end_pos)];
 }

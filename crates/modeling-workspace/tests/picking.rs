@@ -765,6 +765,10 @@ fn dragging_with_the_rectangle_tool_draws_instead_of_panning() {
         })
         .count();
     assert_eq!(lines, 4, "one drag draws the four rectangle sides");
+    assert!(
+        state.tool_done,
+        "a finished rectangle hands back to selection"
+    );
     assert_eq!(
         state.camera.pos, camera_before.pos,
         "a drawing drag must not pan the camera"

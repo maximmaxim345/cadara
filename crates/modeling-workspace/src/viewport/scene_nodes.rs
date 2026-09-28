@@ -732,6 +732,8 @@ fn handle_left_release(
                 {
                     let output =
                         tool_click(session.active_tool, &mut state.tool_state, hit, sketch);
+                    state.tool_done |= output.finished
+                        || (output.committed && session.active_tool == SketchTool::Line);
                     state
                         .pending_changes
                         .extend(output.changes.into_iter().map(|c| (sid, c)));
@@ -764,6 +766,7 @@ fn handle_left_release(
                 } else {
                     let output =
                         tool_click(session.active_tool, &mut state.tool_state, hit, sketch);
+                    state.tool_done |= output.finished;
                     state
                         .pending_changes
                         .extend(output.changes.into_iter().map(|c| (step_id, c)));
