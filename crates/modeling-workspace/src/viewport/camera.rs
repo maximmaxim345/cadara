@@ -209,6 +209,23 @@ impl Camera {
         ))
     }
 
+    /// World length one pixel covers at the target's depth.
+    #[must_use]
+    pub fn world_per_pixel(&self, viewport_height: f32) -> f32 {
+        let visible_height = match self.projection {
+            Projection::Perspective { fov } => 2.0 * self.distance() * (fov / 2.0).tan(),
+            Projection::Orthographic { height } => height,
+        };
+        visible_height / viewport_height
+    }
+
+    /// Drags the scene by a cursor move in pixels, so the point under the
+    /// cursor at the target's depth follows it.
+    pub fn drag_pan(&mut self, delta: iced::Vector, viewport_height: f32) {
+        let scale = self.world_per_pixel(viewport_height);
+        self.pan(-delta.x * scale, delta.y * scale);
+    }
+
     pub fn pan(&mut self, x: f32, y: f32) {
         let shift = self.right() * x + self.up() * y;
         self.pos += shift;

@@ -536,8 +536,9 @@ fn handle_cursor_moved(
         state.camera.rotate(-c.x * 0.003, c.y * 0.003);
         state.dragging = true;
     } else if state.l_button_pressed {
-        let c = (position - state.cursor_position) * -0.01;
-        state.camera.pan(c.x, c.y);
+        state
+            .camera
+            .drag_pan(position - state.cursor_position, bounds.height);
         state.dragging = true;
     } else if state.r_button_pressed && !in_sketch_mode {
         // Rotation is locked while sketching on a plane.

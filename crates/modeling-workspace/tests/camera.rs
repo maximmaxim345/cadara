@@ -54,3 +54,16 @@ fn orthographic_zoom_keeps_cursor_point_and_scales_height() {
     assert_near(world_to_screen(&camera, point), cursor);
     assert_eq!(camera.projection, Projection::Orthographic { height: 10.0 });
 }
+
+#[test]
+fn drag_pan_moves_target_depth_point_with_the_cursor() {
+    let mut camera = camera();
+    let cursor = iced::Point::new(500.0, 300.0);
+    let ray = screen_ray(&camera, cursor, bounds());
+    let point = camera.focal_point(ray.origin, ray.dir);
+    let delta = iced::Vector::new(120.0, -80.0);
+
+    camera.drag_pan(delta, bounds().height);
+
+    assert_near(world_to_screen(&camera, point), cursor + delta);
+}
