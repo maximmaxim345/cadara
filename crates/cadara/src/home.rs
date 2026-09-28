@@ -359,10 +359,16 @@ pub fn new_project_path(root: &std::path::Path, collection: &str) -> PathBuf {
     } else {
         root.join(collection)
     };
-    let mut candidate = dir.join("New Project.cadara");
+    free_project_path(&dir, "New Project")
+}
+
+/// `<dir>/<stem>.cadara`, with a numeric suffix when taken.
+#[must_use]
+pub fn free_project_path(dir: &std::path::Path, stem: &str) -> PathBuf {
+    let mut candidate = dir.join(format!("{stem}.cadara"));
     let mut n = 2;
     while candidate.exists() {
-        candidate = dir.join(format!("New Project ({n}).cadara"));
+        candidate = dir.join(format!("{stem} ({n}).cadara"));
         n += 1;
     }
     candidate
