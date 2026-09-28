@@ -87,20 +87,8 @@ impl App {
                 }));
             }
             Some("key") => {
-                if let Some(key) = parts.next() {
-                    driver
-                        .ui
-                        .push(iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
-                            key: iced::keyboard::Key::Character(key.into()),
-                            modified_key: iced::keyboard::Key::Character(key.into()),
-                            physical_key: iced::keyboard::key::Physical::Unidentified(
-                                iced::keyboard::key::NativeCode::Unidentified,
-                            ),
-                            location: iced::keyboard::Location::Standard,
-                            modifiers: iced::keyboard::Modifiers::empty(),
-                            text: Some(key.into()),
-                            repeat: false,
-                        }));
+                if let Some(name) = parts.next() {
+                    driver.ui.push(debug_driver::key_press(name, parts));
                 }
             }
             Some("press") => inject(self, Mouse::ButtonPressed(Button::Left), driver.cursor),

@@ -51,6 +51,37 @@ pub fn write_raw_screenshot(shot: &iced::window::Screenshot, path: &str) {
     }
 }
 
+/// A key press by named key or character, with `cmd`, `ctrl`, or `shift` modifiers.
+pub fn key_press<'a>(name: &str, modifier_names: impl Iterator<Item = &'a str>) -> iced::Event {
+    use iced::keyboard::{key, Key, Modifiers};
+    let key: Key = match name {
+        "Escape" => Key::Named(key::Named::Escape),
+        "Delete" => Key::Named(key::Named::Delete),
+        "Backspace" => Key::Named(key::Named::Backspace),
+        "Enter" => Key::Named(key::Named::Enter),
+        c => Key::Character(c.into()),
+    };
+    let modifiers = modifier_names.fold(Modifiers::empty(), |m, part| match part {
+        "cmd" => m | Modifiers::LOGO,
+        "ctrl" => m | Modifiers::CTRL,
+        "shift" => m | Modifiers::SHIFT,
+        _ => m,
+    });
+    let text = match &key {
+        Key::Character(c) if !modifiers.command() => Some(c.clone()),
+        _ => None,
+    };
+    iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+        modified_key: key.clone(),
+        key,
+        physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
+        location: iced::keyboard::Location::Standard,
+        modifiers,
+        text,
+        repeat: false,
+    })
+}
+
 use std::sync::{Arc, Mutex};
 
 /// Synthetic events waiting to be replayed into the whole widget tree,
@@ -69,19 +100,24 @@ impl UiInjector {
 
 /// Wraps the application root and replays queued synthetic events into it
 /// with the injector's cursor, so the debug driver can click real widgets.
+/// Each replayed event then goes to `uncaptured` with its capture status,
+/// like the runtime hands events to subscriptions.
 pub fn inject<'a, Message: 'a>(
     content: impl Into<iced::Element<'a, Message>>,
     injector: UiInjector,
+    uncaptured: fn(&iced::Event, iced::event::Status) -> Option<Message>,
 ) -> iced::Element<'a, Message> {
     iced::Element::new(Inject {
         content: content.into(),
         injector,
+        uncaptured,
     })
 }
 
 struct Inject<'a, Message> {
     content: iced::Element<'a, Message>,
     injector: UiInjector,
+    uncaptured: fn(&iced::Event, iced::event::Status) -> Option<Message>,
 }
 
 impl<Message> iced::advanced::Widget<Message, iced::Theme, iced::Renderer> for Inject<'_, Message> {
@@ -181,6 +217,9 @@ impl<Message> iced::advanced::Widget<Message, iced::Theme, iced::Renderer> for I
                 &mut local,
                 viewport,
             );
+            if let Some(message) = (self.uncaptured)(synthetic, local.event_status()) {
+                local.publish(message);
+            }
             shell.merge(local, std::convert::identity);
         }
         shell.request_redraw();

@@ -75,8 +75,9 @@ Launch with `CADARA_DEBUG_DRIVER=<path>` pointing at a command file. Every
 - `uimove X Y` / `uipress` / `uirelease` - synthetic mouse events replayed
   into the whole widget tree, so real buttons, pills, and text inputs are
   clickable (use these to test UI controls end to end)
-- `key K` - a plain key press replayed into the whole widget tree, e.g.
-  `key f`
+- `key NAME [cmd|ctrl|shift]...` - key press (`Escape`, `Delete`,
+  `Backspace`, `Enter`, or a character, e.g. `key f`) replayed into the
+  whole widget tree, then to the app's shortcuts when no widget captured it
 - `scroll DY` - wheel scroll (zoom)
 - `shot PATH` - write a screenshot as raw RGBA (`u32le width, u32le height,
   pixels`), taken via `iced::window::screenshot`
