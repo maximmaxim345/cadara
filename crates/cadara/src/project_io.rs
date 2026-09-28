@@ -1,7 +1,7 @@
 //! Autosaving, opening, and exporting projects.
 
 use crate::ui;
-use crate::App;
+use crate::{App, Message};
 #[cfg(not(target_arch = "wasm32"))]
 use modeling_module::session_data::SessionChange;
 #[cfg(not(target_arch = "wasm32"))]
@@ -12,6 +12,19 @@ use std::sync::Arc;
 impl App {
     pub(crate) fn project_path(&self) -> Option<&std::path::Path> {
         self.autosave.as_ref().map(ui::files::Autosave::path)
+    }
+
+    /// Writes pending changes, then closes the window. A failed write keeps
+    /// it open with the error showing, and closing again closes anyway.
+    pub(crate) fn close_window(&mut self, window: iced::window::Id) -> iced::Task<Message> {
+        let error_showing = matches!(self.file_error, Some((_, false)));
+        if self.flush_autosave().is_err() && !error_showing {
+            if let Some((_, dismissed)) = &mut self.file_error {
+                *dismissed = false;
+            }
+            return iced::Task::none();
+        }
+        iced::window::close(window)
     }
 
     /// Autosaves the opened project once its changes settle.

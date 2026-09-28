@@ -177,6 +177,7 @@ enum Message {
     RollbackDragEnd,
     FlushProject,
     DismissFileError,
+    CloseRequested(iced::window::Id),
     OpenProject,
     ExportStep,
     Undo,
@@ -442,6 +443,7 @@ impl App {
     fn update(&mut self, message: Message) -> iced::Task<Message> {
         match message {
             Message::Tick => return self.tick(),
+            Message::CloseRequested(window) => return self.close_window(window),
             Message::EnterSketch(step_id) => self.enter_sketch(step_id),
             Message::LeaveSketch => self.commit_session(SessionChange::LeaveSketch),
             Message::ToggleDesignPanel => self.design_collapsed = !self.design_collapsed,
@@ -1183,7 +1185,8 @@ impl App {
             }
             _ => None,
         });
-        Subscription::batch([ticks, keys])
+        let close = iced::window::close_requests().map(Message::CloseRequested);
+        Subscription::batch([ticks, keys, close])
     }
 }
 
@@ -1210,6 +1213,7 @@ pub fn run_cadara() {
         .title("CADara")
         .theme(|_app: &App| icara::theme())
         .subscription(App::subscription)
+        .exit_on_close_request(false)
         .run()
         .unwrap();
 }
