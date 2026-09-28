@@ -69,3 +69,32 @@ pub fn dialog<'a, Message: 'a>(
 ) -> container::Container<'a, Message> {
     panel(title, content)
 }
+
+/// A dialog's full-width action bar, secondary action left and primary right.
+pub fn dialog_footer<'a, Message: Clone + 'a>(
+    secondary: (&'a str, Option<Message>),
+    primary: (&'a str, Option<Message>),
+) -> Element<'a, Message> {
+    let action = |(label, on_press): (&'a str, Option<Message>)| {
+        iced::widget::button(
+            iced::widget::text(label)
+                .size(13)
+                .width(iced::Length::Fill)
+                .align_x(iced::Alignment::Center),
+        )
+        .style(|_theme, status| crate::theme::button_style(status, false, 0.0, 6.0))
+        .padding([6, 10])
+        .width(iced::Length::Fill)
+        .on_press_maybe(on_press)
+    };
+    column![
+        rule::horizontal(1).style(heading_rule),
+        iced::widget::row![
+            action(secondary),
+            rule::vertical(1).style(heading_rule),
+            action(primary),
+        ]
+        .height(32),
+    ]
+    .into()
+}

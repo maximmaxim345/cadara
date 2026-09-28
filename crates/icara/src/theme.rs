@@ -179,7 +179,7 @@ const fn button_fill(status: button::Status, active: bool) -> Color {
 /// Outlined button style, greyed out when disabled. An active button never
 /// greys: the pressed-in look also marks the current tool, which takes no
 /// clicks.
-fn button_style(
+pub(crate) fn button_style(
     status: button::Status,
     active: bool,
     border_width: f32,
