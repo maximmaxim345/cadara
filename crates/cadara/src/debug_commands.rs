@@ -1,0 +1,334 @@
+//! Debug driver command handling.
+
+use crate::debug_driver;
+use crate::sketch::available_constraints;
+use crate::{App, ExtentKind, Message, StepKind};
+use modeling_module::operation::{
+    extrude::ExtrudeMode,
+    sketch::{Plane, SketchConstraint, SketchPlane},
+};
+use modeling_module::session_data::SketchTool;
+use modeling_module::ModelingModule;
+use modeling_workspace::viewport::state::ModelingViewportState;
+use uuid::Uuid;
+
+impl App {
+    /// Executes pending debug automation, returning its follow-up tasks.
+    pub(crate) fn run_debug_commands(&mut self) -> iced::Task<Message> {
+        let Some(mut driver) = self.debug.take() else {
+            return iced::Task::none();
+        };
+        let mut tasks = Vec::new();
+        for line in driver.poll() {
+            tasks.push(self.run_debug_line(&mut driver, &line));
+        }
+        self.debug = Some(driver);
+        iced::Task::batch(tasks)
+    }
+
+    /// One debug automation line: synthetic viewport input, a screenshot,
+    /// or an application message by name.
+    pub(crate) fn run_debug_line(
+        &mut self,
+        driver: &mut debug_driver::DebugDriver,
+        line: &str,
+    ) -> iced::Task<Message> {
+        use iced::mouse::{Button, Event as Mouse};
+        let mut parts = line.split_whitespace();
+        let inject = |app: &Self, event: Mouse, cursor: iced::Point| {
+            app.viewport.inject_event(iced::Event::Mouse(event), cursor);
+        };
+        match parts.next() {
+            Some("move") => {
+                let (Some(x), Some(y)) = (
+                    parts.next().and_then(|v| v.parse().ok()),
+                    parts.next().and_then(|v| v.parse().ok()),
+                ) else {
+                    return iced::Task::none();
+                };
+                driver.cursor = iced::Point::new(x, y);
+                inject(
+                    self,
+                    Mouse::CursorMoved {
+                        position: driver.cursor,
+                    },
+                    driver.cursor,
+                );
+            }
+            // `ui*` commands go into the widget tree instead of the
+            // viewport, so real buttons and inputs are clickable.
+            Some("uimove") => {
+                let (Some(x), Some(y)) = (
+                    parts.next().and_then(|v| v.parse().ok()),
+                    parts.next().and_then(|v| v.parse().ok()),
+                ) else {
+                    return iced::Task::none();
+                };
+                *driver.ui.cursor.lock().unwrap() = iced::Point::new(x, y);
+                driver.ui.push(iced::Event::Mouse(Mouse::CursorMoved {
+                    position: iced::Point::new(x, y),
+                }));
+            }
+            Some("uipress") => {
+                driver
+                    .ui
+                    .push(iced::Event::Mouse(Mouse::ButtonPressed(Button::Left)));
+            }
+            Some("uirelease") => {
+                driver
+                    .ui
+                    .push(iced::Event::Mouse(Mouse::ButtonReleased(Button::Left)));
+            }
+            Some("uiscroll") => {
+                let y = parts.next().and_then(|v| v.parse().ok()).unwrap_or(0.0);
+                driver.ui.push(iced::Event::Mouse(Mouse::WheelScrolled {
+                    delta: iced::mouse::ScrollDelta::Lines { x: 0.0, y },
+                }));
+            }
+            Some("press") => inject(self, Mouse::ButtonPressed(Button::Left), driver.cursor),
+            Some("release") => inject(self, Mouse::ButtonReleased(Button::Left), driver.cursor),
+            Some("rpress") => inject(self, Mouse::ButtonPressed(Button::Right), driver.cursor),
+            Some("rrelease") => inject(self, Mouse::ButtonReleased(Button::Right), driver.cursor),
+            Some("scroll") => {
+                let y = parts.next().and_then(|v| v.parse().ok()).unwrap_or(0.0);
+                inject(
+                    self,
+                    Mouse::WheelScrolled {
+                        delta: iced::mouse::ScrollDelta::Lines { x: 0.0, y },
+                    },
+                    driver.cursor,
+                );
+            }
+            Some("shot") => {
+                if let Some(path) = parts.next() {
+                    let path = path.to_string();
+                    return iced::window::latest()
+                        .and_then(iced::window::screenshot)
+                        .map(move |shot| Message::DebugWriteShot(shot, path.clone()));
+                }
+            }
+            Some("meshdump") => self.debug_meshdump(),
+            Some("dump") => self.debug_dump(),
+            Some("msg") => {
+                if let Some(message) = parts.next().and_then(|name| self.debug_message(name)) {
+                    return self.update(message);
+                }
+            }
+            _ => {}
+        }
+        iced::Task::none()
+    }
+
+    /// Logs the pickable mesh of the current document: faces, edges, and
+    /// their names, for debugging picking issues.
+    pub(crate) fn debug_meshdump(&self) {
+        let built = self
+            .project_view
+            .open_data_by_id::<ModelingModule>(self.data_uuid)
+            .unwrap()
+            .persistent
+            .build();
+        let mesh = modeling_workspace::viewport::scene_nodes::rich_mesh(&built);
+        log::error!(
+            "meshdump: faces={} edges={} unnamed={}",
+            mesh.faces.len(),
+            mesh.edges.len(),
+            mesh.unnamed
+        );
+        for edge in &mesh.edges {
+            let first = edge.polyline.first();
+            let last = edge.polyline.last();
+            log::error!(
+                "meshdump edge: {:?} pts={} {first:?}..{last:?}",
+                edge.name.tag,
+                edge.polyline.len()
+            );
+        }
+    }
+
+    /// Logs pick and selection state, including hover and selected names.
+    pub(crate) fn debug_dump(&self) {
+        let state = self.viewport.state.plugin_state::<ModelingViewportState>();
+        log::error!(
+            "debug dump: edge_pick_for={:?} region_pick_for={:?} state={:?}",
+            self.edge_pick_for,
+            self.region_pick_for,
+            state.as_ref().map(|s| (
+                s.pick_mode,
+                s.selected.len(),
+                s.hovered.is_some(),
+                s.sketch_selection.clone(),
+                s.picked_regions.len(),
+                s.tool_state.pending.len(),
+            ))
+        );
+        if let Some(s) = state {
+            log::error!("debug dump hovered: {:?}", s.hovered);
+            for pick in &s.selected {
+                log::error!("debug dump selected: {:?} {:?}", pick.kind, pick.name);
+            }
+        }
+    }
+
+    /// Maps a debug command name to an application message.
+    #[allow(clippy::too_many_lines)]
+    pub(crate) fn debug_message(&self, name: &str) -> Option<Message> {
+        let (head, arg) = name.split_once(':').unwrap_or((name, ""));
+        let nth_step = |n: &str| {
+            let steps = self.steps();
+            n.parse::<usize>()
+                .ok()
+                .and_then(|i| steps.get(i).map(|s| s.id))
+        };
+        Some(match head {
+            "add" => Message::AddStep(match arg {
+                "sketch" => StepKind::Sketch,
+                "extrude" => StepKind::Extrude,
+                "fillet" => StepKind::Fillet,
+                "chamfer" => StepKind::Chamfer,
+                "hole" => StepKind::Hole,
+                "datum" => StepKind::Datum,
+                "shell" => StepKind::Shell,
+                "revolve" => StepKind::Revolve,
+                "sweep" => StepKind::Sweep,
+                "loft" => StepKind::Loft,
+                "pattern" => StepKind::Pattern,
+                _ => return None,
+            }),
+            "plane" => match arg {
+                "face" => return self.picked_face_plane(),
+                _ => Message::SetSketchPlane(SketchPlane::World(match arg {
+                    "xy" => Plane::XY,
+                    "yz" => Plane::YZ,
+                    "xz" => Plane::XZ,
+                    _ => return None,
+                })),
+            },
+            "tool" => Message::SetTool(match arg {
+                "select" => SketchTool::Select,
+                "line" => SketchTool::Line,
+                "rect" => SketchTool::Rectangle,
+                "circle" => SketchTool::Circle,
+                "arc" => SketchTool::Arc,
+                "trim" => SketchTool::Trim,
+                "extend" => SketchTool::Extend,
+                _ => return None,
+            }),
+            "select" => Message::SelectStep(nth_step(arg)?),
+            "opendoc" => {
+                let mut docs: Vec<(String, project::DocumentId)> = self
+                    .project_view
+                    .documents()
+                    .map(|d| (d.name().into_owned(), d.id))
+                    .collect();
+                docs.sort();
+                Message::OpenDocument(docs.get(arg.parse::<usize>().ok()?)?.1)
+            }
+            "edit" => Message::EnterSketch(nth_step(arg)?),
+            "esketch" => Message::SetExtrudeSketch(nth_step(arg)?),
+            "value" => Message::ValueInput(arg.into()),
+            "commit" => Message::CommitValue,
+            "extent" => Message::SetExtrudeExtent(match arg {
+                "blind" => ExtentKind::Blind,
+                "symmetric" => ExtentKind::Symmetric,
+                "through" => ExtentKind::ThroughAll,
+                "topicked" => ExtentKind::UpToPickedFace,
+                _ => return None,
+            }),
+            "emode" => Message::SetExtrudeMode(match arg {
+                "add" => ExtrudeMode::Add,
+                "subtract" => ExtrudeMode::Subtract,
+                "newbody" => ExtrudeMode::NewBody,
+                _ => return None,
+            }),
+            "constraint" => {
+                let selection = self
+                    .viewport
+                    .state
+                    .plugin_state::<ModelingViewportState>()
+                    .map(|s| s.sketch_selection)
+                    .unwrap_or_default();
+                let (_, sketch) = self.active_sketch()?;
+                let constraint = available_constraints(&sketch, &selection)
+                    .into_iter()
+                    .find(|(label, _)| label.eq_ignore_ascii_case(arg))?
+                    .1?;
+                Message::AddConstraint(constraint)
+            }
+            "pick_edges" => Message::PickEdges,
+            "pick_regions" => Message::PickRegions,
+            "done" => Message::FinishPick,
+            "use_faces" => Message::UseSelectedFaces,
+            "dim" => {
+                let (_, sketch) = self.active_sketch()?;
+                let dims: Vec<Uuid> = sketch
+                    .constraints
+                    .iter()
+                    .filter(|(_, c)| {
+                        matches!(
+                            c,
+                            SketchConstraint::Distance { .. }
+                                | SketchConstraint::Radius { .. }
+                                | SketchConstraint::Angle { .. }
+                        )
+                    })
+                    .map(|(i, _)| *i)
+                    .collect();
+                Message::SelectDimension(*dims.get(arg.parse::<usize>().ok()?)?)
+            }
+            "selcon" => {
+                let (_, sketch) = self.active_sketch()?;
+                Message::SelectConstraint(sketch.constraints.get(arg.parse::<usize>().ok()?)?.0)
+            }
+            "delcon" => Message::DeleteConstraint,
+            "dimval" => Message::DimensionInput(arg.into()),
+            "save" => Message::SaveProject,
+            "docname" => Message::DocRenameDraft(arg.into()),
+            "doccommit" => Message::CommitDocRename,
+            "home" => Message::ShowProjects,
+            "doctab" => Message::ShowDocument,
+            "newproject" => Message::NewProject(arg.into()),
+            "newpart" => Message::NewPartDocument,
+            "newassembly" => Message::NewAssemblyDocument,
+            "offx" => Message::OffsetDraft(0, arg.into()),
+            "offy" => Message::OffsetDraft(1, arg.into()),
+            "offz" => Message::OffsetDraft(2, arg.into()),
+            "offcommit" => Message::CommitOffset,
+            "place" => {
+                let n: usize = arg.parse().ok()?;
+                let mut docs: Vec<(String, project::DocumentId)> = self
+                    .project_view
+                    .documents()
+                    .filter(|d| d.open_data_by_type::<ModelingModule>().next().is_some())
+                    .map(|d| (d.name().into_owned(), d.id))
+                    .collect();
+                docs.sort();
+                Message::PlacePart(docs.get(n)?.1)
+            }
+            "inst" => {
+                let n: usize = arg.parse().ok()?;
+                Message::SelectInstance(self.assembly()?.instances.get(n)?.id)
+            }
+            "matefix" => Message::AddFixedMate,
+            "fasten" => {
+                let n: usize = arg.parse().ok()?;
+                Message::FastenTo(self.assembly()?.instances.get(n)?.id)
+            }
+            "matedist" => {
+                let n: usize = arg.parse().ok()?;
+                Message::DistanceTo(self.assembly()?.instances.get(n)?.id)
+            }
+            "mateaxis" => Message::MateAxis(arg.parse().ok()?),
+            "mateval" => Message::MateValue(arg.into()),
+            "dimcommit" => Message::CommitDimension,
+            "escape" => Message::Escape,
+            "accept" => Message::AcceptStep,
+            "cancel" => Message::CancelStep,
+            "finish" => Message::LeaveSketch,
+            "undo" => Message::Undo,
+            "redo" => Message::Redo,
+            "delete" => Message::DeleteStep,
+            _ => return None,
+        })
+    }
+}
