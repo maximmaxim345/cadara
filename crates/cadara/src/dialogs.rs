@@ -19,6 +19,9 @@ impl App {
             return Some(self.insert_picker());
         }
         let step = self.selected_step.and_then(|id| self.step(id))?;
+        if matches!(step.operation, ModelingOperation::Sketch(_)) && !self.drafting(step.id) {
+            return None;
+        }
         Some(
             icara::dialog(
                 match step.operation {

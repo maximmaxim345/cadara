@@ -62,7 +62,7 @@ impl App {
                 if let Some(step) = self
                     .steps()
                     .into_iter()
-                    .find(|s| s.id == *id && crate::draft::uses_draft(&s.operation))
+                    .find(|s| s.id == *id && crate::draft::opens_on_select(&s.operation))
                 {
                     self.open_edit_draft(step);
                 }

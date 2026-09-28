@@ -10,7 +10,7 @@ use modeling_module::operation::{
     sketch::{Point2D, Sketch, SketchEntity},
     ModelingOperation,
 };
-use modeling_module::persistent_data::Step;
+use modeling_module::persistent_data::{ModelingTransaction, Step};
 use modeling_module::profile::RegionRef;
 use modeling_module::session_data::{Draft, DraftOrigin, SessionChange};
 use modeling_module::topo::name::TopoRef;
@@ -31,6 +31,7 @@ pub const fn uses_draft(operation: &ModelingOperation) -> bool {
             | ModelingOperation::Loft(_)
             | ModelingOperation::Pattern(_)
             | ModelingOperation::Insert(_)
+            | ModelingOperation::Sketch(_)
     )
 }
 
@@ -42,9 +43,31 @@ pub struct Preselection {
     pub regions: Vec<(Uuid, RegionRef)>,
 }
 
+/// Step kinds whose draft opens when their tree row is selected. Sketches open through Edit sketch.
+pub const fn opens_on_select(operation: &ModelingOperation) -> bool {
+    uses_draft(operation) && !matches!(operation, ModelingOperation::Sketch(_))
+}
+
+pub fn record_edit(
+    data: &project::DataView<modeling_module::ModelingModule>,
+    cb: &mut project::ChangeBuilder,
+    to_draft: bool,
+    tx: ModelingTransaction,
+) {
+    if to_draft {
+        data.apply_session(SessionChange::EditDraft(tx), cb);
+    } else {
+        data.apply_persistent(tx, cb);
+    }
+}
+
 impl App {
     pub(crate) fn draft(&self) -> Option<Draft> {
         self.session().draft
+    }
+
+    pub(crate) fn drafting(&self, step_id: Uuid) -> bool {
+        self.draft().is_some_and(|d| d.step.id == step_id)
     }
 
     /// The step as this session sees it: the draft version while drafting.
@@ -183,6 +206,7 @@ impl App {
         }
         let first = PickField::first(&operation);
         let prefilled = first.is_some_and(|f| f.summary(&operation).is_some());
+        let is_sketch = matches!(operation, ModelingOperation::Sketch(_));
         self.open_draft(Draft {
             step: Step {
                 id,
@@ -193,8 +217,9 @@ impl App {
             preview: true,
             history: vec![],
         });
-        // Profiles stay open for more picks, a filled model pick shows its preview.
-        if let Some(field) = first.filter(|f| !prefilled || !f.picks_model()) {
+        if is_sketch {
+            self.commit_session(SessionChange::EnterSketch(id));
+        } else if let Some(field) = first.filter(|f| !prefilled || !f.picks_model()) {
             self.activate_field(field);
         }
     }
@@ -222,7 +247,10 @@ impl App {
         }
         self.release_fields();
         let committed = self.steps().into_iter().find(|s| s.id == draft.step.id);
-        let (transactions, session) = draft.accept(committed.as_ref(), self.session().rollback);
+        let (transactions, mut session) = draft.accept(committed.as_ref(), self.session().rollback);
+        if self.session().active_sketch == Some(draft.step.id) {
+            session.push(SessionChange::LeaveSketch);
+        }
         self.commit(|data, cb| {
             for tx in transactions {
                 data.apply_persistent(tx, cb);
@@ -237,7 +265,13 @@ impl App {
     /// Drops the draft without touching the model or its history.
     pub(crate) fn cancel_draft(&mut self) {
         self.release_fields();
+        let sketching = self
+            .draft()
+            .is_some_and(|d| self.session().active_sketch == Some(d.step.id));
         self.commit_session(SessionChange::CloseDraft);
+        if sketching {
+            self.commit_session(SessionChange::LeaveSketch);
+        }
         self.selected_step = None;
     }
 }

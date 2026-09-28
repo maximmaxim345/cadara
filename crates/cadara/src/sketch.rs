@@ -4,9 +4,10 @@ use crate::dialogs::parse_length;
 use crate::{App, Message};
 use modeling_module::operation::sketch::{Sketch, SketchChange, SketchConstraint, SketchEntity};
 use modeling_module::operation::sketch_solve::solve_sketch;
+use modeling_module::operation::ModelingOperation;
 use modeling_module::operation::Operation;
 use modeling_module::persistent_data::ModelingTransaction;
-use modeling_module::session_data::SketchTool;
+use modeling_module::session_data::{SessionChange, SketchTool};
 use modeling_module::topo::name::{RefSelector, TopoRef};
 use modeling_workspace::viewport::sketch_mode::SketchPick;
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -18,7 +19,7 @@ impl App {
     pub(crate) fn update_constraints(&mut self, message: Message) {
         match message {
             Message::AddConstraint(constraint) => {
-                self.commit_sketch_change_with_resolve(SketchChange::AddConstraint {
+                self.edit_active_sketch(SketchChange::AddConstraint {
                     id: Uuid::new_v4(),
                     constraint,
                 });
@@ -41,7 +42,7 @@ impl App {
                     self.selected_dimension.take()
                 };
                 if let Some(id) = id {
-                    self.commit_sketch_change_with_resolve(SketchChange::DeleteConstraint { id });
+                    self.edit_active_sketch(SketchChange::DeleteConstraint { id });
                 }
                 self.selected_dimension = None;
             }
@@ -211,14 +212,7 @@ impl App {
                 SketchPick::Point(_) => None,
             })
             .collect();
-        if changes.is_empty() {
-            return;
-        }
-        self.commit(|data, cb| {
-            for change in changes {
-                data.apply_persistent(ModelingTransaction::EditSketch { step_id, change }, cb);
-            }
-        });
+        self.edit_sketch(step_id, changes);
     }
 
     /// Adds projected-edge entities for the model edges picked before the
@@ -244,39 +238,50 @@ impl App {
                     .collect()
             })
             .unwrap_or_default();
-        if refs.is_empty() {
+        let changes = refs
+            .into_iter()
+            .map(|reference| SketchChange::AddEntity {
+                id: Uuid::new_v4(),
+                entity: SketchEntity::ProjectedEdge {
+                    reference: Box::new(reference),
+                },
+            })
+            .collect();
+        self.edit_sketch(step_id, changes);
+    }
+
+    /// Applies sketch changes plus the solver's `MovePoint`s as one undo step of the draft.
+    pub(crate) fn edit_sketch(&mut self, step_id: Uuid, changes: Vec<SketchChange>) {
+        let Some(ModelingOperation::Sketch(mut sketch)) = self.step(step_id).map(|s| s.operation)
+        else {
+            return;
+        };
+        if changes.is_empty() {
             return;
         }
+        for change in &changes {
+            sketch.apply_change(change.clone());
+        }
+        let moves = converged_moves(&sketch);
+        let to_draft = self.drafting(step_id);
         self.commit(|data, cb| {
-            for reference in refs {
-                data.apply_persistent(
-                    ModelingTransaction::EditSketch {
-                        step_id,
-                        change: SketchChange::AddEntity {
-                            id: Uuid::new_v4(),
-                            entity: SketchEntity::ProjectedEdge {
-                                reference: Box::new(reference),
-                            },
-                        },
-                    },
+            if to_draft {
+                data.apply_session(SessionChange::CheckpointDraft, cb);
+            }
+            for change in changes.into_iter().chain(moves) {
+                crate::draft::record_edit(
+                    data,
                     cb,
+                    to_draft,
+                    ModelingTransaction::EditSketch { step_id, change },
                 );
             }
         });
     }
 
-    /// Applies a sketch change plus the `MovePoint`s that keep the geometry
-    /// satisfying its constraints, in one undo step.
-    pub(crate) fn commit_sketch_change_with_resolve(&mut self, change: SketchChange) {
-        if let Some((step_id, mut sketch)) = self.active_sketch() {
-            sketch.apply_change(change.clone());
-            let moves = converged_moves(&sketch);
-            self.commit(|data, cb| {
-                data.apply_persistent(ModelingTransaction::EditSketch { step_id, change }, cb);
-                for change in moves {
-                    data.apply_persistent(ModelingTransaction::EditSketch { step_id, change }, cb);
-                }
-            });
+    fn edit_active_sketch(&mut self, change: SketchChange) {
+        if let Some((step_id, _)) = self.active_sketch() {
+            self.edit_sketch(step_id, vec![change]);
         }
     }
 
@@ -287,19 +292,18 @@ impl App {
         else {
             return;
         };
-        self.commit_sketch_change_with_resolve(SketchChange::SetConstraintValue { id, value });
+        self.edit_active_sketch(SketchChange::SetConstraintValue { id, value });
     }
 
     /// The sketch tool strip plus constraint/status rows while sketching.
     pub(crate) fn sketch_toolbar(
         &self,
-        active: Uuid,
         active_tool: SketchTool,
     ) -> (
         iced::Element<'_, Message>,
         Option<iced::Element<'_, Message>>,
     ) {
-        use iced::widget::{row, text};
+        use iced::widget::row;
 
         let tool = |glyph, label, tool: SketchTool| {
             let next = if active_tool == tool {
@@ -338,18 +342,7 @@ impl App {
             ]
             .spacing(3),
         );
-        let name = self
-            .steps()
-            .iter()
-            .find(|s| s.id == active)
-            .map_or_else(|| "?".into(), |s| s.name.clone());
-        let first = row![
-            tools,
-            icara::pill_button("Finish sketch", Some(Message::LeaveSketch)),
-            text(name).size(14),
-        ]
-        .spacing(8)
-        .align_y(iced::Alignment::Center);
+        let first = row![tools].spacing(8).align_y(iced::Alignment::Center);
         let constraints = self
             .active_sketch()
             .map(|(_, sketch)| self.sketch_panel(&sketch));

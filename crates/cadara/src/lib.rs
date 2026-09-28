@@ -4,7 +4,6 @@
 #![allow(clippy::cognitive_complexity)]
 
 use iced::{time, Subscription};
-use modeling_module::operation::Operation;
 use modeling_module::operation::{
     extrude::ExtrudeMode,
     sketch::{Plane, Sketch, SketchChange, SketchConstraint, SketchPlane},
@@ -15,7 +14,6 @@ use modeling_module::session_data::{Rollback, SessionChange, SketchTool};
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::camera::StandardView;
 use modeling_workspace::viewport::state::ModelingViewportState;
-use sketch::converged_moves;
 use std::sync::Arc;
 use uuid::Uuid;
 use workspace::Workspace;
@@ -122,7 +120,6 @@ impl Default for App {
 enum Message {
     Tick,
     EnterSketch(Uuid),
-    LeaveSketch,
     SetTool(SketchTool),
     /// A tool's keyboard shortcut, ignored unless the sketch tools show.
     ToolKey(SketchTool),
@@ -315,40 +312,15 @@ impl App {
                 )
             })
             .unwrap_or_default();
-        if !drained.is_empty() {
-            // Re-solve each touched sketch on top of the drained changes so
-            // solver adjustments (moved points, tangent radii) commit too.
-            let mut resolves: Vec<(Uuid, SketchChange)> = Vec::new();
-            let mut touched: Vec<Uuid> = drained.iter().map(|(id, _)| *id).collect();
-            touched.dedup();
-            for sketch_id in touched {
-                let Some(ModelingOperation::Sketch(mut sketch)) =
-                    self.step(sketch_id).map(|s| s.operation)
-                else {
-                    continue;
-                };
-                for (id, change) in &drained {
-                    if *id == sketch_id {
-                        sketch.apply_change(change.clone());
-                    }
-                }
-                resolves.extend(
-                    converged_moves(&sketch)
-                        .into_iter()
-                        .map(|change| (sketch_id, change)),
-                );
-            }
-            self.commit(|data, cb| {
-                for (sketch_id, change) in drained.into_iter().chain(resolves) {
-                    data.apply_persistent(
-                        ModelingTransaction::EditSketch {
-                            step_id: sketch_id,
-                            change,
-                        },
-                        cb,
-                    );
-                }
-            });
+        let mut touched: Vec<Uuid> = drained.iter().map(|(id, _)| *id).collect();
+        touched.dedup();
+        for sketch_id in touched {
+            let changes = drained
+                .iter()
+                .filter(|(id, _)| *id == sketch_id)
+                .map(|(_, change)| change.clone())
+                .collect();
+            self.edit_sketch(sketch_id, changes);
         }
         if tool_done {
             self.commit_session(SessionChange::SetTool(SketchTool::Select));
@@ -393,6 +365,9 @@ impl App {
     /// Steps the change log one entry back or forward.
     fn undo_redo(&mut self, undo: bool) {
         if self.draft().is_some() {
+            if undo {
+                self.commit_session(SessionChange::UndoDraft);
+            }
             return;
         }
         if undo {
@@ -418,8 +393,15 @@ impl App {
         }
     }
 
-    /// Enters sketch edit mode.
+    /// Opens a committed sketch as a draft in sketch mode, ending any pick aimed at another step.
     fn enter_sketch(&mut self, step_id: Uuid) {
+        if self.draft().is_some() {
+            return;
+        }
+        let Some(step) = self.steps().into_iter().find(|s| s.id == step_id) else {
+            return;
+        };
+        self.open_edit_draft(step);
         self.commit_session(SessionChange::EnterSketch(step_id));
     }
 
@@ -445,7 +427,6 @@ impl App {
             Message::Tick => return self.tick(),
             Message::CloseRequested(window) => return self.close_window(window),
             Message::EnterSketch(step_id) => self.enter_sketch(step_id),
-            Message::LeaveSketch => self.commit_session(SessionChange::LeaveSketch),
             Message::ToggleDesignPanel => self.design_collapsed = !self.design_collapsed,
             Message::ToggleStepVisibility(step_id) => {
                 self.commit_session(SessionChange::ToggleStepVisibility(step_id));
@@ -537,9 +518,13 @@ impl App {
             return;
         }
         if session.draft.is_some() {
+            // A sketch with edits in it survives Esc, only Cancel discards it.
+            let keep = session.draft.as_ref().is_some_and(|d| {
+                matches!(d.step.operation, ModelingOperation::Sketch(_)) && !d.history.is_empty()
+            });
             if self.active_field.is_some() {
                 self.deactivate_field();
-            } else {
+            } else if !keep {
                 self.cancel_draft();
             }
             return;
@@ -592,14 +577,7 @@ impl App {
                 &sketch, &picks,
             ))
             .collect();
-        if changes.is_empty() {
-            return;
-        }
-        self.commit(|data, cb| {
-            for change in changes {
-                data.apply_persistent(ModelingTransaction::EditSketch { step_id, change }, cb);
-            }
-        });
+        self.edit_sketch(step_id, changes);
     }
 
     /// Feature-tree message handling: select, reorder, delete.
@@ -854,8 +832,8 @@ impl App {
         let (second, constraints): (
             iced::Element<'_, Message>,
             Option<iced::Element<'_, Message>>,
-        ) = if let Some(active) = session.active_sketch {
-            self.sketch_toolbar(active, session.active_tool)
+        ) = if session.active_sketch.is_some() {
+            self.sketch_toolbar(session.active_tool)
         } else {
             (self.create_toolbar(), None)
         };

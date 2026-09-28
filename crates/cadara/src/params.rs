@@ -114,6 +114,12 @@ impl App {
                 let face_plane = matches!(kind, StepKind::Sketch)
                     .then(|| self.picked_face_sketch_plane())
                     .flatten();
+                let mut operation = operation;
+                if let (ModelingOperation::Sketch(sketch), Some(plane)) =
+                    (&mut operation, &face_plane)
+                {
+                    sketch.plane = plane.clone();
+                }
                 if crate::draft::uses_draft(&operation) {
                     let preselection = self.preselection(&operation);
                     self.add_draft_step(
@@ -123,6 +129,13 @@ impl App {
                         insert_before,
                         &preselection,
                     );
+                    if face_plane.is_some() {
+                        self.viewport.state.with_plugin_state_mut(
+                            |s: &mut ModelingViewportState| {
+                                s.selected.clear();
+                            },
+                        );
+                    }
                     return;
                 }
                 self.commit(|data, cb| {
@@ -244,10 +257,7 @@ impl App {
             }
             Message::SetSketchPlane(plane) => {
                 if let Some(step_id) = self.selected_step {
-                    self.commit_tx(ModelingTransaction::EditSketch {
-                        step_id,
-                        change: SketchChange::SetPlane(plane.clone()),
-                    });
+                    self.edit_sketch(step_id, vec![SketchChange::SetPlane(plane.clone())]);
                 }
             }
             _ => {}

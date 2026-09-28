@@ -377,9 +377,8 @@ impl App {
             "nav" => self.breadcrumb().get(arg.parse::<usize>().ok()?)?.1.clone(),
             "dimcommit" => Message::CommitDimension,
             "escape" => Message::Escape,
-            "accept" => Message::AcceptStep,
+            "accept" | "finish" => Message::AcceptStep,
             "cancel" => Message::CancelStep,
-            "finish" => Message::LeaveSketch,
             "undo" => Message::Undo,
             "fit" => Message::FitView,
             "view" => Message::SetView(match arg {
