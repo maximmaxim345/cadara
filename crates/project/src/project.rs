@@ -7,7 +7,7 @@ use crate::{
 };
 use module::Module;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::fmt::Debug;
 
 /// A read-only snapshot of a [`crate::Project`] at a specific point in time.
@@ -23,6 +23,9 @@ pub struct ProjectView {
     pub(crate) data: HashMap<DataId, ErasedData>,
     /// A map of all documents found in this project
     pub(crate) documents: HashMap<DocumentId, Document>,
+    /// Folders created explicitly, also when empty.
+    #[serde(default)]
+    pub(crate) folders: BTreeSet<Path>,
     /// Unique identifier to associate a project with its views and [`ChangeBuilder`]s
     #[serde(skip)]
     pub(crate) uuid: uuid::Uuid,

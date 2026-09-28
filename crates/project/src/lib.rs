@@ -177,6 +177,7 @@ mod branch;
 mod checkpoint;
 mod data;
 mod document;
+mod folder;
 mod merge;
 mod module_data;
 mod oplog;
@@ -203,7 +204,9 @@ pub use data::PlannedData;
 pub use document::DocumentId;
 pub use document::DocumentView;
 pub use document::Path;
+pub use document::PathCreationError;
 pub use document::PlannedDocument;
+pub use folder::{CreateFolderError, MoveDocumentError, MoveFolderError};
 pub use merge::MergeError;
 pub use module_data::ModuleRegistry;
 pub use oplog::{Change, LogEntry, LogPayload};
@@ -257,13 +260,6 @@ where
 pub enum FolderPath {
     Root,
     Path(Path),
-}
-
-#[derive(PartialEq, PartialOrd, Eq, Ord, Clone, Debug, Deserialize, Serialize)]
-pub enum FolderTarget {
-    Root,
-    Path(Path),
-    OneBack,
 }
 
 /// Record changes to be applied to a [`Project`].
@@ -502,6 +498,7 @@ impl Project {
     ) -> Result<ProjectView, ProjectViewError> {
         let mut data = HashMap::new();
         let mut documents = HashMap::new();
+        let mut folders = std::collections::BTreeSet::new();
         let mut sessions: HashMap<SessionId, UserId> = HashMap::new();
         let mut session_branch: HashMap<SessionId, BranchId> = HashMap::new();
 
@@ -551,6 +548,7 @@ impl Project {
                         change,
                         &mut data,
                         &mut documents,
+                        &mut folders,
                         &sessions,
                         self.user,
                         entry.session,
@@ -600,6 +598,7 @@ impl Project {
             user: UserId::local(),
             data,
             documents,
+            folders,
             uuid: self.uuid,
         })
     }
@@ -853,10 +852,15 @@ fn compute_active_keys(ordered: &[&LogEntry]) -> std::collections::HashSet<(u64,
     clippy::too_many_arguments,
     reason = "all params are distinct view-building state; no natural grouping"
 )]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one arm per change kind, the folder arms already live in `folder`"
+)]
 fn apply_change(
     change: &Change,
     data: &mut HashMap<DataId, module_data::ErasedData>,
     documents: &mut HashMap<DocumentId, Document>,
+    folders: &mut std::collections::BTreeSet<Path>,
     session_user_map: &HashMap<SessionId, UserId>,
     viewer: UserId,
     issuing_session: SessionId,
@@ -888,8 +892,11 @@ fn apply_change(
                     .or_else(|| Path::new(format!("/{}", Path::escape(new_name))).ok());
             }
         }
-        Change::MoveDocument { .. } | Change::MoveFolder { .. } => {
-            // Pre-existing TODO: folder support. Intentionally no-op.
+        Change::MoveDocument { .. }
+        | Change::MoveFolder { .. }
+        | Change::CreateFolder(_)
+        | Change::DeleteFolder(_) => {
+            folder::apply_folder_change(change, data, documents, folders);
         }
         Change::CreateData { id, module, owner } => {
             data.insert(

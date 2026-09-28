@@ -75,6 +75,46 @@ impl DocumentView<'_> {
             .map_or(Cow::Borrowed("Untitled"), Path::get_name)
     }
 
+    /// The location and name of this document, `None` for documents created
+    /// before paths were recorded.
+    #[must_use]
+    pub const fn path(&self) -> Option<&Path> {
+        self.document.path.as_ref()
+    }
+
+    /// Plans moving this document into `folder`, keeping its name.
+    ///
+    /// This will not modify the [`crate::Project`], just record this change to `cb`.
+    ///
+    /// # Errors
+    /// If `folder` already holds a document or folder with this name.
+    ///
+    /// # Panics
+    /// If a [`ChangeBuilder`] of a different [`crate::Project`] was passed.
+    pub fn move_to_folder(
+        &self,
+        cb: &mut ChangeBuilder,
+        folder: crate::FolderPath,
+    ) -> Result<(), crate::MoveDocumentError> {
+        assert!(
+            cb.is_same_source_as(self),
+            "ChangeBuilder must stem from the same project"
+        );
+        let target = Path::in_folder(&folder, &self.name())
+            .map_err(|_| crate::MoveDocumentError::NameTaken)?;
+        if self.path() == Some(&target) {
+            return Ok(());
+        }
+        if self.project.path_taken(&target) {
+            return Err(crate::MoveDocumentError::NameTaken);
+        }
+        cb.changes.push(PendingChange::Change(Change::MoveDocument {
+            id: self.id,
+            new_folder: folder,
+        }));
+        Ok(())
+    }
+
     /// Plans renaming this document, keeping its folder.
     ///
     /// This will not modify the [`crate::Project`], just record this change to `cb`.
@@ -494,6 +534,50 @@ impl Path {
     pub fn with_name(&self, name: &str) -> Self {
         let stem_len = self.0.len() - self.get_name_escaped().len();
         Self(format!("{}{}", &self.0[..stem_len], Self::escape(name)))
+    }
+
+    /// The folder containing this document or folder.
+    #[must_use]
+    pub fn parent(&self) -> crate::FolderPath {
+        let stem_len = self.0.len() - self.get_name_escaped().len() - 1;
+        if stem_len == 0 {
+            crate::FolderPath::Root
+        } else {
+            crate::FolderPath::Path(Self(self.0[..stem_len].to_string()))
+        }
+    }
+
+    /// The path of `name` inside `folder`, escaping `name`.
+    ///
+    /// # Errors
+    /// If `name` is empty.
+    pub fn in_folder(folder: &crate::FolderPath, name: &str) -> Result<Self, PathCreationError> {
+        let parent = match folder {
+            crate::FolderPath::Root => "",
+            crate::FolderPath::Path(path) => path.as_str(),
+        };
+        Self::new(format!("{parent}/{}", Self::escape(name)))
+    }
+
+    /// Whether this path lies somewhere below `folder`.
+    #[must_use]
+    pub fn is_inside(&self, folder: &Self) -> bool {
+        self.0
+            .strip_prefix(folder.as_str())
+            .is_some_and(|rest| rest.starts_with('/'))
+    }
+
+    /// This path with the `from` folder prefix replaced by `to`, `None`
+    /// when it is neither `from` nor inside it.
+    #[must_use]
+    pub fn rebased(&self, from: &Self, to: &Self) -> Option<Self> {
+        if self == from {
+            Some(to.clone())
+        } else if self.is_inside(from) {
+            Some(Self(format!("{}{}", to.0, &self.0[from.0.len()..])))
+        } else {
+            None
+        }
     }
 
     /// Increments the numeric suffix of a name, or adds one if not present.

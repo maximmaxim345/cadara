@@ -11,7 +11,7 @@ use crate::module_data::{
     ErasedUserDataTransactionArgs, ModuleId,
 };
 use crate::user::{SessionId, UserId};
-use crate::{DataId, DocumentId, FolderPath, FolderTarget, Path};
+use crate::{DataId, DocumentId, FolderPath, Path};
 use serde::{Deserialize, Serialize};
 use std::time::SystemTime;
 
@@ -69,8 +69,11 @@ pub enum Change {
     },
     MoveFolder {
         old_path: Path,
-        new_path: FolderTarget,
+        new_path: Path,
     },
+    CreateFolder(Path),
+    /// Removes the folder, its subfolders, and every document inside them.
+    DeleteFolder(Path),
     CreateData {
         id: DataId,
         module: ModuleId,
