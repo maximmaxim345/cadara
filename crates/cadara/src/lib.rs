@@ -564,24 +564,43 @@ impl App {
         iced::Task::none()
     }
 
-    /// Escape backs out: leaves pick modes without applying, clears
-    /// in-progress tool clicks, drops every selection.
+    /// Escape backs out one level per press: a drawing tool ends, then pick
+    /// modes and selections clear, then the open draft or dialog closes.
     fn escape(&mut self) {
-        if self.draft().is_some() {
-            self.cancel_draft();
-        } else {
-            self.cancel_pick();
+        let session = self.session();
+        if session.active_sketch.is_some()
+            && self.region_pick_for.is_none()
+            && session.active_tool != SketchTool::Select
+        {
+            self.commit_session(SessionChange::SetTool(SketchTool::Select));
+            return;
         }
-        self.viewport
+        let has_selection = self
+            .viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.sketch_selection.clear();
-                s.tool_state = modeling_workspace::viewport::sketch_mode::ToolState::default();
-            });
+            .plugin_state::<ModelingViewportState>()
+            .is_some_and(|s| !s.sketch_selection.is_empty() || !s.selected.is_empty());
+        if has_selection
+            || self.edge_pick_for.is_some()
+            || self.region_pick_for.is_some()
+            || self.selected_dimension.is_some()
+            || self.selected_constraint.is_some()
+        {
+            self.cancel_pick();
+            self.viewport
+                .state
+                .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                    s.sketch_selection.clear();
+                });
+            self.selected_dimension = None;
+            self.selected_constraint = None;
+            return;
+        }
+        if session.draft.is_some() {
+            self.cancel_draft();
+        }
         self.pending_step = None;
         self.selected_step = None;
-        self.selected_dimension = None;
-        self.selected_constraint = None;
     }
 
     fn delete_selection(&mut self) {
@@ -1270,16 +1289,14 @@ fn shortcut(event: &iced::Event, status: iced::event::Status) -> Option<Message>
         return None;
     };
     let primary = modifiers.command() || modifiers.control();
-    let plain = status == iced::event::Status::Ignored
-        && !primary
-        && !modifiers.alt()
-        && !modifiers.shift();
+    let uncaptured = status == iced::event::Status::Ignored;
+    let plain = uncaptured && !primary && !modifiers.alt() && !modifiers.shift();
     match key.as_ref() {
         Key::Character("z") if primary && modifiers.shift() => Some(Message::Redo),
         Key::Character("z") if primary => Some(Message::Undo),
         Key::Character("y") if primary => Some(Message::Redo),
         Key::Character("s") if primary => Some(Message::FlushProject),
-        Key::Named(Named::Escape) => Some(Message::Escape),
+        Key::Named(Named::Escape) if uncaptured => Some(Message::Escape),
         Key::Named(Named::Delete | Named::Backspace) if plain => Some(Message::DeleteSelection),
         Key::Character(c) if plain => {
             let tool = match c.to_ascii_lowercase().as_str() {
