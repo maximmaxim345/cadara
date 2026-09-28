@@ -1,7 +1,9 @@
 //! Debug driver command handling.
 
 use crate::debug_driver;
+use crate::home::HomeMessage;
 use crate::sketch::available_constraints;
+use crate::tabs::TabMessage;
 use crate::{App, ExtentKind, Message, StepKind};
 use modeling_module::operation::{
     extrude::ExtrudeMode,
@@ -222,14 +224,20 @@ impl App {
             }),
             "select" => Message::SelectStep(nth_step(arg)?),
             "opendoc" => {
+                let path = self.home_view.project_path()?.to_path_buf();
                 let mut docs: Vec<(String, project::DocumentId)> = self
-                    .project_view
+                    .project_view_of(&path)?
                     .documents()
                     .map(|d| (d.name().into_owned(), d.id))
                     .collect();
                 docs.sort();
-                Message::OpenDocument(docs.get(arg.parse::<usize>().ok()?)?.1)
+                let id = docs.get(arg.parse::<usize>().ok()?)?.1;
+                Message::Home(HomeMessage::OpenDocument(path, id))
             }
+            "tab" => Message::Tab(TabMessage::Jump(arg.parse().ok()?)),
+            "closetab" => Message::Tab(TabMessage::Close(
+                arg.parse::<usize>().ok()?.checked_sub(1)?,
+            )),
             "edit" => Message::EnterSketch(nth_step(arg)?),
             "esketch" => Message::SetExtrudeSketch(nth_step(arg)?),
             "value" => Message::ValueInput(arg.into()),
@@ -291,11 +299,10 @@ impl App {
             "save" => Message::FlushProject,
             "docname" => Message::DocRenameDraft(arg.into()),
             "doccommit" => Message::CommitDocRename,
-            "home" => Message::ShowProjects,
-            "doctab" => Message::ShowDocument,
-            "newproject" => Message::NewProject(arg.into()),
-            "newpart" => Message::NewPartDocument,
-            "newassembly" => Message::NewAssemblyDocument,
+            "home" => Message::Home(HomeMessage::Show),
+            "newproject" => Message::Home(HomeMessage::NewProject(arg.into())),
+            "newpart" => Message::Home(HomeMessage::NewPart),
+            "newassembly" => Message::Home(HomeMessage::NewAssembly),
             "offx" => Message::OffsetDraft(0, arg.into()),
             "offy" => Message::OffsetDraft(1, arg.into()),
             "offz" => Message::OffsetDraft(2, arg.into()),

@@ -1,0 +1,615 @@
+//! Document tabs: several documents open at once, each keeping its own
+//! viewport and editing state while another tab shows.
+
+use crate::{home, App, Message};
+use assembly_module::AssemblyModule;
+use modeling_module::ModelingModule;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use uuid::Uuid;
+use workspace::Workspace;
+
+/// Everything `App` holds about the document on screen, kept here while its tab is in the background.
+pub struct DocState {
+    viewport: viewport::Viewport,
+    data_uuid: project::DataId,
+    document_id: project::DocumentId,
+    assembly_data: Option<project::DataId>,
+    doc_rename: Option<String>,
+    dimension_input: String,
+    selected_dimension: Option<Uuid>,
+    selected_constraint: Option<Uuid>,
+    selected_step: Option<Uuid>,
+    rename_draft: String,
+    value_input: String,
+    pending_step: Option<Uuid>,
+    value_edited: bool,
+    edge_pick_for: Option<Uuid>,
+    region_pick_for: Option<Uuid>,
+    dragging_rollback: bool,
+    offset_draft: [String; 3],
+    mate_axis: usize,
+    mate_value: String,
+}
+
+impl DocState {
+    /// Fresh state showing `document_id`, `None` when it holds nothing to show.
+    pub fn new(view: &Arc<project::ProjectView>, document_id: project::DocumentId) -> Option<Self> {
+        let doc = view.open_document(document_id)?;
+        let assembly_data = doc
+            .open_data_by_type::<AssemblyModule>()
+            .next()
+            .map(|d| d.id);
+        // An assembly borrows a part of its project as `data_uuid`, which
+        // always names modeling data.
+        let data_uuid = doc
+            .open_data_by_type::<ModelingModule>()
+            .next()
+            .or_else(|| {
+                assembly_data?;
+                view.open_data_by_type::<ModelingModule>().next()
+            })?
+            .id;
+        let mut viewport = viewport::Viewport::new(view.clone());
+        if let Some(assembly_data) = assembly_data {
+            let plugin = viewport::DynamicViewportPlugin::new(
+                modeling_workspace::viewport::assembly::AssemblyViewportPlugin {
+                    data_uuid: assembly_data,
+                }
+                .into(),
+            )
+            .expect("the assembly plugin is a valid viewport plugin");
+            viewport
+                .pipeline
+                .add_dynamic_plugin(plugin)
+                .expect("a fresh pipeline accepts its first plugin");
+        } else {
+            let workspace = modeling_workspace::ModelingWorkspace { data_uuid };
+            viewport
+                .pipeline
+                .add_dynamic_plugin(workspace.viewport_plugins()[0].clone())
+                .expect("a fresh pipeline accepts its first plugin");
+        }
+        Some(Self {
+            viewport,
+            data_uuid,
+            document_id,
+            assembly_data,
+            doc_rename: None,
+            dimension_input: String::new(),
+            selected_dimension: None,
+            selected_constraint: None,
+            selected_step: None,
+            rename_draft: String::new(),
+            value_input: String::new(),
+            pending_step: None,
+            value_edited: false,
+            edge_pick_for: None,
+            region_pick_for: None,
+            dragging_rollback: false,
+            offset_draft: [String::new(), String::new(), String::new()],
+            mate_axis: 0,
+            mate_value: String::new(),
+        })
+    }
+}
+
+/// One open document tab.
+pub struct Tab {
+    /// Project file holding the document.
+    pub path: PathBuf,
+    pub document_id: project::DocumentId,
+    /// State of a tab in the background, `None` while it shows.
+    parked: Option<DocState>,
+}
+
+/// Tab strip interactions.
+#[derive(Debug, Clone, Copy)]
+pub enum TabMessage {
+    Press(usize),
+    Enter(usize),
+    Release,
+    Close(usize),
+    CloseActive,
+    DiscardAndClose,
+    CancelClose,
+    Cycle(bool),
+    Jump(usize),
+    CancelDrag,
+}
+
+/// Tab strip state beyond the tabs themselves.
+#[derive(Debug, Default)]
+pub struct TabStrip {
+    /// Tab being dragged, and the order before the drag for Esc.
+    pub drag: Option<(usize, Vec<project::DocumentId>)>,
+    /// Project file and document of the tab waiting for the discard dialog.
+    pub confirm_close: Option<(PathBuf, project::DocumentId)>,
+}
+
+impl App {
+    /// Swaps the per-document fields with `state`, the one list of what a tab keeps.
+    const fn swap_doc_state(&mut self, state: &mut DocState) {
+        use std::mem::swap;
+        swap(&mut self.viewport, &mut state.viewport);
+        swap(&mut self.data_uuid, &mut state.data_uuid);
+        swap(&mut self.document_id, &mut state.document_id);
+        swap(&mut self.assembly_data, &mut state.assembly_data);
+        swap(&mut self.doc_rename, &mut state.doc_rename);
+        swap(&mut self.dimension_input, &mut state.dimension_input);
+        swap(&mut self.selected_dimension, &mut state.selected_dimension);
+        swap(
+            &mut self.selected_constraint,
+            &mut state.selected_constraint,
+        );
+        swap(&mut self.selected_step, &mut state.selected_step);
+        swap(&mut self.rename_draft, &mut state.rename_draft);
+        swap(&mut self.value_input, &mut state.value_input);
+        swap(&mut self.pending_step, &mut state.pending_step);
+        swap(&mut self.value_edited, &mut state.value_edited);
+        swap(&mut self.edge_pick_for, &mut state.edge_pick_for);
+        swap(&mut self.region_pick_for, &mut state.region_pick_for);
+        swap(&mut self.dragging_rollback, &mut state.dragging_rollback);
+        swap(&mut self.offset_draft, &mut state.offset_draft);
+        swap(&mut self.mate_axis, &mut state.mate_axis);
+        swap(&mut self.mate_value, &mut state.mate_value);
+    }
+
+    /// Whether the document on screen has an open draft or a new step awaiting Accept.
+    pub(crate) fn has_unfinished_step(&self) -> bool {
+        self.draft().is_some() || self.pending_step.is_some()
+    }
+
+    /// Name of the step waiting for Accept or Cancel in the tab at `index`.
+    fn unfinished_step(&self, index: usize) -> Option<String> {
+        let tab = self.tabs.get(index)?;
+        let (data_uuid, pending) = tab
+            .parked
+            .as_ref()
+            .map_or((self.data_uuid, self.pending_step), |state| {
+                (state.data_uuid, state.pending_step)
+            });
+        let data = self
+            .project_view_of(&tab.path)?
+            .open_data_by_id::<ModelingModule>(data_uuid)?;
+        if let Some(draft) = &data.session_data.draft {
+            return Some(draft.step.name.clone());
+        }
+        let pending = pending?;
+        data.persistent
+            .steps()
+            .iter()
+            .find(|s| s.id == pending)
+            .map(|s| s.name.clone())
+    }
+
+    /// Drops the step waiting for Accept or Cancel, like Cancel does.
+    fn discard_unfinished_step(&mut self) {
+        self.update_tree(&Message::CancelStep);
+    }
+
+    /// Opens a document in a tab, or shows its tab when already open.
+    pub(crate) fn open_tab(&mut self, path: &Path, document_id: project::DocumentId) {
+        if let Some(index) = self
+            .tabs
+            .iter()
+            .position(|t| t.path == path && t.document_id == document_id)
+        {
+            self.switch_tab(index);
+            return;
+        }
+        if !self.ensure_open(path) {
+            return;
+        }
+        let Some(view) = self.project_view_of(path).cloned() else {
+            return;
+        };
+        let Some(state) = DocState::new(&view, document_id) else {
+            self.report_file_error(
+                "This document can not be shown yet, it needs a part in its project.".into(),
+            );
+            return;
+        };
+        self.tabs.push(Tab {
+            path: path.to_path_buf(),
+            document_id,
+            parked: Some(state),
+        });
+        self.switch_tab(self.tabs.len() - 1);
+    }
+
+    /// Shows the tab at `index`, parking the one on screen.
+    pub(crate) fn switch_tab(&mut self, index: usize) {
+        if index >= self.tabs.len() {
+            return;
+        }
+        self.active_tab = home::ActiveTab::Document;
+        if self.active_doc == Some(index) {
+            return;
+        }
+        let Some(mut state) = self.tabs[index].parked.take() else {
+            return;
+        };
+        let path = self.tabs[index].path.clone();
+        if !self.activate_project(&path) {
+            self.tabs[index].parked = Some(state);
+            return;
+        }
+        self.swap_doc_state(&mut state);
+        if let Some(previous) = self.active_doc {
+            self.tabs[previous].parked = Some(state);
+        }
+        self.active_doc = Some(index);
+        self.viewport.update(self.project_view.clone());
+    }
+
+    /// Makes the open project at `path` the one the App fields edit, `false` when it is not open.
+    fn activate_project(&mut self, path: &Path) -> bool {
+        if self.project_path() == Some(path) {
+            return true;
+        }
+        let Some(index) = self
+            .open_projects
+            .iter()
+            .position(|p| p.autosave.path() == path)
+        else {
+            return false;
+        };
+        let incoming = self.open_projects.swap_remove(index);
+        let project = std::mem::replace(&mut self.project, incoming.project);
+        let view = std::mem::replace(&mut self.project_view, incoming.view);
+        if let Some(autosave) = self.autosave.replace(incoming.autosave) {
+            self.open_projects.push(crate::project_io::OpenProject {
+                project,
+                view,
+                autosave,
+            });
+        }
+        true
+    }
+
+    /// Replaces the App fields with an empty project that no tab shows.
+    fn show_no_document(&mut self) {
+        let (project, view, _, document_id) = Self::blank_project(&self.reg);
+        let mut state =
+            DocState::new(&view, document_id).expect("a blank project holds one part document");
+        let project = std::mem::replace(&mut self.project, project);
+        let old_view = std::mem::replace(&mut self.project_view, view);
+        if let Some(autosave) = self.autosave.take() {
+            self.open_projects.push(crate::project_io::OpenProject {
+                project,
+                view: old_view,
+                autosave,
+            });
+        }
+        self.swap_doc_state(&mut state);
+        self.active_doc = None;
+        self.active_tab = home::ActiveTab::Projects;
+    }
+
+    /// Closes the tab at `index`, asking first about an unfinished step
+    /// unless `discard` is set.
+    fn close_tab(&mut self, index: usize, discard: bool) {
+        let Some(tab) = self.tabs.get(index) else {
+            return;
+        };
+        let closing = (tab.path.clone(), tab.document_id);
+        let unfinished = if self.active_doc == Some(index) {
+            self.has_unfinished_step()
+        } else {
+            self.unfinished_step(index).is_some()
+        };
+        if unfinished && !discard {
+            self.tab_strip.confirm_close = Some(closing);
+            return;
+        }
+        if unfinished {
+            let shown = (
+                self.active_doc.map(|a| self.tabs[a].document_id),
+                self.active_tab,
+            );
+            self.switch_tab(index);
+            self.discard_unfinished_step();
+            self.remove_tab(index);
+            if let Some(back) = self
+                .tabs
+                .iter()
+                .position(|t| Some(t.document_id) == shown.0)
+            {
+                self.switch_tab(back);
+            }
+            self.active_tab = if self.active_doc.is_some() {
+                shown.1
+            } else {
+                home::ActiveTab::Projects
+            };
+            return;
+        }
+        self.remove_tab(index);
+    }
+
+    /// Removes the tab at `index`, showing its right neighbor, else its left
+    /// one, else no document.
+    fn remove_tab(&mut self, index: usize) {
+        if self.active_doc == Some(index) {
+            let next = if index + 1 < self.tabs.len() {
+                Some(index + 1)
+            } else {
+                index.checked_sub(1)
+            };
+            let was_showing = self.active_tab == home::ActiveTab::Document;
+            match next {
+                Some(next) => {
+                    self.switch_tab(next);
+                    if !was_showing {
+                        self.active_tab = home::ActiveTab::Projects;
+                    }
+                }
+                None => self.show_no_document(),
+            }
+        }
+        self.tabs.remove(index);
+        if let Some(active) = &mut self.active_doc {
+            if *active > index {
+                *active -= 1;
+            }
+        }
+        self.release_unused_projects();
+    }
+
+    /// Closes tabs whose document or data an undo or redo removed.
+    pub(crate) fn close_vanished_tabs(&mut self) {
+        while let Some(index) = (0..self.tabs.len()).find(|&i| {
+            let tab = &self.tabs[i];
+            let data_uuid = tab.parked.as_ref().map_or(self.data_uuid, |s| s.data_uuid);
+            self.project_view_of(&tab.path).is_none_or(|view| {
+                view.open_document(tab.document_id).is_none()
+                    || view.open_data_by_id::<ModelingModule>(data_uuid).is_none()
+            })
+        }) {
+            self.remove_tab(index);
+        }
+    }
+
+    pub(crate) fn update_tabs(&mut self, message: TabMessage) {
+        match message {
+            TabMessage::Press(index) => {
+                self.switch_tab(index);
+                self.tab_strip.drag = Some((index, self.tab_order()));
+            }
+            TabMessage::Enter(index) => {
+                let Some((dragged, _)) = &mut self.tab_strip.drag else {
+                    return;
+                };
+                if *dragged == index || index >= self.tabs.len() {
+                    return;
+                }
+                let from = *dragged;
+                let tab = self.tabs.remove(from);
+                self.tabs.insert(index, tab);
+                *dragged = index;
+                self.active_doc = self.active_doc.map(|a| moved_index(a, from, index));
+            }
+            TabMessage::Release => self.tab_strip.drag = None,
+            TabMessage::Close(index) => self.close_tab(index, false),
+            TabMessage::CloseActive => {
+                if self.active_tab == home::ActiveTab::Document {
+                    if let Some(index) = self.active_doc {
+                        self.close_tab(index, false);
+                    }
+                }
+            }
+            TabMessage::DiscardAndClose => {
+                if let Some(index) = self.confirm_close_index() {
+                    self.close_tab(index, true);
+                }
+                self.tab_strip.confirm_close = None;
+            }
+            TabMessage::CancelClose => self.tab_strip.confirm_close = None,
+            TabMessage::Cycle(forward) => {
+                let count = self.tabs.len() + 1;
+                let current = match self.active_tab {
+                    home::ActiveTab::Projects => 0,
+                    home::ActiveTab::Document => self.active_doc.map_or(0, |a| a + 1),
+                };
+                let next = if forward {
+                    (current + 1) % count
+                } else {
+                    (current + count - 1) % count
+                };
+                self.show_tab_slot(next);
+            }
+            TabMessage::Jump(slot) => self.show_tab_slot(slot),
+            TabMessage::CancelDrag => self.cancel_tab_drag(),
+        }
+    }
+
+    /// Index of the tab waiting for the discard dialog.
+    fn confirm_close_index(&self) -> Option<usize> {
+        let (path, document) = self.tab_strip.confirm_close.as_ref()?;
+        self.tabs
+            .iter()
+            .position(|t| t.path == *path && t.document_id == *document)
+    }
+
+    /// Shows the Projects tab for slot 0, otherwise document tab `slot - 1`.
+    fn show_tab_slot(&mut self, slot: usize) {
+        if slot == 0 {
+            self.active_tab = home::ActiveTab::Projects;
+            self.rescan();
+        } else {
+            self.switch_tab(slot - 1);
+        }
+    }
+
+    fn tab_order(&self) -> Vec<project::DocumentId> {
+        self.tabs.iter().map(|t| t.document_id).collect()
+    }
+
+    /// Esc during a tab drag puts the tabs back in their old order.
+    fn cancel_tab_drag(&mut self) {
+        let Some((_, order)) = self.tab_strip.drag.take() else {
+            return;
+        };
+        let active = self.active_doc.map(|a| self.tabs[a].document_id);
+        self.tabs
+            .sort_by_key(|t| order.iter().position(|id| *id == t.document_id));
+        self.active_doc = active.and_then(|id| self.tabs.iter().position(|t| t.document_id == id));
+    }
+
+    /// Name of a tab's document, read from its project.
+    fn tab_name(&self, tab: &Tab) -> String {
+        self.project_view_of(&tab.path)
+            .and_then(|v| {
+                v.open_document(tab.document_id)
+                    .map(|d| d.name().into_owned())
+            })
+            .unwrap_or_default()
+    }
+
+    /// `Project / Folder` path of a tab, for its tooltip.
+    fn tab_location(&self, tab: &Tab) -> String {
+        let project = tab
+            .path
+            .file_stem()
+            .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
+        let folder = self.project_view_of(&tab.path).and_then(|v| {
+            v.open_document(tab.document_id)?
+                .path()
+                .map(project::Path::parent)
+        });
+        std::iter::once(project)
+            .chain(folder.iter().flat_map(crate::ui::library::folder_names))
+            .collect::<Vec<_>>()
+            .join(" / ")
+    }
+
+    /// The Projects tab followed by every document tab.
+    pub(crate) fn tab_bar(&self) -> iced::Element<'_, Message> {
+        let on_projects = self.active_tab == home::ActiveTab::Projects;
+        let entries: Vec<(String, String, bool)> = self
+            .tabs
+            .iter()
+            .enumerate()
+            .map(|(index, tab)| {
+                (
+                    self.tab_name(tab),
+                    format!("{}\n{}", self.tab_name(tab), self.tab_location(tab)),
+                    !on_projects && self.active_doc == Some(index),
+                )
+            })
+            .collect();
+        iced::widget::responsive(move |size| {
+            #[allow(clippy::cast_precision_loss, reason = "tab counts are tiny")]
+            let count = entries.len().max(1) as f32;
+            let width = ((size.width - 130.0) / count - 4.0)
+                .clamp(icara::tab::TAB_MIN_WIDTH, icara::tab::TAB_MAX_WIDTH);
+            let mut tabs = iced::widget::row![].spacing(4);
+            for (index, (name, tip, active)) in entries.iter().enumerate() {
+                tabs = tabs.push(icara::tooltip(
+                    icara::document_tab(
+                        icara::icon(icara::Icon::Cube, 16.0, icara::theme::INK),
+                        name,
+                        *active,
+                        width,
+                        Message::Tab(TabMessage::Press(index)),
+                        Message::Tab(TabMessage::Enter(index)),
+                        Message::Tab(TabMessage::Close(index)),
+                    ),
+                    tip.clone(),
+                ));
+            }
+            iced::widget::row![
+                icara::tab(
+                    "Projects",
+                    on_projects,
+                    Some(Message::Home(home::HomeMessage::Show))
+                ),
+                iced::widget::scrollable(tabs).direction(
+                    iced::widget::scrollable::Direction::Horizontal(
+                        iced::widget::scrollable::Scrollbar::new()
+                            .width(0)
+                            .scroller_width(0),
+                    ),
+                ),
+            ]
+            .spacing(4)
+            .into()
+        })
+        .height(35)
+        .into()
+    }
+
+    /// The "discard the open step?" dialog of a tab being closed.
+    pub(crate) fn close_tab_dialog(&self) -> Option<iced::Element<'_, Message>> {
+        let index = self.confirm_close_index()?;
+        let tab = self.tabs.get(index)?;
+        let step = self.unfinished_step(index).unwrap_or_else(|| "step".into());
+        let body = iced::widget::column![
+            iced::widget::text(format!(
+                "{step} in {} is not accepted yet. Closing the tab discards it.",
+                self.tab_name(tab)
+            ))
+            .size(13),
+            iced::widget::row![
+                icara::pill_button("Cancel", Some(Message::Tab(TabMessage::CancelClose))),
+                icara::pill_button(
+                    "Discard and close",
+                    Some(Message::Tab(TabMessage::DiscardAndClose))
+                ),
+            ]
+            .spacing(8),
+        ]
+        .spacing(12);
+        Some(
+            iced::widget::container(icara::shield(
+                icara::dialog("Discard the open step?", body).width(420),
+            ))
+            .center(iced::Length::Fill)
+            .into(),
+        )
+    }
+}
+
+/// Tab shortcuts that no focused field took, and the mouse release ending a tab drag.
+pub fn subscription() -> iced::Subscription<Message> {
+    use iced::keyboard::{key::Named, Event as Key, Key as K};
+    iced::event::listen_with(|event, status, _window| {
+        let message = match event {
+            iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left)) => {
+                TabMessage::Release
+            }
+            iced::Event::Keyboard(Key::KeyPressed { key, modifiers, .. })
+                if status == iced::event::Status::Ignored =>
+            {
+                let primary = modifiers.command() || modifiers.control();
+                match key.as_ref() {
+                    K::Named(Named::Escape) => TabMessage::CancelDrag,
+                    K::Named(Named::Tab) if modifiers.control() => {
+                        TabMessage::Cycle(!modifiers.shift())
+                    }
+                    K::Character("w") if primary => TabMessage::CloseActive,
+                    K::Character(digit) if primary => {
+                        TabMessage::Jump(digit.parse::<usize>().ok().filter(|d| *d > 0)?)
+                    }
+                    _ => return None,
+                }
+            }
+            _ => return None,
+        };
+        Some(Message::Tab(message))
+    })
+}
+
+/// Where the tab at `index` lands after the tab at `from` moved to `to`.
+const fn moved_index(index: usize, from: usize, to: usize) -> usize {
+    if index == from {
+        to
+    } else if from < index && index <= to {
+        index - 1
+    } else if to <= index && index < from {
+        index + 1
+    } else {
+        index
+    }
+}

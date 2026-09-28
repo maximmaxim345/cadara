@@ -289,6 +289,19 @@ pub fn summarize(
     (documents, view.folders().into_iter().collect())
 }
 
+/// Folder names from the project root down to and including `folder`.
+#[must_use]
+pub fn folder_names(folder: &project::FolderPath) -> Vec<String> {
+    match folder {
+        project::FolderPath::Root => Vec::new(),
+        project::FolderPath::Path(path) => path
+            .ancestors()
+            .map(std::borrow::Cow::into_owned)
+            .chain(std::iter::once(path.get_name().into_owned()))
+            .collect(),
+    }
+}
+
 /// Reads one project file into a card, `None` when it is unreadable.
 fn read_card(
     path: PathBuf,

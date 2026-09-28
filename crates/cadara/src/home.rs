@@ -19,12 +19,163 @@ pub enum HomeView {
     Overview,
     /// Projects of one collection.
     Collection(String),
-    /// Documents of the opened project.
-    ProjectOverview,
+    /// Documents of a project, optionally inside one of its folders.
+    Project {
+        path: PathBuf,
+        folder: Option<project::Path>,
+    },
+}
+
+impl HomeView {
+    /// Project file this page shows.
+    pub fn project_path(&self) -> Option<&Path> {
+        match self {
+            Self::Project { path, .. } => Some(path),
+            _ => None,
+        }
+    }
+}
+
+/// Interactions of the Projects tab.
+#[derive(Debug, Clone)]
+pub enum HomeMessage {
+    Show,
+    Back,
+    Search(String),
+    OpenCollection(String),
+    OpenProject(PathBuf),
+    NewProject(String),
+    OpenDocument(PathBuf, project::DocumentId),
+    NewPart,
+    NewAssembly,
 }
 
 use crate::ui::library::{Listing, ProjectCard};
-use crate::Message;
+use crate::{ui, App, Message};
+use assembly_module::AssemblyModule;
+use modeling_module::ModelingModule;
+use std::path::{Path, PathBuf};
+
+impl App {
+    /// Shows `view` on the Projects tab.
+    pub(crate) fn navigate(&mut self, view: HomeView) {
+        self.home_view = view;
+        self.active_tab = ActiveTab::Projects;
+        self.release_unused_projects();
+    }
+
+    pub(crate) fn update_home(&mut self, message: HomeMessage) {
+        match message {
+            HomeMessage::Show => {
+                self.active_tab = ActiveTab::Projects;
+                self.rescan();
+            }
+            HomeMessage::Back => {
+                let view = match &self.home_view {
+                    HomeView::Project { path, .. } => self
+                        .home_listing
+                        .project(path)
+                        .map_or(HomeView::Overview, |c| {
+                            HomeView::Collection(c.collection.clone())
+                        }),
+                    _ => HomeView::Overview,
+                };
+                self.navigate(view);
+            }
+            HomeMessage::Search(text) => self.home_search = text,
+            HomeMessage::OpenCollection(name) => self.navigate(HomeView::Collection(name)),
+            HomeMessage::OpenProject(path) => self.open_project_file(&path),
+            HomeMessage::NewProject(collection) => self.new_project(&collection),
+            HomeMessage::OpenDocument(path, document_id) => self.open_tab(&path, document_id),
+            HomeMessage::NewPart | HomeMessage::NewAssembly => {
+                let Some(path) = self.home_view.project_path().map(Path::to_path_buf) else {
+                    return;
+                };
+                let assembly = matches!(message, HomeMessage::NewAssembly);
+                let mut created = None;
+                let result = self.edit_project(&path, |view, cb| {
+                    let count = view.documents().count();
+                    let name = format!(
+                        "{} {}",
+                        if assembly { "Assembly" } else { "Part" },
+                        count + 1
+                    );
+                    let path = project::Path::in_folder(&project::FolderPath::Root, &name)?;
+                    let mut doc = view.create_document(cb, path);
+                    created = Some(doc.id);
+                    if assembly {
+                        let _ = doc.create_data::<AssemblyModule>();
+                    } else {
+                        let _ = doc.create_data::<ModelingModule>();
+                    }
+                    Ok::<(), project::PathCreationError>(())
+                });
+                if let Err(e) = result {
+                    self.report_file_error(format!("Creating the document failed. {e}"));
+                }
+                if let Some(document_id) = created {
+                    self.open_tab(&path, document_id);
+                }
+            }
+        }
+    }
+
+    /// Creates an empty project in the collection and shows its page.
+    fn new_project(&mut self, collection: &str) {
+        let root = ui::library::projects_root();
+        let dir = ui::library::collection_dir(&root, collection);
+        let path = ui::library::free_project_path(&dir, "New Project");
+        let written = std::fs::create_dir_all(&dir)
+            .map_err(ui::files::SaveError::from)
+            .and_then(|()| ui::files::write_project(&path, &project::Project::new()));
+        if let Err(e) = written {
+            log::error!("saving new project failed: {e}");
+            self.report_file_error(format!("Creating the project failed. {e}"));
+            return;
+        }
+        self.open_project_file(&path);
+    }
+
+    /// The Projects tab: tab strip over the projects browser.
+    pub(crate) fn home_page(&self) -> iced::Element<'_, Message> {
+        let path = self.home_view.project_path();
+        let documents: Vec<(project::DocumentId, String, bool)> = path
+            .and_then(|p| self.project_view_of(p))
+            .map(|view| {
+                let mut docs: Vec<_> = view
+                    .documents()
+                    .map(|d| {
+                        let assembly = d.open_data_by_type::<AssemblyModule>().next().is_some();
+                        (d.id, d.name().into_owned(), assembly)
+                    })
+                    .collect();
+                docs.sort_by(|a, b| a.1.cmp(&b.1));
+                docs
+            })
+            .unwrap_or_default();
+        let project_name = path
+            .and_then(Path::file_stem)
+            .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
+        let page = iced::widget::column![
+            icara::tab_strip(self.tab_bar()),
+            page(
+                &self.home_view,
+                &self.home_listing,
+                &self.home_search,
+                &project_name,
+                &documents,
+            ),
+        ];
+        let mut layers = iced::widget::stack![page];
+        if let Some(banner) = self.file_error_banner() {
+            layers = layers.push(banner);
+        }
+        if let Some(dialog) = self.close_tab_dialog() {
+            layers = layers.push(dialog);
+        }
+        layers.into()
+    }
+}
 
 /// The page body of the Projects tab (below the tab strip).
 pub fn page<'a>(
@@ -39,7 +190,7 @@ pub fn page<'a>(
     let body = match view {
         HomeView::Overview => overview(listing, search),
         HomeView::Collection(name) => collection_page(name, listing, search),
-        HomeView::ProjectOverview => project_page(project_name, documents),
+        HomeView::Project { path, .. } => project_page(path, project_name, documents),
     };
     iced::widget::container(column![
         chrome_row(view, search, project_name),
@@ -74,10 +225,13 @@ fn chrome_row<'a>(view: &HomeView, search: &str, project_name: &str) -> iced::El
     let crumb = match view {
         HomeView::Overview => String::new(),
         HomeView::Collection(name) => format!("/  {name}"),
-        HomeView::ProjectOverview => format!("/  {project_name}"),
+        HomeView::Project { .. } => format!("/  {project_name}"),
     };
     row![
-        icara::icon_button("\u{2039}", back_enabled.then_some(Message::HomeBack)),
+        icara::icon_button(
+            "\u{2039}",
+            back_enabled.then_some(Message::Home(HomeMessage::Back))
+        ),
         icara::icon_button("\u{203a}", Option::<Message>::None),
         icara::heading("CADara"),
         text(crumb).size(15),
@@ -87,7 +241,7 @@ fn chrome_row<'a>(view: &HomeView, search: &str, project_name: &str) -> iced::El
             cfg!(not(target_arch = "wasm32")).then_some(Message::ImportProject)
         ),
         iced::widget::text_input("Search", search)
-            .on_input(Message::HomeSearch)
+            .on_input(|t| Message::Home(HomeMessage::Search(t)))
             .size(14)
             .width(220),
     ]
@@ -148,7 +302,7 @@ fn overview<'a>(listing: &Listing, search: &str) -> iced::Element<'a, Message> {
                 c.name.clone(),
                 c.description.clone(),
                 String::new(),
-                Some(Message::OpenCollection(c.name.clone())),
+                Some(Message::Home(HomeMessage::OpenCollection(c.name.clone()))),
             )
             .into()
         })
@@ -189,7 +343,7 @@ fn collection_page<'a>(name: &str, listing: &Listing, search: &str) -> iced::Ele
                 "New Project",
                 "Start a blank project in this collection.",
                 "+",
-                Some(Message::NewProject(name.to_string())),
+                Some(Message::Home(HomeMessage::NewProject(name.to_string()))),
             )
             .into(),
         ))
@@ -213,6 +367,7 @@ fn collection_page<'a>(name: &str, listing: &Listing, search: &str) -> iced::Ele
 
 /// Documents of the opened project: parts and assemblies.
 fn project_page<'a>(
+    path: &Path,
     project_name: &str,
     documents: &[(project::DocumentId, String, bool)],
 ) -> iced::Element<'a, Message> {
@@ -226,7 +381,15 @@ fn project_page<'a>(
     let entry = |id: project::DocumentId, name: &str| {
         row![
             iced::widget::space().width(24),
-            icara::tool_button(name.to_string(), false, Some(Message::OpenDocument(id))).width(320),
+            icara::tool_button(
+                name.to_string(),
+                false,
+                Some(Message::Home(HomeMessage::OpenDocument(
+                    path.to_path_buf(),
+                    id
+                ))),
+            )
+            .width(320),
         ]
         .align_y(iced::Alignment::Center)
     };
@@ -242,12 +405,15 @@ fn project_page<'a>(
     for (id, name, _) in documents.iter().filter(|(_, _, assembly)| !assembly) {
         list = list.push(entry(*id, name));
     }
-    list = list.push(action("New Part", Message::NewPartDocument));
+    list = list.push(action("New Part", Message::Home(HomeMessage::NewPart)));
     list = list.push(folder("Assemblies"));
     for (id, name, _) in documents.iter().filter(|(_, _, assembly)| *assembly) {
         list = list.push(entry(*id, name));
     }
-    list = list.push(action("New Assembly", Message::NewAssemblyDocument));
+    list = list.push(action(
+        "New Assembly",
+        Message::Home(HomeMessage::NewAssembly),
+    ));
     column![icara::display_heading(project_name.to_string()), list]
         .spacing(20)
         .into()
@@ -259,7 +425,7 @@ fn project_card<'a>(p: &ProjectCard) -> iced::Element<'a, Message> {
         p.name.clone(),
         "CADara project".to_string(),
         format!("in {}", p.collection),
-        Some(Message::OpenProjectFile(p.path.clone())),
+        Some(Message::Home(HomeMessage::OpenProject(p.path.clone()))),
     )
     .into()
 }

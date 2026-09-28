@@ -33,6 +33,7 @@ mod home;
 mod params;
 mod project_io;
 mod sketch;
+mod tabs;
 pub mod ui;
 mod view_controls;
 
@@ -78,8 +79,18 @@ struct App {
     home_search: String,
     /// Cached scan of the projects folder.
     home_listing: ui::library::Listing,
-    /// Writes the opened project back to its file.
+    /// Writes the project the App fields edit back to its file, `None`
+    /// while no document tab shows.
     autosave: Option<ui::files::Autosave>,
+    /// Other loaded projects, shown on the Projects tab or by background
+    /// tabs.
+    open_projects: Vec<project_io::OpenProject>,
+    /// Open document tabs in strip order.
+    tabs: Vec<tabs::Tab>,
+    /// Tab whose state the App fields hold.
+    active_doc: Option<usize>,
+    /// Tab drag and close confirmation.
+    tab_strip: tabs::TabStrip,
     /// Last failed file operation and whether its banner was dismissed.
     file_error: Option<(String, bool)>,
     /// Assembly data shown in the document tab, `None` when a part is open.
@@ -160,16 +171,8 @@ enum Message {
     StartDocRename,
     DocRenameDraft(String),
     CommitDocRename,
-    ShowProjects,
-    ShowDocument,
-    HomeBack,
-    HomeSearch(String),
-    OpenCollection(String),
-    OpenProjectFile(std::path::PathBuf),
-    NewProject(String),
-    OpenDocument(project::DocumentId),
-    NewPartDocument,
-    NewAssemblyDocument,
+    Home(home::HomeMessage),
+    Tab(tabs::TabMessage),
     PlacePart(project::DocumentId),
     RemoveInstance(Uuid),
     SelectInstance(Uuid),
@@ -259,6 +262,10 @@ impl App {
             home_search: String::new(),
             home_listing: ui::library::Listing::default(),
             autosave: None,
+            open_projects: Vec::new(),
+            tabs: Vec::new(),
+            active_doc: None,
+            tab_strip: tabs::TabStrip::default(),
             file_error: None,
             assembly_data: None,
             offset_draft: [String::new(), String::new(), String::new()],
@@ -429,6 +436,7 @@ impl App {
             self.project.redo();
         }
         self.project_view = Arc::new(self.project.create_view(&self.reg).unwrap());
+        self.close_vanished_tabs();
         // Undo can remove the sketch being edited: leave sketch mode
         // instead of editing a step that no longer exists.
         if let Some(active) = self.session().active_sketch {
@@ -530,20 +538,12 @@ impl App {
             Message::StartDocRename | Message::DocRenameDraft(_) | Message::CommitDocRename => {
                 self.update_doc_rename(message);
             }
-            Message::ShowProjects
-            | Message::ShowDocument
-            | Message::HomeBack
-            | Message::HomeSearch(_)
-            | Message::OpenCollection(_)
-            | Message::OpenProjectFile(_)
-            | Message::NewProject(_)
-            | Message::OpenDocument(_)
-            | Message::NewPartDocument
-            | Message::NewAssemblyDocument
-            | Message::FlushProject
+            Message::Home(message) => self.update_home(message),
+            Message::Tab(message) => self.update_tabs(message),
+            Message::FlushProject
             | Message::DismissFileError
             | Message::ImportProject
-            | Message::ExportStep => self.update_files(message),
+            | Message::ExportStep => self.update_files(&message),
             Message::PlacePart(_)
             | Message::RemoveInstance(_)
             | Message::SelectInstance(_)
@@ -671,15 +671,7 @@ impl App {
     }
 
     /// File actions and Projects-tab navigation.
-    fn update_files(&mut self, message: Message) {
-        // A dialog belongs to the document it was opened in.
-        if matches!(
-            message,
-            Message::OpenDocument(_) | Message::NewPartDocument | Message::NewAssemblyDocument
-        ) && self.draft().is_some()
-        {
-            self.cancel_draft();
-        }
+    fn update_files(&mut self, message: &Message) {
         match message {
             Message::FlushProject => {
                 let _ = self.flush_autosave();
@@ -691,166 +683,8 @@ impl App {
             }
             Message::ImportProject => self.import_project(),
             Message::ExportStep => self.export_step(),
-            other => self.update_home(other),
-        }
-    }
-
-    /// Projects-tab navigation: pages, search, and opening projects,
-    /// documents, and new parts.
-    fn update_home(&mut self, message: Message) {
-        match message {
-            Message::ShowProjects => {
-                self.active_tab = home::ActiveTab::Projects;
-                self.rescan();
-            }
-            Message::ShowDocument => self.active_tab = home::ActiveTab::Document,
-            Message::HomeBack => {
-                self.home_view = match &self.home_view {
-                    home::HomeView::ProjectOverview => {
-                        let collection = self
-                            .project_path()
-                            .and_then(|p| self.home_listing.projects.iter().find(|c| c.path == p))
-                            .map(|c| c.collection.clone());
-                        collection.map_or(home::HomeView::Overview, home::HomeView::Collection)
-                    }
-                    _ => home::HomeView::Overview,
-                };
-            }
-            Message::HomeSearch(text) => self.home_search = text,
-            Message::OpenCollection(name) => self.home_view = home::HomeView::Collection(name),
-            #[cfg(not(target_arch = "wasm32"))]
-            Message::OpenProjectFile(path) => self.open_project_file(&path),
-            Message::NewProject(collection) => self.new_project(&collection),
-            Message::OpenDocument(document_id) => {
-                let (assembly, part) = {
-                    let Some(doc) = self.project_view.open_document(document_id) else {
-                        return;
-                    };
-                    let ids = (
-                        doc.open_data_by_type::<AssemblyModule>()
-                            .next()
-                            .map(|v| v.id),
-                        doc.open_data_by_type::<ModelingModule>()
-                            .next()
-                            .map(|v| v.id),
-                    );
-                    ids
-                };
-                if let Some(assembly_data) = assembly {
-                    self.assembly_data = Some(assembly_data);
-                    self.document_id = document_id;
-                } else if let Some(data_uuid) = part {
-                    self.assembly_data = None;
-                    self.document_id = document_id;
-                    self.data_uuid = data_uuid;
-                } else {
-                    return;
-                }
-                self.selected_step = None;
-                self.rebuild_viewport();
-                self.active_tab = home::ActiveTab::Document;
-            }
-            Message::NewAssemblyDocument => {
-                let count = self
-                    .project_view
-                    .documents()
-                    .filter(|d| d.open_data_by_type::<AssemblyModule>().next().is_some())
-                    .count();
-                let mut cb = project::ChangeBuilder::from(self.project_view.as_ref());
-                let path = format!("/Assembly {}", count + 1);
-                let Ok(path) = project::Path::try_from(path) else {
-                    return;
-                };
-                let mut doc = self.project_view.create_document(&mut cb, path);
-                let document_id = doc.id;
-                let assembly_data = *doc.create_data::<AssemblyModule>();
-                self.project.apply_changes(cb, &self.reg).unwrap();
-                self.project_view = Arc::new(self.project.create_view(&self.reg).unwrap());
-                self.document_id = document_id;
-                self.assembly_data = Some(assembly_data);
-                self.selected_step = None;
-                self.rebuild_viewport();
-                self.active_tab = home::ActiveTab::Document;
-            }
-            Message::NewPartDocument => {
-                let count = self.project_view.documents().count();
-                let mut cb = project::ChangeBuilder::from(self.project_view.as_ref());
-                let path = format!("/Part {}", count + 1);
-                let Ok(path) = project::Path::try_from(path) else {
-                    return;
-                };
-                let mut doc = self.project_view.create_document(&mut cb, path);
-                let document_id = doc.id;
-                let data_uuid = *doc.create_data::<ModelingModule>();
-                self.project.apply_changes(cb, &self.reg).unwrap();
-                self.project_view = Arc::new(self.project.create_view(&self.reg).unwrap());
-                self.document_id = document_id;
-                self.data_uuid = data_uuid;
-                self.assembly_data = None;
-                self.selected_step = None;
-                self.rebuild_viewport();
-                self.active_tab = home::ActiveTab::Document;
-            }
             _ => {}
         }
-    }
-
-    /// Creates a blank project in the collection, saves it, and opens
-    /// its overview.
-    fn new_project(&mut self, collection: &str) {
-        if self.flush_autosave().is_err() {
-            return;
-        }
-        let root = ui::library::projects_root();
-        let path = ui::library::free_project_path(
-            &ui::library::collection_dir(&root, collection),
-            "New Project",
-        );
-        let (project, view, data_uuid, document_id) = Self::blank_project(&self.reg);
-        self.project = project;
-        self.project_view = view;
-        self.data_uuid = data_uuid;
-        self.document_id = document_id;
-        self.selected_step = None;
-        self.rebuild_viewport();
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            if let Some(dir) = path.parent() {
-                let _ = std::fs::create_dir_all(dir);
-            }
-            if let Err(e) = ui::files::write_project(&path, &self.project) {
-                log::error!("saving new project failed: {e}");
-                self.report_file_error(format!("Creating the project failed. {e}"));
-            }
-            self.rescan();
-        }
-        self.autosave = Some(ui::files::Autosave::new(path.clone(), &self.project));
-        self.note_opened(&path);
-        self.home_view = home::HomeView::ProjectOverview;
-    }
-
-    /// Points the viewport pipeline at the current project and data id.
-    /// Required after loading or switching documents: the plugin binds
-    /// one data id at construction.
-    fn rebuild_viewport(&mut self) {
-        let mut viewport = viewport::Viewport::new(self.project_view.clone());
-        if let Some(assembly_data) = self.assembly_data {
-            let plugin = viewport::DynamicViewportPlugin::new(
-                modeling_workspace::viewport::assembly::AssemblyViewportPlugin {
-                    data_uuid: assembly_data,
-                }
-                .into(),
-            )
-            .unwrap();
-            viewport.pipeline.add_dynamic_plugin(plugin).unwrap();
-        } else {
-            let workspace = modeling_workspace::ModelingWorkspace {
-                data_uuid: self.data_uuid,
-            };
-            let plugin = workspace.viewport_plugins()[0].clone();
-            viewport.pipeline.add_dynamic_plugin(plugin).unwrap();
-        }
-        self.viewport = viewport;
     }
 
     /// Steps of the model, cloned from the project view.
@@ -892,40 +726,6 @@ impl App {
             return debug_driver::inject(content, debug.ui.clone(), shortcut);
         }
         content
-    }
-
-    /// The Projects tab: tab strip over the projects browser.
-    fn home_page(&self) -> iced::Element<'_, Message> {
-        let documents: Vec<(project::DocumentId, String, bool)> = {
-            let mut docs: Vec<(project::DocumentId, String, bool)> = self
-                .project_view
-                .documents()
-                .map(|d| {
-                    let assembly = d.open_data_by_type::<AssemblyModule>().next().is_some();
-                    (d.id, d.name().into_owned(), assembly)
-                })
-                .collect();
-            docs.sort_by(|a, b| a.1.cmp(&b.1));
-            docs
-        };
-        let project_name = self
-            .project_path()
-            .and_then(std::path::Path::file_stem)
-            .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
-        let page = iced::widget::column![
-            icara::tab_strip(self.tab_bar()),
-            home::page(
-                &self.home_view,
-                &self.home_listing,
-                &self.home_search,
-                &project_name,
-                &documents,
-            ),
-        ];
-        match self.file_error_banner() {
-            Some(banner) => iced::widget::stack![page, banner].into(),
-            None => page.into(),
-        }
     }
 
     /// Top edge of the floating panels below the header. The sketch header
@@ -999,6 +799,9 @@ impl App {
                         bottom: 10.0,
                     }),
             );
+        }
+        if let Some(dialog) = self.close_tab_dialog() {
+            layers = layers.push(dialog);
         }
         layers.into()
     }
@@ -1133,25 +936,6 @@ impl App {
                 .style(icara::header_band_style),
         ]
         .into()
-    }
-
-    /// The Projects tab, plus the document tab once a project is open.
-    fn tab_bar(&self) -> iced::Element<'_, Message> {
-        let on_projects = self.active_tab == home::ActiveTab::Projects;
-        let mut tabs = iced::widget::row![icara::tab(
-            "Projects",
-            on_projects,
-            Some(Message::ShowProjects)
-        )]
-        .spacing(4);
-        if self.autosave.is_some() {
-            tabs = tabs.push(icara::tab(
-                format!("P  {}", self.document_name()),
-                !on_projects,
-                Some(Message::ShowDocument),
-            ));
-        }
-        tabs.into()
     }
 
     /// Bottom-centered notice of the last failed file operation.
@@ -1289,7 +1073,7 @@ impl App {
             _ => shortcut(&event, status),
         });
         let close = iced::window::close_requests().map(Message::CloseRequested);
-        Subscription::batch([ticks, keys, close])
+        Subscription::batch([ticks, keys, close, tabs::subscription()])
     }
 }
 

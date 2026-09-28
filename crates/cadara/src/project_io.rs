@@ -3,11 +3,25 @@
 use crate::ui;
 use crate::{App, Message};
 #[cfg(not(target_arch = "wasm32"))]
-use modeling_module::session_data::SessionChange;
-#[cfg(not(target_arch = "wasm32"))]
 use modeling_module::ModelingModule;
-#[cfg(not(target_arch = "wasm32"))]
 use std::sync::Arc;
+
+/// Error editing an open project.
+#[derive(Debug, thiserror::Error)]
+pub enum EditProjectError<E> {
+    #[error("The project is not open.")]
+    NotOpen,
+    #[error(transparent)]
+    Edit(E),
+}
+
+/// A project loaded besides the one the App fields edit: shown on the
+/// Projects tab or by a tab in the background.
+pub struct OpenProject {
+    pub project: project::Project,
+    pub view: Arc<project::ProjectView>,
+    pub autosave: ui::files::Autosave,
+}
 
 impl App {
     pub(crate) fn project_path(&self) -> Option<&std::path::Path> {
@@ -45,29 +59,45 @@ impl App {
         iced::window::close(window)
     }
 
-    /// Autosaves the opened project once its changes settle.
+    /// Autosaves every open project once its changes settle.
     pub(crate) fn poll_autosave(&mut self) {
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let Some(autosave) = &mut self.autosave else {
-                return;
-            };
-            match autosave.poll(&self.project, std::time::Instant::now()) {
-                None => {}
-                Some(Ok(())) => self.file_error = None,
-                Some(Err(e)) => {
-                    log::error!("autosave failed: {e}");
-                    self.report_file_error(format!("Autosave failed, retrying. {e}"));
+            let now = std::time::Instant::now();
+            let mut results: Vec<Result<(), ui::files::SaveError>> = Vec::new();
+            if let Some(autosave) = &mut self.autosave {
+                results.extend(autosave.poll(&self.project, now));
+            }
+            for open in &mut self.open_projects {
+                results.extend(open.autosave.poll(&open.project, now));
+            }
+            for result in results {
+                match result {
+                    Ok(()) => self.file_error = None,
+                    Err(e) => {
+                        log::error!("autosave failed: {e}");
+                        self.report_file_error(format!("Autosave failed, retrying. {e}"));
+                    }
                 }
             }
         }
     }
 
-    /// Writes pending changes of the opened project right away.
+    /// Writes pending changes of every open project right away.
     pub(crate) fn flush_autosave(&mut self) -> Result<(), ui::files::SaveError> {
         #[cfg(not(target_arch = "wasm32"))]
-        if let Some(autosave) = &mut self.autosave {
-            if let Err(e) = autosave.flush(&self.project) {
+        {
+            let mut result = self
+                .autosave
+                .as_mut()
+                .map_or(Ok(()), |a| a.flush(&self.project));
+            for open in &mut self.open_projects {
+                let flushed = open.autosave.flush(&open.project);
+                if result.is_ok() {
+                    result = flushed;
+                }
+            }
+            if let Err(e) = result {
                 log::error!("autosave failed: {e}");
                 self.report_file_error(format!("Autosave failed. {e}"));
                 return Err(e);
@@ -75,6 +105,105 @@ impl App {
             self.file_error = None;
         }
         Ok(())
+    }
+
+    /// View of the open project at `path`.
+    pub(crate) fn project_view_of(
+        &self,
+        path: &std::path::Path,
+    ) -> Option<&Arc<project::ProjectView>> {
+        if self.project_path() == Some(path) {
+            return Some(&self.project_view);
+        }
+        self.open_projects
+            .iter()
+            .find(|p| p.autosave.path() == path)
+            .map(|p| &p.view)
+    }
+
+    /// Loads the project at `path` unless it is open already. Shows the
+    /// error and returns `false` when it can not be read.
+    pub(crate) fn ensure_open(&mut self, path: &std::path::Path) -> bool {
+        if self.project_view_of(path).is_some() {
+            return true;
+        }
+        match self.read_project(path) {
+            Ok((mut project, view)) => {
+                // Undo must not unwind the load itself.
+                project.reset_session();
+                // Only later edits write back: opening alone leaves the file as is.
+                let autosave = ui::files::Autosave::new(path.to_path_buf(), &project);
+                self.open_projects.push(OpenProject {
+                    project,
+                    view,
+                    autosave,
+                });
+                true
+            }
+            Err(e) => {
+                log::error!("loading failed: {e}");
+                self.report_file_error(format!("Opening failed. {e}"));
+                false
+            }
+        }
+    }
+
+    /// Applies the changes `record` plans against the open project at `path`.
+    ///
+    /// # Errors
+    /// Returns [`EditProjectError`] when the project is not open or `record` fails.
+    pub(crate) fn edit_project<E: std::error::Error>(
+        &mut self,
+        path: &std::path::Path,
+        record: impl FnOnce(&project::ProjectView, &mut project::ChangeBuilder) -> Result<(), E>,
+    ) -> Result<(), EditProjectError<E>> {
+        let (project, view) = if self.project_path() == Some(path) {
+            (&mut self.project, &mut self.project_view)
+        } else if let Some(open) = self
+            .open_projects
+            .iter_mut()
+            .find(|p| p.autosave.path() == path)
+        {
+            (&mut open.project, &mut open.view)
+        } else {
+            return Err(EditProjectError::NotOpen);
+        };
+        let mut cb = project::ChangeBuilder::from(view.as_ref());
+        record(view, &mut cb).map_err(EditProjectError::Edit)?;
+        project
+            .apply_changes(cb, &self.reg)
+            .expect("changes planned against the current view apply");
+        *view = Arc::new(
+            project
+                .create_view(&self.reg)
+                .expect("modules of an applied change are registered"),
+        );
+        Ok(())
+    }
+
+    /// Writes and drops open projects that no tab and no page shows.
+    pub(crate) fn release_unused_projects(&mut self) {
+        let shown = self
+            .home_view
+            .project_path()
+            .map(std::path::Path::to_path_buf);
+        let mut index = 0;
+        while index < self.open_projects.len() {
+            let path = self.open_projects[index].autosave.path().to_path_buf();
+            let used = shown.as_ref() == Some(&path) || self.tabs.iter().any(|t| t.path == path);
+            if used {
+                index += 1;
+                continue;
+            }
+            let open = &mut self.open_projects[index];
+            #[cfg(not(target_arch = "wasm32"))]
+            if let Err(e) = open.autosave.flush(&open.project) {
+                self.report_file_error(format!("Autosave failed. {e}"));
+                index += 1;
+                continue;
+            }
+            self.open_projects.remove(index);
+        }
     }
 
     /// Shows `message` in the file error banner, unless that same error is
@@ -90,22 +219,14 @@ impl App {
         self.file_error = Some((message, false));
     }
 
-    /// Opens a project file and shows its overview. Keeps the current
-    /// project when its pending changes cannot be written first.
-    #[cfg(not(target_arch = "wasm32"))]
+    /// Shows the project page of a project file.
     pub(crate) fn open_project_file(&mut self, path: &std::path::Path) {
-        if self.flush_autosave().is_err() {
-            return;
-        }
-        match self.try_load(path) {
-            Ok(()) => {
-                self.note_opened(path);
-                self.home_view = crate::home::HomeView::ProjectOverview;
-            }
-            Err(e) => {
-                log::error!("loading failed: {e}");
-                self.report_file_error(format!("Opening failed. {e}"));
-            }
+        if self.ensure_open(path) {
+            self.note_opened(path);
+            self.navigate(crate::home::HomeView::Project {
+                path: path.to_path_buf(),
+                folder: None,
+            });
         }
     }
 
@@ -113,9 +234,6 @@ impl App {
     pub(crate) fn import_project(&mut self) {
         #[cfg(not(target_arch = "wasm32"))]
         {
-            if self.flush_autosave().is_err() {
-                return;
-            }
             let Some(source) = rfd::FileDialog::new()
                 .add_filter("CADara project", &["cadara"])
                 .pick_file()
@@ -123,7 +241,7 @@ impl App {
                 return;
             };
             let project = match self.read_project(&source) {
-                Ok((project, _, _)) => project,
+                Ok((project, _)) => project,
                 Err(e) => {
                     self.report_file_error(format!("Import failed. {e}"));
                     return;
@@ -146,51 +264,15 @@ impl App {
         }
     }
 
-    /// Reads a project file, its view, and the modeling data it opens on.
-    #[cfg(not(target_arch = "wasm32"))]
+    /// Reads a project file and its view.
     fn read_project(
         &self,
         path: &std::path::Path,
-    ) -> Result<(project::Project, Arc<project::ProjectView>, project::DataId), ui::files::LoadError>
-    {
+    ) -> Result<(project::Project, Arc<project::ProjectView>), ui::files::LoadError> {
         let bytes = std::fs::read(path)?;
         let project = ui::files::deserialize_project(&bytes, &self.reg)?;
-        let view = Arc::new(project.create_view(&self.reg).unwrap());
-        // The first ModelingModule data becomes the edited model.
-        let data_uuid = view
-            .open_data_by_type::<ModelingModule>()
-            .next()
-            .map(|d| d.id)
-            .ok_or(ui::files::LoadError::NoPart)?;
-        Ok((project, view, data_uuid))
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn try_load(&mut self, path: &std::path::Path) -> Result<(), ui::files::LoadError> {
-        let (mut project, view, data_uuid) = self.read_project(path)?;
-        // Undo must not unwind the load itself.
-        project.reset_session();
-        self.project = project;
-        self.document_id = view
-            .documents()
-            .find(|d| d.open_data_by_id::<ModelingModule>(data_uuid).is_some())
-            .map_or(self.document_id, |d| d.id);
-        self.project_view = view;
-        self.data_uuid = data_uuid;
-        self.selected_step = None;
-        self.edge_pick_for = None;
-        self.region_pick_for = None;
-        self.assembly_data = None;
-        // The viewport plugin binds one data id: rebind it to the loaded
-        // project's data.
-        self.rebuild_viewport();
-        // Leave any sketch mode from the previous project.
-        self.commit(|data, cb| {
-            data.apply_session(SessionChange::LeaveSketch, cb);
-        });
-        // Only later edits write back: opening alone leaves the file as is.
-        self.autosave = Some(ui::files::Autosave::new(path.to_path_buf(), &self.project));
-        Ok(())
+        let view = Arc::new(project.create_view(&self.reg)?);
+        Ok((project, view))
     }
 
     /// Exports the current body as a STEP file (native only).
