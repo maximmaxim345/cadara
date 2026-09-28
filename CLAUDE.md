@@ -133,7 +133,11 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
 ### Viewport interaction semantics
 
 - Camera orbits `camera.target`: shift-drag or right-drag rotates, plain drag
-  pans, scroll zooms toward the target. Rotation is locked in sketch mode.
+  pans, scroll zooms toward the point under the cursor. Rotation is locked in
+  sketch mode.
+- `F` or the view controls frame the scene inside the area the floating
+  panels leave free. Leaving a sketch, or closing the dialog of the first
+  body, frames the scene automatically.
 - Entering a sketch aligns the camera orthographically onto the plane; the
   camera realigns whenever the active sketch's resolved frame changes.
 - Picking: faces by ray-triangle, edges win within 12 px of their polyline.
