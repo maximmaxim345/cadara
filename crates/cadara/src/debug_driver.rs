@@ -85,16 +85,24 @@ pub fn key_press<'a>(name: &str, modifier_names: impl Iterator<Item = &'a str>) 
 use std::sync::{Arc, Mutex};
 
 /// Synthetic events waiting to be replayed into the whole widget tree,
-/// with the UI-level cursor they carry.
+/// with the UI-level cursor they carry. Once set, the synthetic cursor also
+/// stands in for the real one, so hover states and tooltips show in shots.
 #[derive(Clone, Default)]
 pub struct UiInjector {
     pub queue: Arc<Mutex<Vec<iced::Event>>>,
-    pub cursor: Arc<Mutex<iced::Point>>,
+    pub cursor: Arc<Mutex<Option<iced::Point>>>,
 }
 
 impl UiInjector {
     pub fn push(&self, event: iced::Event) {
         self.queue.lock().unwrap().push(event);
+    }
+
+    fn cursor_or(&self, real: iced::advanced::mouse::Cursor) -> iced::advanced::mouse::Cursor {
+        self.cursor
+            .lock()
+            .unwrap()
+            .map_or(real, iced::advanced::mouse::Cursor::Available)
     }
 }
 
@@ -164,6 +172,7 @@ impl<Message> iced::advanced::Widget<Message, iced::Theme, iced::Renderer> for I
         cursor: iced::advanced::mouse::Cursor,
         viewport: &iced::Rectangle,
     ) {
+        let cursor = self.injector.cursor_or(cursor);
         self.content
             .as_widget()
             .draw(tree, renderer, theme, style, layout, cursor, viewport);
@@ -193,6 +202,7 @@ impl<Message> iced::advanced::Widget<Message, iced::Theme, iced::Renderer> for I
         shell: &mut iced::advanced::Shell<'_, Message>,
         viewport: &iced::Rectangle,
     ) {
+        let cursor = self.injector.cursor_or(cursor);
         self.content.as_widget_mut().update(
             tree, event, layout, cursor, renderer, clipboard, shell, viewport,
         );
@@ -200,8 +210,9 @@ impl<Message> iced::advanced::Widget<Message, iced::Theme, iced::Renderer> for I
         if queued.is_empty() {
             return;
         }
-        let synthetic_cursor =
-            iced::advanced::mouse::Cursor::Available(*self.injector.cursor.lock().unwrap());
+        let synthetic_cursor = self
+            .injector
+            .cursor_or(iced::advanced::mouse::Cursor::Unavailable);
         for synthetic in &queued {
             // A fresh shell per event: the real event's captured flag (or a
             // previous synthetic one's) must not swallow the replay.

@@ -71,7 +71,7 @@ impl App {
                 ) else {
                     return iced::Task::none();
                 };
-                *driver.ui.cursor.lock().unwrap() = iced::Point::new(x, y);
+                *driver.ui.cursor.lock().unwrap() = Some(iced::Point::new(x, y));
                 driver.ui.push(iced::Event::Mouse(Mouse::CursorMoved {
                     position: iced::Point::new(x, y),
                 }));
