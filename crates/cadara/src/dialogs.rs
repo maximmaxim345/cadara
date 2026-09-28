@@ -455,17 +455,9 @@ impl App {
                     );
                 }
                 panel = panel.push(sketch_buttons);
-                panel = panel.push(
-                    row![
-                        text(format!("Extent: {:?}", extrude.extent)).size(12),
-                        text_input("depth", &self.value_input)
-                            .on_input(Message::ValueInput)
-                            .on_submit(Message::CommitValue)
-                            .size(12)
-                            .width(70),
-                    ]
-                    .spacing(4),
-                );
+                if crate::draft::draft_value(&step.operation).is_some() {
+                    panel = panel.push(self.length_field("Depth", Some(Message::AcceptStep)));
+                }
                 panel = panel.push(
                     row![
                         icara::pill_button("Blind", None)
@@ -495,17 +487,7 @@ impl App {
                 }
             }
             ModelingOperation::Fillet(fillet) => {
-                panel = panel.push(
-                    row![
-                        text(format!("Radius: {:.3}", fillet.radius)).size(12),
-                        text_input("radius", &self.value_input)
-                            .on_input(Message::ValueInput)
-                            .on_submit(Message::CommitValue)
-                            .size(12)
-                            .width(70),
-                    ]
-                    .spacing(4),
-                );
+                panel = panel.push(self.length_field("Radius", Some(Message::AcceptStep)));
                 let target = match &fillet.target {
                     FilletTarget::WholeBody => "whole body".to_string(),
                     FilletTarget::Face(_) => "1 face".to_string(),
@@ -523,6 +505,25 @@ impl App {
             }
         }
         panel.into()
+    }
+
+    /// A labelled millimetre field bound to the value input.
+    fn length_field<'a>(
+        &self,
+        label: &'a str,
+        on_submit: Option<Message>,
+    ) -> iced::Element<'a, Message> {
+        iced::widget::row![
+            iced::widget::text(label).size(12).width(iced::Length::Fill),
+            iced::widget::text_input("0 mm", &self.value_input)
+                .on_input(Message::ValueInput)
+                .on_submit_maybe(on_submit)
+                .size(12)
+                .width(120),
+        ]
+        .spacing(4)
+        .align_y(iced::Alignment::Center)
+        .into()
     }
 }
 
