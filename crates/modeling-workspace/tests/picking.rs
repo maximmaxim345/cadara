@@ -655,81 +655,113 @@ fn pick_mid_edge_wins_over_the_adjacent_face() {
     );
 }
 
-#[test]
-fn dragging_with_the_rectangle_tool_draws_instead_of_panning() {
-    use modeling_module::operation::sketch::Sketch;
-    use modeling_module::session_data::{SessionChange, SketchTool};
-    use modeling_workspace::viewport::scene_nodes::UpdateStateNode;
-    use modeling_workspace::viewport::state::ModelingViewportState;
-    use viewport::{ProjectState, ViewportEvent};
+/// A project editing one empty sketch with the rectangle tool, driven
+/// through the viewport's update node.
+struct RectangleSketch {
+    sketch_id: Uuid,
+    node: modeling_workspace::viewport::scene_nodes::UpdateStateNode,
+    project: viewport::ProjectState,
+    mesh: modeling_workspace::viewport::scene_nodes::RichMesh,
+    bounds: iced::Rectangle,
+}
 
-    let sketch_id = Uuid::from_u128(78);
-    let create = ModelingTransaction::Create(Create {
-        id: sketch_id,
-        before: None,
-        name: "sketch".into(),
-        operation: ModelingOperation::Sketch(Sketch::default()),
-    });
+impl RectangleSketch {
+    fn new(sketch_id: Uuid, bounds: iced::Rectangle) -> Self {
+        use modeling_module::operation::sketch::Sketch;
+        use modeling_module::session_data::{SessionChange, SketchTool};
 
-    let mut reg = project::ModuleRegistry::new();
-    reg.register::<modeling_module::ModelingModule>();
-    let mut proj = project::Project::new();
-    let view = proj.create_view(&reg).unwrap();
-    let mut cb = project::ChangeBuilder::from(&view);
-    let mut doc = view.create_document(&mut cb, "/doc".try_into().unwrap());
-    let mut data = doc.create_data::<modeling_module::ModelingModule>();
-    let data_uuid = *data;
-    data.apply_persistent(create.clone());
-    data.apply_session(SessionChange::EnterSketch(sketch_id));
-    data.apply_session(SessionChange::SetTool(SketchTool::Rectangle));
-    proj.apply_changes(cb, &reg).unwrap();
-    let view = std::sync::Arc::new(proj.create_view(&reg).unwrap());
-    let (tracked, _recorder) = project::TrackedProjectView::new(view);
-    let project_state = ProjectState::Valid(tracked, 1);
+        let create = ModelingTransaction::Create(Create {
+            id: sketch_id,
+            before: None,
+            name: "sketch".into(),
+            operation: ModelingOperation::Sketch(Sketch::default()),
+        });
+        let mut reg = project::ModuleRegistry::new();
+        reg.register::<modeling_module::ModelingModule>();
+        let mut proj = project::Project::new();
+        let view = proj.create_view(&reg).unwrap();
+        let mut cb = project::ChangeBuilder::from(&view);
+        let mut doc = view.create_document(&mut cb, "/doc".try_into().unwrap());
+        let mut data = doc.create_data::<modeling_module::ModelingModule>();
+        let data_uuid = *data;
+        data.apply_persistent(create.clone());
+        data.apply_session(SessionChange::EnterSketch(sketch_id));
+        data.apply_session(SessionChange::SetTool(SketchTool::Rectangle));
+        proj.apply_changes(cb, &reg).unwrap();
+        let view = std::sync::Arc::new(proj.create_view(&reg).unwrap());
+        let (tracked, _recorder) = project::TrackedProjectView::new(view);
 
-    let mut pd = PersistentData::default();
-    pd.apply(create);
-    let mesh = rich_mesh(&pd.build());
+        let mut pd = PersistentData::default();
+        pd.apply(create);
+        Self {
+            sketch_id,
+            node: modeling_workspace::viewport::scene_nodes::UpdateStateNode { data_uuid },
+            project: viewport::ProjectState::Valid(tracked, 1),
+            mesh: rich_mesh(&pd.build()),
+            bounds,
+        }
+    }
 
-    let node = UpdateStateNode { data_uuid };
-    let bounds = test_bounds();
-    let mut state = ModelingViewportState::default();
-    let send = |state: &ModelingViewportState, kind: iced::Event| {
-        node.run(
-            &ViewportEvent {
-                event: kind,
-                bounds,
-                cursor: iced::advanced::mouse::Cursor::Available(state.cursor_position),
+    fn send(
+        &self,
+        state: &modeling_workspace::viewport::state::ModelingViewportState,
+        event: iced::mouse::Event,
+    ) -> modeling_workspace::viewport::state::ModelingViewportState {
+        self.node.run(
+            &viewport::ViewportEvent {
+                event: iced::Event::Mouse(event),
+                bounds: self.bounds,
+                cursor: iced::advanced::mouse::Cursor::Unavailable,
             },
             state,
-            &project_state,
-            &mesh,
+            &self.project,
+            &self.mesh,
             &None,
         )
-    };
-    let press = iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left));
-    let release = iced::Event::Mouse(iced::mouse::Event::ButtonReleased(
-        iced::mouse::Button::Left,
-    ));
-    let moved =
-        |p: iced::Point| iced::Event::Mouse(iced::mouse::Event::CursorMoved { position: p });
+    }
 
-    state = send(&state, moved(iced::Point::new(300.0, 300.0)));
+    /// Presses at the first point, moves through the rest, releases at the last.
+    fn drag(
+        &self,
+        state: &modeling_workspace::viewport::state::ModelingViewportState,
+        path: &[iced::Point],
+    ) -> modeling_workspace::viewport::state::ModelingViewportState {
+        use iced::mouse::{Button, Event};
+        let mut state = self.send(state, Event::CursorMoved { position: path[0] });
+        state = self.send(&state, Event::ButtonPressed(Button::Left));
+        for &position in &path[1..] {
+            state = self.send(&state, Event::CursorMoved { position });
+        }
+        self.send(&state, Event::ButtonReleased(Button::Left))
+    }
+}
+
+#[test]
+fn dragging_with_the_rectangle_tool_draws_instead_of_panning() {
+    use modeling_module::operation::sketch::SketchChange;
+    use modeling_workspace::viewport::state::ModelingViewportState;
+
+    let sketch = RectangleSketch::new(Uuid::from_u128(78), test_bounds());
+    let start = iced::Point::new(300.0, 300.0);
+    let state = sketch.send(
+        &ModelingViewportState::default(),
+        iced::mouse::Event::CursorMoved { position: start },
+    );
     let camera_before = state.camera.clone();
-    state = send(&state, press);
-    state = send(&state, moved(iced::Point::new(380.0, 360.0)));
-    state = send(&state, moved(iced::Point::new(460.0, 420.0)));
-    state = send(&state, release);
+    let state = sketch.drag(
+        &state,
+        &[
+            start,
+            iced::Point::new(380.0, 360.0),
+            iced::Point::new(460.0, 420.0),
+        ],
+    );
 
     let lines = state
         .pending_changes
         .iter()
         .filter(|(id, change)| {
-            *id == sketch_id
-                && matches!(
-                    change,
-                    modeling_module::operation::sketch::SketchChange::AddEntity { .. }
-                )
+            *id == sketch.sketch_id && matches!(change, SketchChange::AddEntity { .. })
         })
         .count();
     assert_eq!(lines, 4, "one drag draws the four rectangle sides");
@@ -737,4 +769,54 @@ fn dragging_with_the_rectangle_tool_draws_instead_of_panning() {
         state.camera.pos, camera_before.pos,
         "a drawing drag must not pan the camera"
     );
+}
+
+#[test]
+fn drawn_rectangle_corners_project_back_under_the_cursor() {
+    use modeling_module::operation::sketch::SketchChange;
+    use modeling_workspace::viewport::state::ModelingViewportState;
+
+    // A non-square viewport, so the pick aspect must match the viewport.
+    let bounds = iced::Rectangle {
+        x: 0.0,
+        y: 0.0,
+        width: 1024.0,
+        height: 768.0,
+    };
+    let sketch = RectangleSketch::new(Uuid::from_u128(79), bounds);
+    let frame = sketch
+        .mesh
+        .sketch_frames
+        .iter()
+        .find(|(id, _)| *id == sketch.sketch_id)
+        .map(|(_, f)| f.clone())
+        .expect("the sketch was created above");
+    let (from, to) = (
+        iced::Point::new(400.0, 300.0),
+        iced::Point::new(550.0, 420.0),
+    );
+    let state = sketch.drag(
+        &ModelingViewportState::default(),
+        &[from, iced::Point::new(450.0, 340.0), to],
+    );
+
+    let corners: Vec<iced::Point> = state
+        .pending_changes
+        .iter()
+        .filter_map(|(_, change)| match change {
+            SketchChange::AddPoint { point, .. } => {
+                let world = frame.lift(point.pos);
+                state
+                    .camera
+                    .world_to_screen([world.x(), world.y(), world.z()], bounds)
+            }
+            _ => None,
+        })
+        .collect();
+    for cursor in [from, to] {
+        assert!(
+            corners.iter().any(|c| c.distance(cursor) < 0.5),
+            "a corner projects under {cursor:?}: {corners:?}"
+        );
+    }
 }
