@@ -4,9 +4,10 @@ use viewport::ErasedPrimitive;
 
 use super::{
     camera::{Camera, CameraUniform, Projection},
+    plane_pick::{plane_quads, PlaneCandidate},
     scene_nodes::{RichMesh, SketchDrawData},
     sketch_mode::tessellate_entity,
-    state::ModelingViewportState,
+    state::{ModelingViewportState, PickMode},
     strokes::{Segment, Stroke, StrokeBuffer, StrokeRenderer},
 };
 use modeling_module::operation::sketch::{Point2D, ResolvedFrame, SketchConstraint, SketchEntity};
@@ -29,6 +30,10 @@ const IDLE_SKETCH_COLOR: [f32; 4] = [0.20, 0.28, 0.45, 1.0];
 /// Datum plane fill and outline.
 const DATUM_FILL_COLOR: [f32; 4] = [0.45, 0.55, 0.70, 0.12];
 const DATUM_EDGE_COLOR: [f32; 4] = [0.35, 0.45, 0.60, 0.9];
+/// Origin planes offered while choosing a sketch plane, `ACCENT` tints.
+const PLANE_FILL_COLOR: [f32; 4] = [0.30, 0.55, 0.90, 0.15];
+const PLANE_HOVER_COLOR: [f32; 4] = [0.30, 0.55, 0.90, 0.30];
+const PLANE_EDGE_COLOR: [f32; 4] = [0.30, 0.55, 0.90, 0.9];
 /// Ground grid lines and the colored world axes on it.
 const GRID_MINOR_COLOR: [f32; 4] = [0.30, 0.30, 0.33, 0.10];
 const GRID_MAJOR_COLOR: [f32; 4] = [0.25, 0.25, 0.28, 0.25];
@@ -413,6 +418,9 @@ struct Colors {
     idle_sketch: ColorBinding,
     datum_fill: ColorBinding,
     datum_edge: ColorBinding,
+    plane_fill: ColorBinding,
+    plane_hover: ColorBinding,
+    plane_edge: ColorBinding,
 }
 
 impl Colors {
@@ -440,6 +448,9 @@ impl Colors {
             idle_sketch: color(IDLE_SKETCH_COLOR),
             datum_fill: color(DATUM_FILL_COLOR),
             datum_edge: color(DATUM_EDGE_COLOR),
+            plane_fill: color(PLANE_FILL_COLOR),
+            plane_hover: color(PLANE_HOVER_COLOR),
+            plane_edge: color(PLANE_EDGE_COLOR),
         }
     }
 }
@@ -519,6 +530,8 @@ struct RenderPipeline {
     /// Datum quads: triangle-list fill and line-list outline buffers.
     datum_fill: Option<(wgpu::Buffer, u32)>,
     datum_outline: Option<(wgpu::Buffer, u32)>,
+    /// Pickable plane quads while choosing a sketch plane.
+    plane_pick: PlanePickBuffers,
     overlay: Option<OverlayBuffers>,
     depth_texture: wgpu::Texture,
     depth_texture_view: wgpu::TextureView,
@@ -708,6 +721,7 @@ impl RenderPipeline {
             strokes,
             datum_fill: None,
             datum_outline: None,
+            plane_pick: PlanePickBuffers::default(),
             edge_highlights: None,
         }
     }
@@ -785,6 +799,7 @@ impl RenderPipeline {
         self.idle_picks = idle_pick_strokes(device, &primitive.sketch, &primitive.state);
         (self.datum_fill, self.datum_outline) =
             datum_buffers(device, &primitive.sketch.datum_planes);
+        self.plane_pick = PlanePickBuffers::build(device, &primitive.state, &primitive.mesh);
 
         // Recompute highlight spans from the current hover/selection. Model
         // highlights are suppressed while sketching.
@@ -987,6 +1002,24 @@ impl RenderPipeline {
                 render_pass.set_pipeline(&self.edge_pipeline);
                 render_pass.set_vertex_buffer(0, buffer.slice(..));
                 render_pass.set_bind_group(1, &self.colors.datum_edge.bind_group, &[]);
+                render_pass.draw(0..*count, 0..1);
+            }
+            let planes = &self.plane_pick;
+            for (buffer, color) in [
+                (&planes.fill, &self.colors.plane_fill),
+                (&planes.hover, &self.colors.plane_hover),
+            ] {
+                if let Some((buffer, count)) = buffer {
+                    render_pass.set_pipeline(&self.translucent_pipeline);
+                    render_pass.set_vertex_buffer(0, buffer.slice(..));
+                    render_pass.set_bind_group(1, &color.bind_group, &[]);
+                    render_pass.draw(0..*count, 0..1);
+                }
+            }
+            if let Some((buffer, count)) = &planes.outline {
+                render_pass.set_pipeline(&self.edge_pipeline);
+                render_pass.set_vertex_buffer(0, buffer.slice(..));
+                render_pass.set_bind_group(1, &self.colors.plane_edge.bind_group, &[]);
                 render_pass.draw(0..*count, 0..1);
             }
         }
@@ -1460,6 +1493,44 @@ fn idle_pick_strokes(
         }
     }
     StrokeBuffer::build(device, strokes)
+}
+
+/// Origin plane quads plus the hovered plane, drawn while choosing a sketch plane.
+#[derive(Debug, Default)]
+struct PlanePickBuffers {
+    fill: Option<(wgpu::Buffer, u32)>,
+    hover: Option<(wgpu::Buffer, u32)>,
+    outline: Option<(wgpu::Buffer, u32)>,
+}
+
+impl PlanePickBuffers {
+    fn build(device: &wgpu::Device, state: &ModelingViewportState, mesh: &RichMesh) -> Self {
+        if state.pick_mode != PickMode::Plane {
+            return Self::default();
+        }
+        let quads = plane_quads(state.scene_bounds, mesh);
+        let hovered = |c: &PlaneCandidate| state.plane_hover.as_ref() == Some(c);
+        let origin: Vec<[glam::Vec3; 4]> = quads
+            .iter()
+            .filter(|(c, _)| matches!(c, PlaneCandidate::World(_)) && !hovered(c))
+            .map(|(_, q)| *q)
+            .collect();
+        let hover: Vec<[glam::Vec3; 4]> = quads
+            .iter()
+            .filter(|(c, _)| hovered(c))
+            .map(|(_, q)| *q)
+            .collect();
+        let all_origin: Vec<[glam::Vec3; 4]> = quads
+            .iter()
+            .filter(|(c, _)| matches!(c, PlaneCandidate::World(_)))
+            .map(|(_, q)| *q)
+            .collect();
+        Self {
+            fill: datum_buffers(device, &origin).0,
+            hover: datum_buffers(device, &hover).0,
+            outline: datum_buffers(device, &all_origin).1,
+        }
+    }
 }
 
 /// Translucent fill and outline buffers of the datum quads.

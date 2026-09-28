@@ -7,7 +7,7 @@ use modeling_module::operation::{
     extrude::{ExtrudeExtent, RegionSelection},
     fillet::FilletTarget,
     pattern::Pattern,
-    sketch::{Point2D, Sketch, SketchEntity},
+    sketch::{Point2D, Sketch, SketchEntity, SketchPlane},
     ModelingOperation,
 };
 use modeling_module::persistent_data::{ModelingTransaction, Step};
@@ -114,6 +114,10 @@ impl App {
 
     /// Opens a new step's dialog, filled from the preselection and picking
     /// into its first empty input.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one match fills every step kind from the preselection"
+    )]
     pub(crate) fn add_draft_step(
         &mut self,
         mut operation: ModelingOperation,
@@ -207,6 +211,11 @@ impl App {
         let first = PickField::first(&operation);
         let prefilled = first.is_some_and(|f| f.summary(&operation).is_some());
         let is_sketch = matches!(operation, ModelingOperation::Sketch(_));
+        // Only a face picked before pressing Sketch gives a new sketch its plane up front.
+        let preselected_plane = matches!(
+            &operation,
+            ModelingOperation::Sketch(s) if matches!(s.plane, SketchPlane::Face { .. })
+        );
         self.open_draft(Draft {
             step: Step {
                 id,
@@ -218,7 +227,11 @@ impl App {
             history: vec![],
         });
         if is_sketch {
-            self.commit_session(SessionChange::EnterSketch(id));
+            if preselected_plane {
+                self.commit_session(SessionChange::EnterSketch(id));
+            } else {
+                self.start_plane_pick(crate::sketch_plane::PlanePick::First);
+            }
         } else if let Some(field) = first.filter(|f| !prefilled || !f.picks_model()) {
             self.activate_field(field);
         }
@@ -239,6 +252,7 @@ impl App {
 
     /// Commits the draft as one change batch and closes its dialog.
     pub(crate) fn accept_draft(&mut self) {
+        self.drop_plane_pick();
         let Some(draft) = self.draft() else {
             return;
         };
@@ -265,6 +279,7 @@ impl App {
     /// Drops the draft without touching the model or its history.
     pub(crate) fn cancel_draft(&mut self) {
         self.release_fields();
+        self.drop_plane_pick();
         let sketching = self
             .draft()
             .is_some_and(|d| self.session().active_sketch == Some(d.step.id));

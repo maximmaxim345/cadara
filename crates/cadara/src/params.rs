@@ -8,7 +8,7 @@ use modeling_module::operation::pattern::{AxisRef, Pattern, WorldAxis};
 use modeling_module::operation::{
     extrude::{Extrude, ExtrudeExtent, ExtrudeMode},
     fillet::Fillet,
-    sketch::{PlaneFrame, Sketch, SketchChange, SketchPlane},
+    sketch::{Sketch, SketchChange, SketchPlane},
     ModelingOperation,
 };
 use modeling_module::persistent_data::{Create, ModelingTransaction};
@@ -255,6 +255,9 @@ impl App {
                     self.activate_field(PickField::PatternAxis);
                 }
             }
+            Message::SetSketchPlane(plane) if self.plane_pick.is_some() => {
+                self.choose_sketch_plane(plane.clone());
+            }
             Message::SetSketchPlane(plane) => {
                 if let Some(step_id) = self.selected_step {
                     self.edit_sketch(step_id, vec![SketchChange::SetPlane(plane.clone())]);
@@ -354,15 +357,7 @@ impl App {
 
     /// The sketch plane on the selected face, when exactly one is selected.
     pub(crate) fn picked_face_sketch_plane(&self) -> Option<SketchPlane> {
-        let reference = self.picked_face_ref()?;
-        let origin_hint = reference.fingerprint.centroid;
-        Some(SketchPlane::Face {
-            reference: Box::new(reference),
-            frame_hint: PlaneFrame {
-                origin_hint,
-                x_hint: [1.0, 0.0, 0.0],
-            },
-        })
+        Some(crate::sketch_plane::face_plane(self.picked_face_ref()?))
     }
 
     /// A `SetSketchPlane(Face)` message when exactly one face is selected.

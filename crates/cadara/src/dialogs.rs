@@ -50,7 +50,10 @@ impl App {
                             icara::pill_button("Cancel", Some(Message::CancelStep)),
                             icara::pill_button(
                                 "Accept",
-                                blocker.is_none().then_some(Message::AcceptStep)
+                                (blocker.is_none()
+                                    && self.plane_pick
+                                        != Some(crate::sketch_plane::PlanePick::First))
+                                .then_some(Message::AcceptStep),
                             ),
                         ]
                     } else {
@@ -140,71 +143,14 @@ impl App {
                     .push(self.number_fields(&step.operation));
             }
             ModelingOperation::Sketch(sketch) => {
-                let plane_label = match &sketch.plane {
-                    SketchPlane::World(plane) => format!("Plane: World {plane:?}"),
-                    SketchPlane::Offset { base, distance } => {
-                        format!("Plane: {base:?} offset {distance}")
-                    }
-                    SketchPlane::Datum(_) => "Plane: Datum".into(),
-                    SketchPlane::Face { .. } => "Plane: Picked face".into(),
-                };
-                panel = panel.push(text(plane_label).size(12));
-                panel = panel.push(
-                    row![
-                        icara::pill_button("XY", None)
-                            .on_press(Message::SetSketchPlane(SketchPlane::World(Plane::XY))),
-                        icara::pill_button("YZ", None)
-                            .on_press(Message::SetSketchPlane(SketchPlane::World(Plane::YZ))),
-                        icara::pill_button("XZ", None)
-                            .on_press(Message::SetSketchPlane(SketchPlane::World(Plane::XZ))),
-                    ]
-                    .spacing(2),
-                );
-                // Offset planes reuse the value field as the distance.
-                if let Some(distance) = parse_length(&self.value_input) {
-                    panel = panel.push(
-                        row![
-                            icara::pill_button("Offset XY", None).on_press(
-                                Message::SetSketchPlane(SketchPlane::Offset {
-                                    base: Plane::XY,
-                                    distance,
-                                })
-                            ),
-                            icara::pill_button("Use picked face", None)
-                                .on_press_maybe(self.picked_face_plane()),
-                        ]
-                        .spacing(2),
-                    );
-                } else {
-                    panel = panel.push(
-                        row![icara::pill_button("Use picked face", None)
-                            .on_press_maybe(self.picked_face_plane())]
-                        .spacing(2),
-                    );
+                if self.plane_pick.is_some() {
+                    panel = panel.push(text("Pick a plane or a flat face in the view.").size(12));
                 }
                 panel = panel.push(
-                    row![
-                        text("Offset distance").size(12).width(iced::Length::Fill),
-                        iced::widget::text_input("0 mm", &self.value_input)
-                            .on_input(Message::ValueInput)
-                            .size(12)
-                            .width(120),
-                    ]
-                    .spacing(4)
-                    .align_y(iced::Alignment::Center),
+                    row![text("Plane").size(12), self.plane_chip(&sketch.plane)]
+                        .spacing(8)
+                        .align_y(iced::Alignment::Center),
                 );
-                let mut datum_row = row![].spacing(2);
-                for datum in self
-                    .steps()
-                    .iter()
-                    .filter(|s| matches!(s.operation, ModelingOperation::Datum(_)))
-                {
-                    datum_row = datum_row.push(
-                        icara::pill_button(datum.name.clone(), None)
-                            .on_press(Message::SetSketchPlane(SketchPlane::Datum(datum.id))),
-                    );
-                }
-                panel = panel.push(datum_row);
             }
             ModelingOperation::Chamfer(_) | ModelingOperation::Fillet(_) => {
                 panel = panel.push(self.pick_field(PickField::Edges, &step.operation));

@@ -34,6 +34,7 @@ mod project_io;
 mod search;
 mod selection;
 mod sketch;
+mod sketch_plane;
 mod tabs;
 mod thumbnails;
 pub mod ui;
@@ -77,6 +78,8 @@ struct App {
     numbers_edited: bool,
     /// `To face` is chosen for the extrude but no face is picked yet.
     end_face_pending: bool,
+    /// Sketch draft waiting for a plane picked in the view.
+    plane_pick: Option<sketch_plane::PlanePick>,
     /// The rollback handle is being dragged along the tree.
     dragging_rollback: bool,
     /// The document picker of a new insert is open.
@@ -164,6 +167,8 @@ enum Message {
     SetPatternDirection(modeling_module::operation::pattern::WorldAxis),
     SetPatternAxis(modeling_module::operation::pattern::WorldAxis),
     SetSketchPlane(SketchPlane),
+    /// Offers the planes in the view again for the drafted sketch.
+    ChangeSketchPlane,
     StartDocRename,
     DocRenameDraft(String),
     CommitDocRename,
@@ -254,6 +259,7 @@ impl App {
             numbers: std::collections::BTreeMap::new(),
             numbers_edited: false,
             end_face_pending: false,
+            plane_pick: None,
             dragging_rollback: false,
             insert_picker: false,
             active_tab: home::ActiveTab::Projects,
@@ -325,6 +331,7 @@ impl App {
         if tool_done {
             self.commit_session(SessionChange::SetTool(SketchTool::Select));
         }
+        self.apply_plane_pick();
         // Ticks also drive redraws: Program::update mutates camera state
         // through a Mutex but does not request a redraw on its own, so
         // without them rotation, panning and resize never reach the screen.
@@ -432,6 +439,9 @@ impl App {
                 self.commit_session(SessionChange::ToggleStepVisibility(step_id));
             }
             Message::ToggleConstruction => self.toggle_construction(),
+            Message::ChangeSketchPlane => {
+                self.start_plane_pick(sketch_plane::PlanePick::Change);
+            }
             Message::ProjectSelectedEdges => self.project_selected_edges(),
             Message::SetTool(tool) => self.commit_session(SessionChange::SetTool(tool)),
             // Tool keys and Delete act on the document on screen only.
@@ -510,6 +520,10 @@ impl App {
     fn escape(&mut self) {
         if self.insert_picker {
             self.insert_picker = false;
+            return;
+        }
+        if self.plane_pick.is_some() {
+            self.leave_plane_pick();
             return;
         }
         let session = self.session();
@@ -711,6 +725,9 @@ impl App {
         );
         if let Some(banner) = self.file_error_banner() {
             layers = layers.push(banner);
+        }
+        if let Some(tip) = self.plane_tip() {
+            layers = layers.push(tip);
         }
         if let Some(dialog) = self.param_dialog() {
             layers = layers.push(

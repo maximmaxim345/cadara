@@ -9,6 +9,7 @@ use viewport::{ErasedPrimitive, ProjectState, ViewportEvent};
 use super::camera::{Camera, Projection};
 use super::{
     picking::{pick, screen_ray},
+    plane_pick,
     rendering::{MeshData, RenderPrimitive, Vertex},
     sketch_mode::{
         cursor_on_plane, drag_release_changes, drag_solve, snap, tessellate_entity, tool_click,
@@ -21,9 +22,6 @@ use modeling_module::operation::sketch::{compute_regions, ResolvedFrame, Sketch}
 use modeling_module::session_data::SketchTool;
 use modeling_module::topo::name::CurveFragmentKey;
 use uuid::Uuid;
-
-/// Half side length of the displayed datum plane quad.
-const DATUM_HALF: f64 = 1.2;
 
 /// Overlay data for the sketch being edited, `None` outside sketch mode.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -66,10 +64,6 @@ pub struct SketchOverlayNode {
 }
 
 #[node(SketchOverlayNode)]
-#[expect(
-    clippy::too_many_lines,
-    reason = "collects the overlay of every sketch and datum in one pass"
-)]
 fn run(&self, project: &ProjectState, mesh: &RichMesh) -> SketchDrawData {
     let data_view: TrackedDataView<modeling_module::ModelingModule> =
         project.open_data_by_id(self.data_uuid).unwrap();
@@ -131,17 +125,7 @@ fn run(&self, project: &ProjectState, mesh: &RichMesh) -> SketchDrawData {
         if hidden.contains(id) {
             continue;
         }
-        let corner = |x: f64, y: f64| {
-            let p = frame.lift(modeling_module::operation::sketch::Point2D::new(x, y));
-            #[allow(clippy::cast_possible_truncation)]
-            glam::Vec3::new(p.x() as f32, p.y() as f32, p.z() as f32)
-        };
-        datum_planes.push([
-            corner(-DATUM_HALF, -DATUM_HALF),
-            corner(DATUM_HALF, -DATUM_HALF),
-            corner(DATUM_HALF, DATUM_HALF),
-            corner(-DATUM_HALF, DATUM_HALF),
-        ]);
+        datum_planes.push(plane_pick::quad(frame, plane_pick::DATUM_HALF));
     }
     let datum_for_idle = datum_planes.clone();
     let idle = move |idle_curves: Vec<Vec<glam::Vec3>>| SketchDrawData {
@@ -216,7 +200,8 @@ pub struct SceneBoundsNode {}
 fn run(&self, mesh: &RichMesh, sketch: &SketchDrawData) -> SceneBounds {
     let mut points: Vec<glam::Vec3> = mesh.mesh.vertices.iter().map(|v| v.pos).collect();
     points.extend(sketch.idle_curves.iter().flatten());
-    points.extend(sketch.datum_planes.iter().flatten());
+    // Datum quads have a fixed display size, so only their centers count.
+    points.extend(sketch.datum_planes.iter().map(|q| (q[0] + q[2]) / 2.0));
     if let Some(active) = &sketch.sketch {
         for (entity_id, _) in &active.sketch.entities {
             for p in tessellate_entity(&active.sketch, *entity_id, &[], &[]).unwrap_or_default() {
@@ -657,6 +642,12 @@ fn handle_cursor_moved(
         } else {
             state.sketch_hover = None;
         }
+    } else if state.pick_mode == PickMode::Plane {
+        state.plane_hover = plane_pick::plane_at(state, mesh, position, bounds);
+        state.hovered = match &state.plane_hover {
+            Some(plane_pick::PlaneCandidate::Face(face)) => Some(face.name.clone()),
+            _ => None,
+        };
     } else {
         model_hover(state, sketches, mesh, position, bounds);
     }
@@ -811,6 +802,8 @@ fn handle_left_release(
                 }
             }
         }
+    } else if state.pick_mode == PickMode::Plane {
+        state.plane_picked = plane_pick::plane_at(state, mesh, state.cursor_position, bounds);
     } else {
         toggle_model_pick(state, sketches, mesh, bounds);
     }
@@ -856,7 +849,7 @@ fn model_hit(
     let camera = &state.camera;
     let topo = || pick(mesh, camera, position, bounds);
     let hit = match state.pick_mode {
-        PickMode::Off => None,
+        PickMode::Off | PickMode::Plane => None,
         PickMode::Edges => topo()
             .filter(|h| h.kind == SubshapeKind::Edge)
             .map(ModelHit::Pick),

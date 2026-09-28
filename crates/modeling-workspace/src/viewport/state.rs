@@ -1,4 +1,5 @@
 use super::camera::Camera;
+use super::plane_pick::PlaneCandidate;
 use super::sketch_mode::{SketchPick, ToolState};
 use modeling_module::operation::sketch::{Point2D, SketchChange};
 use modeling_module::persistent_data::{StepError, StepProblem};
@@ -89,6 +90,10 @@ pub struct ModelingViewportState {
     /// Whether the model had a body on the previous update, so the first
     /// body to appear gets framed.
     pub had_body: bool,
+    /// Plane or planar face under the cursor while choosing a sketch plane.
+    pub plane_hover: Option<PlaneCandidate>,
+    /// Plane clicked while choosing a sketch plane, drained by the application.
+    pub plane_picked: Option<PlaneCandidate>,
     /// Part of the view not covered by floating panels, in fractions of
     /// its size, `None` until the application reports it.
     pub free_frame: Option<iced::Rectangle>,
@@ -135,6 +140,8 @@ pub enum PickMode {
     Curves,
     /// Points of visible sketches, or points on planar faces.
     Points,
+    /// Origin planes, datum planes, and planar faces are pickable as a sketch plane.
+    Plane,
 }
 
 /// A picked point: a sketch point, or a spot on a planar model face.

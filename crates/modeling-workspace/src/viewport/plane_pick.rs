@@ -1,0 +1,86 @@
+//! Choosing a sketch plane in the view: origin planes, datum planes, and planar faces.
+
+use super::picking::{face_hit, ray_triangle, screen_ray};
+use super::scene_nodes::RichMesh;
+use super::state::{ModelingViewportState, SceneBounds, SelectedPick};
+use modeling_module::operation::sketch::{Plane, Point2D, ResolvedFrame};
+use uuid::Uuid;
+
+/// Half side length of the displayed datum plane quad.
+pub const DATUM_HALF: f64 = 1.2;
+
+/// Half side of the origin planes in an empty scene.
+const ORIGIN_HALF_MIN: f64 = 0.5;
+
+/// Something a new sketch can be placed on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlaneCandidate {
+    World(Plane),
+    Datum(Uuid),
+    Face(SelectedPick),
+}
+
+/// Corners of a square of half side `half` centered on the frame origin.
+#[must_use]
+pub fn quad(frame: &ResolvedFrame, half: f64) -> [glam::Vec3; 4] {
+    [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(x, y)| {
+        let p = frame.lift(Point2D::new(x * half, y * half));
+        #[allow(clippy::cast_possible_truncation, reason = "GPU vertices are f32")]
+        glam::Vec3::new(p.x() as f32, p.y() as f32, p.z() as f32)
+    })
+}
+
+/// Origin planes sized to 60% of a view fitted to the scene.
+#[must_use]
+pub fn origin_quads(bounds: SceneBounds) -> Vec<(Plane, [glam::Vec3; 4])> {
+    let extent = bounds.map_or(0.0, |(min, max)| (max - min).max_element());
+    let half = (0.45 * f64::from(extent)).max(ORIGIN_HALF_MIN);
+    [Plane::XY, Plane::XZ, Plane::YZ]
+        .into_iter()
+        .map(|plane| (plane, quad(&ResolvedFrame::world(plane), half)))
+        .collect()
+}
+
+/// Origin and datum plane quads with the candidate each one picks.
+#[must_use]
+pub fn plane_quads(bounds: SceneBounds, mesh: &RichMesh) -> Vec<(PlaneCandidate, [glam::Vec3; 4])> {
+    origin_quads(bounds)
+        .into_iter()
+        .map(|(plane, q)| (PlaneCandidate::World(plane), q))
+        .chain(
+            mesh.datum_frames
+                .iter()
+                .map(|(id, frame)| (PlaneCandidate::Datum(*id), quad(frame, DATUM_HALF))),
+        )
+        .collect()
+}
+
+/// The nearest plane or planar face under the cursor, `None` behind a non-planar face.
+#[must_use]
+pub fn plane_at(
+    state: &ModelingViewportState,
+    mesh: &RichMesh,
+    cursor: iced::Point,
+    bounds: iced::Rectangle,
+) -> Option<PlaneCandidate> {
+    let ray = screen_ray(&state.camera, cursor, bounds);
+    let quad_hit = plane_quads(state.scene_bounds, mesh)
+        .into_iter()
+        .filter_map(|(candidate, q)| {
+            let t = ray_triangle(&ray, q[0], q[1], q[2])
+                .or_else(|| ray_triangle(&ray, q[0], q[2], q[3]))?;
+            Some((t, candidate))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0));
+    match (face_hit(mesh, &ray), quad_hit) {
+        (Some(face), quad) if quad.as_ref().is_none_or(|(t, _)| face.t <= *t) => {
+            face.planar.then_some(PlaneCandidate::Face(SelectedPick {
+                name: face.name,
+                kind: face.kind,
+                fingerprint: face.fingerprint,
+                planar: true,
+            }))
+        }
+        (_, quad) => quad.map(|(_, candidate)| candidate),
+    }
+}
