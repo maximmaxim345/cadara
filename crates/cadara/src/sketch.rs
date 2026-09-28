@@ -302,13 +302,21 @@ impl App {
         use iced::widget::{row, text};
 
         let tool = |glyph, label, tool: SketchTool| {
-            let message = (active_tool != tool).then_some(Message::SetTool(tool));
-            icara::labeled_button(glyph, label, active_tool == tool, message)
+            let next = if active_tool == tool {
+                SketchTool::Select
+            } else {
+                tool
+            };
+            icara::labeled_button(
+                glyph,
+                label,
+                active_tool == tool,
+                Some(Message::SetTool(next)),
+            )
         };
         let tools = icara::captioned_group(
             "Sketch",
             row![
-                tool("\u{2196}", "Select", SketchTool::Select),
                 tool("\u{2571}", "Line", SketchTool::Line),
                 tool("\u{25ad}", "Rect", SketchTool::Rectangle),
                 tool("\u{25ef}", "Circle", SketchTool::Circle),
