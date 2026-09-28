@@ -108,11 +108,11 @@ impl App {
                     return;
                 }
             };
-            let root = crate::home::projects_root();
+            let root = ui::library::projects_root();
             let stem = source
                 .file_stem()
                 .map_or_else(|| "Imported".into(), |s| s.to_string_lossy().into_owned());
-            let target = crate::home::free_project_path(&root, &stem);
+            let target = ui::library::free_project_path(&root, &stem);
             if let Err(e) = std::fs::create_dir_all(&root)
                 .map_err(ui::files::SaveError::from)
                 .and_then(|()| ui::files::write_project(&target, &project))
@@ -120,7 +120,7 @@ impl App {
                 self.report_file_error(format!("Import failed. {e}"));
                 return;
             }
-            self.home_listing = crate::home::scan(&root);
+            self.home_listing = ui::library::scan(&root);
             self.open_project_file(&target);
         }
     }

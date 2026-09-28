@@ -77,7 +77,7 @@ struct App {
     /// Search field contents of the Projects tab.
     home_search: String,
     /// Cached scan of the projects folder.
-    home_listing: home::Listing,
+    home_listing: ui::library::Listing,
     /// Writes the opened project back to its file.
     autosave: Option<ui::files::Autosave>,
     /// Last failed file operation and whether its banner was dismissed.
@@ -257,7 +257,7 @@ impl App {
             active_tab: home::ActiveTab::Projects,
             home_view: home::HomeView::default(),
             home_search: String::new(),
-            home_listing: home::scan(&home::projects_root()),
+            home_listing: ui::library::scan(&ui::library::projects_root()),
             autosave: None,
             file_error: None,
             assembly_data: None,
@@ -699,7 +699,7 @@ impl App {
         match message {
             Message::ShowProjects => {
                 self.active_tab = home::ActiveTab::Projects;
-                self.home_listing = home::scan(&home::projects_root());
+                self.home_listing = ui::library::scan(&ui::library::projects_root());
             }
             Message::ShowDocument => self.active_tab = home::ActiveTab::Document,
             Message::HomeBack => {
@@ -799,8 +799,8 @@ impl App {
         if self.flush_autosave().is_err() {
             return;
         }
-        let root = home::projects_root();
-        let path = home::new_project_path(&root, collection);
+        let root = ui::library::projects_root();
+        let path = ui::library::new_project_path(&root, collection);
         let (project, view, data_uuid, document_id) = Self::blank_project(&self.reg);
         self.project = project;
         self.project_view = view;
@@ -817,7 +817,7 @@ impl App {
                 log::error!("saving new project failed: {e}");
                 self.report_file_error(format!("Creating the project failed. {e}"));
             }
-            self.home_listing = home::scan(&root);
+            self.home_listing = ui::library::scan(&root);
         }
         self.autosave = Some(ui::files::Autosave::new(path, &self.project));
         self.home_view = home::HomeView::ProjectOverview;
