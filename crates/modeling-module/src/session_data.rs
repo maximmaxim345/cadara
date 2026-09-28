@@ -130,6 +130,18 @@ pub struct SessionData {
     pub draft: Option<Draft>,
 }
 
+impl SessionData {
+    /// The step as this session sees it: the draft version while drafting.
+    #[must_use]
+    pub fn step<'a>(&'a self, steps: &'a [Step], id: Uuid) -> Option<&'a Step> {
+        self.draft
+            .as_ref()
+            .map(|d| &d.step)
+            .filter(|s| s.id == id)
+            .or_else(|| steps.iter().find(|s| s.id == id))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum SessionChange {
     EnterSketch(Uuid),

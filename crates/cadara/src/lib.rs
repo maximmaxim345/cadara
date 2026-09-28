@@ -319,18 +319,14 @@ impl App {
             // Re-solve each touched sketch on top of the drained changes so
             // solver adjustments (moved points, tangent radii) commit too.
             let mut resolves: Vec<(Uuid, SketchChange)> = Vec::new();
-            let steps = self.steps();
             let mut touched: Vec<Uuid> = drained.iter().map(|(id, _)| *id).collect();
             touched.dedup();
             for sketch_id in touched {
-                let Some(ModelingOperation::Sketch(sketch)) = steps
-                    .iter()
-                    .find(|s| s.id == sketch_id)
-                    .map(|s| &s.operation)
+                let Some(ModelingOperation::Sketch(mut sketch)) =
+                    self.step(sketch_id).map(|s| s.operation)
                 else {
                     continue;
                 };
-                let mut sketch = sketch.clone();
                 for (id, change) in &drained {
                     if *id == sketch_id {
                         sketch.apply_change(change.clone());
@@ -663,10 +659,8 @@ impl App {
             .open_data_by_id::<ModelingModule>(self.data_uuid)
             .unwrap();
         let step_id = data.session_data.active_sketch?;
-        data.persistent
-            .steps()
-            .iter()
-            .find(|s| s.id == step_id)
+        data.session_data
+            .step(data.persistent.steps(), step_id)
             .and_then(|s| match &s.operation {
                 modeling_module::operation::ModelingOperation::Sketch(sk) => {
                     Some((step_id, sk.clone()))

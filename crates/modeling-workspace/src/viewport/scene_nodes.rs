@@ -85,7 +85,8 @@ fn run(&self, project: &ProjectState, mesh: &RichMesh) -> SketchDrawData {
     let mut idle_regions: Vec<(Uuid, RegionMesh)> = Vec::new();
     let mut idle_points: Vec<(Uuid, Uuid, glam::Vec3)> = Vec::new();
     for step in persistent.steps() {
-        if Some(step.id) == active_id || hidden.contains(&step.id) {
+        let drafted = session.draft.as_ref().is_some_and(|d| d.step.id == step.id);
+        if Some(step.id) == active_id || drafted || hidden.contains(&step.id) {
             continue;
         }
         let modeling_module::operation::ModelingOperation::Sketch(sk) = &step.operation else {
@@ -155,7 +156,7 @@ fn run(&self, project: &ProjectState, mesh: &RichMesh) -> SketchDrawData {
     let Some(step_id) = active_id else {
         return idle(idle_curves);
     };
-    let Some(step) = persistent.steps().iter().find(|s| s.id == step_id) else {
+    let Some(step) = session.step(persistent.steps(), step_id) else {
         return idle(idle_curves);
     };
     let modeling_module::operation::ModelingOperation::Sketch(sketch) = &step.operation else {
@@ -427,11 +428,8 @@ pub fn run(
             .iter()
             .find(|(id, _)| *id == step_id)
             .map(|(_, f)| f.clone())?;
-        data_view
-            .persistent()
-            .steps()
-            .iter()
-            .find(|s| s.id == step_id)
+        session
+            .step(data_view.persistent().steps(), step_id)
             .and_then(|s| match &s.operation {
                 modeling_module::operation::ModelingOperation::Sketch(sk) => {
                     Some((step_id, sk.clone(), frame))
