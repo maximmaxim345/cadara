@@ -392,6 +392,27 @@ impl PersistentData {
         state.into_built()
     }
 
+    /// Replays steps as this session sees them, up to an open draft or else the rollback bar.
+    #[must_use]
+    pub fn build_session(&self, session: &crate::session_data::SessionData) -> BuiltModel {
+        let Some(draft) = &session.draft else {
+            return self.build_until(session.rollback);
+        };
+        let mut steps = self.steps.clone();
+        draft.splice_into(&mut steps);
+        let mut state = WalkState::new();
+        for step in &steps {
+            if step.id == draft.step.id && !draft.preview {
+                break;
+            }
+            state.apply(step);
+            if step.id == draft.step.id {
+                break;
+            }
+        }
+        state.into_built()
+    }
+
     /// Convenience for callers that only need geometry.
     #[must_use]
     pub fn shape(&self) -> Shape {

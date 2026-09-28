@@ -1,9 +1,13 @@
+use modeling_module::operation::extrude::{Extrude, ExtrudeExtent};
 use modeling_module::operation::fillet::{Fillet, FilletChange};
-use modeling_module::operation::sketch::Sketch;
+use modeling_module::operation::sketch::{
+    Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
+};
 use modeling_module::operation::ModelingOperation;
-use modeling_module::persistent_data::{Create, ModelingTransaction, Step};
-use modeling_module::session_data::{Draft, DraftOrigin, Rollback, SessionChange};
+use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData, Step};
+use modeling_module::session_data::{Draft, DraftOrigin, Rollback, SessionChange, SessionData};
 use modeling_module::ModelingModule;
+use module::DataSection;
 use uuid::Uuid;
 
 struct Fixture {
@@ -153,4 +157,85 @@ fn accepted_draft_is_one_undo_entry() {
     );
     f.project.undo();
     assert_eq!(f.steps().len(), 1, "one undo removes the created step");
+}
+
+fn unit_square() -> Sketch {
+    let corners = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];
+    Sketch {
+        plane: SketchPlane::World(Plane::XY),
+        points: (10..)
+            .zip(corners)
+            .map(|(id, (x, y))| {
+                (
+                    Uuid::from_u128(id),
+                    SketchPoint {
+                        pos: Point2D::new(x, y),
+                        fixed: false,
+                    },
+                )
+            })
+            .collect(),
+        entities: (0..4u128)
+            .map(|i| {
+                (
+                    Uuid::from_u128(20 + i),
+                    SketchEntity::Line {
+                        start: Uuid::from_u128(10 + i),
+                        end: Uuid::from_u128(10 + (i + 1) % 4),
+                    },
+                )
+            })
+            .collect(),
+        constraints: vec![],
+        construction: vec![],
+    }
+}
+
+fn extrude(depth: f64) -> ModelingOperation {
+    ModelingOperation::Extrude(Extrude {
+        sketch_id: Uuid::from_u128(1),
+        extent: ExtrudeExtent::Blind { depth },
+        ..Extrude::default()
+    })
+}
+
+#[test]
+fn session_build_walks_up_to_the_draft() {
+    let mut pd = PersistentData::default();
+    for (id, operation) in [
+        (1, ModelingOperation::Sketch(unit_square())),
+        (2, extrude(1.0)),
+        (3, extrude(4.0)),
+    ] {
+        pd.apply(ModelingTransaction::Create(Create {
+            id: Uuid::from_u128(id),
+            before: None,
+            name: String::new(),
+            operation,
+        }));
+    }
+    let mut edit = SessionData {
+        draft: Some(Draft {
+            step: Step {
+                id: Uuid::from_u128(2),
+                name: String::new(),
+                operation: extrude(2.0),
+            },
+            origin: DraftOrigin::Edit { edits: vec![] },
+            preview: true,
+        }),
+        ..SessionData::default()
+    };
+    let mass = pd.build_session(&edit).shape.mass();
+    assert!(
+        (mass - 2.0).abs() < 1e-6,
+        "edit draft replaces its step and later steps are not built, got {mass}"
+    );
+
+    edit.draft.as_mut().unwrap().preview = false;
+    let mass = pd.build_session(&edit).shape.mass();
+    assert!(
+        mass.abs() < 1e-6,
+        "a draft outside the preview stops the walk before it, got {mass}"
+    );
 }

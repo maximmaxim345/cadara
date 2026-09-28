@@ -319,8 +319,9 @@ fn run(&self, project: &ProjectState) -> BuiltModel {
     let data_view: TrackedDataView<modeling_module::ModelingModule> =
         project.open_data_by_id(self.data_uuid).unwrap();
 
-    let rollback = data_view.session_data().rollback;
-    data_view.persistent().build_until(rollback)
+    data_view
+        .persistent()
+        .build_session(data_view.session_data())
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
