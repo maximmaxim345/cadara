@@ -2412,6 +2412,7 @@ version = "0.1.0"
 dependencies = [
  "module",
  "occara",
+ "project",
  "serde",
  "sketch-solver",
  "thiserror 2.0.18",

@@ -1,3 +1,4 @@
+use crate::persistent_data::{Create, ModelingTransaction, Rename, Step};
 use module::DataSection;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -28,6 +29,82 @@ pub enum Rollback {
     Start,
 }
 
+/// A step open in its dialog, previewed by the walk but not in the model until accepted.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Draft {
+    pub step: Step,
+    pub origin: DraftOrigin,
+    /// Whether the walk includes the draft, off while picking upstream edges.
+    pub preview: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum DraftOrigin {
+    /// A new step, inserted before `before` or appended on accept.
+    New { before: Option<Uuid> },
+    /// A committed step, with the edits to commit on accept.
+    Edit { edits: Vec<ModelingTransaction> },
+}
+
+impl Draft {
+    /// Puts the draft into `steps`: inserted when new, replacing its step when edited.
+    pub fn splice_into(&self, steps: &mut Vec<Step>) {
+        match &self.origin {
+            DraftOrigin::New { before } => {
+                let pos = before
+                    .and_then(|b| steps.iter().position(|s| s.id == b))
+                    .unwrap_or(steps.len());
+                steps.insert(pos, self.step.clone());
+            }
+            DraftOrigin::Edit { .. } => {
+                if let Some(slot) = steps.iter_mut().find(|s| s.id == self.step.id) {
+                    *slot = self.step.clone();
+                }
+            }
+        }
+    }
+
+    /// The persistent and session changes that accept this draft as one batch.
+    #[must_use]
+    pub fn accept(
+        &self,
+        committed: Option<&Step>,
+        rollback: Rollback,
+    ) -> (Vec<ModelingTransaction>, Vec<SessionChange>) {
+        let mut session = vec![];
+        let transactions = match &self.origin {
+            DraftOrigin::New { before } => {
+                // A step created in a rolled-back tree keeps the bar right after it.
+                if rollback != Rollback::End {
+                    session.push(SessionChange::SetRollback(Rollback::After(self.step.id)));
+                }
+                vec![ModelingTransaction::Create(Create {
+                    id: self.step.id,
+                    before: *before,
+                    name: self.step.name.clone(),
+                    operation: self.step.operation.clone(),
+                })]
+            }
+            DraftOrigin::Edit { edits } => committed.map_or_else(Vec::new, |step| {
+                let mut txs = if step.operation == self.step.operation {
+                    vec![]
+                } else {
+                    edits.clone()
+                };
+                if step.name != self.step.name {
+                    txs.push(ModelingTransaction::Rename(Rename {
+                        id: self.step.id,
+                        new_name: self.step.name.clone(),
+                    }));
+                }
+                txs
+            }),
+        };
+        session.push(SessionChange::CloseDraft);
+        (transactions, session)
+    }
+}
+
 /// Per-session editing context, not persisted and not undo-tracked.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionData {
@@ -38,6 +115,8 @@ pub struct SessionData {
     pub hidden_steps: BTreeSet<Uuid>,
     /// Rollback bar position of this session's design tree.
     pub rollback: Rollback,
+    /// Step open in its dialog, `None` when no dialog is open.
+    pub draft: Option<Draft>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -47,6 +126,11 @@ pub enum SessionChange {
     SetTool(SketchTool),
     ToggleStepVisibility(Uuid),
     SetRollback(Rollback),
+    OpenDraft(Draft),
+    EditDraft(ModelingTransaction),
+    RenameDraft(String),
+    SetDraftPreview(bool),
+    CloseDraft,
 }
 
 impl DataSection for SessionData {
@@ -66,6 +150,26 @@ impl DataSection for SessionData {
                 }
             }
             SessionChange::SetRollback(rollback) => self.rollback = rollback,
+            SessionChange::OpenDraft(draft) => self.draft = Some(draft),
+            SessionChange::EditDraft(edit) => {
+                if let Some(draft) = &mut self.draft {
+                    draft.step.apply_edit(edit.clone());
+                    if let DraftOrigin::Edit { edits } = &mut draft.origin {
+                        edits.push(edit);
+                    }
+                }
+            }
+            SessionChange::RenameDraft(name) => {
+                if let Some(draft) = &mut self.draft {
+                    draft.step.name = name;
+                }
+            }
+            SessionChange::SetDraftPreview(preview) => {
+                if let Some(draft) = &mut self.draft {
+                    draft.preview = preview;
+                }
+            }
+            SessionChange::CloseDraft => self.draft = None,
         }
     }
 
@@ -76,6 +180,11 @@ impl DataSection for SessionData {
             SessionChange::SetTool(_) => "Set tool",
             SessionChange::ToggleStepVisibility(_) => "Toggle step visibility",
             SessionChange::SetRollback(_) => "Move rollback bar",
+            SessionChange::OpenDraft(_) => "Open step dialog",
+            SessionChange::EditDraft(_) => "Edit step dialog",
+            SessionChange::RenameDraft(_) => "Rename step dialog",
+            SessionChange::SetDraftPreview(_) => "Toggle step preview",
+            SessionChange::CloseDraft => "Close step dialog",
         }
         .into()
     }
