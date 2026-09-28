@@ -46,7 +46,7 @@ impl App {
                     iced::widget::column![self.param_panel(), actions].spacing(8)
                 },
             )
-            .width(300)
+            .width(icara::DIALOG_WIDTH)
             .into(),
         )
     }

@@ -240,7 +240,9 @@ impl App {
             let (id, name) = (doc.id, doc.name().into_owned());
             list = list.push(icara::pill_button(name, Some(Message::PlacePart(id))));
         }
-        icara::panel("Assembly", list).width(260).into()
+        icara::panel("Assembly", list)
+            .width(icara::SIDE_PANEL_WIDTH)
+            .into()
     }
 
     /// Mates of the selected instance plus the buttons creating new ones.

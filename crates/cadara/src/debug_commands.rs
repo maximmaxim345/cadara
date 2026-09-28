@@ -9,6 +9,7 @@ use modeling_module::operation::{
 };
 use modeling_module::session_data::SketchTool;
 use modeling_module::ModelingModule;
+use modeling_workspace::viewport::camera::StandardView;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
 
@@ -343,6 +344,17 @@ impl App {
             "cancel" => Message::CancelStep,
             "finish" => Message::LeaveSketch,
             "undo" => Message::Undo,
+            "fit" => Message::FitView,
+            "view" => Message::SetView(match arg {
+                "front" => StandardView::Front,
+                "back" => StandardView::Back,
+                "top" => StandardView::Top,
+                "bottom" => StandardView::Bottom,
+                "left" => StandardView::Left,
+                "right" => StandardView::Right,
+                "iso" => StandardView::Iso,
+                _ => return None,
+            }),
             "redo" => Message::Redo,
             "delete" => Message::DeleteStep,
             _ => return None,

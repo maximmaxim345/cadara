@@ -14,6 +14,7 @@ use modeling_module::operation::{
 use modeling_module::persistent_data::ModelingTransaction;
 use modeling_module::session_data::{Rollback, SessionChange, SketchTool};
 use modeling_module::ModelingModule;
+use modeling_workspace::viewport::camera::StandardView;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use sketch::converged_moves;
 use std::sync::Arc;
@@ -32,6 +33,7 @@ mod params;
 mod project_io;
 mod sketch;
 pub mod ui;
+mod view_controls;
 
 struct App {
     viewport: viewport::Viewport,
@@ -182,6 +184,8 @@ enum Message {
     ExportStep,
     Undo,
     Redo,
+    FitView,
+    SetView(StandardView),
     #[cfg(not(target_arch = "wasm32"))]
     DebugWriteShot(iced::window::Screenshot, String),
 }
@@ -336,6 +340,7 @@ impl App {
         // without them rotation, panning and resize never reach the screen.
         self.viewport.update(self.project_view.clone());
         self.sync_preview();
+        self.sync_free_frame();
         self.run_debug_commands()
     }
 
@@ -440,6 +445,7 @@ impl App {
             .clone()
     }
 
+    #[allow(clippy::too_many_lines)]
     fn update(&mut self, message: Message) -> iced::Task<Message> {
         match message {
             Message::Tick => return self.tick(),
@@ -521,6 +527,8 @@ impl App {
                 self.update_rollback(&message);
             }
             Message::Undo | Message::Redo => self.undo_redo(matches!(message, Message::Undo)),
+            Message::FitView => self.fit_view(),
+            Message::SetView(view) => self.set_view(view),
             #[cfg(not(target_arch = "wasm32"))]
             Message::DebugWriteShot(shot, path) => {
                 debug_driver::write_raw_screenshot(&shot, &path);
@@ -870,7 +878,7 @@ impl App {
             container(shield(
                 iced::widget::column![self.doc_title(), side_panel]
                     .spacing(8)
-                    .width(260),
+                    .width(icara::SIDE_PANEL_WIDTH),
             ))
             .padding(iced::Padding {
                 top: panel_top,
@@ -878,6 +886,14 @@ impl App {
                 right: 0.0,
                 bottom: 10.0,
             }),
+        );
+        layers = layers.push(
+            container(shield(self.view_controls()))
+                .width(Fill)
+                .height(Fill)
+                .align_x(iced::alignment::Horizontal::Right)
+                .align_y(iced::alignment::Vertical::Bottom)
+                .padding(10),
         );
         if let Some(banner) = self.file_error_banner() {
             layers = layers.push(banner);
