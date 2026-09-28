@@ -1,0 +1,421 @@
+# Sketching, constraints, dimensions, and selection for features
+
+Scope: entering a sketch, the sketch toolbar and dialog, the constraint model
+(geometry first and constraint first), the inline ruler and dimensions,
+constraint glyphs, number labels and units, and face and region selection in
+model mode feeding Extrude.
+
+Builds on work in progress, not redesigned here: sketches and features are
+drafts (Cancel leaves no history, one undo entry on Accept), no active tool
+means Select, drawing tools deactivate after one shape, idle geometry is more
+visible, sketch keyboard shortcuts, camera fit and standard views.
+
+Replaces from the prototype (`b2.png`, `d2.png`, `h_all.png`): the `XY` `YZ`
+`XZ` buttons and `Use picked face`, the unlabeled `offset distance` field,
+`Finish sketch` + `Sketch 1` in the header, the always-greyed constraint row
+with "Select geometry to add constraints", always-on `H`/`V` letters, the
+"Click the areas to extrude: none picked yet (all regions extrude)" banner,
+and value fields that show `{ depth: 30.0 }` debug text.
+
+## 1. Entering a sketch
+
+Flow A, pick after invoking (Fusion 360, Onshape):
+1. User clicks `Sketch` in the Create group (or presses S in model mode).
+2. A sketch draft is created at the timeline cursor. The Sketch dialog opens
+   in "choose plane" state. Nothing is drawn yet, no camera change.
+3. The viewport shows the origin frame: three translucent square planes
+   (XY, XZ, YZ, 60% of the fit-view size, `ACCENT` at 15% alpha, 1 px outline)
+   and the axis triad, even if origin planes are hidden. Existing datum planes
+   and every planar face of visible parts are pickable.
+4. Hover over a plane or planar face: it fills with `ACCENT` at 30% and its
+   name shows as a cursor tooltip ("XY plane", "Face of Extrude 1", "Plane 1").
+   Non-planar faces show the not-allowed cursor and no highlight.
+5. Click: the plane is chosen, origin planes fade out, the camera animates
+   orthographically onto it (existing behavior), the dialog switches to the
+   "sketching" state, the header shows the sketch toolbar.
+6. Esc or `Cancel` in step 2 to 4 cancels the whole sketch draft.
+
+Flow B, preselect (Notes.md "selection prior to invocation is the default"):
+a planar face or plane is selected, then `Sketch` enters step 5 directly.
+
+Changing the plane later: the dialog's `Plane` row shows the chosen plane as a
+selection chip (`selection_field`), clicking it re-enters "choose plane".
+Geometry keeps its 2D coordinates on the new plane.
+
+Offset: the dialog has an `Offset from plane` field (0 mm by default) under
+`Plane`. Positive moves along the plane normal, shown by a small arrow at the
+plane center while the field has focus. This replaces the unlabeled field.
+Later, a dedicated `Plane` feature covers offsets from faces and angles
+(Fusion "Offset Plane").
+
+```
+choose plane                            sketching
+┌ Sketch 2 ───────────────────┐        ┌ Sketch 2 ───────────────────┐
+│ Pick a plane or a flat face │        │ Plane   [ XY plane      ✕ ] │
+│ in the view.                │        │ Offset from plane [ 0 mm  ] │
+│ Plane   [ nothing picked  ] │        │ Under defined: 7 free       │
+│                             │        │ ☐ Show all constraints      │
+├──────────────┬──────────────┤        ├──────────────┬──────────────┤
+│   Cancel     │   Accept     │        │   Cancel     │   Accept     │
+└──────────────┴──────────────┘        └──────────────┴──────────────┘
+(Accept disabled until a plane is picked)
+```
+
+The dialog uses the `extrude.png` layout: serif title, content, full-width
+split `Cancel` | `Accept` footer. It sits right of the Design column, top
+aligned (see design-panel.md).
+
+## 2. Toolbar and naming
+
+In sketch mode the header replaces the Document and Create groups with:
+
+```
+ Draw                          Modify                       Constrain
+┌──────────────────────────┐  ┌───────────────────────┐   ┌────────────────────────────────────────┐
+│ Line Rect Circle Arc     │  │ Trim Extend Constr.   │   │ Dim Coinc Horiz Vert Para Perp Tan     │
+│  L    R     C    A       │  │  T     E    X   Proj  │   │  D   ...  Equal Mid Sym                │
+└──────────────────────────┘  └───────────────────────┘   └────────────────────────────────────────┘
+```
+
+- `Select` is not a button (no active tool means select). Esc from any tool
+  returns to it.
+- `Constr` becomes `Construction` (toggle, X): converts selected curves to
+  construction (dashed) or back. With nothing selected it arms the next drawn
+  shape as construction.
+- `Project` keeps its name with tooltip "Project model edges into this sketch".
+- `Dim` is `Dimension` (D), the first and largest button in Constrain, as in
+  every industry tool (SolidWorks Smart Dimension, Fusion Sketch Dimension).
+- No `Finish sketch` button and no loose sketch name in the header. The name
+  lives in the dialog title ("Sketch 2"), finishing is the dialog's `Accept`
+  (Enter when no field has focus), abandoning is `Cancel`. Onshape uses the
+  same dialog with check and cross. This follows the owner's extrude.png
+  pattern instead of Fusion's "Finish Sketch" toolbar button.
+- Constrain buttons are never greyed just because nothing is selected. They
+  are greyed only when the current selection cannot start that constraint
+  (section 3).
+- Degrees of freedom: dialog line `Under defined: 7 free` (tooltip "7 degrees
+  of freedom left. Add dimensions or constraints to fix the sketch"),
+  `Fully defined` with a check, or `Over defined` in `ERROR` with the
+  conflicting constraints highlighted. SolidWorks wording.
+
+## 3. Constraint model: both directions, one state machine
+
+Terms: the selection S (sketch points, curves, projected edges, the origin
+point and origin axes), an armed constraint A (at most one), and its pick list P.
+
+### Constraint table
+
+`Roles` are filled by type, so pick order never matters.
+
+| Constraint | Valid complete inputs | Valid partial (prefix) inputs |
+|---|---|---|
+| Coincident | 2 points, or point + curve (becomes point on curve) | 1 point, 1 curve |
+| Horizontal / Vertical | 1..n lines (applied to each) | none |
+| Parallel / Perpendicular | 2 lines | 1 line |
+| Tangent | line + circle/arc, or 2 circles/arcs | 1 line, 1 circle/arc |
+| Equal | 2..n lines, or 2..n circles/arcs (one type per use) | 1 line, 1 circle/arc |
+| Midpoint | point + line | 1 point, 1 line |
+| Symmetric | 2 points + 1 line (axis) | 1 point, 2 points, 1 line, point + line |
+| Dimension | 1 line, 1 circle/arc, 2 points, point + line, 2 lines (section 4) | 1 point |
+
+Horizontal and Vertical need 1 entity, Symmetric 3, all others 2. Equal and
+Horizontal/Vertical accept more than the minimum when geometry comes first
+(Fusion applies Horizontal to every selected line).
+
+### Rules
+
+Geometry first (S non-empty, no tool armed):
+1. Each Constrain button is evaluated against S: complete means enabled
+   with a filled dot in the corner, prefix means enabled, anything else means
+   disabled with a tooltip naming what it needs ("Perpendicular needs two
+   lines"). A selection with more or other entities than the table allows is
+   invalid, never silently trimmed.
+2. Click an enabled button with complete S: the constraint is created
+   immediately (one undo entry), S is cleared, no tool stays armed.
+   Dimension with a complete S goes straight to placement (section 4).
+3. Click with prefix S: A is armed, P starts as S, S is cleared, and the
+   prompt shows what is left ("Perpendicular: pick a second line").
+   Continue as in constraint first.
+
+Constraint first (S empty):
+4. Click a Constrain button: A is armed (button shows pressed), P is empty,
+   prompt shows the first need ("Perpendicular: pick a line").
+5. While armed, hover only highlights entities that keep P a valid prefix or
+   complete it. Others get no highlight and the not-allowed cursor.
+6. Click a valid entity: it joins P (shown in `ACCENT` with a small index badge
+   1, 2, 3). Click an entity already in P: removes it from P.
+7. Click an invalid entity: ignored, the prompt blinks once.
+8. Click empty canvas: no change (P is kept), so a sloppy click never loses
+   picks. The one exception is placing a Dimension (section 4).
+9. When P becomes complete, the constraint is created (one undo entry), P is
+   cleared and A disarms. It does not stay armed. The owner calls sticky tools
+   janky, and this matches the drawing tools deactivating after one shape.
+10. Horizontal/Vertical/Equal with constraint first complete at the minimum
+    (1 line, 2 entities). Multi-entity use is a geometry-first feature.
+
+Both directions:
+11. Esc: if P is non-empty, clears P and keeps A armed. A second Esc disarms A.
+    With nothing armed, Esc clears S. (Onshape two-step Esc.)
+12. Clicking another Constrain button while armed re-evaluates P against the
+    new constraint: if P is a valid prefix or complete for it, it carries over
+    (and applies immediately if complete), otherwise P clears.
+13. Clicking a Draw tool while armed disarms A and clears P.
+14. Undo while armed: disarms A, clears P, then undoes the last draft step.
+15. No state creates a partial constraint in the document. Only complete
+    inputs write anything. Therefore geometry first and constraint first
+    produce identical results for the same entities, in any order.
+16. If a new constraint would over define the sketch, nothing is written,
+    the conflicting constraints flash in `ERROR` for 1.5 s and the prompt says
+    "This would over define the sketch (conflicts with Perpendicular 2)".
+17. Redundant constraints (already implied, like Horizontal on a line that is
+    already Horizontal) are not added. The prompt says "Already horizontal".
+
+## 4. The ruler and dimensions
+
+Goal from the owner: selecting anything dimensionable shows a measurement you
+can turn into a dimension in one step. Closest conventions: Shapr3D shows the
+measurement on selection, Fusion and SolidWorks infer the dimension type from
+the picked entities.
+
+Ruler (measurement, not yet a constraint):
+- Appears whenever S in select mode is dimensionable, next to the geometry:
+  1 line: length. 1 circle: diameter. 1 arc: radius. 2 points or point + line:
+  distance. 2 parallel lines: distance. 2 non-parallel lines: angle.
+  Point + circle: center distance.
+- Drawn as a dimension in `DISABLED_INK`, dashed extension lines, value with
+  unit ("42.50 mm", "30°", "⌀ 20.00 mm"), and a `+` affordance right of the
+  value. No ruler for other selections (3+ entities, a constraint glyph).
+- Driven entities that already have a dimension of that kind show no ruler.
+
+Converting:
+1. Click the ruler value, or press D or Enter with the ruler shown.
+2. The ruler becomes a dimension in `INK` with an inline `value_field` over the
+   value, prefilled with the measured value, text selected, unit shown.
+3. Type a value (unit optional, `mm` default, `in` converts) and press Enter
+   or click away: the dimension drives the geometry (one undo entry).
+4. Esc during step 2 or 3: no dimension is created, the ruler returns.
+5. Tab while the field is focused cycles horizontal/vertical/aligned for
+   point-to-point distances (Fusion behavior with cursor placement).
+
+Dimension tool (constraint first): D with S empty arms Dimension. Picks follow
+section 3 rules, except that completion happens at placement: after the first
+complete input the ruler attaches to the cursor (SolidWorks and Fusion
+placement). Clicking another valid entity instead upgrades it (line length
+becomes line to point distance), clicking empty canvas places it and opens the
+field (step 2).
+
+Existing dimensions: always visible while in sketch mode. Drag the value to
+move its placement (no undo entry needed, but saved). Double-click the value
+edits it. Click selects it, Delete removes it. Over-defining dimensions follow
+rule 16.
+
+## 5. Constraint glyphs
+
+Owner complaint: glyphs are always visible and not connected to what they
+constrain. Convention chosen: Onshape (glyphs appear with the geometry they
+belong to) plus Fusion's "Show constraints" toggle.
+
+Visibility:
+- Default: a glyph is drawn only when one of its entities is hovered or
+  selected, or the glyph itself is hovered or selected.
+- `Show all constraints` checkbox in the Sketch dialog (shortcut Shift+C)
+  shows every glyph at all times. Remembered per user.
+- Dimensions are always visible (they are design intent, not decoration).
+- Coincident points never show a glyph. They render as a filled dot, free
+  endpoints as hollow dots.
+
+Placement: 16 px glyph plates near the entity midpoint, offset 10 px from the
+curve, grouped per entity in a row (`⊥ ∥ =`). Pair glyphs (Parallel,
+Perpendicular, Equal, Tangent, Symmetric) appear on each of their entities.
+
+Glyphs: Horizontal `⎯`, Vertical `|`, Parallel `∥`, Perpendicular `⊥`,
+Tangent `⌒`, Equal `=`, Midpoint `△` over a dot, Symmetric `⇹`, Point on curve
+`•` on the curve. Existing `glyph_button` look (no chrome until hovered).
+
+Interaction:
+- Hover a glyph: its constrained entities highlight in `ACCENT`, the partner
+  glyph on the other entity highlights too, and a tooltip names it
+  ("Perpendicular: Line 3, Line 7").
+- Click a glyph: selects the constraint (plate gets `ACTIVE_FILL` and outline).
+  It does not select geometry. Ctrl/Cmd+click adds to the selection.
+- Delete or Backspace deletes selected constraints and geometry together (one
+  undo entry).
+- Right-click glyph: `Delete`, later `Suppress`.
+- Selected constraints do not stay selected after the next click elsewhere
+  (fixes "it stays selected").
+
+Geometry state colors (SolidWorks and Fusion convention): under-defined curves
+`ACCENT`-blue, fully defined curves `INK`, over-defined curves `ERROR`,
+construction curves dashed. Line widths and point sizes come from the
+in-progress visibility work.
+
+## 6. Labels and units for every number
+
+Rule: no number appears without a label and a unit, before, during and after
+editing.
+
+- Every numeric input is a `value_field`: label left ("Depth", "Offset from
+  plane", "Angle", "Thickness", "Diameter"), field right, unit shown as a grey
+  suffix inside the field ("10 mm", "360 °"). The placeholder never replaces
+  the label.
+- After commit the field keeps showing the value with its unit. No
+  "Extent: Blind { depth: 30.0 }" style text anywhere.
+- Accepted input: a number, a number with a unit (`10`, `10mm`, `1 in`,
+  `45deg`), later expressions. Invalid input gives the field an `ERROR`
+  outline and a one-line hint below it. Accept is disabled while invalid.
+- Document length unit is millimeters in phase 1, angles in degrees. Values
+  show 2 decimals, trailing zeros trimmed ("10 mm", "12.5 mm").
+- Viewport: when a feature has a drag handle (extrude arrow), the value label
+  rides next to the handle with its unit (Fusion).
+- Hole and Pattern fields in `h_all.png` split into separate labeled fields:
+  `Diameter`, `Count`, `Spacing`, never "diameter or x,y;x,y".
+
+## 7. Selection in model mode, feeding Extrude
+
+Pickable outside sketch mode with no tool armed: faces (ray pick), edges
+(12 px band, existing), and closed sketch regions of visible sketches.
+
+- Hover: face tints `ACCENT` at 25%. A sketch region tints its
+  interior. Edges thicken. A cursor tooltip names the owner after 600 ms
+  ("Face of Extrude 1", "Region of Sketch 2").
+- Click selects (replaces), Ctrl/Cmd+click toggles, click empty canvas clears.
+  Esc clears.
+- Regions win over faces when coplanar and the sketch is visible (Fusion
+  "profile" priority).
+
+Extrude flow A, selection first:
+1. Select one or more regions and/or planar faces, click `Extrude` (E).
+2. Draft opens with `Profiles: 2 selected` filled, preview visible
+   immediately at the default depth, depth arrow handle shown.
+
+Extrude flow B, tool first:
+1. Click `Extrude` with nothing selected. The dialog opens with the
+   `Profiles` selection field active (outlined in `ACCENT`, prompt "Pick
+   regions or flat faces"). No preview, Accept disabled. There is no "all
+   regions" default.
+2. Each click on a region or planar face toggles it in the field. Preview
+   updates live.
+3. Clicking another field (for example `Up to face` for that extent) makes it
+   the active field. Picks go to the active field only.
+
+```
+┌ Extrude ─────────────────────────┐
+│ Profiles  [ 2 selected       ✕ ] │  active field outlined
+│ Extent    [Distance|Symmetric|All|To face]
+│ Depth     [ 10 mm              ] │
+│ Operation [Add|Subtract|New body]│
+├────────────────┬─────────────────┤
+│    Cancel      │     Accept      │
+└────────────────┴─────────────────┘
+```
+
+- Picking a planar face of a body extrudes that face (press-pull).
+- Sketch dropdown buttons (`Sketch 1` pills) go away: the sketch is implied by
+  the picked regions.
+- Selection fields replace every "Use picked face", "Use selected faces" and
+  `pick_edges`/`done` banner: Fillet and Chamfer use an `Edges` field, Shell an
+  `Faces to remove` field, all with the same rules.
+- In sketch mode, model faces and edges are pickable for Project and as
+  dimension references, shown with the same hover tint.
+
+## icara mapping
+
+Existing: `dialog` (Sketch, Extrude), `captioned_group` + `labeled_button`
+(Draw, Modify, Constrain), `tool_button` (armed state), `segment_button`
+(Extent, Operation), `glyph_button` (constraint glyphs), `pill_button`,
+`shield`, theme colors.
+
+NEW:
+- `dialog_footer`: full-width split `Cancel` | `Accept` bar as in extrude.png,
+  Accept can be disabled.
+- `value_field`: label, text input, unit suffix, validation outline and hint.
+- `selection_field`: label, chip with count or name, clear `✕`, active outline;
+  clicking makes it the pick target.
+- `prompt_line`: one-line instruction in the dialog under the title, can blink.
+- `checkbox` styled for the paper theme (`Show all constraints`).
+- Viewport side (not icara, `modeling-workspace` render nodes): origin plane
+  quads, ruler/dimension annotations, glyph plates anchored to geometry, hover
+  tints, pick index badges.
+
+## Phasing
+
+Phase 1:
+- Pick-to-choose plane with origin planes, faces and datums, preselection,
+  labeled Offset field, Sketch dialog with footer, toolbar regrouping and
+  renames.
+- Constraint state machine rules 1 to 17 for all existing constraint types.
+- Ruler for line length, circle diameter, arc radius, point-point distance,
+  converting to a dimension, Dimension tool with placement.
+- Glyph visibility on hover/selection, Show all toggle, glyph hover highlight,
+  select and delete.
+- `value_field` everywhere with mm and degrees.
+- Face and region picking in model mode, Extrude with a `Profiles` field and no
+  all-regions default.
+
+Phase 2: point-line and line-line distances and angles in the ruler, auto
+constraints review, geometry-first multi-entity Horizontal/Equal, unit
+switching per document, expressions and named parameters, driven (reference)
+dimensions in parentheses (SolidWorks), a context mini toolbar of valid
+constraints next to the selection.
+
+Out of scope: splines, text, sketch patterns, 3D sketches.
+
+## Acceptance criteria
+
+Plane picking is tested through the viewport (`move`/`press`/`release`), not a
+new `msg`. `dump` must additionally log the armed constraint, pick list,
+selection and DOF count.
+
+1. `msg add:sketch`, `shot`: three translucent origin planes visible, the
+   dialog shows "Pick a plane or a flat face", no XY/YZ/XZ buttons, Accept
+   greyed.
+2. Hover the XZ plane center, `shot`: only that plane is highlighted. `press`,
+   `release`: camera faces XZ, dialog shows `Plane [ XZ plane ]` and the
+   header shows Draw, Modify, Constrain groups and no "Finish sketch" text.
+3. Esc right after `msg add:sketch`: the timeline has no new row and
+   `msg undo` does not change the step count.
+4. Draw a rectangle, `dump` shows nothing armed. Header Perpendicular button
+   is enabled in the screenshot with an empty selection.
+5. Constraint first: click Perpendicular, click line 1, click empty canvas,
+   click line 2: `dump` shows one new Perpendicular constraint and nothing
+   armed.
+6. Geometry first: select line 1 and line 2, click Perpendicular: identical
+   `dump` result as test 5 on a fresh sketch.
+7. Select one line, click Perpendicular: `dump` shows Perpendicular armed with
+   P = [line 1]. Press Esc: P empty, still armed. Esc again: nothing armed.
+8. Symmetric with picks line, point, point in that order equals points first,
+   line last (compare `dump`).
+9. Select one line, `shot`: a grey ruler with a length in mm is next to it.
+   Press D, type `25`, Enter: the line length is 25 mm (`dump`), the dimension
+   shows "25 mm" in `INK`.
+10. With no selection or hover, `shot` shows no H/V/⊥ glyphs. Hover a
+    constrained line: its glyphs appear. Check `Show all constraints`: all
+    glyphs appear.
+11. Click a Perpendicular glyph, press Delete: the constraint count drops by
+    one, geometry count unchanged.
+12. Every numeric field in Sketch, Extrude, Hole, Shell, Revolve and Pattern
+    dialogs shows a label to its left and a unit in the field after commit
+    (visual check on `shot`).
+13. Model mode: `msg add:extrude` with nothing selected, `shot`: no preview,
+    Accept greyed, `Profiles` field outlined. Click one region: preview of that
+    region only.
+
+## Decisions
+
+The owner accepted every recommendation below on 2026-09-28.
+
+1. Sketch dialog footer: `Accept` or `Finish`? Recommendation: `Accept`, the
+   same words as every feature dialog, since the sketch is a draft like any
+   other feature.
+2. Undo inside an open sketch draft: step back one sketch edit, or cancel the
+   whole draft? Recommendation: Ctrl/Cmd+Z undoes the last edit inside the
+   draft (Fusion, Onshape), the draft still becomes one entry on Accept.
+3. Sticky constraint tools for repeated use? Recommendation: not sticky by
+   default. Later, double-clicking a Constrain button locks it (Fusion
+   convention for repeated sketch tools).
+4. Allow `Extrude` from sketch mode (finish and extrude in one step, as Fusion
+   does)? Recommendation: phase 2, as `Accept and extrude` in the dialog, to
+   keep "Create tools disabled while a draft is open" intact.
+5. Glyphs default hidden conflicts with Fusion, where they show by default.
+   Recommendation: follow the owner (hover-driven), the toggle serves Fusion
+   users.
