@@ -143,17 +143,12 @@ fn overview<'a>(listing: &Listing, search: &str) -> iced::Element<'a, Message> {
     let collections: Vec<iced::Element<'a, Message>> = listing
         .collections
         .iter()
-        .map(|name| {
-            let body = if name == "Personal" {
-                "Your private project space.".to_string()
-            } else {
-                format!("Projects in {name}.")
-            };
+        .map(|c| {
             icara::card(
-                name.clone(),
-                body,
+                c.name.clone(),
+                c.description.clone(),
                 String::new(),
-                Some(Message::OpenCollection(name.clone())),
+                Some(Message::OpenCollection(c.name.clone())),
             )
             .into()
         })

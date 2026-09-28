@@ -14,6 +14,24 @@ impl App {
         self.autosave.as_ref().map(ui::files::Autosave::path)
     }
 
+    /// Rescans the projects root for the Projects tab.
+    pub(crate) fn rescan(&mut self) {
+        self.home_listing =
+            ui::library::scan(&ui::library::projects_root(), &self.reg, &self.home_listing);
+    }
+
+    /// Moves the project at `path` to the front of the recents.
+    pub(crate) fn note_opened(&mut self, path: &std::path::Path) {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let now = ui::library::epoch_secs(std::time::SystemTime::now());
+            if let Err(e) = ui::library::record_opened(&ui::library::projects_root(), path, now) {
+                log::error!("recording the opened project failed: {e}");
+            }
+            self.rescan();
+        }
+    }
+
     /// Writes pending changes, then closes the window. A failed write keeps
     /// it open with the error showing, and closing again closes anyway.
     pub(crate) fn close_window(&mut self, window: iced::window::Id) -> iced::Task<Message> {
@@ -80,7 +98,10 @@ impl App {
             return;
         }
         match self.try_load(path) {
-            Ok(()) => self.home_view = crate::home::HomeView::ProjectOverview,
+            Ok(()) => {
+                self.note_opened(path);
+                self.home_view = crate::home::HomeView::ProjectOverview;
+            }
             Err(e) => {
                 log::error!("loading failed: {e}");
                 self.report_file_error(format!("Opening failed. {e}"));
@@ -120,7 +141,7 @@ impl App {
                 self.report_file_error(format!("Import failed. {e}"));
                 return;
             }
-            self.home_listing = ui::library::scan(&root);
+            self.rescan();
             self.open_project_file(&target);
         }
     }

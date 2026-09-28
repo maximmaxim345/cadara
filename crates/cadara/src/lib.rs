@@ -234,7 +234,7 @@ impl App {
         // TODO: this should dynamically select the first fitting plugin
         let plugin = workspace.viewport_plugins()[0].clone();
         viewport.pipeline.add_dynamic_plugin(plugin).unwrap();
-        Self {
+        let mut app = Self {
             viewport,
             project,
             project_view,
@@ -257,7 +257,7 @@ impl App {
             active_tab: home::ActiveTab::Projects,
             home_view: home::HomeView::default(),
             home_search: String::new(),
-            home_listing: ui::library::scan(&ui::library::projects_root()),
+            home_listing: ui::library::Listing::default(),
             autosave: None,
             file_error: None,
             assembly_data: None,
@@ -266,7 +266,9 @@ impl App {
             mate_value: String::new(),
             #[cfg(not(target_arch = "wasm32"))]
             debug: debug_driver::DebugDriver::from_env(),
-        }
+        };
+        app.rescan();
+        app
     }
 
     /// A fresh project holding one empty part document.
@@ -699,7 +701,7 @@ impl App {
         match message {
             Message::ShowProjects => {
                 self.active_tab = home::ActiveTab::Projects;
-                self.home_listing = ui::library::scan(&ui::library::projects_root());
+                self.rescan();
             }
             Message::ShowDocument => self.active_tab = home::ActiveTab::Document,
             Message::HomeBack => {
@@ -800,7 +802,10 @@ impl App {
             return;
         }
         let root = ui::library::projects_root();
-        let path = ui::library::new_project_path(&root, collection);
+        let path = ui::library::free_project_path(
+            &ui::library::collection_dir(&root, collection),
+            "New Project",
+        );
         let (project, view, data_uuid, document_id) = Self::blank_project(&self.reg);
         self.project = project;
         self.project_view = view;
@@ -817,9 +822,10 @@ impl App {
                 log::error!("saving new project failed: {e}");
                 self.report_file_error(format!("Creating the project failed. {e}"));
             }
-            self.home_listing = ui::library::scan(&root);
+            self.rescan();
         }
-        self.autosave = Some(ui::files::Autosave::new(path, &self.project));
+        self.autosave = Some(ui::files::Autosave::new(path.clone(), &self.project));
+        self.note_opened(&path);
         self.home_view = home::HomeView::ProjectOverview;
     }
 

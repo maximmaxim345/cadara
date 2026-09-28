@@ -1,7 +1,32 @@
 //! The projects root on disk: collections as folders, projects as
-//! `.cadara` files.
+//! `.cadara` files, and app state in a hidden `.library` folder.
 
-use std::path::PathBuf;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+/// Collection holding the `.cadara` files directly in the projects root.
+pub const PERSONAL: &str = "Personal";
+
+/// Line icon drawn on a collection card.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum CollectionIcon {
+    #[default]
+    Person,
+    Bulb,
+    Graduate,
+}
+
+/// One document of a project, as listed by the explorer and search.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DocumentEntry {
+    pub id: project::DocumentId,
+    pub name: String,
+    /// Folder holding the document.
+    pub folder: project::FolderPath,
+    /// Seconds since the epoch of the latest edit.
+    pub edited: Option<u64>,
+}
 
 /// One project file found on disk.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -9,15 +34,91 @@ pub struct ProjectCard {
     pub name: String,
     pub path: PathBuf,
     pub collection: String,
-    /// Seconds since the epoch, for recency sorting.
+    /// Seconds since the epoch of the last file write.
     pub modified: u64,
+    /// Seconds since the epoch of the last time the project was opened.
+    pub opened: Option<u64>,
+    pub documents: Vec<DocumentEntry>,
+    pub folders: Vec<project::Path>,
+}
+
+impl ProjectCard {
+    /// The most recently edited document.
+    #[must_use]
+    pub fn last_edited(&self) -> Option<&DocumentEntry> {
+        self.documents.iter().max_by_key(|d| d.edited)
+    }
+}
+
+/// A collection card: a folder of the projects root.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Collection {
+    pub name: String,
+    pub icon: CollectionIcon,
+    pub description: String,
 }
 
 /// Cached directory scan backing the Projects tab.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Listing {
+    /// Most recently opened first, then most recently written.
     pub projects: Vec<ProjectCard>,
-    pub collections: Vec<String>,
+    /// Personal first, the rest alphabetical.
+    pub collections: Vec<Collection>,
+}
+
+impl Listing {
+    #[must_use]
+    pub fn project(&self, path: &Path) -> Option<&ProjectCard> {
+        self.projects.iter().find(|p| p.path == path)
+    }
+}
+
+/// When a project was last opened, by path relative to the projects root.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecentEntry {
+    pub path: String,
+    pub opened: u64,
+}
+
+/// Stored details of one collection.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct CollectionMeta {
+    #[serde(default)]
+    pub icon: CollectionIcon,
+    #[serde(default)]
+    pub description: String,
+}
+
+/// App state kept in `.library/state.json` of the projects root.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct LibraryState {
+    #[serde(default)]
+    pub recent: Vec<RecentEntry>,
+    #[serde(default)]
+    pub collections: BTreeMap<String, CollectionMeta>,
+}
+
+/// Error writing the library state.
+#[derive(Debug, thiserror::Error)]
+pub enum SaveStateError {
+    #[error("The library state could not be written to disk: {0}.")]
+    Io(#[from] std::io::Error),
+    #[error("The library state could not be serialized: {0}.")]
+    Format(#[from] serde_json::Error),
+}
+
+/// Error creating a collection folder.
+#[derive(Debug, thiserror::Error)]
+pub enum CreateCollectionError {
+    #[error("A collection with this name already exists.")]
+    Exists,
+    #[error("Collection names can not be empty, start with a dot, or contain slashes.")]
+    InvalidName,
+    #[error("The collection could not be created: {0}.")]
+    Io(#[from] std::io::Error),
+    #[error(transparent)]
+    State(#[from] SaveStateError),
 }
 
 /// Root folder holding all projects, `$CADARA_PROJECTS_DIR` or
@@ -33,76 +134,277 @@ pub fn projects_root() -> PathBuf {
     home.join("CADara")
 }
 
-/// Scans the projects root: `.cadara` files in the root count as the
-/// Personal collection, each subfolder is its own collection.
+/// Hidden folder of the projects root holding app state and thumbnails.
 #[must_use]
-pub fn scan(root: &std::path::Path) -> Listing {
+pub fn library_dir(root: &Path) -> PathBuf {
+    root.join(".library")
+}
+
+/// Cached thumbnail of a document.
+#[must_use]
+pub fn thumbnail_path(root: &Path, document: project::DocumentId) -> PathBuf {
+    library_dir(root)
+        .join("thumbnails")
+        .join(format!("{}.png", document.uuid()))
+}
+
+/// Reads the library state, defaulting when missing or unreadable.
+#[must_use]
+pub fn load_state(root: &Path) -> LibraryState {
+    std::fs::read(library_dir(root).join("state.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+/// Writes the library state through a temp file and a rename.
+///
+/// # Errors
+/// Returns [`SaveStateError`] when serializing or writing fails.
+pub fn save_state(root: &Path, state: &LibraryState) -> Result<(), SaveStateError> {
+    let dir = library_dir(root);
+    std::fs::create_dir_all(&dir)?;
+    let temp = dir.join(".state.json.tmp");
+    std::fs::write(&temp, serde_json::to_vec_pretty(state)?)?;
+    std::fs::rename(&temp, dir.join("state.json"))?;
+    Ok(())
+}
+
+fn relative(root: &Path, path: &Path) -> String {
+    path.strip_prefix(root)
+        .unwrap_or(path)
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// Seconds since the epoch.
+#[must_use]
+pub fn epoch_secs(time: std::time::SystemTime) -> u64 {
+    time.duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+/// Notes that the project at `path` was opened at `now`.
+///
+/// # Errors
+/// Returns [`SaveStateError`] when the state can not be written.
+pub fn record_opened(root: &Path, path: &Path, now: u64) -> Result<(), SaveStateError> {
+    let mut state = load_state(root);
+    let key = relative(root, path);
+    state.recent.retain(|r| r.path != key);
+    state.recent.insert(
+        0,
+        RecentEntry {
+            path: key,
+            opened: now,
+        },
+    );
+    save_state(root, &state)
+}
+
+/// Drops the project at `path` from the recents.
+///
+/// # Errors
+/// Returns [`SaveStateError`] when the state can not be written.
+pub fn forget_opened(root: &Path, path: &Path) -> Result<(), SaveStateError> {
+    let mut state = load_state(root);
+    let key = relative(root, path);
+    state.recent.retain(|r| r.path != key);
+    save_state(root, &state)
+}
+
+/// Moves the recents entry of a renamed or moved project along with it.
+///
+/// # Errors
+/// Returns [`SaveStateError`] when the state can not be written.
+pub fn rename_opened(root: &Path, from: &Path, to: &Path) -> Result<(), SaveStateError> {
+    let mut state = load_state(root);
+    let (from, to) = (relative(root, from), relative(root, to));
+    for entry in &mut state.recent {
+        if entry.path == from {
+            entry.path.clone_from(&to);
+        }
+    }
+    save_state(root, &state)
+}
+
+/// Whether `name` is non-empty, not hidden, and free of path separators.
+#[must_use]
+pub fn valid_name(name: &str) -> bool {
+    !name.is_empty() && !name.starts_with('.') && !name.contains(['/', '\\'])
+}
+
+/// Creates the folder of a new collection and stores its icon.
+///
+/// # Errors
+/// Returns [`CreateCollectionError`] for taken or invalid names and
+/// failed writes.
+pub fn create_collection(root: &Path, name: &str) -> Result<(), CreateCollectionError> {
+    let name = name.trim();
+    if !valid_name(name) {
+        return Err(CreateCollectionError::InvalidName);
+    }
+    let dir = root.join(name);
+    if name == PERSONAL || dir.exists() {
+        return Err(CreateCollectionError::Exists);
+    }
+    std::fs::create_dir_all(&dir)?;
+    let mut state = load_state(root);
+    let icons = [
+        CollectionIcon::Bulb,
+        CollectionIcon::Graduate,
+        CollectionIcon::Person,
+    ];
+    let icon = icons[state.collections.len() % icons.len()];
+    state.collections.insert(
+        name.to_string(),
+        CollectionMeta {
+            icon,
+            description: String::new(),
+        },
+    );
+    save_state(root, &state)?;
+    Ok(())
+}
+
+/// Documents and folders of a project, for listing without keeping it
+/// open.
+#[must_use]
+pub fn summarize(
+    project: &project::Project,
+    view: &project::ProjectView,
+) -> (Vec<DocumentEntry>, Vec<project::Path>) {
+    let edited = project.document_edit_times(view);
+    let documents = view
+        .documents()
+        .map(|d| DocumentEntry {
+            id: d.id,
+            name: d.name().into_owned(),
+            folder: d
+                .path()
+                .map_or(project::FolderPath::Root, project::Path::parent),
+            edited: edited.get(&d.id).copied().map(epoch_secs),
+        })
+        .collect();
+    (documents, view.folders().into_iter().collect())
+}
+
+/// Reads one project file into a card, `None` when it is unreadable.
+fn read_card(
+    path: PathBuf,
+    collection: &str,
+    modified: u64,
+    reg: &project::ModuleRegistry,
+) -> Option<ProjectCard> {
+    let bytes = std::fs::read(&path).ok()?;
+    let project = crate::ui::files::deserialize_project(&bytes, reg).ok()?;
+    let view = project.create_view(reg).ok()?;
+    let (documents, folders) = summarize(&project, &view);
+    Some(ProjectCard {
+        name: path
+            .file_stem()
+            .map_or_else(String::new, |s| s.to_string_lossy().into_owned()),
+        path,
+        collection: collection.to_string(),
+        modified,
+        opened: None,
+        documents,
+        folders,
+    })
+}
+
+/// Scans the projects root: `.cadara` files in the root belong to the
+/// Personal collection, each visible subfolder is its own collection.
+/// Files unchanged since `previous` are not read again.
+#[must_use]
+pub fn scan(root: &Path, reg: &project::ModuleRegistry, previous: &Listing) -> Listing {
+    let state = load_state(root);
     let mut projects: Vec<ProjectCard> = Vec::new();
-    let mut collections = vec!["Personal".to_string()];
-    let mut visit = |dir: &std::path::Path, collection: &str| {
+    let mut collections = vec![Collection {
+        name: PERSONAL.to_string(),
+        icon: CollectionIcon::Person,
+        description: "Your private project space.".to_string(),
+    }];
+    let mut visit = |dir: &Path, collection: &str| {
         let Ok(entries) = std::fs::read_dir(dir) else {
             return;
         };
         for entry in entries.flatten() {
             let path = entry.path();
-            if path.extension().is_some_and(|e| e == "cadara") {
-                let name = path
-                    .file_stem()
-                    .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
-                let modified = entry
-                    .metadata()
-                    .ok()
-                    .and_then(|m| m.modified().ok())
-                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                    .map_or(0, |d| d.as_secs());
-                projects.push(ProjectCard {
-                    name,
-                    path,
-                    collection: collection.to_string(),
-                    modified,
-                });
+            if path.extension().is_none_or(|e| e != "cadara") || is_hidden(&path) {
+                continue;
             }
+            let modified = entry
+                .metadata()
+                .ok()
+                .and_then(|m| m.modified().ok())
+                .map_or(0, epoch_secs);
+            let card = previous
+                .project(&path)
+                .filter(|p| p.modified == modified && p.collection == collection)
+                .cloned()
+                .or_else(|| read_card(path, collection, modified, reg));
+            projects.extend(card);
         }
     };
-    visit(root, "Personal");
+    visit(root, PERSONAL);
     if let Ok(entries) = std::fs::read_dir(root) {
         for entry in entries.flatten() {
             let path = entry.path();
-            if path.is_dir() {
-                let name = path
-                    .file_name()
-                    .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
-                if !collections.contains(&name) {
-                    collections.push(name.clone());
-                }
-                visit(&path, &name);
+            if !path.is_dir() || is_hidden(&path) {
+                continue;
             }
+            let name = path
+                .file_name()
+                .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
+            let meta = state.collections.get(&name).cloned().unwrap_or_default();
+            collections.push(Collection {
+                name: name.clone(),
+                icon: meta.icon,
+                description: meta.description,
+            });
+            visit(&path, &name);
         }
     }
-    projects.sort_by(|a, b| b.modified.cmp(&a.modified).then(a.name.cmp(&b.name)));
-    // Personal leads, the rest alphabetical.
-    collections.sort_by(|a, b| (a != "Personal").cmp(&(b != "Personal")).then(a.cmp(b)));
+    for project in &mut projects {
+        let key = relative(root, &project.path);
+        project.opened = state
+            .recent
+            .iter()
+            .find(|r| r.path == key)
+            .map(|r| r.opened);
+    }
+    projects.sort_by(|a, b| {
+        b.opened
+            .cmp(&a.opened)
+            .then(b.modified.cmp(&a.modified))
+            .then(a.name.cmp(&b.name))
+    });
+    collections[1..].sort_by(|a, b| a.name.cmp(&b.name));
     Listing {
         projects,
         collections,
     }
 }
 
-/// A fresh file path for a new project in the given collection,
-/// `New Project.cadara` with a numeric suffix when taken.
+fn is_hidden(path: &Path) -> bool {
+    path.file_name()
+        .is_some_and(|n| n.to_string_lossy().starts_with('.'))
+}
+
+/// Folder of a collection inside the projects root.
 #[must_use]
-pub fn new_project_path(root: &std::path::Path, collection: &str) -> PathBuf {
-    let dir = if collection == "Personal" {
+pub fn collection_dir(root: &Path, collection: &str) -> PathBuf {
+    if collection == PERSONAL {
         root.to_path_buf()
     } else {
         root.join(collection)
-    };
-    free_project_path(&dir, "New Project")
+    }
 }
 
 /// `<dir>/<stem>.cadara`, with a numeric suffix when taken.
 #[must_use]
-pub fn free_project_path(dir: &std::path::Path, stem: &str) -> PathBuf {
+pub fn free_project_path(dir: &Path, stem: &str) -> PathBuf {
     let mut candidate = dir.join(format!("{stem}.cadara"));
     let mut n = 2;
     while candidate.exists() {

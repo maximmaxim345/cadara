@@ -1,0 +1,79 @@
+use cadara_lib::ui::files::write_project;
+use cadara_lib::ui::library::{record_opened, scan, Listing};
+use modeling_module::ModelingModule;
+use std::path::{Path, PathBuf};
+
+fn registry() -> project::ModuleRegistry {
+    let mut reg = project::ModuleRegistry::new();
+    reg.register::<ModelingModule>();
+    reg
+}
+
+fn fresh_root() -> PathBuf {
+    let root = std::env::temp_dir().join(format!("cadara-library-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&root).unwrap();
+    root
+}
+
+/// Writes a project holding one part document at `document`.
+fn write_part(reg: &project::ModuleRegistry, path: &Path, document: &str) {
+    let mut project = project::Project::new();
+    let view = project.create_view(reg).unwrap();
+    let mut cb = project::ChangeBuilder::from(&view);
+    let mut doc = view.create_document(&mut cb, document.try_into().unwrap());
+    let _ = doc.create_data::<ModelingModule>();
+    project.apply_changes(cb, reg).unwrap();
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    write_project(path, &project).unwrap();
+}
+
+#[test]
+fn scan_lists_collections_and_documents_but_not_app_state() {
+    let reg = registry();
+    let root = fresh_root();
+    write_part(&reg, &root.join("Engine.cadara"), "/Parts/Crankshaft");
+    write_part(&reg, &root.join("Work/Drone.cadara"), "/Frame");
+    write_part(&reg, &root.join(".library/Hidden.cadara"), "/Ghost");
+
+    let listing = scan(&root, &reg, &Listing::default());
+
+    let collections: Vec<&str> = listing
+        .collections
+        .iter()
+        .map(|c| c.name.as_str())
+        .collect();
+    assert_eq!(collections, ["Personal", "Work"]);
+    let engine = listing.project(&root.join("Engine.cadara")).unwrap();
+    assert_eq!(engine.collection, "Personal");
+    assert_eq!(engine.documents[0].name, "Crankshaft");
+    assert_eq!(
+        engine.documents[0].folder,
+        project::FolderPath::Path("/Parts".try_into().unwrap())
+    );
+    assert_eq!(
+        listing
+            .project(&root.join("Work/Drone.cadara"))
+            .unwrap()
+            .collection,
+        "Work"
+    );
+    assert_eq!(listing.projects.len(), 2);
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn recently_opened_projects_come_first() {
+    let reg = registry();
+    let root = fresh_root();
+    write_part(&reg, &root.join("Old.cadara"), "/A");
+    write_part(&reg, &root.join("New.cadara"), "/B");
+    record_opened(&root, &root.join("Old.cadara"), 100).unwrap();
+    record_opened(&root, &root.join("New.cadara"), 200).unwrap();
+    record_opened(&root, &root.join("Old.cadara"), 300).unwrap();
+
+    let listing = scan(&root, &reg, &Listing::default());
+
+    let names: Vec<&str> = listing.projects.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, ["Old", "New"]);
+    std::fs::remove_dir_all(&root).unwrap();
+}
