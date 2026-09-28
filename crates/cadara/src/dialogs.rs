@@ -2,7 +2,7 @@
 
 use crate::{App, ExtentKind, Message};
 use modeling_module::operation::{
-    extrude::{ExtrudeMode, RegionSelection},
+    extrude::{ExtrudeExtent, ExtrudeMode, RegionSelection},
     fillet::FilletTarget,
     sketch::{Plane, SketchPlane},
     ModelingOperation,
@@ -455,26 +455,27 @@ impl App {
                     );
                 }
                 panel = panel.push(sketch_buttons);
+                let current = extent_kind(&extrude.extent);
+                let extent = |label, kind| {
+                    icara::segment_button(
+                        label,
+                        current == Some(kind),
+                        Some(Message::SetExtrudeExtent(kind)),
+                    )
+                };
+                panel = panel.push(row![
+                    extent("Blind", ExtentKind::Blind),
+                    extent("Symmetric", ExtentKind::Symmetric),
+                    extent("Through all", ExtentKind::ThroughAll),
+                    extent("To face", ExtentKind::UpToPickedFace),
+                ]);
                 if crate::draft::draft_value(&step.operation).is_some() {
                     panel = panel.push(self.length_field("Depth", Some(Message::AcceptStep)));
                 }
-                panel = panel.push(
-                    row![
-                        icara::pill_button("Blind", None)
-                            .on_press(Message::SetExtrudeExtent(ExtentKind::Blind)),
-                        icara::pill_button("Symmetric", None)
-                            .on_press(Message::SetExtrudeExtent(ExtentKind::Symmetric)),
-                        icara::pill_button("Through all", None)
-                            .on_press(Message::SetExtrudeExtent(ExtentKind::ThroughAll)),
-                        icara::pill_button("To picked face", None)
-                            .on_press(Message::SetExtrudeExtent(ExtentKind::UpToPickedFace)),
-                    ]
-                    .spacing(2),
-                );
                 panel = panel.push(mode_row(extrude.mode));
                 let regions = match &extrude.regions {
-                    RegionSelection::All => "all regions".to_string(),
-                    RegionSelection::Regions(list) => format!("{} region(s)", list.len()),
+                    RegionSelection::All => "all".to_string(),
+                    RegionSelection::Regions(list) => format!("{} selected", list.len()),
                 };
                 panel = panel.push(text(format!("Regions: {regions}")).size(12));
                 if self.region_pick_for.is_none() {
@@ -488,17 +489,37 @@ impl App {
             }
             ModelingOperation::Fillet(fillet) => {
                 panel = panel.push(self.length_field("Radius", Some(Message::AcceptStep)));
-                let target = match &fillet.target {
-                    FilletTarget::WholeBody => "whole body".to_string(),
-                    FilletTarget::Face(_) => "1 face".to_string(),
-                    FilletTarget::Edges(edges) => format!("{} edge(s)", edges.len()),
+                let picking = self.edge_pick_for == Some(step.id);
+                let target = if picking {
+                    let picked = self
+                        .viewport
+                        .state
+                        .plugin_state::<ModelingViewportState>()
+                        .map_or(0, |s| {
+                            s.selected
+                                .iter()
+                                .filter(|p| {
+                                    p.kind == modeling_module::topo::name::SubshapeKind::Edge
+                                })
+                                .count()
+                        });
+                    format!("{picked} picked")
+                } else {
+                    match &fillet.target {
+                        FilletTarget::WholeBody => "whole body".to_string(),
+                        FilletTarget::Face(_) => "1 face".to_string(),
+                        FilletTarget::Edges(edges) => format!("{} selected", edges.len()),
+                    }
                 };
-                panel = panel.push(text(format!("Target: {target}")).size(12));
+                panel = panel.push(text(format!("Edges: {target}")).size(12));
                 panel = panel.push(
                     row![
-                        icara::pill_button("Pick edges", None).on_press(Message::PickEdges),
+                        if picking {
+                            icara::pill_button("Done", None).on_press(Message::FinishPick)
+                        } else {
+                            icara::pill_button("Pick edges", None).on_press(Message::PickEdges)
+                        },
                         icara::pill_button("Whole body", None).on_press(Message::UseWholeBody),
-                        icara::pill_button("Done", None).on_press(Message::FinishPick),
                     ]
                     .spacing(2),
                 );
@@ -524,6 +545,17 @@ impl App {
         .spacing(4)
         .align_y(iced::Alignment::Center)
         .into()
+    }
+}
+
+/// The dialog's extent choice an extrude currently uses, if any.
+const fn extent_kind(extent: &ExtrudeExtent) -> Option<ExtentKind> {
+    match extent {
+        ExtrudeExtent::Blind { .. } => Some(ExtentKind::Blind),
+        ExtrudeExtent::Symmetric { .. } => Some(ExtentKind::Symmetric),
+        ExtrudeExtent::ThroughAll => Some(ExtentKind::ThroughAll),
+        ExtrudeExtent::UpToFace(_) => Some(ExtentKind::UpToPickedFace),
+        ExtrudeExtent::TwoSides { .. } | ExtrudeExtent::UpToNext => None,
     }
 }
 
