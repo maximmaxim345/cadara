@@ -270,6 +270,9 @@ fn edits_to_reproduce_every_changed_field() {
             ModelingOperation::Revolve(Revolve {
                 sketch_id: Uuid::from_u128(7),
                 axis_entity: Uuid::from_u128(8),
+                axis: Some(modeling_module::operation::pattern::AxisRef::World(
+                    modeling_module::operation::pattern::WorldAxis::Z,
+                )),
                 angle: 1.0,
                 mode: ExtrudeMode::NewBody,
                 regions: RegionSelection::Regions(vec![]),

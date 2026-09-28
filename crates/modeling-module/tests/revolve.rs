@@ -91,6 +91,7 @@ fn revolved_ring(angle: f64) -> PersistentData {
         ModelingOperation::Revolve(Revolve {
             sketch_id: Uuid::from_u128(SKETCH),
             axis_entity: Uuid::from_u128(AXIS_LINE),
+            axis: None,
             angle,
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
@@ -203,6 +204,7 @@ fn revolve_with_missing_axis_reports_error() {
         ModelingOperation::Revolve(Revolve {
             sketch_id: Uuid::from_u128(SKETCH),
             axis_entity: Uuid::from_u128(999),
+            axis: None,
             angle: TAU,
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
@@ -217,4 +219,42 @@ fn revolve_with_missing_axis_reports_error() {
         "{:?}",
         built.errors
     );
+}
+
+#[test]
+fn world_axis_revolves_like_the_matching_sketch_line() {
+    use modeling_module::operation::pattern::{AxisRef, WorldAxis};
+    let mut pd = PersistentData::default();
+    add(&mut pd, SKETCH, ModelingOperation::Sketch(ring_sketch()));
+    add(
+        &mut pd,
+        REVOLVE,
+        ModelingOperation::Revolve(Revolve {
+            sketch_id: Uuid::from_u128(SKETCH),
+            axis: Some(AxisRef::World(WorldAxis::Y)),
+            regions: RegionSelection::All,
+            ..Revolve::default()
+        }),
+    );
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert!((built.shape.mass() - PI * 3.0).abs() < 1e-6);
+}
+
+#[test]
+fn revolve_without_axis_builds_nothing_quietly() {
+    let mut pd = PersistentData::default();
+    add(&mut pd, SKETCH, ModelingOperation::Sketch(ring_sketch()));
+    add(
+        &mut pd,
+        REVOLVE,
+        ModelingOperation::Revolve(Revolve {
+            sketch_id: Uuid::from_u128(SKETCH),
+            regions: RegionSelection::All,
+            ..Revolve::default()
+        }),
+    );
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert!(built.shape.mass().abs() < 1e-9);
 }

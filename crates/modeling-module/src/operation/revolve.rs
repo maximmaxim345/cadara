@@ -4,6 +4,7 @@
 //! edges); the owning step id distinguishes revolves from extrudes.
 
 use super::extrude::{ExtrudeMode, RegionSelection};
+use super::pattern::AxisRef;
 use serde::{Deserialize, Serialize};
 use std::hash::{Hash, Hasher};
 use uuid::Uuid;
@@ -11,8 +12,10 @@ use uuid::Uuid;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Revolve {
     pub sketch_id: Uuid,
-    /// Sketch line entity used as the rotation axis.
+    /// Sketch line entity used as the rotation axis when `axis` is unset.
     pub axis_entity: Uuid,
+    #[serde(default)]
+    pub axis: Option<AxisRef>,
     /// Sweep angle in radians.
     pub angle: f64,
     pub mode: ExtrudeMode,
@@ -25,6 +28,7 @@ impl Hash for Revolve {
     fn hash<H: Hasher>(&self, state: &mut H) {
         self.sketch_id.hash(state);
         self.axis_entity.hash(state);
+        self.axis.hash(state);
         self.angle.to_bits().hash(state);
         self.mode.hash(state);
         self.regions.hash(state);
@@ -36,6 +40,7 @@ impl Default for Revolve {
         Self {
             sketch_id: Uuid::nil(),
             axis_entity: Uuid::nil(),
+            axis: None,
             angle: std::f64::consts::TAU,
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
@@ -47,6 +52,7 @@ impl Default for Revolve {
 pub enum RevolveChange {
     SetSketchId(Uuid),
     SetAxisEntity(Uuid),
+    SetAxis(Option<AxisRef>),
     SetAngle(f64),
     SetMode(ExtrudeMode),
     SetRegions(RegionSelection),
@@ -64,6 +70,10 @@ impl Hash for RevolveChange {
             Self::SetAxisEntity(id) => {
                 1u8.hash(state);
                 id.hash(state);
+            }
+            Self::SetAxis(axis) => {
+                5u8.hash(state);
+                axis.hash(state);
             }
             Self::SetAngle(a) => {
                 2u8.hash(state);
@@ -88,6 +98,7 @@ impl crate::operation::Operation for Revolve {
         match change {
             RevolveChange::SetSketchId(id) => self.sketch_id = id,
             RevolveChange::SetAxisEntity(id) => self.axis_entity = id,
+            RevolveChange::SetAxis(axis) => self.axis = axis,
             RevolveChange::SetAngle(a) => self.angle = a,
             RevolveChange::SetMode(m) => self.mode = m,
             RevolveChange::SetRegions(r) => self.regions = r,

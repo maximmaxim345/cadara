@@ -6,7 +6,7 @@ use crate::operation::extrude::{
 use crate::operation::fillet::{Fillet, FilletChange, FilletTarget};
 use crate::operation::hole::{Hole, HoleChange, HoleKind};
 use crate::operation::loft::{Loft, LoftChange};
-use crate::operation::pattern::{AxisRef, Pattern, PatternChange};
+use crate::operation::pattern::{AxisRef, Pattern, PatternChange, WorldAxis};
 use crate::operation::revolve::{Revolve, RevolveChange};
 use crate::operation::shell::{Shell, ShellChange};
 use crate::operation::sketch::{
@@ -312,6 +312,9 @@ impl Step {
                 if a.axis_entity != b.axis_entity {
                     changes.push(RevolveChange::SetAxisEntity(b.axis_entity));
                 }
+                if a.axis != b.axis {
+                    changes.push(RevolveChange::SetAxis(b.axis.clone()));
+                }
                 if a.angle.to_bits() != b.angle.to_bits() {
                     changes.push(RevolveChange::SetAngle(b.angle));
                 }
@@ -435,7 +438,7 @@ fn undo_name(args: &ModelingTransaction) -> String {
         },
         ModelingTransaction::EditRevolve { change, .. } => match change {
             RevolveChange::SetSketchId(_) => "Set sketch".into(),
-            RevolveChange::SetAxisEntity(_) => "Set axis".into(),
+            RevolveChange::SetAxisEntity(_) | RevolveChange::SetAxis(_) => "Set axis".into(),
             RevolveChange::SetAngle(_) => "Set angle".into(),
             RevolveChange::SetMode(_) => "Set mode".into(),
             RevolveChange::SetRegions(_) => "Set regions".into(),
@@ -1255,35 +1258,49 @@ impl WalkState {
             sketch.regions.clone(),
             sketch.sketch.clone(),
         );
-        let Some((a, b)) = sketch.lines.get(&r.axis_entity).copied() else {
-            self.fail(step, "The revolve axis line is not in the sketch.");
-            return;
-        };
         if r.angle.abs() <= 1e-9 {
             self.fail(step, "Revolve angle is zero.");
             return;
         }
-        let origin = frame.lift(a);
-        let tip = frame.lift(b);
-        let axis_vec = [
-            tip.x() - origin.x(),
-            tip.y() - origin.y(),
-            tip.z() - origin.z(),
-        ];
-        let length = axis_vec[0]
-            .mul_add(
-                axis_vec[0],
-                axis_vec[1].mul_add(axis_vec[1], axis_vec[2] * axis_vec[2]),
+        let axis = if let Some(axis) = &r.axis {
+            match self.resolve_axis(axis) {
+                Ok(axis) => axis,
+                Err(message) => {
+                    self.fail(step, &message);
+                    return;
+                }
+            }
+        } else {
+            // A revolve without an axis yet builds nothing.
+            if r.axis_entity.is_nil() {
+                return;
+            }
+            let Some((a, b)) = sketch.lines.get(&r.axis_entity).copied() else {
+                self.fail(step, "The revolve axis line is not in the sketch.");
+                return;
+            };
+            let origin = frame.lift(a);
+            let tip = frame.lift(b);
+            let axis_vec = [
+                tip.x() - origin.x(),
+                tip.y() - origin.y(),
+                tip.z() - origin.z(),
+            ];
+            let length = axis_vec[0]
+                .mul_add(
+                    axis_vec[0],
+                    axis_vec[1].mul_add(axis_vec[1], axis_vec[2] * axis_vec[2]),
+                )
+                .sqrt();
+            if length <= 1e-12 {
+                self.fail(step, "The revolve axis line is degenerate.");
+                return;
+            }
+            geom::Axis::new(
+                &origin,
+                &Direction::new(axis_vec[0], axis_vec[1], axis_vec[2]),
             )
-            .sqrt();
-        if length <= 1e-12 {
-            self.fail(step, "The revolve axis line is degenerate.");
-            return;
-        }
-        let axis = geom::Axis::new(
-            &origin,
-            &Direction::new(axis_vec[0], axis_vec[1], axis_vec[2]),
-        );
+        };
         let selected = self.select_regions(
             step,
             &r.regions,
@@ -1639,6 +1656,17 @@ impl WalkState {
     /// Resolves an [`AxisRef`] against the model walked so far.
     fn resolve_axis(&self, r: &AxisRef) -> Result<geom::Axis, String> {
         match r {
+            AxisRef::World(axis) => {
+                let (x, y, z) = match axis {
+                    WorldAxis::X => (1.0, 0.0, 0.0),
+                    WorldAxis::Y => (0.0, 1.0, 0.0),
+                    WorldAxis::Z => (0.0, 0.0, 1.0),
+                };
+                Ok(geom::Axis::new(
+                    &Point::new(0.0, 0.0, 0.0),
+                    &Direction::new(x, y, z),
+                ))
+            }
             AxisRef::Datum(id) => {
                 let frame = self
                     .datum_frames

@@ -12,9 +12,18 @@ use serde::{Deserialize, Serialize};
 use std::hash::{Hash, Hasher};
 use uuid::Uuid;
 
+/// A world coordinate axis through the origin.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum WorldAxis {
+    X,
+    Y,
+    Z,
+}
+
 /// A rotation axis resolved against the model walked so far.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum AxisRef {
+    World(WorldAxis),
     /// Normal of a datum plane step, through its origin.
     Datum(Uuid),
     SketchLine {
