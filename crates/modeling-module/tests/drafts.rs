@@ -1,7 +1,7 @@
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent};
 use modeling_module::operation::fillet::{Fillet, FilletChange};
 use modeling_module::operation::sketch::{
-    Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
+    Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
 };
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData, Step};
@@ -100,6 +100,7 @@ fn new_fillet_draft(id: Uuid) -> Draft {
         },
         origin: DraftOrigin::New { before: None },
         preview: true,
+        history: vec![],
     }
 }
 
@@ -143,6 +144,7 @@ fn accepted_draft_is_one_undo_entry() {
         step: committed,
         origin: DraftOrigin::Edit { edits: vec![] },
         preview: true,
+        history: vec![],
     }));
     f.edit_radius(id, 4.0);
     f.edit_radius(id, 5.0);
@@ -223,6 +225,7 @@ fn session_build_walks_up_to_the_draft() {
             },
             origin: DraftOrigin::Edit { edits: vec![] },
             preview: true,
+            history: vec![],
         }),
         ..SessionData::default()
     };
@@ -300,4 +303,41 @@ fn edits_to_reproduce_every_changed_field() {
         }
         assert_eq!(step.operation, to);
     }
+}
+
+#[test]
+fn undo_in_draft_drops_the_last_batch_from_the_accept() {
+    let mut f = Fixture::new();
+    let id = Uuid::from_u128(1);
+    let committed = f.steps()[0].clone();
+    f.session(SessionChange::OpenDraft(Draft {
+        step: committed,
+        origin: DraftOrigin::Edit { edits: vec![] },
+        preview: true,
+        history: vec![],
+    }));
+    let add_point = |n: u128| {
+        SessionChange::EditDraft(ModelingTransaction::EditSketch {
+            step_id: id,
+            change: SketchChange::AddPoint {
+                id: Uuid::from_u128(n),
+                point: SketchPoint {
+                    pos: Point2D::new(0.0, 0.0),
+                    fixed: false,
+                },
+            },
+        })
+    };
+    f.session(SessionChange::CheckpointDraft);
+    f.session(add_point(10));
+    f.session(add_point(11));
+    f.session(SessionChange::CheckpointDraft);
+    f.session(add_point(12));
+    f.session(SessionChange::UndoDraft);
+    f.accept();
+    let ModelingOperation::Sketch(sketch) = &f.steps()[0].operation else {
+        panic!("step 1 is the fixture sketch");
+    };
+    let ids: Vec<Uuid> = sketch.points.iter().map(|(id, _)| *id).collect();
+    assert_eq!(ids, [Uuid::from_u128(10), Uuid::from_u128(11)]);
 }

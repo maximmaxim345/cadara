@@ -36,6 +36,17 @@ pub struct Draft {
     pub origin: DraftOrigin,
     /// Whether the walk includes the draft, off while picking upstream edges.
     pub preview: bool,
+    /// States before each undoable edit batch, newest last.
+    #[serde(default)]
+    pub history: Vec<DraftCheckpoint>,
+}
+
+/// The draft as it was before one edit batch.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct DraftCheckpoint {
+    pub operation: crate::operation::ModelingOperation,
+    /// Length of the recorded edits of an edited step at that point.
+    pub edits: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -128,6 +139,10 @@ pub enum SessionChange {
     SetRollback(Rollback),
     OpenDraft(Draft),
     EditDraft(ModelingTransaction),
+    /// Starts an undoable edit batch: the following edits undo together.
+    CheckpointDraft,
+    /// Reverts the draft to its newest checkpoint.
+    UndoDraft,
     RenameDraft(String),
     SetDraftPreview(bool),
     CloseDraft,
@@ -159,6 +174,28 @@ impl DataSection for SessionData {
                     }
                 }
             }
+            SessionChange::CheckpointDraft => {
+                if let Some(draft) = &mut self.draft {
+                    let edits = match &draft.origin {
+                        DraftOrigin::New { .. } => 0,
+                        DraftOrigin::Edit { edits } => edits.len(),
+                    };
+                    draft.history.push(DraftCheckpoint {
+                        operation: draft.step.operation.clone(),
+                        edits,
+                    });
+                }
+            }
+            SessionChange::UndoDraft => {
+                if let Some(draft) = &mut self.draft {
+                    if let Some(checkpoint) = draft.history.pop() {
+                        draft.step.operation = checkpoint.operation;
+                        if let DraftOrigin::Edit { edits } = &mut draft.origin {
+                            edits.truncate(checkpoint.edits);
+                        }
+                    }
+                }
+            }
             SessionChange::RenameDraft(name) => {
                 if let Some(draft) = &mut self.draft {
                     draft.step.name = name;
@@ -182,6 +219,8 @@ impl DataSection for SessionData {
             SessionChange::SetRollback(_) => "Move rollback bar",
             SessionChange::OpenDraft(_) => "Open step dialog",
             SessionChange::EditDraft(_) => "Edit step dialog",
+            SessionChange::CheckpointDraft => "Checkpoint step dialog",
+            SessionChange::UndoDraft => "Undo in step dialog",
             SessionChange::RenameDraft(_) => "Rename step dialog",
             SessionChange::SetDraftPreview(_) => "Toggle step preview",
             SessionChange::CloseDraft => "Close step dialog",

@@ -191,6 +191,7 @@ impl App {
             },
             origin: DraftOrigin::New { before },
             preview: true,
+            history: vec![],
         });
         // Profiles stay open for more picks, a filled model pick shows its preview.
         if let Some(field) = first.filter(|f| !prefilled || !f.picks_model()) {
@@ -207,6 +208,7 @@ impl App {
             step,
             origin: DraftOrigin::Edit { edits: vec![] },
             preview: true,
+            history: vec![],
         });
     }
 
