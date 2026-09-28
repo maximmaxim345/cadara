@@ -657,6 +657,12 @@ impl Project {
         self.session
     }
 
+    /// Number of entries in the log, which only ever grows.
+    #[must_use]
+    pub const fn log_len(&self) -> usize {
+        self.log.len()
+    }
+
     /// Locally switch to `branch`. Does not touch the log; future
     /// `NewSession` entries tag with the new branch.
     pub fn switch_branch(&mut self, branch: BranchId) {
