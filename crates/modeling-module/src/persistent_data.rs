@@ -42,12 +42,6 @@ impl PersistentData {
     pub fn steps(&self) -> &[Step] {
         &self.steps
     }
-
-    fn edit_step(steps: &mut [Step], step_id: Uuid, edit: impl FnOnce(&mut ModelingOperation)) {
-        if let Some(s) = steps.iter_mut().find(|s| s.id == step_id) {
-            edit(&mut s.operation);
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -167,7 +161,11 @@ impl DataSection for PersistentData {
                     .unwrap_or(self.steps.len());
                 self.steps.insert(to, item);
             }
-            other => Self::apply_edit(&mut self.steps, other),
+            edit => {
+                if let Some(step) = self.steps.iter_mut().find(|s| Some(s.id) == edit.step_id()) {
+                    step.apply_edit(edit);
+                }
+            }
         }
     }
 
@@ -176,91 +174,68 @@ impl DataSection for PersistentData {
     }
 }
 
-impl PersistentData {
-    /// Applies one of the per-step edit transactions.
-    fn apply_edit(steps: &mut [Step], args: ModelingTransaction) {
-        match args {
-            ModelingTransaction::Create(_)
-            | ModelingTransaction::Delete(_)
-            | ModelingTransaction::Rename(_)
-            | ModelingTransaction::Reorder(_) => {}
-            ModelingTransaction::EditSketch { step_id, change } => {
-                Self::edit_step(steps, step_id, |op| {
-                    if let ModelingOperation::Sketch(op) = op {
-                        op.apply_change(change);
-                    }
-                });
+impl Step {
+    /// Applies a per-step edit transaction aimed at this step.
+    pub fn apply_edit(&mut self, edit: ModelingTransaction) {
+        if edit.step_id() != Some(self.id) {
+            return;
+        }
+        match (edit, &mut self.operation) {
+            (ModelingTransaction::EditSketch { change, .. }, ModelingOperation::Sketch(op)) => {
+                op.apply_change(change);
             }
-            ModelingTransaction::EditExtrude { step_id, change } => {
-                Self::edit_step(steps, step_id, |op| {
-                    if let ModelingOperation::Extrude(op) = op {
-                        op.apply_change(change);
-                    }
-                });
+            (ModelingTransaction::EditExtrude { change, .. }, ModelingOperation::Extrude(op)) => {
+                op.apply_change(change);
             }
-            ModelingTransaction::EditFillet { step_id, change } => {
-                Self::edit_step(steps, step_id, |op| {
-                    if let ModelingOperation::Fillet(op) = op {
-                        op.apply_change(change);
-                    }
-                });
+            (ModelingTransaction::EditFillet { change, .. }, ModelingOperation::Fillet(op)) => {
+                op.apply_change(change);
             }
-            ModelingTransaction::EditDatum { step_id, change } => {
-                Self::edit_step(steps, step_id, |op| {
-                    if let ModelingOperation::Datum(op) = op {
-                        op.apply_change(change);
-                    }
-                });
+            (ModelingTransaction::EditDatum { change, .. }, ModelingOperation::Datum(op)) => {
+                op.apply_change(change);
             }
-            ModelingTransaction::EditChamfer { step_id, change } => {
-                Self::edit_step(steps, step_id, |op| {
-                    if let ModelingOperation::Chamfer(op) = op {
-                        op.apply_change(change);
-                    }
-                });
+            (ModelingTransaction::EditChamfer { change, .. }, ModelingOperation::Chamfer(op)) => {
+                op.apply_change(change);
             }
-            ModelingTransaction::EditHole { step_id, change } => {
-                Self::edit_step(steps, step_id, |op| {
-                    if let ModelingOperation::Hole(op) = op {
-                        op.apply_change(change);
-                    }
-                });
+            (ModelingTransaction::EditHole { change, .. }, ModelingOperation::Hole(op)) => {
+                op.apply_change(change);
             }
-            ModelingTransaction::EditShell { step_id, change } => {
-                Self::edit_step(steps, step_id, |op| {
-                    if let ModelingOperation::Shell(op) = op {
-                        op.apply_change(change);
-                    }
-                });
+            (ModelingTransaction::EditShell { change, .. }, ModelingOperation::Shell(op)) => {
+                op.apply_change(change);
             }
-            ModelingTransaction::EditRevolve { step_id, change } => {
-                Self::edit_step(steps, step_id, |op| {
-                    if let ModelingOperation::Revolve(op) = op {
-                        op.apply_change(change);
-                    }
-                });
+            (ModelingTransaction::EditRevolve { change, .. }, ModelingOperation::Revolve(op)) => {
+                op.apply_change(change);
             }
-            ModelingTransaction::EditSweep { step_id, change } => {
-                Self::edit_step(steps, step_id, |op| {
-                    if let ModelingOperation::Sweep(op) = op {
-                        op.apply_change(change);
-                    }
-                });
+            (ModelingTransaction::EditSweep { change, .. }, ModelingOperation::Sweep(op)) => {
+                op.apply_change(change);
             }
-            ModelingTransaction::EditLoft { step_id, change } => {
-                Self::edit_step(steps, step_id, |op| {
-                    if let ModelingOperation::Loft(op) = op {
-                        op.apply_change(change);
-                    }
-                });
+            (ModelingTransaction::EditLoft { change, .. }, ModelingOperation::Loft(op)) => {
+                op.apply_change(change);
             }
-            ModelingTransaction::EditPattern { step_id, change } => {
-                Self::edit_step(steps, step_id, |op| {
-                    if let ModelingOperation::Pattern(op) = op {
-                        op.apply_change(change);
-                    }
-                });
+            (ModelingTransaction::EditPattern { change, .. }, ModelingOperation::Pattern(op)) => {
+                op.apply_change(change);
             }
+            _ => {}
+        }
+    }
+}
+
+impl ModelingTransaction {
+    /// The step a per-step edit transaction targets.
+    #[must_use]
+    pub const fn step_id(&self) -> Option<Uuid> {
+        match self {
+            Self::EditSketch { step_id, .. }
+            | Self::EditExtrude { step_id, .. }
+            | Self::EditFillet { step_id, .. }
+            | Self::EditDatum { step_id, .. }
+            | Self::EditChamfer { step_id, .. }
+            | Self::EditHole { step_id, .. }
+            | Self::EditShell { step_id, .. }
+            | Self::EditRevolve { step_id, .. }
+            | Self::EditSweep { step_id, .. }
+            | Self::EditLoft { step_id, .. }
+            | Self::EditPattern { step_id, .. } => Some(*step_id),
+            Self::Create(_) | Self::Delete(_) | Self::Rename(_) | Self::Reorder(_) => None,
         }
     }
 }
