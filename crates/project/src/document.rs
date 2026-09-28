@@ -19,6 +19,11 @@ impl DocumentId {
     pub(crate) fn new_v4() -> Self {
         Self(Uuid::new_v4())
     }
+
+    #[must_use]
+    pub const fn uuid(self) -> Uuid {
+        self.0
+    }
 }
 
 impl fmt::Display for DocumentId {
