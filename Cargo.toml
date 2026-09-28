@@ -35,7 +35,7 @@ assembly-module = { path = "crates/assembly-module" }
 sketch-solver = { path = "crates/sketch-solver" }
 wasm-libc = { path = "crates/wasm-libc" }
 
-iced = { version = "0.14", features = ["advanced", "webgl", "tokio"] }
+iced = { version = "0.14", features = ["advanced", "webgl", "tokio", "canvas", "image-without-codecs"] }
 tracing-subscriber = "0.3"
 thiserror = "2.0"
 dyn-clone = "1.0"

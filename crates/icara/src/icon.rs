@@ -1,0 +1,149 @@
+//! Line icons of the mockups, drawn as vector strokes.
+
+use iced::widget::canvas::{self, path::Arc, Frame, Geometry, Path, Stroke};
+use iced::{mouse, Color, Element, Length, Point, Radians, Rectangle, Renderer, Theme};
+
+/// Which line icon to draw.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Icon {
+    Person,
+    Bulb,
+    Graduate,
+    Folder,
+    Cube,
+    Search,
+    History,
+    Book,
+}
+
+struct LineIcon {
+    icon: Icon,
+    color: Color,
+}
+
+/// A square line icon of `size` logical pixels.
+#[must_use]
+pub fn icon<'a, Message: 'a>(icon: Icon, size: f32, color: Color) -> Element<'a, Message> {
+    canvas::Canvas::new(LineIcon { icon, color })
+        .width(Length::Fixed(size))
+        .height(Length::Fixed(size))
+        .into()
+}
+
+impl<Message> canvas::Program<Message> for LineIcon {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &(),
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let s = bounds.width.min(bounds.height);
+        frame.stroke(
+            &outline(self.icon, s),
+            Stroke::default()
+                .with_color(self.color)
+                .with_width((s / 16.0).clamp(1.2, 2.0)),
+        );
+        vec![frame.into_geometry()]
+    }
+}
+
+/// Strokes of `icon` scaled to a square of side `s`.
+fn outline(icon: Icon, s: f32) -> Path {
+    let p = |x: f32, y: f32| Point::new(x * s, y * s);
+    let arc = |b: &mut canvas::path::Builder, x: f32, y: f32, r: f32, from: f32, to: f32| {
+        b.arc(Arc {
+            center: p(x, y),
+            radius: r * s,
+            start_angle: Radians(from),
+            end_angle: Radians(to),
+        });
+    };
+    let pi = std::f32::consts::PI;
+    Path::new(|b| match icon {
+        Icon::Person => {
+            b.circle(p(0.5, 0.32), 0.2 * s);
+            b.move_to(p(0.12, 0.95));
+            arc(b, 0.5, 0.95, 0.38, pi, 2.0 * pi);
+        }
+        Icon::Bulb => {
+            b.move_to(p(0.38, 0.7));
+            arc(b, 0.5, 0.38, 0.28, 0.75 * pi, 2.25 * pi);
+            b.line_to(p(0.62, 0.7));
+            b.close();
+            for y in [0.8, 0.88, 0.96] {
+                b.move_to(p(0.39, y));
+                b.line_to(p(0.61, y));
+            }
+        }
+        Icon::Graduate => {
+            b.move_to(p(0.1, 0.18));
+            b.line_to(p(0.5, 0.05));
+            b.line_to(p(0.9, 0.18));
+            b.line_to(p(0.5, 0.3));
+            b.close();
+            b.move_to(p(0.14, 0.2));
+            b.line_to(p(0.14, 0.38));
+            b.circle(p(0.5, 0.42), 0.16 * s);
+            b.move_to(p(0.14, 0.95));
+            arc(b, 0.5, 0.95, 0.36, pi, 2.0 * pi);
+            b.move_to(p(0.36, 0.64));
+            b.line_to(p(0.5, 0.74));
+            b.line_to(p(0.64, 0.64));
+        }
+        Icon::Folder => {
+            b.move_to(p(0.08, 0.82));
+            b.line_to(p(0.08, 0.2));
+            b.line_to(p(0.38, 0.2));
+            b.line_to(p(0.46, 0.3));
+            b.line_to(p(0.92, 0.3));
+            b.line_to(p(0.92, 0.82));
+            b.close();
+        }
+        Icon::Cube => {
+            b.move_to(p(0.5, 0.1));
+            b.line_to(p(0.88, 0.3));
+            b.line_to(p(0.88, 0.72));
+            b.line_to(p(0.5, 0.92));
+            b.line_to(p(0.12, 0.72));
+            b.line_to(p(0.12, 0.3));
+            b.close();
+            b.move_to(p(0.12, 0.3));
+            b.line_to(p(0.5, 0.5));
+            b.line_to(p(0.88, 0.3));
+            b.move_to(p(0.5, 0.5));
+            b.line_to(p(0.5, 0.92));
+        }
+        Icon::Search => {
+            b.circle(p(0.42, 0.42), 0.28 * s);
+            b.move_to(p(0.62, 0.62));
+            b.line_to(p(0.9, 0.9));
+        }
+        Icon::History => {
+            b.move_to(p(0.14, 0.3));
+            arc(b, 0.5, 0.5, 0.38, 1.15 * pi, 3.0 * pi);
+            b.move_to(p(0.08, 0.2));
+            b.line_to(p(0.14, 0.34));
+            b.line_to(p(0.28, 0.3));
+            b.move_to(p(0.5, 0.28));
+            b.line_to(p(0.5, 0.52));
+            b.line_to(p(0.66, 0.62));
+        }
+        Icon::Book => {
+            b.move_to(p(0.5, 0.25));
+            b.line_to(p(0.5, 0.88));
+            b.move_to(p(0.5, 0.25));
+            b.line_to(p(0.1, 0.18));
+            b.line_to(p(0.1, 0.8));
+            b.line_to(p(0.5, 0.88));
+            b.line_to(p(0.9, 0.8));
+            b.line_to(p(0.9, 0.18));
+            b.close();
+        }
+    })
+}

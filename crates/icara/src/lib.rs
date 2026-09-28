@@ -10,17 +10,29 @@
 //! panel headings, and grouped pill-shaped tool buttons.
 
 pub mod card;
+pub mod explorer;
+pub mod icon;
+pub mod inline_text;
+pub mod menu;
 pub mod panel;
+pub mod search;
 pub mod shield;
 pub mod tab;
 pub mod theme;
+pub mod tooltip;
 
-pub use card::{card, card_row, display_heading};
-pub use panel::{collapsible_panel, dialog, panel};
+pub use card::{aside_card, card, card_row, card_title, display_heading, under_construction_card};
+pub use explorer::{empty_state, file_row, thumbnail, FileRow, RowLead};
+pub use icon::{icon, Icon};
+pub use inline_text::inline_text;
+pub use menu::{context_menu, menu_item, MenuItem};
+pub use panel::{collapsible_panel, dialog, hairline, panel};
+pub use search::{breadcrumb, results_dropdown, search_field, wordmark, SearchResult};
 pub use shield::shield;
-pub use tab::{tab, tab_strip};
+pub use tab::{document_tab, ellipsize_middle, tab, tab_strip};
 pub use theme::{
     captioned_group, cube_face_button, error_banner, glyph_button, header_band_style, heading,
     icon_button, labeled_button, pending_entry, pill_button, segment_button, theme, tool_button,
     toolbar_group, CUBE_FACE_WIDTH, DIALOG_WIDTH, SIDE_PANEL_WIDTH,
 };
+pub use tooltip::tooltip;

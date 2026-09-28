@@ -10,6 +10,16 @@ fn heading_rule(theme: &iced::Theme) -> rule::Style {
     style
 }
 
+/// A one pixel horizontal line in `color`.
+#[must_use]
+pub fn hairline<'a>(color: iced::Color) -> rule::Rule<'a> {
+    rule::horizontal(1).style(move |theme| {
+        let mut style = rule::default(theme);
+        style.color = color;
+        style
+    })
+}
+
 /// A floating titled panel, like the mockups' `Design` and `Parts` panels.
 pub fn panel<'a, Message: 'a>(
     title: &'a str,
