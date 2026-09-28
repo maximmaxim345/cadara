@@ -414,22 +414,7 @@ impl PersistentData {
                 }
             }
         }
-        BuiltModel {
-            shape: state.body,
-            names: state.names,
-            errors: state.errors,
-            problems: state.problems,
-            sketch_frames: state
-                .sketch_outputs
-                .iter()
-                .map(|(id, out)| (*id, out.frame.clone()))
-                .collect(),
-            datum_frames: state
-                .datum_frames
-                .iter()
-                .map(|(id, frame)| (*id, frame.clone()))
-                .collect(),
-        }
+        state.into_built()
     }
 
     /// Convenience for callers that only need geometry.
@@ -516,6 +501,25 @@ impl WalkState {
             datum_frames: HashMap::new(),
             snapshots: Vec::new(),
             problems: Vec::new(),
+        }
+    }
+
+    fn into_built(self) -> BuiltModel {
+        BuiltModel {
+            shape: self.body,
+            names: self.names,
+            errors: self.errors,
+            problems: self.problems,
+            sketch_frames: self
+                .sketch_outputs
+                .iter()
+                .map(|(id, out)| (*id, out.frame.clone()))
+                .collect(),
+            datum_frames: self
+                .datum_frames
+                .iter()
+                .map(|(id, frame)| (*id, frame.clone()))
+                .collect(),
         }
     }
 
