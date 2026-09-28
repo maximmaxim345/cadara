@@ -21,8 +21,8 @@ const SKETCH_LINE_COLOR: [f32; 4] = [0.10, 0.10, 0.12, 1.0];
 const DIM_COLOR: [f32; 4] = [0.08, 0.08, 0.1, 0.55];
 const PICKED_REGION_COLOR: [f32; 4] = [0.95, 0.60, 0.15, 0.45];
 /// Pending-step preview tints (mockups: green adds, red subtracts).
-const PREVIEW_ADD_COLOR: [f32; 4] = [0.30, 0.70, 0.35, 1.0];
-const PREVIEW_SUB_COLOR: [f32; 4] = [0.85, 0.30, 0.25, 1.0];
+const PREVIEW_ADD_COLOR: [f32; 4] = [0.30, 0.70, 0.35, 0.55];
+const PREVIEW_SUB_COLOR: [f32; 4] = [0.85, 0.30, 0.25, 0.55];
 /// Curves of sketches that are not being edited.
 const IDLE_SKETCH_COLOR: [f32; 4] = [0.20, 0.28, 0.45, 1.0];
 /// Datum plane fill and outline.
@@ -291,6 +291,8 @@ fn create_depth_texture(
 enum OverlayDepth {
     /// Depth-tested with a bias toward the camera (highlights over faces).
     Biased,
+    /// Like `Biased`, alpha blended for translucent previews.
+    BiasedBlended,
     /// Drawn regardless of depth with alpha blending (sketch overlay).
     Ignore,
 }
@@ -305,13 +307,14 @@ fn create_flat_pipeline(
     depth: OverlayDepth,
 ) -> wgpu::RenderPipeline {
     let (depth_compare, bias, blend) = match depth {
-        OverlayDepth::Biased => (
+        OverlayDepth::Biased | OverlayDepth::BiasedBlended => (
             wgpu::CompareFunction::LessEqual,
             wgpu::DepthBiasState {
                 constant: -2,
                 ..Default::default()
             },
-            None,
+            matches!(depth, OverlayDepth::BiasedBlended)
+                .then_some(wgpu::BlendState::ALPHA_BLENDING),
         ),
         OverlayDepth::Ignore => (
             wgpu::CompareFunction::Always,
@@ -611,7 +614,10 @@ impl RenderPipeline {
                 depth,
             )
         };
-        let highlight_pipeline = flat(wgpu::PrimitiveTopology::TriangleList, OverlayDepth::Biased);
+        let highlight_pipeline = flat(
+            wgpu::PrimitiveTopology::TriangleList,
+            OverlayDepth::BiasedBlended,
+        );
         let edge_pipeline = flat(wgpu::PrimitiveTopology::LineList, OverlayDepth::Biased);
         // The sketch overlay always reads over the (dimmed) model.
         let translucent_pipeline =
