@@ -19,8 +19,8 @@ impl App {
             return Some(self.insert_picker());
         }
         let step = self.selected_step.and_then(|id| self.step(id))?;
-        if matches!(step.operation, ModelingOperation::Sketch(_)) && !self.drafting(step.id) {
-            return None;
+        if let ModelingOperation::Sketch(sketch) = &step.operation {
+            return self.drafting(step.id).then(|| self.sketch_dialog(sketch));
         }
         Some(
             icara::dialog(
@@ -50,10 +50,7 @@ impl App {
                             icara::pill_button("Cancel", Some(Message::CancelStep)),
                             icara::pill_button(
                                 "Accept",
-                                (blocker.is_none()
-                                    && self.plane_pick
-                                        != Some(crate::sketch_plane::PlanePick::First))
-                                .then_some(Message::AcceptStep),
+                                blocker.is_none().then_some(Message::AcceptStep)
                             ),
                         ]
                     } else {
@@ -142,16 +139,7 @@ impl App {
                     .push(text(format!("Document: {}", self.insert_source_name(insert))).size(12))
                     .push(self.number_fields(&step.operation));
             }
-            ModelingOperation::Sketch(sketch) => {
-                if self.plane_pick.is_some() {
-                    panel = panel.push(text("Pick a plane or a flat face in the view.").size(12));
-                }
-                panel = panel.push(
-                    row![text("Plane").size(12), self.plane_chip(&sketch.plane)]
-                        .spacing(8)
-                        .align_y(iced::Alignment::Center),
-                );
-            }
+            ModelingOperation::Sketch(_) => {}
             ModelingOperation::Chamfer(_) | ModelingOperation::Fillet(_) => {
                 panel = panel.push(self.pick_field(PickField::Edges, &step.operation));
                 panel = panel.push(self.number_fields(&step.operation));

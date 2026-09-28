@@ -110,6 +110,7 @@ impl App {
         self.commit_session(SessionChange::OpenDraft(draft));
         self.load_numbers();
         self.deactivate_field();
+        self.sync_offset_input();
     }
 
     /// Opens a new step's dialog, filled from the preselection and picking
@@ -252,6 +253,7 @@ impl App {
 
     /// Commits the draft as one change batch and closes its dialog.
     pub(crate) fn accept_draft(&mut self) {
+        self.commit_sketch_offset();
         self.drop_plane_pick();
         let Some(draft) = self.draft() else {
             return;

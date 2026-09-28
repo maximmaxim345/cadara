@@ -87,6 +87,7 @@ impl App {
                 cb,
             );
         });
+        self.sync_offset_input();
         self.resume_sketching();
     }
 

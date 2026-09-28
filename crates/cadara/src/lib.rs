@@ -34,6 +34,7 @@ mod project_io;
 mod search;
 mod selection;
 mod sketch;
+mod sketch_dialog;
 mod sketch_plane;
 mod tabs;
 mod thumbnails;
@@ -80,6 +81,8 @@ struct App {
     end_face_pending: bool,
     /// Sketch draft waiting for a plane picked in the view.
     plane_pick: Option<sketch_plane::PlanePick>,
+    /// Typed text of the sketch dialog's offset field.
+    offset_input: String,
     /// The rollback handle is being dragged along the tree.
     dragging_rollback: bool,
     /// The document picker of a new insert is open.
@@ -169,6 +172,8 @@ enum Message {
     SetSketchPlane(SketchPlane),
     /// Offers the planes in the view again for the drafted sketch.
     ChangeSketchPlane,
+    SketchOffsetInput(String),
+    CommitSketchOffset,
     StartDocRename,
     DocRenameDraft(String),
     CommitDocRename,
@@ -260,6 +265,7 @@ impl App {
             numbers_edited: false,
             end_face_pending: false,
             plane_pick: None,
+            offset_input: String::new(),
             dragging_rollback: false,
             insert_picker: false,
             active_tab: home::ActiveTab::Projects,
@@ -374,6 +380,7 @@ impl App {
         if self.draft().is_some() {
             if undo {
                 self.commit_session(SessionChange::UndoDraft);
+                self.sync_offset_input();
             }
             return;
         }
@@ -439,6 +446,8 @@ impl App {
                 self.commit_session(SessionChange::ToggleStepVisibility(step_id));
             }
             Message::ToggleConstruction => self.toggle_construction(),
+            Message::SketchOffsetInput(text) => self.offset_input = text,
+            Message::CommitSketchOffset => self.commit_sketch_offset(),
             Message::ChangeSketchPlane => {
                 self.start_plane_pick(sketch_plane::PlanePick::Change);
             }
