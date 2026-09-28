@@ -1,6 +1,6 @@
 # Unified documents: data model
 
-Status: proposal, awaiting the owner's decisions (see the end).
+Status: accepted by the owner on 2026-09-28, with the changes noted under Decisions.
 
 Goal: documents can be whatever the user needs, Fusion style, instead of
 separate part and assembly kinds. See `projects.md` and `assembly.md` for the
@@ -114,54 +114,46 @@ pub enum InsertError { Missing, Cycle, Empty }
 - A deleted or changed source falls back to fingerprint repair, then to a
   repairable reference error. Undoing the delete restores everything.
 
-## Migration of saved files
+## Saved files
 
-- Part documents already fit the model, so nothing changes.
-- Empty documents get one `ModelingModule` data when opened.
-- `AssemblyModule` stays registered as a legacy module, because saved logs
-  replay its transactions. Its UI is removed.
-- `assembly_module::migrate::to_design` converts one assembly document on
-  open. It derives UUID v5 ids from the old ids, bakes placements from
-  `solve_positions`, and maps the old types:
-  - `Fixed` becomes grounded.
-  - `Fastened` becomes a Rigid joint on origin snaps.
-  - `Distance` becomes a Slider joint. The two axes that used to be free are
-    now locked.
-
-  The conversion runs in its own session, so undo never unwinds it.
-- `project`: `Change::CreateData` becomes idempotent, so concurrent
-  migrations converge.
+There are no users yet, so legacy assembly documents are not converted. The
+`assembly-module` crate, its UI and its viewport plugin are deleted. Saved
+projects that contain `AssemblyModule` data no longer load. Part documents
+already fit the model and load unchanged.
 
 ## Phasing
 
 1. One New document. It always creates a Design data, the Projects page
    shows one list, the stale `data_uuid` is fixed and `LoadError::NoPart` is
    removed. Legacy assemblies still open the old way.
-2. `project`: idempotent `CreateData`.
-3. Inserts: the operation and walk, `ProjectInsertSource` and `BuildCache`,
+2. Inserts: the operation and walk, `ProjectInsertSource` and `BuildCache`,
    then the Assemble group, the Insert dialog, timeline rows and placement
    fields.
-4. Joints (Rigid, Revolute, Slider): snaps, propagation and conflicts,
+3. Joints (Rigid, Revolute, Slider): snaps, propagation and conflicts,
    snap-point picking, then the Joint dialog.
-5. Migrate legacy assemblies on open, then delete the old assembly UI and
-   plugin.
+4. Delete the old assembly UI, plugin and `assembly-module` crate.
+5. Stable body identity through the walk (shared with the Parts panel), then
+   `InsertTarget::Body` to insert single bodies. Ships in the same release.
 6. UX only: manipulator, component-then-face selection, drag and drop, and a
    numeric solver for phase 2 joints.
 
-## Decisions for the owner
+## Decisions
+
+The owner accepted the recommendations below on 2026-09-28, except where noted.
 
 1. Extend `ModelingModule` (display name "Design") instead of a new module
-   UUID. Recommended: extend.
-2. Migrate legacy assemblies on document open. Recommended: on open.
-3. Live references, with version pinning later. Recommended: live.
-4. Phase 1 joints by propagation, numeric solver later. Recommended:
-   propagation.
-5. Inserted fingerprints in the local frame. Recommended: local.
-6. Insert whole documents only until bodies have identity. Recommended: yes.
-7. Allow deleting a used document behind the confirm dialog. Recommended:
-   allow.
-8. "Joint not above its inserts" enforced in the UI only, with the walk
-   tolerating violations as errors. Recommended: yes.
+   UUID.
+2. Legacy assemblies are not migrated. The old assembly code is deleted,
+   since there are no users yet (owner's change).
+3. Live references, with version pinning later.
+4. Phase 1 joints by propagation, numeric solver later.
+5. Inserted fingerprints in the local frame.
+6. Insert whole documents first. Stable body identity is built right away
+   and ships in the same release, so single bodies can be inserted (owner's
+   change).
+7. Deleting a used document is allowed behind the confirm dialog.
+8. "Joint not above its inserts" is enforced in the UI only, and the walk
+   tolerates violations as errors.
 9. Inserted documents always build to the end, ignoring their session
-   rollback. Recommended: yes.
-10. Cross-project inserts stay out of scope. Recommended: out of scope.
+   rollback.
+10. Cross-project inserts stay out of scope.
