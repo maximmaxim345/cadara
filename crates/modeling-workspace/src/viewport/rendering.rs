@@ -7,6 +7,7 @@ use super::{
     scene_nodes::{RichMesh, SketchDrawData},
     sketch_mode::tessellate_entity,
     state::ModelingViewportState,
+    strokes::{Segment, Stroke, StrokeBuffer, StrokeRenderer},
 };
 use modeling_module::operation::sketch::{Point2D, ResolvedFrame, SketchConstraint, SketchEntity};
 use modeling_module::topo::name::TopoName;
@@ -157,8 +158,6 @@ struct MeshBuffers {
     index: wgpu::Buffer,
     /// Line-list vertex buffer of every pickable edge polyline.
     edge_vertex: wgpu::Buffer,
-    /// Per-edge vertex range into `edge_vertex`, aligned with the mesh's edges.
-    edge_ranges: Vec<(TopoName, std::ops::Range<u32>)>,
     edge_vertex_count: u32,
     /// Corresponds to [`MeshData::id`]
     id: uuid::Uuid,
@@ -177,18 +176,15 @@ impl MeshBuffers {
             usage: wgpu::BufferUsages::INDEX,
         });
 
-        // Line-list buffer of every edge polyline, one vertex range per edge
-        // so highlights can redraw a subset.
+        // Line-list buffer of every edge polyline.
         let mut edge_vertices: Vec<Vertex> = Vec::new();
-        let mut edge_ranges = Vec::new();
         for edge in &mesh.edges {
-            let start = edge_vertices.len() as u32;
             for pair in edge.polyline.windows(2) {
                 edge_vertices.push(Vertex { pos: pair[0] });
                 edge_vertices.push(Vertex { pos: pair[1] });
             }
-            edge_ranges.push((edge.name.clone(), start..edge_vertices.len() as u32));
         }
+        let edge_vertex_count = edge_vertices.len() as u32;
         // An empty buffer is invalid, keep one degenerate segment.
         if edge_vertices.is_empty() {
             edge_vertices.extend(
@@ -197,7 +193,6 @@ impl MeshBuffers {
                 }; 2],
             );
         }
-        let edge_vertex_count = edge_ranges.last().map_or(0, |(_, range)| range.end);
         let edge_vertex = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Edge Vertex Buffer"),
             contents: bytemuck::cast_slice(&edge_vertices),
@@ -208,7 +203,6 @@ impl MeshBuffers {
             vertex,
             index,
             edge_vertex,
-            edge_ranges,
             edge_vertex_count,
             id: mesh.mesh.id,
         }
@@ -422,6 +416,13 @@ struct Colors {
 }
 
 impl Colors {
+    const fn stroke(&self, stroke: Stroke) -> &wgpu::BindGroup {
+        match stroke {
+            Stroke::Hovered => &self.hover.bind_group,
+            Stroke::Selected => &self.selected.bind_group,
+        }
+    }
+
     fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> Self {
         let color = |c| ColorBinding::new(device, layout, c);
         Self {
@@ -476,8 +477,7 @@ struct OverlayBuffers {
     region_ranges: Vec<(std::ops::Range<u32>, bool)>,
     line_vertex: wgpu::Buffer,
     line_vertex_count: u32,
-    /// Vertex ranges drawn over the base lines: 1 = hovered, 2 = selected.
-    line_highlights: Vec<(std::ops::Range<u32>, u8)>,
+    strokes: Option<StrokeBuffer>,
 }
 
 #[derive(Debug)]
@@ -507,6 +507,7 @@ struct RenderPipeline {
     mesh: Option<MeshBuffers>,
     /// Line-list buffer of idle sketch curves plus its vertex count.
     idle_lines: Option<(wgpu::Buffer, u32)>,
+    strokes: StrokeRenderer,
     /// Datum quads: triangle-list fill and line-list outline buffers.
     datum_fill: Option<(wgpu::Buffer, u32)>,
     datum_outline: Option<(wgpu::Buffer, u32)>,
@@ -518,8 +519,7 @@ struct RenderPipeline {
     selected_face_spans: Vec<std::ops::Range<u32>>,
     /// Faces of the previewed step, with the subtractive flag.
     preview_face_spans: (Vec<std::ops::Range<u32>>, bool),
-    hover_edge_ranges: Vec<std::ops::Range<u32>>,
-    selected_edge_ranges: Vec<std::ops::Range<u32>>,
+    edge_highlights: Option<StrokeBuffer>,
 }
 
 // TODO(wasm32): investigate why this is even required, then remove this unsafe impl
@@ -625,6 +625,7 @@ impl RenderPipeline {
         let overlay_line_pipeline = flat(wgpu::PrimitiveTopology::LineList, OverlayDepth::Ignore);
 
         let colors = Colors::new(device, &color_bind_group_layout);
+        let strokes = StrokeRenderer::new(device, format, &camera, &color_bind_group_layout);
 
         let color_pipeline = |topology, depth_compare, bias| {
             create_color_pipeline(
@@ -694,10 +695,10 @@ impl RenderPipeline {
             selected_face_spans: Vec::new(),
             preview_face_spans: (Vec::new(), false),
             idle_lines: None,
+            strokes,
             datum_fill: None,
             datum_outline: None,
-            hover_edge_ranges: Vec::new(),
-            selected_edge_ranges: Vec::new(),
+            edge_highlights: None,
         }
     }
 
@@ -717,6 +718,7 @@ impl RenderPipeline {
         let camera_uniform = CameraUniform::from(&camera);
 
         queue.write_buffer(&self.camera, 0, bytemuck::cast_slice(&[camera_uniform]));
+        self.strokes.update(queue, &camera, bounds);
 
         let triad_camera = Camera {
             pos: -camera.front() * 3.0,
@@ -754,7 +756,8 @@ impl RenderPipeline {
 
         // Sketch overlay buffers: small data, rebuilt every frame while in
         // sketch mode.
-        // ponytail: per-frame buffer rebuild, cache by sketch content if slow
+        // ponytail: per-frame buffer rebuild, cache by sketch content and
+        // selection if slow
         self.overlay = primitive
             .sketch
             .sketch
@@ -772,8 +775,7 @@ impl RenderPipeline {
         if self.overlay.is_some() {
             self.hover_face_spans.clear();
             self.selected_face_spans.clear();
-            self.hover_edge_ranges.clear();
-            self.selected_edge_ranges.clear();
+            self.edge_highlights = None;
             self.preview_face_spans.0.clear();
             return;
         }
@@ -806,20 +808,20 @@ impl RenderPipeline {
                 sub,
             )
         });
-        if let Some(mesh) = &self.mesh {
-            self.selected_edge_ranges = mesh
-                .edge_ranges
-                .iter()
-                .filter(|(name, _)| is_selected(name))
-                .map(|(_, range)| range.clone())
-                .collect();
-            self.hover_edge_ranges = mesh
-                .edge_ranges
-                .iter()
-                .filter(|(name, _)| is_hovered(name) && !is_selected(name))
-                .map(|(_, range)| range.clone())
-                .collect();
-        }
+        let edge_curves = primitive.mesh.edges.iter().filter_map(|edge| {
+            let stroke = if is_selected(&edge.name) {
+                Stroke::Selected
+            } else if is_hovered(&edge.name) {
+                Stroke::Hovered
+            } else {
+                return None;
+            };
+            Some((
+                stroke,
+                Segment::polyline(&edge.polyline, stroke.width()).collect(),
+            ))
+        });
+        self.edge_highlights = StrokeBuffer::build(device, edge_curves);
 
         // Update depth texture if target size changed
         if self.depth_texture.size().width != target_size.width
@@ -909,13 +911,14 @@ impl RenderPipeline {
             render_pass.set_vertex_buffer(0, mesh.edge_vertex.slice(..));
             render_pass.set_bind_group(1, &self.colors.edge.bind_group, &[]);
             render_pass.draw(0..mesh.edge_vertex_count, 0..1);
-            render_pass.set_bind_group(1, &self.colors.selected.bind_group, &[]);
-            for range in &self.selected_edge_ranges {
-                render_pass.draw(range.clone(), 0..1);
-            }
-            render_pass.set_bind_group(1, &self.colors.hover.bind_group, &[]);
-            for range in &self.hover_edge_ranges {
-                render_pass.draw(range.clone(), 0..1);
+            if let Some(highlights) = &self.edge_highlights {
+                self.strokes.draw(
+                    &mut render_pass,
+                    highlights,
+                    true,
+                    |s| self.colors.stroke(s),
+                    &self.camera_bind_group,
+                );
             }
         }
 
@@ -1009,15 +1012,15 @@ impl RenderPipeline {
             render_pass.set_vertex_buffer(0, overlay.line_vertex.slice(..));
             render_pass.set_bind_group(1, &self.colors.sketch_line.bind_group, &[]);
             render_pass.draw(0..overlay.line_vertex_count, 0..1);
-            for (range, class) in &overlay.line_highlights {
-                let binding = if *class == 2 {
-                    &self.colors.selected.bind_group
-                } else {
-                    &self.colors.hover.bind_group
-                };
-                render_pass.set_bind_group(1, binding, &[]);
-                render_pass.draw(range.clone(), 0..1);
-            }
+        }
+        if let Some(strokes) = &overlay.strokes {
+            self.strokes.draw(
+                render_pass,
+                strokes,
+                false,
+                |s| self.colors.stroke(s),
+                &self.camera_bind_group,
+            );
         }
     }
 }
@@ -1092,24 +1095,30 @@ fn push_dimension_leaders(
     }
 }
 
-/// Entity polylines, plane axes, dimension leaders, and the tool preview
-/// as one line list.
-/// 0 = plain, 1 = hovered, 2 = selected, for the accent redraw ranges.
-fn highlight_class(state: &ModelingViewportState, pick: &super::sketch_mode::SketchPick) -> u8 {
+/// Highlight stroke of a selected or hovered sketch element.
+fn sketch_stroke(
+    state: &ModelingViewportState,
+    pick: &super::sketch_mode::SketchPick,
+) -> Option<Stroke> {
     if state.sketch_selection.contains(pick) {
-        2
+        Some(Stroke::Selected)
+    } else if state.sketch_hover.as_ref() == Some(pick) {
+        Some(Stroke::Hovered)
     } else {
-        u8::from(state.sketch_hover.as_ref() == Some(pick))
+        None
     }
 }
 
+/// Entity polylines, plane axes, dimension leaders, and the tool preview
+/// as one line list, plus highlight strokes over selected and hovered
+/// entities.
 fn overlay_line_list(
     active: &super::scene_nodes::ActiveSketchDraw,
     state: &ModelingViewportState,
-) -> (Vec<Vertex>, Vec<(std::ops::Range<u32>, u8)>) {
+) -> (Vec<Vertex>, Vec<(Stroke, Vec<Segment>)>) {
     use super::sketch_mode::SketchPick;
     let mut lines: Vec<Vertex> = Vec::new();
-    let mut highlights: Vec<(std::ops::Range<u32>, u8)> = Vec::new();
+    let mut strokes = Vec::new();
     let segment_into = |lines: &mut Vec<Vertex>, from: Point2D, to: Point2D| {
         lines.push(Vertex {
             pos: lift_vec3(&active.frame, from),
@@ -1118,23 +1127,22 @@ fn overlay_line_list(
             pos: lift_vec3(&active.frame, to),
         });
     };
-    // Entities as line lists, honoring drag previews. Selected and hovered
-    // entities record their vertex range for an accent redraw.
+    // Entities as line lists, honoring drag previews.
     for (id, _) in &active.sketch.entities {
         let Some(polyline) =
             tessellate_entity(&active.sketch, *id, &state.drag_preview, &state.drag_radii)
         else {
             continue;
         };
-        #[allow(clippy::cast_possible_truncation)]
-        let start = lines.len() as u32;
         for pair in polyline.windows(2) {
             segment_into(&mut lines, pair[0], pair[1]);
         }
-        let class = highlight_class(state, &SketchPick::Entity(*id));
-        if class != 0 {
-            #[allow(clippy::cast_possible_truncation)]
-            highlights.push((start..lines.len() as u32, class));
+        if let Some(stroke) = sketch_stroke(state, &SketchPick::Entity(*id)) {
+            let points: Vec<glam::Vec3> = polyline
+                .iter()
+                .map(|p| lift_vec3(&active.frame, *p))
+                .collect();
+            strokes.push((stroke, Segment::polyline(&points, stroke.width()).collect()));
         }
     }
     let mut segment = |from: Point2D, to: Point2D| segment_into(&mut lines, from, to);
@@ -1147,7 +1155,7 @@ fn overlay_line_list(
         segment(pair[0], pair[1]);
     }
     push_dimension_leaders(&mut lines, active, state);
-    (lines, highlights)
+    (lines, strokes)
 }
 
 fn color_buffer(
@@ -1402,10 +1410,10 @@ fn build_overlay_buffers(
         region_ranges.push((start..region_indices.len() as u32, picked));
     }
 
-    let (mut lines, mut line_highlights) = overlay_line_list(active, state);
+    let (mut lines, mut strokes) = overlay_line_list(active, state);
 
     // Points as fixed-pixel-size crosses (anchored points get a second,
-    // rotated cross). Selected and hovered points redraw in accent color.
+    // rotated cross). Selected and hovered points add a dot.
     let half = match state.camera.projection {
         Projection::Orthographic { height } => 6.0 * height / bounds.height.max(1.0),
         Projection::Perspective { .. } => 0.02,
@@ -1418,8 +1426,6 @@ fn build_overlay_buffers(
             .find(|(i, _)| i == id)
             .map_or(point.pos, |(_, p)| *p);
         let center = lift_vec3(&active.frame, pos);
-        #[allow(clippy::cast_possible_truncation)]
-        let start = lines.len() as u32;
         let mut arm = |dir: glam::Vec3| {
             lines.push(Vertex {
                 pos: center - dir * half,
@@ -1434,12 +1440,18 @@ fn build_overlay_buffers(
             arm((axis_x + axis_y).normalize());
             arm((axis_x - axis_y).normalize());
         }
-        let class = highlight_class(state, &super::sketch_mode::SketchPick::Point(*id));
-        if class != 0 {
-            #[allow(clippy::cast_possible_truncation)]
-            line_highlights.push((start..lines.len() as u32, class));
+        if let Some(stroke) = sketch_stroke(state, &super::sketch_mode::SketchPick::Point(*id)) {
+            strokes.push((
+                stroke,
+                vec![Segment {
+                    a: center,
+                    b: center,
+                    width: stroke.dot_width(),
+                }],
+            ));
         }
     }
+    let strokes = StrokeBuffer::build(device, strokes);
 
     // Empty buffers are invalid in wgpu, keep one degenerate element.
     if region_vertices.is_empty() {
@@ -1476,6 +1488,6 @@ fn build_overlay_buffers(
         region_ranges,
         line_vertex,
         line_vertex_count: lines.len() as u32,
-        line_highlights,
+        strokes,
     }
 }

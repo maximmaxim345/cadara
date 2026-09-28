@@ -8,6 +8,7 @@ mod rendering;
 pub mod scene_nodes;
 pub mod sketch_mode;
 pub mod state;
+mod strokes;
 
 #[derive(Clone, Debug)]
 pub struct ModelingViewportPluginOutput {}
