@@ -148,12 +148,7 @@ impl App {
                         .spacing(2),
                     );
                 }
-                panel = panel.push(
-                    text_input("offset distance", &self.value_input)
-                        .on_input(Message::ValueInput)
-                        .size(12)
-                        .width(100),
-                );
+                panel = panel.push(self.length_field("Offset distance", None));
                 let mut datum_row = row![].spacing(2);
                 for datum in self
                     .steps()
