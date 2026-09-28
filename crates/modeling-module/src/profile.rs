@@ -694,7 +694,7 @@ const fn fragment_endpoints(f: &CurveFragment) -> (ProfileVertex, ProfileVertex)
     (f.start, f.end)
 }
 
-fn half_edge_origin(fragments: &[CurveFragment], h: HalfEdge) -> ProfileVertex {
+const fn half_edge_origin(fragments: &[CurveFragment], h: HalfEdge) -> ProfileVertex {
     let (s, e) = fragment_endpoints(&fragments[h.fragment]);
     if h.forward {
         s
@@ -703,7 +703,7 @@ fn half_edge_origin(fragments: &[CurveFragment], h: HalfEdge) -> ProfileVertex {
     }
 }
 
-fn half_edge_target(fragments: &[CurveFragment], h: HalfEdge) -> ProfileVertex {
+const fn half_edge_target(fragments: &[CurveFragment], h: HalfEdge) -> ProfileVertex {
     let (s, e) = fragment_endpoints(&fragments[h.fragment]);
     if h.forward {
         e
@@ -1150,7 +1150,7 @@ fn representative_point(outer: &[Point2D], holes: &[Vec<Point2D>]) -> Option<Poi
         }
         crossings.sort_by(f64::total_cmp);
         let mut best: Option<(f64, Point2D)> = None;
-        for pair in crossings.chunks_exact(2) {
+        for pair in crossings.as_chunks::<2>().0 {
             let width = pair[1] - pair[0];
             if width > 1e-9 && best.is_none_or(|(w, _)| width > w) {
                 best = Some((width, Point2D::new(f64::midpoint(pair[0], pair[1]), y)));

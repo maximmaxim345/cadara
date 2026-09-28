@@ -1001,7 +1001,7 @@ impl WalkState {
         let vertices = mesh.vertices();
         let indices = mesh.indices();
         let mut best: Option<f64> = None;
-        for triangle in indices.chunks_exact(3) {
+        for triangle in indices.as_chunks::<3>().0 {
             let corner = |i: usize| {
                 let v = &vertices[triangle[i]];
                 [v.x(), v.y(), v.z()]

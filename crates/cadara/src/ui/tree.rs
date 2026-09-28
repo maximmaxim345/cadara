@@ -6,7 +6,7 @@ use uuid::Uuid;
 /// `before` id for moving the step at `index` one slot up.
 /// `None` when the move is a no-op (already at the top or out of range).
 #[must_use]
-pub fn reorder_up_target(steps: &[Step], index: usize) -> Option<Option<Uuid>> {
+pub const fn reorder_up_target(steps: &[Step], index: usize) -> Option<Option<Uuid>> {
     if index == 0 || index >= steps.len() {
         return None;
     }

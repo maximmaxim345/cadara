@@ -87,7 +87,10 @@ pub fn pick(
     // Face pass: nearest triangle hit over every face span.
     let mut face_hit: Option<PickHit> = None;
     for face in &mesh.faces {
-        for triangle in mesh.mesh.indices[face.start..face.start + face.count].chunks_exact(3) {
+        for triangle in mesh.mesh.indices[face.start..face.start + face.count]
+            .as_chunks::<3>()
+            .0
+        {
             let a = mesh.mesh.vertices[triangle[0] as usize].pos;
             let b = mesh.mesh.vertices[triangle[1] as usize].pos;
             let c = mesh.mesh.vertices[triangle[2] as usize].pos;
@@ -183,7 +186,10 @@ fn edge_point_occluded(mesh: &RichMesh, origin: Vec3, point: Vec3) -> bool {
     // curved geometry to ~0.01 world units.
     let limit = distance - (distance * 1e-3).max(0.02);
     for face in &mesh.faces {
-        for triangle in mesh.mesh.indices[face.start..face.start + face.count].chunks_exact(3) {
+        for triangle in mesh.mesh.indices[face.start..face.start + face.count]
+            .as_chunks::<3>()
+            .0
+        {
             let a = mesh.mesh.vertices[triangle[0] as usize].pos;
             let b = mesh.mesh.vertices[triangle[1] as usize].pos;
             let c = mesh.mesh.vertices[triangle[2] as usize].pos;
