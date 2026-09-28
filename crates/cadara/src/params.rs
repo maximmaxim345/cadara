@@ -100,12 +100,12 @@ impl App {
                 };
                 // A selection made before pressing the tool is consumed as
                 // the natural target: a face becomes a sketch plane, face
-                // boundaries become fillet/chamfer edges.
+                // boundaries and picked edges become fillet/chamfer edges.
                 let face_plane = matches!(kind, StepKind::Sketch)
                     .then(|| self.picked_face_sketch_plane())
                     .flatten();
                 let edge_target = matches!(kind, StepKind::Fillet | StepKind::Chamfer)
-                    .then(|| self.selected_face_edge_refs())
+                    .then(|| self.selected_edge_refs())
                     .filter(|refs| !refs.is_empty());
                 let consumed = face_plane.is_some() || edge_target.is_some();
                 if crate::draft::uses_draft(&operation) {
@@ -576,30 +576,45 @@ impl App {
             .unwrap_or_default()
     }
 
-    /// Boundary edge references of every selected face, resolved on the
-    /// freshly built model.
-    pub(crate) fn selected_face_edge_refs(&self) -> Vec<TopoRef> {
-        let faces: Vec<modeling_module::topo::name::Fingerprint> = self
+    /// Picked edges plus the boundary edges of picked faces, as references.
+    pub(crate) fn selected_edge_refs(&self) -> Vec<TopoRef> {
+        use modeling_module::topo::name::SubshapeKind;
+        let selected = self
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .map(|s| {
-                s.selected
-                    .iter()
-                    .filter(|p| p.kind == modeling_module::topo::name::SubshapeKind::Face)
-                    .map(|p| p.fingerprint)
-                    .collect()
-            })
+            .map(|s| s.selected)
             .unwrap_or_default();
-        if faces.is_empty() {
-            return vec![];
+        let mut refs: Vec<TopoRef> = selected
+            .iter()
+            .filter(|p| p.kind == SubshapeKind::Edge)
+            .map(|p| TopoRef {
+                name: p.name.clone(),
+                selector: RefSelector::Single,
+                fingerprint: p.fingerprint,
+                adjacency: vec![],
+            })
+            .collect();
+        let faces: Vec<modeling_module::topo::name::Fingerprint> = selected
+            .iter()
+            .filter(|p| p.kind == SubshapeKind::Face)
+            .map(|p| p.fingerprint)
+            .collect();
+        if !faces.is_empty() {
+            let boundary = self
+                .project_view
+                .open_data_by_id::<ModelingModule>(self.data_uuid)
+                .unwrap()
+                .persistent
+                .build()
+                .face_boundary_edges(&faces);
+            for edge in boundary {
+                if refs.iter().all(|r| r.fingerprint != edge.fingerprint) {
+                    refs.push(edge);
+                }
+            }
         }
-        self.project_view
-            .open_data_by_id::<ModelingModule>(self.data_uuid)
-            .unwrap()
-            .persistent
-            .build()
-            .face_boundary_edges(&faces)
+        refs
     }
 
     /// The sketch plane on the selected face, when exactly one is selected.
