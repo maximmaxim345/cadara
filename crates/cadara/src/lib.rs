@@ -831,6 +831,16 @@ impl App {
         }
     }
 
+    /// Top edge of the floating panels below the header. The sketch header
+    /// is taller (tools plus constraints).
+    fn panel_top(&self) -> f32 {
+        if self.session().active_sketch.is_some() {
+            240.0
+        } else {
+            140.0
+        }
+    }
+
     /// The document tab: the modeling workspace stack.
     fn document_page(&self) -> iced::Element<'_, Message> {
         use icara::shield;
@@ -841,13 +851,7 @@ impl App {
             .width(Fill)
             .height(Fill);
 
-        // The sketch header is taller (tools plus constraints), push the
-        // floating panels below it.
-        let panel_top = if self.session().active_sketch.is_some() {
-            240.0
-        } else {
-            140.0
-        };
+        let panel_top = self.panel_top();
         // Every floating layer is shielded: presses and wheel scrolls on
         // panels, headers, and disabled buttons never reach the viewport.
         let mut layers = stack![viewport_shader];
