@@ -50,10 +50,15 @@ fn round_handles(
     Some((*points.get(center)?, *scalars.get(&id)?))
 }
 
-/// Builds a solver system from the sketch, optionally with a drag target, and
-/// solves it.
-#[must_use]
-pub fn solve_sketch(sketch: &Sketch, drag: Option<(Uuid, Point2D)>) -> SolvedSketch {
+/// A sketch as solver variables and constraints.
+struct Translated {
+    sys: System,
+    points: HashMap<Uuid, PointHandle>,
+    /// Radius scalar of every circle and arc.
+    scalars: HashMap<Uuid, ScalarHandle>,
+}
+
+fn translate(sketch: &Sketch) -> Translated {
     let mut sys = System::new();
     let mut points: HashMap<Uuid, PointHandle> = HashMap::new();
     let mut scalars: HashMap<Uuid, ScalarHandle> = HashMap::new();
@@ -109,6 +114,22 @@ pub fn solve_sketch(sketch: &Sketch, drag: Option<(Uuid, Point2D)>) -> SolvedSke
     for (_, constraint) in &sketch.constraints {
         translate_constraint(sketch, &points, &scalars, constraint, &mut sys);
     }
+    Translated {
+        sys,
+        points,
+        scalars,
+    }
+}
+
+/// Builds a solver system from the sketch, optionally with a drag target, and
+/// solves it.
+#[must_use]
+pub fn solve_sketch(sketch: &Sketch, drag: Option<(Uuid, Point2D)>) -> SolvedSketch {
+    let Translated {
+        mut sys,
+        points,
+        scalars,
+    } = translate(sketch);
     if let Some((id, target)) = drag {
         if let Some(&p) = points.get(&id) {
             sys.constrain(Constraint::Drag {
