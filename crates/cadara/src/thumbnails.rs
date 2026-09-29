@@ -191,6 +191,10 @@ impl App {
         path: &std::path::Path,
         document: project::DocumentId,
     ) {
+        // wasm has no threads to render off the UI thread.
+        if cfg!(target_arch = "wasm32") {
+            return;
+        }
         let Some(view) = self.project_view_of(path).map(Arc::clone) else {
             return;
         };
@@ -208,10 +212,7 @@ impl App {
             }
             let _ = sender.send((document, rendered));
         };
-        #[cfg(not(target_arch = "wasm32"))]
         std::thread::spawn(job);
-        #[cfg(target_arch = "wasm32")]
-        job();
     }
 
     /// Renders every document of the page's project that has no thumbnail yet.
