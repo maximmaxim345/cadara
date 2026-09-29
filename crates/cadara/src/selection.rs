@@ -308,13 +308,21 @@ impl PickField {
         context: &ReadContext,
     ) {
         let steps = context.steps;
-        let refs = |state: &ModelingViewportState, kind| -> Vec<TopoRef> {
-            state
+        // Picks already in the field keep their order, new ones follow.
+        let refs = |state: &ModelingViewportState, kind, current: &[TopoRef]| -> Vec<TopoRef> {
+            let mut refs: Vec<TopoRef> = state
                 .selected
                 .iter()
                 .filter(|p| p.kind == kind)
                 .map(to_ref)
-                .collect()
+                .collect();
+            refs.sort_by_key(|r| {
+                current
+                    .iter()
+                    .position(|c| c.name == r.name)
+                    .unwrap_or(usize::MAX)
+            });
+            refs
         };
         match (self, operation) {
             (Self::Profiles, ModelingOperation::Extrude(e)) => {
@@ -399,13 +407,18 @@ impl PickField {
                 }
             }
             (Self::Edges, ModelingOperation::Fillet(f)) => {
-                f.target = FilletTarget::Edges(refs(state, SubshapeKind::Edge));
+                let current = match &f.target {
+                    FilletTarget::Edges(edges) => edges.as_slice(),
+                    _ => &[],
+                };
+                f.target = FilletTarget::Edges(refs(state, SubshapeKind::Edge, current));
             }
             (Self::Edges, ModelingOperation::Chamfer(c)) => {
-                c.target = ChamferTarget::Edges(refs(state, SubshapeKind::Edge));
+                let ChamferTarget::Edges(current) = &c.target;
+                c.target = ChamferTarget::Edges(refs(state, SubshapeKind::Edge, current));
             }
             (Self::OpenFaces, ModelingOperation::Shell(s)) => {
-                s.faces = refs(state, SubshapeKind::Face);
+                s.faces = refs(state, SubshapeKind::Face, &s.faces);
             }
             _ => {}
         }
@@ -637,7 +650,6 @@ impl App {
             return;
         };
         self.active_field = Some(field);
-        self.read_picks = None;
         let steps = self.steps();
         if draft.preview == field.picks_model() {
             self.commit_session(SessionChange::SetDraftPreview(!field.picks_model()));
@@ -649,6 +661,12 @@ impl App {
                 clear_picks(s);
                 field.seed(&draft.step.operation, s, &steps);
             });
+        // Only picks made after activation change the field.
+        self.read_picks = self
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .map(|s| pick_snapshot(&s));
     }
 
     /// Stops picking into the draft, keeping what is picked.
