@@ -17,6 +17,16 @@ pub const SERIF_FONTS: [&[u8]; 2] = [
     include_bytes!("../fonts/SourceSerif4-Semibold.ttf"),
 ];
 
+/// Sans family of body text, bundled on wasm since browsers expose no system fonts.
+#[cfg(not(target_arch = "wasm32"))]
+pub const SANS: iced::font::Family = iced::font::Family::SansSerif;
+/// Sans family of body text, bundled on wasm since browsers expose no system fonts.
+#[cfg(target_arch = "wasm32")]
+pub const SANS: iced::font::Family = iced::font::Family::Name("Fira Sans");
+/// Semibold of the [`SANS`] family, for the app to load next to the Regular iced bundles.
+#[cfg(target_arch = "wasm32")]
+pub const SANS_FONTS: [&[u8]; 1] = [include_bytes!("../fonts/FiraSans-SemiBold.ttf")];
+
 /// Paper-gray application canvas behind the viewport.
 pub const CANVAS: Color = Color::from_rgb(0.795, 0.795, 0.795);
 /// Window-top strip holding the document tabs.

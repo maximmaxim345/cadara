@@ -18,6 +18,7 @@ pub fn card<'a, Message: Clone + 'a>(
         text(title)
             .size(16)
             .font(iced::Font {
+                family: crate::theme::SANS,
                 weight: iced::font::Weight::Semibold,
                 ..iced::Font::DEFAULT
             })
@@ -97,6 +98,7 @@ pub fn aside_card<'a, Message: Clone + 'a>(
 /// Semibold title text of a card, in the card's text color.
 pub fn card_title<'a>(label: impl text::IntoFragment<'a>) -> text::Text<'a> {
     text(label).size(16).font(iced::Font {
+        family: crate::theme::SANS,
         weight: iced::font::Weight::Semibold,
         ..iced::Font::DEFAULT
     })

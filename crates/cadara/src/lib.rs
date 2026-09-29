@@ -1252,6 +1252,7 @@ fn run_app() {
     #[cfg(target_arch = "wasm32")]
     let app = icara::theme::SERIF_FONTS
         .into_iter()
+        .chain(icara::theme::SANS_FONTS)
         .fold(app, iced::Application::font);
     app.title("CADara")
         .theme(|_app: &App| icara::theme())
