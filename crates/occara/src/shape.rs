@@ -995,6 +995,18 @@ impl Edge {
     }
 
     #[must_use]
+    pub fn is_line(&self) -> bool {
+        ffi::Edge_is_line(&self.0)
+    }
+
+    /// The circle's center and normal, `None` when the edge is not a circle or arc.
+    #[must_use]
+    pub fn circle_axis(&self) -> Option<geom::Axis> {
+        let axis = ffi::Edge_circle_axis(&self.0);
+        (!axis.is_null()).then(|| geom::Axis(axis))
+    }
+
+    #[must_use]
     pub fn endpoints(&self) -> (Vertex, Vertex) {
         (
             Vertex(ffi::Edge_first_vertex(&self.0)),
@@ -1097,6 +1109,12 @@ impl Face {
     #[must_use]
     pub fn contains_point(&self, point: &geom::Point) -> bool {
         ffi::Face_contains_point(&self.0, &point.0)
+    }
+
+    /// Whether the face's outward side is opposite to its surface's normal.
+    #[must_use]
+    pub fn is_reversed(&self) -> bool {
+        ffi::Face_is_reversed(&self.0)
     }
 }
 

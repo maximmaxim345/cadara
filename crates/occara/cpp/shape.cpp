@@ -531,6 +531,27 @@ Standard_Real Edge::length() const {
   return props.Mass();
 }
 
+bool Edge::is_line() const {
+  Standard_Real first, last;
+  if (BRep_Tool::Curve(edge, first, last).IsNull()) {
+    return false;
+  }
+  return BRepAdaptor_Curve(edge).GetType() == GeomAbs_Line;
+}
+
+bool Edge::circle_axis(geom::Axis &axis) const {
+  Standard_Real first, last;
+  if (BRep_Tool::Curve(edge, first, last).IsNull()) {
+    return false;
+  }
+  const BRepAdaptor_Curve curve(edge);
+  if (curve.GetType() != GeomAbs_Circle) {
+    return false;
+  }
+  axis = geom::Axis{curve.Circle().Axis()};
+  return true;
+}
+
 void Edge::endpoints(Vertex &first, Vertex &last) const {
   TopoDS_Vertex v1, v2;
   TopExp::Vertices(edge, v1, v2);
@@ -595,6 +616,10 @@ Standard_Real Face::area() const {
   GProp_GProps props;
   BRepGProp::SurfaceProperties(face, props);
   return props.Mass();
+}
+
+bool Face::is_reversed() const {
+  return face.Orientation() == TopAbs_REVERSED;
 }
 
 bool Face::contains_point(const geom::Point &point) const {

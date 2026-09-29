@@ -466,6 +466,10 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Edge_length(edge: &Edge) -> f64;
         #[namespace = "occara::shape"]
+        fn Edge_is_line(edge: &Edge) -> bool;
+        #[namespace = "occara::shape"]
+        fn Edge_circle_axis(edge: &Edge) -> UniquePtr<Axis>;
+        #[namespace = "occara::shape"]
         fn Edge_first_vertex(edge: &Edge) -> UniquePtr<Vertex>;
         #[namespace = "occara::shape"]
         fn Edge_last_vertex(edge: &Edge) -> UniquePtr<Vertex>;
@@ -495,6 +499,8 @@ pub mod ffi {
         fn Face_area(face: &Face) -> f64;
         #[namespace = "occara::shape"]
         fn Face_contains_point(face: &Face, point: &Point) -> bool;
+        #[namespace = "occara::shape"]
+        fn Face_is_reversed(face: &Face) -> bool;
         #[namespace = "occara::shape"]
         fn Face_from_wires(outer: &Wire, holes: &ShapeList) -> Result<UniquePtr<Face>>;
 

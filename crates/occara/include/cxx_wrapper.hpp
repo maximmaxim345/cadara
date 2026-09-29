@@ -613,6 +613,18 @@ inline Standard_Real Edge_length(const Edge& e) {
     return e.length();
 }
 
+inline bool Edge_is_line(const Edge& e) {
+    return e.is_line();
+}
+
+inline std::unique_ptr<geom::Axis> Edge_circle_axis(const Edge& e) {
+    geom::Axis axis;
+    if (!e.circle_axis(axis)) {
+        return nullptr;
+    }
+    return std::make_unique<geom::Axis>(axis);
+}
+
 inline std::unique_ptr<Vertex> Edge_first_vertex(const Edge& e) {
     Vertex first, last;
     e.endpoints(first, last);
@@ -678,6 +690,10 @@ inline std::unique_ptr<geom::Point> Face_centroid(const Face& f) {
 
 inline Standard_Real Face_area(const Face& f) {
     return f.area();
+}
+
+inline bool Face_is_reversed(const Face& f) {
+    return f.is_reversed();
 }
 
 inline bool Face_contains_point(const Face& f, const geom::Point& point) {

@@ -161,6 +161,8 @@ struct Edge {
   geom::Point centroid() const;
   Standard_Real length() const;
   void endpoints(Vertex &first, Vertex &last) const;
+  bool is_line() const;
+  bool circle_axis(geom::Axis &axis) const;
 };
 
 // Iterators deduplicate with a seen-set: TopExp_Explorer visits shared
@@ -188,6 +190,7 @@ struct Face {
   geom::Point centroid() const;
   Standard_Real area() const;
   bool contains_point(const geom::Point &point) const;
+  bool is_reversed() const;
 };
 
 struct FaceIterator {
