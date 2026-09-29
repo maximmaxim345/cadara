@@ -606,6 +606,43 @@ impl Sketch {
             .find(|(i, _)| *i == id)
             .map(|(_, p)| p.pos)
     }
+
+    /// Whether the sketch has a constraint of the same kind on the same geometry.
+    #[must_use]
+    pub fn has_equivalent(&self, candidate: &SketchConstraint) -> bool {
+        use SketchConstraint as C;
+        let pair = |a1: &Uuid, b1: &Uuid, a2: &Uuid, b2: &Uuid| {
+            (a1 == a2 && b1 == b2) || (a1 == b2 && b1 == a2)
+        };
+        self.constraints.iter().any(|(_, e)| match (e, candidate) {
+            (C::Coincident { a, b }, C::Coincident { a: a2, b: b2 })
+            | (C::Distance { a, b, .. }, C::Distance { a: a2, b: b2, .. })
+            | (C::Parallel { a, b }, C::Parallel { a: a2, b: b2 })
+            | (C::Perpendicular { a, b }, C::Perpendicular { a: a2, b: b2 })
+            | (C::Angle { a, b, .. }, C::Angle { a: a2, b: b2, .. })
+            | (C::EqualLength { a, b }, C::EqualLength { a: a2, b: b2 })
+            | (C::EqualRadius { a, b }, C::EqualRadius { a: a2, b: b2 })
+            | (C::Tangent { a, b }, C::Tangent { a: a2, b: b2 }) => pair(a, b, a2, b2),
+            (C::Horizontal { line }, C::Horizontal { line: l2 })
+            | (C::Vertical { line }, C::Vertical { line: l2 }) => line == l2,
+            (C::Radius { entity, .. }, C::Radius { entity: e2, .. }) => entity == e2,
+            (
+                C::PointOnEntity { point, entity },
+                C::PointOnEntity {
+                    point: p2,
+                    entity: e2,
+                },
+            ) => point == p2 && entity == e2,
+            (
+                C::Midpoint { point, line },
+                C::Midpoint {
+                    point: p2,
+                    line: l2,
+                },
+            ) => point == p2 && line == l2,
+            _ => false,
+        })
+    }
 }
 
 /// Point ids an entity references.

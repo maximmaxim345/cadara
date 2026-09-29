@@ -1,6 +1,5 @@
 //! The Constrain toolbar group and adding constraints from either direction.
 
-use crate::sketch::constraint_exists;
 use crate::{App, Message};
 use modeling_module::operation::sketch::{Sketch, SketchChange, SketchConstraint};
 use modeling_module::operation::sketch_solve::solve_sketch;
@@ -178,7 +177,7 @@ impl App {
         };
         let changes: Vec<SketchChange> = constraints
             .into_iter()
-            .filter(|c| !constraint_exists(&sketch, c))
+            .filter(|c| !sketch.has_equivalent(c))
             .map(|constraint| SketchChange::AddConstraint {
                 id: Uuid::new_v4(),
                 constraint,
