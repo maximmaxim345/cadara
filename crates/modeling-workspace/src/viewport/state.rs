@@ -179,6 +179,8 @@ pub enum SnapKind {
     FaceCenter,
     CircleCenter,
     EdgeMidpoint,
+    /// One end of a straight edge, 0 for its first vertex.
+    EdgeEnd(u8),
 }
 
 /// The world point a face or edge snaps to.
@@ -229,6 +231,10 @@ impl SnapPick {
                 SnapKind::FaceCenter => SnapGeometry::FaceCenter(reference),
                 SnapKind::CircleCenter => SnapGeometry::CircleCenter(reference),
                 SnapKind::EdgeMidpoint => SnapGeometry::EdgeMidpoint(reference),
+                SnapKind::EdgeEnd(end) => SnapGeometry::EdgeEnd {
+                    edge: reference,
+                    end,
+                },
             },
         })
     }
@@ -240,7 +246,8 @@ impl SnapPick {
             SnapGeometry::FaceCenter(r) => (SnapKind::FaceCenter, r),
             SnapGeometry::CircleCenter(r) => (SnapKind::CircleCenter, r),
             SnapGeometry::EdgeMidpoint(r) => (SnapKind::EdgeMidpoint, r),
-            SnapGeometry::EdgeEnd { .. } | SnapGeometry::Origin { .. } => return None,
+            SnapGeometry::EdgeEnd { edge, end } => (SnapKind::EdgeEnd(*end), edge),
+            SnapGeometry::Origin { .. } => return None,
         };
         let at = built.snap_frame(snap)?.translation.vector;
         let fingerprint = match snap.part {

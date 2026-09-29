@@ -262,6 +262,8 @@ pub struct PickableFace {
     /// Planar faces can host sketch planes.
     pub planar: bool,
     pub snap: Option<SnapPoint>,
+    /// Circular edges bounding a curved face, whose centers it snaps to.
+    pub circles: Vec<TopoName>,
     /// Range into `mesh.indices`, length is a multiple of 3.
     pub start: usize,
     pub count: usize,
@@ -272,7 +274,7 @@ pub struct PickableEdge {
     pub name: TopoName,
     pub fingerprint: Fingerprint,
     pub polyline: Vec<glam::Vec3>,
-    pub snap: Option<SnapPoint>,
+    pub snaps: Vec<SnapPoint>,
 }
 
 #[allow(clippy::cast_possible_truncation, reason = "the viewport draws in f32")]
@@ -280,20 +282,32 @@ fn vec3(p: &occara::geom::Point) -> glam::Vec3 {
     glam::Vec3::new(p.x() as f32, p.y() as f32, p.z() as f32)
 }
 
-fn edge_snap(edge: &occara::shape::Edge) -> Option<SnapPoint> {
+fn edge_snaps(edge: &occara::shape::Edge) -> Vec<SnapPoint> {
     if let Some(axis) = edge.circle_axis() {
-        return Some(SnapPoint {
+        return vec![SnapPoint {
             kind: SnapKind::CircleCenter,
             at: vec3(&axis.location()),
-        });
+        }];
     }
-    edge.is_line().then(|| {
-        let (first, last) = edge.endpoints();
+    if !edge.is_line() {
+        return Vec::new();
+    }
+    let (first, last) = edge.endpoints();
+    let (a, b) = (vec3(&first.point()), vec3(&last.point()));
+    vec![
         SnapPoint {
             kind: SnapKind::EdgeMidpoint,
-            at: vec3(&first.point()).midpoint(vec3(&last.point())),
-        }
-    })
+            at: a.midpoint(b),
+        },
+        SnapPoint {
+            kind: SnapKind::EdgeEnd(0),
+            at: a,
+        },
+        SnapPoint {
+            kind: SnapKind::EdgeEnd(1),
+            at: b,
+        },
+    ]
 }
 
 fn semantic_name(names: &NameRegistry, sub: &Shape) -> Option<TopoName> {
@@ -331,6 +345,14 @@ pub fn rich_mesh(built: &BuiltModel) -> RichMesh {
                     kind: SnapKind::FaceCenter,
                     at: vec3(&face.centroid()),
                 }),
+                circles: if planar {
+                    Vec::new()
+                } else {
+                    face.edges()
+                        .filter(|e| e.circle_axis().is_some())
+                        .filter_map(|e| semantic_name(&built.names, &Shape::from_edge(&e)))
+                        .collect()
+                },
                 start: span.start,
                 count: span.count,
             });
@@ -353,7 +375,7 @@ pub fn rich_mesh(built: &BuiltModel) -> RichMesh {
                     .iter()
                     .map(|p| glam::Vec3::new(p.x() as f32, p.y() as f32, p.z() as f32))
                     .collect(),
-                snap: edge_snap(&edge),
+                snaps: edge_snaps(&edge),
             });
         } else {
             unnamed += 1;
@@ -964,14 +986,18 @@ fn model_hit(
         }
         PickMode::Snaps => {
             // Joints place inserted parts, so snaps skip the filter below.
-            let hit = topo()
-                .filter(|h| h.snap.is_some())
-                .or_else(|| face_hit(mesh, &screen_ray(camera, position, bounds)))?;
-            let point = hit.snap?;
-            return Some(ModelHit::Snap(SnapPick {
-                pick: selected_pick(hit),
-                point,
-            }));
+            let near = |at: glam::Vec3| {
+                to_screen(camera, bounds, at).map_or(f32::INFINITY, |p| {
+                    p.distance(glam::Vec2::new(position.x, position.y))
+                })
+            };
+            return topo()
+                .and_then(|hit| snap_of(mesh, hit, near))
+                .or_else(|| {
+                    face_hit(mesh, &screen_ray(camera, position, bounds))
+                        .and_then(|hit| snap_of(mesh, hit, near))
+                })
+                .map(ModelHit::Snap);
         }
         PickMode::Normal | PickMode::Profiles => {
             let profiles = state.pick_mode == PickMode::Profiles;
@@ -1001,6 +1027,57 @@ fn model_hit(
         ModelHit::Point(PointPick::Face { face, .. }) => face.name.tag != NameTag::Inserted,
         _ => true,
     })
+}
+
+/// The snap of the picked face or edge nearest the cursor, as `near` measures it.
+fn snap_of(
+    mesh: &RichMesh,
+    hit: super::picking::PickHit,
+    near: impl Fn(glam::Vec3) -> f32,
+) -> Option<SnapPick> {
+    use modeling_module::topo::name::SubshapeKind;
+    let nearest = |snaps: &[SnapPoint]| {
+        snaps
+            .iter()
+            .min_by(|a, b| near(a.at).total_cmp(&near(b.at)))
+            .copied()
+    };
+    if hit.kind == SubshapeKind::Edge {
+        let edge = mesh
+            .edges
+            .iter()
+            .find(|e| e.name == hit.name && e.fingerprint == hit.fingerprint)?;
+        let point = nearest(&edge.snaps)?;
+        return Some(SnapPick {
+            pick: selected_pick(hit),
+            point,
+        });
+    }
+    let face = mesh
+        .faces
+        .iter()
+        .find(|f| f.name == hit.name && f.fingerprint == hit.fingerprint)?;
+    if let Some(point) = face.snap {
+        return Some(SnapPick {
+            pick: selected_pick(hit),
+            point,
+        });
+    }
+    // A curved face snaps to the center of its nearest bounding circle, stored as that edge.
+    mesh.edges
+        .iter()
+        .filter(|e| face.circles.contains(&e.name))
+        .filter_map(|e| Some((e, nearest(&e.snaps)?)))
+        .min_by(|(_, a), (_, b)| near(a.at).total_cmp(&near(b.at)))
+        .map(|(edge, point)| SnapPick {
+            pick: SelectedPick {
+                name: edge.name.clone(),
+                kind: SubshapeKind::Edge,
+                fingerprint: edge.fingerprint,
+                planar: true,
+            },
+            point,
+        })
 }
 
 fn selected_pick(hit: super::picking::PickHit) -> SelectedPick {

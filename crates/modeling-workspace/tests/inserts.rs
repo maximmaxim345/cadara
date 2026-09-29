@@ -115,6 +115,43 @@ impl Fixture {
         );
     }
 
+    /// Adds a cylinder of radius 0.5 and height 1 on the origin as steps `step` and `step + 1`.
+    fn cylinder(&mut self, document: usize, step: u128) {
+        let base = step * 100;
+        let sketch = Sketch {
+            plane: SketchPlane::World(Plane::XY),
+            points: vec![(
+                Uuid::from_u128(base),
+                SketchPoint {
+                    pos: Point2D::new(0.0, 0.0),
+                    fixed: false,
+                },
+            )],
+            entities: vec![(
+                Uuid::from_u128(base + 10),
+                SketchEntity::Circle {
+                    center: Uuid::from_u128(base),
+                    radius: 0.5,
+                },
+            )],
+            constraints: vec![],
+            construction: vec![],
+            dimension_labels: vec![],
+        };
+        self.add(document, step, ModelingOperation::Sketch(sketch));
+        self.add(
+            document,
+            step + 1,
+            ModelingOperation::Extrude(Extrude {
+                sketch_id: Uuid::from_u128(step),
+                extent: ExtrudeExtent::Blind { depth: 1.0 },
+                mode: ExtrudeMode::Add,
+                regions: RegionSelection::All,
+                faces: Vec::new(),
+            }),
+        );
+    }
+
     fn insert(&mut self, document: usize, step: u128, source: usize, dx: f64) {
         let source = self.id(source);
         self.add(
@@ -290,4 +327,112 @@ fn only_snap_picking_reaches_inserted_faces() {
     };
     let [x, y, z] = reference.fingerprint.centroid;
     assert!((x - 0.5).abs() + (y - 0.5).abs() + (z - 1.0).abs() < 1e-9);
+}
+
+/// Hovers the center of an 800 px view from a camera at `pos` looking along `yaw` and `pitch`.
+fn snap_hover(
+    f: &Fixture,
+    document: usize,
+    pos: glam::Vec3,
+    (yaw, pitch): (f32, f32),
+) -> modeling_workspace::viewport::state::ModelingViewportState {
+    use modeling_workspace::viewport::camera::Camera;
+    use modeling_workspace::viewport::scene_nodes::{rich_mesh, UpdateStateNode};
+    use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
+    use viewport::{ProjectState, ViewportEvent};
+    let view = f.view();
+    let (tracked, _recorder) = project::TrackedProjectView::new(Arc::clone(&view));
+    let project_state = ProjectState::Valid(tracked, 1);
+    let center = iced::Point::new(400.0, 400.0);
+    let inserts = ProjectInserts::of_view(&view, f.id(document));
+    let built = design_of(&view, f.id(document))
+        .unwrap()
+        .build_with(&inserts);
+    let state = ModelingViewportState {
+        camera: Camera {
+            pos,
+            yaw,
+            pitch,
+            aspect: 1.0,
+            ..Camera::default()
+        },
+        pick_mode: PickMode::Snaps,
+        ..ModelingViewportState::default()
+    };
+    let event = ViewportEvent {
+        event: iced::Event::Mouse(iced::mouse::Event::CursorMoved { position: center }),
+        bounds: iced::Rectangle::new(iced::Point::ORIGIN, iced::Size::new(800.0, 800.0)),
+        cursor: iced::advanced::mouse::Cursor::Available(center),
+    };
+    UpdateStateNode {
+        data_uuid: f.documents[document].1,
+    }
+    .run(&event, &state, &project_state, &rich_mesh(&built), &None)
+}
+
+#[test]
+fn straight_edges_snap_to_their_nearest_end() {
+    use modeling_workspace::viewport::state::{SnapKind, SnapPick, SnapPoint};
+    let (f, [_, sub, _, _]) = chain();
+    // Tilted, so the hidden bottom edge does not project next to the top one.
+    let tilt = (-std::f32::consts::FRAC_PI_2, -1.2);
+    let front = glam::Vec3::new(0.0, -1.2f32.cos(), -1.2f32.sin());
+    let state = snap_hover(
+        &f,
+        sub,
+        glam::Vec3::new(2.98, 0.97, 1.0) - front * 4.0,
+        tilt,
+    );
+    let Some((SnapPoint { kind, at }, true)) = state.hovered_snap else {
+        panic!(
+            "a filled snap under the cursor, got {:?}",
+            state.hovered_snap
+        );
+    };
+    assert!(matches!(kind, SnapKind::EdgeEnd(_)), "{kind:?}");
+    assert!(at.distance(glam::Vec3::new(3.0, 1.0, 1.0)) < 1e-4);
+
+    let view = f.view();
+    let built = design_of(&view, f.id(sub))
+        .unwrap()
+        .build_with(&ProjectInserts::of_view(&view, f.id(sub)));
+    let pick = SnapPick {
+        pick: modeling_workspace::viewport::state::SelectedPick {
+            name: state.hovered.clone().unwrap(),
+            kind: modeling_module::topo::name::SubshapeKind::Edge,
+            fingerprint: rich_fingerprint(&built, state.hovered.as_ref().unwrap()),
+            planar: true,
+        },
+        point: SnapPoint { kind, at },
+    };
+    let frame = built.snap_frame(&pick.snap(&built).unwrap()).unwrap();
+    let origin = frame.translation.vector;
+    assert!((origin - nalgebra::Vector3::new(3.0, 1.0, 1.0)).norm() < 1e-6);
+}
+
+fn rich_fingerprint(
+    built: &modeling_module::persistent_data::BuiltModel,
+    name: &modeling_module::topo::name::TopoName,
+) -> modeling_module::topo::name::Fingerprint {
+    modeling_workspace::viewport::scene_nodes::rich_mesh(built)
+        .edges
+        .into_iter()
+        .find(|e| &e.name == name)
+        .unwrap()
+        .fingerprint
+}
+
+#[test]
+fn curved_faces_snap_to_the_nearest_circle_center() {
+    use modeling_workspace::viewport::state::{SnapKind, SnapPoint};
+    let mut f = Fixture::new();
+    let part = f.document();
+    f.cylinder(part, 1);
+    let front = (std::f32::consts::FRAC_PI_2, 0.0);
+    let state = snap_hover(&f, part, glam::Vec3::new(0.2, -5.0, 0.3), front);
+    let Some((SnapPoint { kind, at }, _)) = state.hovered_snap else {
+        panic!("a snap under the cursor, got {:?}", state.hovered_snap);
+    };
+    assert_eq!(kind, SnapKind::CircleCenter);
+    assert!(at.distance(glam::Vec3::ZERO) < 1e-4, "{at}");
 }
