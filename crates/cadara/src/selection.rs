@@ -1,6 +1,7 @@
 //! Dialog inputs filled by picking in the viewport.
 
 use crate::App;
+use modeling_module::operation::joint::Snap;
 use modeling_module::operation::{
     chamfer::ChamferTarget,
     extrude::{ExtrudeExtent, RegionSelection},
@@ -14,7 +15,7 @@ use modeling_module::profile::RegionRef;
 use modeling_module::session_data::{DraftOrigin, SessionChange};
 use modeling_module::topo::name::{RefSelector, SubshapeKind, TopoRef};
 use modeling_workspace::viewport::state::{
-    ModelingViewportState, PickMode, PointPick, SelectedPick,
+    ModelingViewportState, PickMode, PointPick, SelectedPick, SnapPick,
 };
 use uuid::Uuid;
 
@@ -33,6 +34,8 @@ pub enum PickField {
     PatternAxis,
     Path,
     Sections,
+    MovingSnap,
+    FixedSnap,
 }
 
 impl PickField {
@@ -47,6 +50,7 @@ impl PickField {
             Self::Edges => PickMode::Edges,
             Self::Axis | Self::PatternAxis | Self::Path => PickMode::Curves,
             Self::Centers => PickMode::Points,
+            Self::MovingSnap | Self::FixedSnap => PickMode::Snaps,
         }
     }
 
@@ -71,6 +75,8 @@ impl PickField {
             Self::MirrorPlane => "Mirror plane",
             Self::Path => "Path",
             Self::Sections => "Sections",
+            Self::MovingSnap => "Moving part snap",
+            Self::FixedSnap => "Fixed to snap",
         }
     }
 
@@ -85,6 +91,8 @@ impl PickField {
             Self::OpenFaces => "Pick faces",
             Self::Axis | Self::PatternAxis => "Pick a sketch line",
             Self::Centers => "Pick points",
+            Self::MovingSnap => "Pick a face or edge on the part that moves",
+            Self::FixedSnap => "Pick a face or edge on another part",
         }
     }
 
@@ -99,6 +107,7 @@ impl PickField {
             ModelingOperation::Hole(_) => Some(Self::Centers),
             ModelingOperation::Fillet(_) | ModelingOperation::Chamfer(_) => Some(Self::Edges),
             ModelingOperation::Shell(_) => Some(Self::OpenFaces),
+            ModelingOperation::Joint(_) => Some(Self::MovingSnap),
             _ => None,
         }
     }
@@ -148,6 +157,12 @@ impl PickField {
                 count(edges.len(), "edge", "edges")
             }
             (Self::OpenFaces, ModelingOperation::Shell(s)) => count(s.faces.len(), "face", "faces"),
+            (Self::MovingSnap, ModelingOperation::Joint(j)) => {
+                j.moving.as_ref().map(|_| "1 snap".into())
+            }
+            (Self::FixedSnap, ModelingOperation::Joint(j)) => {
+                j.fixed.as_ref().map(|_| "1 snap".into())
+            }
             _ => None,
         }
     }
@@ -195,16 +210,23 @@ impl PickField {
             (Self::PatternAxis, ModelingOperation::Pattern(Pattern::Circular { axis, .. })) => {
                 *axis = AxisRef::World(WorldAxis::Z);
             }
+            (Self::MovingSnap, ModelingOperation::Joint(j)) => j.moving = None,
+            (Self::FixedSnap, ModelingOperation::Joint(j)) => j.fixed = None,
             _ => {}
         }
     }
 
     /// Shows the field's current value as viewport picks.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one arm per field keeps each field's seeding together"
+    )]
     fn seed(
         self,
         operation: &ModelingOperation,
         state: &mut ModelingViewportState,
         steps: &[Step],
+        snap_pick: &dyn Fn(&Snap) -> Option<SnapPick>,
     ) {
         match (self, operation) {
             (Self::Profiles, ModelingOperation::Extrude(e)) => {
@@ -293,6 +315,19 @@ impl PickField {
                 }),
             ) => {
                 state.picked_curves = vec![(*sketch, *entity)];
+            }
+            // The other snap shows too, so both markers stay in view.
+            (Self::MovingSnap | Self::FixedSnap, ModelingOperation::Joint(j)) => {
+                let (own, other) = if self == Self::MovingSnap {
+                    (&j.moving, &j.fixed)
+                } else {
+                    (&j.fixed, &j.moving)
+                };
+                state.picked_snaps = [other, own]
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|snap| snap_pick(snap))
+                    .collect();
             }
             _ => {}
         }
@@ -428,6 +463,26 @@ impl PickField {
             (Self::OpenFaces, ModelingOperation::Shell(s)) => {
                 s.faces = refs(state, SubshapeKind::Face, &s.faces);
             }
+            (Self::MovingSnap | Self::FixedSnap, ModelingOperation::Joint(j)) => {
+                let (field, other) = if self == Self::MovingSnap {
+                    (&mut j.moving, &j.fixed)
+                } else {
+                    (&mut j.fixed, &j.moving)
+                };
+                let other = other.as_deref().and_then(SnapPick::name_of);
+                let is_other = |pick: &SnapPick| other.as_ref() == Some(&pick.pick.name);
+                // Clicking the picked snap again unpicks it.
+                let Some(pick) = state.picked_snaps.iter().rfind(|p| !is_other(p)).cloned() else {
+                    *field = None;
+                    return;
+                };
+                if let Some(snap) = (context.snap)(&pick) {
+                    *field = Some(Box::new(snap));
+                }
+                state
+                    .picked_snaps
+                    .retain(|p| p.pick.name == pick.pick.name || is_other(p));
+            }
             _ => {}
         }
     }
@@ -438,6 +493,7 @@ struct ReadContext<'a> {
     steps: &'a [Step],
     draft_id: Uuid,
     face_frame: &'a dyn Fn(&TopoRef, &PlaneFrame) -> Option<ResolvedFrame>,
+    snap: &'a dyn Fn(&SnapPick) -> Option<Snap>,
 }
 
 fn plane_summary(plane: &SketchPlane) -> String {
@@ -632,6 +688,7 @@ pub type PickSnapshot = (
     Vec<(Uuid, RegionRef)>,
     Vec<(Uuid, Uuid)>,
     Vec<PointPick>,
+    Vec<SnapPick>,
 );
 
 fn pick_snapshot(state: &ModelingViewportState) -> PickSnapshot {
@@ -640,6 +697,7 @@ fn pick_snapshot(state: &ModelingViewportState) -> PickSnapshot {
         state.picked_regions.clone(),
         state.picked_curves.clone(),
         state.picked_points.clone(),
+        state.picked_snaps.clone(),
     )
 }
 
@@ -648,6 +706,7 @@ fn clear_picks(state: &mut ModelingViewportState) {
     state.picked_regions.clear();
     state.picked_curves.clear();
     state.picked_points.clear();
+    state.picked_snaps.clear();
 }
 
 impl App {
@@ -661,12 +720,27 @@ impl App {
         if draft.preview == field.picks_model() {
             self.commit_session(SessionChange::SetDraftPreview(!field.picks_model()));
         }
+        let view = std::sync::Arc::clone(&self.project_view);
+        let (data_uuid, document) = (self.data_uuid, self.document_id);
+        let built = std::cell::OnceCell::new();
+        let snap_pick = |snap: &Snap| {
+            let built = built.get_or_init(|| {
+                let data = view
+                    .open_data_by_id::<modeling_module::ModelingModule>(data_uuid)
+                    .expect("the open document holds its modeling data");
+                data.persistent.build_session_with(
+                    data.session_data,
+                    &modeling_workspace::inserts::ProjectInserts::of_view(&view, document),
+                )
+            });
+            SnapPick::of(snap, built)
+        };
         self.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.pick_mode = field.mode();
                 clear_picks(s);
-                field.seed(&draft.step.operation, s, &steps);
+                field.seed(&draft.step.operation, s, &steps, &snap_pick);
             });
         // Only picks made after activation change the field.
         self.read_picks = self
@@ -736,6 +810,22 @@ impl App {
                 .build_session(self.session())
                 .face_frame(reference, hint)
         };
+        let built = std::cell::OnceCell::new();
+        let snap = |pick: &SnapPick| {
+            pick.snap(built.get_or_init(|| {
+                self.project_view
+                    .open_data_by_id::<modeling_module::ModelingModule>(self.data_uuid)
+                    .expect("the open document holds its modeling data")
+                    .persistent
+                    .build_session_with(
+                        self.session(),
+                        &modeling_workspace::inserts::ProjectInserts::of_view(
+                            &self.project_view,
+                            self.document_id,
+                        ),
+                    )
+            }))
+        };
         field.read(
             &mut operation,
             &mut read,
@@ -743,6 +833,7 @@ impl App {
                 steps: &steps,
                 draft_id: draft.step.id,
                 face_frame: &face_frame,
+                snap: &snap,
             },
         );
         self.read_picks = Some(pick_snapshot(&read));
@@ -764,6 +855,7 @@ impl App {
         if first_pick {
             self.load_numbers();
         }
+        self.advance_joint_field(field);
     }
 
     /// Scales a new draft's default size to what was picked first.

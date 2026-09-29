@@ -40,6 +40,12 @@ impl App {
         match message {
             // The toolbar disables adding while a dialog is open.
             Message::AddStep(_) if self.draft().is_some() => {}
+            Message::AddStep(StepKind::Joint)
+                if self.session().active_sketch.is_some()
+                    || !self
+                        .steps()
+                        .iter()
+                        .any(|s| matches!(s.operation, ModelingOperation::Insert(_))) => {}
             Message::AddStep(kind) => {
                 self.insert_picker = false;
                 // The value draft belongs to the previous step's panel.
@@ -95,8 +101,10 @@ impl App {
                         ),
                         "Pattern",
                     ),
-                    // Joints get their dialog with the snap picking.
-                    StepKind::Joint => return,
+                    StepKind::Joint => {
+                        self.add_joint();
+                        return;
+                    }
                     // An insert needs its source document before it exists.
                     StepKind::Insert => {
                         self.insert_picker = true;

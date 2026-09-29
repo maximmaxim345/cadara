@@ -99,7 +99,13 @@ Launch with `CADARA_DEBUG_DRIVER=<path>` pointing at a command file. Every
   active sketch, highlighting its geometry like a real hover.
   `msg field:NAME` and `msg clear:NAME` take the selection field names
   `profiles`, `endface`, `edges`, `faces`, `axis`, `centers`, `base`,
-  `features`, `mirror`, `paxis`, `path` and `sections`.
+  `features`, `mirror`, `paxis`, `path`, `sections`, and the joint snaps
+  `moving` and `fixed`.
+  Joints: `msg add:joint` (or `msg joint`) opens the Joint dialog,
+  `msg jtype:<rigid|revolute|slider>` sets the motion, `msg flip` toggles
+  Flip, and `msg value:offset=<mm>` / `msg value:angle=<deg>` set the numbers.
+  `dump` also logs the snap under the cursor, the joint fields and which
+  inserts are grounded.
   `msg value:X` types into the draft dialog's first number field,
   `msg value:NAME=X` into the field labelled NAME (e.g. `value:spacing=5`,
   `value:rotate_z=45`, `_` types a space).

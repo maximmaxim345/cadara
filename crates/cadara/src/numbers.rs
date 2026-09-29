@@ -22,6 +22,8 @@ pub enum Number {
     RotateX,
     RotateY,
     RotateZ,
+    /// A joint's turn about its snap axis.
+    JointAngle,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,7 +42,7 @@ impl Number {
             Self::Distance => "Distance",
             Self::Thickness => "Thickness",
             Self::Diameter => "Diameter",
-            Self::Angle => "Angle",
+            Self::Angle | Self::JointAngle => "Angle",
             Self::Offset => "Offset",
             Self::Count => "Count",
             Self::Spacing => "Spacing",
@@ -55,7 +57,9 @@ impl Number {
 
     pub const fn unit(self) -> Unit {
         match self {
-            Self::Angle | Self::RotateX | Self::RotateY | Self::RotateZ => Unit::Degree,
+            Self::Angle | Self::RotateX | Self::RotateY | Self::RotateZ | Self::JointAngle => {
+                Unit::Degree
+            }
             Self::Count => Unit::Count,
             Self::Spacing
             | Self::Depth
@@ -96,6 +100,7 @@ impl Number {
                 Self::RotateY,
                 Self::RotateZ,
             ],
+            ModelingOperation::Joint(_) => &[Self::Offset, Self::JointAngle],
             _ => &[],
         }
     }
@@ -133,6 +138,8 @@ impl Number {
             (Self::Angle, ModelingOperation::Pattern(Pattern::Circular { angle, .. })) => {
                 Some(angle.to_degrees())
             }
+            (Self::Offset, ModelingOperation::Joint(j)) => Some(j.offset[2]),
+            (Self::JointAngle, ModelingOperation::Joint(j)) => Some(j.angle_deg),
             (_, ModelingOperation::Insert(insert)) => match self.placement_index() {
                 Some(i) if i < 3 => Some(insert.placement.translation[i]),
                 Some(i) => Some(insert.placement.rotation_deg[i - 3]),
@@ -183,6 +190,8 @@ impl Number {
             (Self::Angle, ModelingOperation::Pattern(Pattern::Circular { angle, .. })) => {
                 *angle = value.to_radians();
             }
+            (Self::Offset, ModelingOperation::Joint(j)) => j.offset[2] = value,
+            (Self::JointAngle, ModelingOperation::Joint(j)) => j.angle_deg = value,
             (_, ModelingOperation::Insert(insert)) => match self.placement_index() {
                 Some(i) if i < 3 => insert.placement.translation[i] = value,
                 Some(i) => insert.placement.rotation_deg[i - 3] = value,
@@ -229,7 +238,8 @@ impl Number {
             | Self::Z
             | Self::RotateX
             | Self::RotateY
-            | Self::RotateZ => true,
+            | Self::RotateZ
+            | Self::JointAngle => true,
             Self::Count => value >= 2.0,
         };
         (valid && value.is_finite()).then_some(value)
@@ -244,7 +254,9 @@ impl Number {
             }
             Self::Angle => "Enter an angle up to 360, like 90 or 180 deg.",
             Self::Offset | Self::X | Self::Y | Self::Z => "Enter a length, like 10 or -5 mm.",
-            Self::RotateX | Self::RotateY | Self::RotateZ => "Enter an angle, like 90 or -45 deg.",
+            Self::RotateX | Self::RotateY | Self::RotateZ | Self::JointAngle => {
+                "Enter an angle, like 90 or -45 deg."
+            }
             Self::Count => "Enter a whole number from 2 up, like 3.",
         }
     }

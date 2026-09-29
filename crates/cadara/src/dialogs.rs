@@ -121,8 +121,9 @@ impl App {
                         RepairTransactionHint::SketchPlaneFace => self
                             .picked_face_plane()
                             .map(|m| ("Repair: use picked face", m)),
-                        RepairTransactionHint::ProjectedEdge
-                        | RepairTransactionHint::JointSnap => None,
+                        RepairTransactionHint::ProjectedEdge | RepairTransactionHint::JointSnap => {
+                            None
+                        }
                     };
                     if let Some((label, message)) = repair {
                         panel = panel.push(icara::pill_button(label, None).on_press(message));
@@ -132,12 +133,52 @@ impl App {
             }
         }
         match &step.operation {
+            ModelingOperation::Joint(joint) => {
+                use modeling_module::operation::joint::JointKind;
+                if let Some(note) = self.joint_swap_note(joint) {
+                    panel = panel.push(text(note).size(12).color(icara::theme::DISABLED_INK));
+                }
+                for (field, snap) in [
+                    (PickField::MovingSnap, &joint.moving),
+                    (PickField::FixedSnap, &joint.fixed),
+                ] {
+                    panel = panel.push(icara::selection_field(
+                        field.label(),
+                        snap.as_ref().map(|s| self.snap_summary(s)),
+                        field.placeholder(),
+                        self.active_field == Some(field),
+                        Message::ActivateField(field),
+                        Message::ClearField(field),
+                    ));
+                }
+                let kind = |label, kind| {
+                    icara::segment_button(
+                        label,
+                        joint.kind == kind,
+                        Some(Message::SetJointKind(kind)),
+                    )
+                };
+                panel = panel.push(caption(
+                    "Motion",
+                    row![
+                        kind("Rigid", JointKind::Rigid),
+                        kind("Revolute", JointKind::Revolute),
+                        kind("Slider", JointKind::Slider),
+                    ],
+                ));
+                panel = panel.push(self.number_fields(&step.operation));
+                panel = panel.push(row![icara::segment_button(
+                    "Flip",
+                    joint.flip,
+                    Some(Message::ToggleJointFlip)
+                )]);
+            }
             ModelingOperation::Insert(insert) => {
                 panel = panel
                     .push(text(format!("Document: {}", self.insert_source_name(insert))).size(12))
                     .push(self.number_fields(&step.operation));
             }
-            ModelingOperation::Sketch(_) | ModelingOperation::Joint(_) => {}
+            ModelingOperation::Sketch(_) => {}
             ModelingOperation::Chamfer(_) | ModelingOperation::Fillet(_) => {
                 panel = panel.push(self.pick_field(PickField::Edges, &step.operation));
                 panel = panel.push(self.number_fields(&step.operation));
@@ -424,6 +465,7 @@ impl App {
             ModelingOperation::Pattern(p) if p.source_steps().is_empty() => {
                 "Pick the features to pattern."
             }
+            ModelingOperation::Joint(j) => return self.joint_blocker(j),
             ModelingOperation::Revolve(r) => {
                 if matches!(&r.regions, RegionSelection::Regions(list) if list.is_empty()) {
                     "Pick the regions to revolve."

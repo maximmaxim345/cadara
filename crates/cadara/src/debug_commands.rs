@@ -8,7 +8,9 @@ use crate::tabs::TabMessage;
 use crate::{App, ExtentKind, Message, StepKind};
 use modeling_module::operation::{
     extrude::ExtrudeMode,
+    joint::{JointKind, Snap},
     sketch::{Plane, SketchConstraint, SketchPlane},
+    ModelingOperation,
 };
 use modeling_module::session_data::SketchTool;
 use modeling_module::ModelingModule;
@@ -204,6 +206,33 @@ impl App {
             for pick in &s.selected {
                 log::error!("debug dump selected: {:?} {:?}", pick.kind, pick.name);
             }
+            if let Some((snap, near)) = s.hovered_snap {
+                log::error!("debug dump snap under cursor: {snap:?} filled={near}");
+            }
+            for snap in &s.picked_snaps {
+                log::error!("debug dump picked snap: {:?}", snap.point);
+            }
+        }
+        if let Some(ModelingOperation::Joint(joint)) = self.draft().map(|d| &d.step.operation) {
+            let field = |snap: &Option<Box<Snap>>| snap.as_ref().map(|s| self.snap_summary(s));
+            log::error!(
+                "debug dump joint: {:?} moving={:?} fixed={:?} offset={:?} angle={} flip={}",
+                joint.kind,
+                field(&joint.moving),
+                field(&joint.fixed),
+                joint.offset,
+                joint.angle_deg,
+                joint.flip,
+            );
+        }
+        for step in self.steps() {
+            if let ModelingOperation::Insert(insert) = &step.operation {
+                log::error!(
+                    "debug dump insert: {} grounded={}",
+                    self.step_title(&step),
+                    insert.grounded
+                );
+            }
         }
     }
 
@@ -231,8 +260,17 @@ impl App {
                 "loft" => StepKind::Loft,
                 "pattern" => StepKind::Pattern,
                 "insert" => StepKind::Insert,
+                "joint" => StepKind::Joint,
                 _ => return None,
             }),
+            "joint" => Message::AddStep(StepKind::Joint),
+            "jtype" => Message::SetJointKind(match arg {
+                "rigid" => JointKind::Rigid,
+                "revolute" => JointKind::Revolute,
+                "slider" => JointKind::Slider,
+                _ => return None,
+            }),
+            "flip" => Message::ToggleJointFlip,
             "plane" => match arg {
                 "face" => return self.picked_face_plane(),
                 _ => Message::SetSketchPlane(SketchPlane::World(match arg {
@@ -312,6 +350,8 @@ impl App {
                     "paxis" => PickField::PatternAxis,
                     "path" => PickField::Path,
                     "sections" => PickField::Sections,
+                    "moving" => PickField::MovingSnap,
+                    "fixed" => PickField::FixedSnap,
                     _ => return None,
                 };
                 if head == "field" {

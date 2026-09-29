@@ -31,6 +31,7 @@ mod explorer;
 mod glyphs;
 mod home;
 mod inserts;
+mod joints;
 mod numbers;
 mod params;
 mod project_io;
@@ -196,6 +197,8 @@ enum Message {
     ChangeSketchPlane,
     SketchOffsetInput(String),
     CommitSketchOffset,
+    SetJointKind(modeling_module::operation::joint::JointKind),
+    ToggleJointFlip,
     StartDocRename,
     DocRenameDraft(String),
     CommitDocRename,
@@ -595,6 +598,7 @@ impl App {
             Message::PickInsertSource(_) | Message::CloseInsertPicker => {
                 self.update_inserts(&message);
             }
+            Message::SetJointKind(_) | Message::ToggleJointFlip => self.update_joints(&message),
             Message::StartDocRename | Message::DocRenameDraft(_) | Message::CommitDocRename => {
                 self.update_doc_rename(message);
             }
@@ -1008,6 +1012,9 @@ impl App {
                     | ModelingOperation::Loft(_)
             )
         });
+        let has_insert = steps
+            .iter()
+            .any(|s| matches!(s.operation, ModelingOperation::Insert(_)));
         let no_draft = self.draft().is_none();
         let add = |label, kind, enabled: bool| {
             icara::labeled_button(
@@ -1036,7 +1043,11 @@ impl App {
         );
         let assemble = icara::captioned_group(
             "Assemble",
-            row![add("Insert", StepKind::Insert, !self.insert_picker)].spacing(3),
+            row![
+                add("Insert", StepKind::Insert, !self.insert_picker),
+                add("Joint", StepKind::Joint, has_insert),
+            ]
+            .spacing(3),
         );
         row![create, assemble].spacing(14).into()
     }
@@ -1119,6 +1130,7 @@ fn shortcut(event: &iced::Event, status: iced::event::Status) -> Option<Message>
             Some(Message::ToggleShowConstraints)
         }
         Key::Named(Named::Delete | Named::Backspace) if plain => Some(Message::DeleteSelection),
+        Key::Character("j") if plain => Some(Message::AddStep(StepKind::Joint)),
         Key::Character(c) if plain => {
             let tool = match c.to_ascii_lowercase().as_str() {
                 "l" => SketchTool::Line,
