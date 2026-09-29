@@ -169,6 +169,7 @@ impl<'a, Message> TreeRow<'a, Message> {
 #[derive(Debug, Default)]
 struct State {
     previous_click: Option<mouse::Click>,
+    window_cursor: Option<Point>,
 }
 
 impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for TreeRow<'_, Message> {
@@ -304,7 +305,8 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for TreeRow<'_
             shell,
             viewport,
         );
-        if matches!(event, Event::Mouse(mouse::Event::CursorMoved { .. })) {
+        if let Event::Mouse(mouse::Event::CursorMoved { position }) = event {
+            tree.state.downcast_mut::<State>().window_cursor = Some(*position);
             shell.request_redraw();
         }
         if shell.is_event_captured() || !self.interactive() {
@@ -330,7 +332,8 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for TreeRow<'_
             }
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)) => {
                 if let Some(on_press) = &self.on_right_press {
-                    shell.publish(on_press(position));
+                    let window_cursor = tree.state.downcast_ref::<State>().window_cursor;
+                    shell.publish(on_press(window_cursor.unwrap_or(position)));
                     shell.capture_event();
                 }
             }
