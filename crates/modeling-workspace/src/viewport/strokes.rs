@@ -67,6 +67,39 @@ impl Segment {
         }
     }
 
+    /// Dashes of length `dash` along a polyline, with equal gaps.
+    pub fn dashed(points: &[glam::Vec3], width: f32, dash: f32) -> Vec<Self> {
+        if dash <= 0.0 {
+            return Self::polyline(points, width).collect();
+        }
+        let mut out = Vec::new();
+        // Distance along the polyline where each segment starts.
+        let mut at = 0.0;
+        for pair in points.windows(2) {
+            let (a, b) = (pair[0], pair[1]);
+            let length = a.distance(b);
+            let first = (at / dash).floor() as i64;
+            let last = ((at + length) / dash).ceil() as i64;
+            for k in (first..last).filter(|k| k % 2 == 0) {
+                #[allow(
+                    clippy::cast_precision_loss,
+                    reason = "dash counts stay far below f32 precision"
+                )]
+                let (from, to) = (k as f32 * dash, (k + 1) as f32 * dash);
+                let (from, to) = ((from - at).max(0.0), (to - at).min(length));
+                if to > from {
+                    out.push(Self {
+                        a: a.lerp(b, from / length),
+                        b: a.lerp(b, to / length),
+                        width,
+                    });
+                }
+            }
+            at += length;
+        }
+        out
+    }
+
     /// Segments along a polyline.
     pub fn polyline(points: &[glam::Vec3], width: f32) -> impl Iterator<Item = Self> + '_ {
         points.windows(2).map(move |p| Self {

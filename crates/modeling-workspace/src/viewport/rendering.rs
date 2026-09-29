@@ -36,6 +36,8 @@ const IDLE_SKETCH_COLOR: [f32; 4] = [0.20, 0.28, 0.45, 1.0];
 /// Datum plane fill and outline.
 const DATUM_FILL_COLOR: [f32; 4] = [0.45, 0.55, 0.70, 0.12];
 const DATUM_EDGE_COLOR: [f32; 4] = [0.35, 0.45, 0.60, 0.9];
+/// Dash and gap length of construction curves in logical pixels.
+const CONSTRUCTION_DASH_PX: f32 = 6.0;
 /// Origin planes offered while choosing a sketch plane, `ACCENT` tints.
 const PLANE_FILL_COLOR: [f32; 4] = [0.30, 0.55, 0.90, 0.15];
 const PLANE_HOVER_COLOR: [f32; 4] = [0.30, 0.55, 0.90, 0.30];
@@ -1202,6 +1204,7 @@ fn sketch_stroke(state: &ModelingViewportState, pick: &super::sketch_mode::Sketc
 fn overlay_line_list(
     active: &super::scene_nodes::ActiveSketchDraw,
     state: &ModelingViewportState,
+    world_per_px: f32,
 ) -> (Vec<Vertex>, Vec<(Stroke, Vec<Segment>)>) {
     use super::sketch_mode::SketchPick;
     let mut lines: Vec<Vertex> = Vec::new();
@@ -1230,7 +1233,12 @@ fn overlay_line_list(
             .iter()
             .map(|p| lift_vec3(&active.frame, *p))
             .collect();
-        strokes.push((stroke, Segment::polyline(&points, stroke.width()).collect()));
+        let segments = if active.sketch.construction.contains(id) {
+            Segment::dashed(&points, stroke.width(), CONSTRUCTION_DASH_PX * world_per_px)
+        } else {
+            Segment::polyline(&points, stroke.width()).collect()
+        };
+        strokes.push((stroke, segments));
     }
     let mut segment = |from: Point2D, to: Point2D| segment_into(&mut lines, from, to);
     // Plane axes through the sketch origin, so a fresh empty sketch shows
@@ -1623,7 +1631,8 @@ fn build_overlay_buffers(
         region_ranges.push((start..region_indices.len() as u32, picked));
     }
 
-    let (mut lines, mut strokes) = overlay_line_list(active, state);
+    let world_per_px = camera.world_per_pixel(bounds.height.max(1.0));
+    let (mut lines, mut strokes) = overlay_line_list(active, state, world_per_px);
 
     // Points as square dots over the curves. Anchored points add two
     // fixed-pixel-size crosses.
