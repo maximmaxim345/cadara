@@ -223,7 +223,7 @@ impl Step {
     /// The edit transactions that turn this step's operation into `target`,
     /// empty when the kinds differ.
     #[must_use]
-    #[allow(clippy::too_many_lines)]
+    #[expect(clippy::too_many_lines, reason = "one arm per operation kind")]
     pub fn edits_to(&self, target: &ModelingOperation) -> Vec<ModelingTransaction> {
         let step_id = self.id;
         match (&self.operation, target) {

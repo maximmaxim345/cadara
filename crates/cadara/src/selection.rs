@@ -300,7 +300,10 @@ impl PickField {
 
     /// Writes the viewport picks into the operation, dropping picks the
     /// field cannot hold from `state`.
-    #[allow(clippy::too_many_lines)]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one arm per field keeps each field's reading together"
+    )]
     fn read(
         self,
         operation: &mut ModelingOperation,

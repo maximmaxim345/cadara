@@ -66,7 +66,10 @@ pub struct SketchOverlayNode {
 }
 
 #[node(SketchOverlayNode)]
-#[allow(clippy::too_many_lines)]
+#[expect(
+    clippy::too_many_lines,
+    reason = "collects the overlay of every sketch and datum in one pass"
+)]
 fn run(&self, project: &ProjectState, mesh: &RichMesh) -> SketchDrawData {
     let data_view: TrackedDataView<modeling_module::ModelingModule> =
         project.open_data_by_id(self.data_uuid).unwrap();

@@ -712,7 +712,11 @@ impl RenderPipeline {
         }
     }
 
-    #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "rebuilds every per-frame buffer in one place"
+    )]
     fn update(
         &mut self,
         device: &wgpu::Device,
