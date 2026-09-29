@@ -553,8 +553,9 @@ impl App {
         iced::Task::none()
     }
 
-    /// Escape backs out one level per press: a drawing tool ends, then the
-    /// open draft closes, then selections clear, then the open dialog closes.
+    /// Escape backs out one level per press: a drawing tool ends, then an
+    /// active pick field stops, then the open draft closes, then selections
+    /// clear, then the open dialog closes.
     fn escape(&mut self) {
         let session = self.session();
         if session.active_sketch.is_some() && session.active_tool != SketchTool::Select {
@@ -562,7 +563,11 @@ impl App {
             return;
         }
         if session.draft.is_some() {
-            self.cancel_draft();
+            if self.active_field.is_some() {
+                self.deactivate_field();
+            } else {
+                self.cancel_draft();
+            }
             return;
         }
         let has_selection = self
