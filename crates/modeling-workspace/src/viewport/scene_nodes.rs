@@ -139,9 +139,23 @@ fn run(&self, project: &ProjectState, mesh: &RichMesh) -> SketchDrawData {
     else {
         return idle(idle_curves);
     };
-    // A broken sketch simply shades no regions while being edited.
-    let regions = compute_regions(step_id, sketch, &frame).unwrap_or_default();
-    let region_meshes = regions
+    let region_meshes = region_meshes(step_id, sketch, &frame);
+    SketchDrawData {
+        sketch: Some(ActiveSketchDraw {
+            step_id,
+            frame,
+            sketch: sketch.clone(),
+            region_meshes,
+        }),
+        idle_curves,
+        datum_planes,
+    }
+}
+
+/// Shaded triangles of every enclosed region, none for a broken sketch.
+fn region_meshes(step_id: Uuid, sketch: &Sketch, frame: &ResolvedFrame) -> Vec<RegionMesh> {
+    compute_regions(step_id, sketch, frame)
+        .unwrap_or_default()
         .into_iter()
         .map(|region| {
             let shape = occara::shape::Shape::from_face(&region.face);
@@ -156,17 +170,7 @@ fn run(&self, project: &ProjectState, mesh: &RichMesh) -> SketchDrawData {
                 boundary: region.boundary,
             }
         })
-        .collect();
-    SketchDrawData {
-        sketch: Some(ActiveSketchDraw {
-            step_id,
-            frame,
-            sketch: sketch.clone(),
-            region_meshes,
-        }),
-        idle_curves,
-        datum_planes,
-    }
+        .collect()
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
