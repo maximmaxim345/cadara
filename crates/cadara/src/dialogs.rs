@@ -43,20 +43,16 @@ impl App {
                     let blocker = drafting
                         .then(|| self.accept_blocker(&step.operation))
                         .flatten();
-                    let actions = if drafting
+                    let actions: iced::Element<'_, Message> = if drafting
                         || (self.pending_step.is_some() && self.pending_step == self.selected_step)
                     {
-                        iced::widget::row![
-                            icara::pill_button("Cancel", Some(Message::CancelStep)),
-                            icara::pill_button(
-                                "Accept",
-                                blocker.is_none().then_some(Message::AcceptStep)
-                            ),
-                        ]
+                        icara::dialog_footer(
+                            ("Cancel", Some(Message::CancelStep)),
+                            ("Accept", blocker.is_none().then_some(Message::AcceptStep)),
+                        )
                     } else {
-                        iced::widget::row![icara::pill_button("Close", Some(Message::AcceptStep))]
-                    }
-                    .spacing(4);
+                        icara::pill_button("Close", Some(Message::AcceptStep)).into()
+                    };
                     let mut body = iced::widget::column![].spacing(8);
                     // The reason line keeps its space so fields do not jump when it clears.
                     if drafting {
