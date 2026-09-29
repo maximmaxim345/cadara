@@ -24,6 +24,9 @@ pub const fn uses_draft(operation: &ModelingOperation) -> bool {
             | ModelingOperation::Fillet(_)
             | ModelingOperation::Chamfer(_)
             | ModelingOperation::Shell(_)
+            | ModelingOperation::Hole(_)
+            | ModelingOperation::Revolve(_)
+            | ModelingOperation::Datum(_)
     )
 }
 
@@ -106,34 +109,40 @@ impl App {
                 ModelingOperation::Sketch(sketch) => Some((s.id, sketch)),
                 _ => None,
             });
+        // Profile steps bind the preselected regions' sketch, else the latest one.
+        let sketch = preselection
+            .regions
+            .last()
+            .and_then(|(sketch_id, _)| {
+                self.steps().into_iter().find_map(|s| match s.operation {
+                    ModelingOperation::Sketch(sketch) if s.id == *sketch_id => Some((s.id, sketch)),
+                    _ => None,
+                })
+            })
+            .or(last_sketch);
+        let regions = RegionSelection::Regions(
+            preselection
+                .regions
+                .iter()
+                .filter(|(s, _)| Some(*s) == sketch.as_ref().map(|(id, _)| *id))
+                .map(|(_, r)| r.clone())
+                .collect(),
+        );
         match &mut operation {
             ModelingOperation::Extrude(extrude) => {
-                let sketch = preselection
-                    .regions
-                    .last()
-                    .and_then(|(sketch_id, _)| {
-                        self.steps().into_iter().find_map(|s| match s.operation {
-                            ModelingOperation::Sketch(sketch) if s.id == *sketch_id => {
-                                Some((s.id, sketch))
-                            }
-                            _ => None,
-                        })
-                    })
-                    .or(last_sketch);
                 if let Some((sketch_id, sketch)) = &sketch {
                     extrude.sketch_id = *sketch_id;
                     extrude.extent = ExtrudeExtent::Blind {
                         depth: default_depth(sketch),
                     };
                 }
-                extrude.regions = RegionSelection::Regions(
-                    preselection
-                        .regions
-                        .iter()
-                        .filter(|(s, _)| Some(*s) == sketch.as_ref().map(|(id, _)| *id))
-                        .map(|(_, r)| r.clone())
-                        .collect(),
-                );
+                extrude.regions = regions;
+            }
+            ModelingOperation::Revolve(revolve) => {
+                if let Some((sketch_id, _)) = &sketch {
+                    revolve.sketch_id = *sketch_id;
+                }
+                revolve.regions = regions;
             }
             ModelingOperation::Fillet(fillet) => {
                 fillet.radius = DEFAULT_RADIUS;
@@ -166,7 +175,7 @@ impl App {
             preview: true,
         });
         // Profiles stay open for more picks, a filled model pick shows its preview.
-        if let Some(field) = first.filter(|f| !prefilled || *f == PickField::Profiles) {
+        if let Some(field) = first.filter(|f| !prefilled || !f.picks_model()) {
             self.activate_field(field);
         }
     }

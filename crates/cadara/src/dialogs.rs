@@ -189,86 +189,35 @@ impl App {
                 panel = panel.push(self.pick_field(PickField::Edges, &step.operation));
                 panel = panel.push(self.number_fields(&step.operation));
             }
-            ModelingOperation::Hole(hole) => {
-                panel = panel.push(text(format!("Kind: {:?}", hole.kind)).size(12));
-                panel = panel.push(
-                    text(format!(
-                        "Centers: {} | Extent: {:?}",
-                        hole.centers.len(),
-                        hole.extent
-                    ))
-                    .size(12),
-                );
-                panel = panel.push(
-                    text_input("diameter or x,y;x,y", &self.value_input)
-                        .on_input(Message::ValueInput)
-                        .on_submit(Message::CommitValue)
-                        .size(12)
-                        .width(140),
-                );
+            ModelingOperation::Hole(_) => {
+                panel = panel.push(self.pick_field(PickField::Centers, &step.operation));
+                panel = panel.push(self.number_fields(&step.operation));
             }
             ModelingOperation::Shell(_) => {
                 panel = panel.push(self.pick_field(PickField::OpenFaces, &step.operation));
                 panel = panel.push(self.number_fields(&step.operation));
             }
             ModelingOperation::Revolve(revolve) => {
-                let sketch_name = self
-                    .steps()
-                    .iter()
-                    .find(|s| s.id == revolve.sketch_id)
-                    .map_or_else(|| "none".into(), |s| s.name.clone());
-                panel = panel.push(text(format!("Sketch: {sketch_name}")).size(12));
-                let mut sketch_buttons = row![].spacing(2);
-                for candidate in self
-                    .steps()
-                    .iter()
-                    .filter(|s| matches!(s.operation, ModelingOperation::Sketch(_)))
-                {
-                    sketch_buttons = sketch_buttons.push(
-                        icara::pill_button(candidate.name.clone(), None)
-                            .on_press(Message::SetRevolveSketch(candidate.id)),
-                    );
-                }
-                panel = panel.push(sketch_buttons);
-                panel = panel.push(
+                use modeling_module::operation::pattern::{AxisRef, WorldAxis};
+                panel = panel.push(self.pick_field(PickField::Profiles, &step.operation));
+                panel = panel.push(self.pick_field(PickField::Axis, &step.operation));
+                let axis = |label, world| {
+                    icara::segment_button(
+                        label,
+                        revolve.axis == Some(AxisRef::World(world)),
+                        Some(Message::SetRevolveAxis(world)),
+                    )
+                };
+                panel = panel.push(caption(
+                    "Origin axis",
                     row![
-                        text(format!("Angle: {:.1} deg", revolve.angle.to_degrees())).size(12),
-                        text_input("angle deg", &self.value_input)
-                            .on_input(Message::ValueInput)
-                            .on_submit(Message::CommitValue)
-                            .size(12)
-                            .width(70),
-                    ]
-                    .spacing(4),
-                );
-                // Axis candidates: the sketch's line entities in order.
-                if let Some(ModelingOperation::Sketch(sketch)) = self
-                    .steps()
-                    .into_iter()
-                    .find(|s| s.id == revolve.sketch_id)
-                    .map(|s| s.operation)
-                {
-                    let mut axis_row = row![].spacing(2);
-                    for (i, (id, _)) in sketch
-                        .entities
-                        .iter()
-                        .filter(|(_, e)| {
-                            matches!(
-                                e,
-                                modeling_module::operation::sketch::SketchEntity::Line { .. }
-                            )
-                        })
-                        .enumerate()
-                    {
-                        let marker = if *id == revolve.axis_entity { "*" } else { "" };
-                        axis_row = axis_row.push(
-                            icara::pill_button(format!("Axis L{}{marker}", i + 1), None)
-                                .on_press(Message::SetRevolveAxis(*id)),
-                        );
-                    }
-                    panel = panel.push(axis_row);
-                }
-                panel = panel.push(mode_row(revolve.mode));
+                        axis("X", WorldAxis::X),
+                        axis("Y", WorldAxis::Y),
+                        axis("Z", WorldAxis::Z),
+                    ],
+                ));
+                panel = panel.push(self.number_fields(&step.operation));
+                panel = panel.push(caption("Operation", mode_row(revolve.mode)));
             }
             ModelingOperation::Sweep(sweep) => {
                 let name_of = |id: Uuid| {
@@ -406,18 +355,23 @@ impl App {
                 panel = panel.push(circular_row);
             }
             ModelingOperation::Datum(datum) => {
-                panel = panel.push(text(format!("Base: {:?}", datum.base)).size(12));
-                panel = panel.push(
+                panel = panel.push(self.pick_field(PickField::BasePlane, &step.operation));
+                let plane = |label, world| {
+                    icara::segment_button(
+                        label,
+                        datum.base == SketchPlane::World(world),
+                        Some(Message::SetDatumPlane(world)),
+                    )
+                };
+                panel = panel.push(caption(
+                    "Origin plane",
                     row![
-                        text(format!("Offset: {:.3}", datum.offset)).size(12),
-                        text_input("offset", &self.value_input)
-                            .on_input(Message::ValueInput)
-                            .on_submit(Message::CommitValue)
-                            .size(12)
-                            .width(70),
-                    ]
-                    .spacing(4),
-                );
+                        plane("XY", Plane::XY),
+                        plane("YZ", Plane::YZ),
+                        plane("XZ", Plane::XZ),
+                    ],
+                ));
+                panel = panel.push(self.number_fields(&step.operation));
             }
             ModelingOperation::Extrude(extrude) => {
                 panel = panel.push(self.pick_field(PickField::Profiles, &step.operation));
@@ -532,6 +486,18 @@ impl App {
                 let ChamferTarget::Edges(edges) = &c.target;
                 if edges.is_empty() {
                     "Pick the edges to chamfer."
+                } else {
+                    return None;
+                }
+            }
+            ModelingOperation::Hole(h) if h.centers.is_empty() => {
+                "Pick points for the hole centers."
+            }
+            ModelingOperation::Revolve(r) => {
+                if matches!(&r.regions, RegionSelection::Regions(list) if list.is_empty()) {
+                    "Pick the regions to revolve."
+                } else if r.axis.is_none() && r.axis_entity.is_nil() {
+                    "Pick the axis to revolve around."
                 } else {
                     return None;
                 }

@@ -1,6 +1,5 @@
 //! Parameter edits and pick sessions of the selected step.
 
-use crate::dialogs::parse_length;
 use crate::draft::Preselection;
 use crate::numbers::Number;
 use crate::selection::PickField;
@@ -173,89 +172,13 @@ impl App {
                 }
                 self.clear_field(*field);
             }
-            Message::CommitValue => {
-                // Hole centers accept "x,y;x,y" in the same field.
-                if let Some(step_id) = self.selected_step {
-                    if self.value_input.contains(',') {
-                        let centers: Vec<modeling_module::operation::sketch::Point2D> = self
-                            .value_input
-                            .split(';')
-                            .filter_map(|pair| {
-                                let (x, y) = pair.split_once(',')?;
-                                Some(modeling_module::operation::sketch::Point2D::new(
-                                    x.trim().parse().ok()?,
-                                    y.trim().parse().ok()?,
-                                ))
-                            })
-                            .collect();
-                        if !centers.is_empty() {
-                            self.commit_tx(ModelingTransaction::EditHole {
-                                step_id,
-                                change: modeling_module::operation::hole::HoleChange::SetCenters(
-                                    centers,
-                                ),
-                            });
-                            return;
-                        }
-                    }
-                }
-                let (Some(step_id), Some(value)) =
-                    (self.selected_step, parse_length(&self.value_input))
-                else {
-                    return;
-                };
-                let Some(step) = self.steps().into_iter().find(|s| s.id == step_id) else {
-                    return;
-                };
-                match step.operation {
-                    ModelingOperation::Hole(_) => {
-                        self.commit_tx(ModelingTransaction::EditHole {
-                            step_id,
-                            change: modeling_module::operation::hole::HoleChange::SetKind(
-                                modeling_module::operation::hole::HoleKind::Simple {
-                                    diameter: value,
-                                },
-                            ),
-                        });
-                    }
-                    ModelingOperation::Datum(_) => {
-                        self.commit_tx(ModelingTransaction::EditDatum {
-                            step_id,
-                            change: modeling_module::operation::datum::DatumChange::SetOffset(
-                                value,
-                            ),
-                        });
-                    }
-                    ModelingOperation::Revolve(_) => {
-                        self.commit_tx(ModelingTransaction::EditRevolve {
-                            step_id,
-                            change: modeling_module::operation::revolve::RevolveChange::SetAngle(
-                                value.to_radians(),
-                            ),
-                        });
-                    }
-                    ModelingOperation::Extrude(_)
-                    | ModelingOperation::Fillet(_)
-                    | ModelingOperation::Chamfer(_)
-                    | ModelingOperation::Shell(_)
-                    | ModelingOperation::Sweep(_)
-                    | ModelingOperation::Loft(_)
-                    | ModelingOperation::Pattern(_)
-                    | ModelingOperation::Sketch(_) => {}
-                }
-            }
             Message::SetExtrudeExtent(kind) => self.set_extrude_extent(*kind),
             Message::SetExtrudeMode(mode) => {
                 let Some(step_id) = self.selected_step else {
                     return;
                 };
                 let kind = self.step(step_id).map(|s| s.operation);
-                if matches!(kind, Some(ModelingOperation::Revolve(_))) {
-                    self.commit_tx(ModelingTransaction::EditRevolve {
-                        step_id,
-                        change: modeling_module::operation::revolve::RevolveChange::SetMode(*mode),
-                    });
-                } else if matches!(kind, Some(ModelingOperation::Sweep(_))) {
+                if matches!(kind, Some(ModelingOperation::Sweep(_))) {
                     self.commit_tx(ModelingTransaction::EditSweep {
                         step_id,
                         change: modeling_module::operation::sweep::SweepChange::SetMode(*mode),
@@ -266,31 +189,31 @@ impl App {
                         change: modeling_module::operation::loft::LoftChange::SetMode(*mode),
                     });
                 } else {
-                    self.edit_draft(|op| {
-                        if let ModelingOperation::Extrude(e) = op {
-                            e.mode = *mode;
-                        }
+                    self.edit_draft(|op| match op {
+                        ModelingOperation::Extrude(e) => e.mode = *mode,
+                        ModelingOperation::Revolve(r) => r.mode = *mode,
+                        _ => {}
                     });
                 }
             }
-            Message::SetRevolveSketch(sketch_id) => {
-                if let Some(step_id) = self.selected_step {
-                    self.commit_tx(ModelingTransaction::EditRevolve {
-                        step_id,
-                        change: modeling_module::operation::revolve::RevolveChange::SetSketchId(
-                            *sketch_id,
-                        ),
-                    });
+            Message::SetRevolveAxis(axis) => {
+                self.edit_draft(|op| {
+                    if let ModelingOperation::Revolve(r) = op {
+                        r.axis = Some(modeling_module::operation::pattern::AxisRef::World(*axis));
+                    }
+                });
+                if self.active_field == Some(PickField::Axis) {
+                    self.activate_field(PickField::Axis);
                 }
             }
-            Message::SetRevolveAxis(entity) => {
-                if let Some(step_id) = self.selected_step {
-                    self.commit_tx(ModelingTransaction::EditRevolve {
-                        step_id,
-                        change: modeling_module::operation::revolve::RevolveChange::SetAxisEntity(
-                            *entity,
-                        ),
-                    });
+            Message::SetDatumPlane(plane) => {
+                self.edit_draft(|op| {
+                    if let ModelingOperation::Datum(d) = op {
+                        d.base = SketchPlane::World(*plane);
+                    }
+                });
+                if self.active_field == Some(PickField::BasePlane) {
+                    self.activate_field(PickField::BasePlane);
                 }
             }
             Message::SetSweepProfileSketch(sketch_id) => {
@@ -555,7 +478,7 @@ impl App {
                 faces: self.selected_face_refs(),
                 ..Preselection::default()
             },
-            ModelingOperation::Extrude(_) => Preselection {
+            ModelingOperation::Extrude(_) | ModelingOperation::Revolve(_) => Preselection {
                 regions: self
                     .viewport
                     .state

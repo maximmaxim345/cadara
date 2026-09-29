@@ -24,6 +24,7 @@ pub struct DocState {
     value_input: String,
     pending_step: Option<Uuid>,
     active_field: Option<crate::selection::PickField>,
+    read_picks: Option<crate::selection::PickSnapshot>,
     numbers: std::collections::BTreeMap<crate::numbers::Number, String>,
     numbers_edited: bool,
     end_face_pending: bool,
@@ -85,6 +86,7 @@ impl DocState {
             value_input: String::new(),
             pending_step: None,
             active_field: None,
+            read_picks: None,
             numbers: std::collections::BTreeMap::new(),
             numbers_edited: false,
             end_face_pending: false,
@@ -186,6 +188,7 @@ impl App {
         swap(&mut self.value_input, &mut state.value_input);
         swap(&mut self.pending_step, &mut state.pending_step);
         swap(&mut self.active_field, &mut state.active_field);
+        swap(&mut self.read_picks, &mut state.read_picks);
         swap(&mut self.numbers, &mut state.numbers);
         swap(&mut self.numbers_edited, &mut state.numbers_edited);
         swap(&mut self.end_face_pending, &mut state.end_face_pending);

@@ -270,6 +270,9 @@ impl App {
                     "endface" => PickField::EndFace,
                     "edges" => PickField::Edges,
                     "faces" => PickField::OpenFaces,
+                    "axis" => PickField::Axis,
+                    "centers" => PickField::Centers,
+                    "base" => PickField::BasePlane,
                     _ => return None,
                 };
                 if head == "field" {
@@ -278,7 +281,6 @@ impl App {
                     Message::ClearField(field)
                 }
             }
-            "commit" => Message::CommitValue,
             "extent" => Message::SetExtrudeExtent(match arg {
                 "blind" => ExtentKind::Blind,
                 "symmetric" => ExtentKind::Symmetric,

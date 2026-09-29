@@ -72,6 +72,8 @@ struct App {
     pending_step: Option<Uuid>,
     /// Draft input that viewport picks go to.
     active_field: Option<selection::PickField>,
+    /// Viewport picks the active field last read.
+    read_picks: Option<selection::PickSnapshot>,
     /// Text of the draft dialog's number fields.
     numbers: std::collections::BTreeMap<numbers::Number, String>,
     /// A number field was typed into since the dialog opened.
@@ -153,7 +155,6 @@ enum Message {
     CommitRename,
     AddStep(StepKind),
     ValueInput(String),
-    CommitValue,
     NumberInput(numbers::Number, String),
     /// Makes the field the pick target, or stops picking when it already is.
     ActivateField(selection::PickField),
@@ -163,8 +164,8 @@ enum Message {
     AcceptStep,
     CancelStep,
     Escape,
-    SetRevolveSketch(Uuid),
-    SetRevolveAxis(Uuid),
+    SetRevolveAxis(modeling_module::operation::pattern::WorldAxis),
+    SetDatumPlane(Plane),
     SetSweepProfileSketch(Uuid),
     SetSweepPathSketch(Uuid),
     SetSweepPathEntity(Uuid),
@@ -263,6 +264,7 @@ impl App {
             pending_step: None,
             value_input: String::new(),
             active_field: None,
+            read_picks: None,
             numbers: std::collections::BTreeMap::new(),
             numbers_edited: false,
             end_face_pending: false,
@@ -499,14 +501,13 @@ impl App {
             | Message::DeleteStep => self.update_tree(&message),
             Message::AddStep(_)
             | Message::ValueInput(_)
-            | Message::CommitValue
             | Message::NumberInput(_, _)
             | Message::ActivateField(_)
             | Message::ClearField(_)
             | Message::SetExtrudeExtent(_)
             | Message::SetExtrudeMode(_)
-            | Message::SetRevolveSketch(_)
             | Message::SetRevolveAxis(_)
+            | Message::SetDatumPlane(_)
             | Message::SetSweepProfileSketch(_)
             | Message::SetSweepPathSketch(_)
             | Message::SetSweepPathEntity(_)
