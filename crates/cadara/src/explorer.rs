@@ -617,15 +617,7 @@ impl Tree<'_> {
         location: Option<String>,
     ) -> iced::Element<'static, Message> {
         let item = Item::Document(id);
-        let designed = self
-            .view
-            .open_document(id)
-            .is_some_and(|d| d.open_data_by_type::<ModelingModule>().next().is_some());
-        let edited = if designed {
-            edited_label(self.edited.get(&id).copied(), self.now)
-        } else {
-            "old assembly format".to_string()
-        };
+        let edited = edited_label(self.edited.get(&id).copied(), self.now);
         let meta = match location {
             Some(location) if !location.is_empty() => format!("in {location}  \u{b7}  {edited}"),
             _ => edited,

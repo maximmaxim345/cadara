@@ -3,7 +3,6 @@
 #![allow(clippy::module_name_repetitions)]
 #![allow(clippy::cognitive_complexity)]
 
-use assembly_module::AssemblyModule;
 use iced::{time, Subscription};
 use modeling_module::operation::Operation;
 use modeling_module::operation::{
@@ -221,8 +220,6 @@ impl App {
     fn new() -> Self {
         let mut reg = project::ModuleRegistry::new();
         reg.register::<ModelingModule>();
-        // Projects with documents in the old assembly format still load, the documents are refused.
-        reg.register::<AssemblyModule>();
         let (project, project_view, data_uuid, document_id) = Self::blank_project(&reg);
 
         let mut viewport = viewport::Viewport::new(project_view.clone());

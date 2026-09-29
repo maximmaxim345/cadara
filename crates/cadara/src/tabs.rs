@@ -211,9 +211,7 @@ impl App {
             return;
         };
         let Some(state) = DocState::new(&view, document_id) else {
-            self.report_file_error(
-                "This document uses the old assembly format and can't be opened.".into(),
-            );
+            self.report_file_error("This document holds no design to open.".into());
             return;
         };
         self.tabs.push(Tab {
