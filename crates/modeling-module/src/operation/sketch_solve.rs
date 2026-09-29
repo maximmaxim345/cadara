@@ -4,7 +4,9 @@
 //! [`solve_sketch`] and turns the result into `MovePoint`/`SetCircleRadius`
 //! transactions with explicit coordinates.
 
-use super::sketch::{Point2D, Sketch, SketchConstraint, SketchEntity, ORIGIN};
+use super::sketch::{
+    constraint_refs, entity_points, Point2D, Sketch, SketchConstraint, SketchEntity, ORIGIN,
+};
 use sketch_solver::{Constraint, ConstraintState, PointHandle, ScalarHandle, SolveStatus, System};
 use std::collections::HashMap;
 use uuid::Uuid;
@@ -268,5 +270,79 @@ fn translate_constraint(
                 sys.constrain(Constraint::Midpoint { p, a, b });
             }
         }
+    }
+}
+
+/// Which curves the constraints hold in place or contradict.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SketchDefinition {
+    /// Entities whose position and size can no longer move.
+    pub defined: Vec<Uuid>,
+    /// Entities constrained by constraints that contradict or repeat others.
+    pub conflicting: Vec<Uuid>,
+}
+
+/// Whether the sketch solves without contradicting or repeating constraints.
+fn consistent(sketch: &Sketch) -> Option<Translated> {
+    let mut translated = translate(sketch);
+    let status = translated.sys.solve().status;
+    (status == SolveStatus::Converged && translated.sys.analyze() != ConstraintState::Redundant)
+        .then_some(translated)
+}
+
+/// Classifies every entity of the sketch as defined, conflicting, or free.
+#[must_use]
+pub fn sketch_definition(sketch: &Sketch) -> SketchDefinition {
+    let Some(Translated {
+        sys,
+        points,
+        scalars,
+    }) = consistent(sketch)
+    else {
+        let mut conflicting = vec![];
+        for (id, constraint) in &sketch.constraints {
+            let mut without = sketch.clone();
+            without.constraints.retain(|(i, _)| i != id);
+            if consistent(&without).is_none() {
+                continue;
+            }
+            for reference in constraint_refs(constraint) {
+                conflicting.extend(
+                    sketch
+                        .entities
+                        .iter()
+                        .filter(|(e, entity)| {
+                            *e == reference || entity_points(entity).contains(&reference)
+                        })
+                        .map(|(e, _)| *e),
+                );
+            }
+        }
+        conflicting.sort();
+        conflicting.dedup();
+        return SketchDefinition {
+            defined: vec![],
+            conflicting,
+        };
+    };
+    let determined = sys.determined();
+    let point = |id: &Uuid| points.get(id).is_some_and(|h| determined.point(*h));
+    let radius = |id: &Uuid| scalars.get(id).is_some_and(|h| determined.scalar(*h));
+    let defined = sketch
+        .entities
+        .iter()
+        .filter(|(id, entity)| match entity {
+            SketchEntity::Line { start, end } => point(start) && point(end),
+            SketchEntity::Circle { center, .. } => point(center) && radius(id),
+            SketchEntity::Arc { center, start, end } => {
+                point(center) && point(start) && point(end) && radius(id)
+            }
+            SketchEntity::ProjectedEdge { .. } => true,
+        })
+        .map(|(id, _)| *id)
+        .collect();
+    SketchDefinition {
+        defined,
+        conflicting: vec![],
     }
 }

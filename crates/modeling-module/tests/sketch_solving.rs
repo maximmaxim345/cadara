@@ -2,7 +2,7 @@ use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPlane, SketchPoint,
     ORIGIN,
 };
-use modeling_module::operation::sketch_solve::solve_sketch;
+use modeling_module::operation::sketch_solve::{sketch_definition, solve_sketch};
 use modeling_module::operation::Operation;
 use sketch_solver::{ConstraintState, SolveStatus};
 use uuid::Uuid;
@@ -187,4 +187,34 @@ fn coincident_with_the_origin_pins_a_point_to_zero() {
     assert_eq!(solved.state, Some(ConstraintState::FullyConstrained));
     let (_, pos) = solved.positions[0];
     assert!(pos.x.abs() < 1e-9 && pos.y.abs() < 1e-9, "{pos:?}");
+}
+
+#[test]
+fn only_curves_with_pinned_ends_are_defined() {
+    let mut sketch = constrained_square();
+    assert_eq!(sketch_definition(&sketch).defined.len(), 4);
+    sketch.apply_change(SketchChange::DeleteConstraint {
+        id: Uuid::from_u128(26),
+    });
+    assert_eq!(
+        sketch_definition(&sketch).defined,
+        [Uuid::from_u128(11)],
+        "only the dimensioned bottom side keeps both ends in place"
+    );
+}
+
+#[test]
+fn contradicting_constraints_mark_their_curves() {
+    let mut sketch = constrained_square();
+    sketch.apply_change(SketchChange::AddConstraint {
+        id: Uuid::from_u128(27),
+        constraint: SketchConstraint::Distance {
+            a: Uuid::from_u128(2),
+            b: Uuid::from_u128(3),
+            value: 2.0,
+        },
+    });
+    let definition = sketch_definition(&sketch);
+    assert!(definition.defined.is_empty());
+    assert!(definition.conflicting.contains(&Uuid::from_u128(12)));
 }

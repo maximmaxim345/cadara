@@ -11,7 +11,12 @@ const DEPTH_OFFSET_PX: f32 = 3.0;
 /// Flat color class of a stroke.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stroke {
+    /// A sketch curve the constraints hold in place.
     Sketch,
+    /// A sketch curve that can still move.
+    Free,
+    /// A sketch curve of contradicting constraints.
+    Conflict,
     Idle,
     Hovered,
     Selected,
@@ -21,15 +26,15 @@ impl Stroke {
     /// Curve width in logical pixels.
     pub const fn width(self) -> f32 {
         match self {
-            Self::Sketch | Self::Idle => 2.0,
+            Self::Sketch | Self::Free | Self::Conflict | Self::Idle => 2.0,
             Self::Hovered => 3.0,
             Self::Selected => 4.0,
         }
     }
 
     /// Point dot size in logical pixels.
-    pub fn dot_width(self) -> f32 {
-        if self == Self::Sketch {
+    pub const fn dot_width(self) -> f32 {
+        if matches!(self, Self::Sketch | Self::Free | Self::Conflict) {
             6.0
         } else {
             9.0

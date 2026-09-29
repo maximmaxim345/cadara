@@ -22,6 +22,10 @@ const EDGE_COLOR: [f32; 4] = [0.15, 0.15, 0.15, 1.0];
 /// Sketch overlay colors.
 const REGION_FILL_COLOR: [f32; 4] = [0.4, 0.6, 0.9, 0.25];
 const SKETCH_LINE_COLOR: [f32; 4] = [0.10, 0.10, 0.12, 1.0];
+/// Sketch curves that can still move, `ACCENT`.
+const FREE_LINE_COLOR: [f32; 4] = [0.30, 0.55, 0.90, 1.0];
+/// Sketch curves of contradicting constraints, `DANGER`.
+const CONFLICT_LINE_COLOR: [f32; 4] = [0.80, 0.20, 0.20, 1.0];
 const DIM_COLOR: [f32; 4] = [0.08, 0.08, 0.1, 0.55];
 const PICKED_REGION_COLOR: [f32; 4] = [0.95, 0.60, 0.15, 0.45];
 /// Pending-step preview tints (mockups: green adds, red subtracts).
@@ -414,6 +418,8 @@ struct Colors {
     region: ColorBinding,
     picked_region: ColorBinding,
     sketch_line: ColorBinding,
+    free_line: ColorBinding,
+    conflict_line: ColorBinding,
     dim: ColorBinding,
     preview_add: ColorBinding,
     preview_sub: ColorBinding,
@@ -429,6 +435,8 @@ impl Colors {
     const fn stroke(&self, stroke: Stroke) -> &wgpu::BindGroup {
         match stroke {
             Stroke::Sketch => &self.sketch_line.bind_group,
+            Stroke::Free => &self.free_line.bind_group,
+            Stroke::Conflict => &self.conflict_line.bind_group,
             Stroke::Idle => &self.idle_sketch.bind_group,
             Stroke::Hovered => &self.hover.bind_group,
             Stroke::Selected => &self.selected.bind_group,
@@ -444,6 +452,8 @@ impl Colors {
             region: color(REGION_FILL_COLOR),
             picked_region: color(PICKED_REGION_COLOR),
             sketch_line: color(SKETCH_LINE_COLOR),
+            free_line: color(FREE_LINE_COLOR),
+            conflict_line: color(CONFLICT_LINE_COLOR),
             dim: color(DIM_COLOR),
             preview_add: color(PREVIEW_ADD_COLOR),
             preview_sub: color(PREVIEW_SUB_COLOR),
@@ -1211,7 +1221,11 @@ fn overlay_line_list(
         else {
             continue;
         };
-        let stroke = sketch_stroke(state, &SketchPick::Entity(*id));
+        let stroke = match sketch_stroke(state, &SketchPick::Entity(*id)) {
+            Stroke::Sketch if active.definition.conflicting.contains(id) => Stroke::Conflict,
+            Stroke::Sketch if !active.definition.defined.contains(id) => Stroke::Free,
+            stroke => stroke,
+        };
         let points: Vec<glam::Vec3> = polyline
             .iter()
             .map(|p| lift_vec3(&active.frame, *p))

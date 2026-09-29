@@ -20,6 +20,7 @@ use super::{
     state::{ModelingViewportState, PickMode, PointPick, SceneBounds, SelectedPick},
 };
 use modeling_module::operation::sketch::{compute_regions, ResolvedFrame, Sketch};
+use modeling_module::operation::sketch_solve::{sketch_definition, SketchDefinition};
 use modeling_module::session_data::SketchTool;
 use modeling_module::topo::name::CurveFragmentKey;
 use uuid::Uuid;
@@ -50,6 +51,8 @@ pub struct ActiveSketchDraw {
     pub sketch: Sketch,
     /// Shaded triangles per enclosed region.
     pub region_meshes: Vec<RegionMesh>,
+    /// Which curves the constraints hold, for their colors.
+    pub definition: SketchDefinition,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -164,6 +167,7 @@ fn run(&self, project: &ProjectState, mesh: &RichMesh) -> SketchDrawData {
             frame,
             sketch: sketch.clone(),
             region_meshes,
+            definition: sketch_definition(sketch),
         }),
         idle_curves,
         idle_curve_ids: Vec::new(),
