@@ -66,7 +66,7 @@ impl App {
             .into()
     }
 
-    fn offset_error(&self) -> Option<&'static str> {
+    pub(crate) fn offset_error(&self) -> Option<&'static str> {
         crate::dialogs::parse_length(&self.offset_input)
             .is_none()
             .then_some("Enter a length, like 5 or 5 mm.")

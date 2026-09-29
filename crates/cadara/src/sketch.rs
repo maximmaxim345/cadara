@@ -11,7 +11,7 @@ use modeling_module::session_data::{SessionChange, SketchTool};
 use modeling_module::topo::name::{RefSelector, TopoRef};
 use modeling_workspace::viewport::sketch_mode::SketchPick;
 use modeling_workspace::viewport::state::ModelingViewportState;
-use sketch_solver::{ConstraintState, SolveStatus};
+use sketch_solver::SolveStatus;
 use uuid::Uuid;
 
 impl App {
@@ -193,7 +193,8 @@ impl App {
 
     /// Flips the construction flag of every selected sketch entity.
     pub(crate) fn toggle_construction(&mut self) {
-        let Some((step_id, sketch)) = self.active_sketch() else {
+        let Some((step_id, sketch)) = self.active_sketch().filter(|(id, _)| self.drafting(*id))
+        else {
             return;
         };
         let selection = self
@@ -212,6 +213,9 @@ impl App {
                 SketchPick::Point(_) => None,
             })
             .collect();
+        if changes.is_empty() {
+            self.construction_armed = !self.construction_armed;
+        }
         self.edit_sketch(step_id, changes);
     }
 
@@ -295,14 +299,8 @@ impl App {
         self.edit_active_sketch(SketchChange::SetConstraintValue { id, value });
     }
 
-    /// The sketch tool strip plus constraint/status rows while sketching.
-    pub(crate) fn sketch_toolbar(
-        &self,
-        active_tool: SketchTool,
-    ) -> (
-        iced::Element<'_, Message>,
-        Option<iced::Element<'_, Message>>,
-    ) {
+    /// The Draw, Modify, and Constrain groups shown in the header while sketching.
+    pub(crate) fn sketch_toolbar(&self, active_tool: SketchTool) -> iced::Element<'_, Message> {
         use iced::widget::row;
 
         let tool = |glyph, label, tool: SketchTool| {
@@ -318,70 +316,53 @@ impl App {
                 Some(Message::SetTool(next)),
             )
         };
-        let tools = icara::captioned_group(
-            "Sketch",
+        let draw = icara::captioned_group(
+            "Draw",
             row![
                 tool("\u{2571}", "Line", SketchTool::Line),
                 tool("\u{25ad}", "Rect", SketchTool::Rectangle),
                 tool("\u{25ef}", "Circle", SketchTool::Circle),
                 tool("\u{25e0}", "Arc", SketchTool::Arc),
+            ]
+            .spacing(3),
+        );
+        let modify = icara::captioned_group(
+            "Modify",
+            row![
                 tool("\u{2702}", "Trim", SketchTool::Trim),
                 tool("\u{21e2}", "Extend", SketchTool::Extend),
                 icara::labeled_button(
                     "\u{254d}",
-                    "Constr",
-                    false,
+                    "Construction",
+                    self.construction_armed,
                     Some(Message::ToggleConstruction)
                 ),
-                icara::labeled_button(
-                    "\u{21e9}",
-                    "Project",
-                    false,
-                    Some(Message::ProjectSelectedEdges)
+                icara::with_tip(
+                    icara::labeled_button(
+                        "\u{21e9}",
+                        "Project",
+                        false,
+                        Some(Message::ProjectSelectedEdges)
+                    ),
+                    "Project model edges into this sketch"
                 ),
             ]
             .spacing(3),
         );
-        let first = row![tools].spacing(8).align_y(iced::Alignment::Center);
-        let constraints = self
-            .active_sketch()
-            .map(|(_, sketch)| self.sketch_panel(&sketch));
-        (first.into(), constraints)
-    }
-
-    /// Constraint buttons, solver status, and dimension editing.
-    pub(crate) fn sketch_panel(&self, sketch: &Sketch) -> iced::Element<'_, Message> {
-        use iced::widget::{row, text};
-
         let selection = self
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
             .map(|s| s.sketch_selection)
             .unwrap_or_default();
-        let constraint_row = constraint_buttons(sketch, &selection);
-
-        let solved = solve_sketch(sketch, None);
-        let mut status = match (solved.status, solved.state) {
-            (SolveStatus::Inconsistent, _) => "Conflicting constraints".to_string(),
-            (_, Some(ConstraintState::UnderConstrained { dof })) => {
-                format!("Under-constrained ({dof} degrees of freedom)")
-            }
-            (_, Some(ConstraintState::FullyConstrained)) => "Fully constrained".into(),
-            (_, Some(ConstraintState::Redundant)) => "Redundant constraints".into(),
-            (_, None) => String::new(),
-        };
-        if selection.is_empty() {
-            status = format!("Select geometry to add constraints. {status}");
+        let constrain = self.active_sketch().map(|(_, sketch)| {
+            icara::captioned_group("Constrain", constraint_buttons(&sketch, &selection))
+        });
+        let mut groups = row![draw, modify].spacing(14);
+        if let Some(constrain) = constrain {
+            groups = groups.push(constrain);
         }
-
-        row![
-            icara::captioned_group("Constraints", constraint_row),
-            text(status).size(12),
-        ]
-        .spacing(10)
-        .align_y(iced::Alignment::Center)
-        .into()
+        groups.into()
     }
 }
 
@@ -447,10 +428,20 @@ pub fn constraint_buttons<'a>(
         "Angle" => "\u{2220}",
         "Distance" => "\u{2194}",
         "Radius" => "R",
+        "Dimension" => "\u{21a6}",
         _ => "\u{2022}",
     };
-    let items: Vec<iced::Element<'a, Message>> = available_constraints(sketch, selection)
-        .into_iter()
+    let available = available_constraints(sketch, selection);
+    let dimension = available
+        .iter()
+        .filter(|(label, _)| matches!(*label, "Distance" | "Radius" | "Angle"))
+        .find_map(|(_, constraint)| constraint.clone());
+    let items: Vec<iced::Element<'a, Message>> = std::iter::once(("Dimension", dimension))
+        .chain(
+            available
+                .into_iter()
+                .filter(|(label, _)| !matches!(*label, "Distance" | "Radius" | "Angle")),
+        )
         .map(|(label, constraint)| {
             icara::labeled_button(
                 glyph(label),

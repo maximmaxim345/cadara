@@ -83,6 +83,8 @@ struct App {
     plane_pick: Option<sketch_plane::PlanePick>,
     /// Typed text of the sketch dialog's offset field.
     offset_input: String,
+    /// The next drawn shape becomes construction geometry.
+    construction_armed: bool,
     /// The rollback handle is being dragged along the tree.
     dragging_rollback: bool,
     /// The document picker of a new insert is open.
@@ -129,6 +131,8 @@ enum Message {
     SetTool(SketchTool),
     /// A tool's keyboard shortcut, ignored unless the sketch tools show.
     ToolKey(SketchTool),
+    /// Enter outside text fields: accepts the sketch being drawn.
+    Confirm,
     /// Deletes the sketch selection while sketching.
     DeleteSelection,
     /// Adds a constraint built from the current sketch selection, then
@@ -266,6 +270,7 @@ impl App {
             end_face_pending: false,
             plane_pick: None,
             offset_input: String::new(),
+            construction_armed: false,
             dragging_rollback: false,
             insert_picker: false,
             active_tab: home::ActiveTab::Projects,
@@ -327,11 +332,25 @@ impl App {
         let mut touched: Vec<Uuid> = drained.iter().map(|(id, _)| *id).collect();
         touched.dedup();
         for sketch_id in touched {
-            let changes = drained
+            let mut changes: Vec<SketchChange> = drained
                 .iter()
                 .filter(|(id, _)| *id == sketch_id)
                 .map(|(_, change)| change.clone())
                 .collect();
+            let added: Vec<Uuid> = changes
+                .iter()
+                .filter_map(|change| match change {
+                    SketchChange::AddEntity { id, .. } => Some(*id),
+                    _ => None,
+                })
+                .collect();
+            if self.construction_armed && !added.is_empty() {
+                self.construction_armed = false;
+                changes.extend(added.into_iter().map(|id| SketchChange::SetConstruction {
+                    id,
+                    construction: true,
+                }));
+            }
             self.edit_sketch(sketch_id, changes);
         }
         if tool_done {
@@ -439,6 +458,12 @@ impl App {
         match message {
             Message::Tick => return self.tick(),
             Message::CloseRequested(window) => return self.close_window(window),
+            // Sketch keys act on the document on screen only.
+            Message::ToolKey(_)
+            | Message::DeleteSelection
+            | Message::ToggleConstruction
+            | Message::Confirm
+                if self.active_tab != home::ActiveTab::Document => {}
             Message::EnterSketch(step_id) => self.enter_sketch(step_id),
             Message::ToggleDesignPanel => self.design_collapsed = !self.design_collapsed,
             Message::ToggleStepVisibility(step_id) => {
@@ -447,14 +472,20 @@ impl App {
             Message::ToggleConstruction => self.toggle_construction(),
             Message::SketchOffsetInput(text) => self.offset_input = text,
             Message::CommitSketchOffset => self.commit_sketch_offset(),
+            Message::Confirm => {
+                let sketching = self
+                    .session()
+                    .active_sketch
+                    .is_some_and(|id| self.drafting(id));
+                if sketching && self.plane_pick.is_none() && self.offset_error().is_none() {
+                    self.accept_draft();
+                }
+            }
             Message::ChangeSketchPlane => {
                 self.start_plane_pick(sketch_plane::PlanePick::Change);
             }
             Message::ProjectSelectedEdges => self.project_selected_edges(),
             Message::SetTool(tool) => self.commit_session(SessionChange::SetTool(tool)),
-            // Tool keys and Delete act on the document on screen only.
-            Message::ToolKey(_) | Message::DeleteSelection
-                if self.active_tab != home::ActiveTab::Document => {}
             Message::ToolKey(tool) => {
                 if self.session().active_sketch.is_some() {
                     self.commit_session(SessionChange::SetTool(tool));
@@ -681,16 +712,6 @@ impl App {
         content
     }
 
-    /// Top edge of the floating panels below the header. The sketch header
-    /// is taller (tools plus constraints).
-    fn panel_top(&self) -> f32 {
-        if self.session().active_sketch.is_some() {
-            240.0
-        } else {
-            140.0
-        }
-    }
-
     /// The document tab: the modeling workspace stack.
     fn document_page(&self) -> iced::Element<'_, Message> {
         use icara::shield;
@@ -701,7 +722,6 @@ impl App {
             .width(Fill)
             .height(Fill);
 
-        let panel_top = self.panel_top();
         // Every floating layer is shielded: presses and wheel scrolls on
         // panels, headers, and disabled buttons never reach the viewport.
         let mut layers = stack![viewport_shader];
@@ -717,7 +737,7 @@ impl App {
                     .width(icara::SIDE_PANEL_WIDTH),
             ))
             .padding(iced::Padding {
-                top: panel_top,
+                top: PANEL_TOP,
                 left: 10.0,
                 right: 0.0,
                 bottom: 10.0,
@@ -743,7 +763,7 @@ impl App {
                     .width(Fill)
                     .align_x(iced::alignment::Horizontal::Right)
                     .padding(iced::Padding {
-                        top: panel_top,
+                        top: PANEL_TOP,
                         right: 10.0,
                         left: 0.0,
                         bottom: 10.0,
@@ -854,21 +874,11 @@ impl App {
             ]
             .spacing(3),
         );
-        let (second, constraints): (
-            iced::Element<'_, Message>,
-            Option<iced::Element<'_, Message>>,
-        ) = if session.active_sketch.is_some() {
+        let band: iced::Element<'_, Message> = if session.active_sketch.is_some() {
             self.sketch_toolbar(session.active_tool)
         } else {
-            (self.create_toolbar(), None)
+            row![document, self.create_toolbar()].spacing(14).into()
         };
-        let mut band = column![row![document, second]
-            .spacing(14)
-            .align_y(iced::Alignment::Start)]
-        .spacing(6);
-        if let Some(constraints) = constraints {
-            band = band.push(constraints);
-        }
         column![
             icara::tab_strip(tabs),
             iced::widget::container(band)
@@ -1004,6 +1014,9 @@ impl App {
     }
 }
 
+/// Top edge of the floating panels below the header.
+const PANEL_TOP: f32 = 140.0;
+
 /// The message bound to a key press, plain keys only when no widget captured it.
 fn shortcut(event: &iced::Event, status: iced::event::Status) -> Option<Message> {
     use iced::keyboard::{key::Named, Key};
@@ -1021,6 +1034,7 @@ fn shortcut(event: &iced::Event, status: iced::event::Status) -> Option<Message>
         Key::Character("y") if primary => Some(Message::Redo),
         Key::Character("s") if primary => Some(Message::FlushProject),
         Key::Named(Named::Escape) => Some(Message::Escape),
+        Key::Named(Named::Enter) => Some(Message::Confirm),
         Key::Named(Named::Delete | Named::Backspace) if plain => Some(Message::DeleteSelection),
         Key::Character(c) if plain => {
             let tool = match c.to_ascii_lowercase().as_str() {
@@ -1029,6 +1043,8 @@ fn shortcut(event: &iced::Event, status: iced::event::Status) -> Option<Message>
                 "c" => SketchTool::Circle,
                 "a" => SketchTool::Arc,
                 "t" => SketchTool::Trim,
+                "e" => SketchTool::Extend,
+                "x" => return Some(Message::ToggleConstruction),
                 _ => return None,
             };
             Some(Message::ToolKey(tool))

@@ -24,7 +24,7 @@ impl App {
             0.0
         };
         iced::Padding {
-            top: self.panel_top(),
+            top: crate::PANEL_TOP,
             left: 2.0f32.mul_add(MARGIN, icara::SIDE_PANEL_WIDTH),
             right: 2.0f32.mul_add(MARGIN, view_controls.max(dialog)),
             bottom: 0.0,

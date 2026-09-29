@@ -254,6 +254,7 @@ impl App {
     /// Commits the draft as one change batch and closes its dialog.
     pub(crate) fn accept_draft(&mut self) {
         self.commit_sketch_offset();
+        self.construction_armed = false;
         self.drop_plane_pick();
         let Some(draft) = self.draft().cloned() else {
             return;
@@ -282,6 +283,7 @@ impl App {
     pub(crate) fn cancel_draft(&mut self) {
         self.release_fields();
         self.drop_plane_pick();
+        self.construction_armed = false;
         let sketching = self
             .draft()
             .is_some_and(|d| self.session().active_sketch == Some(d.step.id));
