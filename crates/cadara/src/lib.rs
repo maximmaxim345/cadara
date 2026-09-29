@@ -426,7 +426,9 @@ impl App {
             .unwrap();
         let mut cb = project::ChangeBuilder::from(&data);
         record(&data, &mut cb);
-        self.project.apply_changes(cb, &self.reg).unwrap();
+        self.project
+            .apply_changes_in(cb, self.document_id, &self.reg)
+            .unwrap();
         self.project_view = Arc::new(self.project.create_view(&self.reg).unwrap());
     }
 
@@ -444,9 +446,9 @@ impl App {
             return;
         }
         if undo {
-            self.project.undo();
+            self.project.undo_in(self.document_id);
         } else {
-            self.project.redo();
+            self.project.redo_in(self.document_id);
         }
         self.project_view = Arc::new(self.project.create_view(&self.reg).unwrap());
         self.close_vanished_tabs();
@@ -715,7 +717,7 @@ impl App {
                     return;
                 }
                 if let Some(path) = self.project_path().map(std::path::Path::to_path_buf) {
-                    self.rename_document(&path, self.document_id, trimmed);
+                    self.rename_document(&path, self.document_id, trimmed, Some(self.document_id));
                 }
             }
             _ => {}

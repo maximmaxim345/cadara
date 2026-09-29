@@ -127,7 +127,7 @@ impl App {
     /// name ready to type over.
     fn new_document(&mut self, path: &Path, folder: &FolderPath) -> iced::Task<Message> {
         let mut created = None;
-        let result = self.edit_project(path, |view, cb| {
+        let result = self.edit_project(path, None, |view, cb| {
             let taken: Vec<String> = view.documents().map(|d| d.name().into_owned()).collect();
             let name = (1..=taken.len() + 1)
                 .map(|n| format!("Untitled {n}"))
@@ -165,7 +165,7 @@ impl App {
         if name.is_empty() {
             return;
         }
-        let result = self.edit_project(&path, |view, cb| {
+        let result = self.edit_project(&path, None, |view, cb| {
             let folder = DocPath::in_folder(parent, name)
                 .map_err(|_| project::CreateFolderError::NameTaken)?;
             view.create_folder(cb, folder)
@@ -183,10 +183,10 @@ impl App {
             return;
         }
         match item {
-            Item::Document(id) => self.rename_document(&path, *id, name),
+            Item::Document(id) => self.rename_document(&path, *id, name, None),
             Item::Folder(folder) => {
                 let target = folder.with_name(name);
-                let result = self.edit_project(&path, |view, cb| {
+                let result = self.edit_project(&path, None, |view, cb| {
                     view.move_folder(cb, folder, target.clone())
                 });
                 match result {
@@ -198,14 +198,16 @@ impl App {
     }
 
     /// Renames a document of the open project at `path`, refusing a name
-    /// another document or folder in its folder has.
+    /// another document or folder in its folder has, into the undo history of
+    /// `scope`, or the project's own for `None`.
     pub(crate) fn rename_document(
         &mut self,
         path: &Path,
         document: project::DocumentId,
         name: &str,
+        scope: Option<project::DocumentId>,
     ) {
-        let result = self.edit_project(path, |view, cb| {
+        let result = self.edit_project(path, scope, |view, cb| {
             let doc = view
                 .open_document(document)
                 .ok_or(RenameDocumentError::Gone)?;
@@ -256,7 +258,7 @@ impl App {
     }
 
     fn move_document(&mut self, path: &Path, document: project::DocumentId, target: FolderPath) {
-        let result = self.edit_project(path, |view, cb| {
+        let result = self.edit_project(path, None, |view, cb| {
             view.open_document(document)
                 .map_or(Ok(()), |doc| doc.move_to_folder(cb, target.clone()))
         });
@@ -289,7 +291,7 @@ impl App {
         {
             self.close_tab(index, true);
         }
-        let _ = self.edit_project(path, |view, cb| {
+        let _ = self.edit_project(path, None, |view, cb| {
             match item {
                 Item::Document(id) => {
                     if let Some(doc) = view.open_document(*id) {

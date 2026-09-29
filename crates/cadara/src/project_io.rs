@@ -169,13 +169,15 @@ impl App {
         }
     }
 
-    /// Applies the changes `record` plans against the open project at `path`.
+    /// Applies the changes `record` plans against the open project at `path`,
+    /// into the undo history of `document`, or the project's own for `None`.
     ///
     /// # Errors
     /// Returns [`EditProjectError`] when the project is not open or `record` fails.
     pub(crate) fn edit_project<E: std::error::Error>(
         &mut self,
         path: &std::path::Path,
+        document: Option<project::DocumentId>,
         record: impl FnOnce(&project::ProjectView, &mut project::ChangeBuilder) -> Result<(), E>,
     ) -> Result<(), EditProjectError<E>> {
         let (project, view) = if self.project_path() == Some(path) {
@@ -191,9 +193,11 @@ impl App {
         };
         let mut cb = project::ChangeBuilder::from(view.as_ref());
         record(view, &mut cb).map_err(EditProjectError::Edit)?;
-        project
-            .apply_changes(cb, &self.reg)
-            .expect("changes planned against the current view apply");
+        match document {
+            Some(document) => project.apply_changes_in(cb, document, &self.reg),
+            None => project.apply_changes(cb, &self.reg),
+        }
+        .expect("changes planned against the current view apply");
         *view = Arc::new(
             project
                 .create_view(&self.reg)
