@@ -85,9 +85,6 @@ impl App {
         } else {
             message
         };
-        if confirmed.is_none() && self.refuses_restructure(message) {
-            return iced::Task::none();
-        }
         let drafting = self.draft().is_some();
         let restructure = matches!(
             message,
@@ -108,6 +105,9 @@ impl App {
                         | Message::TreeKey(_)
                 ))
         {
+            return iced::Task::none();
+        }
+        if confirmed.is_none() && self.refuses_restructure(message) {
             return iced::Task::none();
         }
         match message {
@@ -246,7 +246,7 @@ impl App {
         }
     }
 
-    /// Refuses moving a joint above its insert and asks before deleting an insert joints use.
+    /// Refuses moving a joint above its insert and asks before deleting a step others use.
     fn refuses_restructure(&mut self, message: &Message) -> bool {
         let steps = self.steps();
         let Some(index) = steps.iter().position(|s| Some(s.id) == self.tree_selected) else {
@@ -258,7 +258,7 @@ impl App {
                 self.reorder_notice = self.joint_order_notice(&steps, index, up);
                 self.reorder_notice.is_some()
             }
-            Message::DeleteStep if !self.joints_using(steps[index].id).is_empty() => {
+            Message::DeleteStep if !self.persistent().dependents(steps[index].id).is_empty() => {
                 self.confirm_delete_step = Some(steps[index].id);
                 true
             }
@@ -347,6 +347,56 @@ impl App {
             }
         }
         iced::Task::none()
+    }
+
+    fn persistent(&self) -> &modeling_module::persistent_data::PersistentData {
+        self.project_view
+            .open_data_by_id::<modeling_module::ModelingModule>(self.data_uuid)
+            .unwrap()
+            .persistent
+    }
+
+    /// The question before deleting a step others use: joints on an insert
+    /// go with it, other users stay and show errors.
+    pub(crate) fn delete_step_dialog(&self) -> Option<iced::Element<'_, Message>> {
+        let step = self.step(self.confirm_delete_step?)?;
+        let joints = self.joints_using(step.id);
+        let (deleted, broken): (Vec<Uuid>, Vec<Uuid>) = self
+            .persistent()
+            .dependents(step.id)
+            .into_iter()
+            .partition(|id| joints.contains(id));
+        let names = |ids: Vec<Uuid>| -> Option<String> {
+            let names: Vec<String> = ids
+                .into_iter()
+                .filter_map(|id| Some(self.step_title(&self.step(id)?)))
+                .collect();
+            match names.as_slice() {
+                [] => None,
+                [one] => Some(format!("{one} uses")),
+                [rest @ .., last] => Some(format!("{} and {last} use", rest.join(", "))),
+            }
+        };
+        let mut question = vec![format!("Delete {}?", self.step_title(&step))];
+        question
+            .extend(names(deleted).map(|users| format!("{users} it and will be deleted with it.")));
+        question.extend(names(broken).map(|users| format!("{users} it and will show errors.")));
+        let body = iced::widget::column![
+            iced::widget::text(question.join(" ")).size(13),
+            icara::dialog_footer(
+                ("Cancel", Some(Message::CancelDeleteStep)),
+                ("Delete", Some(Message::ConfirmDeleteStep)),
+            ),
+        ]
+        .spacing(12);
+        Some(iced::widget::opaque(
+            iced::widget::container(
+                icara::dialog("Delete", body)
+                    .style(icara::theme::panel_translucent_style)
+                    .width(420),
+            )
+            .center(iced::Length::Fill),
+        ))
     }
 
     /// The open popup menu as a full-window layer.

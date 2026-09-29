@@ -115,7 +115,7 @@ struct App {
     insert_picker: Option<inserts::InsertPicker>,
     /// Why the last reorder of the selected step was refused.
     reorder_notice: Option<String>,
-    /// Insert waiting for the confirmation to delete it with its joints.
+    /// Step waiting for the confirmation to delete it.
     confirm_delete_step: Option<Uuid>,
     /// Which top-level tab is showing.
     active_tab: home::ActiveTab,
@@ -546,9 +546,29 @@ impl App {
 
     #[allow(clippy::too_many_lines)]
     fn update(&mut self, message: Message) -> iced::Task<Message> {
+        let confirming_delete =
+            self.confirm_delete_step.is_some() && self.active_tab == home::ActiveTab::Document;
         match message {
             Message::Tick => return self.tick(),
             Message::CloseRequested(window) => return self.close_window(window),
+            // The delete confirm is modal: Enter confirms, Esc cancels, other keys wait.
+            Message::Confirm if confirming_delete => {
+                return self.update_tree(&Message::ConfirmDeleteStep);
+            }
+            Message::Escape if confirming_delete => {
+                return self.update_tree(&Message::CancelDeleteStep);
+            }
+            Message::AddStep(_)
+            | Message::MoveInsert
+            | Message::ToolKey(_)
+            | Message::DeleteSelection
+            | Message::ToggleConstruction
+            | Message::DimensionKey
+            | Message::ToggleShowConstraints
+            | Message::TreeKey(_)
+            | Message::Undo
+            | Message::Redo
+                if confirming_delete => {}
             // Sketch and step keys act on the document on screen only.
             Message::AddStep(_)
             | Message::MoveInsert

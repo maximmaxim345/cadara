@@ -192,36 +192,6 @@ impl App {
             .collect()
     }
 
-    /// The question before deleting an insert, naming the joints deleted with it.
-    pub(crate) fn delete_step_dialog(&self) -> Option<iced::Element<'_, Message>> {
-        let insert = self.step(self.confirm_delete_step?)?;
-        let joints: Vec<String> = self
-            .joints_using(insert.id)
-            .into_iter()
-            .filter_map(|id| Some(self.step_title(&self.step(id)?)))
-            .collect();
-        let names = match joints.as_slice() {
-            [] => return None,
-            [one] => format!("{one} uses"),
-            [rest @ .., last] => format!("{} and {last} use", rest.join(", ")),
-        };
-        let body = iced::widget::column![
-            iced::widget::text(format!("Delete {}? {names} it.", self.step_title(&insert)))
-                .size(13),
-            iced::widget::row![
-                icara::pill_button("Cancel", Some(Message::CancelDeleteStep)),
-                icara::pill_button("Delete", Some(Message::ConfirmDeleteStep)),
-            ]
-            .spacing(8),
-        ]
-        .spacing(12);
-        Some(
-            iced::widget::container(icara::shield(icara::dialog("Delete", body).width(420)))
-                .center(iced::Length::Fill)
-                .into(),
-        )
-    }
-
     /// Moves picking to the fixed snap, then off so the preview shows the joined parts.
     pub(crate) fn advance_joint_field(&mut self, field: PickField) {
         let Some(ModelingOperation::Joint(joint)) = self.draft().map(|d| &d.step.operation) else {
