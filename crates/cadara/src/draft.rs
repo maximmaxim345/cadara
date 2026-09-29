@@ -6,6 +6,7 @@ use modeling_module::operation::{
     chamfer::ChamferTarget,
     extrude::{ExtrudeExtent, RegionSelection},
     fillet::FilletTarget,
+    hole::HoleKind,
     pattern::Pattern,
     sketch::{Point2D, Sketch, SketchEntity, SketchPlane},
     ModelingOperation,
@@ -14,6 +15,7 @@ use modeling_module::persistent_data::{ModelingTransaction, Step};
 use modeling_module::profile::RegionRef;
 use modeling_module::session_data::{Draft, DraftOrigin, SessionChange};
 use modeling_module::topo::name::TopoRef;
+use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
 
 /// Step kinds whose dialog edits a draft instead of committing each change.
@@ -199,21 +201,31 @@ impl App {
                 }
             }
             ModelingOperation::Fillet(fillet) => {
-                fillet.radius = DEFAULT_RADIUS;
+                fillet.radius = self.body_fraction(0.1).unwrap_or(DEFAULT_RADIUS);
                 if !preselection.edges.is_empty() {
                     fillet.radius = default_radius(&preselection.edges);
                     fillet.target = FilletTarget::Edges(preselection.edges.clone());
                 }
             }
             ModelingOperation::Chamfer(chamfer) => {
-                chamfer.distance = DEFAULT_RADIUS;
+                chamfer.distance = self.body_fraction(0.1).unwrap_or(DEFAULT_RADIUS);
                 if !preselection.edges.is_empty() {
                     chamfer.distance = default_radius(&preselection.edges);
                     chamfer.target = ChamferTarget::Edges(preselection.edges.clone());
                 }
             }
             ModelingOperation::Shell(shell) => {
+                if let Some(thickness) = self.body_fraction(0.05) {
+                    shell.thickness = -thickness;
+                }
                 shell.faces.clone_from(&preselection.faces);
+            }
+            ModelingOperation::Hole(hole) => {
+                if let (HoleKind::Simple { diameter }, Some(size)) =
+                    (&mut hole.kind, self.body_fraction(0.1))
+                {
+                    *diameter = size;
+                }
             }
             _ => {}
         }
@@ -244,6 +256,22 @@ impl App {
         } else if let Some(field) = first.filter(|f| !prefilled || !f.picks_model()) {
             self.activate_field(field);
         }
+    }
+
+    /// `fraction` of the smallest side of the scene's bounding box, rounded.
+    fn body_fraction(&self, fraction: f64) -> Option<f64> {
+        let (min, max) = self
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()?
+            .scene_bounds?;
+        let side = (max - min)
+            .to_array()
+            .into_iter()
+            .map(f64::from)
+            .filter(|side| *side > 0.0)
+            .reduce(f64::min)?;
+        Some(round_nice(side * fraction))
     }
 
     pub(crate) fn open_edit_draft(&mut self, step: Step) {
@@ -382,6 +410,8 @@ pub fn default_radius(edges: &[TopoRef]) -> f64 {
 
 /// Rounds down to 1, 2 or 5 times a power of ten.
 pub fn round_nice(value: f64) -> f64 {
+    // Sizes a hair under a nice number, like single precision mesh bounds, count as that number.
+    let value = value * (1.0 + 1e-6);
     let magnitude = 10f64.powf(value.log10().floor());
     let mantissa = value / magnitude;
     let step = if mantissa >= 5.0 {
