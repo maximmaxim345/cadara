@@ -77,3 +77,17 @@ fn recently_opened_projects_come_first() {
     assert_eq!(names, ["Old", "New"]);
     std::fs::remove_dir_all(&root).unwrap();
 }
+
+#[test]
+fn unreadable_projects_stay_listed_with_their_error() {
+    let reg = registry();
+    let root = fresh_root();
+    std::fs::write(root.join("Broken.cadara"), b"not a project").unwrap();
+
+    let listing = scan(&root, &reg, &Listing::default());
+
+    let broken = listing.project(&root.join("Broken.cadara")).unwrap();
+    assert!(broken.error.is_some());
+    assert!(broken.documents.is_empty());
+    std::fs::remove_dir_all(&root).unwrap();
+}

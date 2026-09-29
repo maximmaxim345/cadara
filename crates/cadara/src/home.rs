@@ -666,10 +666,11 @@ impl App {
             Some(Draft::RenameProject { path, name }) if *path == p.path => Some(name.as_str()),
             _ => None,
         };
-        let body = match p.documents.len() {
-            0 => "No documents yet".to_string(),
-            1 => "1 document".to_string(),
-            n => format!("{n} documents"),
+        let body = match (&p.error, p.documents.len()) {
+            (Some(error), _) => format!("Can't be opened. {error}"),
+            (None, 0) => "No documents yet".to_string(),
+            (None, 1) => "1 document".to_string(),
+            (None, n) => format!("{n} documents"),
         };
         let aside = p.last_edited().map_or_else(
             || icara::thumbnail(None, 72.0, 48.0),

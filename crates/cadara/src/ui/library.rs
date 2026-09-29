@@ -40,6 +40,8 @@ pub struct ProjectCard {
     pub opened: Option<u64>,
     pub documents: Vec<DocumentEntry>,
     pub folders: Vec<project::Path>,
+    /// Why the file can't be read, `None` when it can.
+    pub error: Option<String>,
 }
 
 impl ProjectCard {
@@ -302,18 +304,29 @@ pub fn folder_names(folder: &project::FolderPath) -> Vec<String> {
     }
 }
 
-/// Reads one project file into a card, `None` when it is unreadable.
+/// Documents and folders of the project file at `path`.
+fn read_contents(
+    path: &Path,
+    reg: &project::ModuleRegistry,
+) -> Result<(Vec<DocumentEntry>, Vec<project::Path>), crate::ui::files::LoadError> {
+    let bytes = std::fs::read(path)?;
+    let project = crate::ui::files::deserialize_project(&bytes, reg)?;
+    let view = project.create_view(reg)?;
+    Ok(summarize(&project, &view))
+}
+
+/// Reads one project file into a card, noting why when it can't be read.
 fn read_card(
     path: PathBuf,
     collection: &str,
     modified: u64,
     reg: &project::ModuleRegistry,
-) -> Option<ProjectCard> {
-    let bytes = std::fs::read(&path).ok()?;
-    let project = crate::ui::files::deserialize_project(&bytes, reg).ok()?;
-    let view = project.create_view(reg).ok()?;
-    let (documents, folders) = summarize(&project, &view);
-    Some(ProjectCard {
+) -> ProjectCard {
+    let (contents, error) = match read_contents(&path, reg) {
+        Ok(contents) => (contents, None),
+        Err(e) => (Default::default(), Some(e.to_string())),
+    };
+    ProjectCard {
         name: path
             .file_stem()
             .map_or_else(String::new, |s| s.to_string_lossy().into_owned()),
@@ -321,9 +334,10 @@ fn read_card(
         collection: collection.to_string(),
         modified,
         opened: None,
-        documents,
-        folders,
-    })
+        documents: contents.0,
+        folders: contents.1,
+        error,
+    }
 }
 
 /// Scans the projects root: `.cadara` files in the root belong to the
@@ -356,8 +370,8 @@ pub fn scan(root: &Path, reg: &project::ModuleRegistry, previous: &Listing) -> L
                 .project(&path)
                 .filter(|p| p.modified == modified && p.collection == collection)
                 .cloned()
-                .or_else(|| read_card(path, collection, modified, reg));
-            projects.extend(card);
+                .unwrap_or_else(|| read_card(path, collection, modified, reg));
+            projects.push(card);
         }
     };
     visit(root, PERSONAL);
