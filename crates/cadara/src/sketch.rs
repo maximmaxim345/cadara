@@ -1,9 +1,8 @@
 //! Sketch editing: constraints, dimensions, and the sketch toolbar and panel.
 
-use crate::dialogs::parse_length;
 use crate::dimension::measure_label;
 use crate::{App, Message};
-use modeling_module::operation::sketch::{Sketch, SketchChange, SketchConstraint, SketchEntity};
+use modeling_module::operation::sketch::{Sketch, SketchChange, SketchEntity};
 use modeling_module::operation::sketch_solve::solve_sketch;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::operation::Operation;
@@ -18,33 +17,25 @@ use uuid::Uuid;
 
 impl App {
     /// Constraint and dimension editing messages.
-    pub(crate) fn update_constraints(&mut self, message: Message) {
+    pub(crate) fn update_constraints(&mut self, message: &Message) {
         match message {
-            Message::ConstraintButton(kind) => self.press_constraint(kind),
-            Message::SelectDimension(id) => {
-                self.selected_dimension = Some(id);
-                self.dimension_input = self
-                    .active_sketch()
-                    .and_then(|(_, sketch)| dimension_value(&sketch, id))
-                    .map(|v| format!("{v}"))
-                    .unwrap_or_default();
-            }
+            Message::ConstraintButton(kind) => self.press_constraint(*kind),
             Message::SelectConstraint(id) => {
-                self.selected_constraint = (self.selected_constraint != Some(id)).then_some(id);
+                self.selected_constraint = (self.selected_constraint != Some(*id)).then_some(*id);
             }
             Message::DeleteConstraint | Message::DeleteDimension => {
                 self.hover_glyph(None);
                 let id = if matches!(message, Message::DeleteConstraint) {
                     self.selected_constraint.take()
                 } else {
-                    self.selected_dimension.take()
+                    let existing = self.dimension_edit.as_ref().and_then(|e| e.existing);
+                    self.drop_ruler_edit();
+                    existing
                 };
                 if let Some(id) = id {
                     self.edit_active_sketch(SketchChange::DeleteConstraint { id });
                 }
-                self.selected_dimension = None;
             }
-            Message::DimensionInput(text) => self.dimension_input = text,
             _ => {}
         }
     }
@@ -164,16 +155,6 @@ impl App {
         }
     }
 
-    /// Applies the edited dimension value to its constraint.
-    pub(crate) fn commit_dimension(&mut self) {
-        let (Some(id), Some(value)) =
-            (self.selected_dimension, parse_length(&self.dimension_input))
-        else {
-            return;
-        };
-        self.edit_active_sketch(SketchChange::SetConstraintValue { id, value });
-    }
-
     /// The Draw, Modify, and Constrain groups shown in the header while sketching.
     pub(crate) fn sketch_toolbar(&self, active_tool: SketchTool) -> iced::Element<'_, Message> {
         use iced::widget::row;
@@ -263,19 +244,4 @@ pub fn converged_moves(sketch: &Sketch) -> Vec<SketchChange> {
         })
         .map(|(id, radius)| SketchChange::SetCircleRadius { id, radius });
     moves.chain(radii).collect()
-}
-
-/// Current value of a dimensional constraint.
-pub fn dimension_value(sketch: &Sketch, id: Uuid) -> Option<f64> {
-    sketch
-        .constraints
-        .iter()
-        .find(|(i, _)| *i == id)
-        .and_then(|(_, c)| match c {
-            SketchConstraint::Distance { value, .. } | SketchConstraint::Radius { value, .. } => {
-                Some(*value)
-            }
-            SketchConstraint::Angle { radians, .. } => Some(*radians),
-            _ => None,
-        })
 }

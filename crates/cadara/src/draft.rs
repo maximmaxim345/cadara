@@ -255,7 +255,7 @@ impl App {
     pub(crate) fn accept_draft(&mut self) {
         self.commit_sketch_offset();
         self.construction_armed = false;
-        self.drop_ruler_edit();
+        self.finish_dimension_edit();
         self.hover_glyph(None);
         self.drop_plane_pick();
         let Some(draft) = self.draft().cloned() else {

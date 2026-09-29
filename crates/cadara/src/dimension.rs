@@ -2,10 +2,14 @@
 
 use crate::sketch_dialog::format_number;
 use crate::{App, Message};
-use modeling_module::operation::sketch::{Point2D, SketchConstraint};
+use modeling_module::operation::sketch::{Point2D, SketchChange, SketchConstraint};
+use modeling_module::operation::sketch_solve::solve_sketch;
+use modeling_module::operation::Operation;
 use modeling_module::session_data::{ConstraintKind, SketchTool};
 use modeling_workspace::viewport::ruler::{self, Measure, Ruler};
 use modeling_workspace::viewport::state::ModelingViewportState;
+use sketch_solver::SolveStatus;
+use uuid::Uuid;
 
 /// A dimension whose value is being typed.
 #[derive(Debug, Clone, PartialEq)]
@@ -14,6 +18,8 @@ pub struct DimensionEdit {
     pub input: String,
     /// Where the Dimension tool put the value, `None` for the selection's ruler.
     pub placed: Option<Point2D>,
+    /// The dimension being changed, `None` for one about to be added.
+    pub existing: Option<Uuid>,
 }
 
 /// Where a dimension's value field or label sits relative to its anchor.
@@ -56,20 +62,39 @@ impl App {
         let Some(ruler) = self.ruler() else {
             return iced::Task::none();
         };
-        self.open_dimension_edit(ruler, None)
+        self.open_edit(ruler, None, None)
     }
 
-    /// Opens the value field of a dimension about to be added.
-    fn open_dimension_edit(
+    /// Opens the value field of an existing dimension over its value.
+    pub(crate) fn edit_dimension(&mut self, id: Uuid) -> iced::Task<Message> {
+        self.finish_dimension_edit();
+        let Some((_, sketch)) = self.active_sketch().filter(|(i, _)| self.drafting(*i)) else {
+            return iced::Task::none();
+        };
+        let Some(ruler) = sketch
+            .constraints
+            .iter()
+            .find(|(i, _)| *i == id)
+            .and_then(|(_, c)| Ruler::of(&sketch, c))
+        else {
+            return iced::Task::none();
+        };
+        let placed = sketch.dimension_label(id).map(|at| ruler.placed_at(at));
+        self.open_edit(ruler, placed, Some(id))
+    }
+
+    fn open_edit(
         &mut self,
         ruler: Ruler,
         placed: Option<Point2D>,
+        existing: Option<Uuid>,
     ) -> iced::Task<Message> {
         let constraint = ruler.constraint.clone();
         self.dimension_edit = Some(DimensionEdit {
             input: format_number(ruler.value),
             ruler,
             placed,
+            existing,
         });
         self.set_dimension_preview(Some((constraint, placed)));
         iced::Task::batch([
@@ -95,7 +120,7 @@ impl App {
             .first()
             .and_then(|c| Ruler::of(&sketch, c))
             .map_or_else(iced::Task::none, |ruler| {
-                self.open_dimension_edit(ruler, Some(at))
+                self.open_edit(ruler, Some(at), None)
             })
     }
 
@@ -105,7 +130,7 @@ impl App {
             .with_plugin_state_mut(|s: &mut ModelingViewportState| s.dimension_preview = preview);
     }
 
-    /// Turns the typed ruler value into a dimension. Invalid text keeps the field open.
+    /// Applies the typed value to the new or existing dimension. Invalid text keeps the field open.
     pub(crate) fn commit_ruler(&mut self) {
         let Some(edit) = &self.dimension_edit else {
             return;
@@ -114,11 +139,48 @@ impl App {
             return;
         };
         let (constraint, placed) = (edit.ruler.constraint_with(value), edit.placed);
+        if let Some(id) = edit.existing {
+            let typed = edit.input != format_number(edit.ruler.value);
+            self.drop_ruler_edit();
+            if typed {
+                self.set_dimension_value(id, &constraint);
+            }
+            return;
+        }
         self.drop_ruler_edit();
-        self.viewport
-            .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.sketch_selection.clear());
+        if placed.is_none() {
+            self.viewport
+                .state
+                .with_plugin_state_mut(|s: &mut ModelingViewportState| s.sketch_selection.clear());
+        }
         self.add_constraints_placed(ConstraintKind::Dimension, vec![constraint], placed);
+    }
+
+    /// Commits the open value field, dropping it when its text is not a valid value.
+    pub(crate) fn finish_dimension_edit(&mut self) {
+        self.commit_ruler();
+        self.drop_ruler_edit();
+    }
+
+    /// Changes a dimension's value unless the other constraints cannot reach it.
+    fn set_dimension_value(&mut self, id: Uuid, constraint: &SketchConstraint) {
+        let Some((step_id, mut sketch)) = self.active_sketch() else {
+            return;
+        };
+        let value = match constraint {
+            SketchConstraint::Distance { value, .. } | SketchConstraint::Radius { value, .. } => {
+                *value
+            }
+            SketchConstraint::Angle { radians, .. } => *radians,
+            _ => return,
+        };
+        let change = SketchChange::SetConstraintValue { id, value };
+        sketch.apply_change(change.clone());
+        if solve_sketch(&sketch, None).status == SolveStatus::Converged {
+            self.edit_sketch(step_id, vec![change]);
+        } else {
+            self.notify("The other constraints cannot reach this value".into());
+        }
     }
 
     /// Closes the value field without a dimension. Returns whether one was open.
@@ -127,9 +189,21 @@ impl App {
         self.dimension_edit.take().is_some()
     }
 
-    /// Clicking away from the ruler commits its typed value. Runs every tick.
-    pub(crate) fn sync_ruler_edit(&mut self) {
-        let Some(edit) = self.dimension_edit.as_ref().filter(|e| e.placed.is_none()) else {
+    /// Clicking away from the value field commits it. Runs every tick.
+    pub(crate) fn sync_ruler_edit(&mut self, clicked: bool) {
+        if clicked
+            && self
+                .dimension_edit
+                .as_ref()
+                .is_some_and(|e| e.placed.is_some() || e.existing.is_some())
+        {
+            self.finish_dimension_edit();
+        }
+        let Some(edit) = self
+            .dimension_edit
+            .as_ref()
+            .filter(|e| e.placed.is_none() && e.existing.is_none())
+        else {
             return;
         };
         if self.ruler().as_ref() != Some(&edit.ruler) {
@@ -168,41 +242,47 @@ impl App {
 
     /// The value field while typing a dimension, else the selection ruler's value.
     pub(crate) fn ruler_overlay(&self) -> Option<iced::Element<'_, Message>> {
-        let (content, at): (iced::Element<'_, Message>, _) =
-            if let Some(edit) = &self.dimension_edit {
-                (
-                    iced::widget::container(
-                        icara::value_field("", &edit.input, unit(edit.ruler.measure))
-                            .id(ruler_input_id())
-                            .on_input(Message::RulerInput)
-                            .on_submit(Message::CommitRuler)
-                            .error(
-                                parse_value(edit.ruler.measure, &edit.input)
-                                    .is_none()
-                                    .then_some(match edit.ruler.measure {
-                                        Measure::Angle => "Enter an angle, like 30",
-                                        Measure::Length | Measure::Diameter | Measure::Radius => {
-                                            "Enter a length, like 5 or 5 mm"
-                                        }
-                                    }),
-                            ),
-                    )
-                    .width(130)
-                    .into(),
-                    self.dimension_anchor(&edit.ruler, edit.placed)?
-                        - iced::Vector::new(FIELD_INSET, 0.0),
+        let (content, at): (iced::Element<'_, Message>, _) = if let Some(edit) =
+            &self.dimension_edit
+        {
+            (
+                iced::widget::row![iced::widget::container(
+                    icara::value_field("", &edit.input, unit(edit.ruler.measure))
+                        .id(ruler_input_id())
+                        .on_input(Message::RulerInput)
+                        .on_submit(Message::CommitRuler)
+                        .error(
+                            parse_value(edit.ruler.measure, &edit.input)
+                                .is_none()
+                                .then_some(match edit.ruler.measure {
+                                    Measure::Angle => "Enter an angle, like 30",
+                                    Measure::Length | Measure::Diameter | Measure::Radius => {
+                                        "Enter a length, like 5 or 5 mm"
+                                    }
+                                }),
+                        ),
                 )
-            } else {
-                let ruler = self.ruler()?;
-                (
-                    icara::pill_button(
-                        format!("{}  +", measure_label(ruler.measure, ruler.value)),
-                        Some(Message::ConvertRuler),
-                    )
-                    .into(),
-                    self.dimension_anchor(&ruler, None)?,
+                .width(130)]
+                .push(
+                    edit.existing
+                        .map(|_| icara::pill_button("\u{2715}", Some(Message::DeleteDimension))),
                 )
-            };
+                .spacing(2)
+                .into(),
+                self.dimension_anchor(&edit.ruler, edit.placed)?
+                    - iced::Vector::new(FIELD_INSET, 0.0),
+            )
+        } else {
+            let ruler = self.ruler()?;
+            (
+                icara::pill_button(
+                    format!("{}  +", measure_label(ruler.measure, ruler.value)),
+                    Some(Message::ConvertRuler),
+                )
+                .into(),
+                self.dimension_anchor(&ruler, None)?,
+            )
+        };
         Some(
             iced::widget::container(icara::shield(content))
                 .padding(iced::Padding {

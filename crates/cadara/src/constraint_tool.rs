@@ -223,7 +223,7 @@ impl App {
         }
     }
 
-    fn notify(&mut self, text: String) {
+    pub(crate) fn notify(&mut self, text: String) {
         self.notify_conflicts(text, vec![]);
     }
 

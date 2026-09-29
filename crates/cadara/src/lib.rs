@@ -56,10 +56,6 @@ struct App {
     document_id: project::DocumentId,
     /// Draft in the document title's rename field, `None` while idle.
     doc_rename: Option<String>,
-    /// Dimension value field contents.
-    dimension_input: String,
-    /// Dimensional constraint currently being edited.
-    selected_dimension: Option<Uuid>,
     /// Constraint selected via its viewport glyph.
     selected_constraint: Option<Uuid>,
     /// Design tree collapsed to its heading.
@@ -92,7 +88,7 @@ struct App {
     sketch_notice: Option<constraint_tool::SketchNotice>,
     /// Ticks left of the prompt highlight after a rejected pick.
     prompt_blink: u32,
-    /// The selection's ruler being typed into a dimension.
+    /// Dimension whose value is being typed.
     dimension_edit: Option<dimension::DimensionEdit>,
     /// Constraint glyph under the cursor.
     hovered_glyph: Option<Uuid>,
@@ -168,8 +164,6 @@ enum Message {
     DeleteDimension,
     ToggleStepVisibility(Uuid),
     ToggleDesignPanel,
-    DimensionInput(String),
-    CommitDimension,
     SelectStep(Uuid),
     MoveStepUp,
     MoveStepDown,
@@ -279,8 +273,6 @@ impl App {
             data_uuid,
             document_id,
             doc_rename: None,
-            dimension_input: String::new(),
-            selected_dimension: None,
             selected_step: None,
             rename_draft: String::new(),
             selected_constraint: None,
@@ -390,12 +382,13 @@ impl App {
             .state
             .plugin_state::<ModelingViewportState>()
             .map_or(0, |s| s.sketch_clicks);
-        if clicks != self.seen_sketch_clicks {
+        let clicked = clicks != self.seen_sketch_clicks;
+        if clicked {
             self.seen_sketch_clicks = clicks;
             self.selected_constraint = None;
         }
+        self.sync_ruler_edit(clicked);
         let placement = self.apply_dimension_placement();
-        self.sync_ruler_edit();
         if tool_done {
             self.commit_session(SessionChange::SetTool(SketchTool::Select));
         }
@@ -441,6 +434,7 @@ impl App {
     fn undo_redo(&mut self, undo: bool) {
         if self.draft().is_some() {
             if undo {
+                self.drop_ruler_edit();
                 if self.armed_constraint().is_some() {
                     self.commit_session(SessionChange::SetTool(SketchTool::Select));
                 }
@@ -568,11 +562,10 @@ impl App {
             // Undo belongs to the document title while it is being typed.
             Message::Undo | Message::Redo if self.doc_rename.is_some() => {}
             Message::ConstraintButton(_)
-            | Message::SelectDimension(_)
             | Message::SelectConstraint(_)
             | Message::DeleteConstraint
-            | Message::DeleteDimension
-            | Message::DimensionInput(_) => self.update_constraints(message),
+            | Message::DeleteDimension => self.update_constraints(&message),
+            Message::SelectDimension(id) => return self.edit_dimension(id),
             Message::AcceptStep
             | Message::CancelStep
             | Message::Escape
@@ -618,7 +611,6 @@ impl App {
             }
             Message::RenameDraft(text) => self.rename_draft = text,
             Message::CommitRename => self.commit_rename(),
-            Message::CommitDimension => self.commit_dimension(),
         }
         iced::Task::none()
     }
@@ -667,15 +659,13 @@ impl App {
                     || !s.selected.is_empty()
                     || !s.picked_regions.is_empty()
             });
-        if has_selection || self.selected_dimension.is_some() || self.selected_constraint.is_some()
-        {
+        if has_selection || self.selected_constraint.is_some() {
             self.release_fields();
             self.viewport
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                     s.sketch_selection.clear();
                 });
-            self.selected_dimension = None;
             self.selected_constraint = None;
             return;
         }
@@ -695,13 +685,10 @@ impl App {
                 std::mem::take(&mut s.sketch_selection)
             })
             .unwrap_or_default();
-        let constraints = [
-            self.selected_constraint.take(),
-            self.selected_dimension.take(),
-        ];
-        let changes: Vec<SketchChange> = constraints
+        let changes: Vec<SketchChange> = self
+            .selected_constraint
+            .take()
             .into_iter()
-            .flatten()
             .map(|id| SketchChange::DeleteConstraint { id })
             .chain(modeling_workspace::viewport::sketch_mode::delete_changes(
                 &sketch, &picks,
@@ -890,18 +877,10 @@ impl App {
             let mut row = iced::widget::row![].spacing(2);
             let mut offset = glyphs::PLATE_OFFSET;
             match plate {
-                Plate::Dimension(_) if self.selected_dimension == Some(id) => {
-                    row = row.push(
-                        iced::widget::text_input("value", &self.dimension_input)
-                            .on_input(Message::DimensionInput)
-                            .on_submit(Message::CommitDimension)
-                            .size(12)
-                            .width(70),
-                    );
-                    row = row.push(icara::pill_button(
-                        "\u{2715}",
-                        Some(Message::DeleteDimension),
-                    ));
+                Plate::Dimension(_)
+                    if self.dimension_edit.as_ref().and_then(|e| e.existing) == Some(id) =>
+                {
+                    continue;
                 }
                 Plate::Dimension(label) => {
                     offset = dimension::VALUE_OFFSET;

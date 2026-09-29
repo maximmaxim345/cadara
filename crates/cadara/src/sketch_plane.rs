@@ -32,6 +32,7 @@ pub fn face_plane(reference: TopoRef) -> SketchPlane {
 impl App {
     /// Offers origin planes, datums, and planar faces for the drafted sketch.
     pub(crate) fn start_plane_pick(&mut self, pick: PlanePick) {
+        self.finish_dimension_edit();
         self.plane_pick = Some(pick);
         self.commit(|data, cb| {
             data.apply_session(SessionChange::LeaveSketch, cb);

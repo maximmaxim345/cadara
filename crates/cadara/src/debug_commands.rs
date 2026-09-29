@@ -364,7 +364,7 @@ impl App {
                 let (_, sketch) = self.active_sketch()?;
                 Message::HoverGlyph(Some(sketch.constraints.get(arg.parse::<usize>().ok()?)?.0))
             }
-            "dimval" => Message::DimensionInput(arg.into()),
+            "dimval" => Message::RulerInput(arg.into()),
             "save" => Message::FlushProject,
             "docname" => Message::DocRenameDraft(arg.into()),
             "doccommit" => Message::CommitDocRename,
@@ -385,7 +385,7 @@ impl App {
             "searchdown" => Message::Home(HomeMessage::Search(SearchMessage::Move(1))),
             "searchenter" => Message::Home(HomeMessage::Search(SearchMessage::Submit)),
             "nav" => self.breadcrumb().get(arg.parse::<usize>().ok()?)?.1.clone(),
-            "dimcommit" => Message::CommitDimension,
+            "dimcommit" => Message::CommitRuler,
             "escape" => Message::Escape,
             "accept" | "finish" => Message::AcceptStep,
             "cancel" => Message::CancelStep,

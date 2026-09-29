@@ -16,8 +16,6 @@ pub struct DocState {
     data_uuid: project::DataId,
     document_id: project::DocumentId,
     doc_rename: Option<String>,
-    dimension_input: String,
-    selected_dimension: Option<Uuid>,
     selected_constraint: Option<Uuid>,
     selected_step: Option<Uuid>,
     rename_draft: String,
@@ -30,6 +28,14 @@ pub struct DocState {
     end_face_pending: bool,
     dragging_rollback: bool,
     insert_picker: bool,
+    plane_pick: Option<crate::sketch_plane::PlanePick>,
+    offset_input: String,
+    construction_armed: bool,
+    sketch_notice: Option<crate::constraint_tool::SketchNotice>,
+    prompt_blink: u32,
+    dimension_edit: Option<crate::dimension::DimensionEdit>,
+    hovered_glyph: Option<Uuid>,
+    seen_sketch_clicks: u32,
 }
 
 impl DocState {
@@ -54,8 +60,6 @@ impl DocState {
             data_uuid,
             document_id,
             doc_rename: None,
-            dimension_input: String::new(),
-            selected_dimension: None,
             selected_constraint: None,
             selected_step: None,
             rename_draft: String::new(),
@@ -68,6 +72,14 @@ impl DocState {
             end_face_pending: false,
             dragging_rollback: false,
             insert_picker: false,
+            plane_pick: None,
+            offset_input: String::new(),
+            construction_armed: false,
+            sketch_notice: None,
+            prompt_blink: 0,
+            dimension_edit: None,
+            hovered_glyph: None,
+            seen_sketch_clicks: 0,
         })
     }
 }
@@ -150,8 +162,6 @@ impl App {
         swap(&mut self.data_uuid, &mut state.data_uuid);
         swap(&mut self.document_id, &mut state.document_id);
         swap(&mut self.doc_rename, &mut state.doc_rename);
-        swap(&mut self.dimension_input, &mut state.dimension_input);
-        swap(&mut self.selected_dimension, &mut state.selected_dimension);
         swap(
             &mut self.selected_constraint,
             &mut state.selected_constraint,
@@ -167,6 +177,14 @@ impl App {
         swap(&mut self.end_face_pending, &mut state.end_face_pending);
         swap(&mut self.dragging_rollback, &mut state.dragging_rollback);
         swap(&mut self.insert_picker, &mut state.insert_picker);
+        swap(&mut self.plane_pick, &mut state.plane_pick);
+        swap(&mut self.offset_input, &mut state.offset_input);
+        swap(&mut self.construction_armed, &mut state.construction_armed);
+        swap(&mut self.sketch_notice, &mut state.sketch_notice);
+        swap(&mut self.prompt_blink, &mut state.prompt_blink);
+        swap(&mut self.dimension_edit, &mut state.dimension_edit);
+        swap(&mut self.hovered_glyph, &mut state.hovered_glyph);
+        swap(&mut self.seen_sketch_clicks, &mut state.seen_sketch_clicks);
     }
 
     /// Whether the document on screen has an open draft or a new step awaiting Accept.
