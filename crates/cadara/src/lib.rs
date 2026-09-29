@@ -10,7 +10,7 @@ use modeling_module::operation::{
     ModelingOperation,
 };
 use modeling_module::persistent_data::ModelingTransaction;
-use modeling_module::session_data::{Rollback, SessionChange, SketchTool};
+use modeling_module::session_data::{SessionChange, SketchTool};
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::camera::StandardView;
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -61,8 +61,10 @@ struct App {
     selected_constraint: Option<Uuid>,
     /// Design tree collapsed to its heading.
     design_collapsed: bool,
-    /// Step selected in the feature tree.
+    /// Step whose dialog is open.
     selected_step: Option<Uuid>,
+    /// Row selected in the Design panel.
+    tree_selected: Option<Uuid>,
     /// Rename field contents for the selected step.
     rename_draft: String,
     /// Offset field contents of the sketch dialog.
@@ -103,8 +105,6 @@ struct App {
     joint_intro_dismissed: bool,
     /// Sketch clicks already seen, see `ModelingViewportState::sketch_clicks`.
     seen_sketch_clicks: u32,
-    /// The rollback handle is being dragged along the tree.
-    dragging_rollback: bool,
     /// The document picker of a new insert is open.
     insert_picker: Option<inserts::InsertPicker>,
     /// Why the last reorder of the selected step was refused.
@@ -175,7 +175,11 @@ enum Message {
     DeleteDimension,
     ToggleStepVisibility(Uuid),
     ToggleDesignPanel,
-    SelectStep(Uuid),
+    SelectRow(Uuid),
+    ClearRowSelection,
+    EditStep(Uuid),
+    /// The timeline cursor was dragged to the gap after this many steps.
+    CursorDrag(usize),
     MoveStepUp,
     MoveStepDown,
     DeleteStep,
@@ -222,9 +226,6 @@ enum Message {
     CommitDocRename,
     Home(home::HomeMessage),
     Tab(tabs::TabMessage),
-    RollbackDragStart,
-    RollbackHover(Rollback),
-    RollbackDragEnd,
     FlushProject,
     DismissFileError,
     CloseRequested(iced::window::Id),
@@ -297,6 +298,7 @@ impl App {
             document_id,
             doc_rename: None,
             selected_step: None,
+            tree_selected: None,
             rename_draft: String::new(),
             selected_constraint: None,
             design_collapsed: false,
@@ -319,7 +321,6 @@ impl App {
             show_constraints: library_state.show_constraints,
             joint_intro_dismissed: library_state.joint_intro_dismissed,
             seen_sketch_clicks: 0,
-            dragging_rollback: false,
             insert_picker: None,
             reorder_notice: None,
             confirm_delete_step: None,
@@ -618,7 +619,10 @@ impl App {
             Message::AcceptStep
             | Message::CancelStep
             | Message::Escape
-            | Message::SelectStep(_)
+            | Message::SelectRow(_)
+            | Message::ClearRowSelection
+            | Message::EditStep(_)
+            | Message::CursorDrag(_)
             | Message::MoveStepUp
             | Message::MoveStepDown
             | Message::DeleteStep
@@ -657,9 +661,6 @@ impl App {
             | Message::DismissFileError
             | Message::ImportProject
             | Message::ExportStep => self.update_files(&message),
-            Message::RollbackDragStart | Message::RollbackDragEnd | Message::RollbackHover(_) => {
-                self.update_rollback(&message);
-            }
             Message::Undo | Message::Redo => self.undo_redo(matches!(message, Message::Undo)),
             Message::FitView => self.fit_view(),
             Message::SetView(view) => self.set_view(view),
@@ -866,14 +867,14 @@ impl App {
         layers = layers.push(
             container(shield(
                 iced::widget::column![self.doc_title(), side_panel]
-                    .spacing(8)
+                    .spacing(10)
                     .width(icara::SIDE_PANEL_WIDTH),
             ))
             .padding(iced::Padding {
                 top: PANEL_TOP,
-                left: 10.0,
+                left: design_panel::COLUMN_MARGIN,
                 right: 0.0,
-                bottom: 10.0,
+                bottom: design_panel::COLUMN_MARGIN,
             }),
         );
         layers = layers.push(
@@ -894,17 +895,12 @@ impl App {
             layers = layers.push(tip);
         }
         if let Some(dialog) = self.param_dialog() {
-            layers = layers.push(
-                container(shield(dialog))
-                    .width(Fill)
-                    .align_x(iced::alignment::Horizontal::Right)
-                    .padding(iced::Padding {
-                        top: PANEL_TOP,
-                        right: 10.0,
-                        left: 0.0,
-                        bottom: 10.0,
-                    }),
-            );
+            layers = layers.push(container(shield(dialog)).padding(iced::Padding {
+                top: PANEL_TOP,
+                left: design_panel::DIALOG_LEFT,
+                right: 0.0,
+                bottom: design_panel::COLUMN_MARGIN,
+            }));
         }
         if let Some(dialog) = self.insert_picker() {
             layers = layers.push(dialog);
@@ -1157,12 +1153,7 @@ impl App {
     #[expect(clippy::unused_self, reason = "iced subscription takes &self")]
     fn subscription(&self) -> Subscription<Message> {
         let ticks = time::every(time::Duration::from_millis(20)).map(|_| Message::Tick);
-        let keys = iced::event::listen_with(|event, status, _window| match event {
-            iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left)) => {
-                Some(Message::RollbackDragEnd)
-            }
-            _ => shortcut(&event, status),
-        });
+        let keys = iced::event::listen_with(|event, status, _window| shortcut(&event, status));
         let close = iced::window::close_requests().map(Message::CloseRequested);
         Subscription::batch([
             ticks,

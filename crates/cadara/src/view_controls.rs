@@ -10,23 +10,23 @@ const MARGIN: f32 = 10.0;
 const GROUP_CHROME: f32 = 10.0;
 
 impl App {
-    /// Viewport margins under the floating header, the side panel, and the
-    /// right column of the parameter dialog and view controls.
+    /// Viewport margins under the floating header, the left column with the
+    /// parameter dialog beside it, and the view controls.
     pub(crate) fn viewport_insets(&self) -> iced::Padding {
         let view_controls = if self.session().active_sketch.is_some() {
             0.0
         } else {
             4.0f32.mul_add(icara::CUBE_FACE_WIDTH, GROUP_CHROME)
         };
-        let dialog = if self.selected_step.is_some() {
-            icara::DIALOG_WIDTH
+        let left = if self.selected_step.is_some() {
+            crate::design_panel::DIALOG_LEFT + icara::DIALOG_WIDTH
         } else {
-            0.0
+            crate::design_panel::COLUMN_MARGIN + icara::SIDE_PANEL_WIDTH
         };
         iced::Padding {
             top: crate::PANEL_TOP,
-            left: 2.0f32.mul_add(MARGIN, icara::SIDE_PANEL_WIDTH),
-            right: 2.0f32.mul_add(MARGIN, view_controls.max(dialog)),
+            left: left + MARGIN,
+            right: 2.0f32.mul_add(MARGIN, view_controls),
             bottom: 0.0,
         }
     }

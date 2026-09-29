@@ -64,6 +64,7 @@ impl App {
             ("Accept", accept),
         ));
         icara::dialog(&self.rename_draft, body)
+            .style(icara::theme::panel_translucent_style)
             .width(icara::DIALOG_WIDTH)
             .into()
     }

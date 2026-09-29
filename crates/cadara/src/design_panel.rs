@@ -1,31 +1,40 @@
-//! The design tree panel and its rollback bar.
+//! The Design panel: the step timeline with its cursor.
 
 use crate::ui;
 use crate::{step_glyph, step_kind};
 use crate::{App, Message, StepKind};
-use modeling_module::persistent_data::ModelingTransaction;
-use modeling_module::session_data::{DraftOrigin, Rollback, SessionChange};
+use icara::{RailMark, RowState};
+use modeling_module::operation::joint::JointKind;
+use modeling_module::operation::ModelingOperation;
+use modeling_module::persistent_data::{ModelingTransaction, Step};
+use modeling_module::session_data::{Rollback, SessionChange};
 use modeling_workspace::viewport::state::ModelingViewportState;
+use uuid::Uuid;
+
+/// Gap between the left column and the window edge.
+pub const COLUMN_MARGIN: f32 = 16.0;
+/// Left edge of feature dialogs, right of the left column.
+pub const DIALOG_LEFT: f32 = COLUMN_MARGIN + icara::SIDE_PANEL_WIDTH + 12.0;
+
+/// Steps shown with an eye: reference geometry rather than bodies.
+const fn has_eye(kind: StepKind) -> bool {
+    matches!(kind, StepKind::Sketch | StepKind::Datum)
+}
+
+/// The timeline glyph of a step, per joint kind for joints.
+const fn row_glyph(operation: &ModelingOperation) -> &'static str {
+    match operation {
+        ModelingOperation::Insert(_) => "\u{2295}",
+        ModelingOperation::Joint(joint) => match joint.kind {
+            JointKind::Rigid => "\u{229e}",
+            JointKind::Revolute => "\u{27f2}",
+            JointKind::Slider => "\u{21c6}",
+        },
+        operation => step_glyph(step_kind(operation)),
+    }
+}
 
 impl App {
-    /// Rollback-bar drag lifecycle: press the handle, hover rows to move
-    /// the bar live, release anywhere to drop it.
-    pub(crate) fn update_rollback(&mut self, message: &Message) {
-        match message {
-            Message::RollbackDragStart => self.dragging_rollback = self.draft().is_none(),
-            Message::RollbackDragEnd => self.dragging_rollback = false,
-            Message::RollbackHover(rollback)
-                if self.dragging_rollback && self.session().rollback != *rollback =>
-            {
-                let rollback = *rollback;
-                self.commit(|data, cb| {
-                    data.apply_session(SessionChange::SetRollback(rollback), cb);
-                });
-            }
-            _ => {}
-        }
-    }
-
     #[allow(clippy::too_many_lines)]
     pub(crate) fn update_tree(&mut self, message: &Message) {
         let confirmed = match message {
@@ -37,7 +46,7 @@ impl App {
             _ => None,
         };
         let message = if let Some(id) = confirmed {
-            self.selected_step = Some(id);
+            self.tree_selected = Some(id);
             &Message::DeleteStep
         } else {
             message
@@ -45,50 +54,55 @@ impl App {
         if confirmed.is_none() && self.refuses_restructure(message) {
             return;
         }
-        let mut draft = self.draft();
+        let drafting = self.draft().is_some();
         let restructure = matches!(
             message,
             Message::MoveStepUp | Message::MoveStepDown | Message::DeleteStep
         );
-        // Moving or deleting an edited step drops the edit first.
-        if let Some(edited) = draft
-            .as_ref()
-            .filter(|d| restructure && matches!(d.origin, DraftOrigin::Edit { .. }))
-            .map(|d| d.step.id)
-        {
-            self.cancel_draft();
-            self.selected_step = Some(edited);
-            draft = None;
-        }
         // The open dialog keeps the tree fixed until accepted or cancelled.
-        if draft.is_some() && (restructure || matches!(message, Message::SelectStep(_))) {
+        if drafting
+            && (restructure
+                || matches!(
+                    message,
+                    Message::SelectRow(_)
+                        | Message::ClearRowSelection
+                        | Message::EditStep(_)
+                        | Message::CursorDrag(_)
+                ))
+        {
             return;
         }
         match message {
-            Message::SelectStep(id) => {
+            Message::SelectRow(id) => {
                 self.insert_picker = None;
                 self.reorder_notice = None;
-                if self.selected_step != Some(*id) {
-                    self.value_input.clear();
-                }
-                self.selected_step = Some(*id);
+                self.tree_selected = Some(*id);
                 self.rename_draft = self
                     .steps()
                     .iter()
                     .find(|s| s.id == *id)
                     .map(|s| s.name.clone())
                     .unwrap_or_default();
-                if let Some(step) = self
-                    .steps()
-                    .into_iter()
-                    .find(|s| s.id == *id && crate::draft::opens_on_select(&s.operation))
-                {
-                    self.open_edit_draft(step);
+            }
+            Message::ClearRowSelection => {
+                self.reorder_notice = None;
+                self.tree_selected = None;
+            }
+            Message::EditStep(id) => self.edit_step_from_tree(*id),
+            Message::CursorDrag(gap) => {
+                let steps = self.steps();
+                let rollback = match *gap {
+                    0 => Rollback::Start,
+                    n if n >= steps.len() => Rollback::End,
+                    n => Rollback::After(steps[n - 1].id),
+                };
+                if self.session().rollback != rollback {
+                    self.commit_session(SessionChange::SetRollback(rollback));
                 }
             }
             Message::MoveStepUp | Message::MoveStepDown => {
                 let steps = self.steps();
-                let Some(index) = steps.iter().position(|s| Some(s.id) == self.selected_step)
+                let Some(index) = steps.iter().position(|s| Some(s.id) == self.tree_selected)
                 else {
                     return;
                 };
@@ -107,7 +121,7 @@ impl App {
                 }
             }
             Message::DeleteStep => {
-                if let Some(id) = self.selected_step.take() {
+                if let Some(id) = self.tree_selected.take() {
                     // Deleting the sketch being edited also leaves sketch mode.
                     if self.session().active_sketch == Some(id) {
                         self.commit(|data, cb| {
@@ -128,8 +142,8 @@ impl App {
                 }
             }
             Message::Escape => self.escape(),
-            Message::AcceptStep if draft.is_some() => self.accept_draft(),
-            Message::CancelStep if draft.is_some() => self.cancel_draft(),
+            Message::AcceptStep if drafting => self.accept_draft(),
+            Message::CancelStep if drafting => self.cancel_draft(),
             // Without a draft, Accept keeps the step and closes its dialog. Cancel deletes a
             // still-pending step, otherwise it just closes.
             Message::AcceptStep => {
@@ -150,10 +164,25 @@ impl App {
         }
     }
 
+    /// Opens a step for editing: a sketch in sketch mode, other kinds in their draft dialog.
+    fn edit_step_from_tree(&mut self, id: Uuid) {
+        let Some(step) = self.steps().into_iter().find(|s| s.id == id) else {
+            return;
+        };
+        self.insert_picker = None;
+        self.tree_selected = Some(id);
+        self.value_input.clear();
+        if matches!(step.operation, ModelingOperation::Sketch(_)) {
+            self.enter_sketch(id);
+        } else {
+            self.open_edit_draft(step);
+        }
+    }
+
     /// Refuses moving a joint above its insert and asks before deleting an insert joints use.
     fn refuses_restructure(&mut self, message: &Message) -> bool {
         let steps = self.steps();
-        let Some(index) = steps.iter().position(|s| Some(s.id) == self.selected_step) else {
+        let Some(index) = steps.iter().position(|s| Some(s.id) == self.tree_selected) else {
             return false;
         };
         match message {
@@ -177,7 +206,7 @@ impl App {
         }
         if self.draft().is_some() {
             self.commit_session(SessionChange::RenameDraft(self.rename_draft.clone()));
-        } else if let Some(id) = self.selected_step {
+        } else if let Some(id) = self.tree_selected {
             self.commit_tx(ModelingTransaction::Rename(
                 modeling_module::persistent_data::Rename {
                     id,
@@ -188,160 +217,176 @@ impl App {
     }
 
     pub(crate) fn design_panel(&self) -> iced::Element<'_, Message> {
-        use iced::widget::{row, scrollable};
+        use iced::widget::{column, container, scrollable, text};
 
-        // Timeline rail beside the steps, per the mockups.
-        let body = scrollable(
-            iced::widget::mouse_area(
-                row![
-                    iced::widget::rule::vertical(2),
-                    self.tree_rows().width(iced::Length::Fill)
-                ]
-                .spacing(6),
-            )
-            .on_release(Message::RollbackDragEnd),
-        )
-        .width(iced::Length::Fill);
+        let mut body = column![scrollable(self.timeline()).width(iced::Length::Fill)];
+        if let Some(step) = self
+            .tree_selected
+            .filter(|_| self.draft().is_none())
+            .and_then(|id| self.steps().into_iter().find(|s| s.id == id))
+        {
+            body = body.push(Self::step_controls(&step));
+            if let Some(notice) = &self.reorder_notice {
+                body = body.push(
+                    text(notice.clone())
+                        .size(12)
+                        .color(icara::theme::DISABLED_INK),
+                );
+            }
+            body = body.push(
+                iced::widget::text_input(&self.step_title(&step), &self.rename_draft)
+                    .on_input(Message::RenameDraft)
+                    .on_submit(Message::CommitRename)
+                    .size(13),
+            );
+        }
         icara::collapsible_panel(
             "Design",
             self.design_collapsed,
             Message::ToggleDesignPanel,
-            body,
+            container(body.spacing(4)).max_height(self.design_max_height()),
         )
-        .width(250)
+        .style(icara::theme::panel_translucent_style)
+        .width(iced::Length::Fill)
         .into()
     }
 
-    /// Step entries with the rollback bar woven between them. Steps past
-    /// the bar are not built: their rows render inert and greyed.
-    pub(crate) fn tree_rows(&self) -> iced::widget::Column<'_, Message> {
-        use iced::widget::{column, text, text_input};
+    /// Design grows with its content up to 55% of the left column.
+    fn design_max_height(&self) -> f32 {
+        let column = self.viewport.bounds().height - crate::PANEL_TOP - COLUMN_MARGIN;
+        (column * 0.55).max(120.0)
+    }
 
+    /// The steps on the rail, with the cursor between them or the open
+    /// draft in its place.
+    fn timeline(&self) -> iced::Element<'_, Message> {
+        use iced::widget::{row, space, text};
+
+        let session = self.session();
+        let draft = session.draft.clone();
         let step_errors = self
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
             .map(|s| s.step_errors)
             .unwrap_or_default();
-        let session = self.session();
-        // An open dialog builds up to its step, so the bar shows there.
-        let rollback = session
-            .draft
-            .as_ref()
-            .map_or(session.rollback, |d| Rollback::After(d.step.id));
-        let dragging = self.dragging_rollback;
         let mut steps = self.steps();
-        if let Some(draft) = &session.draft {
+        if let Some(draft) = &draft {
             draft.splice_into(&mut steps);
         }
-        let new_draft = session
-            .draft
+        let draft_index = draft
             .as_ref()
-            .filter(|d| matches!(d.origin, DraftOrigin::New { .. }))
-            .map(|d| d.step.id);
-        let mut list = column![].spacing(3);
-        if steps.is_empty() {
-            return list.push(text("No steps yet").size(13));
-        }
-        list = list.push(rollback_hover_target(
-            dragging,
-            text("\u{25cf}").size(9).into(),
-            Rollback::Start,
-        ));
-        let mut past_bar = rollback == Rollback::Start;
-        if past_bar {
-            list = list.push(rollback_marker());
-        }
-        for step in steps {
-            let selected = Some(step.id) == self.selected_step;
-            let warn = step_errors.iter().any(|e| e.step == step.id);
-            let row = if new_draft == Some(step.id) {
-                icara::pending_entry(format!(
-                    "{} {}",
-                    step_glyph(step_kind(&step.operation)),
-                    self.step_title(&step)
-                ))
-                .width(iced::Length::Fill)
-                .into()
-            } else {
-                self.step_row(&step, selected, warn, past_bar)
+            .and_then(|d| steps.iter().position(|s| s.id == d.step.id));
+        let cursor = match session.rollback {
+            Rollback::Start => 0,
+            Rollback::After(id) => steps
+                .iter()
+                .position(|s| s.id == id)
+                .map_or(steps.len(), |i| i + 1),
+            Rollback::End => steps.len(),
+        };
+        let cursor_row = || -> (iced::Element<'_, Message>, RailMark) {
+            (
+                row![space().width(iced::Length::Fill), text("\u{283f}").size(15)]
+                    .height(24)
+                    .padding(iced::Padding {
+                        right: 8.0,
+                        ..iced::Padding::ZERO
+                    })
+                    .align_y(iced::Alignment::Center)
+                    .into(),
+                RailMark::Cursor,
+            )
+        };
+        let mut rows = Vec::with_capacity(steps.len() + 1);
+        for (i, step) in steps.iter().enumerate() {
+            if draft_index.is_none() && i == cursor {
+                rows.push(cursor_row());
+            }
+            let mark = match draft_index {
+                Some(d) if i == d => RailMark::Draft,
+                Some(d) if i < d => RailMark::Active,
+                None if i < cursor => RailMark::Active,
+                _ => RailMark::RolledBack,
             };
-            list = list.push(rollback_hover_target(
-                dragging,
-                row,
-                Rollback::After(step.id),
+            let error = step_errors
+                .iter()
+                .find(|e| e.step == step.id)
+                .map(|e| e.message.clone());
+            rows.push((self.step_row(step, mark, draft.is_some(), error), mark));
+        }
+        if steps.is_empty() {
+            rows.push(cursor_row());
+            rows.push((
+                iced::widget::container(
+                    text("Create a sketch to start")
+                        .size(14)
+                        .color(icara::theme::DISABLED_INK),
+                )
+                .padding([6, 6])
+                .into(),
+                RailMark::RolledBack,
             ));
-            if rollback == Rollback::After(step.id) {
-                list = list.push(rollback_marker());
-                past_bar = true;
-            }
-            if selected && new_draft.is_none() {
-                list = list.push(Self::step_controls(&step));
-                if let Some(notice) = &self.reorder_notice {
-                    list = list.push(
-                        text(notice.clone())
-                            .size(12)
-                            .color(icara::theme::DISABLED_INK),
-                    );
-                }
-                list = list.push(
-                    text_input(&self.step_title(&step), &self.rename_draft)
-                        .on_input(Message::RenameDraft)
-                        .on_submit(Message::CommitRename)
-                        .size(13),
-                );
-            }
+        } else if draft_index.is_none() && cursor == steps.len() {
+            rows.push(cursor_row());
         }
-        if rollback == Rollback::End {
-            list = list.push(rollback_marker());
+        let mut timeline = icara::timeline(rows);
+        if draft.is_none() && !steps.is_empty() {
+            timeline = timeline.on_cursor_drag(Message::CursorDrag);
         }
-        list
-    }
-
-    /// One tree entry: glyph, name, error mark, and an eye for steps
-    /// that can hide.
-    pub(crate) fn step_row(
-        &self,
-        step: &modeling_module::persistent_data::Step,
-        selected: bool,
-        warn: bool,
-        past_bar: bool,
-    ) -> iced::Element<'_, Message> {
-        use iced::widget::row;
-
-        let kind = step_kind(&step.operation);
-        let entry = icara::tool_button(
-            format!(
-                "{} {}{}",
-                step_glyph(kind),
-                self.step_title(step),
-                if warn { " !" } else { "" }
+        let body = iced::widget::mouse_area(timeline).on_press(Message::ClearRowSelection);
+        match draft {
+            Some(draft) => icara::tooltip(
+                body,
+                format!("Finish or cancel {} first", self.step_title(&draft.step)),
             ),
-            selected,
-            (!past_bar).then_some(Message::SelectStep(step.id)),
-        )
-        .width(iced::Length::Fill);
-        if matches!(kind, StepKind::Sketch | StepKind::Datum) {
-            let hidden = self.session().hidden_steps.contains(&step.id);
-            row![
-                entry,
-                icara::icon_button(
-                    if hidden { "\u{2298}" } else { "\u{2299}" },
-                    (!past_bar).then_some(Message::ToggleStepVisibility(step.id)),
-                ),
-            ]
-            .spacing(2)
-            .align_y(iced::Alignment::Center)
-            .into()
-        } else {
-            entry.into()
+            None => body.into(),
         }
     }
 
-    /// Reorder, delete, and edit controls under the selected entry.
-    pub(crate) fn step_controls<'a>(
-        step: &modeling_module::persistent_data::Step,
-    ) -> iced::Element<'a, Message> {
+    /// One timeline row: glyph, name, and an eye for reference geometry.
+    fn step_row(
+        &self,
+        step: &Step,
+        mark: RailMark,
+        drafting: bool,
+        error: Option<String>,
+    ) -> iced::Element<'_, Message> {
+        let kind = step_kind(&step.operation);
+        let state = match mark {
+            RailMark::Draft => RowState::Draft,
+            RailMark::RolledBack | RailMark::Cursor => RowState::RolledBack,
+            RailMark::Active if drafting => RowState::Disabled,
+            RailMark::Active => RowState::Normal,
+        };
+        let eye = (has_eye(kind) && mark != RailMark::Draft).then(|| {
+            let hidden = self.session().hidden_steps.contains(&step.id);
+            icara::eye_toggle(
+                hidden,
+                (mark == RailMark::Active).then_some(Message::ToggleStepVisibility(step.id)),
+            )
+        });
+        let mut row = icara::tree_row(
+            icara::RowIcon::Text(row_glyph(&step.operation)),
+            self.step_title(step),
+            eye,
+            state,
+            error.is_some(),
+        )
+        .selected(!drafting && self.tree_selected == Some(step.id));
+        if !drafting {
+            row = row
+                .on_press(Message::SelectRow(step.id))
+                .on_double_click(Message::EditStep(step.id));
+        }
+        match error {
+            Some(error) => icara::tooltip(row, error),
+            None => row.into(),
+        }
+    }
+
+    /// Reorder, delete, and edit controls under the timeline.
+    pub(crate) fn step_controls<'a>(step: &Step) -> iced::Element<'a, Message> {
         use iced::widget::row;
 
         let mut controls = row![
@@ -350,46 +395,12 @@ impl App {
             icara::pill_button("x", Some(Message::DeleteStep)),
         ]
         .spacing(3);
-        if matches!(
-            step.operation,
-            modeling_module::operation::ModelingOperation::Sketch(_)
-        ) {
+        if matches!(step.operation, ModelingOperation::Sketch(_)) {
             controls = controls.push(icara::pill_button(
                 "Edit sketch",
                 Some(Message::EnterSketch(step.id)),
             ));
         }
         controls.into()
-    }
-}
-
-/// Rollback marker row: the rail arrow plus the six-dot drag handle.
-pub fn rollback_marker<'a>() -> iced::Element<'a, Message> {
-    iced::widget::row![
-        iced::widget::text("\u{21b3}").size(15),
-        iced::widget::space().width(iced::Length::Fill),
-        iced::widget::mouse_area(iced::widget::text("\u{283f}").size(15))
-            .on_press(Message::RollbackDragStart)
-            .on_release(Message::RollbackDragEnd)
-            .interaction(iced::mouse::Interaction::Grab),
-    ]
-    .spacing(4)
-    .align_y(iced::Alignment::Center)
-    .into()
-}
-
-/// While the handle drags, tree rows become drop targets that move the
-/// bar live.
-pub fn rollback_hover_target(
-    dragging: bool,
-    element: iced::Element<'_, Message>,
-    at: Rollback,
-) -> iced::Element<'_, Message> {
-    if dragging {
-        iced::widget::mouse_area(element)
-            .on_enter(Message::RollbackHover(at))
-            .into()
-    } else {
-        element
     }
 }

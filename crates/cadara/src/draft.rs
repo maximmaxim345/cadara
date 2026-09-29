@@ -46,11 +46,6 @@ pub struct Preselection {
     pub regions: Vec<(Uuid, RegionRef)>,
 }
 
-/// Step kinds whose draft opens when their tree row is selected. Sketches open through Edit sketch.
-pub const fn opens_on_select(operation: &ModelingOperation) -> bool {
-    uses_draft(operation) && !matches!(operation, ModelingOperation::Sketch(_))
-}
-
 pub fn record_edit(
     data: &project::DataView<modeling_module::ModelingModule>,
     cb: &mut project::ChangeBuilder,

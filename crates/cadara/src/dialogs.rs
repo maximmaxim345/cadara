@@ -14,7 +14,7 @@ use modeling_module::session_data::DraftOrigin;
 use modeling_workspace::viewport::state::ModelingViewportState;
 
 impl App {
-    /// Right floating dialog with the selected step's parameters.
+    /// Floating dialog beside the left column with the selected step's parameters.
     pub(crate) fn param_dialog(&self) -> Option<iced::Element<'_, Message>> {
         let step = self.selected_step.and_then(|id| self.step(id))?;
         if let ModelingOperation::Sketch(sketch) = &step.operation {
@@ -65,6 +65,7 @@ impl App {
                     body.push(self.param_panel()).push(actions)
                 },
             )
+            .style(icara::theme::panel_translucent_style)
             .width(icara::DIALOG_WIDTH)
             .into(),
         )

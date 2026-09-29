@@ -53,9 +53,9 @@ pub const SEPARATOR: Color = Color::from_rgb(0.78, 0.78, 0.76);
 pub const DANGER: Color = Color::from_rgb(0.80, 0.20, 0.20);
 
 /// Width of the floating design tree panel.
-pub const SIDE_PANEL_WIDTH: f32 = 260.0;
+pub const SIDE_PANEL_WIDTH: f32 = 300.0;
 /// Width of the floating parameter dialog.
-pub const DIALOG_WIDTH: f32 = 300.0;
+pub const DIALOG_WIDTH: f32 = 360.0;
 /// Width of one face of the view cube net.
 pub const CUBE_FACE_WIDTH: f32 = 50.0;
 
@@ -337,25 +337,6 @@ pub fn tool_button<'a, Message: Clone + 'a>(
         .style(move |_theme, status| button_style(status, active, 1.2, 8.0))
         .padding([4, 10])
         .on_press_maybe(on_press)
-}
-
-/// Greyed but filled tree entry marking where a not yet created step inserts.
-pub fn pending_entry<'a, Message: Clone + 'a>(
-    label: impl text::IntoFragment<'a>,
-) -> button::Button<'a, Message> {
-    button(text(label).size(13))
-        .style(|_theme, _status| button::Style {
-            background: Some(Background::Color(ACTIVE_FILL)),
-            text_color: DISABLED_INK,
-            border: Border {
-                color: DISABLED_OUTLINE,
-                width: 1.2,
-                radius: 8.0.into(),
-            },
-            shadow: Shadow::default(),
-            snap: false,
-        })
-        .padding([4, 10])
 }
 
 /// One choice of a segmented control, squared so segments visually join.

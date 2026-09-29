@@ -28,7 +28,7 @@ pub struct DocState {
     placement_dragged: bool,
     mode_chosen: bool,
     end_face_pending: bool,
-    dragging_rollback: bool,
+    tree_selected: Option<Uuid>,
     insert_picker: Option<crate::inserts::InsertPicker>,
     plane_pick: Option<crate::sketch_plane::PlanePick>,
     offset_input: String,
@@ -76,7 +76,7 @@ impl DocState {
             placement_dragged: false,
             mode_chosen: false,
             end_face_pending: false,
-            dragging_rollback: false,
+            tree_selected: None,
             insert_picker: None,
             plane_pick: None,
             offset_input: String::new(),
@@ -185,7 +185,7 @@ impl App {
         swap(&mut self.placement_dragged, &mut state.placement_dragged);
         swap(&mut self.mode_chosen, &mut state.mode_chosen);
         swap(&mut self.end_face_pending, &mut state.end_face_pending);
-        swap(&mut self.dragging_rollback, &mut state.dragging_rollback);
+        swap(&mut self.tree_selected, &mut state.tree_selected);
         swap(&mut self.insert_picker, &mut state.insert_picker);
         swap(&mut self.plane_pick, &mut state.plane_pick);
         swap(&mut self.offset_input, &mut state.offset_input);

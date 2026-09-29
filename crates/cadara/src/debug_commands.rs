@@ -305,7 +305,7 @@ impl App {
                     .filter(|s| matches!(s.operation, ModelingOperation::Insert(_)))
                     .map(|s| s.id)
                     .collect();
-                Message::SelectStep(*inserts.get(arg.parse::<usize>().ok()?)?)
+                Message::EditStep(*inserts.get(arg.parse::<usize>().ok()?)?)
             }
             "plane" => match arg {
                 "face" => return self.picked_face_plane(),
@@ -326,7 +326,8 @@ impl App {
                 "extend" => SketchTool::Extend,
                 _ => return None,
             }),
-            "select" => Message::SelectStep(nth_step(arg)?),
+            "select" => Message::EditStep(nth_step(arg)?),
+            "row" => Message::SelectRow(nth_step(arg)?),
             "opendoc" => {
                 let path = self.home_view.project_path()?.to_path_buf();
                 let mut docs: Vec<(String, project::DocumentId)> = self
