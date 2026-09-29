@@ -344,10 +344,7 @@ impl App {
             "doccommit" => Message::CommitDocRename,
             "home" => Message::Home(HomeMessage::Show),
             "newproject" => Message::Home(HomeMessage::CreateProject(arg.into())),
-            "newdoc" | "newpart" => Message::Home(HomeMessage::Explorer(
-                ExplorerMessage::NewDocument(project::FolderPath::Root),
-            )),
-            "newassembly" => Message::Home(HomeMessage::Explorer(ExplorerMessage::NewAssembly(
+            "newdoc" => Message::Home(HomeMessage::Explorer(ExplorerMessage::NewDocument(
                 project::FolderPath::Root,
             ))),
             "newfolder" => Message::Home(HomeMessage::Explorer(ExplorerMessage::CreateFolder(

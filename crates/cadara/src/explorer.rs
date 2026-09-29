@@ -2,7 +2,6 @@
 
 use crate::home::{Draft, HomeMessage, HomeView, MenuTarget, DRAFT_ID};
 use crate::{App, Message};
-use assembly_module::AssemblyModule;
 use modeling_module::ModelingModule;
 use project::{FolderPath, Path as DocPath};
 use std::path::Path;
@@ -22,7 +21,6 @@ pub enum ExplorerMessage {
     Activate(Item),
     ToggleFolder(DocPath),
     NewDocument(FolderPath),
-    NewAssembly(FolderPath),
     StartNewFolder(FolderPath),
     CreateFolder(FolderPath, String),
     OpenFolder(DocPath),
@@ -88,8 +86,7 @@ impl App {
                     self.home.expanded.insert(key);
                 }
             }
-            E::NewDocument(folder) => return self.new_document(&path, &folder, false),
-            E::NewAssembly(folder) => return self.new_document(&path, &folder, true),
+            E::NewDocument(folder) => return self.new_document(&path, &folder),
             E::StartNewFolder(parent) => {
                 if let FolderPath::Path(parent) = &parent {
                     self.home.expanded.insert((path, parent.clone()));
@@ -126,14 +123,9 @@ impl App {
         iced::Task::none()
     }
 
-    /// Creates `Untitled N` in `folder` and opens it with its name ready
-    /// to type over. An assembly only goes where the project has a part.
-    fn new_document(
-        &mut self,
-        path: &Path,
-        folder: &FolderPath,
-        assembly: bool,
-    ) -> iced::Task<Message> {
+    /// Creates the design `Untitled N` in `folder` and opens it with its
+    /// name ready to type over.
+    fn new_document(&mut self, path: &Path, folder: &FolderPath) -> iced::Task<Message> {
         let mut created = None;
         let result = self.edit_project(path, |view, cb| {
             let taken: Vec<String> = view.documents().map(|d| d.name().into_owned()).collect();
@@ -143,11 +135,7 @@ impl App {
                 .expect("one more name than documents leaves one free");
             let mut doc = view.create_document(cb, DocPath::in_folder(folder, &name)?);
             created = Some((doc.id, name));
-            if assembly {
-                let _ = doc.create_data::<AssemblyModule>();
-            } else {
-                let _ = doc.create_data::<ModelingModule>();
-            }
+            let _ = doc.create_data::<ModelingModule>();
             Ok::<(), project::PathCreationError>(())
         });
         if let Err(e) = result {

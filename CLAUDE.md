@@ -88,8 +88,8 @@ Launch with `CADARA_DEBUG_DRIVER=<path>` pointing at a command file. Every
   `msg plane:yz`, `msg tool:circle`, `msg value:0.8`, `msg extent:blind`,
   `msg field:edges`, `msg clear:profiles`, `msg finish`, `msg undo`.
   Projects tab: `msg newproject:<collection>` (creates and shows an empty
-  project), `msg newdoc` (new part in the shown project, opened in a tab),
-  `msg newassembly`, `msg newfolder:<name>`, `msg opendoc:<n>` (n-th document of the shown
+  project), `msg newdoc` (new design in the shown project, opened in a tab),
+  `msg newfolder:<name>`, `msg opendoc:<n>` (n-th document of the shown
   project by name), `msg nav:<breadcrumb index>`, `msg home`, `msg tab:<n>`
   (0 is Projects), `msg closetab:<n>`, `msg draft:<text>` and
   `msg submitdraft` for in-place name fields (`_` types a space),
