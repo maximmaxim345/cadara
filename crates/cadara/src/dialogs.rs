@@ -401,12 +401,10 @@ impl App {
                     text_input("", &value)
                         .on_input(move |t| Message::NumberInput(number, t))
                         .on_submit(Message::AcceptStep)
-                        .style(move |theme, status| {
-                            let mut style = text_input::default(theme, status);
-                            if !valid {
-                                style.border.color = icara::theme::DANGER;
-                            }
-                            style
+                        .style(if valid {
+                            text_input::default
+                        } else {
+                            icara::theme::invalid_text_input_style
                         })
                         .size(12)
                         .width(150),
