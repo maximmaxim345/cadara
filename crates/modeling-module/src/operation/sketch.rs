@@ -640,6 +640,14 @@ impl Sketch {
                     line: l2,
                 },
             ) => point == p2 && line == l2,
+            (
+                C::Symmetric { a, b, axis },
+                C::Symmetric {
+                    a: a2,
+                    b: b2,
+                    axis: axis2,
+                },
+            ) => axis == axis2 && pair(a, b, a2, b2),
             _ => false,
         })
     }
