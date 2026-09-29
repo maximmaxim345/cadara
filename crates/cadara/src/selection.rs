@@ -13,7 +13,7 @@ use modeling_module::operation::{
 use modeling_module::persistent_data::Step;
 use modeling_module::profile::RegionRef;
 use modeling_module::session_data::{DraftOrigin, SessionChange};
-use modeling_module::topo::name::{RefSelector, SubshapeKind, TopoRef};
+use modeling_module::topo::name::{NameTag, RefSelector, SubshapeKind, TopoRef};
 use modeling_workspace::viewport::state::{
     ModelingViewportState, PickMode, PointPick, SelectedPick, SnapPick,
 };
@@ -39,8 +39,11 @@ pub enum PickField {
 }
 
 impl PickField {
-    const fn mode(self) -> PickMode {
+    const fn mode(self, operation: &ModelingOperation) -> PickMode {
         match self {
+            Self::Profiles if matches!(operation, ModelingOperation::Extrude(_)) => {
+                PickMode::Profiles
+            }
             Self::Profiles | Self::Sections => PickMode::Regions,
             Self::EndFace
             | Self::OpenFaces
@@ -80,8 +83,11 @@ impl PickField {
         }
     }
 
-    pub const fn placeholder(self) -> &'static str {
+    pub const fn placeholder(self, operation: &ModelingOperation) -> &'static str {
         match self {
+            Self::Profiles if matches!(operation, ModelingOperation::Extrude(_)) => {
+                "Pick regions or flat faces"
+            }
             Self::Profiles => "Pick regions",
             Self::EndFace | Self::BasePlane | Self::MirrorPlane => "Pick a flat face",
             Self::Features => "Pick faces of features",
@@ -118,6 +124,9 @@ impl PickField {
             (n > 0).then(|| format!("{n} {}", if n == 1 { one } else { many }))
         };
         match (self, operation) {
+            (Self::Profiles, ModelingOperation::Extrude(e)) if !e.faces.is_empty() => {
+                count(e.faces.len(), "face", "faces")
+            }
             (Self::Profiles, ModelingOperation::Extrude(e)) => profile_summary(&e.regions),
             (Self::Profiles, ModelingOperation::Revolve(r)) => profile_summary(&r.regions),
             (Self::Profiles, ModelingOperation::Sweep(s)) => profile_summary(&s.regions),
@@ -172,6 +181,7 @@ impl PickField {
         match (self, operation) {
             (Self::Profiles, ModelingOperation::Extrude(e)) => {
                 e.regions = RegionSelection::Regions(vec![]);
+                e.faces.clear();
             }
             (Self::EndFace, ModelingOperation::Extrude(e)) => {
                 if matches!(e.extent, ExtrudeExtent::UpToFace(_)) {
@@ -230,6 +240,9 @@ impl PickField {
     ) {
         match (self, operation) {
             (Self::Profiles, ModelingOperation::Extrude(e)) => {
+                state
+                    .selected
+                    .extend(e.faces.iter().map(|r| to_pick(r, SubshapeKind::Face)));
                 if let RegionSelection::Regions(list) = &e.regions {
                     state.picked_regions = list.iter().map(|r| (e.sketch_id, r.clone())).collect();
                 }
@@ -364,7 +377,25 @@ impl PickField {
         };
         match (self, operation) {
             (Self::Profiles, ModelingOperation::Extrude(e)) => {
-                (e.sketch_id, e.regions) = read_profiles(state, e.sketch_id);
+                unpick_pulled_sources(state, context.draft_id);
+                state
+                    .selected
+                    .retain(|p| p.kind == SubshapeKind::Face && p.planar);
+                // The kind picked last replaces the other.
+                if e.faces.is_empty() {
+                    if !state.selected.is_empty() {
+                        state.picked_regions.clear();
+                    }
+                } else if !state.picked_regions.is_empty() {
+                    state.selected.clear();
+                }
+                if state.selected.is_empty() {
+                    e.faces.clear();
+                    (e.sketch_id, e.regions) = read_profiles(state, e.sketch_id);
+                } else {
+                    e.faces = refs(state, SubshapeKind::Face, &e.faces);
+                    e.regions = RegionSelection::Regions(vec![]);
+                }
             }
             (Self::Profiles, ModelingOperation::Revolve(r)) => {
                 let old = r.sketch_id;
@@ -574,6 +605,27 @@ fn profile_summary(regions: &RegionSelection) -> Option<String> {
     }
 }
 
+/// Turns a click on the draft's own pulled face preview into unpicking its source face.
+fn unpick_pulled_sources(state: &mut ModelingViewportState, draft_id: Uuid) {
+    let own: Vec<SelectedPick> = state
+        .selected
+        .iter()
+        .filter(|p| p.name.step == draft_id)
+        .cloned()
+        .collect();
+    for pick in own {
+        state.selected.remove(&pick);
+        if matches!(
+            pick.name.tag,
+            NameTag::FaceExtrudeCap { .. } | NameTag::FaceExtrudeSide { .. }
+        ) {
+            if let Some(source) = pick.name.parents.first() {
+                state.selected.retain(|p| p.name != *source);
+            }
+        }
+    }
+}
+
 /// The picked regions of the latest pick's sketch, and that sketch.
 fn read_profiles(state: &mut ModelingViewportState, sketch_id: Uuid) -> (Uuid, RegionSelection) {
     let sketch = state
@@ -738,7 +790,7 @@ impl App {
         self.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.pick_mode = field.mode();
+                s.pick_mode = field.mode(&draft.step.operation);
                 clear_picks(s);
                 field.seed(&draft.step.operation, s, &steps, &snap_pick);
             });
@@ -862,12 +914,15 @@ impl App {
     fn size_to_first_pick(&self, operation: &mut ModelingOperation) {
         match operation {
             ModelingOperation::Extrude(e) => {
-                if let (
-                    ExtrudeExtent::Blind { depth } | ExtrudeExtent::Symmetric { depth },
-                    Some(ModelingOperation::Sketch(sketch)),
-                ) = (&mut e.extent, self.step(e.sketch_id).map(|s| s.operation))
+                let sketch = self.step(e.sketch_id).map(|s| s.operation);
+                if let ExtrudeExtent::Blind { depth } | ExtrudeExtent::Symmetric { depth } =
+                    &mut e.extent
                 {
-                    *depth = crate::draft::default_depth(&sketch);
+                    if !e.faces.is_empty() {
+                        *depth = crate::draft::default_face_depth(&e.faces);
+                    } else if let Some(ModelingOperation::Sketch(sketch)) = sketch {
+                        *depth = crate::draft::default_depth(&sketch);
+                    }
                 }
             }
             ModelingOperation::Fillet(f) => {

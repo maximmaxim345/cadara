@@ -304,8 +304,8 @@ impl App {
         })
     }
 
-    /// References to every selected face.
-    pub(crate) fn selected_face_refs(&self) -> Vec<TopoRef> {
+    /// References to the selected faces, only planar ones when `flat_only`.
+    pub(crate) fn selected_face_refs(&self, flat_only: bool) -> Vec<TopoRef> {
         self.viewport
             .state
             .plugin_state::<ModelingViewportState>()
@@ -313,6 +313,7 @@ impl App {
                 s.selected
                     .iter()
                     .filter(|p| p.kind == modeling_module::topo::name::SubshapeKind::Face)
+                    .filter(|p| p.planar || !flat_only)
                     .map(|p| TopoRef {
                         name: p.name.clone(),
                         selector: RefSelector::Single,
@@ -431,11 +432,20 @@ impl App {
                 ..Preselection::default()
             },
             ModelingOperation::Shell(_) | ModelingOperation::Pattern(_) => Preselection {
-                faces: self.selected_face_refs(),
+                faces: self.selected_face_refs(false),
                 ..Preselection::default()
             },
-            ModelingOperation::Extrude(_)
-            | ModelingOperation::Revolve(_)
+            ModelingOperation::Extrude(_) => Preselection {
+                faces: self.selected_face_refs(true),
+                regions: self
+                    .viewport
+                    .state
+                    .plugin_state::<ModelingViewportState>()
+                    .map(|s| s.picked_regions)
+                    .unwrap_or_default(),
+                ..Preselection::default()
+            },
+            ModelingOperation::Revolve(_)
             | ModelingOperation::Sweep(_)
             | ModelingOperation::Loft(_) => Preselection {
                 regions: self
@@ -459,11 +469,16 @@ impl App {
         };
         let depth = Number::Depth
             .get(&ModelingOperation::Extrude(extrude.clone()))
-            .or_else(|| match self.step(extrude.sketch_id).map(|s| s.operation) {
-                Some(ModelingOperation::Sketch(sketch)) => {
-                    Some(crate::draft::default_depth(&sketch))
+            .or_else(|| {
+                if !extrude.faces.is_empty() {
+                    return Some(crate::draft::default_face_depth(&extrude.faces));
                 }
-                _ => None,
+                match self.step(extrude.sketch_id).map(|s| s.operation) {
+                    Some(ModelingOperation::Sketch(sketch)) => {
+                        Some(crate::draft::default_depth(&sketch))
+                    }
+                    _ => None,
+                }
             })
             .unwrap_or(1.0);
         let extent = match kind {

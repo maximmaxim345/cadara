@@ -164,6 +164,12 @@ impl App {
                     };
                 }
                 extrude.regions = regions;
+                if preselection.regions.is_empty() && !preselection.faces.is_empty() {
+                    extrude.extent = ExtrudeExtent::Blind {
+                        depth: default_face_depth(&preselection.faces),
+                    };
+                    extrude.faces.clone_from(&preselection.faces);
+                }
             }
             ModelingOperation::Revolve(revolve) => {
                 if let Some((sketch_id, _)) = &sketch {
@@ -348,6 +354,14 @@ pub fn default_depth(sketch: &Sketch) -> f64 {
         round_nice(extent / 2.0)
     } else {
         DEFAULT_DEPTH
+    }
+}
+
+/// Half the side of a square as large as the first face.
+pub fn default_face_depth(faces: &[TopoRef]) -> f64 {
+    match faces.first() {
+        Some(face) if face.fingerprint.size > 0.0 => round_nice(face.fingerprint.size.sqrt() / 2.0),
+        _ => DEFAULT_DEPTH,
     }
 }
 

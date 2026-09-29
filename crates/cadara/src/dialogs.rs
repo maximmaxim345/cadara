@@ -116,7 +116,11 @@ impl App {
                             Message::ActivateField(PickField::EndFace),
                         )),
                         RepairTransactionHint::ExtrudeRegions => Some((
-                            "Repair: pick regions",
+                            if matches!(step.operation, ModelingOperation::Extrude(_)) {
+                                "Repair: pick profiles"
+                            } else {
+                                "Repair: pick regions"
+                            },
                             Message::ActivateField(PickField::Profiles),
                         )),
                         RepairTransactionHint::SketchPlaneFace => self
@@ -146,7 +150,7 @@ impl App {
                     panel = panel.push(icara::selection_field(
                         field.label(),
                         snap.as_ref().map(|s| self.snap_summary(s)),
-                        field.placeholder(),
+                        field.placeholder(&step.operation),
                         self.active_field == Some(field),
                         Message::ActivateField(field),
                         Message::ClearField(field),
@@ -391,7 +395,7 @@ impl App {
         icara::selection_field(
             field.label(),
             field.summary(operation),
-            field.placeholder(),
+            field.placeholder(operation),
             self.active_field == Some(field),
             Message::ActivateField(field),
             Message::ClearField(field),
@@ -447,8 +451,10 @@ impl App {
         }
         let reason = match operation {
             ModelingOperation::Extrude(e) => {
-                if matches!(&e.regions, RegionSelection::Regions(list) if list.is_empty()) {
-                    "Pick the regions to extrude."
+                if e.faces.is_empty()
+                    && matches!(&e.regions, RegionSelection::Regions(list) if list.is_empty())
+                {
+                    "Pick the regions or faces to extrude."
                 } else if self.end_face_pending && !matches!(e.extent, ExtrudeExtent::UpToFace(_)) {
                     "Pick the face to extrude up to."
                 } else {
