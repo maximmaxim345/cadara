@@ -2,12 +2,11 @@
 
 use crate::{App, Message};
 use modeling_module::operation::sketch::{Sketch, SketchChange, SketchConstraint};
-use modeling_module::operation::sketch_solve::solve_sketch;
+use modeling_module::operation::sketch_solve::{classify_addition, Addition};
 use modeling_module::session_data::{ConstraintKind, SessionChange, SketchTool};
 use modeling_workspace::viewport::constrain::{self, Fit};
 use modeling_workspace::viewport::sketch_mode::SketchPick;
 use modeling_workspace::viewport::state::ModelingViewportState;
-use sketch_solver::{ConstraintState, SolveStatus};
 use uuid::Uuid;
 
 /// Toolbar order of the Constrain group.
@@ -51,32 +50,13 @@ const fn glyph(kind: ConstraintKind) -> &'static str {
     }
 }
 
-/// Degrees of freedom left, `None` when the constraints contradict or repeat.
-fn freedom(sketch: &Sketch) -> Option<usize> {
-    let solved = solve_sketch(sketch, None);
-    if solved.status != SolveStatus::Converged {
-        return None;
+/// The notice for a constraint the sketch already has.
+fn already(kind: ConstraintKind) -> String {
+    match kind {
+        ConstraintKind::Dimension => "Already dimensioned".into(),
+        ConstraintKind::Midpoint => "Already at the midpoint".into(),
+        _ => format!("Already {}", constrain::name(kind).to_ascii_lowercase()),
     }
-    match solved.state? {
-        ConstraintState::UnderConstrained { dof } => Some(dof),
-        ConstraintState::FullyConstrained => Some(0),
-        ConstraintState::Redundant => None,
-    }
-}
-
-/// Whether every change takes freedom away, so none repeats other constraints.
-fn each_constrains(sketch: &Sketch, changes: &[SketchChange]) -> bool {
-    let mut trial = sketch.clone();
-    let mut left = freedom(sketch);
-    for change in changes {
-        modeling_module::operation::Operation::apply_change(&mut trial, change.clone());
-        let next = freedom(&trial);
-        match (left, next) {
-            (Some(before), Some(after)) if after < before => left = next,
-            _ => return false,
-        }
-    }
-    true
 }
 
 /// Display name of a constraint, numbered among constraints of its type.
@@ -184,39 +164,30 @@ impl App {
             })
             .collect();
         if changes.is_empty() {
-            self.notify(format!(
-                "Already {}",
-                constrain::name(kind).to_ascii_lowercase()
-            ));
+            self.notify(already(kind));
             return;
         }
-        if freedom(&sketch).is_some() && !each_constrains(&sketch, &changes) {
-            let conflicts: Vec<Uuid> = sketch
-                .constraints
-                .iter()
-                .map(|(id, _)| *id)
-                .filter(|id| {
-                    let mut without = sketch.clone();
-                    without.constraints.retain(|(i, _)| i != id);
-                    each_constrains(&without, &changes)
-                })
-                .collect();
-            let names: Vec<String> = conflicts
-                .iter()
-                .map(|id| constraint_name(&sketch, *id))
-                .collect();
-            let text = if names.is_empty() {
-                "This would over define the sketch".to_string()
-            } else {
-                format!(
-                    "This would over define the sketch (conflicts with {})",
-                    names.join(", ")
-                )
-            };
-            self.notify(text);
-            return;
+        match classify_addition(&sketch, &changes) {
+            Addition::Constrains => self.edit_sketch(step_id, changes),
+            Addition::Implied => self.notify(already(kind)),
+            Addition::Inconsistent => self.notify(
+                "The sketch is over defined. Remove a conflicting constraint first.".into(),
+            ),
+            Addition::Conflicts(conflicts) => {
+                let names: Vec<String> = conflicts
+                    .iter()
+                    .map(|id| constraint_name(&sketch, *id))
+                    .collect();
+                self.notify(if names.is_empty() {
+                    "This would over define the sketch".to_string()
+                } else {
+                    format!(
+                        "This would over define the sketch (conflicts with {})",
+                        names.join(", ")
+                    )
+                });
+            }
         }
-        self.edit_sketch(step_id, changes);
     }
 
     fn notify(&mut self, text: String) {

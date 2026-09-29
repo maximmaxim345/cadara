@@ -2,7 +2,9 @@ use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPlane, SketchPoint,
     ORIGIN,
 };
-use modeling_module::operation::sketch_solve::{sketch_definition, solve_sketch};
+use modeling_module::operation::sketch_solve::{
+    classify_addition, sketch_definition, solve_sketch, Addition,
+};
 use modeling_module::operation::Operation;
 use sketch_solver::{ConstraintState, SolveStatus};
 use uuid::Uuid;
@@ -217,4 +219,50 @@ fn contradicting_constraints_mark_their_curves() {
     let definition = sketch_definition(&sketch);
     assert!(definition.defined.is_empty());
     assert!(definition.conflicting.contains(&Uuid::from_u128(12)));
+}
+
+#[test]
+fn parallel_on_two_horizontal_sides_is_implied() {
+    let sketch = constrained_square();
+    let parallel = SketchChange::AddConstraint {
+        id: Uuid::from_u128(30),
+        constraint: SketchConstraint::Parallel {
+            a: Uuid::from_u128(11),
+            b: Uuid::from_u128(13),
+        },
+    };
+    assert_eq!(classify_addition(&sketch, &[parallel]), Addition::Implied);
+}
+
+#[test]
+fn a_contradicting_dimension_names_what_it_conflicts_with() {
+    let sketch = constrained_square();
+    let longer = SketchChange::AddConstraint {
+        id: Uuid::from_u128(30),
+        constraint: SketchConstraint::Distance {
+            a: Uuid::from_u128(1),
+            b: Uuid::from_u128(2),
+            value: 3.0,
+        },
+    };
+    let Addition::Conflicts(conflicts) = classify_addition(&sketch, &[longer]) else {
+        panic!("a second length for the bottom side contradicts the first");
+    };
+    assert!(conflicts.contains(&Uuid::from_u128(25)), "{conflicts:?}");
+}
+#[test]
+fn a_dimension_on_a_free_side_constrains() {
+    let mut sketch = constrained_square();
+    sketch.apply_change(SketchChange::DeleteConstraint {
+        id: Uuid::from_u128(26),
+    });
+    let height = SketchChange::AddConstraint {
+        id: Uuid::from_u128(30),
+        constraint: SketchConstraint::Distance {
+            a: Uuid::from_u128(1),
+            b: Uuid::from_u128(4),
+            value: 2.0,
+        },
+    };
+    assert_eq!(classify_addition(&sketch, &[height]), Addition::Constrains);
 }

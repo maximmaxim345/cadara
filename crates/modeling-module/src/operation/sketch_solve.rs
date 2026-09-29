@@ -5,8 +5,10 @@
 //! transactions with explicit coordinates.
 
 use super::sketch::{
-    constraint_refs, entity_points, Point2D, Sketch, SketchConstraint, SketchEntity, ORIGIN,
+    constraint_refs, entity_points, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity,
+    ORIGIN,
 };
+use crate::operation::Operation;
 use sketch_solver::{Constraint, ConstraintState, PointHandle, ScalarHandle, SolveStatus, System};
 use std::collections::HashMap;
 use uuid::Uuid;
@@ -270,6 +272,68 @@ fn translate_constraint(
                 sys.constrain(Constraint::Midpoint { p, a, b });
             }
         }
+    }
+}
+
+/// What adding constraints would do to a sketch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Addition {
+    /// Every constraint takes freedom away.
+    Constrains,
+    /// A constraint follows from the others and takes no freedom away.
+    Implied,
+    /// A constraint contradicts these existing constraints.
+    Conflicts(Vec<Uuid>),
+    /// The sketch already contradicts itself.
+    Inconsistent,
+}
+
+/// Degrees of freedom left, `None` when the constraints contradict.
+fn freedom(sketch: &Sketch) -> Option<usize> {
+    let solved = solve_sketch(sketch, None);
+    if solved.status != SolveStatus::Converged {
+        return None;
+    }
+    match solved.state? {
+        ConstraintState::UnderConstrained { dof } => Some(dof),
+        ConstraintState::FullyConstrained | ConstraintState::Redundant => Some(0),
+    }
+}
+
+/// How adding `changes` one after another affects the degrees of freedom.
+fn trial(sketch: &Sketch, changes: &[SketchChange]) -> Addition {
+    let Some(mut left) = freedom(sketch) else {
+        return Addition::Inconsistent;
+    };
+    let mut trial = sketch.clone();
+    for change in changes {
+        trial.apply_change(change.clone());
+        match freedom(&trial) {
+            None => return Addition::Conflicts(vec![]),
+            Some(next) if next >= left => return Addition::Implied,
+            Some(next) => left = next,
+        }
+    }
+    Addition::Constrains
+}
+
+/// Classifies adding `changes`, naming the constraints a contradiction comes from.
+#[must_use]
+pub fn classify_addition(sketch: &Sketch, changes: &[SketchChange]) -> Addition {
+    match trial(sketch, changes) {
+        Addition::Conflicts(_) => Addition::Conflicts(
+            sketch
+                .constraints
+                .iter()
+                .map(|(id, _)| *id)
+                .filter(|id| {
+                    let mut without = sketch.clone();
+                    without.constraints.retain(|(i, _)| i != id);
+                    trial(&without, changes) == Addition::Constrains
+                })
+                .collect(),
+        ),
+        other => other,
     }
 }
 
