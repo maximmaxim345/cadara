@@ -1,4 +1,5 @@
 use computegraph::node;
+use modeling_module::body::PartId;
 use modeling_module::persistent_data::{BuiltModel, JointGrounding, StepError, StepProblem};
 use modeling_module::topo::name::{Fingerprint, NameTag, TopoName};
 use modeling_module::topo::registry::NameRegistry;
@@ -253,6 +254,8 @@ pub struct RichMesh {
     /// Resolved world frame of every datum plane step.
     pub datum_frames: Vec<(uuid::Uuid, ResolvedFrame)>,
     pub joint_grounding: Vec<JointGrounding>,
+    /// Every part, hidden ones included, with the creation number of bodies.
+    pub parts: Vec<(PartId, u32)>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -395,6 +398,17 @@ pub fn rich_mesh(built: &BuiltModel) -> RichMesh {
         sketch_frames: built.sketch_frames.clone(),
         datum_frames: built.datum_frames.clone(),
         joint_grounding: built.joint_grounding.clone(),
+        parts: built
+            .bodies
+            .iter()
+            .map(|b| (PartId::Body(b.id), b.number))
+            .chain(
+                built
+                    .occurrences
+                    .iter()
+                    .map(|o| (PartId::Insert(o.step), 0)),
+            )
+            .collect(),
     }
 }
 
@@ -844,6 +858,9 @@ fn apply_session_transitions(
     }
     if state.joint_grounding != mesh.joint_grounding {
         state.joint_grounding.clone_from(&mesh.joint_grounding);
+    }
+    if state.parts != mesh.parts {
+        state.parts.clone_from(&mesh.parts);
     }
 }
 

@@ -1,3 +1,4 @@
+use crate::body::{BodyId, PartId};
 use crate::occurrence::Occurrence;
 use crate::operation::chamfer::{Chamfer, ChamferChange, ChamferTarget};
 use crate::operation::datum::{DatumChange, DatumPlane};
@@ -27,7 +28,7 @@ use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
 use occara::geom::{self, Direction, Point, Vector};
 use occara::shape::{Compound, Edge, Face, Shape, ShapeOperation};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use uuid::Uuid;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -40,12 +41,23 @@ pub struct Step {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PersistentData {
     steps: Vec<Step>,
+    /// Names given to bodies, which otherwise show a default name.
+    #[serde(default)]
+    body_names: Vec<(BodyId, String)>,
 }
 
 impl PersistentData {
     #[must_use]
     pub fn steps(&self) -> &[Step] {
         &self.steps
+    }
+
+    #[must_use]
+    pub fn body_name(&self, id: BodyId) -> Option<&str> {
+        self.body_names
+            .iter()
+            .find(|(named, _)| *named == id)
+            .map(|(_, name)| name.as_str())
     }
 }
 
@@ -55,6 +67,7 @@ pub enum ModelingTransaction {
     Delete(Delete),
     Rename(Rename),
     Reorder(Reorder),
+    RenameBody(RenameBody),
     EditSketch {
         step_id: Uuid,
         change: SketchChange,
@@ -129,6 +142,12 @@ pub struct Rename {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct RenameBody {
+    pub id: BodyId,
+    pub new_name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Reorder {
     pub id: Uuid,
     pub before: Option<Uuid>,
@@ -163,6 +182,10 @@ impl DataSection for PersistentData {
                 if let Some(s) = self.steps.iter_mut().find(|s| s.id == id) {
                     s.name = new_name;
                 }
+            }
+            ModelingTransaction::RenameBody(RenameBody { id, new_name }) => {
+                self.body_names.retain(|(named, _)| *named != id);
+                self.body_names.push((id, new_name));
             }
             ModelingTransaction::Reorder(Reorder { id, before }) => {
                 let Some(from) = self.steps.iter().position(|s| s.id == id) else {
@@ -469,7 +492,11 @@ impl ModelingTransaction {
             | Self::EditPattern { step_id, .. }
             | Self::EditInsert { step_id, .. }
             | Self::EditJoint { step_id, .. } => Some(*step_id),
-            Self::Create(_) | Self::Delete(_) | Self::Rename(_) | Self::Reorder(_) => None,
+            Self::Create(_)
+            | Self::Delete(_)
+            | Self::Rename(_)
+            | Self::Reorder(_)
+            | Self::RenameBody(_) => None,
         }
     }
 }
@@ -479,6 +506,7 @@ fn undo_name(args: &ModelingTransaction) -> String {
         ModelingTransaction::Create(_) => "Create".into(),
         ModelingTransaction::Delete(_) => "Delete".into(),
         ModelingTransaction::Rename(_) => "Rename".into(),
+        ModelingTransaction::RenameBody(_) => "Rename part".into(),
         ModelingTransaction::Reorder(_) => "Reorder".into(),
         ModelingTransaction::EditSketch { change, .. } => sketch_undo_name(change),
         ModelingTransaction::EditExtrude { change, .. } => extrude_undo_name(change),
@@ -696,6 +724,15 @@ impl PersistentData {
         rollback: crate::session_data::Rollback,
         sources: &dyn InsertSource,
     ) -> BuiltModel {
+        self.build_hiding(rollback, sources, &BTreeSet::new())
+    }
+
+    fn build_hiding(
+        &self,
+        rollback: crate::session_data::Rollback,
+        sources: &dyn InsertSource,
+        hidden: &BTreeSet<PartId>,
+    ) -> BuiltModel {
         use crate::session_data::Rollback;
         let mut state = WalkState::new(sources);
         if rollback != Rollback::Start {
@@ -706,7 +743,7 @@ impl PersistentData {
                 }
             }
         }
-        state.into_built()
+        state.into_built(hidden)
     }
 
     /// Replays steps as this session sees them, up to an open draft or else the rollback bar.
@@ -715,7 +752,8 @@ impl PersistentData {
         self.build_session_with(session, &NoInserts)
     }
 
-    /// Replays steps as this session sees them, taking inserted documents from `sources`.
+    /// Replays steps as this session sees them, taking inserted documents
+    /// from `sources`. Hidden parts are left out of the shape.
     #[must_use]
     pub fn build_session_with(
         &self,
@@ -723,7 +761,7 @@ impl PersistentData {
         sources: &dyn InsertSource,
     ) -> BuiltModel {
         let Some(draft) = &session.draft else {
-            return self.build_until_with(session.rollback, sources);
+            return self.build_hiding(session.rollback, sources, &session.hidden_parts);
         };
         let mut steps = self.steps.clone();
         draft.splice_into(&mut steps);
@@ -737,7 +775,7 @@ impl PersistentData {
                 break;
             }
         }
-        state.into_built()
+        state.into_built(&session.hidden_parts)
     }
 
     /// Convenience for callers that only need geometry.
@@ -854,10 +892,23 @@ impl<'a> WalkState<'a> {
         }
     }
 
-    fn into_built(mut self) -> BuiltModel {
+    fn into_built(mut self, hidden: &BTreeSet<PartId>) -> BuiltModel {
+        let bodies = self.bodies.bodies();
+        if bodies.iter().any(|b| hidden.contains(&PartId::Body(b.id))) {
+            let mut visible = Compound::builder();
+            for body in &bodies {
+                if !hidden.contains(&PartId::Body(body.id)) {
+                    visible.add(&body.shape);
+                }
+            }
+            self.body = visible.build();
+        }
         let mut placed = Vec::new();
         let occurrences = std::mem::take(&mut self.occurrences);
-        for occurrence in &occurrences {
+        for occurrence in occurrences
+            .iter()
+            .filter(|o| !hidden.contains(&PartId::Insert(o.step)))
+        {
             match occurrence.placed() {
                 Some(shape_and_names) => placed.push(shape_and_names),
                 None => self.fail(
@@ -896,7 +947,7 @@ impl<'a> WalkState<'a> {
                 .map(|(id, frame)| (*id, frame.clone()))
                 .collect(),
             joint_grounding: self.joint_grounding,
-            bodies: self.bodies.bodies(),
+            bodies,
         }
     }
 

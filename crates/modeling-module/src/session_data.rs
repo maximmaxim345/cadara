@@ -141,6 +141,8 @@ pub struct SessionData {
     pub active_tool: SketchTool,
     /// Steps (sketches, datum planes) hidden in the 3D view.
     pub hidden_steps: BTreeSet<Uuid>,
+    /// Parts hidden in the 3D view and left out of picking.
+    pub hidden_parts: BTreeSet<crate::body::PartId>,
     /// Rollback bar position of this session's design tree.
     pub rollback: Rollback,
     /// Step open in its dialog, `None` when no dialog is open.
@@ -165,6 +167,7 @@ pub enum SessionChange {
     LeaveSketch,
     SetTool(SketchTool),
     ToggleStepVisibility(Uuid),
+    TogglePartVisibility(crate::body::PartId),
     SetRollback(Rollback),
     OpenDraft(Draft),
     EditDraft(ModelingTransaction),
@@ -191,6 +194,11 @@ impl DataSection for SessionData {
             SessionChange::ToggleStepVisibility(id) => {
                 if !self.hidden_steps.remove(&id) {
                     self.hidden_steps.insert(id);
+                }
+            }
+            SessionChange::TogglePartVisibility(id) => {
+                if !self.hidden_parts.remove(&id) {
+                    self.hidden_parts.insert(id);
                 }
             }
             SessionChange::SetRollback(rollback) => self.rollback = rollback,
@@ -253,6 +261,7 @@ impl DataSection for SessionData {
             SessionChange::LeaveSketch => "Leave sketch",
             SessionChange::SetTool(_) => "Set tool",
             SessionChange::ToggleStepVisibility(_) => "Toggle step visibility",
+            SessionChange::TogglePartVisibility(_) => "Toggle part visibility",
             SessionChange::SetRollback(_) => "Move rollback bar",
             SessionChange::OpenDraft(_) => "Open step dialog",
             SessionChange::EditDraft(_) => "Edit step dialog",

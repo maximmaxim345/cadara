@@ -1,4 +1,4 @@
-use modeling_module::body::BodyId;
+use modeling_module::body::{BodyId, PartId};
 use modeling_module::operation::extrude::{
     Extrude, ExtrudeChange, ExtrudeExtent, ExtrudeMode, RegionSelection,
 };
@@ -258,4 +258,33 @@ fn an_insert_adds_no_own_body() {
         }]
     );
     assert_eq!(built.occurrences[0].source.bodies.len(), 1);
+}
+
+#[test]
+fn hiding_a_body_keeps_inserted_parts_in_the_shape() {
+    let source = common::document_id();
+    let mut pd = PersistentData::default();
+    common::cube(&mut pd, 0.0, 1);
+    common::add(
+        &mut pd,
+        900,
+        common::insert_of(
+            source,
+            Placement {
+                translation: [5.0, 0.0, 0.0],
+                ..Placement::default()
+            },
+        ),
+    );
+    let mut session = modeling_module::session_data::SessionData::default();
+    session.hidden_parts.insert(PartId::Body(BodyId {
+        step: Uuid::from_u128(2),
+        index: 0,
+    }));
+    let built = pd.build_session_with(&session, &Source(source, common::source_cube()));
+
+    let solids = built.shape.solids();
+    assert_eq!(solids.len(), 1);
+    assert!(solids[0].mesh().vertices().iter().all(|v| v.x() > 4.0));
+    assert_eq!(built.bodies.len(), 1);
 }

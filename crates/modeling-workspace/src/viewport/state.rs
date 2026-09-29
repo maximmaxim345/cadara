@@ -110,6 +110,8 @@ pub struct ModelingViewportState {
     pub step_problems: Vec<StepProblem>,
     /// Grounding of each joint's parts in the last build, mirrored for the application.
     pub joint_grounding: Vec<JointGrounding>,
+    /// Parts of the last build with the creation number of bodies, for the Parts panel.
+    pub parts: Vec<(modeling_module::body::PartId, u32)>,
     /// World box around the model and visible sketches, `None` when empty.
     pub scene_bounds: SceneBounds,
     /// Whether the model had a body on the previous update, so the first
