@@ -224,7 +224,10 @@ impl App {
         let (project, project_view, data_uuid, document_id) = Self::blank_project(&reg);
 
         let mut viewport = viewport::Viewport::new(project_view.clone());
-        let workspace = modeling_workspace::ModelingWorkspace { data_uuid };
+        let workspace = modeling_workspace::ModelingWorkspace {
+            data_uuid,
+            document: document_id,
+        };
         // TODO: this should dynamically select the first fitting plugin
         let plugin = workspace.viewport_plugins()[0].clone();
         viewport.pipeline.add_dynamic_plugin(plugin).unwrap();

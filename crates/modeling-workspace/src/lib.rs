@@ -4,6 +4,7 @@
 #![allow(clippy::cognitive_complexity)]
 #![allow(clippy::cast_possible_truncation)]
 
+pub mod inserts;
 pub mod viewport;
 
 use ::viewport::DynamicViewportPlugin;
@@ -11,6 +12,7 @@ use ::viewport::DynamicViewportPlugin;
 #[derive(Debug)]
 pub struct ModelingWorkspace {
     pub data_uuid: project::DataId,
+    pub document: project::DocumentId,
 }
 
 impl workspace::Workspace for ModelingWorkspace {
@@ -29,6 +31,7 @@ impl workspace::Workspace for ModelingWorkspace {
         vec![DynamicViewportPlugin::new(
             viewport::ModelingViewportPlugin {
                 data_uuid: self.data_uuid,
+                document: self.document,
             }
             .into(),
         )

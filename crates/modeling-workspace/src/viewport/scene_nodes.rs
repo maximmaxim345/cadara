@@ -351,16 +351,17 @@ pub fn rich_mesh(built: &BuiltModel) -> RichMesh {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ModelNode {
     pub data_uuid: project::DataId,
+    pub document: project::DocumentId,
 }
 
 #[node(ModelNode -> !)]
 fn run(&self, project: &ProjectState) -> BuiltModel {
     let data_view: TrackedDataView<modeling_module::ModelingModule> =
         project.open_data_by_id(self.data_uuid).unwrap();
-
+    let inserts = crate::inserts::ProjectInserts::of_tracked(project, self.document);
     data_view
         .persistent()
-        .build_session(data_view.session_data())
+        .build_session_with(data_view.session_data(), &inserts)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -856,7 +857,7 @@ fn model_hit(
     use modeling_module::topo::name::SubshapeKind;
     let camera = &state.camera;
     let topo = || pick(mesh, camera, position, bounds);
-    match state.pick_mode {
+    let hit = match state.pick_mode {
         PickMode::Off => None,
         PickMode::Edges => topo()
             .filter(|h| h.kind == SubshapeKind::Edge)
@@ -893,7 +894,13 @@ fn model_hit(
                 _ => hit.map(ModelHit::Pick),
             }
         }
-    }
+    };
+    // Features only take the own body, so inserted documents block picks without being picked.
+    hit.filter(|hit| match hit {
+        ModelHit::Pick(pick) => pick.name.tag != NameTag::Inserted,
+        ModelHit::Point(PointPick::Face { face, .. }) => face.name.tag != NameTag::Inserted,
+        _ => true,
+    })
 }
 
 fn selected_pick(hit: super::picking::PickHit) -> SelectedPick {

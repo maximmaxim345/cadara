@@ -38,7 +38,10 @@ impl DocState {
             .next()?
             .id;
         let mut viewport = viewport::Viewport::new(view.clone());
-        let workspace = modeling_workspace::ModelingWorkspace { data_uuid };
+        let workspace = modeling_workspace::ModelingWorkspace {
+            data_uuid,
+            document: document_id,
+        };
         viewport
             .pipeline
             .add_dynamic_plugin(workspace.viewport_plugins()[0].clone())

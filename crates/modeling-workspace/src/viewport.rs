@@ -16,6 +16,7 @@ pub struct ModelingViewportPluginOutput {}
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ModelingViewportPlugin {
     pub data_uuid: project::DataId,
+    pub document: project::DocumentId,
 }
 
 #[node(ModelingViewportPlugin -> (scene, output))]
@@ -25,6 +26,7 @@ fn run(&self, _project: &ProjectState) -> (viewport::SceneGraph, ModelingViewpor
         .add_node(
             scene_nodes::ModelNode {
                 data_uuid: self.data_uuid,
+                document: self.document,
             },
             "model".to_string(),
         )
