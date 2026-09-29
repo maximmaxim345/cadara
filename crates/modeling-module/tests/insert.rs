@@ -219,3 +219,29 @@ fn inserted_faces_are_named_after_their_source_faces() {
         assert!(!source.names.resolve(&name.parents[0]).is_empty());
     }
 }
+
+#[test]
+fn occurrences_keep_the_source_model_and_its_placement() {
+    let id = document_id();
+    let source = source_cube();
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        INSERT,
+        insert_of(
+            id,
+            Placement {
+                translation: [5.0, 0.0, 0.0],
+                rotation_deg: [0.0, 0.0, 90.0],
+            },
+        ),
+    );
+    let built = pd.build_with(&Fixed(id, Ok(Arc::clone(&source))));
+    let [occurrence] = built.occurrences.as_slice() else {
+        panic!("one insert gives one occurrence");
+    };
+    assert_eq!(occurrence.step, Uuid::from_u128(INSERT));
+    assert!(Arc::ptr_eq(&occurrence.source, &source));
+    let corner = occurrence.placement * nalgebra::Point3::new(1.0, 1.0, 1.0);
+    assert!((corner - nalgebra::Point3::new(4.0, 1.0, 1.0)).norm() < 1e-9);
+}

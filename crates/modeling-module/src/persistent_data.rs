@@ -1,3 +1,4 @@
+use crate::occurrence::Occurrence;
 use crate::operation::chamfer::{Chamfer, ChamferChange, ChamferTarget};
 use crate::operation::datum::{DatumChange, DatumPlane};
 use crate::operation::extrude::{
@@ -494,6 +495,8 @@ fn undo_name(args: &ModelingTransaction) -> String {
 #[derive(Debug, Clone)]
 pub struct BuiltModel {
     pub shape: Shape,
+    /// The inserted documents inside `shape`, each with its placement.
+    pub occurrences: Vec<Occurrence>,
     pub names: NameRegistry,
     pub errors: Vec<StepError>,
     /// The same failures as `errors`, with repairability context.
@@ -710,9 +713,7 @@ struct WalkState<'a> {
     sources: &'a dyn InsertSource,
     body: Shape,
     /// Inserted documents placed so far, kept apart from the own body.
-    occurrences: Vec<Shape>,
-    /// Names of the subshapes of `occurrences`.
-    occurrence_names: NameRegistry,
+    occurrences: Vec<Occurrence>,
     names: NameRegistry,
     errors: Vec<StepError>,
     sketch_outputs: HashMap<Uuid, SketchOutput>,
@@ -729,7 +730,6 @@ impl<'a> WalkState<'a> {
             sources,
             body: Compound::builder().build(),
             occurrences: Vec::new(),
-            occurrence_names: NameRegistry::default(),
             names: NameRegistry::default(),
             errors: Vec::new(),
             sketch_outputs: HashMap::new(),
@@ -740,21 +740,33 @@ impl<'a> WalkState<'a> {
     }
 
     fn into_built(mut self) -> BuiltModel {
-        let shape = if self.occurrences.is_empty() {
+        let mut placed = Vec::new();
+        let occurrences = std::mem::take(&mut self.occurrences);
+        for occurrence in &occurrences {
+            match occurrence.placed() {
+                Some(shape_and_names) => placed.push(shape_and_names),
+                None => self.fail(
+                    occurrence.step,
+                    "Placing the inserted document failed in the kernel.",
+                ),
+            }
+        }
+        let shape = if placed.is_empty() {
             self.body
         } else {
             let mut compound = Compound::builder();
             if !body_is_empty(&self.body) {
                 compound.add(&self.body);
             }
-            for occurrence in &self.occurrences {
-                compound.add(occurrence);
+            for (shape, names) in placed {
+                compound.add(&shape);
+                self.names.merge(names);
             }
             compound.build()
         };
-        self.names.merge(self.occurrence_names);
         BuiltModel {
             shape,
+            occurrences,
             names: self.names,
             errors: self.errors,
             problems: self.problems,
@@ -1532,67 +1544,23 @@ impl<'a> WalkState<'a> {
     /// Places the source document's model and names its faces and edges
     /// after the source's names.
     fn apply_insert(&mut self, step: Uuid, insert: &Insert) {
-        let built = match self.sources.built(insert.source) {
+        let source = match self.sources.built(insert.source) {
             Ok(built) => built,
             Err(e) => {
                 self.fail(step, &e.to_string());
                 return;
             }
         };
-        if body_is_empty(&built.shape) {
+        if body_is_empty(&source.shape) {
             self.fail(step, &InsertError::Empty.to_string());
             return;
         }
-        let origin = Point::new(0.0, 0.0, 0.0);
-        let [rx, ry, rz] = insert.placement.rotation_deg;
-        let mut transforms: Vec<geom::Transformation> = [
-            (rx, Direction::x()),
-            (ry, Direction::y()),
-            (rz, Direction::z()),
-        ]
-        .into_iter()
-        .filter(|(deg, _)| *deg != 0.0)
-        .map(|(deg, axis)| {
-            geom::Transformation::rotation(&geom::Axis::new(&origin, &axis), deg.to_radians())
-        })
-        .collect();
-        let [tx, ty, tz] = insert.placement.translation;
-        if [tx, ty, tz].iter().any(|c| *c != 0.0) {
-            transforms.push(geom::Transformation::translation(&Vector::new(tx, ty, tz)));
-        }
-        let mut tracked: Vec<(TopoName, Vec<Shape>)> = built
-            .shape
-            .faces()
-            .map(|f| Shape::from_face(&f))
-            .chain(built.shape.edges().map(|e| Shape::from_edge(&e)))
-            .filter_map(|sub| Some((built.names.name_of(&sub)?.clone(), vec![sub])))
-            .collect();
-        let mut shape = built.shape.clone();
-        for transformation in &transforms {
-            let op = shape.transform_op(transformation);
-            let Ok(moved) = op.shape() else {
-                self.fail(step, "Placing the inserted document failed in the kernel.");
-                return;
-            };
-            for (_, subs) in &mut tracked {
-                *subs = subs.iter().flat_map(|sub| op.modified(sub)).collect();
-            }
-            shape = moved;
-        }
-        for (source, subs) in tracked {
-            for sub in subs {
-                self.occurrence_names.insert(
-                    TopoName {
-                        step,
-                        kind: source.kind,
-                        tag: NameTag::Inserted,
-                        parents: vec![source.clone()],
-                    },
-                    sub,
-                );
-            }
-        }
-        self.occurrences.push(shape);
+        self.occurrences.push(Occurrence {
+            step,
+            source,
+            placement: crate::occurrence::isometry(&insert.placement),
+            grounded: insert.grounded,
+        });
     }
 
     fn apply_pattern(&mut self, step: Uuid, p: &Pattern) {
