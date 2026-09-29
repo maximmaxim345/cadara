@@ -109,8 +109,15 @@ Launch with `CADARA_DEBUG_DRIVER=<path>` pointing at a command file. Every
   `msg value:X` types into the draft dialog's first number field,
   `msg value:NAME=X` into the field labelled NAME (e.g. `value:spacing=5`,
   `value:rotate_z=45`, `_` types a space).
-  Inserts: `msg add:insert` opens the document picker, `msg insertsrc:<n>`
-  picks the n-th document of the project by name.
+  Inserts: `msg add:insert` (or key `i`) opens the document picker,
+  `msg insert:<n>` opens it with the n-th document of the project by name
+  selected, `msg insertsrc:<n>` inserts that document right away, and
+  `msg ground` toggles Grounded. `msg move:<n>` opens the placement of the
+  n-th insert step, `msg move` (or key `m`) that of the insert a face or edge
+  picked in the viewport belongs to. A drafted insert that is not grounded
+  shows the manipulator: drag its arrows, rings or center square with
+  `move`/`press`/`move`/`release`. `dump` logs each insert's placement and
+  world bounds, and the manipulator's handle under the cursor and drag value.
   See `debug_message` in `crates/cadara/src/debug_commands.rs` for the full list
 
 Write commands atomically (write to a temp file, then `mv` onto the command
@@ -131,12 +138,18 @@ CADARA_DEBUG_DRIVER="$S/cmds" CADARA_PROJECTS_DIR="$S/projects" ./target/debug/c
 sleep 4
 printf 'msg newproject:Personal\nmsg newdoc\n' > "$S/c.tmp" && mv "$S/c.tmp" "$S/cmds"
 sleep 0.6
-printf 'msg add:sketch\nmsg tool:rect\n' > "$S/c.tmp" && mv "$S/c.tmp" "$S/cmds"
+printf 'msg add:sketch\nmsg plane:xy\nmsg tool:rect\n' > "$S/c.tmp" && mv "$S/c.tmp" "$S/cmds"
 sleep 0.6
 printf 'move 450 350\npress\nrelease\n' > "$S/c.tmp" && mv "$S/c.tmp" "$S/cmds"
 sleep 0.6
+printf 'move 600 450\npress\nrelease\n' > "$S/c.tmp" && mv "$S/c.tmp" "$S/cmds"
+sleep 0.6
 printf 'shot %s/shot.raw\n' "$S" > "$S/c.tmp" && mv "$S/c.tmp" "$S/cmds"
 ```
+
+Sketches are drafts: `msg add:sketch` asks for a plane, and `msg finish`
+accepts the sketch and leaves sketch editing, so draw before it. The
+rectangle tool takes two clicks (or one drag), one per corner.
 
 Convert the raw screenshot to PNG with stdlib-only Python (read `w`/`h` from
 the 8-byte header, wrap rows with filter byte 0, zlib-compress into a minimal
