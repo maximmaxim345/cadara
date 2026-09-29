@@ -2127,6 +2127,14 @@ impl<'a> WalkState<'a> {
             self.fail(step, "The shell failed in the kernel.");
             return;
         };
+        // OCCT falls back to a zero offset without an error when it cannot offset, keeping the face count.
+        if result.faces().count() == self.body.faces().count() {
+            self.fail(
+                step,
+                "The shell could not hollow the body. Openings that meet a neighboring face smoothly, like along a fillet, are not supported.",
+            );
+            return;
+        }
         // Capture source face names before the remap.
         let sources: Vec<(Shape, Option<TopoName>)> = self
             .body

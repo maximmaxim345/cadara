@@ -1,4 +1,5 @@
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
+use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::shell::Shell;
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
@@ -14,6 +15,7 @@ use uuid::Uuid;
 
 const SKETCH: u128 = 100;
 const EXTRUDE: u128 = 200;
+const FILLET: u128 = 300;
 const SHELL: u128 = 500;
 
 fn add(pd: &mut PersistentData, id: u128, operation: ModelingOperation) {
@@ -208,4 +210,63 @@ fn shell_with_dead_reference_reports_error() {
     );
     // The body is left un-shelled rather than half-applied.
     assert!((built.shape.mass() - 1.0).abs() < 1e-6);
+}
+
+#[test]
+fn shell_opening_tangent_to_fillet_reports_error() {
+    let mut pd = box_model();
+    let built = pd.build();
+    let (name, fingerprint) = built
+        .shape
+        .edges()
+        .find_map(|e| {
+            let sub = Shape::from_edge(&e);
+            let name = built.names.name_of(&sub)?;
+            matches!(
+                name.tag,
+                NameTag::ExtrudeCapEdge {
+                    side: CapSide::End,
+                    ..
+                }
+            )
+            .then(|| {
+                (
+                    name.clone(),
+                    modeling_module::topo::registry::NameRegistry::fingerprint(&sub),
+                )
+            })
+        })
+        .expect("the box has a named top edge");
+    add(
+        &mut pd,
+        FILLET,
+        ModelingOperation::Fillet(Fillet {
+            radius: 0.2,
+            target: FilletTarget::Edges(vec![TopoRef {
+                name,
+                selector: RefSelector::Single,
+                fingerprint,
+                adjacency: vec![],
+            }]),
+        }),
+    );
+    let filleted = pd.build();
+    let cap = top_cap_ref(&filleted);
+    add(
+        &mut pd,
+        SHELL,
+        ModelingOperation::Shell(Shell {
+            thickness: -0.1,
+            faces: vec![cap],
+        }),
+    );
+    let built = pd.build();
+    assert!(
+        built
+            .errors
+            .iter()
+            .any(|e| e.step == Uuid::from_u128(SHELL)),
+        "{:?}",
+        built.errors
+    );
 }
