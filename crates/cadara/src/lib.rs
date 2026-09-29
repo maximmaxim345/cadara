@@ -843,6 +843,18 @@ impl App {
         for overlay in self.annotation_overlays() {
             layers = layers.push(overlay);
         }
+        if self.steps().is_empty() && self.draft().is_none() && self.insert_picker.is_none() {
+            layers = layers.push(
+                iced::widget::container(icara::empty_prompt(
+                    "Start with a sketch, or insert a part from this project",
+                    [
+                        ("Sketch", Message::AddStep(StepKind::Sketch)),
+                        ("Insert", Message::AddStep(StepKind::Insert)),
+                    ],
+                ))
+                .center(Fill),
+            );
+        }
         layers = layers.push(shield(self.header()));
         let side_panel = self.design_panel();
         layers = layers.push(

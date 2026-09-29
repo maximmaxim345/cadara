@@ -169,3 +169,20 @@ pub fn empty_state<'a, Message: Clone + 'a>(
     .center_x(Length::Fill)
     .into()
 }
+
+/// Centered message over a row of pill actions, for an empty view.
+pub fn empty_prompt<'a, Message: Clone + 'a>(
+    message: impl text::IntoFragment<'a>,
+    actions: impl IntoIterator<Item = (&'a str, Message)>,
+) -> Element<'a, Message> {
+    let pills = actions
+        .into_iter()
+        .map(|(label, on_press)| crate::theme::pill_button(label, Some(on_press)).into());
+    column![
+        text(message).size(15).color(DISABLED_INK),
+        row(pills).spacing(8)
+    ]
+    .spacing(14)
+    .align_x(iced::Alignment::Center)
+    .into()
+}
