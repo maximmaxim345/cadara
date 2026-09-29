@@ -10,7 +10,7 @@ use modeling_module::operation::{
     sketch::{Plane, PlaneFrame, ResolvedFrame, SketchEntity, SketchPlane},
     ModelingOperation,
 };
-use modeling_module::persistent_data::Step;
+use modeling_module::persistent_data::{BuiltModel, Step};
 use modeling_module::profile::RegionRef;
 use modeling_module::session_data::{DraftOrigin, SessionChange};
 use modeling_module::topo::name::{NameTag, RefSelector, SubshapeKind, TopoRef};
@@ -231,12 +231,12 @@ impl PickField {
         clippy::too_many_lines,
         reason = "one arm per field keeps each field's seeding together"
     )]
-    fn seed(
+    fn seed<'a>(
         self,
         operation: &ModelingOperation,
         state: &mut ModelingViewportState,
         steps: &[Step],
-        snap_pick: &dyn Fn(&Snap) -> Option<SnapPick>,
+        built: &dyn Fn() -> &'a BuiltModel,
     ) {
         match (self, operation) {
             (Self::Profiles, ModelingOperation::Extrude(e)) => {
@@ -339,8 +339,19 @@ impl PickField {
                 state.picked_snaps = [other, own]
                     .into_iter()
                     .flatten()
-                    .filter_map(|snap| snap_pick(snap))
+                    .filter_map(|snap| SnapPick::of(snap, built()))
                     .collect();
+            }
+            (Self::Features, ModelingOperation::Pattern(p)) => {
+                let built = built();
+                state
+                    .selected
+                    .extend(p.source_steps().iter().filter_map(|step| {
+                        Some(to_pick(&built.face_of_step(*step)?, SubshapeKind::Face))
+                    }));
+            }
+            (Self::Centers, ModelingOperation::Hole(h)) => {
+                state.picked_points = seed_centers(h, steps, built);
             }
             _ => {}
         }
@@ -447,6 +458,8 @@ impl PickField {
                         features.push(pick.name.step);
                     }
                 }
+                let current = p.source_steps();
+                features.sort_by_key(|f| current.iter().position(|c| c == f).unwrap_or(usize::MAX));
                 match p {
                     Pattern::Mirror { source_steps, .. }
                     | Pattern::Linear { source_steps, .. }
@@ -716,6 +729,59 @@ fn read_centers(
     }
 }
 
+/// The picks showing a hole's centers, on the sketch or face they came from.
+fn seed_centers<'a>(
+    hole: &modeling_module::operation::hole::Hole,
+    steps: &[Step],
+    built: &dyn Fn() -> &'a BuiltModel,
+) -> Vec<PointPick> {
+    if hole.centers.is_empty() {
+        return vec![];
+    }
+    if let SketchPlane::Face {
+        reference,
+        frame_hint,
+    } = &hole.plane
+    {
+        let Some(frame) = built().face_frame(reference, frame_hint) else {
+            return vec![];
+        };
+        let face = to_pick(reference, SubshapeKind::Face);
+        return hole
+            .centers
+            .iter()
+            .map(|c| {
+                let at = frame.lift(*c);
+                PointPick::Face {
+                    face: face.clone(),
+                    at: [at.x(), at.y(), at.z()],
+                }
+            })
+            .collect();
+    }
+    steps
+        .iter()
+        .find_map(|step| {
+            let ModelingOperation::Sketch(sketch) = &step.operation else {
+                return None;
+            };
+            if sketch.plane != hole.plane {
+                return None;
+            }
+            hole.centers
+                .iter()
+                .map(|c| {
+                    let (point, _) = sketch.points.iter().find(|(_, p)| p.pos == *c)?;
+                    Some(PointPick::Sketch {
+                        sketch: step.id,
+                        point: *point,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 fn to_ref(pick: &SelectedPick) -> TopoRef {
     TopoRef {
         name: pick.name.clone(),
@@ -774,9 +840,9 @@ impl App {
         }
         let view = std::sync::Arc::clone(&self.project_view);
         let (data_uuid, document) = (self.data_uuid, self.document_id);
-        let built = std::cell::OnceCell::new();
-        let snap_pick = |snap: &Snap| {
-            let built = built.get_or_init(|| {
+        let model = std::cell::OnceCell::new();
+        let built = || {
+            model.get_or_init(|| {
                 let data = view
                     .open_data_by_id::<modeling_module::ModelingModule>(data_uuid)
                     .expect("the open document holds its modeling data");
@@ -784,15 +850,14 @@ impl App {
                     data.session_data,
                     &modeling_workspace::inserts::ProjectInserts::of_view(&view, document),
                 )
-            });
-            SnapPick::of(snap, built)
+            })
         };
         self.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.pick_mode = field.mode(&draft.step.operation);
                 clear_picks(s);
-                field.seed(&draft.step.operation, s, &steps, &snap_pick);
+                field.seed(&draft.step.operation, s, &steps, &built);
             });
         // Only picks made after activation change the field.
         self.read_picks = self
