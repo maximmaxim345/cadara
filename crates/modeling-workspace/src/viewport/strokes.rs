@@ -24,6 +24,9 @@ pub enum Stroke {
     Idle,
     Hovered,
     Selected,
+    /// Snap point markers, dark on a white halo.
+    Snap,
+    Halo,
 }
 
 impl Stroke {
@@ -32,8 +35,8 @@ impl Stroke {
         match self {
             Self::Ruler | Self::Dimension => 1.5,
             Self::Sketch | Self::Free | Self::Conflict | Self::Idle => 2.0,
-            Self::Hovered => 3.0,
-            Self::Selected => 4.0,
+            Self::Hovered | Self::Snap => 3.0,
+            Self::Selected | Self::Halo => 4.0,
         }
     }
 

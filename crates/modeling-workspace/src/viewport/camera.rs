@@ -355,6 +355,18 @@ impl Camera {
         visible_height / viewport_height
     }
 
+    /// World length one pixel covers at the depth of `point`.
+    #[must_use]
+    pub fn world_per_pixel_at(&self, point: Vec3, viewport_height: f32) -> f32 {
+        let visible_height = match self.projection {
+            Projection::Perspective { fov } => {
+                2.0 * (point - self.pos).dot(self.front()).max(self.near) * (fov / 2.0).tan()
+            }
+            Projection::Orthographic { height } => height,
+        };
+        visible_height / viewport_height
+    }
+
     /// Drags the scene by a cursor move in pixels, so the point under the
     /// cursor at the target's depth follows it.
     pub fn drag_pan(&mut self, delta: iced::Vector, viewport_height: f32) {

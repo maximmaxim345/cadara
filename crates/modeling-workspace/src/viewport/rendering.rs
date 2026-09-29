@@ -19,6 +19,8 @@ use modeling_module::topo::name::TopoName;
 const HOVER_COLOR: [f32; 4] = [0.35, 0.55, 0.85, 1.0];
 const SELECTED_COLOR: [f32; 4] = [0.95, 0.60, 0.15, 1.0];
 const EDGE_COLOR: [f32; 4] = [0.15, 0.15, 0.15, 1.0];
+const SNAP_COLOR: [f32; 4] = [0.08, 0.08, 0.1, 1.0];
+const HALO_COLOR: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 /// Sketch overlay colors.
 const REGION_FILL_COLOR: [f32; 4] = [0.4, 0.6, 0.9, 0.25];
 const SKETCH_LINE_COLOR: [f32; 4] = [0.10, 0.10, 0.12, 1.0];
@@ -434,6 +436,8 @@ struct Colors {
     plane_fill: ColorBinding,
     plane_hover: ColorBinding,
     plane_edge: ColorBinding,
+    snap: ColorBinding,
+    halo: ColorBinding,
 }
 
 impl Colors {
@@ -446,6 +450,8 @@ impl Colors {
             Stroke::Idle => &self.idle_sketch.bind_group,
             Stroke::Hovered => &self.hover.bind_group,
             Stroke::Selected => &self.selected.bind_group,
+            Stroke::Snap => &self.snap.bind_group,
+            Stroke::Halo => &self.halo.bind_group,
         }
     }
 
@@ -470,6 +476,8 @@ impl Colors {
             plane_fill: color(PLANE_FILL_COLOR),
             plane_hover: color(PLANE_HOVER_COLOR),
             plane_edge: color(PLANE_EDGE_COLOR),
+            snap: color(SNAP_COLOR),
+            halo: color(HALO_COLOR),
         }
     }
 }
@@ -819,7 +827,7 @@ impl RenderPipeline {
         self.idle_lines = idle_strokes(device, &primitive.sketch.idle_curves);
         self.idle_region_fills = idle_region_fills(device, &primitive.sketch, &primitive.state);
         self.idle_picks = idle_pick_strokes(device, &primitive.sketch, &primitive.state);
-        self.snap_markers = snap_markers(device, &primitive.state);
+        self.snap_markers = snap_markers(device, &primitive.state, &camera, bounds);
         (self.datum_fill, self.datum_outline) =
             datum_buffers(device, &primitive.sketch.datum_planes);
         self.plane_pick = PlanePickBuffers::build(device, &primitive.state, &primitive.mesh);
@@ -1625,24 +1633,58 @@ impl PlanePickBuffers {
     }
 }
 
-/// Picked snap points, and the hovered one, filled once the cursor is close to it.
-fn snap_markers(device: &wgpu::Device, state: &ModelingViewportState) -> Option<StrokeBuffer> {
+/// Segments of a view-facing circle of `radius_px` around `at`.
+fn screen_circle(
+    camera: &Camera,
+    bounds: iced::Rectangle,
+    at: glam::Vec3,
+    radius_px: f32,
+    width: f32,
+) -> impl Iterator<Item = Segment> {
+    const SIDES: usize = 16;
+    let radius = radius_px * camera.world_per_pixel_at(at, bounds.height);
+    let (right, up) = (camera.right() * radius, camera.up() * radius);
+    let corner = move |i: usize| {
+        #[allow(clippy::cast_precision_loss, reason = "a handful of sides")]
+        let (sin, cos) = (i as f32 * std::f32::consts::TAU / SIDES as f32).sin_cos();
+        at + right * cos + up * sin
+    };
+    (0..SIDES).map(move |i| Segment {
+        a: corner(i),
+        b: corner(i + 1),
+        width,
+    })
+}
+
+/// Rings on a white halo for the picked snaps and the hovered one, filled once near.
+fn snap_markers(
+    device: &wgpu::Device,
+    state: &ModelingViewportState,
+    camera: &Camera,
+    bounds: iced::Rectangle,
+) -> Option<StrokeBuffer> {
     if state.pick_mode != super::state::PickMode::Snaps {
         return None;
     }
-    let picked = state.picked_snaps.iter().map(|s| (s.point.at, 9.0));
-    let hovered = state
-        .hovered_snap
-        .map(|(point, near)| (point.at, if near { 9.0 } else { 5.0 }));
-    let dots = picked
-        .chain(hovered)
-        .map(|(at, width)| Segment {
-            a: at,
-            b: at,
-            width,
+    let markers: Vec<(glam::Vec3, bool)> = state
+        .picked_snaps
+        .iter()
+        .map(|s| (s.point.at, true))
+        .chain(state.hovered_snap.map(|(point, near)| (point.at, near)))
+        .collect();
+    let halos = markers
+        .iter()
+        .flat_map(|(at, _)| screen_circle(camera, bounds, *at, 6.0, Stroke::Halo.width()))
+        .collect();
+    let dots = markers
+        .iter()
+        .flat_map(|(at, filled)| {
+            // A ring as wide as its radius covers its center.
+            let (radius, width) = if *filled { (2.5, 5.0) } else { (5.0, 2.0) };
+            screen_circle(camera, bounds, *at, radius, width)
         })
         .collect();
-    StrokeBuffer::build(device, [(Stroke::Selected, dots)])
+    StrokeBuffer::build(device, [(Stroke::Halo, halos), (Stroke::Snap, dots)])
 }
 
 /// Translucent fill and outline buffers of the datum quads.
