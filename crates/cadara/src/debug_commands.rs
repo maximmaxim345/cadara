@@ -252,17 +252,20 @@ impl App {
                 arg.parse::<usize>().ok()?.checked_sub(1)?,
             )),
             "edit" => Message::EnterSketch(nth_step(arg)?),
-            "value" => self
-                .draft()
-                .and_then(|d| {
-                    crate::numbers::Number::of(&d.step.operation)
-                        .first()
-                        .copied()
-                })
-                .map_or_else(
-                    || Message::ValueInput(arg.into()),
-                    |number| Message::NumberInput(number, arg.into()),
-                ),
+            "value" => {
+                let (name, text) = arg.split_once('=').unwrap_or(("", arg));
+                self.draft()
+                    .and_then(|d| {
+                        crate::numbers::Number::of(&d.step.operation)
+                            .iter()
+                            .find(|n| name.is_empty() || n.label().eq_ignore_ascii_case(name))
+                            .copied()
+                    })
+                    .map_or_else(
+                        || Message::ValueInput(text.into()),
+                        |number| Message::NumberInput(number, text.into()),
+                    )
+            }
             "field" | "clear" => {
                 use crate::selection::PickField;
                 let field = match arg {

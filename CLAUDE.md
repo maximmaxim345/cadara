@@ -98,6 +98,8 @@ Launch with `CADARA_DEBUG_DRIVER=<path>` pointing at a command file. Every
   `msg field:NAME` and `msg clear:NAME` take the selection field names
   `profiles`, `endface`, `edges`, `faces`, `axis`, `centers`, `base`,
   `features`, `mirror`, `paxis`, `path` and `sections`.
+  `msg value:X` types into the draft dialog's first number field,
+  `msg value:NAME=X` into the field labelled NAME (e.g. `value:spacing=5`).
   See `debug_message` in `crates/cadara/src/debug_commands.rs` for the full list
 
 Write commands atomically (write to a temp file, then `mv` onto the command
