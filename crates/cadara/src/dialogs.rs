@@ -2,7 +2,7 @@
 
 use crate::numbers::Number;
 use crate::selection::PickField;
-use crate::{App, ExtentKind, Message};
+use crate::{App, ExtentKind, Message, PatternKind};
 use modeling_module::operation::{
     chamfer::ChamferTarget,
     extrude::{ExtrudeExtent, ExtrudeMode, RegionSelection},
@@ -11,7 +11,6 @@ use modeling_module::operation::{
     ModelingOperation,
 };
 use modeling_workspace::viewport::state::ModelingViewportState;
-use uuid::Uuid;
 
 impl App {
     /// Right floating dialog with the selected step's parameters.
@@ -72,7 +71,7 @@ impl App {
     /// Parameters of the selected step.
     #[allow(clippy::too_many_lines)]
     pub(crate) fn param_panel(&self) -> iced::Element<'_, Message> {
-        use iced::widget::{column, row, text, text_input};
+        use iced::widget::{column, row, text};
 
         let Some(step) = self.selected_step.and_then(|id| self.step(id)) else {
             return column![].into();
@@ -220,139 +219,101 @@ impl App {
                 panel = panel.push(caption("Operation", mode_row(revolve.mode)));
             }
             ModelingOperation::Sweep(sweep) => {
-                let name_of = |id: Uuid| {
-                    self.steps()
-                        .iter()
-                        .find(|s| s.id == id)
-                        .map_or_else(|| "none".into(), |s| s.name.clone())
-                };
-                panel = panel.push(
-                    text(format!(
-                        "Profile: {} | Path: {}",
-                        name_of(sweep.profile_sketch),
-                        name_of(sweep.path_sketch)
-                    ))
-                    .size(12),
-                );
-                let mut profile_row = row![text("Profile:").size(11)].spacing(2);
-                let mut path_row = row![text("Path:").size(11)].spacing(2);
-                for candidate in self
-                    .steps()
-                    .iter()
-                    .filter(|s| matches!(s.operation, ModelingOperation::Sketch(_)))
-                {
-                    profile_row = profile_row.push(
-                        icara::pill_button(candidate.name.clone(), None)
-                            .on_press(Message::SetSweepProfileSketch(candidate.id)),
-                    );
-                    path_row = path_row.push(
-                        icara::pill_button(candidate.name.clone(), None)
-                            .on_press(Message::SetSweepPathSketch(candidate.id)),
-                    );
-                }
-                panel = panel.push(profile_row);
-                panel = panel.push(path_row);
-                // Path entity candidates from the chosen path sketch.
-                if let Some(ModelingOperation::Sketch(sketch)) = self
-                    .steps()
-                    .into_iter()
-                    .find(|s| s.id == sweep.path_sketch)
-                    .map(|s| s.operation)
-                {
-                    let mut entity_row = row![].spacing(2);
-                    for (i, (id, _)) in sketch.entities.iter().enumerate() {
-                        let marker = if *id == sweep.path_entity { "*" } else { "" };
-                        entity_row = entity_row.push(
-                            icara::pill_button(format!("Path E{}{marker}", i + 1), None)
-                                .on_press(Message::SetSweepPathEntity(*id)),
-                        );
-                    }
-                    panel = panel.push(entity_row);
-                }
-                panel = panel.push(mode_row(sweep.mode));
+                panel = panel.push(self.pick_field(PickField::Profiles, &step.operation));
+                panel = panel.push(self.pick_field(PickField::Path, &step.operation));
+                panel = panel.push(caption("Operation", mode_row(sweep.mode)));
             }
             ModelingOperation::Loft(loft) => {
-                let section_names: Vec<String> = loft
-                    .sections
-                    .iter()
-                    .map(|id| {
-                        self.steps()
-                            .iter()
-                            .find(|s| s.id == *id)
-                            .map_or_else(|| "?".into(), |s| s.name.clone())
-                    })
-                    .collect();
-                panel =
-                    panel.push(text(format!("Sections: {}", section_names.join(" > "))).size(12));
-                let mut add_row = row![text("Add:").size(11)].spacing(2);
-                for candidate in self
-                    .steps()
-                    .iter()
-                    .filter(|s| matches!(s.operation, ModelingOperation::Sketch(_)))
-                {
-                    add_row = add_row.push(
-                        icara::pill_button(candidate.name.clone(), None)
-                            .on_press(Message::AddLoftSection(candidate.id)),
-                    );
-                }
-                panel = panel.push(add_row);
-                panel = panel.push(
-                    row![icara::pill_button("Clear", None).on_press(Message::ClearLoftSections)]
-                        .spacing(2),
-                );
-                panel = panel.push(mode_row(loft.mode));
+                panel = panel.push(self.pick_field(PickField::Sections, &step.operation));
+                panel = panel.push(caption("Operation", mode_row(loft.mode)));
             }
             ModelingOperation::Pattern(pattern) => {
-                panel = panel.push(text(format!("{pattern:?}")).size(11));
-                let mut source_row = row![text("Source:").size(11)].spacing(2);
-                for candidate in self.steps().iter().filter(|s| {
-                    !matches!(
-                        s.operation,
-                        ModelingOperation::Pattern(_) | ModelingOperation::Datum(_)
-                    ) && Some(s.id) != self.selected_step
-                }) {
-                    source_row = source_row.push(
-                        icara::pill_button(candidate.name.clone(), None)
-                            .on_press(Message::SetPatternSource(candidate.id)),
-                    );
-                }
-                panel = panel.push(source_row);
-                panel = panel.push(
+                use modeling_module::operation::pattern::{AxisRef, Pattern, WorldAxis};
+                let kind = |label, kind, active| {
+                    icara::segment_button(label, active, Some(Message::SetPatternKind(kind)))
+                };
+                panel = panel.push(caption(
+                    "Type",
                     row![
-                        icara::pill_button("Mirror XY", None)
-                            .on_press(Message::SetPatternMirror(Plane::XY)),
-                        icara::pill_button("Mirror YZ", None)
-                            .on_press(Message::SetPatternMirror(Plane::YZ)),
-                        icara::pill_button("Mirror XZ", None)
-                            .on_press(Message::SetPatternMirror(Plane::XZ)),
-                    ]
-                    .spacing(2),
-                );
-                panel = panel.push(
-                    row![
-                        icara::pill_button("Linear X", None)
-                            .on_press(Message::SetPatternLinear([1.0, 0.0, 0.0])),
-                        icara::pill_button("Linear Y", None)
-                            .on_press(Message::SetPatternLinear([0.0, 1.0, 0.0])),
-                        text_input("count,spacing", &self.value_input)
-                            .on_input(Message::ValueInput)
-                            .size(12)
-                            .width(110),
-                    ]
-                    .spacing(2),
-                );
-                let mut circular_row = row![text("Circular:").size(11)].spacing(2);
-                for datum in self
-                    .steps()
-                    .iter()
-                    .filter(|s| matches!(s.operation, ModelingOperation::Datum(_)))
-                {
-                    circular_row = circular_row.push(
-                        icara::pill_button(datum.name.clone(), None)
-                            .on_press(Message::SetPatternCircular(datum.id)),
-                    );
+                        kind(
+                            "Mirror",
+                            PatternKind::Mirror,
+                            matches!(pattern, Pattern::Mirror { .. })
+                        ),
+                        kind(
+                            "Linear",
+                            PatternKind::Linear,
+                            matches!(pattern, Pattern::Linear { .. })
+                        ),
+                        kind(
+                            "Circular",
+                            PatternKind::Circular,
+                            matches!(pattern, Pattern::Circular { .. })
+                        ),
+                    ],
+                ));
+                panel = panel.push(self.pick_field(PickField::Features, &step.operation));
+                match pattern {
+                    Pattern::Mirror { plane, .. } => {
+                        panel =
+                            panel.push(self.pick_field(PickField::MirrorPlane, &step.operation));
+                        let origin = |label, world| {
+                            icara::segment_button(
+                                label,
+                                *plane == SketchPlane::World(world),
+                                Some(Message::SetPatternMirror(world)),
+                            )
+                        };
+                        panel = panel.push(caption(
+                            "Origin plane",
+                            row![
+                                origin("XY", Plane::XY),
+                                origin("YZ", Plane::YZ),
+                                origin("XZ", Plane::XZ),
+                            ],
+                        ));
+                    }
+                    Pattern::Linear { direction, .. } => {
+                        let axis = |label, world, along: [f64; 3]| {
+                            icara::segment_button(
+                                label,
+                                direction
+                                    .iter()
+                                    .zip(along)
+                                    .all(|(a, b)| (a - b).abs() < 1e-9),
+                                Some(Message::SetPatternDirection(world)),
+                            )
+                        };
+                        panel = panel.push(caption(
+                            "Direction",
+                            row![
+                                axis("X", WorldAxis::X, [1.0, 0.0, 0.0]),
+                                axis("Y", WorldAxis::Y, [0.0, 1.0, 0.0]),
+                                axis("Z", WorldAxis::Z, [0.0, 0.0, 1.0]),
+                            ],
+                        ));
+                    }
+                    Pattern::Circular { axis, .. } => {
+                        panel =
+                            panel.push(self.pick_field(PickField::PatternAxis, &step.operation));
+                        let origin = |label, world| {
+                            icara::segment_button(
+                                label,
+                                *axis == AxisRef::World(world),
+                                Some(Message::SetPatternAxis(world)),
+                            )
+                        };
+                        panel = panel.push(caption(
+                            "Origin axis",
+                            row![
+                                origin("X", WorldAxis::X),
+                                origin("Y", WorldAxis::Y),
+                                origin("Z", WorldAxis::Z),
+                            ],
+                        ));
+                    }
                 }
-                panel = panel.push(circular_row);
+                panel = panel.push(self.number_fields(&step.operation));
             }
             ModelingOperation::Datum(datum) => {
                 panel = panel.push(self.pick_field(PickField::BasePlane, &step.operation));
@@ -492,6 +453,21 @@ impl App {
             }
             ModelingOperation::Hole(h) if h.centers.is_empty() => {
                 "Pick points for the hole centers."
+            }
+            ModelingOperation::Sweep(sw) => {
+                if matches!(&sw.regions, RegionSelection::Regions(list) if list.is_empty()) {
+                    "Pick the regions to sweep."
+                } else if sw.path_entity.is_nil() {
+                    "Pick the path to sweep along."
+                } else {
+                    return None;
+                }
+            }
+            ModelingOperation::Loft(l) if l.sections.len() < 2 => {
+                "Pick a region in each of at least two sketches."
+            }
+            ModelingOperation::Pattern(p) if p.source_steps().is_empty() => {
+                "Pick the features to pattern."
             }
             ModelingOperation::Revolve(r) => {
                 if matches!(&r.regions, RegionSelection::Regions(list) if list.is_empty()) {

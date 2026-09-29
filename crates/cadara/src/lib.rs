@@ -166,17 +166,12 @@ enum Message {
     Escape,
     SetRevolveAxis(modeling_module::operation::pattern::WorldAxis),
     SetDatumPlane(Plane),
-    SetSweepProfileSketch(Uuid),
-    SetSweepPathSketch(Uuid),
-    SetSweepPathEntity(Uuid),
-    AddLoftSection(Uuid),
-    ClearLoftSections,
     ToggleConstruction,
     ProjectSelectedEdges,
-    SetPatternSource(Uuid),
+    SetPatternKind(PatternKind),
     SetPatternMirror(Plane),
-    SetPatternLinear([f64; 3]),
-    SetPatternCircular(Uuid),
+    SetPatternDirection(modeling_module::operation::pattern::WorldAxis),
+    SetPatternAxis(modeling_module::operation::pattern::WorldAxis),
     SetSketchPlane(SketchPlane),
     StartDocRename,
     DocRenameDraft(String),
@@ -217,6 +212,14 @@ enum ExtentKind {
     Symmetric,
     ThroughAll,
     UpToFace,
+}
+
+/// Pattern types the pattern dialog can switch to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PatternKind {
+    Mirror,
+    Linear,
+    Circular,
 }
 
 /// Step kinds offered by the add buttons.
@@ -508,15 +511,10 @@ impl App {
             | Message::SetExtrudeMode(_)
             | Message::SetRevolveAxis(_)
             | Message::SetDatumPlane(_)
-            | Message::SetSweepProfileSketch(_)
-            | Message::SetSweepPathSketch(_)
-            | Message::SetSweepPathEntity(_)
-            | Message::AddLoftSection(_)
-            | Message::ClearLoftSections
-            | Message::SetPatternSource(_)
+            | Message::SetPatternKind(_)
             | Message::SetPatternMirror(_)
-            | Message::SetPatternLinear(_)
-            | Message::SetPatternCircular(_)
+            | Message::SetPatternDirection(_)
+            | Message::SetPatternAxis(_)
             | Message::SetSketchPlane(_) => self.update_params(&message),
             Message::StartDocRename | Message::DocRenameDraft(_) | Message::CommitDocRename => {
                 self.update_doc_rename(message);

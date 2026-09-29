@@ -5,7 +5,7 @@ use modeling_module::operation::{
     chamfer::ChamferTarget,
     extrude::{ExtrudeExtent, RegionSelection},
     fillet::FilletTarget,
-    pattern::AxisRef,
+    pattern::{AxisRef, Pattern, WorldAxis},
     sketch::{Plane, PlaneFrame, ResolvedFrame, SketchEntity, SketchPlane},
     ModelingOperation,
 };
@@ -28,22 +28,34 @@ pub enum PickField {
     Axis,
     Centers,
     BasePlane,
+    Features,
+    MirrorPlane,
+    PatternAxis,
+    Path,
+    Sections,
 }
 
 impl PickField {
     const fn mode(self) -> PickMode {
         match self {
-            Self::Profiles => PickMode::Regions,
-            Self::EndFace | Self::OpenFaces | Self::BasePlane => PickMode::Faces,
+            Self::Profiles | Self::Sections => PickMode::Regions,
+            Self::EndFace
+            | Self::OpenFaces
+            | Self::BasePlane
+            | Self::Features
+            | Self::MirrorPlane => PickMode::Faces,
             Self::Edges => PickMode::Edges,
-            Self::Axis => PickMode::Curves,
+            Self::Axis | Self::PatternAxis | Self::Path => PickMode::Curves,
             Self::Centers => PickMode::Points,
         }
     }
 
     /// Picks on model topology need the model without the draft's own changes.
     pub const fn picks_model(self) -> bool {
-        !matches!(self, Self::Profiles | Self::Axis)
+        !matches!(
+            self,
+            Self::Profiles | Self::Axis | Self::PatternAxis | Self::Path | Self::Sections
+        )
     }
 
     pub const fn label(self) -> &'static str {
@@ -52,19 +64,26 @@ impl PickField {
             Self::EndFace => "End face",
             Self::Edges => "Edges",
             Self::OpenFaces => "Faces to remove",
-            Self::Axis => "Axis",
+            Self::Axis | Self::PatternAxis => "Axis",
             Self::Centers => "Centers",
             Self::BasePlane => "Base plane",
+            Self::Features => "Features",
+            Self::MirrorPlane => "Mirror plane",
+            Self::Path => "Path",
+            Self::Sections => "Sections",
         }
     }
 
     pub const fn placeholder(self) -> &'static str {
         match self {
             Self::Profiles => "Pick regions",
-            Self::EndFace | Self::BasePlane => "Pick a flat face",
+            Self::EndFace | Self::BasePlane | Self::MirrorPlane => "Pick a flat face",
+            Self::Features => "Pick faces of features",
+            Self::Path => "Pick a sketch curve",
+            Self::Sections => "Pick a region per sketch",
             Self::Edges => "Pick edges",
             Self::OpenFaces => "Pick faces",
-            Self::Axis => "Pick a sketch line",
+            Self::Axis | Self::PatternAxis => "Pick a sketch line",
             Self::Centers => "Pick points",
         }
     }
@@ -72,7 +91,11 @@ impl PickField {
     /// The field a new draft of this operation starts picking into.
     pub const fn first(operation: &ModelingOperation) -> Option<Self> {
         match operation {
-            ModelingOperation::Extrude(_) | ModelingOperation::Revolve(_) => Some(Self::Profiles),
+            ModelingOperation::Extrude(_)
+            | ModelingOperation::Revolve(_)
+            | ModelingOperation::Sweep(_) => Some(Self::Profiles),
+            ModelingOperation::Loft(_) => Some(Self::Sections),
+            ModelingOperation::Pattern(_) => Some(Self::Features),
             ModelingOperation::Hole(_) => Some(Self::Centers),
             ModelingOperation::Fillet(_) | ModelingOperation::Chamfer(_) => Some(Self::Edges),
             ModelingOperation::Shell(_) => Some(Self::OpenFaces),
@@ -88,23 +111,30 @@ impl PickField {
         match (self, operation) {
             (Self::Profiles, ModelingOperation::Extrude(e)) => profile_summary(&e.regions),
             (Self::Profiles, ModelingOperation::Revolve(r)) => profile_summary(&r.regions),
-            (Self::Axis, ModelingOperation::Revolve(r)) => match &r.axis {
-                Some(AxisRef::World(axis)) => Some(format!("{axis:?} axis")),
-                Some(AxisRef::SketchLine { .. }) => Some("1 line".into()),
-                Some(AxisRef::Edge(_)) => Some("1 edge".into()),
-                Some(AxisRef::Datum(_)) => Some("Datum normal".into()),
-                None => (!r.axis_entity.is_nil()).then(|| "1 line".into()),
-            },
+            (Self::Profiles, ModelingOperation::Sweep(s)) => profile_summary(&s.regions),
+            (Self::Path, ModelingOperation::Sweep(s)) => {
+                (!s.path_entity.is_nil()).then(|| "1 curve".into())
+            }
+            (Self::Sections, ModelingOperation::Loft(l)) => {
+                count(l.sections.len(), "sketch", "sketches")
+            }
+            (Self::Features, ModelingOperation::Pattern(p)) => {
+                count(p.source_steps().len(), "feature", "features")
+            }
+            (Self::MirrorPlane, ModelingOperation::Pattern(Pattern::Mirror { plane, .. })) => {
+                Some(plane_summary(plane))
+            }
+            (Self::PatternAxis, ModelingOperation::Pattern(Pattern::Circular { axis, .. })) => {
+                Some(axis_summary(axis))
+            }
+            (Self::Axis, ModelingOperation::Revolve(r)) => r.axis.as_ref().map_or_else(
+                || (!r.axis_entity.is_nil()).then(|| "1 line".into()),
+                |axis| Some(axis_summary(axis)),
+            ),
             (Self::Centers, ModelingOperation::Hole(h)) => {
                 count(h.centers.len(), "point", "points")
             }
-            (Self::BasePlane, ModelingOperation::Datum(d)) => Some(match &d.base {
-                SketchPlane::World(plane) | SketchPlane::Offset { base: plane, .. } => {
-                    format!("{plane:?} plane")
-                }
-                SketchPlane::Datum(_) => "Datum plane".into(),
-                SketchPlane::Face { .. } => "1 face".into(),
-            }),
+            (Self::BasePlane, ModelingOperation::Datum(d)) => Some(plane_summary(&d.base)),
             (Self::EndFace, ModelingOperation::Extrude(e)) => {
                 matches!(e.extent, ExtrudeExtent::UpToFace(_)).then(|| "1 face".into())
             }
@@ -149,12 +179,33 @@ impl PickField {
             (Self::BasePlane, ModelingOperation::Datum(d)) => {
                 d.base = SketchPlane::World(Plane::XY);
             }
+            (Self::Profiles, ModelingOperation::Sweep(s)) => {
+                s.regions = RegionSelection::Regions(vec![]);
+            }
+            (Self::Path, ModelingOperation::Sweep(s)) => s.path_entity = Uuid::nil(),
+            (Self::Sections, ModelingOperation::Loft(l)) => l.sections.clear(),
+            (Self::Features, ModelingOperation::Pattern(p)) => match p {
+                Pattern::Mirror { source_steps, .. }
+                | Pattern::Linear { source_steps, .. }
+                | Pattern::Circular { source_steps, .. } => source_steps.clear(),
+            },
+            (Self::MirrorPlane, ModelingOperation::Pattern(Pattern::Mirror { plane, .. })) => {
+                *plane = SketchPlane::World(Plane::YZ);
+            }
+            (Self::PatternAxis, ModelingOperation::Pattern(Pattern::Circular { axis, .. })) => {
+                *axis = AxisRef::World(WorldAxis::Z);
+            }
             _ => {}
         }
     }
 
     /// Shows the field's current value as viewport picks.
-    fn seed(self, operation: &ModelingOperation, state: &mut ModelingViewportState) {
+    fn seed(
+        self,
+        operation: &ModelingOperation,
+        state: &mut ModelingViewportState,
+        steps: &[Step],
+    ) {
         match (self, operation) {
             (Self::Profiles, ModelingOperation::Extrude(e)) => {
                 if let RegionSelection::Regions(list) = &e.regions {
@@ -205,12 +256,51 @@ impl PickField {
                         .insert(to_pick(reference, SubshapeKind::Face));
                 }
             }
+            (Self::Profiles, ModelingOperation::Sweep(s)) => {
+                if let RegionSelection::Regions(list) = &s.regions {
+                    state.picked_regions =
+                        list.iter().map(|x| (s.profile_sketch, x.clone())).collect();
+                }
+            }
+            (Self::Path, ModelingOperation::Sweep(s)) => {
+                if !s.path_entity.is_nil() {
+                    state.picked_curves = vec![(s.path_sketch, s.path_entity)];
+                }
+            }
+            (Self::Sections, ModelingOperation::Loft(l)) => {
+                state.picked_regions = l
+                    .sections
+                    .iter()
+                    .filter_map(|id| Some((*id, first_region(steps, *id)?)))
+                    .collect();
+            }
+            (
+                Self::MirrorPlane,
+                ModelingOperation::Pattern(Pattern::Mirror {
+                    plane: SketchPlane::Face { reference, .. },
+                    ..
+                }),
+            ) => {
+                state
+                    .selected
+                    .insert(to_pick(reference, SubshapeKind::Face));
+            }
+            (
+                Self::PatternAxis,
+                ModelingOperation::Pattern(Pattern::Circular {
+                    axis: AxisRef::SketchLine { sketch, entity },
+                    ..
+                }),
+            ) => {
+                state.picked_curves = vec![(*sketch, *entity)];
+            }
             _ => {}
         }
     }
 
     /// Writes the viewport picks into the operation, dropping picks the
     /// field cannot hold from `state`.
+    #[allow(clippy::too_many_lines)]
     fn read(
         self,
         operation: &mut ModelingOperation,
@@ -234,49 +324,78 @@ impl PickField {
                 (r.sketch_id, r.regions) = read_profiles(state, r.sketch_id);
             }
             (Self::Axis, ModelingOperation::Revolve(r)) => {
-                state.picked_curves.retain(|(sketch, entity)| {
-                    sketch_of(steps, *sketch).is_some_and(|s| {
-                        s.entities
-                            .iter()
-                            .any(|(id, e)| id == entity && matches!(e, SketchEntity::Line { .. }))
-                    })
-                });
+                if let Some((sketch, entity)) = read_line(state, steps) {
+                    r.axis = Some(AxisRef::SketchLine { sketch, entity });
+                }
+            }
+            (Self::PatternAxis, ModelingOperation::Pattern(Pattern::Circular { axis, .. })) => {
+                if let Some((sketch, entity)) = read_line(state, steps) {
+                    *axis = AxisRef::SketchLine { sketch, entity };
+                }
+            }
+            (Self::Profiles, ModelingOperation::Sweep(s)) => {
+                (s.profile_sketch, s.regions) = read_profiles(state, s.profile_sketch);
+            }
+            (Self::Path, ModelingOperation::Sweep(s)) => {
                 if let Some(&(sketch, entity)) = state.picked_curves.last() {
                     state.picked_curves = vec![(sketch, entity)];
-                    r.axis = Some(AxisRef::SketchLine { sketch, entity });
+                    s.path_sketch = sketch;
+                    s.path_entity = entity;
+                }
+            }
+            (Self::Sections, ModelingOperation::Loft(l)) => {
+                // One section per sketch, in pick order.
+                let mut sections: Vec<Uuid> = Vec::new();
+                state.picked_regions.retain(|(sketch, _)| {
+                    let new = !sections.contains(sketch);
+                    if new {
+                        sections.push(*sketch);
+                    }
+                    new
+                });
+                l.sections = sections;
+            }
+            (Self::Features, ModelingOperation::Pattern(p)) => {
+                if state.selected.is_empty() {
+                    return;
+                }
+                let mut features: Vec<Uuid> = Vec::new();
+                for pick in &state.selected {
+                    if pick.name.step != context.draft_id && !features.contains(&pick.name.step) {
+                        features.push(pick.name.step);
+                    }
+                }
+                match p {
+                    Pattern::Mirror { source_steps, .. }
+                    | Pattern::Linear { source_steps, .. }
+                    | Pattern::Circular { source_steps, .. } => *source_steps = features,
+                }
+            }
+            (Self::MirrorPlane, ModelingOperation::Pattern(Pattern::Mirror { plane, .. })) => {
+                if let Some(face) = read_face_plane(state, plane) {
+                    *plane = face;
                 }
             }
             (Self::Centers, ModelingOperation::Hole(h)) => read_centers(h, state, context),
             (Self::BasePlane, ModelingOperation::Datum(d)) => {
-                state.selected.retain(|p| p.planar);
-                let current = match &d.base {
-                    SketchPlane::Face { reference, .. } => Some(reference.name.clone()),
-                    _ => None,
-                };
-                if state.selected.len() > 1 {
-                    state.selected.retain(|p| Some(&p.name) != current.as_ref());
-                }
-                if let Some(pick) = state.selected.first() {
-                    d.base = SketchPlane::Face {
-                        reference: Box::new(to_ref(pick)),
-                        frame_hint: PlaneFrame {
-                            origin_hint: pick.fingerprint.centroid,
-                            x_hint: [1.0, 0.0, 0.0],
-                        },
-                    };
+                if let Some(face) = read_face_plane(state, &d.base) {
+                    d.base = face;
                 }
             }
             (Self::EndFace, ModelingOperation::Extrude(e)) => {
-                state.selected.retain(|p| p.planar);
                 let current = match &e.extent {
-                    ExtrudeExtent::UpToFace(face) => Some(face.name.clone()),
-                    _ => None,
+                    ExtrudeExtent::UpToFace(face) => SketchPlane::Face {
+                        reference: face.clone(),
+                        frame_hint: PlaneFrame {
+                            origin_hint: [0.0; 3],
+                            x_hint: [1.0, 0.0, 0.0],
+                        },
+                    },
+                    _ => SketchPlane::World(Plane::XY),
                 };
-                if state.selected.len() > 1 {
-                    state.selected.retain(|p| Some(&p.name) != current.as_ref());
-                }
-                if let Some(pick) = state.selected.first() {
-                    e.extent = ExtrudeExtent::UpToFace(Box::new(to_ref(pick)));
+                if let Some(SketchPlane::Face { reference, .. }) = read_face_plane(state, &current)
+                {
+                    e.extent = ExtrudeExtent::UpToFace(reference);
                 }
             }
             (Self::Edges, ModelingOperation::Fillet(f)) => {
@@ -296,7 +415,75 @@ impl PickField {
 /// What reading picks into a field may look up.
 struct ReadContext<'a> {
     steps: &'a [Step],
+    draft_id: Uuid,
     face_frame: &'a dyn Fn(&TopoRef, &PlaneFrame) -> Option<ResolvedFrame>,
+}
+
+fn plane_summary(plane: &SketchPlane) -> String {
+    match plane {
+        SketchPlane::World(plane) | SketchPlane::Offset { base: plane, .. } => {
+            format!("{plane:?} plane")
+        }
+        SketchPlane::Datum(_) => "Datum plane".into(),
+        SketchPlane::Face { .. } => "1 face".into(),
+    }
+}
+
+fn axis_summary(axis: &AxisRef) -> String {
+    match axis {
+        AxisRef::World(axis) => format!("{axis:?} axis"),
+        AxisRef::SketchLine { .. } => "1 line".into(),
+        AxisRef::Edge(_) => "1 edge".into(),
+        AxisRef::Datum(_) => "Datum normal".into(),
+    }
+}
+
+/// The newest picked sketch line, dropping every other curve pick.
+fn read_line(state: &mut ModelingViewportState, steps: &[Step]) -> Option<(Uuid, Uuid)> {
+    state.picked_curves.retain(|(sketch, entity)| {
+        sketch_of(steps, *sketch).is_some_and(|s| {
+            s.entities
+                .iter()
+                .any(|(id, e)| id == entity && matches!(e, SketchEntity::Line { .. }))
+        })
+    });
+    let last = *state.picked_curves.last()?;
+    state.picked_curves = vec![last];
+    Some(last)
+}
+
+/// The newest picked flat face as a plane, dropping every other face pick.
+fn read_face_plane(
+    state: &mut ModelingViewportState,
+    current: &SketchPlane,
+) -> Option<SketchPlane> {
+    state.selected.retain(|p| p.planar);
+    let current = match current {
+        SketchPlane::Face { reference, .. } => Some(reference.name.clone()),
+        _ => None,
+    };
+    if state.selected.len() > 1 {
+        state.selected.retain(|p| Some(&p.name) != current.as_ref());
+    }
+    let pick = state.selected.first()?;
+    Some(SketchPlane::Face {
+        reference: Box::new(to_ref(pick)),
+        frame_hint: PlaneFrame {
+            origin_hint: pick.fingerprint.centroid,
+            x_hint: [1.0, 0.0, 0.0],
+        },
+    })
+}
+
+/// A reference to the first region of a sketch, to show a loft section.
+fn first_region(steps: &[Step], sketch_id: Uuid) -> Option<RegionRef> {
+    let profile = modeling_module::profile::build_profile(sketch_id, sketch_of(steps, sketch_id)?);
+    let region = profile.regions.first()?;
+    Some(RegionRef {
+        key: region.key.clone(),
+        probe: modeling_module::operation::sketch::Point2D::new(0.0, 0.0),
+        boundary: region.key.boundary.clone(),
+    })
 }
 
 fn profile_summary(regions: &RegionSelection) -> Option<String> {
@@ -451,6 +638,7 @@ impl App {
         };
         self.active_field = Some(field);
         self.read_picks = None;
+        let steps = self.steps();
         if draft.preview == field.picks_model() {
             self.commit_session(SessionChange::SetDraftPreview(!field.picks_model()));
         }
@@ -459,7 +647,7 @@ impl App {
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.pick_mode = field.mode();
                 clear_picks(s);
-                field.seed(&draft.step.operation, s);
+                field.seed(&draft.step.operation, s, &steps);
             });
     }
 
@@ -528,6 +716,7 @@ impl App {
             &mut read,
             &ReadContext {
                 steps: &steps,
+                draft_id: draft.step.id,
                 face_frame: &face_frame,
             },
         );

@@ -7,6 +7,7 @@ use modeling_module::operation::{
     chamfer::ChamferTarget,
     extrude::{ExtrudeExtent, RegionSelection},
     fillet::FilletTarget,
+    pattern::Pattern,
     sketch::{Point2D, Sketch, SketchEntity},
     ModelingOperation,
 };
@@ -27,6 +28,9 @@ pub const fn uses_draft(operation: &ModelingOperation) -> bool {
             | ModelingOperation::Hole(_)
             | ModelingOperation::Revolve(_)
             | ModelingOperation::Datum(_)
+            | ModelingOperation::Sweep(_)
+            | ModelingOperation::Loft(_)
+            | ModelingOperation::Pattern(_)
     )
 }
 
@@ -143,6 +147,26 @@ impl App {
                     revolve.sketch_id = *sketch_id;
                 }
                 revolve.regions = regions;
+            }
+            ModelingOperation::Sweep(sweep) => {
+                if let Some((sketch_id, _)) = &sketch {
+                    sweep.profile_sketch = *sketch_id;
+                }
+                sweep.regions = regions;
+            }
+            ModelingOperation::Loft(loft) => {
+                for (sketch_id, _) in &preselection.regions {
+                    if !loft.sections.contains(sketch_id) {
+                        loft.sections.push(*sketch_id);
+                    }
+                }
+            }
+            ModelingOperation::Pattern(Pattern::Mirror { source_steps, .. }) => {
+                for face in &preselection.faces {
+                    if !source_steps.contains(&face.name.step) {
+                        source_steps.push(face.name.step);
+                    }
+                }
             }
             ModelingOperation::Fillet(fillet) => {
                 fillet.radius = DEFAULT_RADIUS;

@@ -273,6 +273,11 @@ impl App {
                     "axis" => PickField::Axis,
                     "centers" => PickField::Centers,
                     "base" => PickField::BasePlane,
+                    "features" => PickField::Features,
+                    "mirror" => PickField::MirrorPlane,
+                    "paxis" => PickField::PatternAxis,
+                    "path" => PickField::Path,
+                    "sections" => PickField::Sections,
                     _ => return None,
                 };
                 if head == "field" {

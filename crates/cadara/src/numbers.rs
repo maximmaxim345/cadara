@@ -1,6 +1,8 @@
 //! Labelled numeric inputs of the step dialogs, with their units.
 
-use modeling_module::operation::{extrude::ExtrudeExtent, hole::HoleKind, ModelingOperation};
+use modeling_module::operation::{
+    extrude::ExtrudeExtent, hole::HoleKind, pattern::Pattern, ModelingOperation,
+};
 
 /// One numeric input of a step dialog.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -12,12 +14,16 @@ pub enum Number {
     Diameter,
     Angle,
     Offset,
+    Count,
+    Spacing,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unit {
     Millimeter,
     Degree,
+    /// A plain number of instances.
+    Count,
 }
 
 impl Number {
@@ -30,13 +36,17 @@ impl Number {
             Self::Diameter => "Diameter",
             Self::Angle => "Angle",
             Self::Offset => "Offset",
+            Self::Count => "Count",
+            Self::Spacing => "Spacing",
         }
     }
 
     pub const fn unit(self) -> Unit {
         match self {
             Self::Angle => Unit::Degree,
-            Self::Depth
+            Self::Count => Unit::Count,
+            Self::Spacing
+            | Self::Depth
             | Self::Radius
             | Self::Distance
             | Self::Thickness
@@ -61,6 +71,8 @@ impl Number {
             },
             ModelingOperation::Revolve(_) => &[Self::Angle],
             ModelingOperation::Datum(_) => &[Self::Offset],
+            ModelingOperation::Pattern(Pattern::Linear { .. }) => &[Self::Count, Self::Spacing],
+            ModelingOperation::Pattern(Pattern::Circular { .. }) => &[Self::Count, Self::Angle],
             _ => &[],
         }
     }
@@ -86,6 +98,18 @@ impl Number {
             },
             (Self::Angle, ModelingOperation::Revolve(r)) => Some(r.angle.to_degrees()),
             (Self::Offset, ModelingOperation::Datum(d)) => Some(d.offset),
+            (
+                Self::Count,
+                ModelingOperation::Pattern(
+                    Pattern::Linear { count, .. } | Pattern::Circular { count, .. },
+                ),
+            ) => Some(*count as f64),
+            (Self::Spacing, ModelingOperation::Pattern(Pattern::Linear { spacing, .. })) => {
+                Some(*spacing)
+            }
+            (Self::Angle, ModelingOperation::Pattern(Pattern::Circular { angle, .. })) => {
+                Some(angle.to_degrees())
+            }
             _ => None,
         }
     }
@@ -117,6 +141,20 @@ impl Number {
             },
             (Self::Angle, ModelingOperation::Revolve(r)) => r.angle = value.to_radians(),
             (Self::Offset, ModelingOperation::Datum(d)) => d.offset = value,
+            // Parsing only accepts whole counts from 2 up.
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            (
+                Self::Count,
+                ModelingOperation::Pattern(
+                    Pattern::Linear { count, .. } | Pattern::Circular { count, .. },
+                ),
+            ) => *count = value as u32,
+            (Self::Spacing, ModelingOperation::Pattern(Pattern::Linear { spacing, .. })) => {
+                *spacing = value;
+            }
+            (Self::Angle, ModelingOperation::Pattern(Pattern::Circular { angle, .. })) => {
+                *angle = value.to_radians();
+            }
             _ => {}
         }
     }
@@ -133,12 +171,14 @@ impl Number {
                     .unwrap_or(t);
                 t.trim().parse::<f64>().ok()?
             }
+            Unit::Count => f64::from(input.trim().parse::<u32>().ok()?),
         };
         let valid = match self {
-            Self::Depth => value.abs() > 1e-12,
+            Self::Depth | Self::Spacing => value.abs() > 1e-12,
             Self::Radius | Self::Distance | Self::Thickness | Self::Diameter => value > 1e-12,
             Self::Angle => value.abs() > 1e-12 && value.abs() <= 360.0,
             Self::Offset => true,
+            Self::Count => value >= 2.0,
         };
         (valid && value.is_finite()).then_some(value)
     }
@@ -146,12 +186,13 @@ impl Number {
     /// One line telling what the field accepts.
     pub const fn hint(self) -> &'static str {
         match self {
-            Self::Depth => "Enter a length other than 0, like 10 or 5 mm.",
+            Self::Depth | Self::Spacing => "Enter a length other than 0, like 10 or 5 mm.",
             Self::Radius | Self::Distance | Self::Thickness | Self::Diameter => {
                 "Enter a length above 0, like 2 or 0.5 mm."
             }
             Self::Angle => "Enter an angle up to 360, like 90 or 180 deg.",
             Self::Offset => "Enter a length, like 10 or -5 mm.",
+            Self::Count => "Enter a whole number from 2 up, like 3.",
         }
     }
 }
@@ -161,6 +202,7 @@ impl Unit {
         match self {
             Self::Millimeter => "mm",
             Self::Degree => "\u{b0}",
+            Self::Count => "",
         }
     }
 }

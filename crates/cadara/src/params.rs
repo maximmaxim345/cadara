@@ -3,7 +3,8 @@
 use crate::draft::Preselection;
 use crate::numbers::Number;
 use crate::selection::PickField;
-use crate::{App, ExtentKind, Message, StepKind};
+use crate::{App, ExtentKind, Message, PatternKind, StepKind};
+use modeling_module::operation::pattern::{AxisRef, Pattern, WorldAxis};
 use modeling_module::operation::{
     extrude::{Extrude, ExtrudeExtent, ExtrudeMode},
     fillet::Fillet,
@@ -173,29 +174,13 @@ impl App {
                 self.clear_field(*field);
             }
             Message::SetExtrudeExtent(kind) => self.set_extrude_extent(*kind),
-            Message::SetExtrudeMode(mode) => {
-                let Some(step_id) = self.selected_step else {
-                    return;
-                };
-                let kind = self.step(step_id).map(|s| s.operation);
-                if matches!(kind, Some(ModelingOperation::Sweep(_))) {
-                    self.commit_tx(ModelingTransaction::EditSweep {
-                        step_id,
-                        change: modeling_module::operation::sweep::SweepChange::SetMode(*mode),
-                    });
-                } else if matches!(kind, Some(ModelingOperation::Loft(_))) {
-                    self.commit_tx(ModelingTransaction::EditLoft {
-                        step_id,
-                        change: modeling_module::operation::loft::LoftChange::SetMode(*mode),
-                    });
-                } else {
-                    self.edit_draft(|op| match op {
-                        ModelingOperation::Extrude(e) => e.mode = *mode,
-                        ModelingOperation::Revolve(r) => r.mode = *mode,
-                        _ => {}
-                    });
-                }
-            }
+            Message::SetExtrudeMode(mode) => self.edit_draft(|op| match op {
+                ModelingOperation::Extrude(e) => e.mode = *mode,
+                ModelingOperation::Revolve(r) => r.mode = *mode,
+                ModelingOperation::Sweep(s) => s.mode = *mode,
+                ModelingOperation::Loft(l) => l.mode = *mode,
+                _ => {}
+            }),
             Message::SetRevolveAxis(axis) => {
                 self.edit_draft(|op| {
                     if let ModelingOperation::Revolve(r) = op {
@@ -216,107 +201,35 @@ impl App {
                     self.activate_field(PickField::BasePlane);
                 }
             }
-            Message::SetSweepProfileSketch(sketch_id) => {
-                if let Some(step_id) = self.selected_step {
-                    self.commit_tx(ModelingTransaction::EditSweep {
-                        step_id,
-                        change: modeling_module::operation::sweep::SweepChange::SetProfileSketch(
-                            *sketch_id,
-                        ),
-                    });
-                }
-            }
-            Message::SetSweepPathSketch(sketch_id) => {
-                if let Some(step_id) = self.selected_step {
-                    self.commit_tx(ModelingTransaction::EditSweep {
-                        step_id,
-                        change: modeling_module::operation::sweep::SweepChange::SetPathSketch(
-                            *sketch_id,
-                        ),
-                    });
-                }
-            }
-            Message::SetSweepPathEntity(entity) => {
-                if let Some(step_id) = self.selected_step {
-                    self.commit_tx(ModelingTransaction::EditSweep {
-                        step_id,
-                        change: modeling_module::operation::sweep::SweepChange::SetPathEntity(
-                            *entity,
-                        ),
-                    });
-                }
-            }
-            Message::AddLoftSection(sketch_id) => {
-                let Some(step_id) = self.selected_step else {
-                    return;
-                };
-                let Some(ModelingOperation::Loft(loft)) = self
-                    .steps()
-                    .into_iter()
-                    .find(|s| s.id == step_id)
-                    .map(|s| s.operation)
-                else {
-                    return;
-                };
-                let mut sections = loft.sections;
-                sections.push(*sketch_id);
-                self.commit_tx(ModelingTransaction::EditLoft {
-                    step_id,
-                    change: modeling_module::operation::loft::LoftChange::SetSections(sections),
-                });
-            }
-            Message::ClearLoftSections => {
-                if let Some(step_id) = self.selected_step {
-                    self.commit_tx(ModelingTransaction::EditLoft {
-                        step_id,
-                        change: modeling_module::operation::loft::LoftChange::SetSections(vec![]),
-                    });
-                }
-            }
-            Message::SetPatternSource(source) => {
-                self.edit_pattern(|pattern| {
-                    use modeling_module::operation::pattern::Pattern;
-                    match pattern {
-                        Pattern::Mirror { source_steps, .. }
-                        | Pattern::Linear { source_steps, .. }
-                        | Pattern::Circular { source_steps, .. } => {
-                            *source_steps = vec![*source];
-                        }
+            Message::SetPatternKind(kind) => self.set_pattern_kind(*kind),
+            Message::SetPatternMirror(plane) => {
+                self.edit_draft(|op| {
+                    if let ModelingOperation::Pattern(Pattern::Mirror { plane: p, .. }) = op {
+                        *p = SketchPlane::World(*plane);
                     }
                 });
+                if self.active_field == Some(PickField::MirrorPlane) {
+                    self.activate_field(PickField::MirrorPlane);
+                }
             }
-            Message::SetPatternMirror(plane) => {
-                self.edit_pattern(|pattern| {
-                    use modeling_module::operation::pattern::Pattern;
-                    *pattern = Pattern::Mirror {
-                        source_steps: pattern.source_steps().to_vec(),
-                        plane: SketchPlane::World(*plane),
+            Message::SetPatternDirection(axis) => self.edit_draft(|op| {
+                if let ModelingOperation::Pattern(Pattern::Linear { direction, .. }) = op {
+                    *direction = match axis {
+                        WorldAxis::X => [1.0, 0.0, 0.0],
+                        WorldAxis::Y => [0.0, 1.0, 0.0],
+                        WorldAxis::Z => [0.0, 0.0, 1.0],
                     };
+                }
+            }),
+            Message::SetPatternAxis(world) => {
+                self.edit_draft(|op| {
+                    if let ModelingOperation::Pattern(Pattern::Circular { axis, .. }) = op {
+                        *axis = AxisRef::World(*world);
+                    }
                 });
-            }
-            Message::SetPatternLinear(direction) => {
-                let (count, spacing) = self.parsed_count_value(3, 1.0);
-                self.edit_pattern(|pattern| {
-                    use modeling_module::operation::pattern::Pattern;
-                    *pattern = Pattern::Linear {
-                        source_steps: pattern.source_steps().to_vec(),
-                        direction: *direction,
-                        count,
-                        spacing,
-                    };
-                });
-            }
-            Message::SetPatternCircular(datum) => {
-                let (count, angle_deg) = self.parsed_count_value(4, 360.0);
-                self.edit_pattern(|pattern| {
-                    use modeling_module::operation::pattern::{AxisRef, Pattern};
-                    *pattern = Pattern::Circular {
-                        source_steps: pattern.source_steps().to_vec(),
-                        axis: AxisRef::Datum(*datum),
-                        count,
-                        angle: angle_deg.to_radians(),
-                    };
-                });
+                if self.active_field == Some(PickField::PatternAxis) {
+                    self.activate_field(PickField::PatternAxis);
+                }
             }
             Message::SetSketchPlane(plane) => {
                 if let Some(step_id) = self.selected_step {
@@ -436,35 +349,52 @@ impl App {
         Some(Message::SetSketchPlane(self.picked_face_sketch_plane()?))
     }
 
-    /// Commits an edit to the selected pattern step.
-    pub(crate) fn edit_pattern(
-        &mut self,
-        edit: impl FnOnce(&mut modeling_module::operation::pattern::Pattern),
-    ) {
-        let Some(step_id) = self.selected_step else {
-            return;
-        };
-        let Some(ModelingOperation::Pattern(mut pattern)) = self
+    /// Switches the drafted pattern's type, keeping its features.
+    fn set_pattern_kind(&mut self, kind: PatternKind) {
+        // Twice the latest sketch's size leaves a gap between copies.
+        let spacing = self
             .steps()
             .into_iter()
-            .find(|s| s.id == step_id)
-            .map(|s| s.operation)
-        else {
-            return;
-        };
-        edit(&mut pattern);
-        self.commit_tx(ModelingTransaction::EditPattern {
-            step_id,
-            change: modeling_module::operation::pattern::PatternChange::Set(pattern),
+            .rev()
+            .find_map(|s| match s.operation {
+                ModelingOperation::Sketch(sketch) => Some(crate::draft::default_depth(&sketch)),
+                _ => None,
+            })
+            .map_or(1.0, |half| half * 4.0);
+        self.edit_draft(|op| {
+            let ModelingOperation::Pattern(pattern) = op else {
+                return;
+            };
+            let source_steps = pattern.source_steps().to_vec();
+            *pattern = match (kind, &*pattern) {
+                (PatternKind::Mirror, Pattern::Mirror { .. })
+                | (PatternKind::Linear, Pattern::Linear { .. })
+                | (PatternKind::Circular, Pattern::Circular { .. }) => return,
+                (PatternKind::Mirror, _) => Pattern::Mirror {
+                    source_steps,
+                    plane: SketchPlane::World(modeling_module::operation::sketch::Plane::YZ),
+                },
+                (PatternKind::Linear, _) => Pattern::Linear {
+                    source_steps,
+                    direction: [1.0, 0.0, 0.0],
+                    count: 3,
+                    spacing,
+                },
+                (PatternKind::Circular, _) => Pattern::Circular {
+                    source_steps,
+                    axis: AxisRef::World(WorldAxis::Z),
+                    count: 4,
+                    angle: std::f64::consts::TAU,
+                },
+            };
         });
-    }
-
-    /// Parses "count,value" from the value field, with defaults.
-    pub(crate) fn parsed_count_value(&self, default_count: u32, default_value: f64) -> (u32, f64) {
-        self.value_input
-            .split_once(',')
-            .and_then(|(c, v)| Some((c.trim().parse().ok()?, v.trim().parse().ok()?)))
-            .unwrap_or((default_count, default_value))
+        // The new type's preview shows once picking stops.
+        if self.active_field.is_some_and(PickField::picks_model)
+            || self.active_field == Some(PickField::PatternAxis)
+        {
+            self.deactivate_field();
+        }
+        self.load_numbers();
     }
 
     /// Model picks that fill a new step of this kind.
@@ -474,11 +404,14 @@ impl App {
                 edges: self.selected_edge_refs(),
                 ..Preselection::default()
             },
-            ModelingOperation::Shell(_) => Preselection {
+            ModelingOperation::Shell(_) | ModelingOperation::Pattern(_) => Preselection {
                 faces: self.selected_face_refs(),
                 ..Preselection::default()
             },
-            ModelingOperation::Extrude(_) | ModelingOperation::Revolve(_) => Preselection {
+            ModelingOperation::Extrude(_)
+            | ModelingOperation::Revolve(_)
+            | ModelingOperation::Sweep(_)
+            | ModelingOperation::Loft(_) => Preselection {
                 regions: self
                     .viewport
                     .state

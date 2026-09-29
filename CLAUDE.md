@@ -95,6 +95,9 @@ Launch with `CADARA_DEBUG_DRIVER=<path>` pointing at a command file. Every
   `msg submitdraft` for in-place name fields (`_` types a space),
   `msg search:<text>`, `msg searchdown` and `msg searchenter` for the header
   search.
+  `msg field:NAME` and `msg clear:NAME` take the selection field names
+  `profiles`, `endface`, `edges`, `faces`, `axis`, `centers`, `base`,
+  `features`, `mirror`, `paxis`, `path` and `sections`.
   See `debug_message` in `crates/cadara/src/debug_commands.rs` for the full list
 
 Write commands atomically (write to a temp file, then `mv` onto the command
