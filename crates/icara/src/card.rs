@@ -126,7 +126,7 @@ pub fn under_construction_card<'a, Message: Clone + 'a>(
 pub fn display_heading<'a>(label: impl text::IntoFragment<'a>) -> text::Text<'a> {
     text(label)
         .font(iced::Font {
-            family: iced::font::Family::Serif,
+            family: crate::theme::SERIF,
             weight: iced::font::Weight::Semibold,
             ..iced::Font::DEFAULT
         })

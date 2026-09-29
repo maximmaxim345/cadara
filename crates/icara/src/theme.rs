@@ -4,6 +4,19 @@ use iced::border::Radius;
 use iced::widget::{button, container, text, text_input};
 use iced::{Background, Border, Color, Element, Font, Shadow, Theme, Vector};
 
+/// Serif family of headings, bundled on wasm since browsers expose no system fonts.
+#[cfg(not(target_arch = "wasm32"))]
+pub const SERIF: iced::font::Family = iced::font::Family::Serif;
+/// Serif family of headings, bundled on wasm since browsers expose no system fonts.
+#[cfg(target_arch = "wasm32")]
+pub const SERIF: iced::font::Family = iced::font::Family::Name("Source Serif 4");
+/// Regular and Semibold of the [`SERIF`] family, for the app to load.
+#[cfg(target_arch = "wasm32")]
+pub const SERIF_FONTS: [&[u8]; 2] = [
+    include_bytes!("../fonts/SourceSerif4-Regular.ttf"),
+    include_bytes!("../fonts/SourceSerif4-Semibold.ttf"),
+];
+
 /// Paper-gray application canvas behind the viewport.
 pub const CANVAS: Color = Color::from_rgb(0.795, 0.795, 0.795);
 /// Window-top strip holding the document tabs.
@@ -168,7 +181,7 @@ pub fn toolbar_group<'a, Message: 'a>(
 pub fn heading<'a>(label: impl text::IntoFragment<'a>) -> text::Text<'a> {
     text(label)
         .font(Font {
-            family: iced::font::Family::Serif,
+            family: SERIF,
             weight: iced::font::Weight::Semibold,
             ..Font::DEFAULT
         })

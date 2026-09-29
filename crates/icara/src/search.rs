@@ -24,7 +24,7 @@ fn plain_button_style(_theme: &iced::Theme, status: button::Status) -> button::S
 pub fn wordmark<'a, Message: 'a>() -> Element<'a, Message> {
     row![
         text("CAD").size(30).font(Font {
-            family: iced::font::Family::Serif,
+            family: crate::theme::SERIF,
             ..Font::DEFAULT
         }),
         text("ara").size(17),

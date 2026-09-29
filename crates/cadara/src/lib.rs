@@ -1248,8 +1248,12 @@ pub fn run_cadara() {
 }
 
 fn run_app() {
-    iced::application(App::new, App::update, App::view)
-        .title("CADara")
+    let app = iced::application(App::new, App::update, App::view);
+    #[cfg(target_arch = "wasm32")]
+    let app = icara::theme::SERIF_FONTS
+        .into_iter()
+        .fold(app, iced::Application::font);
+    app.title("CADara")
         .theme(|_app: &App| icara::theme())
         .subscription(App::subscription)
         .exit_on_close_request(false)
