@@ -479,10 +479,13 @@ pub fn mode_row<'a>(current: ExtrudeMode) -> iced::Element<'a, Message> {
 /// "0.5", "10mm", "1.2cm", "0.5in", "2m".
 pub fn parse_length(input: &str) -> Option<f64> {
     let t = input.trim();
-    for (suffix, factor) in [("mm", 1.0), ("cm", 10.0), ("in", 25.4), ("m", 1000.0)] {
-        if let Some(v) = t.strip_suffix(suffix) {
-            return v.trim().parse::<f64>().ok().map(|n| n * factor);
-        }
-    }
-    t.parse::<f64>().ok()
+    let (number, factor) = [("mm", 1.0), ("cm", 10.0), ("in", 25.4), ("m", 1000.0)]
+        .into_iter()
+        .find_map(|(suffix, factor)| t.strip_suffix(suffix).map(|v| (v.trim(), factor)))
+        .unwrap_or((t, 1.0));
+    number
+        .parse::<f64>()
+        .ok()
+        .map(|n| n * factor)
+        .filter(|n| n.is_finite())
 }
