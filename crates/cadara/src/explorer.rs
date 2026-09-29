@@ -329,21 +329,25 @@ impl App {
         let view = self.page_project().and_then(|p| self.project_view_of(p))?;
         let question = match item {
             Item::Document(id) => {
-                format!("Delete {}?", view.open_document(*id)?.name())
+                let name = view.open_document(*id)?.name().into_owned();
+                let question = format!("Delete {name}?");
+                with_users(question, "It is", view, &[*id])
             }
             Item::Folder(folder) => {
-                let count = view
+                let inside: Vec<project::DocumentId> = view
                     .documents()
                     .filter(|d| d.path().is_some_and(|p| p.is_inside(folder)))
-                    .count();
-                match count {
+                    .map(|d| d.id)
+                    .collect();
+                let question = match inside.len() {
                     0 => format!("Delete {}?", folder.get_name()),
                     1 => format!("Delete {} and the document inside it?", folder.get_name()),
                     n => format!(
                         "Delete {} and the {n} documents inside it?",
                         folder.get_name()
                     ),
-                }
+                };
+                with_users(question, "Documents inside it are", view, &inside)
             }
         };
         let body = iced::widget::column![
@@ -633,5 +637,28 @@ impl Tree<'_> {
             on_double_click: explorer(ExplorerMessage::Activate(item.clone())),
             on_right_press: Message::Home(HomeMessage::OpenMenu(MenuTarget::Item(item))),
         })
+    }
+}
+
+/// `question`, naming the documents outside `deleted` that insert one of them.
+fn with_users(
+    question: String,
+    subject: &str,
+    view: &project::ProjectView,
+    deleted: &[project::DocumentId],
+) -> String {
+    let mut users: Vec<String> = deleted
+        .iter()
+        .flat_map(|id| modeling_workspace::inserts::users_of(view, *id))
+        .filter(|user| !deleted.contains(user))
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .filter_map(|user| Some(view.open_document(user)?.name().into_owned()))
+        .collect();
+    users.sort();
+    if users.is_empty() {
+        question
+    } else {
+        format!("{question} {subject} inserted in {}.", users.join(", "))
     }
 }
