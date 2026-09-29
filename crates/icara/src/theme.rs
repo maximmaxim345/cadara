@@ -1,7 +1,7 @@
 //! Palette and widget styles of the `CADara` design language.
 
 use iced::border::Radius;
-use iced::widget::{button, container, text};
+use iced::widget::{button, container, text, text_input};
 use iced::{Background, Border, Color, Element, Font, Shadow, Theme, Vector};
 
 /// Paper-gray application canvas behind the viewport.
@@ -117,6 +117,14 @@ pub fn error_banner_style(_theme: &Theme) -> container::Style {
         text_color: Some(INK),
         snap: false,
     }
+}
+
+/// Text input outlined in [`DANGER`] while its text is not accepted.
+#[must_use]
+pub fn invalid_text_input_style(theme: &Theme, status: text_input::Status) -> text_input::Style {
+    let mut style = text_input::default(theme, status);
+    style.border.color = DANGER;
+    style
 }
 
 /// Non-blocking error notice shown over a page.
