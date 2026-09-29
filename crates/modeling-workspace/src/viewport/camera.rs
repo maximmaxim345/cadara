@@ -257,8 +257,8 @@ impl Camera {
         }
     }
 
-    /// Orthographic view straight onto a sketch frame.
-    pub fn align_to(&mut self, frame: &ResolvedFrame) {
+    /// Orthographic view straight onto a sketch frame, from above everything in `scene`.
+    pub fn align_to(&mut self, frame: &ResolvedFrame, scene: Option<(Vec3, Vec3)>) {
         #[allow(clippy::cast_possible_truncation)]
         let normal = Vec3::new(
             frame.normal[0] as f32,
@@ -272,7 +272,21 @@ impl Camera {
             frame.origin[1] as f32,
             frame.origin[2] as f32,
         );
-        self.pos = origin + normal * 5.0;
+        let (above, extent) = scene.map_or((0.0, 0.0), |(min, max)| {
+            let above = (0..8)
+                .map(|i| {
+                    let corner = Vec3::new(
+                        if i & 1 == 0 { min.x } else { max.x },
+                        if i & 2 == 0 { min.y } else { max.y },
+                        if i & 4 == 0 { min.z } else { max.z },
+                    );
+                    (corner - origin).dot(normal)
+                })
+                .fold(0.0, f32::max);
+            (above, (max - min).length())
+        });
+        let distance = (above + 1.0).max(5.0);
+        self.pos = origin + normal * distance;
         self.target = origin;
         // Derive yaw/pitch so the camera faces along -normal.
         let front = -normal;
@@ -286,7 +300,8 @@ impl Camera {
         };
         self.projection = Projection::Orthographic { height: 4.0 };
         let defaults = Self::default();
-        (self.near, self.far) = (defaults.near, defaults.far);
+        self.near = defaults.near;
+        self.far = defaults.far.max(distance + extent);
     }
 
     /// Restores the default perspective view after sketch mode.

@@ -191,3 +191,14 @@ fn apparent_direction_matches_the_projected_axis_off_center() {
         );
     }
 }
+
+#[test]
+fn sketch_camera_stays_above_tall_geometry() {
+    use modeling_module::operation::sketch::{Plane, ResolvedFrame};
+    let mut camera = camera();
+    let tall = (Vec3::new(-1.0, -1.0, 0.0), Vec3::new(1.0, 1.0, 12.0));
+    camera.align_to(&ResolvedFrame::world(Plane::XY), Some(tall));
+    let top = world_to_screen(&camera, Vec3::new(0.5, 0.5, 12.0));
+    let bottom = world_to_screen(&camera, Vec3::new(0.5, 0.5, 0.0));
+    assert_near(top, bottom);
+}
