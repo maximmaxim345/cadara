@@ -1,6 +1,6 @@
 //! Context menus: a floating list of actions opened at the cursor.
 
-use crate::theme::{panel_style, DISABLED_INK, HOVER_FILL, INK};
+use crate::theme::{panel_style, DISABLED_INK, HOVER_FILL, INK, SEPARATOR};
 use iced::widget::{button, column, container, mouse_area, row, space, text};
 use iced::{Background, Border, Element, Length, Point, Shadow};
 
@@ -8,6 +8,8 @@ use iced::{Background, Border, Element, Length, Point, Shadow};
 pub const ROW_HEIGHT: f32 = 28.0;
 /// Width of a menu and of each of its submenus.
 pub const MENU_WIDTH: f32 = 210.0;
+/// Height of a separator between groups of rows.
+const SEPARATOR_HEIGHT: f32 = 9.0;
 
 /// One entry of a [`context_menu`].
 #[derive(Debug, Clone)]
@@ -16,6 +18,7 @@ pub struct MenuItem<Message> {
     shortcut: Option<String>,
     on_press: Option<Message>,
     submenu: Vec<Self>,
+    separator: bool,
 }
 
 /// A menu entry running `on_press`, disabled when `None`.
@@ -28,6 +31,16 @@ pub fn menu_item<Message>(
         shortcut: None,
         on_press,
         submenu: Vec::new(),
+        separator: false,
+    }
+}
+
+/// A hairline between groups of menu entries.
+#[must_use]
+pub fn menu_separator<Message>() -> MenuItem<Message> {
+    MenuItem {
+        separator: true,
+        ..menu_item("", None)
     }
 }
 
@@ -66,6 +79,12 @@ fn list<'a, Message: Clone + 'a>(
     on_hover: &dyn Fn(Option<usize>) -> Message,
 ) -> Element<'a, Message> {
     let rows = items.iter().enumerate().map(|(index, item)| {
+        if item.separator {
+            return container(crate::hairline(SEPARATOR))
+                .padding([4, 6])
+                .height(SEPARATOR_HEIGHT)
+                .into();
+        }
         let enabled = item.on_press.is_some() || !item.submenu.is_empty();
         let ink = if enabled { INK } else { DISABLED_INK };
         let trailing = if item.submenu.is_empty() {
@@ -118,13 +137,21 @@ pub fn context_menu<'a, Message: Clone + 'a>(
             .y(position.y),
     );
     if let Some(index) = open_submenu {
-        #[allow(clippy::cast_precision_loss, reason = "menus have a handful of rows")]
-        let row_offset = index as f32;
+        let above: f32 = items[..index.min(items.len())]
+            .iter()
+            .map(|i| {
+                if i.separator {
+                    SEPARATOR_HEIGHT
+                } else {
+                    ROW_HEIGHT
+                }
+            })
+            .sum();
         if let Some(parent) = items.get(index).filter(|i| !i.submenu.is_empty()) {
             layers = layers.push(
                 iced::widget::pin(list(&parent.submenu, &|_| on_hover(Some(index))))
                     .x(position.x + MENU_WIDTH - 6.0)
-                    .y(ROW_HEIGHT.mul_add(row_offset, position.y)),
+                    .y(position.y + above),
             );
         }
     }

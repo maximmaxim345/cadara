@@ -28,7 +28,7 @@ pub use explorer::{empty_prompt, empty_state, file_row, thumbnail, FileRow, RowL
 pub use field::{checkbox, prompt_line, value_field};
 pub use icon::{icon, Icon};
 pub use inline_text::inline_text;
-pub use menu::{context_menu, menu_item, MenuItem};
+pub use menu::{context_menu, menu_item, menu_separator, MenuItem};
 pub use panel::{collapsible_panel, dialog, dialog_footer, hairline, panel};
 pub use search::{breadcrumb, results_dropdown, search_field, wordmark, SearchResult};
 pub use selection_field::selection_field;

@@ -47,6 +47,8 @@ pub const ACCENT: Color = Color::from_rgb(0.30, 0.55, 0.90);
 pub const DISABLED_INK: Color = Color::from_rgb(0.58, 0.58, 0.56);
 /// Outline of disabled controls.
 pub const DISABLED_OUTLINE: Color = Color::from_rgb(0.62, 0.62, 0.60);
+/// Hairline between list rows and menu groups, between [`PANEL`] and [`OUTLINE`].
+pub const SEPARATOR: Color = Color::from_rgb(0.78, 0.78, 0.76);
 /// Danger color of the theme palette, also outlining error notices.
 pub const DANGER: Color = Color::from_rgb(0.80, 0.20, 0.20);
 
