@@ -329,7 +329,15 @@ impl PickField {
                 (e.sketch_id, e.regions) = read_profiles(state, e.sketch_id);
             }
             (Self::Profiles, ModelingOperation::Revolve(r)) => {
+                let old = r.sketch_id;
                 (r.sketch_id, r.regions) = read_profiles(state, r.sketch_id);
+                // An axis line given by entity alone belongs to the old sketch.
+                if r.sketch_id != old && r.axis.is_none() && !r.axis_entity.is_nil() {
+                    r.axis = Some(AxisRef::SketchLine {
+                        sketch: old,
+                        entity: r.axis_entity,
+                    });
+                }
             }
             (Self::Axis, ModelingOperation::Revolve(r)) => {
                 if let Some((sketch, entity)) = read_line(state, steps) {
