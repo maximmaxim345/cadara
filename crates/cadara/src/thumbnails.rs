@@ -5,6 +5,7 @@ use crate::ui::{library, thumbnail};
 use crate::{App, Message};
 use image::ImageEncoder;
 use modeling_module::ModelingModule;
+use modeling_workspace::inserts::{users_of, ProjectInserts};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{mpsc, Arc};
@@ -77,7 +78,9 @@ fn render(view: &project::ProjectView, document: project::DocumentId) -> Rendere
     let Some(design) = doc.open_data_by_type::<ModelingModule>().next() else {
         return Rendered::Empty;
     };
-    let built = design.persistent.build();
+    let built = design
+        .persistent
+        .build_with(&ProjectInserts::of_view(view, document));
     if !built.errors.is_empty() {
         return Rendered::Failed;
     }
@@ -125,7 +128,23 @@ impl App {
         };
         let (path, document) = (path.to_path_buf(), self.tabs[index].document_id);
         self.thumbnails.last_refresh = Some((document, Instant::now(), self.project.log_len()));
-        self.refresh_thumbnail(&path, document);
+        self.refresh_with_users(&path, document);
+    }
+
+    /// Renders `document` and every document inserting it.
+    pub(crate) fn refresh_with_users(
+        &mut self,
+        path: &std::path::Path,
+        document: project::DocumentId,
+    ) {
+        let users = self
+            .project_view_of(path)
+            .map(|view| users_of(view, document))
+            .unwrap_or_default();
+        self.refresh_thumbnail(path, document);
+        for user in users {
+            self.refresh_thumbnail(path, user);
+        }
     }
 
     /// Preview of a document at the given size.
@@ -261,7 +280,7 @@ impl App {
         };
         if due {
             self.thumbnails.last_refresh = Some((document, Instant::now(), log_len));
-            self.refresh_thumbnail(&path, document);
+            self.refresh_with_users(&path, document);
         }
     }
 }

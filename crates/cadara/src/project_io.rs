@@ -312,7 +312,11 @@ impl App {
             else {
                 return;
             };
-            let shape = data.persistent.shape();
+            let inserts = modeling_workspace::inserts::ProjectInserts::of_view(
+                &self.project_view,
+                self.document_id,
+            );
+            let shape = data.persistent.build_with(&inserts).shape;
             match path.to_str().map(|p| shape.write_step(p)) {
                 Some(Ok(())) => {}
                 Some(Err(e)) => log::error!("STEP export failed: {e}"),

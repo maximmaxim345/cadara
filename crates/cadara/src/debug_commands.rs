@@ -147,7 +147,10 @@ impl App {
             .open_data_by_id::<ModelingModule>(self.data_uuid)
             .unwrap()
             .persistent
-            .build();
+            .build_with(&modeling_workspace::inserts::ProjectInserts::of_view(
+                &self.project_view,
+                self.document_id,
+            ));
         let mesh = modeling_workspace::viewport::scene_nodes::rich_mesh(&built);
         log::error!(
             "meshdump: faces={} edges={} unnamed={}",

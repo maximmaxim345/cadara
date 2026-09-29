@@ -241,7 +241,7 @@ impl App {
         if let Some(previous) = self.active_doc {
             let left = self.tabs[previous].document_id;
             if let Some(left_path) = self.project_path().map(Path::to_path_buf) {
-                self.refresh_thumbnail(&left_path, left);
+                self.refresh_with_users(&left_path, left);
             }
         }
         if !self.activate_project(&path) {
@@ -347,7 +347,7 @@ impl App {
     fn remove_tab(&mut self, index: usize) {
         let closing = &self.tabs[index];
         let (closing_path, closing_document) = (closing.path.clone(), closing.document_id);
-        self.refresh_thumbnail(&closing_path, closing_document);
+        self.refresh_with_users(&closing_path, closing_document);
         if self.active_doc == Some(index) {
             let next = if index + 1 < self.tabs.len() {
                 Some(index + 1)
