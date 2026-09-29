@@ -427,12 +427,11 @@ impl App {
     }
 
     /// The session state as seen by the current project view.
-    fn session(&self) -> modeling_module::session_data::SessionData {
+    fn session(&self) -> &modeling_module::session_data::SessionData {
         self.project_view
             .open_data_by_id::<ModelingModule>(self.data_uuid)
             .unwrap()
             .session_data
-            .clone()
     }
 
     #[allow(clippy::too_many_lines)]

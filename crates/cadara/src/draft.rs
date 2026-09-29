@@ -62,8 +62,8 @@ pub fn record_edit(
 }
 
 impl App {
-    pub(crate) fn draft(&self) -> Option<Draft> {
-        self.session().draft
+    pub(crate) fn draft(&self) -> Option<&Draft> {
+        self.session().draft.as_ref()
     }
 
     pub(crate) fn drafting(&self, step_id: Uuid) -> bool {
@@ -73,7 +73,7 @@ impl App {
     /// The step as this session sees it: the draft version while drafting.
     pub(crate) fn step(&self, step_id: Uuid) -> Option<Step> {
         if let Some(draft) = self.draft().filter(|d| d.step.id == step_id) {
-            return Some(draft.step);
+            return Some(draft.step.clone());
         }
         self.steps().into_iter().find(|s| s.id == step_id)
     }
@@ -255,7 +255,7 @@ impl App {
     pub(crate) fn accept_draft(&mut self) {
         self.commit_sketch_offset();
         self.drop_plane_pick();
-        let Some(draft) = self.draft() else {
+        let Some(draft) = self.draft().cloned() else {
             return;
         };
         if self.accept_blocker(&draft.step.operation).is_some() {

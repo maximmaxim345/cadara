@@ -74,7 +74,7 @@ impl App {
 
     /// Shows the drafted sketch's offset in the offset field.
     pub(crate) fn sync_offset_input(&mut self) {
-        if let Some(ModelingOperation::Sketch(sketch)) = self.draft().map(|d| d.step.operation) {
+        if let Some(ModelingOperation::Sketch(sketch)) = self.draft().map(|d| &d.step.operation) {
             self.offset_input = format_number(match sketch.plane {
                 SketchPlane::Offset { distance, .. } => distance,
                 _ => 0.0,

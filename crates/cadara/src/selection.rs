@@ -653,7 +653,7 @@ fn clear_picks(state: &mut ModelingViewportState) {
 impl App {
     /// Sends viewport picks to `field` of the open draft.
     pub(crate) fn activate_field(&mut self, field: PickField) {
-        let Some(draft) = self.draft() else {
+        let Some(draft) = self.draft().cloned() else {
             return;
         };
         self.active_field = Some(field);
@@ -714,7 +714,7 @@ impl App {
         let Some(field) = self.active_field else {
             return;
         };
-        let Some(draft) = self.draft() else {
+        let Some(draft) = self.draft().cloned() else {
             self.release_fields();
             return;
         };
@@ -733,7 +733,7 @@ impl App {
                 .open_data_by_id::<modeling_module::ModelingModule>(self.data_uuid)
                 .expect("the open document holds its modeling data")
                 .persistent
-                .build_session(&self.session())
+                .build_session(self.session())
                 .face_frame(reference, hint)
         };
         field.read(

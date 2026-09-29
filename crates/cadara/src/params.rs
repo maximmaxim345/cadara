@@ -442,7 +442,8 @@ impl App {
 
     /// Switches the drafted extrude's extent. `To face` waits for a face pick.
     fn set_extrude_extent(&mut self, kind: ExtentKind) {
-        let Some(ModelingOperation::Extrude(extrude)) = self.draft().map(|d| d.step.operation)
+        let Some(ModelingOperation::Extrude(extrude)) =
+            self.draft().map(|d| d.step.operation.clone())
         else {
             return;
         };

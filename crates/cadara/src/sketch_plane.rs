@@ -114,13 +114,13 @@ impl App {
     }
 
     fn resume_sketching(&mut self) {
-        let Some(draft) = self.draft() else {
+        let Some(step_id) = self.draft().map(|d| d.step.id) else {
             return;
         };
         self.drop_plane_pick();
         self.commit(|data, cb| {
             data.apply_session(SessionChange::SetDraftPreview(true), cb);
-            data.apply_session(SessionChange::EnterSketch(draft.step.id), cb);
+            data.apply_session(SessionChange::EnterSketch(step_id), cb);
         });
     }
 
