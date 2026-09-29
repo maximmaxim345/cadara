@@ -226,6 +226,24 @@ fn pick_on_silhouette_edge_hits_spine() {
 }
 
 #[test]
+fn pick_beside_a_top_edge_skips_the_hidden_edge_below_it() {
+    // From above, the bottom edge under the top one projects nearer to a
+    // cursor just inside the top face.
+    let camera = test_camera();
+    let bounds = test_bounds();
+    let mesh = rich_mesh(&demo_box());
+    let near_edge = Vec3::new(0.98, 0.5, 0.3);
+    let ndc = camera.view_projection_matrix().project_point3(near_edge);
+    let px = iced::Point::new(
+        (ndc.x + 1.0) / 2.0 * bounds.width,
+        (1.0 - ndc.y) / 2.0 * bounds.height,
+    );
+    let hit = pick(&mesh, &camera, px, bounds).expect("edge under cursor");
+    assert_eq!(hit.kind, SubshapeKind::Edge);
+    assert!((hit.fingerprint.centroid[2] - 0.3).abs() < 1e-9, "{hit:?}");
+}
+
+#[test]
 fn pick_in_empty_space_returns_none() {
     let mesh = rich_mesh(&demo_box());
     assert!(pick(
