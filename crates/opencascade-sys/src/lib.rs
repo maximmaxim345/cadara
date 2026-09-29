@@ -376,6 +376,8 @@ fn execute_git_command(args: &[&str], source_dir: &Path) -> Result<String, Strin
     let output = Command::new("git")
         .args(args)
         .current_dir(source_dir)
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
         .output()
         .map_err(|e| format!("Failed to execute git command: {e}"))?;
 
