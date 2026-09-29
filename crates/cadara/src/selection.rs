@@ -364,9 +364,6 @@ impl PickField {
                 l.sections = sections;
             }
             (Self::Features, ModelingOperation::Pattern(p)) => {
-                if state.selected.is_empty() {
-                    return;
-                }
                 let mut features: Vec<Uuid> = Vec::new();
                 for pick in &state.selected {
                     if pick.name.step != context.draft_id && !features.contains(&pick.name.step) {
@@ -545,6 +542,7 @@ fn read_centers(
     context: &ReadContext,
 ) {
     let Some(last) = state.picked_points.last().cloned() else {
+        hole.centers.clear();
         return;
     };
     match last {
