@@ -1,0 +1,350 @@
+//! Which picks each toolbar constraint accepts, in any pick order.
+//!
+//! One table serves both directions: selecting geometry and then a
+//! constraint, or arming a constraint and then picking geometry. Only
+//! complete picks produce constraints, so both directions create the same
+//! result for the same entities.
+
+use super::sketch_mode::SketchPick;
+use modeling_module::operation::sketch::{Point2D, Sketch, SketchConstraint, SketchEntity};
+use modeling_module::session_data::ConstraintKind;
+use uuid::Uuid;
+
+/// How far a set of picks gets a constraint.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Fit {
+    /// The picks define these constraints.
+    Complete(Vec<SketchConstraint>),
+    /// More picks can still complete the constraint.
+    Prefix,
+    /// No further pick makes these picks valid, with what the constraint needs.
+    Invalid(&'static str),
+}
+
+/// Toolbar name of a constraint kind.
+#[must_use]
+pub const fn name(kind: ConstraintKind) -> &'static str {
+    match kind {
+        ConstraintKind::Dimension => "Dimension",
+        ConstraintKind::Coincident => "Coincident",
+        ConstraintKind::Horizontal => "Horizontal",
+        ConstraintKind::Vertical => "Vertical",
+        ConstraintKind::Parallel => "Parallel",
+        ConstraintKind::Perpendicular => "Perpendicular",
+        ConstraintKind::Tangent => "Tangent",
+        ConstraintKind::Equal => "Equal",
+        ConstraintKind::Midpoint => "Midpoint",
+        ConstraintKind::Symmetric => "Symmetric",
+    }
+}
+
+const fn needs(kind: ConstraintKind) -> &'static str {
+    match kind {
+        ConstraintKind::Dimension => {
+            "Dimension needs a line, a circle or arc, two points, or two lines"
+        }
+        ConstraintKind::Coincident => "Coincident needs two points, or a point and a curve",
+        ConstraintKind::Horizontal => "Horizontal needs lines only",
+        ConstraintKind::Vertical => "Vertical needs lines only",
+        ConstraintKind::Parallel => "Parallel needs two lines",
+        ConstraintKind::Perpendicular => "Perpendicular needs two lines",
+        ConstraintKind::Tangent => {
+            "Tangent needs a line and a circle or arc, or two circles or arcs"
+        }
+        ConstraintKind::Equal => "Equal needs lines only, or circles and arcs only",
+        ConstraintKind::Midpoint => "Midpoint needs a point and a line",
+        ConstraintKind::Symmetric => "Symmetric needs two points and a line",
+    }
+}
+
+/// Picks sorted by role, each list in pick order.
+#[derive(Default)]
+struct Roles {
+    points: Vec<Uuid>,
+    lines: Vec<Uuid>,
+    rounds: Vec<Uuid>,
+}
+
+impl Roles {
+    /// `None` when a pick is neither a point, a line, nor a circle or arc.
+    fn of(sketch: &Sketch, picks: &[SketchPick]) -> Option<Self> {
+        let mut roles = Self::default();
+        for pick in picks {
+            match pick {
+                SketchPick::Point(id) => roles.points.push(*id),
+                SketchPick::Entity(id) => match entity(sketch, *id)? {
+                    SketchEntity::Line { .. } => roles.lines.push(*id),
+                    SketchEntity::Circle { .. } | SketchEntity::Arc { .. } => {
+                        roles.rounds.push(*id);
+                    }
+                    SketchEntity::ProjectedEdge { .. } => return None,
+                },
+            }
+        }
+        Some(roles)
+    }
+
+    const fn counts(&self) -> (usize, usize, usize) {
+        (self.points.len(), self.lines.len(), self.rounds.len())
+    }
+}
+
+fn entity(sketch: &Sketch, id: Uuid) -> Option<&SketchEntity> {
+    sketch
+        .entities
+        .iter()
+        .find(|(i, _)| *i == id)
+        .map(|(_, e)| e)
+}
+
+fn position(sketch: &Sketch, id: Uuid) -> Option<Point2D> {
+    sketch
+        .points
+        .iter()
+        .find(|(i, _)| *i == id)
+        .map(|(_, p)| p.pos)
+}
+
+fn line_ends(sketch: &Sketch, id: Uuid) -> Option<(Uuid, Uuid)> {
+    match entity(sketch, id)? {
+        SketchEntity::Line { start, end } => Some((*start, *end)),
+        _ => None,
+    }
+}
+
+fn distance(sketch: &Sketch, a: Uuid, b: Uuid) -> Option<f64> {
+    let (a, b) = (position(sketch, a)?, position(sketch, b)?);
+    Some((a.x - b.x).hypot(a.y - b.y))
+}
+
+/// Radius of a circle or arc.
+fn radius(sketch: &Sketch, id: Uuid) -> Option<f64> {
+    match entity(sketch, id)? {
+        SketchEntity::Circle { radius, .. } => Some(*radius),
+        SketchEntity::Arc { center, start, .. } => distance(sketch, *center, *start),
+        _ => None,
+    }
+}
+
+/// Signed angle from line `a` to line `b`, `None` for parallel lines.
+fn angle(sketch: &Sketch, a: Uuid, b: Uuid) -> Option<f64> {
+    let direction = |id| {
+        let (s, e) = line_ends(sketch, id)?;
+        let (s, e) = (position(sketch, s)?, position(sketch, e)?);
+        Some((e.x - s.x, e.y - s.y))
+    };
+    let (da, db) = (direction(a)?, direction(b)?);
+    let cross = da.0.mul_add(db.1, -(da.1 * db.0));
+    let dot = da.0.mul_add(db.0, da.1 * db.1);
+    let parallel = cross.abs() <= 1e-9 * da.0.hypot(da.1) * db.0.hypot(db.1);
+    (!parallel).then(|| f64::atan2(cross, dot))
+}
+
+/// What `picks` amount to for `kind`. Pick order never matters.
+#[must_use]
+pub fn evaluate(kind: ConstraintKind, sketch: &Sketch, picks: &[SketchPick]) -> Fit {
+    use ConstraintKind as K;
+    use SketchConstraint as C;
+    if picks.is_empty() {
+        return Fit::Prefix;
+    }
+    let invalid = Fit::Invalid(needs(kind));
+    let repeated = picks
+        .iter()
+        .enumerate()
+        .any(|(i, pick)| picks[..i].contains(pick));
+    let Some(roles) = Roles::of(sketch, picks).filter(|_| !repeated) else {
+        return invalid;
+    };
+    let Roles {
+        points,
+        lines,
+        rounds,
+    } = &roles;
+    match (kind, roles.counts()) {
+        (K::Coincident, (2, 0, 0)) => Fit::Complete(vec![C::Coincident {
+            a: points[0],
+            b: points[1],
+        }]),
+        (K::Coincident, (1, 1, 0)) => Fit::Complete(vec![C::PointOnEntity {
+            point: points[0],
+            entity: lines[0],
+        }]),
+        (K::Coincident, (1, 0, 1)) => Fit::Complete(vec![C::PointOnEntity {
+            point: points[0],
+            entity: rounds[0],
+        }]),
+        (K::Horizontal, (0, _, 0)) => Fit::Complete(
+            lines
+                .iter()
+                .map(|line| C::Horizontal { line: *line })
+                .collect(),
+        ),
+        (K::Vertical, (0, _, 0)) => Fit::Complete(
+            lines
+                .iter()
+                .map(|line| C::Vertical { line: *line })
+                .collect(),
+        ),
+        (K::Parallel, (0, 2, 0)) => Fit::Complete(vec![C::Parallel {
+            a: lines[0],
+            b: lines[1],
+        }]),
+        (K::Perpendicular, (0, 2, 0)) => Fit::Complete(vec![C::Perpendicular {
+            a: lines[0],
+            b: lines[1],
+        }]),
+        (K::Parallel | K::Perpendicular, (0, 1, 0))
+        | (K::Coincident, (1, 0, 0) | (0, 1, 0) | (0, 0, 1))
+        | (K::Tangent | K::Equal, (0, 1, 0) | (0, 0, 1))
+        | (K::Midpoint, (1, 0, 0) | (0, 1, 0))
+        | (K::Symmetric, (1 | 2, 0, 0) | (0 | 1, 1, 0))
+        | (K::Dimension, (1, 0, 0)) => Fit::Prefix,
+        (K::Tangent, (0, 1, 1)) => Fit::Complete(vec![C::Tangent {
+            a: lines[0],
+            b: rounds[0],
+        }]),
+        (K::Tangent, (0, 0, 2)) => Fit::Complete(vec![C::Tangent {
+            a: rounds[0],
+            b: rounds[1],
+        }]),
+        (K::Equal, (0, _, 0)) => Fit::Complete(
+            lines[1..]
+                .iter()
+                .map(|b| C::EqualLength { a: lines[0], b: *b })
+                .collect(),
+        ),
+        (K::Equal, (0, 0, _)) => Fit::Complete(
+            rounds[1..]
+                .iter()
+                .map(|b| C::EqualRadius {
+                    a: rounds[0],
+                    b: *b,
+                })
+                .collect(),
+        ),
+        (K::Midpoint, (1, 1, 0)) => Fit::Complete(vec![C::Midpoint {
+            point: points[0],
+            line: lines[0],
+        }]),
+        (K::Symmetric, (2, 1, 0)) => Fit::Complete(vec![C::Symmetric {
+            a: points[0],
+            b: points[1],
+            axis: lines[0],
+        }]),
+        (K::Dimension, _) => dimension(sketch, &roles).map_or(invalid, |c| Fit::Complete(vec![c])),
+        _ => invalid,
+    }
+}
+
+/// The dimension the picks measure, holding the current measured value.
+fn dimension(sketch: &Sketch, roles: &Roles) -> Option<SketchConstraint> {
+    match roles.counts() {
+        (2, 0, 0) => Some(SketchConstraint::Distance {
+            a: roles.points[0],
+            b: roles.points[1],
+            value: distance(sketch, roles.points[0], roles.points[1])?,
+        }),
+        (0, 1, 0) => {
+            let (a, b) = line_ends(sketch, roles.lines[0])?;
+            Some(SketchConstraint::Distance {
+                a,
+                b,
+                value: distance(sketch, a, b)?,
+            })
+        }
+        (0, 0, 1) => Some(SketchConstraint::Radius {
+            entity: roles.rounds[0],
+            value: radius(sketch, roles.rounds[0])?,
+        }),
+        (0, 2, 0) => Some(SketchConstraint::Angle {
+            a: roles.lines[0],
+            b: roles.lines[1],
+            radians: angle(sketch, roles.lines[0], roles.lines[1])?,
+        }),
+        _ => None,
+    }
+}
+
+/// What to pick next for an armed constraint, as a dialog prompt.
+#[must_use]
+pub fn prompt(kind: ConstraintKind, sketch: &Sketch, picks: &[SketchPick]) -> String {
+    use ConstraintKind as K;
+    let counts = Roles::of(sketch, picks).map_or((0, 0, 0), |r| r.counts());
+    let next = match (kind, counts) {
+        (K::Dimension, (0, 0, 0)) => "pick a line, circle, arc, or point",
+        (K::Coincident, (1, 0, 0)) => "pick a second point or a curve",
+        (K::Coincident, (0, 0, 0)) => "pick a point or a curve",
+        (K::Coincident, _) | (K::Midpoint, (0, 1, 0)) => "pick a point",
+        (K::Midpoint, (0, 0, 0)) => "pick a point or a line",
+        (K::Parallel | K::Perpendicular | K::Equal, (0, 1, 0)) => "pick a second line",
+        (K::Tangent | K::Equal, (0, 0, 0)) | (K::Tangent, (0, 0, 1)) => {
+            "pick a line, circle, or arc"
+        }
+        (K::Tangent, _) => "pick a circle or arc",
+        (K::Equal, _) => "pick a second circle or arc",
+        (K::Symmetric, (0, 0, 0)) => "pick two points and a line",
+        (K::Symmetric, (1, 0, 0)) => "pick a point and a line",
+        (K::Symmetric, (0, 1, 0)) => "pick two points",
+        (K::Dimension, (1, 0, 0)) | (K::Symmetric, (1, 1, 0)) => "pick a second point",
+        _ => "pick a line",
+    };
+    format!("{}: {next}", name(kind))
+}
+
+/// What one click does to an armed constraint's picks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Click {
+    /// Empty canvas: picks stay as they are.
+    Ignored,
+    /// The pick joined or left the list.
+    Changed,
+    /// The pick cannot lead to this constraint.
+    Rejected,
+    /// The picks are complete, the list is cleared.
+    Complete(Vec<SketchConstraint>),
+}
+
+/// Whether hovering `pick` should highlight it for the armed constraint.
+#[must_use]
+pub fn accepts(
+    kind: ConstraintKind,
+    sketch: &Sketch,
+    picks: &[SketchPick],
+    pick: SketchPick,
+) -> bool {
+    picks.contains(&pick) || {
+        let mut next = picks.to_vec();
+        next.push(pick);
+        !matches!(evaluate(kind, sketch, &next), Fit::Invalid(_))
+    }
+}
+
+/// Applies a click on `pick`, or on empty canvas for `None`.
+pub fn click(
+    kind: ConstraintKind,
+    sketch: &Sketch,
+    picks: &mut Vec<SketchPick>,
+    pick: Option<SketchPick>,
+) -> Click {
+    let Some(pick) = pick else {
+        return Click::Ignored;
+    };
+    if let Some(index) = picks.iter().position(|p| *p == pick) {
+        picks.remove(index);
+        return Click::Changed;
+    }
+    let mut next = picks.clone();
+    next.push(pick);
+    match evaluate(kind, sketch, &next) {
+        Fit::Invalid(_) => Click::Rejected,
+        Fit::Prefix => {
+            *picks = next;
+            Click::Changed
+        }
+        Fit::Complete(constraints) => {
+            picks.clear();
+            Click::Complete(constraints)
+        }
+    }
+}

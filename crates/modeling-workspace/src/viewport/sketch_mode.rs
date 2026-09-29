@@ -326,7 +326,7 @@ pub fn tool_click(
 ) -> ToolOutput {
     let mut out = ToolOutput::default();
     match tool {
-        SketchTool::Select => {}
+        SketchTool::Select | SketchTool::Constrain(_) => {}
         SketchTool::Line => line_click(state, snap, &mut out),
         SketchTool::Rectangle => rectangle_click(state, snap, &mut out),
         SketchTool::Circle => circle_click(state, snap, &mut out),

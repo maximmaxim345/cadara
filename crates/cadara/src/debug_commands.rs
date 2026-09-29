@@ -4,7 +4,6 @@ use crate::debug_driver;
 use crate::explorer::ExplorerMessage;
 use crate::home::HomeMessage;
 use crate::search::SearchMessage;
-use crate::sketch::available_constraints;
 use crate::tabs::TabMessage;
 use crate::{App, ExtentKind, Message, StepKind};
 use modeling_module::operation::{
@@ -14,6 +13,7 @@ use modeling_module::operation::{
 use modeling_module::session_data::SketchTool;
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::camera::StandardView;
+use modeling_workspace::viewport::constrain;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
 
@@ -184,6 +184,21 @@ impl App {
                 s.tool_state.pending.len(),
             ))
         );
+        if let Some(s) = &state {
+            let dof = self.active_sketch().map(|(_, sketch)| {
+                let solved = modeling_module::operation::sketch_solve::solve_sketch(&sketch, None);
+                (solved.status, solved.state)
+            });
+            let constraints = self
+                .active_sketch()
+                .map(|(_, sketch)| sketch.constraints.len());
+            log::error!(
+                "debug dump sketch: armed={:?} picks={:?} selection={:?} dof={dof:?} constraints={constraints:?}",
+                self.armed_constraint(),
+                s.constraint_picks,
+                s.sketch_selection,
+            );
+        }
         if let Some(s) = state {
             log::error!("debug dump hovered: {:?}", s.hovered);
             for pick in &s.selected {
@@ -318,20 +333,11 @@ impl App {
                 "newbody" => ExtrudeMode::NewBody,
                 _ => return None,
             }),
-            "constraint" => {
-                let selection = self
-                    .viewport
-                    .state
-                    .plugin_state::<ModelingViewportState>()
-                    .map(|s| s.sketch_selection)
-                    .unwrap_or_default();
-                let (_, sketch) = self.active_sketch()?;
-                let constraint = available_constraints(&sketch, &selection)
+            "constraint" => Message::ConstraintButton(
+                crate::constraint_tool::KINDS
                     .into_iter()
-                    .find(|(label, _)| label.eq_ignore_ascii_case(arg))?
-                    .1?;
-                Message::AddConstraint(constraint)
-            }
+                    .find(|kind| constrain::name(*kind).eq_ignore_ascii_case(arg))?,
+            ),
             "dim" => {
                 let (_, sketch) = self.active_sketch()?;
                 let dims: Vec<Uuid> = sketch

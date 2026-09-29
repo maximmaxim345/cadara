@@ -8,6 +8,7 @@ use viewport::{ErasedPrimitive, ProjectState, ViewportEvent};
 
 use super::camera::{Camera, Projection};
 use super::{
+    constrain,
     picking::{pick, screen_ray},
     plane_pick,
     rendering::{MeshData, RenderPrimitive, Vertex},
@@ -633,9 +634,18 @@ fn handle_cursor_moved(
     } else if in_sketch_mode {
         state.hovered = None;
         if let Some((_, hit)) = sketch_snap_at(state, active_sketch, position, bounds) {
-            state.sketch_hover = match (&hit, active_tool) {
-                (Snap::Point(id, _), SketchTool::Select) => Some(SketchPick::Point(*id)),
-                (Snap::OnEntity(id, _), SketchTool::Select) => Some(SketchPick::Entity(*id)),
+            let pick = match &hit {
+                Snap::Point(id, _) => Some(SketchPick::Point(*id)),
+                Snap::OnEntity(id, _) => Some(SketchPick::Entity(*id)),
+                Snap::Free(_) => None,
+            };
+            state.sketch_hover = match (pick, active_tool) {
+                (Some(pick), SketchTool::Select) => Some(pick),
+                (Some(pick), SketchTool::Constrain(kind)) => active_sketch
+                    .filter(|(_, sketch, _)| {
+                        constrain::accepts(kind, sketch, &state.constraint_picks, pick)
+                    })
+                    .map(|_| pick),
                 _ => None,
             };
             tool_hover(active_tool, &mut state.tool_state, &hit);
@@ -686,6 +696,9 @@ fn apply_session_transitions(
     fit_new_body(state, mesh, session.active_sketch.is_some());
     if session.active_tool != state.last_tool {
         state.tool_state = super::sketch_mode::ToolState::default();
+        if !matches!(session.active_tool, SketchTool::Constrain(_)) {
+            state.constraint_picks.clear();
+        }
         state.last_tool = session.active_tool;
     }
     if state.step_errors != mesh.errors {
@@ -790,7 +803,21 @@ fn handle_left_release(
             sketch_snap_at(state, active_sketch, state.cursor_position, bounds)
         {
             if let Some((_, sketch, _)) = active_sketch {
-                if session.active_tool == SketchTool::Select {
+                if let SketchTool::Constrain(kind) = session.active_tool {
+                    let pick = match hit {
+                        Snap::Point(id, _) => Some(SketchPick::Point(id)),
+                        Snap::OnEntity(id, _) => Some(SketchPick::Entity(id)),
+                        Snap::Free(_) => None,
+                    };
+                    match constrain::click(kind, sketch, &mut state.constraint_picks, pick) {
+                        constrain::Click::Complete(constraints) => {
+                            state.pending_constraints = constraints;
+                            state.tool_done = true;
+                        }
+                        constrain::Click::Rejected => state.pick_rejected = true,
+                        constrain::Click::Ignored | constrain::Click::Changed => {}
+                    }
+                } else if session.active_tool == SketchTool::Select {
                     toggle_sketch_pick(state, &hit);
                 } else {
                     let output =

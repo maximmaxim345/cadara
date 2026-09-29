@@ -6,7 +6,7 @@
 use iced::{time, Subscription};
 use modeling_module::operation::{
     extrude::ExtrudeMode,
-    sketch::{Plane, Sketch, SketchChange, SketchConstraint, SketchPlane},
+    sketch::{Plane, Sketch, SketchChange, SketchPlane},
     ModelingOperation,
 };
 use modeling_module::persistent_data::ModelingTransaction;
@@ -18,6 +18,7 @@ use std::sync::Arc;
 use uuid::Uuid;
 use workspace::Workspace;
 
+mod constraint_tool;
 #[cfg(not(target_arch = "wasm32"))]
 mod debug_commands;
 #[cfg(not(target_arch = "wasm32"))]
@@ -85,6 +86,10 @@ struct App {
     offset_input: String,
     /// The next drawn shape becomes construction geometry.
     construction_armed: bool,
+    /// Constraint message the sketch dialog shows for a while.
+    sketch_notice: Option<constraint_tool::SketchNotice>,
+    /// Ticks left of the prompt highlight after a rejected pick.
+    prompt_blink: u32,
     /// The rollback handle is being dragged along the tree.
     dragging_rollback: bool,
     /// The document picker of a new insert is open.
@@ -135,9 +140,8 @@ enum Message {
     Confirm,
     /// Deletes the sketch selection while sketching.
     DeleteSelection,
-    /// Adds a constraint built from the current sketch selection, then
-    /// re-solves and commits the moved points.
-    AddConstraint(SketchConstraint),
+    /// A Constrain toolbar button.
+    ConstraintButton(modeling_module::session_data::ConstraintKind),
     SelectDimension(Uuid),
     SelectConstraint(Uuid),
     DeleteConstraint,
@@ -271,6 +275,8 @@ impl App {
             plane_pick: None,
             offset_input: String::new(),
             construction_armed: false,
+            sketch_notice: None,
+            prompt_blink: 0,
             dragging_rollback: false,
             insert_picker: false,
             active_tab: home::ActiveTab::Projects,
@@ -353,6 +359,7 @@ impl App {
             }
             self.edit_sketch(sketch_id, changes);
         }
+        self.apply_constraint_picks();
         if tool_done {
             self.commit_session(SessionChange::SetTool(SketchTool::Select));
         }
@@ -398,6 +405,9 @@ impl App {
     fn undo_redo(&mut self, undo: bool) {
         if self.draft().is_some() {
             if undo {
+                if self.armed_constraint().is_some() {
+                    self.commit_session(SessionChange::SetTool(SketchTool::Select));
+                }
                 self.commit_session(SessionChange::UndoDraft);
                 self.sync_offset_input();
             }
@@ -497,7 +507,7 @@ impl App {
                 if self.active_tab != home::ActiveTab::Document => {}
             // Undo belongs to the document title while it is being typed.
             Message::Undo | Message::Redo if self.doc_rename.is_some() => {}
-            Message::AddConstraint(_)
+            Message::ConstraintButton(_)
             | Message::SelectDimension(_)
             | Message::SelectConstraint(_)
             | Message::DeleteConstraint
@@ -563,6 +573,9 @@ impl App {
         }
         if self.plane_pick.is_some() {
             self.leave_plane_pick();
+            return;
+        }
+        if self.clear_constraint_picks() {
             return;
         }
         let session = self.session();

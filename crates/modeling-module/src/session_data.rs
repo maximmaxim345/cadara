@@ -15,6 +15,23 @@ pub enum SketchTool {
     Arc,
     Trim,
     Extend,
+    /// A constraint armed for picking its entities.
+    Constrain(ConstraintKind),
+}
+
+/// A toolbar constraint, which creates different constraint types depending on the picks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ConstraintKind {
+    Dimension,
+    Coincident,
+    Horizontal,
+    Vertical,
+    Parallel,
+    Perpendicular,
+    Tangent,
+    Equal,
+    Midpoint,
+    Symmetric,
 }
 
 /// Where this session's design walk stops: the rollback bar of the tree.

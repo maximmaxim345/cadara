@@ -1176,7 +1176,7 @@ fn push_dimension_leaders(
 
 /// Stroke of a sketch element, from its selection and hover state.
 fn sketch_stroke(state: &ModelingViewportState, pick: &super::sketch_mode::SketchPick) -> Stroke {
-    if state.sketch_selection.contains(pick) {
+    if state.sketch_selection.contains(pick) || state.constraint_picks.contains(pick) {
         Stroke::Selected
     } else if state.sketch_hover.as_ref() == Some(pick) {
         Stroke::Hovered

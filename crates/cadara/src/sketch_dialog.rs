@@ -25,6 +25,8 @@ impl App {
                 "Pick a plane or a flat face in the view.",
                 false,
             ));
+        } else if let Some((prompt, blink)) = self.constraint_prompt(sketch) {
+            body = body.push(icara::prompt_line(prompt, blink));
         }
         body = body.push(
             row![

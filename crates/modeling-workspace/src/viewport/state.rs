@@ -57,6 +57,12 @@ pub struct ModelingViewportState {
     pub last_tool: SketchTool,
     /// Selected sketch points and entities (Select tool).
     pub sketch_selection: Vec<SketchPick>,
+    /// Picks of the armed constraint, in pick order.
+    pub constraint_picks: Vec<SketchPick>,
+    /// Constraints completed by picking, drained by the application.
+    pub pending_constraints: Vec<modeling_module::operation::sketch::SketchConstraint>,
+    /// A pick was rejected by the armed constraint, drained by the application.
+    pub pick_rejected: bool,
     /// Sketch element under the cursor (Select tool).
     pub sketch_hover: Option<SketchPick>,
     /// Point grabbed by the Select tool while the button is down.

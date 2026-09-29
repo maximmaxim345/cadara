@@ -18,12 +18,7 @@ impl App {
     /// Constraint and dimension editing messages.
     pub(crate) fn update_constraints(&mut self, message: Message) {
         match message {
-            Message::AddConstraint(constraint) => {
-                self.edit_active_sketch(SketchChange::AddConstraint {
-                    id: Uuid::new_v4(),
-                    constraint,
-                });
-            }
+            Message::ConstraintButton(kind) => self.press_constraint(kind),
             Message::SelectDimension(id) => {
                 self.selected_dimension = Some(id);
                 self.dimension_input = self
@@ -351,15 +346,9 @@ impl App {
             ]
             .spacing(3),
         );
-        let selection = self
-            .viewport
-            .state
-            .plugin_state::<ModelingViewportState>()
-            .map(|s| s.sketch_selection)
-            .unwrap_or_default();
-        let constrain = self.active_sketch().map(|(_, sketch)| {
-            icara::captioned_group("Constrain", constraint_buttons(&sketch, &selection))
-        });
+        let constrain = self
+            .active_sketch()
+            .map(|(_, sketch)| self.constrain_group(&sketch));
         let mut groups = row![draw, modify].spacing(14);
         if let Some(constrain) = constrain {
             groups = groups.push(constrain);
@@ -413,50 +402,6 @@ pub fn dimension_value(sketch: &Sketch, id: Uuid) -> Option<f64> {
         })
 }
 
-/// Constraint buttons enabled by the current selection shape.
-pub fn constraint_buttons<'a>(
-    sketch: &Sketch,
-    selection: &[SketchPick],
-) -> iced::Element<'a, Message> {
-    use iced::widget::row;
-    let glyph = |label| match label {
-        "Coincident" => "\u{2299}",
-        "Horizontal" => "H",
-        "Vertical" => "V",
-        "Parallel" => "\u{2225}",
-        "Perpendicular" => "\u{22a5}",
-        "Equal" => "=",
-        "Tangent" => "\u{25e0}",
-        "Angle" => "\u{2220}",
-        "Distance" => "\u{2194}",
-        "Radius" => "R",
-        "Dimension" => "\u{21a6}",
-        _ => "\u{2022}",
-    };
-    let available = available_constraints(sketch, selection);
-    let dimension = available
-        .iter()
-        .filter(|(label, _)| matches!(*label, "Distance" | "Radius" | "Angle"))
-        .find_map(|(_, constraint)| constraint.clone());
-    let items: Vec<iced::Element<'a, Message>> = std::iter::once(("Dimension", dimension))
-        .chain(
-            available
-                .into_iter()
-                .filter(|(label, _)| !matches!(*label, "Distance" | "Radius" | "Angle")),
-        )
-        .map(|(label, constraint)| {
-            icara::labeled_button(
-                glyph(label),
-                label,
-                false,
-                constraint.map(Message::AddConstraint),
-            )
-            .into()
-        })
-        .collect();
-    row(items).spacing(3).into()
-}
-
 /// True when an equivalent constraint (same kind on the same geometry,
 /// ignoring dimension values) is already in the sketch.
 pub fn constraint_exists(sketch: &Sketch, candidate: &SketchConstraint) -> bool {
@@ -495,177 +440,4 @@ pub fn constraint_exists(sketch: &Sketch, candidate: &SketchConstraint) -> bool 
             ) => point == p2 && line == l2,
             _ => false,
         })
-}
-
-/// Every constraint kind with the instance the current selection would
-/// create, `None` when the selection shape does not fit.
-#[allow(clippy::too_many_lines)]
-pub fn available_constraints(
-    sketch: &Sketch,
-    selection: &[SketchPick],
-) -> Vec<(&'static str, Option<SketchConstraint>)> {
-    let points: Vec<Uuid> = selection
-        .iter()
-        .filter_map(|p| match p {
-            SketchPick::Point(id) => Some(*id),
-            SketchPick::Entity(_) => None,
-        })
-        .collect();
-    let entity_kind = |id: &Uuid| {
-        sketch
-            .entities
-            .iter()
-            .find(|(i, _)| i == id)
-            .map(|(_, e)| e.clone())
-    };
-    let lines: Vec<Uuid> = selection
-        .iter()
-        .filter_map(|p| match p {
-            SketchPick::Entity(id)
-                if matches!(entity_kind(id), Some(SketchEntity::Line { .. })) =>
-            {
-                Some(*id)
-            }
-            _ => None,
-        })
-        .collect();
-    let rounds: Vec<Uuid> = selection
-        .iter()
-        .filter_map(|p| match p {
-            SketchPick::Entity(id)
-                if matches!(
-                    entity_kind(id),
-                    Some(SketchEntity::Circle { .. } | SketchEntity::Arc { .. })
-                ) =>
-            {
-                Some(*id)
-            }
-            _ => None,
-        })
-        .collect();
-    let point_pos = |id: &Uuid| {
-        sketch
-            .points
-            .iter()
-            .find(|(i, _)| i == id)
-            .map(|(_, p)| p.pos)
-    };
-
-    let mut items: Vec<(&'static str, Option<SketchConstraint>)> = Vec::new();
-    let mut add = |label: &'static str, constraint: Option<SketchConstraint>| {
-        items.push((label, constraint.filter(|c| !constraint_exists(sketch, c))));
-    };
-
-    add(
-        "Coincident",
-        (points.len() == 2).then(|| SketchConstraint::Coincident {
-            a: points[0],
-            b: points[1],
-        }),
-    );
-    add(
-        "Horizontal",
-        (lines.len() == 1).then(|| SketchConstraint::Horizontal { line: lines[0] }),
-    );
-    add(
-        "Vertical",
-        (lines.len() == 1).then(|| SketchConstraint::Vertical { line: lines[0] }),
-    );
-    add(
-        "Parallel",
-        (lines.len() == 2).then(|| SketchConstraint::Parallel {
-            a: lines[0],
-            b: lines[1],
-        }),
-    );
-    add(
-        "Perpendicular",
-        (lines.len() == 2).then(|| SketchConstraint::Perpendicular {
-            a: lines[0],
-            b: lines[1],
-        }),
-    );
-    add(
-        "Equal",
-        (lines.len() == 2).then(|| SketchConstraint::EqualLength {
-            a: lines[0],
-            b: lines[1],
-        }),
-    );
-    add(
-        "Tangent",
-        ((lines.len() == 1 && rounds.len() == 1) || rounds.len() == 2).then(|| {
-            if rounds.len() == 2 {
-                SketchConstraint::Tangent {
-                    a: rounds[0],
-                    b: rounds[1],
-                }
-            } else {
-                SketchConstraint::Tangent {
-                    a: lines[0],
-                    b: rounds[0],
-                }
-            }
-        }),
-    );
-    add(
-        "Angle",
-        (lines.len() == 2)
-            .then(|| {
-                let ends = |id: &Uuid| {
-                    sketch.entities.iter().find_map(|(i, e)| match e {
-                        SketchEntity::Line { start, end } if i == id => {
-                            Some((point_pos(start)?, point_pos(end)?))
-                        }
-                        _ => None,
-                    })
-                };
-                let (a1, a2) = ends(&lines[0])?;
-                let (b1, b2) = ends(&lines[1])?;
-                let da = (a2.x - a1.x, a2.y - a1.y);
-                let db = (b2.x - b1.x, b2.y - b1.y);
-                Some(SketchConstraint::Angle {
-                    a: lines[0],
-                    b: lines[1],
-                    radians: f64::atan2(
-                        da.0.mul_add(db.1, -(da.1 * db.0)),
-                        da.0.mul_add(db.0, da.1 * db.1),
-                    ),
-                })
-            })
-            .flatten(),
-    );
-    add(
-        "Distance",
-        (points.len() == 2)
-            .then(|| {
-                let (a, b) = (point_pos(&points[0])?, point_pos(&points[1])?);
-                Some(SketchConstraint::Distance {
-                    a: points[0],
-                    b: points[1],
-                    value: (a.x - b.x).hypot(a.y - b.y),
-                })
-            })
-            .flatten(),
-    );
-    add(
-        "Radius",
-        (rounds.len() == 1)
-            .then(|| {
-                let radius = match entity_kind(&rounds[0])? {
-                    SketchEntity::Circle { radius, .. } => radius,
-                    SketchEntity::Arc { center, start, .. } => {
-                        let (c, s) = (point_pos(&center)?, point_pos(&start)?);
-                        (c.x - s.x).hypot(c.y - s.y)
-                    }
-                    SketchEntity::Line { .. } | SketchEntity::ProjectedEdge { .. } => return None,
-                };
-                Some(SketchConstraint::Radius {
-                    entity: rounds[0],
-                    value: radius,
-                })
-            })
-            .flatten(),
-    );
-    items
 }

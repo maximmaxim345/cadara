@@ -2,6 +2,7 @@ use computegraph::{node, ComputeGraph};
 use viewport::{ProjectState, RenderNodePorts, SceneGraphBuilder, UpdateNodePorts};
 
 pub mod camera;
+pub mod constrain;
 pub mod picking;
 pub mod plane_pick;
 mod rendering;
