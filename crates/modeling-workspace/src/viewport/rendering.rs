@@ -52,6 +52,8 @@ const GRID_MAJOR_COLOR: [f32; 4] = [0.25, 0.25, 0.28, 0.25];
 const X_AXIS_COLOR: [f32; 4] = [0.85, 0.25, 0.20, 0.9];
 const Y_AXIS_COLOR: [f32; 4] = [0.25, 0.62, 0.28, 0.9];
 const Z_AXIS_COLOR: [f32; 4] = [0.22, 0.42, 0.85, 0.9];
+const MANIPULATOR_ACTIVE_COLOR: [f32; 4] = [0.98, 0.78, 0.15, 1.0];
+const MANIPULATOR_CENTER_COLOR: [f32; 4] = [0.30, 0.30, 0.33, 1.0];
 /// Side length and corner margin of the axis triad, in logical pixels.
 const TRIAD_SIZE: f32 = 84.0;
 const TRIAD_MARGIN: f32 = 12.0;
@@ -541,6 +543,8 @@ struct RenderPipeline {
     triad_camera: wgpu::Buffer,
     grid: Option<(wgpu::Buffer, u32)>,
     triad: Option<(wgpu::Buffer, u32)>,
+    /// Placement manipulator, drawn over the model.
+    manipulator: Option<(wgpu::Buffer, u32)>,
     /// Triad side length in physical pixels.
     triad_size: f32,
     /// Left edge of the free part of the view, in fractions of its width,
@@ -734,6 +738,7 @@ impl RenderPipeline {
             triad_camera,
             grid: None,
             triad: None,
+            manipulator: None,
             triad_size: TRIAD_SIZE,
             triad_left: 0.0,
             colors,
@@ -797,6 +802,14 @@ impl RenderPipeline {
         self.triad_left = primitive.state.free_frame.map_or(0.0, |frame| frame.x);
         let triad = triad_triangles(&camera, bounds, self.triad_left);
         self.triad = color_buffer(device, &triad, "axis triad");
+        self.manipulator = primitive
+            .state
+            .manipulator
+            .filter(|_| primitive.sketch.sketch.is_none())
+            .and_then(|m| {
+                let triangles = manipulator_triangles(&camera, bounds, &m, &primitive.state);
+                color_buffer(device, &triangles, "manipulator")
+            });
         // The sketch overlay brings its own plane axes, the ground grid
         // only shows while modeling.
         self.grid = if primitive.sketch.sketch.is_none() {
@@ -1075,6 +1088,12 @@ impl RenderPipeline {
             self.draw_overlay(&mut render_pass, overlay, mesh_drawable);
         }
 
+        if let Some((buffer, count)) = &self.manipulator {
+            render_pass.set_pipeline(&self.triad_pipeline);
+            render_pass.set_bind_group(0, &self.camera_bind_group, &[]);
+            render_pass.set_vertex_buffer(0, buffer.slice(..));
+            render_pass.draw(0..*count, 0..1);
+        }
         self.draw_triad(&mut render_pass, viewport);
     }
 
@@ -1489,6 +1508,74 @@ fn triad_triangles(camera: &Camera, bounds: iced::Rectangle, left: f32) -> Vec<C
             bar(glyph(*from), glyph(*to), 0.05, color);
         }
     }
+    triangles
+}
+
+/// Triangles of the placement manipulator, the active handle in the highlight color.
+fn manipulator_triangles(
+    camera: &Camera,
+    bounds: iced::Rectangle,
+    manipulator: &super::manipulator::Manipulator,
+    state: &ModelingViewportState,
+) -> Vec<ColorVertex> {
+    use super::manipulator::{handles, Handle, CENTER_PX};
+    let colors = [X_AXIS_COLOR, Y_AXIS_COLOR, Z_AXIS_COLOR].map(|c| [c[0], c[1], c[2], 1.0]);
+    let active = state
+        .manipulator_drag
+        .as_ref()
+        .map(|d| d.handle)
+        .or(state.manipulator_hover);
+    let at = super::manipulator::origin(&manipulator.placement);
+    let unit = camera.world_per_pixel_at(at, bounds.height);
+    let (front, right, up) = (camera.front(), camera.right(), camera.up());
+    let mut triangles = Vec::new();
+    let mut push = |corners: [glam::Vec3; 3], color: [f32; 4]| {
+        triangles.extend(corners.map(|pos| ColorVertex {
+            pos,
+            color,
+            fade: [0.0; 3],
+        }));
+    };
+    for (handle, line) in handles(camera, bounds, manipulator) {
+        let (axis, width) = match handle {
+            Handle::Arrow(i) => (i, 3.0),
+            Handle::Ring(i) => (i, 2.5),
+            Handle::Center => continue,
+        };
+        let highlighted = active == Some(handle);
+        let color = if highlighted {
+            MANIPULATOR_ACTIVE_COLOR
+        } else {
+            colors[axis]
+        };
+        let width = if highlighted { width + 2.0 } else { width } * unit;
+        let shaft = match handle {
+            Handle::Arrow(_) => &line[..2],
+            _ => &line[..],
+        };
+        for pair in shaft.windows(2) {
+            let Some(side) = (pair[1] - pair[0]).cross(front).try_normalize() else {
+                continue;
+            };
+            let side = side * width / 2.0;
+            push([pair[0] - side, pair[0] + side, pair[1] + side], color);
+            push([pair[0] - side, pair[1] + side, pair[1] - side], color);
+        }
+        if let (Handle::Arrow(_), [_, base, tip]) = (handle, line.as_slice()) {
+            if let Some(side) = (*tip - *base).cross(front).try_normalize() {
+                let side = side * 5.0 * unit;
+                push([*base - side, *base + side, *tip], color);
+            }
+        }
+    }
+    let color = if active == Some(Handle::Center) {
+        MANIPULATOR_ACTIVE_COLOR
+    } else {
+        MANIPULATOR_CENTER_COLOR
+    };
+    let (r, u) = (right * CENTER_PX * unit, up * CENTER_PX * unit);
+    push([at - r - u, at + r - u, at + r + u], color);
+    push([at - r - u, at + r + u, at - r + u], color);
     triangles
 }
 

@@ -1,0 +1,188 @@
+use glam::Vec3;
+use modeling_module::occurrence::isometry;
+use modeling_module::operation::insert::Placement;
+use modeling_workspace::viewport::camera::{Camera, StandardView};
+use modeling_workspace::viewport::manipulator::{Drag, Handle, Manipulator, Moved};
+use uuid::Uuid;
+
+fn bounds() -> iced::Rectangle {
+    iced::Rectangle::new(iced::Point::ORIGIN, iced::Size::new(800.0, 800.0))
+}
+
+fn camera(view: StandardView) -> Camera {
+    let mut camera = Camera::default();
+    camera.set_view(view);
+    camera
+}
+
+fn screen(camera: &Camera, p: Vec3) -> iced::Point {
+    camera
+        .world_to_screen([p.x.into(), p.y.into(), p.z.into()], bounds())
+        .expect("in view")
+}
+
+/// Screen point `px` pixels out from `start` along the world `direction`.
+fn along(camera: &Camera, start: Vec3, direction: Vec3, px: f32) -> iced::Point {
+    let unit = camera.world_per_pixel_at(start, 800.0);
+    screen(camera, start + direction * px * unit)
+}
+
+fn drag(
+    camera: &Camera,
+    handle: Handle,
+    start: Placement,
+    from: iced::Point,
+    to: iced::Point,
+    snap: bool,
+) -> (Drag, Moved) {
+    let mut drag = Drag::new(handle, start, camera, bounds(), from);
+    let moved = drag
+        .update(camera, bounds(), to, snap, Uuid::nil(), None)
+        .expect("the view answers the drag");
+    (drag, moved)
+}
+
+fn at(x: f64) -> Placement {
+    Placement {
+        translation: [x, 0.0, 0.0],
+        rotation_deg: [0.0; 3],
+    }
+}
+
+#[test]
+fn arrow_drags_move_along_their_axis_only() {
+    let camera = camera(StandardView::Iso);
+    let start = at(5.0);
+    let origin = Vec3::new(5.0, 0.0, 0.0);
+    let grab = along(&camera, origin, Vec3::X, 50.0);
+    let outward = along(&camera, origin, Vec3::X, 90.0);
+    let (drag, moved) = drag(&camera, Handle::Arrow(0), start, grab, outward, false);
+    let [x, y, z] = moved.placement.translation;
+    assert!(x > 5.0, "{x}");
+    assert!(y.abs() < 1e-9 && z.abs() < 1e-9);
+    assert!((drag.value - (x - 5.0)).abs() < 1e-9);
+    assert!(moved.first);
+
+    let inward = along(&camera, origin, Vec3::X, 10.0);
+    let (_, back) = self::drag(&camera, Handle::Arrow(0), start, grab, inward, false);
+    assert!(back.placement.translation[0] < 5.0);
+}
+
+#[test]
+fn ring_drags_turn_about_the_world_axis() {
+    let camera = camera(StandardView::Iso);
+    let start = Placement {
+        translation: [0.0; 3],
+        rotation_deg: [0.0, 0.0, 90.0],
+    };
+    let from = along(
+        &camera,
+        Vec3::ZERO,
+        Vec3::new(0.0, 1.0, 1.0).normalize(),
+        40.0,
+    );
+    let to = along(
+        &camera,
+        Vec3::ZERO,
+        Vec3::new(0.0, 0.2, 1.0).normalize(),
+        40.0,
+    );
+    let (drag, moved) = drag(&camera, Handle::Ring(0), start, from, to, false);
+    let turned = nalgebra::UnitQuaternion::from_axis_angle(
+        &nalgebra::Vector3::x_axis(),
+        drag.value.to_radians(),
+    ) * isometry(&start).rotation;
+    assert!(drag.value.abs() > 1.0);
+    assert!(isometry(&moved.placement).rotation.angle_to(&turned) < 1e-9);
+    assert_eq!(moved.placement.translation, start.translation);
+}
+
+#[test]
+fn shift_snaps_ring_drags_to_15_degrees() {
+    let camera = camera(StandardView::Iso);
+    let from = along(&camera, Vec3::ZERO, Vec3::X, 40.0);
+    let to = along(
+        &camera,
+        Vec3::ZERO,
+        Vec3::new(1.0, 0.4, 0.0).normalize(),
+        40.0,
+    );
+    let (drag, moved) = drag(&camera, Handle::Ring(2), at(0.0), from, to, true);
+    assert!(drag.value.abs() >= 15.0);
+    assert!((drag.value / 15.0 - (drag.value / 15.0).round()).abs() < 1e-9);
+    assert!((moved.placement.rotation_deg[2] - drag.value).abs() < 1e-9);
+}
+
+#[test]
+fn center_drags_stay_in_the_view_plane() {
+    let camera = camera(StandardView::Top);
+    let origin = screen(&camera, Vec3::ZERO);
+    let to = iced::Point::new(origin.x + 30.0, origin.y - 20.0);
+    let (_, moved) = drag(&camera, Handle::Center, at(0.0), origin, to, false);
+    let [x, y, z] = moved.placement.translation;
+    assert!(x.abs() > 1e-3 && y.abs() > 1e-3);
+    assert!(z.abs() < 1e-6, "{z}");
+}
+
+#[test]
+fn a_press_on_a_handle_neither_pans_nor_picks() {
+    use modeling_module::ModelingModule;
+    use modeling_workspace::viewport::scene_nodes::UpdateStateNode;
+    use modeling_workspace::viewport::state::ModelingViewportState;
+    use viewport::{ProjectState, ViewportEvent};
+
+    let mut registry = project::ModuleRegistry::new();
+    registry.register::<ModelingModule>();
+    let mut project = project::Project::new();
+    let view = project.create_view(&registry).unwrap();
+    let mut cb = project::ChangeBuilder::from(&view);
+    let mut doc = view.create_document(&mut cb, "/doc".try_into().unwrap());
+    let data = doc.create_data::<ModelingModule>().id;
+    project.apply_changes(cb, &registry).unwrap();
+    let view = std::sync::Arc::new(project.create_view(&registry).unwrap());
+    let (tracked, _recorder) = project::TrackedProjectView::new(view);
+    let project_state = ProjectState::Valid(tracked, 1);
+    let mesh = modeling_workspace::viewport::scene_nodes::rich_mesh(
+        &modeling_module::persistent_data::PersistentData::default().build(),
+    );
+
+    let camera = camera(StandardView::Iso);
+    let grab = along(&camera, Vec3::ZERO, Vec3::Y, 50.0);
+    let release = along(&camera, Vec3::ZERO, Vec3::Y, 90.0);
+    let mut state = ModelingViewportState {
+        camera: camera.clone(),
+        manipulator: Some(Manipulator {
+            step: Uuid::nil(),
+            placement: at(0.0),
+        }),
+        ..ModelingViewportState::default()
+    };
+    let node = UpdateStateNode { data_uuid: data };
+    for (event, cursor) in [
+        (iced::mouse::Event::CursorMoved { position: grab }, grab),
+        (
+            iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left),
+            grab,
+        ),
+        (
+            iced::mouse::Event::CursorMoved { position: release },
+            release,
+        ),
+        (
+            iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left),
+            release,
+        ),
+    ] {
+        let event = ViewportEvent {
+            event: iced::Event::Mouse(event),
+            bounds: bounds(),
+            cursor: iced::advanced::mouse::Cursor::Available(cursor),
+        };
+        state = node.run(&event, &state, &project_state, &mesh, &None);
+    }
+    assert_eq!(state.camera.pos, camera.pos);
+    assert!(state.selected.is_empty());
+    let moved = state.manipulator_moved.expect("the drag moved the insert");
+    assert!(moved.placement.translation[1] > 0.0);
+    assert!(state.manipulator_drag.is_none());
+}

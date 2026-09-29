@@ -8,7 +8,7 @@ use viewport::{ErasedPrimitive, ProjectState, ViewportEvent};
 
 use super::camera::{Camera, Projection};
 use super::{
-    constrain,
+    constrain, manipulator,
     picking::{face_hit, pick, screen_ray},
     plane_pick,
     rendering::{MeshData, RenderPrimitive, Vertex},
@@ -499,6 +499,11 @@ pub fn run(
     }
     if let iced::Event::Mouse(m) = &event.event {
         match m {
+            iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left)
+                if !in_sketch_mode && grab_manipulator(&mut state, event.bounds) =>
+            {
+                state.l_button_pressed = true;
+            }
             iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left) => {
                 state.l_button_pressed = true;
                 state.dragging = false;
@@ -513,6 +518,7 @@ pub fn run(
             }
             iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left) => {
                 state.l_button_pressed = false;
+                state.manipulator_drag = None;
                 // A press captured by the UI never reaches the viewport, so
                 // its release must not click either.
                 if state.press_position.take().is_some() {
@@ -557,6 +563,64 @@ pub fn run(
         }
     }
     state
+}
+
+/// Starts a manipulator drag when the press hits one of its handles.
+fn grab_manipulator(state: &mut ModelingViewportState, bounds: iced::Rectangle) -> bool {
+    let Some(manipulator) = state.manipulator else {
+        return false;
+    };
+    let cursor = state.cursor_position;
+    let Some(handle) = manipulator::handle_at(&state.camera, bounds, &manipulator, cursor) else {
+        return false;
+    };
+    state.manipulator_drag = Some(manipulator::Drag::new(
+        handle,
+        manipulator.placement,
+        &state.camera,
+        bounds,
+        cursor,
+    ));
+    // The press belongs to the manipulator, so its release neither picks nor pans.
+    state.press_position = None;
+    state.dragging = false;
+    true
+}
+
+/// Moves the dragged handle to `position`, or updates which handle is hovered.
+/// Returns whether the manipulator took the move.
+fn drag_manipulator(
+    state: &mut ModelingViewportState,
+    position: iced::Point,
+    bounds: iced::Rectangle,
+) -> bool {
+    let Some(manipulator) = state.manipulator else {
+        state.manipulator_hover = None;
+        state.manipulator_drag = None;
+        return false;
+    };
+    if let Some(mut drag) = state.manipulator_drag.take() {
+        let snap = state.modifiers.shift();
+        if let Some(moved) = drag.update(
+            &state.camera,
+            bounds,
+            position,
+            snap,
+            manipulator.step,
+            state.manipulator_moved,
+        ) {
+            state.manipulator_moved = Some(moved);
+        }
+        state.manipulator_hover = Some(drag.handle);
+        state.manipulator_drag = Some(drag);
+        return true;
+    }
+    state.manipulator_hover = if state.l_button_pressed || state.r_button_pressed {
+        None
+    } else {
+        manipulator::handle_at(&state.camera, bounds, &manipulator, position)
+    };
+    false
 }
 
 /// A plain `F` press frames the scene. Focused text fields capture it
@@ -624,6 +688,10 @@ fn handle_cursor_moved(
     bounds: iced::Rectangle,
 ) {
     let in_sketch_mode = active_sketch.is_some() || state.last_active_sketch.is_some();
+    if drag_manipulator(state, position, bounds) {
+        state.cursor_position = position;
+        return;
+    }
     // Touchpads wiggle the cursor during a click: below this travel a
     // press stays a click instead of becoming a drag.
     let past_threshold = state.dragging

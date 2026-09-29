@@ -1,0 +1,286 @@
+//! The placement manipulator: arrows, quarter rings and a center square on
+//! an insert's placement origin, aligned to the world axes, and how dragging
+//! them changes the placement.
+
+use super::camera::Camera;
+use super::picking::{screen_ray, Ray};
+use super::sketch_picks::to_screen;
+use glam::Vec3;
+use modeling_module::operation::insert::Placement;
+use nalgebra::{UnitQuaternion, Vector3};
+use uuid::Uuid;
+
+/// Arrow length on screen, in logical pixels.
+pub const ARROW_PX: f32 = 60.0;
+/// Length of the arrowhead beyond the shaft.
+pub const ARROW_HEAD_PX: f32 = 12.0;
+const RING_PX: f32 = 40.0;
+/// Half the side of the center square.
+pub const CENTER_PX: f32 = 6.0;
+const GRAB_PX: f32 = 8.0;
+const RING_START: f32 = std::f32::consts::PI / 12.0;
+const RING_SPAN: f32 = std::f32::consts::PI / 3.0;
+const ROTATION_STEP_DEG: f64 = 15.0;
+
+/// The insert the manipulator sits on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Manipulator {
+    pub step: Uuid,
+    pub placement: Placement,
+}
+
+/// A grabbable part of the manipulator, with the world axis index it acts along.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Handle {
+    Arrow(usize),
+    Ring(usize),
+    Center,
+}
+
+/// A drag in progress.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Drag {
+    pub handle: Handle,
+    pub start: Placement,
+    press: Ray,
+    /// Millimeters for arrows and the square, degrees for rings.
+    pub value: f64,
+    moved: bool,
+    /// Ring angle of the previous update, unsnapped and without wrapping.
+    turned: f64,
+    /// Rotation of the previous update.
+    rotation: [f64; 3],
+}
+
+/// A placement produced by a drag, drained by the application.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Moved {
+    pub step: Uuid,
+    pub placement: Placement,
+    /// The first placement of its drag.
+    pub first: bool,
+}
+
+const AXES: [Vec3; 3] = [Vec3::X, Vec3::Y, Vec3::Z];
+
+#[allow(clippy::cast_possible_truncation, reason = "the viewport draws in f32")]
+pub(super) const fn origin(placement: &Placement) -> Vec3 {
+    let [x, y, z] = placement.translation;
+    Vec3::new(x as f32, y as f32, z as f32)
+}
+
+/// Direction from the camera toward `at`.
+fn view_direction(camera: &Camera, bounds: iced::Rectangle, at: Vec3) -> Vec3 {
+    to_screen(camera, bounds, at).map_or_else(
+        || camera.front(),
+        |p| screen_ray(camera, iced::Point::new(p.x, p.y), bounds).dir,
+    )
+}
+
+/// World polylines of the handles the view can use. An arrow ends in its head's base and tip.
+#[must_use]
+pub fn handles(
+    camera: &Camera,
+    bounds: iced::Rectangle,
+    manipulator: &Manipulator,
+) -> Vec<(Handle, Vec<Vec3>)> {
+    let at = origin(&manipulator.placement);
+    let unit = camera.world_per_pixel_at(at, bounds.height);
+    let view = view_direction(camera, bounds, at);
+    let mut out = Vec::new();
+    for (i, axis) in AXES.iter().enumerate() {
+        // An arrow pointing at the viewer has no length to drag along.
+        if axis.dot(view).abs() < 0.97 {
+            out.push((
+                Handle::Arrow(i),
+                vec![
+                    at + *axis * CENTER_PX * 1.5 * unit,
+                    at + *axis * ARROW_PX * unit,
+                    at + *axis * (ARROW_PX + ARROW_HEAD_PX) * unit,
+                ],
+            ));
+        }
+        // A ring seen edge-on has no angle to drag through.
+        if axis.dot(view).abs() > 0.15 {
+            let (u, v) = (AXES[(i + 1) % 3], AXES[(i + 2) % 3]);
+            let arc = (0..=12)
+                .map(|k| {
+                    // The arc stops short of both arrows so their handles stay apart.
+                    #[allow(clippy::cast_precision_loss, reason = "a dozen steps")]
+                    let angle = (k as f32 / 12.0).mul_add(RING_SPAN, RING_START);
+                    let (sin, cos) = angle.sin_cos();
+                    at + (u * cos + v * sin) * RING_PX * unit
+                })
+                .collect();
+            out.push((Handle::Ring(i), arc));
+        }
+    }
+    out
+}
+
+fn segment_distance(p: glam::Vec2, a: glam::Vec2, b: glam::Vec2) -> f32 {
+    let ab = b - a;
+    let along = if ab.length_squared() < 1e-9 {
+        0.0
+    } else {
+        ((p - a).dot(ab) / ab.length_squared()).clamp(0.0, 1.0)
+    };
+    p.distance(a + ab * along)
+}
+
+/// The handle under `cursor`: the square first, then the nearest arrow or ring.
+#[must_use]
+pub fn handle_at(
+    camera: &Camera,
+    bounds: iced::Rectangle,
+    manipulator: &Manipulator,
+    cursor: iced::Point,
+) -> Option<Handle> {
+    let cursor = glam::Vec2::new(cursor.x, cursor.y);
+    let center = to_screen(camera, bounds, origin(&manipulator.placement))?;
+    let offset = (cursor - center).abs();
+    if offset.x <= CENTER_PX + 2.0 && offset.y <= CENTER_PX + 2.0 {
+        return Some(Handle::Center);
+    }
+    handles(camera, bounds, manipulator)
+        .into_iter()
+        .filter_map(|(handle, line)| {
+            let points: Vec<glam::Vec2> = line
+                .iter()
+                .map(|p| to_screen(camera, bounds, *p))
+                .collect::<Option<_>>()?;
+            let distance = points
+                .windows(2)
+                .map(|pair| segment_distance(cursor, pair[0], pair[1]))
+                .fold(f32::INFINITY, f32::min);
+            (distance <= GRAB_PX).then_some((handle, distance))
+        })
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(handle, _)| handle)
+}
+
+impl Drag {
+    #[must_use]
+    pub fn new(
+        handle: Handle,
+        start: Placement,
+        camera: &Camera,
+        bounds: iced::Rectangle,
+        cursor: iced::Point,
+    ) -> Self {
+        Self {
+            handle,
+            start,
+            press: screen_ray(camera, cursor, bounds),
+            value: 0.0,
+            moved: false,
+            turned: 0.0,
+            rotation: start.rotation_deg,
+        }
+    }
+
+    /// The placement for the cursor at `cursor`, `None` where the view gives no answer.
+    pub fn update(
+        &mut self,
+        camera: &Camera,
+        bounds: iced::Rectangle,
+        cursor: iced::Point,
+        snap: bool,
+        step: Uuid,
+        previous: Option<Moved>,
+    ) -> Option<Moved> {
+        let ray = screen_ray(camera, cursor, bounds);
+        let at = origin(&self.start);
+        let mut placement = self.start;
+        match self.handle {
+            Handle::Arrow(i) => {
+                let axis = AXES[i];
+                let delta =
+                    f64::from(along_axis(&ray, at, axis)? - along_axis(&self.press, at, axis)?);
+                placement.translation[i] += delta;
+                self.value = delta;
+            }
+            Handle::Center => {
+                let normal = camera.front();
+                let delta = on_plane(&ray, at, normal)? - on_plane(&self.press, at, normal)?;
+                for (i, c) in delta.to_array().into_iter().enumerate() {
+                    placement.translation[i] += f64::from(c);
+                }
+                self.value = f64::from(delta.length());
+            }
+            Handle::Ring(i) => {
+                let axis = AXES[i];
+                let from = on_plane(&self.press, at, axis)? - at;
+                let to = on_plane(&ray, at, axis)? - at;
+                let wrapped = f64::from(axis.dot(from.cross(to)).atan2(from.dot(to))).to_degrees();
+                self.turned += (wrapped - self.turned + 180.0).rem_euclid(360.0) - 180.0;
+                let mut angle = self.turned;
+                if snap {
+                    angle = (angle / ROTATION_STEP_DEG).round() * ROTATION_STEP_DEG;
+                }
+                self.rotation = rotated(&self.start, i, angle, self.rotation);
+                placement.rotation_deg = self.rotation;
+                self.value = angle;
+            }
+        }
+        let first = !self.moved || previous.is_some_and(|p| p.first);
+        self.moved = true;
+        Some(Moved {
+            step,
+            placement,
+            first,
+        })
+    }
+}
+
+/// Where the point on the axis line through `at` nearest `ray` sits along the axis.
+fn along_axis(ray: &Ray, at: Vec3, axis: Vec3) -> Option<f32> {
+    let b = axis.dot(ray.dir);
+    let denominator = b.mul_add(-b, 1.0);
+    if denominator < 1e-6 {
+        return None;
+    }
+    let w = at - ray.origin;
+    Some(b.mul_add(ray.dir.dot(w), -axis.dot(w)) / denominator)
+}
+
+fn on_plane(ray: &Ray, at: Vec3, normal: Vec3) -> Option<Vec3> {
+    let facing = normal.dot(ray.dir);
+    if facing.abs() < 1e-6 {
+        return None;
+    }
+    let s = normal.dot(at - ray.origin) / facing;
+    (s > 0.0).then(|| ray.origin + ray.dir * s)
+}
+
+/// The Euler angles of `start` turned by `angle` degrees about world axis `axis`, nearest `near`.
+fn rotated(start: &Placement, axis: usize, angle: f64, near: [f64; 3]) -> [f64; 3] {
+    let mut rotation = start.rotation_deg;
+    // The outermost Euler rotation is about Z, so a Z turn adds to its angle alone.
+    if axis == 2 {
+        rotation[2] += angle;
+        return rotation;
+    }
+    let turned = UnitQuaternion::from_axis_angle(&Vector3::ith_axis(axis), angle.to_radians())
+        * modeling_module::occurrence::isometry(start).rotation;
+    let (x, y, z) = turned.euler_angles();
+    let (x, y, z) = (x.to_degrees(), y.to_degrees(), z.to_degrees());
+    let unwrap = |triple: [f64; 3]| {
+        let mut out = triple;
+        for (angle, near) in out.iter_mut().zip(near) {
+            *angle = ((near - *angle) / 360.0).round().mul_add(360.0, *angle);
+        }
+        out
+    };
+    let distance = |t: &[f64; 3]| {
+        t.iter()
+            .zip(near)
+            .map(|(a, b)| (a - b).powi(2))
+            .sum::<f64>()
+    };
+    // The same rotation also reads as the X and Z angles half turned and Y mirrored.
+    [unwrap([x, y, z]), unwrap([x + 180.0, 180.0 - y, z + 180.0])]
+        .into_iter()
+        .min_by(|a, b| distance(a).total_cmp(&distance(b)))
+        .expect("two candidate triples")
+}

@@ -122,6 +122,12 @@ pub struct ModelingViewportState {
     /// Part of the view not covered by floating panels, in fractions of
     /// its size, `None` until the application reports it.
     pub free_frame: Option<iced::Rectangle>,
+    /// The insert showing the placement manipulator, set by the application.
+    pub manipulator: Option<super::manipulator::Manipulator>,
+    pub manipulator_hover: Option<super::manipulator::Handle>,
+    pub manipulator_drag: Option<super::manipulator::Drag>,
+    /// The placement the last drag moves produced, drained by the application.
+    pub manipulator_moved: Option<super::manipulator::Moved>,
 }
 
 /// Minimum and maximum corner of a world-space box.
