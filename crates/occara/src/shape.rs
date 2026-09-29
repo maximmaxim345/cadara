@@ -183,6 +183,14 @@ impl Shape {
         ffi::Shape_mass(&self.0)
     }
 
+    /// Minimum and maximum corner of the box around the shape, `None` for an empty shape.
+    #[must_use]
+    pub fn bounding_box(&self) -> Option<([f64; 3], [f64; 3])> {
+        let mut out = [0.0; 6];
+        ffi::Shape_bounding_box(&self.0, &mut out)
+            .then(|| ([out[0], out[1], out[2]], [out[3], out[4], out[5]]))
+    }
+
     /// Returns whether both shapes share the same underlying `TShape` and
     /// location, ignoring orientation.
     #[must_use]

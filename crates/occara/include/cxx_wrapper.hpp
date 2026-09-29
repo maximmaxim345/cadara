@@ -334,6 +334,10 @@ inline Standard_Real Shape_mass(const Shape& s) {
     return s.mass();
 }
 
+inline bool Shape_bounding_box(const Shape& s, rust::Slice<double> out) {
+    return out.size() == 6 && s.bounding_box(out.data());
+}
+
 #if !defined(__wasm__)
 // STEP export is native-only: the WASM OCCT build omits the STEP toolkits.
 inline bool Shape_write_step(const Shape& s, rust::Str path) {

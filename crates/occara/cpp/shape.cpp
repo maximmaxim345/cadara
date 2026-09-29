@@ -4,7 +4,9 @@
 #include "BRepAlgoAPI_Fuse.hxx"
 #include "BRepPrimAPI_MakeCone.hxx"
 #include "BRepPrimAPI_MakeCylinder.hxx"
+#include <BRepBndLib.hxx>
 #include <BRepGProp.hxx>
+#include <Bnd_Box.hxx>
 #include <BRepLib.hxx>
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepClass_FaceClassifier.hxx>
@@ -360,6 +362,16 @@ Standard_Real Shape::mass() const {
   GProp_GProps props;
   BRepGProp::VolumeProperties(shape, props);
   return props.Mass();
+}
+
+bool Shape::bounding_box(double *out) const {
+  Bnd_Box box;
+  BRepBndLib::AddOptimal(shape, box, Standard_True, Standard_False);
+  if (box.IsVoid()) {
+    return false;
+  }
+  box.Get(out[0], out[1], out[2], out[3], out[4], out[5]);
+  return true;
 }
 
 bool Shape::is_same(const Shape &other) const {

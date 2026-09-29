@@ -137,6 +137,7 @@ struct Shape {
   Standard_Boolean is_null() const;
   Standard_Boolean is_closed() const;
   Standard_Real mass() const;
+  bool bounding_box(double *out) const;
 
   bool is_same(const Shape &other) const;
   bool is_partner(const Shape &other) const;
