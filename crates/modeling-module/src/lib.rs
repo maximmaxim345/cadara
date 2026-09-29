@@ -3,6 +3,7 @@
 #![allow(clippy::module_name_repetitions)]
 #![allow(clippy::cognitive_complexity)]
 
+pub mod body;
 mod dependencies;
 pub mod occurrence;
 pub mod operation;

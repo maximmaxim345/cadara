@@ -1,0 +1,261 @@
+use modeling_module::body::BodyId;
+use modeling_module::operation::extrude::{
+    Extrude, ExtrudeChange, ExtrudeExtent, ExtrudeMode, RegionSelection,
+};
+use modeling_module::operation::insert::{InsertError, InsertSource, Placement};
+use modeling_module::operation::sketch::{
+    Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
+};
+use modeling_module::operation::ModelingOperation;
+use modeling_module::persistent_data::BuiltModel;
+use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
+use module::DataSection;
+use std::sync::Arc;
+use uuid::Uuid;
+
+mod common;
+
+struct Source(project::DocumentId, Arc<BuiltModel>);
+
+impl InsertSource for Source {
+    fn built(&self, document: project::DocumentId) -> Result<Arc<BuiltModel>, InsertError> {
+        (document == self.0)
+            .then(|| self.1.clone())
+            .ok_or(InsertError::Missing)
+    }
+}
+
+fn add(pd: &mut PersistentData, id: Uuid, operation: ModelingOperation) {
+    pd.apply(ModelingTransaction::Create(Create {
+        id,
+        before: None,
+        name: String::new(),
+        operation,
+    }));
+}
+
+/// Axis-aligned rectangles on the XY plane, one closed loop each.
+fn rectangles(rects: &[(f64, f64, f64, f64)]) -> Sketch {
+    let mut sketch = Sketch {
+        plane: SketchPlane::World(Plane::XY),
+        ..Sketch::default()
+    };
+    for &(x0, y0, x1, y1) in rects {
+        let corners: Vec<Uuid> = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+            .into_iter()
+            .map(|(x, y)| {
+                let id = Uuid::new_v4();
+                sketch.points.push((
+                    id,
+                    SketchPoint {
+                        pos: Point2D::new(x, y),
+                        fixed: false,
+                    },
+                ));
+                id
+            })
+            .collect();
+        for i in 0..4 {
+            sketch.entities.push((
+                Uuid::new_v4(),
+                SketchEntity::Line {
+                    start: corners[i],
+                    end: corners[(i + 1) % 4],
+                },
+            ));
+        }
+    }
+    sketch
+}
+
+fn extrude(sketch_id: Uuid, extent: ExtrudeExtent, mode: ExtrudeMode) -> ModelingOperation {
+    ModelingOperation::Extrude(Extrude {
+        sketch_id,
+        extent,
+        mode,
+        regions: RegionSelection::All,
+        faces: Vec::new(),
+    })
+}
+
+/// Each body's id with the smallest x of its geometry, sorted by that x.
+fn bodies_by_x(pd: &PersistentData) -> Vec<(BodyId, f64)> {
+    let mut bodies: Vec<(BodyId, f64)> = pd
+        .build()
+        .bodies
+        .iter()
+        .map(|b| {
+            let x = b
+                .shape
+                .mesh()
+                .vertices()
+                .iter()
+                .map(occara::geom::Point::x)
+                .fold(f64::INFINITY, f64::min);
+            (b.id, x)
+        })
+        .collect();
+    bodies.sort_by(|a, b| a.1.total_cmp(&b.1));
+    bodies
+}
+
+fn set_depth(pd: &mut PersistentData, step_id: Uuid, depth: f64) {
+    pd.apply(ModelingTransaction::EditExtrude {
+        step_id,
+        change: ExtrudeChange::SetExtent(ExtrudeExtent::Blind { depth }),
+    });
+}
+
+#[test]
+fn disjoint_regions_keep_their_identities_across_a_depth_edit() {
+    let (sketch, boss) = (Uuid::new_v4(), Uuid::new_v4());
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        sketch,
+        ModelingOperation::Sketch(rectangles(&[(0.0, 0.0, 1.0, 1.0), (3.0, 0.0, 4.0, 1.0)])),
+    );
+    add(
+        &mut pd,
+        boss,
+        extrude(
+            sketch,
+            ExtrudeExtent::Blind { depth: 1.0 },
+            ExtrudeMode::Add,
+        ),
+    );
+    let before = bodies_by_x(&pd);
+    assert_eq!(before.len(), 2);
+    assert!(before.iter().all(|(id, _)| id.step == boss));
+    assert_ne!(before[0].0, before[1].0);
+
+    set_depth(&mut pd, boss, 2.5);
+
+    let ids = |bodies: Vec<(BodyId, f64)>| bodies.into_iter().map(|(id, _)| id).collect::<Vec<_>>();
+    assert_eq!(ids(bodies_by_x(&pd)), ids(before));
+}
+
+#[test]
+fn a_join_keeps_the_oldest_body() {
+    let (sketch, boss, bridge_sketch, bridge) = (
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+    );
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        sketch,
+        ModelingOperation::Sketch(rectangles(&[(0.0, 0.0, 1.0, 1.0), (3.0, 0.0, 4.0, 1.0)])),
+    );
+    add(
+        &mut pd,
+        boss,
+        extrude(
+            sketch,
+            ExtrudeExtent::Blind { depth: 1.0 },
+            ExtrudeMode::Add,
+        ),
+    );
+    let first = pd.build().bodies[0].id;
+    add(
+        &mut pd,
+        bridge_sketch,
+        ModelingOperation::Sketch(rectangles(&[(0.5, 0.2, 3.5, 0.8)])),
+    );
+    add(
+        &mut pd,
+        bridge,
+        extrude(
+            bridge_sketch,
+            ExtrudeExtent::Blind { depth: 0.5 },
+            ExtrudeMode::Add,
+        ),
+    );
+
+    let bodies = pd.build().bodies;
+    assert_eq!(bodies.len(), 1);
+    assert_eq!(bodies[0].id, first);
+    assert_eq!(bodies[0].number, 1);
+}
+
+#[test]
+fn a_split_gives_the_larger_piece_the_old_identity_and_both_stay_stable() {
+    let (sketch, boss, cut_sketch, cut) = (
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+    );
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        sketch,
+        ModelingOperation::Sketch(rectangles(&[(0.0, 0.0, 3.0, 1.0)])),
+    );
+    add(
+        &mut pd,
+        boss,
+        extrude(
+            sketch,
+            ExtrudeExtent::Blind { depth: 1.0 },
+            ExtrudeMode::Add,
+        ),
+    );
+    let original = pd.build().bodies[0].id;
+    add(
+        &mut pd,
+        cut_sketch,
+        ModelingOperation::Sketch(rectangles(&[(1.0, -1.0, 1.2, 2.0)])),
+    );
+    add(
+        &mut pd,
+        cut,
+        extrude(cut_sketch, ExtrudeExtent::ThroughAll, ExtrudeMode::Subtract),
+    );
+
+    let split = bodies_by_x(&pd);
+    assert_eq!(split.len(), 2);
+    assert_eq!(
+        split[0].0,
+        BodyId {
+            step: cut,
+            index: 0
+        }
+    );
+    assert_eq!(split[1].0, original);
+
+    set_depth(&mut pd, boss, 2.0);
+    let ids = |bodies: Vec<(BodyId, f64)>| bodies.into_iter().map(|(id, _)| id).collect::<Vec<_>>();
+    assert_eq!(ids(bodies_by_x(&pd)), ids(split));
+}
+
+#[test]
+fn an_insert_adds_no_own_body() {
+    let source = common::document_id();
+    let mut pd = PersistentData::default();
+    common::cube(&mut pd, 0.0, 1);
+    common::add(
+        &mut pd,
+        900,
+        common::insert_of(
+            source,
+            Placement {
+                translation: [0.5, 0.0, 0.0],
+                ..Placement::default()
+            },
+        ),
+    );
+    let built = pd.build_with(&Source(source, common::source_cube()));
+
+    let own: Vec<BodyId> = built.bodies.iter().map(|b| b.id).collect();
+    assert_eq!(
+        own,
+        vec![BodyId {
+            step: Uuid::from_u128(2),
+            index: 0
+        }]
+    );
+    assert_eq!(built.occurrences[0].source.bodies.len(), 1);
+}

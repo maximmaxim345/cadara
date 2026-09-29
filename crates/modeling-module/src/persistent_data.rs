@@ -553,6 +553,9 @@ pub struct BuiltModel {
     pub datum_frames: Vec<(Uuid, ResolvedFrame)>,
     /// Whether each walked joint's parts were tied to ground when it was applied.
     pub joint_grounding: Vec<JointGrounding>,
+    /// The connected solids of the own body with their identities, oldest
+    /// first. Inserted parts are in `occurrences` instead.
+    pub bodies: Vec<crate::body::Body>,
 }
 
 impl BuiltModel {
@@ -829,6 +832,7 @@ struct WalkState<'a> {
     /// Body after each step walked so far, in step order, for patterns.
     snapshots: Vec<(Uuid, Shape)>,
     problems: Vec<StepProblem>,
+    bodies: crate::body::BodyTracker,
 }
 
 impl<'a> WalkState<'a> {
@@ -846,6 +850,7 @@ impl<'a> WalkState<'a> {
             datum_frames: HashMap::new(),
             snapshots: Vec::new(),
             problems: Vec::new(),
+            bodies: crate::body::BodyTracker::default(),
         }
     }
 
@@ -891,6 +896,7 @@ impl<'a> WalkState<'a> {
                 .map(|(id, frame)| (*id, frame.clone()))
                 .collect(),
             joint_grounding: self.joint_grounding,
+            bodies: self.bodies.bodies(),
         }
     }
 
@@ -933,6 +939,13 @@ impl<'a> WalkState<'a> {
             ModelingOperation::Pattern(p) => self.apply_pattern(step.id, p),
             ModelingOperation::Insert(i) => self.apply_insert(step.id, i),
             ModelingOperation::Joint(j) => self.apply_joint(step, j),
+        }
+        if self
+            .snapshots
+            .last()
+            .is_none_or(|(_, before)| !before.is_same(&self.body))
+        {
+            self.bodies.update(step.id, &self.body, &self.names);
         }
         self.snapshots.push((step.id, self.body.clone()));
     }
