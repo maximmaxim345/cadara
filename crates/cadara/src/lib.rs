@@ -99,6 +99,8 @@ struct App {
     hovered_glyph: Option<Uuid>,
     /// Every constraint glyph shows, kept in the library state for all documents.
     show_constraints: bool,
+    /// The Joint dialog's first-use explanation was dismissed on this machine.
+    joint_intro_dismissed: bool,
     /// Sketch clicks already seen, see `ModelingViewportState::sketch_clicks`.
     seen_sketch_clicks: u32,
     /// The rollback handle is being dragged along the tree.
@@ -212,6 +214,7 @@ enum Message {
     ChangeSketchPlane,
     SketchOffsetInput(String),
     CommitSketchOffset,
+    DismissJointIntro,
     SetJointKind(modeling_module::operation::joint::JointKind),
     ToggleJointFlip,
     StartDocRename,
@@ -284,6 +287,7 @@ impl App {
         // TODO: this should dynamically select the first fitting plugin
         let plugin = workspace.viewport_plugins()[0].clone();
         viewport.pipeline.add_dynamic_plugin(plugin).unwrap();
+        let library_state = ui::library::load_state(&ui::library::projects_root());
         let mut app = Self {
             viewport,
             project,
@@ -312,8 +316,8 @@ impl App {
             prompt_blink: 0,
             dimension_edit: None,
             hovered_glyph: None,
-            show_constraints: ui::library::load_state(&ui::library::projects_root())
-                .show_constraints,
+            show_constraints: library_state.show_constraints,
+            joint_intro_dismissed: library_state.joint_intro_dismissed,
             seen_sketch_clicks: 0,
             dragging_rollback: false,
             insert_picker: None,
@@ -641,7 +645,9 @@ impl App {
             | Message::ToggleInsertGrounded => {
                 self.update_inserts(&message);
             }
-            Message::SetJointKind(_) | Message::ToggleJointFlip => self.update_joints(&message),
+            Message::SetJointKind(_) | Message::ToggleJointFlip | Message::DismissJointIntro => {
+                self.update_joints(&message);
+            }
             Message::StartDocRename | Message::DocRenameDraft(_) | Message::CommitDocRename => {
                 self.update_doc_rename(message);
             }

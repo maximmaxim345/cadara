@@ -102,6 +102,9 @@ pub struct LibraryState {
     /// Constraint glyphs show on all sketch geometry, not only hovered or selected geometry.
     #[serde(default)]
     pub show_constraints: bool,
+    /// The Joint dialog's first-use explanation was dismissed.
+    #[serde(default)]
+    pub joint_intro_dismissed: bool,
 }
 
 /// Error writing the library state.
@@ -240,6 +243,16 @@ pub fn rename_opened(root: &Path, from: &Path, to: &Path) -> Result<(), SaveStat
 pub fn set_show_constraints(root: &Path, show: bool) -> Result<(), SaveStateError> {
     let mut state = load_state(root);
     state.show_constraints = show;
+    save_state(root, &state)
+}
+
+/// Remembers that the Joint dialog's first-use explanation was dismissed.
+///
+/// # Errors
+/// Returns [`SaveStateError`] when the state can not be written.
+pub fn dismiss_joint_intro(root: &Path) -> Result<(), SaveStateError> {
+    let mut state = load_state(root);
+    state.joint_intro_dismissed = true;
     save_state(root, &state)
 }
 

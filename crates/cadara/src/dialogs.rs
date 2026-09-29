@@ -137,6 +137,18 @@ impl App {
         match &step.operation {
             ModelingOperation::Joint(joint) => {
                 use modeling_module::operation::joint::JointKind;
+                if !self.joint_intro_dismissed {
+                    panel = panel.push(
+                        row![
+                            text("A joint snaps two parts together and sets how they can move.")
+                                .size(12)
+                                .width(iced::Length::Fill),
+                            icara::pill_button("\u{2715}", Some(Message::DismissJointIntro)),
+                        ]
+                        .spacing(6)
+                        .align_y(iced::Alignment::Center),
+                    );
+                }
                 if let Some(note) = self.joint_swap_note(joint) {
                     panel = panel.push(text(note).size(12).color(icara::theme::DISABLED_INK));
                 }

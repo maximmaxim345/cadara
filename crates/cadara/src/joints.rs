@@ -86,10 +86,10 @@ impl App {
     /// Why the joint draft cannot be accepted, `None` when it can.
     pub(crate) fn joint_blocker(&self, joint: &Joint) -> Option<String> {
         let Some(moving) = &joint.moving else {
-            return Some("Pick the snap on the part that moves.".into());
+            return Some("Click a circle, face or edge on the moving part.".into());
         };
         let Some(fixed) = &joint.fixed else {
-            return Some("Pick the snap to fix it to.".into());
+            return Some("Click a circle, face or edge to fix it to.".into());
         };
         if moving.part == fixed.part {
             return Some("Pick a snap on another part.".into());
@@ -138,6 +138,13 @@ impl App {
                     j.flip = !j.flip;
                 }
             }),
+            Message::DismissJointIntro => {
+                self.joint_intro_dismissed = true;
+                let root = crate::ui::library::projects_root();
+                if let Err(e) = crate::ui::library::dismiss_joint_intro(&root) {
+                    self.report_file_error(format!("Saving the dismissed hint failed. {e}"));
+                }
+            }
             _ => {}
         }
     }
