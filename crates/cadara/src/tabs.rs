@@ -230,15 +230,16 @@ impl App {
             });
         let view = self.project_view_of(&tab.path)?;
         let data = view.open_data_by_id::<ModelingModule>(data_uuid)?;
+        let mut steps = data.persistent.steps().to_vec();
         if let Some(draft) = &data.session_data.draft {
-            return Some(crate::inserts::step_title(view, &draft.step));
+            draft.splice_into(&mut steps);
+            return Some(crate::inserts::step_title(view, &steps, &draft.step));
         }
         let pending = pending?;
-        data.persistent
-            .steps()
+        steps
             .iter()
             .find(|s| s.id == pending)
-            .map(|s| crate::inserts::step_title(view, s))
+            .map(|s| crate::inserts::step_title(view, &steps, s))
     }
 
     /// Drops the step waiting for Accept or Cancel, like Cancel does.

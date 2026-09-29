@@ -13,10 +13,24 @@ use project::{FolderPath, Path as DocPath};
 use std::collections::BTreeSet;
 use uuid::Uuid;
 
-/// The name a step shows: an unnamed insert follows its source document's name.
-pub fn step_title(view: &project::ProjectView, step: &Step) -> String {
+/// The name a step shows: an unnamed insert follows its source document's name,
+/// numbered in timeline order when `steps` insert that document more than once.
+pub fn step_title(view: &project::ProjectView, steps: &[Step], step: &Step) -> String {
     match &step.operation {
-        ModelingOperation::Insert(insert) if step.name.is_empty() => source_name(view, insert),
+        ModelingOperation::Insert(insert) if step.name.is_empty() => {
+            let name = source_name(view, insert);
+            let instances: Vec<Uuid> = steps
+                .iter()
+                .filter(|s| {
+                    matches!(&s.operation, ModelingOperation::Insert(other) if other.source == insert.source)
+                })
+                .map(|s| s.id)
+                .collect();
+            match instances.iter().position(|id| *id == step.id) {
+                Some(index) if instances.len() > 1 => format!("{name} {}", index + 1),
+                _ => name,
+            }
+        }
         _ => step.name.clone(),
     }
 }
@@ -28,7 +42,14 @@ fn source_name(view: &project::ProjectView, insert: &Insert) -> String {
 
 impl App {
     pub(crate) fn step_title(&self, step: &Step) -> String {
-        step_title(&self.project_view, step)
+        let mut steps = Vec::new();
+        if matches!(step.operation, ModelingOperation::Insert(_)) {
+            steps = self.steps();
+            if let Some(draft) = self.draft() {
+                draft.splice_into(&mut steps);
+            }
+        }
+        step_title(&self.project_view, &steps, step)
     }
 
     pub(crate) fn insert_source_name(&self, insert: &Insert) -> String {
