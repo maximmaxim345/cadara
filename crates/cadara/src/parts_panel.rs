@@ -87,21 +87,16 @@ impl App {
         let body = scrollable(container(rows).padding(iced::Padding {
             left: icara::timeline::GUTTER,
             ..iced::Padding::ZERO
-        }))
-        .height(iced::Length::Fill);
-        let panel = icara::collapsible_panel(
+        }));
+        icara::collapsible_panel(
             "Parts",
             self.parts_collapsed,
             Message::TogglePartsPanel,
             body,
         )
         .style(icara::theme::panel_translucent_style)
-        .width(iced::Length::Fill);
-        if self.parts_collapsed {
-            panel.into()
-        } else {
-            panel.height(iced::Length::Fill).into()
-        }
+        .width(iced::Length::Fill)
+        .into()
     }
 
     /// Entries of a part's row menu.

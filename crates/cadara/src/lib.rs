@@ -903,7 +903,7 @@ impl App {
     fn document_page(&self) -> iced::Element<'_, Message> {
         use icara::shield;
         use iced::widget::{container, stack};
-        use iced::Length::{Fill, Shrink};
+        use iced::Length::Fill;
 
         let viewport_shader = iced::widget::shader(&self.viewport)
             .width(Fill)
@@ -932,8 +932,7 @@ impl App {
             container(shield(
                 iced::widget::column![self.doc_title(), self.design_panel(), self.parts_panel()]
                     .spacing(10)
-                    .width(icara::SIDE_PANEL_WIDTH)
-                    .height(if self.parts_collapsed { Shrink } else { Fill }),
+                    .width(icara::SIDE_PANEL_WIDTH),
             ))
             .padding(iced::Padding {
                 top: PANEL_TOP,
