@@ -608,6 +608,23 @@ impl BuiltModel {
         }
         refs
     }
+
+    /// A semantic reference to one face made by `step`, `None` when none is left.
+    #[must_use]
+    pub fn face_of_step(&self, step: Uuid) -> Option<TopoRef> {
+        self.shape.faces().into_iter().find_map(|face| {
+            let sub = Shape::from_face(&face);
+            let name = self.names.name_of(&sub).filter(|n| {
+                n.step == step && !matches!(n.tag, NameTag::UnnamedDiagnostic { .. })
+            })?;
+            Some(TopoRef {
+                name: name.clone(),
+                selector: crate::topo::name::RefSelector::Single,
+                fingerprint: NameRegistry::fingerprint(&sub),
+                adjacency: vec![],
+            })
+        })
+    }
 }
 
 /// Whether a joint's moving and fixed parts were grounded, directly or
