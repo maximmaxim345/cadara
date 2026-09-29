@@ -197,8 +197,8 @@ enum Message {
     EditStep(Uuid),
     /// The timeline cursor was dragged to the gap after this many steps.
     CursorDrag(usize),
-    MoveStepUp,
-    MoveStepDown,
+    /// A timeline row dragged from one gap to another, counted in steps.
+    ReorderStep(usize, usize),
     DeleteStep,
     ConfirmDeleteStep,
     CancelDeleteStep,
@@ -704,8 +704,7 @@ impl App {
             | Message::ClearRowSelection
             | Message::EditStep(_)
             | Message::CursorDrag(_)
-            | Message::MoveStepUp
-            | Message::MoveStepDown
+            | Message::ReorderStep(..)
             | Message::DeleteStep
             | Message::ConfirmDeleteStep
             | Message::CancelDeleteStep

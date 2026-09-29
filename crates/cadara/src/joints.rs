@@ -149,30 +149,20 @@ impl App {
         }
     }
 
-    /// Why the step at `index` can't move one row, since a joint stays below its inserts.
-    pub(crate) fn joint_order_notice(
-        &self,
-        steps: &[Step],
-        index: usize,
-        up: bool,
-    ) -> Option<String> {
-        let (above, below) = if up {
-            (steps.get(index.checked_sub(1)?)?, steps.get(index)?)
-        } else {
-            (steps.get(index)?, steps.get(index + 1)?)
-        };
-        let ModelingOperation::Joint(joint) = &below.operation else {
+    /// Why `later` must stay below `earlier`, when `later` is a joint on the part `earlier` inserts.
+    pub(crate) fn joint_order_notice(&self, later: &Step, earlier: &Step) -> Option<String> {
+        let ModelingOperation::Joint(joint) = &later.operation else {
             return None;
         };
         [&joint.moving, &joint.fixed]
             .into_iter()
             .flatten()
-            .any(|snap| snap.part == PartRef::Insert(above.id))
+            .any(|snap| snap.part == PartRef::Insert(earlier.id))
             .then(|| {
                 format!(
                     "{} joins {}, so it stays below it.",
-                    self.step_title(below),
-                    self.step_title(above)
+                    self.step_title(later),
+                    self.step_title(earlier)
                 )
             })
     }

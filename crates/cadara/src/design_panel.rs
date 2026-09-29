@@ -1,7 +1,6 @@
 //! The Design panel: the step timeline with its cursor, row menu, and
 //! inline rename.
 
-use crate::ui;
 use crate::{step_glyph, step_kind};
 use crate::{App, Message, StepKind};
 use icara::{menu_item, menu_separator, RailMark, RowState};
@@ -90,10 +89,7 @@ impl App {
             message
         };
         let drafting = self.draft().is_some();
-        let restructure = matches!(
-            message,
-            Message::MoveStepUp | Message::MoveStepDown | Message::DeleteStep
-        );
+        let restructure = matches!(message, Message::ReorderStep(..) | Message::DeleteStep);
         // The open dialog keeps the tree fixed until accepted or cancelled.
         if drafting
             && (restructure
@@ -165,24 +161,28 @@ impl App {
                     self.commit_session(SessionChange::SetRollback(rollback));
                 }
             }
-            Message::MoveStepUp | Message::MoveStepDown => {
+            Message::ReorderStep(from, to) => {
                 let steps = self.steps();
-                let Some(index) = steps.iter().position(|s| Some(s.id) == self.tree_selected)
-                else {
+                let Some(id) = steps.get(*from).map(|s| s.id) else {
                     return iced::Task::none();
                 };
-                let target = if matches!(message, Message::MoveStepUp) {
-                    ui::tree::reorder_up_target(&steps, index)
-                } else {
-                    ui::tree::reorder_down_target(&steps, index)
-                };
-                if let Some(before) = target {
-                    self.commit_tx(ModelingTransaction::Reorder(
-                        modeling_module::persistent_data::Reorder {
-                            id: steps[index].id,
-                            before,
-                        },
-                    ));
+                if *to != *from && *to != from + 1 {
+                    let reorder =
+                        ModelingTransaction::Reorder(modeling_module::persistent_data::Reorder {
+                            id,
+                            before: steps.get(*to).map(|s| s.id),
+                        });
+                    // The cursor stays in its gap when the step it follows moves away.
+                    let rollback = (self.session().rollback == Rollback::After(id)).then(|| {
+                        from.checked_sub(1)
+                            .map_or(Rollback::Start, |i| Rollback::After(steps[i].id))
+                    });
+                    self.commit(|data, cb| {
+                        data.apply_persistent(reorder, cb);
+                        if let Some(rollback) = rollback {
+                            data.apply_session(SessionChange::SetRollback(rollback), cb);
+                        }
+                    });
                 }
             }
             Message::DeleteStep => {
@@ -251,18 +251,26 @@ impl App {
         }
     }
 
-    /// Refuses moving a joint above its insert and asks before deleting a step others use.
+    /// Refuses a reorder that breaks a reference and asks before deleting a step others use.
     fn refuses_restructure(&mut self, message: &Message) -> bool {
         let steps = self.steps();
+        if let Message::ReorderStep(from, to) = message {
+            self.reorder_notice = order_blocker(&steps, *from, *to).map(|(later, earlier)| {
+                let (later, earlier) = (&steps[later], &steps[earlier]);
+                self.joint_order_notice(later, earlier).unwrap_or_else(|| {
+                    format!(
+                        "{} uses {}, it must stay after it.",
+                        self.step_title(later),
+                        self.step_title(earlier)
+                    )
+                })
+            });
+            return self.reorder_notice.is_some();
+        }
         let Some(index) = steps.iter().position(|s| Some(s.id) == self.tree_selected) else {
             return false;
         };
         match message {
-            Message::MoveStepUp | Message::MoveStepDown => {
-                let up = matches!(message, Message::MoveStepUp);
-                self.reorder_notice = self.joint_order_notice(&steps, index, up);
-                self.reorder_notice.is_some()
-            }
             Message::DeleteStep if !self.persistent().dependents(steps[index].id).is_empty() => {
                 self.confirm_delete_step = Some(steps[index].id);
                 true
@@ -496,15 +504,12 @@ impl App {
         use iced::widget::{column, container, scrollable, text};
 
         let mut body = column![scrollable(self.timeline()).width(iced::Length::Fill)];
-        if self.tree_selected.is_some() && self.draft().is_none() {
-            body = body.push(Self::step_controls());
-            if let Some(notice) = &self.reorder_notice {
-                body = body.push(
-                    text(notice.clone())
-                        .size(12)
-                        .color(icara::theme::DISABLED_INK),
-                );
-            }
+        if let Some(notice) = self
+            .reorder_notice
+            .as_ref()
+            .filter(|_| self.draft().is_none())
+        {
+            body = body.push(text(notice.clone()).size(12).color(icara::theme::DANGER));
         }
         icara::collapsible_panel(
             "Design",
@@ -598,7 +603,10 @@ impl App {
         }
         let mut timeline = icara::timeline(rows).on_press_outside(Message::Blur);
         if draft.is_none() && !steps.is_empty() {
-            timeline = timeline.on_cursor_drag(Message::CursorDrag);
+            timeline = timeline.on_cursor_drag(Message::CursorDrag).on_reorder(
+                move |from, to| order_blocker(&steps, from, to).is_none(),
+                Message::ReorderStep,
+            );
         }
         let body = iced::widget::mouse_area(timeline).on_press(Message::ClearRowSelection);
         match draft {
@@ -667,15 +675,22 @@ impl App {
             None => row.into(),
         }
     }
+}
 
-    /// Reorder controls under the timeline.
-    pub(crate) fn step_controls<'a>() -> iced::Element<'a, Message> {
-        iced::widget::row![
-            icara::pill_button("up", Some(Message::MoveStepUp)),
-            icara::pill_button("down", Some(Message::MoveStepDown)),
-        ]
-        .spacing(3)
-        .into()
+/// The steps, later then earlier, whose order moving the step at `from`
+/// into the gap `to` would reverse although the later one uses the earlier.
+fn order_blocker(steps: &[Step], from: usize, to: usize) -> Option<(usize, usize)> {
+    let mover = steps.get(from)?;
+    if to < from {
+        let refs = mover.operation.referenced_steps();
+        (to..from)
+            .rev()
+            .find(|i| refs.contains(&steps[*i].id))
+            .map(|earlier| (from, earlier))
+    } else {
+        (from + 1..to.min(steps.len()))
+            .find(|i| steps[*i].operation.referenced_steps().contains(&mover.id))
+            .map(|later| (later, from))
     }
 }
 

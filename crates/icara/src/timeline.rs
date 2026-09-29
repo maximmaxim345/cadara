@@ -1,6 +1,6 @@
 //! The design timeline: a vertical history rail beside a list of rows.
 
-use crate::theme::OUTLINE;
+use crate::theme::{ACCENT, DANGER, OUTLINE};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Operation, Tree};
 use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell, Widget};
@@ -31,12 +31,15 @@ const DOT_GAP: f32 = 4.0;
 const TICK: f32 = 6.0;
 const ARROW: f32 = 10.0;
 const RAIL_WIDTH: f32 = 1.5;
+/// Vertical travel that turns a press on a row into a reorder drag.
+const DRAG_START: f32 = 4.0;
 
 /// A history rail drawn as one piece beside `rows`: origin dot, a
 /// continuous line, a tick per active row, and a bend into the cursor.
 ///
 /// Pressing the [`RailMark::Cursor`] row and dragging reports the gap the
-/// cursor is over, counted in rows above it that are not the cursor.
+/// cursor is over, counted in rows above it that are not the cursor. Rows
+/// and gaps of a reorder drag are counted the same way.
 #[must_use]
 pub fn timeline<'a, Message: Clone + 'a>(
     rows: Vec<(Element<'a, Message>, RailMark)>,
@@ -47,14 +50,21 @@ pub fn timeline<'a, Message: Clone + 'a>(
         marks,
         on_cursor_drag: None,
         on_press_outside: None,
+        on_reorder: None,
     }
 }
+
+type Reorder<'a, Message> = (
+    Box<dyn Fn(usize, usize) -> bool + 'a>,
+    Box<dyn Fn(usize, usize) -> Message + 'a>,
+);
 
 pub struct Timeline<'a, Message> {
     children: Vec<Element<'a, Message>>,
     marks: Vec<RailMark>,
     on_cursor_drag: Option<Box<dyn Fn(usize) -> Message + 'a>>,
     on_press_outside: Option<Message>,
+    on_reorder: Option<Reorder<'a, Message>>,
 }
 
 impl<'a, Message> Timeline<'a, Message> {
@@ -70,6 +80,132 @@ impl<'a, Message> Timeline<'a, Message> {
     pub fn on_press_outside(mut self, message: Message) -> Self {
         self.on_press_outside = Some(message);
         self
+    }
+
+    /// Makes rows draggable. A drop of row `from` into gap `to` sends
+    /// `on_drop(from, to)`, and `allowed(from, to)` colors the insertion line.
+    #[must_use]
+    pub fn on_reorder(
+        mut self,
+        allowed: impl Fn(usize, usize) -> bool + 'a,
+        on_drop: impl Fn(usize, usize) -> Message + 'a,
+    ) -> Self {
+        self.on_reorder = Some((Box::new(allowed), Box::new(on_drop)));
+        self
+    }
+
+    /// The row under `y` other than the cursor, counted like gaps.
+    fn row_at(&self, layout: Layout<'_>, cursor: mouse::Cursor) -> Option<usize> {
+        let mut index = 0;
+        for (row, mark) in layout.children().zip(&self.marks) {
+            if *mark == RailMark::Cursor {
+                continue;
+            }
+            if cursor.is_over(row.bounds()) {
+                return Some(index);
+            }
+            index += 1;
+        }
+        None
+    }
+
+    /// Height of the insertion line of `gap`, between the rows around it.
+    fn gap_y(&self, layout: Layout<'_>, gap: usize) -> f32 {
+        let rows: Vec<Rectangle> = layout
+            .children()
+            .zip(&self.marks)
+            .filter(|(_, mark)| **mark != RailMark::Cursor)
+            .map(|(row, _)| row.bounds())
+            .collect();
+        match (gap.checked_sub(1).and_then(|i| rows.get(i)), rows.get(gap)) {
+            (_, Some(below)) => below.y,
+            (Some(above), None) => above.y + above.height,
+            (None, None) => layout.bounds().y,
+        }
+    }
+
+    /// Tracks a reorder drag. Returns whether the event belongs to it.
+    fn reorder(
+        &self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        shell: &mut Shell<'_, Message>,
+        on_control: bool,
+    ) -> bool {
+        use iced::keyboard::{key::Named, Key};
+
+        let Some((_, on_drop)) = &self.on_reorder else {
+            return false;
+        };
+        let state = tree.state.downcast_mut::<State>();
+        match event {
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
+                state.pressed = self
+                    .row_at(layout, cursor)
+                    .filter(|_| !on_control)
+                    .zip(cursor.position());
+                false
+            }
+            Event::Mouse(mouse::Event::CursorMoved { .. }) => {
+                let Some(position) = cursor.land().position() else {
+                    return false;
+                };
+                let from = match (state.moving, state.pressed) {
+                    (Some((from, _)), _) => from,
+                    (None, Some((row, start))) if (position.y - start.y).abs() > DRAG_START => {
+                        state.pressed = None;
+                        row
+                    }
+                    _ => return false,
+                };
+                state.moving = Some((from, self.gap_at(layout, position.y)));
+                shell.request_redraw();
+                true
+            }
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
+                state.pressed = None;
+                let Some((from, gap)) = state.moving.take() else {
+                    return false;
+                };
+                shell.publish(on_drop(from, gap));
+                shell.capture_event();
+                true
+            }
+            Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                key: Key::Named(Named::Escape),
+                ..
+            }) if state.moving.is_some() => {
+                state.moving = None;
+                shell.capture_event();
+                shell.request_redraw();
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether the cursor is over a control inside a row, such as an eye or a text field.
+    fn over_control(
+        &self,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &iced::Renderer,
+        viewport: &Rectangle,
+    ) -> bool {
+        self.children
+            .iter()
+            .zip(&tree.children)
+            .zip(layout.children())
+            .filter(|(_, row)| cursor.is_over(row.bounds()))
+            .any(|((child, state), row)| {
+                child
+                    .as_widget()
+                    .mouse_interaction(state, row, cursor, viewport, renderer)
+                    != mouse::Interaction::None
+            })
     }
 
     fn cursor_row(&self) -> Option<usize> {
@@ -90,6 +226,12 @@ impl<'a, Message> Timeline<'a, Message> {
 struct State {
     /// Gap last reported while the cursor is dragged, `None` when idle.
     dragging: Option<usize>,
+    /// Row pressed and where, until it moves far enough to drag.
+    pressed: Option<(usize, Point)>,
+    /// Row being moved and the gap it would drop into.
+    moving: Option<(usize, usize)>,
+    /// Row count of the last view, whose change cancels every drag.
+    rows: usize,
 }
 
 impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Timeline<'_, Message> {
@@ -106,6 +248,13 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Timeline<'
     }
 
     fn diff(&self, tree: &mut Tree) {
+        let state = tree.state.downcast_mut::<State>();
+        if state.rows != self.children.len() {
+            *state = State {
+                rows: self.children.len(),
+                ..State::default()
+            };
+        }
         tree.diff_children(&self.children);
     }
 
@@ -203,6 +352,16 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Timeline<'
             &Path::line(dot_center, Point::new(RAIL_X, rail_end)),
             stroke(),
         );
+        if let (Some((from, gap)), Some((allowed, _))) =
+            (tree.state.downcast_ref::<State>().moving, &self.on_reorder)
+        {
+            let y = self.gap_y(layout, gap) - bounds.y;
+            let color = if allowed(from, gap) { ACCENT } else { DANGER };
+            frame.stroke(
+                &Path::line(Point::new(GUTTER, y), Point::new(bounds.width, y)),
+                Stroke::default().with_width(2.0).with_color(color),
+            );
+        }
         renderer.with_translation(Vector::new(bounds.x, bounds.y), |renderer| {
             renderer.draw_geometry(frame.into_geometry());
         });
@@ -246,6 +405,13 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Timeline<'
             }
         }
         let dragging = tree.state.downcast_ref::<State>().dragging;
+        let on_control = matches!(
+            event,
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
+        ) && self.over_control(tree, layout, cursor, renderer, viewport);
+        if self.reorder(tree, event, layout, cursor, shell, on_control) {
+            return;
+        }
         if dragging.is_some()
             && matches!(
                 event,
@@ -307,7 +473,8 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Timeline<'
         viewport: &Rectangle,
         renderer: &iced::Renderer,
     ) -> mouse::Interaction {
-        if tree.state.downcast_ref::<State>().dragging.is_some() {
+        let state = tree.state.downcast_ref::<State>();
+        if state.dragging.is_some() || state.moving.is_some() {
             return mouse::Interaction::Grabbing;
         }
         let over_cursor = self.on_cursor_drag.is_some()
