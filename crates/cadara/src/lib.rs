@@ -185,6 +185,8 @@ enum Message {
     PickInsertSource(project::DocumentId),
     CloseInsertPicker,
     InsertPicker(inserts::PickerMessage),
+    /// Opens the placement of the picked insert in its dialog.
+    MoveInsert,
     ToggleInsertGrounded,
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     ValueInput(String),
@@ -526,6 +528,7 @@ impl App {
             Message::CloseRequested(window) => return self.close_window(window),
             // Sketch and step keys act on the document on screen only.
             Message::AddStep(_)
+            | Message::MoveInsert
             | Message::ToolKey(_)
             | Message::DeleteSelection
             | Message::ToggleConstruction
@@ -632,6 +635,7 @@ impl App {
             | Message::SetPatternAxis(_)
             | Message::SetSketchPlane(_) => self.update_params(&message),
             Message::InsertPicker(message) => self.update_insert_picker(message),
+            Message::MoveInsert => self.move_picked_insert(),
             Message::PickInsertSource(_)
             | Message::CloseInsertPicker
             | Message::ToggleInsertGrounded => {
@@ -1179,6 +1183,7 @@ fn shortcut(event: &iced::Event, status: iced::event::Status) -> Option<Message>
         Key::Named(Named::Delete | Named::Backspace) if plain => Some(Message::DeleteSelection),
         Key::Character("j") if plain => Some(Message::AddStep(StepKind::Joint)),
         Key::Character("i") if plain => Some(Message::AddStep(StepKind::Insert)),
+        Key::Character("m") if plain => Some(Message::MoveInsert),
         Key::Character(c) if plain => {
             let tool = match c.to_ascii_lowercase().as_str() {
                 "l" => SketchTool::Line,

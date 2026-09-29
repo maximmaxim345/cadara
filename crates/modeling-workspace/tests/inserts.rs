@@ -257,7 +257,7 @@ fn inserting_a_user_fails_as_a_cycle() {
 }
 
 #[test]
-fn only_snap_picking_reaches_inserted_faces() {
+fn only_selection_and_snaps_reach_inserted_faces() {
     use modeling_module::operation::joint::{PartRef, SnapGeometry};
     use modeling_workspace::viewport::camera::Camera;
     use modeling_workspace::viewport::scene_nodes::{rich_mesh, UpdateStateNode};
@@ -309,7 +309,8 @@ fn only_snap_picking_reaches_inserted_faces() {
         state
     };
     assert_eq!(click(part, 0.5, PickMode::Normal).selected.len(), 1);
-    assert!(click(sub, 2.5, PickMode::Normal).selected.is_empty());
+    assert_eq!(click(sub, 2.5, PickMode::Normal).selected.len(), 1);
+    assert!(click(sub, 2.5, PickMode::Faces).selected.is_empty());
 
     let snaps = click(sub, 2.5, PickMode::Snaps).picked_snaps;
     let [snap] = snaps.as_slice() else {

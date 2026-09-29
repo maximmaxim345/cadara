@@ -297,6 +297,16 @@ impl App {
             }),
             "flip" => Message::ToggleJointFlip,
             "ground" => Message::ToggleInsertGrounded,
+            "move" if arg.is_empty() => Message::MoveInsert,
+            "move" => {
+                let inserts: Vec<Uuid> = self
+                    .steps()
+                    .iter()
+                    .filter(|s| matches!(s.operation, ModelingOperation::Insert(_)))
+                    .map(|s| s.id)
+                    .collect();
+                Message::SelectStep(*inserts.get(arg.parse::<usize>().ok()?)?)
+            }
             "plane" => match arg {
                 "face" => return self.picked_face_plane(),
                 _ => Message::SetSketchPlane(SketchPlane::World(match arg {

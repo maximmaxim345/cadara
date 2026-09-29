@@ -1089,7 +1089,11 @@ fn model_hit(
             }
         }
     };
-    // Features only take the own body, so inserted documents block picks without being picked.
+    // Features only take the own body, so inserted documents block picks without being
+    // picked, except in plain selection where a picked insert can be moved.
+    if state.pick_mode == PickMode::Normal && state.last_active_sketch.is_none() {
+        return hit;
+    }
     hit.filter(|hit| match hit {
         ModelHit::Pick(pick) => pick.name.tag != NameTag::Inserted,
         ModelHit::Point(PointPick::Face { face, .. }) => face.name.tag != NameTag::Inserted,

@@ -13,7 +13,7 @@ use modeling_module::operation::{
 };
 use modeling_module::persistent_data::{Create, ModelingTransaction};
 use modeling_module::session_data::{Rollback, SessionChange};
-use modeling_module::topo::name::{RefSelector, TopoRef};
+use modeling_module::topo::name::{NameTag, RefSelector, TopoRef};
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
@@ -310,6 +310,7 @@ impl App {
                 s.selected
                     .iter()
                     .filter(|p| p.kind == modeling_module::topo::name::SubshapeKind::Face)
+                    .filter(|p| p.name.tag != NameTag::Inserted)
                     .cloned()
                     .collect()
             })
@@ -336,6 +337,7 @@ impl App {
                 s.selected
                     .iter()
                     .filter(|p| p.kind == modeling_module::topo::name::SubshapeKind::Face)
+                    .filter(|p| p.name.tag != NameTag::Inserted)
                     .filter(|p| p.planar || !flat_only)
                     .map(|p| TopoRef {
                         name: p.name.clone(),
@@ -351,12 +353,13 @@ impl App {
     /// Picked edges plus the boundary edges of picked faces, as references.
     pub(crate) fn selected_edge_refs(&self) -> Vec<TopoRef> {
         use modeling_module::topo::name::SubshapeKind;
-        let selected = self
+        let mut selected = self
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
             .map(|s| s.selected)
             .unwrap_or_default();
+        selected.retain(|p| p.name.tag != NameTag::Inserted);
         let mut refs: Vec<TopoRef> = selected
             .iter()
             .filter(|p| p.kind == SubshapeKind::Edge)

@@ -6,6 +6,7 @@ use modeling_module::operation::insert::{Insert, Placement};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::Step;
 use modeling_module::session_data::SessionChange;
+use modeling_module::topo::name::NameTag;
 use modeling_workspace::viewport::manipulator::{Handle, Manipulator};
 use modeling_workspace::viewport::state::ModelingViewportState;
 use project::{FolderPath, Path as DocPath};
@@ -73,6 +74,26 @@ impl App {
                 }
             }),
             _ => {}
+        }
+    }
+
+    /// Opens the placement of the insert a picked face or edge belongs to.
+    pub(crate) fn move_picked_insert(&mut self) {
+        if self.draft().is_some() {
+            return;
+        }
+        let picked = self
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .and_then(|s| {
+                s.selected
+                    .iter()
+                    .find(|p| p.name.tag == NameTag::Inserted)
+                    .map(|p| p.name.step)
+            });
+        if let Some(step) = picked.and_then(|id| self.step(id)) {
+            self.open_edit_draft(step);
         }
     }
 
