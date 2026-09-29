@@ -638,6 +638,7 @@ fn handle_cursor_moved(
     } else if in_sketch_mode {
         state.hovered = None;
         if let Some((_, hit)) = sketch_snap_at(state, active_sketch, position, bounds) {
+            state.sketch_cursor = Some(hit.pos());
             let ray = screen_ray(&state.camera, position, bounds);
             let pick = active_sketch
                 .and_then(|(_, _, frame)| cursor_on_plane(&ray, frame))
@@ -832,6 +833,10 @@ fn handle_left_release(
                     match constrain::click(kind, sketch, &mut state.constraint_picks, pick) {
                         constrain::Click::Complete(constraints) => {
                             state.pending_constraints = constraints;
+                            state.tool_done = true;
+                        }
+                        constrain::Click::Place(constraints) => {
+                            state.dimension_placed = Some((constraints, hit.pos()));
                             state.tool_done = true;
                         }
                         constrain::Click::Rejected => state.pick_rejected = true,

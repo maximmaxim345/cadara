@@ -1,6 +1,7 @@
 //! Sketch editing: constraints, dimensions, and the sketch toolbar and panel.
 
 use crate::dialogs::parse_length;
+use crate::dimension::measure_label;
 use crate::{App, Message};
 use modeling_module::operation::sketch::{Sketch, SketchChange, SketchConstraint, SketchEntity};
 use modeling_module::operation::sketch_solve::solve_sketch;
@@ -9,6 +10,7 @@ use modeling_module::operation::Operation;
 use modeling_module::persistent_data::ModelingTransaction;
 use modeling_module::session_data::{SessionChange, SketchTool};
 use modeling_module::topo::name::{RefSelector, TopoRef};
+use modeling_workspace::viewport::ruler::Ruler;
 use modeling_workspace::viewport::sketch_mode::SketchPick;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use sketch_solver::SolveStatus;
@@ -46,62 +48,21 @@ impl App {
         }
     }
 
-    /// Screen-anchored dimension labels of the active sketch: id, text,
-    /// and the projected anchor position.
+    /// Screen-anchored dimension values of the active sketch: id, text with unit, and position.
     pub(crate) fn dimension_labels(&self) -> Vec<(Uuid, String, iced::Point)> {
         let Some((_, sketch)) = self.active_sketch() else {
             return vec![];
         };
-        let Some(state) = self.viewport.state.plugin_state::<ModelingViewportState>() else {
-            return vec![];
-        };
-        let Some(frame) = state.last_sketch_frame.clone() else {
-            return vec![];
-        };
-        let bounds = self.viewport.bounds();
-        let point = |id: &Uuid| sketch.point_position(*id);
-        let mut out = Vec::new();
-        for (id, constraint) in &sketch.constraints {
-            let (anchor, label) = match constraint {
-                SketchConstraint::Distance { a, b, value } => {
-                    let (Some(a), Some(b)) = (point(a), point(b)) else {
-                        continue;
-                    };
-                    (
-                        modeling_module::operation::sketch::Point2D::new(
-                            f64::midpoint(a.x, b.x),
-                            f64::midpoint(a.y, b.y),
-                        ),
-                        format!("{value:.3}"),
-                    )
-                }
-                SketchConstraint::Radius { entity, value } => {
-                    let center = sketch.entities.iter().find_map(|(i, e)| match e {
-                        SketchEntity::Circle { center, radius } if i == entity => {
-                            Some((point(center)?, *radius))
-                        }
-                        _ => None,
-                    });
-                    let Some((c, radius)) = center else {
-                        continue;
-                    };
-                    let half = radius * std::f64::consts::FRAC_1_SQRT_2 / 2.0;
-                    (
-                        modeling_module::operation::sketch::Point2D::new(c.x + half, c.y + half),
-                        format!("R{value:.3}"),
-                    )
-                }
-                _ => continue,
-            };
-            let world = frame.lift(anchor);
-            if let Some(pos) = state
-                .camera
-                .world_to_screen([world.x(), world.y(), world.z()], bounds)
-            {
-                out.push((*id, label, pos));
-            }
-        }
-        out
+        sketch
+            .constraints
+            .iter()
+            .filter_map(|(id, constraint)| {
+                let ruler = Ruler::of(&sketch, constraint)?;
+                let placed = sketch.dimension_label(*id).map(|at| ruler.placed_at(at));
+                let at = self.dimension_anchor(&ruler, placed)?;
+                Some((*id, measure_label(ruler.measure, ruler.value), at))
+            })
+            .collect()
     }
 
     /// Screen-anchored glyphs for the active sketch's geometric

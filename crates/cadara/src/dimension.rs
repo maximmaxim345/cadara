@@ -2,16 +2,18 @@
 
 use crate::sketch_dialog::format_number;
 use crate::{App, Message};
-use modeling_module::operation::sketch::Point2D;
+use modeling_module::operation::sketch::{Point2D, SketchConstraint};
 use modeling_module::session_data::{ConstraintKind, SketchTool};
 use modeling_workspace::viewport::ruler::{self, Measure, Ruler};
 use modeling_workspace::viewport::state::ModelingViewportState;
 
-/// A ruler whose value is being typed.
+/// A dimension whose value is being typed.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DimensionEdit {
     pub ruler: Ruler,
     pub input: String,
+    /// Where the Dimension tool put the value, `None` for the selection's ruler.
+    pub placed: Option<Point2D>,
 }
 
 const fn ruler_input_id() -> iced::widget::Id {
@@ -25,6 +27,7 @@ pub fn measure_label(measure: Measure, value: f64) -> String {
         Measure::Length => format!("{number} mm"),
         Measure::Diameter => format!("\u{2300} {number} mm"),
         Measure::Radius => format!("R {number} mm"),
+        Measure::Angle => format!("{number}\u{b0}"),
     }
 }
 
@@ -47,21 +50,53 @@ impl App {
         let Some(ruler) = self.ruler() else {
             return iced::Task::none();
         };
+        self.open_dimension_edit(ruler, None)
+    }
+
+    /// Opens the value field of a dimension about to be added.
+    fn open_dimension_edit(
+        &mut self,
+        ruler: Ruler,
+        placed: Option<Point2D>,
+    ) -> iced::Task<Message> {
+        let constraint = ruler.constraint.clone();
         self.dimension_edit = Some(DimensionEdit {
             input: format_number(ruler.value),
             ruler,
+            placed,
         });
-        self.set_ruler_editing(true);
+        self.set_dimension_preview(Some((constraint, placed)));
         iced::Task::batch([
             iced::widget::operation::focus(ruler_input_id()),
             iced::widget::operation::select_all(ruler_input_id()),
         ])
     }
 
-    fn set_ruler_editing(&self, editing: bool) {
+    /// Opens the value field where the Dimension tool placed its value.
+    pub(crate) fn apply_dimension_placement(&mut self) -> iced::Task<Message> {
+        let placed = self
+            .viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.dimension_placed.take())
+            .flatten();
+        let Some((constraints, at)) = placed else {
+            return iced::Task::none();
+        };
+        let Some((_, sketch)) = self.active_sketch() else {
+            return iced::Task::none();
+        };
+        constraints
+            .first()
+            .and_then(|c| Ruler::of(&sketch, c))
+            .map_or_else(iced::Task::none, |ruler| {
+                self.open_dimension_edit(ruler, Some(at))
+            })
+    }
+
+    fn set_dimension_preview(&self, preview: Option<(SketchConstraint, Option<Point2D>)>) {
         self.viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.ruler_editing = editing);
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.dimension_preview = preview);
     }
 
     /// Turns the typed ruler value into a dimension. Invalid text keeps the field open.
@@ -69,32 +104,33 @@ impl App {
         let Some(edit) = &self.dimension_edit else {
             return;
         };
-        let Some(value) = crate::dialogs::parse_length(&edit.input).filter(|v| *v > 0.0) else {
+        let Some(value) = parse_value(edit.ruler.measure, &edit.input).filter(|v| *v > 0.0) else {
             return;
         };
-        let constraint = edit.ruler.constraint_with(value);
+        let (constraint, placed) = (edit.ruler.constraint_with(value), edit.placed);
         self.drop_ruler_edit();
         self.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| s.sketch_selection.clear());
-        self.add_constraints(ConstraintKind::Dimension, vec![constraint]);
+        self.add_constraints_placed(ConstraintKind::Dimension, vec![constraint], placed);
     }
 
     /// Closes the value field without a dimension. Returns whether one was open.
     pub(crate) fn drop_ruler_edit(&mut self) -> bool {
-        self.set_ruler_editing(false);
+        self.set_dimension_preview(None);
         self.dimension_edit.take().is_some()
     }
 
     /// Clicking away from the ruler commits its typed value. Runs every tick.
     pub(crate) fn sync_ruler_edit(&mut self) {
-        let Some(edit) = &self.dimension_edit else {
+        let Some(edit) = self.dimension_edit.as_ref().filter(|e| e.placed.is_none()) else {
             return;
         };
         if self.ruler().as_ref() != Some(&edit.ruler) {
             let edit = edit.clone();
             self.drop_ruler_edit();
-            let Some(value) = crate::dialogs::parse_length(&edit.input).filter(|v| *v > 0.0) else {
+            let Some(value) = parse_value(edit.ruler.measure, &edit.input).filter(|v| *v > 0.0)
+            else {
                 return;
             };
             self.add_constraints(
@@ -104,9 +140,12 @@ impl App {
         }
     }
 
-    /// The ruler's value label, or its value field while typing, next to the geometry.
-    pub(crate) fn ruler_overlay(&self) -> Option<iced::Element<'_, Message>> {
-        let ruler = self.ruler()?;
+    /// Screen position of a dimension value placed at `placed`, or at its default spot.
+    pub(crate) fn dimension_anchor(
+        &self,
+        ruler: &Ruler,
+        placed: Option<Point2D>,
+    ) -> Option<iced::Point> {
         let state = self
             .viewport
             .state
@@ -114,45 +153,79 @@ impl App {
         let frame = state.last_sketch_frame.clone()?;
         let bounds = self.viewport.bounds();
         let world_per_px = f64::from(state.camera.world_per_pixel(bounds.height.max(1.0)));
-        let (a, b) = ruler.line(ruler::OFFSET_PX * world_per_px);
-        let anchor = if ruler.measure == Measure::Length {
-            Point2D::new(f64::midpoint(a.x, b.x), f64::midpoint(a.y, b.y))
-        } else {
-            b
-        };
-        let world = frame.lift(anchor);
-        let at = state
+        let (_, label) = ruler.layout(placed, ruler::OFFSET_PX * world_per_px);
+        let world = frame.lift(label);
+        state
             .camera
-            .world_to_screen([world.x(), world.y(), world.z()], bounds)?;
-        let content: iced::Element<'_, Message> = match &self.dimension_edit {
-            Some(edit) => iced::widget::container(
-                icara::value_field("", &edit.input, "mm")
-                    .id(ruler_input_id())
-                    .on_input(Message::RulerInput)
-                    .on_submit(Message::CommitRuler)
-                    .error(
-                        crate::dialogs::parse_length(&edit.input)
-                            .is_none()
-                            .then_some("Enter a length"),
-                    ),
-            )
-            .width(130)
-            .into(),
-            None => icara::pill_button(
-                format!("{}  +", measure_label(ruler.measure, ruler.value)),
-                Some(Message::ConvertRuler),
-            )
-            .into(),
-        };
+            .world_to_screen([world.x(), world.y(), world.z()], bounds)
+    }
+
+    /// The value field while typing a dimension, else the selection ruler's value.
+    pub(crate) fn ruler_overlay(&self) -> Option<iced::Element<'_, Message>> {
+        let (content, at): (iced::Element<'_, Message>, _) =
+            if let Some(edit) = &self.dimension_edit {
+                (
+                    iced::widget::container(
+                        icara::value_field("", &edit.input, unit(edit.ruler.measure))
+                            .id(ruler_input_id())
+                            .on_input(Message::RulerInput)
+                            .on_submit(Message::CommitRuler)
+                            .error(
+                                parse_value(edit.ruler.measure, &edit.input)
+                                    .is_none()
+                                    .then_some(match edit.ruler.measure {
+                                        Measure::Angle => "Enter an angle, like 30",
+                                        Measure::Length | Measure::Diameter | Measure::Radius => {
+                                            "Enter a length, like 5 or 5 mm"
+                                        }
+                                    }),
+                            ),
+                    )
+                    .width(130)
+                    .into(),
+                    self.dimension_anchor(&edit.ruler, edit.placed)?,
+                )
+            } else {
+                let ruler = self.ruler()?;
+                (
+                    icara::pill_button(
+                        format!("{}  +", measure_label(ruler.measure, ruler.value)),
+                        Some(Message::ConvertRuler),
+                    )
+                    .into(),
+                    self.dimension_anchor(&ruler, None)?,
+                )
+            };
         Some(
             iced::widget::container(icara::shield(content))
                 .padding(iced::Padding {
                     top: (at.y - 14.0).max(0.0),
-                    left: (at.x + 8.0).max(0.0),
+                    left: (at.x - 20.0).max(0.0),
                     right: 0.0,
                     bottom: 0.0,
                 })
                 .into(),
         )
+    }
+}
+
+/// Parses a typed dimension value, degrees for angles and lengths otherwise.
+fn parse_value(measure: Measure, text: &str) -> Option<f64> {
+    if measure != Measure::Angle {
+        return crate::dialogs::parse_length(text);
+    }
+    let text = text.trim();
+    let number = text
+        .strip_suffix('\u{b0}')
+        .or_else(|| text.strip_suffix("deg"))
+        .unwrap_or(text);
+    number.trim().parse::<f64>().ok().filter(|v| v.is_finite())
+}
+
+/// The unit a dimension's value is typed in.
+pub const fn unit(measure: Measure) -> &'static str {
+    match measure {
+        Measure::Angle => "\u{b0}",
+        Measure::Length | Measure::Diameter | Measure::Radius => "mm",
     }
 }

@@ -115,3 +115,23 @@ fn coincident_on_a_curve_becomes_point_on_entity() {
         }])
     );
 }
+
+#[test]
+fn a_dimension_waits_for_placement_so_a_second_line_makes_an_angle() {
+    let sketch = sketch();
+    let mut picks = vec![];
+    let kind = ConstraintKind::Dimension;
+    assert_eq!(
+        click(kind, &sketch, &mut picks, Some(LINE_A)),
+        Click::Changed
+    );
+    assert_eq!(
+        click(kind, &sketch, &mut picks, Some(LINE_B)),
+        Click::Changed
+    );
+    assert!(matches!(
+        click(kind, &sketch, &mut picks, None),
+        Click::Place(constraints)
+            if matches!(constraints[..], [SketchConstraint::Angle { .. }])
+    ));
+}

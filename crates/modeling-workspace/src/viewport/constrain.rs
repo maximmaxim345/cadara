@@ -265,6 +265,8 @@ pub fn prompt(kind: ConstraintKind, sketch: &Sketch, picks: &[SketchPick]) -> St
     let counts = Roles::of(sketch, picks).map_or((0, 0, 0), |r| r.counts());
     let next = match (kind, counts) {
         (K::Dimension, (0, 0, 0)) => "pick a line, circle, arc, or point",
+        (K::Dimension, (0, 1, 0)) => "click to place it, or pick a second line for an angle",
+        (K::Dimension, (2, 0, 0) | (0, 0, 1) | (0, 2, 0)) => "click to place it",
         (K::Coincident, (1, 0, 0)) => "pick a second point or a curve",
         (K::Coincident, (0, 0, 0)) => "pick a point or a curve",
         (K::Coincident, _) | (K::Midpoint, (0, 1, 0)) => "pick a point",
@@ -295,6 +297,8 @@ pub enum Click {
     Rejected,
     /// The picks are complete, the list is cleared.
     Complete(Vec<SketchConstraint>),
+    /// Empty canvas with a complete Dimension: it goes where the click was.
+    Place(Vec<SketchConstraint>),
 }
 
 /// Whether hovering `pick` should highlight it for the armed constraint.
@@ -320,7 +324,12 @@ pub fn click(
     pick: Option<SketchPick>,
 ) -> Click {
     let Some(pick) = pick else {
-        return Click::Ignored;
+        return match evaluate(kind, sketch, picks) {
+            Fit::Complete(constraints) if kind == ConstraintKind::Dimension => {
+                Click::Place(constraints)
+            }
+            _ => Click::Ignored,
+        };
     };
     if let Some(index) = picks.iter().position(|p| *p == pick) {
         picks.remove(index);
@@ -331,6 +340,11 @@ pub fn click(
     match evaluate(kind, sketch, &next) {
         Fit::Invalid(_) => Click::Rejected,
         Fit::Prefix => {
+            *picks = next;
+            Click::Changed
+        }
+        // A dimension waits for its placement, so another pick can still upgrade it.
+        Fit::Complete(_) if kind == ConstraintKind::Dimension => {
             *picks = next;
             Click::Changed
         }

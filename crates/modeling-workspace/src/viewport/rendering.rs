@@ -11,9 +11,8 @@ use super::{
     state::{ModelingViewportState, PickMode},
     strokes::{Segment, Stroke, StrokeBuffer, StrokeRenderer},
 };
-use modeling_module::operation::sketch::{
-    Point2D, ResolvedFrame, SketchConstraint, SketchEntity, SketchPoint, ORIGIN,
-};
+use modeling_module::operation::sketch::{Point2D, ResolvedFrame, SketchPoint, ORIGIN};
+use modeling_module::session_data::{ConstraintKind, SketchTool};
 use modeling_module::topo::name::TopoName;
 
 /// Highlight and edge colors.
@@ -440,7 +439,7 @@ struct Colors {
 impl Colors {
     const fn stroke(&self, stroke: Stroke) -> &wgpu::BindGroup {
         match stroke {
-            Stroke::Sketch => &self.sketch_line.bind_group,
+            Stroke::Sketch | Stroke::Dimension => &self.sketch_line.bind_group,
             Stroke::Free => &self.free_line.bind_group,
             Stroke::Ruler => &self.ruler_line.bind_group,
             Stroke::Conflict => &self.conflict_line.bind_group,
@@ -1146,54 +1145,6 @@ fn lift_vec3(frame: &ResolvedFrame, p: Point2D) -> glam::Vec3 {
     glam::Vec3::new(point.x() as f32, point.y() as f32, point.z() as f32)
 }
 
-/// Dimension leader lines for distance and radius constraints. Values
-/// stay editable in the panel; in-viewport text is out of scope.
-fn push_dimension_leaders(
-    lines: &mut Vec<Vertex>,
-    active: &super::scene_nodes::ActiveSketchDraw,
-    state: &ModelingViewportState,
-) {
-    let point =
-        |id: &uuid::Uuid| super::sketch_mode::point_pos(&active.sketch, *id, &state.drag_preview);
-    let mut leader = |from: Point2D, to: Point2D| {
-        lines.push(Vertex {
-            pos: lift_vec3(&active.frame, from),
-        });
-        lines.push(Vertex {
-            pos: lift_vec3(&active.frame, to),
-        });
-    };
-    for (_, constraint) in &active.sketch.constraints {
-        match constraint {
-            SketchConstraint::Distance { a, b, .. } => {
-                if let (Some(a), Some(b)) = (point(a), point(b)) {
-                    leader(a, b);
-                }
-            }
-            SketchConstraint::Radius { entity, .. } => {
-                let center = active.sketch.entities.iter().find_map(|(id, e)| {
-                    (id == entity)
-                        .then(|| match e {
-                            SketchEntity::Circle { center, radius } => {
-                                Some((point(center)?, *radius))
-                            }
-                            _ => None,
-                        })
-                        .flatten()
-                });
-                if let Some((c, radius)) = center {
-                    let rim = Point2D::new(
-                        radius.mul_add(std::f64::consts::FRAC_1_SQRT_2, c.x),
-                        radius.mul_add(std::f64::consts::FRAC_1_SQRT_2, c.y),
-                    );
-                    leader(c, rim);
-                }
-            }
-            _ => {}
-        }
-    }
-}
-
 /// Stroke of a sketch element, from its selection and hover state.
 fn sketch_stroke(state: &ModelingViewportState, pick: &super::sketch_mode::SketchPick) -> Stroke {
     if state.sketch_selection.contains(pick) || state.constraint_picks.contains(pick) {
@@ -1255,40 +1206,99 @@ fn overlay_line_list(
     for pair in state.tool_state.preview.windows(2) {
         segment(pair[0], pair[1]);
     }
-    push_dimension_leaders(&mut lines, active, state);
-    strokes.extend(ruler_strokes(active, state, world_per_px));
+    strokes.extend(dimension_strokes(active, state, world_per_px));
     (lines, strokes)
 }
 
-/// The selection's ruler: dimension line plus dashed extension lines.
-fn ruler_strokes(
+/// Dimension line and dashed extension lines of one dimension.
+fn dimension_segments(
+    active: &super::scene_nodes::ActiveSketchDraw,
+    ruler: &ruler::Ruler,
+    placed: Option<Point2D>,
+    stroke: Stroke,
+    world_per_px: f32,
+) -> (Stroke, Vec<Segment>) {
+    let lift = |p| lift_vec3(&active.frame, p);
+    let ((a, b), _) = ruler.layout(placed, ruler::OFFSET_PX * f64::from(world_per_px));
+    let mut segments = vec![];
+    match ruler.measure {
+        ruler::Measure::Angle => {
+            let arc: Vec<glam::Vec3> = ruler
+                .arc(placed)
+                .unwrap_or_default()
+                .into_iter()
+                .map(lift)
+                .collect();
+            segments.extend(Segment::polyline(&arc, stroke.width()));
+        }
+        ruler::Measure::Diameter | ruler::Measure::Radius => segments.push(Segment {
+            a: lift(a),
+            b: lift(b),
+            width: stroke.width(),
+        }),
+        ruler::Measure::Length => {
+            segments.push(Segment {
+                a: lift(a),
+                b: lift(b),
+                width: stroke.width(),
+            });
+            for (from, to) in [(ruler.from, a), (ruler.to, b)] {
+                segments.extend(Segment::dashed(
+                    &[lift(from), lift(to)],
+                    stroke.width(),
+                    CONSTRUCTION_DASH_PX * world_per_px / 2.0,
+                ));
+            }
+        }
+    }
+    (stroke, segments)
+}
+
+/// Existing dimensions, plus the one being typed, placed, or offered as the selection's ruler.
+fn dimension_strokes(
     active: &super::scene_nodes::ActiveSketchDraw,
     state: &ModelingViewportState,
     world_per_px: f32,
-) -> Option<(Stroke, Vec<Segment>)> {
-    let ruler = ruler::measure(&active.sketch, &state.sketch_selection)?;
-    let stroke = if state.ruler_editing {
-        Stroke::Sketch
+) -> Vec<(Stroke, Vec<Segment>)> {
+    let sketch = &active.sketch;
+    let mut out: Vec<(Stroke, Vec<Segment>)> = sketch
+        .constraints
+        .iter()
+        .filter_map(|(id, constraint)| {
+            let ruler = ruler::Ruler::of(sketch, constraint)?;
+            Some(dimension_segments(
+                active,
+                &ruler,
+                sketch.dimension_label(*id).map(|at| ruler.placed_at(at)),
+                Stroke::Dimension,
+                world_per_px,
+            ))
+        })
+        .collect();
+    let armed = matches!(
+        state.last_tool,
+        SketchTool::Constrain(ConstraintKind::Dimension)
+    );
+    let pending = if let Some((constraint, placed)) = &state.dimension_preview {
+        ruler::Ruler::of(sketch, constraint)
+            .filter(|r| !sketch.has_equivalent(&r.constraint))
+            .map(|r| (r, *placed, Stroke::Dimension))
+    } else if armed {
+        ruler::dimension_for(sketch, &state.constraint_picks)
+            .map(|r| (r, state.sketch_cursor, Stroke::Ruler))
     } else {
-        Stroke::Ruler
+        ruler::measure(sketch, &state.sketch_selection).map(|r| (r, None, Stroke::Ruler))
     };
-    let (a, b) = ruler.line(ruler::OFFSET_PX * f64::from(world_per_px));
-    let lift = |p| lift_vec3(&active.frame, p);
-    let mut segments = vec![Segment {
-        a: lift(a),
-        b: lift(b),
-        width: stroke.width(),
-    }];
-    if ruler.measure == ruler::Measure::Length {
-        for (from, to) in [(ruler.from, a), (ruler.to, b)] {
-            segments.extend(Segment::dashed(
-                &[lift(from), lift(to)],
-                stroke.width(),
-                CONSTRUCTION_DASH_PX * world_per_px / 2.0,
-            ));
-        }
+    if let Some((ruler, placed, stroke)) = pending {
+        out.push(dimension_segments(
+            active,
+            &ruler,
+            placed,
+            stroke,
+            world_per_px,
+        ));
     }
-    Some((stroke, segments))
+    out
 }
 
 fn color_buffer(

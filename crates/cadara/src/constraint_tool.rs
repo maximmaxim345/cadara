@@ -1,10 +1,11 @@
 //! The Constrain toolbar group and adding constraints from either direction.
 
 use crate::{App, Message};
-use modeling_module::operation::sketch::{Sketch, SketchChange, SketchConstraint};
+use modeling_module::operation::sketch::{Point2D, Sketch, SketchChange, SketchConstraint};
 use modeling_module::operation::sketch_solve::{classify_addition, Addition};
 use modeling_module::session_data::{ConstraintKind, SessionChange, SketchTool};
 use modeling_workspace::viewport::constrain::{self, Fit};
+use modeling_workspace::viewport::ruler::Ruler;
 use modeling_workspace::viewport::sketch_mode::SketchPick;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
@@ -128,6 +129,11 @@ impl App {
         let (selection, picks) = self.sketch_picks();
         let source = if armed.is_some() { picks } else { selection };
         match constrain::evaluate(kind, &sketch, &source) {
+            // A complete Dimension still waits for the user to place its value.
+            Fit::Complete(_) if kind == ConstraintKind::Dimension => {
+                self.set_sketch_picks(vec![], source);
+                self.commit_session(SessionChange::SetTool(SketchTool::Constrain(kind)));
+            }
             Fit::Complete(constraints) => {
                 self.set_sketch_picks(vec![], vec![]);
                 self.commit_session(SessionChange::SetTool(SketchTool::Select));
@@ -151,6 +157,16 @@ impl App {
         kind: ConstraintKind,
         constraints: Vec<SketchConstraint>,
     ) {
+        self.add_constraints_placed(kind, constraints, None);
+    }
+
+    /// Adds constraints like [`Self::add_constraints`], putting a single dimension's value at `placed`.
+    pub(crate) fn add_constraints_placed(
+        &mut self,
+        kind: ConstraintKind,
+        constraints: Vec<SketchConstraint>,
+        placed: Option<Point2D>,
+    ) {
         let Some((step_id, sketch)) = self.active_sketch().filter(|(id, _)| self.drafting(*id))
         else {
             return;
@@ -168,7 +184,18 @@ impl App {
             return;
         }
         match classify_addition(&sketch, &changes) {
-            Addition::Constrains => self.edit_sketch(step_id, changes),
+            Addition::Constrains => {
+                let label = match (&changes[..], placed) {
+                    ([SketchChange::AddConstraint { id, constraint }], Some(at)) => {
+                        Ruler::of(&sketch, constraint).map(|ruler| SketchChange::PlaceDimension {
+                            id: *id,
+                            at: ruler.placement(at),
+                        })
+                    }
+                    _ => None,
+                };
+                self.edit_sketch(step_id, changes.into_iter().chain(label).collect());
+            }
             Addition::Implied => self.notify(already(kind)),
             Addition::Inconsistent => self.notify(
                 "The sketch is over defined. Remove a conflicting constraint first.".into(),

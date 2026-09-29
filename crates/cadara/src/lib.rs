@@ -370,6 +370,7 @@ impl App {
             self.edit_sketch(sketch_id, changes);
         }
         self.apply_constraint_picks();
+        let placement = self.apply_dimension_placement();
         self.sync_ruler_edit();
         if tool_done {
             self.commit_session(SessionChange::SetTool(SketchTool::Select));
@@ -382,7 +383,7 @@ impl App {
         self.sync_field();
         self.sync_preview();
         self.sync_free_frame();
-        self.run_debug_commands()
+        iced::Task::batch([placement, self.run_debug_commands()])
     }
 
     #[cfg(target_arch = "wasm32")]

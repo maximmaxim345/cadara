@@ -1,36 +1,123 @@
-//! The measurement shown next to a dimensionable selection, one click away
-//! from becoming a dimension.
+//! Where dimensions and the selection's ruler sit in the sketch, and what
+//! they read. A ruler is a dimension not yet added.
 
 use super::constrain::{evaluate, Fit};
 use super::sketch_mode::SketchPick;
-use modeling_module::operation::sketch::{Point2D, Sketch, SketchConstraint, SketchEntity};
+use modeling_module::operation::sketch::{
+    DimensionPlacement, Point2D, Sketch, SketchConstraint, SketchEntity,
+};
 use modeling_module::session_data::ConstraintKind;
 
 /// Pixels between a measured span and its dimension line.
 pub const OFFSET_PX: f64 = 18.0;
 
-/// What a ruler measures, which decides its label.
+/// What a dimension measures, which decides its label and its line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Measure {
     Length,
     Diameter,
     Radius,
+    Angle,
 }
 
-/// A measurement of the selection that is not yet a dimension.
+/// A dimension's constraint with the geometry it measures.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Ruler {
-    /// The dimension that would fix the measured value.
     pub constraint: SketchConstraint,
     pub measure: Measure,
-    /// The shown value: the diameter for circles, else the constraint's value.
+    /// The shown value: a diameter for circles, degrees for angles.
     pub value: f64,
-    /// Ends of the measured span in sketch coordinates.
+    /// Ends of the measured span, or the midpoints of the two lines of an angle.
     pub from: Point2D,
     pub to: Point2D,
+    /// Where the lines of an angle meet and the direction the arc starts in, `None` otherwise.
+    pub corner: Option<(Point2D, f64)>,
+}
+
+const fn midpoint(a: Point2D, b: Point2D) -> Point2D {
+    Point2D::new(f64::midpoint(a.x, b.x), f64::midpoint(a.y, b.y))
+}
+
+fn line_ends(sketch: &Sketch, id: uuid::Uuid) -> Option<(Point2D, Point2D)> {
+    match sketch.entities.iter().find(|(i, _)| *i == id)? {
+        (_, SketchEntity::Line { start, end }) => {
+            Some((sketch.point_position(*start)?, sketch.point_position(*end)?))
+        }
+        _ => None,
+    }
+}
+
+/// Where two lines meet, and the direction along `a` that faces its midpoint.
+fn corner(a: (Point2D, Point2D), b: (Point2D, Point2D)) -> Option<(Point2D, f64)> {
+    let (da, db) = (
+        (a.1.x - a.0.x, a.1.y - a.0.y),
+        (b.1.x - b.0.x, b.1.y - b.0.y),
+    );
+    let cross = da.0.mul_add(db.1, -da.1 * db.0);
+    if cross.abs() <= 1e-9 * da.0.hypot(da.1) * db.0.hypot(db.1) {
+        return None;
+    }
+    let along = (b.0.x - a.0.x).mul_add(db.1, -(b.0.y - a.0.y) * db.0) / cross;
+    let vertex = Point2D::new(along.mul_add(da.0, a.0.x), along.mul_add(da.1, a.0.y));
+    let middle = midpoint(a.0, a.1);
+    let toward = (middle.x - vertex.x).mul_add(da.0, (middle.y - vertex.y) * da.1) >= 0.0;
+    let (dx, dy) = if toward { da } else { (-da.0, -da.1) };
+    Some((vertex, dy.atan2(dx)))
 }
 
 impl Ruler {
+    /// The geometry a dimensional constraint measures, `None` for other constraints.
+    #[must_use]
+    pub fn of(sketch: &Sketch, constraint: &SketchConstraint) -> Option<Self> {
+        let ruler = |measure, value, from, to| Self {
+            constraint: constraint.clone(),
+            measure,
+            value,
+            from,
+            to,
+            corner: None,
+        };
+        match constraint {
+            SketchConstraint::Distance { a, b, value } => Some(ruler(
+                Measure::Length,
+                *value,
+                sketch.point_position(*a)?,
+                sketch.point_position(*b)?,
+            )),
+            SketchConstraint::Radius { entity, value } => {
+                let (_, curve) = sketch.entities.iter().find(|(i, _)| i == entity)?;
+                let (center, circle) = match curve {
+                    SketchEntity::Circle { center, .. } => (*center, true),
+                    SketchEntity::Arc { center, .. } => (*center, false),
+                    SketchEntity::Line { .. } | SketchEntity::ProjectedEdge { .. } => return None,
+                };
+                let center = sketch.point_position(center)?;
+                let rim = |sign: f64| {
+                    let d = sign * value * std::f64::consts::FRAC_1_SQRT_2;
+                    Point2D::new(center.x + d, center.y + d)
+                };
+                Some(if circle {
+                    ruler(Measure::Diameter, 2.0 * value, rim(-1.0), rim(1.0))
+                } else {
+                    ruler(Measure::Radius, *value, center, rim(1.0))
+                })
+            }
+            SketchConstraint::Angle { a, b, radians } => {
+                let (a, b) = (line_ends(sketch, *a)?, line_ends(sketch, *b)?);
+                Some(Self {
+                    corner: corner(a, b),
+                    ..ruler(
+                        Measure::Angle,
+                        radians.to_degrees().abs(),
+                        midpoint(a.0, a.1),
+                        midpoint(b.0, b.1),
+                    )
+                })
+            }
+            _ => None,
+        }
+    }
+
     /// The dimension line, `offset` beside the span for lengths and on it for radial measures.
     #[must_use]
     pub fn line(&self, offset: f64) -> (Point2D, Point2D) {
@@ -46,6 +133,121 @@ impl Ruler {
         )
     }
 
+    /// Signed distance of `at` from the measured span, the offset that puts the line through it.
+    #[must_use]
+    pub fn offset_through(&self, at: Point2D) -> f64 {
+        let (dx, dy) = (self.to.x - self.from.x, self.to.y - self.from.y);
+        let length = dx.hypot(dy).max(1e-12);
+        (at.x - self.from.x).mul_add(-dy, (at.y - self.from.y) * dx) / length
+    }
+
+    /// Dimension line and value position, at `placed` when the user put it there.
+    #[must_use]
+    pub fn layout(
+        &self,
+        placed: Option<Point2D>,
+        default_offset: f64,
+    ) -> ((Point2D, Point2D), Point2D) {
+        let line = match (placed, self.measure) {
+            (Some(at), Measure::Length) => self.line(self.offset_through(at)),
+            (Some(at), Measure::Diameter | Measure::Radius) => self.aimed_at(at),
+            _ => self.line(default_offset),
+        };
+        let arc_middle = self
+            .arc(placed)
+            .and_then(|arc| arc.get(arc.len() / 2).copied());
+        let label = arc_middle.or(placed).unwrap_or_else(|| match self.measure {
+            Measure::Length | Measure::Angle => midpoint(line.0, line.1),
+            Measure::Diameter | Measure::Radius => line.1,
+        });
+        (line, label)
+    }
+
+    /// The arc of an angle between its lines, through `placed` or near the closer line's midpoint.
+    #[must_use]
+    pub fn arc(&self, placed: Option<Point2D>) -> Option<Vec<Point2D>> {
+        let (vertex, start) = self.corner?;
+        let SketchConstraint::Angle { radians, .. } = self.constraint else {
+            return None;
+        };
+        let distance = |p: Point2D| (p.x - vertex.x).hypot(p.y - vertex.y);
+        let radius = placed.map_or_else(|| distance(self.from).min(distance(self.to)), distance);
+        Some(
+            (0..=32u8)
+                .map(|i| {
+                    let t = (f64::from(i) / 32.0).mul_add(radians, start);
+                    Point2D::new(
+                        radius.mul_add(t.cos(), vertex.x),
+                        radius.mul_add(t.sin(), vertex.y),
+                    )
+                })
+                .collect(),
+        )
+    }
+
+    /// The span's middle and its unit direction, the frame placements are stored in.
+    fn frame(&self) -> (Point2D, f64, f64) {
+        let (dx, dy) = (self.to.x - self.from.x, self.to.y - self.from.y);
+        let length = dx.hypot(dy);
+        let middle = midpoint(self.from, self.to);
+        if length < 1e-12 {
+            (middle, 1.0, 0.0)
+        } else {
+            (middle, dx / length, dy / length)
+        }
+    }
+
+    /// `at` relative to the measured geometry, so the value moves along with it.
+    #[must_use]
+    pub fn placement(&self, at: Point2D) -> DimensionPlacement {
+        let (middle, ux, uy) = self.frame();
+        let (x, y) = (at.x - middle.x, at.y - middle.y);
+        DimensionPlacement {
+            along: x.mul_add(ux, y * uy),
+            across: y.mul_add(ux, -x * uy),
+        }
+    }
+
+    /// The sketch point of a placement from [`Self::placement`].
+    #[must_use]
+    pub fn placed_at(&self, placement: DimensionPlacement) -> Point2D {
+        let (middle, ux, uy) = self.frame();
+        Point2D::new(
+            placement
+                .across
+                .mul_add(-uy, placement.along.mul_add(ux, middle.x)),
+            placement
+                .across
+                .mul_add(ux, placement.along.mul_add(uy, middle.y)),
+        )
+    }
+
+    /// A radial dimension line turned to point at `at`.
+    fn aimed_at(&self, at: Point2D) -> (Point2D, Point2D) {
+        let center = if self.measure == Measure::Diameter {
+            midpoint(self.from, self.to)
+        } else {
+            self.from
+        };
+        let radius = (self.to.x - center.x).hypot(self.to.y - center.y);
+        let (dx, dy) = (at.x - center.x, at.y - center.y);
+        let length = dx.hypot(dy);
+        if length < 1e-12 {
+            return (self.from, self.to);
+        }
+        let rim = |sign: f64| {
+            Point2D::new(
+                (sign * radius * dx / length) + center.x,
+                (sign * radius * dy / length) + center.y,
+            )
+        };
+        if self.measure == Measure::Diameter {
+            (rim(-1.0), rim(1.0))
+        } else {
+            (center, rim(1.0))
+        }
+    }
+
     /// The constraint with `shown`, a value as the ruler displays it.
     #[must_use]
     pub fn constraint_with(&self, shown: f64) -> SketchConstraint {
@@ -59,55 +261,30 @@ impl Ruler {
                     shown
                 };
             }
+            SketchConstraint::Angle { radians, .. } => {
+                *radians = radians.signum() * shown.to_radians();
+            }
             _ => {}
         }
         constraint
     }
 }
 
-/// The ruler of one line, one circle or arc, or two points, unless that dimension exists.
+/// The dimension `picks` define for the Dimension constraint, if complete.
 #[must_use]
-pub fn measure(sketch: &Sketch, selection: &[SketchPick]) -> Option<Ruler> {
-    let Fit::Complete(constraints) = evaluate(ConstraintKind::Dimension, sketch, selection) else {
+pub fn dimension_for(sketch: &Sketch, picks: &[SketchPick]) -> Option<Ruler> {
+    let Fit::Complete(constraints) = evaluate(ConstraintKind::Dimension, sketch, picks) else {
         return None;
     };
     let [constraint] = constraints.as_slice() else {
         return None;
     };
-    if sketch.has_equivalent(constraint) {
-        return None;
-    }
-    match constraint {
-        SketchConstraint::Distance { a, b, value } => Some(Ruler {
-            constraint: constraint.clone(),
-            measure: Measure::Length,
-            value: *value,
-            from: sketch.point_position(*a)?,
-            to: sketch.point_position(*b)?,
-        }),
-        SketchConstraint::Radius { entity, value } => {
-            let (_, curve) = sketch.entities.iter().find(|(i, _)| i == entity)?;
-            let (center, circle) = match curve {
-                SketchEntity::Circle { center, .. } => (sketch.point_position(*center)?, true),
-                SketchEntity::Arc { center, .. } => (sketch.point_position(*center)?, false),
-                SketchEntity::Line { .. } | SketchEntity::ProjectedEdge { .. } => return None,
-            };
-            let rim = |sign: f64| {
-                let d = sign * value * std::f64::consts::FRAC_1_SQRT_2;
-                Point2D::new(center.x + d, center.y + d)
-            };
-            Some(Ruler {
-                constraint: constraint.clone(),
-                measure: if circle {
-                    Measure::Diameter
-                } else {
-                    Measure::Radius
-                },
-                value: if circle { 2.0 * value } else { *value },
-                from: if circle { rim(-1.0) } else { center },
-                to: rim(1.0),
-            })
-        }
-        _ => None,
-    }
+    Ruler::of(sketch, constraint)
+}
+
+/// The ruler of one line, one circle or arc, or two points, unless that dimension exists.
+#[must_use]
+pub fn measure(sketch: &Sketch, selection: &[SketchPick]) -> Option<Ruler> {
+    dimension_for(sketch, selection)
+        .filter(|r| r.measure != Measure::Angle && !sketch.has_equivalent(&r.constraint))
 }

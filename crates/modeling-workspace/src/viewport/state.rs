@@ -1,7 +1,7 @@
 use super::camera::Camera;
 use super::plane_pick::PlaneCandidate;
 use super::sketch_mode::{SketchPick, ToolState};
-use modeling_module::operation::sketch::{Point2D, SketchChange};
+use modeling_module::operation::sketch::{Point2D, SketchChange, SketchConstraint};
 use modeling_module::persistent_data::{StepError, StepProblem};
 use modeling_module::profile::RegionRef;
 use modeling_module::session_data::SketchTool;
@@ -60,11 +60,15 @@ pub struct ModelingViewportState {
     /// Picks of the armed constraint, in pick order.
     pub constraint_picks: Vec<SketchPick>,
     /// Constraints completed by picking, drained by the application.
-    pub pending_constraints: Vec<modeling_module::operation::sketch::SketchConstraint>,
+    pub pending_constraints: Vec<SketchConstraint>,
     /// A pick was rejected by the armed constraint, drained by the application.
     pub pick_rejected: bool,
-    /// The selection's ruler is being typed into a dimension.
-    pub ruler_editing: bool,
+    /// A dimension whose value is being typed, with where its value sits.
+    pub dimension_preview: Option<(SketchConstraint, Option<Point2D>)>,
+    /// A Dimension placed by clicking empty canvas, drained by the application.
+    pub dimension_placed: Option<(Vec<SketchConstraint>, Point2D)>,
+    /// Cursor on the sketch plane, snapped like a drawing click.
+    pub sketch_cursor: Option<Point2D>,
     /// Sketch element under the cursor (Select tool).
     pub sketch_hover: Option<SketchPick>,
     /// Point grabbed by the Select tool while the button is down.

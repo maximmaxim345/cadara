@@ -72,3 +72,16 @@ fn a_dimensioned_line_has_no_ruler() {
     ));
     assert!(measure(&sketch, &[SketchPick::Entity(Uuid::from_u128(11))]).is_none());
 }
+
+#[test]
+fn a_placed_value_moves_with_its_line() {
+    let mut sketch = sketch();
+    let line = [SketchPick::Entity(Uuid::from_u128(11))];
+    let at = Point2D::new(-1.0, 3.0);
+    let placement = measure(&sketch, &line).unwrap().placement(at);
+    for (_, point) in &mut sketch.points {
+        point.pos = Point2D::new(point.pos.x + 10.0, point.pos.y - 2.0);
+    }
+    let moved = measure(&sketch, &line).unwrap().placed_at(placement);
+    assert!((moved.x - 9.0).abs() < 1e-12 && (moved.y - 1.0).abs() < 1e-12);
+}
