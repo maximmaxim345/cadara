@@ -1,9 +1,10 @@
-//! The Design panel: the step timeline with its cursor.
+//! The Design panel: the step timeline with its cursor, row menu, and
+//! inline rename.
 
 use crate::ui;
 use crate::{step_glyph, step_kind};
 use crate::{App, Message, StepKind};
-use icara::{RailMark, RowState};
+use icara::{menu_item, menu_separator, RailMark, RowState};
 use modeling_module::operation::joint::JointKind;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{ModelingTransaction, Step};
@@ -15,6 +16,39 @@ use uuid::Uuid;
 pub const COLUMN_MARGIN: f32 = 16.0;
 /// Left edge of feature dialogs, right of the left column.
 pub const DIALOG_LEFT: f32 = COLUMN_MARGIN + icara::SIDE_PANEL_WIDTH + 12.0;
+
+/// Widget id of the inline rename field, focused when a rename starts.
+pub const RENAME_FIELD: &str = "inline-rename";
+
+/// What an inline rename edits.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RenameTarget {
+    Step(Uuid),
+}
+
+/// An inline rename in progress.
+#[derive(Debug, Clone)]
+pub struct Renaming {
+    pub target: RenameTarget,
+    pub text: String,
+}
+
+/// What an open popup menu belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MenuTarget {
+    Step(Uuid),
+}
+
+/// Keys the Design panel handles while it has focus.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TreeKey {
+    Up,
+    Down,
+    Edit,
+    Rename,
+    Delete,
+    ToggleVisibility,
+}
 
 /// Steps shown with an eye: reference geometry rather than bodies.
 const fn has_eye(kind: StepKind) -> bool {
@@ -36,12 +70,12 @@ const fn row_glyph(operation: &ModelingOperation) -> &'static str {
 
 impl App {
     #[allow(clippy::too_many_lines)]
-    pub(crate) fn update_tree(&mut self, message: &Message) {
+    pub(crate) fn update_tree(&mut self, message: &Message) -> iced::Task<Message> {
         let confirmed = match message {
             Message::ConfirmDeleteStep => self.confirm_delete_step.take(),
             Message::CancelDeleteStep => {
                 self.confirm_delete_step = None;
-                return;
+                return iced::Task::none();
             }
             _ => None,
         };
@@ -52,7 +86,7 @@ impl App {
             message
         };
         if confirmed.is_none() && self.refuses_restructure(message) {
-            return;
+            return iced::Task::none();
         }
         let drafting = self.draft().is_some();
         let restructure = matches!(
@@ -68,24 +102,50 @@ impl App {
                         | Message::ClearRowSelection
                         | Message::EditStep(_)
                         | Message::CursorDrag(_)
+                        | Message::SetRollback(_)
+                        | Message::OpenMenu(..)
+                        | Message::StartRename(_)
+                        | Message::TreeKey(_)
                 ))
         {
-            return;
+            return iced::Task::none();
         }
         match message {
             Message::SelectRow(id) => {
                 self.insert_picker = None;
                 self.reorder_notice = None;
                 self.tree_selected = Some(*id);
-                self.rename_draft = self
-                    .steps()
-                    .iter()
-                    .find(|s| s.id == *id)
-                    .map(|s| s.name.clone())
-                    .unwrap_or_default();
+                self.tree_focused = true;
             }
             Message::ClearRowSelection => {
                 self.reorder_notice = None;
+                self.tree_selected = None;
+                self.tree_focused = true;
+            }
+            Message::OpenMenu(target, position) => {
+                let MenuTarget::Step(id) = target;
+                self.tree_selected = Some(*id);
+                self.tree_focused = true;
+                self.menu = Some((*target, *position));
+            }
+            Message::CloseMenu => self.menu = None,
+            Message::StartRename(target) => {
+                self.menu = None;
+                return self.start_rename(target.clone());
+            }
+            Message::RenameInput(text) => {
+                if let Some(renaming) = &mut self.renaming {
+                    renaming.text.clone_from(text);
+                }
+            }
+            Message::CommitRename => self.commit_rename(),
+            Message::SetRollback(rollback) => {
+                self.menu = None;
+                self.commit_session(SessionChange::SetRollback(*rollback));
+            }
+            Message::TreeKey(key) => return self.tree_key(*key),
+            Message::Blur => {
+                self.tree_focused = false;
                 self.tree_selected = None;
             }
             Message::EditStep(id) => self.edit_step_from_tree(*id),
@@ -104,7 +164,7 @@ impl App {
                 let steps = self.steps();
                 let Some(index) = steps.iter().position(|s| Some(s.id) == self.tree_selected)
                 else {
-                    return;
+                    return iced::Task::none();
                 };
                 let target = if matches!(message, Message::MoveStepUp) {
                     ui::tree::reorder_up_target(&steps, index)
@@ -121,6 +181,7 @@ impl App {
                 }
             }
             Message::DeleteStep => {
+                self.menu = None;
                 if let Some(id) = self.tree_selected.take() {
                     // Deleting the sketch being edited also leaves sketch mode.
                     if self.session().active_sketch == Some(id) {
@@ -141,7 +202,11 @@ impl App {
                     });
                 }
             }
-            Message::Escape => self.escape(),
+            Message::Escape => {
+                if self.menu.take().is_none() && self.renaming.take().is_none() {
+                    self.escape();
+                }
+            }
             Message::AcceptStep if drafting => self.accept_draft(),
             Message::CancelStep if drafting => self.cancel_draft(),
             // Without a draft, Accept keeps the step and closes its dialog. Cancel deletes a
@@ -162,6 +227,7 @@ impl App {
             }
             _ => {}
         }
+        iced::Task::none()
     }
 
     /// Opens a step for editing: a sketch in sketch mode, other kinds in their draft dialog.
@@ -170,6 +236,7 @@ impl App {
             return;
         };
         self.insert_picker = None;
+        self.menu = None;
         self.tree_selected = Some(id);
         self.value_input.clear();
         if matches!(step.operation, ModelingOperation::Sketch(_)) {
@@ -199,33 +266,157 @@ impl App {
         }
     }
 
-    /// Renames the selected step, or the open draft until it is accepted.
-    pub(crate) fn commit_rename(&mut self) {
-        if self.rename_draft.is_empty() {
+    fn start_rename(&mut self, target: RenameTarget) -> iced::Task<Message> {
+        let text = match &target {
+            RenameTarget::Step(id) => {
+                let Some(step) = self.steps().into_iter().find(|s| s.id == *id) else {
+                    return iced::Task::none();
+                };
+                self.step_title(&step)
+            }
+        };
+        self.renaming = Some(Renaming { target, text });
+        iced::widget::operation::focus(RENAME_FIELD)
+            .chain(iced::widget::operation::select_all(RENAME_FIELD))
+    }
+
+    /// Commits the inline rename. Empty and unchanged names revert.
+    fn commit_rename(&mut self) {
+        let Some(Renaming { target, text }) = self.renaming.take() else {
+            return;
+        };
+        let name = text.trim();
+        if name.is_empty() {
             return;
         }
-        if self.draft().is_some() {
-            self.commit_session(SessionChange::RenameDraft(self.rename_draft.clone()));
-        } else if let Some(id) = self.tree_selected {
-            self.commit_tx(ModelingTransaction::Rename(
-                modeling_module::persistent_data::Rename {
-                    id,
-                    new_name: self.rename_draft.clone(),
-                },
+        match target {
+            RenameTarget::Step(id) => {
+                if self
+                    .steps()
+                    .iter()
+                    .any(|s| s.id == id && self.step_title(s) != name)
+                {
+                    self.commit_tx(ModelingTransaction::Rename(
+                        modeling_module::persistent_data::Rename {
+                            id,
+                            new_name: name.to_string(),
+                        },
+                    ));
+                }
+            }
+        }
+    }
+
+    fn tree_key(&mut self, key: TreeKey) -> iced::Task<Message> {
+        let steps = self.steps();
+        let selected = self
+            .tree_selected
+            .filter(|id| steps.iter().any(|s| s.id == *id));
+        match key {
+            TreeKey::Up | TreeKey::Down => {
+                let index = selected.and_then(|id| steps.iter().position(|s| s.id == id));
+                let next = match (index, key) {
+                    (None, TreeKey::Up) => steps.len().checked_sub(1),
+                    (None, _) => (!steps.is_empty()).then_some(0),
+                    (Some(i), TreeKey::Up) => Some(i.saturating_sub(1)),
+                    (Some(i), _) => Some((i + 1).min(steps.len() - 1)),
+                };
+                self.tree_selected = next.map(|i| steps[i].id);
+            }
+            TreeKey::Edit => {
+                if let Some(id) = selected {
+                    self.edit_step_from_tree(id);
+                }
+            }
+            TreeKey::Rename => {
+                if let Some(id) = selected {
+                    return self.start_rename(RenameTarget::Step(id));
+                }
+            }
+            TreeKey::Delete => {
+                if selected.is_some() {
+                    return self.update_tree(&Message::DeleteStep);
+                }
+            }
+            TreeKey::ToggleVisibility => {
+                if let Some(step) = steps.iter().find(|s| Some(s.id) == selected) {
+                    if has_eye(step_kind(&step.operation)) {
+                        self.commit_session(SessionChange::ToggleStepVisibility(step.id));
+                    }
+                }
+            }
+        }
+        iced::Task::none()
+    }
+
+    /// The open popup menu as a full-window layer.
+    pub(crate) fn menu_layer(&self) -> Option<iced::Element<'_, Message>> {
+        let (target, position) = self.menu?;
+        let MenuTarget::Step(id) = target;
+        let steps = self.steps();
+        let step = steps.iter().find(|s| s.id == id)?;
+        let rollback = self.session().rollback;
+        let cursor_below = rollback == Rollback::After(id)
+            || (rollback == Rollback::End && steps.last().is_some_and(|s| s.id == id));
+        let mut items = vec![
+            menu_item("Edit", Some(Message::EditStep(id))).shortcut("Enter"),
+            menu_item("Rename", Some(Message::StartRename(RenameTarget::Step(id)))).shortcut("F2"),
+        ];
+        if has_eye(step_kind(&step.operation)) {
+            let hidden = self.session().hidden_steps.contains(&id);
+            items.push(
+                menu_item(
+                    if hidden { "Show" } else { "Hide" },
+                    Some(Message::ToggleStepVisibility(id)),
+                )
+                .shortcut("H"),
+            );
+        }
+        items.push(menu_item(
+            "Roll back to here",
+            (!cursor_below).then_some(Message::SetRollback(Rollback::After(id))),
+        ));
+        if rollback != Rollback::End {
+            items.push(menu_item(
+                "Roll to end",
+                Some(Message::SetRollback(Rollback::End)),
             ));
         }
+        items.push(menu_separator());
+        items.push(menu_item("Delete", Some(Message::DeleteStep)).shortcut("Del"));
+        Some(self.context_menu(position, &items))
+    }
+
+    /// A context menu of `items` at `position`, kept inside the window.
+    fn context_menu(
+        &self,
+        position: iced::Point,
+        items: &[icara::MenuItem<Message>],
+    ) -> iced::Element<'_, Message> {
+        let window = self.viewport.bounds();
+        #[allow(clippy::cast_precision_loss, reason = "menus have a handful of rows")]
+        let height = icara::menu::ROW_HEIGHT.mul_add(items.len() as f32, 8.0);
+        let position = iced::Point::new(
+            position
+                .x
+                .clamp(0.0, (window.width - icara::menu::MENU_WIDTH).max(0.0)),
+            position.y.clamp(0.0, (window.height - height).max(0.0)),
+        );
+        icara::context_menu(
+            position,
+            items,
+            None,
+            |_| Message::HoverMenu,
+            Message::CloseMenu,
+        )
     }
 
     pub(crate) fn design_panel(&self) -> iced::Element<'_, Message> {
         use iced::widget::{column, container, scrollable, text};
 
         let mut body = column![scrollable(self.timeline()).width(iced::Length::Fill)];
-        if let Some(step) = self
-            .tree_selected
-            .filter(|_| self.draft().is_none())
-            .and_then(|id| self.steps().into_iter().find(|s| s.id == id))
-        {
-            body = body.push(Self::step_controls(&step));
+        if self.tree_selected.is_some() && self.draft().is_none() {
+            body = body.push(Self::step_controls());
             if let Some(notice) = &self.reorder_notice {
                 body = body.push(
                     text(notice.clone())
@@ -233,12 +424,6 @@ impl App {
                         .color(icara::theme::DISABLED_INK),
                 );
             }
-            body = body.push(
-                iced::widget::text_input(&self.step_title(&step), &self.rename_draft)
-                    .on_input(Message::RenameDraft)
-                    .on_submit(Message::CommitRename)
-                    .size(13),
-            );
         }
         icara::collapsible_panel(
             "Design",
@@ -330,7 +515,7 @@ impl App {
         } else if draft_index.is_none() && cursor == steps.len() {
             rows.push(cursor_row());
         }
-        let mut timeline = icara::timeline(rows);
+        let mut timeline = icara::timeline(rows).on_press_outside(Message::Blur);
         if draft.is_none() && !steps.is_empty() {
             timeline = timeline.on_cursor_drag(Message::CursorDrag);
         }
@@ -366,18 +551,35 @@ impl App {
                 (mark == RailMark::Active).then_some(Message::ToggleStepVisibility(step.id)),
             )
         });
+        let name: icara::tree_row::NameCell<'_, Message> = match &self.renaming {
+            Some(renaming) if renaming.target == RenameTarget::Step(step.id) => {
+                icara::tree_row::NameCell::Editor(icara::commit_outside(
+                    icara::inline_text(
+                        RENAME_FIELD,
+                        &renaming.text,
+                        Message::RenameInput,
+                        Message::CommitRename,
+                    ),
+                    Message::CommitRename,
+                    Message::Escape,
+                ))
+            }
+            _ => self.step_title(step).into(),
+        };
         let mut row = icara::tree_row(
             icara::RowIcon::Text(row_glyph(&step.operation)),
-            self.step_title(step),
+            name,
             eye,
             state,
             error.is_some(),
         )
         .selected(!drafting && self.tree_selected == Some(step.id));
         if !drafting {
+            let id = step.id;
             row = row
-                .on_press(Message::SelectRow(step.id))
-                .on_double_click(Message::EditStep(step.id));
+                .on_press(Message::SelectRow(id))
+                .on_double_click(Message::EditStep(id))
+                .on_right_press(move |at| Message::OpenMenu(MenuTarget::Step(id), at));
         }
         match error {
             Some(error) => icara::tooltip(row, error),
@@ -385,22 +587,33 @@ impl App {
         }
     }
 
-    /// Reorder, delete, and edit controls under the timeline.
-    pub(crate) fn step_controls<'a>(step: &Step) -> iced::Element<'a, Message> {
-        use iced::widget::row;
-
-        let mut controls = row![
+    /// Reorder controls under the timeline.
+    pub(crate) fn step_controls<'a>() -> iced::Element<'a, Message> {
+        iced::widget::row![
             icara::pill_button("up", Some(Message::MoveStepUp)),
             icara::pill_button("down", Some(Message::MoveStepDown)),
-            icara::pill_button("x", Some(Message::DeleteStep)),
         ]
-        .spacing(3);
-        if matches!(step.operation, ModelingOperation::Sketch(_)) {
-            controls = controls.push(icara::pill_button(
-                "Edit sketch",
-                Some(Message::EnterSketch(step.id)),
-            ));
-        }
-        controls.into()
+        .spacing(3)
+        .into()
     }
+}
+
+/// The tree key a key press stands for, if any.
+pub fn tree_key(
+    key: &iced::keyboard::Key,
+    modifiers: iced::keyboard::Modifiers,
+) -> Option<TreeKey> {
+    use iced::keyboard::{key::Named, Key};
+    if modifiers.command() || modifiers.control() || modifiers.alt() || modifiers.shift() {
+        return None;
+    }
+    Some(match key.as_ref() {
+        Key::Named(Named::ArrowUp) => TreeKey::Up,
+        Key::Named(Named::ArrowDown) => TreeKey::Down,
+        Key::Named(Named::Enter) => TreeKey::Edit,
+        Key::Named(Named::F2) => TreeKey::Rename,
+        Key::Named(Named::Delete | Named::Backspace) => TreeKey::Delete,
+        Key::Character("h") => TreeKey::ToggleVisibility,
+        _ => return None,
+    })
 }

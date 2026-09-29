@@ -29,6 +29,9 @@ pub struct DocState {
     mode_chosen: bool,
     end_face_pending: bool,
     tree_selected: Option<Uuid>,
+    tree_focused: bool,
+    renaming: Option<crate::design_panel::Renaming>,
+    menu: Option<(crate::design_panel::MenuTarget, iced::Point)>,
     insert_picker: Option<crate::inserts::InsertPicker>,
     plane_pick: Option<crate::sketch_plane::PlanePick>,
     offset_input: String,
@@ -77,6 +80,9 @@ impl DocState {
             mode_chosen: false,
             end_face_pending: false,
             tree_selected: None,
+            tree_focused: false,
+            renaming: None,
+            menu: None,
             insert_picker: None,
             plane_pick: None,
             offset_input: String::new(),
@@ -186,6 +192,9 @@ impl App {
         swap(&mut self.mode_chosen, &mut state.mode_chosen);
         swap(&mut self.end_face_pending, &mut state.end_face_pending);
         swap(&mut self.tree_selected, &mut state.tree_selected);
+        swap(&mut self.tree_focused, &mut state.tree_focused);
+        swap(&mut self.renaming, &mut state.renaming);
+        swap(&mut self.menu, &mut state.menu);
         swap(&mut self.insert_picker, &mut state.insert_picker);
         swap(&mut self.plane_pick, &mut state.plane_pick);
         swap(&mut self.offset_input, &mut state.offset_input);
@@ -231,7 +240,7 @@ impl App {
 
     /// Drops the step waiting for Accept or Cancel, like Cancel does.
     fn discard_unfinished_step(&mut self) {
-        self.update_tree(&Message::CancelStep);
+        let _ = self.update_tree(&Message::CancelStep);
     }
 
     /// Opens a document in a tab, or shows its tab when already open.

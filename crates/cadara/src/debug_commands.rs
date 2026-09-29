@@ -328,6 +328,30 @@ impl App {
             }),
             "select" => Message::EditStep(nth_step(arg)?),
             "row" => Message::SelectRow(nth_step(arg)?),
+            "rename" => {
+                Message::StartRename(crate::design_panel::RenameTarget::Step(nth_step(arg)?))
+            }
+            "renametext" => Message::RenameInput(arg.replace('_', " ")),
+            "renamecommit" => Message::CommitRename,
+            "menu" => {
+                let n: u16 = arg.parse().ok()?;
+                Message::OpenMenu(
+                    crate::design_panel::MenuTarget::Step(nth_step(arg)?),
+                    iced::Point::new(
+                        120.0,
+                        32.0f32.mul_add(f32::from(n), crate::PANEL_TOP + 110.0),
+                    ),
+                )
+            }
+            "treekey" => Message::TreeKey(match arg {
+                "up" => crate::design_panel::TreeKey::Up,
+                "down" => crate::design_panel::TreeKey::Down,
+                "enter" => crate::design_panel::TreeKey::Edit,
+                "f2" => crate::design_panel::TreeKey::Rename,
+                "delete" => crate::design_panel::TreeKey::Delete,
+                "h" => crate::design_panel::TreeKey::ToggleVisibility,
+                _ => return None,
+            }),
             "opendoc" => {
                 let path = self.home_view.project_path()?.to_path_buf();
                 let mut docs: Vec<(String, project::DocumentId)> = self

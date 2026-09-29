@@ -10,7 +10,7 @@ use modeling_module::operation::{
     ModelingOperation,
 };
 use modeling_module::persistent_data::ModelingTransaction;
-use modeling_module::session_data::{SessionChange, SketchTool};
+use modeling_module::session_data::{Rollback, SessionChange, SketchTool};
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::camera::StandardView;
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -65,7 +65,13 @@ struct App {
     selected_step: Option<Uuid>,
     /// Row selected in the Design panel.
     tree_selected: Option<Uuid>,
-    /// Rename field contents for the selected step.
+    /// The Design panel takes the tree keys, set by a press inside it.
+    tree_focused: bool,
+    /// Inline rename in progress in the timeline.
+    renaming: Option<design_panel::Renaming>,
+    /// Open row menu and where it opens.
+    menu: Option<(design_panel::MenuTarget, iced::Point)>,
+    /// Name of the open draft, shown as its dialog title.
     rename_draft: String,
     /// Offset field contents of the sketch dialog.
     value_input: String,
@@ -185,8 +191,17 @@ enum Message {
     DeleteStep,
     ConfirmDeleteStep,
     CancelDeleteStep,
-    RenameDraft(String),
+    OpenMenu(design_panel::MenuTarget, iced::Point),
+    CloseMenu,
+    /// The pointer entered a row of the open menu.
+    HoverMenu,
+    StartRename(design_panel::RenameTarget),
+    RenameInput(String),
     CommitRename,
+    SetRollback(Rollback),
+    TreeKey(design_panel::TreeKey),
+    /// A press outside the timeline, which takes the keys and selection from the Design panel.
+    Blur,
     AddStep(StepKind),
     PickInsertSource(project::DocumentId),
     CloseInsertPicker,
@@ -299,6 +314,9 @@ impl App {
             doc_rename: None,
             selected_step: None,
             tree_selected: None,
+            tree_focused: false,
+            renaming: None,
+            menu: None,
             rename_draft: String::new(),
             selected_constraint: None,
             design_collapsed: false,
@@ -541,6 +559,26 @@ impl App {
             | Message::DimensionKey
             | Message::ToggleShowConstraints
                 if self.active_tab != home::ActiveTab::Document => {}
+            Message::TreeKey(_)
+                if !self.tree_focused
+                    || self.renaming.is_some()
+                    || self.doc_rename.is_some()
+                    || self.active_tab != home::ActiveTab::Document => {}
+            Message::HoverMenu => {}
+            Message::Confirm | Message::DeleteSelection
+                if self.tree_focused
+                    && self.tree_selected.is_some()
+                    && self.insert_picker.is_none()
+                    && self.session().active_sketch.is_none()
+                    && self.draft().is_none() =>
+            {
+                let key = if matches!(message, Message::Confirm) {
+                    design_panel::TreeKey::Edit
+                } else {
+                    design_panel::TreeKey::Delete
+                };
+                return self.update_tree(&Message::TreeKey(key));
+            }
             Message::EnterSketch(step_id) => self.enter_sketch(step_id),
             Message::ToggleDesignPanel => self.design_collapsed = !self.design_collapsed,
             Message::ToggleStepVisibility(step_id) => {
@@ -627,7 +665,15 @@ impl App {
             | Message::MoveStepDown
             | Message::DeleteStep
             | Message::ConfirmDeleteStep
-            | Message::CancelDeleteStep => self.update_tree(&message),
+            | Message::CancelDeleteStep
+            | Message::OpenMenu(..)
+            | Message::CloseMenu
+            | Message::StartRename(_)
+            | Message::RenameInput(_)
+            | Message::CommitRename
+            | Message::SetRollback(_)
+            | Message::TreeKey(_)
+            | Message::Blur => return self.update_tree(&message),
             Message::AddStep(_)
             | Message::ValueInput(_)
             | Message::NumberInput(_, _)
@@ -668,8 +714,6 @@ impl App {
             Message::DebugWriteShot(shot, path) => {
                 debug_driver::write_raw_screenshot(&shot, &path);
             }
-            Message::RenameDraft(text) => self.rename_draft = text,
-            Message::CommitRename => self.commit_rename(),
         }
         iced::Task::none()
     }
@@ -904,6 +948,9 @@ impl App {
         }
         if let Some(dialog) = self.insert_picker() {
             layers = layers.push(dialog);
+        }
+        if let Some(menu) = self.menu_layer() {
+            layers = layers.push(menu);
         }
         if let Some(dialog) = self.delete_step_dialog() {
             layers = layers.push(dialog);
@@ -1153,7 +1200,14 @@ impl App {
     #[expect(clippy::unused_self, reason = "iced subscription takes &self")]
     fn subscription(&self) -> Subscription<Message> {
         let ticks = time::every(time::Duration::from_millis(20)).map(|_| Message::Tick);
-        let keys = iced::event::listen_with(|event, status, _window| shortcut(&event, status));
+        let keys = iced::event::listen_with(|event, status, _window| match event {
+            iced::Event::Mouse(iced::mouse::Event::ButtonPressed(_))
+                if status == iced::event::Status::Ignored =>
+            {
+                Some(Message::Blur)
+            }
+            _ => shortcut(&event, status),
+        });
         let close = iced::window::close_requests().map(Message::CloseRequested);
         Subscription::batch([
             ticks,
@@ -1190,6 +1244,9 @@ fn shortcut(event: &iced::Event, status: iced::event::Status) -> Option<Message>
             Some(Message::ToggleShowConstraints)
         }
         Key::Named(Named::Delete | Named::Backspace) if plain => Some(Message::DeleteSelection),
+        _ if design_panel::tree_key(key, *modifiers).is_some() => {
+            design_panel::tree_key(key, *modifiers).map(Message::TreeKey)
+        }
         Key::Character("j") if plain => Some(Message::AddStep(StepKind::Joint)),
         Key::Character("i") if plain => Some(Message::AddStep(StepKind::Insert)),
         Key::Character("m") if plain => Some(Message::MoveInsert),
