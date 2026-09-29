@@ -3,9 +3,9 @@
 #include "shape.hpp"
 #include <Standard_Failure.hxx>
 #include <gp_Circ.hxx>
+#include <rust/cxx.h>
 #if !defined(__wasm__)
 #include <STEPControl_Writer.hxx>
-#include <rust/cxx.h>
 #endif
 #include <memory>
 #include <stdexcept>
