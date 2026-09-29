@@ -2,7 +2,6 @@
 //! viewport and editing state while another tab shows.
 
 use crate::{home, App, Message};
-use assembly_module::AssemblyModule;
 use modeling_module::ModelingModule;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -14,7 +13,6 @@ pub struct DocState {
     viewport: viewport::Viewport,
     data_uuid: project::DataId,
     document_id: project::DocumentId,
-    assembly_data: Option<project::DataId>,
     doc_rename: Option<String>,
     dimension_input: String,
     selected_dimension: Option<Uuid>,
@@ -35,48 +33,23 @@ pub struct DocState {
 }
 
 impl DocState {
-    /// Fresh state showing `document_id`, `None` when it holds nothing to show.
+    /// Fresh state showing `document_id`, `None` when it holds no design data.
     pub fn new(view: &Arc<project::ProjectView>, document_id: project::DocumentId) -> Option<Self> {
-        let doc = view.open_document(document_id)?;
-        let assembly_data = doc
-            .open_data_by_type::<AssemblyModule>()
-            .next()
-            .map(|d| d.id);
-        // An assembly borrows a part of its project as `data_uuid`, which
-        // always names modeling data.
-        let data_uuid = doc
+        let data_uuid = view
+            .open_document(document_id)?
             .open_data_by_type::<ModelingModule>()
-            .next()
-            .or_else(|| {
-                assembly_data?;
-                view.open_data_by_type::<ModelingModule>().next()
-            })?
+            .next()?
             .id;
         let mut viewport = viewport::Viewport::new(view.clone());
-        if let Some(assembly_data) = assembly_data {
-            let plugin = viewport::DynamicViewportPlugin::new(
-                modeling_workspace::viewport::assembly::AssemblyViewportPlugin {
-                    data_uuid: assembly_data,
-                }
-                .into(),
-            )
-            .expect("the assembly plugin is a valid viewport plugin");
-            viewport
-                .pipeline
-                .add_dynamic_plugin(plugin)
-                .expect("a fresh pipeline accepts its first plugin");
-        } else {
-            let workspace = modeling_workspace::ModelingWorkspace { data_uuid };
-            viewport
-                .pipeline
-                .add_dynamic_plugin(workspace.viewport_plugins()[0].clone())
-                .expect("a fresh pipeline accepts its first plugin");
-        }
+        let workspace = modeling_workspace::ModelingWorkspace { data_uuid };
+        viewport
+            .pipeline
+            .add_dynamic_plugin(workspace.viewport_plugins()[0].clone())
+            .expect("a fresh pipeline accepts its first plugin");
         Some(Self {
             viewport,
             data_uuid,
             document_id,
-            assembly_data,
             doc_rename: None,
             dimension_input: String::new(),
             selected_dimension: None,
@@ -175,7 +148,6 @@ impl App {
         swap(&mut self.viewport, &mut state.viewport);
         swap(&mut self.data_uuid, &mut state.data_uuid);
         swap(&mut self.document_id, &mut state.document_id);
-        swap(&mut self.assembly_data, &mut state.assembly_data);
         swap(&mut self.doc_rename, &mut state.doc_rename);
         swap(&mut self.dimension_input, &mut state.dimension_input);
         swap(&mut self.selected_dimension, &mut state.selected_dimension);
@@ -249,7 +221,7 @@ impl App {
         };
         let Some(state) = DocState::new(&view, document_id) else {
             self.report_file_error(
-                "This document can not be shown yet, it needs a part in its project.".into(),
+                "This document uses the old assembly format and can't be opened.".into(),
             );
             return;
         };
