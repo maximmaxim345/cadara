@@ -1,7 +1,7 @@
 mod common;
 
 use common::*;
-use project::{ChangeBuilder, ModuleRegistry, Project};
+use project::{ChangeBuilder, DataId, DocumentId, ModuleRegistry, Project};
 
 /// Build a project with one document, one MinimalTestModule data, and apply a
 /// sequence of integer-setting transactions to its persistent data, with the
@@ -142,4 +142,84 @@ fn appended_builders_undo_as_one_unit() {
         .persistent
         .num;
     assert_eq!(num, 6);
+}
+
+/// Two documents with one `MinimalTestModule` data each, created at project level.
+fn two_documents(reg: &ModuleRegistry) -> (Project, [(DocumentId, DataId); 2]) {
+    let mut project = Project::new();
+    let mut cb = ChangeBuilder::from(&project);
+    let view = project.create_view(reg).unwrap();
+    let mut create = |path: &str| {
+        let mut doc = view.create_document(&mut cb, path.try_into().unwrap());
+        let data = *doc.create_data::<MinimalTestModule>();
+        (doc.id, data)
+    };
+    let docs = [create("/a"), create("/b")];
+    project.apply_changes(cb, reg).unwrap();
+    (project, docs)
+}
+
+fn set_in(project: &mut Project, reg: &ModuleRegistry, (doc, data): (DocumentId, DataId), n: i32) {
+    let mut cb = ChangeBuilder::from(&*project);
+    let view = project.create_view(reg).unwrap();
+    view.open_data_by_id::<MinimalTestModule>(data)
+        .unwrap()
+        .apply_persistent(n, &mut cb);
+    project.apply_changes_in(cb, doc, reg).unwrap();
+}
+
+fn num(project: &Project, reg: &ModuleRegistry, data: DataId) -> i32 {
+    project
+        .create_view(reg)
+        .unwrap()
+        .open_data_by_id::<MinimalTestModule>(data)
+        .unwrap()
+        .persistent
+        .num
+}
+
+#[test]
+fn undo_in_document_skips_newer_edits_of_other_documents() {
+    let mut reg = ModuleRegistry::new();
+    reg.register::<MinimalTestModule>();
+    let (mut project, [a, b]) = two_documents(&reg);
+    set_in(&mut project, &reg, a, 1);
+    set_in(&mut project, &reg, b, 2);
+
+    project.undo_in(a.0);
+
+    assert_eq!(num(&project, &reg, a.1), 0);
+    assert_eq!(num(&project, &reg, b.1), 2);
+}
+
+#[test]
+fn undo_in_document_keeps_project_level_changes() {
+    let mut reg = ModuleRegistry::new();
+    reg.register::<MinimalTestModule>();
+    let (mut project, [a, _]) = two_documents(&reg);
+    let mut cb = ChangeBuilder::from(&project);
+    let view = project.create_view(&reg).unwrap();
+    view.open_document(a.0).unwrap().rename(&mut cb, "renamed");
+    project.apply_changes(cb, &reg).unwrap();
+
+    project.undo_in(a.0);
+
+    let view = project.create_view(&reg).unwrap();
+    assert_eq!(view.open_document(a.0).unwrap().name(), "renamed");
+}
+
+#[test]
+fn redo_in_document_restores_only_that_documents_undo() {
+    let mut reg = ModuleRegistry::new();
+    reg.register::<MinimalTestModule>();
+    let (mut project, [a, b]) = two_documents(&reg);
+    set_in(&mut project, &reg, a, 1);
+    set_in(&mut project, &reg, b, 2);
+    project.undo_in(a.0);
+    project.undo_in(b.0);
+
+    project.redo_in(a.0);
+
+    assert_eq!(num(&project, &reg, a.1), 1);
+    assert_eq!(num(&project, &reg, b.1), 0);
 }

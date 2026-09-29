@@ -133,3 +133,38 @@ fn project_uuid_round_trips_through_serde() {
     a.merge_remote(&b, &reg)
         .expect("uuids should match after serde round-trip");
 }
+
+#[test]
+fn document_undo_round_trips() {
+    let mut reg = ModuleRegistry::new();
+    reg.register::<MinimalTestModule>();
+    let mut project = Project::new();
+
+    let mut cb = ChangeBuilder::from(&project);
+    let view = project.create_view(&reg).unwrap();
+    let mut doc = view.create_document(&mut cb, "/d".try_into().unwrap());
+    let data_id = *doc.create_data::<MinimalTestModule>();
+    let doc = doc.id;
+    project.apply_changes(cb, &reg).unwrap();
+
+    let mut cb = ChangeBuilder::from(&project);
+    let view = project.create_view(&reg).unwrap();
+    view.open_data_by_id::<MinimalTestModule>(data_id)
+        .unwrap()
+        .apply_persistent(7, &mut cb);
+    project.apply_changes_in(cb, doc, &reg).unwrap();
+    let mut cb = ChangeBuilder::from(&project);
+    let view = project.create_view(&reg).unwrap();
+    view.open_document(doc).unwrap().rename(&mut cb, "renamed");
+    project.apply_changes(cb, &reg).unwrap();
+    project.undo_in(doc);
+
+    let json = serde_json::to_string(&project).unwrap();
+    let seed = ProjectDeserializer { registry: &reg };
+    let deserializer = &mut serde_json::Deserializer::from_str(&json);
+    let round_tripped = seed.deserialize(deserializer).unwrap();
+
+    let view = round_tripped.create_view(&reg).unwrap();
+    let data = view.open_data_by_id::<MinimalTestModule>(data_id).unwrap();
+    assert_eq!(data.persistent.num, 0);
+}

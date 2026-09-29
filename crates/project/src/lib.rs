@@ -718,10 +718,31 @@ impl Project {
     /// - Transaction assumes an incorrect Module
     ///   (should normally never happen)
     /// - The [`ChangeBuilder`] was created for a different [`Project`]
-    #[expect(clippy::missing_panics_doc, reason = "expects are prechecked")]
     pub fn apply_changes(
         &mut self,
         cb: ChangeBuilder,
+        reg: &ModuleRegistry,
+    ) -> Result<(), ApplyError> {
+        self.apply_scoped(cb, None, reg)
+    }
+
+    /// Like [`Project::apply_changes`], but into the undo history of `document`.
+    ///
+    /// # Errors
+    /// Returns the same errors as [`Project::apply_changes`].
+    pub fn apply_changes_in(
+        &mut self,
+        cb: ChangeBuilder,
+        document: DocumentId,
+        reg: &ModuleRegistry,
+    ) -> Result<(), ApplyError> {
+        self.apply_scoped(cb, Some(document), reg)
+    }
+
+    fn apply_scoped(
+        &mut self,
+        cb: ChangeBuilder,
+        document: Option<DocumentId>,
         reg: &ModuleRegistry,
     ) -> Result<(), ApplyError> {
         if cb.uuid != self.uuid {
@@ -783,7 +804,7 @@ impl Project {
         }
 
         if !grouped.is_empty() {
-            let head = self.new_entry(session, LogPayload::Changes(grouped));
+            let head = self.new_entry(session, document, LogPayload::Changes(grouped));
             self.log.push(head);
         }
 
@@ -792,22 +813,34 @@ impl Project {
 
     /// Record an `Undo` for the current session.
     ///
-    /// Cancels the most recent live `Changes` or `MergeBranch` entry emitted by
+    /// Cancels the most recent live project-level `Changes` or `MergeBranch` entry emitted by
     /// this session, per the spec's per-session undo/redo algorithm. Has no
     /// effect on other sessions' entries.
     pub fn undo(&mut self) {
-        let session = self.ensure_session();
-        let entry = self.new_entry(session, LogPayload::Undo);
-        self.log.push(entry);
+        self.push_scoped(None, LogPayload::Undo);
     }
 
     /// Record a `Redo` for the current session.
     ///
-    /// Restores the most recently undone entry by this session (LIFO from the
+    /// Restores the most recently undone project-level entry by this session (LIFO from the
     /// per-session redo buffer).
     pub fn redo(&mut self) {
+        self.push_scoped(None, LogPayload::Redo);
+    }
+
+    /// Like [`Project::undo`], but for the entries applied with [`Project::apply_changes_in`] to `document`.
+    pub fn undo_in(&mut self, document: DocumentId) {
+        self.push_scoped(Some(document), LogPayload::Undo);
+    }
+
+    /// Like [`Project::redo`], but for the entries undone with [`Project::undo_in`] on `document`.
+    pub fn redo_in(&mut self, document: DocumentId) {
+        self.push_scoped(Some(document), LogPayload::Redo);
+    }
+
+    fn push_scoped(&mut self, document: Option<DocumentId>, payload: LogPayload) {
         let session = self.ensure_session();
-        let entry = self.new_entry(session, LogPayload::Redo);
+        let entry = self.new_entry(session, document, payload);
         self.log.push(entry);
     }
 
@@ -817,7 +850,7 @@ impl Project {
     /// rule for what becomes visible from `into` after this merge.
     pub fn merge_branch(&mut self, from: BranchId, into: BranchId) {
         let session = self.ensure_session();
-        let entry = self.new_entry(session, LogPayload::MergeBranch { from, into });
+        let entry = self.new_entry(session, None, LogPayload::MergeBranch { from, into });
         self.log.push(entry);
     }
 
@@ -828,6 +861,7 @@ impl Project {
         let new_session = SessionId::new();
         let entry = self.new_entry(
             new_session,
+            None,
             LogPayload::NewSession {
                 user: self.user,
                 branch: self.branch,
@@ -838,13 +872,19 @@ impl Project {
         new_session
     }
 
-    fn new_entry(&mut self, session: SessionId, payload: LogPayload) -> LogEntry {
+    fn new_entry(
+        &mut self,
+        session: SessionId,
+        document: Option<DocumentId>,
+        payload: LogPayload,
+    ) -> LogEntry {
         let lamport = self.lamport_clock;
         self.lamport_clock += 1;
         LogEntry {
             lamport,
             session,
             wall_clock: Some(now_wall_clock()),
+            document,
             payload,
         }
     }

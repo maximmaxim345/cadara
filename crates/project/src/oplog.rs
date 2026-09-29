@@ -25,6 +25,9 @@ pub struct LogEntry {
     pub(crate) session: SessionId,
     #[serde(default)]
     pub(crate) wall_clock: Option<SystemTime>,
+    /// Document whose undo history holds this entry, `None` for the project's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) document: Option<DocumentId>,
     pub(crate) payload: LogPayload,
 }
 

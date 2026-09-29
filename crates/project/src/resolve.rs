@@ -4,6 +4,7 @@
 
 use crate::branch::BranchId;
 use crate::oplog::{LogEntry, LogPayload};
+use crate::DocumentId;
 use std::collections::{BTreeSet, HashMap, VecDeque};
 
 /// Walk a session's entries (already lamport-sorted) and return the indices
@@ -17,9 +18,11 @@ use std::collections::{BTreeSet, HashMap, VecDeque};
 /// Only `Changes` and `MergeBranch` payloads occupy the active/redo
 /// bookkeeping. `Undo` and `Redo` mutate that bookkeeping. Other payloads
 /// (`NewSession`, `Checkpoint`) are ignored at this layer.
+///
+/// `Undo` and `Redo` only reach entries with the same `document` as themselves.
 pub fn per_session_active_set(entries: &[&LogEntry]) -> BTreeSet<usize> {
     let mut active: BTreeSet<usize> = BTreeSet::new();
-    let mut redo_buf: Vec<usize> = Vec::new();
+    let mut redo_bufs: HashMap<Option<DocumentId>, Vec<usize>> = HashMap::new();
 
     for (i, entry) in entries.iter().enumerate() {
         match entry.payload {
@@ -27,13 +30,17 @@ pub fn per_session_active_set(entries: &[&LogEntry]) -> BTreeSet<usize> {
                 active.insert(i);
             }
             LogPayload::Undo => {
-                if let Some(&j) = active.iter().next_back() {
+                if let Some(&j) = active
+                    .iter()
+                    .rev()
+                    .find(|&&j| entries[j].document == entry.document)
+                {
                     active.remove(&j);
-                    redo_buf.push(j);
+                    redo_bufs.entry(entry.document).or_default().push(j);
                 }
             }
             LogPayload::Redo => {
-                if let Some(j) = redo_buf.pop() {
+                if let Some(j) = redo_bufs.get_mut(&entry.document).and_then(Vec::pop) {
                     active.insert(j);
                 }
             }
