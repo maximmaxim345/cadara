@@ -111,6 +111,7 @@ pub struct HomeState {
     pub expanded: std::collections::BTreeSet<(PathBuf, project::Path)>,
     /// Cursor position over the Projects tab, where context menus open.
     pub cursor: iced::Point,
+    pub search: crate::search::HeaderSearch,
     /// Size of the window, for keeping context menus inside it.
     pub window: iced::Size,
 }
@@ -138,6 +139,8 @@ pub enum HomeMessage {
     StartRenameProject(PathBuf),
     ForgetRecent(PathBuf),
     Explorer(crate::explorer::ExplorerMessage),
+    Search(crate::search::SearchMessage),
+    OpenDocument(PathBuf, project::DocumentId),
     Key(Key),
     Escape,
 }
@@ -149,6 +152,11 @@ pub enum Key {
     Rename,
     Delete,
 }
+
+/// Height of the navigation header of the Projects tab.
+pub const HEADER_HEIGHT: f32 = 64.0;
+/// Padding of the navigation header, sideways as width and up and down as height.
+pub const HEADER_PADDING: iced::Size = iced::Size::new(16.0, 10.0);
 
 /// Id of the in-place name field, focused when a draft starts.
 pub const DRAFT_ID: &str = "home-draft";
@@ -180,6 +188,7 @@ impl App {
         self.home.draft = None;
         self.home.menu = None;
         self.home.selected = None;
+        self.home.search.unscoped = false;
         self.active_tab = ActiveTab::Projects;
         self.release_unused_projects();
     }
@@ -275,16 +284,19 @@ impl App {
                 self.home.menu = None;
                 return self.update_explorer(message);
             }
+            HomeMessage::Search(message) => return self.update_search(message),
+            HomeMessage::OpenDocument(path, document) => self.open_tab(&path, document),
             HomeMessage::Key(key) => return self.home_key(key),
             HomeMessage::Escape => self.home_escape(),
         }
         iced::Task::none()
     }
 
-    /// Esc closes the menu, dialog or name field, else clears the filter.
+    /// Esc closes the menu, search results, dialog or name field, else clears the filter.
     fn home_escape(&mut self) {
         if self.active_tab == ActiveTab::Projects
             && self.home.menu.take().is_none()
+            && !self.escape_search()
             && self.home.confirm_delete.take().is_none()
             && self.home.draft.take().is_none()
         {
@@ -454,6 +466,9 @@ impl App {
         .on_show(|size| Message::Home(HomeMessage::Resized(size)))
         .on_resize(|size| Message::Home(HomeMessage::Resized(size)));
         let mut layers = iced::widget::stack![content];
+        if let Some(dropdown) = self.search_dropdown() {
+            layers = layers.push(dropdown);
+        }
         if let Some(menu) = self.home_menu() {
             layers = layers.push(menu);
         }
@@ -530,10 +545,11 @@ impl App {
                 "Import",
                 cfg!(not(target_arch = "wasm32")).then_some(Message::ImportProject)
             ),
+            self.search_field(),
         ]
         .spacing(10)
-        .padding([10, 16])
-        .height(64)
+        .padding([HEADER_PADDING.height, HEADER_PADDING.width])
+        .height(HEADER_HEIGHT)
         .align_y(iced::Alignment::Center)
         .into()
     }
@@ -889,6 +905,7 @@ fn collection_card_owned<'a>(c: Collection) -> iced::Element<'a, Message> {
 
 /// Keys of the Projects tab and the mouse back and forward buttons.
 pub fn subscription() -> iced::Subscription<Message> {
+    use crate::search::SearchMessage;
     use iced::keyboard::{key::Named, Event as KeyEvent, Key as K};
     iced::event::listen_with(|event, status, _window| {
         let message = match event {
@@ -901,6 +918,11 @@ pub fn subscription() -> iced::Subscription<Message> {
             iced::Event::Keyboard(KeyEvent::KeyPressed { key, modifiers, .. }) => {
                 match key.as_ref() {
                     K::Named(Named::Escape) => HomeMessage::Escape,
+                    K::Named(Named::ArrowDown) => HomeMessage::Search(SearchMessage::Move(1)),
+                    K::Named(Named::ArrowUp) => HomeMessage::Search(SearchMessage::Move(-1)),
+                    K::Character("f") if modifiers.command() || modifiers.control() => {
+                        HomeMessage::Search(SearchMessage::Focus)
+                    }
                     _ if status == iced::event::Status::Captured => return None,
                     K::Named(Named::ArrowLeft) if modifiers.alt() => HomeMessage::Back,
                     K::Named(Named::ArrowRight) if modifiers.alt() => HomeMessage::Forward,

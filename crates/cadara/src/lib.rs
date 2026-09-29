@@ -33,6 +33,7 @@ mod explorer;
 mod home;
 mod params;
 mod project_io;
+mod search;
 mod sketch;
 mod tabs;
 mod thumbnails;

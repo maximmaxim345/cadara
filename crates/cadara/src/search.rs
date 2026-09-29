@@ -1,0 +1,253 @@
+//! Header search of the Projects tab: projects, folders and documents
+//! across every collection, or within the page's collection or project.
+
+use crate::home::{project_name, HomeMessage, HomeView, HEADER_HEIGHT, HEADER_PADDING};
+use crate::ui::library::{self, ProjectCard};
+use crate::{App, Message};
+
+/// Id of the header search field.
+pub const SEARCH_ID: &str = "home-search";
+/// Width of the header search field and its results.
+const SEARCH_WIDTH: f32 = 340.0;
+/// Results shown per group.
+const PER_GROUP: usize = 5;
+
+/// State of the header search.
+#[derive(Debug, Default)]
+pub struct HeaderSearch {
+    pub text: String,
+    /// Search everything even on a collection or project page.
+    pub unscoped: bool,
+    /// Dropdown hidden by Esc while the text stays.
+    pub closed: bool,
+    /// Highlighted result, counted across groups.
+    pub highlight: usize,
+}
+
+/// Interactions with the header search.
+#[derive(Debug, Clone)]
+pub enum SearchMessage {
+    Input(String),
+    RemoveScope,
+    Move(isize),
+    Submit,
+    Focus,
+    Open(Box<HomeMessage>),
+}
+
+/// One search result.
+struct Hit {
+    name: String,
+    location: String,
+    document: Option<project::DocumentId>,
+    open: HomeMessage,
+}
+
+impl App {
+    /// Name of what the search is limited to on this page.
+    fn search_scope(&self) -> Option<String> {
+        if self.home.search.unscoped {
+            return None;
+        }
+        match &self.home_view {
+            HomeView::Overview => None,
+            HomeView::Collection(name) => Some(name.clone()),
+            HomeView::Project { path, .. } => Some(project_name(path)),
+        }
+    }
+
+    /// Projects searched: every card, with live contents of open ones.
+    fn searched_projects(&self) -> Vec<ProjectCard> {
+        let scoped = self.search_scope().is_some();
+        self.home_listing
+            .projects
+            .iter()
+            .filter(|p| match &self.home_view {
+                _ if !scoped => true,
+                HomeView::Collection(name) => p.collection == *name,
+                HomeView::Project { path, .. } => p.path == *path,
+                HomeView::Overview => true,
+            })
+            .map(|p| {
+                let mut card = p.clone();
+                if let Some((project, view)) = self.project_of(&p.path) {
+                    (card.documents, card.folders) = library::summarize(project, view);
+                }
+                card
+            })
+            .collect()
+    }
+
+    /// Matching projects, folders and documents, at most five of each.
+    fn search_hits(&self) -> [(&'static str, Vec<Hit>); 3] {
+        let needle = self.home.search.text.to_lowercase();
+        let (mut projects, mut folders, mut documents) = (Vec::new(), Vec::new(), Vec::new());
+        for card in self.searched_projects() {
+            let within = |folder: &project::FolderPath| {
+                std::iter::once(card.collection.clone())
+                    .chain(std::iter::once(card.name.clone()))
+                    .chain(library::folder_names(folder))
+                    .collect::<Vec<_>>()
+                    .join(" / ")
+            };
+            if card.name.to_lowercase().contains(&needle) {
+                projects.push(Hit {
+                    name: card.name.clone(),
+                    location: card.collection.clone(),
+                    document: card.last_edited().map(|d| d.id),
+                    open: HomeMessage::OpenProject(card.path.clone()),
+                });
+            }
+            for folder in &card.folders {
+                if folder.get_name().to_lowercase().contains(&needle) {
+                    folders.push(Hit {
+                        name: folder.get_name().into_owned(),
+                        location: within(&folder.parent()),
+                        document: None,
+                        open: HomeMessage::Navigate(HomeView::Project {
+                            path: card.path.clone(),
+                            folder: Some(folder.clone()),
+                        }),
+                    });
+                }
+            }
+            for document in &card.documents {
+                if document.name.to_lowercase().contains(&needle) {
+                    documents.push(Hit {
+                        name: document.name.clone(),
+                        location: within(&document.folder),
+                        document: Some(document.id),
+                        open: HomeMessage::OpenDocument(card.path.clone(), document.id),
+                    });
+                }
+            }
+        }
+        for hits in [&mut projects, &mut folders, &mut documents] {
+            hits.sort_by(|a, b| a.name.cmp(&b.name));
+            hits.truncate(PER_GROUP);
+        }
+        [
+            ("Projects", projects),
+            ("Folders", folders),
+            ("Documents", documents),
+        ]
+    }
+
+    pub(crate) fn update_search(&mut self, message: SearchMessage) -> iced::Task<Message> {
+        let search = &mut self.home.search;
+        match message {
+            SearchMessage::Input(text) => {
+                search.text = text;
+                search.closed = false;
+                search.highlight = 0;
+            }
+            SearchMessage::RemoveScope => search.unscoped = true,
+            SearchMessage::Move(step) => {
+                let count: usize = self.search_hits().iter().map(|(_, h)| h.len()).sum();
+                let search = &mut self.home.search;
+                if count > 0 {
+                    search.highlight = search.highlight.saturating_add_signed(step).min(count - 1);
+                }
+            }
+            SearchMessage::Submit => {
+                let highlight = search.highlight;
+                let hit = self
+                    .search_hits()
+                    .into_iter()
+                    .flat_map(|(_, hits)| hits)
+                    .nth(highlight);
+                if let Some(hit) = hit {
+                    return self.update_search(SearchMessage::Open(Box::new(hit.open)));
+                }
+            }
+            SearchMessage::Focus => return iced::widget::operation::focus(SEARCH_ID),
+            SearchMessage::Open(open) => {
+                self.home.search = HeaderSearch::default();
+                return self.update_home(*open);
+            }
+        }
+        iced::Task::none()
+    }
+
+    /// Esc closes the dropdown first, then clears the text. `false` when
+    /// there was nothing to close.
+    pub(crate) fn escape_search(&mut self) -> bool {
+        let search = &mut self.home.search;
+        if search.text.is_empty() {
+            return false;
+        }
+        if search.closed {
+            search.text.clear();
+        } else {
+            search.closed = true;
+        }
+        true
+    }
+
+    /// The header search field with its scope chip.
+    pub(crate) fn search_field(&self) -> iced::Element<'_, Message> {
+        let search = |m: SearchMessage| Message::Home(HomeMessage::Search(m));
+        iced::widget::container(icara::search_field(
+            SEARCH_ID,
+            "Search",
+            &self.home.search.text,
+            move |t| search(SearchMessage::Input(t)),
+            search(SearchMessage::Submit),
+            self.search_scope()
+                .map(|name| (format!("in {name}"), search(SearchMessage::RemoveScope))),
+        ))
+        .width(SEARCH_WIDTH)
+        .into()
+    }
+
+    /// The results dropdown under the header search, while typing.
+    pub(crate) fn search_dropdown(&self) -> Option<iced::Element<'_, Message>> {
+        let search = &self.home.search;
+        if search.text.is_empty() || search.closed {
+            return None;
+        }
+        let mut index = 0;
+        let groups = self
+            .search_hits()
+            .into_iter()
+            .map(|(title, hits)| {
+                let results = hits
+                    .into_iter()
+                    .map(|hit| {
+                        let highlighted = index == search.highlight;
+                        index += 1;
+                        icara::SearchResult {
+                            preview: hit.document.map_or_else(
+                                || icara::thumbnail(None, 40.0, 26.0),
+                                |d| self.document_preview(d, 40.0, 26.0),
+                            ),
+                            name: hit.name,
+                            location: hit.location,
+                            highlighted,
+                            on_press: Message::Home(HomeMessage::Search(SearchMessage::Open(
+                                Box::new(hit.open),
+                            ))),
+                        }
+                    })
+                    .collect();
+                (title, results)
+            })
+            .collect();
+        Some(
+            iced::widget::container(icara::shield(
+                iced::widget::container(icara::results_dropdown(groups, "Nothing found"))
+                    .width(SEARCH_WIDTH),
+            ))
+            .width(iced::Length::Fill)
+            .align_x(iced::alignment::Horizontal::Right)
+            .padding(iced::Padding {
+                top: icara::tab::STRIP_TOP_PADDING + crate::tabs::STRIP_HEIGHT + HEADER_HEIGHT
+                    - HEADER_PADDING.height,
+                right: HEADER_PADDING.width,
+                left: 0.0,
+                bottom: 0.0,
+            })
+            .into(),
+        )
+    }
+}

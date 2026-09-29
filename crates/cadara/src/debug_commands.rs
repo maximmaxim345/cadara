@@ -3,6 +3,7 @@
 use crate::debug_driver;
 use crate::explorer::ExplorerMessage;
 use crate::home::HomeMessage;
+use crate::search::SearchMessage;
 use crate::sketch::available_constraints;
 use crate::tabs::TabMessage;
 use crate::{App, ExtentKind, Message, StepKind};
@@ -326,6 +327,11 @@ impl App {
             ))),
             "draft" => Message::Home(HomeMessage::DraftInput(arg.replace('_', " "))),
             "submitdraft" => Message::Home(HomeMessage::SubmitDraft),
+            "search" => Message::Home(HomeMessage::Search(SearchMessage::Input(
+                arg.replace('_', " "),
+            ))),
+            "searchdown" => Message::Home(HomeMessage::Search(SearchMessage::Move(1))),
+            "searchenter" => Message::Home(HomeMessage::Search(SearchMessage::Submit)),
             "nav" => self.breadcrumb().get(arg.parse::<usize>().ok()?)?.1.clone(),
             "offx" => Message::OffsetDraft(0, arg.into()),
             "offy" => Message::OffsetDraft(1, arg.into()),

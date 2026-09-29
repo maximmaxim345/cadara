@@ -92,7 +92,9 @@ Launch with `CADARA_DEBUG_DRIVER=<path>` pointing at a command file. Every
   `msg newassembly`, `msg newfolder:<name>`, `msg opendoc:<n>` (n-th document of the shown
   project by name), `msg nav:<breadcrumb index>`, `msg home`, `msg tab:<n>`
   (0 is Projects), `msg closetab:<n>`, `msg draft:<text>` and
-  `msg submitdraft` for in-place name fields (`_` types a space).
+  `msg submitdraft` for in-place name fields (`_` types a space),
+  `msg search:<text>`, `msg searchdown` and `msg searchenter` for the header
+  search.
   See `debug_message` in `crates/cadara/src/debug_commands.rs` for the full list
 
 Write commands atomically (write to a temp file, then `mv` onto the command

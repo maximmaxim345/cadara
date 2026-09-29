@@ -103,6 +103,9 @@ pub struct Tab {
     parked: Option<DocState>,
 }
 
+/// Height of the row of tabs, without the strip's top padding.
+pub const STRIP_HEIGHT: f32 = 35.0;
+
 /// Tab strip interactions.
 #[derive(Debug, Clone, Copy)]
 pub enum TabMessage {
@@ -549,7 +552,7 @@ impl App {
             .spacing(4)
             .into()
         })
-        .height(35)
+        .height(STRIP_HEIGHT)
         .into()
     }
 
