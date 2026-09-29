@@ -1,8 +1,17 @@
-//! File access of projects and library state.
+//! File access of projects and library state: the file system natively,
+//! `IndexedDB` in the browser.
 
+#[cfg(target_arch = "wasm32")]
+mod browser;
+#[cfg(not(target_arch = "wasm32"))]
 mod disk;
+mod memory;
 
-pub use disk::{create_dir_all, exists, list, read, rename, write_atomic};
+#[cfg(target_arch = "wasm32")]
+pub use browser::{create_dir_all, exists, list, load, poll_writes, read, rename, write_atomic};
+#[cfg(not(target_arch = "wasm32"))]
+pub use disk::{create_dir_all, exists, list, poll_writes, read, rename, write_atomic};
+pub use memory::{Change, MemoryFs, Node};
 
 /// One entry of a folder.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -40,6 +40,22 @@ console_log.workspace = true
 console_log.features = ["wasm-bindgen"]
 console_error_panic_hook.workspace = true
 wasm-bindgen.workspace = true
+wasm-bindgen-futures.workspace = true
+js-sys.workspace = true
+web-sys = { workspace = true, features = [
+  "DomException",
+  "Event",
+  "IdbDatabase",
+  "IdbFactory",
+  "IdbObjectStore",
+  "IdbOpenDbRequest",
+  "IdbRequest",
+  "IdbTransaction",
+  "IdbTransactionMode",
+  "Navigator",
+  "StorageManager",
+  "Window",
+] }
 
 [lib]
 crate-type = ["cdylib", "rlib"]

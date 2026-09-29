@@ -42,16 +42,12 @@ impl App {
     }
 
     /// Moves the project at `path` to the front of the recents.
-    #[cfg_attr(target_arch = "wasm32", allow(unused_variables))]
     pub(crate) fn note_opened(&mut self, path: &std::path::Path) {
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            let now = ui::library::now_secs();
-            if let Err(e) = ui::library::record_opened(&ui::library::projects_root(), path, now) {
-                log::error!("recording the opened project failed: {e}");
-            }
-            self.rescan();
+        let now = ui::library::now_secs();
+        if let Err(e) = ui::library::record_opened(&ui::library::projects_root(), path, now) {
+            log::error!("recording the opened project failed: {e}");
         }
+        self.rescan();
     }
 
     /// Writes pending changes, then closes the window. A failed write keeps
@@ -69,49 +65,48 @@ impl App {
 
     /// Autosaves every open project once its changes settle.
     pub(crate) fn poll_autosave(&mut self) {
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            let now = iced::time::Instant::now();
-            let mut results: Vec<Result<(), ui::files::SaveError>> = Vec::new();
-            if let Some(autosave) = &mut self.autosave {
-                results.extend(autosave.poll(&self.project, now));
-            }
-            for open in &mut self.open_projects {
-                results.extend(open.autosave.poll(&open.project, now));
-            }
-            for result in results {
-                match result {
-                    Ok(()) => self.file_error = None,
-                    Err(e) => {
-                        log::error!("autosave failed: {e}");
-                        self.report_file_error(format!("Autosave failed, retrying. {e}"));
-                    }
+        let now = iced::time::Instant::now();
+        let mut results: Vec<Result<(), ui::files::SaveError>> = Vec::new();
+        if let Some(autosave) = &mut self.autosave {
+            results.extend(autosave.poll(&self.project, now));
+        }
+        for open in &mut self.open_projects {
+            results.extend(open.autosave.poll(&open.project, now));
+        }
+        for result in results {
+            match result {
+                Ok(()) => self.file_error = None,
+                Err(e) => {
+                    log::error!("autosave failed: {e}");
+                    self.report_file_error(format!("Autosave failed, retrying. {e}"));
                 }
             }
+        }
+        match ui::storage::poll_writes() {
+            Some(Ok(())) => self.file_error = None,
+            Some(Err(message)) => self.report_file_error(message),
+            None => {}
         }
     }
 
     /// Writes pending changes of every open project right away.
     pub(crate) fn flush_autosave(&mut self) -> Result<(), ui::files::SaveError> {
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            let mut result = self
-                .autosave
-                .as_mut()
-                .map_or(Ok(()), |a| a.flush(&self.project));
-            for open in &mut self.open_projects {
-                let flushed = open.autosave.flush(&open.project);
-                if result.is_ok() {
-                    result = flushed;
-                }
+        let mut result = self
+            .autosave
+            .as_mut()
+            .map_or(Ok(()), |a| a.flush(&self.project));
+        for open in &mut self.open_projects {
+            let flushed = open.autosave.flush(&open.project);
+            if result.is_ok() {
+                result = flushed;
             }
-            if let Err(e) = result {
-                log::error!("autosave failed: {e}");
-                self.report_file_error(format!("Autosave failed. {e}"));
-                return Err(e);
-            }
-            self.file_error = None;
         }
+        if let Err(e) = result {
+            log::error!("autosave failed: {e}");
+            self.report_file_error(format!("Autosave failed. {e}"));
+            return Err(e);
+        }
+        self.file_error = None;
         Ok(())
     }
 
@@ -247,14 +242,11 @@ impl App {
                 index += 1;
                 continue;
             }
-            #[cfg(not(target_arch = "wasm32"))]
-            {
-                let open = &mut self.open_projects[index];
-                if let Err(e) = open.autosave.flush(&open.project) {
-                    self.report_file_error(format!("Autosave failed. {e}"));
-                    index += 1;
-                    continue;
-                }
+            let open = &mut self.open_projects[index];
+            if let Err(e) = open.autosave.flush(&open.project) {
+                self.report_file_error(format!("Autosave failed. {e}"));
+                index += 1;
+                continue;
             }
             self.open_projects.remove(index);
         }

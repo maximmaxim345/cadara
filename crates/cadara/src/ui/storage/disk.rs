@@ -66,3 +66,9 @@ pub fn list(dir: &Path) -> io::Result<Vec<Entry>> {
         })
         .collect())
 }
+
+/// Writes finish before returning, so there is never anything to report.
+#[must_use]
+pub const fn poll_writes() -> Option<Result<(), String>> {
+    None
+}

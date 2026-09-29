@@ -1234,11 +1234,20 @@ pub fn run_cadara() {
         console_log::init().expect("Initialize logger");
         std::panic::set_hook(Box::new(console_error_panic_hook::hook));
         wasm_libc::init();
+        wasm_bindgen_futures::spawn_local(async {
+            ui::storage::load().await;
+            run_app();
+        });
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    tracing_subscriber::fmt::init();
+    {
+        tracing_subscriber::fmt::init();
+        run_app();
+    }
+}
 
+fn run_app() {
     iced::application(App::new, App::update, App::view)
         .title("CADara")
         .theme(|_app: &App| icara::theme())

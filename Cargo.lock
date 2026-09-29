@@ -484,6 +484,7 @@ dependencies = [
  "icara",
  "iced",
  "image",
+ "js-sys",
  "log",
  "modeling-module",
  "modeling-workspace",
@@ -497,7 +498,9 @@ dependencies = [
  "uuid",
  "viewport",
  "wasm-bindgen",
+ "wasm-bindgen-futures",
  "wasm-libc",
+ "web-sys",
  "workspace",
 ]
 
