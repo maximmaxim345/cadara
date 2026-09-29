@@ -34,11 +34,22 @@ impl App {
             Message::PickInsertSource(source) => {
                 self.insert_picker = false;
                 let before = self.new_step_position();
+                // The first part of a document without its own parts holds still.
+                let grounded = !self.steps().iter().any(|s| {
+                    matches!(
+                        s.operation,
+                        ModelingOperation::Insert(_)
+                            | ModelingOperation::Extrude(_)
+                            | ModelingOperation::Revolve(_)
+                            | ModelingOperation::Sweep(_)
+                            | ModelingOperation::Loft(_)
+                    )
+                });
                 self.add_draft_step(
                     ModelingOperation::Insert(Insert {
                         source: *source,
                         placement: Placement::default(),
-                        grounded: false,
+                        grounded,
                     }),
                     Uuid::new_v4(),
                     String::new(),
@@ -47,6 +58,11 @@ impl App {
                 );
             }
             Message::CloseInsertPicker => self.insert_picker = false,
+            Message::ToggleInsertGrounded => self.edit_draft(|op| {
+                if let ModelingOperation::Insert(insert) = op {
+                    insert.grounded = !insert.grounded;
+                }
+            }),
             _ => {}
         }
     }

@@ -271,6 +271,7 @@ impl App {
                 _ => return None,
             }),
             "flip" => Message::ToggleJointFlip,
+            "ground" => Message::ToggleInsertGrounded,
             "plane" => match arg {
                 "face" => return self.picked_face_plane(),
                 _ => Message::SetSketchPlane(SketchPlane::World(match arg {

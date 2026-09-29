@@ -10,6 +10,7 @@ use modeling_module::operation::{
     sketch::{Plane, SketchPlane},
     ModelingOperation,
 };
+use modeling_module::session_data::DraftOrigin;
 use modeling_workspace::viewport::state::ModelingViewportState;
 
 impl App {
@@ -174,9 +175,27 @@ impl App {
                 )]);
             }
             ModelingOperation::Insert(insert) => {
+                let new = self
+                    .draft()
+                    .is_some_and(|d| matches!(d.origin, DraftOrigin::New { .. }));
+                if new && insert.grounded {
+                    panel = panel.push(
+                        text(format!(
+                            "{} is grounded, it won't move.",
+                            self.step_title(&step)
+                        ))
+                        .size(12)
+                        .color(icara::theme::DISABLED_INK),
+                    );
+                }
                 panel = panel
                     .push(text(format!("Document: {}", self.insert_source_name(insert))).size(12))
-                    .push(self.number_fields(&step.operation));
+                    .push(self.number_fields(&step.operation))
+                    .push(row![icara::segment_button(
+                        "Grounded",
+                        insert.grounded,
+                        Some(Message::ToggleInsertGrounded)
+                    )]);
             }
             ModelingOperation::Sketch(_) => {}
             ModelingOperation::Chamfer(_) | ModelingOperation::Fillet(_) => {

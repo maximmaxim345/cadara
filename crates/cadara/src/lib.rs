@@ -174,6 +174,7 @@ enum Message {
     AddStep(StepKind),
     PickInsertSource(project::DocumentId),
     CloseInsertPicker,
+    ToggleInsertGrounded,
     ValueInput(String),
     NumberInput(numbers::Number, String),
     /// Makes the field the pick target, or stops picking when it already is.
@@ -595,7 +596,9 @@ impl App {
             | Message::SetPatternDirection(_)
             | Message::SetPatternAxis(_)
             | Message::SetSketchPlane(_) => self.update_params(&message),
-            Message::PickInsertSource(_) | Message::CloseInsertPicker => {
+            Message::PickInsertSource(_)
+            | Message::CloseInsertPicker
+            | Message::ToggleInsertGrounded => {
                 self.update_inserts(&message);
             }
             Message::SetJointKind(_) | Message::ToggleJointFlip => self.update_joints(&message),
