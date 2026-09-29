@@ -46,7 +46,7 @@ impl App {
     pub(crate) fn note_opened(&mut self, path: &std::path::Path) {
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let now = ui::library::epoch_secs(std::time::SystemTime::now());
+            let now = ui::library::now_secs();
             if let Err(e) = ui::library::record_opened(&ui::library::projects_root(), path, now) {
                 log::error!("recording the opened project failed: {e}");
             }
@@ -71,7 +71,7 @@ impl App {
     pub(crate) fn poll_autosave(&mut self) {
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let now = std::time::Instant::now();
+            let now = iced::time::Instant::now();
             let mut results: Vec<Result<(), ui::files::SaveError>> = Vec::new();
             if let Some(autosave) = &mut self.autosave {
                 results.extend(autosave.poll(&self.project, now));

@@ -380,7 +380,7 @@ impl App {
         let Some((project, view)) = self.project_of(path) else {
             return text("This project could not be opened.").into();
         };
-        let now = crate::ui::library::epoch_secs(std::time::SystemTime::now());
+        let now = crate::ui::library::now_secs();
         let edited: std::collections::HashMap<project::DocumentId, u64> = project
             .document_edit_times(view)
             .into_iter()

@@ -192,6 +192,13 @@ pub fn epoch_secs(time: std::time::SystemTime) -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
+#[must_use]
+pub fn now_secs() -> u64 {
+    iced::time::SystemTime::now()
+        .duration_since(iced::time::SystemTime::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
 /// Notes that the project at `path` was opened at `now`.
 ///
 /// # Errors

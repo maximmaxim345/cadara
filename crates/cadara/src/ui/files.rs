@@ -71,15 +71,15 @@ pub struct Autosave {
     saved_len: usize,
     seen_len: usize,
     /// First and latest time the log was seen growing since the last write.
-    changed: Option<(std::time::Instant, std::time::Instant)>,
+    changed: Option<(iced::time::Instant, iced::time::Instant)>,
     /// Earliest next attempt after a failed write, and the wait that led to it.
-    retry: Option<(std::time::Instant, std::time::Duration)>,
+    retry: Option<(iced::time::Instant, iced::time::Duration)>,
 }
 
 impl Autosave {
-    pub const QUIET: std::time::Duration = std::time::Duration::from_millis(250);
-    pub const MAX_DELAY: std::time::Duration = std::time::Duration::from_secs(1);
-    pub const MAX_RETRY_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+    pub const QUIET: iced::time::Duration = iced::time::Duration::from_millis(250);
+    pub const MAX_DELAY: iced::time::Duration = iced::time::Duration::from_secs(1);
+    pub const MAX_RETRY_WAIT: iced::time::Duration = iced::time::Duration::from_secs(5);
 
     /// Tracks `project`, whose current state is already on disk at `path`.
     #[must_use]
@@ -102,7 +102,7 @@ impl Autosave {
     pub fn poll(
         &mut self,
         project: &project::Project,
-        now: std::time::Instant,
+        now: iced::time::Instant,
     ) -> Option<Result<(), SaveError>> {
         if project.log_len() != self.seen_len {
             self.seen_len = project.log_len();

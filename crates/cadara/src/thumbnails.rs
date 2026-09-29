@@ -3,13 +3,13 @@
 
 use crate::ui::{library, thumbnail};
 use crate::{App, Message};
+use iced::time::{Duration, Instant};
 use image::ImageEncoder;
 use modeling_module::ModelingModule;
 use modeling_workspace::inserts::{users_of, ProjectInserts};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{mpsc, Arc};
-use std::time::{Duration, Instant};
 
 /// Shortest wait between refreshes of the document on screen.
 const REFRESH: Duration = Duration::from_secs(60);
