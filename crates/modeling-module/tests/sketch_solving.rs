@@ -113,3 +113,52 @@ fn solve_restores_perturbed_fully_constrained_square() {
         );
     }
 }
+
+#[test]
+fn equal_radius_copies_the_dimensioned_circle() {
+    let point = |id, x| {
+        (
+            Uuid::from_u128(id),
+            SketchPoint {
+                pos: Point2D::new(x, 0.0),
+                fixed: true,
+            },
+        )
+    };
+    let circle = |id, center, radius| {
+        (
+            Uuid::from_u128(id),
+            SketchEntity::Circle {
+                center: Uuid::from_u128(center),
+                radius,
+            },
+        )
+    };
+    let sketch = Sketch {
+        plane: SketchPlane::World(Plane::XY),
+        points: vec![point(1, 0.0), point(2, 5.0)],
+        entities: vec![circle(11, 1, 1.0), circle(12, 2, 2.0)],
+        constraints: vec![
+            (
+                Uuid::from_u128(21),
+                SketchConstraint::Radius {
+                    entity: Uuid::from_u128(11),
+                    value: 1.5,
+                },
+            ),
+            (
+                Uuid::from_u128(22),
+                SketchConstraint::EqualRadius {
+                    a: Uuid::from_u128(11),
+                    b: Uuid::from_u128(12),
+                },
+            ),
+        ],
+        construction: vec![],
+    };
+    let solved = solve_sketch(&sketch, None);
+    assert_eq!(solved.status, SolveStatus::Converged);
+    for (_, radius) in solved.radii {
+        assert!((radius - 1.5).abs() < 1e-6, "radius {radius}");
+    }
+}

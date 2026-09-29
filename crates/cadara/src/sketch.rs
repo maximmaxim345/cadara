@@ -170,7 +170,9 @@ impl App {
                 C::Vertical { line } => ("V", vec![entity_anchor(line)]),
                 C::Parallel { a, b } => ("\u{2225}", vec![entity_anchor(a), entity_anchor(b)]),
                 C::Perpendicular { a, b } => ("\u{22a5}", vec![entity_anchor(a), entity_anchor(b)]),
-                C::EqualLength { a, b } => ("=", vec![entity_anchor(a), entity_anchor(b)]),
+                C::EqualLength { a, b } | C::EqualRadius { a, b } => {
+                    ("=", vec![entity_anchor(a), entity_anchor(b)])
+                }
                 C::Tangent { a, b } => ("\u{25e0}", vec![entity_anchor(a), entity_anchor(b)]),
                 C::Coincident { a, .. } => ("\u{2299}", vec![point(a)]),
                 C::PointOnEntity { point: p, .. } => ("\u{2295}", vec![point(p)]),
@@ -472,6 +474,7 @@ pub fn constraint_exists(sketch: &Sketch, candidate: &SketchConstraint) -> bool 
             | (C::Perpendicular { a, b }, C::Perpendicular { a: a2, b: b2 })
             | (C::Angle { a, b, .. }, C::Angle { a: a2, b: b2, .. })
             | (C::EqualLength { a, b }, C::EqualLength { a: a2, b: b2 })
+            | (C::EqualRadius { a, b }, C::EqualRadius { a: a2, b: b2 })
             | (C::Tangent { a, b }, C::Tangent { a: a2, b: b2 }) => pair(a, b, a2, b2),
             (C::Horizontal { line }, C::Horizontal { line: l2 })
             | (C::Vertical { line }, C::Vertical { line: l2 }) => line == l2,

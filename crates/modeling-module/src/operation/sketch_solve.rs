@@ -236,6 +236,11 @@ fn translate_constraint(
                 sys.constrain(Constraint::Symmetric { p, q, a: la, b: lb });
             }
         }
+        SketchConstraint::EqualRadius { a, b } => {
+            if let (Some((_, a)), Some((_, b))) = (round(a), round(b)) {
+                sys.constrain(Constraint::EqualScalar(a, b));
+            }
+        }
         SketchConstraint::Midpoint { point: p, line: id } => {
             if let (Some(p), Some((a, b))) = (point(&p), line(id)) {
                 sys.constrain(Constraint::Midpoint { p, a, b });

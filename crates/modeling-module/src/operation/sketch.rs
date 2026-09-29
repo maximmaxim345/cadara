@@ -389,6 +389,11 @@ pub enum SketchConstraint {
         point: Uuid,
         line: Uuid,
     },
+    /// Two circles or arcs.
+    EqualRadius {
+        a: Uuid,
+        b: Uuid,
+    },
 }
 
 impl Eq for SketchConstraint {}
@@ -461,6 +466,11 @@ impl Hash for SketchConstraint {
                 12u8.hash(state);
                 point.hash(state);
                 line.hash(state);
+            }
+            Self::EqualRadius { a, b } => {
+                13u8.hash(state);
+                a.hash(state);
+                b.hash(state);
             }
         }
     }
@@ -602,7 +612,8 @@ pub fn constraint_refs(constraint: &SketchConstraint) -> Vec<Uuid> {
         | SketchConstraint::Perpendicular { a, b }
         | SketchConstraint::Angle { a, b, .. }
         | SketchConstraint::EqualLength { a, b }
-        | SketchConstraint::Tangent { a, b } => vec![*a, *b],
+        | SketchConstraint::Tangent { a, b }
+        | SketchConstraint::EqualRadius { a, b } => vec![*a, *b],
         SketchConstraint::Horizontal { line } | SketchConstraint::Vertical { line } => {
             vec![*line]
         }
