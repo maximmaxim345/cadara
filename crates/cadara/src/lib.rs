@@ -546,7 +546,9 @@ impl App {
                 }
             }
             Message::ChangeSketchPlane => {
-                self.start_plane_pick(sketch_plane::PlanePick::Change);
+                if self.plane_pick.is_none() {
+                    self.start_plane_pick(sketch_plane::PlanePick::Change);
+                }
             }
             Message::ProjectSelectedEdges => self.project_selected_edges(),
             Message::SetTool(tool) => self.commit_session(SessionChange::SetTool(tool)),

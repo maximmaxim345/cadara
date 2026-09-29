@@ -155,17 +155,20 @@ impl App {
         }
     }
 
-    /// The Plane chip of the sketch dialog. Pressing it picks another plane.
+    /// The Plane field of the sketch dialog. Pressing it picks another plane.
     pub(crate) fn plane_chip(&self, plane: &SketchPlane) -> iced::Element<'_, Message> {
-        let (label, on_press) = match self.plane_pick {
-            Some(PlanePick::First) => ("nothing picked".to_string(), None),
-            Some(PlanePick::Change) => ("pick a new plane".to_string(), None),
-            None => (
-                self.sketch_plane_label(plane),
-                Some(Message::ChangeSketchPlane),
-            ),
+        let summary = match self.plane_pick {
+            Some(_) => None,
+            None => Some(self.sketch_plane_label(plane)),
         };
-        icara::pill_button(label, on_press).into()
+        icara::selection_field(
+            "Plane",
+            summary,
+            "Pick a plane or flat face",
+            self.plane_pick.is_some(),
+            Message::ChangeSketchPlane,
+            Message::ChangeSketchPlane,
+        )
     }
 
     /// The name of the plane under the cursor, following it while planes are offered.

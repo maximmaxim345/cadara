@@ -17,7 +17,7 @@ pub fn format_number(value: f64) -> String {
 
 impl App {
     pub(crate) fn sketch_dialog<'a>(&'a self, sketch: &Sketch) -> iced::Element<'a, Message> {
-        use iced::widget::{column, row, text};
+        use iced::widget::column;
 
         let mut body = column![].spacing(8);
         if self.plane_pick.is_some() {
@@ -28,14 +28,7 @@ impl App {
         } else if let Some((prompt, blink)) = self.constraint_prompt(sketch) {
             body = body.push(icara::prompt_line(prompt, blink));
         }
-        body = body.push(
-            row![
-                text("Plane").size(12).width(iced::Length::Fill),
-                self.plane_chip(&sketch.plane)
-            ]
-            .spacing(8)
-            .align_y(iced::Alignment::Center),
-        );
+        body = body.push(self.plane_chip(&sketch.plane));
         let offset_error = self.offset_error();
         let origin_plane = matches!(
             sketch.plane,
