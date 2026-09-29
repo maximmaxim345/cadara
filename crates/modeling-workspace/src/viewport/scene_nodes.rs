@@ -834,8 +834,8 @@ fn toggle_sketch_pick(state: &mut ModelingViewportState, hit: &Snap) {
     }
 }
 
-/// The model pick under the cursor that the pick mode accepts. A region
-/// wins over a face it is not behind, as sketch profiles lie on faces.
+/// The model pick under the cursor that the pick mode accepts, regions
+/// winning over faces they are not behind.
 enum ModelHit {
     Pick(super::picking::PickHit),
     Region(Uuid, modeling_module::profile::RegionRef),
@@ -924,8 +924,8 @@ fn model_hover(
     }
 }
 
-/// A stationary model-mode click toggles the pick under the cursor. A miss
-/// clears the selection only outside a pick mode.
+/// A stationary model-mode click toggles the pick under the cursor, and a
+/// miss clears the selection outside a pick mode.
 fn toggle_model_pick(
     state: &mut ModelingViewportState,
     sketches: &[VisibleSketch],

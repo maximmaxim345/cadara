@@ -515,8 +515,7 @@ fn profile_summary(regions: &RegionSelection) -> Option<String> {
     }
 }
 
-/// The picked regions and their sketch. One step takes the regions of one
-/// sketch: the latest pick's.
+/// The picked regions of the latest pick's sketch, and that sketch.
 fn read_profiles(state: &mut ModelingViewportState, sketch_id: Uuid) -> (Uuid, RegionSelection) {
     let sketch = state
         .picked_regions
@@ -542,8 +541,7 @@ fn sketch_of(steps: &[Step], id: Uuid) -> Option<&modeling_module::operation::sk
     })
 }
 
-/// Hole centers from the picked points. The latest pick's sketch or face
-/// sets the plane, and picks elsewhere drop out.
+/// Hole centers and plane from the points picked on the latest pick's sketch or face.
 fn read_centers(
     hole: &mut modeling_module::operation::hole::Hole,
     state: &mut ModelingViewportState,

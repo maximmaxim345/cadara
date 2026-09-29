@@ -2478,7 +2478,6 @@ fn edge_touches_vertex(edge: &Edge, vertex: &Shape) -> bool {
     Shape::from_vertex(&a).is_same(vertex) || Shape::from_vertex(&b).is_same(vertex)
 }
 
-/// Solid sections of one hole tool, ordered from the surface inward.
 fn face_frame(
     names: &NameRegistry,
     reference: &TopoRef,
@@ -2498,6 +2497,7 @@ fn face_frame(
     ))
 }
 
+/// Solid sections of one hole tool, ordered from the surface inward.
 fn hole_tool_sections(
     frame: &ResolvedFrame,
     center: Point2D,
