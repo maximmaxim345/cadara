@@ -183,6 +183,7 @@ enum Message {
     PickInsertSource(project::DocumentId),
     CloseInsertPicker,
     ToggleInsertGrounded,
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     ValueInput(String),
     NumberInput(numbers::Number, String),
     /// Makes the field the pick target, or stops picking when it already is.

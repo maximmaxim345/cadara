@@ -128,6 +128,7 @@ pub enum HomeMessage {
     StartNewCollection,
     StartNewProject(String),
     /// Creates `New project` in the collection right away.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     CreateProject(String),
     DraftInput(String),
     SubmitDraft,

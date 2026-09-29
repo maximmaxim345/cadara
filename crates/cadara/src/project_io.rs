@@ -42,6 +42,7 @@ impl App {
     }
 
     /// Moves the project at `path` to the front of the recents.
+    #[cfg_attr(target_arch = "wasm32", allow(unused_variables))]
     pub(crate) fn note_opened(&mut self, path: &std::path::Path) {
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -246,12 +247,14 @@ impl App {
                 index += 1;
                 continue;
             }
-            let open = &mut self.open_projects[index];
             #[cfg(not(target_arch = "wasm32"))]
-            if let Err(e) = open.autosave.flush(&open.project) {
-                self.report_file_error(format!("Autosave failed. {e}"));
-                index += 1;
-                continue;
+            {
+                let open = &mut self.open_projects[index];
+                if let Err(e) = open.autosave.flush(&open.project) {
+                    self.report_file_error(format!("Autosave failed. {e}"));
+                    index += 1;
+                    continue;
+                }
             }
             self.open_projects.remove(index);
         }

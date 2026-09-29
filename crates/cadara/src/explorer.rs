@@ -22,6 +22,7 @@ pub enum ExplorerMessage {
     ToggleFolder(DocPath),
     NewDocument(FolderPath),
     StartNewFolder(FolderPath),
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     CreateFolder(FolderPath, String),
     OpenFolder(DocPath),
     StartRename(Item),
