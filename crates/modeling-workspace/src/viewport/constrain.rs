@@ -98,11 +98,7 @@ fn entity(sketch: &Sketch, id: Uuid) -> Option<&SketchEntity> {
 }
 
 fn position(sketch: &Sketch, id: Uuid) -> Option<Point2D> {
-    sketch
-        .points
-        .iter()
-        .find(|(i, _)| *i == id)
-        .map(|(_, p)| p.pos)
+    sketch.point_position(id)
 }
 
 fn line_ends(sketch: &Sketch, id: Uuid) -> Option<(Uuid, Uuid)> {

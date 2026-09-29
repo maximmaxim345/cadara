@@ -16,11 +16,7 @@ pub(crate) fn point_pos(
     if let Some((_, p)) = overrides.iter().find(|(i, _)| *i == id) {
         return Some(*p);
     }
-    sketch
-        .points
-        .iter()
-        .find(|(i, _)| *i == id)
-        .map(|(_, p)| p.pos)
+    sketch.point_position(id)
 }
 
 /// Polyline for one entity, 2D sketch coordinates. Circles and arcs use 64
@@ -183,6 +179,26 @@ fn closest_on_entity(sketch: &Sketch, entity: &SketchEntity, cursor: Point2D) ->
     }
 }
 
+/// What a selecting or constraining click picks, else the origin under the cursor.
+#[must_use]
+pub fn pick_at(snap: &Snap, cursor: Point2D, px_per_world: f64) -> Option<SketchPick> {
+    // Only picks reach the origin, entities can only reference stored points.
+    let to_origin = dist2d(cursor, Point2D::default());
+    let origin_wins = to_origin <= POINT_SNAP_PX / px_per_world.max(1e-9)
+        && match snap {
+            Snap::Point(_, pos) => to_origin < dist2d(cursor, *pos),
+            Snap::OnEntity(..) | Snap::Free(_) => true,
+        };
+    if origin_wins {
+        return Some(SketchPick::Point(ORIGIN));
+    }
+    match snap {
+        Snap::Point(id, _) => Some(SketchPick::Point(*id)),
+        Snap::OnEntity(id, _) => Some(SketchPick::Entity(*id)),
+        Snap::Free(_) => None,
+    }
+}
+
 /// Snaps a cursor position to nearby sketch geometry. Points win over
 /// entities; the nearest candidate within its pixel radius wins.
 #[must_use]
@@ -215,7 +231,7 @@ pub fn snap(sketch: &Sketch, cursor: Point2D, px_per_world: f64) -> Snap {
 }
 
 use modeling_module::operation::sketch::{
-    entity_points, SketchChange, SketchConstraint, SketchPoint,
+    entity_points, SketchChange, SketchConstraint, SketchPoint, ORIGIN,
 };
 use modeling_module::session_data::SketchTool;
 
@@ -609,8 +625,8 @@ pub fn delete_changes(sketch: &Sketch, picks: &[SketchPick]) -> Vec<SketchChange
     let mut points: Vec<Uuid> = picks
         .iter()
         .filter_map(|pick| match pick {
-            SketchPick::Point(id) => Some(*id),
-            SketchPick::Entity(_) => None,
+            SketchPick::Point(id) if *id != ORIGIN => Some(*id),
+            SketchPick::Point(_) | SketchPick::Entity(_) => None,
         })
         .collect();
     // A deleted point takes the entities built on it along.

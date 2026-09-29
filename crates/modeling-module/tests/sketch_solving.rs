@@ -1,5 +1,6 @@
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPlane, SketchPoint,
+    ORIGIN,
 };
 use modeling_module::operation::sketch_solve::solve_sketch;
 use modeling_module::operation::Operation;
@@ -161,4 +162,29 @@ fn equal_radius_copies_the_dimensioned_circle() {
     for (_, radius) in solved.radii {
         assert!((radius - 1.5).abs() < 1e-6, "radius {radius}");
     }
+}
+
+#[test]
+fn coincident_with_the_origin_pins_a_point_to_zero() {
+    let sketch = Sketch {
+        points: vec![(
+            Uuid::from_u128(1),
+            SketchPoint {
+                pos: Point2D::new(0.3, -0.2),
+                fixed: false,
+            },
+        )],
+        constraints: vec![(
+            Uuid::from_u128(2),
+            SketchConstraint::Coincident {
+                a: Uuid::from_u128(1),
+                b: ORIGIN,
+            },
+        )],
+        ..Sketch::default()
+    };
+    let solved = solve_sketch(&sketch, None);
+    assert_eq!(solved.state, Some(ConstraintState::FullyConstrained));
+    let (_, pos) = solved.positions[0];
+    assert!(pos.x.abs() < 1e-9 && pos.y.abs() < 1e-9, "{pos:?}");
 }

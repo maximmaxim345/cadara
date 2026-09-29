@@ -10,7 +10,9 @@ use super::{
     state::{ModelingViewportState, PickMode},
     strokes::{Segment, Stroke, StrokeBuffer, StrokeRenderer},
 };
-use modeling_module::operation::sketch::{Point2D, ResolvedFrame, SketchConstraint, SketchEntity};
+use modeling_module::operation::sketch::{
+    Point2D, ResolvedFrame, SketchConstraint, SketchEntity, SketchPoint, ORIGIN,
+};
 use modeling_module::topo::name::TopoName;
 
 /// Highlight and edge colors.
@@ -1572,6 +1574,10 @@ fn datum_buffers(
     )
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "one pass builds every overlay buffer of the sketch"
+)]
 fn build_overlay_buffers(
     device: &wgpu::Device,
     active: &super::scene_nodes::ActiveSketchDraw,
@@ -1612,7 +1618,14 @@ fn build_overlay_buffers(
         Projection::Perspective { .. } => 0.02,
     };
     let (axis_x, axis_y) = plane_axes(&active.frame);
-    for (id, point) in &active.sketch.points {
+    let origin = (
+        ORIGIN,
+        SketchPoint {
+            pos: Point2D::default(),
+            fixed: false,
+        },
+    );
+    for (id, point) in active.sketch.points.iter().chain([&origin]) {
         let pos = state
             .drag_preview
             .iter()

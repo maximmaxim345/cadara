@@ -13,8 +13,8 @@ use super::{
     plane_pick,
     rendering::{MeshData, RenderPrimitive, Vertex},
     sketch_mode::{
-        cursor_on_plane, drag_release_changes, drag_solve, snap, tessellate_entity, tool_click,
-        tool_hover, SketchPick, Snap,
+        cursor_on_plane, drag_release_changes, drag_solve, pick_at, snap, tessellate_entity,
+        tool_click, tool_hover, SketchPick, Snap,
     },
     sketch_picks::{curve_hit, near_cursor, point_hit, region_hit, VisibleSketch},
     state::{ModelingViewportState, PickMode, PointPick, SceneBounds, SelectedPick},
@@ -634,11 +634,10 @@ fn handle_cursor_moved(
     } else if in_sketch_mode {
         state.hovered = None;
         if let Some((_, hit)) = sketch_snap_at(state, active_sketch, position, bounds) {
-            let pick = match &hit {
-                Snap::Point(id, _) => Some(SketchPick::Point(*id)),
-                Snap::OnEntity(id, _) => Some(SketchPick::Entity(*id)),
-                Snap::Free(_) => None,
-            };
+            let ray = screen_ray(&state.camera, position, bounds);
+            let pick = active_sketch
+                .and_then(|(_, _, frame)| cursor_on_plane(&ray, frame))
+                .and_then(|cursor| pick_at(&hit, cursor, px_per_world(state, bounds)));
             state.sketch_hover = match (pick, active_tool) {
                 (Some(pick), SketchTool::Select) => Some(pick),
                 (Some(pick), SketchTool::Constrain(kind)) => active_sketch
@@ -719,11 +718,28 @@ fn sketch_snap_at(
     let (step_id, sketch, frame) = active_sketch?;
     let ray = screen_ray(&state.camera, position, bounds);
     let cursor = cursor_on_plane(&ray, frame)?;
-    let px_per_world = match state.camera.projection {
+    Some((*step_id, snap(sketch, cursor, px_per_world(state, bounds))))
+}
+
+/// What a selecting or constraining click on `hit` picks.
+fn sketch_pick_at(
+    state: &ModelingViewportState,
+    active_sketch: Option<&(Uuid, Sketch, ResolvedFrame)>,
+    hit: &Snap,
+    bounds: iced::Rectangle,
+) -> Option<SketchPick> {
+    let (_, _, frame) = active_sketch?;
+    let ray = screen_ray(&state.camera, state.cursor_position, bounds);
+    let cursor = cursor_on_plane(&ray, frame)?;
+    pick_at(hit, cursor, px_per_world(state, bounds))
+}
+
+/// Screen pixels per sketch unit, for pixel-sized snap radii.
+fn px_per_world(state: &ModelingViewportState, bounds: iced::Rectangle) -> f64 {
+    match state.camera.projection {
         Projection::Orthographic { height } => f64::from(bounds.height / height),
         Projection::Perspective { .. } => 100.0,
-    };
-    Some((*step_id, snap(sketch, cursor, px_per_world)))
+    }
 }
 
 /// Sketches drawn in the 3D view, pickable while modeling.
@@ -804,11 +820,7 @@ fn handle_left_release(
         {
             if let Some((_, sketch, _)) = active_sketch {
                 if let SketchTool::Constrain(kind) = session.active_tool {
-                    let pick = match hit {
-                        Snap::Point(id, _) => Some(SketchPick::Point(id)),
-                        Snap::OnEntity(id, _) => Some(SketchPick::Entity(id)),
-                        Snap::Free(_) => None,
-                    };
+                    let pick = sketch_pick_at(state, active_sketch, &hit, bounds);
                     match constrain::click(kind, sketch, &mut state.constraint_picks, pick) {
                         constrain::Click::Complete(constraints) => {
                             state.pending_constraints = constraints;
@@ -818,7 +830,8 @@ fn handle_left_release(
                         constrain::Click::Ignored | constrain::Click::Changed => {}
                     }
                 } else if session.active_tool == SketchTool::Select {
-                    toggle_sketch_pick(state, &hit);
+                    let pick = sketch_pick_at(state, active_sketch, &hit, bounds);
+                    toggle_sketch_pick(state, pick);
                 } else {
                     let output =
                         tool_click(session.active_tool, &mut state.tool_state, hit, sketch);
@@ -838,12 +851,7 @@ fn handle_left_release(
 }
 
 /// A Select-tool click toggles the snapped element, a miss clears.
-fn toggle_sketch_pick(state: &mut ModelingViewportState, hit: &Snap) {
-    let pick = match hit {
-        Snap::Point(id, _) => Some(SketchPick::Point(*id)),
-        Snap::OnEntity(id, _) => Some(SketchPick::Entity(*id)),
-        Snap::Free(_) => None,
-    };
+fn toggle_sketch_pick(state: &mut ModelingViewportState, pick: Option<SketchPick>) {
     match pick {
         Some(pick) => {
             if let Some(index) = state.sketch_selection.iter().position(|p| *p == pick) {

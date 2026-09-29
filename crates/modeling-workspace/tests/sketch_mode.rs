@@ -437,3 +437,20 @@ fn deleting_a_point_drops_its_lines_and_their_orphaned_endpoints() {
     assert!(sketch.entities.is_empty());
     assert!(sketch.points.is_empty(), "no orphaned endpoints remain");
 }
+
+#[test]
+fn the_origin_beats_a_farther_point_in_snap_range() {
+    use modeling_module::operation::sketch::ORIGIN;
+    use modeling_workspace::viewport::sketch_mode::{pick_at, SketchPick};
+    let corner = Uuid::from_u128(5);
+    let near_origin = Point2D::new(0.02, 0.0);
+    let snapped = Snap::Point(corner, Point2D::new(0.05, 0.0));
+    assert_eq!(
+        pick_at(&snapped, near_origin, 100.0),
+        Some(SketchPick::Point(ORIGIN))
+    );
+    assert_eq!(
+        pick_at(&snapped, Point2D::new(0.05, 0.0), 100.0),
+        Some(SketchPick::Point(corner))
+    );
+}

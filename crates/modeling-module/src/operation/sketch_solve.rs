@@ -4,7 +4,7 @@
 //! [`solve_sketch`] and turns the result into `MovePoint`/`SetCircleRadius`
 //! transactions with explicit coordinates.
 
-use super::sketch::{Point2D, Sketch, SketchConstraint, SketchEntity};
+use super::sketch::{Point2D, Sketch, SketchConstraint, SketchEntity, ORIGIN};
 use sketch_solver::{Constraint, ConstraintState, PointHandle, ScalarHandle, SolveStatus, System};
 use std::collections::HashMap;
 use uuid::Uuid;
@@ -57,6 +57,7 @@ pub fn solve_sketch(sketch: &Sketch, drag: Option<(Uuid, Point2D)>) -> SolvedSke
     let mut sys = System::new();
     let mut points: HashMap<Uuid, PointHandle> = HashMap::new();
     let mut scalars: HashMap<Uuid, ScalarHandle> = HashMap::new();
+    points.insert(ORIGIN, sys.add_fixed_point(0.0, 0.0));
 
     for (id, p) in &sketch.points {
         let handle = if p.fixed {

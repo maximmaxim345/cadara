@@ -239,6 +239,9 @@ impl ResolvedFrame {
     }
 }
 
+/// Id of the fixed sketch origin at (0, 0), never stored in [`Sketch::points`].
+pub const ORIGIN: Uuid = Uuid::from_u128(0xbea7_0eaf_e327_4028_bc61_bec3_40af_51f9);
+
 /// A parametric sketch: shared points, entities referencing them, constraints.
 ///
 /// Coordinates are always explicit and already solved, the constraint solver
@@ -588,6 +591,20 @@ impl Hash for SketchChange {
                 construction.hash(state);
             }
         }
+    }
+}
+
+impl Sketch {
+    /// Position of a stored point or of [`ORIGIN`].
+    #[must_use]
+    pub fn point_position(&self, id: Uuid) -> Option<Point2D> {
+        if id == ORIGIN {
+            return Some(Point2D::default());
+        }
+        self.points
+            .iter()
+            .find(|(i, _)| *i == id)
+            .map(|(_, p)| p.pos)
     }
 }
 

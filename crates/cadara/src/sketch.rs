@@ -59,13 +59,7 @@ impl App {
             return vec![];
         };
         let bounds = self.viewport.bounds();
-        let point = |id: &Uuid| {
-            sketch
-                .points
-                .iter()
-                .find(|(i, _)| i == id)
-                .map(|(_, p)| p.pos)
-        };
+        let point = |id: &Uuid| sketch.point_position(*id);
         let mut out = Vec::new();
         for (id, constraint) in &sketch.constraints {
             let (anchor, label) = match constraint {
@@ -123,13 +117,7 @@ impl App {
             return vec![];
         };
         let bounds = self.viewport.bounds();
-        let point = |id: &Uuid| {
-            sketch
-                .points
-                .iter()
-                .find(|(i, _)| i == id)
-                .map(|(_, p)| p.pos)
-        };
+        let point = |id: &Uuid| sketch.point_position(*id);
         // Lines anchor at their midpoint, circles left of center.
         let entity_anchor = |id: &Uuid| {
             sketch.entities.iter().find_map(|(i, e)| {
