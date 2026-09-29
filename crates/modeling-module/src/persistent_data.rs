@@ -5,6 +5,7 @@ use crate::operation::extrude::{
 };
 use crate::operation::fillet::{Fillet, FilletChange, FilletTarget};
 use crate::operation::hole::{Hole, HoleChange, HoleKind};
+use crate::operation::insert::{Insert, InsertChange, InsertError, InsertSource, NoInserts};
 use crate::operation::loft::{Loft, LoftChange};
 use crate::operation::pattern::{AxisRef, Pattern, PatternChange, WorldAxis};
 use crate::operation::revolve::{Revolve, RevolveChange};
@@ -93,6 +94,10 @@ pub enum ModelingTransaction {
     EditPattern {
         step_id: Uuid,
         change: PatternChange,
+    },
+    EditInsert {
+        step_id: Uuid,
+        change: InsertChange,
     },
 }
 
@@ -212,6 +217,9 @@ impl Step {
                 op.apply_change(change);
             }
             (ModelingTransaction::EditPattern { change, .. }, ModelingOperation::Pattern(op)) => {
+                op.apply_change(change);
+            }
+            (ModelingTransaction::EditInsert { change, .. }, ModelingOperation::Insert(op)) => {
                 op.apply_change(change);
             }
             _ => {}
@@ -383,6 +391,22 @@ impl Step {
                     .map(|change| ModelingTransaction::EditDatum { step_id, change })
                     .collect()
             }
+            (ModelingOperation::Insert(a), ModelingOperation::Insert(b)) => {
+                let mut changes = vec![];
+                if a.source != b.source {
+                    changes.push(InsertChange::SetSource(b.source));
+                }
+                if a.placement != b.placement {
+                    changes.push(InsertChange::SetPlacement(b.placement));
+                }
+                if a.grounded != b.grounded {
+                    changes.push(InsertChange::SetGrounded(b.grounded));
+                }
+                changes
+                    .into_iter()
+                    .map(|change| ModelingTransaction::EditInsert { step_id, change })
+                    .collect()
+            }
             _ => vec![],
         }
     }
@@ -403,7 +427,8 @@ impl ModelingTransaction {
             | Self::EditRevolve { step_id, .. }
             | Self::EditSweep { step_id, .. }
             | Self::EditLoft { step_id, .. }
-            | Self::EditPattern { step_id, .. } => Some(*step_id),
+            | Self::EditPattern { step_id, .. }
+            | Self::EditInsert { step_id, .. } => Some(*step_id),
             Self::Create(_) | Self::Delete(_) | Self::Rename(_) | Self::Reorder(_) => None,
         }
     }
@@ -456,6 +481,11 @@ fn undo_name(args: &ModelingTransaction) -> String {
         },
         ModelingTransaction::EditPattern { change, .. } => match change {
             PatternChange::Set(_) => "Set pattern".into(),
+        },
+        ModelingTransaction::EditInsert { change, .. } => match change {
+            InsertChange::SetSource(_) => "Set inserted document".into(),
+            InsertChange::SetPlacement(_) => "Move insert".into(),
+            InsertChange::SetGrounded(_) => "Set grounded".into(),
         },
     }
 }
@@ -548,14 +578,30 @@ pub enum RepairTransactionHint {
 impl PersistentData {
     #[must_use]
     pub fn build(&self) -> BuiltModel {
-        self.build_until(crate::session_data::Rollback::End)
+        self.build_with(&NoInserts)
+    }
+
+    /// Replays every step, taking inserted documents from `sources`.
+    #[must_use]
+    pub fn build_with(&self, sources: &dyn InsertSource) -> BuiltModel {
+        self.build_until_with(crate::session_data::Rollback::End, sources)
     }
 
     /// Replays steps up to the session's rollback bar.
     #[must_use]
     pub fn build_until(&self, rollback: crate::session_data::Rollback) -> BuiltModel {
+        self.build_until_with(rollback, &NoInserts)
+    }
+
+    /// Replays steps up to `rollback`, taking inserted documents from `sources`.
+    #[must_use]
+    pub fn build_until_with(
+        &self,
+        rollback: crate::session_data::Rollback,
+        sources: &dyn InsertSource,
+    ) -> BuiltModel {
         use crate::session_data::Rollback;
-        let mut state = WalkState::new();
+        let mut state = WalkState::new(sources);
         if rollback != Rollback::Start {
             for step in &self.steps {
                 state.apply(step);
@@ -570,12 +616,22 @@ impl PersistentData {
     /// Replays steps as this session sees them, up to an open draft or else the rollback bar.
     #[must_use]
     pub fn build_session(&self, session: &crate::session_data::SessionData) -> BuiltModel {
+        self.build_session_with(session, &NoInserts)
+    }
+
+    /// Replays steps as this session sees them, taking inserted documents from `sources`.
+    #[must_use]
+    pub fn build_session_with(
+        &self,
+        session: &crate::session_data::SessionData,
+        sources: &dyn InsertSource,
+    ) -> BuiltModel {
         let Some(draft) = &session.draft else {
-            return self.build_until(session.rollback);
+            return self.build_until_with(session.rollback, sources);
         };
         let mut steps = self.steps.clone();
         draft.splice_into(&mut steps);
-        let mut state = WalkState::new();
+        let mut state = WalkState::new(sources);
         for step in &steps {
             if step.id == draft.step.id && !draft.preview {
                 break;
@@ -650,8 +706,13 @@ struct SketchOutput {
     entity_edges: HashMap<Uuid, Edge>,
 }
 
-struct WalkState {
+struct WalkState<'a> {
+    sources: &'a dyn InsertSource,
     body: Shape,
+    /// Inserted documents placed so far, kept apart from the own body.
+    occurrences: Vec<Shape>,
+    /// Names of the subshapes of `occurrences`.
+    occurrence_names: NameRegistry,
     names: NameRegistry,
     errors: Vec<StepError>,
     sketch_outputs: HashMap<Uuid, SketchOutput>,
@@ -662,10 +723,13 @@ struct WalkState {
     problems: Vec<StepProblem>,
 }
 
-impl WalkState {
-    fn new() -> Self {
+impl<'a> WalkState<'a> {
+    fn new(sources: &'a dyn InsertSource) -> Self {
         Self {
+            sources,
             body: Compound::builder().build(),
+            occurrences: Vec::new(),
+            occurrence_names: NameRegistry::default(),
             names: NameRegistry::default(),
             errors: Vec::new(),
             sketch_outputs: HashMap::new(),
@@ -675,9 +739,22 @@ impl WalkState {
         }
     }
 
-    fn into_built(self) -> BuiltModel {
+    fn into_built(mut self) -> BuiltModel {
+        let shape = if self.occurrences.is_empty() {
+            self.body
+        } else {
+            let mut compound = Compound::builder();
+            if !body_is_empty(&self.body) {
+                compound.add(&self.body);
+            }
+            for occurrence in &self.occurrences {
+                compound.add(occurrence);
+            }
+            compound.build()
+        };
+        self.names.merge(self.occurrence_names);
         BuiltModel {
-            shape: self.body,
+            shape,
             names: self.names,
             errors: self.errors,
             problems: self.problems,
@@ -731,6 +808,7 @@ impl WalkState {
             ModelingOperation::Sweep(s) => self.apply_sweep(step.id, s),
             ModelingOperation::Loft(l) => self.apply_loft(step.id, l),
             ModelingOperation::Pattern(p) => self.apply_pattern(step.id, p),
+            ModelingOperation::Insert(i) => self.apply_insert(step.id, i),
         }
         self.snapshots.push((step.id, self.body.clone()));
     }
@@ -1449,6 +1527,72 @@ impl WalkState {
             }
         }
         self.merge_feature_tool(step, vec![(solid, names)], l.mode, "loft");
+    }
+
+    /// Places the source document's model and names its faces and edges
+    /// after the source's names.
+    fn apply_insert(&mut self, step: Uuid, insert: &Insert) {
+        let built = match self.sources.built(insert.source) {
+            Ok(built) => built,
+            Err(e) => {
+                self.fail(step, &e.to_string());
+                return;
+            }
+        };
+        if body_is_empty(&built.shape) {
+            self.fail(step, &InsertError::Empty.to_string());
+            return;
+        }
+        let origin = Point::new(0.0, 0.0, 0.0);
+        let [rx, ry, rz] = insert.placement.rotation_deg;
+        let mut transforms: Vec<geom::Transformation> = [
+            (rx, Direction::x()),
+            (ry, Direction::y()),
+            (rz, Direction::z()),
+        ]
+        .into_iter()
+        .filter(|(deg, _)| *deg != 0.0)
+        .map(|(deg, axis)| {
+            geom::Transformation::rotation(&geom::Axis::new(&origin, &axis), deg.to_radians())
+        })
+        .collect();
+        let [tx, ty, tz] = insert.placement.translation;
+        if [tx, ty, tz].iter().any(|c| *c != 0.0) {
+            transforms.push(geom::Transformation::translation(&Vector::new(tx, ty, tz)));
+        }
+        let mut tracked: Vec<(TopoName, Vec<Shape>)> = built
+            .shape
+            .faces()
+            .map(|f| Shape::from_face(&f))
+            .chain(built.shape.edges().map(|e| Shape::from_edge(&e)))
+            .filter_map(|sub| Some((built.names.name_of(&sub)?.clone(), vec![sub])))
+            .collect();
+        let mut shape = built.shape.clone();
+        for transformation in &transforms {
+            let op = shape.transform_op(transformation);
+            let Ok(moved) = op.shape() else {
+                self.fail(step, "Placing the inserted document failed in the kernel.");
+                return;
+            };
+            for (_, subs) in &mut tracked {
+                *subs = subs.iter().flat_map(|sub| op.modified(sub)).collect();
+            }
+            shape = moved;
+        }
+        for (source, subs) in tracked {
+            for sub in subs {
+                self.occurrence_names.insert(
+                    TopoName {
+                        step,
+                        kind: source.kind,
+                        tag: NameTag::Inserted,
+                        parents: vec![source.clone()],
+                    },
+                    sub,
+                );
+            }
+        }
+        self.occurrences.push(shape);
     }
 
     fn apply_pattern(&mut self, step: Uuid, p: &Pattern) {

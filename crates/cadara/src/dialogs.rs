@@ -30,6 +30,7 @@ impl App {
                     modeling_module::operation::ModelingOperation::Sweep(_) => "Sweep",
                     modeling_module::operation::ModelingOperation::Loft(_) => "Loft",
                     modeling_module::operation::ModelingOperation::Pattern(_) => "Pattern",
+                    modeling_module::operation::ModelingOperation::Insert(_) => "Insert",
                 },
                 {
                     let drafting = self.draft().is_some();
@@ -127,6 +128,7 @@ impl App {
             }
         }
         match &step.operation {
+            ModelingOperation::Insert(_) => {}
             ModelingOperation::Sketch(sketch) => {
                 let plane_label = match &sketch.plane {
                     SketchPlane::World(plane) => format!("Plane: World {plane:?}"),

@@ -79,6 +79,8 @@ impl App {
                         ),
                         "Pattern",
                     ),
+                    // An insert needs its source document before it exists.
+                    StepKind::Insert => return,
                 };
                 let count = steps
                     .iter()

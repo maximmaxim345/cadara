@@ -18,6 +18,4 @@ serde.workspace = true
 occara.workspace = true
 sketch-solver.workspace = true
 thiserror.workspace = true
-
-[dev-dependencies]
 project.workspace = true

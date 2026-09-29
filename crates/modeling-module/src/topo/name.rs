@@ -94,6 +94,9 @@ pub enum NameTag {
     /// Subshape copied by a pattern instance. The first parent is the
     /// source subshape's name.
     PatternInstance { index: u32 },
+    /// Subshape of an inserted document. The first parent is the name of
+    /// the subshape in the source document.
+    Inserted,
     /// Internal diagnostic only. UI-persisted picks must never use this.
     UnnamedDiagnostic { index: u32 },
 }

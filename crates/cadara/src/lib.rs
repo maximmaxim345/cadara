@@ -214,6 +214,7 @@ enum StepKind {
     Sweep,
     Loft,
     Pattern,
+    Insert,
 }
 
 impl App {
@@ -1060,6 +1061,7 @@ const fn step_kind(operation: &ModelingOperation) -> StepKind {
         ModelingOperation::Sweep(_) => StepKind::Sweep,
         ModelingOperation::Loft(_) => StepKind::Loft,
         ModelingOperation::Pattern(_) => StepKind::Pattern,
+        ModelingOperation::Insert(_) => StepKind::Insert,
     }
 }
 
@@ -1078,5 +1080,6 @@ const fn step_glyph(kind: StepKind) -> &'static str {
         StepKind::Shell => "\u{25a3}",
         StepKind::Pattern => "\u{25a6}",
         StepKind::Datum => "\u{25b1}",
+        StepKind::Insert => "\u{29c9}",
     }
 }
