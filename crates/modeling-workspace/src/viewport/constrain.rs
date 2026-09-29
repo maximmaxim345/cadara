@@ -6,7 +6,7 @@
 //! result for the same entities.
 
 use super::sketch_mode::SketchPick;
-use modeling_module::operation::sketch::{Point2D, Sketch, SketchConstraint, SketchEntity};
+use modeling_module::operation::sketch::{Sketch, SketchConstraint, SketchEntity};
 use modeling_module::session_data::ConstraintKind;
 use uuid::Uuid;
 
@@ -97,10 +97,6 @@ fn entity(sketch: &Sketch, id: Uuid) -> Option<&SketchEntity> {
         .map(|(_, e)| e)
 }
 
-fn position(sketch: &Sketch, id: Uuid) -> Option<Point2D> {
-    sketch.point_position(id)
-}
-
 fn line_ends(sketch: &Sketch, id: Uuid) -> Option<(Uuid, Uuid)> {
     match entity(sketch, id)? {
         SketchEntity::Line { start, end } => Some((*start, *end)),
@@ -109,7 +105,7 @@ fn line_ends(sketch: &Sketch, id: Uuid) -> Option<(Uuid, Uuid)> {
 }
 
 fn distance(sketch: &Sketch, a: Uuid, b: Uuid) -> Option<f64> {
-    let (a, b) = (position(sketch, a)?, position(sketch, b)?);
+    let (a, b) = (sketch.point_position(a)?, sketch.point_position(b)?);
     Some((a.x - b.x).hypot(a.y - b.y))
 }
 
@@ -126,7 +122,7 @@ fn radius(sketch: &Sketch, id: Uuid) -> Option<f64> {
 fn angle(sketch: &Sketch, a: Uuid, b: Uuid) -> Option<f64> {
     let direction = |id| {
         let (s, e) = line_ends(sketch, id)?;
-        let (s, e) = (position(sketch, s)?, position(sketch, e)?);
+        let (s, e) = (sketch.point_position(s)?, sketch.point_position(e)?);
         Some((e.x - s.x, e.y - s.y))
     };
     let (da, db) = (direction(a)?, direction(b)?);
