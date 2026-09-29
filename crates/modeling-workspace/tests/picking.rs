@@ -60,6 +60,7 @@ fn demo_box() -> BuiltModel {
             extent: ExtrudeExtent::Blind { depth: 0.3 },
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
+            faces: Vec::new(),
         }),
     }));
     let built = pd.build();
@@ -318,6 +319,7 @@ fn rich_mesh_carries_walk_errors() {
             extent: ExtrudeExtent::Blind { depth: 1.0 },
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
+            faces: Vec::new(),
         }),
     }));
     let mesh = rich_mesh(&pd.build());
@@ -617,6 +619,7 @@ fn rich_mesh_names_merged_touching_rectangles() {
             extent: ExtrudeExtent::Blind { depth: 0.5 },
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
+            faces: Vec::new(),
         }),
     }));
     let built = pd.build();
@@ -875,6 +878,7 @@ fn demo_steps(with_extrude: bool) -> Vec<ModelingTransaction> {
                 extent: ExtrudeExtent::Blind { depth: 0.3 },
                 mode: ExtrudeMode::Add,
                 regions: RegionSelection::All,
+                faces: Vec::new(),
             }),
         }));
     }

@@ -65,6 +65,18 @@ pub enum NameTag {
         point: Uuid,
         incident: [CurveFragmentKey; 2],
     },
+    /// Cap face of an extruded body face. The first parent is the source face.
+    FaceExtrudeCap { side: CapSide },
+    /// Side face swept from one source face edge. The parents are the source
+    /// face and the neighbor face across that edge, `index` orders the edges
+    /// they share.
+    FaceExtrudeSide { index: u32 },
+    /// Edge of a face extrude cap on the side face with the same parents and `index`.
+    FaceExtrudeCapEdge { side: CapSide, index: u32 },
+    /// Edge swept from one source face vertex. The parents are the source
+    /// face and the neighbor faces meeting at that vertex, `index` orders
+    /// the vertices they share.
+    FaceExtrudeSpineEdge { index: u32 },
     /// Face created by filleting the first parent edge.
     FilletFace,
     /// Boundary edge of a fillet face against the second parent face.

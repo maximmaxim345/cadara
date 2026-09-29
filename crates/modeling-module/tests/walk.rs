@@ -120,6 +120,7 @@ fn add_extrude_on_empty_seeds_body() {
             extent: ExtrudeExtent::Blind { depth: 2.0 },
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
+            faces: Vec::new(),
         }),
     );
     let (minx, maxx, miny, maxy, minz, maxz) = bbox(&pd);
@@ -157,6 +158,7 @@ fn subtract_on_empty_is_noop() {
             extent: ExtrudeExtent::Blind { depth: 2.0 },
             mode: ExtrudeMode::Subtract,
             regions: RegionSelection::All,
+            faces: Vec::new(),
         }),
     );
     assert!(pd.shape().mesh().vertices().is_empty());
@@ -173,6 +175,7 @@ fn extrude_with_unknown_sketch_id_is_skipped() {
             extent: ExtrudeExtent::Blind { depth: 1.0 },
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
+            faces: Vec::new(),
         }),
     );
     assert!(pd.shape().mesh().vertices().is_empty());
@@ -195,6 +198,7 @@ fn extrude_referencing_non_sketch_step_is_skipped() {
             extent: ExtrudeExtent::Blind { depth: 1.0 },
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
+            faces: Vec::new(),
         }),
     );
     assert!(pd.shape().mesh().vertices().is_empty());
@@ -217,6 +221,7 @@ fn fillet_whole_body_shrinks_bounding_box_or_equal() {
             extent: ExtrudeExtent::Blind { depth: 1.0 },
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
+            faces: Vec::new(),
         }),
     );
     let (minx0, maxx0, _, _, _, _) = bbox(&pd);
@@ -252,6 +257,7 @@ fn fillet_with_dead_reference_is_noop() {
             extent: ExtrudeExtent::Blind { depth: 1.0 },
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
+            faces: Vec::new(),
         }),
     );
     let before = bbox(&pd);
@@ -295,6 +301,7 @@ fn yz_sketch_extrudes_along_x() {
             extent: ExtrudeExtent::Blind { depth: 2.0 },
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
+            faces: Vec::new(),
         }),
     );
     let (minx, maxx, miny, maxy, minz, maxz) = bbox(&pd);
@@ -370,6 +377,7 @@ fn disconnected_sketch_walks_without_aborting() {
             extent: ExtrudeExtent::Blind { depth: 1.0 },
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
+            faces: Vec::new(),
         }),
     );
     // The unbuildable sketch is skipped, so the walk yields an empty shape.
@@ -419,6 +427,7 @@ fn extrude_names_caps_and_sides() {
             extent: ExtrudeExtent::Blind { depth: 1.0 },
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
+            faces: Vec::new(),
         }),
     );
     let built = pd.build();
@@ -467,6 +476,7 @@ fn subtract_keeps_first_end_cap_resolvable() {
             extent: ExtrudeExtent::Blind { depth: 1.0 },
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
+            faces: Vec::new(),
         }),
     );
     // A small square hole cut through the middle.
@@ -484,6 +494,7 @@ fn subtract_keeps_first_end_cap_resolvable() {
             extent: ExtrudeExtent::Blind { depth: 1.0 },
             mode: ExtrudeMode::Subtract,
             regions: RegionSelection::All,
+            faces: Vec::new(),
         }),
     );
     let built = pd.build();
@@ -512,6 +523,7 @@ fn extrude_with_missing_sketch_reports_error() {
             extent: ExtrudeExtent::Blind { depth: 1.0 },
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
+            faces: Vec::new(),
         }),
     );
     let built = pd.build();
@@ -537,6 +549,7 @@ fn blind_subtract_cuts_into_the_body_from_either_side() {
             extent: ExtrudeExtent::Blind { depth: 1.0 },
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
+            faces: Vec::new(),
         }),
     );
     // A sketch on top of the body whose normal points away from it: a
@@ -556,6 +569,7 @@ fn blind_subtract_cuts_into_the_body_from_either_side() {
             extent: ExtrudeExtent::Blind { depth: 0.5 },
             mode: ExtrudeMode::Subtract,
             regions: RegionSelection::All,
+            faces: Vec::new(),
         }),
     );
     let built = pd.build();
@@ -584,6 +598,7 @@ fn new_body_places_a_disjoint_solid() {
             extent: ExtrudeExtent::Blind { depth: 1.0 },
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
+            faces: Vec::new(),
         }),
     );
     // A second square far away becomes its own body.
@@ -601,6 +616,7 @@ fn new_body_places_a_disjoint_solid() {
             extent: ExtrudeExtent::Blind { depth: 2.0 },
             mode: ExtrudeMode::NewBody,
             regions: RegionSelection::All,
+            faces: Vec::new(),
         }),
     );
     let built = pd.build();
@@ -631,6 +647,7 @@ fn rollback_bar_stops_the_walk_after_its_step() {
             extent: ExtrudeExtent::Blind { depth: 2.0 },
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
+            faces: Vec::new(),
         }),
     );
     let rolled = pd.build_until(Rollback::After(sketch_id));
@@ -688,6 +705,7 @@ fn adjacent_region_extrude_produces_a_seamless_solid() {
             extent: ExtrudeExtent::Blind { depth: 1.0 },
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
+            faces: Vec::new(),
         }),
     );
     let built = pd.build();
@@ -724,6 +742,7 @@ fn touching_rectangles_extrude_produces_a_seamless_solid() {
             extent: ExtrudeExtent::Blind { depth: 0.5 },
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
+            faces: Vec::new(),
         }),
     );
     let built = pd.build();

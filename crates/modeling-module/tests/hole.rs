@@ -65,6 +65,7 @@ fn box_model() -> PersistentData {
             extent: ExtrudeExtent::Blind { depth: 0.5 },
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
+            faces: Vec::new(),
         }),
     );
     pd

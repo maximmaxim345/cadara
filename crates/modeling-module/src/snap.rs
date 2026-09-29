@@ -51,7 +51,7 @@ fn resolve<'a>(names: &'a NameRegistry, reference: &TopoRef) -> Option<&'a Shape
 }
 
 /// The normal of a planar face pointing out of the part, `None` for curved faces.
-fn outward_normal(face: &Face) -> Option<Vector3<f64>> {
+pub(crate) fn outward_normal(face: &Face) -> Option<Vector3<f64>> {
     let plane = face.surface().as_plane()?;
     let (x, y, z) = plane.normal().get_components();
     Some(Vector3::new(x, y, z) * if face.is_reversed() { -1.0 } else { 1.0 })

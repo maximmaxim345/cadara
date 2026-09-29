@@ -71,6 +71,7 @@ fn extrude(sketch: u128, extent: ExtrudeExtent, mode: ExtrudeMode) -> ModelingOp
         extent,
         mode,
         regions: RegionSelection::All,
+        faces: Vec::new(),
     })
 }
 
@@ -642,6 +643,7 @@ fn lens_cut_plate() -> PersistentData {
             extent: ExtrudeExtent::ThroughAll,
             mode: ExtrudeMode::Subtract,
             regions: RegionSelection::Regions(vec![lens_region]),
+            faces: Vec::new(),
         }),
     );
     pd

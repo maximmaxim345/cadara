@@ -71,6 +71,7 @@ pub fn cube(pd: &mut PersistentData, x0: f64, base: u128) {
             extent: ExtrudeExtent::Blind { depth: 1.0 },
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
+            faces: Vec::new(),
         }),
     );
 }
@@ -110,6 +111,7 @@ pub fn source_cylinder() -> Arc<BuiltModel> {
             extent: ExtrudeExtent::Blind { depth: 1.0 },
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
+            faces: Vec::new(),
         }),
     );
     Arc::new(source.build())

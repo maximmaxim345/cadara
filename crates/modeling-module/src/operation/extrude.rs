@@ -70,6 +70,9 @@ pub struct Extrude {
     pub extent: ExtrudeExtent,
     pub mode: ExtrudeMode,
     pub regions: RegionSelection,
+    /// Planar body faces extruded along their outward normals instead of sketch regions.
+    #[serde(default)]
+    pub faces: Vec<TopoRef>,
 }
 
 impl Eq for Extrude {}
@@ -80,6 +83,7 @@ impl Hash for Extrude {
         self.extent.hash(state);
         self.mode.hash(state);
         self.regions.hash(state);
+        self.faces.hash(state);
     }
 }
 
@@ -90,6 +94,7 @@ impl Default for Extrude {
             extent: ExtrudeExtent::default(),
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
+            faces: Vec::new(),
         }
     }
 }
@@ -109,6 +114,7 @@ pub enum ExtrudeChange {
     SetExtent(ExtrudeExtent),
     SetMode(ExtrudeMode),
     SetRegions(RegionSelection),
+    SetFaces(Vec<TopoRef>),
 }
 
 impl Eq for ExtrudeChange {}
@@ -132,6 +138,10 @@ impl Hash for ExtrudeChange {
                 4u8.hash(state);
                 r.hash(state);
             }
+            Self::SetFaces(faces) => {
+                5u8.hash(state);
+                faces.hash(state);
+            }
         }
     }
 }
@@ -145,6 +155,7 @@ impl crate::operation::Operation for Extrude {
             ExtrudeChange::SetExtent(extent) => self.extent = extent,
             ExtrudeChange::SetMode(m) => self.mode = m,
             ExtrudeChange::SetRegions(r) => self.regions = r,
+            ExtrudeChange::SetFaces(faces) => self.faces = faces,
         }
     }
 }

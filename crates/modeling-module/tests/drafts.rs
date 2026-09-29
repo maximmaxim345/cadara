@@ -6,6 +6,9 @@ use modeling_module::operation::sketch::{
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData, Step};
 use modeling_module::session_data::{Draft, DraftOrigin, Rollback, SessionChange, SessionData};
+use modeling_module::topo::name::{
+    Fingerprint, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
+};
 use modeling_module::ModelingModule;
 use module::DataSection;
 use uuid::Uuid;
@@ -258,6 +261,20 @@ fn edits_to_reproduce_every_changed_field() {
                 extent: ExtrudeExtent::ThroughAll,
                 mode: ExtrudeMode::Subtract,
                 regions: RegionSelection::Regions(vec![]),
+                faces: vec![TopoRef {
+                    name: TopoName {
+                        step: Uuid::from_u128(8),
+                        kind: SubshapeKind::Face,
+                        tag: NameTag::UnnamedDiagnostic { index: 0 },
+                        parents: vec![],
+                    },
+                    selector: RefSelector::Single,
+                    fingerprint: Fingerprint {
+                        centroid: [0.0; 3],
+                        size: 1.0,
+                    },
+                    adjacency: vec![],
+                }],
             }),
         ),
         (

@@ -114,6 +114,7 @@ fn projected_slab_model() -> PersistentData {
             extent: ExtrudeExtent::Blind { depth: 1.0 },
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
+            faces: Vec::new(),
         }),
     );
     let built = pd.build();
@@ -165,6 +166,7 @@ fn projected_slab_model() -> PersistentData {
             extent: ExtrudeExtent::Blind { depth: -0.5 },
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
+            faces: Vec::new(),
         }),
     );
     pd

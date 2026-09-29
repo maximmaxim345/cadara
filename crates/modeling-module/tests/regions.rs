@@ -190,6 +190,7 @@ fn model_with_selected_region(sketch: Sketch, probe: Point2D) -> PersistentData 
             extent: ExtrudeExtent::Blind { depth: DEPTH },
             mode: ExtrudeMode::Add,
             regions: RegionSelection::Regions(vec![reference]),
+            faces: Vec::new(),
         }),
     );
     pd

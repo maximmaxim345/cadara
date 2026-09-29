@@ -70,6 +70,7 @@ fn project_round_trips_through_json() {
             extent: ExtrudeExtent::Blind { depth: 0.5 },
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
+            faces: Vec::new(),
         }),
     }));
     data.apply_persistent(ModelingTransaction::Create(Create {
@@ -128,6 +129,7 @@ fn small_part_round_trips_through_cadara_format() {
             extent: ExtrudeExtent::Blind { depth: 0.2 },
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
+            faces: Vec::new(),
         }),
     }));
     data.apply_persistent(ModelingTransaction::Create(Create {
@@ -181,4 +183,18 @@ fn small_part_round_trips_through_cadara_format() {
 
     assert_eq!(loaded_data.persistent.steps(), original_steps.as_slice());
     assert!((loaded_data.persistent.shape().mass() - original_built.shape.mass()).abs() < 1e-9);
+}
+
+#[test]
+fn extrude_saved_before_face_profiles_loads() {
+    let extrude = Extrude {
+        sketch_id: Uuid::from_u128(100),
+        extent: ExtrudeExtent::Blind { depth: 1.0 },
+        mode: ExtrudeMode::Add,
+        regions: RegionSelection::All,
+        faces: Vec::new(),
+    };
+    let mut saved = serde_json::to_value(&extrude).unwrap();
+    saved.as_object_mut().unwrap().remove("faces");
+    assert_eq!(serde_json::from_value::<Extrude>(saved).unwrap(), extrude);
 }

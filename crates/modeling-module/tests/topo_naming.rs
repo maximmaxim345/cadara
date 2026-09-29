@@ -187,6 +187,7 @@ fn ui_pickables_are_never_diagnostic_names() {
             extent: ExtrudeExtent::Blind { depth: 1.0 },
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
+            faces: Vec::new(),
         }),
     );
     let s2 = Uuid::from_u128(300);
@@ -203,6 +204,7 @@ fn ui_pickables_are_never_diagnostic_names() {
             extent: ExtrudeExtent::Blind { depth: 1.0 },
             mode: ExtrudeMode::Subtract,
             regions: RegionSelection::All,
+            faces: Vec::new(),
         }),
     );
     add(
@@ -327,6 +329,7 @@ fn box_model() -> PersistentData {
             extent: ExtrudeExtent::Blind { depth: 1.0 },
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
+            faces: Vec::new(),
         }),
     );
     pd

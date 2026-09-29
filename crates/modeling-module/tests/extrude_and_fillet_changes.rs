@@ -10,6 +10,7 @@ fn ex() -> Extrude {
         extent: ExtrudeExtent::Blind { depth: 1.0 },
         mode: ExtrudeMode::Add,
         regions: RegionSelection::All,
+        faces: Vec::new(),
     }
 }
 
