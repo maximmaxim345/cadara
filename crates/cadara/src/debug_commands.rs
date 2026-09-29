@@ -212,6 +212,12 @@ impl App {
             for snap in &s.picked_snaps {
                 log::error!("debug dump picked snap: {:?}", snap.point);
             }
+            log::error!(
+                "debug dump manipulator: {:?} hover={:?} drag={:?}",
+                s.manipulator,
+                s.manipulator_hover,
+                s.manipulator_drag.as_ref().map(|d| (d.handle, d.value)),
+            );
         }
         if let Some(ModelingOperation::Joint(joint)) = self.draft().map(|d| &d.step.operation) {
             let field = |snap: &Option<Box<Snap>>| snap.as_ref().map(|s| self.snap_summary(s));

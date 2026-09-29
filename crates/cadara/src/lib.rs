@@ -77,6 +77,8 @@ struct App {
     numbers: std::collections::BTreeMap<numbers::Number, String>,
     /// A number field was typed into since the dialog opened.
     numbers_edited: bool,
+    /// The newest draft undo step is a manipulator drag.
+    placement_dragged: bool,
     /// The draft's operation mode is the user's, not derived from the depth sign.
     mode_chosen: bool,
     /// `To face` is chosen for the extrude but no face is picked yet.
@@ -298,6 +300,7 @@ impl App {
             read_picks: None,
             numbers: std::collections::BTreeMap::new(),
             numbers_edited: false,
+            placement_dragged: false,
             mode_chosen: false,
             end_face_pending: false,
             plane_pick: None,
@@ -411,12 +414,14 @@ impl App {
             self.commit_session(SessionChange::SetTool(SketchTool::Select));
         }
         self.apply_plane_pick();
+        self.apply_manipulator_moves();
         // Ticks also drive redraws: Program::update mutates camera state
         // through a Mutex but does not request a redraw on its own, so
         // without them rotation, panning and resize never reach the screen.
         self.viewport.update(self.project_view.clone());
         self.sync_field();
         self.sync_preview();
+        self.sync_manipulator();
         self.sync_free_frame();
         iced::Task::batch([placement, self.run_debug_commands()])
     }
@@ -459,6 +464,7 @@ impl App {
                     self.commit_session(SessionChange::SetTool(SketchTool::Select));
                 }
                 self.commit_session(SessionChange::UndoDraft);
+                self.load_numbers();
                 self.sync_offset_input();
             }
             return;
@@ -886,6 +892,9 @@ impl App {
         }
         if let Some(dialog) = self.close_tab_dialog() {
             layers = layers.push(dialog);
+        }
+        if let Some(label) = self.manipulator_label() {
+            layers = layers.push(label);
         }
         layers.into()
     }

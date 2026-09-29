@@ -106,6 +106,7 @@ impl App {
 
     pub(crate) fn open_draft(&mut self, draft: Draft) {
         self.numbers_edited = false;
+        self.placement_dragged = false;
         self.mode_chosen = !matches!(draft.origin, DraftOrigin::New { .. });
         self.end_face_pending = false;
         self.rename_draft.clone_from(&draft.step.name);

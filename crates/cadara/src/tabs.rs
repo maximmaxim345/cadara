@@ -25,6 +25,7 @@ pub struct DocState {
     read_picks: Option<crate::selection::PickSnapshot>,
     numbers: std::collections::BTreeMap<crate::numbers::Number, String>,
     numbers_edited: bool,
+    placement_dragged: bool,
     mode_chosen: bool,
     end_face_pending: bool,
     dragging_rollback: bool,
@@ -72,6 +73,7 @@ impl DocState {
             read_picks: None,
             numbers: std::collections::BTreeMap::new(),
             numbers_edited: false,
+            placement_dragged: false,
             mode_chosen: false,
             end_face_pending: false,
             dragging_rollback: false,
@@ -180,6 +182,7 @@ impl App {
         swap(&mut self.read_picks, &mut state.read_picks);
         swap(&mut self.numbers, &mut state.numbers);
         swap(&mut self.numbers_edited, &mut state.numbers_edited);
+        swap(&mut self.placement_dragged, &mut state.placement_dragged);
         swap(&mut self.mode_chosen, &mut state.mode_chosen);
         swap(&mut self.end_face_pending, &mut state.end_face_pending);
         swap(&mut self.dragging_rollback, &mut state.dragging_rollback);
@@ -283,6 +286,16 @@ impl App {
             return;
         }
         self.swap_doc_state(&mut state);
+        // The parked tab misses the release of a drag in progress.
+        state.viewport.state.with_plugin_state_mut(
+            |s: &mut modeling_workspace::viewport::state::ModelingViewportState| {
+                s.l_button_pressed = false;
+                s.r_button_pressed = false;
+                s.dragging = false;
+                s.press_position = None;
+                s.manipulator_drag = None;
+            },
+        );
         if let Some(previous) = self.active_doc {
             self.tabs[previous].parked = Some(state);
         }

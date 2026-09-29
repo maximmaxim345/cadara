@@ -191,6 +191,10 @@ impl App {
                     self.deactivate_field();
                 }
                 if let Some(value) = number.parse(text) {
+                    // Typing after a drag starts its own undo step.
+                    if std::mem::take(&mut self.placement_dragged) {
+                        self.commit_session(SessionChange::CheckpointDraft);
+                    }
                     let mode_chosen = self.mode_chosen;
                     self.edit_draft(|op| {
                         number.set(op, value);

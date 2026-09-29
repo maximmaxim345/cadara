@@ -5,6 +5,9 @@ use crate::{App, Message};
 use modeling_module::operation::insert::{Insert, Placement};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::Step;
+use modeling_module::session_data::SessionChange;
+use modeling_workspace::viewport::manipulator::{Handle, Manipulator};
+use modeling_workspace::viewport::state::ModelingViewportState;
 use project::{FolderPath, Path as DocPath};
 use std::collections::BTreeSet;
 use uuid::Uuid;
@@ -71,6 +74,78 @@ impl App {
             }),
             _ => {}
         }
+    }
+
+    /// Shows the manipulator on the drafted insert unless it is grounded.
+    pub(crate) fn sync_manipulator(&self) {
+        let drafted = self.draft().and_then(|d| match &d.step.operation {
+            ModelingOperation::Insert(insert) if !insert.grounded => Some(Manipulator {
+                step: d.step.id,
+                placement: insert.placement,
+            }),
+            _ => None,
+        });
+        self.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                if drafted.is_none() {
+                    s.manipulator_drag = None;
+                    s.manipulator_hover = None;
+                }
+                s.manipulator = drafted;
+            });
+    }
+
+    /// Moves the drafted insert where the manipulator was dragged, one draft undo step per drag.
+    pub(crate) fn apply_manipulator_moves(&mut self) {
+        let Some(moved) = self
+            .viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.manipulator_moved.take())
+            .flatten()
+        else {
+            return;
+        };
+        if self.draft().map(|d| d.step.id) != Some(moved.step) {
+            return;
+        }
+        if moved.first {
+            self.commit_session(SessionChange::CheckpointDraft);
+            self.load_numbers();
+            self.placement_dragged = true;
+        }
+        self.edit_draft(|op| {
+            if let ModelingOperation::Insert(insert) = op {
+                insert.placement = moved.placement;
+            }
+        });
+    }
+
+    /// The value of the manipulator drag next to the cursor.
+    pub(crate) fn manipulator_label(&self) -> Option<iced::Element<'_, Message>> {
+        let state = self
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()?;
+        let drag = state.manipulator_drag.as_ref()?;
+        let value = crate::numbers::format_value(drag.value);
+        let sign = if drag.value > 0.0 { "+" } else { "" };
+        let label = match drag.handle {
+            Handle::Ring(_) => format!("{sign}{value}\u{b0}"),
+            Handle::Arrow(_) | Handle::Center => format!("{sign}{value} mm"),
+        };
+        let bounds = self.viewport.bounds();
+        let at = state.cursor_position;
+        Some(
+            iced::widget::container(icara::theme::tip(label))
+                .padding(iced::Padding {
+                    top: bounds.y + at.y + 18.0,
+                    left: bounds.x + at.x + 14.0,
+                    right: 0.0,
+                    bottom: 0.0,
+                })
+                .into(),
+        )
     }
 
     /// Placement of a new insert of `source` beside the parts at the timeline cursor.
