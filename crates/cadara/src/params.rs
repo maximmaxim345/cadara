@@ -430,17 +430,6 @@ impl App {
         else {
             return;
         };
-        if kind == ExtentKind::UpToFace {
-            if !matches!(extrude.extent, ExtrudeExtent::UpToFace(_)) {
-                self.end_face_pending = true;
-            }
-            self.activate_field(PickField::EndFace);
-            return;
-        }
-        self.end_face_pending = false;
-        if self.active_field == Some(PickField::EndFace) {
-            self.deactivate_field();
-        }
         let depth = Number::Depth
             .get(&ModelingOperation::Extrude(extrude.clone()))
             .or_else(|| match self.step(extrude.sketch_id).map(|s| s.operation) {
@@ -451,10 +440,21 @@ impl App {
             })
             .unwrap_or(1.0);
         let extent = match kind {
+            ExtentKind::UpToFace => {
+                if !matches!(extrude.extent, ExtrudeExtent::UpToFace(_)) {
+                    self.end_face_pending = true;
+                }
+                self.activate_field(PickField::EndFace);
+                return;
+            }
             ExtentKind::Blind => ExtrudeExtent::Blind { depth },
             ExtentKind::Symmetric => ExtrudeExtent::Symmetric { depth },
-            ExtentKind::ThroughAll | ExtentKind::UpToFace => ExtrudeExtent::ThroughAll,
+            ExtentKind::ThroughAll => ExtrudeExtent::ThroughAll,
         };
+        self.end_face_pending = false;
+        if self.active_field == Some(PickField::EndFace) {
+            self.deactivate_field();
+        }
         self.edit_draft(|op| {
             if let ModelingOperation::Extrude(e) = op {
                 e.extent = extent;

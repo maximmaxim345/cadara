@@ -170,7 +170,17 @@ impl App {
                         .spacing(2),
                     );
                 }
-                panel = panel.push(self.length_field("Offset distance", None));
+                panel = panel.push(
+                    row![
+                        text("Offset distance").size(12).width(iced::Length::Fill),
+                        iced::widget::text_input("0 mm", &self.value_input)
+                            .on_input(Message::ValueInput)
+                            .size(12)
+                            .width(120),
+                    ]
+                    .spacing(4)
+                    .align_y(iced::Alignment::Center),
+                );
                 let mut datum_row = row![].spacing(2);
                 for datum in self
                     .steps()
@@ -482,25 +492,6 @@ impl App {
             _ => return None,
         };
         Some(reason.into())
-    }
-
-    /// A labelled millimetre field bound to the value input.
-    fn length_field<'a>(
-        &self,
-        label: &'a str,
-        on_submit: Option<Message>,
-    ) -> iced::Element<'a, Message> {
-        iced::widget::row![
-            iced::widget::text(label).size(12).width(iced::Length::Fill),
-            iced::widget::text_input("0 mm", &self.value_input)
-                .on_input(Message::ValueInput)
-                .on_submit_maybe(on_submit)
-                .size(12)
-                .width(120),
-        ]
-        .spacing(4)
-        .align_y(iced::Alignment::Center)
-        .into()
     }
 }
 
