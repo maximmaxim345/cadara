@@ -228,10 +228,8 @@ impl App {
                 list = list.push(rollback_marker());
                 past_bar = true;
             }
-            if selected {
-                if new_draft.is_none() {
-                    list = list.push(Self::step_controls(&step));
-                }
+            if selected && new_draft.is_none() {
+                list = list.push(Self::step_controls(&step));
                 list = list.push(
                     text_input(&self.step_title(&step), &self.rename_draft)
                         .on_input(Message::RenameDraft)
