@@ -5,6 +5,8 @@ use crate::{App, Message};
 use modeling_module::operation::insert::{Insert, Placement};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::Step;
+use project::{FolderPath, Path as DocPath};
+use std::collections::BTreeSet;
 use uuid::Uuid;
 
 /// The name a step shows: an unnamed insert follows its source document's name.
@@ -32,7 +34,10 @@ impl App {
     pub(crate) fn update_inserts(&mut self, message: &Message) {
         match message {
             Message::PickInsertSource(source) => {
-                self.insert_picker = false;
+                if self.draft().is_some() || self.insertable(*source).is_err() {
+                    return;
+                }
+                self.insert_picker = None;
                 let before = self.new_step_position();
                 // The first part of a document without its own parts holds still.
                 let grounded = !self.steps().iter().any(|s| {
@@ -58,7 +63,7 @@ impl App {
                     &crate::draft::Preselection::default(),
                 );
             }
-            Message::CloseInsertPicker => self.insert_picker = false,
+            Message::CloseInsertPicker => self.insert_picker = None,
             Message::ToggleInsertGrounded => self.edit_draft(|op| {
                 if let ModelingOperation::Insert(insert) = op {
                     insert.grounded = !insert.grounded;
@@ -87,44 +92,251 @@ impl App {
         modeling_workspace::inserts::placement_beside(&scene, &source)
     }
 
-    /// Dialog listing the documents that can be inserted into the one on screen.
-    pub(crate) fn insert_picker(&self) -> iced::Element<'_, Message> {
-        use iced::widget::{column, text};
-        let users = modeling_workspace::inserts::users_of(&self.project_view, self.document_id);
-        let mut documents: Vec<(String, project::DocumentId)> = self
-            .project_view
+    /// Opens the document picker of a new insert, with `selected` as its row.
+    pub(crate) fn open_insert_picker(&mut self, selected: Option<project::DocumentId>) {
+        self.insert_picker = Some(InsertPicker {
+            selected: selected.filter(|d| self.insertable(*d).is_ok()),
+            ..InsertPicker::default()
+        });
+        if let Some(path) = self.project_path().map(std::path::Path::to_path_buf) {
+            self.refresh_missing_thumbnails_in(&path);
+        }
+    }
+
+    /// Why `document` can't be inserted into the one on screen.
+    fn insertable(&self, document: project::DocumentId) -> Result<(), String> {
+        if document == self.document_id {
+            return Err("A document can't be inserted into itself".into());
+        }
+        if modeling_workspace::inserts::users_of(&self.project_view, self.document_id)
+            .contains(&document)
+        {
+            let name = self
+                .project_view
+                .open_document(document)
+                .map(|d| d.name().into_owned())
+                .unwrap_or_default();
+            return Err(format!("{name} already uses this document"));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn update_insert_picker(&mut self, message: PickerMessage) {
+        match message {
+            PickerMessage::Open(selected) => self.open_insert_picker(selected),
+            PickerMessage::Select(Some(d)) if self.insertable(d).is_err() => {}
+            PickerMessage::Select(selected) => {
+                if let Some(picker) = self.insert_picker.as_mut() {
+                    picker.selected = selected;
+                }
+            }
+            PickerMessage::Filter(filter) => {
+                let needle = filter.to_lowercase();
+                let shown = |d: project::DocumentId| {
+                    self.project_view
+                        .open_document(d)
+                        .is_some_and(|d| d.name().to_lowercase().contains(&needle))
+                };
+                let hidden = self
+                    .insert_picker
+                    .as_ref()
+                    .and_then(|p| p.selected)
+                    .is_some_and(|d| !shown(d));
+                if let Some(picker) = self.insert_picker.as_mut() {
+                    picker.filter = filter;
+                    if hidden {
+                        picker.selected = None;
+                    }
+                }
+            }
+            PickerMessage::ToggleFolder(folder) => {
+                if let Some(picker) = self.insert_picker.as_mut() {
+                    if !picker.expanded.remove(&folder) {
+                        picker.expanded.insert(folder);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Wide dialog showing the project's tree of documents to insert, with a preview.
+    pub(crate) fn insert_picker(&self) -> Option<iced::Element<'_, Message>> {
+        use iced::widget::{column, container, row, scrollable, space, text};
+        let picker = self.insert_picker.as_ref()?;
+        let project = self
+            .project_path()
+            .map(crate::home::project_name)
+            .unwrap_or_default();
+        let mut rows = Vec::new();
+        if picker.filter.is_empty() {
+            self.picker_children(picker, &FolderPath::Root, 0, &mut rows);
+        } else {
+            let filter = picker.filter.to_lowercase();
+            let mut docs: Vec<_> = self
+                .project_view
+                .documents()
+                .filter(|d| d.name().to_lowercase().contains(&filter))
+                .map(|d| {
+                    let folder = d.path().map_or(FolderPath::Root, DocPath::parent);
+                    (d.name().into_owned(), d.id, folder)
+                })
+                .collect();
+            docs.sort_by(|a, b| a.0.cmp(&b.0));
+            for (name, id, folder) in docs {
+                let location = crate::ui::library::folder_names(&folder).join(" / ");
+                rows.push(self.picker_document_row(picker, id, name, 0, location));
+            }
+        }
+        let preview: iced::Element<'_, Message> = picker.selected.map_or_else(
+            || {
+                text("Select a document to see it here.")
+                    .size(12)
+                    .color(icara::theme::DISABLED_INK)
+                    .into()
+            },
+            |id| {
+                let name = self
+                    .project_view
+                    .open_document(id)
+                    .map(|d| d.name().into_owned())
+                    .unwrap_or_default();
+                column![self.document_preview(id, 220.0, 150.0), text(name).size(14)]
+                    .spacing(8)
+                    .align_x(iced::Alignment::Center)
+                    .into()
+            },
+        );
+        let filter = container(icara::search_field(
+            INSERT_FILTER_ID,
+            "Filter documents",
+            &picker.filter,
+            |t| Message::InsertPicker(PickerMessage::Filter(t)),
+            picker.selected.map_or_else(
+                || Message::InsertPicker(PickerMessage::Filter(picker.filter.clone())),
+                Message::PickInsertSource,
+            ),
+            None,
+        ))
+        .width(220);
+        let body = column![
+            row![
+                text(project).size(13),
+                space().width(iced::Length::Fill),
+                filter
+            ]
+            .align_y(iced::Alignment::Center),
+            row![
+                scrollable(column(rows).spacing(2))
+                    .height(320)
+                    .width(iced::Length::Fill),
+                container(preview).width(240).center_x(240),
+            ]
+            .spacing(12),
+            icara::dialog_footer(
+                ("Cancel", Some(Message::CloseInsertPicker)),
+                ("Insert", picker.selected.map(Message::PickInsertSource)),
+            ),
+        ]
+        .spacing(10);
+        Some(
+            container(icara::shield(icara::dialog("Insert", body).width(720)))
+                .center(iced::Length::Fill)
+                .into(),
+        )
+    }
+
+    /// Rows of the folders and documents directly in `parent`, and of every expanded folder below it.
+    fn picker_children(
+        &self,
+        picker: &InsertPicker,
+        parent: &FolderPath,
+        depth: usize,
+        rows: &mut Vec<iced::Element<'static, Message>>,
+    ) {
+        let view = &self.project_view;
+        for folder in view.folders().into_iter().filter(|f| f.parent() == *parent) {
+            let expanded = picker.expanded.contains(&folder);
+            let toggle = Message::InsertPicker(PickerMessage::ToggleFolder(folder.clone()));
+            rows.push(icara::file_row(icara::FileRow {
+                depth,
+                lead: icara::RowLead::Folder {
+                    expanded,
+                    on_toggle: toggle.clone(),
+                },
+                name: iced::widget::text(folder.get_name().into_owned())
+                    .size(14)
+                    .into(),
+                meta: String::new(),
+                selected: false,
+                highlighted: false,
+                on_press: toggle.clone(),
+                // A double click also sends two presses, so a third toggle nets one.
+                on_double_click: toggle.clone(),
+                on_right_press: toggle,
+            }));
+            if expanded {
+                self.picker_children(picker, &FolderPath::Path(folder), depth + 1, rows);
+            }
+        }
+        let mut docs: Vec<_> = view
             .documents()
+            .filter(|d| d.path().map_or(FolderPath::Root, DocPath::parent) == *parent)
             .map(|d| (d.name().into_owned(), d.id))
             .collect();
-        documents.sort();
-        let mut list = column![].spacing(3);
-        for (name, id) in documents {
-            let (label, pickable) = if id == self.document_id {
-                (format!("{name} (this document)"), false)
-            } else if users.contains(&id) {
-                (format!("{name} (inserts this document)"), false)
-            } else {
-                (name, true)
-            };
-            list = list.push(
-                icara::tool_button(
-                    label,
-                    false,
-                    pickable.then_some(Message::PickInsertSource(id)),
-                )
-                .width(iced::Length::Fill),
-            );
+        docs.sort();
+        for (name, id) in docs {
+            rows.push(self.picker_document_row(picker, id, name, depth, String::new()));
         }
-        icara::dialog(
-            "Insert",
-            column![
-                text("Pick the document to insert.").size(12),
-                list,
-                icara::pill_button("Cancel", Some(Message::CloseInsertPicker)),
-            ]
-            .spacing(8),
-        )
-        .width(icara::DIALOG_WIDTH)
-        .into()
     }
+
+    fn picker_document_row(
+        &self,
+        picker: &InsertPicker,
+        id: project::DocumentId,
+        name: String,
+        depth: usize,
+        meta: String,
+    ) -> iced::Element<'static, Message> {
+        let blocked = self.insertable(id).err();
+        let name = iced::widget::text(name)
+            .size(14)
+            .color(if blocked.is_some() {
+                icara::theme::DISABLED_INK
+            } else {
+                icara::theme::INK
+            });
+        let row = icara::file_row(icara::FileRow {
+            depth,
+            lead: icara::RowLead::Document(self.document_preview(id, 64.0, 40.0)),
+            name: name.into(),
+            meta,
+            selected: picker.selected == Some(id),
+            highlighted: false,
+            on_press: Message::InsertPicker(PickerMessage::Select(Some(id))),
+            on_double_click: Message::PickInsertSource(id),
+            on_right_press: Message::InsertPicker(PickerMessage::Select(Some(id))),
+        });
+        match blocked {
+            Some(reason) => icara::tooltip(row, reason),
+            None => row,
+        }
+    }
+}
+
+const INSERT_FILTER_ID: &str = "insert-filter";
+
+/// The open document picker of a new insert.
+#[derive(Debug, Clone, Default)]
+pub struct InsertPicker {
+    pub selected: Option<project::DocumentId>,
+    pub filter: String,
+    pub expanded: BTreeSet<DocPath>,
+}
+
+#[derive(Debug, Clone)]
+pub enum PickerMessage {
+    Open(Option<project::DocumentId>),
+    Select(Option<project::DocumentId>),
+    Filter(String),
+    ToggleFolder(DocPath),
 }

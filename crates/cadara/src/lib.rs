@@ -102,7 +102,7 @@ struct App {
     /// The rollback handle is being dragged along the tree.
     dragging_rollback: bool,
     /// The document picker of a new insert is open.
-    insert_picker: bool,
+    insert_picker: Option<inserts::InsertPicker>,
     /// Why the last reorder of the selected step was refused.
     reorder_notice: Option<String>,
     /// Insert waiting for the confirmation to delete it with its joints.
@@ -182,6 +182,7 @@ enum Message {
     AddStep(StepKind),
     PickInsertSource(project::DocumentId),
     CloseInsertPicker,
+    InsertPicker(inserts::PickerMessage),
     ToggleInsertGrounded,
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     ValueInput(String),
@@ -310,7 +311,7 @@ impl App {
                 .show_constraints,
             seen_sketch_clicks: 0,
             dragging_rollback: false,
-            insert_picker: false,
+            insert_picker: None,
             reorder_notice: None,
             confirm_delete_step: None,
             active_tab: home::ActiveTab::Projects,
@@ -517,8 +518,9 @@ impl App {
         match message {
             Message::Tick => return self.tick(),
             Message::CloseRequested(window) => return self.close_window(window),
-            // Sketch keys act on the document on screen only.
-            Message::ToolKey(_)
+            // Sketch and step keys act on the document on screen only.
+            Message::AddStep(_)
+            | Message::ToolKey(_)
             | Message::DeleteSelection
             | Message::ToggleConstruction
             | Message::Confirm
@@ -554,6 +556,11 @@ impl App {
             }
             Message::DimensionKey => {
                 self.press_constraint(modeling_module::session_data::ConstraintKind::Dimension);
+            }
+            Message::Confirm if self.insert_picker.is_some() => {
+                if let Some(source) = self.insert_picker.as_ref().and_then(|p| p.selected) {
+                    self.update_inserts(&Message::PickInsertSource(source));
+                }
             }
             Message::Confirm => {
                 let sketching = self
@@ -618,6 +625,7 @@ impl App {
             | Message::SetPatternDirection(_)
             | Message::SetPatternAxis(_)
             | Message::SetSketchPlane(_) => self.update_params(&message),
+            Message::InsertPicker(message) => self.update_insert_picker(message),
             Message::PickInsertSource(_)
             | Message::CloseInsertPicker
             | Message::ToggleInsertGrounded => {
@@ -653,8 +661,7 @@ impl App {
     /// active pick field stops, then the open draft closes, then selections
     /// clear, then the open dialog closes.
     fn escape(&mut self) {
-        if self.insert_picker {
-            self.insert_picker = false;
+        if self.insert_picker.take().is_some() {
             return;
         }
         if self.drop_ruler_edit() {
@@ -871,6 +878,9 @@ impl App {
                     }),
             );
         }
+        if let Some(dialog) = self.insert_picker() {
+            layers = layers.push(dialog);
+        }
         if let Some(dialog) = self.delete_step_dialog() {
             layers = layers.push(dialog);
         }
@@ -1072,7 +1082,7 @@ impl App {
         let assemble = icara::captioned_group(
             "Assemble",
             row![
-                add("Insert", StepKind::Insert, !self.insert_picker),
+                add("Insert", StepKind::Insert, self.insert_picker.is_none()),
                 add("Joint", StepKind::Joint, has_insert),
             ]
             .spacing(3),
@@ -1159,6 +1169,7 @@ fn shortcut(event: &iced::Event, status: iced::event::Status) -> Option<Message>
         }
         Key::Named(Named::Delete | Named::Backspace) if plain => Some(Message::DeleteSelection),
         Key::Character("j") if plain => Some(Message::AddStep(StepKind::Joint)),
+        Key::Character("i") if plain => Some(Message::AddStep(StepKind::Insert)),
         Key::Character(c) if plain => {
             let tool = match c.to_ascii_lowercase().as_str() {
                 "l" => SketchTool::Line,

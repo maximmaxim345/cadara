@@ -66,7 +66,7 @@ impl App {
         }
         match message {
             Message::SelectStep(id) => {
-                self.insert_picker = false;
+                self.insert_picker = None;
                 self.reorder_notice = None;
                 if self.selected_step != Some(*id) {
                     self.value_input.clear();

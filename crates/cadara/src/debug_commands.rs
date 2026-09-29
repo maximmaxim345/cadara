@@ -324,6 +324,20 @@ impl App {
                     crate::explorer::Item::Document(id),
                 )))
             }
+            "insert" => {
+                let mut docs: Vec<(String, project::DocumentId)> = self
+                    .project_view
+                    .documents()
+                    .map(|d| (d.name().into_owned(), d.id))
+                    .collect();
+                docs.sort();
+                let id = arg
+                    .parse::<usize>()
+                    .ok()
+                    .and_then(|n| docs.get(n))
+                    .map(|d| d.1);
+                Message::InsertPicker(crate::inserts::PickerMessage::Open(id))
+            }
             "insertsrc" => {
                 let mut docs: Vec<(String, project::DocumentId)> = self
                     .project_view

@@ -47,7 +47,7 @@ impl App {
                         .iter()
                         .any(|s| matches!(s.operation, ModelingOperation::Insert(_))) => {}
             Message::AddStep(kind) => {
-                self.insert_picker = false;
+                self.insert_picker = None;
                 // The value draft belongs to the previous step's panel.
                 self.value_input.clear();
                 let steps = self.steps();
@@ -107,7 +107,7 @@ impl App {
                     }
                     // An insert needs its source document before it exists.
                     StepKind::Insert => {
-                        self.insert_picker = true;
+                        self.open_insert_picker(None);
                         return;
                     }
                 };

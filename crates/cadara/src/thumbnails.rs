@@ -217,10 +217,14 @@ impl App {
 
     /// Renders every document of the page's project that has no thumbnail yet.
     pub(crate) fn refresh_missing_thumbnails(&mut self) {
-        let Some(path) = self.home_view.project_path().map(PathBuf::from) else {
-            return;
-        };
-        let Some(view) = self.project_view_of(&path).map(Arc::clone) else {
+        if let Some(path) = self.home_view.project_path().map(PathBuf::from) {
+            self.refresh_missing_thumbnails_in(&path);
+        }
+    }
+
+    /// Renders every document of the project at `path` that has no thumbnail yet.
+    pub(crate) fn refresh_missing_thumbnails_in(&mut self, path: &std::path::Path) {
+        let Some(view) = self.project_view_of(path).map(Arc::clone) else {
             return;
         };
         let documents: Vec<_> = view.documents().map(|d| d.id).collect();
@@ -229,7 +233,7 @@ impl App {
             let known = self.thumbnails.handles.contains_key(&document)
                 || self.thumbnails.blank.contains(&document);
             if !known {
-                self.refresh_thumbnail(&path, document);
+                self.refresh_thumbnail(path, document);
             }
         }
     }

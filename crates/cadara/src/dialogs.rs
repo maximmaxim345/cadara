@@ -16,9 +16,6 @@ use modeling_workspace::viewport::state::ModelingViewportState;
 impl App {
     /// Right floating dialog with the selected step's parameters.
     pub(crate) fn param_dialog(&self) -> Option<iced::Element<'_, Message>> {
-        if self.insert_picker {
-            return Some(self.insert_picker());
-        }
         let step = self.selected_step.and_then(|id| self.step(id))?;
         if let ModelingOperation::Sketch(sketch) = &step.operation {
             return self.drafting(step.id).then(|| self.sketch_dialog(sketch));
