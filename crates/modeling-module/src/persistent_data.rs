@@ -1109,7 +1109,7 @@ impl<'a> WalkState<'a> {
             }
         };
         let normal = frame.normal_dir();
-        let span = self.subtract_span_into_body(e.mode, span, &normal, &selected);
+        let span = self.subtract_span_into_body(e.mode, span, &normal, &selected[0].face);
         // Build and name each region's prism, fusing in deterministic order.
         let mut parts: Vec<(Shape, NameRegistry)> = Vec::new();
         for region in &selected {
@@ -1138,7 +1138,7 @@ impl<'a> WalkState<'a> {
         mode: ExtrudeMode,
         span: ExtentSpan,
         normal: &Direction,
-        regions: &[SketchRegion],
+        profile: &Face,
     ) -> ExtentSpan {
         let (ExtrudeMode::Subtract, ExtentSpan::OneSided(depth)) = (mode, span) else {
             return span;
@@ -1146,12 +1146,11 @@ impl<'a> WalkState<'a> {
         if body_is_empty(&self.body) {
             return span;
         }
-        let Some(region) = regions.first() else {
-            return span;
-        };
         let cuts = |depth: f64| {
-            extrude_region(region, Uuid::nil(), &scaled_vector(normal, depth))
-                .is_ok_and(|(tool, _)| self.body.intersect(&tool).mass() > 1e-9)
+            profile
+                .extrude_op(&scaled_vector(normal, depth))
+                .shape()
+                .is_ok_and(|tool| self.body.intersect(&tool).mass() > 1e-9)
         };
         if !cuts(depth) && cuts(-depth) {
             ExtentSpan::OneSided(-depth)
