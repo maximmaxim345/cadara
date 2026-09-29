@@ -42,3 +42,13 @@ fn extra_equal_length_is_redundant() {
     assert_eq!(sys.solve().status, SolveStatus::Converged);
     assert_eq!(sys.analyze(), ConstraintState::Redundant);
 }
+
+#[test]
+fn only_dimensioned_corners_are_determined() {
+    let (mut sys, [p0, p1, p2, p3]) = rectangle(false);
+    sys.constrain(Constraint::Distance(p0, p1, 2.0));
+    assert_eq!(sys.solve().status, SolveStatus::Converged);
+    let determined = sys.determined();
+    assert!(determined.point(p0) && determined.point(p1));
+    assert!(!determined.point(p2) && !determined.point(p3));
+}

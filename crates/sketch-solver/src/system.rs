@@ -67,6 +67,14 @@ impl System {
         self.vars[self.scalar_slots[h.0]]
     }
 
+    pub(crate) fn point_slots(&self) -> &[usize] {
+        &self.point_slots
+    }
+
+    pub(crate) fn scalar_slots(&self) -> &[usize] {
+        &self.scalar_slots
+    }
+
     fn push_point(&mut self, x: f64, y: f64, fixed: bool) -> PointHandle {
         self.point_slots.push(self.vars.len());
         self.vars.extend([x, y]);

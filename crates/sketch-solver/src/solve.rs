@@ -1,6 +1,6 @@
 //! Damped least-squares (Levenberg-Marquardt) solving.
 
-use crate::system::System;
+use crate::system::{PointHandle, ScalarHandle, System};
 use nalgebra::{DMatrix, DVector};
 
 /// Outcome of a [`System::solve`] run.
@@ -35,6 +35,29 @@ pub enum ConstraintState {
     FullyConstrained,
     /// Constraints are consistent but some are redundant.
     Redundant,
+}
+
+/// Which variables of a [`System`] no longer move, reported by [`System::determined`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Determination {
+    vars: Vec<bool>,
+    point_slots: Vec<usize>,
+    scalar_slots: Vec<usize>,
+}
+
+impl Determination {
+    /// Whether both coordinates of the point are pinned down.
+    #[must_use]
+    pub fn point(&self, h: PointHandle) -> bool {
+        let slot = self.point_slots[h.0];
+        self.vars[slot] && self.vars[slot + 1]
+    }
+
+    /// Whether the scalar is pinned down.
+    #[must_use]
+    pub fn scalar(&self, h: ScalarHandle) -> bool {
+        self.vars[self.scalar_slots[h.0]]
+    }
 }
 
 const TOLERANCE: f64 = 1e-10;
@@ -128,6 +151,38 @@ impl System {
             ConstraintState::Redundant
         } else {
             ConstraintState::FullyConstrained
+        }
+    }
+
+    /// Which variables the constraints pin down at the current values, ignoring drags.
+    #[must_use]
+    pub fn determined(&self) -> Determination {
+        let mut sys = self.clone();
+        sys.constraints
+            .retain(|c| !matches!(c, crate::Constraint::Drag { .. }));
+        let mut vars = sys.frozen.clone();
+        let free = sys.free_slots();
+        if !free.is_empty() && !sys.constraints.is_empty() {
+            let residual_count = sys.residual_vector().len();
+            let jacobian = sys.numeric_jacobian(&free, residual_count);
+            // Zero rows keep the decomposition square so it spans the whole null space.
+            let rows = residual_count.max(free.len());
+            let mut square = DMatrix::zeros(rows, free.len());
+            square.rows_mut(0, residual_count).copy_from(&jacobian);
+            let svd = square.svd(false, true);
+            if let Some(v_t) = &svd.v_t {
+                let null: Vec<usize> = (0..svd.singular_values.len())
+                    .filter(|&k| svd.singular_values[k] < 1e-8)
+                    .collect();
+                for (col, &slot) in free.iter().enumerate() {
+                    vars[slot] = null.iter().all(|&k| v_t[(k, col)].abs() < 1e-6);
+                }
+            }
+        }
+        Determination {
+            vars,
+            point_slots: sys.point_slots().to_vec(),
+            scalar_slots: sys.scalar_slots().to_vec(),
         }
     }
 
