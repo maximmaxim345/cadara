@@ -3,7 +3,7 @@ use iced::widget::shader;
 use viewport::ErasedPrimitive;
 
 use super::{
-    camera::{Camera, CameraUniform, Projection},
+    camera::{Camera, CameraUniform, Projection, DEFAULT_VIEW_SIZE},
     plane_pick::{plane_quads, PlaneCandidate},
     ruler,
     scene_nodes::{RichMesh, SketchDrawData},
@@ -1200,8 +1200,9 @@ fn overlay_line_list(
     let mut segment = |from: Point2D, to: Point2D| segment_into(&mut lines, from, to);
     // Plane axes through the sketch origin, so a fresh empty sketch shows
     // where drawing will land.
-    segment(Point2D::new(-1.0, 0.0), Point2D::new(1.0, 0.0));
-    segment(Point2D::new(0.0, -1.0), Point2D::new(0.0, 1.0));
+    let axis = f64::from(DEFAULT_VIEW_SIZE) / 2.0;
+    segment(Point2D::new(-axis, 0.0), Point2D::new(axis, 0.0));
+    segment(Point2D::new(0.0, -axis), Point2D::new(0.0, axis));
     // Rubber-band preview of the active drawing tool.
     for pair in state.tool_state.preview.windows(2) {
         segment(pair[0], pair[1]);

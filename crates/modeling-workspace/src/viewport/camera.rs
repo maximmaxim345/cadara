@@ -4,6 +4,9 @@ use modeling_module::operation::sketch::ResolvedFrame;
 /// Closest the camera gets to its target.
 const MIN_DISTANCE: f32 = 0.05;
 
+/// Size in mm an empty view spans.
+pub const DEFAULT_VIEW_SIZE: f32 = 100.0;
+
 /// How the camera projects the scene.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Projection {
@@ -79,7 +82,7 @@ impl Default for Camera {
             far: 1000.0,
             lens_shift: Vec2::ZERO,
         };
-        camera.set_distance(6.0);
+        camera.set_distance(1.5 * DEFAULT_VIEW_SIZE);
         camera
     }
 }
@@ -298,7 +301,9 @@ impl Camera {
         } else {
             front.y.atan2(front.x)
         };
-        self.projection = Projection::Orthographic { height: 4.0 };
+        self.projection = Projection::Orthographic {
+            height: 0.75 * DEFAULT_VIEW_SIZE,
+        };
         let defaults = Self::default();
         self.near = defaults.near;
         self.far = defaults.far.max(distance + extent);

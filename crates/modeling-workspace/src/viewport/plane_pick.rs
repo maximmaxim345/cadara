@@ -7,10 +7,10 @@ use modeling_module::operation::sketch::{Plane, Point2D, ResolvedFrame};
 use uuid::Uuid;
 
 /// Half side length of the displayed datum plane quad.
-pub const DATUM_HALF: f64 = 1.2;
+pub const DATUM_HALF: f64 = 30.0;
 
 /// Half side of the origin planes in an empty scene.
-const ORIGIN_HALF_MIN: f64 = 0.5;
+const ORIGIN_HALF_MIN: f64 = 30.0;
 
 /// Something a new sketch can be placed on.
 #[derive(Debug, Clone, PartialEq, Eq)]
