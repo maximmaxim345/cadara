@@ -2540,6 +2540,7 @@ dependencies = [
  "iced",
  "modeling-module",
  "module",
+ "nalgebra",
  "occara",
  "project",
  "sketch-solver",

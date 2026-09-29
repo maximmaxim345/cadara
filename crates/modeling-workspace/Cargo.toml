@@ -21,6 +21,7 @@ project.workspace = true
 iced.workspace = true
 bytemuck.workspace = true
 glam.workspace = true
+nalgebra.workspace = true
 uuid.workspace = true
 sketch-solver.workspace = true
 

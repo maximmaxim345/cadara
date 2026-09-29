@@ -1,11 +1,14 @@
 use super::camera::Camera;
 use super::plane_pick::PlaneCandidate;
 use super::sketch_mode::{SketchPick, ToolState};
+use modeling_module::operation::joint::{PartRef, Snap, SnapGeometry};
 use modeling_module::operation::sketch::{Point2D, SketchChange, SketchConstraint};
-use modeling_module::persistent_data::{StepError, StepProblem};
+use modeling_module::persistent_data::{BuiltModel, JointGrounding, StepError, StepProblem};
 use modeling_module::profile::RegionRef;
 use modeling_module::session_data::SketchTool;
-use modeling_module::topo::name::{CurveFragmentKey, Fingerprint, SubshapeKind, TopoName};
+use modeling_module::topo::name::{
+    CurveFragmentKey, Fingerprint, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
+};
 use std::collections::BTreeSet;
 use uuid::Uuid;
 
@@ -97,10 +100,16 @@ pub struct ModelingViewportState {
     pub picked_curves: Vec<(Uuid, Uuid)>,
     pub hovered_curve: Option<(Uuid, Uuid)>,
     pub picked_points: Vec<PointPick>,
+    pub picked_snaps: Vec<SnapPick>,
+    /// Snap point of the face or edge under the cursor, and whether the
+    /// cursor is close enough to fill its marker.
+    pub hovered_snap: Option<(SnapPoint, bool)>,
     /// Walk errors of the last build, mirrored for the application.
     pub step_errors: Vec<StepError>,
     /// The same failures with repairability context.
     pub step_problems: Vec<StepProblem>,
+    /// Grounding of each joint's parts in the last build, mirrored for the application.
+    pub joint_grounding: Vec<JointGrounding>,
     /// World box around the model and visible sketches, `None` when empty.
     pub scene_bounds: SceneBounds,
     /// Whether the model had a body on the previous update, so the first
@@ -158,6 +167,125 @@ pub enum PickMode {
     Points,
     /// Origin planes, datum planes, and planar faces are pickable as a sketch plane.
     Plane,
+    /// Snap points of faces and edges, on own and inserted parts.
+    Snaps,
+}
+
+/// Where a face or edge offers its snap point.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SnapKind {
+    FaceCenter,
+    CircleCenter,
+    EdgeMidpoint,
+}
+
+/// The world point a face or edge snaps to.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SnapPoint {
+    pub kind: SnapKind,
+    pub at: glam::Vec3,
+}
+
+/// A face or edge picked for its snap point.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SnapPick {
+    pub pick: SelectedPick,
+    pub point: SnapPoint,
+}
+
+impl SnapPick {
+    /// The joint snap on the picked part, with inserted references in the
+    /// source document's names and frame. `None` when `built` lacks the insert.
+    #[must_use]
+    pub fn snap(&self, built: &BuiltModel) -> Option<Snap> {
+        let name = &self.pick.name;
+        let (part, name, fingerprint) = if name.tag == NameTag::Inserted {
+            let occurrence = built.occurrences.iter().find(|o| o.step == name.step)?;
+            let local = occurrence
+                .placement
+                .inverse_transform_point(&self.pick.fingerprint.centroid.into());
+            (
+                PartRef::Insert(name.step),
+                name.parents.first()?.clone(),
+                Fingerprint {
+                    centroid: local.coords.into(),
+                    size: self.pick.fingerprint.size,
+                },
+            )
+        } else {
+            (PartRef::Own, name.clone(), self.pick.fingerprint)
+        };
+        let reference = TopoRef {
+            name,
+            selector: RefSelector::Single,
+            fingerprint,
+            adjacency: vec![],
+        };
+        Some(Snap {
+            part,
+            at: match self.point.kind {
+                SnapKind::FaceCenter => SnapGeometry::FaceCenter(reference),
+                SnapKind::CircleCenter => SnapGeometry::CircleCenter(reference),
+                SnapKind::EdgeMidpoint => SnapGeometry::EdgeMidpoint(reference),
+            },
+        })
+    }
+
+    /// The pick showing a stored snap, `None` when `built` lacks its part or geometry.
+    #[must_use]
+    pub fn of(snap: &Snap, built: &BuiltModel) -> Option<Self> {
+        let (kind, reference) = match &snap.at {
+            SnapGeometry::FaceCenter(r) => (SnapKind::FaceCenter, r),
+            SnapGeometry::CircleCenter(r) => (SnapKind::CircleCenter, r),
+            SnapGeometry::EdgeMidpoint(r) => (SnapKind::EdgeMidpoint, r),
+            SnapGeometry::EdgeEnd { .. } | SnapGeometry::Origin { .. } => return None,
+        };
+        let at = built.snap_frame(snap)?.translation.vector;
+        let fingerprint = match snap.part {
+            PartRef::Own => reference.fingerprint,
+            PartRef::Insert(step) => {
+                let occurrence = built.occurrences.iter().find(|o| o.step == step)?;
+                let centroid = occurrence
+                    .placement
+                    .transform_point(&reference.fingerprint.centroid.into());
+                Fingerprint {
+                    centroid: centroid.coords.into(),
+                    size: reference.fingerprint.size,
+                }
+            }
+        };
+        let at = glam::Vec3::new(at.x as f32, at.y as f32, at.z as f32);
+        Some(Self {
+            pick: SelectedPick {
+                name: Self::name_of(snap)?,
+                kind: reference.name.kind,
+                fingerprint,
+                planar: true,
+            },
+            point: SnapPoint { kind, at },
+        })
+    }
+
+    /// The name a pick of `snap` carries in the document.
+    #[must_use]
+    pub fn name_of(snap: &Snap) -> Option<TopoName> {
+        let reference = match &snap.at {
+            SnapGeometry::FaceCenter(r)
+            | SnapGeometry::CircleCenter(r)
+            | SnapGeometry::EdgeMidpoint(r)
+            | SnapGeometry::EdgeEnd { edge: r, .. } => r,
+            SnapGeometry::Origin { .. } => return None,
+        };
+        Some(match snap.part {
+            PartRef::Own => reference.name.clone(),
+            PartRef::Insert(step) => TopoName {
+                step,
+                kind: reference.name.kind,
+                tag: NameTag::Inserted,
+                parents: vec![reference.name.clone()],
+            },
+        })
+    }
 }
 
 /// A picked point: a sketch point, or a spot on a planar model face.

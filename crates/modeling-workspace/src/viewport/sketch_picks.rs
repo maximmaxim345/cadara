@@ -79,7 +79,11 @@ pub fn region_hit(
 }
 
 /// Screen position of a world point, `None` outside the depth range.
-fn to_screen(camera: &Camera, bounds: iced::Rectangle, p: glam::Vec3) -> Option<glam::Vec2> {
+pub(super) fn to_screen(
+    camera: &Camera,
+    bounds: iced::Rectangle,
+    p: glam::Vec3,
+) -> Option<glam::Vec2> {
     let ndc = camera.view_projection_matrix().project_point3(p);
     if !(0.0..=1.0).contains(&ndc.z) {
         return None;

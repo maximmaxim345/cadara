@@ -1,5 +1,5 @@
 use computegraph::node;
-use modeling_module::persistent_data::{BuiltModel, StepError, StepProblem};
+use modeling_module::persistent_data::{BuiltModel, JointGrounding, StepError, StepProblem};
 use modeling_module::topo::name::{Fingerprint, NameTag, TopoName};
 use modeling_module::topo::registry::NameRegistry;
 use occara::shape::Shape;
@@ -9,21 +9,27 @@ use viewport::{ErasedPrimitive, ProjectState, ViewportEvent};
 use super::camera::{Camera, Projection};
 use super::{
     constrain,
-    picking::{pick, screen_ray},
+    picking::{face_hit, pick, screen_ray},
     plane_pick,
     rendering::{MeshData, RenderPrimitive, Vertex},
     sketch_mode::{
         cursor_on_plane, drag_release_changes, drag_solve, pick_at, snap, tessellate_entity,
         tool_click, tool_hover, SketchPick, Snap,
     },
-    sketch_picks::{curve_hit, near_cursor, point_hit, region_hit, VisibleSketch},
-    state::{ModelingViewportState, PickMode, PointPick, SceneBounds, SelectedPick},
+    sketch_picks::{curve_hit, near_cursor, point_hit, region_hit, to_screen, VisibleSketch},
+    state::{
+        ModelingViewportState, PickMode, PointPick, SceneBounds, SelectedPick, SnapKind, SnapPick,
+        SnapPoint,
+    },
 };
 use modeling_module::operation::sketch::{compute_regions, ResolvedFrame, Sketch};
 use modeling_module::operation::sketch_solve::{sketch_definition, SketchDefinition};
 use modeling_module::session_data::SketchTool;
 use modeling_module::topo::name::CurveFragmentKey;
 use uuid::Uuid;
+
+/// Cursor distance in logical pixels within which a snap marker fills.
+const SNAP_MARKER_PX: f32 = 16.0;
 
 /// Overlay data for the sketch being edited, `None` outside sketch mode.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -246,14 +252,16 @@ pub struct RichMesh {
     pub sketch_frames: Vec<(uuid::Uuid, ResolvedFrame)>,
     /// Resolved world frame of every datum plane step.
     pub datum_frames: Vec<(uuid::Uuid, ResolvedFrame)>,
+    pub joint_grounding: Vec<JointGrounding>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct PickableFace {
     pub name: TopoName,
     pub fingerprint: Fingerprint,
     /// Planar faces can host sketch planes.
     pub planar: bool,
+    pub snap: Option<SnapPoint>,
     /// Range into `mesh.indices`, length is a multiple of 3.
     pub start: usize,
     pub count: usize,
@@ -264,6 +272,28 @@ pub struct PickableEdge {
     pub name: TopoName,
     pub fingerprint: Fingerprint,
     pub polyline: Vec<glam::Vec3>,
+    pub snap: Option<SnapPoint>,
+}
+
+#[allow(clippy::cast_possible_truncation, reason = "the viewport draws in f32")]
+fn vec3(p: &occara::geom::Point) -> glam::Vec3 {
+    glam::Vec3::new(p.x() as f32, p.y() as f32, p.z() as f32)
+}
+
+fn edge_snap(edge: &occara::shape::Edge) -> Option<SnapPoint> {
+    if let Some(axis) = edge.circle_axis() {
+        return Some(SnapPoint {
+            kind: SnapKind::CircleCenter,
+            at: vec3(&axis.location()),
+        });
+    }
+    edge.is_line().then(|| {
+        let (first, last) = edge.endpoints();
+        SnapPoint {
+            kind: SnapKind::EdgeMidpoint,
+            at: vec3(&first.point()).midpoint(vec3(&last.point())),
+        }
+    })
 }
 
 fn semantic_name(names: &NameRegistry, sub: &Shape) -> Option<TopoName> {
@@ -292,10 +322,15 @@ pub fn rich_mesh(built: &BuiltModel) -> RichMesh {
     for (span, face) in mapped.face_spans().iter().zip(built.shape.faces()) {
         let sub = Shape::from_face(&face);
         if let Some(name) = semantic_name(&built.names, &sub) {
+            let planar = face.surface().as_plane().is_some();
             faces.push(PickableFace {
                 name,
                 fingerprint: NameRegistry::fingerprint(&sub),
-                planar: face.surface().as_plane().is_some(),
+                planar,
+                snap: planar.then(|| SnapPoint {
+                    kind: SnapKind::FaceCenter,
+                    at: vec3(&face.centroid()),
+                }),
                 start: span.start,
                 count: span.count,
             });
@@ -318,6 +353,7 @@ pub fn rich_mesh(built: &BuiltModel) -> RichMesh {
                     .iter()
                     .map(|p| glam::Vec3::new(p.x() as f32, p.y() as f32, p.z() as f32))
                     .collect(),
+                snap: edge_snap(&edge),
             });
         } else {
             unnamed += 1;
@@ -336,6 +372,7 @@ pub fn rich_mesh(built: &BuiltModel) -> RichMesh {
         problems: built.problems.clone(),
         sketch_frames: built.sketch_frames.clone(),
         datum_frames: built.datum_frames.clone(),
+        joint_grounding: built.joint_grounding.clone(),
     }
 }
 
@@ -715,6 +752,9 @@ fn apply_session_transitions(
     if state.step_problems != mesh.problems {
         state.step_problems.clone_from(&mesh.problems);
     }
+    if state.joint_grounding != mesh.joint_grounding {
+        state.joint_grounding.clone_from(&mesh.joint_grounding);
+    }
 }
 
 /// Cursor mapped onto the active sketch plane with snapping.
@@ -885,6 +925,7 @@ enum ModelHit {
     Region(Uuid, modeling_module::profile::RegionRef),
     Curve(Uuid, Uuid),
     Point(PointPick),
+    Snap(SnapPick),
 }
 
 fn model_hit(
@@ -920,6 +961,17 @@ fn model_hit(
                 at: [f64::from(at.x), f64::from(at.y), f64::from(at.z)],
                 face: selected_pick(hit),
             }))
+        }
+        PickMode::Snaps => {
+            // Joints place inserted parts, so snaps skip the filter below.
+            let hit = topo()
+                .filter(|h| h.snap.is_some())
+                .or_else(|| face_hit(mesh, &screen_ray(camera, position, bounds)))?;
+            let point = hit.snap?;
+            return Some(ModelHit::Snap(SnapPick {
+                pick: selected_pick(hit),
+                point,
+            }));
         }
         PickMode::Normal => {
             let hit = topo();
@@ -963,6 +1015,7 @@ fn model_hover(
     state.hovered = None;
     state.hovered_region = None;
     state.hovered_curve = None;
+    state.hovered_snap = None;
     match model_hit(state, sketches, mesh, position, bounds) {
         Some(ModelHit::Pick(hit)) => state.hovered = Some(hit.name),
         Some(ModelHit::Region(sketch, region)) => {
@@ -970,6 +1023,13 @@ fn model_hover(
         }
         Some(ModelHit::Curve(sketch, entity)) => state.hovered_curve = Some((sketch, entity)),
         Some(ModelHit::Point(PointPick::Face { face, .. })) => state.hovered = Some(face.name),
+        Some(ModelHit::Snap(SnapPick { pick, point })) => {
+            let near = to_screen(&state.camera, bounds, point.at).is_some_and(|p| {
+                p.distance(glam::Vec2::new(position.x, position.y)) <= SNAP_MARKER_PX
+            });
+            state.hovered = Some(pick.name);
+            state.hovered_snap = Some((point, near));
+        }
         Some(ModelHit::Point(PointPick::Sketch { .. })) | None => {}
     }
 }
@@ -1018,6 +1078,17 @@ fn toggle_model_pick(
                 state.picked_curves.remove(index);
             } else {
                 state.picked_curves.push((sketch, entity));
+            }
+        }
+        Some(ModelHit::Snap(snap)) => {
+            if let Some(index) = state
+                .picked_snaps
+                .iter()
+                .position(|s| s.pick.name == snap.pick.name)
+            {
+                state.picked_snaps.remove(index);
+            } else {
+                state.picked_snaps.push(snap);
             }
         }
         Some(ModelHit::Point(point)) => {

@@ -545,6 +545,8 @@ struct RenderPipeline {
     idle_region_fills: Option<RegionFills>,
     /// Hovered and picked curves and points of idle sketches.
     idle_picks: Option<StrokeBuffer>,
+    /// Joint snap markers, drawn over the model.
+    snap_markers: Option<StrokeBuffer>,
     strokes: StrokeRenderer,
     /// Datum quads: triangle-list fill and line-list outline buffers.
     datum_fill: Option<(wgpu::Buffer, u32)>,
@@ -737,6 +739,7 @@ impl RenderPipeline {
             idle_lines: None,
             idle_region_fills: None,
             idle_picks: None,
+            snap_markers: None,
             strokes,
             datum_fill: None,
             datum_outline: None,
@@ -816,6 +819,7 @@ impl RenderPipeline {
         self.idle_lines = idle_strokes(device, &primitive.sketch.idle_curves);
         self.idle_region_fills = idle_region_fills(device, &primitive.sketch, &primitive.state);
         self.idle_picks = idle_pick_strokes(device, &primitive.sketch, &primitive.state);
+        self.snap_markers = snap_markers(device, &primitive.state);
         (self.datum_fill, self.datum_outline) =
             datum_buffers(device, &primitive.sketch.datum_planes);
         self.plane_pick = PlanePickBuffers::build(device, &primitive.state, &primitive.mesh);
@@ -830,7 +834,13 @@ impl RenderPipeline {
             return;
         }
         let state = &primitive.state;
-        let is_selected = |name: &TopoName| state.selected.iter().any(|pick| &pick.name == name);
+        let is_selected = |name: &TopoName| {
+            state.selected.iter().any(|pick| &pick.name == name)
+                || state
+                    .picked_snaps
+                    .iter()
+                    .any(|snap| &snap.pick.name == name)
+        };
         let is_hovered = |name: &TopoName| state.hovered.as_ref() == Some(name);
         self.selected_face_spans = primitive
             .mesh
@@ -1007,6 +1017,15 @@ impl RenderPipeline {
                     &mut render_pass,
                     picks,
                     true,
+                    |s| self.colors.stroke(s),
+                    &self.camera_bind_group,
+                );
+            }
+            if let Some(markers) = &self.snap_markers {
+                self.strokes.draw(
+                    &mut render_pass,
+                    markers,
+                    false,
                     |s| self.colors.stroke(s),
                     &self.camera_bind_group,
                 );
@@ -1604,6 +1623,26 @@ impl PlanePickBuffers {
             outline: datum_buffers(device, &all_origin).1,
         }
     }
+}
+
+/// Picked snap points, and the hovered one, filled once the cursor is close to it.
+fn snap_markers(device: &wgpu::Device, state: &ModelingViewportState) -> Option<StrokeBuffer> {
+    if state.pick_mode != super::state::PickMode::Snaps {
+        return None;
+    }
+    let picked = state.picked_snaps.iter().map(|s| (s.point.at, 9.0));
+    let hovered = state
+        .hovered_snap
+        .map(|(point, near)| (point.at, if near { 9.0 } else { 5.0 }));
+    let dots = picked
+        .chain(hovered)
+        .map(|(at, width)| Segment {
+            a: at,
+            b: at,
+            width,
+        })
+        .collect();
+    StrokeBuffer::build(device, [(Stroke::Selected, dots)])
 }
 
 /// Translucent fill and outline buffers of the datum quads.

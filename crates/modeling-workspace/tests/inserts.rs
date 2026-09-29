@@ -200,10 +200,13 @@ fn inserting_a_user_fails_as_a_cycle() {
 }
 
 #[test]
-fn inserted_faces_are_not_picked() {
+fn only_snap_picking_reaches_inserted_faces() {
+    use modeling_module::operation::joint::{PartRef, SnapGeometry};
     use modeling_workspace::viewport::camera::Camera;
     use modeling_workspace::viewport::scene_nodes::{rich_mesh, UpdateStateNode};
-    use modeling_workspace::viewport::state::ModelingViewportState;
+    use modeling_workspace::viewport::state::{
+        ModelingViewportState, PickMode, SnapKind, SnapPick,
+    };
     use viewport::{ProjectState, ViewportEvent};
 
     let (f, [part, sub, _, _]) = chain();
@@ -212,12 +215,14 @@ fn inserted_faces_are_not_picked() {
     let project_state = ProjectState::Valid(tracked, 1);
     let center = iced::Point::new(400.0, 400.0);
     let bounds = iced::Rectangle::new(iced::Point::ORIGIN, iced::Size::new(800.0, 800.0));
-    let selected_by_click = |document: usize, x: f32| {
+    let built = |document: usize| {
         let inserts = ProjectInserts::of_view(&view, f.id(document));
-        let built = design_of(&view, f.id(document))
+        design_of(&view, f.id(document))
             .unwrap()
-            .build_with(&inserts);
-        let mesh = rich_mesh(&built);
+            .build_with(&inserts)
+    };
+    let click = |document: usize, x: f32, pick_mode: PickMode| {
+        let mesh = rich_mesh(&built(document));
         let node = UpdateStateNode {
             data_uuid: f.documents[document].1,
         };
@@ -230,6 +235,7 @@ fn inserted_faces_are_not_picked() {
                 ..Camera::default()
             },
             cursor_position: center,
+            pick_mode,
             ..ModelingViewportState::default()
         };
         for button in [
@@ -243,8 +249,25 @@ fn inserted_faces_are_not_picked() {
             };
             state = node.run(&event, &state, &project_state, &mesh, &None);
         }
-        state.selected.len()
+        state
     };
-    assert_eq!(selected_by_click(part, 0.5), 1);
-    assert_eq!(selected_by_click(sub, 2.5), 0);
+    assert_eq!(click(part, 0.5, PickMode::Normal).selected.len(), 1);
+    assert!(click(sub, 2.5, PickMode::Normal).selected.is_empty());
+
+    let snaps = click(sub, 2.5, PickMode::Snaps).picked_snaps;
+    let [snap] = snaps.as_slice() else {
+        panic!("one snap picked, got {snaps:?}");
+    };
+    assert_eq!(snap.point.kind, SnapKind::FaceCenter);
+    assert!(snap.point.at.distance(glam::Vec3::new(2.5, 0.5, 1.0)) < 1e-4);
+    let joint_snap = snap.snap(&built(sub)).unwrap();
+    assert_eq!(joint_snap.part, PartRef::Insert(Uuid::from_u128(10)));
+    let seeded = SnapPick::of(&joint_snap, &built(sub)).unwrap();
+    assert_eq!(seeded.pick.name, snap.pick.name);
+    assert!(seeded.point.at.distance(snap.point.at) < 1e-4);
+    let SnapGeometry::FaceCenter(reference) = joint_snap.at else {
+        panic!("a face snaps to its center");
+    };
+    let [x, y, z] = reference.fingerprint.centroid;
+    assert!((x - 0.5).abs() + (y - 0.5).abs() + (z - 1.0).abs() < 1e-9);
 }

@@ -3,6 +3,7 @@
 
 use super::camera::Camera;
 use super::scene_nodes::RichMesh;
+use super::state::SnapPoint;
 use glam::Vec3;
 use modeling_module::topo::name::{Fingerprint, SubshapeKind, TopoName};
 
@@ -68,6 +69,7 @@ pub struct PickHit {
     pub planar: bool,
     /// Ray parameter of the hit (world distance).
     pub t: f32,
+    pub snap: Option<SnapPoint>,
 }
 
 /// Nearest face hit, then edge override.
@@ -122,6 +124,7 @@ pub fn pick(
                         fingerprint: edge.fingerprint,
                         planar: true,
                         t,
+                        snap: edge.snap,
                     },
                     distance,
                     pair[0] + (pair[1] - pair[0]) * along,
@@ -168,6 +171,7 @@ pub fn face_hit(mesh: &RichMesh, ray: &Ray) -> Option<PickHit> {
                         fingerprint: face.fingerprint,
                         planar: face.planar,
                         t,
+                        snap: face.snap,
                     });
                 }
             }
