@@ -25,6 +25,7 @@ pub struct DocState {
     read_picks: Option<crate::selection::PickSnapshot>,
     numbers: std::collections::BTreeMap<crate::numbers::Number, String>,
     numbers_edited: bool,
+    mode_chosen: bool,
     end_face_pending: bool,
     dragging_rollback: bool,
     insert_picker: bool,
@@ -71,6 +72,7 @@ impl DocState {
             read_picks: None,
             numbers: std::collections::BTreeMap::new(),
             numbers_edited: false,
+            mode_chosen: false,
             end_face_pending: false,
             dragging_rollback: false,
             insert_picker: false,
@@ -178,6 +180,7 @@ impl App {
         swap(&mut self.read_picks, &mut state.read_picks);
         swap(&mut self.numbers, &mut state.numbers);
         swap(&mut self.numbers_edited, &mut state.numbers_edited);
+        swap(&mut self.mode_chosen, &mut state.mode_chosen);
         swap(&mut self.end_face_pending, &mut state.end_face_pending);
         swap(&mut self.dragging_rollback, &mut state.dragging_rollback);
         swap(&mut self.insert_picker, &mut state.insert_picker);

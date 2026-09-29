@@ -77,6 +77,8 @@ struct App {
     numbers: std::collections::BTreeMap<numbers::Number, String>,
     /// A number field was typed into since the dialog opened.
     numbers_edited: bool,
+    /// The draft's operation mode is the user's, not derived from the depth sign.
+    mode_chosen: bool,
     /// `To face` is chosen for the extrude but no face is picked yet.
     end_face_pending: bool,
     /// Sketch draft waiting for a plane picked in the view.
@@ -294,6 +296,7 @@ impl App {
             read_picks: None,
             numbers: std::collections::BTreeMap::new(),
             numbers_edited: false,
+            mode_chosen: false,
             end_face_pending: false,
             plane_pick: None,
             offset_input: String::new(),

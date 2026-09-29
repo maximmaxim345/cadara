@@ -191,7 +191,23 @@ impl App {
                     self.deactivate_field();
                 }
                 if let Some(value) = number.parse(text) {
-                    self.edit_draft(|op| number.set(op, value));
+                    let mode_chosen = self.mode_chosen;
+                    self.edit_draft(|op| {
+                        number.set(op, value);
+                        let ModelingOperation::Extrude(e) = op else {
+                            return;
+                        };
+                        if mode_chosen || e.faces.is_empty() {
+                            return;
+                        }
+                        if let ExtrudeExtent::Blind { depth } = e.extent {
+                            e.mode = if depth < 0.0 {
+                                ExtrudeMode::Subtract
+                            } else {
+                                ExtrudeMode::Add
+                            };
+                        }
+                    });
                 }
             }
             Message::ActivateField(field) => {
@@ -208,13 +224,16 @@ impl App {
                 self.clear_field(*field);
             }
             Message::SetExtrudeExtent(kind) => self.set_extrude_extent(*kind),
-            Message::SetExtrudeMode(mode) => self.edit_draft(|op| match op {
-                ModelingOperation::Extrude(e) => e.mode = *mode,
-                ModelingOperation::Revolve(r) => r.mode = *mode,
-                ModelingOperation::Sweep(s) => s.mode = *mode,
-                ModelingOperation::Loft(l) => l.mode = *mode,
-                _ => {}
-            }),
+            Message::SetExtrudeMode(mode) => {
+                self.mode_chosen = true;
+                self.edit_draft(|op| match op {
+                    ModelingOperation::Extrude(e) => e.mode = *mode,
+                    ModelingOperation::Revolve(r) => r.mode = *mode,
+                    ModelingOperation::Sweep(s) => s.mode = *mode,
+                    ModelingOperation::Loft(l) => l.mode = *mode,
+                    _ => {}
+                });
+            }
             Message::SetRevolveAxis(axis) => {
                 self.edit_draft(|op| {
                     if let ModelingOperation::Revolve(r) = op {
