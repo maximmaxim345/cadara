@@ -16,6 +16,12 @@ pub enum Number {
     Offset,
     Count,
     Spacing,
+    X,
+    Y,
+    Z,
+    RotateX,
+    RotateY,
+    RotateZ,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,12 +44,18 @@ impl Number {
             Self::Offset => "Offset",
             Self::Count => "Count",
             Self::Spacing => "Spacing",
+            Self::X => "X",
+            Self::Y => "Y",
+            Self::Z => "Z",
+            Self::RotateX => "Rotate X",
+            Self::RotateY => "Rotate Y",
+            Self::RotateZ => "Rotate Z",
         }
     }
 
     pub const fn unit(self) -> Unit {
         match self {
-            Self::Angle => Unit::Degree,
+            Self::Angle | Self::RotateX | Self::RotateY | Self::RotateZ => Unit::Degree,
             Self::Count => Unit::Count,
             Self::Spacing
             | Self::Depth
@@ -51,7 +63,10 @@ impl Number {
             | Self::Distance
             | Self::Thickness
             | Self::Diameter
-            | Self::Offset => Unit::Millimeter,
+            | Self::Offset
+            | Self::X
+            | Self::Y
+            | Self::Z => Unit::Millimeter,
         }
     }
 
@@ -73,6 +88,14 @@ impl Number {
             ModelingOperation::Datum(_) => &[Self::Offset],
             ModelingOperation::Pattern(Pattern::Linear { .. }) => &[Self::Count, Self::Spacing],
             ModelingOperation::Pattern(Pattern::Circular { .. }) => &[Self::Count, Self::Angle],
+            ModelingOperation::Insert(_) => &[
+                Self::X,
+                Self::Y,
+                Self::Z,
+                Self::RotateX,
+                Self::RotateY,
+                Self::RotateZ,
+            ],
             _ => &[],
         }
     }
@@ -110,6 +133,11 @@ impl Number {
             (Self::Angle, ModelingOperation::Pattern(Pattern::Circular { angle, .. })) => {
                 Some(angle.to_degrees())
             }
+            (_, ModelingOperation::Insert(insert)) => match self.placement_index() {
+                Some(i) if i < 3 => Some(insert.placement.translation[i]),
+                Some(i) => Some(insert.placement.rotation_deg[i - 3]),
+                None => None,
+            },
             _ => None,
         }
     }
@@ -155,7 +183,25 @@ impl Number {
             (Self::Angle, ModelingOperation::Pattern(Pattern::Circular { angle, .. })) => {
                 *angle = value.to_radians();
             }
+            (_, ModelingOperation::Insert(insert)) => match self.placement_index() {
+                Some(i) if i < 3 => insert.placement.translation[i] = value,
+                Some(i) => insert.placement.rotation_deg[i - 3] = value,
+                None => {}
+            },
             _ => {}
+        }
+    }
+
+    /// Position in an insert's placement: X, Y, Z, then the rotations.
+    const fn placement_index(self) -> Option<usize> {
+        match self {
+            Self::X => Some(0),
+            Self::Y => Some(1),
+            Self::Z => Some(2),
+            Self::RotateX => Some(3),
+            Self::RotateY => Some(4),
+            Self::RotateZ => Some(5),
+            _ => None,
         }
     }
 
@@ -177,7 +223,13 @@ impl Number {
             Self::Depth | Self::Spacing => value.abs() > 1e-12,
             Self::Radius | Self::Distance | Self::Thickness | Self::Diameter => value > 1e-12,
             Self::Angle => value.abs() > 1e-12 && value.abs() <= 360.0,
-            Self::Offset => true,
+            Self::Offset
+            | Self::X
+            | Self::Y
+            | Self::Z
+            | Self::RotateX
+            | Self::RotateY
+            | Self::RotateZ => true,
             Self::Count => value >= 2.0,
         };
         (valid && value.is_finite()).then_some(value)
@@ -191,7 +243,8 @@ impl Number {
                 "Enter a length above 0, like 2 or 0.5 mm."
             }
             Self::Angle => "Enter an angle up to 360, like 90 or 180 deg.",
-            Self::Offset => "Enter a length, like 10 or -5 mm.",
+            Self::Offset | Self::X | Self::Y | Self::Z => "Enter a length, like 10 or -5 mm.",
+            Self::RotateX | Self::RotateY | Self::RotateZ => "Enter an angle, like 90 or -45 deg.",
             Self::Count => "Enter a whole number from 2 up, like 3.",
         }
     }

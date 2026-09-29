@@ -48,6 +48,7 @@ impl App {
         }
         match message {
             Message::SelectStep(id) => {
+                self.insert_picker = false;
                 if self.selected_step != Some(*id) {
                     self.value_input.clear();
                 }
@@ -211,7 +212,7 @@ impl App {
                 icara::pending_entry(format!(
                     "{} {}",
                     step_glyph(step_kind(&step.operation)),
-                    step.name
+                    self.step_title(&step)
                 ))
                 .width(iced::Length::Fill)
                 .into()
@@ -232,7 +233,7 @@ impl App {
                     list = list.push(Self::step_controls(&step));
                 }
                 list = list.push(
-                    text_input("name", &self.rename_draft)
+                    text_input(&self.step_title(&step), &self.rename_draft)
                         .on_input(Message::RenameDraft)
                         .on_submit(Message::CommitRename)
                         .size(13),
@@ -261,7 +262,7 @@ impl App {
             format!(
                 "{} {}{}",
                 step_glyph(kind),
-                step.name,
+                self.step_title(step),
                 if warn { " !" } else { "" }
             ),
             selected,

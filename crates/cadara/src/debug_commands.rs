@@ -215,6 +215,7 @@ impl App {
                 "sweep" => StepKind::Sweep,
                 "loft" => StepKind::Loft,
                 "pattern" => StepKind::Pattern,
+                "insert" => StepKind::Insert,
                 _ => return None,
             }),
             "plane" => match arg {
@@ -250,6 +251,15 @@ impl App {
                     crate::explorer::Item::Document(id),
                 )))
             }
+            "insertsrc" => {
+                let mut docs: Vec<(String, project::DocumentId)> = self
+                    .project_view
+                    .documents()
+                    .map(|d| (d.name().into_owned(), d.id))
+                    .collect();
+                docs.sort();
+                Message::PickInsertSource(docs.get(arg.parse::<usize>().ok()?)?.1)
+            }
             "tab" => Message::Tab(TabMessage::Jump(arg.parse().ok()?)),
             "closetab" => Message::Tab(TabMessage::Close(
                 arg.parse::<usize>().ok()?.checked_sub(1)?,
@@ -261,7 +271,10 @@ impl App {
                     .and_then(|d| {
                         crate::numbers::Number::of(&d.step.operation)
                             .iter()
-                            .find(|n| name.is_empty() || n.label().eq_ignore_ascii_case(name))
+                            .find(|n| {
+                                name.is_empty()
+                                    || n.label().eq_ignore_ascii_case(&name.replace('_', " "))
+                            })
                             .copied()
                     })
                     .map_or_else(

@@ -29,6 +29,7 @@ mod dialogs;
 mod draft;
 mod explorer;
 mod home;
+mod inserts;
 mod numbers;
 mod params;
 mod project_io;
@@ -80,6 +81,8 @@ struct App {
     end_face_pending: bool,
     /// The rollback handle is being dragged along the tree.
     dragging_rollback: bool,
+    /// The document picker of a new insert is open.
+    insert_picker: bool,
     /// Which top-level tab is showing.
     active_tab: home::ActiveTab,
     /// Page inside the Projects tab.
@@ -143,6 +146,8 @@ enum Message {
     RenameDraft(String),
     CommitRename,
     AddStep(StepKind),
+    PickInsertSource(project::DocumentId),
+    CloseInsertPicker,
     ValueInput(String),
     NumberInput(numbers::Number, String),
     /// Makes the field the pick target, or stops picking when it already is.
@@ -253,6 +258,7 @@ impl App {
             numbers_edited: false,
             end_face_pending: false,
             dragging_rollback: false,
+            insert_picker: false,
             active_tab: home::ActiveTab::Projects,
             home_view: home::HomeView::default(),
             home: home::HomeState::default(),
@@ -492,6 +498,9 @@ impl App {
             | Message::SetPatternDirection(_)
             | Message::SetPatternAxis(_)
             | Message::SetSketchPlane(_) => self.update_params(&message),
+            Message::PickInsertSource(_) | Message::CloseInsertPicker => {
+                self.update_inserts(&message);
+            }
             Message::StartDocRename | Message::DocRenameDraft(_) | Message::CommitDocRename => {
                 self.update_doc_rename(message);
             }
@@ -522,6 +531,10 @@ impl App {
     /// active pick field stops, then the open draft closes, then selections
     /// clear, then the open dialog closes.
     fn escape(&mut self) {
+        if self.insert_picker {
+            self.insert_picker = false;
+            return;
+        }
         let session = self.session();
         if session.active_sketch.is_some() && session.active_tool != SketchTool::Select {
             self.commit_session(SessionChange::SetTool(SketchTool::Select));
@@ -917,7 +930,7 @@ impl App {
                 (enabled && no_draft).then_some(Message::AddStep(kind)),
             )
         };
-        icara::captioned_group(
+        let create = icara::captioned_group(
             "Create",
             row![
                 add("Sketch", StepKind::Sketch, true),
@@ -933,7 +946,12 @@ impl App {
                 add("Datum", StepKind::Datum, true),
             ]
             .spacing(3),
-        )
+        );
+        let assemble = icara::captioned_group(
+            "Assemble",
+            row![add("Insert", StepKind::Insert, !self.insert_picker)].spacing(3),
+        );
+        row![create, assemble].spacing(14).into()
     }
 
     /// Left floating panel: the feature tree with its inline controls.

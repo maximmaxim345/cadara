@@ -15,6 +15,9 @@ use modeling_workspace::viewport::state::ModelingViewportState;
 impl App {
     /// Right floating dialog with the selected step's parameters.
     pub(crate) fn param_dialog(&self) -> Option<iced::Element<'_, Message>> {
+        if self.insert_picker {
+            return Some(self.insert_picker());
+        }
         let step = self.selected_step.and_then(|id| self.step(id))?;
         Some(
             icara::dialog(
@@ -128,7 +131,11 @@ impl App {
             }
         }
         match &step.operation {
-            ModelingOperation::Insert(_) => {}
+            ModelingOperation::Insert(insert) => {
+                panel = panel
+                    .push(text(format!("Document: {}", self.insert_source_name(insert))).size(12))
+                    .push(self.number_fields(&step.operation));
+            }
             ModelingOperation::Sketch(sketch) => {
                 let plane_label = match &sketch.plane {
                     SketchPlane::World(plane) => format!("Plane: World {plane:?}"),

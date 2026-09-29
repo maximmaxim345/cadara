@@ -99,7 +99,10 @@ Launch with `CADARA_DEBUG_DRIVER=<path>` pointing at a command file. Every
   `profiles`, `endface`, `edges`, `faces`, `axis`, `centers`, `base`,
   `features`, `mirror`, `paxis`, `path` and `sections`.
   `msg value:X` types into the draft dialog's first number field,
-  `msg value:NAME=X` into the field labelled NAME (e.g. `value:spacing=5`).
+  `msg value:NAME=X` into the field labelled NAME (e.g. `value:spacing=5`,
+  `value:rotate_z=45`, `_` types a space).
+  Inserts: `msg add:insert` opens the document picker, `msg insertsrc:<n>`
+  picks the n-th document of the project by name.
   See `debug_message` in `crates/cadara/src/debug_commands.rs` for the full list
 
 Write commands atomically (write to a temp file, then `mv` onto the command

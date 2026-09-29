@@ -9,6 +9,8 @@ use uuid::Uuid;
 use workspace::Workspace;
 
 /// Everything `App` holds about the document on screen, kept here while its tab is in the background.
+// Dialog and panel flags are independent of each other.
+#[allow(clippy::struct_excessive_bools)]
 pub struct DocState {
     viewport: viewport::Viewport,
     data_uuid: project::DataId,
@@ -27,6 +29,7 @@ pub struct DocState {
     numbers_edited: bool,
     end_face_pending: bool,
     dragging_rollback: bool,
+    insert_picker: bool,
 }
 
 impl DocState {
@@ -64,6 +67,7 @@ impl DocState {
             numbers_edited: false,
             end_face_pending: false,
             dragging_rollback: false,
+            insert_picker: false,
         })
     }
 }
@@ -162,6 +166,7 @@ impl App {
         swap(&mut self.numbers_edited, &mut state.numbers_edited);
         swap(&mut self.end_face_pending, &mut state.end_face_pending);
         swap(&mut self.dragging_rollback, &mut state.dragging_rollback);
+        swap(&mut self.insert_picker, &mut state.insert_picker);
     }
 
     /// Whether the document on screen has an open draft or a new step awaiting Accept.
@@ -178,18 +183,17 @@ impl App {
             .map_or((self.data_uuid, self.pending_step), |state| {
                 (state.data_uuid, state.pending_step)
             });
-        let data = self
-            .project_view_of(&tab.path)?
-            .open_data_by_id::<ModelingModule>(data_uuid)?;
+        let view = self.project_view_of(&tab.path)?;
+        let data = view.open_data_by_id::<ModelingModule>(data_uuid)?;
         if let Some(draft) = &data.session_data.draft {
-            return Some(draft.step.name.clone());
+            return Some(crate::inserts::step_title(view, &draft.step));
         }
         let pending = pending?;
         data.persistent
             .steps()
             .iter()
             .find(|s| s.id == pending)
-            .map(|s| s.name.clone())
+            .map(|s| crate::inserts::step_title(view, s))
     }
 
     /// Drops the step waiting for Accept or Cancel, like Cancel does.

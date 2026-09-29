@@ -7,6 +7,10 @@ the fitting priority.
 
 ## High: core workflow feel
 
+- [ ] **Joints between inserts**: an insert sits at a fixed offset and
+  rotation. Joints should relate faces and edges across documents and
+  move inserts that are not grounded. Requires cross-document
+  topological references.
 - [ ] **True pending previews**: the preview tints the committed result of
   the selected step; the mockup previews the not-yet-committed result while
   typing a new depth. Needs a preview slot in the walk.
@@ -54,6 +58,10 @@ the fitting priority.
 
 ## Recently fixed (context for the items above)
 
+- Inserts: a document places other documents of the same project as
+  components with an offset and rotation. The viewport builds them from
+  the live project view, so an edit in the source updates every open
+  document inserting it.
 - Touching or overlapping sketch shapes (two rectangles sharing an edge,
   stacked circles, collinear segments) build one shared profile fragment
   instead of erroring, and extruding adjacent regions yields a seamless

@@ -41,6 +41,7 @@ impl App {
             // The toolbar disables adding while a dialog is open.
             Message::AddStep(_) if self.draft().is_some() => {}
             Message::AddStep(kind) => {
+                self.insert_picker = false;
                 // The value draft belongs to the previous step's panel.
                 self.value_input.clear();
                 let steps = self.steps();
@@ -95,7 +96,10 @@ impl App {
                         "Pattern",
                     ),
                     // An insert needs its source document before it exists.
-                    StepKind::Insert => return,
+                    StepKind::Insert => {
+                        self.insert_picker = true;
+                        return;
+                    }
                 };
                 let count = steps
                     .iter()
