@@ -104,6 +104,15 @@ pub fn panel_style(_theme: &Theme) -> container::Style {
     }
 }
 
+/// Style of a floating panel the viewport faintly shows through.
+#[must_use]
+pub fn panel_translucent_style(theme: &Theme) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(Color { a: 0.85, ..PANEL })),
+        ..panel_style(theme)
+    }
+}
+
 /// Style of a grouped toolbar strip.
 #[must_use]
 pub fn toolbar_group_style(_theme: &Theme) -> container::Style {
