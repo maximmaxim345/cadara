@@ -161,6 +161,8 @@ pub enum PickMode {
     Faces,
     /// Regions of visible sketches.
     Regions,
+    /// Regions of visible sketches and planar faces.
+    Profiles,
     /// Curves of visible sketches.
     Curves,
     /// Points of visible sketches, or points on planar faces.

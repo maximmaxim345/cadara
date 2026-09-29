@@ -972,3 +972,24 @@ fn clicking_a_picked_face_point_again_unpicks_it() {
     let state = click_center(&txs, &state);
     assert!(state.picked_points.is_empty());
 }
+
+#[test]
+fn profiles_click_near_an_edge_picks_the_flat_face() {
+    use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
+    let state = ModelingViewportState {
+        // Orbit view whose center ray meets the top cap just inside its front edge.
+        camera: Camera {
+            pos: Vec3::new(0.5, 0.03, 0.3) - Vec3::new(0.0, 0.835, -0.551) * 3.0,
+            yaw: FRAC_PI_2,
+            pitch: -0.583,
+            aspect: 1.0,
+            ..Camera::default()
+        },
+        pick_mode: PickMode::Profiles,
+        ..Default::default()
+    };
+    let state = click_center(&demo_steps(true), &state);
+    assert!(state.picked_regions.is_empty());
+    assert_eq!(state.selected.len(), 1);
+    assert_eq!(state.selected.first().unwrap().kind, SubshapeKind::Face);
+}

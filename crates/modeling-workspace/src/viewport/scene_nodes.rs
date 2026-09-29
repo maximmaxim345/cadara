@@ -973,8 +973,16 @@ fn model_hit(
                 point,
             }));
         }
-        PickMode::Normal => {
+        PickMode::Normal | PickMode::Profiles => {
+            let profiles = state.pick_mode == PickMode::Profiles;
             let hit = topo();
+            // Profiles take faces only, so an edge under the cursor yields its face.
+            let hit = if profiles {
+                hit.filter(|h| h.kind == SubshapeKind::Face)
+                    .or_else(|| face_hit(mesh, &screen_ray(camera, position, bounds)))
+            } else {
+                hit
+            };
             match region_hit(sketches, camera, position, bounds) {
                 Some((t, sketch, region))
                     if hit.as_ref().is_none_or(|h| {
@@ -983,7 +991,7 @@ fn model_hit(
                 {
                     Some(ModelHit::Region(sketch, region))
                 }
-                _ => hit.map(ModelHit::Pick),
+                _ => hit.filter(|h| !profiles || h.planar).map(ModelHit::Pick),
             }
         }
     };
