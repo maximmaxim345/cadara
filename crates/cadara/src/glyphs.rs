@@ -1,0 +1,222 @@
+//! Constraint glyphs beside the geometry they hold, shown while that geometry is hovered or selected.
+
+use crate::constraint_tool::{constraint_label, glyph};
+use crate::App;
+use modeling_module::operation::sketch::{
+    constraint_refs, Point2D, Sketch, SketchConstraint, SketchEntity, ORIGIN,
+};
+use modeling_module::session_data::ConstraintKind;
+use modeling_workspace::viewport::sketch_mode::SketchPick;
+use modeling_workspace::viewport::state::ModelingViewportState;
+use uuid::Uuid;
+
+/// Where an annotation plate sits relative to its anchor on the geometry.
+pub const PLATE_OFFSET: iced::Vector = iced::Vector::new(6.0, -24.0);
+
+/// One glyph plate of a constraint.
+pub struct Glyph {
+    pub id: Uuid,
+    pub symbol: &'static str,
+    pub at: iced::Point,
+    /// What the constraint is and which geometry it holds.
+    pub tip: String,
+    /// The constraint takes part in a contradiction just reported.
+    pub alert: bool,
+}
+
+/// The sketch elements a constraint references.
+pub fn constraint_picks(sketch: &Sketch, constraint: &SketchConstraint) -> Vec<SketchPick> {
+    constraint_refs(constraint)
+        .into_iter()
+        .map(|id| {
+            if sketch.entities.iter().any(|(i, _)| *i == id) {
+                SketchPick::Entity(id)
+            } else {
+                SketchPick::Point(id)
+            }
+        })
+        .collect()
+}
+
+/// "Line 3", "Circle 1", "Point 2", numbered among elements of the same kind.
+fn element_name(sketch: &Sketch, pick: SketchPick) -> String {
+    let kind = |entity: &SketchEntity| match entity {
+        SketchEntity::Line { .. } => "Line",
+        SketchEntity::Circle { .. } => "Circle",
+        SketchEntity::Arc { .. } => "Arc",
+        SketchEntity::ProjectedEdge { .. } => "Projected edge",
+    };
+    match pick {
+        SketchPick::Point(id) if id == ORIGIN => "Origin".into(),
+        SketchPick::Point(id) => {
+            let number = sketch.points.iter().take_while(|(i, _)| *i != id).count() + 1;
+            format!("Point {number}")
+        }
+        SketchPick::Entity(id) => {
+            let Some((_, entity)) = sketch.entities.iter().find(|(i, _)| *i == id) else {
+                return String::new();
+            };
+            let number = sketch
+                .entities
+                .iter()
+                .take_while(|(i, _)| *i != id)
+                .filter(|(_, e)| kind(e) == kind(entity))
+                .count()
+                + 1;
+            format!("{} {number}", kind(entity))
+        }
+    }
+}
+
+/// Where a glyph sits: beside a line's midpoint, a circle's rim, or a point.
+fn anchor(sketch: &Sketch, pick: SketchPick) -> Option<Point2D> {
+    let id = match pick {
+        SketchPick::Point(id) => return sketch.point_position(id),
+        SketchPick::Entity(id) => id,
+    };
+    let (_, entity) = sketch.entities.iter().find(|(i, _)| *i == id)?;
+    match entity {
+        SketchEntity::Line { start, end } => {
+            let (a, b) = (sketch.point_position(*start)?, sketch.point_position(*end)?);
+            Some(Point2D::new(
+                f64::midpoint(a.x, b.x),
+                f64::midpoint(a.y, b.y),
+            ))
+        }
+        SketchEntity::Circle { center, radius } => {
+            let c = sketch.point_position(*center)?;
+            let half = radius * std::f64::consts::FRAC_1_SQRT_2;
+            Some(Point2D::new(c.x - half, c.y + half))
+        }
+        SketchEntity::Arc { center, .. } => sketch.point_position(*center),
+        SketchEntity::ProjectedEdge { .. } => None,
+    }
+}
+
+/// The glyph of a geometric constraint and the elements it sits beside.
+fn glyph_of(
+    sketch: &Sketch,
+    constraint: &SketchConstraint,
+) -> Option<(&'static str, Vec<SketchPick>)> {
+    use ConstraintKind as K;
+    use SketchConstraint as C;
+    let picks = constraint_picks(sketch, constraint);
+    let entities: Vec<SketchPick> = picks
+        .iter()
+        .copied()
+        .filter(|p| matches!(p, SketchPick::Entity(_)))
+        .collect();
+    let first_point = || {
+        picks
+            .iter()
+            .copied()
+            .filter(|p| matches!(p, SketchPick::Point(_)))
+            .take(1)
+            .collect()
+    };
+    Some(match constraint {
+        C::Horizontal { .. } => (glyph(K::Horizontal), entities),
+        C::Vertical { .. } => (glyph(K::Vertical), entities),
+        C::Parallel { .. } => (glyph(K::Parallel), entities),
+        C::Perpendicular { .. } => (glyph(K::Perpendicular), entities),
+        C::EqualLength { .. } | C::EqualRadius { .. } => (glyph(K::Equal), entities),
+        C::Tangent { .. } => (glyph(K::Tangent), entities),
+        C::PointOnEntity { .. } => ("\u{2022}", first_point()),
+        C::Symmetric { .. } => (glyph(K::Symmetric), first_point()),
+        C::Midpoint { .. } => (glyph(K::Midpoint), first_point()),
+        // Coincident points share a dot, which already shows it.
+        C::Coincident { .. } | C::Distance { .. } | C::Radius { .. } | C::Angle { .. } => {
+            return None
+        }
+    })
+}
+
+impl App {
+    /// Glyphs of the constraints on hovered or selected geometry, or all of them with Show all.
+    pub(crate) fn constraint_glyphs(&self) -> Vec<Glyph> {
+        let Some((_, sketch)) = self.active_sketch() else {
+            return vec![];
+        };
+        let Some(state) = self.viewport.state.plugin_state::<ModelingViewportState>() else {
+            return vec![];
+        };
+        let Some(frame) = state.last_sketch_frame.clone() else {
+            return vec![];
+        };
+        let bounds = self.viewport.bounds();
+        let conflicts = self
+            .sketch_notice
+            .as_ref()
+            .map(|n| n.conflicts.clone())
+            .unwrap_or_default();
+        let focus: Vec<SketchPick> = state
+            .sketch_hover
+            .into_iter()
+            .chain(state.sketch_selection.iter().copied())
+            .chain(state.constraint_picks.iter().copied())
+            .collect();
+        let mut out = Vec::new();
+        for (id, constraint) in &sketch.constraints {
+            let Some((plate, beside)) = glyph_of(&sketch, constraint) else {
+                continue;
+            };
+            let picks = constraint_picks(&sketch, constraint);
+            let plates: Vec<iced::Point> = beside
+                .into_iter()
+                .filter_map(|pick| {
+                    let world = frame.lift(anchor(&sketch, pick)?);
+                    state
+                        .camera
+                        .world_to_screen([world.x(), world.y(), world.z()], bounds)
+                })
+                .collect();
+            // Glyphs stay while the cursor moves from the geometry onto them.
+            let under_cursor = plates.iter().any(|at| {
+                let plate = *at + PLATE_OFFSET + iced::Vector::new(8.0, 8.0);
+                plate.distance(state.cursor_position) < 20.0
+            });
+            let visible = self.show_constraints
+                || conflicts.contains(id)
+                || under_cursor
+                || self.hovered_glyph == Some(*id)
+                || self.selected_constraint == Some(*id)
+                || picks.iter().any(|p| focus.contains(p));
+            if !visible {
+                continue;
+            }
+            let names: Vec<String> = picks.iter().map(|p| element_name(&sketch, *p)).collect();
+            let tip = format!("{}: {}", constraint_label(constraint), names.join(", "));
+            out.extend(plates.into_iter().map(|at| Glyph {
+                id: *id,
+                symbol: plate,
+                at,
+                tip: tip.clone(),
+                alert: conflicts.contains(id),
+            }));
+        }
+        out
+    }
+
+    pub(crate) fn set_show_constraints(&mut self, show: bool) {
+        self.show_constraints = show;
+        let root = crate::ui::library::projects_root();
+        if let Err(e) = crate::ui::library::set_show_constraints(&root, show) {
+            self.report_file_error(format!("Saving the constraint setting failed. {e}"));
+        }
+    }
+
+    /// Highlights the geometry of the hovered glyph.
+    pub(crate) fn hover_glyph(&mut self, id: Option<Uuid>) {
+        self.hovered_glyph = id;
+        let highlight = id
+            .and_then(|id| {
+                let (_, sketch) = self.active_sketch()?;
+                let (_, constraint) = sketch.constraints.iter().find(|(i, _)| *i == id)?;
+                Some(constraint_picks(&sketch, constraint))
+            })
+            .unwrap_or_default();
+        self.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.highlighted = highlight);
+    }
+}

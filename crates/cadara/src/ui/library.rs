@@ -99,6 +99,9 @@ pub struct LibraryState {
     pub recent: Vec<RecentEntry>,
     #[serde(default)]
     pub collections: BTreeMap<String, CollectionMeta>,
+    /// Constraint glyphs show on all sketch geometry, not only hovered or selected geometry.
+    #[serde(default)]
+    pub show_constraints: bool,
 }
 
 /// Error writing the library state.
@@ -227,6 +230,16 @@ pub fn rename_opened(root: &Path, from: &Path, to: &Path) -> Result<(), SaveStat
             entry.path.clone_from(&to);
         }
     }
+    save_state(root, &state)
+}
+
+/// Remembers whether every constraint glyph shows.
+///
+/// # Errors
+/// Returns [`SaveStateError`] when the state can not be written.
+pub fn set_show_constraints(root: &Path, show: bool) -> Result<(), SaveStateError> {
+    let mut state = load_state(root);
+    state.show_constraints = show;
     save_state(root, &state)
 }
 

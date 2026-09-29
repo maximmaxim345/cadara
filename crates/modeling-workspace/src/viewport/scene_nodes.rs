@@ -824,6 +824,7 @@ fn handle_left_release(
             state.drag_radii.clear();
         }
     } else if session.active_sketch.is_some() {
+        state.sketch_clicks = state.sketch_clicks.wrapping_add(1);
         if let Some((step_id, hit)) =
             sketch_snap_at(state, active_sketch, state.cursor_position, bounds)
         {

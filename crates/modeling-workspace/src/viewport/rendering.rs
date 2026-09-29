@@ -1149,7 +1149,7 @@ fn lift_vec3(frame: &ResolvedFrame, p: Point2D) -> glam::Vec3 {
 fn sketch_stroke(state: &ModelingViewportState, pick: &super::sketch_mode::SketchPick) -> Stroke {
     if state.sketch_selection.contains(pick) || state.constraint_picks.contains(pick) {
         Stroke::Selected
-    } else if state.sketch_hover.as_ref() == Some(pick) {
+    } else if state.sketch_hover.as_ref() == Some(pick) || state.highlighted.contains(pick) {
         Stroke::Hovered
     } else {
         Stroke::Sketch

@@ -28,6 +28,7 @@ mod dialogs;
 mod dimension;
 mod draft;
 mod explorer;
+mod glyphs;
 mod home;
 mod inserts;
 mod numbers;
@@ -93,6 +94,12 @@ struct App {
     prompt_blink: u32,
     /// The selection's ruler being typed into a dimension.
     dimension_edit: Option<dimension::DimensionEdit>,
+    /// Constraint glyph under the cursor.
+    hovered_glyph: Option<Uuid>,
+    /// Every constraint glyph shows, kept in the library state for all documents.
+    show_constraints: bool,
+    /// Sketch clicks already seen, see `ModelingViewportState::sketch_clicks`.
+    seen_sketch_clicks: u32,
     /// The rollback handle is being dragged along the tree.
     dragging_rollback: bool,
     /// The document picker of a new insert is open.
@@ -146,6 +153,10 @@ enum Message {
     /// Opens the value field of the selection's ruler.
     ConvertRuler,
     RulerInput(String),
+    HoverGlyph(Option<Uuid>),
+    ShowConstraints(bool),
+    /// Shift+C.
+    ToggleShowConstraints,
     CommitRuler,
     /// Deletes the sketch selection while sketching.
     DeleteSelection,
@@ -287,6 +298,10 @@ impl App {
             sketch_notice: None,
             prompt_blink: 0,
             dimension_edit: None,
+            hovered_glyph: None,
+            show_constraints: ui::library::load_state(&ui::library::projects_root())
+                .show_constraints,
+            seen_sketch_clicks: 0,
             dragging_rollback: false,
             insert_picker: false,
             active_tab: home::ActiveTab::Projects,
@@ -370,6 +385,15 @@ impl App {
             self.edit_sketch(sketch_id, changes);
         }
         self.apply_constraint_picks();
+        let clicks = self
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .map_or(0, |s| s.sketch_clicks);
+        if clicks != self.seen_sketch_clicks {
+            self.seen_sketch_clicks = clicks;
+            self.selected_constraint = None;
+        }
         let placement = self.apply_dimension_placement();
         self.sync_ruler_edit();
         if tool_done {
@@ -486,6 +510,7 @@ impl App {
             | Message::ToggleConstruction
             | Message::Confirm
             | Message::DimensionKey
+            | Message::ToggleShowConstraints
                 if self.active_tab != home::ActiveTab::Document => {}
             Message::EnterSketch(step_id) => self.enter_sketch(step_id),
             Message::ToggleDesignPanel => self.design_collapsed = !self.design_collapsed,
@@ -496,6 +521,13 @@ impl App {
             Message::SketchOffsetInput(text) => self.offset_input = text,
             Message::CommitSketchOffset => self.commit_sketch_offset(),
             Message::ConvertRuler => return self.convert_ruler(),
+            Message::HoverGlyph(id) => self.hover_glyph(id),
+            Message::ShowConstraints(show) => self.set_show_constraints(show),
+            Message::ToggleShowConstraints => {
+                if self.session().active_sketch.is_some() {
+                    self.set_show_constraints(!self.show_constraints);
+                }
+            }
             Message::RulerInput(text) => {
                 if let Some(edit) = &mut self.dimension_edit {
                     edit.input = text;
@@ -652,6 +684,7 @@ impl App {
     }
 
     fn delete_selection(&mut self) {
+        self.hover_glyph(None);
         let Some((step_id, sketch)) = self.active_sketch() else {
             return;
         };
@@ -828,67 +861,82 @@ impl App {
     fn annotation_overlays(&self) -> Vec<iced::Element<'_, Message>> {
         use iced::widget::container;
 
-        let mut annotations: Vec<(Uuid, String, iced::Point, bool)> = self
+        enum Plate {
+            Dimension(String),
+            Glyph(glyphs::Glyph),
+        }
+        let mut annotations: Vec<(Uuid, iced::Point, Plate)> = self
             .dimension_labels()
             .into_iter()
-            .map(|(id, label, pos)| (id, label, pos, true))
+            .map(|(id, label, pos)| (id, pos, Plate::Dimension(label)))
             .collect();
         annotations.extend(
             self.constraint_glyphs()
                 .into_iter()
-                .map(|(id, glyph, pos)| (id, glyph.to_string(), pos, false)),
+                .map(|g| (g.id, g.at, Plate::Glyph(g))),
         );
         for i in 1..annotations.len() {
             let (before, after) = annotations.split_at_mut(i);
-            let pos = &mut after[0].2;
+            let pos = &mut after[0].1;
             while before
                 .iter()
-                .any(|(_, _, p, _)| (p.x - pos.x).abs() < 34.0 && (p.y - pos.y).abs() < 14.0)
+                .any(|(_, p, _)| (p.x - pos.x).abs() < 34.0 && (p.y - pos.y).abs() < 14.0)
             {
                 pos.y += 16.0;
             }
         }
         let mut overlays = Vec::new();
-        for (id, label, pos, dimensional) in annotations {
-            let editing = dimensional && self.selected_dimension == Some(id);
-            let selected = !dimensional && self.selected_constraint == Some(id);
+        for (id, pos, plate) in annotations {
             let mut row = iced::widget::row![].spacing(2);
-            if editing {
-                row = row.push(
-                    iced::widget::text_input("value", &self.dimension_input)
-                        .on_input(Message::DimensionInput)
-                        .on_submit(Message::CommitDimension)
-                        .size(12)
-                        .width(70),
-                );
-                row = row.push(icara::pill_button(
-                    "\u{2715}",
-                    Some(Message::DeleteDimension),
-                ));
-            } else if dimensional {
-                row = row.push(icara::pill_button(
-                    label,
-                    Some(Message::SelectDimension(id)),
-                ));
-            } else {
-                row = row.push(icara::glyph_button(
-                    label,
-                    selected,
-                    false,
-                    Some(Message::SelectConstraint(id)),
-                ));
-                if selected {
+            let mut offset = glyphs::PLATE_OFFSET;
+            match plate {
+                Plate::Dimension(_) if self.selected_dimension == Some(id) => {
+                    row = row.push(
+                        iced::widget::text_input("value", &self.dimension_input)
+                            .on_input(Message::DimensionInput)
+                            .on_submit(Message::CommitDimension)
+                            .size(12)
+                            .width(70),
+                    );
                     row = row.push(icara::pill_button(
                         "\u{2715}",
-                        Some(Message::DeleteConstraint),
+                        Some(Message::DeleteDimension),
                     ));
+                }
+                Plate::Dimension(label) => {
+                    offset = dimension::VALUE_OFFSET;
+                    row = row.push(icara::pill_button(
+                        label,
+                        Some(Message::SelectDimension(id)),
+                    ));
+                }
+                Plate::Glyph(glyph) => {
+                    let selected = self.selected_constraint == Some(id);
+                    let plate = icara::glyph_button(
+                        glyph.symbol,
+                        selected || self.hovered_glyph == Some(id),
+                        glyph.alert,
+                        Some(Message::SelectConstraint(id)),
+                    );
+                    row = row.push(icara::with_tip(
+                        iced::widget::mouse_area(plate)
+                            .on_enter(Message::HoverGlyph(Some(id)))
+                            .on_exit(Message::HoverGlyph(None)),
+                        glyph.tip,
+                    ));
+                    if selected {
+                        row = row.push(icara::pill_button(
+                            "\u{2715}",
+                            Some(Message::DeleteConstraint),
+                        ));
+                    }
                 }
             }
             overlays.push(
                 container(row)
                     .padding(iced::Padding {
-                        top: (pos.y - 12.0).max(0.0),
-                        left: (pos.x + 6.0).max(0.0),
+                        top: (pos.y + offset.y).max(0.0),
+                        left: (pos.x + offset.x).max(0.0),
                         right: 0.0,
                         bottom: 0.0,
                     })
@@ -1083,6 +1131,9 @@ fn shortcut(event: &iced::Event, status: iced::event::Status) -> Option<Message>
         Key::Character("s") if primary => Some(Message::FlushProject),
         Key::Named(Named::Escape) => Some(Message::Escape),
         Key::Named(Named::Enter) => Some(Message::Confirm),
+        Key::Character(c) if modifiers.shift() && !primary && c.eq_ignore_ascii_case("c") => {
+            Some(Message::ToggleShowConstraints)
+        }
         Key::Named(Named::Delete | Named::Backspace) if plain => Some(Message::DeleteSelection),
         Key::Character(c) if plain => {
             let tool = match c.to_ascii_lowercase().as_str() {

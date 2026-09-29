@@ -33,6 +33,7 @@ impl App {
                 self.selected_constraint = (self.selected_constraint != Some(id)).then_some(id);
             }
             Message::DeleteConstraint | Message::DeleteDimension => {
+                self.hover_glyph(None);
                 let id = if matches!(message, Message::DeleteConstraint) {
                     self.selected_constraint.take()
                 } else {
@@ -63,78 +64,6 @@ impl App {
                 Some((*id, measure_label(ruler.measure, ruler.value), at))
             })
             .collect()
-    }
-
-    /// Screen-anchored glyphs for the active sketch's geometric
-    /// constraints (dimensional ones render as value pills instead).
-    pub(crate) fn constraint_glyphs(&self) -> Vec<(Uuid, &'static str, iced::Point)> {
-        let Some((_, sketch)) = self.active_sketch() else {
-            return vec![];
-        };
-        let Some(state) = self.viewport.state.plugin_state::<ModelingViewportState>() else {
-            return vec![];
-        };
-        let Some(frame) = state.last_sketch_frame.clone() else {
-            return vec![];
-        };
-        let bounds = self.viewport.bounds();
-        let point = |id: &Uuid| sketch.point_position(*id);
-        // Lines anchor at their midpoint, circles left of center.
-        let entity_anchor = |id: &Uuid| {
-            sketch.entities.iter().find_map(|(i, e)| {
-                if i != id {
-                    return None;
-                }
-                match e {
-                    SketchEntity::Line { start, end } => {
-                        let (a, b) = (point(start)?, point(end)?);
-                        Some(modeling_module::operation::sketch::Point2D::new(
-                            f64::midpoint(a.x, b.x),
-                            f64::midpoint(a.y, b.y),
-                        ))
-                    }
-                    SketchEntity::Circle { center, radius } => {
-                        let c = point(center)?;
-                        let half = radius * std::f64::consts::FRAC_1_SQRT_2 / 2.0;
-                        Some(modeling_module::operation::sketch::Point2D::new(
-                            c.x - half,
-                            c.y + half,
-                        ))
-                    }
-                    SketchEntity::Arc { center, .. } => point(center),
-                    SketchEntity::ProjectedEdge { .. } => None,
-                }
-            })
-        };
-        let mut out = Vec::new();
-        for (id, constraint) in &sketch.constraints {
-            use SketchConstraint as C;
-            let (glyph, anchors) = match constraint {
-                C::Horizontal { line } => ("H", vec![entity_anchor(line)]),
-                C::Vertical { line } => ("V", vec![entity_anchor(line)]),
-                C::Parallel { a, b } => ("\u{2225}", vec![entity_anchor(a), entity_anchor(b)]),
-                C::Perpendicular { a, b } => ("\u{22a5}", vec![entity_anchor(a), entity_anchor(b)]),
-                C::EqualLength { a, b } | C::EqualRadius { a, b } => {
-                    ("=", vec![entity_anchor(a), entity_anchor(b)])
-                }
-                C::Tangent { a, b } => ("\u{25e0}", vec![entity_anchor(a), entity_anchor(b)]),
-                C::Coincident { a, .. } => ("\u{2299}", vec![point(a)]),
-                C::PointOnEntity { point: p, .. } => ("\u{2295}", vec![point(p)]),
-                C::Symmetric { a, .. } => ("S", vec![point(a)]),
-                C::Midpoint { point: p, .. } => ("M", vec![point(p)]),
-                C::Distance { .. } | C::Radius { .. } | C::Angle { .. } => continue,
-            };
-            for anchor in anchors.into_iter().flatten() {
-                let world = frame.lift(anchor);
-                if let Some(pos) = state
-                    .camera
-                    .world_to_screen([world.x(), world.y(), world.z()], bounds)
-                {
-                    out.push((*id, glyph, pos));
-                }
-            }
-        }
-        out
     }
 
     /// Flips the construction flag of every selected sketch entity.

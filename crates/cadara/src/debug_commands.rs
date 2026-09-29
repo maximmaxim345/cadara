@@ -360,6 +360,10 @@ impl App {
                 Message::SelectConstraint(sketch.constraints.get(arg.parse::<usize>().ok()?)?.0)
             }
             "delcon" => Message::DeleteConstraint,
+            "hovercon" => {
+                let (_, sketch) = self.active_sketch()?;
+                Message::HoverGlyph(Some(sketch.constraints.get(arg.parse::<usize>().ok()?)?.0))
+            }
             "dimval" => Message::DimensionInput(arg.into()),
             "save" => Message::FlushProject,
             "docname" => Message::DocRenameDraft(arg.into()),

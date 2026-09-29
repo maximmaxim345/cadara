@@ -29,14 +29,15 @@ const NOTICE_TICKS: u32 = 75;
 /// Ticks the prompt stays highlighted after a rejected pick.
 const BLINK_TICKS: u32 = 20;
 
-/// A message the sketch dialog shows for a while.
+/// A message the sketch dialog shows for a while, with the constraints it flashes.
 #[derive(Debug, Clone, Default)]
 pub struct SketchNotice {
     pub text: String,
+    pub conflicts: Vec<Uuid>,
     pub ticks: u32,
 }
 
-const fn glyph(kind: ConstraintKind) -> &'static str {
+pub const fn glyph(kind: ConstraintKind) -> &'static str {
     match kind {
         ConstraintKind::Dimension => "\u{21a6}",
         ConstraintKind::Coincident => "\u{2299}",
@@ -60,9 +61,9 @@ fn already(kind: ConstraintKind) -> String {
     }
 }
 
-/// Display name of a constraint, numbered among constraints of its type.
-fn constraint_name(sketch: &Sketch, id: Uuid) -> String {
-    let label = |c: &SketchConstraint| match c {
+/// What a constraint is called in notices and tips.
+pub const fn constraint_label(constraint: &SketchConstraint) -> &'static str {
+    match constraint {
         SketchConstraint::Coincident { .. } => "Coincident",
         SketchConstraint::Horizontal { .. } => "Horizontal",
         SketchConstraint::Vertical { .. } => "Vertical",
@@ -76,16 +77,20 @@ fn constraint_name(sketch: &Sketch, id: Uuid) -> String {
         SketchConstraint::PointOnEntity { .. } => "Point on curve",
         SketchConstraint::Symmetric { .. } => "Symmetric",
         SketchConstraint::Midpoint { .. } => "Midpoint",
-    };
+    }
+}
+
+/// Display name of a constraint, numbered among constraints of its type.
+fn constraint_name(sketch: &Sketch, id: Uuid) -> String {
     let Some((_, constraint)) = sketch.constraints.iter().find(|(i, _)| *i == id) else {
         return String::new();
     };
-    let name = label(constraint);
+    let name = constraint_label(constraint);
     let number = sketch
         .constraints
         .iter()
         .take_while(|(i, _)| *i != id)
-        .filter(|(_, c)| label(c) == name)
+        .filter(|(_, c)| constraint_label(c) == name)
         .count()
         + 1;
     format!("{name} {number}")
@@ -205,21 +210,27 @@ impl App {
                     .iter()
                     .map(|id| constraint_name(&sketch, *id))
                     .collect();
-                self.notify(if names.is_empty() {
+                let text = if names.is_empty() {
                     "This would over define the sketch".to_string()
                 } else {
                     format!(
                         "This would over define the sketch (conflicts with {})",
                         names.join(", ")
                     )
-                });
+                };
+                self.notify_conflicts(text, conflicts);
             }
         }
     }
 
     fn notify(&mut self, text: String) {
+        self.notify_conflicts(text, vec![]);
+    }
+
+    fn notify_conflicts(&mut self, text: String, conflicts: Vec<Uuid>) {
         self.sketch_notice = Some(SketchNotice {
             text,
+            conflicts,
             ticks: NOTICE_TICKS,
         });
     }

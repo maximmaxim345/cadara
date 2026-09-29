@@ -16,6 +16,12 @@ pub struct DimensionEdit {
     pub placed: Option<Point2D>,
 }
 
+/// Where a dimension's value field or label sits relative to its anchor.
+pub const VALUE_OFFSET: iced::Vector = iced::Vector::new(-20.0, -14.0);
+
+/// How far right the value field's box sits in its container, behind the empty label.
+const FIELD_INSET: f32 = 20.0;
+
 const fn ruler_input_id() -> iced::widget::Id {
     iced::widget::Id::new("ruler-input")
 }
@@ -183,7 +189,8 @@ impl App {
                     )
                     .width(130)
                     .into(),
-                    self.dimension_anchor(&edit.ruler, edit.placed)?,
+                    self.dimension_anchor(&edit.ruler, edit.placed)?
+                        - iced::Vector::new(FIELD_INSET, 0.0),
                 )
             } else {
                 let ruler = self.ruler()?;
@@ -199,8 +206,8 @@ impl App {
         Some(
             iced::widget::container(icara::shield(content))
                 .padding(iced::Padding {
-                    top: (at.y - 14.0).max(0.0),
-                    left: (at.x - 20.0).max(0.0),
+                    top: (at.y + VALUE_OFFSET.y).max(0.0),
+                    left: (at.x + VALUE_OFFSET.x).max(0.0),
                     right: 0.0,
                     bottom: 0.0,
                 })

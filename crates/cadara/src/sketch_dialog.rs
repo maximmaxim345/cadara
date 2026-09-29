@@ -57,6 +57,13 @@ impl App {
         if self.plane_pick.is_none() && !sketch.entities.is_empty() {
             body = body.push(dof_line(sketch));
         }
+        if self.plane_pick.is_none() {
+            body = body.push(icara::checkbox(
+                "Show all constraints",
+                self.show_constraints,
+                Message::ShowConstraints,
+            ));
+        }
         let accept = (self.plane_pick != Some(PlanePick::First) && offset_error.is_none())
             .then_some(Message::AcceptStep);
         body = body.push(icara::dialog_footer(

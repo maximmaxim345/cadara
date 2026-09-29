@@ -69,6 +69,10 @@ pub struct ModelingViewportState {
     pub dimension_placed: Option<(Vec<SketchConstraint>, Point2D)>,
     /// Cursor on the sketch plane, snapped like a drawing click.
     pub sketch_cursor: Option<Point2D>,
+    /// Sketch elements drawn as hovered, those of the hovered constraint glyph.
+    pub highlighted: Vec<SketchPick>,
+    /// Clicks in the sketch, so the application can drop a glyph selection on the next one.
+    pub sketch_clicks: u32,
     /// Sketch element under the cursor (Select tool).
     pub sketch_hover: Option<SketchPick>,
     /// Point grabbed by the Select tool while the button is down.
