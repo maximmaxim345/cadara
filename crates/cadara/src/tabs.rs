@@ -103,6 +103,11 @@ pub struct Tab {
     parked: Option<DocState>,
 }
 
+/// Width the Projects tab takes before the document tabs.
+const PROJECTS_TAB_SPACE: f32 = 130.0;
+/// Space between tabs.
+const TAB_GAP: f32 = 4.0;
+
 /// Height of the row of tabs, without the strip's top padding.
 pub const STRIP_HEIGHT: f32 = 35.0;
 
@@ -119,6 +124,10 @@ pub enum TabMessage {
     Cycle(bool),
     Jump(usize),
     CancelDrag,
+    /// Wheel over the strip, `true` scrolls toward later tabs.
+    Scroll(bool),
+    /// New width of the strip.
+    Resized(f32),
 }
 
 /// Tab strip state beyond the tabs themselves.
@@ -128,6 +137,31 @@ pub struct TabStrip {
     pub drag: Option<(usize, Vec<project::DocumentId>)>,
     /// Project file and document of the tab waiting for the discard dialog.
     pub confirm_close: Option<(PathBuf, project::DocumentId)>,
+    /// First tab shown when they do not all fit.
+    pub first: usize,
+    /// Width of the strip, as last laid out.
+    width: f32,
+}
+
+impl TabStrip {
+    /// Width of each of `count` document tabs, and how many of them fit.
+    #[allow(
+        clippy::cast_precision_loss,
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "tab counts and pixel widths are small positive numbers"
+    )]
+    fn layout(&self, count: usize) -> (f32, usize) {
+        let available = self.width - PROJECTS_TAB_SPACE;
+        let width = (available / count.max(1) as f32 - TAB_GAP)
+            .clamp(icara::tab::TAB_MIN_WIDTH, icara::tab::TAB_MAX_WIDTH);
+        (width, ((available / (width + TAB_GAP)) as usize).max(1))
+    }
+
+    /// Moves the first shown tab just enough to show `active`.
+    fn reveal(&mut self, active: Option<usize>, count: usize) {
+        self.first = visible_start(self.first, active, self.layout(count).1, count);
+    }
 }
 
 impl App {
@@ -249,6 +283,7 @@ impl App {
             self.tabs[previous].parked = Some(state);
         }
         self.active_doc = Some(index);
+        self.tab_strip.reveal(self.active_doc, self.tabs.len());
         self.viewport.update(self.project_view.clone());
     }
 
@@ -366,6 +401,7 @@ impl App {
                 *active -= 1;
             }
         }
+        self.tab_strip.reveal(self.active_doc, self.tabs.len());
         self.release_unused_projects();
     }
 
@@ -401,6 +437,7 @@ impl App {
                 self.tabs.insert(index, tab);
                 *dragged = index;
                 self.active_doc = self.active_doc.map(|a| moved_index(a, from, index));
+                self.tab_strip.reveal(self.active_doc, self.tabs.len());
             }
             TabMessage::Release => self.tab_strip.drag = None,
             TabMessage::Close(index) => self.close_tab(index, false),
@@ -433,6 +470,22 @@ impl App {
             }
             TabMessage::Jump(slot) => self.show_tab_slot(slot),
             TabMessage::CancelDrag => self.cancel_tab_drag(),
+            TabMessage::Resized(width) => {
+                self.tab_strip.width = width;
+                self.tab_strip.reveal(self.active_doc, self.tabs.len());
+            }
+            TabMessage::Scroll(later) => {
+                let strip = &mut self.tab_strip;
+                let last_start = self
+                    .tabs
+                    .len()
+                    .saturating_sub(strip.layout(self.tabs.len()).1);
+                strip.first = if later {
+                    (strip.first + 1).min(last_start)
+                } else {
+                    strip.first.saturating_sub(1)
+                };
+            }
         }
     }
 
@@ -515,45 +568,49 @@ impl App {
                 )
             })
             .collect();
-        iced::widget::responsive(move |size| {
-            #[allow(clippy::cast_precision_loss, reason = "tab counts are tiny")]
-            let count = entries.len().max(1) as f32;
-            let width = ((size.width - 130.0) / count - 4.0)
-                .clamp(icara::tab::TAB_MIN_WIDTH, icara::tab::TAB_MAX_WIDTH);
-            let mut tabs = iced::widget::row![].spacing(4);
-            for (index, (name, tip, active, handle)) in entries.iter().enumerate() {
-                tabs = tabs.push(icara::tooltip(
-                    icara::document_tab(
-                        icara::thumbnail(handle.as_ref(), 26.0, 16.0),
-                        name,
-                        *active,
-                        width,
-                        Message::Tab(TabMessage::Press(index)),
-                        Message::Tab(TabMessage::Enter(index)),
-                        Message::Tab(TabMessage::Close(index)),
-                    ),
-                    tip.clone(),
-                ));
-            }
-            iced::widget::row![
-                icara::tab(
-                    "Projects",
-                    on_projects,
-                    Some(Message::Home(home::HomeMessage::Show))
+        let (width, fitting) = self.tab_strip.layout(entries.len());
+        let start = self
+            .tab_strip
+            .first
+            .min(entries.len().saturating_sub(fitting));
+        let mut tabs = iced::widget::row![].spacing(TAB_GAP);
+        for (index, (name, tip, active, handle)) in
+            entries.iter().enumerate().skip(start).take(fitting)
+        {
+            tabs = tabs.push(icara::tooltip(
+                icara::document_tab(
+                    icara::thumbnail(handle.as_ref(), 26.0, 16.0),
+                    name,
+                    *active,
+                    width,
+                    Message::Tab(TabMessage::Press(index)),
+                    Message::Tab(TabMessage::Enter(index)),
+                    Message::Tab(TabMessage::Close(index)),
                 ),
-                iced::widget::scrollable(tabs).direction(
-                    iced::widget::scrollable::Direction::Horizontal(
-                        iced::widget::scrollable::Scrollbar::new()
-                            .width(0)
-                            .scroller_width(0),
-                    ),
-                ),
-            ]
-            .spacing(4)
+                tip.clone(),
+            ));
+        }
+        let strip = iced::widget::row![
+            icara::tab(
+                "Projects",
+                on_projects,
+                Some(Message::Home(home::HomeMessage::Show))
+            ),
+            iced::widget::mouse_area(tabs).on_scroll(|delta| {
+                let lines = match delta {
+                    iced::mouse::ScrollDelta::Lines { x, y } => x + y,
+                    iced::mouse::ScrollDelta::Pixels { x, y } => (x + y) / 40.0,
+                };
+                Message::Tab(TabMessage::Scroll(lines < 0.0))
+            }),
+        ]
+        .spacing(TAB_GAP)
+        .width(iced::Length::Fill)
+        .height(STRIP_HEIGHT);
+        iced::widget::sensor(strip)
+            .on_show(|size| Message::Tab(TabMessage::Resized(size.width)))
+            .on_resize(|size| Message::Tab(TabMessage::Resized(size.width)))
             .into()
-        })
-        .height(STRIP_HEIGHT)
-        .into()
     }
 
     /// The "discard the open step?" dialog of a tab being closed.
@@ -615,6 +672,20 @@ pub fn subscription() -> iced::Subscription<Message> {
         };
         Some(Message::Tab(message))
     })
+}
+
+/// First tab shown when `fitting` of `count` tabs fit: `first`, moved just
+/// enough to keep the active tab in view.
+fn visible_start(first: usize, active: Option<usize>, fitting: usize, count: usize) -> usize {
+    let mut start = first.min(count.saturating_sub(fitting));
+    if let Some(active) = active {
+        if active < start {
+            start = active;
+        } else if active >= start + fitting {
+            start = active + 1 - fitting;
+        }
+    }
+    start
 }
 
 /// Where the tab at `index` lands after the tab at `from` moved to `to`.
