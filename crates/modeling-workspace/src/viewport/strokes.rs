@@ -17,6 +17,8 @@ pub enum Stroke {
     Free,
     /// A sketch curve of contradicting constraints.
     Conflict,
+    /// A measurement that is not a dimension yet.
+    Ruler,
     Idle,
     Hovered,
     Selected,
@@ -26,6 +28,7 @@ impl Stroke {
     /// Curve width in logical pixels.
     pub const fn width(self) -> f32 {
         match self {
+            Self::Ruler => 1.5,
             Self::Sketch | Self::Free | Self::Conflict | Self::Idle => 2.0,
             Self::Hovered => 3.0,
             Self::Selected => 4.0,

@@ -6,6 +6,7 @@ pub mod constrain;
 pub mod picking;
 pub mod plane_pick;
 mod rendering;
+pub mod ruler;
 pub mod scene_nodes;
 pub mod sketch_mode;
 pub mod sketch_picks;

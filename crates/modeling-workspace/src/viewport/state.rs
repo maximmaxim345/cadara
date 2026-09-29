@@ -63,6 +63,8 @@ pub struct ModelingViewportState {
     pub pending_constraints: Vec<modeling_module::operation::sketch::SketchConstraint>,
     /// A pick was rejected by the armed constraint, drained by the application.
     pub pick_rejected: bool,
+    /// The selection's ruler is being typed into a dimension.
+    pub ruler_editing: bool,
     /// Sketch element under the cursor (Select tool).
     pub sketch_hover: Option<SketchPick>,
     /// Point grabbed by the Select tool while the button is down.

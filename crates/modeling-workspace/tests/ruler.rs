@@ -1,0 +1,74 @@
+use modeling_module::operation::sketch::{
+    Point2D, Sketch, SketchConstraint, SketchEntity, SketchPoint,
+};
+use modeling_workspace::viewport::ruler::{measure, Measure};
+use modeling_workspace::viewport::sketch_mode::SketchPick;
+use uuid::Uuid;
+
+/// A 3-4-5 line and a circle of radius 2.
+fn sketch() -> Sketch {
+    let point = |id, x, y| {
+        (
+            Uuid::from_u128(id),
+            SketchPoint {
+                pos: Point2D::new(x, y),
+                fixed: false,
+            },
+        )
+    };
+    Sketch {
+        points: vec![point(1, 0.0, 0.0), point(2, 3.0, 4.0), point(3, 9.0, 0.0)],
+        entities: vec![
+            (
+                Uuid::from_u128(11),
+                SketchEntity::Line {
+                    start: Uuid::from_u128(1),
+                    end: Uuid::from_u128(2),
+                },
+            ),
+            (
+                Uuid::from_u128(12),
+                SketchEntity::Circle {
+                    center: Uuid::from_u128(3),
+                    radius: 2.0,
+                },
+            ),
+        ],
+        ..Sketch::default()
+    }
+}
+
+#[test]
+fn a_line_measures_its_length() {
+    let ruler = measure(&sketch(), &[SketchPick::Entity(Uuid::from_u128(11))]).unwrap();
+    assert_eq!(ruler.measure, Measure::Length);
+    assert!((ruler.value - 5.0).abs() < 1e-12);
+}
+
+#[test]
+fn a_circle_shows_and_takes_its_diameter() {
+    let ruler = measure(&sketch(), &[SketchPick::Entity(Uuid::from_u128(12))]).unwrap();
+    assert_eq!(ruler.measure, Measure::Diameter);
+    assert!((ruler.value - 4.0).abs() < 1e-12);
+    assert_eq!(
+        ruler.constraint_with(10.0),
+        SketchConstraint::Radius {
+            entity: Uuid::from_u128(12),
+            value: 5.0,
+        }
+    );
+}
+
+#[test]
+fn a_dimensioned_line_has_no_ruler() {
+    let mut sketch = sketch();
+    sketch.constraints.push((
+        Uuid::from_u128(21),
+        SketchConstraint::Distance {
+            a: Uuid::from_u128(2),
+            b: Uuid::from_u128(1),
+            value: 5.0,
+        },
+    ));
+    assert!(measure(&sketch, &[SketchPick::Entity(Uuid::from_u128(11))]).is_none());
+}

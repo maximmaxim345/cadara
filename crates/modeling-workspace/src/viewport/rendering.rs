@@ -5,6 +5,7 @@ use viewport::ErasedPrimitive;
 use super::{
     camera::{Camera, CameraUniform, Projection},
     plane_pick::{plane_quads, PlaneCandidate},
+    ruler,
     scene_nodes::{RichMesh, SketchDrawData},
     sketch_mode::tessellate_entity,
     state::{ModelingViewportState, PickMode},
@@ -24,6 +25,8 @@ const REGION_FILL_COLOR: [f32; 4] = [0.4, 0.6, 0.9, 0.25];
 const SKETCH_LINE_COLOR: [f32; 4] = [0.10, 0.10, 0.12, 1.0];
 /// Sketch curves that can still move, `ACCENT`.
 const FREE_LINE_COLOR: [f32; 4] = [0.30, 0.55, 0.90, 1.0];
+/// Measurements not yet made dimensions, `DISABLED_INK`.
+const RULER_LINE_COLOR: [f32; 4] = [0.58, 0.58, 0.56, 1.0];
 /// Sketch curves of contradicting constraints, `DANGER`.
 const CONFLICT_LINE_COLOR: [f32; 4] = [0.80, 0.20, 0.20, 1.0];
 const DIM_COLOR: [f32; 4] = [0.08, 0.08, 0.1, 0.55];
@@ -422,6 +425,7 @@ struct Colors {
     sketch_line: ColorBinding,
     free_line: ColorBinding,
     conflict_line: ColorBinding,
+    ruler_line: ColorBinding,
     dim: ColorBinding,
     preview_add: ColorBinding,
     preview_sub: ColorBinding,
@@ -438,6 +442,7 @@ impl Colors {
         match stroke {
             Stroke::Sketch => &self.sketch_line.bind_group,
             Stroke::Free => &self.free_line.bind_group,
+            Stroke::Ruler => &self.ruler_line.bind_group,
             Stroke::Conflict => &self.conflict_line.bind_group,
             Stroke::Idle => &self.idle_sketch.bind_group,
             Stroke::Hovered => &self.hover.bind_group,
@@ -455,6 +460,7 @@ impl Colors {
             picked_region: color(PICKED_REGION_COLOR),
             sketch_line: color(SKETCH_LINE_COLOR),
             free_line: color(FREE_LINE_COLOR),
+            ruler_line: color(RULER_LINE_COLOR),
             conflict_line: color(CONFLICT_LINE_COLOR),
             dim: color(DIM_COLOR),
             preview_add: color(PREVIEW_ADD_COLOR),
@@ -1250,7 +1256,39 @@ fn overlay_line_list(
         segment(pair[0], pair[1]);
     }
     push_dimension_leaders(&mut lines, active, state);
+    strokes.extend(ruler_strokes(active, state, world_per_px));
     (lines, strokes)
+}
+
+/// The selection's ruler: dimension line plus dashed extension lines.
+fn ruler_strokes(
+    active: &super::scene_nodes::ActiveSketchDraw,
+    state: &ModelingViewportState,
+    world_per_px: f32,
+) -> Option<(Stroke, Vec<Segment>)> {
+    let ruler = ruler::measure(&active.sketch, &state.sketch_selection)?;
+    let stroke = if state.ruler_editing {
+        Stroke::Sketch
+    } else {
+        Stroke::Ruler
+    };
+    let (a, b) = ruler.line(ruler::OFFSET_PX * f64::from(world_per_px));
+    let lift = |p| lift_vec3(&active.frame, p);
+    let mut segments = vec![Segment {
+        a: lift(a),
+        b: lift(b),
+        width: stroke.width(),
+    }];
+    if ruler.measure == ruler::Measure::Length {
+        for (from, to) in [(ruler.from, a), (ruler.to, b)] {
+            segments.extend(Segment::dashed(
+                &[lift(from), lift(to)],
+                stroke.width(),
+                CONSTRUCTION_DASH_PX * world_per_px / 2.0,
+            ));
+        }
+    }
+    Some((stroke, segments))
 }
 
 fn color_buffer(

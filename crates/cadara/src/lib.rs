@@ -25,6 +25,7 @@ mod debug_commands;
 mod debug_driver;
 mod design_panel;
 mod dialogs;
+mod dimension;
 mod draft;
 mod explorer;
 mod home;
@@ -90,6 +91,8 @@ struct App {
     sketch_notice: Option<constraint_tool::SketchNotice>,
     /// Ticks left of the prompt highlight after a rejected pick.
     prompt_blink: u32,
+    /// The selection's ruler being typed into a dimension.
+    dimension_edit: Option<dimension::DimensionEdit>,
     /// The rollback handle is being dragged along the tree.
     dragging_rollback: bool,
     /// The document picker of a new insert is open.
@@ -136,8 +139,14 @@ enum Message {
     SetTool(SketchTool),
     /// A tool's keyboard shortcut, ignored unless the sketch tools show.
     ToolKey(SketchTool),
-    /// Enter outside text fields: accepts the sketch being drawn.
+    /// Enter outside text fields: converts the ruler, else accepts the sketch.
     Confirm,
+    /// D: converts the ruler, else arms the Dimension constraint.
+    DimensionKey,
+    /// Opens the value field of the selection's ruler.
+    ConvertRuler,
+    RulerInput(String),
+    CommitRuler,
     /// Deletes the sketch selection while sketching.
     DeleteSelection,
     /// A Constrain toolbar button.
@@ -277,6 +286,7 @@ impl App {
             construction_armed: false,
             sketch_notice: None,
             prompt_blink: 0,
+            dimension_edit: None,
             dragging_rollback: false,
             insert_picker: false,
             active_tab: home::ActiveTab::Projects,
@@ -360,6 +370,7 @@ impl App {
             self.edit_sketch(sketch_id, changes);
         }
         self.apply_constraint_picks();
+        self.sync_ruler_edit();
         if tool_done {
             self.commit_session(SessionChange::SetTool(SketchTool::Select));
         }
@@ -473,6 +484,7 @@ impl App {
             | Message::DeleteSelection
             | Message::ToggleConstruction
             | Message::Confirm
+            | Message::DimensionKey
                 if self.active_tab != home::ActiveTab::Document => {}
             Message::EnterSketch(step_id) => self.enter_sketch(step_id),
             Message::ToggleDesignPanel => self.design_collapsed = !self.design_collapsed,
@@ -482,6 +494,21 @@ impl App {
             Message::ToggleConstruction => self.toggle_construction(),
             Message::SketchOffsetInput(text) => self.offset_input = text,
             Message::CommitSketchOffset => self.commit_sketch_offset(),
+            Message::ConvertRuler => return self.convert_ruler(),
+            Message::RulerInput(text) => {
+                if let Some(edit) = &mut self.dimension_edit {
+                    edit.input = text;
+                }
+            }
+            Message::CommitRuler => self.commit_ruler(),
+            Message::Confirm if self.dimension_edit.is_some() => self.commit_ruler(),
+            Message::DimensionKey if self.dimension_edit.is_some() => {}
+            Message::DimensionKey | Message::Confirm if self.ruler().is_some() => {
+                return self.convert_ruler();
+            }
+            Message::DimensionKey => {
+                self.press_constraint(modeling_module::session_data::ConstraintKind::Dimension);
+            }
             Message::Confirm => {
                 let sketching = self
                     .session()
@@ -569,6 +596,9 @@ impl App {
     fn escape(&mut self) {
         if self.insert_picker {
             self.insert_picker = false;
+            return;
+        }
+        if self.drop_ruler_edit() {
             return;
         }
         if self.plane_pick.is_some() {
@@ -766,6 +796,9 @@ impl App {
         );
         if let Some(banner) = self.file_error_banner() {
             layers = layers.push(banner);
+        }
+        if let Some(ruler) = self.ruler_overlay() {
+            layers = layers.push(ruler);
         }
         if let Some(tip) = self.plane_tip() {
             layers = layers.push(tip);
@@ -1058,6 +1091,7 @@ fn shortcut(event: &iced::Event, status: iced::event::Status) -> Option<Message>
                 "t" => SketchTool::Trim,
                 "e" => SketchTool::Extend,
                 "x" => return Some(Message::ToggleConstruction),
+                "d" => return Some(Message::DimensionKey),
                 _ => return None,
             };
             Some(Message::ToolKey(tool))
