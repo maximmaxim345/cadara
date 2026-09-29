@@ -1,6 +1,7 @@
 //! The projects root on disk: collections as folders, projects as
 //! `.cadara` files, and app state in a hidden `.library` folder.
 
+use crate::ui::storage;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -159,22 +160,20 @@ pub fn thumbnail_path(root: &Path, document: project::DocumentId) -> PathBuf {
 /// Reads the library state, defaulting when missing or unreadable.
 #[must_use]
 pub fn load_state(root: &Path) -> LibraryState {
-    std::fs::read(library_dir(root).join("state.json"))
+    storage::read(&library_dir(root).join("state.json"))
         .ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
         .unwrap_or_default()
 }
 
-/// Writes the library state through a temp file and a rename.
+/// Writes the library state so a crash never leaves a torn file.
 ///
 /// # Errors
 /// Returns [`SaveStateError`] when serializing or writing fails.
 pub fn save_state(root: &Path, state: &LibraryState) -> Result<(), SaveStateError> {
     let dir = library_dir(root);
-    std::fs::create_dir_all(&dir)?;
-    let temp = dir.join(".state.json.tmp");
-    std::fs::write(&temp, serde_json::to_vec_pretty(state)?)?;
-    std::fs::rename(&temp, dir.join("state.json"))?;
+    storage::create_dir_all(&dir)?;
+    storage::write_atomic(&dir.join("state.json"), &serde_json::to_vec_pretty(state)?)?;
     Ok(())
 }
 
@@ -280,10 +279,10 @@ pub fn create_collection(root: &Path, name: &str) -> Result<(), CreateCollection
         return Err(CreateCollectionError::InvalidName);
     }
     let dir = root.join(name);
-    if name == PERSONAL || dir.exists() {
+    if name == PERSONAL || storage::exists(&dir) {
         return Err(CreateCollectionError::Exists);
     }
-    std::fs::create_dir_all(&dir)?;
+    storage::create_dir_all(&dir)?;
     let mut state = load_state(root);
     let icons = [
         CollectionIcon::Bulb,
@@ -342,7 +341,7 @@ fn read_contents(
     path: &Path,
     reg: &project::ModuleRegistry,
 ) -> Result<(Vec<DocumentEntry>, Vec<project::Path>), crate::ui::files::LoadError> {
-    let bytes = std::fs::read(path)?;
+    let bytes = storage::read(path)?;
     let project = crate::ui::files::deserialize_project(&bytes, reg)?;
     let view = project.create_view(reg)?;
     Ok(summarize(&project, &view))
@@ -386,19 +385,13 @@ pub fn scan(root: &Path, reg: &project::ModuleRegistry, previous: &Listing) -> L
         description: "Your private project space.".to_string(),
     }];
     let mut visit = |dir: &Path, collection: &str| {
-        let Ok(entries) = std::fs::read_dir(dir) else {
+        let Ok(entries) = storage::list(dir) else {
             return;
         };
-        for entry in entries.flatten() {
-            let path = entry.path();
+        for storage::Entry { path, modified, .. } in entries {
             if path.extension().is_none_or(|e| e != "cadara") || is_hidden(&path) {
                 continue;
             }
-            let modified = entry
-                .metadata()
-                .ok()
-                .and_then(|m| m.modified().ok())
-                .map_or(0, epoch_secs);
             let card = previous
                 .project(&path)
                 .filter(|p| p.modified == modified && p.collection == collection)
@@ -408,10 +401,9 @@ pub fn scan(root: &Path, reg: &project::ModuleRegistry, previous: &Listing) -> L
         }
     };
     visit(root, PERSONAL);
-    if let Ok(entries) = std::fs::read_dir(root) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if !path.is_dir() || is_hidden(&path) {
+    if let Ok(entries) = storage::list(root) {
+        for storage::Entry { path, is_dir, .. } in entries {
+            if !is_dir || is_hidden(&path) {
                 continue;
             }
             let name = path
@@ -467,7 +459,7 @@ pub fn collection_dir(root: &Path, collection: &str) -> PathBuf {
 pub fn free_project_path(dir: &Path, stem: &str) -> PathBuf {
     let mut candidate = dir.join(format!("{stem}.cadara"));
     let mut n = 2;
-    while candidate.exists() {
+    while storage::exists(&candidate) {
         candidate = dir.join(format!("{stem} ({n}).cadara"));
         n += 1;
     }

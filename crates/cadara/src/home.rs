@@ -358,7 +358,7 @@ impl App {
         let root = library::projects_root();
         let dir = library::collection_dir(&root, collection);
         let path = library::free_project_path(&dir, name);
-        let written = std::fs::create_dir_all(&dir)
+        let written = ui::storage::create_dir_all(&dir)
             .map_err(ui::files::SaveError::from)
             .and_then(|()| ui::files::write_project(&path, &project::Project::new()));
         if let Err(e) = written {
@@ -385,14 +385,14 @@ impl App {
         // A case-only rename finds the project itself on case-insensitive file systems.
         let case_only =
             to.to_string_lossy().to_lowercase() == from.to_string_lossy().to_lowercase();
-        if to.exists() && !case_only {
+        if ui::storage::exists(&to) && !case_only {
             self.report_file_error(format!("A project named {name} already exists here."));
             return;
         }
         if self.flush_autosave().is_err() {
             return;
         }
-        if let Err(e) = std::fs::rename(from, &to) {
+        if let Err(e) = ui::storage::rename(from, &to) {
             self.report_file_error(format!("Renaming the project failed: {e}."));
             return;
         }

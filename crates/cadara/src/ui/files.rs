@@ -44,23 +44,12 @@ pub enum SaveError {
     Format(#[from] serde_json::Error),
 }
 
-/// Writes the project through a hidden temp file and a rename, so a crash
-/// never leaves a torn file.
+/// Writes the project so a crash never leaves a torn file.
 ///
 /// # Errors
-/// Returns [`SaveError`] when serializing or any file operation fails.
+/// Returns [`SaveError`] when serializing or writing fails.
 pub fn write_project(path: &std::path::Path, project: &project::Project) -> Result<(), SaveError> {
-    use std::io::Write;
-
-    let bytes = serialize_project(project)?;
-    let mut temp_name = std::ffi::OsString::from(".");
-    temp_name.push(path.file_name().unwrap_or_default());
-    temp_name.push(".tmp");
-    let temp = path.with_file_name(temp_name);
-    let mut file = std::fs::File::create(&temp)?;
-    file.write_all(&bytes)?;
-    file.sync_all()?;
-    std::fs::rename(&temp, path)?;
+    crate::ui::storage::write_atomic(path, &serialize_project(project)?)?;
     Ok(())
 }
 

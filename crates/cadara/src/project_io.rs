@@ -306,7 +306,7 @@ impl App {
                 .file_stem()
                 .map_or_else(|| "Imported".into(), |s| s.to_string_lossy().into_owned());
             let target = ui::library::free_project_path(&root, &stem);
-            if let Err(e) = std::fs::create_dir_all(&root)
+            if let Err(e) = ui::storage::create_dir_all(&root)
                 .map_err(ui::files::SaveError::from)
                 .and_then(|()| ui::files::write_project(&target, &project))
             {
@@ -323,7 +323,7 @@ impl App {
         &self,
         path: &std::path::Path,
     ) -> Result<(project::Project, Arc<project::ProjectView>), ui::files::LoadError> {
-        let bytes = std::fs::read(path)?;
+        let bytes = ui::storage::read(path)?;
         let project = ui::files::deserialize_project(&bytes, &self.reg)?;
         let view = Arc::new(project.create_view(&self.reg)?);
         Ok((project, view))
