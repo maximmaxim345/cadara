@@ -198,8 +198,16 @@ impl DataSection for SessionData {
             SessionChange::EditDraft(edit) => {
                 if let Some(draft) = &mut self.draft {
                     draft.step.apply_edit(edit.clone());
+                    let batch_start = draft.history.last().map_or(0, |c| c.edits);
                     if let DraftOrigin::Edit { edits } = &mut draft.origin {
-                        edits.push(edit);
+                        // A drag sends a placement per frame, the batch keeps the last one.
+                        let in_batch = edits.len() > batch_start;
+                        match edits.last_mut() {
+                            Some(last) if in_batch && is_placement(last) && is_placement(&edit) => {
+                                *last = edit;
+                            }
+                            _ => edits.push(edit),
+                        }
                     }
                 }
             }
@@ -256,4 +264,14 @@ impl DataSection for SessionData {
         }
         .into()
     }
+}
+
+const fn is_placement(edit: &ModelingTransaction) -> bool {
+    matches!(
+        edit,
+        ModelingTransaction::EditInsert {
+            change: crate::operation::insert::InsertChange::SetPlacement(_),
+            ..
+        }
+    )
 }

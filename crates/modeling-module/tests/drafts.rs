@@ -359,3 +359,61 @@ fn undo_in_draft_drops_the_last_batch_from_the_accept() {
     let ids: Vec<Uuid> = sketch.points.iter().map(|(id, _)| *id).collect();
     assert_eq!(ids, [Uuid::from_u128(10), Uuid::from_u128(11)]);
 }
+
+#[test]
+fn a_placement_drag_records_one_edit_per_undo_batch() {
+    use modeling_module::operation::insert::{Insert, InsertChange, Placement};
+    let mut f = Fixture::new();
+    let id = Uuid::from_u128(2);
+    let source = f
+        .project
+        .create_view(&f.reg)
+        .unwrap()
+        .documents()
+        .next()
+        .unwrap()
+        .id;
+    let insert = Step {
+        id,
+        name: String::new(),
+        operation: ModelingOperation::Insert(Insert {
+            source,
+            placement: Placement::default(),
+            grounded: false,
+        }),
+    };
+    f.session(SessionChange::OpenDraft(Draft {
+        step: insert,
+        origin: DraftOrigin::Edit { edits: vec![] },
+        preview: true,
+        history: vec![],
+    }));
+    let place = |x: f64| {
+        SessionChange::EditDraft(ModelingTransaction::EditInsert {
+            step_id: id,
+            change: InsertChange::SetPlacement(Placement {
+                translation: [x, 0.0, 0.0],
+                rotation_deg: [0.0; 3],
+            }),
+        })
+    };
+    f.session(SessionChange::CheckpointDraft);
+    for x in [1.0, 2.0, 3.0] {
+        f.session(place(x));
+    }
+    f.session(SessionChange::CheckpointDraft);
+    f.session(place(4.0));
+    f.session(SessionChange::UndoDraft);
+    let DraftOrigin::Edit { edits } = f.draft().unwrap().origin else {
+        panic!("the draft edits a step");
+    };
+    assert_eq!(edits.len(), 1);
+    let ModelingTransaction::EditInsert {
+        change: InsertChange::SetPlacement(placement),
+        ..
+    } = &edits[0]
+    else {
+        panic!("a placement edit, got {edits:?}");
+    };
+    assert_eq!(placement.translation[0], 3.0);
+}
