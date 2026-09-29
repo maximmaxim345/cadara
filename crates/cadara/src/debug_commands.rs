@@ -343,6 +343,14 @@ impl App {
                     ),
                 )
             }
+            "title_menu" => Message::OpenMenu(
+                crate::design_panel::MenuTarget::Title,
+                iced::Point::new(
+                    crate::design_panel::COLUMN_MARGIN,
+                    crate::PANEL_TOP + self.title_height + 4.0,
+                ),
+            ),
+            "docrename" => Message::StartDocRename,
             "treekey" => Message::TreeKey(match arg {
                 "up" => crate::design_panel::TreeKey::Up,
                 "down" => crate::design_panel::TreeKey::Down,

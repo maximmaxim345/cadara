@@ -37,6 +37,7 @@ pub struct Renaming {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MenuTarget {
     Step(Uuid),
+    Title,
 }
 
 /// Keys the Design panel handles while it has focus.
@@ -100,7 +101,7 @@ impl App {
                         | Message::EditStep(_)
                         | Message::CursorDrag(_)
                         | Message::SetRollback(_)
-                        | Message::OpenMenu(..)
+                        | Message::OpenMenu(MenuTarget::Step(_), _)
                         | Message::StartRename(_)
                         | Message::TreeKey(_)
                 ))
@@ -123,9 +124,10 @@ impl App {
                 self.tree_focused = true;
             }
             Message::OpenMenu(target, position) => {
-                let MenuTarget::Step(id) = target;
-                self.tree_selected = Some(*id);
-                self.tree_focused = true;
+                if let MenuTarget::Step(id) = target {
+                    self.tree_selected = Some(*id);
+                    self.tree_focused = true;
+                }
                 self.menu = Some((*target, *position));
             }
             Message::CloseMenu => self.menu = None,
@@ -402,7 +404,9 @@ impl App {
     /// The open popup menu as a full-window layer.
     pub(crate) fn menu_layer(&self) -> Option<iced::Element<'_, Message>> {
         let (target, position) = self.menu?;
-        let MenuTarget::Step(id) = target;
+        let MenuTarget::Step(id) = target else {
+            return Some(self.context_menu(position, &Self::title_menu_items()));
+        };
         let steps = self.steps();
         let step = steps.iter().find(|s| s.id == id)?;
         let rollback = self.session().rollback;

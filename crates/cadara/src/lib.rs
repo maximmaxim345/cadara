@@ -42,6 +42,7 @@ mod sketch_dialog;
 mod sketch_plane;
 mod tabs;
 mod thumbnails;
+mod title;
 pub mod ui;
 mod view_controls;
 
@@ -69,8 +70,10 @@ struct App {
     tree_focused: bool,
     /// Inline rename in progress in the timeline.
     renaming: Option<design_panel::Renaming>,
-    /// Open row menu and where it opens.
+    /// Open row or title menu and where it opens.
     menu: Option<(design_panel::MenuTarget, iced::Point)>,
+    /// Measured height of the title box, to open its menu below it.
+    title_height: f32,
     /// Name of the open draft, shown as its dialog title.
     rename_draft: String,
     /// Offset field contents of the sketch dialog.
@@ -237,6 +240,8 @@ enum Message {
     SetJointKind(modeling_module::operation::joint::JointKind),
     ToggleJointFlip,
     StartDocRename,
+    TitleResized(iced::Size),
+    ShowInProject,
     DocRenameDraft(String),
     CommitDocRename,
     Home(home::HomeMessage),
@@ -317,6 +322,7 @@ impl App {
             tree_focused: false,
             renaming: None,
             menu: None,
+            title_height: 40.0,
             rename_draft: String::new(),
             selected_constraint: None,
             design_collapsed: false,
@@ -658,6 +664,7 @@ impl App {
             Message::DeleteSelection => self.delete_selection(),
             // The Projects tab handles its own Esc.
             Message::Escape if self.active_tab != home::ActiveTab::Document => {}
+            Message::Escape if self.doc_rename.is_some() => self.doc_rename = None,
             Message::Undo | Message::Redo if self.active_tab != home::ActiveTab::Document => {
                 if let Some(path) = self
                     .home_view
@@ -718,9 +725,11 @@ impl App {
             Message::SetJointKind(_) | Message::ToggleJointFlip | Message::DismissJointIntro => {
                 self.update_joints(&message);
             }
-            Message::StartDocRename | Message::DocRenameDraft(_) | Message::CommitDocRename => {
-                self.update_doc_rename(message);
-            }
+            Message::StartDocRename
+            | Message::DocRenameDraft(_)
+            | Message::CommitDocRename
+            | Message::TitleResized(_)
+            | Message::ShowInProject => return self.update_title(message),
             Message::Home(message) => return self.update_home(message),
             Message::Tab(message) => self.update_tabs(message),
             Message::FlushProject
@@ -817,29 +826,6 @@ impl App {
             ))
             .collect();
         self.edit_sketch(step_id, changes);
-    }
-
-    /// Feature-tree message handling: select, reorder, delete.
-    /// Document title rename lifecycle: press the title, edit the draft,
-    /// submit to commit.
-    fn update_doc_rename(&mut self, message: Message) {
-        match message {
-            Message::StartDocRename => self.doc_rename = Some(self.document_name()),
-            Message::DocRenameDraft(draft) => self.doc_rename = Some(draft),
-            Message::CommitDocRename => {
-                let Some(name) = self.doc_rename.take() else {
-                    return;
-                };
-                let trimmed = name.trim();
-                if trimmed.is_empty() {
-                    return;
-                }
-                if let Some(path) = self.project_path().map(std::path::Path::to_path_buf) {
-                    self.rename_document(&path, self.document_id, trimmed, Some(self.document_id));
-                }
-            }
-            _ => {}
-        }
     }
 
     /// File actions and Projects-tab navigation.
@@ -1190,31 +1176,6 @@ impl App {
         self.project_view
             .open_document(self.document_id)
             .map_or_else(|| "Untitled".into(), |d| d.name().into_owned())
-    }
-
-    /// Floating document title above the design tree. Pressing it opens
-    /// the rename field in place.
-    fn doc_title(&self) -> iced::Element<'_, Message> {
-        self.doc_rename.as_ref().map_or_else(
-            || {
-                icara::tool_button(self.document_name(), false, Some(Message::StartDocRename))
-                    .width(iced::Length::Fill)
-                    .into()
-            },
-            |draft| {
-                iced::widget::container(
-                    iced::widget::text_input("document name", draft)
-                        .id(explorer::DOC_TITLE_ID)
-                        .on_input(Message::DocRenameDraft)
-                        .on_submit(Message::CommitDocRename)
-                        .size(13),
-                )
-                .style(icara::theme::toolbar_group_style)
-                .padding(4)
-                .width(iced::Length::Fill)
-                .into()
-            },
-        )
     }
 
     #[expect(clippy::unused_self, reason = "iced subscription takes &self")]

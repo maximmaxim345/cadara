@@ -1,0 +1,93 @@
+//! The document title box above the Design panel and its menu.
+
+use crate::design_panel::{MenuTarget, COLUMN_MARGIN};
+use crate::explorer::{Item, DOC_TITLE_ID};
+use crate::{App, Message};
+use icara::{menu_item, menu_separator};
+
+impl App {
+    /// Document title rename and menu: open the rename field, edit the draft, commit.
+    pub(crate) fn update_title(&mut self, message: Message) -> iced::Task<Message> {
+        match message {
+            Message::StartDocRename => {
+                self.menu = None;
+                self.doc_rename = Some(self.document_name());
+                return iced::widget::operation::focus(DOC_TITLE_ID)
+                    .chain(iced::widget::operation::select_all(DOC_TITLE_ID));
+            }
+            Message::DocRenameDraft(draft) => self.doc_rename = Some(draft),
+            Message::CommitDocRename => {
+                let Some(name) = self.doc_rename.take() else {
+                    return iced::Task::none();
+                };
+                let trimmed = name.trim();
+                if trimmed.is_empty() || trimmed == self.document_name() {
+                    return iced::Task::none();
+                }
+                if let Some(path) = self.project_path().map(std::path::Path::to_path_buf) {
+                    self.rename_document(&path, self.document_id, trimmed, Some(self.document_id));
+                }
+            }
+            Message::TitleResized(size) => self.title_height = size.height,
+            Message::ShowInProject => {
+                self.menu = None;
+                let Some(path) = self.project_path().map(std::path::Path::to_path_buf) else {
+                    return iced::Task::none();
+                };
+                let folder = self
+                    .project_view
+                    .open_document(self.document_id)
+                    .and_then(|doc| match doc.path()?.parent() {
+                        project::FolderPath::Path(folder) => Some(folder),
+                        project::FolderPath::Root => None,
+                    });
+                let document = self.document_id;
+                self.update_tabs(crate::tabs::TabMessage::Jump(0));
+                self.navigate(crate::home::HomeView::Project { path, folder });
+                self.home.selected = Some(Item::Document(document));
+            }
+            _ => {}
+        }
+        iced::Task::none()
+    }
+
+    /// The document name as plain text opening the document menu, or the
+    /// inline rename field while renaming.
+    pub(crate) fn doc_title(&self) -> iced::Element<'_, Message> {
+        if let Some(draft) = &self.doc_rename {
+            return iced::widget::container(icara::commit_outside(
+                icara::inline_text(
+                    DOC_TITLE_ID,
+                    draft,
+                    Message::DocRenameDraft,
+                    Message::CommitDocRename,
+                )
+                .size(16),
+                Message::CommitDocRename,
+                Message::Escape,
+            ))
+            .style(icara::theme::panel_translucent_style)
+            .padding([6, 8])
+            .width(iced::Length::Fill)
+            .into();
+        }
+        let below = iced::Point::new(COLUMN_MARGIN, crate::PANEL_TOP + self.title_height + 4.0);
+        iced::widget::sensor(icara::title_box(
+            self.document_name(),
+            Message::OpenMenu(MenuTarget::Title, below),
+        ))
+        .on_show(Message::TitleResized)
+        .on_resize(Message::TitleResized)
+        .into()
+    }
+
+    /// Entries of the document menu under the title box.
+    pub(crate) fn title_menu_items() -> Vec<icara::MenuItem<Message>> {
+        vec![
+            menu_item("Rename", Some(Message::StartDocRename)),
+            menu_item("Units: Millimeters", None),
+            menu_separator(),
+            menu_item("Show in project", Some(Message::ShowInProject)),
+        ]
+    }
+}
