@@ -439,7 +439,7 @@ impl App {
         }
     }
 
-    /// Enters sketch edit mode, ending any pick aimed at another step.
+    /// Enters sketch edit mode.
     fn enter_sketch(&mut self, step_id: Uuid) {
         self.commit_session(SessionChange::EnterSketch(step_id));
     }

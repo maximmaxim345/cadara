@@ -239,7 +239,7 @@ impl App {
     }
 }
 
-/// Fillet radius used until edges are picked.
+/// Fillet radius and chamfer distance used until edges are picked.
 pub const DEFAULT_RADIUS: f64 = 1.0;
 
 /// Extrude depth used for sketches without profile geometry.
