@@ -7,7 +7,7 @@ use assembly_module::AssemblyModule;
 use iced::{time, Subscription};
 use modeling_module::operation::Operation;
 use modeling_module::operation::{
-    extrude::{ExtrudeChange, ExtrudeMode},
+    extrude::ExtrudeMode,
     sketch::{Plane, Sketch, SketchChange, SketchConstraint, SketchPlane},
     ModelingOperation,
 };
@@ -31,15 +31,19 @@ mod dialogs;
 mod draft;
 mod explorer;
 mod home;
+mod numbers;
 mod params;
 mod project_io;
 mod search;
+mod selection;
 mod sketch;
 mod tabs;
 mod thumbnails;
 pub mod ui;
 mod view_controls;
 
+// Dialog and panel flags are independent of each other.
+#[allow(clippy::struct_excessive_bools)]
 struct App {
     viewport: viewport::Viewport,
     project: project::Project,
@@ -62,16 +66,18 @@ struct App {
     selected_step: Option<Uuid>,
     /// Rename field contents for the selected step.
     rename_draft: String,
-    /// Depth/radius field contents for the selected step's panel.
+    /// Offset field contents of the sketch dialog.
     value_input: String,
     /// Newly created step awaiting Accept or Cancel in its dialog.
     pending_step: Option<Uuid>,
-    /// The value field was typed into since the dialog opened.
-    value_edited: bool,
-    /// Fillet step waiting for `Done` on an edge pick.
-    edge_pick_for: Option<Uuid>,
-    /// Extrude step waiting for `Done` on a region pick.
-    region_pick_for: Option<Uuid>,
+    /// Draft input that viewport picks go to.
+    active_field: Option<selection::PickField>,
+    /// Text of the draft dialog's number fields.
+    numbers: std::collections::BTreeMap<numbers::Number, String>,
+    /// A number field was typed into since the dialog opened.
+    numbers_edited: bool,
+    /// `To face` is chosen for the extrude but no face is picked yet.
+    end_face_pending: bool,
     /// The rollback handle is being dragged along the tree.
     dragging_rollback: bool,
     /// Which top-level tab is showing.
@@ -148,14 +154,12 @@ enum Message {
     AddStep(StepKind),
     ValueInput(String),
     CommitValue,
-    SetExtrudeSketch(Uuid),
+    NumberInput(numbers::Number, String),
+    /// Makes the field the pick target, or stops picking when it already is.
+    ActivateField(selection::PickField),
+    ClearField(selection::PickField),
     SetExtrudeExtent(ExtentKind),
     SetExtrudeMode(ExtrudeMode),
-    UseWholeBody,
-    PickEdges,
-    PickRegions,
-    FinishPick,
-    UseSelectedFaces,
     AcceptStep,
     CancelStep,
     Escape,
@@ -205,13 +209,13 @@ enum Message {
     DebugWriteShot(iced::window::Screenshot, String),
 }
 
-/// Extent kinds the panel can switch to; blind depth comes from the value field.
+/// Extent kinds the extrude dialog can switch to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ExtentKind {
     Blind,
     Symmetric,
     ThroughAll,
-    UpToPickedFace,
+    UpToFace,
 }
 
 /// Step kinds offered by the add buttons.
@@ -257,10 +261,11 @@ impl App {
             selected_constraint: None,
             design_collapsed: false,
             pending_step: None,
-            value_edited: false,
             value_input: String::new(),
-            edge_pick_for: None,
-            region_pick_for: None,
+            active_field: None,
+            numbers: std::collections::BTreeMap::new(),
+            numbers_edited: false,
+            end_face_pending: false,
             dragging_rollback: false,
             active_tab: home::ActiveTab::Projects,
             home_view: home::HomeView::default(),
@@ -364,45 +369,14 @@ impl App {
         if tool_done {
             self.commit_session(SessionChange::SetTool(SketchTool::Select));
         }
-        self.apply_region_reassign();
         // Ticks also drive redraws: Program::update mutates camera state
         // through a Mutex but does not request a redraw on its own, so
         // without them rotation, panning and resize never reach the screen.
         self.viewport.update(self.project_view.clone());
+        self.sync_field();
         self.sync_preview();
         self.sync_free_frame();
         self.run_debug_commands()
-    }
-
-    /// A region-mode click in another sketch rebinds the extrude being
-    /// picked to that sketch, starting from the clicked region.
-    fn apply_region_reassign(&mut self) {
-        let Some((sketch_id, region)) = self
-            .viewport
-            .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.region_reassign.take())
-            .flatten()
-        else {
-            return;
-        };
-        let Some(step_id) = self.region_pick_for else {
-            return;
-        };
-        self.edit_step(
-            step_id,
-            ModelingTransaction::EditExtrude {
-                step_id,
-                change: ExtrudeChange::SetSketchId(sketch_id),
-            },
-        );
-        self.commit(|data, cb| {
-            data.apply_session(SessionChange::EnterSketch(sketch_id), cb);
-        });
-        self.viewport
-            .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.picked_regions = vec![(sketch_id, region)];
-            });
     }
 
     #[cfg(target_arch = "wasm32")]
@@ -462,7 +436,6 @@ impl App {
 
     /// Enters sketch edit mode, ending any pick aimed at another step.
     fn enter_sketch(&mut self, step_id: Uuid) {
-        self.finish_stale_pick();
         self.commit_session(SessionChange::EnterSketch(step_id));
     }
 
@@ -501,7 +474,7 @@ impl App {
                 if self.active_tab != home::ActiveTab::Document || self.assembly_data.is_some() => {
             }
             Message::ToolKey(tool) => {
-                if self.region_pick_for.is_none() && self.session().active_sketch.is_some() {
+                if self.session().active_sketch.is_some() {
                     self.commit_session(SessionChange::SetTool(tool));
                 }
             }
@@ -527,14 +500,11 @@ impl App {
             Message::AddStep(_)
             | Message::ValueInput(_)
             | Message::CommitValue
-            | Message::SetExtrudeSketch(_)
+            | Message::NumberInput(_, _)
+            | Message::ActivateField(_)
+            | Message::ClearField(_)
             | Message::SetExtrudeExtent(_)
             | Message::SetExtrudeMode(_)
-            | Message::UseWholeBody
-            | Message::PickEdges
-            | Message::PickRegions
-            | Message::FinishPick
-            | Message::UseSelectedFaces
             | Message::SetRevolveSketch(_)
             | Message::SetRevolveAxis(_)
             | Message::SetSweepProfileSketch(_)
@@ -584,29 +554,30 @@ impl App {
         iced::Task::none()
     }
 
-    /// Escape backs out one level per press: a drawing tool ends, then pick
-    /// modes and selections clear, then the open draft or dialog closes.
+    /// Escape backs out one level per press: a drawing tool ends, then the
+    /// open draft closes, then selections clear, then the open dialog closes.
     fn escape(&mut self) {
         let session = self.session();
-        if session.active_sketch.is_some()
-            && self.region_pick_for.is_none()
-            && session.active_tool != SketchTool::Select
-        {
+        if session.active_sketch.is_some() && session.active_tool != SketchTool::Select {
             self.commit_session(SessionChange::SetTool(SketchTool::Select));
+            return;
+        }
+        if session.draft.is_some() {
+            self.cancel_draft();
             return;
         }
         let has_selection = self
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .is_some_and(|s| !s.sketch_selection.is_empty() || !s.selected.is_empty());
-        if has_selection
-            || self.edge_pick_for.is_some()
-            || self.region_pick_for.is_some()
-            || self.selected_dimension.is_some()
-            || self.selected_constraint.is_some()
+            .is_some_and(|s| {
+                !s.sketch_selection.is_empty()
+                    || !s.selected.is_empty()
+                    || !s.picked_regions.is_empty()
+            });
+        if has_selection || self.selected_dimension.is_some() || self.selected_constraint.is_some()
         {
-            self.cancel_pick();
+            self.release_fields();
             self.viewport
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| {
@@ -615,9 +586,6 @@ impl App {
             self.selected_dimension = None;
             self.selected_constraint = None;
             return;
-        }
-        if session.draft.is_some() {
-            self.cancel_draft();
         }
         self.pending_step = None;
         self.selected_step = None;
@@ -923,8 +891,6 @@ impl App {
                     .into(),
                 None,
             )
-        } else if self.region_pick_for.is_some() {
-            (self.region_pick_toolbar(), None)
         } else if let Some(active) = session.active_sketch {
             self.sketch_toolbar(active, session.active_tool)
         } else {
@@ -1012,32 +978,6 @@ impl App {
             ]
             .spacing(3),
         )
-    }
-
-    /// Minimal strip while picking extrude regions: hint, live count,
-    /// and the accept/cancel pair.
-    fn region_pick_toolbar(&self) -> iced::Element<'_, Message> {
-        use iced::widget::{row, text};
-        let picked = self
-            .viewport
-            .state
-            .plugin_state::<ModelingViewportState>()
-            .map_or(0, |s| s.picked_regions.len());
-        let count = if picked == 0 {
-            "none picked yet (all regions extrude)".to_string()
-        } else {
-            format!("{picked} picked")
-        };
-        icara::toolbar_group(
-            row![
-                text(format!("Click the areas to extrude: {count}")).size(13),
-                icara::pill_button("Cancel", Some(Message::CancelStep)),
-                icara::pill_button("Accept", Some(Message::AcceptStep)),
-            ]
-            .spacing(8)
-            .align_y(iced::Alignment::Center),
-        )
-        .into()
     }
 
     /// Left floating panel: the feature tree with its inline controls.

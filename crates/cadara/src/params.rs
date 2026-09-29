@@ -1,19 +1,21 @@
 //! Parameter edits and pick sessions of the selected step.
 
 use crate::dialogs::parse_length;
+use crate::draft::Preselection;
+use crate::numbers::Number;
+use crate::selection::PickField;
 use crate::{App, ExtentKind, Message, StepKind};
 use modeling_module::operation::{
-    extrude::{Extrude, ExtrudeChange, ExtrudeExtent, ExtrudeMode, RegionSelection},
-    fillet::{Fillet, FilletChange, FilletTarget},
+    extrude::{Extrude, ExtrudeExtent, ExtrudeMode},
+    fillet::Fillet,
     sketch::{PlaneFrame, Sketch, SketchChange, SketchPlane},
     ModelingOperation,
 };
 use modeling_module::persistent_data::{Create, ModelingTransaction};
-use modeling_module::session_data::{DraftOrigin, Rollback, SessionChange};
+use modeling_module::session_data::{Rollback, SessionChange};
 use modeling_module::topo::name::{RefSelector, TopoRef};
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::state::ModelingViewportState;
-use modeling_workspace::viewport::state::PickMode;
 use uuid::Uuid;
 
 impl App {
@@ -24,7 +26,6 @@ impl App {
             // The toolbar disables adding while a dialog is open.
             Message::AddStep(_) if self.draft().is_some() => {}
             Message::AddStep(kind) => {
-                self.finish_stale_pick();
                 // The value draft belongs to the previous step's panel.
                 self.value_input.clear();
                 let steps = self.steps();
@@ -98,23 +99,18 @@ impl App {
                         it.next().map(|s| s.id)
                     }
                 };
-                // A selection made before pressing the tool is consumed as
-                // the natural target: a face becomes a sketch plane, face
-                // boundaries and picked edges become fillet/chamfer edges.
+                // A face picked before pressing Sketch becomes its plane.
                 let face_plane = matches!(kind, StepKind::Sketch)
                     .then(|| self.picked_face_sketch_plane())
                     .flatten();
-                let edge_target = matches!(kind, StepKind::Fillet | StepKind::Chamfer)
-                    .then(|| self.selected_edge_refs())
-                    .filter(|refs| !refs.is_empty());
-                let consumed = face_plane.is_some() || edge_target.is_some();
                 if crate::draft::uses_draft(&operation) {
+                    let preselection = self.preselection(&operation);
                     self.add_draft_step(
                         operation,
                         id,
                         format!("{label} {}", count + 1),
                         insert_before,
-                        edge_target,
+                        &preselection,
                     );
                     return;
                 }
@@ -140,30 +136,11 @@ impl App {
                             cb,
                         );
                     }
-                    if let Some(refs) = &edge_target {
-                        let tx = if matches!(kind, StepKind::Chamfer) {
-                            ModelingTransaction::EditChamfer {
-                                step_id: id,
-                                change:
-                                    modeling_module::operation::chamfer::ChamferChange::SetTarget(
-                                        modeling_module::operation::chamfer::ChamferTarget::Edges(
-                                            refs.clone(),
-                                        ),
-                                    ),
-                            }
-                        } else {
-                            ModelingTransaction::EditFillet {
-                                step_id: id,
-                                change: FilletChange::SetTarget(FilletTarget::Edges(refs.clone())),
-                            }
-                        };
-                        data.apply_persistent(tx, cb);
-                    }
                     if matches!(kind, StepKind::Sketch) {
                         data.apply_session(SessionChange::EnterSketch(id), cb);
                     }
                 });
-                if consumed {
+                if face_plane.is_some() {
                     self.viewport
                         .state
                         .with_plugin_state_mut(|s: &mut ModelingViewportState| s.selected.clear());
@@ -172,15 +149,29 @@ impl App {
                 self.selected_step = Some(id);
                 self.rename_draft = format!("{label} {}", count + 1);
             }
-            Message::ValueInput(text) => {
-                self.value_input.clone_from(text);
-                self.value_edited = true;
-                if self.selected_step.is_some_and(|id| self.drafting(id)) {
-                    self.apply_draft_value();
+            Message::ValueInput(text) => self.value_input.clone_from(text),
+            Message::NumberInput(number, text) => {
+                self.numbers.insert(*number, text.clone());
+                self.numbers_edited = true;
+                if self.active_field.is_some_and(PickField::picks_model) {
+                    self.deactivate_field();
+                }
+                if let Some(value) = number.parse(text) {
+                    self.edit_draft(|op| number.set(op, value));
                 }
             }
-            Message::CommitValue if self.selected_step.is_some_and(|id| self.drafting(id)) => {
-                self.apply_draft_value();
+            Message::ActivateField(field) => {
+                if self.active_field == Some(*field) {
+                    self.deactivate_field();
+                } else {
+                    self.activate_field(*field);
+                }
+            }
+            Message::ClearField(field) => {
+                if *field == PickField::EndFace {
+                    self.end_face_pending = true;
+                }
+                self.clear_field(*field);
             }
             Message::CommitValue => {
                 // Hole centers accept "x,y;x,y" in the same field.
@@ -217,18 +208,6 @@ impl App {
                     return;
                 };
                 match step.operation {
-                    ModelingOperation::Extrude(_) => {
-                        self.commit_tx(ModelingTransaction::EditExtrude {
-                            step_id,
-                            change: ExtrudeChange::SetExtent(ExtrudeExtent::Blind { depth: value }),
-                        });
-                    }
-                    ModelingOperation::Fillet(_) => {
-                        self.commit_tx(ModelingTransaction::EditFillet {
-                            step_id,
-                            change: FilletChange::SetRadius(value),
-                        });
-                    }
                     ModelingOperation::Hole(_) => {
                         self.commit_tx(ModelingTransaction::EditHole {
                             step_id,
@@ -239,26 +218,10 @@ impl App {
                             ),
                         });
                     }
-                    ModelingOperation::Chamfer(_) => {
-                        self.commit_tx(ModelingTransaction::EditChamfer {
-                            step_id,
-                            change: modeling_module::operation::chamfer::ChamferChange::SetDistance(
-                                value,
-                            ),
-                        });
-                    }
                     ModelingOperation::Datum(_) => {
                         self.commit_tx(ModelingTransaction::EditDatum {
                             step_id,
                             change: modeling_module::operation::datum::DatumChange::SetOffset(
-                                value,
-                            ),
-                        });
-                    }
-                    ModelingOperation::Shell(_) => {
-                        self.commit_tx(ModelingTransaction::EditShell {
-                            step_id,
-                            change: modeling_module::operation::shell::ShellChange::SetThickness(
                                 value,
                             ),
                         });
@@ -271,60 +234,17 @@ impl App {
                             ),
                         });
                     }
-                    ModelingOperation::Sweep(_)
+                    ModelingOperation::Extrude(_)
+                    | ModelingOperation::Fillet(_)
+                    | ModelingOperation::Chamfer(_)
+                    | ModelingOperation::Shell(_)
+                    | ModelingOperation::Sweep(_)
                     | ModelingOperation::Loft(_)
                     | ModelingOperation::Pattern(_)
                     | ModelingOperation::Sketch(_) => {}
                 }
             }
-            Message::SetExtrudeSketch(sketch_id) => {
-                if let Some(step_id) = self.selected_step {
-                    self.edit_step(
-                        step_id,
-                        ModelingTransaction::EditExtrude {
-                            step_id,
-                            change: ExtrudeChange::SetSketchId(*sketch_id),
-                        },
-                    );
-                }
-            }
-            Message::SetExtrudeExtent(kind) => {
-                let Some(step_id) = self.selected_step else {
-                    return;
-                };
-                let depth = parse_length(&self.value_input).unwrap_or_else(|| {
-                    let sketch = self.step(step_id).and_then(|s| match s.operation {
-                        ModelingOperation::Extrude(e) => self.step(e.sketch_id),
-                        _ => None,
-                    });
-                    match sketch.map(|s| s.operation) {
-                        Some(ModelingOperation::Sketch(sketch)) => {
-                            crate::draft::default_depth(&sketch)
-                        }
-                        _ => 1.0,
-                    }
-                });
-                if matches!(kind, ExtentKind::Blind | ExtentKind::Symmetric) {
-                    self.value_input = crate::draft::format_length(depth);
-                }
-                let extent = match kind {
-                    ExtentKind::Blind => Some(ExtrudeExtent::Blind { depth }),
-                    ExtentKind::Symmetric => Some(ExtrudeExtent::Symmetric { depth }),
-                    ExtentKind::ThroughAll => Some(ExtrudeExtent::ThroughAll),
-                    ExtentKind::UpToPickedFace => self
-                        .picked_face_ref()
-                        .map(|r| ExtrudeExtent::UpToFace(Box::new(r))),
-                };
-                if let Some(extent) = extent {
-                    self.edit_step(
-                        step_id,
-                        ModelingTransaction::EditExtrude {
-                            step_id,
-                            change: ExtrudeChange::SetExtent(extent),
-                        },
-                    );
-                }
-            }
+            Message::SetExtrudeExtent(kind) => self.set_extrude_extent(*kind),
             Message::SetExtrudeMode(mode) => {
                 let Some(step_id) = self.selected_step else {
                     return;
@@ -346,43 +266,13 @@ impl App {
                         change: modeling_module::operation::loft::LoftChange::SetMode(*mode),
                     });
                 } else {
-                    self.edit_step(
-                        step_id,
-                        ModelingTransaction::EditExtrude {
-                            step_id,
-                            change: ExtrudeChange::SetMode(*mode),
-                        },
-                    );
+                    self.edit_draft(|op| {
+                        if let ModelingOperation::Extrude(e) = op {
+                            e.mode = *mode;
+                        }
+                    });
                 }
             }
-            Message::UseWholeBody => {
-                if let Some(step_id) = self.selected_step {
-                    self.edit_step(
-                        step_id,
-                        ModelingTransaction::EditFillet {
-                            step_id,
-                            change: FilletChange::SetTarget(FilletTarget::WholeBody),
-                        },
-                    );
-                }
-            }
-            Message::PickEdges => {
-                if let Some(step_id) = self.selected_step {
-                    self.start_edge_pick(step_id);
-                }
-            }
-            Message::PickRegions => {
-                let Some(step_id) = self.selected_step else {
-                    return;
-                };
-                let Some(ModelingOperation::Extrude(extrude)) =
-                    self.step(step_id).map(|s| s.operation)
-                else {
-                    return;
-                };
-                self.start_region_pick(step_id, extrude.sketch_id);
-            }
-            Message::FinishPick => self.finish_pick(),
             Message::SetRevolveSketch(sketch_id) => {
                 if let Some(step_id) = self.selected_step {
                     self.commit_tx(ModelingTransaction::EditRevolve {
@@ -504,18 +394,6 @@ impl App {
                         angle: angle_deg.to_radians(),
                     };
                 });
-            }
-            Message::UseSelectedFaces => {
-                let Some(step_id) = self.selected_step else {
-                    return;
-                };
-                let refs = self.selected_face_refs();
-                if !refs.is_empty() {
-                    self.commit_tx(ModelingTransaction::EditShell {
-                        step_id,
-                        change: modeling_module::operation::shell::ShellChange::SetFaces(refs),
-                    });
-                }
             }
             Message::SetSketchPlane(plane) => {
                 if let Some(step_id) = self.selected_step {
@@ -666,168 +544,67 @@ impl App {
             .unwrap_or((default_count, default_value))
     }
 
-    /// Enters edge picking, hiding a drafted step's preview so picks reference upstream edges.
-    pub(crate) fn start_edge_pick(&mut self, step_id: Uuid) {
-        self.edge_pick_for = Some(step_id);
-        if self.drafting(step_id) {
-            self.commit_session(SessionChange::SetDraftPreview(false));
+    /// Model picks that fill a new step of this kind.
+    fn preselection(&self, operation: &ModelingOperation) -> Preselection {
+        match operation {
+            ModelingOperation::Fillet(_) | ModelingOperation::Chamfer(_) => Preselection {
+                edges: self.selected_edge_refs(),
+                ..Preselection::default()
+            },
+            ModelingOperation::Shell(_) => Preselection {
+                faces: self.selected_face_refs(),
+                ..Preselection::default()
+            },
+            ModelingOperation::Extrude(_) => Preselection {
+                regions: self
+                    .viewport
+                    .state
+                    .plugin_state::<ModelingViewportState>()
+                    .map(|s| s.picked_regions)
+                    .unwrap_or_default(),
+                ..Preselection::default()
+            },
+            _ => Preselection::default(),
         }
-        self.viewport
-            .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.pick_mode = PickMode::Edges;
-                s.selected.clear();
-            });
     }
 
-    /// Enters region picking for an extrude in its sketch's display.
-    pub(crate) fn start_region_pick(&mut self, step_id: Uuid, sketch_id: Uuid) {
-        if !self.steps().iter().any(|s| s.id == sketch_id) {
+    /// Switches the drafted extrude's extent. `To face` waits for a face pick.
+    fn set_extrude_extent(&mut self, kind: ExtentKind) {
+        let Some(ModelingOperation::Extrude(extrude)) = self.draft().map(|d| d.step.operation)
+        else {
+            return;
+        };
+        if kind == ExtentKind::UpToFace {
+            if !matches!(extrude.extent, ExtrudeExtent::UpToFace(_)) {
+                self.end_face_pending = true;
+            }
+            self.activate_field(PickField::EndFace);
             return;
         }
-        self.region_pick_for = Some(step_id);
-        self.commit(|data, cb| {
-            data.apply_session(SessionChange::EnterSketch(sketch_id), cb);
-        });
-        self.viewport
-            .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.pick_mode = PickMode::Regions;
-                s.picked_regions.clear();
-                s.sketch_selection.clear();
-            });
-    }
-
-    /// Finishes an in-progress pick when the user moves on to other work,
-    /// so no stale pick banner outlives its step.
-    pub(crate) fn finish_stale_pick(&mut self) {
-        if self.region_pick_for.is_some() || self.edge_pick_for.is_some() {
-            self.finish_pick();
+        self.end_face_pending = false;
+        if self.active_field == Some(PickField::EndFace) {
+            self.deactivate_field();
         }
-    }
-
-    /// Drops an active pick session without applying it.
-    pub(crate) fn cancel_pick(&mut self) {
-        if self
-            .edge_pick_for
-            .take()
-            .is_some_and(|id| self.drafting(id))
-        {
-            self.commit_session(SessionChange::SetDraftPreview(true));
-        }
-        if self.region_pick_for.take().is_some() {
-            self.commit(|data, cb| {
-                data.apply_session(SessionChange::LeaveSketch, cb);
-            });
-        }
-        self.viewport
-            .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.pick_mode = PickMode::Normal;
-                s.picked_regions.clear();
-                s.selected.clear();
-            });
-    }
-
-    /// Turns the accumulated pick into the step's target and leaves pick mode.
-    pub(crate) fn finish_pick(&mut self) {
-        if let Some(step_id) = self.edge_pick_for.take() {
-            let refs: Vec<TopoRef> = self
-                .viewport
-                .state
-                .plugin_state::<ModelingViewportState>()
-                .map(|s| {
-                    s.selected
-                        .iter()
-                        .filter(|p| p.kind == modeling_module::topo::name::SubshapeKind::Edge)
-                        .map(|p| TopoRef {
-                            name: p.name.clone(),
-                            selector: RefSelector::Single,
-                            fingerprint: p.fingerprint,
-                            adjacency: vec![],
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
-            let drafting = self.drafting(step_id);
-            if !refs.is_empty() {
-                match self.step(step_id).map(|s| s.operation) {
-                    Some(ModelingOperation::Chamfer(_)) => {
-                        self.commit_tx(ModelingTransaction::EditChamfer {
-                            step_id,
-                            change: modeling_module::operation::chamfer::ChamferChange::SetTarget(
-                                modeling_module::operation::chamfer::ChamferTarget::Edges(refs),
-                            ),
-                        });
-                    }
-                    Some(ModelingOperation::Fillet(fillet)) => {
-                        // The first pick of a new fillet sizes its default
-                        // radius to the picked edges.
-                        let new_draft = self.draft().is_some_and(|d| {
-                            d.step.id == step_id && matches!(d.origin, DraftOrigin::New { .. })
-                        });
-                        let first_pick = new_draft
-                            && !self.value_edited
-                            && matches!(&fillet.target, FilletTarget::Edges(e) if e.is_empty());
-                        if first_pick {
-                            let radius = crate::draft::default_radius(&refs);
-                            self.value_input = crate::draft::format_length(radius);
-                            self.edit_step(
-                                step_id,
-                                ModelingTransaction::EditFillet {
-                                    step_id,
-                                    change: FilletChange::SetRadius(radius),
-                                },
-                            );
-                        }
-                        self.edit_step(
-                            step_id,
-                            ModelingTransaction::EditFillet {
-                                step_id,
-                                change: FilletChange::SetTarget(FilletTarget::Edges(refs)),
-                            },
-                        );
-                    }
-                    _ => {}
+        let depth = Number::Depth
+            .get(&ModelingOperation::Extrude(extrude.clone()))
+            .or_else(|| match self.step(extrude.sketch_id).map(|s| s.operation) {
+                Some(ModelingOperation::Sketch(sketch)) => {
+                    Some(crate::draft::default_depth(&sketch))
                 }
+                _ => None,
+            })
+            .unwrap_or(1.0);
+        let extent = match kind {
+            ExtentKind::Blind => ExtrudeExtent::Blind { depth },
+            ExtentKind::Symmetric => ExtrudeExtent::Symmetric { depth },
+            ExtentKind::ThroughAll | ExtentKind::UpToFace => ExtrudeExtent::ThroughAll,
+        };
+        self.edit_draft(|op| {
+            if let ModelingOperation::Extrude(e) = op {
+                e.extent = extent;
             }
-            if drafting {
-                self.commit_session(SessionChange::SetDraftPreview(true));
-            }
-        }
-        if let Some(step_id) = self.region_pick_for.take() {
-            let picked: Vec<modeling_module::profile::RegionRef> = self
-                .viewport
-                .state
-                .plugin_state::<ModelingViewportState>()
-                .map(|s| s.picked_regions.into_iter().map(|(_, r)| r).collect())
-                .unwrap_or_default();
-            let selection = if picked.is_empty() {
-                RegionSelection::All
-            } else {
-                RegionSelection::Regions(picked)
-            };
-            let to_draft = self.drafting(step_id);
-            self.commit(|data, cb| {
-                crate::draft::record_edit(
-                    data,
-                    cb,
-                    to_draft,
-                    ModelingTransaction::EditExtrude {
-                        step_id,
-                        change: ExtrudeChange::SetRegions(selection),
-                    },
-                );
-                data.apply_session(SessionChange::LeaveSketch, cb);
-            });
-        }
-        self.viewport
-            .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.pick_mode = PickMode::Normal;
-                s.selected.clear();
-                s.picked_regions.clear();
-            });
+        });
+        self.load_numbers();
     }
 
     /// Mirrors the selected step into the viewport preview tint: red for

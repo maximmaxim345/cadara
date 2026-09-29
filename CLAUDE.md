@@ -82,11 +82,11 @@ Launch with `CADARA_DEBUG_DRIVER=<path>` pointing at a command file. Every
 - `scroll DY` - wheel scroll (zoom)
 - `shot PATH` - write a screenshot as raw RGBA (`u32le width, u32le height,
   pixels`), taken via `iced::window::screenshot`
-- `dump` - log pick/selection state (`edge_pick_for`, `pick_mode`, selection
+- `dump` - log pick/selection state (`active_field`, `pick_mode`, selection
   count) at ERROR level
 - `msg NAME` - dispatch an application message by name, e.g. `msg add:sketch`,
-  `msg plane:yz`, `msg tool:circle`, `msg esketch:0`, `msg value:0.8`,
-  `msg extent:blind`, `msg pick_edges`, `msg done`, `msg finish`, `msg undo`.
+  `msg plane:yz`, `msg tool:circle`, `msg value:0.8`, `msg extent:blind`,
+  `msg field:edges`, `msg clear:profiles`, `msg finish`, `msg undo`.
   Projects tab: `msg newproject:<collection>` (creates and shows an empty
   project), `msg newdoc` (new part in the shown project, opened in a tab),
   `msg newassembly`, `msg newfolder:<name>`, `msg opendoc:<n>` (n-th document of the shown
@@ -151,7 +151,10 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
 - Entering a sketch aligns the camera orthographically onto the plane; the
   camera realigns whenever the active sketch's resolved frame changes.
 - Picking: faces by ray-triangle, edges win within 12 px of their polyline.
-  `PickMode::Edges`/`Regions` restrict what clicks toggle.
+  Outside sketch mode, regions of visible sketches are pickable too and win
+  over a face they are not behind. The active selection field of a dialog
+  sets `PickMode` (`Edges`, `Faces`, `Regions`, ...) to restrict what clicks
+  toggle, and a dialog without one sets `Off`.
 - New fillets/chamfers start with an empty edge list and stay inert until
   edges are picked (a whole-body default would make every pickable edge
   self-referential).

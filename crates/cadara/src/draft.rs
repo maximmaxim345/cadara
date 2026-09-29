@@ -1,46 +1,43 @@
 //! Draft lifecycle of steps edited in their dialog: open, edit, accept, cancel.
 
+use crate::numbers::{format_value, Number};
+use crate::selection::PickField;
 use crate::App;
 use modeling_module::operation::{
-    extrude::ExtrudeExtent,
+    chamfer::ChamferTarget,
+    extrude::{ExtrudeExtent, RegionSelection},
     fillet::FilletTarget,
     sketch::{Point2D, Sketch, SketchEntity},
     ModelingOperation,
 };
-use modeling_module::persistent_data::{ModelingTransaction, Step};
+use modeling_module::persistent_data::Step;
+use modeling_module::profile::RegionRef;
 use modeling_module::session_data::{Draft, DraftOrigin, SessionChange};
 use modeling_module::topo::name::TopoRef;
-use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
 
 /// Step kinds whose dialog edits a draft instead of committing each change.
 pub const fn uses_draft(operation: &ModelingOperation) -> bool {
     matches!(
         operation,
-        ModelingOperation::Extrude(_) | ModelingOperation::Fillet(_)
+        ModelingOperation::Extrude(_)
+            | ModelingOperation::Fillet(_)
+            | ModelingOperation::Chamfer(_)
+            | ModelingOperation::Shell(_)
     )
 }
 
-pub fn record_edit(
-    data: &project::DataView<modeling_module::ModelingModule>,
-    cb: &mut project::ChangeBuilder,
-    to_draft: bool,
-    tx: ModelingTransaction,
-) {
-    if to_draft {
-        data.apply_session(SessionChange::EditDraft(tx), cb);
-    } else {
-        data.apply_persistent(tx, cb);
-    }
+/// Model picks made before a tool was invoked, consumed as its inputs.
+#[derive(Debug, Default)]
+pub struct Preselection {
+    pub edges: Vec<TopoRef>,
+    pub faces: Vec<TopoRef>,
+    pub regions: Vec<(Uuid, RegionRef)>,
 }
 
 impl App {
     pub(crate) fn draft(&self) -> Option<Draft> {
         self.session().draft
-    }
-
-    pub(crate) fn drafting(&self, step_id: Uuid) -> bool {
-        self.draft().is_some_and(|d| d.step.id == step_id)
     }
 
     /// The step as this session sees it: the draft version while drafting.
@@ -51,31 +48,55 @@ impl App {
         self.steps().into_iter().find(|s| s.id == step_id)
     }
 
-    /// Sends a per-step edit to the draft when it targets the draft, otherwise commits it.
-    pub(crate) fn edit_step(&mut self, step_id: Uuid, tx: ModelingTransaction) {
-        let to_draft = self.drafting(step_id);
-        self.commit(|data, cb| record_edit(data, cb, to_draft, tx));
+    /// Changes the draft's operation, recording one edit per changed field.
+    pub(crate) fn edit_draft(&mut self, edit: impl FnOnce(&mut ModelingOperation)) {
+        let Some(draft) = self.draft() else {
+            return;
+        };
+        let mut operation = draft.step.operation.clone();
+        edit(&mut operation);
+        let edits = draft.step.edits_to(&operation);
+        if edits.is_empty() {
+            return;
+        }
+        self.commit(|data, cb| {
+            for tx in edits {
+                data.apply_session(SessionChange::EditDraft(tx), cb);
+            }
+        });
+    }
+
+    /// Refills the number fields from the draft.
+    pub(crate) fn load_numbers(&mut self) {
+        let Some(draft) = self.draft() else {
+            return;
+        };
+        self.numbers = Number::of(&draft.step.operation)
+            .iter()
+            .filter_map(|n| Some((*n, format_value(n.get(&draft.step.operation)?))))
+            .collect();
     }
 
     pub(crate) fn open_draft(&mut self, draft: Draft) {
-        self.value_input = draft_value(&draft.step.operation)
-            .map(format_length)
-            .unwrap_or_default();
-        self.value_edited = false;
+        self.numbers_edited = false;
+        self.end_face_pending = false;
         self.rename_draft.clone_from(&draft.step.name);
         self.selected_step = Some(draft.step.id);
         self.pending_step = None;
         self.commit_session(SessionChange::OpenDraft(draft));
+        self.load_numbers();
+        self.deactivate_field();
     }
 
-    /// Opens a new step's dialog, starting on the pick each kind needs first.
+    /// Opens a new step's dialog, filled from the preselection and picking
+    /// into its first empty input.
     pub(crate) fn add_draft_step(
         &mut self,
         mut operation: ModelingOperation,
         id: Uuid,
         name: String,
         before: Option<Uuid>,
-        edge_target: Option<Vec<TopoRef>>,
+        preselection: &Preselection,
     ) {
         let last_sketch = self
             .steps()
@@ -85,26 +106,56 @@ impl App {
                 ModelingOperation::Sketch(sketch) => Some((s.id, sketch)),
                 _ => None,
             });
-        let preselected = edge_target.is_some();
         match &mut operation {
             ModelingOperation::Extrude(extrude) => {
-                if let Some((sketch_id, sketch)) = &last_sketch {
+                let sketch = preselection
+                    .regions
+                    .last()
+                    .and_then(|(sketch_id, _)| {
+                        self.steps().into_iter().find_map(|s| match s.operation {
+                            ModelingOperation::Sketch(sketch) if s.id == *sketch_id => {
+                                Some((s.id, sketch))
+                            }
+                            _ => None,
+                        })
+                    })
+                    .or(last_sketch);
+                if let Some((sketch_id, sketch)) = &sketch {
                     extrude.sketch_id = *sketch_id;
                     extrude.extent = ExtrudeExtent::Blind {
                         depth: default_depth(sketch),
                     };
                 }
+                extrude.regions = RegionSelection::Regions(
+                    preselection
+                        .regions
+                        .iter()
+                        .filter(|(s, _)| Some(*s) == sketch.as_ref().map(|(id, _)| *id))
+                        .map(|(_, r)| r.clone())
+                        .collect(),
+                );
             }
             ModelingOperation::Fillet(fillet) => {
                 fillet.radius = DEFAULT_RADIUS;
-                if let Some(refs) = edge_target {
-                    fillet.radius = default_radius(&refs);
-                    fillet.target = FilletTarget::Edges(refs);
+                if !preselection.edges.is_empty() {
+                    fillet.radius = default_radius(&preselection.edges);
+                    fillet.target = FilletTarget::Edges(preselection.edges.clone());
                 }
+            }
+            ModelingOperation::Chamfer(chamfer) => {
+                chamfer.distance = DEFAULT_RADIUS;
+                if !preselection.edges.is_empty() {
+                    chamfer.distance = default_radius(&preselection.edges);
+                    chamfer.target = ChamferTarget::Edges(preselection.edges.clone());
+                }
+            }
+            ModelingOperation::Shell(shell) => {
+                shell.faces.clone_from(&preselection.faces);
             }
             _ => {}
         }
-        let extrude = matches!(operation, ModelingOperation::Extrude(_));
+        let first = PickField::first(&operation);
+        let prefilled = first.is_some_and(|f| f.summary(&operation).is_some());
         self.open_draft(Draft {
             step: Step {
                 id,
@@ -114,17 +165,9 @@ impl App {
             origin: DraftOrigin::New { before },
             preview: true,
         });
-        if preselected {
-            self.viewport
-                .state
-                .with_plugin_state_mut(|s: &mut ModelingViewportState| s.selected.clear());
-        }
-        if extrude {
-            if let Some((sketch_id, _)) = last_sketch {
-                self.start_region_pick(id, sketch_id);
-            }
-        } else if !preselected {
-            self.start_edge_pick(id);
+        // Profiles stay open for more picks, a filled model pick shows its preview.
+        if let Some(field) = first.filter(|f| !prefilled || *f == PickField::Profiles) {
+            self.activate_field(field);
         }
     }
 
@@ -142,10 +185,13 @@ impl App {
 
     /// Commits the draft as one change batch and closes its dialog.
     pub(crate) fn accept_draft(&mut self) {
-        self.finish_stale_pick();
         let Some(draft) = self.draft() else {
             return;
         };
+        if self.accept_blocker(&draft.step.operation).is_some() {
+            return;
+        }
+        self.release_fields();
         let committed = self.steps().into_iter().find(|s| s.id == draft.step.id);
         let (transactions, session) = draft.accept(committed.as_ref(), self.session().rollback);
         self.commit(|data, cb| {
@@ -161,58 +207,9 @@ impl App {
 
     /// Drops the draft without touching the model or its history.
     pub(crate) fn cancel_draft(&mut self) {
-        self.cancel_pick();
+        self.release_fields();
         self.commit_session(SessionChange::CloseDraft);
         self.selected_step = None;
-    }
-
-    /// Applies the value field to the drafted depth or radius when it changed.
-    pub(crate) fn apply_draft_value(&mut self) {
-        let Some(draft) = self.draft() else {
-            return;
-        };
-        let Some(value) = crate::dialogs::parse_length(&self.value_input) else {
-            return;
-        };
-        if draft_value(&draft.step.operation) == Some(value) {
-            return;
-        }
-        let step_id = draft.step.id;
-        let tx = match &draft.step.operation {
-            ModelingOperation::Extrude(e) if value.abs() > 0.0 => {
-                ModelingTransaction::EditExtrude {
-                    step_id,
-                    change: modeling_module::operation::extrude::ExtrudeChange::SetExtent(
-                        if matches!(e.extent, ExtrudeExtent::Symmetric { .. }) {
-                            ExtrudeExtent::Symmetric { depth: value }
-                        } else {
-                            ExtrudeExtent::Blind { depth: value }
-                        },
-                    ),
-                }
-            }
-            ModelingOperation::Fillet(_) if value > 0.0 => ModelingTransaction::EditFillet {
-                step_id,
-                change: modeling_module::operation::fillet::FilletChange::SetRadius(value),
-            },
-            _ => return,
-        };
-        self.commit_session(SessionChange::EditDraft(tx));
-    }
-}
-
-/// The length the value field edits for a drafted step.
-pub const fn draft_value(operation: &ModelingOperation) -> Option<f64> {
-    match operation {
-        ModelingOperation::Extrude(e) => match e.extent {
-            ExtrudeExtent::Blind { depth } | ExtrudeExtent::Symmetric { depth } => Some(depth),
-            ExtrudeExtent::TwoSides { .. }
-            | ExtrudeExtent::ThroughAll
-            | ExtrudeExtent::UpToFace(_)
-            | ExtrudeExtent::UpToNext => None,
-        },
-        ModelingOperation::Fillet(f) => Some(f.radius),
-        _ => None,
     }
 }
 
@@ -279,11 +276,6 @@ pub fn default_radius(edges: &[TopoRef]) -> f64 {
     } else {
         DEFAULT_RADIUS
     }
-}
-
-/// A length in millimetres for a dialog field.
-pub fn format_length(value: f64) -> String {
-    format!("{} mm", (value * 1e4).round() / 1e4)
 }
 
 /// Rounds down to 1, 2 or 5 times a power of ten.

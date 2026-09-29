@@ -438,7 +438,7 @@ pub fn run(
     let sketch_snap = |state: &ModelingViewportState, position: iced::Point| {
         sketch_snap_at(state, active_sketch.as_ref(), position, event.bounds)
     };
-    let sketches = visible_sketches(&state, &session, &data_view, mesh);
+    let sketches = visible_sketches(&session, &data_view, mesh);
     if let iced::Event::Keyboard(iced::keyboard::Event::ModifiersChanged(modifiers)) = &event.event
     {
         state.modifiers = *modifiers;
@@ -721,21 +721,19 @@ fn sketch_snap_at(
 }
 
 /// Sketches drawn in the 3D view, pickable while modeling.
-/// While a sketch is edited, region picks fall through to the other sketches.
 fn visible_sketches(
-    state: &ModelingViewportState,
     session: &modeling_module::session_data::SessionData,
     data_view: &TrackedDataView<modeling_module::ModelingModule>,
     mesh: &RichMesh,
 ) -> Vec<VisibleSketch> {
-    if session.active_sketch.is_some() && state.pick_mode != PickMode::Regions {
+    if session.active_sketch.is_some() {
         return Vec::new();
     }
     data_view
         .persistent()
         .steps()
         .iter()
-        .filter(|s| !session.hidden_steps.contains(&s.id) && Some(s.id) != session.active_sketch)
+        .filter(|s| !session.hidden_steps.contains(&s.id))
         .filter_map(|s| match &s.operation {
             modeling_module::operation::ModelingOperation::Sketch(sk) => {
                 let frame = mesh
@@ -799,11 +797,7 @@ fn handle_left_release(
             sketch_snap_at(state, active_sketch, state.cursor_position, bounds)
         {
             if let Some((_, sketch, _)) = active_sketch {
-                if state.pick_mode == PickMode::Regions {
-                    if !toggle_region_pick(state, sketch, step_id, hit.pos()) {
-                        reassign_region_pick(state, sketches, bounds);
-                    }
-                } else if session.active_tool == SketchTool::Select {
+                if session.active_tool == SketchTool::Select {
                     toggle_sketch_pick(state, &hit);
                 } else {
                     let output =
@@ -819,51 +813,6 @@ fn handle_left_release(
         toggle_model_pick(state, sketches, mesh, bounds);
     }
     state.drag_point = None;
-}
-
-/// A region-mode click toggles the enclosed area under the cursor.
-/// Returns false when no region of this sketch contains the cursor.
-fn toggle_region_pick(
-    state: &mut ModelingViewportState,
-    sketch: &Sketch,
-    step_id: Uuid,
-    cursor: modeling_module::operation::sketch::Point2D,
-) -> bool {
-    let profile = modeling_module::profile::build_profile(step_id, sketch);
-    let Some(region) = profile.region_containing(cursor) else {
-        return false;
-    };
-    if let Some(index) = state
-        .picked_regions
-        .iter()
-        .position(|(_, r)| r.key == region.key)
-    {
-        state.picked_regions.remove(index);
-    } else {
-        state.picked_regions.push((
-            step_id,
-            modeling_module::profile::RegionRef {
-                key: region.key.clone(),
-                probe: cursor,
-                boundary: region.key.boundary.clone(),
-            },
-        ));
-    }
-    true
-}
-
-/// A region-mode click outside the bound sketch: when it lands in a
-/// region of another sketch, record the rebind for the application.
-fn reassign_region_pick(
-    state: &mut ModelingViewportState,
-    sketches: &[VisibleSketch],
-    bounds: iced::Rectangle,
-) {
-    if let Some((_, sketch, region)) =
-        region_hit(sketches, &state.camera, state.cursor_position, bounds)
-    {
-        state.region_reassign = Some((sketch, region));
-    }
 }
 
 /// A Select-tool click toggles the snapped element, a miss clears.

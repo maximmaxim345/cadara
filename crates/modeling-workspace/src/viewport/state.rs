@@ -80,9 +80,6 @@ pub struct ModelingViewportState {
     pub picked_curves: Vec<(Uuid, Uuid)>,
     pub hovered_curve: Option<(Uuid, Uuid)>,
     pub picked_points: Vec<PointPick>,
-    /// A region-mode click landed in another sketch: that sketch and the
-    /// clicked region, drained by the application to rebind the pick.
-    pub region_reassign: Option<(Uuid, RegionRef)>,
     /// Walk errors of the last build, mirrored for the application.
     pub step_errors: Vec<StepError>,
     /// The same failures with repairability context.

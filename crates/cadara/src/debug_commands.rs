@@ -170,9 +170,8 @@ impl App {
     pub(crate) fn debug_dump(&self) {
         let state = self.viewport.state.plugin_state::<ModelingViewportState>();
         log::error!(
-            "debug dump: edge_pick_for={:?} region_pick_for={:?} state={:?}",
-            self.edge_pick_for,
-            self.region_pick_for,
+            "debug dump: active_field={:?} state={:?}",
+            self.active_field,
             state.as_ref().map(|s| (
                 s.pick_mode,
                 s.selected.len(),
@@ -253,14 +252,38 @@ impl App {
                 arg.parse::<usize>().ok()?.checked_sub(1)?,
             )),
             "edit" => Message::EnterSketch(nth_step(arg)?),
-            "esketch" => Message::SetExtrudeSketch(nth_step(arg)?),
-            "value" => Message::ValueInput(arg.into()),
+            "value" => self
+                .draft()
+                .and_then(|d| {
+                    crate::numbers::Number::of(&d.step.operation)
+                        .first()
+                        .copied()
+                })
+                .map_or_else(
+                    || Message::ValueInput(arg.into()),
+                    |number| Message::NumberInput(number, arg.into()),
+                ),
+            "field" | "clear" => {
+                use crate::selection::PickField;
+                let field = match arg {
+                    "profiles" => PickField::Profiles,
+                    "endface" => PickField::EndFace,
+                    "edges" => PickField::Edges,
+                    "faces" => PickField::OpenFaces,
+                    _ => return None,
+                };
+                if head == "field" {
+                    Message::ActivateField(field)
+                } else {
+                    Message::ClearField(field)
+                }
+            }
             "commit" => Message::CommitValue,
             "extent" => Message::SetExtrudeExtent(match arg {
                 "blind" => ExtentKind::Blind,
                 "symmetric" => ExtentKind::Symmetric,
                 "through" => ExtentKind::ThroughAll,
-                "topicked" => ExtentKind::UpToPickedFace,
+                "toface" => ExtentKind::UpToFace,
                 _ => return None,
             }),
             "emode" => Message::SetExtrudeMode(match arg {
@@ -283,10 +306,6 @@ impl App {
                     .1?;
                 Message::AddConstraint(constraint)
             }
-            "pick_edges" => Message::PickEdges,
-            "pick_regions" => Message::PickRegions,
-            "done" => Message::FinishPick,
-            "use_faces" => Message::UseSelectedFaces,
             "dim" => {
                 let (_, sketch) = self.active_sketch()?;
                 let dims: Vec<Uuid> = sketch

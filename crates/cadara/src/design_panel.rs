@@ -48,12 +48,6 @@ impl App {
         }
         match message {
             Message::SelectStep(id) => {
-                // Selecting another step ends a pick aimed at the old one.
-                if self.edge_pick_for.is_some_and(|p| p != *id)
-                    || self.region_pick_for.is_some_and(|p| p != *id)
-                {
-                    self.finish_pick();
-                }
                 if self.selected_step != Some(*id) {
                     self.value_input.clear();
                 }
@@ -94,10 +88,6 @@ impl App {
             }
             Message::DeleteStep => {
                 if let Some(id) = self.selected_step.take() {
-                    // A pick aimed at the deleted step dies with it.
-                    if self.edge_pick_for == Some(id) || self.region_pick_for == Some(id) {
-                        self.cancel_pick();
-                    }
                     // Deleting the sketch being edited also leaves sketch mode.
                     if self.session().active_sketch == Some(id) {
                         self.commit(|data, cb| {
@@ -115,14 +105,10 @@ impl App {
             // Without a draft, Accept keeps the step and closes its dialog. Cancel deletes a
             // still-pending step, otherwise it just closes.
             Message::AcceptStep => {
-                if self.region_pick_for.is_some() || self.edge_pick_for.is_some() {
-                    self.finish_pick();
-                }
                 self.pending_step = None;
                 self.selected_step = None;
             }
             Message::CancelStep => {
-                self.cancel_pick();
                 if self.pending_step.take() == self.selected_step {
                     if let Some(id) = self.selected_step.take() {
                         self.commit_tx(ModelingTransaction::Delete(
