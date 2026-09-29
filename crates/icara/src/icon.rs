@@ -14,6 +14,9 @@ pub enum Icon {
     Search,
     History,
     Book,
+    Eye,
+    /// An eye struck through, for hidden items.
+    EyeHidden,
 }
 
 struct LineIcon {
@@ -134,6 +137,7 @@ fn outline(icon: Icon, s: f32) -> Path {
             b.line_to(p(0.5, 0.52));
             b.line_to(p(0.66, 0.62));
         }
+        Icon::Eye | Icon::EyeHidden => eye(b, s, icon == Icon::EyeHidden),
         Icon::Book => {
             b.move_to(p(0.5, 0.25));
             b.line_to(p(0.5, 0.88));
@@ -146,4 +150,37 @@ fn outline(icon: Icon, s: f32) -> Path {
             b.close();
         }
     })
+}
+
+fn eye(b: &mut canvas::path::Builder, s: f32, struck: bool) {
+    let p = |x: f32, y: f32| Point::new(x * s, y * s);
+    b.move_to(p(0.06, 0.5));
+    b.quadratic_curve_to(p(0.5, 0.12), p(0.94, 0.5));
+    b.quadratic_curve_to(p(0.5, 0.88), p(0.06, 0.5));
+    b.circle(p(0.5, 0.5), 0.15 * s);
+    if struck {
+        b.move_to(p(0.14, 0.88));
+        b.line_to(p(0.86, 0.12));
+    }
+}
+
+/// Visibility toggle without chrome: an open eye, or a struck one while
+/// `hidden`. Inert in [`DISABLED_INK`] without `on_press`.
+///
+/// [`DISABLED_INK`]: crate::theme::DISABLED_INK
+pub fn eye_toggle<'a, Message: Clone + 'a>(
+    hidden: bool,
+    on_press: Option<Message>,
+) -> Element<'a, Message> {
+    let color = if on_press.is_some() {
+        crate::theme::INK
+    } else {
+        crate::theme::DISABLED_INK
+    };
+    let glyph = if hidden { Icon::EyeHidden } else { Icon::Eye };
+    iced::widget::button(icon(glyph, 20.0, color))
+        .style(|_theme, _status| iced::widget::button::Style::default())
+        .padding(0)
+        .on_press_maybe(on_press)
+        .into()
 }
