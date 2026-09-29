@@ -511,6 +511,10 @@ struct RenderPipeline {
     colors: Colors,
     mesh: Option<MeshBuffers>,
     idle_lines: Option<StrokeBuffer>,
+    /// Hovered and picked regions of idle sketches, flagged when picked.
+    idle_region_fills: Option<RegionFills>,
+    /// Hovered and picked curves and points of idle sketches.
+    idle_picks: Option<StrokeBuffer>,
     strokes: StrokeRenderer,
     /// Datum quads: triangle-list fill and line-list outline buffers.
     datum_fill: Option<(wgpu::Buffer, u32)>,
@@ -699,6 +703,8 @@ impl RenderPipeline {
             selected_face_spans: Vec::new(),
             preview_face_spans: (Vec::new(), false),
             idle_lines: None,
+            idle_region_fills: None,
+            idle_picks: None,
             strokes,
             datum_fill: None,
             datum_outline: None,
@@ -706,7 +712,7 @@ impl RenderPipeline {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
     fn update(
         &mut self,
         device: &wgpu::Device,
@@ -771,6 +777,8 @@ impl RenderPipeline {
         // Idle sketch curves and datum quads, rebuilt per frame.
         // ponytail: cache by content if slow
         self.idle_lines = idle_strokes(device, &primitive.sketch.idle_curves);
+        self.idle_region_fills = idle_region_fills(device, &primitive.sketch, &primitive.state);
+        self.idle_picks = idle_pick_strokes(device, &primitive.sketch, &primitive.state);
         (self.datum_fill, self.datum_outline) =
             datum_buffers(device, &primitive.sketch.datum_planes);
 
@@ -938,6 +946,28 @@ impl RenderPipeline {
                 self.strokes.draw(
                     &mut render_pass,
                     idle_lines,
+                    true,
+                    |s| self.colors.stroke(s),
+                    &self.camera_bind_group,
+                );
+            }
+            if let Some((buffer, ranges)) = &self.idle_region_fills {
+                render_pass.set_pipeline(&self.highlight_pipeline);
+                render_pass.set_vertex_buffer(0, buffer.slice(..));
+                for (range, picked) in ranges {
+                    let binding = if *picked {
+                        &self.colors.picked_region.bind_group
+                    } else {
+                        &self.colors.region.bind_group
+                    };
+                    render_pass.set_bind_group(1, binding, &[]);
+                    render_pass.draw(range.clone(), 0..1);
+                }
+            }
+            if let Some(picks) = &self.idle_picks {
+                self.strokes.draw(
+                    &mut render_pass,
+                    picks,
                     true,
                     |s| self.colors.stroke(s),
                     &self.camera_bind_group,
@@ -1333,6 +1363,101 @@ fn idle_strokes(device: &wgpu::Device, idle_curves: &[Vec<glam::Vec3>]) -> Optio
     StrokeBuffer::build(device, [(Stroke::Idle, segments)])
 }
 
+/// A triangle list buffer with per-region draw ranges, flagged when picked.
+type RegionFills = (wgpu::Buffer, Vec<(std::ops::Range<u32>, bool)>);
+
+/// Triangle fills of the idle sketch regions under the cursor or picked.
+#[allow(clippy::cast_possible_truncation)]
+fn idle_region_fills(
+    device: &wgpu::Device,
+    sketch: &super::scene_nodes::SketchDrawData,
+    state: &ModelingViewportState,
+) -> Option<RegionFills> {
+    let mut vertices: Vec<Vertex> = Vec::new();
+    let mut ranges = Vec::new();
+    for (step, mesh) in &sketch.idle_regions {
+        let picked = state
+            .picked_regions
+            .iter()
+            .any(|(s, r)| s == step && r.boundary == mesh.boundary);
+        let hovered = state
+            .hovered_region
+            .as_ref()
+            .is_some_and(|(s, boundary)| s == step && *boundary == mesh.boundary);
+        if !picked && !hovered {
+            continue;
+        }
+        let start = vertices.len() as u32;
+        vertices.extend(mesh.indices.iter().map(|i| Vertex {
+            pos: mesh.vertices[*i as usize],
+        }));
+        ranges.push((start..vertices.len() as u32, picked));
+    }
+    (!vertices.is_empty()).then(|| {
+        (
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("idle region fills"),
+                contents: bytemuck::cast_slice(&vertices),
+                usage: wgpu::BufferUsages::VERTEX,
+            }),
+            ranges,
+        )
+    })
+}
+
+/// Highlight strokes of the hovered and picked idle curves and points.
+fn idle_pick_strokes(
+    device: &wgpu::Device,
+    sketch: &super::scene_nodes::SketchDrawData,
+    state: &ModelingViewportState,
+) -> Option<StrokeBuffer> {
+    let mut strokes: Vec<(Stroke, Vec<Segment>)> = Vec::new();
+    for (id, polyline) in sketch.idle_curve_ids.iter().zip(&sketch.idle_curves) {
+        let stroke = if state.picked_curves.contains(id) {
+            Stroke::Selected
+        } else if state.hovered_curve.as_ref() == Some(id) {
+            Stroke::Hovered
+        } else {
+            continue;
+        };
+        strokes.push((
+            stroke,
+            Segment::polyline(polyline, stroke.width()).collect(),
+        ));
+    }
+    for (sketch_id, point_id, at) in &sketch.idle_points {
+        let picked = state.picked_points.iter().any(|p| {
+            matches!(p, super::state::PointPick::Sketch { sketch, point }
+                if sketch == sketch_id && point == point_id)
+        });
+        if picked {
+            strokes.push((
+                Stroke::Selected,
+                vec![Segment {
+                    a: *at,
+                    b: *at,
+                    width: Stroke::Selected.dot_width(),
+                }],
+            ));
+        }
+    }
+    for pick in &state.picked_points {
+        if let super::state::PointPick::Face { at, .. } = pick {
+            #[allow(clippy::cast_possible_truncation)]
+            let at = glam::Vec3::new(at[0] as f32, at[1] as f32, at[2] as f32);
+            strokes.push((
+                Stroke::Selected,
+                vec![Segment {
+                    a: at,
+                    b: at,
+                    width: Stroke::Selected.dot_width(),
+                }],
+            ));
+        }
+    }
+    StrokeBuffer::build(device, strokes)
+}
+
 /// Translucent fill and outline buffers of the datum quads.
 #[allow(clippy::type_complexity)]
 fn datum_buffers(
@@ -1399,7 +1524,7 @@ fn build_overlay_buffers(
         let picked = state
             .picked_regions
             .iter()
-            .any(|r| r.boundary == mesh.boundary);
+            .any(|(sketch, r)| *sketch == active.step_id && r.boundary == mesh.boundary);
         region_ranges.push((start..region_indices.len() as u32, picked));
     }
 

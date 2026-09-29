@@ -824,3 +824,129 @@ fn drawn_rectangle_corners_project_back_under_the_cursor() {
         );
     }
 }
+
+/// The demo box transactions: the sketch, then optionally its extrude.
+fn demo_steps(with_extrude: bool) -> Vec<ModelingTransaction> {
+    let corners = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];
+    let sketch = Sketch {
+        plane: SketchPlane::World(Plane::XY),
+        points: (0..4u128)
+            .map(|i| {
+                let (x, y) = corners[i as usize];
+                (
+                    Uuid::from_u128(1 + i),
+                    SketchPoint {
+                        pos: Point2D::new(x, y),
+                        fixed: false,
+                    },
+                )
+            })
+            .collect(),
+        entities: (0..4u128)
+            .map(|i| {
+                (
+                    Uuid::from_u128(11 + i),
+                    SketchEntity::Line {
+                        start: Uuid::from_u128(1 + i),
+                        end: Uuid::from_u128(1 + (i + 1) % 4),
+                    },
+                )
+            })
+            .collect(),
+        constraints: vec![],
+        construction: vec![],
+    };
+    let mut txs = vec![ModelingTransaction::Create(Create {
+        id: Uuid::from_u128(SKETCH_STEP),
+        before: None,
+        name: "sketch".into(),
+        operation: ModelingOperation::Sketch(sketch),
+    })];
+    if with_extrude {
+        txs.push(ModelingTransaction::Create(Create {
+            id: Uuid::from_u128(200),
+            before: None,
+            name: "extrude".into(),
+            operation: ModelingOperation::Extrude(Extrude {
+                sketch_id: Uuid::from_u128(SKETCH_STEP),
+                extent: ExtrudeExtent::Blind { depth: 0.3 },
+                mode: ExtrudeMode::Add,
+                regions: RegionSelection::All,
+            }),
+        }));
+    }
+    txs
+}
+
+/// Clicks the view center of a project holding `txs`, starting from `state`.
+fn click_center(
+    txs: &[ModelingTransaction],
+    state: &modeling_workspace::viewport::state::ModelingViewportState,
+) -> modeling_workspace::viewport::state::ModelingViewportState {
+    use iced::mouse::{Button, Event};
+    let mut reg = project::ModuleRegistry::new();
+    reg.register::<modeling_module::ModelingModule>();
+    let mut proj = project::Project::new();
+    let view = proj.create_view(&reg).unwrap();
+    let mut cb = project::ChangeBuilder::from(&view);
+    let mut doc = view.create_document(&mut cb, "/doc".try_into().unwrap());
+    let mut data = doc.create_data::<modeling_module::ModelingModule>();
+    let data_uuid = *data;
+    let mut pd = PersistentData::default();
+    for tx in txs {
+        data.apply_persistent(tx.clone());
+        pd.apply(tx.clone());
+    }
+    proj.apply_changes(cb, &reg).unwrap();
+    let view = std::sync::Arc::new(proj.create_view(&reg).unwrap());
+    let (tracked, _recorder) = project::TrackedProjectView::new(view);
+    let project_state = viewport::ProjectState::Valid(tracked, 1);
+    let mesh = rich_mesh(&pd.build());
+    let node = modeling_workspace::viewport::scene_nodes::UpdateStateNode { data_uuid };
+    let center = iced::Point::new(400.0, 400.0);
+    let mut state = state.clone();
+    for event in [
+        Event::CursorMoved { position: center },
+        Event::ButtonPressed(Button::Left),
+        Event::ButtonReleased(Button::Left),
+    ] {
+        state = node.run(
+            &viewport::ViewportEvent {
+                event: iced::Event::Mouse(event),
+                bounds: test_bounds(),
+                cursor: iced::advanced::mouse::Cursor::Available(center),
+            },
+            &state,
+            &project_state,
+            &mesh,
+            &None,
+        );
+    }
+    state
+}
+
+#[test]
+fn model_click_toggles_a_sketch_region() {
+    let txs = demo_steps(false);
+    let state = modeling_workspace::viewport::state::ModelingViewportState {
+        camera: test_camera(),
+        ..Default::default()
+    };
+    let state = click_center(&txs, &state);
+    assert_eq!(state.picked_regions.len(), 1);
+    assert_eq!(state.picked_regions[0].0, Uuid::from_u128(SKETCH_STEP));
+    let state = click_center(&txs, &state);
+    assert!(state.picked_regions.is_empty(), "second click deselects");
+}
+
+#[test]
+fn a_face_in_front_of_a_region_wins_the_click() {
+    let txs = demo_steps(true);
+    let state = modeling_workspace::viewport::state::ModelingViewportState {
+        camera: test_camera(),
+        ..Default::default()
+    };
+    let state = click_center(&txs, &state);
+    assert!(state.picked_regions.is_empty());
+    assert_eq!(state.selected.len(), 1, "the top cap sits above the sketch");
+}

@@ -401,7 +401,7 @@ impl App {
         self.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.picked_regions = vec![region];
+                s.picked_regions = vec![(sketch_id, region)];
             });
     }
 

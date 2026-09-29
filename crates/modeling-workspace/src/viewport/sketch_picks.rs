@@ -1,0 +1,160 @@
+//! Model-mode picks on the sketches shown in the 3D view: regions, curves,
+//! and points.
+
+use super::camera::Camera;
+use super::picking::{screen_ray, Ray};
+use super::sketch_mode::{cursor_on_plane, tessellate_entity};
+use modeling_module::operation::sketch::{ResolvedFrame, Sketch};
+use modeling_module::profile::RegionRef;
+use uuid::Uuid;
+
+/// Cursor-to-curve pick radius in logical pixels.
+const CURVE_PICK_PX: f32 = 12.0;
+/// Cursor-to-point pick radius in logical pixels.
+const POINT_PICK_PX: f32 = 10.0;
+
+/// A sketch step drawn in the 3D view, with its resolved frame.
+#[derive(Debug, Clone)]
+pub struct VisibleSketch {
+    pub step_id: Uuid,
+    pub sketch: Sketch,
+    pub frame: ResolvedFrame,
+}
+
+/// Distance along the ray to the sketch plane, `None` when parallel or behind.
+#[allow(clippy::cast_possible_truncation)]
+fn plane_distance(ray: &Ray, frame: &ResolvedFrame) -> Option<f32> {
+    let normal = glam::Vec3::new(
+        frame.normal[0] as f32,
+        frame.normal[1] as f32,
+        frame.normal[2] as f32,
+    );
+    let origin = glam::Vec3::new(
+        frame.origin[0] as f32,
+        frame.origin[1] as f32,
+        frame.origin[2] as f32,
+    );
+    let denom = normal.dot(ray.dir);
+    if denom.abs() < 1e-9 {
+        return None;
+    }
+    let t = normal.dot(origin - ray.origin) / denom;
+    (t > 0.0).then_some(t)
+}
+
+/// The nearest sketch region under the cursor, with its distance along the ray.
+#[must_use]
+pub fn region_hit(
+    sketches: &[VisibleSketch],
+    camera: &Camera,
+    cursor: iced::Point,
+    bounds: iced::Rectangle,
+) -> Option<(f32, Uuid, RegionRef)> {
+    let ray = screen_ray(camera, cursor, bounds);
+    let mut best: Option<(f32, Uuid, RegionRef)> = None;
+    for visible in sketches {
+        let (Some(t), Some(point)) = (
+            plane_distance(&ray, &visible.frame),
+            cursor_on_plane(&ray, &visible.frame),
+        ) else {
+            continue;
+        };
+        if best.as_ref().is_some_and(|(b, _, _)| *b <= t) {
+            continue;
+        }
+        let profile = modeling_module::profile::build_profile(visible.step_id, &visible.sketch);
+        if let Some(region) = profile.region_containing(point) {
+            best = Some((
+                t,
+                visible.step_id,
+                RegionRef {
+                    key: region.key.clone(),
+                    probe: point,
+                    boundary: region.key.boundary.clone(),
+                },
+            ));
+        }
+    }
+    best
+}
+
+/// Screen position of a world point, `None` outside the depth range.
+fn to_screen(camera: &Camera, bounds: iced::Rectangle, p: glam::Vec3) -> Option<glam::Vec2> {
+    let ndc = camera.view_projection_matrix().project_point3(p);
+    if !(0.0..=1.0).contains(&ndc.z) {
+        return None;
+    }
+    Some(glam::Vec2::new(
+        f32::midpoint(ndc.x, 1.0).mul_add(bounds.width, bounds.x),
+        ((1.0 - ndc.y) / 2.0).mul_add(bounds.height, bounds.y),
+    ))
+}
+
+#[allow(clippy::cast_possible_truncation)]
+fn world(frame: &ResolvedFrame, p: modeling_module::operation::sketch::Point2D) -> glam::Vec3 {
+    let lifted = frame.lift(p);
+    glam::Vec3::new(lifted.x() as f32, lifted.y() as f32, lifted.z() as f32)
+}
+
+/// The sketch curve nearest to the cursor within the pick radius.
+#[must_use]
+pub fn curve_hit(
+    sketches: &[VisibleSketch],
+    camera: &Camera,
+    cursor: iced::Point,
+    bounds: iced::Rectangle,
+) -> Option<(Uuid, Uuid)> {
+    let cursor = glam::Vec2::new(cursor.x, cursor.y);
+    let mut best: Option<(f32, (Uuid, Uuid))> = None;
+    for visible in sketches {
+        for (entity, _) in &visible.sketch.entities {
+            let Some(polyline) = tessellate_entity(&visible.sketch, *entity, &[], &[]) else {
+                continue;
+            };
+            let screen: Vec<Option<glam::Vec2>> = polyline
+                .iter()
+                .map(|p| to_screen(camera, bounds, world(&visible.frame, *p)))
+                .collect();
+            for pair in screen.windows(2) {
+                let (Some(a), Some(b)) = (pair[0], pair[1]) else {
+                    continue;
+                };
+                let ab = b - a;
+                let along = if ab.length_squared() < 1e-12 {
+                    0.0
+                } else {
+                    ((cursor - a).dot(ab) / ab.length_squared()).clamp(0.0, 1.0)
+                };
+                let distance = (cursor - (a + ab * along)).length();
+                if distance <= CURVE_PICK_PX && best.is_none_or(|(d, _)| distance < d) {
+                    best = Some((distance, (visible.step_id, *entity)));
+                }
+            }
+        }
+    }
+    best.map(|(_, hit)| hit)
+}
+
+/// The sketch point nearest to the cursor within the pick radius.
+#[must_use]
+pub fn point_hit(
+    sketches: &[VisibleSketch],
+    camera: &Camera,
+    cursor: iced::Point,
+    bounds: iced::Rectangle,
+) -> Option<(Uuid, Uuid)> {
+    let cursor = glam::Vec2::new(cursor.x, cursor.y);
+    let mut best: Option<(f32, (Uuid, Uuid))> = None;
+    for visible in sketches {
+        for (id, point) in &visible.sketch.points {
+            let Some(screen) = to_screen(camera, bounds, world(&visible.frame, point.pos)) else {
+                continue;
+            };
+            let distance = (screen - cursor).length();
+            if distance <= POINT_PICK_PX && best.is_none_or(|(d, _)| distance < d) {
+                best = Some((distance, (visible.step_id, *id)));
+            }
+        }
+    }
+    best.map(|(_, hit)| hit)
+}

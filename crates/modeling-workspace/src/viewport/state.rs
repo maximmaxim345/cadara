@@ -4,7 +4,7 @@ use modeling_module::operation::sketch::{Point2D, SketchChange};
 use modeling_module::persistent_data::{StepError, StepProblem};
 use modeling_module::profile::RegionRef;
 use modeling_module::session_data::SketchTool;
-use modeling_module::topo::name::{Fingerprint, SubshapeKind, TopoName};
+use modeling_module::topo::name::{CurveFragmentKey, Fingerprint, SubshapeKind, TopoName};
 use std::collections::BTreeSet;
 use uuid::Uuid;
 
@@ -72,15 +72,21 @@ pub struct ModelingViewportState {
     pub preview: Option<(Uuid, bool)>,
     /// What clicks pick right now (feature parameter panels set this).
     pub pick_mode: PickMode,
-    /// Regions picked for an extrude while in region pick mode.
-    pub picked_regions: Vec<RegionRef>,
+    /// Picked regions of visible sketches, with their sketch step.
+    pub picked_regions: Vec<(Uuid, RegionRef)>,
+    /// Sketch and boundary of the region under the cursor.
+    pub hovered_region: Option<(Uuid, Vec<CurveFragmentKey>)>,
+    /// Picked curves of visible sketches, as sketch step and entity.
+    pub picked_curves: Vec<(Uuid, Uuid)>,
+    pub hovered_curve: Option<(Uuid, Uuid)>,
+    pub picked_points: Vec<PointPick>,
+    /// A region-mode click landed in another sketch: that sketch and the
+    /// clicked region, drained by the application to rebind the pick.
+    pub region_reassign: Option<(Uuid, RegionRef)>,
     /// Walk errors of the last build, mirrored for the application.
     pub step_errors: Vec<StepError>,
     /// The same failures with repairability context.
     pub step_problems: Vec<StepProblem>,
-    /// A region-mode click landed in another sketch: that sketch and the
-    /// clicked region, drained by the application to rebind the pick.
-    pub region_reassign: Option<(Uuid, RegionRef)>,
     /// World box around the model and visible sketches, `None` when empty.
     pub scene_bounds: SceneBounds,
     /// Whether the model had a body on the previous update, so the first
@@ -118,10 +124,25 @@ impl ModelingViewportState {
 /// What the viewport picks on click.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PickMode {
+    /// Faces, edges, and regions of visible sketches.
     #[default]
     Normal,
-    /// Only edges are pickable; face hits are ignored.
+    /// Nothing is pickable.
+    Off,
+    /// Only edges are pickable, face hits are ignored.
     Edges,
-    /// Sketch regions are pickable (sketch display active).
+    Faces,
+    /// Regions of visible sketches.
     Regions,
+    /// Curves of visible sketches.
+    Curves,
+    /// Points of visible sketches, or points on planar faces.
+    Points,
+}
+
+/// A picked point: a sketch point, or a spot on a planar model face.
+#[derive(Debug, Clone, PartialEq)]
+pub enum PointPick {
+    Sketch { sketch: Uuid, point: Uuid },
+    Face { face: SelectedPick, at: [f64; 3] },
 }

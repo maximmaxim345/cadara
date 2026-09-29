@@ -14,7 +14,8 @@ use super::{
         cursor_on_plane, drag_release_changes, drag_solve, snap, tessellate_entity, tool_click,
         tool_hover, SketchPick, Snap,
     },
-    state::{ModelingViewportState, PickMode, SceneBounds, SelectedPick},
+    sketch_picks::{curve_hit, point_hit, region_hit, VisibleSketch},
+    state::{ModelingViewportState, PickMode, PointPick, SceneBounds, SelectedPick},
 };
 use modeling_module::operation::sketch::{compute_regions, ResolvedFrame, Sketch};
 use modeling_module::session_data::SketchTool;
@@ -31,6 +32,12 @@ pub struct SketchDrawData {
     /// World-space polylines of every sketch that is not being edited,
     /// so finished sketches stay visible in the 3D view.
     pub idle_curves: Vec<Vec<glam::Vec3>>,
+    /// Sketch step and entity of each idle curve.
+    pub idle_curve_ids: Vec<(Uuid, Uuid)>,
+    /// Shaded regions of the idle sketches, drawn while hovered or picked.
+    pub idle_regions: Vec<(Uuid, RegionMesh)>,
+    /// World position of every idle sketch point, by sketch step and point.
+    pub idle_points: Vec<(Uuid, Uuid, glam::Vec3)>,
     /// Corner quads of visible datum planes.
     pub datum_planes: Vec<[glam::Vec3; 4]>,
 }
@@ -59,6 +66,7 @@ pub struct SketchOverlayNode {
 }
 
 #[node(SketchOverlayNode)]
+#[allow(clippy::too_many_lines)]
 fn run(&self, project: &ProjectState, mesh: &RichMesh) -> SketchDrawData {
     let data_view: TrackedDataView<modeling_module::ModelingModule> =
         project.open_data_by_id(self.data_uuid).unwrap();
@@ -70,6 +78,9 @@ fn run(&self, project: &ProjectState, mesh: &RichMesh) -> SketchDrawData {
     // Finished sketches stay visible as world-space curves, unless the
     // user hid them from the tree.
     let mut idle_curves: Vec<Vec<glam::Vec3>> = Vec::new();
+    let mut idle_curve_ids: Vec<(Uuid, Uuid)> = Vec::new();
+    let mut idle_regions: Vec<(Uuid, RegionMesh)> = Vec::new();
+    let mut idle_points: Vec<(Uuid, Uuid, glam::Vec3)> = Vec::new();
     for step in persistent.steps() {
         if Some(step.id) == active_id || hidden.contains(&step.id) {
             continue;
@@ -80,8 +91,23 @@ fn run(&self, project: &ProjectState, mesh: &RichMesh) -> SketchDrawData {
         let Some(frame) = mesh.sketch_frames.iter().find(|(id, _)| *id == step.id) else {
             continue;
         };
+        idle_regions.extend(
+            region_meshes(step.id, sk, &frame.1)
+                .into_iter()
+                .map(|mesh| (step.id, mesh)),
+        );
+        for (point_id, point) in &sk.points {
+            let p = frame.1.lift(point.pos);
+            #[allow(clippy::cast_possible_truncation)]
+            idle_points.push((
+                step.id,
+                *point_id,
+                glam::Vec3::new(p.x() as f32, p.y() as f32, p.z() as f32),
+            ));
+        }
         for (entity_id, _) in &sk.entities {
             if let Some(polyline) = tessellate_entity(sk, *entity_id, &[], &[]) {
+                idle_curve_ids.push((step.id, *entity_id));
                 idle_curves.push(
                     polyline
                         .iter()
@@ -117,6 +143,9 @@ fn run(&self, project: &ProjectState, mesh: &RichMesh) -> SketchDrawData {
     let idle = move |idle_curves: Vec<Vec<glam::Vec3>>| SketchDrawData {
         sketch: None,
         idle_curves,
+        idle_curve_ids,
+        idle_regions,
+        idle_points,
         datum_planes: datum_for_idle,
     };
 
@@ -148,6 +177,9 @@ fn run(&self, project: &ProjectState, mesh: &RichMesh) -> SketchDrawData {
             region_meshes,
         }),
         idle_curves,
+        idle_curve_ids: Vec::new(),
+        idle_regions: Vec::new(),
+        idle_points: Vec::new(),
         datum_planes,
     }
 }
@@ -406,7 +438,7 @@ pub fn run(
     let sketch_snap = |state: &ModelingViewportState, position: iced::Point| {
         sketch_snap_at(state, active_sketch.as_ref(), position, event.bounds)
     };
-    let other_sketches = region_pick_fallbacks(&state, &session, &data_view, mesh);
+    let sketches = visible_sketches(&state, &session, &data_view, mesh);
     if let iced::Event::Keyboard(iced::keyboard::Event::ModifiersChanged(modifiers)) = &event.event
     {
         state.modifiers = *modifiers;
@@ -437,7 +469,7 @@ pub fn run(
                         &mut state,
                         &session,
                         active_sketch.as_ref(),
-                        &other_sketches,
+                        &sketches,
                         mesh,
                         event.bounds,
                     );
@@ -455,6 +487,7 @@ pub fn run(
                     *position,
                     session.active_tool,
                     active_sketch.as_ref(),
+                    &sketches,
                     mesh,
                     event.bounds,
                 );
@@ -535,6 +568,7 @@ fn handle_cursor_moved(
     position: iced::Point,
     active_tool: SketchTool,
     active_sketch: Option<&(Uuid, Sketch, ResolvedFrame)>,
+    sketches: &[VisibleSketch],
     mesh: &RichMesh,
     bounds: iced::Rectangle,
 ) {
@@ -622,7 +656,7 @@ fn handle_cursor_moved(
             state.sketch_hover = None;
         }
     } else {
-        state.hovered = pick(mesh, &state.camera, position, bounds).map(|h| h.name);
+        model_hover(state, sketches, mesh, position, bounds);
     }
     state.cursor_position = position;
 }
@@ -686,22 +720,22 @@ fn sketch_snap_at(
     Some((*step_id, snap(sketch, cursor, px_per_world)))
 }
 
-/// Other sketches with resolved frames: region-mode clicks that miss
-/// the bound sketch fall through to these.
-fn region_pick_fallbacks(
+/// Sketches drawn in the 3D view, pickable while modeling.
+/// While a sketch is edited, region picks fall through to the other sketches.
+fn visible_sketches(
     state: &ModelingViewportState,
     session: &modeling_module::session_data::SessionData,
     data_view: &TrackedDataView<modeling_module::ModelingModule>,
     mesh: &RichMesh,
-) -> Vec<(Uuid, Sketch, ResolvedFrame)> {
-    if state.pick_mode != PickMode::Regions {
+) -> Vec<VisibleSketch> {
+    if session.active_sketch.is_some() && state.pick_mode != PickMode::Regions {
         return Vec::new();
     }
     data_view
         .persistent()
         .steps()
         .iter()
-        .filter(|s| Some(s.id) != session.active_sketch)
+        .filter(|s| !session.hidden_steps.contains(&s.id) && Some(s.id) != session.active_sketch)
         .filter_map(|s| match &s.operation {
             modeling_module::operation::ModelingOperation::Sketch(sk) => {
                 let frame = mesh
@@ -709,7 +743,11 @@ fn region_pick_fallbacks(
                     .iter()
                     .find(|(id, _)| *id == s.id)
                     .map(|(_, f)| f.clone())?;
-                Some((s.id, sk.clone(), frame))
+                Some(VisibleSketch {
+                    step_id: s.id,
+                    sketch: sk.clone(),
+                    frame,
+                })
             }
             _ => None,
         })
@@ -721,7 +759,7 @@ fn handle_left_release(
     state: &mut ModelingViewportState,
     session: &modeling_module::session_data::SessionData,
     active_sketch: Option<&(Uuid, Sketch, ResolvedFrame)>,
-    other_sketches: &[(Uuid, Sketch, ResolvedFrame)],
+    sketches: &[VisibleSketch],
     mesh: &RichMesh,
     bounds: iced::Rectangle,
 ) {
@@ -763,7 +801,7 @@ fn handle_left_release(
             if let Some((_, sketch, _)) = active_sketch {
                 if state.pick_mode == PickMode::Regions {
                     if !toggle_region_pick(state, sketch, step_id, hit.pos()) {
-                        reassign_region_pick(state, other_sketches, bounds);
+                        reassign_region_pick(state, sketches, bounds);
                     }
                 } else if session.active_tool == SketchTool::Select {
                     toggle_sketch_pick(state, &hit);
@@ -778,7 +816,7 @@ fn handle_left_release(
             }
         }
     } else {
-        toggle_model_pick(state, mesh, bounds);
+        toggle_model_pick(state, sketches, mesh, bounds);
     }
     state.drag_point = None;
 }
@@ -798,17 +836,18 @@ fn toggle_region_pick(
     if let Some(index) = state
         .picked_regions
         .iter()
-        .position(|r| r.key == region.key)
+        .position(|(_, r)| r.key == region.key)
     {
         state.picked_regions.remove(index);
     } else {
-        state
-            .picked_regions
-            .push(modeling_module::profile::RegionRef {
+        state.picked_regions.push((
+            step_id,
+            modeling_module::profile::RegionRef {
                 key: region.key.clone(),
                 probe: cursor,
                 boundary: region.key.boundary.clone(),
-            });
+            },
+        ));
     }
     true
 }
@@ -817,27 +856,13 @@ fn toggle_region_pick(
 /// region of another sketch, record the rebind for the application.
 fn reassign_region_pick(
     state: &mut ModelingViewportState,
-    other_sketches: &[(Uuid, Sketch, ResolvedFrame)],
+    sketches: &[VisibleSketch],
     bounds: iced::Rectangle,
 ) {
-    let ray = screen_ray(&state.camera, state.cursor_position, bounds);
-    for (step_id, sketch, frame) in other_sketches {
-        let Some(cursor) = cursor_on_plane(&ray, frame) else {
-            continue;
-        };
-        let profile = modeling_module::profile::build_profile(*step_id, sketch);
-        let Some(region) = profile.region_containing(cursor) else {
-            continue;
-        };
-        state.region_reassign = Some((
-            *step_id,
-            modeling_module::profile::RegionRef {
-                key: region.key.clone(),
-                probe: cursor,
-                boundary: region.key.boundary.clone(),
-            },
-        ));
-        return;
+    if let Some((_, sketch, region)) =
+        region_hit(sketches, &state.camera, state.cursor_position, bounds)
+    {
+        state.region_reassign = Some((sketch, region));
     }
 }
 
@@ -860,29 +885,157 @@ fn toggle_sketch_pick(state: &mut ModelingViewportState, hit: &Snap) {
     }
 }
 
-/// A stationary model-mode click toggles the pick under the cursor.
-/// In edge pick mode, face hits are ignored and misses never clear.
-fn toggle_model_pick(state: &mut ModelingViewportState, mesh: &RichMesh, bounds: iced::Rectangle) {
-    match pick(mesh, &state.camera, state.cursor_position, bounds) {
-        Some(hit) => {
-            if state.pick_mode == PickMode::Edges
-                && hit.kind != modeling_module::topo::name::SubshapeKind::Edge
-            {
-                return;
+/// The model pick under the cursor that the pick mode accepts. A region
+/// wins over a face it is not behind, as sketch profiles lie on faces.
+enum ModelHit {
+    Pick(super::picking::PickHit),
+    Region(Uuid, modeling_module::profile::RegionRef),
+    Curve(Uuid, Uuid),
+    Point(PointPick),
+}
+
+fn model_hit(
+    state: &ModelingViewportState,
+    sketches: &[VisibleSketch],
+    mesh: &RichMesh,
+    position: iced::Point,
+    bounds: iced::Rectangle,
+) -> Option<ModelHit> {
+    use modeling_module::topo::name::SubshapeKind;
+    let camera = &state.camera;
+    let topo = || pick(mesh, camera, position, bounds);
+    match state.pick_mode {
+        PickMode::Off => None,
+        PickMode::Edges => topo()
+            .filter(|h| h.kind == SubshapeKind::Edge)
+            .map(ModelHit::Pick),
+        PickMode::Faces => topo()
+            .filter(|h| h.kind == SubshapeKind::Face)
+            .map(ModelHit::Pick),
+        PickMode::Regions => region_hit(sketches, camera, position, bounds)
+            .map(|(_, sketch, region)| ModelHit::Region(sketch, region)),
+        PickMode::Curves => curve_hit(sketches, camera, position, bounds)
+            .map(|(sketch, entity)| ModelHit::Curve(sketch, entity)),
+        PickMode::Points => {
+            if let Some((sketch, point)) = point_hit(sketches, camera, position, bounds) {
+                return Some(ModelHit::Point(PointPick::Sketch { sketch, point }));
             }
-            let entry = SelectedPick {
-                name: hit.name,
-                kind: hit.kind,
-                fingerprint: hit.fingerprint,
-                planar: hit.planar,
-            };
-            if !state.selected.remove(&entry) {
+            let hit = topo().filter(|h| h.kind == SubshapeKind::Face && h.planar)?;
+            let ray = screen_ray(camera, position, bounds);
+            let at = ray.origin + ray.dir * hit.t;
+            Some(ModelHit::Point(PointPick::Face {
+                at: [f64::from(at.x), f64::from(at.y), f64::from(at.z)],
+                face: selected_pick(hit),
+            }))
+        }
+        PickMode::Normal => {
+            let hit = topo();
+            match region_hit(sketches, camera, position, bounds) {
+                Some((t, sketch, region))
+                    if hit.as_ref().is_none_or(|h| {
+                        h.kind == SubshapeKind::Face && t <= 1e-3f32.mul_add(h.t.max(1.0), h.t)
+                    }) =>
+                {
+                    Some(ModelHit::Region(sketch, region))
+                }
+                _ => hit.map(ModelHit::Pick),
+            }
+        }
+    }
+}
+
+fn selected_pick(hit: super::picking::PickHit) -> SelectedPick {
+    SelectedPick {
+        name: hit.name,
+        kind: hit.kind,
+        fingerprint: hit.fingerprint,
+        planar: hit.planar,
+    }
+}
+
+/// Model-mode hover: what a click would pick right now.
+fn model_hover(
+    state: &mut ModelingViewportState,
+    sketches: &[VisibleSketch],
+    mesh: &RichMesh,
+    position: iced::Point,
+    bounds: iced::Rectangle,
+) {
+    state.hovered = None;
+    state.hovered_region = None;
+    state.hovered_curve = None;
+    match model_hit(state, sketches, mesh, position, bounds) {
+        Some(ModelHit::Pick(hit)) => state.hovered = Some(hit.name),
+        Some(ModelHit::Region(sketch, region)) => {
+            state.hovered_region = Some((sketch, region.boundary));
+        }
+        Some(ModelHit::Curve(sketch, entity)) => state.hovered_curve = Some((sketch, entity)),
+        Some(ModelHit::Point(PointPick::Face { face, .. })) => state.hovered = Some(face.name),
+        Some(ModelHit::Point(PointPick::Sketch { .. })) | None => {}
+    }
+}
+
+/// A stationary model-mode click toggles the pick under the cursor. A miss
+/// clears the selection only outside a pick mode.
+fn toggle_model_pick(
+    state: &mut ModelingViewportState,
+    sketches: &[VisibleSketch],
+    mesh: &RichMesh,
+    bounds: iced::Rectangle,
+) {
+    match model_hit(state, sketches, mesh, state.cursor_position, bounds) {
+        Some(ModelHit::Pick(hit)) => {
+            // Picks seeded from stored references differ in details, the
+            // name identifies them.
+            let entry = selected_pick(hit);
+            if let Some(existing) = state
+                .selected
+                .iter()
+                .find(|p| p.name == entry.name)
+                .cloned()
+            {
+                state.selected.remove(&existing);
+            } else {
                 state.selected.insert(entry);
+            }
+        }
+        Some(ModelHit::Region(sketch, region)) => {
+            if let Some(index) = state
+                .picked_regions
+                .iter()
+                .position(|(s, r)| *s == sketch && r.key == region.key)
+            {
+                state.picked_regions.remove(index);
+            } else {
+                state.picked_regions.push((sketch, region));
+            }
+        }
+        Some(ModelHit::Curve(sketch, entity)) => {
+            if let Some(index) = state
+                .picked_curves
+                .iter()
+                .position(|c| *c == (sketch, entity))
+            {
+                state.picked_curves.remove(index);
+            } else {
+                state.picked_curves.push((sketch, entity));
+            }
+        }
+        Some(ModelHit::Point(point)) => {
+            let same = |p: &PointPick| match (p, &point) {
+                (PointPick::Sketch { point: a, .. }, PointPick::Sketch { point: b, .. }) => a == b,
+                _ => false,
+            };
+            if let Some(index) = state.picked_points.iter().position(same) {
+                state.picked_points.remove(index);
+            } else {
+                state.picked_points.push(point);
             }
         }
         None => {
             if state.pick_mode == PickMode::Normal {
                 state.selected.clear();
+                state.picked_regions.clear();
             }
         }
     }

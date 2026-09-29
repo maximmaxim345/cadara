@@ -796,11 +796,11 @@ impl App {
             }
         }
         if let Some(step_id) = self.region_pick_for.take() {
-            let picked = self
+            let picked: Vec<modeling_module::profile::RegionRef> = self
                 .viewport
                 .state
                 .plugin_state::<ModelingViewportState>()
-                .map(|s| s.picked_regions)
+                .map(|s| s.picked_regions.into_iter().map(|(_, r)| r).collect())
                 .unwrap_or_default();
             let selection = if picked.is_empty() {
                 RegionSelection::All
