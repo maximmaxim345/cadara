@@ -74,7 +74,7 @@ struct App {
     active_field: Option<selection::PickField>,
     /// Viewport picks the active field last read.
     read_picks: Option<selection::PickSnapshot>,
-    /// Text of the draft dialog's number fields.
+    /// Text typed into the draft dialog's number fields.
     numbers: std::collections::BTreeMap<numbers::Number, String>,
     /// A number field was typed into since the dialog opened.
     numbers_edited: bool,

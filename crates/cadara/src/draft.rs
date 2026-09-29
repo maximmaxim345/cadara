@@ -1,6 +1,5 @@
 //! Draft lifecycle of steps edited in their dialog: open, edit, accept, cancel.
 
-use crate::numbers::{format_value, Number};
 use crate::selection::PickField;
 use crate::App;
 use modeling_module::operation::{
@@ -73,15 +72,9 @@ impl App {
         });
     }
 
-    /// Refills the number fields from the draft.
+    /// Drops typed number text so the fields show the draft's values.
     pub(crate) fn load_numbers(&mut self) {
-        let Some(draft) = self.draft() else {
-            return;
-        };
-        self.numbers = Number::of(&draft.step.operation)
-            .iter()
-            .filter_map(|n| Some((*n, format_value(n.get(&draft.step.operation)?))))
-            .collect();
+        self.numbers.clear();
     }
 
     pub(crate) fn open_draft(&mut self, draft: Draft) {

@@ -207,8 +207,9 @@ impl Unit {
     }
 }
 
-/// A value for a dialog field, without its unit.
+/// A value for a dialog field with 2 decimals, trailing zeros trimmed.
 pub fn format_value(value: f64) -> String {
-    // Adding zero turns a negative zero into a plain one.
-    ((value * 1e4).round() / 1e4 + 0.0).to_string()
+    let text = format!("{value:.2}");
+    let text = text.trim_end_matches('0').trim_end_matches('.');
+    if text == "-0" { "0" } else { text }.to_string()
 }

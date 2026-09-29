@@ -1,6 +1,6 @@
 //! The per-step parameter dialog.
 
-use crate::numbers::Number;
+use crate::numbers::{format_value, Number};
 use crate::selection::PickField;
 use crate::{App, ExtentKind, Message, PatternKind};
 use modeling_module::operation::{
@@ -390,8 +390,11 @@ impl App {
         let mut fields = column![].spacing(4);
         for number in Number::of(operation) {
             let number = *number;
-            let value = self.numbers.get(&number).cloned().unwrap_or_default();
-            let valid = number.parse(&value).is_some();
+            let typed = self.numbers.get(&number);
+            let valid = typed.is_none_or(|t| number.parse(t).is_some());
+            let value = typed
+                .cloned()
+                .unwrap_or_else(|| number.get(operation).map(format_value).unwrap_or_default());
             fields = fields.push(
                 row![
                     text(number.label()).size(12).width(iced::Length::Fill),
