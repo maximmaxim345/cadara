@@ -362,36 +362,6 @@ impl App {
             "searchdown" => Message::Home(HomeMessage::Search(SearchMessage::Move(1))),
             "searchenter" => Message::Home(HomeMessage::Search(SearchMessage::Submit)),
             "nav" => self.breadcrumb().get(arg.parse::<usize>().ok()?)?.1.clone(),
-            "offx" => Message::OffsetDraft(0, arg.into()),
-            "offy" => Message::OffsetDraft(1, arg.into()),
-            "offz" => Message::OffsetDraft(2, arg.into()),
-            "offcommit" => Message::CommitOffset,
-            "place" => {
-                let n: usize = arg.parse().ok()?;
-                let mut docs: Vec<(String, project::DocumentId)> = self
-                    .project_view
-                    .documents()
-                    .filter(|d| d.open_data_by_type::<ModelingModule>().next().is_some())
-                    .map(|d| (d.name().into_owned(), d.id))
-                    .collect();
-                docs.sort();
-                Message::PlacePart(docs.get(n)?.1)
-            }
-            "inst" => {
-                let n: usize = arg.parse().ok()?;
-                Message::SelectInstance(self.assembly()?.instances.get(n)?.id)
-            }
-            "matefix" => Message::AddFixedMate,
-            "fasten" => {
-                let n: usize = arg.parse().ok()?;
-                Message::FastenTo(self.assembly()?.instances.get(n)?.id)
-            }
-            "matedist" => {
-                let n: usize = arg.parse().ok()?;
-                Message::DistanceTo(self.assembly()?.instances.get(n)?.id)
-            }
-            "mateaxis" => Message::MateAxis(arg.parse().ok()?),
-            "mateval" => Message::MateValue(arg.into()),
             "dimcommit" => Message::CommitDimension,
             "escape" => Message::Escape,
             "accept" => Message::AcceptStep,

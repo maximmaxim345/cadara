@@ -27,9 +27,6 @@ pub struct DocState {
     numbers_edited: bool,
     end_face_pending: bool,
     dragging_rollback: bool,
-    offset_draft: [String; 3],
-    mate_axis: usize,
-    mate_value: String,
 }
 
 impl DocState {
@@ -64,9 +61,6 @@ impl DocState {
             numbers_edited: false,
             end_face_pending: false,
             dragging_rollback: false,
-            offset_draft: [String::new(), String::new(), String::new()],
-            mate_axis: 0,
-            mate_value: String::new(),
         })
     }
 }
@@ -165,9 +159,6 @@ impl App {
         swap(&mut self.numbers_edited, &mut state.numbers_edited);
         swap(&mut self.end_face_pending, &mut state.end_face_pending);
         swap(&mut self.dragging_rollback, &mut state.dragging_rollback);
-        swap(&mut self.offset_draft, &mut state.offset_draft);
-        swap(&mut self.mate_axis, &mut state.mate_axis);
-        swap(&mut self.mate_value, &mut state.mate_value);
     }
 
     /// Whether the document on screen has an open draft or a new step awaiting Accept.

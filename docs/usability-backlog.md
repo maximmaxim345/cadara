@@ -7,10 +7,6 @@ the fitting priority.
 
 ## High: core workflow feel
 
-- [ ] **Assembly mates on geometry**: mates currently relate instance
-  origins (fixed / fastened / axis distance on translations); real mates
-  reference faces/edges across documents and need rotations. Requires
-  cross-document topological references.
 - [ ] **True pending previews**: the preview tints the committed result of
   the selected step; the mockup previews the not-yet-committed result while
   typing a new depth. Needs a preview slot in the walk.
@@ -78,11 +74,6 @@ the fitting priority.
   leaves sketch mode and closes the dialog instead of pointing at a dead
   step.
 
-- Assemblies: an assembly document places part documents of the same
-  project with translation offsets and mates (fixed, fastened, axis
-  distance); a deterministic relaxation solves positions and the
-  viewport rebuilds placed parts from the live project view, so part
-  edits update every assembly instantly.
 
 - Presses and wheel scrolls over any floating layer no longer reach the
   viewport (`icara::shield`); a release without a viewport-seen press no

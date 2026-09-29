@@ -21,7 +21,6 @@ use std::sync::Arc;
 use uuid::Uuid;
 use workspace::Workspace;
 
-mod assembly;
 #[cfg(not(target_arch = "wasm32"))]
 mod debug_commands;
 #[cfg(not(target_arch = "wasm32"))]
@@ -106,15 +105,6 @@ struct App {
     thumbnails: thumbnails::Thumbnails,
     /// Last failed file operation and whether its banner was dismissed.
     file_error: Option<(String, bool)>,
-    /// Assembly data shown in the document tab, `None` when a part is open.
-    /// `data_uuid` always stays a part's modeling data.
-    assembly_data: Option<project::DataId>,
-    /// X/Y/Z offset field drafts for the selected assembly instance.
-    offset_draft: [String; 3],
-    /// Axis a new distance mate applies to (0 = x, 1 = y, 2 = z).
-    mate_axis: usize,
-    /// Value field draft of a new distance mate.
-    mate_value: String,
     /// File-driven UI automation, `None` outside debug sessions.
     #[cfg(not(target_arch = "wasm32"))]
     debug: Option<debug_driver::DebugDriver>,
@@ -178,17 +168,6 @@ enum Message {
     CommitDocRename,
     Home(home::HomeMessage),
     Tab(tabs::TabMessage),
-    PlacePart(project::DocumentId),
-    RemoveInstance(Uuid),
-    SelectInstance(Uuid),
-    OffsetDraft(usize, String),
-    CommitOffset,
-    AddFixedMate,
-    FastenTo(Uuid),
-    DistanceTo(Uuid),
-    MateAxis(usize),
-    MateValue(String),
-    RemoveMate(Uuid),
     RollbackDragStart,
     RollbackHover(Rollback),
     RollbackDragEnd,
@@ -242,6 +221,7 @@ impl App {
     fn new() -> Self {
         let mut reg = project::ModuleRegistry::new();
         reg.register::<ModelingModule>();
+        // Projects with documents in the old assembly format still load, the documents are refused.
         reg.register::<AssemblyModule>();
         let (project, project_view, data_uuid, document_id) = Self::blank_project(&reg);
 
@@ -283,10 +263,6 @@ impl App {
             tab_strip: tabs::TabStrip::default(),
             thumbnails: thumbnails::Thumbnails::default(),
             file_error: None,
-            assembly_data: None,
-            offset_draft: [String::new(), String::new(), String::new()],
-            mate_axis: 0,
-            mate_value: String::new(),
             #[cfg(not(target_arch = "wasm32"))]
             debug: debug_driver::DebugDriver::from_env(),
         };
@@ -474,10 +450,9 @@ impl App {
             Message::ToggleConstruction => self.toggle_construction(),
             Message::ProjectSelectedEdges => self.project_selected_edges(),
             Message::SetTool(tool) => self.commit_session(SessionChange::SetTool(tool)),
-            // Tool keys and Delete act on the open part document only.
+            // Tool keys and Delete act on the document on screen only.
             Message::ToolKey(_) | Message::DeleteSelection
-                if self.active_tab != home::ActiveTab::Document || self.assembly_data.is_some() => {
-            }
+                if self.active_tab != home::ActiveTab::Document => {}
             Message::ToolKey(tool) => {
                 if self.session().active_sketch.is_some() {
                     self.commit_session(SessionChange::SetTool(tool));
@@ -525,17 +500,6 @@ impl App {
             | Message::DismissFileError
             | Message::ImportProject
             | Message::ExportStep => self.update_files(&message),
-            Message::PlacePart(_)
-            | Message::RemoveInstance(_)
-            | Message::SelectInstance(_)
-            | Message::OffsetDraft(_, _)
-            | Message::CommitOffset => self.update_assembly(message),
-            Message::AddFixedMate
-            | Message::FastenTo(_)
-            | Message::DistanceTo(_)
-            | Message::MateAxis(_)
-            | Message::MateValue(_)
-            | Message::RemoveMate(_) => self.update_mates(message),
             Message::RollbackDragStart | Message::RollbackDragEnd | Message::RollbackHover(_) => {
                 self.update_rollback(&message);
             }
@@ -733,17 +697,11 @@ impl App {
         // Every floating layer is shielded: presses and wheel scrolls on
         // panels, headers, and disabled buttons never reach the viewport.
         let mut layers = stack![viewport_shader];
-        if self.assembly_data.is_none() {
-            for overlay in self.annotation_overlays() {
-                layers = layers.push(overlay);
-            }
+        for overlay in self.annotation_overlays() {
+            layers = layers.push(overlay);
         }
         layers = layers.push(shield(self.header()));
-        let side_panel = if self.assembly_data.is_some() {
-            self.assembly_panel()
-        } else {
-            self.design_panel()
-        };
+        let side_panel = self.design_panel();
         layers = layers.push(
             container(shield(
                 iced::widget::column![self.doc_title(), side_panel]
@@ -888,14 +846,7 @@ impl App {
         let (second, constraints): (
             iced::Element<'_, Message>,
             Option<iced::Element<'_, Message>>,
-        ) = if self.assembly_data.is_some() {
-            (
-                iced::widget::text("Assembly: place parts from the panel")
-                    .size(13)
-                    .into(),
-                None,
-            )
-        } else if let Some(active) = session.active_sketch {
+        ) = if let Some(active) = session.active_sketch {
             self.sketch_toolbar(active, session.active_tool)
         } else {
             (self.create_toolbar(), None)

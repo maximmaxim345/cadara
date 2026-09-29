@@ -341,20 +341,7 @@ impl App {
         let view = self.page_project().and_then(|p| self.project_view_of(p))?;
         let question = match item {
             Item::Document(id) => {
-                let doc = view.open_document(*id)?;
-                let users: Vec<String> = view
-                    .documents()
-                    .filter(|d| {
-                        d.open_data_by_type::<AssemblyModule>()
-                            .any(|a| a.persistent.instances.iter().any(|i| i.document == *id))
-                    })
-                    .map(|d| d.name().into_owned())
-                    .collect();
-                if users.is_empty() {
-                    format!("Delete {}?", doc.name())
-                } else {
-                    format!("Delete {}? {} uses it.", doc.name(), users.join(", "))
-                }
+                format!("Delete {}?", view.open_document(*id)?.name())
             }
             Item::Folder(folder) => {
                 let count = view

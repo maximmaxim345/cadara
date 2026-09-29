@@ -2544,7 +2544,6 @@ dependencies = [
 name = "modeling-workspace"
 version = "0.1.0"
 dependencies = [
- "assembly-module",
  "bytemuck",
  "computegraph",
  "glam 0.33.1",

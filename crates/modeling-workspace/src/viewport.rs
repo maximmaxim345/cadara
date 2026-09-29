@@ -1,7 +1,6 @@
 use computegraph::{node, ComputeGraph};
 use viewport::{ProjectState, RenderNodePorts, SceneGraphBuilder, UpdateNodePorts};
 
-pub mod assembly;
 pub mod camera;
 pub mod picking;
 mod rendering;

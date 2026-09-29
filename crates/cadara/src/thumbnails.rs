@@ -3,7 +3,6 @@
 
 use crate::ui::{library, thumbnail};
 use crate::{App, Message};
-use assembly_module::AssemblyModule;
 use image::ImageEncoder;
 use modeling_module::ModelingModule;
 use std::collections::{HashMap, HashSet};
@@ -75,18 +74,10 @@ fn render(view: &project::ProjectView, document: project::DocumentId) -> Rendere
     let Some(doc) = view.open_document(document) else {
         return Rendered::Failed;
     };
-    let built = if let Some(assembly) = doc.open_data_by_type::<AssemblyModule>().next() {
-        modeling_workspace::viewport::assembly::build_assembly(assembly.persistent, |part| {
-            view.open_document(part)?
-                .open_data_by_type::<ModelingModule>()
-                .next()
-                .map(|data| data.persistent.build())
-        })
-    } else if let Some(part) = doc.open_data_by_type::<ModelingModule>().next() {
-        part.persistent.build()
-    } else {
+    let Some(design) = doc.open_data_by_type::<ModelingModule>().next() else {
         return Rendered::Empty;
     };
+    let built = design.persistent.build();
     if !built.errors.is_empty() {
         return Rendered::Failed;
     }

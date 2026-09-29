@@ -27,7 +27,7 @@ pub const DISABLED_OUTLINE: Color = Color::from_rgb(0.62, 0.62, 0.60);
 /// Danger color of the theme palette, also outlining error notices.
 pub const DANGER: Color = Color::from_rgb(0.80, 0.20, 0.20);
 
-/// Width of the floating side panel (design tree or assembly).
+/// Width of the floating design tree panel.
 pub const SIDE_PANEL_WIDTH: f32 = 260.0;
 /// Width of the floating parameter dialog.
 pub const DIALOG_WIDTH: f32 = 300.0;
