@@ -1,0 +1,380 @@
+//! Rows of the Design and Parts lists: icon, name, trailing control.
+
+use crate::theme::{ACTIVE_FILL, DANGER, DISABLED_INK, HOVER_FILL, INK, SEPARATOR};
+use iced::advanced::layout::{self, Layout};
+use iced::advanced::widget::{tree, Operation, Tree};
+use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell, Widget};
+use iced::widget::{container, row, space, stack, text};
+use iced::{Background, Border, Color, Element, Event, Length, Point, Rectangle, Size, Vector};
+
+/// Height of one list row.
+pub const ROW_HEIGHT: f32 = 32.0;
+/// Where the icon starts inside the row, which is also where the separator starts.
+const ICON_INSET: f32 = 6.0;
+
+/// Visual state of a list row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RowState {
+    Normal,
+    /// A step open in its dialog: grey italic.
+    Draft,
+    /// A step past the timeline cursor: grey.
+    RolledBack,
+    /// Shown while another step's dialog is open: dimmed.
+    Disabled,
+}
+
+impl RowState {
+    const fn ink(self) -> Color {
+        match self {
+            Self::Normal => INK,
+            Self::Draft | Self::RolledBack => DISABLED_INK,
+            Self::Disabled => Color::from_rgb(0.42, 0.42, 0.41),
+        }
+    }
+}
+
+/// A list row: `glyph` icon with an optional error badge, a name, and an
+/// optional trailing control such as an eye.
+pub fn tree_row<'a, Message: Clone + 'a>(
+    glyph: RowIcon<'a>,
+    name: impl Into<NameCell<'a, Message>>,
+    trailing: Option<Element<'a, Message>>,
+    state: RowState,
+    error: bool,
+) -> TreeRow<'a, Message> {
+    let ink = state.ink();
+    let icon: Element<'a, Message> = match glyph {
+        RowIcon::Text(glyph) => text(glyph).size(18).color(ink).into(),
+        RowIcon::Icon(glyph) => crate::icon(glyph, 18.0, ink),
+    };
+    let icon: Element<'a, Message> = if error {
+        let badge = container(text("!").size(10).color(Color::WHITE))
+            .style(|_| container::Style {
+                background: Some(Background::Color(DANGER)),
+                border: Border {
+                    radius: 6.0.into(),
+                    ..Border::default()
+                },
+                ..container::Style::default()
+            })
+            .center_x(12)
+            .center_y(12);
+        stack![
+            container(icon).center_y(22).width(22),
+            container(badge).align_right(24).align_bottom(26),
+        ]
+        .into()
+    } else {
+        container(icon).width(22).into()
+    };
+    let name: Element<'a, Message> = match name.into() {
+        NameCell::Label(label) => {
+            let mut label = text(label)
+                .size(14)
+                .color(ink)
+                .wrapping(text::Wrapping::None);
+            if state == RowState::Draft {
+                label = label.font(iced::Font {
+                    style: iced::font::Style::Italic,
+                    ..iced::Font::DEFAULT
+                });
+            }
+            label.into()
+        }
+        NameCell::Editor(editor) => editor,
+    };
+    let mut content = row![icon, container(name).width(Length::Fill).clip(true)]
+        .spacing(6)
+        .align_y(iced::Alignment::Center)
+        .height(ROW_HEIGHT);
+    if let Some(trailing) = trailing {
+        content = content.push(trailing);
+    }
+    TreeRow {
+        content: container(content.push(space().width(2)))
+            .padding(iced::Padding {
+                left: ICON_INSET,
+                right: 4.0,
+                ..iced::Padding::ZERO
+            })
+            .into(),
+        selected: false,
+        on_press: None,
+        on_double_click: None,
+        on_right_press: None,
+    }
+}
+
+/// The icon of a row.
+#[derive(Debug, Clone, Copy)]
+pub enum RowIcon<'a> {
+    Text(&'a str),
+    Icon(crate::Icon),
+}
+
+/// The name part of a row.
+pub enum NameCell<'a, Message> {
+    Label(String),
+    Editor(Element<'a, Message>),
+}
+
+impl<Message> From<String> for NameCell<'_, Message> {
+    fn from(label: String) -> Self {
+        Self::Label(label)
+    }
+}
+
+/// A row from [`tree_row`]. Without an `on_press` handler it is inert and
+/// shows no hover fill.
+pub struct TreeRow<'a, Message> {
+    content: Element<'a, Message>,
+    selected: bool,
+    on_press: Option<Message>,
+    on_double_click: Option<Message>,
+    on_right_press: Option<Box<dyn Fn(Point) -> Message + 'a>>,
+}
+
+impl<'a, Message> TreeRow<'a, Message> {
+    #[must_use]
+    pub const fn selected(mut self, selected: bool) -> Self {
+        self.selected = selected;
+        self
+    }
+
+    #[must_use]
+    pub fn on_press(mut self, message: Message) -> Self {
+        self.on_press = Some(message);
+        self
+    }
+
+    #[must_use]
+    pub fn on_double_click(mut self, message: Message) -> Self {
+        self.on_double_click = Some(message);
+        self
+    }
+
+    /// Reports a right press with the cursor position in window coordinates.
+    #[must_use]
+    pub fn on_right_press(mut self, on_press: impl Fn(Point) -> Message + 'a) -> Self {
+        self.on_right_press = Some(Box::new(on_press));
+        self
+    }
+
+    const fn interactive(&self) -> bool {
+        self.on_press.is_some()
+    }
+}
+
+#[derive(Debug, Default)]
+struct State {
+    previous_click: Option<mouse::Click>,
+}
+
+impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for TreeRow<'_, Message> {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<State>()
+    }
+
+    fn state(&self) -> tree::State {
+        tree::State::new(State::default())
+    }
+
+    fn children(&self) -> Vec<Tree> {
+        vec![Tree::new(&self.content)]
+    }
+
+    fn diff(&self, tree: &mut Tree) {
+        tree.diff_children(std::slice::from_ref(&self.content));
+    }
+
+    fn size(&self) -> Size<Length> {
+        Size::new(Length::Fill, Length::Fixed(ROW_HEIGHT))
+    }
+
+    fn layout(
+        &mut self,
+        tree: &mut Tree,
+        renderer: &iced::Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        let limits = limits.height(ROW_HEIGHT).width(Length::Fill);
+        let child = self
+            .content
+            .as_widget_mut()
+            .layout(&mut tree.children[0], renderer, &limits);
+        layout::Node::with_children(
+            limits.resolve(Length::Fill, ROW_HEIGHT, child.size()),
+            vec![child],
+        )
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut iced::Renderer,
+        theme: &iced::Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        use iced::advanced::Renderer as _;
+
+        let bounds = layout.bounds();
+        let hovered = self.interactive() && cursor.is_over(bounds);
+        let fill = match (self.selected, hovered) {
+            (true, true) => Some(Color::from_rgb(0.74, 0.74, 0.72)),
+            (true, false) => Some(ACTIVE_FILL),
+            (false, true) => Some(HOVER_FILL),
+            (false, false) => None,
+        };
+        if let Some(fill) = fill {
+            renderer.fill_quad(
+                renderer::Quad {
+                    bounds: Rectangle {
+                        height: bounds.height - 1.0,
+                        ..bounds
+                    },
+                    border: Border {
+                        radius: 6.0.into(),
+                        ..Border::default()
+                    },
+                    ..renderer::Quad::default()
+                },
+                Background::Color(fill),
+            );
+        }
+        renderer.fill_quad(
+            renderer::Quad {
+                bounds: Rectangle {
+                    x: bounds.x + ICON_INSET,
+                    y: bounds.y + bounds.height - 1.0,
+                    width: bounds.width - ICON_INSET - 4.0,
+                    height: 1.0,
+                },
+                ..renderer::Quad::default()
+            },
+            Background::Color(SEPARATOR),
+        );
+        self.content.as_widget().draw(
+            &tree.children[0],
+            renderer,
+            theme,
+            style,
+            layout.children().next().expect("a row has one child"),
+            cursor,
+            viewport,
+        );
+    }
+
+    fn operate(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &iced::Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        self.content.as_widget_mut().operate(
+            &mut tree.children[0],
+            layout.children().next().expect("a row has one child"),
+            renderer,
+            operation,
+        );
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &iced::Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
+        self.content.as_widget_mut().update(
+            &mut tree.children[0],
+            event,
+            layout.children().next().expect("a row has one child"),
+            cursor,
+            renderer,
+            clipboard,
+            shell,
+            viewport,
+        );
+        if matches!(event, Event::Mouse(mouse::Event::CursorMoved { .. })) {
+            shell.request_redraw();
+        }
+        if shell.is_event_captured() || !self.interactive() {
+            return;
+        }
+        let Some(position) = cursor.position_over(layout.bounds()) else {
+            return;
+        };
+        match event {
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
+                let state = tree.state.downcast_mut::<State>();
+                let click = mouse::Click::new(position, mouse::Button::Left, state.previous_click);
+                state.previous_click = Some(click);
+                if let Some(message) = &self.on_press {
+                    shell.publish(message.clone());
+                }
+                if click.kind() == mouse::click::Kind::Double {
+                    if let Some(message) = &self.on_double_click {
+                        shell.publish(message.clone());
+                    }
+                }
+                shell.capture_event();
+            }
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)) => {
+                if let Some(on_press) = &self.on_right_press {
+                    shell.publish(on_press(position));
+                    shell.capture_event();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn mouse_interaction(
+        &self,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        renderer: &iced::Renderer,
+    ) -> mouse::Interaction {
+        self.content.as_widget().mouse_interaction(
+            &tree.children[0],
+            layout.children().next().expect("a row has one child"),
+            cursor,
+            viewport,
+            renderer,
+        )
+    }
+
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut Tree,
+        layout: Layout<'b>,
+        renderer: &iced::Renderer,
+        viewport: &Rectangle,
+        translation: Vector,
+    ) -> Option<overlay::Element<'b, Message, iced::Theme, iced::Renderer>> {
+        self.content.as_widget_mut().overlay(
+            &mut tree.children[0],
+            layout.children().next().expect("a row has one child"),
+            renderer,
+            viewport,
+            translation,
+        )
+    }
+}
+
+impl<'a, Message: Clone + 'a> From<TreeRow<'a, Message>> for Element<'a, Message> {
+    fn from(row: TreeRow<'a, Message>) -> Self {
+        Self::new(row)
+    }
+}

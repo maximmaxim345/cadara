@@ -21,7 +21,9 @@ pub mod selection_field;
 pub mod shield;
 pub mod tab;
 pub mod theme;
+pub mod timeline;
 pub mod tooltip;
+pub mod tree_row;
 
 pub use card::{aside_card, card, card_row, card_title, display_heading, under_construction_card};
 pub use explorer::{empty_prompt, empty_state, file_row, thumbnail, FileRow, RowLead};
@@ -39,4 +41,6 @@ pub use theme::{
     icon_button, labeled_button, pending_entry, pill_button, segment_button, theme, tip,
     tool_button, toolbar_group, with_tip, CUBE_FACE_WIDTH, DIALOG_WIDTH, SIDE_PANEL_WIDTH,
 };
+pub use timeline::{timeline, RailMark};
 pub use tooltip::tooltip;
+pub use tree_row::{tree_row, RowIcon, RowState};
