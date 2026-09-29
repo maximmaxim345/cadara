@@ -206,6 +206,32 @@ impl App {
         Ok(())
     }
 
+    /// Steps the project-level undo history of the open project at `path`.
+    pub(crate) fn undo_redo_project(&mut self, path: &std::path::Path, undo: bool) {
+        let (project, view) = if self.project_path() == Some(path) {
+            (&mut self.project, &mut self.project_view)
+        } else if let Some(open) = self
+            .open_projects
+            .iter_mut()
+            .find(|p| p.autosave.path() == path)
+        {
+            (&mut open.project, &mut open.view)
+        } else {
+            return;
+        };
+        if undo {
+            project.undo();
+        } else {
+            project.redo();
+        }
+        *view = Arc::new(
+            project
+                .create_view(&self.reg)
+                .expect("modules of an applied change are registered"),
+        );
+        self.close_vanished_tabs();
+    }
+
     /// Writes and drops open projects that no tab and no page shows.
     pub(crate) fn release_unused_projects(&mut self) {
         let shown = self

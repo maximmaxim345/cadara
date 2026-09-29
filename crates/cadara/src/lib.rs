@@ -576,9 +576,17 @@ impl App {
                 }
             }
             Message::DeleteSelection => self.delete_selection(),
-            // The Projects tab handles its own Esc and has no undo yet.
-            Message::Escape | Message::Undo | Message::Redo
-                if self.active_tab != home::ActiveTab::Document => {}
+            // The Projects tab handles its own Esc.
+            Message::Escape if self.active_tab != home::ActiveTab::Document => {}
+            Message::Undo | Message::Redo if self.active_tab != home::ActiveTab::Document => {
+                if let Some(path) = self
+                    .home_view
+                    .project_path()
+                    .map(std::path::Path::to_path_buf)
+                {
+                    self.undo_redo_project(&path, matches!(message, Message::Undo));
+                }
+            }
             // Undo belongs to the document title while it is being typed.
             Message::Undo | Message::Redo if self.doc_rename.is_some() => {}
             Message::ConstraintButton(_)

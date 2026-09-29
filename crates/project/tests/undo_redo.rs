@@ -223,3 +223,21 @@ fn redo_in_document_restores_only_that_documents_undo() {
     assert_eq!(num(&project, &reg, a.1), 1);
     assert_eq!(num(&project, &reg, b.1), 0);
 }
+
+#[test]
+fn undo_at_project_level_skips_newer_document_edits() {
+    let mut reg = ModuleRegistry::new();
+    reg.register::<MinimalTestModule>();
+    let (mut project, [a, _]) = two_documents(&reg);
+    let mut cb = ChangeBuilder::from(&project);
+    let view = project.create_view(&reg).unwrap();
+    view.open_document(a.0).unwrap().rename(&mut cb, "renamed");
+    project.apply_changes(cb, &reg).unwrap();
+    set_in(&mut project, &reg, a, 1);
+
+    project.undo();
+
+    let view = project.create_view(&reg).unwrap();
+    assert_eq!(view.open_document(a.0).unwrap().name(), "a");
+    assert_eq!(num(&project, &reg, a.1), 1);
+}
