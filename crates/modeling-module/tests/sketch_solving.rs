@@ -250,6 +250,7 @@ fn a_contradicting_dimension_names_what_it_conflicts_with() {
     };
     assert!(conflicts.contains(&Uuid::from_u128(25)), "{conflicts:?}");
 }
+
 #[test]
 fn a_dimension_on_a_free_side_constrains() {
     let mut sketch = constrained_square();
@@ -265,4 +266,20 @@ fn a_dimension_on_a_free_side_constrains() {
         },
     };
     assert_eq!(classify_addition(&sketch, &[height]), Addition::Constrains);
+}
+
+#[test]
+fn a_rectangle_dimensioned_from_the_origin_is_fully_defined() {
+    let mut sketch = constrained_square();
+    sketch.points[0].1.fixed = false;
+    sketch.apply_change(SketchChange::AddConstraint {
+        id: Uuid::from_u128(30),
+        constraint: SketchConstraint::Coincident {
+            a: Uuid::from_u128(1),
+            b: ORIGIN,
+        },
+    });
+    let definition = sketch_definition(&sketch);
+    assert_eq!(definition.defined.len(), 4);
+    assert!(definition.conflicting.is_empty());
 }
