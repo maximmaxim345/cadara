@@ -12,6 +12,7 @@ pub struct ValueField<'a, Message> {
     on_input: Option<Box<dyn Fn(String) -> Message + 'a>>,
     on_submit: Option<Message>,
     error: Option<&'a str>,
+    id: Option<iced::widget::Id>,
 }
 
 /// A field for `value` in `unit` with its label on the left, disabled without `on_input`.
@@ -28,6 +29,7 @@ pub const fn value_field<'a, Message>(
         on_input: None,
         on_submit: None,
         error: None,
+        id: None,
     }
 }
 
@@ -41,6 +43,13 @@ impl<'a, Message> ValueField<'a, Message> {
     #[must_use]
     pub fn on_submit(mut self, message: Message) -> Self {
         self.on_submit = Some(message);
+        self
+    }
+
+    /// Names the text input, so focus and selection operations can target it.
+    #[must_use]
+    pub fn id(mut self, id: iced::widget::Id) -> Self {
+        self.id = Some(id);
         self
     }
 
@@ -69,6 +78,9 @@ impl<'a, Message: Clone + 'a> From<ValueField<'a, Message>> for Element<'a, Mess
             });
         if let Some(on_input) = field.on_input {
             input = input.on_input(on_input);
+        }
+        if let Some(id) = field.id {
+            input = input.id(id);
         }
         if let Some(message) = field.on_submit {
             input = input.on_submit(message);
