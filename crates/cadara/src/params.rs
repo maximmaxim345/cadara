@@ -19,6 +19,21 @@ use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
 
 impl App {
+    /// The step a new step goes before: a rolled-back tree inserts new steps
+    /// at the bar, and the bar advances to include them.
+    pub(crate) fn new_step_position(&self) -> Option<Uuid> {
+        let steps = self.steps();
+        match self.session().rollback {
+            Rollback::End => None,
+            Rollback::Start => steps.first().map(|s| s.id),
+            Rollback::After(after) => {
+                let mut it = steps.iter().skip_while(|s| s.id != after);
+                it.next();
+                it.next().map(|s| s.id)
+            }
+        }
+    }
+
     /// Parameter-panel message handling: add steps, edit values, pick flows.
     #[allow(clippy::too_many_lines)]
     pub(crate) fn update_params(&mut self, message: &Message) {
@@ -89,18 +104,8 @@ impl App {
                     })
                     .count();
                 let id = Uuid::new_v4();
-                // A rolled-back tree inserts new steps at the bar, and the
-                // bar advances to include them.
                 let rollback = self.session().rollback;
-                let insert_before = match rollback {
-                    Rollback::End => None,
-                    Rollback::Start => steps.first().map(|s| s.id),
-                    Rollback::After(after) => {
-                        let mut it = steps.iter().skip_while(|s| s.id != after);
-                        it.next();
-                        it.next().map(|s| s.id)
-                    }
-                };
+                let insert_before = self.new_step_position();
                 // A face picked before pressing Sketch becomes its plane.
                 let face_plane = matches!(kind, StepKind::Sketch)
                     .then(|| self.picked_face_sketch_plane())
