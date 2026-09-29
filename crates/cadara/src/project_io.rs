@@ -32,6 +32,13 @@ impl App {
     pub(crate) fn rescan(&mut self) {
         self.home_listing =
             ui::library::scan(&ui::library::projects_root(), &self.reg, &self.home_listing);
+        let latest: Vec<project::DocumentId> = self
+            .home_listing
+            .projects
+            .iter()
+            .filter_map(|p| p.last_edited().map(|d| d.id))
+            .collect();
+        self.load_thumbnails(latest);
     }
 
     /// Moves the project at `path` to the front of the recents.

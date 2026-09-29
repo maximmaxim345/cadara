@@ -231,6 +231,12 @@ impl App {
             return;
         };
         let path = self.tabs[index].path.clone();
+        if let Some(previous) = self.active_doc {
+            let left = self.tabs[previous].document_id;
+            if let Some(left_path) = self.project_path().map(Path::to_path_buf) {
+                self.refresh_thumbnail(&left_path, left);
+            }
+        }
         if !self.activate_project(&path) {
             self.tabs[index].parked = Some(state);
             return;
@@ -331,6 +337,9 @@ impl App {
     /// Removes the tab at `index`, showing its right neighbor, else its left
     /// one, else no document.
     fn remove_tab(&mut self, index: usize) {
+        let closing = &self.tabs[index];
+        let (closing_path, closing_document) = (closing.path.clone(), closing.document_id);
+        self.refresh_thumbnail(&closing_path, closing_document);
         if self.active_doc == Some(index) {
             let next = if index + 1 < self.tabs.len() {
                 Some(index + 1)
@@ -435,6 +444,9 @@ impl App {
     /// Shows the Projects tab for slot 0, otherwise document tab `slot - 1`.
     fn show_tab_slot(&mut self, slot: usize) {
         if slot == 0 {
+            if self.active_tab == home::ActiveTab::Document {
+                self.refresh_shown_thumbnail();
+            }
             self.active_tab = home::ActiveTab::Projects;
             self.rescan();
         } else {
@@ -487,7 +499,7 @@ impl App {
     /// The Projects tab followed by every document tab.
     pub(crate) fn tab_bar(&self) -> iced::Element<'_, Message> {
         let on_projects = self.active_tab == home::ActiveTab::Projects;
-        let entries: Vec<(String, String, bool)> = self
+        let entries: Vec<(String, String, bool, Option<iced::widget::image::Handle>)> = self
             .tabs
             .iter()
             .enumerate()
@@ -496,6 +508,7 @@ impl App {
                     self.tab_name(tab),
                     format!("{}\n{}", self.tab_name(tab), self.tab_location(tab)),
                     !on_projects && self.active_doc == Some(index),
+                    self.thumbnails.handle(tab.document_id),
                 )
             })
             .collect();
@@ -505,10 +518,10 @@ impl App {
             let width = ((size.width - 130.0) / count - 4.0)
                 .clamp(icara::tab::TAB_MIN_WIDTH, icara::tab::TAB_MAX_WIDTH);
             let mut tabs = iced::widget::row![].spacing(4);
-            for (index, (name, tip, active)) in entries.iter().enumerate() {
+            for (index, (name, tip, active, handle)) in entries.iter().enumerate() {
                 tabs = tabs.push(icara::tooltip(
                     icara::document_tab(
-                        icara::icon(icara::Icon::Cube, 16.0, icara::theme::INK),
+                        icara::thumbnail(handle.as_ref(), 26.0, 16.0),
                         name,
                         *active,
                         width,

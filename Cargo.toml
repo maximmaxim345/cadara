@@ -66,6 +66,7 @@ js-sys = "0.3"
 dagga = "0.2.3"
 nalgebra = "0.34"
 rfd = "0.15"
+image = { version = "0.25", default-features = false, features = ["png"] }
 icara = { path = "crates/icara" }
 
 [workspace.package]

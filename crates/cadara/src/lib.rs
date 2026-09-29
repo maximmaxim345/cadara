@@ -35,6 +35,7 @@ mod params;
 mod project_io;
 mod sketch;
 mod tabs;
+mod thumbnails;
 pub mod ui;
 mod view_controls;
 
@@ -92,6 +93,8 @@ struct App {
     active_doc: Option<usize>,
     /// Tab drag and close confirmation.
     tab_strip: tabs::TabStrip,
+    /// Document previews for tabs and the Projects tab.
+    thumbnails: thumbnails::Thumbnails,
     /// Last failed file operation and whether its banner was dismissed.
     file_error: Option<(String, bool)>,
     /// Assembly data shown in the document tab, `None` when a part is open.
@@ -267,6 +270,7 @@ impl App {
             tabs: Vec::new(),
             active_doc: None,
             tab_strip: tabs::TabStrip::default(),
+            thumbnails: thumbnails::Thumbnails::default(),
             file_error: None,
             assembly_data: None,
             offset_draft: [String::new(), String::new(), String::new()],
@@ -303,6 +307,7 @@ impl App {
     /// requests a redraw.
     fn tick(&mut self) -> iced::Task<Message> {
         self.poll_autosave();
+        self.poll_thumbnails();
         // Drain sketch transactions produced by viewport gestures and commit
         // them through the normal change pipeline (one tick of latency,
         // imperceptible). One batch = one ChangeBuilder = one undo step.

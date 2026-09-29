@@ -649,7 +649,7 @@ impl Tree<'_> {
         };
         icara::file_row(icara::FileRow {
             depth,
-            lead: icara::RowLead::Document(icara::thumbnail(None, 64.0, 40.0)),
+            lead: icara::RowLead::Document(self.app.document_preview(id, 64.0, 40.0)),
             name: self.name_or_editor(&item, name.to_string()),
             meta,
             selected: self.app.home.selected.as_ref() == Some(&item),

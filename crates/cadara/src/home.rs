@@ -175,6 +175,7 @@ impl App {
             }
         }
         self.home_view = view;
+        self.refresh_missing_thumbnails();
         self.home.filter.clear();
         self.home.draft = None;
         self.home.menu = None;
@@ -210,6 +211,9 @@ impl App {
     pub(crate) fn update_home(&mut self, message: HomeMessage) -> iced::Task<Message> {
         match message {
             HomeMessage::Show => {
+                if self.active_tab == ActiveTab::Document {
+                    self.refresh_shown_thumbnail();
+                }
                 self.active_tab = ActiveTab::Projects;
                 self.rescan();
             }
@@ -651,7 +655,10 @@ impl App {
             1 => "1 document".to_string(),
             n => format!("{n} documents"),
         };
-        let aside = icara::thumbnail(None, 72.0, 48.0);
+        let aside = p.last_edited().map_or_else(
+            || icara::thumbnail(None, 72.0, 48.0),
+            |d| self.document_preview(d.id, 72.0, 48.0),
+        );
         let footer = iced::widget::text(format!("in {}", p.collection)).size(12);
         let card = if let Some(name) = renaming {
             icara::aside_card(

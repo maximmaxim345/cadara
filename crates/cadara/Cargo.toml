@@ -28,6 +28,7 @@ thiserror.workspace = true
 log.workspace = true
 project.workspace = true
 uuid.workspace = true
+image.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 tracing-subscriber.workspace = true
