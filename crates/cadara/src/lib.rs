@@ -1298,7 +1298,13 @@ fn run_app() {
         .into_iter()
         .chain(icara::theme::SANS_FONTS)
         .fold(app, iced::Application::font);
+    let background = std::env::var_os("CADARA_DEBUG_DRIVER").is_some()
+        && std::env::var_os("CADARA_BACKGROUND").is_some();
     app.title("CADara")
+        .window(iced::window::Settings {
+            visible: !background,
+            ..iced::window::Settings::default()
+        })
         .theme(|_app: &App| icara::theme())
         .subscription(App::subscription)
         .exit_on_close_request(false)
