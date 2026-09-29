@@ -475,6 +475,12 @@ pub struct BuiltModel {
 }
 
 impl BuiltModel {
+    /// The sketch frame on a planar face, as a face sketch plane resolves it.
+    #[must_use]
+    pub fn face_frame(&self, reference: &TopoRef, hint: &PlaneFrame) -> Option<ResolvedFrame> {
+        face_frame(&self.names, reference, hint)
+    }
+
     /// Semantic references to the boundary edges of the given faces.
     #[must_use]
     pub fn face_boundary_edges(&self, faces: &[crate::topo::name::Fingerprint]) -> Vec<TopoRef> {
@@ -763,20 +769,9 @@ impl WalkState {
         reference: &crate::topo::name::TopoRef,
         hint: &PlaneFrame,
     ) -> Result<ResolvedFrame, String> {
-        const ERROR: &str = "A sketch plane face reference could not be resolved after rebuilding.";
-        let resolved = self.names.resolve_ref(reference, REF_TOLERANCE);
-        let [single] = resolved.as_slice() else {
-            return Err(ERROR.into());
-        };
-        let face = single.as_face().ok_or_else(|| ERROR.to_string())?;
-        let plane = face.surface().as_plane().ok_or_else(|| ERROR.to_string())?;
-        let location = plane.location();
-        let normal = plane.normal().get_components();
-        Ok(ResolvedFrame::on_plane(
-            [location.x(), location.y(), location.z()],
-            normal.into(),
-            hint,
-        ))
+        face_frame(&self.names, reference, hint).ok_or_else(|| {
+            "A sketch plane face reference could not be resolved after rebuilding.".into()
+        })
     }
 
     // Empty sketches still resolve their frame: the viewport needs it to
@@ -2481,6 +2476,25 @@ fn edge_touches_vertex(edge: &Edge, vertex: &Shape) -> bool {
 }
 
 /// Solid sections of one hole tool, ordered from the surface inward.
+fn face_frame(
+    names: &NameRegistry,
+    reference: &TopoRef,
+    hint: &PlaneFrame,
+) -> Option<ResolvedFrame> {
+    let resolved = names.resolve_ref(reference, REF_TOLERANCE);
+    let [single] = resolved.as_slice() else {
+        return None;
+    };
+    let plane = single.as_face()?.surface().as_plane()?;
+    let location = plane.location();
+    let normal = plane.normal().get_components();
+    Some(ResolvedFrame::on_plane(
+        [location.x(), location.y(), location.z()],
+        normal.into(),
+        hint,
+    ))
+}
+
 fn hole_tool_sections(
     frame: &ResolvedFrame,
     center: Point2D,
