@@ -1,6 +1,7 @@
 //! Debug driver command handling.
 
 use crate::debug_driver;
+use crate::explorer::ExplorerMessage;
 use crate::home::HomeMessage;
 use crate::sketch::available_constraints;
 use crate::tabs::TabMessage;
@@ -81,6 +82,16 @@ impl App {
                 driver
                     .ui
                     .push(iced::Event::Mouse(Mouse::ButtonReleased(Button::Left)));
+            }
+            Some("uirpress") => {
+                driver
+                    .ui
+                    .push(iced::Event::Mouse(Mouse::ButtonPressed(Button::Right)));
+            }
+            Some("uirrelease") => {
+                driver
+                    .ui
+                    .push(iced::Event::Mouse(Mouse::ButtonReleased(Button::Right)));
             }
             Some("uiscroll") => {
                 let y = parts.next().and_then(|v| v.parse().ok()).unwrap_or(0.0);
@@ -232,7 +243,9 @@ impl App {
                     .collect();
                 docs.sort();
                 let id = docs.get(arg.parse::<usize>().ok()?)?.1;
-                Message::Home(HomeMessage::OpenDocument(path, id))
+                Message::Home(HomeMessage::Explorer(ExplorerMessage::Activate(
+                    crate::explorer::Item::Document(id),
+                )))
             }
             "tab" => Message::Tab(TabMessage::Jump(arg.parse().ok()?)),
             "closetab" => Message::Tab(TabMessage::Close(
@@ -300,9 +313,20 @@ impl App {
             "docname" => Message::DocRenameDraft(arg.into()),
             "doccommit" => Message::CommitDocRename,
             "home" => Message::Home(HomeMessage::Show),
-            "newproject" => Message::Home(HomeMessage::NewProject(arg.into())),
-            "newpart" => Message::Home(HomeMessage::NewPart),
-            "newassembly" => Message::Home(HomeMessage::NewAssembly),
+            "newproject" => Message::Home(HomeMessage::CreateProject(arg.into())),
+            "newdoc" | "newpart" => Message::Home(HomeMessage::Explorer(
+                ExplorerMessage::NewDocument(project::FolderPath::Root),
+            )),
+            "newassembly" => Message::Home(HomeMessage::Explorer(ExplorerMessage::NewAssembly(
+                project::FolderPath::Root,
+            ))),
+            "newfolder" => Message::Home(HomeMessage::Explorer(ExplorerMessage::CreateFolder(
+                project::FolderPath::Root,
+                arg.into(),
+            ))),
+            "draft" => Message::Home(HomeMessage::DraftInput(arg.replace('_', " "))),
+            "submitdraft" => Message::Home(HomeMessage::SubmitDraft),
+            "nav" => self.breadcrumb().get(arg.parse::<usize>().ok()?)?.1.clone(),
             "offx" => Message::OffsetDraft(0, arg.into()),
             "offy" => Message::OffsetDraft(1, arg.into()),
             "offz" => Message::OffsetDraft(2, arg.into()),

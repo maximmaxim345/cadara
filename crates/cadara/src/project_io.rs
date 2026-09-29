@@ -121,6 +121,20 @@ impl App {
             .map(|p| &p.view)
     }
 
+    /// The open project at `path` with its view.
+    pub(crate) fn project_of(
+        &self,
+        path: &std::path::Path,
+    ) -> Option<(&project::Project, &Arc<project::ProjectView>)> {
+        if self.project_path() == Some(path) {
+            return Some((&self.project, &self.project_view));
+        }
+        self.open_projects
+            .iter()
+            .find(|p| p.autosave.path() == path)
+            .map(|p| (&p.project, &p.view))
+    }
+
     /// Loads the project at `path` unless it is open already. Shows the
     /// error and returns `false` when it can not be read.
     pub(crate) fn ensure_open(&mut self, path: &std::path::Path) -> bool {

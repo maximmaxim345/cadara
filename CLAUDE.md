@@ -72,9 +72,10 @@ Launch with `CADARA_DEBUG_DRIVER=<path>` pointing at a command file. Every
 - `move X Y` / `press` / `release` / `rpress` / `rrelease` - synthetic mouse
   events in window-logical coordinates, injected through the same pipeline as
   real input. These reach ONLY the viewport, never iced widgets
-- `uimove X Y` / `uipress` / `uirelease` - synthetic mouse events replayed
-  into the whole widget tree, so real buttons, pills, and text inputs are
-  clickable (use these to test UI controls end to end)
+- `uimove X Y` / `uipress` / `uirelease` / `uirpress` / `uirrelease` -
+  synthetic mouse events replayed into the whole widget tree, so real
+  buttons, pills, text inputs, and context menus are clickable (use these to
+  test UI controls end to end)
 - `key NAME [cmd|ctrl|shift]...` - key press (`Escape`, `Delete`,
   `Backspace`, `Enter`, or a character, e.g. `key f`) replayed into the
   whole widget tree, then to the app's shortcuts when no widget captured it
@@ -86,7 +87,13 @@ Launch with `CADARA_DEBUG_DRIVER=<path>` pointing at a command file. Every
 - `msg NAME` - dispatch an application message by name, e.g. `msg add:sketch`,
   `msg plane:yz`, `msg tool:circle`, `msg esketch:0`, `msg value:0.8`,
   `msg extent:blind`, `msg pick_edges`, `msg done`, `msg finish`, `msg undo`.
-  See `debug_message` in `crates/cadara/src/lib.rs` for the full list
+  Projects tab: `msg newproject:<collection>` (creates and shows an empty
+  project), `msg newdoc` (new part in the shown project, opened in a tab),
+  `msg newassembly`, `msg newfolder:<name>`, `msg opendoc:<n>` (n-th document of the shown
+  project by name), `msg nav:<breadcrumb index>`, `msg home`, `msg tab:<n>`
+  (0 is Projects), `msg closetab:<n>`, `msg draft:<text>` and
+  `msg submitdraft` for in-place name fields (`_` types a space).
+  See `debug_message` in `crates/cadara/src/debug_commands.rs` for the full list
 
 Write commands atomically (write to a temp file, then `mv` onto the command
 path), then poll until the file disappears plus ~0.3 s for the tick to apply.
@@ -104,7 +111,7 @@ mkdir -p "$S/projects"
 cargo build -p cadara
 CADARA_DEBUG_DRIVER="$S/cmds" CADARA_PROJECTS_DIR="$S/projects" ./target/debug/cadara &
 sleep 4
-printf 'msg newproject:Personal\nmsg opendoc:0\n' > "$S/c.tmp" && mv "$S/c.tmp" "$S/cmds"
+printf 'msg newproject:Personal\nmsg newdoc\n' > "$S/c.tmp" && mv "$S/c.tmp" "$S/cmds"
 sleep 0.6
 printf 'msg add:sketch\nmsg tool:rect\n' > "$S/c.tmp" && mv "$S/c.tmp" "$S/cmds"
 sleep 0.6

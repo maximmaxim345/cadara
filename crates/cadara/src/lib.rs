@@ -29,6 +29,7 @@ mod debug_driver;
 mod design_panel;
 mod dialogs;
 mod draft;
+mod explorer;
 mod home;
 mod params;
 mod project_io;
@@ -75,8 +76,8 @@ struct App {
     active_tab: home::ActiveTab,
     /// Page inside the Projects tab.
     home_view: home::HomeView,
-    /// Search field contents of the Projects tab.
-    home_search: String,
+    /// History, drafts, menus and selection of the Projects tab.
+    home: home::HomeState,
     /// Cached scan of the projects folder.
     home_listing: ui::library::Listing,
     /// Writes the project the App fields edit back to its file, `None`
@@ -259,7 +260,7 @@ impl App {
             dragging_rollback: false,
             active_tab: home::ActiveTab::Projects,
             home_view: home::HomeView::default(),
-            home_search: String::new(),
+            home: home::HomeState::default(),
             home_listing: ui::library::Listing::default(),
             autosave: None,
             open_projects: Vec::new(),
@@ -538,7 +539,7 @@ impl App {
             Message::StartDocRename | Message::DocRenameDraft(_) | Message::CommitDocRename => {
                 self.update_doc_rename(message);
             }
-            Message::Home(message) => self.update_home(message),
+            Message::Home(message) => return self.update_home(message),
             Message::Tab(message) => self.update_tabs(message),
             Message::FlushProject
             | Message::DismissFileError
@@ -1051,6 +1052,7 @@ impl App {
             |draft| {
                 iced::widget::container(
                     iced::widget::text_input("document name", draft)
+                        .id(explorer::DOC_TITLE_ID)
                         .on_input(Message::DocRenameDraft)
                         .on_submit(Message::CommitDocRename)
                         .size(13),
@@ -1073,7 +1075,13 @@ impl App {
             _ => shortcut(&event, status),
         });
         let close = iced::window::close_requests().map(Message::CloseRequested);
-        Subscription::batch([ticks, keys, close, tabs::subscription()])
+        Subscription::batch([
+            ticks,
+            keys,
+            close,
+            tabs::subscription(),
+            home::subscription(),
+        ])
     }
 }
 

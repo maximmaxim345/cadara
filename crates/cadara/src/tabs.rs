@@ -289,7 +289,7 @@ impl App {
 
     /// Closes the tab at `index`, asking first about an unfinished step
     /// unless `discard` is set.
-    fn close_tab(&mut self, index: usize, discard: bool) {
+    pub(crate) fn close_tab(&mut self, index: usize, discard: bool) {
         let Some(tab) = self.tabs.get(index) else {
             return;
         };
