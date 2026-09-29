@@ -2787,6 +2787,7 @@ fn sketch_undo_name(c: &SketchChange) -> String {
         SketchChange::DeleteConstraint { .. } => "Del constraint",
         SketchChange::SetConstraintValue { .. } => "Set dimension",
         SketchChange::SetConstruction { .. } => "Toggle construction",
+        SketchChange::PlaceDimension { .. } => "Move dimension",
     }
     .into()
 }

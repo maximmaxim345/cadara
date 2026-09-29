@@ -29,6 +29,22 @@ impl Hash for Point2D {
     }
 }
 
+/// Where a dimension's value sits relative to its measured span: along it from its middle, and across it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct DimensionPlacement {
+    pub along: f64,
+    pub across: f64,
+}
+
+impl Eq for DimensionPlacement {}
+
+impl Hash for DimensionPlacement {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.along.to_bits().hash(state);
+        self.across.to_bits().hash(state);
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Plane {
     #[default]
@@ -255,6 +271,9 @@ pub struct Sketch {
     /// Entities excluded from profile regions. They still constrain and snap.
     #[serde(default)]
     pub construction: Vec<Uuid>,
+    /// Where users placed dimension values, by constraint id.
+    #[serde(default)]
+    pub dimension_labels: Vec<(Uuid, DimensionPlacement)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -527,6 +546,11 @@ pub enum SketchChange {
         id: Uuid,
         construction: bool,
     },
+    /// Puts the value of dimension `id` at `at`.
+    PlaceDimension {
+        id: Uuid,
+        at: DimensionPlacement,
+    },
 }
 
 impl Eq for SketchChange {}
@@ -590,6 +614,11 @@ impl Hash for SketchChange {
                 id.hash(state);
                 construction.hash(state);
             }
+            Self::PlaceDimension { id, at } => {
+                12u8.hash(state);
+                id.hash(state);
+                at.hash(state);
+            }
         }
     }
 }
@@ -605,6 +634,15 @@ impl Sketch {
             .iter()
             .find(|(i, _)| *i == id)
             .map(|(_, p)| p.pos)
+    }
+
+    /// Where the user put the value of dimension `id`.
+    #[must_use]
+    pub fn dimension_label(&self, id: Uuid) -> Option<DimensionPlacement> {
+        self.dimension_labels
+            .iter()
+            .find(|(i, _)| *i == id)
+            .map(|(_, at)| *at)
     }
 
     /// Whether the sketch has a constraint of the same kind on the same geometry.
@@ -763,7 +801,16 @@ impl crate::operation::Operation for Sketch {
                     self.construction.push(id);
                 }
             }
+            SketchChange::PlaceDimension { id, at } => {
+                if self.constraints.iter().any(|(i, _)| *i == id) {
+                    self.dimension_labels.retain(|(i, _)| *i != id);
+                    self.dimension_labels.push((id, at));
+                }
+            }
         }
+        let constraints = &self.constraints;
+        self.dimension_labels
+            .retain(|(id, _)| constraints.iter().any(|(i, _)| i == id));
     }
 }
 

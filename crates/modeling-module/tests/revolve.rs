@@ -79,6 +79,7 @@ fn ring_sketch() -> Sketch {
         entities,
         constraints: vec![],
         construction: vec![],
+        dimension_labels: vec![],
     }
 }
 

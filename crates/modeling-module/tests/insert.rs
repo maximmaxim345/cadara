@@ -53,6 +53,7 @@ fn square_sketch(x0: f64, id_base: u128) -> Sketch {
             .collect(),
         constraints: vec![],
         construction: vec![],
+        dimension_labels: vec![],
     }
 }
 

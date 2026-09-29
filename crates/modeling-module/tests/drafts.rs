@@ -190,6 +190,7 @@ fn unit_square() -> Sketch {
             .collect(),
         constraints: vec![],
         construction: vec![],
+        dimension_labels: vec![],
     }
 }
 

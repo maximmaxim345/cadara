@@ -1,5 +1,6 @@
 use modeling_module::operation::sketch::{
-    Plane, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPlane, SketchPoint,
+    DimensionPlacement, Plane, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity,
+    SketchPlane, SketchPoint,
 };
 use modeling_module::operation::Operation;
 use uuid::Uuid;
@@ -177,4 +178,25 @@ fn set_circle_radius_updates_circle() {
         panic!("expected a circle");
     };
     assert!((radius - 3.0).abs() < 1e-12);
+}
+
+#[test]
+fn a_dimension_label_goes_with_its_dimension() {
+    let mut s = square();
+    let at = DimensionPlacement {
+        along: 0.5,
+        across: -0.3,
+    };
+    s.apply_change(SketchChange::PlaceDimension {
+        id: Uuid::from_u128(21),
+        at,
+    });
+    assert_eq!(s.dimension_labels, [(Uuid::from_u128(21), at)]);
+    s.apply_change(SketchChange::DeletePoint {
+        id: Uuid::from_u128(1),
+    });
+    assert!(
+        s.dimension_labels.is_empty(),
+        "deleting the dimensioned point drops the label"
+    );
 }

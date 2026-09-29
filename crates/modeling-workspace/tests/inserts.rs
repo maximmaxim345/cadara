@@ -99,6 +99,7 @@ impl Fixture {
                 .collect(),
             constraints: vec![],
             construction: vec![],
+            dimension_labels: vec![],
         };
         self.add(document, step, ModelingOperation::Sketch(sketch));
         self.add(

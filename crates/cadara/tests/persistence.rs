@@ -41,6 +41,7 @@ fn square_sketch() -> Sketch {
             .collect(),
         constraints: vec![],
         construction: vec![],
+        dimension_labels: vec![],
     }
 }
 
