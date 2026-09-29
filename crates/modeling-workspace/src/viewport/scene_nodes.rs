@@ -14,7 +14,7 @@ use super::{
         cursor_on_plane, drag_release_changes, drag_solve, snap, tessellate_entity, tool_click,
         tool_hover, SketchPick, Snap,
     },
-    sketch_picks::{curve_hit, point_hit, region_hit, VisibleSketch},
+    sketch_picks::{curve_hit, near_cursor, point_hit, region_hit, VisibleSketch},
     state::{ModelingViewportState, PickMode, PointPick, SceneBounds, SelectedPick},
 };
 use modeling_module::operation::sketch::{compute_regions, ResolvedFrame, Sketch};
@@ -971,8 +971,12 @@ fn toggle_model_pick(
             }
         }
         Some(ModelHit::Point(point)) => {
+            let (camera, cursor) = (&state.camera, state.cursor_position);
             let same = |p: &PointPick| match (p, &point) {
                 (PointPick::Sketch { point: a, .. }, PointPick::Sketch { point: b, .. }) => a == b,
+                (PointPick::Face { at, .. }, PointPick::Face { .. }) => {
+                    near_cursor(camera, bounds, cursor, *at)
+                }
                 _ => false,
             };
             if let Some(index) = state.picked_points.iter().position(same) {

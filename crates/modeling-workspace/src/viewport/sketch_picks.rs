@@ -135,6 +135,23 @@ pub fn curve_hit(
     best.map(|(_, hit)| hit)
 }
 
+/// Whether a world point shows within the point pick radius of the cursor.
+#[must_use]
+#[allow(clippy::cast_possible_truncation)]
+pub fn near_cursor(
+    camera: &Camera,
+    bounds: iced::Rectangle,
+    cursor: iced::Point,
+    at: [f64; 3],
+) -> bool {
+    to_screen(
+        camera,
+        bounds,
+        glam::Vec3::new(at[0] as f32, at[1] as f32, at[2] as f32),
+    )
+    .is_some_and(|p| p.distance(glam::Vec2::new(cursor.x, cursor.y)) <= POINT_PICK_PX)
+}
+
 /// The sketch point nearest to the cursor within the pick radius.
 #[must_use]
 pub fn point_hit(

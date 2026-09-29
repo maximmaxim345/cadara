@@ -950,3 +950,18 @@ fn a_face_in_front_of_a_region_wins_the_click() {
     assert!(state.picked_regions.is_empty());
     assert_eq!(state.selected.len(), 1, "the top cap sits above the sketch");
 }
+
+#[test]
+fn clicking_a_picked_face_point_again_unpicks_it() {
+    use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
+    let txs = demo_steps(true);
+    let state = ModelingViewportState {
+        camera: test_camera(),
+        pick_mode: PickMode::Points,
+        ..Default::default()
+    };
+    let state = click_center(&txs, &state);
+    assert_eq!(state.picked_points.len(), 1);
+    let state = click_center(&txs, &state);
+    assert!(state.picked_points.is_empty());
+}
