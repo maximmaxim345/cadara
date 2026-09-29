@@ -671,12 +671,9 @@ impl App {
                 if trimmed.is_empty() {
                     return;
                 }
-                let mut cb = project::ChangeBuilder::from(self.project_view.as_ref());
-                if let Some(doc) = self.project_view.open_document(self.document_id) {
-                    doc.rename(&mut cb, trimmed);
+                if let Some(path) = self.project_path().map(std::path::Path::to_path_buf) {
+                    self.rename_document(&path, self.document_id, trimmed);
                 }
-                self.project.apply_changes(cb, &self.reg).unwrap();
-                self.project_view = Arc::new(self.project.create_view(&self.reg).unwrap());
             }
             _ => {}
         }
