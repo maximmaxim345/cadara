@@ -296,7 +296,8 @@ Extrude flow B, tool first:
 2. Each click on a region or planar face toggles it in the field. Preview
    updates live.
 3. Clicking another field (for example `Up to face` for that extent) makes it
-   the active field. Picks go to the active field only.
+   the active field. Picks go to the active field only, and a field that
+   holds several picks adds to them when it becomes active again.
 
 ```
 ┌ Extrude ─────────────────────────┐
