@@ -351,6 +351,26 @@ impl App {
                 ),
             ),
             "docrename" => Message::StartDocRename,
+            "part" | "partrename" | "parthide" | "partmenu" => {
+                let parts = self
+                    .viewport
+                    .state
+                    .plugin_state::<ModelingViewportState>()
+                    .map(|s| s.parts)
+                    .unwrap_or_default();
+                let part = parts.get(arg.parse::<usize>().ok()?)?.0;
+                match head {
+                    "part" => Message::SelectPart(part),
+                    "partrename" => {
+                        Message::StartRename(crate::design_panel::RenameTarget::Part(part))
+                    }
+                    "partmenu" => Message::OpenMenu(
+                        crate::design_panel::MenuTarget::Part(part),
+                        iced::Point::new(120.0, 500.0),
+                    ),
+                    _ => Message::TogglePartVisibility(part),
+                }
+            }
             "treekey" => Message::TreeKey(match arg {
                 "up" => crate::design_panel::TreeKey::Up,
                 "down" => crate::design_panel::TreeKey::Down,

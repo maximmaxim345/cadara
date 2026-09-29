@@ -169,7 +169,7 @@ impl App {
         )
     }
 
-    /// Placement of a new insert of `source` beside the parts at the timeline cursor.
+    /// Placement of a new insert of `source` beside the parts at the timeline cursor, hidden ones too.
     fn new_insert_placement(&self, source: project::DocumentId) -> Placement {
         use modeling_module::operation::insert::InsertSource;
         let inserts = modeling_workspace::inserts::ProjectInserts::of_view(
@@ -179,12 +179,16 @@ impl App {
         let Ok(source) = inserts.built(source) else {
             return Placement::default();
         };
+        let session = modeling_module::session_data::SessionData {
+            hidden_parts: std::collections::BTreeSet::new(),
+            ..self.session().clone()
+        };
         let scene = self
             .project_view
             .open_data_by_id::<modeling_module::ModelingModule>(self.data_uuid)
             .expect("the open document holds its modeling data")
             .persistent
-            .build_session_with(self.session(), &inserts);
+            .build_session_with(&session, &inserts);
         modeling_workspace::inserts::placement_beside(&scene, &source)
     }
 

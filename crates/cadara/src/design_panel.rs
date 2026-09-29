@@ -5,6 +5,7 @@ use crate::ui;
 use crate::{step_glyph, step_kind};
 use crate::{App, Message, StepKind};
 use icara::{menu_item, menu_separator, RailMark, RowState};
+use modeling_module::body::PartId;
 use modeling_module::operation::joint::JointKind;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{ModelingTransaction, Step};
@@ -24,6 +25,7 @@ pub const RENAME_FIELD: &str = "inline-rename";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RenameTarget {
     Step(Uuid),
+    Part(PartId),
 }
 
 /// An inline rename in progress.
@@ -37,6 +39,7 @@ pub struct Renaming {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MenuTarget {
     Step(Uuid),
+    Part(PartId),
     Title,
 }
 
@@ -276,6 +279,7 @@ impl App {
                 };
                 self.step_title(&step)
             }
+            RenameTarget::Part(part) => self.part_title(*part),
         };
         self.renaming = Some(Renaming { target, text });
         iced::widget::operation::focus(RENAME_FIELD)
@@ -306,6 +310,23 @@ impl App {
                     ));
                 }
             }
+            RenameTarget::Part(part) if name != self.part_title(part) => match part {
+                PartId::Body(id) => self.commit_tx(ModelingTransaction::RenameBody(
+                    modeling_module::persistent_data::RenameBody {
+                        id,
+                        new_name: name.to_string(),
+                    },
+                )),
+                PartId::Insert(id) => {
+                    self.commit_tx(ModelingTransaction::Rename(
+                        modeling_module::persistent_data::Rename {
+                            id,
+                            new_name: name.to_string(),
+                        },
+                    ));
+                }
+            },
+            RenameTarget::Part(_) => {}
         }
     }
 
@@ -351,7 +372,7 @@ impl App {
         iced::Task::none()
     }
 
-    fn persistent(&self) -> &modeling_module::persistent_data::PersistentData {
+    pub(crate) fn persistent(&self) -> &modeling_module::persistent_data::PersistentData {
         self.project_view
             .open_data_by_id::<modeling_module::ModelingModule>(self.data_uuid)
             .unwrap()
@@ -404,8 +425,14 @@ impl App {
     /// The open popup menu as a full-window layer.
     pub(crate) fn menu_layer(&self) -> Option<iced::Element<'_, Message>> {
         let (target, position) = self.menu?;
-        let MenuTarget::Step(id) = target else {
-            return Some(self.context_menu(position, &Self::title_menu_items()));
+        let id = match target {
+            MenuTarget::Step(id) => id,
+            MenuTarget::Part(part) => {
+                return Some(self.context_menu(position, &self.part_menu_items(part)));
+            }
+            MenuTarget::Title => {
+                return Some(self.context_menu(position, &Self::title_menu_items()));
+            }
         };
         let steps = self.steps();
         let step = steps.iter().find(|s| s.id == id)?;

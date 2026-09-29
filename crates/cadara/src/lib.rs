@@ -34,6 +34,7 @@ mod inserts;
 mod joints;
 mod numbers;
 mod params;
+mod parts_panel;
 mod project_io;
 mod search;
 mod selection;
@@ -62,6 +63,10 @@ struct App {
     selected_constraint: Option<Uuid>,
     /// Design tree collapsed to its heading.
     design_collapsed: bool,
+    /// Parts panel collapsed to its heading.
+    parts_collapsed: bool,
+    /// Row selected in the Parts panel.
+    part_selected: Option<modeling_module::body::PartId>,
     /// Step whose dialog is open.
     selected_step: Option<Uuid>,
     /// Row selected in the Design panel.
@@ -184,6 +189,9 @@ enum Message {
     DeleteDimension,
     ToggleStepVisibility(Uuid),
     ToggleDesignPanel,
+    TogglePartsPanel,
+    TogglePartVisibility(modeling_module::body::PartId),
+    SelectPart(modeling_module::body::PartId),
     SelectRow(Uuid),
     ClearRowSelection,
     EditStep(Uuid),
@@ -326,6 +334,8 @@ impl App {
             rename_draft: String::new(),
             selected_constraint: None,
             design_collapsed: false,
+            parts_collapsed: false,
+            part_selected: None,
             pending_step: None,
             value_input: String::new(),
             active_field: None,
@@ -607,6 +617,12 @@ impl App {
             }
             Message::EnterSketch(step_id) => self.enter_sketch(step_id),
             Message::ToggleDesignPanel => self.design_collapsed = !self.design_collapsed,
+            Message::TogglePartsPanel => self.parts_collapsed = !self.parts_collapsed,
+            Message::TogglePartVisibility(part) => {
+                self.menu = None;
+                self.commit_session(SessionChange::TogglePartVisibility(part));
+            }
+            Message::SelectPart(part) => self.part_selected = Some(part),
             Message::ToggleStepVisibility(step_id) => {
                 self.commit_session(SessionChange::ToggleStepVisibility(step_id));
             }
@@ -888,7 +904,7 @@ impl App {
     fn document_page(&self) -> iced::Element<'_, Message> {
         use icara::shield;
         use iced::widget::{container, stack};
-        use iced::Length::Fill;
+        use iced::Length::{Fill, Shrink};
 
         let viewport_shader = iced::widget::shader(&self.viewport)
             .width(Fill)
@@ -913,12 +929,12 @@ impl App {
             );
         }
         layers = layers.push(shield(self.header()));
-        let side_panel = self.design_panel();
         layers = layers.push(
             container(shield(
-                iced::widget::column![self.doc_title(), side_panel]
+                iced::widget::column![self.doc_title(), self.design_panel(), self.parts_panel()]
                     .spacing(10)
-                    .width(icara::SIDE_PANEL_WIDTH),
+                    .width(icara::SIDE_PANEL_WIDTH)
+                    .height(if self.parts_collapsed { Shrink } else { Fill }),
             ))
             .padding(iced::Padding {
                 top: PANEL_TOP,
