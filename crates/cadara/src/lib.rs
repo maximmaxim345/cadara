@@ -506,6 +506,11 @@ impl App {
                 }
             }
             Message::DeleteSelection => self.delete_selection(),
+            // The Projects tab handles its own Esc and has no undo yet.
+            Message::Escape | Message::Undo | Message::Redo
+                if self.active_tab != home::ActiveTab::Document => {}
+            // Undo belongs to the document title while it is being typed.
+            Message::Undo | Message::Redo if self.doc_rename.is_some() => {}
             Message::AddConstraint(_)
             | Message::SelectDimension(_)
             | Message::SelectConstraint(_)
@@ -1100,13 +1105,14 @@ fn shortcut(event: &iced::Event, status: iced::event::Status) -> Option<Message>
     };
     let primary = modifiers.command() || modifiers.control();
     let uncaptured = status == iced::event::Status::Ignored;
-    let plain = uncaptured && !primary && !modifiers.alt() && !modifiers.shift();
+    let plain = !primary && !modifiers.alt() && !modifiers.shift();
     match key.as_ref() {
+        _ if !uncaptured => None,
         Key::Character("z") if primary && modifiers.shift() => Some(Message::Redo),
         Key::Character("z") if primary => Some(Message::Undo),
         Key::Character("y") if primary => Some(Message::Redo),
         Key::Character("s") if primary => Some(Message::FlushProject),
-        Key::Named(Named::Escape) if uncaptured => Some(Message::Escape),
+        Key::Named(Named::Escape) => Some(Message::Escape),
         Key::Named(Named::Delete | Named::Backspace) if plain => Some(Message::DeleteSelection),
         Key::Character(c) if plain => {
             let tool = match c.to_ascii_lowercase().as_str() {
