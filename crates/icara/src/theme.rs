@@ -232,10 +232,12 @@ pub fn icon_button<'a, Message: Clone + 'a>(
 }
 
 /// Bare annotation glyph rendered over the viewport. Clickable, but drawn
-/// as a plain marker: no chrome until hovered or selected.
+/// as a plain marker: no chrome until hovered or selected. An alert glyph
+/// shows in [`DANGER`].
 pub fn glyph_button<'a, Message: Clone + 'a>(
     glyph: impl text::IntoFragment<'a>,
     selected: bool,
+    alert: bool,
     on_press: Option<Message>,
 ) -> button::Button<'a, Message> {
     button(text(glyph).size(13))
@@ -247,10 +249,10 @@ pub fn glyph_button<'a, Message: Clone + 'a>(
                 } else {
                     HOVER_FILL
                 })),
-                text_color: INK,
+                text_color: if alert { DANGER } else { INK },
                 border: Border {
-                    color: OUTLINE,
-                    width: if selected { 1.0 } else { 0.0 },
+                    color: if alert { DANGER } else { OUTLINE },
+                    width: if selected || alert { 1.0 } else { 0.0 },
                     radius: 6.0.into(),
                 },
                 shadow: Shadow::default(),

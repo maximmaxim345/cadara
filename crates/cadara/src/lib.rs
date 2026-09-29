@@ -874,6 +874,7 @@ impl App {
                 row = row.push(icara::glyph_button(
                     label,
                     selected,
+                    false,
                     Some(Message::SelectConstraint(id)),
                 ));
                 if selected {
