@@ -5,7 +5,7 @@ use crate::selection::PickField;
 use crate::{App, Message};
 use modeling_module::operation::joint::{Joint, JointKind, PartRef, Snap, SnapGeometry};
 use modeling_module::operation::ModelingOperation;
-use modeling_module::persistent_data::JointGrounding;
+use modeling_module::persistent_data::{JointGrounding, Step};
 use modeling_module::session_data::{DraftOrigin, SessionChange};
 use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
@@ -140,6 +140,79 @@ impl App {
             }),
             _ => {}
         }
+    }
+
+    /// Why the step at `index` can't move one row, since a joint stays below its inserts.
+    pub(crate) fn joint_order_notice(
+        &self,
+        steps: &[Step],
+        index: usize,
+        up: bool,
+    ) -> Option<String> {
+        let (above, below) = if up {
+            (steps.get(index.checked_sub(1)?)?, steps.get(index)?)
+        } else {
+            (steps.get(index)?, steps.get(index + 1)?)
+        };
+        let ModelingOperation::Joint(joint) = &below.operation else {
+            return None;
+        };
+        [&joint.moving, &joint.fixed]
+            .into_iter()
+            .flatten()
+            .any(|snap| snap.part == PartRef::Insert(above.id))
+            .then(|| {
+                format!(
+                    "{} joins {}, so it stays below it.",
+                    self.step_title(below),
+                    self.step_title(above)
+                )
+            })
+    }
+
+    /// The joints that snap onto the part `insert` places.
+    pub(crate) fn joints_using(&self, insert: Uuid) -> Vec<Uuid> {
+        self.steps()
+            .iter()
+            .filter(|s| match &s.operation {
+                ModelingOperation::Joint(joint) => [&joint.moving, &joint.fixed]
+                    .into_iter()
+                    .flatten()
+                    .any(|snap| snap.part == PartRef::Insert(insert)),
+                _ => false,
+            })
+            .map(|s| s.id)
+            .collect()
+    }
+
+    /// The question before deleting an insert, naming the joints deleted with it.
+    pub(crate) fn delete_step_dialog(&self) -> Option<iced::Element<'_, Message>> {
+        let insert = self.step(self.confirm_delete_step?)?;
+        let joints: Vec<String> = self
+            .joints_using(insert.id)
+            .into_iter()
+            .filter_map(|id| Some(self.step_title(&self.step(id)?)))
+            .collect();
+        let names = match joints.as_slice() {
+            [] => return None,
+            [one] => format!("{one} uses"),
+            [rest @ .., last] => format!("{} and {last} use", rest.join(", ")),
+        };
+        let body = iced::widget::column![
+            iced::widget::text(format!("Delete {}? {names} it.", self.step_title(&insert)))
+                .size(13),
+            iced::widget::row![
+                icara::pill_button("Cancel", Some(Message::CancelDeleteStep)),
+                icara::pill_button("Delete", Some(Message::ConfirmDeleteStep)),
+            ]
+            .spacing(8),
+        ]
+        .spacing(12);
+        Some(
+            iced::widget::container(icara::shield(icara::dialog("Delete", body).width(420)))
+                .center(iced::Length::Fill)
+                .into(),
+        )
     }
 
     /// Moves picking to the fixed snap, then off so the preview shows the joined parts.

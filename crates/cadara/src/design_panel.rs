@@ -26,7 +26,25 @@ impl App {
         }
     }
 
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn update_tree(&mut self, message: &Message) {
+        let confirmed = match message {
+            Message::ConfirmDeleteStep => self.confirm_delete_step.take(),
+            Message::CancelDeleteStep => {
+                self.confirm_delete_step = None;
+                return;
+            }
+            _ => None,
+        };
+        let message = if let Some(id) = confirmed {
+            self.selected_step = Some(id);
+            &Message::DeleteStep
+        } else {
+            message
+        };
+        if confirmed.is_none() && self.refuses_restructure(message) {
+            return;
+        }
         let mut draft = self.draft();
         let restructure = matches!(
             message,
@@ -49,6 +67,7 @@ impl App {
         match message {
             Message::SelectStep(id) => {
                 self.insert_picker = false;
+                self.reorder_notice = None;
                 if self.selected_step != Some(*id) {
                     self.value_input.clear();
                 }
@@ -95,9 +114,17 @@ impl App {
                             data.apply_session(SessionChange::LeaveSketch, cb);
                         });
                     }
-                    self.commit_tx(ModelingTransaction::Delete(
-                        modeling_module::persistent_data::Delete { id },
-                    ));
+                    let joints = self.joints_using(id);
+                    self.commit(|data, cb| {
+                        for id in std::iter::once(id).chain(joints) {
+                            data.apply_persistent(
+                                ModelingTransaction::Delete(
+                                    modeling_module::persistent_data::Delete { id },
+                                ),
+                                cb,
+                            );
+                        }
+                    });
                 }
             }
             Message::Escape => self.escape(),
@@ -120,6 +147,26 @@ impl App {
                 self.selected_step = None;
             }
             _ => {}
+        }
+    }
+
+    /// Refuses moving a joint above its insert and asks before deleting an insert joints use.
+    fn refuses_restructure(&mut self, message: &Message) -> bool {
+        let steps = self.steps();
+        let Some(index) = steps.iter().position(|s| Some(s.id) == self.selected_step) else {
+            return false;
+        };
+        match message {
+            Message::MoveStepUp | Message::MoveStepDown => {
+                let up = matches!(message, Message::MoveStepUp);
+                self.reorder_notice = self.joint_order_notice(&steps, index, up);
+                self.reorder_notice.is_some()
+            }
+            Message::DeleteStep if !self.joints_using(steps[index].id).is_empty() => {
+                self.confirm_delete_step = Some(steps[index].id);
+                true
+            }
+            _ => false,
         }
     }
 
@@ -230,6 +277,13 @@ impl App {
             }
             if selected && new_draft.is_none() {
                 list = list.push(Self::step_controls(&step));
+                if let Some(notice) = &self.reorder_notice {
+                    list = list.push(
+                        text(notice.clone())
+                            .size(12)
+                            .color(icara::theme::DISABLED_INK),
+                    );
+                }
                 list = list.push(
                     text_input(&self.step_title(&step), &self.rename_draft)
                         .on_input(Message::RenameDraft)

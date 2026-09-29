@@ -36,6 +36,8 @@ pub struct DocState {
     dimension_edit: Option<crate::dimension::DimensionEdit>,
     hovered_glyph: Option<Uuid>,
     seen_sketch_clicks: u32,
+    reorder_notice: Option<String>,
+    confirm_delete_step: Option<Uuid>,
 }
 
 impl DocState {
@@ -80,6 +82,8 @@ impl DocState {
             dimension_edit: None,
             hovered_glyph: None,
             seen_sketch_clicks: 0,
+            reorder_notice: None,
+            confirm_delete_step: None,
         })
     }
 }
@@ -185,6 +189,11 @@ impl App {
         swap(&mut self.dimension_edit, &mut state.dimension_edit);
         swap(&mut self.hovered_glyph, &mut state.hovered_glyph);
         swap(&mut self.seen_sketch_clicks, &mut state.seen_sketch_clicks);
+        swap(&mut self.reorder_notice, &mut state.reorder_notice);
+        swap(
+            &mut self.confirm_delete_step,
+            &mut state.confirm_delete_step,
+        );
     }
 
     /// Whether the document on screen has an open draft or a new step awaiting Accept.

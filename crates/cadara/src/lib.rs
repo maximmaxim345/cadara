@@ -101,6 +101,10 @@ struct App {
     dragging_rollback: bool,
     /// The document picker of a new insert is open.
     insert_picker: bool,
+    /// Why the last reorder of the selected step was refused.
+    reorder_notice: Option<String>,
+    /// Insert waiting for the confirmation to delete it with its joints.
+    confirm_delete_step: Option<Uuid>,
     /// Which top-level tab is showing.
     active_tab: home::ActiveTab,
     /// Page inside the Projects tab.
@@ -169,6 +173,8 @@ enum Message {
     MoveStepUp,
     MoveStepDown,
     DeleteStep,
+    ConfirmDeleteStep,
+    CancelDeleteStep,
     RenameDraft(String),
     CommitRename,
     AddStep(StepKind),
@@ -301,6 +307,8 @@ impl App {
             seen_sketch_clicks: 0,
             dragging_rollback: false,
             insert_picker: false,
+            reorder_notice: None,
+            confirm_delete_step: None,
             active_tab: home::ActiveTab::Projects,
             home_view: home::HomeView::default(),
             home: home::HomeState::default(),
@@ -581,7 +589,9 @@ impl App {
             | Message::SelectStep(_)
             | Message::MoveStepUp
             | Message::MoveStepDown
-            | Message::DeleteStep => self.update_tree(&message),
+            | Message::DeleteStep
+            | Message::ConfirmDeleteStep
+            | Message::CancelDeleteStep => self.update_tree(&message),
             Message::AddStep(_)
             | Message::ValueInput(_)
             | Message::NumberInput(_, _)
@@ -848,6 +858,9 @@ impl App {
                         bottom: 10.0,
                     }),
             );
+        }
+        if let Some(dialog) = self.delete_step_dialog() {
+            layers = layers.push(dialog);
         }
         if let Some(dialog) = self.close_tab_dialog() {
             layers = layers.push(dialog);
