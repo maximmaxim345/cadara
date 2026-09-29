@@ -10,6 +10,7 @@ mod persistent_user_data;
 pub mod profile;
 pub mod session_data;
 mod shared_data;
+pub mod snap;
 pub mod topo;
 
 #[derive(Debug, Clone, Default)]

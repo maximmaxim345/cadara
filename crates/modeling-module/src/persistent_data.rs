@@ -7,6 +7,7 @@ use crate::operation::extrude::{
 use crate::operation::fillet::{Fillet, FilletChange, FilletTarget};
 use crate::operation::hole::{Hole, HoleChange, HoleKind};
 use crate::operation::insert::{Insert, InsertChange, InsertError, InsertSource, NoInserts};
+use crate::operation::joint::{Joint, JointChange, PartRef, Snap};
 use crate::operation::loft::{Loft, LoftChange};
 use crate::operation::pattern::{AxisRef, Pattern, PatternChange, WorldAxis};
 use crate::operation::revolve::{Revolve, RevolveChange};
@@ -18,9 +19,11 @@ use crate::operation::sketch::{
 use crate::operation::sweep::{Sweep, SweepChange};
 use crate::operation::{ModelingOperation, Operation};
 use crate::profile::{best_boundary_overlap, RegionRef};
+use crate::snap::{snap_frame, SnapError};
 use crate::topo::name::{CapSide, CurveFragmentKey, NameTag, SubshapeKind, TopoName, TopoRef};
 use crate::topo::registry::NameRegistry;
 use module::DataSection;
+use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
 use occara::geom::{self, Direction, Point, Vector};
 use occara::shape::{Compound, Edge, Face, Shape, ShapeOperation};
 use serde::{Deserialize, Serialize};
@@ -99,6 +102,10 @@ pub enum ModelingTransaction {
     EditInsert {
         step_id: Uuid,
         change: InsertChange,
+    },
+    EditJoint {
+        step_id: Uuid,
+        change: JointChange,
     },
 }
 
@@ -221,6 +228,9 @@ impl Step {
                 op.apply_change(change);
             }
             (ModelingTransaction::EditInsert { change, .. }, ModelingOperation::Insert(op)) => {
+                op.apply_change(change);
+            }
+            (ModelingTransaction::EditJoint { change, .. }, ModelingOperation::Joint(op)) => {
                 op.apply_change(change);
             }
             _ => {}
@@ -408,6 +418,31 @@ impl Step {
                     .map(|change| ModelingTransaction::EditInsert { step_id, change })
                     .collect()
             }
+            (ModelingOperation::Joint(a), ModelingOperation::Joint(b)) => {
+                let mut changes = vec![];
+                if a.kind != b.kind {
+                    changes.push(JointChange::SetKind(b.kind));
+                }
+                if a.moving != b.moving {
+                    changes.push(JointChange::SetMoving(b.moving.clone()));
+                }
+                if a.fixed != b.fixed {
+                    changes.push(JointChange::SetFixed(b.fixed.clone()));
+                }
+                if a.offset.map(f64::to_bits) != b.offset.map(f64::to_bits) {
+                    changes.push(JointChange::SetOffset(b.offset));
+                }
+                if a.angle_deg.to_bits() != b.angle_deg.to_bits() {
+                    changes.push(JointChange::SetAngle(b.angle_deg));
+                }
+                if a.flip != b.flip {
+                    changes.push(JointChange::SetFlip(b.flip));
+                }
+                changes
+                    .into_iter()
+                    .map(|change| ModelingTransaction::EditJoint { step_id, change })
+                    .collect()
+            }
             _ => vec![],
         }
     }
@@ -429,7 +464,8 @@ impl ModelingTransaction {
             | Self::EditSweep { step_id, .. }
             | Self::EditLoft { step_id, .. }
             | Self::EditPattern { step_id, .. }
-            | Self::EditInsert { step_id, .. } => Some(*step_id),
+            | Self::EditInsert { step_id, .. }
+            | Self::EditJoint { step_id, .. } => Some(*step_id),
             Self::Create(_) | Self::Delete(_) | Self::Rename(_) | Self::Reorder(_) => None,
         }
     }
@@ -488,6 +524,13 @@ fn undo_name(args: &ModelingTransaction) -> String {
             InsertChange::SetPlacement(_) => "Move insert".into(),
             InsertChange::SetGrounded(_) => "Set grounded".into(),
         },
+        ModelingTransaction::EditJoint { change, .. } => match change {
+            JointChange::SetKind(_) => "Set joint motion".into(),
+            JointChange::SetMoving(_) | JointChange::SetFixed(_) => "Set joint snap".into(),
+            JointChange::SetOffset(_) | JointChange::SetAngle(_) | JointChange::SetFlip(_) => {
+                "Move joint".into()
+            }
+        },
     }
 }
 
@@ -505,9 +548,26 @@ pub struct BuiltModel {
     pub sketch_frames: Vec<(Uuid, ResolvedFrame)>,
     /// Resolved world frame of every datum plane step.
     pub datum_frames: Vec<(Uuid, ResolvedFrame)>,
+    /// Whether each walked joint's parts were tied to ground when it was applied.
+    pub joint_grounding: Vec<JointGrounding>,
 }
 
 impl BuiltModel {
+    /// The snap's frame in the document, `None` when its geometry or part is gone.
+    #[must_use]
+    pub fn snap_frame(&self, snap: &Snap) -> Option<Isometry3<f64>> {
+        match snap.part {
+            PartRef::Own => snap_frame(&self.names, &self.shape, &snap.at).ok(),
+            PartRef::Insert(step) => {
+                let occurrence = self.occurrences.iter().find(|o| o.step == step)?;
+                let local =
+                    snap_frame(&occurrence.source.names, &occurrence.source.shape, &snap.at)
+                        .ok()?;
+                Some(occurrence.placement * local)
+            }
+        }
+    }
+
     /// The sketch frame on a planar face, as a face sketch plane resolves it.
     #[must_use]
     pub fn face_frame(&self, reference: &TopoRef, hint: &PlaneFrame) -> Option<ResolvedFrame> {
@@ -547,6 +607,15 @@ impl BuiltModel {
     }
 }
 
+/// Whether a joint's moving and fixed parts were grounded, directly or
+/// through earlier joints, when the walk reached it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct JointGrounding {
+    pub step: Uuid,
+    pub moving: bool,
+    pub fixed: bool,
+}
+
 /// A step that could not be applied. The walk skips it and continues.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StepError {
@@ -576,6 +645,7 @@ pub enum RepairTransactionHint {
     ExtrudeUpToFace,
     ExtrudeRegions,
     ProjectedEdge,
+    JointSnap,
 }
 
 impl PersistentData {
@@ -655,7 +725,19 @@ impl PersistentData {
 }
 
 /// Centroid tolerance for fingerprint repair when resolving user references.
-const REF_TOLERANCE: f64 = 0.1;
+pub(crate) const REF_TOLERANCE: f64 = 0.1;
+
+/// Largest mismatch, in mm and radians, a joint between settled parts accepts.
+const JOINT_TOLERANCE: f64 = 1e-6;
+
+/// Why a joint's snap has no frame in the document.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+enum JointSnapError {
+    #[error("The part this joint uses is not inserted before it.")]
+    NotInserted,
+    #[error(transparent)]
+    Snap(#[from] SnapError),
+}
 
 /// Edge feature kind shared by the fillet and chamfer walk path.
 #[derive(Debug, Clone, Copy)]
@@ -714,6 +796,11 @@ struct WalkState<'a> {
     body: Shape,
     /// Inserted documents placed so far, kept apart from the own body.
     occurrences: Vec<Occurrence>,
+    /// Parts joined so far, each pointing towards its rigid group's root.
+    joined: HashMap<PartRef, PartRef>,
+    /// Name and parts of every joint applied so far.
+    joints: Vec<(String, [PartRef; 2])>,
+    joint_grounding: Vec<JointGrounding>,
     names: NameRegistry,
     errors: Vec<StepError>,
     sketch_outputs: HashMap<Uuid, SketchOutput>,
@@ -730,6 +817,9 @@ impl<'a> WalkState<'a> {
             sources,
             body: Compound::builder().build(),
             occurrences: Vec::new(),
+            joined: HashMap::new(),
+            joints: Vec::new(),
+            joint_grounding: Vec::new(),
             names: NameRegistry::default(),
             errors: Vec::new(),
             sketch_outputs: HashMap::new(),
@@ -780,6 +870,7 @@ impl<'a> WalkState<'a> {
                 .iter()
                 .map(|(id, frame)| (*id, frame.clone()))
                 .collect(),
+            joint_grounding: self.joint_grounding,
         }
     }
 
@@ -821,6 +912,7 @@ impl<'a> WalkState<'a> {
             ModelingOperation::Loft(l) => self.apply_loft(step.id, l),
             ModelingOperation::Pattern(p) => self.apply_pattern(step.id, p),
             ModelingOperation::Insert(i) => self.apply_insert(step.id, i),
+            ModelingOperation::Joint(j) => self.apply_joint(step, j),
         }
         self.snapshots.push((step.id, self.body.clone()));
     }
@@ -1561,6 +1653,119 @@ impl<'a> WalkState<'a> {
             placement: crate::occurrence::isometry(&insert.placement),
             grounded: insert.grounded,
         });
+    }
+
+    fn group_of(&self, mut part: PartRef) -> PartRef {
+        while let Some(parent) = self.joined.get(&part) {
+            part = *parent;
+        }
+        part
+    }
+
+    fn group_grounded(&self, group: PartRef) -> bool {
+        group == PartRef::Own
+            || self
+                .occurrences
+                .iter()
+                .any(|o| o.grounded && self.group_of(PartRef::Insert(o.step)) == group)
+    }
+
+    fn snap_world_frame(&self, snap: &Snap) -> Result<Isometry3<f64>, JointSnapError> {
+        match snap.part {
+            PartRef::Own => Ok(snap_frame(&self.names, &self.body, &snap.at)?),
+            PartRef::Insert(step) => {
+                let occurrence = self
+                    .occurrences
+                    .iter()
+                    .find(|o| o.step == step)
+                    .ok_or(JointSnapError::NotInserted)?;
+                let local =
+                    snap_frame(&occurrence.source.names, &occurrence.source.shape, &snap.at)?;
+                Ok(occurrence.placement * local)
+            }
+        }
+    }
+
+    fn apply_joint(&mut self, joint_step: &Step, joint: &Joint) {
+        let step = joint_step.id;
+        let (Some(moving), Some(fixed)) = (&joint.moving, &joint.fixed) else {
+            return;
+        };
+        if moving.part == fixed.part {
+            self.fail(step, "Both snaps of this joint are on the same part.");
+            return;
+        }
+        let frames = self
+            .snap_world_frame(moving)
+            .and_then(|m| Ok((m, self.snap_world_frame(fixed)?)));
+        let (moving_frame, fixed_frame) = match frames {
+            Ok(frames) => frames,
+            Err(JointSnapError::NotInserted) => {
+                self.fail(step, &JointSnapError::NotInserted.to_string());
+                return;
+            }
+            Err(JointSnapError::Snap(e)) => {
+                self.fail_repairable(step, &e.to_string(), RepairTransactionHint::JointSnap);
+                return;
+            }
+        };
+        let turn =
+            UnitQuaternion::from_axis_angle(&Vector3::z_axis(), joint.angle_deg.to_radians());
+        let facing = if joint.flip {
+            UnitQuaternion::identity()
+        } else {
+            UnitQuaternion::from_axis_angle(&Vector3::x_axis(), std::f64::consts::PI)
+        };
+        let target = fixed_frame
+            * Isometry3::from_parts(
+                Translation3::from(Vector3::from(joint.offset)),
+                turn * facing,
+            );
+        let mut delta = target * moving_frame.inverse();
+        let (mut moving_group, mut fixed_group) =
+            (self.group_of(moving.part), self.group_of(fixed.part));
+        self.joint_grounding.push(JointGrounding {
+            step,
+            moving: self.group_grounded(moving_group),
+            fixed: self.group_grounded(fixed_group),
+        });
+        let settled = delta.translation.vector.norm() < JOINT_TOLERANCE
+            && delta.rotation.angle() < JOINT_TOLERANCE;
+        if moving_group == fixed_group {
+            if !settled {
+                let parts = [moving.part, fixed.part];
+                let (holding, _) = self
+                    .joints
+                    .iter()
+                    .rev()
+                    .find(|(_, joined)| joined.iter().any(|p| parts.contains(p)))
+                    .expect("parts in one group were joined by an earlier joint");
+                self.fail(step, &format!("This joint conflicts with {holding}."));
+            }
+            return;
+        }
+        if self.group_grounded(moving_group) {
+            if self.group_grounded(fixed_group) {
+                if !settled {
+                    self.fail(
+                        step,
+                        "Both parts are grounded, so the joint can't move either.",
+                    );
+                }
+                return;
+            }
+            std::mem::swap(&mut moving_group, &mut fixed_group);
+            delta = delta.inverse();
+        }
+        for index in 0..self.occurrences.len() {
+            if self.group_of(PartRef::Insert(self.occurrences[index].step)) == moving_group {
+                let occurrence = &mut self.occurrences[index];
+                occurrence.placement = delta * occurrence.placement;
+            }
+        }
+        self.joined.insert(moving_group, fixed_group);
+        self.joints
+            .push((joint_step.name.clone(), [moving.part, fixed.part]));
     }
 
     fn apply_pattern(&mut self, step: Uuid, p: &Pattern) {

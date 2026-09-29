@@ -249,6 +249,7 @@ enum StepKind {
     Loft,
     Pattern,
     Insert,
+    Joint,
 }
 
 impl App {
@@ -1179,6 +1180,7 @@ const fn step_kind(operation: &ModelingOperation) -> StepKind {
         ModelingOperation::Loft(_) => StepKind::Loft,
         ModelingOperation::Pattern(_) => StepKind::Pattern,
         ModelingOperation::Insert(_) => StepKind::Insert,
+        ModelingOperation::Joint(_) => StepKind::Joint,
     }
 }
 
@@ -1198,5 +1200,6 @@ const fn step_glyph(kind: StepKind) -> &'static str {
         StepKind::Pattern => "\u{25a6}",
         StepKind::Datum => "\u{25b1}",
         StepKind::Insert => "\u{29c9}",
+        StepKind::Joint => "\u{29bf}",
     }
 }

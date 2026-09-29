@@ -95,6 +95,8 @@ impl App {
                         ),
                         "Pattern",
                     ),
+                    // Joints get their dialog with the snap picking.
+                    StepKind::Joint => return,
                     // An insert needs its source document before it exists.
                     StepKind::Insert => {
                         self.insert_picker = true;

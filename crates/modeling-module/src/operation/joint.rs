@@ -1,0 +1,118 @@
+//! Joint steps: place one part against another by matching two snap points.
+//!
+//! The walk resolves both snaps to frames and moves the moving part's rigid
+//! group so the frames coincide with their Z axes opposed. Revolute and
+//! Slider joints place like Rigid ones until a solver moves them.
+
+use crate::operation::pattern::WorldAxis;
+use crate::topo::name::TopoRef;
+use serde::{Deserialize, Serialize};
+use std::hash::{Hash, Hasher};
+use uuid::Uuid;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum JointKind {
+    #[default]
+    Rigid,
+    Revolute,
+    Slider,
+}
+
+/// The part a snap sits on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum PartRef {
+    /// The document's own body.
+    Own,
+    /// The document placed by this insert step.
+    Insert(Uuid),
+}
+
+/// A point with a Z axis on a part. References to inserted parts use the
+/// source document's names and frame.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SnapGeometry {
+    /// Center of a planar face, Z along its outward normal.
+    FaceCenter(TopoRef),
+    /// Center of a circular edge, Z along the circle's axis.
+    CircleCenter(TopoRef),
+    /// Middle of a straight edge, Z along the edge.
+    EdgeMidpoint(TopoRef),
+    /// One end of a straight edge, Z along the edge.
+    EdgeEnd { edge: TopoRef, end: u8 },
+    /// The part's origin, Z along one of its axes.
+    Origin { axis: WorldAxis },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Snap {
+    pub part: PartRef,
+    pub at: SnapGeometry,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Joint {
+    pub kind: JointKind,
+    /// The first picked snap, `None` until picked.
+    pub moving: Option<Box<Snap>>,
+    pub fixed: Option<Box<Snap>>,
+    /// Shift of the moving snap in the fixed snap's frame.
+    pub offset: [f64; 3],
+    /// Turn of the moving part about the fixed snap's Z axis.
+    pub angle_deg: f64,
+    /// Points both Z axes the same way instead of against each other.
+    pub flip: bool,
+}
+
+impl Eq for Joint {}
+
+impl Hash for Joint {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.kind.hash(state);
+        self.moving.hash(state);
+        self.fixed.hash(state);
+        for c in self.offset.iter().chain([&self.angle_deg]) {
+            c.to_bits().hash(state);
+        }
+        self.flip.hash(state);
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum JointChange {
+    SetKind(JointKind),
+    SetMoving(Option<Box<Snap>>),
+    SetFixed(Option<Box<Snap>>),
+    SetOffset([f64; 3]),
+    SetAngle(f64),
+    SetFlip(bool),
+}
+
+impl Eq for JointChange {}
+
+impl Hash for JointChange {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        std::mem::discriminant(self).hash(state);
+        match self {
+            Self::SetKind(kind) => kind.hash(state),
+            Self::SetMoving(snap) | Self::SetFixed(snap) => snap.hash(state),
+            Self::SetOffset(offset) => offset.iter().for_each(|c| c.to_bits().hash(state)),
+            Self::SetAngle(angle) => angle.to_bits().hash(state),
+            Self::SetFlip(flip) => flip.hash(state),
+        }
+    }
+}
+
+impl crate::operation::Operation for Joint {
+    type Change = JointChange;
+
+    fn apply_change(&mut self, change: JointChange) {
+        match change {
+            JointChange::SetKind(kind) => self.kind = kind,
+            JointChange::SetMoving(snap) => self.moving = snap,
+            JointChange::SetFixed(snap) => self.fixed = snap,
+            JointChange::SetOffset(offset) => self.offset = offset,
+            JointChange::SetAngle(angle) => self.angle_deg = angle,
+            JointChange::SetFlip(flip) => self.flip = flip,
+        }
+    }
+}

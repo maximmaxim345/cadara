@@ -37,6 +37,7 @@ impl App {
                     modeling_module::operation::ModelingOperation::Loft(_) => "Loft",
                     modeling_module::operation::ModelingOperation::Pattern(_) => "Pattern",
                     modeling_module::operation::ModelingOperation::Insert(_) => "Insert",
+                    modeling_module::operation::ModelingOperation::Joint(_) => "Joint",
                 },
                 {
                     let drafting = self.draft().is_some();
@@ -120,7 +121,8 @@ impl App {
                         RepairTransactionHint::SketchPlaneFace => self
                             .picked_face_plane()
                             .map(|m| ("Repair: use picked face", m)),
-                        RepairTransactionHint::ProjectedEdge => None,
+                        RepairTransactionHint::ProjectedEdge
+                        | RepairTransactionHint::JointSnap => None,
                     };
                     if let Some((label, message)) = repair {
                         panel = panel.push(icara::pill_button(label, None).on_press(message));
@@ -135,7 +137,7 @@ impl App {
                     .push(text(format!("Document: {}", self.insert_source_name(insert))).size(12))
                     .push(self.number_fields(&step.operation));
             }
-            ModelingOperation::Sketch(_) => {}
+            ModelingOperation::Sketch(_) | ModelingOperation::Joint(_) => {}
             ModelingOperation::Chamfer(_) | ModelingOperation::Fillet(_) => {
                 panel = panel.push(self.pick_field(PickField::Edges, &step.operation));
                 panel = panel.push(self.number_fields(&step.operation));

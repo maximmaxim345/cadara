@@ -1,89 +1,14 @@
-use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
-use modeling_module::operation::insert::{Insert, InsertError, InsertSource, Placement};
-use modeling_module::operation::sketch::{
-    Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
-};
-use modeling_module::operation::ModelingOperation;
-use modeling_module::persistent_data::{BuiltModel, Create, ModelingTransaction, PersistentData};
+use modeling_module::operation::insert::{InsertError, InsertSource, Placement};
+use modeling_module::persistent_data::{BuiltModel, PersistentData};
 use modeling_module::topo::name::NameTag;
-use modeling_module::ModelingModule;
-use module::DataSection;
 use occara::shape::Shape;
 use std::sync::Arc;
 use uuid::Uuid;
 
+mod common;
+use common::{add, cube, document_id, insert_of, source_cube};
+
 const INSERT: u128 = 900;
-
-fn add(pd: &mut PersistentData, id: u128, operation: ModelingOperation) {
-    pd.apply(ModelingTransaction::Create(Create {
-        id: Uuid::from_u128(id),
-        before: None,
-        name: format!("Step {id}"),
-        operation,
-    }));
-}
-
-fn square_sketch(x0: f64, id_base: u128) -> Sketch {
-    let corners = [(x0, 0.0), (x0 + 1.0, 0.0), (x0 + 1.0, 1.0), (x0, 1.0)];
-    Sketch {
-        plane: SketchPlane::World(Plane::XY),
-        points: corners
-            .iter()
-            .enumerate()
-            .map(|(i, (x, y))| {
-                (
-                    Uuid::from_u128(id_base + i as u128),
-                    SketchPoint {
-                        pos: Point2D::new(*x, *y),
-                        fixed: false,
-                    },
-                )
-            })
-            .collect(),
-        entities: (0..4u128)
-            .map(|i| {
-                (
-                    Uuid::from_u128(id_base + 10 + i),
-                    SketchEntity::Line {
-                        start: Uuid::from_u128(id_base + i),
-                        end: Uuid::from_u128(id_base + (i + 1) % 4),
-                    },
-                )
-            })
-            .collect(),
-        constraints: vec![],
-        construction: vec![],
-        dimension_labels: vec![],
-    }
-}
-
-/// A unit cube with its corner at (`x0`, 0, 0), built from steps `base` and `base + 1`.
-fn cube(pd: &mut PersistentData, x0: f64, base: u128) {
-    add(
-        pd,
-        base,
-        ModelingOperation::Sketch(square_sketch(x0, base * 100)),
-    );
-    add(
-        pd,
-        base + 1,
-        ModelingOperation::Extrude(Extrude {
-            sketch_id: Uuid::from_u128(base),
-            extent: ExtrudeExtent::Blind { depth: 1.0 },
-            mode: ExtrudeMode::Add,
-            regions: RegionSelection::All,
-        }),
-    );
-}
-
-fn document_id() -> project::DocumentId {
-    let mut reg = project::ModuleRegistry::new();
-    reg.register::<ModelingModule>();
-    let project = project::Project::new();
-    let view = project.create_view(&reg).unwrap();
-    let mut cb = project::ChangeBuilder::from(&view);
-    *view.create_document(&mut cb, "/source".try_into().unwrap())
-}
 
 struct Fixed(project::DocumentId, Result<Arc<BuiltModel>, InsertError>);
 
@@ -95,14 +20,6 @@ impl InsertSource for Fixed {
             Err(InsertError::Missing)
         }
     }
-}
-
-fn insert_of(source: project::DocumentId, placement: Placement) -> ModelingOperation {
-    ModelingOperation::Insert(Insert {
-        source,
-        placement,
-        grounded: false,
-    })
 }
 
 fn bounds(shape: &Shape) -> ([f64; 3], [f64; 3]) {
@@ -122,12 +39,6 @@ fn assert_near(actual: [f64; 3], expected: [f64; 3]) {
     for (a, e) in actual.iter().zip(expected) {
         assert!((a - e).abs() < 1e-6, "{actual:?} != {expected:?}");
     }
-}
-
-fn source_cube() -> Arc<BuiltModel> {
-    let mut source = PersistentData::default();
-    cube(&mut source, 0.0, 1);
-    Arc::new(source.build())
 }
 
 #[test]

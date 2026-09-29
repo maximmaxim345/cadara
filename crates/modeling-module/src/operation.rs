@@ -7,6 +7,7 @@ pub mod extrude;
 pub mod fillet;
 pub mod hole;
 pub mod insert;
+pub mod joint;
 pub mod loft;
 pub mod pattern;
 pub mod revolve;
@@ -37,4 +38,5 @@ pub enum ModelingOperation {
     Loft(loft::Loft),
     Pattern(pattern::Pattern),
     Insert(insert::Insert),
+    Joint(joint::Joint),
 }

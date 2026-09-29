@@ -69,7 +69,7 @@ pub struct Snap { pub part: PartRef, pub at: SnapGeometry }
 pub enum PartRef { Own, Insert(Uuid) }
 pub enum SnapGeometry {
     FaceCenter(TopoRef), CircleCenter(TopoRef), EdgeMidpoint(TopoRef),
-    EdgeEnd { edge: TopoRef, end: u8 }, Vertex(TopoRef),
+    EdgeEnd { edge: TopoRef, end: u8 },
     Origin { axis: Axis },
 }
 ```
