@@ -6,7 +6,7 @@ use modeling_module::operation::sketch::{
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{Create, ModelingTransaction};
 use modeling_module::ModelingModule;
-use modeling_workspace::inserts::{design_of, users_of, ProjectInserts};
+use modeling_workspace::inserts::{design_of, placement_beside, users_of, ProjectInserts};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -170,6 +170,25 @@ fn nested_inserts_add_up_their_placements() {
     let built = design_of(&view, f.id(top)).unwrap().build_with(&inserts);
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     assert!((min_x(&built.shape) - 5.0).abs() < 1e-6);
+}
+
+#[test]
+fn new_inserts_sit_beside_earlier_parts() {
+    let (mut f, [part, sub, _, other]) = chain();
+    let empty = f.document();
+    let view = f.view();
+    let built = |document: usize| {
+        let inserts = ProjectInserts::of_view(&view, f.id(document));
+        design_of(&view, f.id(document))
+            .unwrap()
+            .build_with(&inserts)
+    };
+    assert_eq!(
+        placement_beside(&built(empty), &built(part)),
+        Placement::default()
+    );
+    let beside = placement_beside(&built(sub), &built(other));
+    assert_eq!(beside.translation, [13.0, 0.0, 0.0]);
 }
 
 #[test]

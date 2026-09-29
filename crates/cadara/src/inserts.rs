@@ -45,10 +45,11 @@ impl App {
                             | ModelingOperation::Loft(_)
                     )
                 });
+                let placement = self.new_insert_placement(*source);
                 self.add_draft_step(
                     ModelingOperation::Insert(Insert {
                         source: *source,
-                        placement: Placement::default(),
+                        placement,
                         grounded,
                     }),
                     Uuid::new_v4(),
@@ -65,6 +66,25 @@ impl App {
             }),
             _ => {}
         }
+    }
+
+    /// Placement of a new insert of `source` beside the parts at the timeline cursor.
+    fn new_insert_placement(&self, source: project::DocumentId) -> Placement {
+        use modeling_module::operation::insert::InsertSource;
+        let inserts = modeling_workspace::inserts::ProjectInserts::of_view(
+            &self.project_view,
+            self.document_id,
+        );
+        let Ok(source) = inserts.built(source) else {
+            return Placement::default();
+        };
+        let scene = self
+            .project_view
+            .open_data_by_id::<modeling_module::ModelingModule>(self.data_uuid)
+            .expect("the open document holds its modeling data")
+            .persistent
+            .build_session_with(self.session(), &inserts);
+        modeling_workspace::inserts::placement_beside(&scene, &source)
     }
 
     /// Dialog listing the documents that can be inserted into the one on screen.

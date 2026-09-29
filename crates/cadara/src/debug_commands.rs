@@ -225,12 +225,31 @@ impl App {
                 joint.flip,
             );
         }
+        let built = self
+            .project_view
+            .open_data_by_id::<ModelingModule>(self.data_uuid)
+            .unwrap()
+            .persistent
+            .build_session_with(
+                self.session(),
+                &modeling_workspace::inserts::ProjectInserts::of_view(
+                    &self.project_view,
+                    self.document_id,
+                ),
+            );
         for step in self.steps() {
             if let ModelingOperation::Insert(insert) = &step.operation {
+                let bounds = built
+                    .occurrences
+                    .iter()
+                    .find(|o| o.step == step.id)
+                    .and_then(modeling_module::occurrence::Occurrence::placed)
+                    .and_then(|(shape, _)| shape.bounding_box());
                 log::error!(
-                    "debug dump insert: {} grounded={}",
+                    "debug dump insert: {} grounded={} placement={:?} bounds={bounds:?}",
                     self.step_title(&step),
-                    insert.grounded
+                    insert.grounded,
+                    insert.placement,
                 );
             }
         }
