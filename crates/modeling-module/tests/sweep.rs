@@ -253,3 +253,25 @@ fn sweep_with_missing_path_entity_reports_error() {
         built.errors
     );
 }
+
+#[test]
+fn sweep_without_path_builds_nothing_quietly() {
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        PROFILE,
+        ModelingOperation::Sketch(profile_sketch()),
+    );
+    add(
+        &mut pd,
+        SWEEP,
+        ModelingOperation::Sweep(Sweep {
+            profile_sketch: Uuid::from_u128(PROFILE),
+            regions: RegionSelection::All,
+            ..Sweep::default()
+        }),
+    );
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert!(built.shape.mass().abs() < 1e-9);
+}

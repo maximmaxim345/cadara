@@ -1322,6 +1322,12 @@ impl WalkState {
     }
 
     fn apply_sweep(&mut self, step: Uuid, s: &Sweep) {
+        // A sweep still missing its profiles or path builds nothing.
+        if s.path_entity.is_nil()
+            || matches!(&s.regions, RegionSelection::Regions(r) if r.is_empty())
+        {
+            return;
+        }
         let Some(profile) = self.sketch_outputs.get(&s.profile_sketch) else {
             self.fail(
                 step,
@@ -1377,11 +1383,8 @@ impl WalkState {
 
     #[allow(clippy::cast_possible_truncation)]
     fn apply_loft(&mut self, step: Uuid, l: &Loft) {
-        if l.sections.is_empty() {
-            return;
-        }
+        // A loft still missing its second section builds nothing.
         if l.sections.len() < 2 {
-            self.fail(step, "Loft needs at least two section sketches.");
             return;
         }
         let mut sections: Vec<SketchRegion> = Vec::new();

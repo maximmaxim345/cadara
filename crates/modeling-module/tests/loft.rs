@@ -207,7 +207,7 @@ fn loft_with_missing_sketch_reports_error() {
 }
 
 #[test]
-fn loft_with_single_section_reports_error() {
+fn loft_with_single_section_builds_nothing_quietly() {
     let mut pd = PersistentData::default();
     add(
         &mut pd,
@@ -223,9 +223,6 @@ fn loft_with_single_section_reports_error() {
         }),
     );
     let built = pd.build();
-    assert!(
-        built.errors.iter().any(|e| e.step == Uuid::from_u128(LOFT)),
-        "{:?}",
-        built.errors
-    );
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert!(built.shape.mass().abs() < 1e-9);
 }
