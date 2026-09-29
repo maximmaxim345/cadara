@@ -30,6 +30,18 @@ fn vs_main(vertex: Vertex) -> VertexOutput {
     return out;
 }
 
+// Relative depth offset for line pipelines, about the bias a constant of 2 gives on `Depth32Float`.
+const LINE_DEPTH_OFFSET: f32 = 2.384e-7;
+
+@vertex
+fn vs_edge(vertex: Vertex) -> VertexOutput {
+    var out: VertexOutput;
+    out.clip_position = camera.view_proj * vec4<f32>(vertex.pos, 1.0);
+    out.clip_position.z *= 1.0 - LINE_DEPTH_OFFSET;
+    out.world_position = vertex.pos;
+    return out;
+}
+
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     // Calculate the normal using dpdx and dpdy on the world position
@@ -75,6 +87,17 @@ struct ColorOutput {
 fn vs_color(vertex: ColorVertex) -> ColorOutput {
     var out: ColorOutput;
     out.clip_position = camera.view_proj * vec4<f32>(vertex.pos, 1.0);
+    out.color = vertex.color;
+    out.world_xy = vertex.pos.xy;
+    out.fade = vertex.fade;
+    return out;
+}
+
+@vertex
+fn vs_grid(vertex: ColorVertex) -> ColorOutput {
+    var out: ColorOutput;
+    out.clip_position = camera.view_proj * vec4<f32>(vertex.pos, 1.0);
+    out.clip_position.z *= 1.0 + LINE_DEPTH_OFFSET;
     out.color = vertex.color;
     out.world_xy = vertex.pos.xy;
     out.fade = vertex.fade;

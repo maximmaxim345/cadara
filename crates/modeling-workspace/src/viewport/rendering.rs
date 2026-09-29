@@ -335,12 +335,19 @@ fn create_flat_pipeline(
             Some(wgpu::BlendState::ALPHA_BLENDING),
         ),
     };
+    // WebGPU only allows a depth bias on triangles, so lines offset their depth in the shader.
+    let (vertex_entry, bias) =
+        if topology == wgpu::PrimitiveTopology::LineList && bias.constant != 0 {
+            ("vs_edge", wgpu::DepthBiasState::default())
+        } else {
+            ("vs_main", bias)
+        };
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("flat overlay"),
         layout: Some(layout),
         vertex: wgpu::VertexState {
             module: shader,
-            entry_point: Some("vs_main"),
+            entry_point: Some(vertex_entry),
             compilation_options: wgpu::PipelineCompilationOptions::default(),
             buffers: &[Vertex::desc()],
         },
@@ -379,14 +386,14 @@ fn create_color_pipeline(
     format: wgpu::TextureFormat,
     topology: wgpu::PrimitiveTopology,
     depth_compare: wgpu::CompareFunction,
-    bias: wgpu::DepthBiasState,
+    vertex_entry: &str,
 ) -> wgpu::RenderPipeline {
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("color lines"),
         layout: Some(layout),
         vertex: wgpu::VertexState {
             module: shader,
-            entry_point: Some("vs_color"),
+            entry_point: Some(vertex_entry),
             compilation_options: wgpu::PipelineCompilationOptions::default(),
             buffers: &[ColorVertex::desc()],
         },
@@ -409,7 +416,7 @@ fn create_color_pipeline(
             depth_write_enabled: false,
             depth_compare,
             stencil: wgpu::StencilState::default(),
-            bias,
+            bias: wgpu::DepthBiasState::default(),
         }),
         multisample: wgpu::MultisampleState::default(),
         multiview: None,
@@ -681,7 +688,7 @@ impl RenderPipeline {
         let colors = Colors::new(device, &color_bind_group_layout);
         let strokes = StrokeRenderer::new(device, format, &camera, &color_bind_group_layout);
 
-        let color_pipeline = |topology, depth_compare, bias| {
+        let color_pipeline = |topology, depth_compare, vertex_entry| {
             create_color_pipeline(
                 device,
                 &shader,
@@ -689,7 +696,7 @@ impl RenderPipeline {
                 format,
                 topology,
                 depth_compare,
-                bias,
+                vertex_entry,
             )
         };
         // The grid biases away from the camera so faces on the XY plane
@@ -697,15 +704,12 @@ impl RenderPipeline {
         let grid_pipeline = color_pipeline(
             wgpu::PrimitiveTopology::LineList,
             wgpu::CompareFunction::Less,
-            wgpu::DepthBiasState {
-                constant: 2,
-                ..Default::default()
-            },
+            "vs_grid",
         );
         let triad_pipeline = color_pipeline(
             wgpu::PrimitiveTopology::TriangleList,
             wgpu::CompareFunction::Always,
-            wgpu::DepthBiasState::default(),
+            "vs_color",
         );
         let triad_camera = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("triad camera"),
