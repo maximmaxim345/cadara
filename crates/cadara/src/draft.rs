@@ -300,7 +300,14 @@ impl App {
             return;
         }
         self.release_fields();
-        self.last_sizes.remember(&draft.step.operation);
+        let failed = self
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .is_some_and(|s| s.step_errors.iter().any(|e| e.step == draft.step.id));
+        if !failed {
+            self.last_sizes.remember(&draft.step.operation);
+        }
         let committed = self.steps().into_iter().find(|s| s.id == draft.step.id);
         let (transactions, mut session) = draft.accept(committed.as_ref(), self.session().rollback);
         if self.session().active_sketch == Some(draft.step.id) {
