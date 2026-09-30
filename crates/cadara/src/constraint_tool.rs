@@ -315,7 +315,7 @@ impl App {
                     on_press,
                 );
                 match fit {
-                    Fit::Invalid(needs) => icara::with_tip(button, needs),
+                    Fit::Invalid(needs) => icara::tooltip(button, needs),
                     Fit::Complete(_) | Fit::Prefix => button.into(),
                 }
             })

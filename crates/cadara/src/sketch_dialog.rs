@@ -36,7 +36,7 @@ impl App {
                 None,
             ));
         } else {
-            body = body.push(icara::with_tip(
+            body = body.push(icara::tooltip(
                 icara::value_field(
                     "Offset from plane",
                     &self.offset_input,
@@ -136,15 +136,17 @@ fn dof_line<'a>(sketch: &Sketch) -> iced::Element<'a, Message> {
     let solved = solve_sketch(sketch, None);
     match (solved.status, solved.state) {
         (SolveStatus::Converged, Some(ConstraintState::UnderConstrained { dof })) => {
-            icara::with_tip(
+            icara::tooltip(
                 text(format!("Under defined: {dof} free")).size(icara::theme::TEXT_SMALL),
                 format!(
-                    "{dof} degrees of freedom left. Add dimensions or constraints to fix the sketch."
-                ),
+                "{dof} degrees of freedom left. Add dimensions or constraints to fix the sketch."
+            ),
             )
         }
         (SolveStatus::Converged, Some(ConstraintState::FullyConstrained)) => {
-            text("\u{2713} Fully defined").size(icara::theme::TEXT_SMALL).into()
+            text("\u{2713} Fully defined")
+                .size(icara::theme::TEXT_SMALL)
+                .into()
         }
         _ => text("Over defined")
             .size(icara::theme::TEXT_SMALL)

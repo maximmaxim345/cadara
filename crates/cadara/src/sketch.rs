@@ -269,7 +269,7 @@ impl App {
                     self.construction_armed,
                     Some(Message::ToggleConstruction)
                 ),
-                icara::with_tip(
+                icara::tooltip(
                     tool("\u{21e9}", "Project", SketchTool::Project),
                     "Project model edges into this sketch"
                 ),

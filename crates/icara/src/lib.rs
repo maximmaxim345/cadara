@@ -49,6 +49,6 @@ pub use tab::{document_tab, tab, tab_strip, DocumentTab};
 pub use theme::theme;
 pub use timeline::{timeline, RailMark};
 pub use toolbar::{captioned_group, toolbar_group};
-pub use tooltip::{tip, tooltip, with_tip};
+pub use tooltip::{tip, tooltip};
 pub(crate) use tree_row::error_badge;
 pub use tree_row::{tree_row, RowIcon, RowState};

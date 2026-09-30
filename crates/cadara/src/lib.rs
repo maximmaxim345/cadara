@@ -1237,7 +1237,7 @@ impl App {
                         icara::glyph_button(glyph.symbol, Some(Message::SelectConstraint(id)))
                             .selected(selected || self.hovered_glyph == Some(id))
                             .alert(glyph.alert);
-                    row = row.push(icara::with_tip(
+                    row = row.push(icara::tooltip(
                         iced::widget::mouse_area(plate)
                             .on_enter(Message::HoverGlyph(Some(id)))
                             .on_exit(Message::HoverGlyph(None)),
