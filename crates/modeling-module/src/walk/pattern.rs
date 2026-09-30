@@ -183,49 +183,36 @@ impl WalkState<'_> {
                 if body_is_empty(&self.body) {
                     continue;
                 }
-                let bop = self.body.subtract_op(&copy);
-                let Ok(result) = bop.shape() else {
+                let before = body.mass.unwrap_or_else(|| self.body.mass());
+                if self.subtract_from_body(step, &copy, names).is_err() {
                     self.fail(step, PatternError::Boolean);
                     return None;
-                };
-                self.preview_cuts(step, &copy);
-                let before = body.mass.unwrap_or_else(|| self.body.mass());
-                let after = result.mass();
+                }
+                let after = self.body.mass();
                 fit.cuts_fully &= before - after >= deltas.sub_mass * (1.0 - 1e-3);
                 *body = BodyMeasure {
                     mass: Some(after),
                     solids: None,
                 };
-                self.names.merge(names);
-                self.names.apply_operation(&bop, step, &result);
-                self.body = result;
-            } else if body_is_empty(&self.body) {
-                if self.preview_adds(step, &copy) {
-                    continue;
-                }
-                self.names.merge(names);
-                self.names.name_unclaimed_diagnostics(step, &copy);
-                self.body = copy;
-                *body = BodyMeasure::default();
             } else {
-                let bop = self.body.fuse_op(&copy);
-                let Ok(result) = bop.shape() else {
+                let before = (!body_is_empty(&self.body))
+                    .then(|| body.solids.unwrap_or_else(|| self.body.solids().len()));
+                let Ok(fused) = self.fuse_into_body(step, copy, names) else {
                     self.fail(step, PatternError::Boolean);
                     return None;
                 };
-                let before = body.solids.unwrap_or_else(|| self.body.solids().len());
-                let after = result.solids().len();
-                fit.touches &= after <= before;
-                if self.preview_adds(step, &copy) {
-                    continue;
+                let after = before.map(|before| {
+                    let after = fused.solids().len();
+                    fit.touches &= after <= before;
+                    after
+                });
+                // A previewed draft keeps the copy out of the body, so its measures still hold.
+                if self.preview_step != Some(step) {
+                    *body = BodyMeasure {
+                        mass: None,
+                        solids: after,
+                    };
                 }
-                *body = BodyMeasure {
-                    mass: None,
-                    solids: Some(after),
-                };
-                self.names.merge(names);
-                self.names.apply_operation(&bop, step, &result);
-                self.body = result;
             }
         }
         Some(fit)

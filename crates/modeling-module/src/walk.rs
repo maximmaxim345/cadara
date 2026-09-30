@@ -10,7 +10,7 @@ use crate::persistent_data::{PersistentData, Step};
 use crate::step_error::{InputError, StepError, StepWarning, WalkError};
 use crate::topo::registry::NameRegistry;
 use occara::geom::{Direction, Vector};
-use occara::shape::{Compound, Edge, Shape};
+use occara::shape::{Compound, Edge, OperationError, Shape};
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};
 use uuid::Uuid;
@@ -251,6 +251,47 @@ impl<'a> WalkState<'a> {
             step,
             error: error.into(),
         });
+    }
+
+    /// Fuses `tool` with its `names` into the body, or makes it the body when there is none.
+    /// Returns the fused body, which the previewed draft keeps apart from the body.
+    fn fuse_into_body(
+        &mut self,
+        step: Uuid,
+        tool: Shape,
+        names: NameRegistry,
+    ) -> Result<Shape, OperationError> {
+        if body_is_empty(&self.body) {
+            if !self.preview_adds(step, &tool) {
+                self.names.merge(names);
+                self.names.name_unclaimed_diagnostics(step, &tool);
+                self.body = tool.clone();
+            }
+            return Ok(tool);
+        }
+        let op = self.body.fuse_op(&tool);
+        let result = op.shape()?;
+        if !self.preview_adds(step, &tool) {
+            self.names.merge(names);
+            self.names.apply_operation(&op, step, &result);
+            self.body = result.clone();
+        }
+        Ok(result)
+    }
+
+    fn subtract_from_body(
+        &mut self,
+        step: Uuid,
+        tool: &Shape,
+        names: NameRegistry,
+    ) -> Result<(), OperationError> {
+        let op = self.body.subtract_op(tool);
+        let result = op.shape()?;
+        self.preview_cuts(step, tool);
+        self.names.merge(names);
+        self.names.apply_operation(&op, step, &result);
+        self.body = result;
+        Ok(())
     }
 
     /// Applies `step`, failing it with `error` but still walking a failed sketch so it stays visible.

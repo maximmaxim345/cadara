@@ -258,61 +258,28 @@ impl WalkState<'_> {
         let Some((tool, new_names)) = combined else {
             return;
         };
-        self.body = match mode {
-            ExtrudeMode::Add => {
-                if body_is_empty(&self.body) {
-                    if self.preview_adds(step, &tool) {
-                        return;
-                    }
-                    self.names.merge(new_names);
-                    self.names.name_unclaimed_diagnostics(step, &tool);
-                    tool
-                } else {
-                    let op = self.body.fuse_op(&tool);
-                    let Ok(result) = op.shape() else {
-                        self.fail(step, ProfileError::Boolean(feature));
-                        return;
-                    };
-                    if self.preview_adds(step, &tool) {
-                        return;
-                    }
-                    self.names.merge(new_names);
-                    self.names.apply_operation(&op, step, &result);
-                    result
-                }
+        let combined = match mode {
+            ExtrudeMode::Add => self.fuse_into_body(step, tool, new_names).map(drop),
+            ExtrudeMode::Subtract if body_is_empty(&self.body) => {
+                self.fail(step, ProfileError::NoBody(feature));
+                return;
             }
-            ExtrudeMode::Subtract => {
-                if body_is_empty(&self.body) {
-                    self.fail(step, ProfileError::NoBody(feature));
-                    return;
-                }
-                let op = self.body.subtract_op(&tool);
-                let Ok(result) = op.shape() else {
-                    self.fail(step, ProfileError::Boolean(feature));
-                    return;
-                };
-                self.preview_cuts(step, &tool);
-                self.names.merge(new_names);
-                self.names.apply_operation(&op, step, &result);
-                result
+            ExtrudeMode::Subtract => self.subtract_from_body(step, &tool, new_names),
+            ExtrudeMode::NewBody if body_is_empty(&self.body) => {
+                self.fuse_into_body(step, tool, new_names).map(drop)
             }
-            // Places the tool as a separate solid: no boolean touches the
-            // existing body, so both name sets carry over unchanged.
+            // No boolean touches the existing body, so both name sets carry over unchanged.
             ExtrudeMode::NewBody => {
-                if self.preview_adds(step, &tool) {
-                    return;
-                }
-                if body_is_empty(&self.body) {
+                if !self.preview_adds(step, &tool) {
+                    self.body = Compound::builder().add(&self.body).add(&tool).build();
                     self.names.merge(new_names);
-                    self.names.name_unclaimed_diagnostics(step, &tool);
-                    tool
-                } else {
-                    let combined = Compound::builder().add(&self.body).add(&tool).build();
-                    self.names.merge(new_names);
-                    combined
                 }
+                Ok(())
             }
         };
+        if combined.is_err() {
+            self.fail(step, ProfileError::Boolean(feature));
+        }
     }
 
     /// Turns an [`ExtrudeExtent`] into concrete distances along the normal.
