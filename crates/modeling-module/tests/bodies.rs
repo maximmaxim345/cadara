@@ -341,14 +341,14 @@ fn build_body_insert(source_pd: &PersistentData, body: BodyId) -> (Uuid, BuiltMo
 #[test]
 fn a_body_insert_brings_in_only_that_body() {
     let (source, _) = two_body_source();
-    let right = bodies_by_x(&source)[1].0.clone();
+    let left = bodies_by_x(&source)[0].0.clone();
 
-    let (_, built) = build_body_insert(&source, right);
+    let (_, built) = build_body_insert(&source, left);
 
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     let solids = built.shape.solids();
     assert_eq!(solids.len(), 1);
-    assert!(solids[0].mesh().vertices().iter().all(|v| v.x() > 2.9));
+    assert!(solids[0].mesh().vertices().iter().all(|v| v.x() < 1.1));
 }
 
 #[test]
