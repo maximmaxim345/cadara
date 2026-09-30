@@ -1252,6 +1252,11 @@ impl<'a> WalkState<'a> {
                 for (id, radius) in solved.radii {
                     out.apply_change(SketchChange::SetCircleRadius { id, radius });
                 }
+            } else {
+                self.fail(
+                    step,
+                    "The sketch constraints no longer solve with its projected geometry.",
+                );
             }
         }
         out

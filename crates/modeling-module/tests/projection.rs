@@ -237,6 +237,31 @@ fn geometry_constrained_to_a_projection_follows_the_model() {
 }
 
 #[test]
+fn a_projection_the_constraints_cannot_follow_is_a_problem() {
+    let mut pd = cube_with_corner_circle();
+    pd.apply(ModelingTransaction::EditSketch {
+        step_id: id(SKETCH),
+        change: SketchChange::AddConstraint {
+            id: id(63),
+            constraint: SketchConstraint::Distance {
+                a: id(60),
+                b: projected_point_ids(id(50))[1],
+                value: 1.0,
+            },
+        },
+    });
+    assert!(pd.build().problems.is_empty());
+    move_base_point(&mut pd, 3, 1.0, 2.0);
+    assert!(
+        pd.build()
+            .problems
+            .iter()
+            .any(|p| matches!(p, StepProblem::Error(e) if e.step == id(SKETCH))),
+        "the stretched edge cannot keep the circle one unit from its end"
+    );
+}
+
+#[test]
 fn vanished_projected_edge_is_repairable() {
     let mut pd = cube_with_corner_circle();
     // Opening the square leaves no cube, so its edges are gone.
