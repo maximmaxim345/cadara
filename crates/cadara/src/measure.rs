@@ -98,8 +98,25 @@ impl App {
             .cloned()
             .collect();
         picks.extend(current.into_iter().filter(|p| !tool.picks.contains(p)));
-        if picks.len() > 2 {
-            let dropped: Vec<Pick> = picks.drain(..picks.len() - 2).collect();
+        let model = state.model;
+        let mut dropped: Vec<Pick> = picks.drain(..picks.len().saturating_sub(2)).collect();
+        let unchanged = picks == tool.picks && model == tool.measured;
+        let mut targets = Vec::new();
+        if let (false, Some(model)) = (unchanged, &model) {
+            picks.retain(|pick| {
+                target(&model.0, pick).map_or_else(
+                    || {
+                        dropped.push(pick.clone());
+                        false
+                    },
+                    |t| {
+                        targets.push(t);
+                        true
+                    },
+                )
+            });
+        }
+        if !dropped.is_empty() {
             self.viewport
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| {
@@ -113,13 +130,10 @@ impl App {
                     }
                 });
         }
-        let model = state.model;
-        if picks == tool.picks && model == tool.measured {
+        if unchanged {
             return;
         }
-        let measurement = model
-            .as_ref()
-            .map_or_else(Measurement::default, |m| measure_picks(&m.0, &picks));
+        let measurement = modeling_workspace::measure::measure(&targets);
         self.measure = Some(MeasureTool {
             picks,
             measurement,
@@ -128,30 +142,25 @@ impl App {
     }
 }
 
-fn measure_picks(built: &BuiltModel, picks: &[Pick]) -> Measurement {
+/// The geometry of `pick` in `built`, `None` when the picked face or edge is gone.
+fn target(built: &BuiltModel, pick: &Pick) -> Option<Target> {
     let is_pick = |sub: &Shape, pick: &SelectedPick| {
         built.names.name_of(sub) == Some(&pick.name)
             && NameRegistry::fingerprint(sub) == pick.fingerprint
     };
-    let targets: Option<Vec<Target>> = picks
-        .iter()
-        .map(|pick| match pick {
-            Pick::Point(snap) => Some(Target::Point(snap.point.at.as_dvec3().into())),
-            Pick::Entity(entity) if entity.kind == SubshapeKind::Face => built
-                .shape
-                .faces()
-                .find(|f| is_pick(&Shape::from_face(f), entity))
-                .map(Target::Face),
-            Pick::Entity(entity) => built
-                .shape
-                .edges()
-                .find(|e| is_pick(&Shape::from_edge(e), entity))
-                .map(Target::Edge),
-        })
-        .collect();
-    targets.map_or_else(Measurement::default, |t| {
-        modeling_workspace::measure::measure(&t)
-    })
+    match pick {
+        Pick::Point(snap) => Some(Target::Point(snap.point.at.as_dvec3().into())),
+        Pick::Entity(entity) if entity.kind == SubshapeKind::Face => built
+            .shape
+            .faces()
+            .find(|f| is_pick(&Shape::from_face(f), entity))
+            .map(Target::Face),
+        Pick::Entity(entity) => built
+            .shape
+            .edges()
+            .find(|e| is_pick(&Shape::from_edge(e), entity))
+            .map(Target::Edge),
+    }
 }
 
 impl App {
