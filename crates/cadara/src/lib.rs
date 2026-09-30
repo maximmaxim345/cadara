@@ -280,6 +280,9 @@ enum Message {
     Export(export::ExportMessage),
     /// Opens or closes the Measure panel.
     ToggleMeasure,
+    /// Name and bytes of the project file picked in the browser.
+    #[cfg(target_arch = "wasm32")]
+    ProjectPicked(Option<(String, Vec<u8>)>),
     Thumbnails(thumbnails::Event),
     Undo,
     Redo,
@@ -822,9 +825,14 @@ impl App {
             | Message::ShowInProject => return self.update_title(message),
             Message::Home(message) => return self.update_home(message),
             Message::Tab(message) => self.update_tabs(message),
-            Message::FlushProject | Message::DismissFileError | Message::ImportProject => {
-                self.update_files(&message);
+            Message::ImportProject => return self.import_project(),
+            #[cfg(target_arch = "wasm32")]
+            Message::ProjectPicked(picked) => {
+                if let Some((name, bytes)) = picked {
+                    self.import_project_bytes(std::path::Path::new(&name), &bytes);
+                }
             }
+            Message::FlushProject | Message::DismissFileError => self.update_files(&message),
             Message::Export(message) => self.update_export(message),
             Message::ToggleMeasure => self.toggle_measure(),
             Message::Thumbnails(event) => self.update_thumbnails(event),
@@ -939,7 +947,6 @@ impl App {
                     *dismissed = true;
                 }
             }
-            Message::ImportProject => self.import_project(),
             _ => {}
         }
     }

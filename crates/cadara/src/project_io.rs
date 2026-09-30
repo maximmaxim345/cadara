@@ -289,14 +289,14 @@ impl App {
     }
 
     /// Copies a picked project file into the projects root and opens it.
-    pub(crate) fn import_project(&mut self) {
+    pub(crate) fn import_project(&mut self) -> iced::Task<Message> {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let Some(source) = rfd::FileDialog::new()
                 .add_filter("CADara project", &["cadara"])
                 .pick_file()
             else {
-                return;
+                return iced::Task::none();
             };
             match ui::storage::read(&source) {
                 Ok(bytes) => self.import_project_bytes(&source, &bytes),
@@ -307,11 +307,13 @@ impl App {
                     ));
                 }
             }
+            iced::Task::none()
         }
+        #[cfg(target_arch = "wasm32")]
+        iced::Task::perform(ui::upload::pick(), Message::ProjectPicked)
     }
 
     /// Stores the bytes of the picked project file `name` as a new project and opens it.
-    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn import_project_bytes(&mut self, name: &std::path::Path, bytes: &[u8]) {
         let project = match self.parse_project(bytes) {
             Ok((project, _)) => project,

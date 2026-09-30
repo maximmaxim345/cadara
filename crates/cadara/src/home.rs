@@ -625,10 +625,7 @@ impl App {
             ),
             icara::breadcrumb(self.breadcrumb()),
             iced::widget::space().width(iced::Length::Fill),
-            icara::pill_button(
-                "Import",
-                cfg!(not(target_arch = "wasm32")).then_some(Message::ImportProject)
-            ),
+            icara::pill_button("Import", Some(Message::ImportProject)),
             self.recent_button(),
             self.search_field(),
         ]
