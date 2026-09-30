@@ -255,6 +255,7 @@ enum Message {
     ProjectSelectedEdges,
     SetPatternKind(PatternKind),
     SetPatternMirror(SketchPlane),
+    FlipPatternDirection,
     SetPatternDirection(modeling_module::operation::pattern::WorldAxis),
     SetPatternAxis(modeling_module::operation::pattern::WorldAxis),
     SetSketchPlane(SketchPlane),
@@ -779,6 +780,7 @@ impl App {
             | Message::SetDatumPlane(_)
             | Message::SetPatternKind(_)
             | Message::SetPatternMirror(_)
+            | Message::FlipPatternDirection
             | Message::SetPatternDirection(_)
             | Message::SetPatternAxis(_)
             | Message::SetSketchPlane(_) => self.update_params(&message),

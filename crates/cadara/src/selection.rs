@@ -1029,6 +1029,25 @@ impl App {
                 let ChamferTarget::Edges(edges) = &c.target;
                 c.distance = crate::draft::default_radius(edges);
             }
+            ModelingOperation::Pattern(Pattern::Linear {
+                source_steps,
+                direction,
+                count,
+                spacing,
+            }) => {
+                let built = self
+                    .project_view
+                    .open_data_by_id::<modeling_module::ModelingModule>(self.data_uuid)
+                    .expect("the open document holds its modeling data")
+                    .persistent
+                    .build_session(self.session());
+                if let (Some(body), Some(feature)) =
+                    (built.shape.bounding_box(), built.steps_bounds(source_steps))
+                {
+                    (*direction, *spacing) =
+                        modeling_module::operation::pattern::fitted_linear(body, feature, *count);
+                }
+            }
             _ => {}
         }
     }

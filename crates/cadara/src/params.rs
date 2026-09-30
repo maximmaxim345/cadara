@@ -270,6 +270,11 @@ impl App {
                     self.activate_field(PickField::MirrorPlane);
                 }
             }
+            Message::FlipPatternDirection => self.edit_draft(|op| {
+                if let ModelingOperation::Pattern(Pattern::Linear { direction, .. }) = op {
+                    *direction = direction.map(|c| -c);
+                }
+            }),
             Message::SetPatternDirection(axis) => self.edit_draft(|op| {
                 if let ModelingOperation::Pattern(Pattern::Linear { direction, .. }) = op {
                     *direction = match axis {

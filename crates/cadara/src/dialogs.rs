@@ -86,13 +86,20 @@ impl App {
             return column![].into();
         };
         let mut panel = column![].spacing(3);
-        // Problems of the selected step, with a repair pick where possible.
-        let problems = self
+        let (problems, warnings) = self
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .map(|s| s.step_problems)
+            .map(|s| (s.step_problems, s.step_warnings))
             .unwrap_or_default();
+        for warning in warnings.iter().filter(|w| w.step == step.id) {
+            panel = panel.push(
+                text(format!("! {}", warning.message))
+                    .size(11)
+                    .color(icara::theme::DANGER),
+            );
+        }
+        // Problems of the selected step, with a repair pick where possible.
         for problem in &problems {
             use modeling_module::persistent_data::{RepairTransactionHint, StepProblem};
             match problem {
@@ -300,17 +307,25 @@ impl App {
                                 direction
                                     .iter()
                                     .zip(along)
-                                    .all(|(a, b)| (a - b).abs() < 1e-9),
+                                    .all(|(a, b)| (a.abs() - b).abs() < 1e-9),
                                 Some(Message::SetPatternDirection(world)),
                             )
                         };
                         panel = panel.push(caption(
                             "Direction",
                             row![
-                                axis("X", WorldAxis::X, [1.0, 0.0, 0.0]),
-                                axis("Y", WorldAxis::Y, [0.0, 1.0, 0.0]),
-                                axis("Z", WorldAxis::Z, [0.0, 0.0, 1.0]),
-                            ],
+                                row![
+                                    axis("X", WorldAxis::X, [1.0, 0.0, 0.0]),
+                                    axis("Y", WorldAxis::Y, [0.0, 1.0, 0.0]),
+                                    axis("Z", WorldAxis::Z, [0.0, 0.0, 1.0]),
+                                ],
+                                icara::segment_button(
+                                    "Flip",
+                                    direction.iter().sum::<f64>() < 0.0,
+                                    Some(Message::FlipPatternDirection),
+                                ),
+                            ]
+                            .spacing(8),
                         ));
                     }
                     Pattern::Circular { axis, .. } => {

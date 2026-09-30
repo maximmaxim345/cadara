@@ -116,6 +116,8 @@ pub struct ModelingViewportState {
     pub hovered_snap: Option<(SnapPoint, bool)>,
     /// Walk errors of the last build, mirrored for the application.
     pub step_errors: Vec<StepError>,
+    /// Walk warnings of the last build, mirrored for the application.
+    pub step_warnings: Vec<StepError>,
     /// The same failures with repairability context.
     pub step_problems: Vec<StepProblem>,
     /// Grounding of each joint's parts in the last build, mirrored for the application.

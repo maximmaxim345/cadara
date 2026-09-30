@@ -247,6 +247,8 @@ pub struct RichMesh {
     pub unnamed: usize,
     /// Steps the walk skipped, surfaced to the feature tree.
     pub errors: Vec<StepError>,
+    /// Steps that applied but likely not as meant.
+    pub warnings: Vec<StepError>,
     /// The same failures with repairability context, for the panels.
     pub problems: Vec<StepProblem>,
     /// Resolved world frame of every sketch step.
@@ -396,6 +398,7 @@ pub fn rich_mesh(built: &BuiltModel) -> RichMesh {
         edges,
         unnamed,
         errors: built.errors.clone(),
+        warnings: built.warnings.clone(),
         problems: built.problems.clone(),
         sketch_frames: built.sketch_frames.clone(),
         datum_frames: built.datum_frames.clone(),
@@ -860,6 +863,9 @@ fn apply_session_transitions(
     }
     if state.step_errors != mesh.errors {
         state.step_errors.clone_from(&mesh.errors);
+    }
+    if state.step_warnings != mesh.warnings {
+        state.step_warnings.clone_from(&mesh.warnings);
     }
     if state.step_problems != mesh.problems {
         state.step_problems.clone_from(&mesh.problems);
