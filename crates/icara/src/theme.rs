@@ -114,27 +114,22 @@ pub fn panel_translucent_style(theme: &Theme) -> container::Style {
     }
 }
 
-/// Style of a grouped toolbar strip.
+/// Style of a grouped toolbar strip: a panel without the drop shadow.
 #[must_use]
-pub(crate) fn toolbar_group_style(_theme: &Theme) -> container::Style {
+pub(crate) fn toolbar_group_style(theme: &Theme) -> container::Style {
     container::Style {
-        background: Some(Background::Color(PANEL)),
         border: outline(1.5, 10),
         shadow: Shadow::default(),
-        text_color: Some(INK),
-        snap: false,
+        ..panel_style(theme)
     }
 }
 
 /// Full-width band behind the header rows.
 #[must_use]
-pub fn header_band_style(_theme: &Theme) -> container::Style {
+pub fn header_band_style(theme: &Theme) -> container::Style {
     container::Style {
-        background: Some(Background::Color(PANEL)),
         border: outline(1.5, 0),
-        shadow: Shadow::default(),
-        text_color: Some(INK),
-        snap: false,
+        ..toolbar_group_style(theme)
     }
 }
 
@@ -153,16 +148,28 @@ pub fn drop_zone_style(_theme: &Theme) -> container::Style {
 
 /// Style of an error notice: a floating panel outlined in [`DANGER`].
 #[must_use]
-pub(crate) fn error_banner_style(_theme: &Theme) -> container::Style {
+pub(crate) fn error_banner_style(theme: &Theme) -> container::Style {
     container::Style {
-        background: Some(Background::Color(PANEL)),
         border: Border {
             color: DANGER,
-            width: 1.5,
-            radius: 10.0.into(),
+            ..outline(1.5, 10)
         },
-        shadow: panel_shadow(),
-        text_color: Some(INK),
+        ..panel_style(theme)
+    }
+}
+
+/// Borderless button style that only fills while hovered.
+#[must_use]
+pub(crate) fn ghost_button_style(_theme: &Theme, status: button::Status) -> button::Style {
+    button::Style {
+        background: matches!(status, button::Status::Hovered | button::Status::Pressed)
+            .then_some(Background::Color(HOVER_FILL)),
+        text_color: INK,
+        border: Border {
+            radius: 6.0.into(),
+            ..Border::default()
+        },
+        shadow: Shadow::default(),
         snap: false,
     }
 }

@@ -1,6 +1,6 @@
 //! Document tabs: rounded-top outlined tabs.
 
-use crate::theme::{ACTIVE_FILL, INK, OUTLINE, PANEL, STRIP};
+use crate::theme::{ghost_button_style, ACTIVE_FILL, INK, OUTLINE, PANEL, STRIP};
 use iced::border::Radius;
 use iced::widget::{button, container, text};
 use iced::{Background, Border, Element, Shadow, Theme};
@@ -66,16 +66,10 @@ pub fn document_tab<'a, Message: Clone + 'a>(
     )]
     let max_chars = ((width - 70.0) / 7.5).max(4.0) as usize;
     let close = button(text("\u{2715}").size(12).color(INK))
-        .style(|_theme, status| button::Style {
+        .style(|theme, status| button::Style {
             background: matches!(status, button::Status::Hovered | button::Status::Pressed)
                 .then_some(Background::Color(ACTIVE_FILL)),
-            text_color: INK,
-            border: Border {
-                radius: 6.0.into(),
-                ..Border::default()
-            },
-            shadow: Shadow::default(),
-            snap: false,
+            ..ghost_button_style(theme, status)
         })
         .padding([1, 5])
         .on_press(on_close.clone());

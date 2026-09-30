@@ -1,8 +1,8 @@
 //! Context menus: a floating list of actions opened at the cursor.
 
-use crate::theme::{panel_style, DISABLED_INK, HOVER_FILL, INK, SEPARATOR};
+use crate::theme::{ghost_button_style, panel_style, DISABLED_INK, INK, SEPARATOR};
 use iced::widget::{button, column, container, mouse_area, row, space, text};
-use iced::{Background, Border, Element, Length, Point, Shadow};
+use iced::{Element, Length, Point};
 
 /// Height of one menu row, fixed so submenus line up with their parent.
 pub const ROW_HEIGHT: f32 = 28.0;
@@ -61,16 +61,9 @@ impl<Message> MenuItem<Message> {
 }
 
 fn row_style(enabled: bool) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
-    move |_theme, status| button::Style {
-        background: matches!(status, button::Status::Hovered | button::Status::Pressed)
-            .then_some(Background::Color(HOVER_FILL)),
+    move |theme, status| button::Style {
         text_color: if enabled { INK } else { DISABLED_INK },
-        border: Border {
-            radius: 6.0.into(),
-            ..Border::default()
-        },
-        shadow: Shadow::default(),
-        snap: false,
+        ..ghost_button_style(theme, status)
     }
 }
 

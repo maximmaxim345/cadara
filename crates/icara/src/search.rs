@@ -1,23 +1,11 @@
 //! Navigation chrome: breadcrumbs, search fields and their results.
 
 use crate::icon::{icon, Icon};
-use crate::theme::{panel_style, ACTIVE_FILL, DISABLED_INK, HOVER_FILL, INK, OUTLINE, PANEL};
+use crate::theme::{
+    ghost_button_style, panel_style, ACTIVE_FILL, DISABLED_INK, INK, OUTLINE, PANEL,
+};
 use iced::widget::{button, column, container, row, text, text_input};
 use iced::{Background, Border, Element, Length, Shadow};
-
-fn plain_button_style(_theme: &iced::Theme, status: button::Status) -> button::Style {
-    button::Style {
-        background: matches!(status, button::Status::Hovered | button::Status::Pressed)
-            .then_some(Background::Color(HOVER_FILL)),
-        text_color: INK,
-        border: Border {
-            radius: 6.0.into(),
-            ..Border::default()
-        },
-        shadow: Shadow::default(),
-        snap: false,
-    }
-}
 
 /// Clickable path segments after a `root` crumb, the last one is plain text.
 pub fn breadcrumb<'a, Message: Clone + 'a>(
@@ -40,7 +28,7 @@ pub fn breadcrumb<'a, Message: Clone + 'a>(
         } else {
             Element::from(
                 button(label)
-                    .style(plain_button_style)
+                    .style(ghost_button_style)
                     .padding([2, 4])
                     .on_press(message),
             )
@@ -155,7 +143,7 @@ pub fn results_dropdown<'a, Message: Clone + 'a>(
             list = list.push(
                 button(content)
                     .style(move |theme, status| {
-                        let mut style = plain_button_style(theme, status);
+                        let mut style = ghost_button_style(theme, status);
                         if highlighted {
                             style.background = Some(Background::Color(ACTIVE_FILL));
                         }
