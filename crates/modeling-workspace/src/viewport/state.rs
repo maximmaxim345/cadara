@@ -142,6 +142,8 @@ pub struct ModelingViewportState {
     /// Part of the view not covered by floating panels, in fractions of
     /// its size, `None` until the application reports it.
     pub free_frame: Option<iced::Rectangle>,
+    /// A just opened dialog's step and area in view fractions, framing the scene once if it reaches under the dialog.
+    pub fit_if_covered: Option<(Uuid, iced::Rectangle)>,
     /// The insert showing the placement manipulator, set by the application.
     pub manipulator: Option<super::manipulator::Manipulator>,
     pub manipulator_hover: Option<super::manipulator::Handle>,

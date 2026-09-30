@@ -497,7 +497,7 @@ pub fn run(
         .section
         .as_ref()
         .is_some_and(|s| s.clip(mesh).is_none());
-    apply_session_transitions(&mut state, &session, mesh);
+    apply_session_transitions(&mut state, &session, mesh, event.bounds);
     let in_sketch_mode = session.active_sketch.is_some();
     // The sketch being edited plus its resolved frame, for tool gestures.
     let active_sketch = session.active_sketch.and_then(|step_id| {
@@ -670,6 +670,49 @@ pub(super) fn fit_new_body(state: &mut ModelingViewportState, mesh: &RichMesh, i
     state.had_body = has_body;
 }
 
+/// Frames the scene once the dialog requesting it shows in `session`, if the scene reaches under the dialog.
+fn fit_if_covered(
+    state: &mut ModelingViewportState,
+    session: &modeling_module::session_data::SessionData,
+    bounds: iced::Rectangle,
+) {
+    let Some((step, cover)) = state.fit_if_covered else {
+        return;
+    };
+    if session.draft.as_ref().map(|d| d.step.id) != Some(step) {
+        return;
+    }
+    state.fit_if_covered = None;
+    let Some((min, max)) = state.scene_bounds else {
+        return;
+    };
+    let corners = (0..8).filter_map(|i| {
+        let corner = glam::Vec3::select(
+            glam::BVec3::new(i & 1 != 0, i & 2 != 0, i & 4 != 0),
+            max,
+            min,
+        );
+        state
+            .camera
+            .world_to_screen(corner.to_array().map(f64::from), bounds)
+    });
+    let Some(screen) = corners
+        .map(|p| iced::Rectangle::new(p, iced::Size::ZERO))
+        .reduce(|a, b| a.union(&b))
+    else {
+        return;
+    };
+    let cover = iced::Rectangle {
+        x: cover.x.mul_add(bounds.width, bounds.x),
+        y: cover.y.mul_add(bounds.height, bounds.y),
+        width: cover.width * bounds.width,
+        height: cover.height * bounds.height,
+    };
+    if screen.intersects(&cover) {
+        state.fit_all();
+    }
+}
+
 /// Zooms toward the model point under the cursor, or toward the focal
 /// plane where the cursor misses the model.
 pub(super) fn wheel_zoom(
@@ -825,6 +868,7 @@ fn apply_session_transitions(
     state: &mut ModelingViewportState,
     session: &modeling_module::session_data::SessionData,
     mesh: &RichMesh,
+    bounds: iced::Rectangle,
 ) {
     // The camera realigns whenever the edited sketch or its resolved plane
     // changes, so plane switches mid-edit keep clicks projectable.
@@ -854,6 +898,7 @@ fn apply_session_transitions(
     }
     state.last_sketch_frame = frame;
     fit_new_body(state, mesh, session.active_sketch.is_some());
+    fit_if_covered(state, session, bounds);
     if session.active_tool != state.last_tool {
         state.tool_state = super::sketch_mode::ToolState::default();
         if !matches!(session.active_tool, SketchTool::Constrain(_)) {

@@ -108,6 +108,24 @@ impl App {
         self.rename_draft.clone_from(&draft.step.name);
         self.selected_step = Some(draft.step.id);
         self.pending_step = None;
+        if matches!(
+            draft.step.operation,
+            ModelingOperation::Insert(_) | ModelingOperation::Joint(_)
+        ) {
+            let step = draft.step.id;
+            let bounds = self.viewport.bounds();
+            let dialog = iced::Rectangle {
+                x: crate::design_panel::DIALOG_LEFT / bounds.width,
+                y: crate::PANEL_TOP / bounds.height,
+                width: icara::DIALOG_WIDTH / bounds.width,
+                height: 1.0 - crate::PANEL_TOP / bounds.height,
+            };
+            self.viewport
+                .state
+                .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                    s.fit_if_covered = Some((step, dialog));
+                });
+        }
         self.commit_session(SessionChange::OpenDraft(draft));
         self.load_numbers();
         self.deactivate_field();
