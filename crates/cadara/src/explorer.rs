@@ -33,10 +33,10 @@ pub enum ExplorerMessage {
     ClearSelection,
 }
 
-/// A press on a document row that becomes a drag once the cursor travels.
+/// A press on an explorer row that becomes a drag once the cursor travels.
 #[derive(Debug, Clone)]
-pub struct DocumentDrag {
-    pub document: project::DocumentId,
+pub struct ItemDrag {
+    pub item: Item,
     pub from: iced::Point,
     pub moved: bool,
     /// Folder row under the cursor.
@@ -104,7 +104,7 @@ impl App {
         })
     }
 
-    /// Follows the cursor with a pressed document row.
+    /// Follows the cursor with a pressed explorer row.
     pub(crate) fn drag_to(&mut self, position: iced::Point) {
         if let Some(drag) = &mut self.home.drag {
             drag.moved |= drag.from.distance(position) > DRAG_THRESHOLD;
@@ -128,14 +128,16 @@ impl App {
         }
     }
 
-    /// Moves a dragged document into the folder under the cursor.
-    pub(crate) fn drop_document(&mut self) {
+    /// Moves a dragged item into the folder under the cursor.
+    pub(crate) fn drop_item(&mut self) {
         let target = self.drop_target();
         let Some(drag) = self.home.drag.take() else {
             return;
         };
         if let (Some(folder), Some(path)) = (target, self.page_project().map(Path::to_path_buf)) {
-            self.move_document(&path, drag.document, folder);
+            if let Item::Document(document) = drag.item {
+                self.move_document(&path, document, folder);
+            }
         }
     }
 
@@ -146,9 +148,9 @@ impl App {
         };
         match message {
             E::Select(item) => {
-                if let Item::Document(document) = item {
-                    self.home.drag = Some(DocumentDrag {
-                        document,
+                if matches!(item, Item::Document(_)) {
+                    self.home.drag = Some(ItemDrag {
+                        item: item.clone(),
                         from: self.home.cursor,
                         moved: false,
                         over: None,

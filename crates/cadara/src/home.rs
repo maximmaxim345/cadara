@@ -120,7 +120,7 @@ pub struct HomeState {
     pub search: crate::search::HeaderSearch,
     /// The recent documents dropdown is open.
     pub recent_open: bool,
-    pub drag: Option<crate::explorer::DocumentDrag>,
+    pub drag: Option<crate::explorer::ItemDrag>,
     /// Size of the window, for keeping context menus inside it.
     pub window: iced::Size,
 }
@@ -348,7 +348,7 @@ impl App {
                     drag.over_page = over;
                 }
             }
-            HomeMessage::DragRelease => self.drop_document(),
+            HomeMessage::DragRelease => self.drop_item(),
             HomeMessage::OpenDocument(path, document) => {
                 self.home.recent_open = false;
                 self.open_tab(&path, document);
