@@ -2395,6 +2395,9 @@ impl<'a> WalkState<'a> {
                     return Err(ERROR.into());
                 };
                 let edge = single.as_edge().ok_or_else(|| ERROR.to_string())?;
+                if let Some(axis) = edge.circle_axis() {
+                    return Ok(axis);
+                }
                 let (a, b) = edge.endpoints();
                 let (a, b) = (a.point(), b.point());
                 let direction = [b.x() - a.x(), b.y() - a.y(), b.z() - a.z()];

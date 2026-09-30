@@ -7,7 +7,8 @@ use modeling_module::operation::sketch::{
 };
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
-use modeling_module::topo::name::NameTag;
+use modeling_module::topo::name::{NameTag, RefSelector, TopoRef};
+use modeling_module::topo::registry::NameRegistry;
 use module::DataSection;
 use occara::shape::Shape;
 use std::f64::consts::{PI, TAU};
@@ -389,4 +390,47 @@ fn linear_pattern_flips_a_picked_direction() {
     assert!(built.warnings.is_empty(), "{:?}", built.warnings);
     let expected = 3.0f64.mul_add(0.2, -(3.0 * hole_volume()));
     assert!((built.shape.mass() - expected).abs() < 1e-6);
+}
+
+#[test]
+fn linear_pattern_follows_the_axis_of_a_circular_edge() {
+    let mut pd = plate_with_hole([(0.0, 0.0), (3.0, 0.0), (3.0, 1.0), (0.0, 1.0)]);
+    let before = pd.build();
+    let rim = before
+        .shape
+        .edges()
+        .find(|e| e.circle_axis().is_some())
+        .map(|e| Shape::from_edge(&e))
+        .expect("the hole has a rim");
+    add(
+        &mut pd,
+        BUMP_SKETCH,
+        ModelingOperation::Sketch(rectangle_sketch(
+            SketchPlane::World(Plane::XY),
+            30,
+            [(3.0, 0.0), (3.5, 0.0), (3.5, 1.0), (3.0, 1.0)],
+        )),
+    );
+    add(&mut pd, BUMP_EXTRUDE, extrude_of(BUMP_SKETCH, 0.2));
+    add(
+        &mut pd,
+        PATTERN,
+        ModelingOperation::Pattern(Pattern::Linear {
+            source_steps: vec![Uuid::from_u128(BUMP_EXTRUDE)],
+            direction: [1.0, 0.0, 0.0],
+            along: Some(AxisRef::Edge(Box::new(TopoRef {
+                name: before.names.name_of(&rim).unwrap().clone(),
+                selector: RefSelector::Single,
+                fingerprint: NameRegistry::fingerprint(&rim),
+                adjacency: vec![],
+            }))),
+            flip: false,
+            count: 2,
+            spacing: 0.2,
+        }),
+    );
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let (min, max) = built.shape.bounding_box().unwrap();
+    assert!((max[2] - min[2] - 0.4).abs() < 1e-3, "{min:?} {max:?}");
 }
