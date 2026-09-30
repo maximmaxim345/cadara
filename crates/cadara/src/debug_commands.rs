@@ -105,7 +105,9 @@ impl App {
             }
             Some("key") => {
                 if let Some(name) = parts.next() {
-                    driver.ui.push(debug_driver::key_press(name, parts));
+                    for event in debug_driver::key_press(name, parts) {
+                        driver.ui.push(event);
+                    }
                 }
             }
             Some("press") => inject(self, Mouse::ButtonPressed(Button::Left), driver.cursor),

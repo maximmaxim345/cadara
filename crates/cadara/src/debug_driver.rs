@@ -51,8 +51,12 @@ pub fn write_raw_screenshot(shot: &iced::window::Screenshot, path: &str) {
     }
 }
 
-/// A key press by named key or character, with `cmd`, `ctrl`, or `shift` modifiers.
-pub fn key_press<'a>(name: &str, modifier_names: impl Iterator<Item = &'a str>) -> iced::Event {
+/// A key press by named key or character, with `cmd`, `ctrl`, or `shift` modifiers
+/// held around it, as widgets track them from modifier changes.
+pub fn key_press<'a>(
+    name: &str,
+    modifier_names: impl Iterator<Item = &'a str>,
+) -> [iced::Event; 3] {
     use iced::keyboard::{key, Key, Modifiers};
     let key: Key = match name {
         "Escape" => Key::Named(key::Named::Escape),
@@ -71,15 +75,19 @@ pub fn key_press<'a>(name: &str, modifier_names: impl Iterator<Item = &'a str>) 
         Key::Character(c) if !modifiers.command() => Some(c.clone()),
         _ => None,
     };
-    iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
-        modified_key: key.clone(),
-        key,
-        physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
-        location: iced::keyboard::Location::Standard,
-        modifiers,
-        text,
-        repeat: false,
-    })
+    [
+        iced::Event::Keyboard(iced::keyboard::Event::ModifiersChanged(modifiers)),
+        iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+            modified_key: key.clone(),
+            key,
+            physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
+            location: iced::keyboard::Location::Standard,
+            modifiers,
+            text,
+            repeat: false,
+        }),
+        iced::Event::Keyboard(iced::keyboard::Event::ModifiersChanged(Modifiers::empty())),
+    ]
 }
 
 use std::sync::{Arc, Mutex};
