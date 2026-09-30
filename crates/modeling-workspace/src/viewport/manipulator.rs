@@ -223,7 +223,10 @@ impl Drag {
                 self.turned += (wrapped - self.turned + 180.0).rem_euclid(360.0) - 180.0;
                 let mut angle = self.turned;
                 if !fine {
-                    angle = (angle / ROTATION_STEP_DEG).round() * ROTATION_STEP_DEG;
+                    let start = self.start.rotation_deg[i];
+                    angle = ((start + angle) / ROTATION_STEP_DEG)
+                        .round()
+                        .mul_add(ROTATION_STEP_DEG, -start);
                 }
                 self.rotation = rotated(&self.start, i, angle, self.rotation);
                 placement.rotation_deg = self.rotation;

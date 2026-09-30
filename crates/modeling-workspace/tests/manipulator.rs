@@ -107,10 +107,15 @@ fn ring_drags_snap_to_15_degrees() {
         Vec3::new(1.0, 0.4, 0.0).normalize(),
         40.0,
     );
-    let (drag, moved) = drag(&camera, Handle::Ring(2), at(0.0), from, to, false);
-    assert!(drag.value.abs() >= 15.0);
-    assert!((drag.value / 15.0 - (drag.value / 15.0).round()).abs() < 1e-9);
-    assert!((moved.placement.rotation_deg[2] - drag.value).abs() < 1e-9);
+    let start = Placement {
+        translation: [0.0; 3],
+        rotation_deg: [0.0, 0.0, 7.0],
+    };
+    let (drag, moved) = drag(&camera, Handle::Ring(2), start, from, to, false);
+    let z = moved.placement.rotation_deg[2];
+    assert!(drag.value.abs() >= 1.0);
+    assert!((z / 15.0 - (z / 15.0).round()).abs() < 1e-9, "{z}");
+    assert!((z - 7.0 - drag.value).abs() < 1e-9);
 }
 
 #[test]
