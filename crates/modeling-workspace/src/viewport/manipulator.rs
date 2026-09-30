@@ -21,6 +21,7 @@ const GRAB_PX: f32 = 8.0;
 const RING_START: f32 = std::f32::consts::PI / 12.0;
 const RING_SPAN: f32 = std::f32::consts::PI / 3.0;
 const ROTATION_STEP_DEG: f64 = 15.0;
+const TRANSLATION_STEP_MM: f64 = 1.0;
 
 /// The insert the manipulator sits on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -179,13 +180,14 @@ impl Drag {
         }
     }
 
-    /// The placement for the cursor at `cursor`, `None` where the view gives no answer.
+    /// The placement for the cursor at `cursor`, snapped to whole millimeters
+    /// and 15 degree turns unless `fine`. `None` where the view gives no answer.
     pub fn update(
         &mut self,
         camera: &Camera,
         bounds: iced::Rectangle,
         cursor: iced::Point,
-        snap: bool,
+        fine: bool,
         step: Uuid,
         previous: Option<Moved>,
     ) -> Option<Moved> {
@@ -197,16 +199,21 @@ impl Drag {
                 let axis = AXES[i];
                 let delta =
                     f64::from(along_axis(&ray, at, axis)? - along_axis(&self.press, at, axis)?);
-                placement.translation[i] += delta;
-                self.value = delta;
+                placement.translation[i] = snapped(self.start.translation[i] + delta, fine);
+                self.value = placement.translation[i] - self.start.translation[i];
             }
             Handle::Center => {
                 let normal = camera.front();
                 let delta = on_plane(&ray, at, normal)? - on_plane(&self.press, at, normal)?;
                 for (i, c) in delta.to_array().into_iter().enumerate() {
-                    placement.translation[i] += f64::from(c);
+                    // Axes the view plane does not move along keep their value.
+                    if c.abs() > f32::EPSILON {
+                        placement.translation[i] =
+                            snapped(self.start.translation[i] + f64::from(c), fine);
+                    }
                 }
-                self.value = f64::from(delta.length());
+                let moved = (0..3).map(|i| placement.translation[i] - self.start.translation[i]);
+                self.value = moved.map(|c| c * c).sum::<f64>().sqrt();
             }
             Handle::Ring(i) => {
                 let axis = AXES[i];
@@ -215,7 +222,7 @@ impl Drag {
                 let wrapped = f64::from(axis.dot(from.cross(to)).atan2(from.dot(to))).to_degrees();
                 self.turned += (wrapped - self.turned + 180.0).rem_euclid(360.0) - 180.0;
                 let mut angle = self.turned;
-                if snap {
+                if !fine {
                     angle = (angle / ROTATION_STEP_DEG).round() * ROTATION_STEP_DEG;
                 }
                 self.rotation = rotated(&self.start, i, angle, self.rotation);
@@ -230,6 +237,14 @@ impl Drag {
             placement,
             first,
         })
+    }
+}
+
+fn snapped(mm: f64, fine: bool) -> f64 {
+    if fine {
+        mm
+    } else {
+        (mm / TRANSLATION_STEP_MM).round() * TRANSLATION_STEP_MM
     }
 }
 

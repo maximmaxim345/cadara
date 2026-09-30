@@ -33,11 +33,11 @@ fn drag(
     start: Placement,
     from: iced::Point,
     to: iced::Point,
-    snap: bool,
+    fine: bool,
 ) -> (Drag, Moved) {
     let mut drag = Drag::new(handle, start, camera, bounds(), from);
     let moved = drag
-        .update(camera, bounds(), to, snap, Uuid::nil(), None)
+        .update(camera, bounds(), to, fine, Uuid::nil(), None)
         .expect("the view answers the drag");
     (drag, moved)
 }
@@ -56,7 +56,7 @@ fn arrow_drags_move_along_their_axis_only() {
     let origin = Vec3::new(5.0, 0.0, 0.0);
     let grab = along(&camera, origin, Vec3::X, 50.0);
     let outward = along(&camera, origin, Vec3::X, 90.0);
-    let (drag, moved) = drag(&camera, Handle::Arrow(0), start, grab, outward, false);
+    let (drag, moved) = drag(&camera, Handle::Arrow(0), start, grab, outward, true);
     let [x, y, z] = moved.placement.translation;
     assert!(x > 5.0, "{x}");
     assert!(y.abs() < 1e-9 && z.abs() < 1e-9);
@@ -64,7 +64,7 @@ fn arrow_drags_move_along_their_axis_only() {
     assert!(moved.first);
 
     let inward = along(&camera, origin, Vec3::X, 10.0);
-    let (_, back) = self::drag(&camera, Handle::Arrow(0), start, grab, inward, false);
+    let (_, back) = self::drag(&camera, Handle::Arrow(0), start, grab, inward, true);
     assert!(back.placement.translation[0] < 5.0);
 }
 
@@ -87,7 +87,7 @@ fn ring_drags_turn_about_the_world_axis() {
         Vec3::new(0.0, 0.2, 1.0).normalize(),
         40.0,
     );
-    let (drag, moved) = drag(&camera, Handle::Ring(0), start, from, to, false);
+    let (drag, moved) = drag(&camera, Handle::Ring(0), start, from, to, true);
     let turned = nalgebra::UnitQuaternion::from_axis_angle(
         &nalgebra::Vector3::x_axis(),
         drag.value.to_radians(),
@@ -98,7 +98,7 @@ fn ring_drags_turn_about_the_world_axis() {
 }
 
 #[test]
-fn shift_snaps_ring_drags_to_15_degrees() {
+fn ring_drags_snap_to_15_degrees() {
     let camera = camera(StandardView::Iso);
     let from = along(&camera, Vec3::ZERO, Vec3::X, 40.0);
     let to = along(
@@ -107,10 +107,24 @@ fn shift_snaps_ring_drags_to_15_degrees() {
         Vec3::new(1.0, 0.4, 0.0).normalize(),
         40.0,
     );
-    let (drag, moved) = drag(&camera, Handle::Ring(2), at(0.0), from, to, true);
+    let (drag, moved) = drag(&camera, Handle::Ring(2), at(0.0), from, to, false);
     assert!(drag.value.abs() >= 15.0);
     assert!((drag.value / 15.0 - (drag.value / 15.0).round()).abs() < 1e-9);
     assert!((moved.placement.rotation_deg[2] - drag.value).abs() < 1e-9);
+}
+
+#[test]
+fn arrow_drags_snap_to_whole_millimeters() {
+    let camera = camera(StandardView::Iso);
+    let start = at(0.37);
+    let origin = Vec3::new(0.37, 0.0, 0.0);
+    let grab = along(&camera, origin, Vec3::X, 50.0);
+    let outward = along(&camera, origin, Vec3::X, 413.0);
+    let (drag, moved) = drag(&camera, Handle::Arrow(0), start, grab, outward, false);
+    let x = moved.placement.translation[0];
+    assert!(x >= 1.0, "{x}");
+    assert!((x - x.round()).abs() < 1e-9, "{x}");
+    assert!((drag.value - (x - 0.37)).abs() < 1e-9);
 }
 
 #[test]
@@ -118,7 +132,7 @@ fn center_drags_stay_in_the_view_plane() {
     let camera = camera(StandardView::Top);
     let origin = screen(&camera, Vec3::ZERO);
     let to = iced::Point::new(origin.x + 30.0, origin.y - 20.0);
-    let (_, moved) = drag(&camera, Handle::Center, at(0.0), origin, to, false);
+    let (_, moved) = drag(&camera, Handle::Center, at(0.0), origin, to, true);
     let [x, y, z] = moved.placement.translation;
     assert!(x.abs() > 1e-3 && y.abs() > 1e-3);
     assert!(z.abs() < 1e-6, "{z}");

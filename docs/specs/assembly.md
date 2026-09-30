@@ -101,8 +101,8 @@ Manipulator (viewport widget, Fusion Move/Copy, Onshape triad), at the part's
 placement origin, oriented to world axes (a toggle switches to the part's own
 axes in phase 2):
 - three arrows (X red, Y green, Z blue, 60 px long on screen): drag translates
-  along the axis
-- three quarter rings: drag rotates about that axis, snaps to 15 degree steps
+  along the axis in 1 mm steps, freely with Shift
+- three quarter rings: drag rotates about that axis in 15 degree steps, freely
   with Shift
 - center square: drag moves in the view plane
 - a value label rides next to the handle while dragging ("+24.5 mm", "90°")

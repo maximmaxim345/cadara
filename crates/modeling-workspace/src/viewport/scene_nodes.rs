@@ -619,12 +619,12 @@ fn drag_manipulator(
         return false;
     };
     if let Some(mut drag) = state.manipulator_drag.take() {
-        let snap = state.modifiers.shift();
+        let fine = state.modifiers.shift();
         if let Some(moved) = drag.update(
             &state.camera,
             bounds,
             position,
-            snap,
+            fine,
             manipulator.step,
             state.manipulator_moved,
         ) {
