@@ -732,7 +732,9 @@ impl PersistentData {
         self.build_hiding(rollback, sources, &BTreeSet::new())
     }
 
-    fn build_hiding(
+    /// Replays steps up to `rollback`, leaving the `hidden` parts out of the shape.
+    #[must_use]
+    pub fn build_hiding(
         &self,
         rollback: crate::session_data::Rollback,
         sources: &dyn InsertSource,

@@ -215,7 +215,7 @@ impl App {
         Ok(write(&parts))
     }
 
-    /// The solids of the whole model or of one part, `None` when there are none.
+    /// The solids of the visible parts or of one part, `None` when there are none.
     fn export_solids(&self, part: Option<&PartId>) -> Option<occara::shape::Shape> {
         let data = self
             .project_view
@@ -224,7 +224,17 @@ impl App {
             &self.project_view,
             self.document_id,
         );
-        let built = data.persistent.build_with(&inserts);
+        let none_hidden = std::collections::BTreeSet::new();
+        let hidden = if part.is_some() {
+            &none_hidden
+        } else {
+            &data.session_data.hidden_parts
+        };
+        let built = data.persistent.build_hiding(
+            modeling_module::session_data::Rollback::End,
+            &inserts,
+            hidden,
+        );
         let shape = match part {
             None => built.shape,
             Some(PartId::Body(id)) => built.bodies.into_iter().find(|b| b.id == *id)?.shape,
@@ -297,7 +307,7 @@ impl App {
                 "Export",
                 row![
                     icara::segment_button(
-                        "All parts",
+                        "Visible parts",
                         !dialog.part_only,
                         Some(send(ExportMessage::SetPartOnly(false)))
                     ),
