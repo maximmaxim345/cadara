@@ -104,7 +104,8 @@ axes in phase 2):
   along the axis in 1 mm steps, freely with Shift
 - three quarter rings: drag rotates about that axis in 15 degree steps, freely
   with Shift
-- center square: drag moves in the view plane
+- center square: drag moves in the view plane in 1 mm steps, freely with
+  Shift
 - a value label rides next to the handle while dragging ("+24.5 mm", "90°")
 
 Insert or Move dialog fields, updated live while dragging and editable:
@@ -124,7 +125,7 @@ Moving a part later:
 - Select a part (viewport click or Parts row), press M or context `Move`: a
   Move draft with the same manipulator and fields. Accept is one undo entry
   and edits the part's placement, it does not add a timeline row (the insert
-  row holds the placement). The owner decides, see open question 1.
+  row holds the placement). See decision 1.
 - Direct drag in the viewport: Alt/Option+drag on an inserted part (more than
   4 px) moves it. A free part (not grounded, no joints) moves in the view
   plane, one undo entry on release. A jointed part moves only along its
@@ -170,7 +171,7 @@ Rules:
 - Clicking a filled field clears it and makes it active. Esc clears the active
   field, a second Esc cancels the draft.
 - A joint that conflicts with existing joints (cannot be satisfied): the
-  preview shows the parts where they would go in `ERROR` tint, Accept disabled,
+  preview shows the parts where they would go in `DANGER` tint, Accept disabled,
   message names the conflicting joint.
 - Editing a joint (double-click its row) reopens the dialog with both snaps
   filled, rolled back to that row.
@@ -218,7 +219,7 @@ Design timeline rows (same rail, states and actions as design-panel.md):
 Parts panel rows for inserts (projects.md unified documents): cube with link
 badge, name `<Document> N` when inserted more than once ("Bolt 1", "Bolt 2"),
 secondary text "from Bolt", pin when grounded, eye. Right side shows `●` in
-`ERROR` when the part is involved in a failing joint.
+`DANGER` when the part is involved in a failing joint.
 
 Parts panel actions for inserted parts: `Rename` (this instance), `Move` (M),
 `Ground`/`Unground`, `Open source document` (opens its tab), `Replace with...`
@@ -236,7 +237,7 @@ rows are drag sources for Path B. Collapses after a drop.
 
 ## 6. First-time user
 
-- Empty document viewport shows an `empty_state` in the center: "Start with a
+- Empty document viewport shows an `empty_prompt` in the center: "Start with a
   sketch, or insert a part from this project" with `Sketch` and `Insert` pills.
   It disappears on the first step and never shows again for this document.
 - Every dialog shows a prompt line for the current field ("Click a circle, face
@@ -257,13 +258,14 @@ Existing: `dialog` (Insert, Move, Joint), `segment_button` (motion type),
 
 NEW (shared with other specs): `dialog_footer`, `value_field`,
 `selection_field`, `prompt_line`, `tree_row`, `file_row`, `thumbnail`,
-`context_menu`, `empty_state`, `tooltip`.
+`context_menu`, `empty_prompt`, `tooltip`.
 
 NEW (this spec):
 - `document_picker`: the project tree plus preview used inside the Insert
-  dialog, rows usable as drag sources.
+  dialog, rows usable as drag sources (built in `cadara` from `file_row` and
+  `search_field`, not in icara).
 - `toast`: transient one-line message at the bottom center with one optional
-  action, auto-hides after 5 s.
+  action, auto-hides after 5 s (not built yet).
 - Viewport side (render and update nodes, not icara): manipulator arrows,
   rings and center handle, snap point markers and triad preview, insert ghost,
   error tint for conflicting joint previews.
