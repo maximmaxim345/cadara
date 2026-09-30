@@ -3,7 +3,7 @@ use modeling_module::operation::fillet::{Fillet, FilletChange, FilletTarget};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
 };
-use modeling_module::operation::ModelingOperation;
+use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{
     Create, ModelingTransaction, PersistentData, RepairTransactionHint, StepProblem,
 };
@@ -130,9 +130,9 @@ fn break_referenced_corner(pd: &mut PersistentData) {
         },
     ];
     for change in changes {
-        pd.apply(ModelingTransaction::EditSketch {
+        pd.apply(ModelingTransaction::Edit {
             step_id: Uuid::from_u128(SKETCH),
-            change,
+            change: ModelingChange::Sketch(change),
         });
     }
 }
@@ -164,9 +164,11 @@ fn broken_fillet_reference_is_repairable_by_reselecting() {
 
     // Reselecting another corner edge is a normal feature edit.
     let repaired_ref = spine_ref(&pd, [22, 24]);
-    pd.apply(ModelingTransaction::EditFillet {
+    pd.apply(ModelingTransaction::Edit {
         step_id: Uuid::from_u128(FILLET),
-        change: FilletChange::SetTarget(FilletTarget::Edges(vec![repaired_ref])),
+        change: ModelingChange::Fillet(FilletChange::SetTarget(FilletTarget::Edges(vec![
+            repaired_ref,
+        ]))),
     });
     let repaired = pd.build();
     assert!(repaired.problems.is_empty(), "{:?}", repaired.problems);

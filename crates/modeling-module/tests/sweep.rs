@@ -3,7 +3,7 @@ use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
 };
 use modeling_module::operation::sweep::Sweep;
-use modeling_module::operation::ModelingOperation;
+use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
 use modeling_module::topo::name::{NameTag, RefSelector, TopoRef};
 use modeling_module::topo::registry::NameRegistry;
@@ -197,19 +197,19 @@ fn sweep_side_ref_survives_profile_edit() {
         })
         .expect("the prism has a named sweep side face");
     // Widen the profile from 0.2 to 0.3 along x.
-    pd.apply(ModelingTransaction::EditSketch {
+    pd.apply(ModelingTransaction::Edit {
         step_id: Uuid::from_u128(PROFILE),
-        change: SketchChange::MovePoint {
+        change: ModelingChange::Sketch(SketchChange::MovePoint {
             id: Uuid::from_u128(11),
             pos: Point2D::new(0.2, -0.1),
-        },
+        }),
     });
-    pd.apply(ModelingTransaction::EditSketch {
+    pd.apply(ModelingTransaction::Edit {
         step_id: Uuid::from_u128(PROFILE),
-        change: SketchChange::MovePoint {
+        change: ModelingChange::Sketch(SketchChange::MovePoint {
             id: Uuid::from_u128(12),
             pos: Point2D::new(0.2, 0.1),
-        },
+        }),
     });
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);

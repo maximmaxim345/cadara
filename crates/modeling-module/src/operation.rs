@@ -22,6 +22,8 @@ pub trait Operation:
 {
     type Change: Clone + Debug + Eq + Hash + Serialize + for<'de> Deserialize<'de> + Send + Sync;
     fn apply_change(&mut self, change: Self::Change);
+    /// The changes that turn `self` into `target`, empty for operations only edited change by change.
+    fn changes_to(&self, target: &Self) -> Vec<Self::Change>;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Hash)]
@@ -39,6 +41,91 @@ pub enum ModelingOperation {
     Pattern(pattern::Pattern),
     Insert(insert::Insert),
     Joint(joint::Joint),
+}
+
+/// A change to the operation of one step.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ModelingChange {
+    Sketch(sketch::SketchChange),
+    Extrude(extrude::ExtrudeChange),
+    Fillet(fillet::FilletChange),
+    Chamfer(chamfer::ChamferChange),
+    Datum(datum::DatumChange),
+    Hole(hole::HoleChange),
+    Shell(shell::ShellChange),
+    Revolve(revolve::RevolveChange),
+    Sweep(sweep::SweepChange),
+    Loft(loft::LoftChange),
+    Pattern(pattern::PatternChange),
+    Insert(insert::InsertChange),
+    Joint(joint::JointChange),
+}
+
+impl ModelingChange {
+    #[must_use]
+    pub const fn undo_name(&self) -> &'static str {
+        match self {
+            Self::Sketch(c) => c.undo_name(),
+            Self::Extrude(c) => c.undo_name(),
+            Self::Fillet(c) => c.undo_name(),
+            Self::Chamfer(c) => c.undo_name(),
+            Self::Datum(c) => c.undo_name(),
+            Self::Hole(c) => c.undo_name(),
+            Self::Shell(c) => c.undo_name(),
+            Self::Revolve(c) => c.undo_name(),
+            Self::Sweep(c) => c.undo_name(),
+            Self::Loft(c) => c.undo_name(),
+            Self::Pattern(c) => c.undo_name(),
+            Self::Insert(c) => c.undo_name(),
+            Self::Joint(c) => c.undo_name(),
+        }
+    }
+}
+
+impl Operation for ModelingOperation {
+    type Change = ModelingChange;
+
+    fn apply_change(&mut self, change: ModelingChange) {
+        match (self, change) {
+            (Self::Sketch(op), ModelingChange::Sketch(c)) => op.apply_change(c),
+            (Self::Extrude(op), ModelingChange::Extrude(c)) => op.apply_change(c),
+            (Self::Fillet(op), ModelingChange::Fillet(c)) => op.apply_change(c),
+            (Self::Chamfer(op), ModelingChange::Chamfer(c)) => op.apply_change(c),
+            (Self::Datum(op), ModelingChange::Datum(c)) => op.apply_change(c),
+            (Self::Hole(op), ModelingChange::Hole(c)) => op.apply_change(c),
+            (Self::Shell(op), ModelingChange::Shell(c)) => op.apply_change(c),
+            (Self::Revolve(op), ModelingChange::Revolve(c)) => op.apply_change(c),
+            (Self::Sweep(op), ModelingChange::Sweep(c)) => op.apply_change(c),
+            (Self::Loft(op), ModelingChange::Loft(c)) => op.apply_change(c),
+            (Self::Pattern(op), ModelingChange::Pattern(c)) => op.apply_change(c),
+            (Self::Insert(op), ModelingChange::Insert(c)) => op.apply_change(c),
+            (Self::Joint(op), ModelingChange::Joint(c)) => op.apply_change(c),
+            _ => {}
+        }
+    }
+
+    /// Empty when the kinds differ.
+    fn changes_to(&self, target: &Self) -> Vec<ModelingChange> {
+        fn wrap<C>(changes: Vec<C>, kind: fn(C) -> ModelingChange) -> Vec<ModelingChange> {
+            changes.into_iter().map(kind).collect()
+        }
+        match (self, target) {
+            (Self::Sketch(a), Self::Sketch(b)) => wrap(a.changes_to(b), ModelingChange::Sketch),
+            (Self::Extrude(a), Self::Extrude(b)) => wrap(a.changes_to(b), ModelingChange::Extrude),
+            (Self::Fillet(a), Self::Fillet(b)) => wrap(a.changes_to(b), ModelingChange::Fillet),
+            (Self::Chamfer(a), Self::Chamfer(b)) => wrap(a.changes_to(b), ModelingChange::Chamfer),
+            (Self::Datum(a), Self::Datum(b)) => wrap(a.changes_to(b), ModelingChange::Datum),
+            (Self::Hole(a), Self::Hole(b)) => wrap(a.changes_to(b), ModelingChange::Hole),
+            (Self::Shell(a), Self::Shell(b)) => wrap(a.changes_to(b), ModelingChange::Shell),
+            (Self::Revolve(a), Self::Revolve(b)) => wrap(a.changes_to(b), ModelingChange::Revolve),
+            (Self::Sweep(a), Self::Sweep(b)) => wrap(a.changes_to(b), ModelingChange::Sweep),
+            (Self::Loft(a), Self::Loft(b)) => wrap(a.changes_to(b), ModelingChange::Loft),
+            (Self::Pattern(a), Self::Pattern(b)) => wrap(a.changes_to(b), ModelingChange::Pattern),
+            (Self::Insert(a), Self::Insert(b)) => wrap(a.changes_to(b), ModelingChange::Insert),
+            (Self::Joint(a), Self::Joint(b)) => wrap(a.changes_to(b), ModelingChange::Joint),
+            _ => vec![],
+        }
+    }
 }
 
 impl ModelingOperation {

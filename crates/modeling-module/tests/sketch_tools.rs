@@ -5,7 +5,7 @@ use modeling_module::operation::sketch::{
 };
 use modeling_module::operation::sketch_edit::{extend_changes, trim_changes};
 use modeling_module::operation::sketch_solve::solve_sketch;
-use modeling_module::operation::{ModelingOperation, Operation};
+use modeling_module::operation::{ModelingChange, ModelingOperation, Operation};
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
 use modeling_module::topo::name::{
     CapSide, CurveFragmentKey, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
@@ -184,19 +184,19 @@ fn projected_edges_follow_upstream_resize() {
         built.shape.mass()
     );
     // Widen the base square; the projected profile must follow.
-    pd.apply(ModelingTransaction::EditSketch {
+    pd.apply(ModelingTransaction::Edit {
         step_id: Uuid::from_u128(100),
-        change: SketchChange::MovePoint {
+        change: ModelingChange::Sketch(SketchChange::MovePoint {
             id: Uuid::from_u128(11),
             pos: Point2D::new(1.5, 0.0),
-        },
+        }),
     });
-    pd.apply(ModelingTransaction::EditSketch {
+    pd.apply(ModelingTransaction::Edit {
         step_id: Uuid::from_u128(100),
-        change: SketchChange::MovePoint {
+        change: ModelingChange::Sketch(SketchChange::MovePoint {
             id: Uuid::from_u128(12),
             pos: Point2D::new(1.5, 1.0),
-        },
+        }),
     });
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);

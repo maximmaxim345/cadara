@@ -32,4 +32,25 @@ impl crate::operation::Operation for Loft {
             LoftChange::SetMode(m) => self.mode = m,
         }
     }
+
+    fn changes_to(&self, target: &Self) -> Vec<LoftChange> {
+        let mut changes = vec![];
+        if self.sections != target.sections {
+            changes.push(LoftChange::SetSections(target.sections.clone()));
+        }
+        if self.mode != target.mode {
+            changes.push(LoftChange::SetMode(target.mode));
+        }
+        changes
+    }
+}
+
+impl LoftChange {
+    #[must_use]
+    pub const fn undo_name(&self) -> &'static str {
+        match self {
+            Self::SetSections(_) => "Set sections",
+            Self::SetMode(_) => "Set mode",
+        }
+    }
 }

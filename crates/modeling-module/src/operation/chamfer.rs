@@ -65,4 +65,25 @@ impl crate::operation::Operation for Chamfer {
             ChamferChange::SetTarget(t) => self.target = t,
         }
     }
+
+    fn changes_to(&self, target: &Self) -> Vec<ChamferChange> {
+        let mut changes = vec![];
+        if self.distance.to_bits() != target.distance.to_bits() {
+            changes.push(ChamferChange::SetDistance(target.distance));
+        }
+        if self.target != target.target {
+            changes.push(ChamferChange::SetTarget(target.target.clone()));
+        }
+        changes
+    }
+}
+
+impl ChamferChange {
+    #[must_use]
+    pub const fn undo_name(&self) -> &'static str {
+        match self {
+            Self::SetDistance(_) => "Set distance",
+            Self::SetTarget(_) => "Set target",
+        }
+    }
 }

@@ -3,7 +3,7 @@ use modeling_module::operation::loft::Loft;
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
 };
-use modeling_module::operation::ModelingOperation;
+use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
 use modeling_module::topo::name::{CapSide, NameTag, RefSelector, TopoRef};
 use modeling_module::topo::registry::NameRegistry;
@@ -161,12 +161,12 @@ fn loft_side_ref_survives_section_edit() {
         (43, (-0.3, 0.3)),
     ];
     for (id, (x, y)) in moves {
-        pd.apply(ModelingTransaction::EditSketch {
+        pd.apply(ModelingTransaction::Edit {
             step_id: Uuid::from_u128(TOP),
-            change: SketchChange::MovePoint {
+            change: ModelingChange::Sketch(SketchChange::MovePoint {
                 id: Uuid::from_u128(id),
                 pos: Point2D::new(x, y),
-            },
+            }),
         });
     }
     let built = pd.build();

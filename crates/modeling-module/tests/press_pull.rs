@@ -5,7 +5,7 @@ use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
 };
-use modeling_module::operation::ModelingOperation;
+use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
 use modeling_module::topo::name::{NameTag, RefSelector, TopoRef};
 use modeling_module::topo::registry::NameRegistry;
@@ -146,12 +146,12 @@ fn pulled_face_follows_an_upstream_resize() {
     let top = reference_at(&pd, [1.0, 1.0, 2.0], false);
     pull(&mut pd, top, 1.0, ExtrudeMode::Add);
     for (point, x, y) in [(11, 3.0, 0.0), (12, 3.0, 3.0), (13, 0.0, 3.0)] {
-        pd.apply(ModelingTransaction::EditSketch {
+        pd.apply(ModelingTransaction::Edit {
             step_id: Uuid::from_u128(SKETCH),
-            change: SketchChange::MovePoint {
+            change: ModelingChange::Sketch(SketchChange::MovePoint {
                 id: Uuid::from_u128(point),
                 pos: Point2D::new(x, y),
-            },
+            }),
         });
     }
     assert_clean(&pd);
@@ -173,9 +173,11 @@ fn fillet_on_a_pulled_cap_edge_survives_an_upstream_depth_change() {
             target: FilletTarget::Edges(vec![edge]),
         }),
     );
-    pd.apply(ModelingTransaction::EditExtrude {
+    pd.apply(ModelingTransaction::Edit {
         step_id: Uuid::from_u128(BASE),
-        change: ExtrudeChange::SetExtent(ExtrudeExtent::Blind { depth: 3.0 }),
+        change: ModelingChange::Extrude(ExtrudeChange::SetExtent(ExtrudeExtent::Blind {
+            depth: 3.0,
+        })),
     });
     assert_clean(&pd);
     let volume = pd.shape().mass();

@@ -62,4 +62,25 @@ impl crate::operation::Operation for DatumPlane {
             DatumChange::SetOffset(offset) => self.offset = offset,
         }
     }
+
+    fn changes_to(&self, target: &Self) -> Vec<DatumChange> {
+        let mut changes = vec![];
+        if self.base != target.base {
+            changes.push(DatumChange::SetBase(Box::new(target.base.clone())));
+        }
+        if self.offset.to_bits() != target.offset.to_bits() {
+            changes.push(DatumChange::SetOffset(target.offset));
+        }
+        changes
+    }
+}
+
+impl DatumChange {
+    #[must_use]
+    pub const fn undo_name(&self) -> &'static str {
+        match self {
+            Self::SetBase(_) => "Set base",
+            Self::SetOffset(_) => "Set offset",
+        }
+    }
 }

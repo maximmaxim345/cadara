@@ -141,6 +141,23 @@ impl crate::operation::Operation for Pattern {
             PatternChange::Set(p) => *self = p,
         }
     }
+
+    fn changes_to(&self, target: &Self) -> Vec<PatternChange> {
+        if self == target {
+            vec![]
+        } else {
+            vec![PatternChange::Set(target.clone())]
+        }
+    }
+}
+
+impl PatternChange {
+    #[must_use]
+    pub const fn undo_name(&self) -> &'static str {
+        match self {
+            Self::Set(_) => "Set pattern",
+        }
+    }
 }
 
 /// Spreads `count` copies of a feature to the body's far margin, within the plane of `normal`.

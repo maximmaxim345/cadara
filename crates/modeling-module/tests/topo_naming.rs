@@ -252,7 +252,7 @@ use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
 };
-use modeling_module::operation::ModelingOperation;
+use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
 use module::DataSection;
 
@@ -403,12 +403,12 @@ fn fillet_reference_survives_sketch_edit() {
     assert_eq!(filleted.names.resolve(&fillet_face).len(), 1);
 
     // Move the shared corner outward, making the box asymmetric.
-    pd.apply(ModelingTransaction::EditSketch {
+    pd.apply(ModelingTransaction::Edit {
         step_id: Uuid::from_u128(SKETCH_ID),
-        change: SketchChange::MovePoint {
+        change: ModelingChange::Sketch(SketchChange::MovePoint {
             id: Uuid::from_u128(POINT_BASE + 1),
             pos: Point2D::new(1.5, -0.5),
-        },
+        }),
     });
 
     let rebuilt = pd.build();
@@ -448,22 +448,22 @@ fn fillet_reports_error_when_reference_dies() {
     // Delete both lines meeting at the referenced corner and close the
     // profile as a triangle instead.
     for id in [LINE_IDS[0], LINE_IDS[1]] {
-        pd.apply(ModelingTransaction::EditSketch {
+        pd.apply(ModelingTransaction::Edit {
             step_id: Uuid::from_u128(SKETCH_ID),
-            change: SketchChange::DeleteEntity {
+            change: ModelingChange::Sketch(SketchChange::DeleteEntity {
                 id: Uuid::from_u128(id),
-            },
+            }),
         });
     }
-    pd.apply(ModelingTransaction::EditSketch {
+    pd.apply(ModelingTransaction::Edit {
         step_id: Uuid::from_u128(SKETCH_ID),
-        change: SketchChange::AddEntity {
+        change: ModelingChange::Sketch(SketchChange::AddEntity {
             id: Uuid::from_u128(14),
             entity: SketchEntity::Line {
                 start: Uuid::from_u128(POINT_BASE),
                 end: Uuid::from_u128(POINT_BASE + 2),
             },
-        },
+        }),
     });
 
     let rebuilt = pd.build();

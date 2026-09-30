@@ -4,7 +4,7 @@ use modeling_module::operation::shell::Shell;
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
 };
-use modeling_module::operation::ModelingOperation;
+use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{BuiltModel, Create, ModelingTransaction, PersistentData};
 use modeling_module::topo::name::{
     CapSide, Fingerprint, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
@@ -153,19 +153,19 @@ fn shell_hollows_box_and_names_inner_faces() {
 fn shell_reference_survives_sketch_edit() {
     let mut pd = shelled_box();
     // Stretch the box to 1.5 along x; the picked cap ref must still resolve.
-    pd.apply(ModelingTransaction::EditSketch {
+    pd.apply(ModelingTransaction::Edit {
         step_id: Uuid::from_u128(SKETCH),
-        change: SketchChange::MovePoint {
+        change: ModelingChange::Sketch(SketchChange::MovePoint {
             id: Uuid::from_u128(11),
             pos: Point2D::new(1.5, 0.0),
-        },
+        }),
     });
-    pd.apply(ModelingTransaction::EditSketch {
+    pd.apply(ModelingTransaction::Edit {
         step_id: Uuid::from_u128(SKETCH),
-        change: SketchChange::MovePoint {
+        change: ModelingChange::Sketch(SketchChange::MovePoint {
             id: Uuid::from_u128(12),
             pos: Point2D::new(1.5, 1.0),
-        },
+        }),
     });
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);

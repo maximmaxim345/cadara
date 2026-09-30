@@ -2,6 +2,7 @@
 
 use crate::{App, Message};
 use modeling_module::operation::sketch::{PlaneFrame, SketchChange, SketchPlane};
+use modeling_module::operation::ModelingChange;
 use modeling_module::persistent_data::ModelingTransaction;
 use modeling_module::session_data::SessionChange;
 use modeling_module::topo::name::{RefSelector, TopoRef};
@@ -88,9 +89,9 @@ impl App {
                 data.apply_session(SessionChange::CheckpointDraft, cb);
             }
             data.apply_session(
-                SessionChange::EditDraft(ModelingTransaction::EditSketch {
+                SessionChange::EditDraft(ModelingTransaction::Edit {
                     step_id,
-                    change: SketchChange::SetPlane(plane),
+                    change: ModelingChange::Sketch(SketchChange::SetPlane(plane)),
                 }),
                 cb,
             );

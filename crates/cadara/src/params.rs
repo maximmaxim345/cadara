@@ -9,7 +9,7 @@ use modeling_module::operation::{
     extrude::{Extrude, ExtrudeExtent, ExtrudeMode},
     fillet::Fillet,
     sketch::{Sketch, SketchChange, SketchPlane},
-    ModelingOperation,
+    ModelingChange, ModelingOperation,
 };
 use modeling_module::persistent_data::{Create, ModelingTransaction};
 use modeling_module::session_data::{Rollback, SessionChange};
@@ -167,9 +167,11 @@ impl App {
                     }
                     if let Some(plane) = &face_plane {
                         data.apply_persistent(
-                            ModelingTransaction::EditSketch {
+                            ModelingTransaction::Edit {
                                 step_id: id,
-                                change: SketchChange::SetPlane(plane.clone()),
+                                change: ModelingChange::Sketch(SketchChange::SetPlane(
+                                    plane.clone(),
+                                )),
                             },
                             cb,
                         );

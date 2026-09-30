@@ -108,6 +108,35 @@ impl crate::operation::Operation for Insert {
             InsertChange::SetTarget(target) => self.target = target,
         }
     }
+
+    fn changes_to(&self, target: &Self) -> Vec<InsertChange> {
+        let mut changes = vec![];
+        if self.source != target.source {
+            changes.push(InsertChange::SetSource(target.source));
+        }
+        if self.placement != target.placement {
+            changes.push(InsertChange::SetPlacement(target.placement));
+        }
+        if self.grounded != target.grounded {
+            changes.push(InsertChange::SetGrounded(target.grounded));
+        }
+        if self.target != target.target {
+            changes.push(InsertChange::SetTarget(target.target.clone()));
+        }
+        changes
+    }
+}
+
+impl InsertChange {
+    #[must_use]
+    pub const fn undo_name(&self) -> &'static str {
+        match self {
+            Self::SetSource(_) => "Set inserted document",
+            Self::SetPlacement(_) => "Move insert",
+            Self::SetGrounded(_) => "Set grounded",
+            Self::SetTarget(_) => "Set inserted body",
+        }
+    }
 }
 
 /// Why an insert's source could not be built.

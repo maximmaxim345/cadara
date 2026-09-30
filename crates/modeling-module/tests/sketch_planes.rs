@@ -5,7 +5,7 @@ use modeling_module::operation::extrude::{
 use modeling_module::operation::sketch::{
     Plane, PlaneFrame, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
-use modeling_module::operation::ModelingOperation;
+use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{Create, Delete, ModelingTransaction, PersistentData};
 use modeling_module::topo::name::{
     CapSide, CurveFragmentKey, NameTag, RefSelector, RegionKey, SubshapeKind, TopoName, TopoRef,
@@ -212,9 +212,11 @@ fn face_sketch_follows_the_moved_face() {
     assert!(pd.shape().mass() > base_mass, "boss added on the face");
 
     // Growing the base extrude moves the face; the sketch must follow.
-    pd.apply(ModelingTransaction::EditExtrude {
+    pd.apply(ModelingTransaction::Edit {
         step_id: Uuid::from_u128(EXTRUDE1),
-        change: ExtrudeChange::SetExtent(ExtrudeExtent::Blind { depth: 0.8 }),
+        change: ModelingChange::Extrude(ExtrudeChange::SetExtent(ExtrudeExtent::Blind {
+            depth: 0.8,
+        })),
     });
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);

@@ -1,16 +1,13 @@
 use crate::body::BodyId;
 use crate::expression::{Expression, Parameter, Units};
 use crate::number::Input;
-use crate::operation::ModelingOperation;
+use crate::operation::{ModelingOperation, Operation};
 use module::DataSection;
 use serde::{Deserialize, Serialize};
-use undo_name::undo_name;
 use uuid::Uuid;
 
 mod expressions;
-mod step_edits;
 mod transaction;
-mod undo_name;
 
 pub use crate::built_model::{
     BuiltModel, JointGrounding, RepairTransactionHint, StepError, StepProblem, ToolExtent,
@@ -36,6 +33,25 @@ pub struct PersistentData {
     body_names: Vec<(BodyId, String)>,
     parameters: Vec<Parameter>,
     units: Units,
+}
+
+impl Step {
+    /// Applies an edit or expression transaction, ignoring every other transaction.
+    pub(crate) fn apply_edit(&mut self, edit: ModelingTransaction) {
+        match edit {
+            ModelingTransaction::Edit { change, .. } => self.operation.apply_change(change),
+            ModelingTransaction::SetExpression {
+                input, expression, ..
+            } => {
+                self.expressions.retain(|(i, _)| *i != input);
+                if let Some(expression) = expression {
+                    self.expressions.push((input, expression));
+                    self.settle_plain_expressions();
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 impl PersistentData {
@@ -157,6 +173,6 @@ impl DataSection for PersistentData {
     }
 
     fn undo_history_name(args: &Self::Args) -> String {
-        undo_name(args)
+        args.undo_name()
     }
 }

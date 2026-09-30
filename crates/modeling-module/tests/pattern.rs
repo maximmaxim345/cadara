@@ -5,7 +5,7 @@ use modeling_module::operation::pattern::{AxisRef, Pattern};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
 };
-use modeling_module::operation::ModelingOperation;
+use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
 use modeling_module::topo::name::{NameTag, RefSelector, TopoRef};
 use modeling_module::topo::registry::NameRegistry;
@@ -246,12 +246,12 @@ fn pattern_instances_follow_source_sketch_edit() {
     let mut pd = mirrored_bump();
     // Deepen the bump profile from 0.5 to 0.75 along y.
     for (id, (x, y)) in [(42, (1.0, 1.0)), (43, (0.5, 1.0))] {
-        pd.apply(ModelingTransaction::EditSketch {
+        pd.apply(ModelingTransaction::Edit {
             step_id: Uuid::from_u128(BUMP_SKETCH),
-            change: SketchChange::MovePoint {
+            change: ModelingChange::Sketch(SketchChange::MovePoint {
                 id: Uuid::from_u128(id),
                 pos: Point2D::new(x, y),
-            },
+            }),
         });
     }
     let built = pd.build();

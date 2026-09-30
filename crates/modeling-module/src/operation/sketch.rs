@@ -930,6 +930,37 @@ impl crate::operation::Operation for Sketch {
         self.dimension_labels
             .retain(|(id, _)| constraints.iter().any(|(i, _)| i == id));
     }
+
+    /// Sketches are only edited change by change, as they're drawn.
+    fn changes_to(&self, _target: &Self) -> Vec<SketchChange> {
+        vec![]
+    }
+}
+
+impl SketchChange {
+    #[must_use]
+    pub const fn undo_name(&self) -> &'static str {
+        match self {
+            Self::SetPlane(_) => "Set plane",
+            Self::AddPoint { .. } => "Add point",
+            Self::MovePoint { .. } => "Move point",
+            Self::SetPointFixed { .. } => "Anchor point",
+            Self::DeletePoint { .. } => "Del point",
+            Self::AddEntity { entity, .. } => match entity {
+                SketchEntity::Line { .. } => "Add line",
+                SketchEntity::Circle { .. } => "Add circle",
+                SketchEntity::Arc { .. } => "Add arc",
+                SketchEntity::ProjectedEdge { .. } => "Project edge",
+            },
+            Self::DeleteEntity { .. } => "Del entity",
+            Self::SetCircleRadius { .. } => "Set radius",
+            Self::AddConstraint { .. } => "Add constraint",
+            Self::DeleteConstraint { .. } => "Del constraint",
+            Self::SetConstraintValue { .. } => "Set dimension",
+            Self::SetConstruction { .. } => "Toggle construction",
+            Self::PlaceDimension { .. } => "Move dimension",
+        }
+    }
 }
 
 /// Normal direction of a world sketch plane.

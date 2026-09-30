@@ -1,7 +1,7 @@
 use modeling_module::operation::extrude::{Extrude, ExtrudeChange, ExtrudeMode};
 use modeling_module::operation::fillet::{Fillet, FilletChange};
 use modeling_module::operation::sketch::{Plane, Sketch, SketchChange, SketchPlane};
-use modeling_module::operation::ModelingOperation;
+use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{
     Create, Delete, ModelingTransaction, PersistentData, Rename, Reorder,
 };
@@ -152,9 +152,9 @@ fn edit_sketch_set_plane_dispatches_to_sketch() {
     let mut pd = PersistentData::default();
     let id = Uuid::new_v4();
     pd.apply(create(id, "s", None));
-    pd.apply(ModelingTransaction::EditSketch {
+    pd.apply(ModelingTransaction::Edit {
         step_id: id,
-        change: SketchChange::SetPlane(SketchPlane::World(Plane::YZ)),
+        change: ModelingChange::Sketch(SketchChange::SetPlane(SketchPlane::World(Plane::YZ))),
     });
     let ModelingOperation::Sketch(ref s) = pd.steps()[0].operation else {
         panic!()
@@ -173,9 +173,9 @@ fn edit_sketch_on_extrude_step_is_noop() {
         operation: ModelingOperation::Extrude(Extrude::default()),
         part_number: None,
     }));
-    pd.apply(ModelingTransaction::EditSketch {
+    pd.apply(ModelingTransaction::Edit {
         step_id: id,
-        change: SketchChange::SetPlane(SketchPlane::World(Plane::YZ)),
+        change: ModelingChange::Sketch(SketchChange::SetPlane(SketchPlane::World(Plane::YZ))),
     });
     let ModelingOperation::Extrude(_) = pd.steps()[0].operation else {
         panic!()
@@ -193,9 +193,9 @@ fn edit_extrude_dispatches_to_extrude() {
         operation: ModelingOperation::Extrude(Extrude::default()),
         part_number: None,
     }));
-    pd.apply(ModelingTransaction::EditExtrude {
+    pd.apply(ModelingTransaction::Edit {
         step_id: id,
-        change: ExtrudeChange::SetMode(ExtrudeMode::Subtract),
+        change: ModelingChange::Extrude(ExtrudeChange::SetMode(ExtrudeMode::Subtract)),
     });
     let ModelingOperation::Extrude(ref e) = pd.steps()[0].operation else {
         panic!()
@@ -214,9 +214,9 @@ fn edit_fillet_dispatches_to_fillet() {
         operation: ModelingOperation::Fillet(Fillet::default()),
         part_number: None,
     }));
-    pd.apply(ModelingTransaction::EditFillet {
+    pd.apply(ModelingTransaction::Edit {
         step_id: id,
-        change: FilletChange::SetRadius(2.5),
+        change: ModelingChange::Fillet(FilletChange::SetRadius(2.5)),
     });
     let ModelingOperation::Fillet(ref f) = pd.steps()[0].operation else {
         panic!()
@@ -227,9 +227,9 @@ fn edit_fillet_dispatches_to_fillet() {
 #[test]
 fn edit_with_unknown_step_id_is_noop() {
     let mut pd = PersistentData::default();
-    pd.apply(ModelingTransaction::EditSketch {
+    pd.apply(ModelingTransaction::Edit {
         step_id: Uuid::new_v4(),
-        change: SketchChange::SetPlane(SketchPlane::World(Plane::YZ)),
+        change: ModelingChange::Sketch(SketchChange::SetPlane(SketchPlane::World(Plane::YZ))),
     });
     assert!(pd.steps().is_empty());
 }

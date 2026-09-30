@@ -120,4 +120,38 @@ impl crate::operation::Operation for Joint {
             JointChange::SetFlip(flip) => self.flip = flip,
         }
     }
+
+    fn changes_to(&self, target: &Self) -> Vec<JointChange> {
+        let mut changes = vec![];
+        if self.kind != target.kind {
+            changes.push(JointChange::SetKind(target.kind));
+        }
+        if self.moving != target.moving {
+            changes.push(JointChange::SetMoving(target.moving.clone()));
+        }
+        if self.fixed != target.fixed {
+            changes.push(JointChange::SetFixed(target.fixed.clone()));
+        }
+        if self.offset.map(f64::to_bits) != target.offset.map(f64::to_bits) {
+            changes.push(JointChange::SetOffset(target.offset));
+        }
+        if self.angle_deg.to_bits() != target.angle_deg.to_bits() {
+            changes.push(JointChange::SetAngle(target.angle_deg));
+        }
+        if self.flip != target.flip {
+            changes.push(JointChange::SetFlip(target.flip));
+        }
+        changes
+    }
+}
+
+impl JointChange {
+    #[must_use]
+    pub const fn undo_name(&self) -> &'static str {
+        match self {
+            Self::SetKind(_) => "Set joint motion",
+            Self::SetMoving(_) | Self::SetFixed(_) => "Set joint snap",
+            Self::SetOffset(_) | Self::SetAngle(_) | Self::SetFlip(_) => "Move joint",
+        }
+    }
 }

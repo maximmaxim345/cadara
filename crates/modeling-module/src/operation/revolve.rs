@@ -103,4 +103,40 @@ impl crate::operation::Operation for Revolve {
             RevolveChange::SetRegions(r) => self.regions = r,
         }
     }
+
+    fn changes_to(&self, target: &Self) -> Vec<RevolveChange> {
+        let mut changes = vec![];
+        if self.sketch_id != target.sketch_id {
+            changes.push(RevolveChange::SetSketchId(target.sketch_id));
+        }
+        if self.axis_entity != target.axis_entity {
+            changes.push(RevolveChange::SetAxisEntity(target.axis_entity));
+        }
+        if self.axis != target.axis {
+            changes.push(RevolveChange::SetAxis(target.axis.clone()));
+        }
+        if self.angle.to_bits() != target.angle.to_bits() {
+            changes.push(RevolveChange::SetAngle(target.angle));
+        }
+        if self.mode != target.mode {
+            changes.push(RevolveChange::SetMode(target.mode));
+        }
+        if self.regions != target.regions {
+            changes.push(RevolveChange::SetRegions(target.regions.clone()));
+        }
+        changes
+    }
+}
+
+impl RevolveChange {
+    #[must_use]
+    pub const fn undo_name(&self) -> &'static str {
+        match self {
+            Self::SetSketchId(_) => "Set sketch",
+            Self::SetAxisEntity(_) | Self::SetAxis(_) => "Set axis",
+            Self::SetAngle(_) => "Set angle",
+            Self::SetMode(_) => "Set mode",
+            Self::SetRegions(_) => "Set regions",
+        }
+    }
 }

@@ -9,7 +9,7 @@ use modeling_module::operation::{
     hole::HoleKind,
     pattern::Pattern,
     sketch::{Point2D, Sketch, SketchEntity, SketchPlane},
-    ModelingOperation,
+    ModelingOperation, Operation,
 };
 use modeling_module::persistent_data::{ModelingTransaction, Step};
 use modeling_module::profile::RegionRef;
@@ -101,8 +101,9 @@ impl App {
         };
         let mut operation = draft.step.operation.clone();
         edit(&mut operation);
-        let edits = draft.step.edits_to(&operation);
-        if edits.is_empty() {
+        let step_id = draft.step.id;
+        let changes = draft.step.operation.changes_to(&operation);
+        if changes.is_empty() {
             return;
         }
         let checkpoint = batch.is_none() || batch != self.draft_batch;
@@ -111,8 +112,11 @@ impl App {
             if checkpoint {
                 data.apply_session(SessionChange::CheckpointDraft, cb);
             }
-            for tx in edits {
-                data.apply_session(SessionChange::EditDraft(tx), cb);
+            for change in changes {
+                data.apply_session(
+                    SessionChange::EditDraft(ModelingTransaction::Edit { step_id, change }),
+                    cb,
+                );
             }
         });
     }

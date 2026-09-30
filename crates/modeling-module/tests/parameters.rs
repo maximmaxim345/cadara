@@ -6,7 +6,7 @@ use modeling_module::operation::extrude::{ExtrudeChange, ExtrudeExtent};
 use modeling_module::operation::sketch::{
     Point2D, Sketch, SketchConstraint, SketchEntity, SketchPoint,
 };
-use modeling_module::operation::ModelingOperation;
+use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{ModelingTransaction, PersistentData};
 use module::DataSection;
 use uuid::Uuid;
@@ -93,9 +93,9 @@ fn parameter_uses_follow_parameters_and_skip_inputs_the_step_lost() {
         name: "a".into(),
         value: None,
     });
-    pd.apply(ModelingTransaction::EditExtrude {
+    pd.apply(ModelingTransaction::Edit {
         step_id: Uuid::from_u128(EXTRUDE),
-        change: ExtrudeChange::SetExtent(ExtrudeExtent::ThroughAll),
+        change: ModelingChange::Extrude(ExtrudeChange::SetExtent(ExtrudeExtent::ThroughAll)),
     });
     assert!(pd.parameter_uses("b", None).is_empty());
     assert!(pd.resolve(&pd.steps()[1]).is_ok());

@@ -136,7 +136,7 @@ fn region_computation_is_deterministic() {
 
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::sketch::SketchChange;
-use modeling_module::operation::ModelingOperation;
+use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
 use modeling_module::profile::RegionRef;
 use module::DataSection;
@@ -229,12 +229,12 @@ fn extrude_ring_cuts_hole() {
 #[test]
 fn region_reference_survives_resize() {
     let mut pd = model_with_selected_region(overlapping_circles(), Point2D::new(0.3, 0.0));
-    pd.apply(ModelingTransaction::EditSketch {
+    pd.apply(ModelingTransaction::Edit {
         step_id: Uuid::from_u128(SKETCH_STEP),
-        change: SketchChange::SetCircleRadius {
+        change: ModelingChange::Sketch(SketchChange::SetCircleRadius {
             id: Uuid::from_u128(11),
             radius: 1.2,
-        },
+        }),
     });
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);
@@ -248,19 +248,19 @@ fn region_reference_survives_resize() {
 fn dead_region_reports_error() {
     let mut pd = model_with_selected_region(overlapping_circles(), Point2D::new(0.3, 0.0));
     // Move the circles far apart (and away from the probe): no overlap left.
-    pd.apply(ModelingTransaction::EditSketch {
+    pd.apply(ModelingTransaction::Edit {
         step_id: Uuid::from_u128(SKETCH_STEP),
-        change: SketchChange::MovePoint {
+        change: ModelingChange::Sketch(SketchChange::MovePoint {
             id: Uuid::from_u128(1),
             pos: Point2D::new(-5.0, 0.0),
-        },
+        }),
     });
-    pd.apply(ModelingTransaction::EditSketch {
+    pd.apply(ModelingTransaction::Edit {
         step_id: Uuid::from_u128(SKETCH_STEP),
-        change: SketchChange::MovePoint {
+        change: ModelingChange::Sketch(SketchChange::MovePoint {
             id: Uuid::from_u128(2),
             pos: Point2D::new(5.0, 0.0),
-        },
+        }),
     });
     let built = pd.build();
     assert_eq!(built.errors.len(), 1, "{:?}", built.errors);
@@ -273,29 +273,29 @@ fn region_reference_survives_added_intersection() {
     let mut pd = model_with_selected_region(square_with_hole(), Point2D::new(0.5, 0.05));
     // A line crossing the square splits its boundary fragments, shifting
     // fragment ordinals on the affected entities.
-    pd.apply(ModelingTransaction::EditSketch {
+    pd.apply(ModelingTransaction::Edit {
         step_id: Uuid::from_u128(SKETCH_STEP),
-        change: SketchChange::AddPoint {
+        change: ModelingChange::Sketch(SketchChange::AddPoint {
             id: Uuid::from_u128(6),
             point: pt(-0.5, 0.1),
-        },
+        }),
     });
-    pd.apply(ModelingTransaction::EditSketch {
+    pd.apply(ModelingTransaction::Edit {
         step_id: Uuid::from_u128(SKETCH_STEP),
-        change: SketchChange::AddPoint {
+        change: ModelingChange::Sketch(SketchChange::AddPoint {
             id: Uuid::from_u128(7),
             point: pt(1.5, 0.1),
-        },
+        }),
     });
-    pd.apply(ModelingTransaction::EditSketch {
+    pd.apply(ModelingTransaction::Edit {
         step_id: Uuid::from_u128(SKETCH_STEP),
-        change: SketchChange::AddEntity {
+        change: ModelingChange::Sketch(SketchChange::AddEntity {
             id: Uuid::from_u128(16),
             entity: SketchEntity::Line {
                 start: Uuid::from_u128(6),
                 end: Uuid::from_u128(7),
             },
-        },
+        }),
     });
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);

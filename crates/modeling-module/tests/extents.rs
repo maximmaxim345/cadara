@@ -2,7 +2,7 @@ use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, R
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
-use modeling_module::operation::ModelingOperation;
+use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{Create, Delete, ModelingTransaction, PersistentData};
 use modeling_module::topo::name::{
     CapSide, CurveFragmentKey, Fingerprint, NameTag, RefSelector, RegionKey, SubshapeKind,
@@ -212,10 +212,12 @@ fn up_to_face_tracks_the_moved_target() {
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     assert!((pd.shape().mass() - 1.0).abs() < 1e-6, "0.5 + 0.5 expected");
 
-    pd.apply(ModelingTransaction::EditExtrude {
+    pd.apply(ModelingTransaction::Edit {
         step_id: Uuid::from_u128(EXTRUDE1),
-        change: modeling_module::operation::extrude::ExtrudeChange::SetExtent(
-            ExtrudeExtent::Blind { depth: 0.8 },
+        change: ModelingChange::Extrude(
+            modeling_module::operation::extrude::ExtrudeChange::SetExtent(ExtrudeExtent::Blind {
+                depth: 0.8,
+            }),
         ),
     });
     let built = pd.build();
@@ -253,12 +255,14 @@ fn up_to_next_stops_at_the_body() {
         SKETCH1,
         ModelingOperation::Sketch(square(0.0, 0.0, 1.0, 10)),
     );
-    pd.apply(ModelingTransaction::EditSketch {
+    pd.apply(ModelingTransaction::Edit {
         step_id: Uuid::from_u128(SKETCH1),
-        change: modeling_module::operation::sketch::SketchChange::SetPlane(SketchPlane::Offset {
-            base: Plane::XY,
-            distance: 1.0,
-        }),
+        change: ModelingChange::Sketch(modeling_module::operation::sketch::SketchChange::SetPlane(
+            SketchPlane::Offset {
+                base: Plane::XY,
+                distance: 1.0,
+            },
+        )),
     });
     add(
         &mut pd,

@@ -61,4 +61,25 @@ impl crate::operation::Operation for Shell {
             ShellChange::SetFaces(f) => self.faces = f,
         }
     }
+
+    fn changes_to(&self, target: &Self) -> Vec<ShellChange> {
+        let mut changes = vec![];
+        if self.thickness.to_bits() != target.thickness.to_bits() {
+            changes.push(ShellChange::SetThickness(target.thickness));
+        }
+        if self.faces != target.faces {
+            changes.push(ShellChange::SetFaces(target.faces.clone()));
+        }
+        changes
+    }
+}
+
+impl ShellChange {
+    #[must_use]
+    pub const fn undo_name(&self) -> &'static str {
+        match self {
+            Self::SetThickness(_) => "Set thickness",
+            Self::SetFaces(_) => "Set faces",
+        }
+    }
 }

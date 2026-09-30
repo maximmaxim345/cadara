@@ -2,7 +2,7 @@ use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, R
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
-use modeling_module::operation::ModelingOperation;
+use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{BuiltModel, Create, ModelingTransaction, PersistentData};
 use modeling_module::topo::name::{CapSide, NameTag};
 use modeling_workspace::viewport::scene_nodes::rich_mesh;
@@ -501,9 +501,9 @@ fn camera_realigns_when_active_sketch_plane_changes() {
         .open_data_by_id::<modeling_module::ModelingModule>(data_uuid)
         .unwrap();
     data.apply_persistent(
-        ModelingTransaction::EditSketch {
+        ModelingTransaction::Edit {
             step_id: sketch_id,
-            change: SketchChange::SetPlane(SketchPlane::World(Plane::YZ)),
+            change: ModelingChange::Sketch(SketchChange::SetPlane(SketchPlane::World(Plane::YZ))),
         },
         &mut cb,
     );

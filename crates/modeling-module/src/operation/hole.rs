@@ -130,4 +130,33 @@ impl crate::operation::Operation for Hole {
             HoleChange::SetExtent(e) => self.extent = e,
         }
     }
+
+    fn changes_to(&self, target: &Self) -> Vec<HoleChange> {
+        let mut changes = vec![];
+        if self.plane != target.plane {
+            changes.push(HoleChange::SetPlane(target.plane.clone()));
+        }
+        if self.centers != target.centers {
+            changes.push(HoleChange::SetCenters(target.centers.clone()));
+        }
+        if self.kind != target.kind {
+            changes.push(HoleChange::SetKind(target.kind));
+        }
+        if self.extent != target.extent {
+            changes.push(HoleChange::SetExtent(target.extent.clone()));
+        }
+        changes
+    }
+}
+
+impl HoleChange {
+    #[must_use]
+    pub const fn undo_name(&self) -> &'static str {
+        match self {
+            Self::SetPlane(_) => "Set plane",
+            Self::SetCenters(_) => "Set centers",
+            Self::SetKind(_) => "Set hole kind",
+            Self::SetExtent(_) => "Set extent",
+        }
+    }
 }

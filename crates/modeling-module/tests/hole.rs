@@ -3,7 +3,7 @@ use modeling_module::operation::hole::{Hole, HoleKind};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
-use modeling_module::operation::ModelingOperation;
+use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
 use modeling_module::topo::name::NameTag;
 use module::DataSection;
@@ -194,10 +194,12 @@ fn hole_follows_upstream_plane_edit() {
         ),
     );
     // Growing the box: a through hole still passes through everything.
-    pd.apply(ModelingTransaction::EditExtrude {
+    pd.apply(ModelingTransaction::Edit {
         step_id: Uuid::from_u128(EXTRUDE),
-        change: modeling_module::operation::extrude::ExtrudeChange::SetExtent(
-            ExtrudeExtent::Blind { depth: 1.0 },
+        change: ModelingChange::Extrude(
+            modeling_module::operation::extrude::ExtrudeChange::SetExtent(ExtrudeExtent::Blind {
+                depth: 1.0,
+            }),
         ),
     });
     let built = pd.build();

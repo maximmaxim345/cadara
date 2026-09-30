@@ -3,7 +3,7 @@ use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, R
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
 };
-use modeling_module::operation::ModelingOperation;
+use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
 use modeling_module::topo::name::{
     CurveFragmentKey, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
@@ -137,12 +137,12 @@ fn chamfer_reference_survives_sketch_edit() {
     );
 
     // Move the shared corner outward; the chamfer follows the edge.
-    pd.apply(ModelingTransaction::EditSketch {
+    pd.apply(ModelingTransaction::Edit {
         step_id: Uuid::from_u128(SKETCH),
-        change: SketchChange::MovePoint {
+        change: ModelingChange::Sketch(SketchChange::MovePoint {
             id: Uuid::from_u128(POINT_BASE + 1),
             pos: Point2D::new(1.5, -0.5),
-        },
+        }),
     });
     let rebuilt = pd.build();
     assert!(rebuilt.errors.is_empty(), "{:?}", rebuilt.errors);
@@ -174,22 +174,22 @@ fn chamfer_reports_error_when_reference_dies() {
     );
     // Delete both lines at the corner and close as a triangle.
     for id in [LINE_IDS[0], LINE_IDS[1]] {
-        pd.apply(ModelingTransaction::EditSketch {
+        pd.apply(ModelingTransaction::Edit {
             step_id: Uuid::from_u128(SKETCH),
-            change: SketchChange::DeleteEntity {
+            change: ModelingChange::Sketch(SketchChange::DeleteEntity {
                 id: Uuid::from_u128(id),
-            },
+            }),
         });
     }
-    pd.apply(ModelingTransaction::EditSketch {
+    pd.apply(ModelingTransaction::Edit {
         step_id: Uuid::from_u128(SKETCH),
-        change: SketchChange::AddEntity {
+        change: ModelingChange::Sketch(SketchChange::AddEntity {
             id: Uuid::from_u128(24),
             entity: SketchEntity::Line {
                 start: Uuid::from_u128(POINT_BASE),
                 end: Uuid::from_u128(POINT_BASE + 2),
             },
-        },
+        }),
     });
     let rebuilt = pd.build();
     assert!(

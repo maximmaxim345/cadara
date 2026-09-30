@@ -65,4 +65,37 @@ impl crate::operation::Operation for Sweep {
             SweepChange::SetMode(m) => self.mode = m,
         }
     }
+
+    fn changes_to(&self, target: &Self) -> Vec<SweepChange> {
+        let mut changes = vec![];
+        if self.profile_sketch != target.profile_sketch {
+            changes.push(SweepChange::SetProfileSketch(target.profile_sketch));
+        }
+        if self.regions != target.regions {
+            changes.push(SweepChange::SetRegions(target.regions.clone()));
+        }
+        if self.path_sketch != target.path_sketch {
+            changes.push(SweepChange::SetPathSketch(target.path_sketch));
+        }
+        if self.path_entity != target.path_entity {
+            changes.push(SweepChange::SetPathEntity(target.path_entity));
+        }
+        if self.mode != target.mode {
+            changes.push(SweepChange::SetMode(target.mode));
+        }
+        changes
+    }
+}
+
+impl SweepChange {
+    #[must_use]
+    pub const fn undo_name(&self) -> &'static str {
+        match self {
+            Self::SetProfileSketch(_) => "Set profile sketch",
+            Self::SetRegions(_) => "Set regions",
+            Self::SetPathSketch(_) => "Set path sketch",
+            Self::SetPathEntity(_) => "Set path",
+            Self::SetMode(_) => "Set mode",
+        }
+    }
 }

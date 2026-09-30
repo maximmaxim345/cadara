@@ -5,7 +5,7 @@ use modeling_module::operation::fillet::{Fillet, FilletChange};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
 };
-use modeling_module::operation::ModelingOperation;
+use modeling_module::operation::{ModelingChange, ModelingOperation, Operation};
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData, Step};
 use modeling_module::session_data::{Draft, DraftOrigin, Rollback, SessionChange, SessionData};
 use modeling_module::topo::name::{
@@ -76,9 +76,9 @@ impl Fixture {
     }
 
     fn edit_radius(&mut self, id: Uuid, radius: f64) {
-        self.session(SessionChange::EditDraft(ModelingTransaction::EditFillet {
+        self.session(SessionChange::EditDraft(ModelingTransaction::Edit {
             step_id: id,
-            change: FilletChange::SetRadius(radius),
+            change: ModelingChange::Fillet(FilletChange::SetRadius(radius)),
         }));
     }
 
@@ -321,7 +321,7 @@ fn a_previewed_cut_shows_the_material_it_removes() {
 }
 
 #[test]
-fn edits_to_reproduce_every_changed_field() {
+fn changes_to_reproduce_every_changed_field() {
     use modeling_module::operation::extrude::{ExtrudeMode, RegionSelection};
     use modeling_module::operation::hole::{Hole, HoleKind};
     use modeling_module::operation::revolve::Revolve;
@@ -383,18 +383,11 @@ fn edits_to_reproduce_every_changed_field() {
             }),
         ),
     ];
-    for (from, to) in pairs {
-        let mut step = Step {
-            id: Uuid::from_u128(3),
-            name: String::new(),
-            operation: from,
-            part_number: None,
-            expressions: vec![],
-        };
-        for edit in step.edits_to(&to) {
-            step.apply_edit(edit);
+    for (mut from, to) in pairs {
+        for change in from.changes_to(&to) {
+            from.apply_change(change);
         }
-        assert_eq!(step.operation, to);
+        assert_eq!(from, to);
     }
 }
 
@@ -411,15 +404,15 @@ fn undo_in_draft_drops_the_last_batch_from_the_accept() {
         redo: vec![],
     }));
     let add_point = |n: u128| {
-        SessionChange::EditDraft(ModelingTransaction::EditSketch {
+        SessionChange::EditDraft(ModelingTransaction::Edit {
             step_id: id,
-            change: SketchChange::AddPoint {
+            change: ModelingChange::Sketch(SketchChange::AddPoint {
                 id: Uuid::from_u128(n),
                 point: SketchPoint {
                     pos: Point2D::new(0.0, 0.0),
                     fixed: false,
                 },
-            },
+            }),
         })
     };
     f.session(SessionChange::CheckpointDraft);
@@ -437,15 +430,15 @@ fn undo_in_draft_drops_the_last_batch_from_the_accept() {
 }
 
 fn add_point(n: u128) -> SessionChange {
-    SessionChange::EditDraft(ModelingTransaction::EditSketch {
+    SessionChange::EditDraft(ModelingTransaction::Edit {
         step_id: Uuid::from_u128(1),
-        change: SketchChange::AddPoint {
+        change: ModelingChange::Sketch(SketchChange::AddPoint {
             id: Uuid::from_u128(n),
             point: SketchPoint {
                 pos: Point2D::new(0.0, 0.0),
                 fixed: false,
             },
-        },
+        }),
     })
 }
 
@@ -542,12 +535,12 @@ fn a_placement_drag_records_one_edit_per_undo_batch() {
         redo: vec![],
     }));
     let place = |x: f64| {
-        SessionChange::EditDraft(ModelingTransaction::EditInsert {
+        SessionChange::EditDraft(ModelingTransaction::Edit {
             step_id: id,
-            change: InsertChange::SetPlacement(Placement {
+            change: ModelingChange::Insert(InsertChange::SetPlacement(Placement {
                 translation: [x, 0.0, 0.0],
                 rotation_deg: [0.0; 3],
-            }),
+            })),
         })
     };
     f.session(SessionChange::CheckpointDraft);
@@ -561,8 +554,8 @@ fn a_placement_drag_records_one_edit_per_undo_batch() {
         panic!("the draft edits a step");
     };
     assert_eq!(edits.len(), 1);
-    let ModelingTransaction::EditInsert {
-        change: InsertChange::SetPlacement(placement),
+    let ModelingTransaction::Edit {
+        change: ModelingChange::Insert(InsertChange::SetPlacement(placement)),
         ..
     } = &edits[0]
     else {

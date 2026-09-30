@@ -8,7 +8,7 @@ use modeling_module::operation::insert::{
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
 };
-use modeling_module::operation::ModelingOperation;
+use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::persistent_data::{
     Create, Delete, ModelingTransaction, PersistentData, RenameBody,
@@ -107,9 +107,9 @@ fn bodies_by_x(pd: &PersistentData) -> Vec<(BodyId, f64)> {
 }
 
 fn set_depth(pd: &mut PersistentData, step_id: Uuid, depth: f64) {
-    pd.apply(ModelingTransaction::EditExtrude {
+    pd.apply(ModelingTransaction::Edit {
         step_id,
-        change: ExtrudeChange::SetExtent(ExtrudeExtent::Blind { depth }),
+        change: ModelingChange::Extrude(ExtrudeChange::SetExtent(ExtrudeExtent::Blind { depth })),
     });
 }
 
@@ -316,9 +316,9 @@ fn delete_rectangle(pd: &mut PersistentData, step: Uuid, n: usize) {
         .map(|(id, _)| *id)
         .collect();
     for id in corners {
-        pd.apply(ModelingTransaction::EditSketch {
+        pd.apply(ModelingTransaction::Edit {
             step_id: step,
-            change: SketchChange::DeletePoint { id },
+            change: ModelingChange::Sketch(SketchChange::DeletePoint { id }),
         });
     }
 }

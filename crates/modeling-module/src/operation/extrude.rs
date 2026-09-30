@@ -157,4 +157,37 @@ impl crate::operation::Operation for Extrude {
             ExtrudeChange::SetFaces(faces) => self.faces = faces,
         }
     }
+
+    fn changes_to(&self, target: &Self) -> Vec<ExtrudeChange> {
+        let mut changes = vec![];
+        if self.sketch_id != target.sketch_id {
+            changes.push(ExtrudeChange::SetSketchId(target.sketch_id));
+        }
+        if self.extent != target.extent {
+            changes.push(ExtrudeChange::SetExtent(target.extent.clone()));
+        }
+        if self.mode != target.mode {
+            changes.push(ExtrudeChange::SetMode(target.mode));
+        }
+        if self.regions != target.regions {
+            changes.push(ExtrudeChange::SetRegions(target.regions.clone()));
+        }
+        if self.faces != target.faces {
+            changes.push(ExtrudeChange::SetFaces(target.faces.clone()));
+        }
+        changes
+    }
+}
+
+impl ExtrudeChange {
+    #[must_use]
+    pub const fn undo_name(&self) -> &'static str {
+        match self {
+            Self::SetSketchId(_) => "Set sketch",
+            Self::SetExtent(_) => "Set extent",
+            Self::SetMode(_) => "Set mode",
+            Self::SetRegions(_) => "Set regions",
+            Self::SetFaces(_) => "Set faces",
+        }
+    }
 }

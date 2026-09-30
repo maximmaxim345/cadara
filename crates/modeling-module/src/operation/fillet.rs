@@ -68,4 +68,25 @@ impl crate::operation::Operation for Fillet {
             FilletChange::SetTarget(t) => self.target = t,
         }
     }
+
+    fn changes_to(&self, target: &Self) -> Vec<FilletChange> {
+        let mut changes = vec![];
+        if self.radius.to_bits() != target.radius.to_bits() {
+            changes.push(FilletChange::SetRadius(target.radius));
+        }
+        if self.target != target.target {
+            changes.push(FilletChange::SetTarget(target.target.clone()));
+        }
+        changes
+    }
+}
+
+impl FilletChange {
+    #[must_use]
+    pub const fn undo_name(&self) -> &'static str {
+        match self {
+            Self::SetRadius(_) => "Set radius",
+            Self::SetTarget(_) => "Set target",
+        }
+    }
 }

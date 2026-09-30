@@ -13,7 +13,7 @@ use modeling_module::operation::sketch::{
     compute_regions, Plane, PlaneFrame, Point2D, ResolvedFrame, Sketch, SketchChange, SketchEntity,
     SketchPlane, SketchPoint,
 };
-use modeling_module::operation::ModelingOperation;
+use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{BuiltModel, Create, ModelingTransaction, PersistentData};
 use modeling_module::profile::RegionRef;
 use modeling_module::topo::name::{NameTag, RefSelector, TopoRef};
@@ -113,12 +113,12 @@ fn edge_ref(built: &BuiltModel, step: u128, matches_tag: impl Fn(&NameTag) -> bo
 }
 
 fn move_point(pd: &mut PersistentData, sketch: u128, point: u128, x: f64, y: f64) {
-    pd.apply(ModelingTransaction::EditSketch {
+    pd.apply(ModelingTransaction::Edit {
         step_id: Uuid::from_u128(sketch),
-        change: SketchChange::MovePoint {
+        change: ModelingChange::Sketch(SketchChange::MovePoint {
             id: Uuid::from_u128(point),
             pos: Point2D::new(x, y),
-        },
+        }),
     });
 }
 

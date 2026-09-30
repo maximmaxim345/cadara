@@ -3,8 +3,8 @@
 use crate::{sketch_plane, App, Message};
 use modeling_module::operation::sketch::{Sketch, SketchChange, SketchConstraint, SketchEntity};
 use modeling_module::operation::sketch_solve::converged_moves;
-use modeling_module::operation::ModelingOperation;
 use modeling_module::operation::Operation;
+use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::persistent_data::ModelingTransaction;
 use modeling_module::session_data::{SessionChange, SketchTool};
@@ -219,7 +219,10 @@ impl App {
                     data,
                     cb,
                     to_draft,
-                    ModelingTransaction::EditSketch { step_id, change },
+                    ModelingTransaction::Edit {
+                        step_id,
+                        change: ModelingChange::Sketch(change),
+                    },
                 );
             }
         });
