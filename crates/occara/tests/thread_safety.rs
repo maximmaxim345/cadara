@@ -6,10 +6,11 @@ use occara::{
 };
 
 fn assert_send_sync<T: Send + Sync>() {}
+fn assert_send<T: Send>() {}
 
 #[test]
-fn shape_history_types_are_send_sync() {
-    assert_send_sync::<ShapeOperation>();
+fn shape_history_types_are_send() {
+    assert_send::<ShapeOperation>();
     assert_send_sync::<ShapeList>();
 }
 

@@ -722,11 +722,8 @@ impl fmt::Debug for ShapeOperation {
 
 // SAFETY: Safe because the underlying C++ type contains no thread-local state
 // and all internal data is properly encapsulated.
+// Not `Sync`: the `&self` history queries mutate the OCCT algorithm's result lists.
 unsafe impl Send for ShapeOperation {}
-
-// SAFETY: Safe because this type provides no shared mutable access, and the underlying
-// C++ type is designed for thread-safe read operations.
-unsafe impl Sync for ShapeOperation {}
 
 pub struct VertexIterator(pub(crate) cxx::UniquePtr<ffi::VertexIterator>);
 
@@ -822,11 +819,8 @@ impl fmt::Debug for FilletBuilder {
 
 // SAFETY: Safe because the underlying C++ type contains no thread-local state
 // and all internal data is properly encapsulated.
+// Not `Sync`: the `&self` history queries mutate the OCCT algorithm's result lists.
 unsafe impl Send for FilletBuilder {}
-
-// SAFETY: Safe because this type provides no shared mutable access, and the underlying
-// C++ type is designed for thread-safe read operations.
-unsafe impl Sync for FilletBuilder {}
 
 pub struct ChamferBuilder(pub(crate) cxx::UniquePtr<ffi::ChamferBuilder>);
 
@@ -888,11 +882,8 @@ impl fmt::Debug for ChamferBuilder {
 
 // SAFETY: Safe because the underlying C++ type contains no thread-local state
 // and all internal data is properly encapsulated.
+// Not `Sync`: the `&self` history queries mutate the OCCT algorithm's result lists.
 unsafe impl Send for ChamferBuilder {}
-
-// SAFETY: Safe because this type provides no shared mutable access, and the underlying
-// C++ type is designed for thread-safe read operations.
-unsafe impl Sync for ChamferBuilder {}
 
 impl ShapeHistory for ChamferBuilder {
     fn modified(&self, sub: &Shape) -> Vec<Shape> {
@@ -994,11 +985,8 @@ impl fmt::Debug for ShellBuilder {
 
 // SAFETY: Safe because the underlying C++ type contains no thread-local state
 // and all internal data is properly encapsulated.
+// Not `Sync`: the `&self` history queries mutate the OCCT algorithm's result lists.
 unsafe impl Send for ShellBuilder {}
-
-// SAFETY: Safe because this type provides no shared mutable access, and the underlying
-// C++ type is designed for thread-safe read operations.
-unsafe impl Sync for ShellBuilder {}
 
 pub struct Edge(pub(crate) cxx::UniquePtr<ffi::Edge>);
 
@@ -1375,11 +1363,8 @@ impl fmt::Debug for Loft {
 
 // SAFETY: Safe because the underlying C++ type contains no thread-local state
 // and all internal data is properly encapsulated.
+// Not `Sync`: the `&self` history queries mutate the OCCT algorithm's result lists.
 unsafe impl Send for Loft {}
-
-// SAFETY: Safe because this type provides no shared mutable access, and the underlying
-// C++ type is designed for thread-safe read operations.
-unsafe impl Sync for Loft {}
 
 pub struct Compound(pub(crate) cxx::UniquePtr<ffi::Compound>);
 
