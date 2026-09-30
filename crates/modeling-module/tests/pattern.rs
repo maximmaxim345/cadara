@@ -284,3 +284,54 @@ fn pattern_with_missing_source_reports_error() {
         built.errors
     );
 }
+
+#[test]
+fn linear_pattern_warns_about_an_instance_off_the_body() {
+    let mut pd = plate_with_hole([(0.0, 0.0), (3.0, 0.0), (3.0, 1.0), (0.0, 1.0)]);
+    add(
+        &mut pd,
+        PATTERN,
+        ModelingOperation::Pattern(Pattern::Linear {
+            source_steps: vec![Uuid::from_u128(HOLE)],
+            direction: [1.0, 0.0, 0.0],
+            count: 3,
+            spacing: 1.25,
+        }),
+    );
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let warnings: Vec<_> = built.warnings.iter().map(|w| w.message.as_str()).collect();
+    assert_eq!(warnings, ["Instance 3 doesn't fit inside the body."]);
+}
+
+#[test]
+fn fitted_linear_spreads_copies_to_the_far_margin() {
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        BASE_SKETCH,
+        ModelingOperation::Sketch(rectangle_sketch(
+            SketchPlane::World(Plane::XY),
+            10,
+            [(0.0, 0.0), (30.0, 0.0), (30.0, 10.0), (0.0, 10.0)],
+        )),
+    );
+    add(&mut pd, BASE_EXTRUDE, extrude_of(BASE_SKETCH, 2.0));
+    add(
+        &mut pd,
+        HOLE,
+        ModelingOperation::Hole(Hole {
+            plane: SketchPlane::World(Plane::XY),
+            centers: vec![Point2D::new(5.0, 5.0)],
+            kind: HoleKind::Simple { diameter: 2.0 },
+            extent: ExtrudeExtent::ThroughAll,
+        }),
+    );
+    let built = pd.build();
+    let body = built.shape.bounding_box().unwrap();
+    let hole = built.steps_bounds(&[Uuid::from_u128(HOLE)]).unwrap();
+    assert_eq!(
+        modeling_module::operation::pattern::fitted_linear(body, hole, 3),
+        ([1.0, 0.0, 0.0], 10.0)
+    );
+}

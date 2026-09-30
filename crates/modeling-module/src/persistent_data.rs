@@ -578,6 +578,8 @@ pub struct BuiltModel {
     pub occurrences: Vec<Occurrence>,
     pub names: NameRegistry,
     pub errors: Vec<StepError>,
+    /// Steps that applied but likely not as meant.
+    pub warnings: Vec<StepError>,
     /// The same failures as `errors`, with repairability context.
     pub problems: Vec<StepProblem>,
     /// Resolved world frame of every sketch step, for viewport display.
@@ -660,6 +662,26 @@ impl BuiltModel {
                 adjacency: vec![],
             })
         })
+    }
+
+    /// Bounding box of the faces `steps` named, `None` when they named none.
+    #[must_use]
+    pub fn steps_bounds(&self, steps: &[Uuid]) -> Option<([f64; 3], [f64; 3])> {
+        self.shape
+            .faces()
+            .map(|face| Shape::from_face(&face))
+            .filter(|sub| {
+                self.names
+                    .name_of(sub)
+                    .is_some_and(|n| steps.contains(&n.step))
+            })
+            .filter_map(|sub| sub.bounding_box())
+            .reduce(|(min, max), (lo, hi)| {
+                (
+                    std::array::from_fn(|i| min[i].min(lo[i])),
+                    std::array::from_fn(|i| max[i].max(hi[i])),
+                )
+            })
     }
 }
 
@@ -868,6 +890,7 @@ struct WalkState<'a> {
     joint_grounding: Vec<JointGrounding>,
     names: NameRegistry,
     errors: Vec<StepError>,
+    warnings: Vec<StepError>,
     sketch_outputs: HashMap<Uuid, SketchOutput>,
     /// Resolved frames of datum plane steps walked so far.
     datum_frames: HashMap<Uuid, ResolvedFrame>,
@@ -888,6 +911,7 @@ impl<'a> WalkState<'a> {
             joint_grounding: Vec::new(),
             names: NameRegistry::default(),
             errors: Vec::new(),
+            warnings: Vec::new(),
             sketch_outputs: HashMap::new(),
             datum_frames: HashMap::new(),
             snapshots: Vec::new(),
@@ -942,6 +966,7 @@ impl<'a> WalkState<'a> {
             occurrences,
             names: self.names,
             errors: self.errors,
+            warnings: self.warnings,
             problems: self.problems,
             sketch_frames: self
                 .sketch_outputs
@@ -2121,16 +2146,31 @@ impl<'a> WalkState<'a> {
         let Some(transforms) = self.pattern_transforms(step, p) else {
             return;
         };
+        let mut misfits = Vec::new();
         for (offset, transformation) in transforms.iter().enumerate() {
             let index = u32::try_from(offset).unwrap_or(u32::MAX).saturating_add(1);
-            if !self.apply_pattern_instance(step, index, transformation, &delta_add, &delta_sub) {
-                return;
+            match self.apply_pattern_instance(step, index, transformation, &delta_add, &delta_sub) {
+                None => return,
+                Some(false) => misfits.push((index + 1).to_string()),
+                Some(true) => {}
             }
+        }
+        if !misfits.is_empty() {
+            let (noun, verb) = if misfits.len() == 1 {
+                ("Instance", "doesn't")
+            } else {
+                ("Instances", "don't")
+            };
+            self.warnings.push(StepError {
+                step,
+                message: format!("{noun} {} {verb} fit inside the body.", misfits.join(", ")),
+            });
         }
     }
 
     /// Applies one transformed copy of the pattern deltas to the body.
-    /// Returns false when a kernel boolean failed.
+    /// Returns whether the copy removed all the material it should, `None`
+    /// when a kernel boolean failed.
     fn apply_pattern_instance(
         &mut self,
         step: Uuid,
@@ -2138,7 +2178,8 @@ impl<'a> WalkState<'a> {
         transformation: &geom::Transformation,
         delta_add: &Shape,
         delta_sub: &Shape,
-    ) -> bool {
+    ) -> Option<bool> {
+        let mut fits = true;
         for (delta, subtract) in [(delta_add, false), (delta_sub, true)] {
             if body_is_empty(delta) {
                 continue;
@@ -2146,7 +2187,7 @@ impl<'a> WalkState<'a> {
             let op = delta.transform_op(transformation);
             let Ok(copy) = op.shape() else {
                 self.fail(step, "The pattern transform failed in the kernel.");
-                return false;
+                return None;
             };
             // Copied faces inherit their source subshape's name as parent.
             let mut names = NameRegistry::default();
@@ -2174,8 +2215,10 @@ impl<'a> WalkState<'a> {
                 let bop = self.body.subtract_op(&copy);
                 let Ok(result) = bop.shape() else {
                     self.fail(step, "The pattern boolean failed in the kernel.");
-                    return false;
+                    return None;
                 };
+                // A copy that leaves the body or overlaps another removes less than it holds.
+                fits &= self.body.mass() - result.mass() >= copy.mass() * (1.0 - 1e-3);
                 self.names.merge(names);
                 self.names.apply_operation(&bop, step, &result);
                 self.body = result;
@@ -2187,14 +2230,14 @@ impl<'a> WalkState<'a> {
                 let bop = self.body.fuse_op(&copy);
                 let Ok(result) = bop.shape() else {
                     self.fail(step, "The pattern boolean failed in the kernel.");
-                    return false;
+                    return None;
                 };
                 self.names.merge(names);
                 self.names.apply_operation(&bop, step, &result);
                 self.body = result;
             }
         }
-        true
+        Some(fits)
     }
 
     /// Instance transforms of a pattern, without the identity instance.
