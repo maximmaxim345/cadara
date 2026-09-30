@@ -104,7 +104,7 @@ No outline, no rounded box, no pill around rows.
 | draft | icon and text `DISABLED_INK`, name in italics, no eye, not selectable or draggable |
 | being edited | the row itself becomes the draft: greyed, italic, rail ends at it, rows below are rolled back while the dialog is open |
 | rolled back | icon and text `DISABLED_INK`, no rail tick. Still selectable, editable, renamable, reorderable |
-| error | `ERROR` (NEW color, muted red) `!` badge overlapping the icon's bottom right, name stays `INK`. Tooltip shows the problem text (`StepProblem`). Steps after it build on the last good model |
+| error | `DANGER` (NEW color, muted red) `!` badge overlapping the icon's bottom right, name stays `INK`. Tooltip shows the problem text (`StepProblem`). Steps after it build on the last good model |
 | hidden | struck eye shown permanently, name stays `INK` (hiding is not suppressing) |
 | disabled (another draft open) | whole panel 60% opacity, hover shows only the tooltip "Finish or cancel Sketch 2 first" |
 
@@ -165,7 +165,7 @@ Reorder drag:
 - The dragged row follows the cursor at 70% opacity. A 2 px `ACCENT` insertion
   line shows between rows at the drop target.
 - A drop target that would put the step before a step it depends on, or put a
-  dependant before it, shows the line in `ERROR` and the drop is a no-op with
+  dependant before it, shows the line in `DANGER` and the drop is a no-op with
   the tooltip "Extrude 1 uses Sketch 1, it must stay after it".
 - Dropping below the cursor is allowed, the step becomes rolled back.
 - Esc during a drag cancels it. One undo entry per successful drop.
@@ -221,8 +221,8 @@ Rules:
 - Click a body in the viewport with nothing else armed: selects its face (see
   sketch spec), and the owning part row gets a light hover fill so the user
   sees which part the face belongs to.
-- Eye: hides the part in the viewport and excludes it from picking. Session
-  state per user, no undo entry (see open question 2).
+- Eye: hides the part in the viewport and excludes it from picking. Kept per
+  user in the library state, no undo entry (see decision 2).
 - F2 / double-click the name / context `Rename`: inline rename, same rules as
   Design. Renaming a part is undoable.
 - Context menu: `Rename`, `Show`/`Hide`, `Hide others`, `Show all`. Later:
@@ -262,7 +262,7 @@ confirm dialog), `heading`, `icon_button` (chevrons), `pill_button` and
 `OUTLINE`, `HOVER_FILL`, `ACTIVE_FILL`, `DISABLED_INK`, `ACCENT`.
 
 NEW:
-- `timeline_rail`: draws dot, continuous rail, row ticks and the bent cursor
+- `timeline`: draws dot, continuous rail, row ticks and the bent cursor
   arrow for a list of row heights plus a cursor index and draft flag.
 - `tree_row`: icon, name, optional trailing widget, state enum (normal,
   selected, draft, rolled back, error, disabled), hover fill, no border.
@@ -271,9 +271,10 @@ NEW:
   commit and revert callbacks.
 - `context_menu`: right-click popup of items with shortcuts, separators and
   disabled items, closes on Esc or click outside.
-- `dropdown_menu`: the same menu opened by a click on an anchor (title menu).
-- `separator`: hairline rule in `SEPARATOR` color.
-- `panel_translucent_style` plus constants `SEPARATOR` and `ERROR`.
+- `dropdown_menu`: the same menu opened by a click on an anchor (not built
+  yet, the title menu uses `context_menu`).
+- `hairline` and `menu_separator`: hairline rule in `SEPARATOR` color.
+- `panel_translucent_style` plus constants `SEPARATOR` and `DANGER`.
 - `tooltip` style wrapper (iced `tooltip` with the paper panel look).
 
 ## Phasing
@@ -286,7 +287,7 @@ Phase 1 (smallest version that feels right):
 - Remove the `up`/`down`/`x`/`Edit sketch` row and the rename box.
 - Title as text plus menu with Rename and Show in project.
 - Parts panel with disjoint-solid parts, eyes, rename. Name tracking may be
-  positional in phase 1 if per-body identity is not ready (see open question 3).
+  positional in phase 1 if per-body identity is not ready (see decision 3).
 
 Phase 2: drag to reorder with dependency check, multi-select operations,
 Units submenu, Description, Duplicate, `Hide others`, panel resize handle,
