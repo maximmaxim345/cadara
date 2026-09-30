@@ -494,3 +494,24 @@ fn linear_pattern_follows_the_axis_of_a_circular_edge() {
     let (min, max) = built.shape.bounding_box().unwrap();
     assert!((max[2] - min[2] - 0.4).abs() < 1e-3, "{min:?} {max:?}");
 }
+
+#[test]
+fn body_of_steps_is_the_body_holding_the_feature() {
+    let mut pd = plate_with_hole([(0.0, 0.0), (3.0, 0.0), (3.0, 1.0), (0.0, 1.0)]);
+    add(
+        &mut pd,
+        BUMP_SKETCH,
+        ModelingOperation::Sketch(rectangle_sketch(
+            SketchPlane::World(Plane::XY),
+            30,
+            [(5.0, 0.0), (8.0, 0.0), (8.0, 1.0), (5.0, 1.0)],
+        )),
+    );
+    add(&mut pd, BUMP_EXTRUDE, extrude_of(BUMP_SKETCH, 0.2));
+    let built = pd.build();
+    let (_, max) = built
+        .body_of_steps(&[Uuid::from_u128(HOLE)])
+        .and_then(Shape::bounding_box)
+        .unwrap();
+    assert!((max[0] - 3.0).abs() < 1e-3, "{max:?}");
+}

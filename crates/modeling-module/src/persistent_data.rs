@@ -664,6 +664,18 @@ impl BuiltModel {
         })
     }
 
+    /// The own body holding faces `steps` named.
+    #[must_use]
+    pub fn body_of_steps(&self, steps: &[Uuid]) -> Option<&Shape> {
+        self.bodies.iter().map(|b| &b.shape).find(|shape| {
+            shape.faces().any(|face| {
+                self.names
+                    .name_of(&Shape::from_face(&face))
+                    .is_some_and(|n| steps.contains(&n.step))
+            })
+        })
+    }
+
     /// Bounding box of the faces `steps` named, `None` when they named none.
     #[must_use]
     pub fn steps_bounds(&self, steps: &[Uuid]) -> Option<([f64; 3], [f64; 3])> {

@@ -1098,14 +1098,19 @@ impl App {
                 spacing,
                 ..
             }) => {
+                let mut session = self.session().clone();
+                if let Some(draft) = &mut session.draft {
+                    draft.preview = false;
+                }
                 let built = self
                     .project_view
                     .open_data_by_id::<modeling_module::ModelingModule>(self.data_uuid)
                     .expect("the open document holds its modeling data")
                     .persistent
-                    .build_session(self.session());
+                    .build_session(&session);
+                let body = built.body_of_steps(source_steps).unwrap_or(&built.shape);
                 if let (Some(body), Some(feature)) =
-                    (built.shape.bounding_box(), built.steps_bounds(source_steps))
+                    (body.bounding_box(), built.steps_bounds(source_steps))
                 {
                     let normal = source_steps
                         .first()
