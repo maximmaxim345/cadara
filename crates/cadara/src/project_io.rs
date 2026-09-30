@@ -298,28 +298,42 @@ impl App {
             else {
                 return;
             };
-            let project = match self.read_project(&source) {
-                Ok((project, _)) => project,
+            match ui::storage::read(&source) {
+                Ok(bytes) => self.import_project_bytes(&source, &bytes),
                 Err(e) => {
-                    self.report_file_error(format!("Import failed. {e}"));
-                    return;
+                    self.report_file_error(format!(
+                        "Import failed. {}",
+                        ui::files::LoadError::from(e)
+                    ));
                 }
-            };
-            let root = ui::library::projects_root();
-            let stem = source
-                .file_stem()
-                .map_or_else(|| "Imported".into(), |s| s.to_string_lossy().into_owned());
-            let target = ui::library::free_project_path(&root, &stem);
-            if let Err(e) = ui::storage::create_dir_all(&root)
-                .map_err(ui::files::SaveError::from)
-                .and_then(|()| ui::files::write_project(&target, &project))
-            {
+            }
+        }
+    }
+
+    /// Stores the bytes of the picked project file `name` as a new project and opens it.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn import_project_bytes(&mut self, name: &std::path::Path, bytes: &[u8]) {
+        let project = match self.parse_project(bytes) {
+            Ok((project, _)) => project,
+            Err(e) => {
                 self.report_file_error(format!("Import failed. {e}"));
                 return;
             }
-            self.rescan();
-            self.open_project_file(&target);
+        };
+        let stem = name
+            .file_stem()
+            .map_or_else(|| "Imported".into(), |s| s.to_string_lossy().into_owned());
+        let root = ui::library::projects_root();
+        let target = ui::library::free_project_path(&root, &stem);
+        if let Err(e) = ui::storage::create_dir_all(&root)
+            .map_err(ui::files::SaveError::from)
+            .and_then(|()| ui::files::write_project(&target, &project))
+        {
+            self.report_file_error(format!("Import failed. {e}"));
+            return;
         }
+        self.rescan();
+        self.open_project_file(&target);
     }
 
     /// Reads a project file and its view.
@@ -327,8 +341,14 @@ impl App {
         &self,
         path: &std::path::Path,
     ) -> Result<(project::Project, Arc<project::ProjectView>), ui::files::LoadError> {
-        let bytes = ui::storage::read(path)?;
-        let project = ui::files::deserialize_project(&bytes, &self.reg)?;
+        self.parse_project(&ui::storage::read(path)?)
+    }
+
+    fn parse_project(
+        &self,
+        bytes: &[u8],
+    ) -> Result<(project::Project, Arc<project::ProjectView>), ui::files::LoadError> {
+        let project = ui::files::deserialize_project(bytes, &self.reg)?;
         let view = Arc::new(project.create_view(&self.reg)?);
         Ok((project, view))
     }
