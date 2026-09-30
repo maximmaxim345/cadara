@@ -1,0 +1,157 @@
+use super::{PersistentData, Step};
+use crate::expression::{Expression, Parameter};
+use crate::number::Input;
+use crate::operation::{ModelingOperation, Operation};
+use std::borrow::Cow;
+use uuid::Uuid;
+
+impl PersistentData {
+    /// The step with the values of its expressions, or why one does not evaluate.
+    ///
+    /// # Errors
+    ///
+    /// Names the first input whose expression does not evaluate or is out of range.
+    pub fn resolve(&self, step: &Step) -> Result<Step, String> {
+        let (resolved, error) = self.resolved(step);
+        error.map_or_else(|| Ok(resolved.into_owned()), Err)
+    }
+
+    /// The step with the values of the expressions that evaluate, and the first that does not.
+    pub(super) fn resolved<'a>(&self, step: &'a Step) -> (Cow<'a, Step>, Option<String>) {
+        if step.expressions.is_empty() {
+            return (Cow::Borrowed(step), None);
+        }
+        let mut resolved = step.clone();
+        let mut error = None;
+        for (input, expression) in step.live_expressions() {
+            if let Err(message) =
+                resolve_input(input, expression, &mut resolved.operation, &self.parameters)
+            {
+                error.get_or_insert(message);
+            }
+        }
+        (Cow::Owned(resolved), error)
+    }
+
+    /// Every expression of the document: parameters first, then step inputs.
+    pub(super) fn expressions_mut(&mut self) -> impl Iterator<Item = &mut Expression> {
+        self.parameters.iter_mut().map(|p| &mut p.expression).chain(
+            self.steps
+                .iter_mut()
+                .flat_map(|s| s.expressions.iter_mut().map(|(_, e)| e)),
+        )
+    }
+
+    /// Steps using parameter `name` directly or through other parameters, with `draft` in place of its step.
+    #[must_use]
+    pub fn parameter_uses(&self, name: &str, draft: Option<&Step>) -> Vec<Uuid> {
+        let mut using = vec![name.to_string()];
+        loop {
+            let more: Vec<String> = self
+                .parameters
+                .iter()
+                .filter(|p| !using.contains(&p.name))
+                .filter(|p| {
+                    crate::expression::names(&p.expression.text)
+                        .iter()
+                        .any(|n| using.contains(n))
+                })
+                .map(|p| p.name.clone())
+                .collect();
+            if more.is_empty() {
+                break;
+            }
+            using.extend(more);
+        }
+        let new_draft = draft.filter(|d| self.steps.iter().all(|s| s.id != d.id));
+        self.steps
+            .iter()
+            .map(|s| draft.filter(|d| d.id == s.id).unwrap_or(s))
+            .chain(new_draft)
+            .filter(|s| {
+                s.live_expressions().any(|(_, e)| {
+                    crate::expression::names(&e.text)
+                        .iter()
+                        .any(|n| using.contains(n))
+                })
+            })
+            .map(|s| s.id)
+            .collect()
+    }
+}
+
+fn resolve_input(
+    input: &Input,
+    expression: &Expression,
+    operation: &mut ModelingOperation,
+    parameters: &[Parameter],
+) -> Result<(), String> {
+    let label = input.label();
+    let value = expression
+        .evaluate(input.unit(operation), parameters)
+        .map_err(|e| format!("{label}: {e}"))?;
+    match (input, operation) {
+        (Input::Number(number), operation) => {
+            if !number.accepts(value) {
+                return Err(format!("{label}: {}", number.hint()));
+            }
+            number.set(operation, value);
+        }
+        (Input::Dimension(id), ModelingOperation::Sketch(sketch)) => {
+            if value <= 0.0 {
+                return Err(format!("{label}: Enter a value above 0."));
+            }
+            sketch.set_dimension(*id, value);
+        }
+        (Input::SketchOffset, ModelingOperation::Sketch(sketch)) => {
+            if let Some(plane) = sketch.plane.with_offset(value) {
+                sketch.plane = plane;
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+impl Step {
+    /// Expressions of the inputs the operation has now.
+    pub fn live_expressions(&self) -> impl Iterator<Item = (&Input, &Expression)> {
+        self.expressions
+            .iter()
+            .filter(|(input, _)| input.is_in(&self.operation))
+            .map(|(input, expression)| (input, expression))
+    }
+
+    /// Whether the walk solves this sketch again for projected edges or dimension expressions.
+    #[must_use]
+    pub fn solves_in_walk(&self) -> bool {
+        let ModelingOperation::Sketch(sketch) = &self.operation else {
+            return false;
+        };
+        sketch.has_projections()
+            || self
+                .live_expressions()
+                .any(|(input, _)| matches!(input, Input::Dimension(_)))
+    }
+
+    /// Stores the value of each live expression without parameter names in place of it.
+    pub fn settle_plain_expressions(&mut self) {
+        let before = self.expressions.len();
+        let operation = &mut self.operation;
+        self.expressions.retain(|(input, expression)| {
+            !(expression.is_plain()
+                && input.is_in(operation)
+                && resolve_input(input, expression, operation, &[]).is_ok())
+        });
+        if self.expressions.len() == before {
+            return;
+        }
+        if let ModelingOperation::Sketch(sketch) = &mut self.operation {
+            if !sketch.has_projections() {
+                for change in crate::operation::sketch_solve::converged_moves(sketch) {
+                    sketch.apply_change(change);
+                }
+            }
+        }
+    }
+}
