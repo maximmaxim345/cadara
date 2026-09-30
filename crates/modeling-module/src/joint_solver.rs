@@ -10,6 +10,10 @@ pub const JOINT_TOLERANCE: f64 = 1e-6;
 const TARGET: f64 = 1e-10;
 const MAX_ITERATIONS: usize = 100;
 const STEP: f64 = 1e-7;
+/// A window of iterations that rejected a step must shrink the residual by
+/// `STALL_REDUCTION` to go on. Only accepted steps may be leaving a saddle slowly.
+const STALL_WINDOW: usize = 10;
+const STALL_REDUCTION: f64 = 1e-3;
 
 /// One joint as the solver sees it: two snap frames that must meet.
 #[derive(Debug, Clone)]
@@ -126,9 +130,18 @@ pub fn solve(
     let size = free.len() * 6;
     let mut jacobian = jacobian(joints, poses, free, &pivots, &residuals);
     let mut lambda = 1e-3;
-    for _ in 0..MAX_ITERATIONS {
+    let mut checkpoint = f64::INFINITY;
+    let mut rejected = false;
+    for iteration in 0..MAX_ITERATIONS {
         if residuals.amax() < TARGET {
             break;
+        }
+        if iteration % STALL_WINDOW == 0 {
+            if rejected && residuals.norm() > checkpoint * (1.0 - STALL_REDUCTION) {
+                break;
+            }
+            checkpoint = residuals.norm();
+            rejected = false;
         }
         let gradient = jacobian.transpose() * &residuals;
         if gradient.amax() < TARGET * TARGET {
@@ -160,6 +173,7 @@ pub fn solve(
             for (part, pose) in free.iter().zip(saved) {
                 poses.insert(*part, pose);
             }
+            rejected = true;
             lambda *= 10.0;
             if lambda > 1e10 {
                 break;
