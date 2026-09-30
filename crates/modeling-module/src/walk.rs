@@ -12,7 +12,7 @@ use crate::operation::hole::{Hole, HoleKind};
 use crate::operation::insert::{Insert, InsertError, InsertSource, NoInserts};
 use crate::operation::joint::{Joint, PartRef, Snap};
 use crate::operation::loft::Loft;
-use crate::operation::pattern::{AxisRef, Pattern, WorldAxis};
+use crate::operation::pattern::Pattern;
 use crate::operation::revolve::Revolve;
 use crate::operation::shell::Shell;
 use crate::operation::sketch::{
@@ -22,16 +22,20 @@ use crate::operation::sketch::{
 use crate::operation::sweep::Sweep;
 use crate::operation::{ModelingOperation, Operation};
 use crate::persistent_data::{PersistentData, Step};
-use crate::profile::{best_boundary_overlap, RegionRef};
 use crate::snap::{snap_frame, SnapError};
 use crate::topo::name::{CapSide, CurveFragmentKey, NameTag, SubshapeKind, TopoName, TopoRef};
 use crate::topo::registry::NameRegistry;
 use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
 use occara::geom::{self, Direction, Point, Vector};
 use occara::shape::{Compound, Edge, Face, Shape, ShapeHistory, ShapeOperation};
+use references::resolve_region;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use uuid::Uuid;
+
+mod references;
+
+pub use references::face_frame;
 
 /// A feature that turns sketch profiles into a tool solid.
 #[derive(Debug, Clone, Copy)]
@@ -413,35 +417,6 @@ impl<'a> WalkState<'a> {
             }
             Err(message) => self.fail(step_id, &message),
         }
-    }
-
-    /// Resolves a sketch plane against the model walked so far.
-    fn resolve_sketch_plane(&self, plane: &SketchPlane) -> Result<ResolvedFrame, String> {
-        match plane {
-            SketchPlane::World(p) => Ok(ResolvedFrame::world(*p)),
-            SketchPlane::Offset { base, distance } => {
-                Ok(ResolvedFrame::world(*base).offset(*distance))
-            }
-            SketchPlane::Datum(id) => {
-                self.datum_frames.get(id).cloned().ok_or_else(|| {
-                    "The sketch references a datum plane that does not exist.".into()
-                })
-            }
-            SketchPlane::Face {
-                reference,
-                frame_hint,
-            } => self.resolve_face_frame(reference, frame_hint),
-        }
-    }
-
-    fn resolve_face_frame(
-        &self,
-        reference: &crate::topo::name::TopoRef,
-        hint: &PlaneFrame,
-    ) -> Result<ResolvedFrame, String> {
-        face_frame(&self.names, reference, hint).ok_or_else(|| {
-            "A sketch plane face reference could not be resolved after rebuilding.".into()
-        })
     }
 
     // Empty sketches still resolve their frame: the viewport needs it to
@@ -1756,98 +1731,6 @@ impl<'a> WalkState<'a> {
         }
     }
 
-    /// Resolves an [`AxisRef`] against the model walked so far.
-    fn resolve_axis(&self, r: &AxisRef) -> Result<geom::Axis, String> {
-        match r {
-            AxisRef::World(axis) => {
-                let (x, y, z) = match axis {
-                    WorldAxis::X => (1.0, 0.0, 0.0),
-                    WorldAxis::Y => (0.0, 1.0, 0.0),
-                    WorldAxis::Z => (0.0, 0.0, 1.0),
-                };
-                Ok(geom::Axis::new(
-                    &Point::new(0.0, 0.0, 0.0),
-                    &Direction::new(x, y, z),
-                ))
-            }
-            AxisRef::PlaneNormal(plane) => {
-                let frame = self.resolve_sketch_plane(plane)?;
-                Ok(geom::Axis::new(
-                    &Point::new(frame.origin[0], frame.origin[1], frame.origin[2]),
-                    &frame.normal_dir(),
-                ))
-            }
-            AxisRef::Datum(id) => {
-                let frame = self
-                    .datum_frames
-                    .get(id)
-                    .ok_or("The pattern axis references a datum plane that does not exist.")?;
-                Ok(geom::Axis::new(
-                    &Point::new(frame.origin[0], frame.origin[1], frame.origin[2]),
-                    &frame.normal_dir(),
-                ))
-            }
-            AxisRef::SketchLine { sketch, entity } => {
-                let output = self
-                    .sketch_outputs
-                    .get(sketch)
-                    .ok_or("The pattern axis references a sketch that does not exist.")?;
-                let (a, b) = output
-                    .lines
-                    .get(entity)
-                    .copied()
-                    .ok_or("The pattern axis line is not in the sketch.")?;
-                let origin = output.frame.lift(a);
-                let tip = output.frame.lift(b);
-                let direction = [
-                    tip.x() - origin.x(),
-                    tip.y() - origin.y(),
-                    tip.z() - origin.z(),
-                ];
-                let length = direction[0]
-                    .mul_add(
-                        direction[0],
-                        direction[1].mul_add(direction[1], direction[2] * direction[2]),
-                    )
-                    .sqrt();
-                if length <= 1e-12 {
-                    return Err("The pattern axis line is degenerate.".into());
-                }
-                Ok(geom::Axis::new(
-                    &origin,
-                    &Direction::new(direction[0], direction[1], direction[2]),
-                ))
-            }
-            AxisRef::Edge(reference) => {
-                const ERROR: &str = "The pattern axis edge could not be resolved.";
-                let resolved = self.names.resolve_ref(reference, REF_TOLERANCE);
-                let [single] = resolved.as_slice() else {
-                    return Err(ERROR.into());
-                };
-                let edge = single.as_edge().ok_or_else(|| ERROR.to_string())?;
-                if let Some(axis) = edge.circle_axis() {
-                    return Ok(axis);
-                }
-                let (a, b) = edge.endpoints();
-                let (a, b) = (a.point(), b.point());
-                let direction = [b.x() - a.x(), b.y() - a.y(), b.z() - a.z()];
-                let length = direction[0]
-                    .mul_add(
-                        direction[0],
-                        direction[1].mul_add(direction[1], direction[2] * direction[2]),
-                    )
-                    .sqrt();
-                if length <= 1e-12 {
-                    return Err(ERROR.into());
-                }
-                Ok(geom::Axis::new(
-                    &a,
-                    &Direction::new(direction[0], direction[1], direction[2]),
-                ))
-            }
-        }
-    }
-
     fn apply_fillet(&mut self, step: Uuid, f: &Fillet) {
         let mut unresolved = false;
         let chosen: Vec<Edge> = match &f.target {
@@ -2277,23 +2160,6 @@ impl<'a> WalkState<'a> {
             );
         }
     }
-}
-
-/// Resolves a stored region reference: exact key, then probe containment,
-/// then unique best boundary overlap.
-fn resolve_region<'a>(
-    regions: &'a [SketchRegion],
-    r: &RegionRef,
-    frame: &ResolvedFrame,
-) -> Option<&'a SketchRegion> {
-    if let Some(hit) = regions.iter().find(|reg| reg.key == r.key) {
-        return Some(hit);
-    }
-    let probe = frame.lift(r.probe);
-    if let Some(hit) = regions.iter().find(|reg| reg.face.contains_point(&probe)) {
-        return Some(hit);
-    }
-    best_boundary_overlap(regions.iter().map(|reg| (&reg.boundary, reg)), &r.boundary)
 }
 
 /// Extrudes one region and names its caps, side faces, cap edges, and spine edges.
@@ -2816,25 +2682,6 @@ fn face_has_edge(face: &Face, edge: &Shape) -> bool {
 fn edge_touches_vertex(edge: &Edge, vertex: &Shape) -> bool {
     let (a, b) = edge.endpoints();
     Shape::from_vertex(&a).is_same(vertex) || Shape::from_vertex(&b).is_same(vertex)
-}
-
-pub fn face_frame(
-    names: &NameRegistry,
-    reference: &TopoRef,
-    hint: &PlaneFrame,
-) -> Option<ResolvedFrame> {
-    let resolved = names.resolve_ref(reference, REF_TOLERANCE);
-    let [single] = resolved.as_slice() else {
-        return None;
-    };
-    let plane = single.as_face()?.surface().as_plane()?;
-    let location = plane.location();
-    let normal = plane.normal().get_components();
-    Some(ResolvedFrame::on_plane(
-        [location.x(), location.y(), location.z()],
-        normal.into(),
-        hint,
-    ))
 }
 
 /// Solid sections of one hole tool, ordered from the surface inward.
