@@ -184,17 +184,23 @@ impl App {
         if changes.is_empty() {
             return;
         }
+        let walked = self
+            .walked_sketch(step_id)
+            .filter(|_| sketch.has_projections());
+        // Solve from where the walk moved the geometry to follow the model, as shown.
+        let followed = walked
+            .as_ref()
+            .filter(|(built_from, _)| *built_from == sketch)
+            .map(|(_, walked)| followed_moves(&sketch, walked))
+            .unwrap_or_default();
+        let changes: Vec<SketchChange> = followed.into_iter().chain(changes).collect();
         for change in &changes {
             sketch.apply_change(change.clone());
         }
-        let moves = if sketch.has_projections() {
-            converged_moves(&self.walked_sketch(step_id).map_or_else(
-                || sketch.clone(),
-                |(_, walked)| sketch.with_projections(&walked),
-            ))
-        } else {
-            converged_moves(&sketch)
-        };
+        let moves = converged_moves(&walked.map_or_else(
+            || sketch.clone(),
+            |(_, walked)| sketch.with_projections(&walked),
+        ));
         let to_draft = self.drafting(step_id);
         self.commit(|data, cb| {
             if to_draft {
@@ -274,6 +280,31 @@ impl App {
 }
 
 /// Solves the sketch and returns `MovePoint`s for the converged positions.
+/// Moves taking the stored points and circles of `stored` to where `walked` has them.
+fn followed_moves(stored: &Sketch, walked: &Sketch) -> Vec<SketchChange> {
+    let moves = stored.points.iter().filter_map(|(id, p)| {
+        let (_, w) = walked.points.iter().find(|(i, _)| i == id)?;
+        ((p.pos.x - w.pos.x).hypot(p.pos.y - w.pos.y) > 1e-12).then_some(SketchChange::MovePoint {
+            id: *id,
+            pos: w.pos,
+        })
+    });
+    let radii = stored.entities.iter().filter_map(|(id, e)| {
+        let (
+            SketchEntity::Circle { radius: r, .. },
+            Some((_, SketchEntity::Circle { radius, .. })),
+        ) = (e, walked.entities.iter().find(|(i, _)| i == id))
+        else {
+            return None;
+        };
+        ((r - radius).abs() > 1e-12).then_some(SketchChange::SetCircleRadius {
+            id: *id,
+            radius: *radius,
+        })
+    });
+    moves.chain(radii).collect()
+}
+
 pub fn converged_moves(sketch: &Sketch) -> Vec<SketchChange> {
     let solved = solve_sketch(sketch, None);
     if solved.status != SolveStatus::Converged {
