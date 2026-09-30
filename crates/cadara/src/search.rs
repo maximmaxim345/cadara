@@ -18,8 +18,6 @@ pub struct HeaderSearch {
     pub text: String,
     /// Search everything even on a collection or project page.
     pub unscoped: bool,
-    /// Dropdown hidden by Esc while the text stays.
-    pub closed: bool,
     /// Highlighted result, counted across groups.
     pub highlight: usize,
 }
@@ -138,7 +136,6 @@ impl App {
         match message {
             SearchMessage::Input(text) => {
                 search.text = text;
-                search.closed = false;
                 search.highlight = 0;
             }
             SearchMessage::RemoveScope => search.unscoped = true,
@@ -169,18 +166,15 @@ impl App {
         iced::Task::none()
     }
 
-    /// Esc closes the dropdown first, then clears the text. `false` when
-    /// there was nothing to close.
+    /// Esc clears the text, which closes the dropdown. `false` when there
+    /// was nothing to clear.
     pub(crate) fn escape_search(&mut self) -> bool {
         let search = &mut self.home.search;
         if search.text.is_empty() {
             return false;
         }
-        if search.closed {
-            search.text.clear();
-        } else {
-            search.closed = true;
-        }
+        search.text.clear();
+        search.highlight = 0;
         true
     }
 
@@ -203,7 +197,7 @@ impl App {
     /// The results dropdown under the header search, while typing.
     pub(crate) fn search_dropdown(&self) -> Option<iced::Element<'_, Message>> {
         let search = &self.home.search;
-        if search.text.is_empty() || search.closed {
+        if search.text.is_empty() {
             return None;
         }
         let mut index = 0;

@@ -156,9 +156,9 @@ Two search surfaces, as the mockups draw both:
 - Typing shows a results dropdown under the field, grouped `Projects`,
   `Folders`, `Documents`, max 5 per group, each with thumbnail and its
   breadcrumb path in `DISABLED_INK`. Up/Down move, Enter opens the highlighted
-  result (documents open in a tab, others navigate), Esc closes the dropdown,
-  a second Esc clears the text. Ctrl/Cmd+F focuses the field when the Projects
-  tab is active.
+  result (documents open in a tab, others navigate), Esc clears the text and
+  closes the dropdown, leaving the page clears it too. Ctrl/Cmd+F focuses the
+  field when the Projects tab is active.
 
 ## Document tabs
 
