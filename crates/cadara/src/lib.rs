@@ -427,7 +427,18 @@ impl App {
             Message::Tick => return self.tick(),
             Message::CloseRequested(window) => return self.close_window(window),
             Message::HoverMenu(submenu) => self.menu_submenu = submenu,
-            Message::EnterSketch(step_id) => self.enter_sketch(step_id),
+            Message::EnterSketch(_)
+            | Message::ToggleConstruction
+            | Message::CommitSketchOffset
+            | Message::ConvertRuler
+            | Message::HoverGlyph(_)
+            | Message::ShowConstraints(_)
+            | Message::ToggleShowConstraints
+            | Message::CommitRuler
+            | Message::ChangeSketchPlane
+            | Message::SetTool(_)
+            | Message::ToolKey(_)
+            | Message::DeleteSelection => return self.update_sketch(&message),
             Message::ToggleDesignPanel => self.design_collapsed = !self.design_collapsed,
             Message::TogglePartsPanel => self.parts_collapsed = !self.parts_collapsed,
             Message::ToggleParamsPanel => self.params_collapsed = !self.params_collapsed,
@@ -475,37 +486,14 @@ impl App {
                 self.commit_session(SessionChange::ToggleStepVisibility(step_id));
                 self.remember_hidden();
             }
-            Message::ToggleConstruction => self.toggle_construction(),
             Message::NumberText(field, text) => self.update_number_text(field, text),
             Message::NumberFocused(field) => {
                 if self.params.typing != Some(field) {
                     self.params.typing = None;
                 }
             }
-            Message::CommitSketchOffset => self.commit_sketch_offset(),
-            Message::ConvertRuler => return self.convert_ruler(),
-            Message::HoverGlyph(id) => self.hover_glyph(id),
-            Message::ShowConstraints(show) => self.set_show_constraints(show),
-            Message::ToggleShowConstraints => {
-                if self.session().active_sketch.is_some() {
-                    self.set_show_constraints(!self.show_constraints);
-                }
-            }
-            Message::CommitRuler => self.commit_ruler(),
             Message::Confirm => return self.confirm(),
             Message::DimensionKey => return self.dimension_key(),
-            Message::ChangeSketchPlane => {
-                if self.plane_pick.is_none() {
-                    self.start_plane_pick(sketch_plane::PlanePick::Change);
-                }
-            }
-            Message::SetTool(tool) => self.commit_session(SessionChange::SetTool(tool)),
-            Message::ToolKey(tool) => {
-                if self.session().active_sketch.is_some() {
-                    self.commit_session(SessionChange::SetTool(tool));
-                }
-            }
-            Message::DeleteSelection => self.delete_selection(),
             Message::Escape => return self.escape_key(),
             Message::Section(message) => self.update_section(message),
             Message::ConstraintButton(_)

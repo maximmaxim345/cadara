@@ -1,6 +1,6 @@
 //! Sketch editing: constraints, dimensions, and the sketch toolbar and panel.
 
-use crate::{App, Message};
+use crate::{sketch_plane, App, Message};
 use modeling_module::operation::sketch::{Sketch, SketchChange, SketchConstraint, SketchEntity};
 use modeling_module::operation::sketch_solve::converged_moves;
 use modeling_module::operation::ModelingOperation;
@@ -320,6 +320,38 @@ impl App {
             ))
             .collect();
         self.edit_sketch(step_id, changes);
+    }
+
+    /// Sketch mode messages: entering a sketch, its tools, the ruler and the constraint glyphs.
+    pub(crate) fn update_sketch(&mut self, message: &Message) -> iced::Task<Message> {
+        match message {
+            Message::EnterSketch(step_id) => self.enter_sketch(*step_id),
+            Message::ToggleConstruction => self.toggle_construction(),
+            Message::CommitSketchOffset => self.commit_sketch_offset(),
+            Message::ConvertRuler => return self.convert_ruler(),
+            Message::HoverGlyph(id) => self.hover_glyph(*id),
+            Message::ShowConstraints(show) => self.set_show_constraints(*show),
+            Message::ToggleShowConstraints => {
+                if self.session().active_sketch.is_some() {
+                    self.set_show_constraints(!self.show_constraints);
+                }
+            }
+            Message::CommitRuler => self.commit_ruler(),
+            Message::ChangeSketchPlane => {
+                if self.plane_pick.is_none() {
+                    self.start_plane_pick(sketch_plane::PlanePick::Change);
+                }
+            }
+            Message::SetTool(tool) => self.commit_session(SessionChange::SetTool(*tool)),
+            Message::ToolKey(tool) => {
+                if self.session().active_sketch.is_some() {
+                    self.commit_session(SessionChange::SetTool(*tool));
+                }
+            }
+            Message::DeleteSelection => self.delete_selection(),
+            _ => {}
+        }
+        iced::Task::none()
     }
 }
 
