@@ -187,8 +187,11 @@ impl App {
             Message::NumberInput(number, text) => {
                 self.numbers.insert(*number, text.clone());
                 self.numbers_edited = true;
-                if self.active_field.is_some_and(PickField::picks_model) {
-                    self.deactivate_field();
+                // Preview the typed value while the field keeps picking.
+                if self.active_field.is_some_and(PickField::picks_model)
+                    && self.draft().is_some_and(|d| !d.preview)
+                {
+                    self.commit_session(SessionChange::SetDraftPreview(true));
                 }
                 if let Some(value) = number.parse(text) {
                     // Typing after a drag starts its own undo step.

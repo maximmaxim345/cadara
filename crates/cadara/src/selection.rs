@@ -917,6 +917,8 @@ impl App {
             return;
         }
         let mut read = state.clone();
+        // A previewed draft shows its own faces and edges, which cannot be its inputs.
+        read.selected.retain(|p| p.name.step != draft.step.id);
         let mut operation = draft.step.operation.clone();
         let steps = self.steps();
         let face_frame = |reference: &TopoRef, hint: &PlaneFrame| {
