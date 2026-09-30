@@ -254,6 +254,14 @@ use modeling_module::operation::sketch::{
 };
 use modeling_module::session_data::SketchTool;
 
+/// Tools whose shape can be dragged out in one press-move-release.
+pub(super) const fn drag_draws(tool: SketchTool) -> bool {
+    matches!(
+        tool,
+        SketchTool::Line | SketchTool::Rectangle | SketchTool::Circle | SketchTool::Arc
+    )
+}
+
 /// Auto horizontal/vertical constraint threshold.
 const AUTO_CONSTRAINT_DEGREES: f64 = 3.0;
 

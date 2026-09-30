@@ -11,21 +11,13 @@ use super::{
     plane_pick,
     rich_mesh::RichMesh,
     sketch_mode::{
-        cursor_on_plane, drag_release_changes, drag_solve, pick_at, snap, tool_click, tool_hover,
-        SketchPick, Snap,
+        cursor_on_plane, drag_draws, drag_release_changes, drag_solve, pick_at, snap, tool_click,
+        tool_hover, SketchPick, Snap,
     },
     sketch_picks::VisibleSketch,
     state::{ModelingViewportState, PickMode},
     value_handle::drag_value_handle,
 };
-
-/// Tools whose shape can be dragged out in one press-move-release.
-const fn drag_draws(tool: SketchTool) -> bool {
-    matches!(
-        tool,
-        SketchTool::Line | SketchTool::Rectangle | SketchTool::Circle | SketchTool::Arc
-    )
-}
 
 /// Cursor movement: camera drags past the click threshold, live point
 /// drags, and hover updates.
@@ -116,26 +108,7 @@ pub(super) fn handle_cursor_moved(
         state.hovered = project_hit(state, mesh, position, bounds).map(|hit| hit.name);
         state.sketch_hover = None;
     } else if in_sketch_mode {
-        state.hovered = None;
-        if let Some((_, hit)) = sketch_snap_at(state, active_sketch, position, bounds) {
-            state.sketch_cursor = Some(hit.pos());
-            let ray = screen_ray(&state.camera, position, bounds);
-            let pick = active_sketch
-                .and_then(|(_, _, frame)| cursor_on_plane(&ray, frame))
-                .and_then(|cursor| pick_at(&hit, cursor, px_per_world(state, bounds)));
-            state.sketch_hover = match (pick, active_tool) {
-                (Some(pick), SketchTool::Select) => Some(pick),
-                (Some(pick), SketchTool::Constrain(kind)) => active_sketch
-                    .filter(|(_, sketch, _)| {
-                        constrain::accepts(kind, sketch, &state.constraint_picks, pick)
-                    })
-                    .map(|_| pick),
-                _ => None,
-            };
-            tool_hover(active_tool, &mut state.tool_state, &hit);
-        } else {
-            state.sketch_hover = None;
-        }
+        sketch_hover(state, position, active_tool, active_sketch, bounds);
     } else if state.pick_mode == PickMode::Plane {
         state.plane_hover = plane_pick::plane_at(state, mesh, position, bounds);
         state.hovered = match &state.plane_hover {
@@ -146,6 +119,36 @@ pub(super) fn handle_cursor_moved(
         model_hover(state, sketches, mesh, position, bounds);
     }
     state.cursor_position = position;
+}
+
+/// Hover in sketch mode: the snapped cursor, the pickable element, and the drawing preview.
+fn sketch_hover(
+    state: &mut ModelingViewportState,
+    position: iced::Point,
+    active_tool: SketchTool,
+    active_sketch: Option<&(Uuid, Sketch, ResolvedFrame)>,
+    bounds: iced::Rectangle,
+) {
+    state.hovered = None;
+    if let Some((_, hit)) = sketch_snap_at(state, active_sketch, position, bounds) {
+        state.sketch_cursor = Some(hit.pos());
+        let ray = screen_ray(&state.camera, position, bounds);
+        let pick = active_sketch
+            .and_then(|(_, _, frame)| cursor_on_plane(&ray, frame))
+            .and_then(|cursor| pick_at(&hit, cursor, px_per_world(state, bounds)));
+        state.sketch_hover = match (pick, active_tool) {
+            (Some(pick), SketchTool::Select) => Some(pick),
+            (Some(pick), SketchTool::Constrain(kind)) => active_sketch
+                .filter(|(_, sketch, _)| {
+                    constrain::accepts(kind, sketch, &state.constraint_picks, pick)
+                })
+                .map(|_| pick),
+            _ => None,
+        };
+        tool_hover(active_tool, &mut state.tool_state, &hit);
+    } else {
+        state.sketch_hover = None;
+    }
 }
 
 /// Cursor mapped onto the active sketch plane with snapping.
