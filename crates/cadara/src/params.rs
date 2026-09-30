@@ -96,9 +96,7 @@ impl App {
                         "Loft",
                     ),
                     StepKind::Pattern => (
-                        ModelingOperation::Pattern(
-                            modeling_module::operation::pattern::Pattern::default(),
-                        ),
+                        ModelingOperation::Pattern(self.default_linear(Vec::new())),
                         "Pattern",
                     ),
                     StepKind::Joint => {
@@ -265,7 +263,7 @@ impl App {
             Message::SetPatternMirror(plane) => {
                 self.edit_draft(|op| {
                     if let ModelingOperation::Pattern(Pattern::Mirror { plane: p, .. }) = op {
-                        *p = SketchPlane::World(*plane);
+                        p.clone_from(plane);
                     }
                 });
                 if self.active_field == Some(PickField::MirrorPlane) {
@@ -405,8 +403,8 @@ impl App {
         Some(Message::SetSketchPlane(self.picked_face_sketch_plane()?))
     }
 
-    /// Switches the drafted pattern's type, keeping its features.
-    fn set_pattern_kind(&mut self, kind: PatternKind) {
+    /// A linear pattern of `source_steps` before its features size it.
+    fn default_linear(&self, source_steps: Vec<Uuid>) -> Pattern {
         // Twice the latest sketch's size leaves a gap between copies.
         let spacing = self
             .steps()
@@ -417,6 +415,21 @@ impl App {
                 _ => None,
             })
             .map_or(1.0, |half| half * 4.0);
+        Pattern::Linear {
+            source_steps,
+            direction: [1.0, 0.0, 0.0],
+            count: 3,
+            spacing,
+        }
+    }
+
+    /// Switches the drafted pattern's type, keeping its features.
+    fn set_pattern_kind(&mut self, kind: PatternKind) {
+        let source_steps = match self.draft().map(|d| &d.step.operation) {
+            Some(ModelingOperation::Pattern(pattern)) => pattern.source_steps().to_vec(),
+            _ => Vec::new(),
+        };
+        let linear = self.default_linear(source_steps);
         self.edit_draft(|op| {
             let ModelingOperation::Pattern(pattern) = op else {
                 return;
@@ -430,12 +443,7 @@ impl App {
                     source_steps,
                     plane: SketchPlane::World(modeling_module::operation::sketch::Plane::YZ),
                 },
-                (PatternKind::Linear, _) => Pattern::Linear {
-                    source_steps,
-                    direction: [1.0, 0.0, 0.0],
-                    count: 3,
-                    spacing,
-                },
+                (PatternKind::Linear, _) => linear,
                 (PatternKind::Circular, _) => Pattern::Circular {
                     source_steps,
                     axis: AxisRef::World(WorldAxis::Z),

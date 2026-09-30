@@ -254,7 +254,7 @@ enum Message {
     ToggleConstruction,
     ProjectSelectedEdges,
     SetPatternKind(PatternKind),
-    SetPatternMirror(Plane),
+    SetPatternMirror(SketchPlane),
     SetPatternDirection(modeling_module::operation::pattern::WorldAxis),
     SetPatternAxis(modeling_module::operation::pattern::WorldAxis),
     SetSketchPlane(SketchPlane),

@@ -289,24 +289,9 @@ impl App {
                 ));
                 panel = panel.push(self.pick_field(PickField::Features, &step.operation));
                 match pattern {
-                    Pattern::Mirror { plane, .. } => {
+                    Pattern::Mirror { .. } => {
                         panel =
                             panel.push(self.pick_field(PickField::MirrorPlane, &step.operation));
-                        let origin = |label, world| {
-                            icara::segment_button(
-                                label,
-                                *plane == SketchPlane::World(world),
-                                Some(Message::SetPatternMirror(world)),
-                            )
-                        };
-                        panel = panel.push(caption(
-                            "Origin plane",
-                            row![
-                                origin("XY", Plane::XY),
-                                origin("YZ", Plane::YZ),
-                                origin("XZ", Plane::XZ),
-                            ],
-                        ));
                     }
                     Pattern::Linear { direction, .. } => {
                         let axis = |label, world, along: [f64; 3]| {

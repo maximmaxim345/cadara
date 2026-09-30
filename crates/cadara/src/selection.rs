@@ -45,11 +45,8 @@ impl PickField {
                 PickMode::Profiles
             }
             Self::Profiles | Self::Sections => PickMode::Regions,
-            Self::EndFace
-            | Self::OpenFaces
-            | Self::BasePlane
-            | Self::Features
-            | Self::MirrorPlane => PickMode::Faces,
+            Self::EndFace | Self::OpenFaces | Self::BasePlane | Self::Features => PickMode::Faces,
+            Self::MirrorPlane => PickMode::Plane,
             Self::Edges => PickMode::Edges,
             Self::Axis | Self::PatternAxis | Self::Path => PickMode::Curves,
             Self::Centers => PickMode::Points,
@@ -89,7 +86,8 @@ impl PickField {
                 "Pick regions or flat faces"
             }
             Self::Profiles => "Pick regions",
-            Self::EndFace | Self::BasePlane | Self::MirrorPlane => "Pick a flat face",
+            Self::EndFace | Self::BasePlane => "Pick a flat face",
+            Self::MirrorPlane => "Pick a plane or flat face",
             Self::Features => "Pick faces of features",
             Self::Path => "Pick a sketch curve",
             Self::Sections => "Pick a region per sketch",
@@ -464,11 +462,6 @@ impl PickField {
                     Pattern::Mirror { source_steps, .. }
                     | Pattern::Linear { source_steps, .. }
                     | Pattern::Circular { source_steps, .. } => *source_steps = features,
-                }
-            }
-            (Self::MirrorPlane, ModelingOperation::Pattern(Pattern::Mirror { plane, .. })) => {
-                if let Some(face) = read_face_plane(state, plane) {
-                    *plane = face;
                 }
             }
             (Self::Centers, ModelingOperation::Hole(h)) => read_centers(h, state, context),
