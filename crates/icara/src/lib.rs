@@ -43,4 +43,4 @@ pub use theme::{
 };
 pub use timeline::{timeline, RailMark};
 pub use tooltip::tooltip;
-pub use tree_row::{tree_row, RowIcon, RowState};
+pub use tree_row::{error_badge, tree_row, RowIcon, RowState};

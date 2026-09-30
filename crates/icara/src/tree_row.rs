@@ -34,6 +34,23 @@ impl RowState {
     }
 }
 
+/// The white-on-red "!" disc that marks a failed step.
+#[must_use]
+pub fn error_badge<'a, Message: 'a>() -> Element<'a, Message> {
+    container(text("!").size(10).color(Color::WHITE))
+        .style(|_| container::Style {
+            background: Some(Background::Color(DANGER)),
+            border: Border {
+                radius: 6.0.into(),
+                ..Border::default()
+            },
+            ..container::Style::default()
+        })
+        .center_x(12)
+        .center_y(12)
+        .into()
+}
+
 /// A list row: `glyph` icon with an optional error badge, a name, and an
 /// optional trailing control such as an eye.
 pub fn tree_row<'a, Message: Clone + 'a>(
@@ -49,20 +66,9 @@ pub fn tree_row<'a, Message: Clone + 'a>(
         RowIcon::Icon(glyph) => crate::icon(glyph, 18.0, ink),
     };
     let icon: Element<'a, Message> = if error {
-        let badge = container(text("!").size(10).color(Color::WHITE))
-            .style(|_| container::Style {
-                background: Some(Background::Color(DANGER)),
-                border: Border {
-                    radius: 6.0.into(),
-                    ..Border::default()
-                },
-                ..container::Style::default()
-            })
-            .center_x(12)
-            .center_y(12);
         stack![
             container(icon).center_y(22).width(22),
-            container(badge).align_right(24).align_bottom(26),
+            container(error_badge()).align_right(24).align_bottom(26),
         ]
         .into()
     } else {
