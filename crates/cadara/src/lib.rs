@@ -37,6 +37,7 @@ mod params;
 mod parts_panel;
 mod project_io;
 mod search;
+mod section;
 mod selection;
 mod sketch;
 mod sketch_dialog;
@@ -122,6 +123,8 @@ struct App {
     /// The document picker of a new insert is open.
     insert_picker: Option<inserts::InsertPicker>,
     source_bodies: inserts::SourceBodies,
+    /// The Section Analysis panel is open.
+    section: Option<section::SectionPanel>,
     /// Why the last reorder of the selected step was refused.
     reorder_notice: Option<String>,
     /// Step waiting for the confirmation to delete it.
@@ -224,6 +227,7 @@ enum Message {
     /// Opens the placement of the picked insert in its dialog.
     MoveInsert,
     ToggleInsertGrounded,
+    Section(section::SectionMessage),
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     ValueInput(String),
     NumberInput(numbers::Number, String),
@@ -361,6 +365,7 @@ impl App {
             seen_sketch_clicks: 0,
             insert_picker: None,
             source_bodies: inserts::SourceBodies::default(),
+            section: None,
             reorder_notice: None,
             confirm_delete_step: None,
             active_tab: home::ActiveTab::Projects,
@@ -459,6 +464,7 @@ impl App {
         if tool_done {
             self.commit_session(SessionChange::SetTool(SketchTool::Select));
         }
+        self.sync_section();
         self.apply_plane_pick();
         self.apply_manipulator_moves();
         // Ticks also drive redraws: Program::update mutates camera state
@@ -589,9 +595,11 @@ impl App {
             | Message::TreeKey(_)
             | Message::Undo
             | Message::Redo
+            | Message::Section(_)
                 if confirming_delete => {}
             // Sketch and step keys act on the document on screen only.
             Message::AddStep(_)
+            | Message::Section(_)
             | Message::MoveInsert
             | Message::ToolKey(_)
             | Message::DeleteSelection
@@ -688,6 +696,8 @@ impl App {
             // The Projects tab handles its own Esc.
             Message::Escape if self.active_tab != home::ActiveTab::Document => {}
             Message::Escape if self.doc_rename.is_some() => self.doc_rename = None,
+            Message::Escape if self.section.is_some() => self.close_section(),
+            Message::Section(message) => self.update_section(message),
             Message::Undo | Message::Redo if self.active_tab != home::ActiveTab::Document => {
                 if let Some(path) = self
                     .home_view
@@ -973,6 +983,14 @@ impl App {
                 bottom: design_panel::COLUMN_MARGIN,
             }));
         }
+        if let Some(dialog) = self.section_dialog() {
+            layers = layers.push(container(shield(dialog)).padding(iced::Padding {
+                top: PANEL_TOP,
+                left: design_panel::DIALOG_LEFT,
+                right: 0.0,
+                bottom: design_panel::COLUMN_MARGIN,
+            }));
+        }
         if let Some(dialog) = self.insert_picker() {
             layers = layers.push(dialog);
         }
@@ -1188,7 +1206,17 @@ impl App {
             ]
             .spacing(3),
         );
-        row![create, assemble].spacing(14).into()
+        let inspect = icara::captioned_group(
+            "Inspect",
+            row![icara::labeled_button(
+                "\u{25e9}",
+                "Section",
+                self.section.is_some(),
+                no_draft.then_some(Message::Section(section::SectionMessage::Toggle)),
+            )]
+            .spacing(3),
+        );
+        row![create, assemble, inspect].spacing(14).into()
     }
 
     /// Left floating panel: the feature tree with its inline controls.
@@ -1252,6 +1280,7 @@ fn shortcut(event: &iced::Event, status: iced::event::Status) -> Option<Message>
         Key::Character("j") if plain => Some(Message::AddStep(StepKind::Joint)),
         Key::Character("i") if plain => Some(Message::AddStep(StepKind::Insert)),
         Key::Character("m") if plain => Some(Message::MoveInsert),
+        Key::Character("v") if plain => Some(Message::Section(section::SectionMessage::Toggle)),
         Key::Character(c) if plain => {
             let tool = match c.to_ascii_lowercase().as_str() {
                 "l" => SketchTool::Line,

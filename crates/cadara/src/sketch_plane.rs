@@ -173,7 +173,9 @@ impl App {
 
     /// The name of the plane under the cursor, following it while planes are offered.
     pub(crate) fn plane_tip(&self) -> Option<iced::Element<'_, Message>> {
-        self.plane_pick?;
+        if self.plane_pick.is_none() && !self.section.as_ref().is_some_and(|s| s.picking) {
+            return None;
+        }
         let state = self
             .viewport
             .state

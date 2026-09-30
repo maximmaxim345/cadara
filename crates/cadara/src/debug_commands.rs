@@ -4,6 +4,7 @@ use crate::debug_driver;
 use crate::explorer::ExplorerMessage;
 use crate::home::HomeMessage;
 use crate::search::SearchMessage;
+use crate::section::SectionMessage;
 use crate::tabs::TabMessage;
 use crate::{App, ExtentKind, Message, StepKind};
 use modeling_module::operation::{
@@ -306,7 +307,16 @@ impl App {
                 "slider" => JointKind::Slider,
                 _ => return None,
             }),
+            "flip" if self.section.is_some() => Message::Section(SectionMessage::ToggleFlip),
             "flip" => Message::ToggleJointFlip,
+            "section" => Message::Section(match arg {
+                "" => SectionMessage::Toggle,
+                "pick" => SectionMessage::PickPlane,
+                "xy" => SectionMessage::OnPlane(Plane::XY),
+                "yz" => SectionMessage::OnPlane(Plane::YZ),
+                "xz" => SectionMessage::OnPlane(Plane::XZ),
+                _ => return None,
+            }),
             "ground" => Message::ToggleInsertGrounded,
             "move" if arg.is_empty() => Message::MoveInsert,
             "move" => {
@@ -429,6 +439,10 @@ impl App {
                 arg.parse::<usize>().ok()?.checked_sub(1)?,
             )),
             "edit" => Message::EnterSketch(nth_step(arg)?),
+            "value" if self.section.is_some() => {
+                let (_, text) = arg.split_once('=').unwrap_or(("", arg));
+                Message::Section(SectionMessage::OffsetInput(text.into()))
+            }
             "value" => {
                 let (name, text) = arg.split_once('=').unwrap_or(("", arg));
                 self.draft()
