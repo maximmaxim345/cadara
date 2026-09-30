@@ -35,6 +35,12 @@ pub fn rename(from: &Path, to: &Path) -> io::Result<()> {
 }
 
 /// # Errors
+/// Returns the [`io::Error`] of the failed removal.
+pub fn remove_file(path: &Path) -> io::Result<()> {
+    std::fs::remove_file(path)
+}
+
+/// # Errors
 /// Returns the [`io::Error`] of the failed creation.
 pub fn create_dir_all(path: &Path) -> io::Result<()> {
     std::fs::create_dir_all(path)

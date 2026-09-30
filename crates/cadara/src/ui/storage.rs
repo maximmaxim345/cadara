@@ -8,9 +8,13 @@ mod disk;
 mod memory;
 
 #[cfg(target_arch = "wasm32")]
-pub use browser::{create_dir_all, exists, list, load, poll_writes, read, rename, write_atomic};
+pub use browser::{
+    create_dir_all, exists, list, load, poll_writes, read, remove_file, rename, write_atomic,
+};
 #[cfg(not(target_arch = "wasm32"))]
-pub use disk::{create_dir_all, exists, list, poll_writes, read, rename, write_atomic};
+pub use disk::{
+    create_dir_all, exists, list, poll_writes, read, remove_file, rename, write_atomic,
+};
 pub use memory::{Change, MemoryFs, Node};
 
 /// One entry of a folder.

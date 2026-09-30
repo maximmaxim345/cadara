@@ -96,6 +96,16 @@ impl MemoryFs {
     }
 
     /// # Errors
+    /// Returns [`io::ErrorKind::NotFound`] when `path` is no file.
+    pub fn remove_file(&mut self, path: &Path) -> io::Result<Vec<Change>> {
+        if !matches!(self.nodes.get(path), Some(Node::File { .. })) {
+            return Err(not_found());
+        }
+        self.nodes.remove(path);
+        Ok(vec![Change::Delete(path.to_path_buf())])
+    }
+
+    /// # Errors
     /// Returns [`io::ErrorKind::AlreadyExists`] when a file is in the way.
     pub fn create_dir_all(&mut self, path: &Path) -> io::Result<Vec<Change>> {
         let mut changes = Vec::new();

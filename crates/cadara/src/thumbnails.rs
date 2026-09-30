@@ -1,7 +1,7 @@
 //! Document thumbnails: rendered off the UI thread from each document's
 //! model, cached in memory and under `.library/thumbnails`.
 
-use crate::ui::{library, thumbnail};
+use crate::ui::{library, storage, thumbnail};
 use crate::{App, Message};
 use iced::time::{Duration, Instant};
 use image::ImageEncoder;
@@ -109,15 +109,16 @@ fn render(view: &project::ProjectView, document: project::DocumentId) -> Rendere
 fn store(document: project::DocumentId, pixels: &[u8]) -> Result<(), image::ImageError> {
     let path = library::thumbnail_path(&library::projects_root(), document);
     if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
+        storage::create_dir_all(dir)?;
     }
-    let file = std::io::BufWriter::new(std::fs::File::create(path)?);
-    image::codecs::png::PngEncoder::new(file).write_image(
+    let mut png = Vec::new();
+    image::codecs::png::PngEncoder::new(&mut png).write_image(
         pixels,
         thumbnail::WIDTH,
         thumbnail::HEIGHT,
         image::ExtendedColorType::Rgba8,
-    )
+    )?;
+    Ok(storage::write_atomic(&path, &png)?)
 }
 
 impl App {
@@ -167,7 +168,7 @@ impl App {
             if !self.thumbnails.looked_up.insert(document) {
                 continue;
             }
-            let decoded = std::fs::read(library::thumbnail_path(&root, document))
+            let decoded = storage::read(&library::thumbnail_path(&root, document))
                 .ok()
                 .and_then(|bytes| {
                     image::load_from_memory_with_format(&bytes, image::ImageFormat::Png).ok()
@@ -260,7 +261,7 @@ impl App {
                 }
                 Rendered::Empty => {
                     self.thumbnails.handles.remove(&document);
-                    let _ = std::fs::remove_file(library::thumbnail_path(
+                    let _ = storage::remove_file(&library::thumbnail_path(
                         &library::projects_root(),
                         document,
                     ));

@@ -75,3 +75,23 @@ fn list_holds_only_direct_children() {
         ]
     );
 }
+
+#[test]
+fn reload_drops_a_removed_file() {
+    let mut fs = MemoryFs::default();
+    let mut records = BTreeMap::new();
+    let thumbnails = Path::new("./CADara/.library/thumbnails");
+    persist(&mut records, fs.create_dir_all(thumbnails).unwrap());
+    persist(
+        &mut records,
+        fs.write(&thumbnails.join("a.png"), b"png", 1).unwrap(),
+    );
+    persist(
+        &mut records,
+        fs.remove_file(&thumbnails.join("a.png")).unwrap(),
+    );
+
+    let reloaded = MemoryFs::from_records(records);
+
+    assert!(!reloaded.exists(&thumbnails.join("a.png")));
+}

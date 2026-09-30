@@ -279,6 +279,12 @@ pub fn rename(from: &Path, to: &Path) -> io::Result<()> {
 }
 
 /// # Errors
+/// Returns the [`io::Error`] of [`MemoryFs::remove_file`].
+pub fn remove_file(path: &Path) -> io::Result<()> {
+    change(|fs| fs.remove_file(path))
+}
+
+/// # Errors
 /// Returns the [`io::Error`] of [`MemoryFs::create_dir_all`].
 pub fn create_dir_all(path: &Path) -> io::Result<()> {
     change(|fs| fs.create_dir_all(path))
