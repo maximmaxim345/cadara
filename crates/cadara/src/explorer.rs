@@ -215,8 +215,7 @@ impl App {
         iced::Task::none()
     }
 
-    /// Creates the design `Untitled N` in `folder` and opens it with its
-    /// name ready to type over.
+    /// Creates the design `Untitled N` in `folder` and opens it.
     fn new_document(&mut self, path: &Path, folder: &FolderPath) -> iced::Task<Message> {
         let mut created = None;
         let result = self.edit_project(path, None, |view, cb| {
@@ -226,7 +225,7 @@ impl App {
                 .find(|n| !taken.contains(n))
                 .expect("one more name than documents leaves one free");
             let mut doc = view.create_document(cb, DocPath::in_folder(folder, &name)?);
-            created = Some((doc.id, name));
+            created = Some(doc.id);
             let _ = doc.create_data::<ModelingModule>();
             Ok::<(), project::PathCreationError>(())
         });
@@ -238,16 +237,10 @@ impl App {
                 .expanded
                 .insert((path.to_path_buf(), folder.clone()));
         }
-        let Some((id, name)) = created else {
-            return iced::Task::none();
-        };
-        self.open_tab(path, id);
-        if self.document_id != id {
-            return iced::Task::none();
+        if let Some(id) = created {
+            self.open_tab(path, id);
         }
-        self.doc_rename = Some(name);
-        iced::widget::operation::focus(DOC_TITLE_ID)
-            .chain(iced::widget::operation::select_all(DOC_TITLE_ID))
+        iced::Task::none()
     }
 
     pub(crate) fn create_folder(&mut self, parent: &FolderPath, name: &str) {

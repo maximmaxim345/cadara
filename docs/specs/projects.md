@@ -127,8 +127,8 @@ Layout as `project.png`: left `Project` panel (name, description, tags,
   second sentence only if referenced), `Cancel` / `Delete`. Deleting a folder
   lists how many documents it contains.
 - `+ New document`: creates `Untitled N` in the selected folder (or root),
-  opens it in a new tab immediately with the title in rename mode (Onshape
-  flow). There is no document type choice.
+  opens it in a new tab immediately without focusing the title. There is no
+  document type choice.
 - `+ New folder`: inserts a folder row with an inline name field.
 - Empty project: centered empty state "This project has no documents yet"
   with a primary `+ New document` pill.
