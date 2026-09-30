@@ -301,9 +301,7 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn ShapeList_push_wire(shape_list: Pin<&mut ShapeList>, wire: &Wire);
         #[namespace = "occara::shape"]
-        fn ShapeList_size(shape_list: &ShapeList) -> usize;
-        #[namespace = "occara::shape"]
-        fn ShapeList_at(shape_list: &ShapeList, index: usize) -> UniquePtr<Shape>;
+        fn ShapeList_shapes(shape_list: &ShapeList) -> &CxxVector<Shape>;
 
         // ShapeOperation functions
         #[namespace = "occara::shape"]

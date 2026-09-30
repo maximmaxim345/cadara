@@ -436,15 +436,11 @@ inline std::unique_ptr<ShapeList> ShapeList_new() {
 }
 
 inline void ShapeList_push_wire(ShapeList& list, const Wire& wire) {
-    list.shapes.Append(wire.wire);
+    list.shapes.push_back(Shape{wire.wire});
 }
 
-inline size_t ShapeList_size(const ShapeList& list) {
-    return list.size();
-}
-
-inline std::unique_ptr<Shape> ShapeList_at(const ShapeList& list, size_t index) {
-    return std::make_unique<Shape>(list.at(index));
+inline const std::vector<Shape>& ShapeList_shapes(const ShapeList& list) {
+    return list.shapes;
 }
 
 // ShapeOperation wrappers. Construction catches Standard_Failure as a
@@ -740,8 +736,8 @@ inline std::unique_ptr<Face> Face_from_wires(const Wire& outer, const ShapeList&
     }
     try {
         BRepBuilderAPI_MakeFace make_face(outer.wire);
-        for (const TopoDS_Shape& hole : holes.shapes) {
-            make_face.Add(TopoDS::Wire(hole.Reversed()));
+        for (const Shape& hole : holes.shapes) {
+            make_face.Add(TopoDS::Wire(hole.shape.Reversed()));
         }
         if (!make_face.IsDone()) {
             throw std::runtime_error("The loops do not bound a valid planar face.");

@@ -19,7 +19,6 @@
 #include <Poly_PolygonOnTriangulation.hxx>
 #include <TopExp.hxx>
 #include <TopTools_IndexedDataMapOfShapeListOfShape.hxx>
-#include <iterator>
 #include <memory>
 
 namespace occara::shape {
@@ -30,6 +29,14 @@ void skip_seen(TopExp_Explorer &explorer, const TopTools_MapOfShape &seen) {
   while (explorer.More() && seen.Contains(explorer.Current())) {
     explorer.Next();
   }
+}
+
+ShapeList list_of(const TopTools_ListOfShape &shapes) {
+  ShapeList list;
+  for (const TopoDS_Shape &shape : shapes) {
+    list.shapes.push_back(Shape{shape});
+  }
+  return list;
 }
 } // namespace
 
@@ -344,7 +351,7 @@ ShapeList Shape::solids() const {
   ShapeList list;
   for (TopExp_Explorer explorer(shape, TopAbs_SOLID); explorer.More();
        explorer.Next()) {
-    list.shapes.Append(explorer.Current());
+    list.shapes.push_back(Shape{explorer.Current()});
   }
   return list;
 }
@@ -368,16 +375,6 @@ Face Shape::as_face() const { return Face{TopoDS::Face(shape)}; }
 Edge Shape::as_edge() const { return Edge{TopoDS::Edge(shape)}; }
 
 Vertex Shape::as_vertex() const { return Vertex{TopoDS::Vertex(shape)}; }
-
-// ShapeList
-
-size_t ShapeList::size() const { return static_cast<size_t>(shapes.Extent()); }
-
-Shape ShapeList::at(size_t index) const {
-  auto it = shapes.begin();
-  std::advance(it, index);
-  return Shape{*it};
-}
 
 // ShapeOperation
 
@@ -424,7 +421,8 @@ ShapeList ShapeOperation::generated_pipe(const Shape &spine_sub,
                                          const Shape &profile_sub) const {
   ShapeList list;
   if (auto *pipe = dynamic_cast<BRepOffsetAPI_MakePipe *>(maker.get())) {
-    list.shapes.Append(pipe->Generated(spine_sub.shape, profile_sub.shape));
+    list.shapes.push_back(
+        Shape{pipe->Generated(spine_sub.shape, profile_sub.shape)});
   }
   return list;
 }
@@ -728,21 +726,19 @@ Shape Loft::last_shape() const {
 // History queries are non-const in OCCT because they fill the maker's result
 // lists.
 ShapeList modified(const BRepBuilderAPI_MakeShape *maker, const Shape &sub) {
-  ShapeList list;
-  if (maker) {
-    list.shapes =
-        const_cast<BRepBuilderAPI_MakeShape *>(maker)->Modified(sub.shape);
+  if (!maker) {
+    return {};
   }
-  return list;
+  return list_of(
+      const_cast<BRepBuilderAPI_MakeShape *>(maker)->Modified(sub.shape));
 }
 
 ShapeList generated(const BRepBuilderAPI_MakeShape *maker, const Shape &sub) {
-  ShapeList list;
-  if (maker) {
-    list.shapes =
-        const_cast<BRepBuilderAPI_MakeShape *>(maker)->Generated(sub.shape);
+  if (!maker) {
+    return {};
   }
-  return list;
+  return list_of(
+      const_cast<BRepBuilderAPI_MakeShape *>(maker)->Generated(sub.shape));
 }
 
 bool is_deleted(const BRepBuilderAPI_MakeShape *maker, const Shape &sub) {

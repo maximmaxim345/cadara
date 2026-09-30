@@ -211,7 +211,7 @@ impl Shape {
     /// The solids of this shape in explorer order.
     #[must_use]
     pub fn solids(&self) -> Vec<Self> {
-        ShapeList(ffi::Shape_solids(&self.0)).to_vec()
+        to_shapes(&ffi::Shape_solids(&self.0))
     }
 
     /// Returns whether both shapes share the same underlying `TShape` and
@@ -563,47 +563,12 @@ unsafe impl Send for MappedMesh {}
 // C++ type is designed for thread-safe read operations.
 unsafe impl Sync for MappedMesh {}
 
-pub struct ShapeList(pub(crate) cxx::UniquePtr<ffi::ShapeList>);
-
-impl ShapeList {
-    #[must_use]
-    pub fn len(&self) -> usize {
-        ffi::ShapeList_size(&self.0)
-    }
-
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
-
-    #[must_use]
-    pub fn get(&self, index: usize) -> Option<Shape> {
-        (index < self.len()).then(|| Shape(ffi::ShapeList_at(&self.0, index)))
-    }
-
-    #[must_use]
-    pub fn to_vec(&self) -> Vec<Shape> {
-        (0..self.len())
-            .map(|i| Shape(ffi::ShapeList_at(&self.0, i)))
-            .collect()
-    }
+fn to_shapes(list: &ffi::ShapeList) -> Vec<Shape> {
+    ffi::ShapeList_shapes(list)
+        .iter()
+        .map(|shape| Shape(ffi::Shape_clone(shape)))
+        .collect()
 }
-
-impl fmt::Debug for ShapeList {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("ShapeList")
-            .field("len", &self.len())
-            .finish()
-    }
-}
-
-// SAFETY: Safe because the underlying C++ type contains no thread-local state
-// and all internal data is properly encapsulated.
-unsafe impl Send for ShapeList {}
-
-// SAFETY: Safe because this type provides no shared mutable access, and the underlying
-// C++ type is designed for thread-safe read operations.
-unsafe impl Sync for ShapeList {}
 
 /// Error returned when OCCT cannot transfer or write a shape as STEP.
 #[cfg(not(target_arch = "wasm32"))]
@@ -628,11 +593,11 @@ pub trait ShapeHistory {
 
 impl ShapeHistory for ShapeOperation {
     fn modified(&self, sub: &Shape) -> Vec<Shape> {
-        ShapeList(ffi::ShapeOperation_modified(&self.0, &sub.0)).to_vec()
+        to_shapes(&ffi::ShapeOperation_modified(&self.0, &sub.0))
     }
 
     fn generated(&self, sub: &Shape) -> Vec<Shape> {
-        ShapeList(ffi::ShapeOperation_generated(&self.0, &sub.0)).to_vec()
+        to_shapes(&ffi::ShapeOperation_generated(&self.0, &sub.0))
     }
 
     fn is_deleted(&self, sub: &Shape) -> bool {
@@ -642,11 +607,11 @@ impl ShapeHistory for ShapeOperation {
 
 impl ShapeHistory for FilletBuilder {
     fn modified(&self, sub: &Shape) -> Vec<Shape> {
-        ShapeList(ffi::FilletBuilder_modified(&self.0, &sub.0)).to_vec()
+        to_shapes(&ffi::FilletBuilder_modified(&self.0, &sub.0))
     }
 
     fn generated(&self, sub: &Shape) -> Vec<Shape> {
-        ShapeList(ffi::FilletBuilder_generated(&self.0, &sub.0)).to_vec()
+        to_shapes(&ffi::FilletBuilder_generated(&self.0, &sub.0))
     }
 
     fn is_deleted(&self, sub: &Shape) -> bool {
@@ -672,12 +637,11 @@ impl ShapeOperation {
     /// non-pipe operations.
     #[must_use]
     pub fn generated_pipe(&self, spine_sub: &Shape, profile_sub: &Shape) -> Vec<Shape> {
-        ShapeList(ffi::ShapeOperation_generated_pipe(
+        to_shapes(&ffi::ShapeOperation_generated_pipe(
             &self.0,
             &spine_sub.0,
             &profile_sub.0,
         ))
-        .to_vec()
     }
 
     /// Bottom cap of an extrusion. `None` when the operation is not a prism.
@@ -834,11 +798,11 @@ unsafe impl Send for ChamferBuilder {}
 
 impl ShapeHistory for ChamferBuilder {
     fn modified(&self, sub: &Shape) -> Vec<Shape> {
-        ShapeList(ffi::ChamferBuilder_modified(&self.0, &sub.0)).to_vec()
+        to_shapes(&ffi::ChamferBuilder_modified(&self.0, &sub.0))
     }
 
     fn generated(&self, sub: &Shape) -> Vec<Shape> {
-        ShapeList(ffi::ChamferBuilder_generated(&self.0, &sub.0)).to_vec()
+        to_shapes(&ffi::ChamferBuilder_generated(&self.0, &sub.0))
     }
 
     fn is_deleted(&self, sub: &Shape) -> bool {
@@ -887,11 +851,11 @@ pub struct PipeError(String);
 
 impl ShapeHistory for ShellBuilder {
     fn modified(&self, sub: &Shape) -> Vec<Shape> {
-        ShapeList(ffi::ShellBuilder_modified(&self.0, &sub.0)).to_vec()
+        to_shapes(&ffi::ShellBuilder_modified(&self.0, &sub.0))
     }
 
     fn generated(&self, sub: &Shape) -> Vec<Shape> {
-        ShapeList(ffi::ShellBuilder_generated(&self.0, &sub.0)).to_vec()
+        to_shapes(&ffi::ShellBuilder_generated(&self.0, &sub.0))
     }
 
     fn is_deleted(&self, sub: &Shape) -> bool {
@@ -1247,11 +1211,11 @@ pub struct LoftError(String);
 
 impl ShapeHistory for Loft {
     fn modified(&self, sub: &Shape) -> Vec<Shape> {
-        ShapeList(ffi::Loft_modified(&self.0, &sub.0)).to_vec()
+        to_shapes(&ffi::Loft_modified(&self.0, &sub.0))
     }
 
     fn generated(&self, sub: &Shape) -> Vec<Shape> {
-        ShapeList(ffi::Loft_generated(&self.0, &sub.0)).to_vec()
+        to_shapes(&ffi::Loft_generated(&self.0, &sub.0))
     }
 
     fn is_deleted(&self, sub: &Shape) -> bool {

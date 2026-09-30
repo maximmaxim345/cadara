@@ -259,10 +259,7 @@ struct Compound {
 };
 
 struct ShapeList {
-  TopTools_ListOfShape shapes;
-
-  size_t size() const;
-  Shape at(size_t index) const;
+  std::vector<Shape> shapes;
 };
 
 // Wraps a BRepBuilderAPI_MakeShape so callers can query, per input subshape,
