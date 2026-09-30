@@ -183,6 +183,8 @@ pub enum PickMode {
     Plane,
     /// Snap points of faces and edges, on own and inserted parts.
     Snaps,
+    /// Faces and edges of own and inserted parts, or a snap point once the cursor is near it.
+    Measure,
 }
 
 /// Where a face or edge offers its snap point.

@@ -1815,7 +1815,10 @@ fn snap_markers(
     camera: &Camera,
     bounds: iced::Rectangle,
 ) -> Option<StrokeBuffer> {
-    if state.pick_mode != super::state::PickMode::Snaps {
+    if !matches!(
+        state.pick_mode,
+        super::state::PickMode::Snaps | super::state::PickMode::Measure
+    ) {
         return None;
     }
     let markers: Vec<(glam::Vec3, bool)> = state

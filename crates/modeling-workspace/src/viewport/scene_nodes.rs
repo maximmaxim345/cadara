@@ -1085,6 +1085,19 @@ fn model_hit(
                 })
                 .map(ModelHit::Snap);
         }
+        PickMode::Measure => {
+            let hit = topo()?;
+            let near = |at: glam::Vec3| {
+                to_screen(camera, bounds, at).map_or(f32::INFINITY, |p| {
+                    p.distance(glam::Vec2::new(position.x, position.y))
+                })
+            };
+            return Some(
+                snap_of(mesh, hit.clone(), near)
+                    .filter(|snap| near(snap.point.at) <= SNAP_MARKER_PX)
+                    .map_or(ModelHit::Pick(hit), ModelHit::Snap),
+            );
+        }
         PickMode::Normal | PickMode::Profiles => {
             let profiles = state.pick_mode == PickMode::Profiles;
             let hit = topo();
@@ -1285,6 +1298,9 @@ fn toggle_model_pick(
             if state.pick_mode == PickMode::Normal {
                 state.selected.clear();
                 state.picked_regions.clear();
+            } else if state.pick_mode == PickMode::Measure {
+                state.selected.clear();
+                state.picked_snaps.clear();
             }
         }
     }
