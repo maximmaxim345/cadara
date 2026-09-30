@@ -464,7 +464,7 @@ impl App {
             "edit" => Message::EnterSketch(nth_step(arg)?),
             "value" if self.section.is_some() => {
                 let (_, text) = arg.split_once('=').unwrap_or(("", arg));
-                Message::Section(SectionMessage::OffsetInput(text.into()))
+                Message::NumberText(crate::numbers::Field::SectionOffset, text.into())
             }
             "value" => {
                 let (name, text) = arg.split_once('=').unwrap_or(("", arg));
@@ -480,7 +480,9 @@ impl App {
                     })
                     .map_or_else(
                         || Message::ValueInput(text.into()),
-                        |number| Message::NumberInput(number, text.into()),
+                        |number| {
+                            Message::NumberText(crate::numbers::Field::Step(number), text.into())
+                        },
                     )
             }
             "field" | "clear" => {
@@ -554,7 +556,7 @@ impl App {
                 let (_, sketch) = self.active_sketch()?;
                 Message::HoverGlyph(Some(sketch.constraints.get(arg.parse::<usize>().ok()?)?.0))
             }
-            "dimval" => Message::RulerInput(arg.into()),
+            "dimval" => Message::NumberText(crate::numbers::Field::Dimension, arg.into()),
             "save" => Message::FlushProject,
             "docname" => Message::DocRenameDraft(arg.into()),
             "doccommit" => Message::CommitDocRename,

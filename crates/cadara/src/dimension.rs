@@ -1,5 +1,6 @@
 //! The ruler on a dimensionable selection and turning it into a dimension.
 
+use crate::numbers::Field;
 use crate::sketch_dialog::format_number;
 use crate::{App, Message};
 use modeling_module::operation::sketch::{Point2D, SketchChange, SketchConstraint};
@@ -135,7 +136,10 @@ impl App {
         let Some(edit) = &self.dimension_edit else {
             return;
         };
-        let Some(value) = parse_value(edit.ruler.measure, &edit.input).filter(|v| *v > 0.0) else {
+        let Some(value) = self
+            .parse_field(Field::Dimension, &edit.input)
+            .filter(|v| *v > 0.0)
+        else {
             return;
         };
         let (constraint, placed) = (edit.ruler.constraint_with(value), edit.placed);
@@ -208,9 +212,9 @@ impl App {
         };
         if self.ruler().as_ref() != Some(&edit.ruler) {
             let edit = edit.clone();
+            let value = self.parse_field(Field::Dimension, &edit.input);
             self.drop_ruler_edit();
-            let Some(value) = parse_value(edit.ruler.measure, &edit.input).filter(|v| *v > 0.0)
-            else {
+            let Some(value) = value.filter(|v| *v > 0.0) else {
                 return;
             };
             self.add_constraints(
@@ -247,20 +251,9 @@ impl App {
         {
             (
                 iced::widget::row![iced::widget::container(
-                    icara::value_field("", &edit.input, unit(edit.ruler.measure))
+                    self.number_field(Field::Dimension, "", &edit.input)
                         .id(ruler_input_id())
-                        .on_input(Message::RulerInput)
-                        .on_submit(Message::CommitRuler)
-                        .error(
-                            parse_value(edit.ruler.measure, &edit.input)
-                                .is_none()
-                                .then_some(match edit.ruler.measure {
-                                    Measure::Angle => "Enter an angle, like 30",
-                                    Measure::Length | Measure::Diameter | Measure::Radius => {
-                                        "Enter a length, like 5 or 5 mm"
-                                    }
-                                }),
-                        ),
+                        .on_submit(Message::CommitRuler),
                 )
                 .width(130)]
                 .push(
@@ -293,26 +286,5 @@ impl App {
                 })
                 .into(),
         )
-    }
-}
-
-/// Parses a typed dimension value, degrees for angles and lengths otherwise.
-fn parse_value(measure: Measure, text: &str) -> Option<f64> {
-    if measure != Measure::Angle {
-        return crate::dialogs::parse_length(text);
-    }
-    let text = text.trim();
-    let number = text
-        .strip_suffix('\u{b0}')
-        .or_else(|| text.strip_suffix("deg"))
-        .unwrap_or(text);
-    number.trim().parse::<f64>().ok().filter(|v| v.is_finite())
-}
-
-/// The unit a dimension's value is typed in.
-pub const fn unit(measure: Measure) -> &'static str {
-    match measure {
-        Measure::Angle => "\u{b0}",
-        Measure::Length | Measure::Diameter | Measure::Radius => "mm",
     }
 }

@@ -3,11 +3,12 @@
 use crate::theme::{DANGER, DISABLED_INK, DISABLED_OUTLINE, INK, OUTLINE, PANEL};
 use iced::widget::{column, container, row, text, text_input};
 use iced::{Background, Border, Element, Length};
+use std::borrow::Cow;
 
 /// A labelled numeric field with its unit inside the box, built with [`value_field`].
 pub struct ValueField<'a, Message> {
     label: &'a str,
-    value: &'a str,
+    value: Cow<'a, str>,
     unit: &'a str,
     on_input: Option<Box<dyn Fn(String) -> Message + 'a>>,
     on_submit: Option<Message>,
@@ -17,14 +18,14 @@ pub struct ValueField<'a, Message> {
 
 /// A field for `value` in `unit` with its label on the left, disabled without `on_input`.
 #[must_use]
-pub const fn value_field<'a, Message>(
+pub fn value_field<'a, Message>(
     label: &'a str,
-    value: &'a str,
+    value: impl Into<Cow<'a, str>>,
     unit: &'a str,
 ) -> ValueField<'a, Message> {
     ValueField {
         label,
-        value,
+        value: value.into(),
         unit,
         on_input: None,
         on_submit: None,
@@ -64,7 +65,7 @@ impl<'a, Message> ValueField<'a, Message> {
 impl<'a, Message: Clone + 'a> From<ValueField<'a, Message>> for Element<'a, Message> {
     fn from(field: ValueField<'a, Message>) -> Self {
         let enabled = field.on_input.is_some();
-        let mut input = text_input("", field.value)
+        let mut input = text_input("", &field.value)
             .size(12)
             .padding([2, 4])
             .width(Length::Fill)

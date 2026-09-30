@@ -187,7 +187,6 @@ enum Message {
     DimensionKey,
     /// Opens the value field of the selection's ruler.
     ConvertRuler,
-    RulerInput(String),
     HoverGlyph(Option<Uuid>),
     ShowConstraints(bool),
     /// Shift+C.
@@ -242,7 +241,7 @@ enum Message {
     Section(section::SectionMessage),
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     ValueInput(String),
-    NumberInput(numbers::Number, String),
+    NumberText(numbers::Field, String),
     /// Makes the field the pick target, or stops picking when it already is.
     ActivateField(selection::PickField),
     ClearField(selection::PickField),
@@ -262,7 +261,6 @@ enum Message {
     SetSketchPlane(SketchPlane),
     /// Offers the planes in the view again for the drafted sketch.
     ChangeSketchPlane,
-    SketchOffsetInput(String),
     CommitSketchOffset,
     DismissJointIntro,
     SetJointKind(modeling_module::operation::joint::JointKind),
@@ -712,7 +710,7 @@ impl App {
                 self.remember_hidden();
             }
             Message::ToggleConstruction => self.toggle_construction(),
-            Message::SketchOffsetInput(text) => self.offset_input = text,
+            Message::NumberText(field, text) => self.update_number_text(field, text),
             Message::CommitSketchOffset => self.commit_sketch_offset(),
             Message::ConvertRuler => return self.convert_ruler(),
             Message::HoverGlyph(id) => self.hover_glyph(id),
@@ -720,11 +718,6 @@ impl App {
             Message::ToggleShowConstraints => {
                 if self.session().active_sketch.is_some() {
                     self.set_show_constraints(!self.show_constraints);
-                }
-            }
-            Message::RulerInput(text) => {
-                if let Some(edit) = &mut self.dimension_edit {
-                    edit.input = text;
                 }
             }
             Message::CommitRuler => self.commit_ruler(),
@@ -811,7 +804,6 @@ impl App {
             Message::PointerPressed => self.draft_batch = None,
             Message::AddStep(_)
             | Message::ValueInput(_)
-            | Message::NumberInput(_, _)
             | Message::ActivateField(_)
             | Message::ClearField(_)
             | Message::SetExtrudeExtent(_)

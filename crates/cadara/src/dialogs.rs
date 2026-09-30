@@ -1,6 +1,6 @@
 //! The per-step parameter dialog.
 
-use crate::numbers::{format_value, Number};
+use crate::numbers::{format_value, Field, Number};
 use crate::selection::PickField;
 use crate::{App, ExtentKind, Message, PatternKind};
 use modeling_module::operation::{
@@ -457,7 +457,7 @@ impl App {
                     text(number.label()).size(12).width(iced::Length::Fill),
                     icara::select_on_focus(
                         text_input("", &value)
-                            .on_input(move |t| Message::NumberInput(number, t))
+                            .on_input(move |t| Message::NumberText(Field::Step(number), t))
                             .on_submit(Message::AcceptStep)
                             .style(if valid {
                                 text_input::default
@@ -580,19 +580,4 @@ pub fn mode_row<'a>(current: ExtrudeMode) -> iced::Element<'a, Message> {
         seg("New body", ExtrudeMode::NewBody),
     ]
     .into()
-}
-
-/// Parses a length, accepting unit suffixes (model units are mm):
-/// "0.5", "10mm", "1.2cm", "0.5in", "2m".
-pub fn parse_length(input: &str) -> Option<f64> {
-    let t = input.trim();
-    let (number, factor) = [("mm", 1.0), ("cm", 10.0), ("in", 25.4), ("m", 1000.0)]
-        .into_iter()
-        .find_map(|(suffix, factor)| t.strip_suffix(suffix).map(|v| (v.trim(), factor)))
-        .unwrap_or((t, 1.0));
-    number
-        .parse::<f64>()
-        .ok()
-        .map(|n| n * factor)
-        .filter(|n| n.is_finite())
 }

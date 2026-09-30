@@ -1,5 +1,6 @@
 //! The Section Analysis panel: cuts the view of the model with a plane, leaving the model unchanged.
 
+use crate::numbers::Field;
 use crate::{App, Message};
 use glam::Vec3;
 use modeling_module::operation::sketch::Plane;
@@ -21,14 +22,13 @@ pub struct SectionPanel {
     flip: bool,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
 pub enum SectionMessage {
     /// The toolbar button: opens the panel, or closes it when open.
     Toggle,
     /// Opens the panel cutting along an origin plane.
     OnPlane(Plane),
     PickPlane,
-    OffsetInput(String),
     ToggleFlip,
     Close,
 }
@@ -56,20 +56,22 @@ impl App {
                     self.set_plane_picking(true);
                 }
             }
-            SectionMessage::OffsetInput(text) => {
-                if let Some(panel) = &mut self.section {
-                    if let Some(offset) = crate::dialogs::parse_length(&text) {
-                        panel.offset = offset;
-                    }
-                    panel.offset_input = text;
-                }
-            }
             SectionMessage::ToggleFlip => {
                 if let Some(panel) = &mut self.section {
                     panel.flip = !panel.flip;
                 }
             }
             SectionMessage::Close => self.close_section(),
+        }
+    }
+
+    pub(crate) fn set_section_offset(&mut self, text: String) {
+        let offset = self.parse_field(Field::SectionOffset, &text);
+        if let Some(panel) = &mut self.section {
+            if let Some(offset) = offset {
+                panel.offset = offset;
+            }
+            panel.offset_input = text;
         }
     }
 
@@ -189,15 +191,7 @@ impl App {
                 .is_some_and(|s| s.section_lost && !panel.picking)
                 .then_some("This plane is no longer in the model."),
         ));
-        body = body.push(
-            icara::value_field("Offset", &panel.offset_input, "mm")
-                .error(
-                    crate::dialogs::parse_length(&panel.offset_input)
-                        .is_none()
-                        .then_some("Enter a length, like 5 or 5 mm."),
-                )
-                .on_input(|text| Message::Section(SectionMessage::OffsetInput(text))),
-        );
+        body = body.push(self.number_field(Field::SectionOffset, "Offset", &panel.offset_input));
         body = body.push(row![icara::segment_button(
             "Flip",
             panel.flip,

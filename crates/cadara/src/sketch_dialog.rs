@@ -1,5 +1,6 @@
 //! The Sketch dialog: plane, offset, how defined the sketch is, and Cancel or Accept.
 
+use crate::numbers::Field;
 use crate::sketch_plane::PlanePick;
 use crate::{App, Message};
 use modeling_module::operation::sketch::{Sketch, SketchChange, SketchPlane};
@@ -34,16 +35,14 @@ impl App {
             sketch.plane,
             SketchPlane::World(_) | SketchPlane::Offset { .. }
         );
-        let mut offset =
-            icara::value_field("Offset from plane", &self.offset_input, "mm").error(offset_error);
         if origin_plane && self.plane_pick.is_none() {
-            offset = offset
-                .on_input(Message::SketchOffsetInput)
-                .on_submit(Message::CommitSketchOffset);
-            body = body.push(offset);
+            body = body.push(
+                self.number_field(Field::SketchOffset, "Offset from plane", &self.offset_input)
+                    .on_submit(Message::CommitSketchOffset),
+            );
         } else {
             body = body.push(icara::with_tip(
-                offset,
+                icara::value_field("Offset from plane", &self.offset_input, "mm"),
                 "Offsets work on origin planes. Use a Datum plane for other offsets.",
             ));
         }
@@ -70,7 +69,7 @@ impl App {
     }
 
     pub(crate) fn offset_error(&self) -> Option<&'static str> {
-        crate::dialogs::parse_length(&self.offset_input)
+        self.parse_field(Field::SketchOffset, &self.offset_input)
             .is_none()
             .then_some("Enter a length, like 5 or 5 mm.")
     }
@@ -87,7 +86,7 @@ impl App {
 
     /// Moves an origin-plane sketch along its normal by the typed offset.
     pub(crate) fn commit_sketch_offset(&mut self) {
-        let Some(distance) = crate::dialogs::parse_length(&self.offset_input) else {
+        let Some(distance) = self.parse_field(Field::SketchOffset, &self.offset_input) else {
             return;
         };
         let Some((step_id, sketch)) = self.active_sketch().filter(|(id, _)| self.drafting(*id))

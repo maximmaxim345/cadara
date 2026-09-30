@@ -171,35 +171,6 @@ impl App {
                 self.rename_draft = name;
             }
             Message::ValueInput(text) => self.value_input.clone_from(text),
-            Message::NumberInput(number, text) => {
-                self.numbers.insert(*number, text.clone());
-                self.numbers_edited = true;
-                // Preview the typed value while the field keeps picking.
-                if self.active_field.is_some_and(PickField::picks_model)
-                    && self.draft().is_some_and(|d| !d.preview)
-                {
-                    self.commit_session(SessionChange::SetDraftPreview(true));
-                }
-                if let Some(value) = number.parse(text) {
-                    let mode_chosen = self.mode_chosen;
-                    self.edit_draft_in(Some(DraftBatch::Number(*number)), |op| {
-                        number.set(op, value);
-                        let ModelingOperation::Extrude(e) = op else {
-                            return;
-                        };
-                        if mode_chosen || e.faces.is_empty() {
-                            return;
-                        }
-                        if let ExtrudeExtent::Blind { depth } = e.extent {
-                            e.mode = if depth < 0.0 {
-                                ExtrudeMode::Subtract
-                            } else {
-                                ExtrudeMode::Add
-                            };
-                        }
-                    });
-                }
-            }
             Message::ActivateField(field) => {
                 if self.active_field == Some(*field) {
                     self.deactivate_field();
@@ -307,6 +278,37 @@ impl App {
                 }
             }
             _ => {}
+        }
+    }
+    /// Typing into a number of the step dialog: previews and applies the value once it parses.
+    pub(crate) fn step_number_input(&mut self, number: Number, text: String) {
+        let parsed = number.parse(&text);
+        self.numbers.insert(number, text);
+        self.numbers_edited = true;
+        // Preview the typed value while the field keeps picking.
+        if self.active_field.is_some_and(PickField::picks_model)
+            && self.draft().is_some_and(|d| !d.preview)
+        {
+            self.commit_session(SessionChange::SetDraftPreview(true));
+        }
+        if let Some(value) = parsed {
+            let mode_chosen = self.mode_chosen;
+            self.edit_draft_in(Some(DraftBatch::Number(number)), |op| {
+                number.set(op, value);
+                let ModelingOperation::Extrude(e) = op else {
+                    return;
+                };
+                if mode_chosen || e.faces.is_empty() {
+                    return;
+                }
+                if let ExtrudeExtent::Blind { depth } = e.extent {
+                    e.mode = if depth < 0.0 {
+                        ExtrudeMode::Subtract
+                    } else {
+                        ExtrudeMode::Add
+                    };
+                }
+            });
         }
     }
 
