@@ -3,7 +3,7 @@ use modeling_module::topo::name::{
 };
 use modeling_module::topo::registry::NameRegistry;
 use occara::geom::{Point, Vector};
-use occara::shape::{Edge, Face, Shape, Wire};
+use occara::shape::{Edge, Face, Shape, ShapeHistory, Wire};
 use uuid::Uuid;
 
 fn assert_send_sync<T: Send + Sync>() {}

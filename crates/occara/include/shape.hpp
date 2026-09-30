@@ -63,10 +63,6 @@ struct FilletBuilder {
   void add_edge(Standard_Real radius, const Edge &edge);
   Shape build();
   size_t edge_count() const;
-  // History accessors are only valid after build() succeeded.
-  ShapeList modified(const Shape &sub) const;
-  ShapeList generated(const Shape &sub) const;
-  bool is_deleted(const Shape &sub) const;
 };
 
 struct ChamferBuilder {
@@ -77,10 +73,6 @@ struct ChamferBuilder {
   void add_edge(Standard_Real distance, const Edge &edge);
   Shape build();
   size_t edge_count() const;
-  // History accessors are only valid after build() succeeded.
-  ShapeList modified(const Shape &sub) const;
-  ShapeList generated(const Shape &sub) const;
-  bool is_deleted(const Shape &sub) const;
 };
 
 struct ShellBuilder {
@@ -98,10 +90,6 @@ struct ShellBuilder {
   void set_offset(Standard_Real offset);
   void set_tolerance(Standard_Real tolerance);
   Shape build();
-  // History accessors are only valid after build() succeeded.
-  ShapeList modified(const Shape &sub) const;
-  ShapeList generated(const Shape &sub) const;
-  bool is_deleted(const Shape &sub) const;
 };
 
 // This is equal to TopAbs_ShapeEnum
@@ -250,10 +238,6 @@ struct Loft {
   void add_wire(const Wire &wire);
   void ensure_wire_compatibility(Standard_Boolean check);
   Shape build();
-  // History accessors are only valid after build() succeeded.
-  ShapeList modified(const Shape &sub) const;
-  ShapeList generated(const Shape &sub) const;
-  bool is_deleted(const Shape &sub) const;
   Shape first_shape() const;
   Shape last_shape() const;
 };
@@ -305,13 +289,15 @@ struct ShapeOperation {
 
   Shape shape() const;
   bool is_done() const;
-  ShapeList modified(const Shape &sub) const;
-  ShapeList generated(const Shape &sub) const;
-  bool is_deleted(const Shape &sub) const;
   // Prism-only extrusion caps, null Shape for other makers.
   Shape first_shape() const;
   Shape last_shape() const;
 };
+
+// History of a modeling algorithm, empty for a null maker.
+ShapeList modified(const BRepBuilderAPI_MakeShape *maker, const Shape &sub);
+ShapeList generated(const BRepBuilderAPI_MakeShape *maker, const Shape &sub);
+bool is_deleted(const BRepBuilderAPI_MakeShape *maker, const Shape &sub);
 
 struct Mesh {
   // FIXME: This is quite inefficient but works while using autocxx.

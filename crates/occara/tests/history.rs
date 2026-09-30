@@ -1,6 +1,6 @@
 use occara::{
     geom::{Axis, Direction, Point, Vector},
-    shape::{Edge, Face, Shape, ShapeType, Wire},
+    shape::{Edge, Face, Shape, ShapeHistory, ShapeType, Wire},
 };
 use wasm_bindgen_test::*;
 

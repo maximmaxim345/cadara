@@ -7,7 +7,7 @@ use crate::topo::name::{NameTag, TopoName};
 use crate::topo::registry::NameRegistry;
 use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
 use occara::geom::{self, Direction, Point, Vector};
-use occara::shape::Shape;
+use occara::shape::{Shape, ShapeHistory};
 use std::sync::Arc;
 use uuid::Uuid;
 

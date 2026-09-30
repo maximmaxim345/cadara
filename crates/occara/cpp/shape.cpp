@@ -65,25 +65,6 @@ size_t FilletBuilder::edge_count() const {
   return count;
 }
 
-ShapeList FilletBuilder::modified(const Shape &sub) const {
-  ShapeList list;
-  list.shapes =
-      const_cast<BRepFilletAPI_MakeFillet &>(make_fillet).Modified(sub.shape);
-  return list;
-}
-
-ShapeList FilletBuilder::generated(const Shape &sub) const {
-  ShapeList list;
-  list.shapes =
-      const_cast<BRepFilletAPI_MakeFillet &>(make_fillet).Generated(sub.shape);
-  return list;
-}
-
-bool FilletBuilder::is_deleted(const Shape &sub) const {
-  return const_cast<BRepFilletAPI_MakeFillet &>(make_fillet)
-      .IsDeleted(sub.shape);
-}
-
 // ChamferBuilder
 
 ChamferBuilder ChamferBuilder::clone() const { return *this; }
@@ -102,25 +83,6 @@ size_t ChamferBuilder::edge_count() const {
     count += static_cast<size_t>(chamfer.NbEdges(i));
   }
   return count;
-}
-
-ShapeList ChamferBuilder::modified(const Shape &sub) const {
-  ShapeList list;
-  list.shapes =
-      const_cast<BRepFilletAPI_MakeChamfer &>(make_chamfer).Modified(sub.shape);
-  return list;
-}
-
-ShapeList ChamferBuilder::generated(const Shape &sub) const {
-  ShapeList list;
-  list.shapes = const_cast<BRepFilletAPI_MakeChamfer &>(make_chamfer)
-                    .Generated(sub.shape);
-  return list;
-}
-
-bool ChamferBuilder::is_deleted(const Shape &sub) const {
-  return const_cast<BRepFilletAPI_MakeChamfer &>(make_chamfer)
-      .IsDeleted(sub.shape);
 }
 
 // ShellBuilder
@@ -147,26 +109,6 @@ Shape ShellBuilder::build() {
   maker = std::make_shared<BRepOffsetAPI_MakeThickSolid>();
   maker->MakeThickSolidByJoin(shape, faces_to_remove, offset, tolerance);
   return Shape{maker->Shape()};
-}
-
-ShapeList ShellBuilder::modified(const Shape &sub) const {
-  ShapeList list;
-  if (maker) {
-    list.shapes = maker->Modified(sub.shape);
-  }
-  return list;
-}
-
-ShapeList ShellBuilder::generated(const Shape &sub) const {
-  ShapeList list;
-  if (maker) {
-    list.shapes = maker->Generated(sub.shape);
-  }
-  return list;
-}
-
-bool ShellBuilder::is_deleted(const Shape &sub) const {
-  return maker && maker->IsDeleted(sub.shape);
 }
 
 // Shape
@@ -505,26 +447,6 @@ Shape ShapeOperation::shape() const {
 
 bool ShapeOperation::is_done() const { return maker && maker->IsDone(); }
 
-ShapeList ShapeOperation::modified(const Shape &sub) const {
-  ShapeList list;
-  if (maker) {
-    list.shapes = maker->Modified(sub.shape);
-  }
-  return list;
-}
-
-ShapeList ShapeOperation::generated(const Shape &sub) const {
-  ShapeList list;
-  if (maker) {
-    list.shapes = maker->Generated(sub.shape);
-  }
-  return list;
-}
-
-bool ShapeOperation::is_deleted(const Shape &sub) const {
-  return maker && maker->IsDeleted(sub.shape);
-}
-
 Shape ShapeOperation::first_shape() const {
   if (auto *prism = dynamic_cast<BRepPrimAPI_MakePrism *>(maker.get())) {
     return Shape{prism->FirstShape()};
@@ -793,30 +715,39 @@ void Loft::ensure_wire_compatibility(Standard_Boolean check) {
 
 Shape Loft::build() { return Shape{loft.Shape()}; }
 
-ShapeList Loft::modified(const Shape &sub) const {
-  ShapeList list;
-  list.shapes =
-      const_cast<BRepOffsetAPI_ThruSections &>(loft).Modified(sub.shape);
-  return list;
-}
-
-ShapeList Loft::generated(const Shape &sub) const {
-  ShapeList list;
-  list.shapes =
-      const_cast<BRepOffsetAPI_ThruSections &>(loft).Generated(sub.shape);
-  return list;
-}
-
-bool Loft::is_deleted(const Shape &sub) const {
-  return const_cast<BRepOffsetAPI_ThruSections &>(loft).IsDeleted(sub.shape);
-}
-
 Shape Loft::first_shape() const {
   return Shape{const_cast<BRepOffsetAPI_ThruSections &>(loft).FirstShape()};
 }
 
 Shape Loft::last_shape() const {
   return Shape{const_cast<BRepOffsetAPI_ThruSections &>(loft).LastShape()};
+}
+
+// History
+
+// History queries are non-const in OCCT because they fill the maker's result
+// lists.
+ShapeList modified(const BRepBuilderAPI_MakeShape *maker, const Shape &sub) {
+  ShapeList list;
+  if (maker) {
+    list.shapes =
+        const_cast<BRepBuilderAPI_MakeShape *>(maker)->Modified(sub.shape);
+  }
+  return list;
+}
+
+ShapeList generated(const BRepBuilderAPI_MakeShape *maker, const Shape &sub) {
+  ShapeList list;
+  if (maker) {
+    list.shapes =
+        const_cast<BRepBuilderAPI_MakeShape *>(maker)->Generated(sub.shape);
+  }
+  return list;
+}
+
+bool is_deleted(const BRepBuilderAPI_MakeShape *maker, const Shape &sub) {
+  return maker &&
+         const_cast<BRepBuilderAPI_MakeShape *>(maker)->IsDeleted(sub.shape);
 }
 
 // Compound

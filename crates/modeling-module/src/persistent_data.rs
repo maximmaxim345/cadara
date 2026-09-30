@@ -27,7 +27,7 @@ use crate::topo::registry::NameRegistry;
 use module::DataSection;
 use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
 use occara::geom::{self, Direction, Point, Vector};
-use occara::shape::{Compound, Edge, Face, Shape, ShapeOperation};
+use occara::shape::{Compound, Edge, Face, Shape, ShapeHistory, ShapeOperation};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use uuid::Uuid;

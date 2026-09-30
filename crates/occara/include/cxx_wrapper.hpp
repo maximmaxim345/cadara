@@ -419,15 +419,15 @@ inline size_t FilletBuilder_edge_count(const FilletBuilder& f) {
 }
 
 inline std::unique_ptr<ShapeList> FilletBuilder_modified(const FilletBuilder& f, const Shape& sub) {
-    return std::make_unique<ShapeList>(f.modified(sub));
+    return std::make_unique<ShapeList>(modified(&f.make_fillet, sub));
 }
 
 inline std::unique_ptr<ShapeList> FilletBuilder_generated(const FilletBuilder& f, const Shape& sub) {
-    return std::make_unique<ShapeList>(f.generated(sub));
+    return std::make_unique<ShapeList>(generated(&f.make_fillet, sub));
 }
 
 inline bool FilletBuilder_is_deleted(const FilletBuilder& f, const Shape& sub) {
-    return f.is_deleted(sub);
+    return is_deleted(&f.make_fillet, sub);
 }
 
 // ShapeList wrappers
@@ -519,15 +519,15 @@ inline bool ShapeOperation_is_done(const ShapeOperation& op) {
 }
 
 inline std::unique_ptr<ShapeList> ShapeOperation_modified(const ShapeOperation& op, const Shape& sub) {
-    return std::make_unique<ShapeList>(op.modified(sub));
+    return std::make_unique<ShapeList>(modified(op.maker.get(), sub));
 }
 
 inline std::unique_ptr<ShapeList> ShapeOperation_generated(const ShapeOperation& op, const Shape& sub) {
-    return std::make_unique<ShapeList>(op.generated(sub));
+    return std::make_unique<ShapeList>(generated(op.maker.get(), sub));
 }
 
 inline bool ShapeOperation_is_deleted(const ShapeOperation& op, const Shape& sub) {
-    return op.is_deleted(sub);
+    return is_deleted(op.maker.get(), sub);
 }
 
 inline std::unique_ptr<Shape> ShapeOperation_first_shape(const ShapeOperation& op) {
@@ -564,15 +564,15 @@ inline size_t ChamferBuilder_edge_count(const ChamferBuilder& c) {
 }
 
 inline std::unique_ptr<ShapeList> ChamferBuilder_modified(const ChamferBuilder& c, const Shape& sub) {
-    return std::make_unique<ShapeList>(c.modified(sub));
+    return std::make_unique<ShapeList>(modified(&c.make_chamfer, sub));
 }
 
 inline std::unique_ptr<ShapeList> ChamferBuilder_generated(const ChamferBuilder& c, const Shape& sub) {
-    return std::make_unique<ShapeList>(c.generated(sub));
+    return std::make_unique<ShapeList>(generated(&c.make_chamfer, sub));
 }
 
 inline bool ChamferBuilder_is_deleted(const ChamferBuilder& c, const Shape& sub) {
-    return c.is_deleted(sub);
+    return is_deleted(&c.make_chamfer, sub);
 }
 
 // ShellBuilder wrappers
@@ -605,15 +605,15 @@ inline std::unique_ptr<Shape> ShellBuilder_build(ShellBuilder& s) {
 }
 
 inline std::unique_ptr<ShapeList> ShellBuilder_modified(const ShellBuilder& s, const Shape& sub) {
-    return std::make_unique<ShapeList>(s.modified(sub));
+    return std::make_unique<ShapeList>(modified(s.maker.get(), sub));
 }
 
 inline std::unique_ptr<ShapeList> ShellBuilder_generated(const ShellBuilder& s, const Shape& sub) {
-    return std::make_unique<ShapeList>(s.generated(sub));
+    return std::make_unique<ShapeList>(generated(s.maker.get(), sub));
 }
 
 inline bool ShellBuilder_is_deleted(const ShellBuilder& s, const Shape& sub) {
-    return s.is_deleted(sub);
+    return is_deleted(s.maker.get(), sub);
 }
 
 // Edge wrappers
@@ -871,15 +871,15 @@ inline std::unique_ptr<Shape> Loft_build(Loft& l) {
 }
 
 inline std::unique_ptr<ShapeList> Loft_modified(const Loft& l, const Shape& sub) {
-    return std::make_unique<ShapeList>(l.modified(sub));
+    return std::make_unique<ShapeList>(modified(&l.loft, sub));
 }
 
 inline std::unique_ptr<ShapeList> Loft_generated(const Loft& l, const Shape& sub) {
-    return std::make_unique<ShapeList>(l.generated(sub));
+    return std::make_unique<ShapeList>(generated(&l.loft, sub));
 }
 
 inline bool Loft_is_deleted(const Loft& l, const Shape& sub) {
-    return l.is_deleted(sub);
+    return is_deleted(&l.loft, sub);
 }
 
 inline std::unique_ptr<Shape> Loft_first_shape(const Loft& l) {
