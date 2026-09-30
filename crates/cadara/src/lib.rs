@@ -33,6 +33,7 @@ mod glyphs;
 mod home;
 mod inserts;
 mod joints;
+mod measure;
 mod numbers;
 mod params;
 mod parts_panel;
@@ -158,6 +159,8 @@ struct App {
     file_error: Option<(String, bool)>,
     /// The open Export dialog.
     export: Option<export::ExportDialog>,
+    /// The open Measure panel and what it measured.
+    measure: Option<measure::MeasureTool>,
     /// File-driven UI automation, `None` outside debug sessions.
     #[cfg(not(target_arch = "wasm32"))]
     debug: Option<debug_driver::DebugDriver>,
@@ -272,6 +275,8 @@ enum Message {
     CloseRequested(iced::window::Id),
     ImportProject,
     Export(export::ExportMessage),
+    /// Opens or closes the Measure panel.
+    ToggleMeasure,
     Undo,
     Redo,
     FitView,
@@ -386,6 +391,7 @@ impl App {
             thumbnails: thumbnails::Thumbnails::default(),
             file_error: None,
             export: None,
+            measure: None,
             #[cfg(not(target_arch = "wasm32"))]
             debug: debug_driver::DebugDriver::from_env(),
         };
@@ -484,6 +490,7 @@ impl App {
         self.sync_preview();
         self.sync_manipulator();
         self.sync_free_frame();
+        self.sync_measure();
         iced::Task::batch([placement, self.run_debug_commands()])
     }
 
@@ -609,6 +616,7 @@ impl App {
             }
             Message::AddStep(_)
             | Message::MoveInsert
+            | Message::ToggleMeasure
             | Message::ToolKey(_)
             | Message::DeleteSelection
             | Message::ToggleConstruction
@@ -623,6 +631,7 @@ impl App {
             Message::AddStep(_)
             | Message::Section(_)
             | Message::MoveInsert
+            | Message::ToggleMeasure
             | Message::ToolKey(_)
             | Message::DeleteSelection
             | Message::ToggleConstruction
@@ -790,6 +799,7 @@ impl App {
                 self.update_files(&message);
             }
             Message::Export(message) => self.update_export(message),
+            Message::ToggleMeasure => self.toggle_measure(),
             Message::Undo | Message::Redo => self.undo_redo(matches!(message, Message::Undo)),
             Message::FitView => self.fit_view(),
             Message::SetView(view) => self.set_view(view),
@@ -801,11 +811,16 @@ impl App {
         iced::Task::none()
     }
 
-    /// Escape backs out one level per press: a drawing tool ends, then an
+    /// Escape backs out one level per press: the Export dialog or Measure
+    /// panel closes (its picks first), a drawing tool ends, then an
     /// active pick field stops, then the open draft closes, then selections
     /// clear, then the open dialog closes.
     fn escape(&mut self) {
         if self.export.take().is_some() || self.insert_picker.take().is_some() {
+            return;
+        }
+        if self.measure.is_some() {
+            self.escape_measure();
             return;
         }
         if self.drop_ruler_edit() {
@@ -969,6 +984,9 @@ impl App {
                 .center(Fill),
             );
         }
+        if let Some(overlay) = self.measure_overlay() {
+            layers = layers.push(overlay);
+        }
         layers = layers.push(shield(self.header()));
         layers = layers.push(
             container(shield(
@@ -1010,6 +1028,14 @@ impl App {
         }
         if let Some(dialog) = self.section_dialog() {
             layers = layers.push(container(shield(dialog)).padding(iced::Padding {
+                top: PANEL_TOP,
+                left: design_panel::DIALOG_LEFT,
+                right: 0.0,
+                bottom: design_panel::COLUMN_MARGIN,
+            }));
+        }
+        if let Some(panel) = self.measure_panel() {
+            layers = layers.push(container(shield(panel)).padding(iced::Padding {
                 top: PANEL_TOP,
                 left: design_panel::DIALOG_LEFT,
                 right: 0.0,
@@ -1249,12 +1275,20 @@ impl App {
         );
         let inspect = icara::captioned_group(
             "Inspect",
-            row![icara::labeled_button(
-                "\u{25e9}",
-                "Section",
-                self.section.is_some(),
-                no_draft.then_some(Message::Section(section::SectionMessage::Toggle)),
-            )]
+            row![
+                icara::labeled_button(
+                    "\u{25e9}",
+                    "Section",
+                    self.section.is_some(),
+                    no_draft.then_some(Message::Section(section::SectionMessage::Toggle)),
+                ),
+                icara::labeled_button(
+                    "\u{21a6}",
+                    "Measure",
+                    self.measure.is_some(),
+                    no_draft.then_some(Message::ToggleMeasure),
+                ),
+            ]
             .spacing(3),
         );
         row![create, assemble, inspect].spacing(14).into()
@@ -1325,6 +1359,7 @@ fn shortcut(event: &iced::Event, status: iced::event::Status) -> Option<Message>
         Key::Character("i") if plain => Some(Message::AddStep(StepKind::Insert)),
         Key::Character("m") if plain => Some(Message::MoveInsert),
         Key::Character("v") if plain => Some(Message::Section(section::SectionMessage::Toggle)),
+        Key::Character("u") if plain => Some(Message::ToggleMeasure),
         Key::Character(c) if plain => {
             let tool = match c.to_ascii_lowercase().as_str() {
                 "l" => SketchTool::Line,

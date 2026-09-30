@@ -303,6 +303,7 @@ impl App {
                 _ => return None,
             }),
             "joint" => Message::AddStep(StepKind::Joint),
+            "measure" => Message::ToggleMeasure,
             "export" => Message::Export(match arg.split_once(':') {
                 None => crate::export::ExportMessage::Open(None),
                 Some((format, path)) => crate::export::ExportMessage::SaveTo(
