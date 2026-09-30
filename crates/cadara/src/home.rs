@@ -207,6 +207,7 @@ impl App {
         self.home.selected = None;
         self.home.search = crate::search::HeaderSearch::default();
         self.home.recent_open = false;
+        self.home.drag = None;
         self.active_tab = ActiveTab::Projects;
         self.release_unused_projects();
     }
