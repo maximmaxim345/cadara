@@ -3,9 +3,12 @@
 
 use super::camera::Camera;
 use super::picking::{screen_ray, Ray};
+use super::rich_mesh::RichMesh;
 use super::sketch_mode::{cursor_on_plane, tessellate_entity};
+use super::sketch_overlay::resolved_sketch;
 use modeling_module::operation::sketch::{ResolvedFrame, Sketch};
 use modeling_module::profile::RegionRef;
+use project::TrackedDataView;
 use uuid::Uuid;
 
 /// Cursor-to-curve pick radius in logical pixels.
@@ -19,6 +22,38 @@ pub struct VisibleSketch {
     pub step_id: Uuid,
     pub sketch: Sketch,
     pub frame: ResolvedFrame,
+}
+
+/// Sketches drawn in the 3D view, pickable while modeling.
+pub(super) fn visible_sketches(
+    session: &modeling_module::session_data::SessionData,
+    data_view: &TrackedDataView<modeling_module::ModelingModule>,
+    mesh: &RichMesh,
+) -> Vec<VisibleSketch> {
+    if session.active_sketch.is_some() {
+        return Vec::new();
+    }
+    data_view
+        .persistent()
+        .steps()
+        .iter()
+        .filter(|s| !session.hidden_steps.contains(&s.id))
+        .filter_map(|s| match &s.operation {
+            modeling_module::operation::ModelingOperation::Sketch(sk) => {
+                let frame = mesh
+                    .sketch_frames
+                    .iter()
+                    .find(|(id, _)| *id == s.id)
+                    .map(|(_, f)| f.clone())?;
+                Some(VisibleSketch {
+                    step_id: s.id,
+                    sketch: resolved_sketch(mesh, s.id, sk),
+                    frame,
+                })
+            }
+            _ => None,
+        })
+        .collect()
 }
 
 /// Distance along the ray to the sketch plane, `None` when parallel or behind.

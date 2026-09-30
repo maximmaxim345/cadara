@@ -18,7 +18,9 @@ use super::{
         tool_click, tool_hover, SketchPick, Snap,
     },
     sketch_overlay::{resolved_sketch, SketchDrawData},
-    sketch_picks::{curve_hit, near_cursor, point_hit, region_hit, to_screen, VisibleSketch},
+    sketch_picks::{
+        curve_hit, near_cursor, point_hit, region_hit, to_screen, visible_sketches, VisibleSketch,
+    },
     state::{
         ModelingViewportState, PickMode, PointPick, SceneBounds, SelectedPick, SharedModel,
         SnapKind, SnapPick,
@@ -500,38 +502,6 @@ fn px_per_world(state: &ModelingViewportState, bounds: iced::Rectangle) -> f64 {
         Projection::Orthographic { height } => f64::from(bounds.height / height),
         Projection::Perspective { .. } => 100.0,
     }
-}
-
-/// Sketches drawn in the 3D view, pickable while modeling.
-fn visible_sketches(
-    session: &modeling_module::session_data::SessionData,
-    data_view: &TrackedDataView<modeling_module::ModelingModule>,
-    mesh: &RichMesh,
-) -> Vec<VisibleSketch> {
-    if session.active_sketch.is_some() {
-        return Vec::new();
-    }
-    data_view
-        .persistent()
-        .steps()
-        .iter()
-        .filter(|s| !session.hidden_steps.contains(&s.id))
-        .filter_map(|s| match &s.operation {
-            modeling_module::operation::ModelingOperation::Sketch(sk) => {
-                let frame = mesh
-                    .sketch_frames
-                    .iter()
-                    .find(|(id, _)| *id == s.id)
-                    .map(|(_, f)| f.clone())?;
-                Some(VisibleSketch {
-                    step_id: s.id,
-                    sketch: resolved_sketch(mesh, s.id, sk),
-                    frame,
-                })
-            }
-            _ => None,
-        })
-        .collect()
 }
 
 /// Left release: finish a point drag, apply a tool click, or toggle a pick.
