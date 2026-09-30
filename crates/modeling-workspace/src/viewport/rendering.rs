@@ -18,6 +18,7 @@ use modeling_module::topo::name::{NameTag, TopoName};
 
 mod colors;
 mod gpu;
+mod mesh_buffers;
 
 use colors::{
     Colors, GRID_MAJOR_COLOR, GRID_MINOR_COLOR, MANIPULATOR_ACTIVE_COLOR, MANIPULATOR_CENTER_COLOR,
@@ -27,6 +28,7 @@ use gpu::{
     color_buffer, create_camera_bind_group, create_camera_layout, create_color_layout,
     create_color_pipeline, create_depth_texture, create_flat_pipeline, OverlayDepth, NO_SECTION,
 };
+use mesh_buffers::MeshBuffers;
 
 /// Dash and gap length of construction curves in logical pixels.
 const CONSTRUCTION_DASH_PX: f32 = 6.0;
@@ -144,63 +146,6 @@ impl ErasedPrimitive for RenderPrimitive {
             .expect("storage entry is RenderPipeline");
 
         pipeline.render(encoder, target, *clip_bounds);
-    }
-}
-
-#[derive(Debug)]
-struct MeshBuffers {
-    vertex: wgpu::Buffer,
-    index: wgpu::Buffer,
-    /// Line-list vertex buffer of every pickable edge polyline.
-    edge_vertex: wgpu::Buffer,
-    edge_vertex_count: u32,
-    /// Corresponds to [`MeshData::id`]
-    id: uuid::Uuid,
-}
-
-impl MeshBuffers {
-    fn build(device: &wgpu::Device, mesh: &RichMesh) -> Self {
-        let vertex = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("Vertex Buffer"),
-            contents: bytemuck::cast_slice(&mesh.mesh.vertices),
-            usage: wgpu::BufferUsages::VERTEX,
-        });
-        let index = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("Index Buffer"),
-            contents: bytemuck::cast_slice(&mesh.mesh.indices),
-            usage: wgpu::BufferUsages::INDEX,
-        });
-
-        // Line-list buffer of every edge polyline.
-        let mut edge_vertices: Vec<Vertex> = Vec::new();
-        for edge in &mesh.edges {
-            for pair in edge.polyline.windows(2) {
-                edge_vertices.push(Vertex { pos: pair[0] });
-                edge_vertices.push(Vertex { pos: pair[1] });
-            }
-        }
-        let edge_vertex_count = edge_vertices.len() as u32;
-        // An empty buffer is invalid, keep one degenerate segment.
-        if edge_vertices.is_empty() {
-            edge_vertices.extend(
-                [Vertex {
-                    pos: glam::Vec3::ZERO,
-                }; 2],
-            );
-        }
-        let edge_vertex = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("Edge Vertex Buffer"),
-            contents: bytemuck::cast_slice(&edge_vertices),
-            usage: wgpu::BufferUsages::VERTEX,
-        });
-
-        Self {
-            vertex,
-            index,
-            edge_vertex,
-            edge_vertex_count,
-            id: mesh.mesh.id,
-        }
     }
 }
 
