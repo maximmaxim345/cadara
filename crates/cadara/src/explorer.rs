@@ -539,11 +539,16 @@ impl App {
         }
         let listing: iced::Element<'_, Message> =
             if count == 0 && view.folders().is_empty() && self.home.draft.is_none() {
-                icara::empty_state(
+                iced::widget::container(icara::empty_state(
                     "This project has no documents yet",
-                    "+ New document",
-                    explorer(ExplorerMessage::NewDocument(FolderPath::Root)),
-                )
+                    [(
+                        "+ New document",
+                        explorer(ExplorerMessage::NewDocument(FolderPath::Root)),
+                    )],
+                ))
+                .padding([60, 0])
+                .center_x(iced::Length::Fill)
+                .into()
             } else {
                 column(rows).into()
             };

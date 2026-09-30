@@ -2,11 +2,10 @@
 
 use crate::icon::{icon, Icon};
 use crate::theme::{
-    ACTIVE_FILL, DISABLED_INK, DISABLED_OUTLINE, HOVER_FILL, INK, INVERSE_INK, OUTLINE, RADIUS_LG,
-    RADIUS_SM, TEXT_LARGE, TEXT_ROW, TEXT_SMALL,
+    ACTIVE_FILL, DISABLED_INK, DISABLED_OUTLINE, HOVER_FILL, INK, RADIUS_SM, TEXT_LARGE, TEXT_SMALL,
 };
 use iced::widget::{button, column, container, image, mouse_area, row, space, text};
-use iced::{Background, Border, Element, Length, Shadow};
+use iced::{Background, Border, Element, Length};
 
 /// Indent per tree level of a [`file_row`].
 const INDENT: f32 = 22.0;
@@ -140,41 +139,8 @@ pub fn file_row<'a, Message: Clone + 'a>(row_data: FileRow<'a, Message>) -> Elem
         .into()
 }
 
-/// Centered empty-page message with one primary action.
-pub fn empty_state<'a, Message: Clone + 'a>(
-    message: impl text::IntoFragment<'a>,
-    action: impl text::IntoFragment<'a>,
-    on_press: Message,
-) -> Element<'a, Message> {
-    let primary = button(text(action).size(TEXT_ROW))
-        .style(|_theme, status| button::Style {
-            background: Some(Background::Color(match status {
-                button::Status::Hovered | button::Status::Pressed => INK,
-                _ => OUTLINE,
-            })),
-            text_color: INVERSE_INK,
-            border: Border {
-                radius: RADIUS_LG.into(),
-                ..Border::default()
-            },
-            shadow: Shadow::default(),
-            snap: false,
-        })
-        .padding([6, 16])
-        .on_press(on_press);
-    container(
-        column![text(message).size(TEXT_LARGE).color(DISABLED_INK), primary]
-            .spacing(14)
-            .align_x(iced::Alignment::Center),
-    )
-    .width(Length::Fill)
-    .padding([60, 0])
-    .center_x(Length::Fill)
-    .into()
-}
-
 /// Centered message over a row of pill actions, for an empty view.
-pub fn empty_prompt<'a, Message: Clone + 'a>(
+pub fn empty_state<'a, Message: Clone + 'a>(
     message: impl text::IntoFragment<'a>,
     actions: impl IntoIterator<Item = (&'a str, Message)>,
 ) -> Element<'a, Message> {

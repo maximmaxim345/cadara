@@ -1084,7 +1084,7 @@ impl App {
         }
         if self.steps().is_empty() && self.draft().is_none() && self.insert_picker.is_none() {
             layers = layers.push(
-                iced::widget::container(icara::empty_prompt(
+                iced::widget::container(icara::empty_state(
                     "Start with a sketch, or insert a part from this project",
                     [
                         ("Sketch", Message::AddStep(StepKind::Sketch)),
