@@ -76,6 +76,9 @@ pub struct SourceBodies(RefCell<HashMap<project::DocumentId, Listing>>);
 struct Listing {
     read: Vec<(project::DocumentId, Option<PersistentData>)>,
     bodies: Vec<(BodyId, u32)>,
+    shapes: Vec<occara::shape::Shape>,
+    /// Thumbnails of the bodies rendered so far.
+    thumbnails: RefCell<HashMap<BodyId, iced::widget::image::Handle>>,
 }
 
 impl SourceBodies {
@@ -102,25 +105,47 @@ impl SourceBodies {
             read.borrow_mut().push((d, design.clone()));
             design
         });
-        let bodies: Vec<(BodyId, u32)> = root
-            .map(|design| {
-                design
-                    .build_with(&inserts)
-                    .bodies
-                    .iter()
-                    .map(|b| (b.id.clone(), b.number))
-                    .collect()
-            })
-            .unwrap_or_default();
+        let built = root.map(|design| design.build_with(&inserts).bodies);
         drop(inserts);
+        let built = built.unwrap_or_default();
+        let bodies: Vec<(BodyId, u32)> = built.iter().map(|b| (b.id.clone(), b.number)).collect();
         self.0.borrow_mut().insert(
             document,
             Listing {
                 read: read.into_inner(),
                 bodies: bodies.clone(),
+                shapes: built.into_iter().map(|b| b.shape).collect(),
+                thumbnails: RefCell::default(),
             },
         );
         bodies
+    }
+
+    /// A thumbnail of `body` of `document`, rendered the first time it is asked for.
+    pub fn thumbnail(
+        &self,
+        view: &project::ProjectView,
+        document: project::DocumentId,
+        body: &BodyId,
+    ) -> Option<iced::widget::image::Handle> {
+        self.of(view, document);
+        let listings = self.0.borrow();
+        let listing = listings.get(&document)?;
+        if let Some(handle) = listing.thumbnails.borrow().get(body) {
+            return Some(handle.clone());
+        }
+        let index = listing.bodies.iter().position(|(id, _)| id == body)?;
+        let pixels = crate::thumbnails::render_shape(&listing.shapes[index])?;
+        let handle = iced::widget::image::Handle::from_rgba(
+            crate::ui::thumbnail::WIDTH,
+            crate::ui::thumbnail::HEIGHT,
+            pixels,
+        );
+        listing
+            .thumbnails
+            .borrow_mut()
+            .insert(body.clone(), handle.clone());
+        Some(handle)
     }
 }
 
@@ -465,20 +490,21 @@ impl App {
                     .open_document(id)
                     .map(|d| d.name().into_owned())
                     .unwrap_or_default();
-                if let InsertTarget::Body(body) = target {
-                    if let Some((_, body)) =
+                let preview = if let InsertTarget::Body(body) = target {
+                    if let Some((_, body_name)) =
                         self.named_bodies(id).into_iter().find(|(b, _)| *b == body)
                     {
-                        name = format!("{name} / {body}");
+                        name = format!("{name} / {body_name}");
                     }
-                }
-                column![
-                    self.document_preview(id, 220.0, 150.0),
-                    text(name).size(icara::theme::TEXT_ROW)
-                ]
-                .spacing(8)
-                .align_x(iced::Alignment::Center)
-                .into()
+                    let thumbnail = self.source_bodies.thumbnail(&self.project_view, id, &body);
+                    icara::thumbnail(thumbnail.as_ref(), 220.0, 150.0)
+                } else {
+                    self.document_preview(id, 220.0, 150.0)
+                };
+                column![preview, text(name).size(icara::theme::TEXT_ROW)]
+                    .spacing(8)
+                    .align_x(iced::Alignment::Center)
+                    .into()
             },
         );
         let filter = container(
@@ -617,10 +643,12 @@ impl App {
             let select = Message::InsertPicker(PickerMessage::Select(Some((id, target.clone()))));
             rows.push(icara::file_row(icara::FileRow {
                 depth: depth + 1,
-                lead: icara::RowLead::Document(icara::icon(
-                    icara::Icon::Cube,
-                    22.0,
-                    icara::theme::INK,
+                lead: icara::RowLead::Document(icara::thumbnail(
+                    self.source_bodies
+                        .thumbnail(&self.project_view, id, &body)
+                        .as_ref(),
+                    64.0,
+                    40.0,
                 )),
                 name: iced::widget::text(body_name.clone())
                     .size(icara::theme::TEXT_ROW)

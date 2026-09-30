@@ -159,20 +159,25 @@ fn render(view: &project::ProjectView, document: project::DocumentId) -> Rendere
     if !built.errors.is_empty() {
         return Rendered::Failed;
     }
-    if built.shape.is_null() {
-        return Rendered::Empty;
+    render_shape(&built.shape).map_or(Rendered::Empty, Rendered::Image)
+}
+
+/// Thumbnail pixels of `shape`, `None` when it has no faces to show.
+pub fn render_shape(shape: &occara::shape::Shape) -> Option<Vec<u8>> {
+    if shape.is_null() {
+        return None;
     }
-    let mesh = built.shape.mesh();
+    let mesh = shape.mesh();
     let indices = mesh.indices();
     if indices.is_empty() {
-        return Rendered::Empty;
+        return None;
     }
     let positions: Vec<[f64; 3]> = mesh
         .vertices()
         .iter()
         .map(|p| [p.x(), p.y(), p.z()])
         .collect();
-    Rendered::Image(thumbnail::render(
+    Some(thumbnail::render(
         &positions,
         &indices,
         thumbnail::WIDTH,
