@@ -63,7 +63,7 @@ responsive grid (3 columns at 1200 px and above, 2 below, 1 under 700 px).
 - Collections: one card per collection with its line icon (`projects.png`
   person, bulb, graduate). Click opens the collection page. The last card is a
   `+ New collection` card: click turns its title into a text field, Enter
-  creates, Esc cancels.
+  creates, Esc or a click elsewhere cancels.
 - Learning Center: the three mockup cards, whole card `DISABLED_INK` text and
   `DISABLED_OUTLINE`, a small `Under construction` pill at the bottom right,
   not clickable, tooltip "Tutorials are coming in a later version". Wording
@@ -118,7 +118,7 @@ Layout as `project.png`: left `Project` panel (name, description, tags,
 - Drag documents or folders onto a folder row to move them (row highlights in
   `HOVER_FILL`, 500 ms hover over a collapsed folder expands it). Drop on the
   project root area moves to top level. Esc cancels the drag. Moving is
-  undoable with Ctrl/Cmd+Z while on the page (phase 2, see open question 3).
+  undoable with Ctrl/Cmd+Z while on the page (phase 2, see decision 3).
 - Context menu on documents: `Open`, `Rename` (F2), `Duplicate`, `Move to ▸`,
   `Delete`. On folders: `New document here`, `New folder here`, `Rename`,
   `Delete`. On empty space: `New document`, `New folder`.
@@ -129,7 +129,8 @@ Layout as `project.png`: left `Project` panel (name, description, tags,
 - `+ New document`: creates `Untitled N` in the selected folder (or root),
   opens it in a new tab immediately without focusing the title. There is no
   document type choice.
-- `+ New folder`: inserts a folder row with an inline name field.
+- `+ New folder`: inserts a folder row with an inline name field. Enter
+  creates it, Esc or a click elsewhere cancels.
 - Empty project: centered empty state "This project has no documents yet"
   with a primary `+ New document` pill.
 
@@ -220,8 +221,8 @@ What the user sees:
 
 ## icara mapping
 
-Existing: `card`, `card_row`, `display_heading` (page headings),
-`collapsible_panel` (Collection, Filter, Project panels), `tab`, `tab_strip`,
+Existing: `aside_card`, `card_row`, `display_heading` (page headings),
+`panel` (Collection, Project panels), `tab`, `tab_strip`,
 `pill_button` (tag pills, New buttons), `icon_button` (back, forward, recent,
 chevrons), `dialog` (confirm dialogs), theme colors.
 
@@ -235,13 +236,12 @@ NEW:
 - `file_row`: explorer row (chevron, glyph or thumbnail, name, trailing meta),
   selection and drop-target states.
 - `thumbnail`: image widget with placeholder cube and fixed aspect ratio.
-- `tab` extension: close button, middle-click, drag reorder, min and max width,
-  middle ellipsis. Plus a `tab_overflow_menu`.
-- `tag_pill`: toggleable pill for tag filters.
+- `document_tab`: close button, middle-click, drag reorder, min and max width,
+  middle ellipsis. Plus a `tab_overflow_menu` (not built yet).
+- `tag_pill`: toggleable pill for tag filters (not built yet).
 - `empty_state`: centered message with one primary action.
-- `under_construction` card variant: disabled card with a pill badge.
-- Reuse `inline_text`, `context_menu`, `dropdown_menu`, `tooltip` from
-  design-panel.md.
+- `under_construction_card`: disabled card with a pill badge.
+- Reuse `inline_text`, `context_menu`, `tooltip` from design-panel.md.
 
 ## Phasing
 
