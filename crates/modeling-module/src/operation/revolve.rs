@@ -63,7 +63,7 @@ impl Hash for RevolveChange {
                 id.hash(state);
             }
             Self::SetAxis(axis) => {
-                5u8.hash(state);
+                1u8.hash(state);
                 axis.hash(state);
             }
             Self::SetAngle(a) => {

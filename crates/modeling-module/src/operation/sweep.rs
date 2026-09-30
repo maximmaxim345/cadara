@@ -7,10 +7,9 @@
 
 use super::extrude::{ExtrudeMode, RegionSelection};
 use serde::{Deserialize, Serialize};
-use std::hash::{Hash, Hasher};
 use uuid::Uuid;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Sweep {
     pub profile_sketch: Uuid,
     pub regions: RegionSelection,
@@ -18,18 +17,6 @@ pub struct Sweep {
     /// Sketch entity swept along, in the path sketch, `None` until picked.
     pub path_entity: Option<Uuid>,
     pub mode: ExtrudeMode,
-}
-
-impl Eq for Sweep {}
-
-impl Hash for Sweep {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        self.profile_sketch.hash(state);
-        self.regions.hash(state);
-        self.path_sketch.hash(state);
-        self.path_entity.hash(state);
-        self.mode.hash(state);
-    }
 }
 
 impl Default for Sweep {

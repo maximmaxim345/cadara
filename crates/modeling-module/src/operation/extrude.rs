@@ -64,7 +64,7 @@ pub enum RegionSelection {
     Regions(Vec<RegionRef>),
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Extrude {
     pub sketch_id: Uuid,
     pub extent: ExtrudeExtent,
@@ -72,18 +72,6 @@ pub struct Extrude {
     pub regions: RegionSelection,
     /// Planar body faces extruded along their outward normals instead of sketch regions.
     pub faces: Vec<TopoRef>,
-}
-
-impl Eq for Extrude {}
-
-impl Hash for Extrude {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        self.sketch_id.hash(state);
-        self.extent.hash(state);
-        self.mode.hash(state);
-        self.regions.hash(state);
-        self.faces.hash(state);
-    }
 }
 
 impl Default for Extrude {
@@ -107,42 +95,13 @@ pub enum ExtrudeMode {
     NewBody,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ExtrudeChange {
     SetSketchId(Uuid),
     SetExtent(ExtrudeExtent),
     SetMode(ExtrudeMode),
     SetRegions(RegionSelection),
     SetFaces(Vec<TopoRef>),
-}
-
-impl Eq for ExtrudeChange {}
-
-impl Hash for ExtrudeChange {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        match self {
-            Self::SetSketchId(id) => {
-                0u8.hash(state);
-                id.hash(state);
-            }
-            Self::SetExtent(extent) => {
-                1u8.hash(state);
-                extent.hash(state);
-            }
-            Self::SetMode(m) => {
-                3u8.hash(state);
-                m.hash(state);
-            }
-            Self::SetRegions(r) => {
-                4u8.hash(state);
-                r.hash(state);
-            }
-            Self::SetFaces(faces) => {
-                5u8.hash(state);
-                faces.hash(state);
-            }
-        }
-    }
 }
 
 impl crate::operation::Operation for Extrude {

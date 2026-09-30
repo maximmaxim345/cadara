@@ -5,23 +5,12 @@ use super::sketch::{Point2D, SketchPlane};
 use serde::{Deserialize, Serialize};
 use std::hash::{Hash, Hasher};
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Hole {
     pub plane: SketchPlane,
     pub centers: Vec<Point2D>,
     pub kind: HoleKind,
     pub extent: ExtrudeExtent,
-}
-
-impl Eq for Hole {}
-
-impl Hash for Hole {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        self.plane.hash(state);
-        self.centers.hash(state);
-        self.kind.hash(state);
-        self.extent.hash(state);
-    }
 }
 
 impl Default for Hole {
@@ -86,37 +75,12 @@ impl Hash for HoleKind {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum HoleChange {
     SetPlane(SketchPlane),
     SetCenters(Vec<Point2D>),
     SetKind(HoleKind),
     SetExtent(ExtrudeExtent),
-}
-
-impl Eq for HoleChange {}
-
-impl Hash for HoleChange {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        match self {
-            Self::SetPlane(p) => {
-                0u8.hash(state);
-                p.hash(state);
-            }
-            Self::SetCenters(c) => {
-                1u8.hash(state);
-                c.hash(state);
-            }
-            Self::SetKind(k) => {
-                2u8.hash(state);
-                k.hash(state);
-            }
-            Self::SetExtent(e) => {
-                3u8.hash(state);
-                e.hash(state);
-            }
-        }
-    }
 }
 
 impl crate::operation::Operation for Hole {

@@ -5,19 +5,10 @@ use serde::{Deserialize, Serialize};
 use std::hash::{Hash, Hasher};
 
 /// A named work plane: a base plane moved along its normal.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct DatumPlane {
     pub base: SketchPlane,
     pub offset: f64,
-}
-
-impl Default for DatumPlane {
-    fn default() -> Self {
-        Self {
-            base: SketchPlane::default(),
-            offset: 0.0,
-        }
-    }
 }
 
 impl Eq for DatumPlane {}
