@@ -46,33 +46,6 @@ pub enum Rollback {
     Start,
 }
 
-impl Rollback {
-    /// The bar that rolls back the same steps of `after` as this bar does of `before`, where the new order allows.
-    #[must_use]
-    pub fn carried_over(self, before: &[Step], after: &[Step]) -> Self {
-        let cursor = match self {
-            Self::End => return self,
-            Self::Start => 0,
-            Self::After(id) => before
-                .iter()
-                .position(|s| s.id == id)
-                .map_or(before.len(), |i| i + 1),
-        };
-        let rolled_back: BTreeSet<Uuid> = before[cursor..].iter().map(|s| s.id).collect();
-        let built = after
-            .iter()
-            .take_while(|s| !rolled_back.contains(&s.id))
-            .count();
-        if built == after.len() {
-            Self::End
-        } else if built == 0 {
-            Self::Start
-        } else {
-            Self::After(after[built - 1].id)
-        }
-    }
-}
-
 /// A step open in its dialog, previewed by the walk but not in the model until accepted.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Draft {
@@ -172,6 +145,8 @@ pub struct SessionData {
     pub hidden_parts: BTreeSet<crate::body::PartId>,
     /// Rollback bar position of this session's design tree.
     pub rollback: Rollback,
+    /// Steps removed from the design while rolled back, which stay rolled back when undo restores them.
+    pub removed_rolled_back: BTreeSet<Uuid>,
     /// Step open in its dialog, `None` when no dialog is open.
     pub draft: Option<Draft>,
 }
@@ -186,6 +161,34 @@ impl SessionData {
             .filter(|s| s.id == id)
             .or_else(|| steps.iter().find(|s| s.id == id))
     }
+
+    /// The bar and removed rolled-back steps that keep the steps rolled back in `before` rolled back in `after`.
+    #[must_use]
+    pub fn carried_over(&self, before: &[Step], after: &[Step]) -> (Rollback, BTreeSet<Uuid>) {
+        let cursor = match self.rollback {
+            Rollback::End => before.len(),
+            Rollback::Start => 0,
+            Rollback::After(id) => before
+                .iter()
+                .position(|s| s.id == id)
+                .map_or(before.len(), |i| i + 1),
+        };
+        let mut rolled_back: BTreeSet<Uuid> = before[cursor..].iter().map(|s| s.id).collect();
+        rolled_back.extend(&self.removed_rolled_back);
+        let built = after
+            .iter()
+            .take_while(|s| !rolled_back.contains(&s.id))
+            .count();
+        let rollback = if built == after.len() {
+            Rollback::End
+        } else if built == 0 {
+            Rollback::Start
+        } else {
+            Rollback::After(after[built - 1].id)
+        };
+        rolled_back.retain(|id| !after.iter().any(|s| s.id == *id));
+        (rollback, rolled_back)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -196,6 +199,7 @@ pub enum SessionChange {
     ToggleStepVisibility(Uuid),
     TogglePartVisibility(crate::body::PartId),
     SetRollback(Rollback),
+    SetRemovedRolledBack(BTreeSet<Uuid>),
     OpenDraft(Draft),
     EditDraft(ModelingTransaction),
     /// Starts an undoable edit batch: the following edits undo together.
@@ -229,6 +233,7 @@ impl DataSection for SessionData {
                 }
             }
             SessionChange::SetRollback(rollback) => self.rollback = rollback,
+            SessionChange::SetRemovedRolledBack(ids) => self.removed_rolled_back = ids,
             SessionChange::OpenDraft(draft) => self.draft = Some(draft),
             SessionChange::EditDraft(edit) => {
                 if let Some(draft) = &mut self.draft {
@@ -290,6 +295,7 @@ impl DataSection for SessionData {
             SessionChange::ToggleStepVisibility(_) => "Toggle step visibility",
             SessionChange::TogglePartVisibility(_) => "Toggle part visibility",
             SessionChange::SetRollback(_) => "Move rollback bar",
+            SessionChange::SetRemovedRolledBack(_) => "Remember removed rolled-back steps",
             SessionChange::OpenDraft(_) => "Open step dialog",
             SessionChange::EditDraft(_) => "Edit step dialog",
             SessionChange::CheckpointDraft => "Checkpoint step dialog",

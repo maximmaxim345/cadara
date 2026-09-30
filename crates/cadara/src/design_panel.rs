@@ -195,6 +195,7 @@ impl App {
                         });
                     }
                     let joints = self.joints_using(id);
+                    let before = self.steps();
                     self.commit(|data, cb| {
                         for id in std::iter::once(id).chain(joints) {
                             data.apply_persistent(
@@ -205,6 +206,7 @@ impl App {
                             );
                         }
                     });
+                    self.carry_rollback_over(&before);
                 }
             }
             Message::Escape => {
