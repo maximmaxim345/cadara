@@ -259,8 +259,8 @@ struct ShapeList {
 };
 
 // Wraps a BRepBuilderAPI_MakeShape so callers can query, per input subshape,
-// what it became (the kernel-level basis of topological naming). A null maker
-// represents a failed operation: is_done() is false and shape() is null.
+// what it became. A null maker represents a failed operation: is_done() is
+// false and shape() is null.
 struct ShapeOperation {
   std::unique_ptr<BRepBuilderAPI_MakeShape> maker;
 
@@ -282,7 +282,7 @@ struct ShapeOperation {
 
   Shape shape() const;
   bool is_done() const;
-  // Prism-only extrusion caps, null Shape for other makers.
+  // Caps of a prism, revolution or pipe, null Shape for other makers.
   Shape first_shape() const;
   Shape last_shape() const;
 };

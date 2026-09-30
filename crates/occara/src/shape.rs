@@ -644,14 +644,14 @@ impl ShapeOperation {
         ))
     }
 
-    /// Bottom cap of an extrusion. `None` when the operation is not a prism.
+    /// Start cap of an extrude, revolve or sweep. `None` when the operation has none.
     #[must_use]
     pub fn first_shape(&self) -> Option<Shape> {
         let shape = Shape(ffi::ShapeOperation_first_shape(&self.0));
         (!shape.is_null()).then_some(shape)
     }
 
-    /// Top cap of an extrusion. `None` when the operation is not a prism.
+    /// End cap of an extrude, revolve or sweep. `None` when the operation has none.
     #[must_use]
     pub fn last_shape(&self) -> Option<Shape> {
         let shape = Shape(ffi::ShapeOperation_last_shape(&self.0));
