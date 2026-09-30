@@ -145,21 +145,20 @@ impl crate::operation::Operation for Pattern {
     }
 }
 
-/// Direction and spacing that spread `count` copies of a feature across a body.
-///
-/// Both boxes are minimum and maximum corners. The copies keep the original's
-/// margin to the body edge at the far end, along the axis and side with the most room.
+/// Spreads `count` copies of a feature to the body's far margin, within the plane of `normal`.
 #[must_use]
 pub fn fitted_linear(
     body: ([f64; 3], [f64; 3]),
     feature: ([f64; 3], [f64; 3]),
+    normal: Option<[f64; 3]>,
     count: u32,
 ) -> ([f64; 3], f64) {
     let (body_min, body_max) = body;
     let (feature_min, feature_max) = feature;
     let gaps = f64::from(count.max(2) - 1);
-    // (usable length, axis, sign, feature size) per axis and side.
+    let depth_axis = normal.and_then(|n| (0..3).max_by(|a, b| n[*a].abs().total_cmp(&n[*b].abs())));
     let (usable, axis, sign, size) = (0..3)
+        .filter(|axis| Some(*axis) != depth_axis)
         .flat_map(|axis| {
             let ahead = body_max[axis] - feature_max[axis];
             let behind = feature_min[axis] - body_min[axis];

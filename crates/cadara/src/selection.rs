@@ -1107,11 +1107,36 @@ impl App {
                 if let (Some(body), Some(feature)) =
                     (built.shape.bounding_box(), built.steps_bounds(source_steps))
                 {
-                    (*direction, *spacing) =
-                        modeling_module::operation::pattern::fitted_linear(body, feature, *count);
+                    let normal = source_steps
+                        .first()
+                        .and_then(|step| self.placement_normal(&built, *step));
+                    (*direction, *spacing) = modeling_module::operation::pattern::fitted_linear(
+                        body, feature, normal, *count,
+                    );
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Normal of the plane `step` was placed on, for steps placed on one.
+    fn placement_normal(&self, built: &BuiltModel, step: Uuid) -> Option<[f64; 3]> {
+        let frame_of = |frames: &[(Uuid, ResolvedFrame)], id: Uuid| {
+            frames.iter().find(|(f, _)| *f == id).map(|(_, f)| f.normal)
+        };
+        match self.step(step)?.operation {
+            ModelingOperation::Extrude(e) => frame_of(&built.sketch_frames, e.sketch_id),
+            ModelingOperation::Hole(h) => match &h.plane {
+                SketchPlane::World(plane) | SketchPlane::Offset { base: plane, .. } => {
+                    Some(ResolvedFrame::world(*plane).normal)
+                }
+                SketchPlane::Datum(id) => frame_of(&built.datum_frames, *id),
+                SketchPlane::Face {
+                    reference,
+                    frame_hint,
+                } => built.face_frame(reference, frame_hint).map(|f| f.normal),
+            },
+            _ => None,
         }
     }
 }
