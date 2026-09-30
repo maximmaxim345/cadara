@@ -227,6 +227,8 @@ enum Message {
     TreeKey(design_panel::TreeKey),
     /// A press outside the timeline, which takes the keys and selection from the Design panel.
     Blur,
+    /// A press some widget captured.
+    PointerPressed,
     AddStep(StepKind),
     PickInsertSource(
         project::DocumentId,
@@ -798,8 +800,13 @@ impl App {
             | Message::RenameInput(_)
             | Message::CommitRename
             | Message::SetRollback(_)
-            | Message::TreeKey(_)
-            | Message::Blur => return self.update_tree(&message),
+            | Message::TreeKey(_) => return self.update_tree(&message),
+            Message::Blur => {
+                // A press anywhere can move focus off the number field being typed into.
+                self.draft_batch = None;
+                return self.update_tree(&message);
+            }
+            Message::PointerPressed => self.draft_batch = None,
             Message::AddStep(_)
             | Message::ValueInput(_)
             | Message::NumberInput(_, _)
@@ -996,7 +1003,7 @@ impl App {
             return debug_driver::inject(
                 content,
                 debug.ui.clone(),
-                &[shortcut, home::event_message],
+                &[app_event, home::event_message],
             );
         }
         content
@@ -1356,14 +1363,7 @@ impl App {
     #[expect(clippy::unused_self, reason = "iced subscription takes &self")]
     fn subscription(&self) -> Subscription<Message> {
         let ticks = time::every(time::Duration::from_millis(20)).map(|_| Message::Tick);
-        let keys = iced::event::listen_with(|event, status, _window| match event {
-            iced::Event::Mouse(iced::mouse::Event::ButtonPressed(_))
-                if status == iced::event::Status::Ignored =>
-            {
-                Some(Message::Blur)
-            }
-            _ => shortcut(&event, status),
-        });
+        let keys = iced::event::listen_with(|event, status, _window| app_event(&event, status));
         let close = iced::window::close_requests().map(Message::CloseRequested);
         Subscription::batch([
             ticks,
@@ -1381,6 +1381,20 @@ const OPEN_STEP_TIP: &str = "Finish or cancel the open step first";
 
 /// Top edge of the floating panels below the header.
 const PANEL_TOP: f32 = 140.0;
+
+/// The message the app handles for a window event, given whether a widget captured it.
+fn app_event(event: &iced::Event, status: iced::event::Status) -> Option<Message> {
+    match event {
+        iced::Event::Mouse(iced::mouse::Event::ButtonPressed(_)) => {
+            Some(if status == iced::event::Status::Ignored {
+                Message::Blur
+            } else {
+                Message::PointerPressed
+            })
+        }
+        _ => shortcut(event, status),
+    }
+}
 
 /// The message bound to a key press, plain keys only when no widget captured it.
 fn shortcut(event: &iced::Event, status: iced::event::Status) -> Option<Message> {

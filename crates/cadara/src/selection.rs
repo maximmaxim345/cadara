@@ -890,6 +890,7 @@ impl App {
             return;
         };
         self.active_field = Some(field);
+        self.draft_batch = None;
         let steps = self.steps();
         // Features are whole steps, so the pattern's copies can show while picking them.
         let preview = field == PickField::Features || !field.picks_model();
@@ -955,6 +956,7 @@ impl App {
     /// Stops picking into the draft, keeping what is picked.
     pub(crate) fn deactivate_field(&mut self) {
         self.active_field = None;
+        self.draft_batch = None;
         self.read_picks = None;
         if self.draft().is_some_and(|d| !d.preview) {
             self.commit_session(SessionChange::SetDraftPreview(true));
