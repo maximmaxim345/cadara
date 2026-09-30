@@ -1170,3 +1170,30 @@ fn directions_click_skips_sketch_regions() {
     assert!(state.picked_regions.is_empty());
     assert!(state.selected.is_empty());
 }
+
+#[test]
+fn faces_click_beside_a_large_bore_picks_the_flat_face() {
+    use modeling_module::operation::hole::{Hole, HoleKind};
+    use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
+    let mut txs = demo_steps(true);
+    txs.push(ModelingTransaction::Create(Create {
+        id: Uuid::from_u128(300),
+        before: None,
+        name: "hole".into(),
+        operation: ModelingOperation::Hole(Hole {
+            plane: SketchPlane::World(Plane::XY),
+            // The rim passes just beside the view center.
+            centers: vec![Point2D::new(0.75, 0.5)],
+            kind: HoleKind::Simple { diameter: 0.46 },
+            extent: ExtrudeExtent::ThroughAll,
+        }),
+    }));
+    let state = ModelingViewportState {
+        camera: test_camera(),
+        pick_mode: PickMode::Faces,
+        ..Default::default()
+    };
+    let state = click_center(&txs, &state);
+    let picked: Vec<_> = state.selected.iter().map(|p| (p.kind, p.planar)).collect();
+    assert_eq!(picked, [(SubshapeKind::Face, true)]);
+}

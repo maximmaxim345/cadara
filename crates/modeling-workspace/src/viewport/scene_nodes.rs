@@ -1069,21 +1069,28 @@ fn model_hit(
         PickMode::Edges => topo()
             .filter(|h| h.kind == SubshapeKind::Edge)
             .map(ModelHit::Pick),
-        // Near a circular edge its curved face wins, so small holes and bosses
-        // stay pickable where their visible wall is only a few pixels wide.
+        // Near a circular edge its curved face wins unless a flat face is under
+        // the cursor, so small holes and bosses stay pickable through their opening.
         PickMode::Faces => match topo() {
-            Some(edge) if edge.kind == SubshapeKind::Edge => mesh
-                .faces
-                .iter()
-                .find(|f| f.circles.contains(&edge.name))
-                .map(|face| super::picking::PickHit {
-                    name: face.name.clone(),
-                    kind: SubshapeKind::Face,
-                    fingerprint: face.fingerprint,
-                    planar: false,
-                    t: edge.t,
-                })
-                .or_else(|| face_hit(mesh, &screen_ray(camera, position, bounds), clip)),
+            Some(edge) if edge.kind == SubshapeKind::Edge => {
+                let under = face_hit(mesh, &screen_ray(camera, position, bounds), clip);
+                under
+                    .clone()
+                    .filter(|face| face.planar)
+                    .or_else(|| {
+                        mesh.faces
+                            .iter()
+                            .find(|f| f.circles.contains(&edge.name))
+                            .map(|face| super::picking::PickHit {
+                                name: face.name.clone(),
+                                kind: SubshapeKind::Face,
+                                fingerprint: face.fingerprint,
+                                planar: false,
+                                t: edge.t,
+                            })
+                    })
+                    .or(under)
+            }
             hit => hit,
         }
         .map(ModelHit::Pick),
