@@ -81,9 +81,14 @@ pub enum ExportMessage {
 pub enum ExportError {
     #[error("There is no solid to export.")]
     Empty,
-    #[error("OpenCASCADE could not write the STEP file.")]
+    #[error(transparent)]
     #[cfg(not(target_arch = "wasm32"))]
-    Step,
+    Step(#[from] occara::shape::StepExportError),
+    #[error("The file path is not valid UTF-8.")]
+    #[cfg(not(target_arch = "wasm32"))]
+    Path,
+    #[error("STEP export needs the desktop app.")]
+    StepInBrowser,
     #[error("Writing the file failed: {0}")]
     Write(#[from] std::io::Error),
 }
@@ -185,12 +190,8 @@ impl App {
             let shape = self
                 .export_solids(dialog.exported_part())
                 .ok_or(ExportError::Empty)?;
-            let written = path.to_str().is_some_and(|p| shape.write_step(p).is_ok());
-            return if written {
-                Ok(())
-            } else {
-                Err(ExportError::Step)
-            };
+            shape.write_step(path.to_str().ok_or(ExportError::Path)?)?;
+            return Ok(());
         }
         std::fs::write(path, self.export_bytes(dialog)?)?;
         Ok(())
@@ -198,6 +199,11 @@ impl App {
 
     /// The STL or 3MF file of `dialog`'s choices.
     fn export_bytes(&self, dialog: &ExportDialog) -> Result<Vec<u8>, ExportError> {
+        let write: fn(&[Triangles]) -> Vec<u8> = match dialog.format {
+            Format::Stl => modeling_workspace::mesh_export::stl,
+            Format::ThreeMf => modeling_workspace::mesh_export::three_mf,
+            Format::Step => return Err(ExportError::StepInBrowser),
+        };
         let shape = self
             .export_solids(dialog.exported_part())
             .ok_or(ExportError::Empty)?;
@@ -206,10 +212,7 @@ impl App {
             .iter()
             .map(|solid| Triangles::of(solid, dialog.refinement))
             .collect();
-        Ok(match dialog.format {
-            Format::ThreeMf => modeling_workspace::mesh_export::three_mf(&parts),
-            Format::Stl | Format::Step => modeling_workspace::mesh_export::stl(&parts),
-        })
+        Ok(write(&parts))
     }
 
     /// The solids of the whole model or of one part, `None` when there are none.
