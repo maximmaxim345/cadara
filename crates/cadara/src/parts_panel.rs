@@ -2,10 +2,12 @@
 //! per inserted document.
 
 use crate::design_panel::{MenuTarget, RenameTarget, RENAME_FIELD};
+use crate::ui::library::Hidden;
 use crate::{App, Message};
 use icara::menu_item;
 use modeling_module::body::PartId;
 use modeling_module::operation::ModelingOperation;
+use modeling_module::session_data::SessionChange;
 use modeling_workspace::viewport::state::ModelingViewportState;
 
 impl App {
@@ -34,6 +36,53 @@ impl App {
             .plugin_state::<ModelingViewportState>()
             .map(|s| s.parts)
             .unwrap_or_default()
+    }
+
+    /// The steps and parts of `hidden` the document still has.
+    fn existing(&self, mut hidden: Hidden) -> Hidden {
+        let steps = self.steps();
+        let bodies = self.source_bodies.of(&self.project_view, self.document_id);
+        hidden.steps.retain(|id| steps.iter().any(|s| s.id == *id));
+        hidden.parts.retain(|part| match part {
+            PartId::Body(id) => bodies.iter().any(|(body, _)| body == id),
+            PartId::Insert(step) => steps.iter().any(|s| s.id == *step),
+        });
+        hidden
+    }
+
+    /// Saves what is hidden in the document on screen to the library state.
+    pub(crate) fn remember_hidden(&mut self) {
+        let session = self.session();
+        let hidden = self.existing(Hidden {
+            steps: session.hidden_steps.clone(),
+            parts: session.hidden_parts.clone(),
+        });
+        let root = crate::ui::library::projects_root();
+        if let Err(e) = crate::ui::library::set_hidden(&root, self.document_id, hidden) {
+            self.report_file_error(format!("Saving what is hidden failed. {e}"));
+        }
+    }
+
+    /// Hides what the user hid in the document on screen when last open.
+    pub(crate) fn restore_hidden(&mut self) {
+        let root = crate::ui::library::projects_root();
+        let Some(stored) = crate::ui::library::load_state(&root)
+            .hidden
+            .remove(&self.document_id)
+        else {
+            return;
+        };
+        let stored = self.existing(stored);
+        for id in stored.steps {
+            if !self.session().hidden_steps.contains(&id) {
+                self.commit_session(SessionChange::ToggleStepVisibility(id));
+            }
+        }
+        for part in stored.parts {
+            if !self.session().hidden_parts.contains(&part) {
+                self.commit_session(SessionChange::TogglePartVisibility(part));
+            }
+        }
     }
 
     pub(crate) fn parts_panel(&self) -> iced::Element<'_, Message> {

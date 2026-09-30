@@ -284,6 +284,7 @@ impl App {
             parked: Some(state),
         });
         self.switch_tab(self.tabs.len() - 1);
+        self.restore_hidden();
     }
 
     /// Shows the tab at `index`, parking the one on screen.

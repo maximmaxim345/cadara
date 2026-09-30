@@ -670,6 +670,7 @@ impl App {
             Message::TogglePartVisibility(part) => {
                 self.menu = None;
                 self.commit_session(SessionChange::TogglePartVisibility(part));
+                self.remember_hidden();
             }
             Message::SelectPart(part) => {
                 self.body_selected = match &part {
@@ -693,6 +694,7 @@ impl App {
             }
             Message::ToggleStepVisibility(step_id) => {
                 self.commit_session(SessionChange::ToggleStepVisibility(step_id));
+                self.remember_hidden();
             }
             Message::ToggleConstruction => self.toggle_construction(),
             Message::SketchOffsetInput(text) => self.offset_input = text,

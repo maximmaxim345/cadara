@@ -383,6 +383,7 @@ impl App {
                 if let Some(step) = steps.iter().find(|s| Some(s.id) == selected) {
                     if has_eye(step_kind(&step.operation)) {
                         self.commit_session(SessionChange::ToggleStepVisibility(step.id));
+                        self.remember_hidden();
                     }
                 }
             }
