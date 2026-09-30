@@ -459,9 +459,11 @@ impl App {
 
     /// Whether a number field of the draft holds text that does not parse.
     pub(crate) fn has_invalid_number(&self, operation: &ModelingOperation) -> bool {
-        Number::of(operation)
-            .iter()
-            .any(|n| self.numbers.get(n).is_some_and(|t| n.parse(t).is_none()))
+        Number::of(operation).iter().any(|n| {
+            self.numbers
+                .get(n)
+                .is_some_and(|t| self.parse_field(Field::Step(*n), t).is_none())
+        })
     }
 
     /// Why the draft cannot be accepted yet besides invalid numbers, `None` when nothing blocks it.

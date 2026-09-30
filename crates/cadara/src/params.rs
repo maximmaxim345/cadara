@@ -282,7 +282,7 @@ impl App {
     }
     /// Typing into a number of the step dialog: previews and applies the value once it parses.
     pub(crate) fn step_number_input(&mut self, number: Number, text: String) {
-        let parsed = number.parse(&text);
+        let parsed = self.parse_field(crate::numbers::Field::Step(number), &text);
         self.numbers.insert(number, text);
         self.numbers_edited = true;
         // Preview the typed value while the field keeps picking.
