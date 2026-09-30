@@ -1230,7 +1230,7 @@ impl App {
         let session = self.session();
         let tabs = self.tab_bar();
         let doc = |glyph, label, message| icara::labeled_button(glyph, label, false, Some(message));
-        // A step dialog undoes only to its checkpoints and keeps no redo history.
+        // A step dialog undoes and redoes only its own checkpoints.
         let history = |glyph, label, message, enabled: bool| -> iced::Element<'_, Message> {
             if enabled {
                 doc(glyph, label, message).into()
@@ -1242,6 +1242,7 @@ impl App {
             }
         };
         let undo = session.draft.as_ref().is_none_or(|d| !d.history.is_empty());
+        let redo = session.draft.as_ref().is_none_or(|d| !d.redo.is_empty());
         let document = icara::captioned_group(
             "Document",
             row![
@@ -1251,7 +1252,7 @@ impl App {
                     Message::Export(export::ExportMessage::Open(None))
                 ),
                 history("\u{21b6}", "Undo", Message::Undo, undo),
-                history("\u{21b7}", "Redo", Message::Redo, session.draft.is_none()),
+                history("\u{21b7}", "Redo", Message::Redo, redo),
             ]
             .spacing(3),
         );
