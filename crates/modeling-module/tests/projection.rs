@@ -1,0 +1,277 @@
+use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
+use modeling_module::operation::sketch::{
+    projected_point_ids, Plane, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity,
+    SketchPlane, SketchPoint,
+};
+use modeling_module::operation::{ModelingOperation, Operation};
+use modeling_module::persistent_data::{
+    Create, ModelingTransaction, PersistentData, RepairTransactionHint, StepProblem,
+};
+use modeling_module::topo::name::{
+    CapSide, CurveFragmentKey, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
+};
+use module::DataSection;
+use std::f64::consts::PI;
+use uuid::Uuid;
+
+const BASE_SKETCH: u128 = 100;
+const BASE_EXTRUDE: u128 = 200;
+const SKETCH: u128 = 300;
+const EXTRUDE: u128 = 400;
+
+fn id(n: u128) -> Uuid {
+    Uuid::from_u128(n)
+}
+
+fn add_step(pd: &mut PersistentData, step: u128, operation: ModelingOperation) {
+    pd.apply(ModelingTransaction::Create(Create {
+        id: id(step),
+        before: None,
+        name: "x".into(),
+        operation,
+    }));
+}
+
+fn extrude(sketch: u128, depth: f64) -> ModelingOperation {
+    ModelingOperation::Extrude(Extrude {
+        sketch_id: id(sketch),
+        extent: ExtrudeExtent::Blind { depth },
+        mode: ExtrudeMode::Add,
+        regions: RegionSelection::All,
+        faces: Vec::new(),
+    })
+}
+
+fn sketch(points: Vec<(u128, f64, f64)>, entities: Vec<(u128, SketchEntity)>) -> Sketch {
+    Sketch {
+        plane: SketchPlane::World(Plane::XY),
+        points: points
+            .into_iter()
+            .map(|(n, x, y)| {
+                (
+                    id(n),
+                    SketchPoint {
+                        pos: Point2D::new(x, y),
+                        fixed: false,
+                    },
+                )
+            })
+            .collect(),
+        entities: entities.into_iter().map(|(n, e)| (id(n), e)).collect(),
+        constraints: vec![],
+        construction: vec![],
+        dimension_labels: vec![],
+    }
+}
+
+/// A unit-depth prism of `base`, extruded up from the XY plane.
+fn prism(base: Sketch) -> PersistentData {
+    let mut pd = PersistentData::default();
+    add_step(&mut pd, BASE_SKETCH, ModelingOperation::Sketch(base));
+    add_step(&mut pd, BASE_EXTRUDE, extrude(BASE_SKETCH, 1.0));
+    pd
+}
+
+/// Projected-edge entity `n` for the bottom cap edge of base entity `entity`.
+fn projected(pd: &PersistentData, n: u128, entity: u128) -> (Uuid, SketchEntity) {
+    let name = TopoName {
+        step: id(BASE_EXTRUDE),
+        kind: SubshapeKind::Edge,
+        tag: NameTag::ExtrudeCapEdge {
+            boundary: CurveFragmentKey {
+                entity: id(entity),
+                fragment: 0,
+            },
+            side: CapSide::Start,
+        },
+        parents: vec![],
+    };
+    let fingerprint = pd.build().names.resolve(&name)[0].fingerprint;
+    (
+        id(n),
+        SketchEntity::ProjectedEdge {
+            reference: Box::new(TopoRef {
+                name,
+                selector: RefSelector::Single,
+                fingerprint,
+                adjacency: vec![],
+            }),
+        },
+    )
+}
+
+fn assert_mass(pd: &PersistentData, expected: f64) {
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert!(
+        (built.shape.mass() - expected).abs() < 1e-3,
+        "mass: {} vs {expected}",
+        built.shape.mass()
+    );
+}
+
+#[test]
+fn projected_arc_keeps_its_side_of_the_chord() {
+    // An arc bulging up over a chord on the x axis: its complement bulges down.
+    let base = sketch(
+        vec![(1, 0.0, -0.5), (2, 1.0, 0.0), (3, -1.0, 0.0)],
+        vec![
+            (
+                10,
+                SketchEntity::Arc {
+                    center: id(1),
+                    start: id(2),
+                    end: id(3),
+                },
+            ),
+            (
+                11,
+                SketchEntity::Line {
+                    start: id(3),
+                    end: id(2),
+                },
+            ),
+        ],
+    );
+    let mut pd = prism(base);
+    let entities = vec![projected(&pd, 50, 10), projected(&pd, 51, 11)];
+    let mut projection = sketch(vec![], vec![]);
+    projection.entities = entities;
+    add_step(&mut pd, SKETCH, ModelingOperation::Sketch(projection));
+    add_step(&mut pd, EXTRUDE, extrude(SKETCH, -0.5));
+    let radius_sq: f64 = 1.25;
+    let half_angle = (1.0 / radius_sq.sqrt()).asin();
+    let segment = radius_sq.mul_add(half_angle, -0.5);
+    assert_mass(&pd, segment * 1.5);
+}
+
+#[test]
+fn projected_circle_is_a_profile() {
+    let base = sketch(
+        vec![(1, 0.0, 0.0)],
+        vec![(
+            10,
+            SketchEntity::Circle {
+                center: id(1),
+                radius: 1.0,
+            },
+        )],
+    );
+    let mut pd = prism(base);
+    let entities = vec![projected(&pd, 50, 10)];
+    let mut projection = sketch(vec![], vec![]);
+    projection.entities = entities;
+    add_step(&mut pd, SKETCH, ModelingOperation::Sketch(projection));
+    add_step(&mut pd, EXTRUDE, extrude(SKETCH, -0.5));
+    assert_mass(&pd, PI * 1.5);
+}
+
+fn unit_square() -> Sketch {
+    let corners = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];
+    sketch(
+        corners
+            .iter()
+            .enumerate()
+            .map(|(i, (x, y))| (1 + i as u128, *x, *y))
+            .collect(),
+        (0..4u128)
+            .map(|i| {
+                (
+                    10 + i,
+                    SketchEntity::Line {
+                        start: id(1 + i),
+                        end: id(1 + (i + 1) % 4),
+                    },
+                )
+            })
+            .collect(),
+    )
+}
+
+fn move_base_point(pd: &mut PersistentData, point: u128, x: f64, y: f64) {
+    pd.apply(ModelingTransaction::EditSketch {
+        step_id: id(BASE_SKETCH),
+        change: SketchChange::MovePoint {
+            id: id(point),
+            pos: Point2D::new(x, y),
+        },
+    });
+}
+
+/// A unit cube with a circle centered on an end of its projected right edge,
+/// extruded half way up the cube.
+fn cube_with_corner_circle() -> PersistentData {
+    let mut pd = prism(unit_square());
+    let mut boss = sketch(
+        vec![(60, 1.0, 0.0)],
+        vec![(
+            61,
+            SketchEntity::Circle {
+                center: id(60),
+                radius: 0.25,
+            },
+        )],
+    );
+    boss.entities.push(projected(&pd, 50, 11));
+    boss.constraints.push((
+        id(62),
+        SketchConstraint::Coincident {
+            a: id(60),
+            b: projected_point_ids(id(50))[0],
+        },
+    ));
+    add_step(&mut pd, SKETCH, ModelingOperation::Sketch(boss));
+    add_step(&mut pd, EXTRUDE, extrude(SKETCH, 0.5));
+    pd
+}
+
+#[test]
+fn geometry_constrained_to_a_projection_follows_the_model() {
+    let mut pd = cube_with_corner_circle();
+    // Three quarters of the boss stick out of the cube's corner.
+    let outside = 0.75 * PI * 0.25 * 0.25 * 0.5;
+    assert_mass(&pd, 1.0 + outside);
+    move_base_point(&mut pd, 2, 1.5, 0.0);
+    move_base_point(&mut pd, 3, 1.5, 1.0);
+    assert_mass(&pd, 1.5 + outside);
+}
+
+#[test]
+fn vanished_projected_edge_is_repairable() {
+    let mut pd = cube_with_corner_circle();
+    // Opening the square leaves no cube, so its edges are gone.
+    pd.apply(ModelingTransaction::EditSketch {
+        step_id: id(BASE_SKETCH),
+        change: SketchChange::DeleteEntity { id: id(11) },
+    });
+    let built = pd.build();
+    assert!(
+        built.problems.iter().any(|p| matches!(
+            p,
+            StepProblem::RepairableReference {
+                step,
+                transaction_hint: RepairTransactionHint::ProjectedEdge,
+                ..
+            } if *step == id(SKETCH)
+        )),
+        "{:?}",
+        built.problems
+    );
+}
+
+#[test]
+fn deleting_a_projected_edge_drops_constraints_on_its_points() {
+    let pd = cube_with_corner_circle();
+    let ModelingOperation::Sketch(mut boss) = pd
+        .steps()
+        .iter()
+        .find(|s| s.id == id(SKETCH))
+        .expect("the boss sketch was added")
+        .operation
+        .clone()
+    else {
+        unreachable!("step {SKETCH} is a sketch");
+    };
+    boss.apply_change(SketchChange::DeleteEntity { id: id(50) });
+    assert!(boss.constraints.is_empty(), "{:?}", boss.constraints);
+}
