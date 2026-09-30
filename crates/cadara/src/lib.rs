@@ -1028,6 +1028,7 @@ impl App {
         }
         if let Some(dialog) = self.param_dialog() {
             let dialog = iced::widget::sensor(shield(dialog))
+                .key(self.selected_step)
                 .on_show(Message::DialogResized)
                 .on_resize(Message::DialogResized);
             layers = layers.push(container(dialog).padding(iced::Padding {

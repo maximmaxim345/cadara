@@ -101,6 +101,7 @@ impl App {
 
     pub(crate) fn open_draft(&mut self, draft: Draft) {
         self.numbers_edited = false;
+        self.dialog_height = 0.0;
         self.placement_dragged = false;
         self.mode_chosen = !matches!(draft.origin, DraftOrigin::New { .. });
         self.end_face_pending = false;
