@@ -367,6 +367,12 @@ pub enum SketchConstraint {
         b: Uuid,
         value: f64,
     },
+    /// A point and a line, measured to the infinite line.
+    PointLineDistance {
+        point: Uuid,
+        line: Uuid,
+        value: f64,
+    },
     /// Circle or arc.
     Radius {
         entity: Uuid,
@@ -494,6 +500,12 @@ impl Hash for SketchConstraint {
                 13u8.hash(state);
                 a.hash(state);
                 b.hash(state);
+            }
+            Self::PointLineDistance { point, line, value } => {
+                14u8.hash(state);
+                point.hash(state);
+                line.hash(state);
+                value.to_bits().hash(state);
             }
         }
     }
@@ -678,6 +690,14 @@ impl Sketch {
                     point: p2,
                     line: l2,
                 },
+            )
+            | (
+                C::PointLineDistance { point, line, .. },
+                C::PointLineDistance {
+                    point: p2,
+                    line: l2,
+                    ..
+                },
             ) => point == p2 && line == l2,
             (
                 C::Symmetric { a, b, axis },
@@ -769,7 +789,8 @@ pub fn constraint_refs(constraint: &SketchConstraint) -> Vec<Uuid> {
         SketchConstraint::Radius { entity, .. } => vec![*entity],
         SketchConstraint::PointOnEntity { point, entity } => vec![*point, *entity],
         SketchConstraint::Symmetric { a, b, axis } => vec![*a, *b, *axis],
-        SketchConstraint::Midpoint { point, line } => vec![*point, *line],
+        SketchConstraint::Midpoint { point, line }
+        | SketchConstraint::PointLineDistance { point, line, .. } => vec![*point, *line],
     }
 }
 
@@ -844,6 +865,7 @@ impl crate::operation::Operation for Sketch {
                 if let Some((
                     _,
                     SketchConstraint::Distance { value: v, .. }
+                    | SketchConstraint::PointLineDistance { value: v, .. }
                     | SketchConstraint::Radius { value: v, .. }
                     | SketchConstraint::Angle { radians: v, .. },
                 )) = self.constraints.iter_mut().find(|(i, _)| *i == id)

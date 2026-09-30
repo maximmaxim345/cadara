@@ -527,6 +527,7 @@ impl App {
                         matches!(
                             c,
                             SketchConstraint::Distance { .. }
+                                | SketchConstraint::PointLineDistance { .. }
                                 | SketchConstraint::Radius { .. }
                                 | SketchConstraint::Angle { .. }
                         )

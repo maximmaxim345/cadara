@@ -173,6 +173,7 @@ pub fn solve_sketch(sketch: &Sketch, drag: Option<(Uuid, Point2D)>) -> SolvedSke
     }
 }
 
+#[allow(clippy::too_many_lines, reason = "one arm per constraint kind")]
 fn translate_constraint(
     sketch: &Sketch,
     points: &HashMap<Uuid, PointHandle>,
@@ -202,6 +203,15 @@ fn translate_constraint(
         SketchConstraint::Distance { a, b, value } => {
             if let (Some(a), Some(b)) = (point(&a), point(&b)) {
                 sys.constrain(Constraint::Distance(a, b, value));
+            }
+        }
+        SketchConstraint::PointLineDistance {
+            point: p,
+            line: l,
+            value,
+        } => {
+            if let (Some(point), Some((a, b))) = (point(&p), line(l)) {
+                sys.constrain(Constraint::PointLineDistance { point, a, b, value });
             }
         }
         SketchConstraint::Radius { entity, value } => {

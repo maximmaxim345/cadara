@@ -67,7 +67,9 @@ pub const fn constraint_label(constraint: &SketchConstraint) -> &'static str {
         SketchConstraint::Coincident { .. } => "Coincident",
         SketchConstraint::Horizontal { .. } => "Horizontal",
         SketchConstraint::Vertical { .. } => "Vertical",
-        SketchConstraint::Distance { .. } => "Distance",
+        SketchConstraint::Distance { .. } | SketchConstraint::PointLineDistance { .. } => {
+            "Distance"
+        }
         SketchConstraint::Radius { .. } => "Radius",
         SketchConstraint::Parallel { .. } => "Parallel",
         SketchConstraint::Perpendicular { .. } => "Perpendicular",

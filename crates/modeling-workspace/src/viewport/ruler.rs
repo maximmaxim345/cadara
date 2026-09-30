@@ -28,6 +28,7 @@ pub struct Ruler {
     /// The shown value: a diameter for circles, degrees for angles.
     pub value: f64,
     /// Ends of the measured span, or the midpoints of the two lines of an angle.
+    /// A point-line span ends at the foot of the point on the line.
     pub from: Point2D,
     pub to: Point2D,
     /// Where the lines of an angle meet and the direction the arc starts in, `None` otherwise.
@@ -84,6 +85,15 @@ impl Ruler {
                 sketch.point_position(*a)?,
                 sketch.point_position(*b)?,
             )),
+            SketchConstraint::PointLineDistance { point, line, value } => {
+                let p = sketch.point_position(*point)?;
+                let (a, b) = line_ends(sketch, *line)?;
+                let (dx, dy) = (b.x - a.x, b.y - a.y);
+                let t = (p.x - a.x).mul_add(dx, (p.y - a.y) * dy) / dx.mul_add(dx, dy * dy);
+                let foot = Point2D::new(t.mul_add(dx, a.x), t.mul_add(dy, a.y));
+                t.is_finite()
+                    .then(|| ruler(Measure::Length, *value, p, foot))
+            }
             SketchConstraint::Radius { entity, value } => {
                 let (_, curve) = sketch.entities.iter().find(|(i, _)| i == entity)?;
                 let (center, circle) = match curve {
@@ -253,7 +263,8 @@ impl Ruler {
     pub fn constraint_with(&self, shown: f64) -> SketchConstraint {
         let mut constraint = self.constraint.clone();
         match &mut constraint {
-            SketchConstraint::Distance { value, .. } => *value = shown,
+            SketchConstraint::Distance { value, .. }
+            | SketchConstraint::PointLineDistance { value, .. } => *value = shown,
             SketchConstraint::Radius { value, .. } => {
                 *value = if self.measure == Measure::Diameter {
                     shown / 2.0

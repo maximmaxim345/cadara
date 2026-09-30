@@ -168,9 +168,9 @@ impl App {
             return;
         };
         let value = match constraint {
-            SketchConstraint::Distance { value, .. } | SketchConstraint::Radius { value, .. } => {
-                *value
-            }
+            SketchConstraint::Distance { value, .. }
+            | SketchConstraint::PointLineDistance { value, .. }
+            | SketchConstraint::Radius { value, .. } => *value,
             SketchConstraint::Angle { radians, .. } => *radians,
             _ => return,
         };

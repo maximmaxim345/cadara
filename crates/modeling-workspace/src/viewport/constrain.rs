@@ -245,6 +245,18 @@ fn dimension(sketch: &Sketch, roles: &Roles) -> Option<SketchConstraint> {
                 value: distance(sketch, a, b)?,
             })
         }
+        (1, 1, 0) => {
+            let p = sketch.point_position(roles.points[0])?;
+            let (a, b) = line_ends(sketch, roles.lines[0])?;
+            let (a, b) = (sketch.point_position(a)?, sketch.point_position(b)?);
+            let (dx, dy) = (b.x - a.x, b.y - a.y);
+            let length = dx.hypot(dy);
+            (length > 1e-12).then(|| SketchConstraint::PointLineDistance {
+                point: roles.points[0],
+                line: roles.lines[0],
+                value: dx.mul_add(p.y - a.y, -(dy * (p.x - a.x))).abs() / length,
+            })
+        }
         (0, 0, 1) => Some(SketchConstraint::Radius {
             entity: roles.rounds[0],
             value: radius(sketch, roles.rounds[0])?,
@@ -266,7 +278,7 @@ pub fn prompt(kind: ConstraintKind, sketch: &Sketch, picks: &[SketchPick]) -> St
     let next = match (kind, counts) {
         (K::Dimension, (0, 0, 0)) => "pick a line, circle, arc, or point",
         (K::Dimension, (0, 1, 0)) => "click to place it, or pick a second line for an angle",
-        (K::Dimension, (2, 0, 0) | (0, 0, 1) | (0, 2, 0)) => "click to place it",
+        (K::Dimension, (2, 0, 0) | (1, 1, 0) | (0, 0, 1) | (0, 2, 0)) => "click to place it",
         (K::Coincident, (1, 0, 0)) => "pick a second point or a curve",
         (K::Coincident, (0, 0, 0)) => "pick a point or a curve",
         (K::Coincident, _) | (K::Midpoint, (0, 1, 0)) => "pick a point",
@@ -280,7 +292,8 @@ pub fn prompt(kind: ConstraintKind, sketch: &Sketch, picks: &[SketchPick]) -> St
         (K::Symmetric, (0, 0, 0)) => "pick two points and a line",
         (K::Symmetric, (1, 0, 0)) => "pick a point and a line",
         (K::Symmetric, (0, 1, 0)) => "pick two points",
-        (K::Dimension, (1, 0, 0)) | (K::Symmetric, (1, 1, 0)) => "pick a second point",
+        (K::Dimension, (1, 0, 0)) => "pick a second point or a line",
+        (K::Symmetric, (1, 1, 0)) => "pick a second point",
         _ => "pick a line",
     };
     format!("{}: {next}", name(kind))

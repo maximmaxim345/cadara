@@ -125,9 +125,11 @@ fn glyph_of(
         C::Symmetric { .. } => (glyph(K::Symmetric), first_point()),
         C::Midpoint { .. } => (glyph(K::Midpoint), first_point()),
         // Coincident points share a dot, which already shows it.
-        C::Coincident { .. } | C::Distance { .. } | C::Radius { .. } | C::Angle { .. } => {
-            return None
-        }
+        C::Coincident { .. }
+        | C::Distance { .. }
+        | C::PointLineDistance { .. }
+        | C::Radius { .. }
+        | C::Angle { .. } => return None,
     })
 }
 
