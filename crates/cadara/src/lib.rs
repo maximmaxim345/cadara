@@ -301,6 +301,11 @@ enum Message {
     DismissFileError,
     CloseRequested(iced::window::Id),
     ImportProject,
+    /// Saves a copy of the project file at this path, or downloads it in the browser.
+    ExportProject(std::path::PathBuf),
+    /// Writes a copy of the project file at the first path to the second without asking.
+    #[cfg(not(target_arch = "wasm32"))]
+    ExportProjectTo(std::path::PathBuf, std::path::PathBuf),
     Export(export::ExportMessage),
     /// Opens or closes the Measure panel.
     ToggleMeasure,
@@ -523,6 +528,9 @@ impl App {
             Message::Home(message) => return self.update_home(message),
             Message::Tab(message) => self.update_tabs(message),
             Message::ImportProject => return self.import_project(),
+            Message::ExportProject(path) => self.export_project(&path),
+            #[cfg(not(target_arch = "wasm32"))]
+            Message::ExportProjectTo(path, target) => self.export_project_to(&path, &target),
             #[cfg(target_arch = "wasm32")]
             Message::ProjectPicked(picked) => {
                 if let Some((name, bytes)) = picked {

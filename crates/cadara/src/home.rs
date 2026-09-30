@@ -878,6 +878,10 @@ impl App {
                     home(HomeMessage::StartRenameProject(path.clone())),
                 ),
                 menu_item(
+                    "Export project\u{2026}",
+                    Some(Message::ExportProject(path.clone())),
+                ),
+                menu_item(
                     "Remove from recents",
                     home(HomeMessage::ForgetRecent(path.clone())),
                 ),

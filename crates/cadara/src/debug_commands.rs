@@ -698,6 +698,14 @@ impl App {
             "doccommit" => Message::CommitDocRename,
             "home" => Message::Home(HomeMessage::Show),
             "newproject" => Message::Home(HomeMessage::CreateProject(arg.into())),
+            "exportproject" => {
+                let (index, target) = arg.split_once(':')?;
+                let path = self
+                    .home_listing
+                    .projects
+                    .get(index.parse::<usize>().ok()?)?;
+                Message::ExportProjectTo(path.path.clone(), target.into())
+            }
             "openproject" => Message::Home(HomeMessage::OpenProject(
                 self.home_listing
                     .projects

@@ -503,6 +503,10 @@ impl App {
                     n => format!("{n} documents"),
                 })
                 .size(icara::theme::TEXT_BODY),
+                icara::pill_button(
+                    "Export project\u{2026}",
+                    Some(Message::ExportProject(path.to_path_buf()))
+                ),
             ]
             .spacing(6),
         )

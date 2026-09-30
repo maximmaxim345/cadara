@@ -167,6 +167,8 @@ Launch with `CADARA_DEBUG_DRIVER=<path>` pointing at a command file. Every
   drag it with `move`/`press`/`move`/`release` split over several command
   files. Drags snap to 1 mm or 15 degrees, Shift drags freely.
   `msg raxis:<x|y|z>` sets a Revolve's origin axis.
+  `msg exportproject:<n>:<path>` writes a copy of the n-th listed project
+  file to `path` without the save dialog.
   Export: `msg export` opens the Export dialog, `msg export:<step|stl|3mf>:<path>`
   writes that file right away with the open dialog's refinement and part.
   Measure: `msg measure` (or key `u`) opens or closes the Measure panel. Its

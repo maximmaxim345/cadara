@@ -313,6 +313,49 @@ impl App {
         iced::Task::perform(ui::upload::pick(), Message::ProjectPicked)
     }
 
+    /// Offers a copy of the project file at `path`: a save dialog natively, a download in the browser.
+    pub(crate) fn export_project(&mut self, path: &std::path::Path) {
+        self.home.menu = None;
+        let file_name = format!("{}.cadara", crate::home::project_name(path));
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let Some(target) = rfd::FileDialog::new()
+                .add_filter("CADara project", &["cadara"])
+                .set_file_name(&file_name)
+                .save_file()
+            else {
+                return;
+            };
+            self.export_project_to(path, &target);
+        }
+        #[cfg(target_arch = "wasm32")]
+        if let Some(bytes) = self.saved_project_bytes(path) {
+            ui::download::offer(&file_name, &bytes);
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn export_project_to(&mut self, path: &std::path::Path, target: &std::path::Path) {
+        let Some(bytes) = self.saved_project_bytes(path) else {
+            return;
+        };
+        if let Err(e) = std::fs::write(target, bytes) {
+            self.report_file_error(format!("Export failed. {}", ui::files::SaveError::from(e)));
+        }
+    }
+
+    /// The project file at `path` with every pending change written, reporting failures.
+    fn saved_project_bytes(&mut self, path: &std::path::Path) -> Option<Vec<u8>> {
+        self.flush_autosave().ok()?;
+        match ui::storage::read(path) {
+            Ok(bytes) => Some(bytes),
+            Err(e) => {
+                self.report_file_error(format!("Export failed. {}", ui::files::LoadError::from(e)));
+                None
+            }
+        }
+    }
+
     /// Stores the bytes of the picked project file `name` as a new project and opens it.
     pub(crate) fn import_project_bytes(&mut self, name: &std::path::Path, bytes: &[u8]) {
         let project = match self.parse_project(bytes) {
