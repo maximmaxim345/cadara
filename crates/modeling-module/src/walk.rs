@@ -12,7 +12,6 @@ use crate::operation::insert::{Insert, InsertError, InsertSource, NoInserts};
 use crate::operation::joint::{Joint, PartRef, Snap};
 use crate::operation::loft::Loft;
 use crate::operation::pattern::Pattern;
-use crate::operation::revolve::Revolve;
 use crate::operation::shell::Shell;
 use crate::operation::sketch::{Point2D, ResolvedFrame, Sketch, SketchRegion};
 use crate::operation::sweep::Sweep;
@@ -23,10 +22,7 @@ use crate::topo::name::{CapSide, CurveFragmentKey, NameTag, SubshapeKind, TopoNa
 use crate::topo::registry::NameRegistry;
 use extrude::ExtentSpan;
 use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
-use naming::{
-    cap_name, edge_touches_vertex, face_has_edge, face_touches_edge_endpoints, name_prism_caps,
-    name_prism_sides_and_spines,
-};
+use naming::{cap_name, edge_touches_vertex, face_has_edge, face_touches_edge_endpoints};
 use occara::geom::{self, Direction, Point, Vector};
 use occara::shape::{Compound, Edge, Face, Shape, ShapeHistory};
 use std::borrow::Cow;
@@ -36,6 +32,7 @@ use uuid::Uuid;
 mod extrude;
 mod naming;
 mod references;
+mod revolve;
 mod sketch;
 
 pub use references::face_frame;
@@ -402,88 +399,6 @@ impl<'a> WalkState<'a> {
                 .update(step.id, step.part_number, &self.body, &self.names);
         }
         self.snapshots.push((step.id, self.body.clone()));
-    }
-
-    fn apply_revolve(&mut self, step: Uuid, r: &Revolve) {
-        let Some(sketch) = self.sketch_outputs.get(&r.sketch_id) else {
-            self.fail(
-                step,
-                "Revolve references a sketch step that does not exist.",
-            );
-            return;
-        };
-        let (frame, all_regions, sketch_2d) = (
-            sketch.frame.clone(),
-            sketch.regions.clone(),
-            sketch.sketch.clone(),
-        );
-        if r.angle.abs() <= 1e-9 {
-            self.fail(step, "Revolve angle is zero.");
-            return;
-        }
-        let axis = if let Some(axis) = &r.axis {
-            match self.resolve_axis(axis) {
-                Ok(axis) => axis,
-                Err(message) => {
-                    self.fail(step, &message);
-                    return;
-                }
-            }
-        } else {
-            // A revolve without an axis yet builds nothing.
-            if r.axis_entity.is_nil() {
-                return;
-            }
-            let Some((a, b)) = sketch.lines.get(&r.axis_entity).copied() else {
-                self.fail(step, "The revolve axis line is not in the sketch.");
-                return;
-            };
-            let origin = frame.lift(a);
-            let tip = frame.lift(b);
-            let axis_vec = [
-                tip.x() - origin.x(),
-                tip.y() - origin.y(),
-                tip.z() - origin.z(),
-            ];
-            let length = axis_vec[0]
-                .mul_add(
-                    axis_vec[0],
-                    axis_vec[1].mul_add(axis_vec[1], axis_vec[2] * axis_vec[2]),
-                )
-                .sqrt();
-            if length <= 1e-12 {
-                self.fail(step, "The revolve axis line is degenerate.");
-                return;
-            }
-            geom::Axis::new(
-                &origin,
-                &Direction::new(axis_vec[0], axis_vec[1], axis_vec[2]),
-            )
-        };
-        let selected = self.select_regions(
-            step,
-            ProfileFeature::Revolve,
-            &r.regions,
-            r.sketch_id,
-            &sketch_2d,
-            &frame,
-            all_regions,
-        );
-        if selected.is_empty() {
-            if matches!(r.regions, RegionSelection::All) {
-                self.fail(step, "Revolve has no sketch regions to revolve.");
-            }
-            return;
-        }
-        let mut parts: Vec<(Shape, NameRegistry)> = Vec::new();
-        for region in &selected {
-            let Ok(part) = revolve_region(region, step, &axis, r.angle) else {
-                self.fail(step, "The revolve failed in the kernel.");
-                return;
-            };
-            parts.push(part);
-        }
-        self.merge_feature_tool(step, parts, r.mode, ProfileFeature::Revolve);
     }
 
     fn apply_sweep(&mut self, step: Uuid, s: &Sweep) {
@@ -1533,23 +1448,6 @@ impl<'a> WalkState<'a> {
             );
         }
     }
-}
-
-/// A full revolution has no caps, so cap naming only happens on partial sweeps.
-fn revolve_region(
-    region: &SketchRegion,
-    step: Uuid,
-    axis: &geom::Axis,
-    angle: f64,
-) -> Result<(Shape, NameRegistry), ()> {
-    let op = region.face.revolve_op(axis, angle);
-    let solid = op.shape().map_err(|_| ())?;
-    let mut names = NameRegistry::default();
-    if angle.abs() < std::f64::consts::TAU - 1e-9 {
-        name_prism_caps(&mut names, &op, step, region, CapSide::Start, CapSide::End);
-    }
-    name_prism_sides_and_spines(&mut names, &op, step, region);
-    Ok((solid, names))
 }
 
 /// Sweeps one region along the spine, naming caps like extrudes and side
