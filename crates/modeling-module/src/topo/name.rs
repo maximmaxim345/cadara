@@ -109,6 +109,9 @@ pub enum NameTag {
     /// Subshape of an inserted document. The first parent is the name of
     /// the subshape in the source document.
     Inserted,
+    /// Fragment of the first parent's subshapes that a split left on another
+    /// solid than the largest one. `index` orders those solids from larger to smaller.
+    SplitPiece { index: u32 },
     /// Internal diagnostic only. UI-persisted picks must never use this.
     UnnamedDiagnostic { index: u32 },
 }

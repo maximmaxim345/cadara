@@ -152,6 +152,57 @@ impl NameRegistry {
         self.entries.extend(other.entries);
     }
 
+    /// Renames the subshapes of every name that lie on other solids of
+    /// `model` than its largest one, so no name spans two solids.
+    pub(crate) fn separate_solids(&mut self, step: Uuid, model: &Shape) {
+        let mut solids: Vec<(f64, Shape)> =
+            model.solids().into_iter().map(|s| (s.mass(), s)).collect();
+        if solids.len() < 2 {
+            return;
+        }
+        solids.sort_by(|(a, _), (b, _)| b.total_cmp(a));
+        let contents: Vec<Vec<Shape>> = solids
+            .iter()
+            .map(|(_, solid)| {
+                [SubshapeKind::Face, SubshapeKind::Edge, SubshapeKind::Vertex]
+                    .into_iter()
+                    .flat_map(|kind| subshapes_of_kind(solid, kind))
+                    .collect()
+            })
+            .collect();
+        let solid_of = |sub: &LiveSubshape| {
+            contents
+                .iter()
+                .position(|c| c.iter().any(|s| s.is_same(&sub.shape)))
+        };
+        let mut pieces = Vec::new();
+        for (name, live) in &mut self.entries {
+            if matches!(name.tag, NameTag::UnnamedDiagnostic { .. }) {
+                continue;
+            }
+            let mut on: Vec<(Option<usize>, LiveSubshape)> =
+                live.drain(..).map(|l| (solid_of(&l), l)).collect();
+            let mut on_solids: Vec<usize> = on.iter().filter_map(|(s, _)| *s).collect();
+            on_solids.sort_unstable();
+            on_solids.dedup();
+            for (index, solid) in (1..).zip(on_solids.iter().skip(1)) {
+                let (split, rest) = on.into_iter().partition(|(s, _)| *s == Some(*solid));
+                on = rest;
+                pieces.push((
+                    TopoName {
+                        step,
+                        kind: name.kind,
+                        tag: NameTag::SplitPiece { index },
+                        parents: vec![name.clone()],
+                    },
+                    split.into_iter().map(|(_, l)| l).collect::<Vec<_>>(),
+                ));
+            }
+            *live = on.into_iter().map(|(_, l)| l).collect();
+        }
+        self.entries.extend(pieces);
+    }
+
     /// Assigns diagnostic-only names to result subshapes no semantic entry points at.
     /// Deterministic: candidates sorted by centroid before indexing.
     pub fn name_unclaimed_diagnostics(&mut self, step: Uuid, result: &Shape) {

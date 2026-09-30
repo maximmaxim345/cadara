@@ -323,6 +323,7 @@ impl<'a> WalkState<'a> {
             .last()
             .is_none_or(|(_, before)| !before.is_same(&self.body))
         {
+            self.names.separate_solids(step.id, &self.body);
             self.bodies
                 .update(step.id, step.part_number, &self.body, &self.names);
         }

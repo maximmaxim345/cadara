@@ -234,6 +234,68 @@ fn a_split_gives_the_larger_piece_the_old_identity_and_both_stay_stable() {
 }
 
 #[test]
+fn split_pieces_share_no_names_and_the_larger_keeps_them() {
+    let (sketch, boss, cut_sketch, cut) = (
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+    );
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        sketch,
+        ModelingOperation::Sketch(rectangles(&[(0.0, 0.0, 3.0, 1.0)])),
+    );
+    add(
+        &mut pd,
+        boss,
+        extrude(
+            sketch,
+            ExtrudeExtent::Blind { depth: 1.0 },
+            ExtrudeMode::Add,
+        ),
+    );
+    let whole = pd.build();
+    let top = whole
+        .shape
+        .faces()
+        .map(|f| Shape::from_face(&f))
+        .find(|f| f.bounding_box().is_some_and(|(min, _)| min[2] > 0.5))
+        .unwrap();
+    let top_name = whole.names.name_of(&top).unwrap().clone();
+    add(
+        &mut pd,
+        cut_sketch,
+        ModelingOperation::Sketch(rectangles(&[(1.0, -1.0, 1.2, 2.0)])),
+    );
+    add(
+        &mut pd,
+        cut,
+        extrude(cut_sketch, ExtrudeExtent::ThroughAll, ExtrudeMode::Subtract),
+    );
+
+    let built = pd.build();
+    let names_of = |solid: &Shape| -> Vec<TopoName> {
+        let subshapes = solid
+            .faces()
+            .map(|f| Shape::from_face(&f))
+            .chain(solid.edges().map(|e| Shape::from_edge(&e)));
+        subshapes
+            .filter_map(|sub| built.names.name_of(&sub).cloned())
+            .collect()
+    };
+    let [large, small] = [0, 1].map(|i| names_of(&built.bodies[i].shape));
+    assert!(small.iter().all(|name| !large.contains(name)));
+    let top_now = built.names.resolve(&top_name);
+    assert_eq!(top_now.len(), 1);
+    assert!(built.bodies[0]
+        .shape
+        .faces()
+        .any(|f| Shape::from_face(&f).is_same(&top_now[0].shape)));
+}
+
+#[test]
 fn an_insert_adds_no_own_body() {
     let source = common::document_id();
     let mut pd = PersistentData::default();
