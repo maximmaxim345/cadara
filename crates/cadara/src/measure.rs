@@ -3,12 +3,12 @@
 
 use crate::numbers::format_value;
 use crate::{App, Message};
+use modeling_module::persistent_data::BuiltModel;
 use modeling_module::topo::name::SubshapeKind;
 use modeling_module::topo::registry::NameRegistry;
-use modeling_module::ModelingModule;
 use modeling_workspace::measure::{Measurement, Quantity, Target};
 use modeling_workspace::viewport::state::{
-    ModelingViewportState, PickMode, SelectedPick, SnapPick,
+    ModelingViewportState, PickMode, SelectedPick, SharedModel, SnapPick,
 };
 use occara::shape::Shape;
 
@@ -24,8 +24,8 @@ enum Pick {
 pub struct MeasureTool {
     picks: Vec<Pick>,
     measurement: Measurement,
-    /// The project view `measurement` was taken in, so edits and undo measure again.
-    measured: Option<std::sync::Arc<project::ProjectView>>,
+    /// The model `measurement` was taken on, so edits and undo measure again.
+    measured: Option<SharedModel>,
 }
 
 impl App {
@@ -113,60 +113,48 @@ impl App {
                     }
                 });
         }
-        let current_view = tool
-            .measured
-            .as_ref()
-            .is_some_and(|v| std::sync::Arc::ptr_eq(v, &self.project_view));
-        if picks == tool.picks && current_view {
+        let model = state.model;
+        if picks == tool.picks && model == tool.measured {
             return;
         }
-        let measurement = self.measure_picks(&picks);
+        let measurement = model
+            .as_ref()
+            .map_or_else(Measurement::default, |m| measure_picks(&m.0, &picks));
         self.measure = Some(MeasureTool {
             picks,
             measurement,
-            measured: Some(std::sync::Arc::clone(&self.project_view)),
+            measured: model,
         });
     }
+}
 
-    fn measure_picks(&self, picks: &[Pick]) -> Measurement {
-        let Some(data) = self
-            .project_view
-            .open_data_by_id::<ModelingModule>(self.data_uuid)
-        else {
-            return Measurement::default();
-        };
-        let built = data.persistent.build_session_with(
-            data.session_data,
-            &modeling_workspace::inserts::ProjectInserts::of_view(
-                &self.project_view,
-                self.document_id,
-            ),
-        );
-        let is_pick = |sub: &Shape, pick: &SelectedPick| {
-            built.names.name_of(sub) == Some(&pick.name)
-                && NameRegistry::fingerprint(sub) == pick.fingerprint
-        };
-        let targets: Option<Vec<Target>> = picks
-            .iter()
-            .map(|pick| match pick {
-                Pick::Point(snap) => Some(Target::Point(snap.point.at.as_dvec3().into())),
-                Pick::Entity(entity) if entity.kind == SubshapeKind::Face => built
-                    .shape
-                    .faces()
-                    .find(|f| is_pick(&Shape::from_face(f), entity))
-                    .map(Target::Face),
-                Pick::Entity(entity) => built
-                    .shape
-                    .edges()
-                    .find(|e| is_pick(&Shape::from_edge(e), entity))
-                    .map(Target::Edge),
-            })
-            .collect();
-        targets.map_or_else(Measurement::default, |t| {
-            modeling_workspace::measure::measure(&t)
+fn measure_picks(built: &BuiltModel, picks: &[Pick]) -> Measurement {
+    let is_pick = |sub: &Shape, pick: &SelectedPick| {
+        built.names.name_of(sub) == Some(&pick.name)
+            && NameRegistry::fingerprint(sub) == pick.fingerprint
+    };
+    let targets: Option<Vec<Target>> = picks
+        .iter()
+        .map(|pick| match pick {
+            Pick::Point(snap) => Some(Target::Point(snap.point.at.as_dvec3().into())),
+            Pick::Entity(entity) if entity.kind == SubshapeKind::Face => built
+                .shape
+                .faces()
+                .find(|f| is_pick(&Shape::from_face(f), entity))
+                .map(Target::Face),
+            Pick::Entity(entity) => built
+                .shape
+                .edges()
+                .find(|e| is_pick(&Shape::from_edge(e), entity))
+                .map(Target::Edge),
         })
-    }
+        .collect();
+    targets.map_or_else(Measurement::default, |t| {
+        modeling_workspace::measure::measure(&t)
+    })
+}
 
+impl App {
     /// The Measure panel beside the left column.
     pub(crate) fn measure_panel(&self) -> Option<iced::Element<'_, Message>> {
         use iced::widget::{column, row, text};
