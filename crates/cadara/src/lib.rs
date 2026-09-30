@@ -13,7 +13,7 @@ use modeling_module::persistent_data::ModelingTransaction;
 use modeling_module::session_data::{Rollback, SessionChange, SketchTool};
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::camera::StandardView;
-use modeling_workspace::viewport::state::ModelingViewportState;
+use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
 use std::sync::Arc;
 use uuid::Uuid;
 use workspace::Workspace;
@@ -679,6 +679,9 @@ impl App {
                 self.viewport
                     .state
                     .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                        if s.pick_mode != PickMode::Normal {
+                            return;
+                        }
                         s.selected_part = match part {
                             modeling_module::body::PartId::Insert(step) => {
                                 s.selected.clear();
