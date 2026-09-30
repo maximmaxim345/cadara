@@ -72,10 +72,10 @@ Launch with `CADARA_DEBUG_DRIVER=<path>` pointing at a command file. Every
 - `move X Y` / `press` / `release` / `rpress` / `rrelease` - synthetic mouse
   events in window-logical coordinates, injected through the same pipeline as
   real input. These reach ONLY the viewport, never iced widgets
-- `uimove X Y` / `uipress` / `uirelease` / `uirpress` / `uirrelease` -
-  synthetic mouse events replayed into the whole widget tree, so real
-  buttons, pills, text inputs, and context menus are clickable (use these to
-  test UI controls end to end)
+- `uimove X Y` / `uipress` / `uirelease` / `uirpress` / `uirrelease` /
+  `uiscroll DY` - synthetic mouse events replayed into the whole widget
+  tree, so real buttons, pills, text inputs, and context menus are clickable
+  (use these to test UI controls end to end)
 - `key NAME [cmd|ctrl|shift]...` - key press (`Escape`, `Delete`,
   `Backspace`, `Enter`, or a character, e.g. `key f`) replayed into the
   whole widget tree, then to the app's shortcuts when no widget captured it
@@ -85,9 +85,28 @@ Launch with `CADARA_DEBUG_DRIVER=<path>` pointing at a command file. Every
   pixels`), taken via `iced::window::screenshot`
 - `dump` - log pick/selection state (`active_field`, `pick_mode`, selection
   count) at ERROR level
+- `meshdump` - log the pickable faces and edges of the current document at
+  ERROR level
 - `msg NAME` - dispatch an application message by name, e.g. `msg add:sketch`,
   `msg plane:yz`, `msg tool:circle`, `msg value:0.8`, `msg extent:blind`,
-  `msg field:edges`, `msg clear:profiles`, `msg finish`, `msg undo`.
+  `msg field:edges`, `msg clear:profiles`, `msg finish` (or `msg accept`),
+  `msg cancel`, `msg escape`, `msg undo`, `msg redo`, `msg save`, `msg fit`,
+  `msg view:<front|back|top|bottom|left|right|iso>`.
+  `msg add:NAME` takes `sketch`, `extrude`, `fillet`, `chamfer`, `hole`,
+  `datum`, `shell`, `revolve`, `sweep`, `loft`, `pattern`, `insert` and
+  `joint`. `msg plane:face` puts the new sketch on the picked face.
+  `msg extent:<blind|symmetric|through|toface>` and
+  `msg emode:<add|subtract|newbody>` set the Extrude options.
+  Design panel (`n` counts steps from the top): `msg row:<n>` selects a row,
+  `msg select:<n>` opens its step, `msg edit:<n>` enters its sketch,
+  `msg menu:<n>` opens its context menu, `msg rename:<n>`,
+  `msg renametext:<text>` and `msg renamecommit` rename it, and
+  `msg treekey:<up|down|enter|f2|delete|h>` sends a tree key. `msg delete`
+  deletes the selected row. `msg title_menu` opens the document title menu,
+  `msg docrename`, `msg docname:<text>` and `msg doccommit` rename the
+  document. `msg part:<n>`, `msg parthide:<n>`, `msg partrename:<n>` and
+  `msg partmenu:<n>` select, hide or show, rename, or open the menu of the
+  n-th part.
   Projects tab: `msg newproject:<collection>` (creates and shows an empty
   project), `msg newdoc` (new design in the shown project, opened in a tab),
   `msg newfolder:<name>`, `msg opendoc:<n>` (n-th document of the shown
@@ -96,7 +115,12 @@ Launch with `CADARA_DEBUG_DRIVER=<path>` pointing at a command file. Every
   `msg submitdraft` for in-place name fields (`_` types a space),
   `msg search:<text>`, `msg searchdown` and `msg searchenter` for the header
   search.
-  Sketch: `msg hovercon:<n>` hovers the glyph of the n-th constraint of the
+  Sketch: `msg tool:<select|line|rect|circle|arc|trim|project|extend>` picks
+  a tool, `msg constraint:<name>` presses a Constrain button (e.g.
+  `constraint:parallel`), `msg dim:<n>` opens the n-th dimension's value,
+  `msg dimval:<value>` and `msg dimcommit` type and commit it,
+  `msg selcon:<n>` selects the n-th constraint and `msg delcon` deletes it.
+  `msg hovercon:<n>` hovers the glyph of the n-th constraint of the
   active sketch, highlighting its geometry like a real hover.
   `msg tool:project` (or key `p`) arms Project: clicking a model edge
   projects it into the active sketch, a planar face all its edge loops. It
@@ -363,9 +387,9 @@ Viewport plugins are ComputeGraph nodes that build scene graphs:
   (header with tab bar and toolbar groups, the `Design` tree panel, the
   per-step parameter dialog). The stack delivers events topmost-first and
   stops on capture, so buttons never leak clicks into the viewport.
-- Build controls from `icara` (`pill_button`, `tool_button`, `segment_button`,
-  `tab`, `panel`, `dialog`, `toolbar_group`); palette constants and container
-  styles live in `icara::theme`. Match `docs/mockups/*.png` before inventing
+- Build controls from `icara` (`pill_button`, `segment_button`,
+  `labeled_button`, `tab`, `panel`, `dialog_footer`, `toolbar_group`); palette
+  constants and container styles live in `icara::theme`. Match `docs/mockups/*.png` before inventing
   new visuals.
 - After any UI change, verify with the debug driver and a screenshot, not
   just by compiling.
