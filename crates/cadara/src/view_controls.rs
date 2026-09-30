@@ -1,32 +1,24 @@
-//! Viewport navigation controls: the view cube net and fit.
+//! Viewport navigation controls under the view cube: home view and fit.
 
 use crate::{App, Message};
 use modeling_workspace::viewport::camera::StandardView;
+use modeling_workspace::viewport::navigation::view_cube::{VIEW_CUBE_MARGIN, VIEW_CUBE_SIZE};
 use modeling_workspace::viewport::state::ModelingViewportState;
 
 /// Gap between the floating panels and the window edge.
 const MARGIN: f32 = 10.0;
-/// Padding and outline a toolbar group adds around its buttons.
-const GROUP_CHROME: f32 = 10.0;
-/// Width of one face of the view cube net.
-const CUBE_FACE_WIDTH: f32 = 50.0;
 
 impl App {
     /// Viewport margins under the floating header, the left column, the
-    /// parameter dialog, and the view controls. An open dialog leaves either
+    /// parameter dialog, and the view cube. An open dialog leaves either
     /// the part beside it or the part below it free, whichever is larger.
     pub(crate) fn viewport_insets(&self) -> iced::Padding {
-        let view_controls = if self.session().active_sketch.is_some() {
-            0.0
-        } else {
-            4.0f32.mul_add(CUBE_FACE_WIDTH, GROUP_CHROME)
-        };
         let column = iced::Padding {
             top: crate::PANEL_TOP,
             left: crate::design_panel::COLUMN_MARGIN
                 + crate::design_panel::SIDE_PANEL_WIDTH
                 + MARGIN,
-            right: 2.0f32.mul_add(MARGIN, view_controls),
+            right: VIEW_CUBE_MARGIN + VIEW_CUBE_SIZE + MARGIN,
             bottom: 0.0,
         };
         if self.selected_step.is_none() {
@@ -83,58 +75,37 @@ impl App {
         self.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.camera.set_view(view);
-                s.fit_all();
+                s.orient(view.yaw_pitch());
             });
     }
 
-    /// Bottom-right view controls: an unfolded view cube plus iso and fit.
-    /// Sketch mode locks the orientation, so it only offers fit.
+    /// Home view and fit buttons centered under the view cube. Sketch mode
+    /// locks the orientation, so it only offers fit.
     pub(crate) fn view_controls(&self) -> iced::Element<'_, Message> {
-        use iced::widget::{column, row, Space};
-
-        let fit = icara::pill_button("Fit (F)", Some(Message::FitView));
-        if self.session().active_sketch.is_some() {
-            return icara::toolbar_group(fit).into();
+        use icara::Icon;
+        let button = |icon, tip, message| {
+            icara::tooltip(icara::icon_toggle(icon, false, Some(message)), tip)
+        };
+        let mut buttons = iced::widget::row![].spacing(2);
+        if self.session().active_sketch.is_none() {
+            buttons = buttons.push(button(
+                Icon::Home,
+                "Home view",
+                Message::SetView(StandardView::Iso),
+            ));
         }
-        let face = |label, view| cube_face_button(label, Some(Message::SetView(view)));
-        let gap = || Space::new().width(CUBE_FACE_WIDTH);
-        let net = column![
-            row![gap(), face("Top", StandardView::Top)],
-            row![
-                face("Left", StandardView::Left),
-                face("Front", StandardView::Front),
-                face("Right", StandardView::Right),
-                face("Back", StandardView::Back),
-            ],
-            row![gap(), face("Bottom", StandardView::Bottom)],
-        ];
-        icara::captioned_group(
-            "View",
-            column![
-                net,
-                row![
-                    icara::pill_button("Iso", Some(Message::SetView(StandardView::Iso))),
-                    fit
-                ]
-                .spacing(6),
-            ]
-            .spacing(6),
-        )
-    }
-}
-
-/// Fixed-size square-cornered face of the view cube net, so faces join
-/// into the unfolded cube.
-fn cube_face_button(label: &str, on_press: Option<Message>) -> iced::widget::Button<'_, Message> {
-    iced::widget::button(
-        iced::widget::text(label)
-            .size(icara::theme::TEXT_CAPTION)
+        buttons = buttons.push(button(Icon::Fit, "Fit (F)", Message::FitView));
+        let group = iced::widget::container(icara::shield(icara::toolbar_group(buttons)))
+            .center_x(VIEW_CUBE_SIZE);
+        iced::widget::container(group)
             .width(iced::Length::Fill)
-            .align_x(iced::Alignment::Center),
-    )
-    .style(|_theme, status| icara::theme::button_style(status, false, 1.0, 0.0))
-    .padding([4, 2])
-    .width(CUBE_FACE_WIDTH)
-    .on_press_maybe(on_press)
+            .align_x(iced::alignment::Horizontal::Right)
+            .padding(iced::Padding {
+                top: crate::PANEL_TOP + VIEW_CUBE_SIZE + 4.0,
+                right: VIEW_CUBE_MARGIN,
+                bottom: 0.0,
+                left: 0.0,
+            })
+            .into()
+    }
 }

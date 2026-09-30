@@ -54,14 +54,7 @@ impl App {
                 bottom: design_panel::COLUMN_MARGIN,
             }),
         );
-        layers = layers.push(
-            container(shield(self.view_controls()))
-                .width(Fill)
-                .height(Fill)
-                .align_x(iced::alignment::Horizontal::Right)
-                .align_y(iced::alignment::Vertical::Bottom)
-                .padding(10),
-        );
+        layers = layers.push(self.view_controls());
         if let Some(banner) = self.file_error_banner() {
             layers = layers.push(banner);
         }

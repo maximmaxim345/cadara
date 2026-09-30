@@ -96,8 +96,8 @@ Launch with `CADARA_DEBUG_DRIVER=<path>` pointing at a command file. Every
   naming a face, edge or corner by its faces joined with `-` (`front`,
   `top-front`, `top-front-right`). It logs an error when the region faces
   away. `dump` logs the cube's square, the region under the cursor and the
-  camera's yaw, pitch and projection. Cube clicks animate the camera for a
-  third of a second, so wait before a `shot`.
+  camera's yaw, pitch and projection. Cube clicks and `msg view:` animate
+  the camera for a third of a second, so wait before a `shot`.
   `msg add:NAME` takes `sketch`, `extrude`, `fillet`, `chamfer`, `hole`,
   `datum`, `shell`, `revolve`, `sweep`, `loft`, `pattern`, `insert` and
   `joint`. `msg plane:face` puts the new sketch on the picked face.
@@ -232,9 +232,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
 - The view cube sits in the top-right corner below the header. Hovering
   highlights a face, edge or corner, clicking one animates the camera to it
   and frames the scene, dragging it orbits. It is inert in
-  sketch mode.
-- `F` or the view controls frame the scene inside the area the floating
-  panels leave free. Leaving a sketch, or closing the dialog of the first
+  sketch mode. The Home button under it animates back to the iso view.
+- `F` or the Fit button under the view cube frame the scene inside the area
+  the floating panels leave free. Leaving a sketch, or closing the dialog of the first
   body, frames the scene automatically.
 - Entering a sketch aligns the camera orthographically onto the plane; the
   camera realigns whenever the active sketch's resolved frame changes.

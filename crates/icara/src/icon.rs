@@ -22,6 +22,10 @@ pub enum Icon {
     Link,
     /// A pushpin head on its needle, for grounded parts.
     Pin,
+    /// A house, for returning to the home view.
+    Home,
+    /// Four corner brackets, for framing the view.
+    Fit,
 }
 
 struct LineIcon {
@@ -157,6 +161,32 @@ fn outline(icon: Icon, s: f32) -> Path {
             b.circle(p(0.5, 0.3), 0.2 * s);
             b.move_to(p(0.5, 0.5));
             b.line_to(p(0.5, 0.95));
+        }
+        Icon::Home => {
+            b.move_to(p(0.1, 0.5));
+            b.line_to(p(0.5, 0.14));
+            b.line_to(p(0.9, 0.5));
+            b.move_to(p(0.22, 0.4));
+            b.line_to(p(0.22, 0.88));
+            b.line_to(p(0.78, 0.88));
+            b.line_to(p(0.78, 0.4));
+            b.move_to(p(0.42, 0.88));
+            b.line_to(p(0.42, 0.64));
+            b.line_to(p(0.58, 0.64));
+            b.line_to(p(0.58, 0.88));
+        }
+        Icon::Fit => {
+            for (x, y, dx, dy) in [
+                (0.1, 0.1, 0.25, 0.25),
+                (0.9, 0.1, -0.25, 0.25),
+                (0.9, 0.9, -0.25, -0.25),
+                (0.1, 0.9, 0.25, -0.25),
+            ] {
+                b.move_to(p(x + dx, y));
+                b.line_to(p(x, y));
+                b.line_to(p(x, y + dy));
+            }
+            b.rectangle(p(0.36, 0.36), iced::Size::new(0.28 * s, 0.28 * s));
         }
         Icon::Book => {
             b.move_to(p(0.5, 0.25));
