@@ -7,8 +7,8 @@ use super::{
     plane_pick::{plane_quads, PlaneCandidate},
     rich_mesh::RichMesh,
     ruler,
-    scene_nodes::SketchDrawData,
     sketch_mode::tessellate_entity,
+    sketch_overlay::SketchDrawData,
     state::{ModelingViewportState, PickMode},
     strokes::{Segment, Stroke, StrokeBuffer, StrokeRenderer},
 };
@@ -1285,7 +1285,7 @@ fn sketch_stroke(state: &ModelingViewportState, pick: &super::sketch_mode::Sketc
 /// Plane axes, dimension leaders, and the tool preview as one line list,
 /// plus the entity polylines as strokes.
 fn overlay_line_list(
-    active: &super::scene_nodes::ActiveSketchDraw,
+    active: &super::sketch_overlay::ActiveSketchDraw,
     state: &ModelingViewportState,
     world_per_px: f32,
 ) -> (Vec<Vertex>, Vec<(Stroke, Vec<Segment>)>) {
@@ -1340,7 +1340,7 @@ fn overlay_line_list(
 
 /// Dimension line and dashed extension lines of one dimension.
 fn dimension_segments(
-    active: &super::scene_nodes::ActiveSketchDraw,
+    active: &super::sketch_overlay::ActiveSketchDraw,
     ruler: &ruler::Ruler,
     placed: Option<Point2D>,
     stroke: Stroke,
@@ -1384,7 +1384,7 @@ fn dimension_segments(
 
 /// Existing dimensions, plus the one being typed, placed, or offered as the selection's ruler.
 fn dimension_strokes(
-    active: &super::scene_nodes::ActiveSketchDraw,
+    active: &super::sketch_overlay::ActiveSketchDraw,
     state: &ModelingViewportState,
     world_per_px: f32,
 ) -> Vec<(Stroke, Vec<Segment>)> {
@@ -1675,7 +1675,7 @@ type RegionFills = (wgpu::Buffer, Vec<(std::ops::Range<u32>, bool)>);
 #[allow(clippy::cast_possible_truncation)]
 fn idle_region_fills(
     device: &wgpu::Device,
-    sketch: &super::scene_nodes::SketchDrawData,
+    sketch: &super::sketch_overlay::SketchDrawData,
     state: &ModelingViewportState,
 ) -> Option<RegionFills> {
     let mut vertices: Vec<Vertex> = Vec::new();
@@ -1713,7 +1713,7 @@ fn idle_region_fills(
 /// Highlight strokes of the hovered and picked idle curves and points.
 fn idle_pick_strokes(
     device: &wgpu::Device,
-    sketch: &super::scene_nodes::SketchDrawData,
+    sketch: &super::sketch_overlay::SketchDrawData,
     state: &ModelingViewportState,
 ) -> Option<StrokeBuffer> {
     let mut strokes: Vec<(Stroke, Vec<Segment>)> = Vec::new();
@@ -1910,7 +1910,7 @@ fn datum_buffers(
 )]
 fn build_overlay_buffers(
     device: &wgpu::Device,
-    active: &super::scene_nodes::ActiveSketchDraw,
+    active: &super::sketch_overlay::ActiveSketchDraw,
     state: &ModelingViewportState,
     camera: &Camera,
     bounds: iced::Rectangle,
@@ -1922,7 +1922,7 @@ fn build_overlay_buffers(
     let mut region_ranges: Vec<(std::ops::Range<u32>, bool)> = Vec::new();
     // Fills recompute on commit only, so they lag live drags: hide them
     // until the drag lands instead of showing stale shapes.
-    let region_meshes: &[super::scene_nodes::RegionMesh] = if state.drag_preview.is_empty() {
+    let region_meshes: &[super::sketch_overlay::RegionMesh] = if state.drag_preview.is_empty() {
         &active.region_meshes
     } else {
         &[]

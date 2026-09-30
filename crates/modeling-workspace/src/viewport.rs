@@ -12,6 +12,7 @@ pub mod ruler;
 pub mod scene_nodes;
 pub mod section;
 pub mod sketch_mode;
+pub mod sketch_overlay;
 pub mod sketch_picks;
 pub mod state;
 mod strokes;
@@ -45,7 +46,7 @@ fn run(&self, _project: &ProjectState) -> (viewport::SceneGraph, ModelingViewpor
         .unwrap();
     let sketch_overlay_node = graph
         .add_node(
-            scene_nodes::SketchOverlayNode {
+            sketch_overlay::SketchOverlayNode {
                 data_uuid: self.data_uuid,
             },
             "sketch_overlay".to_string(),
