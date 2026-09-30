@@ -5,6 +5,7 @@
 use super::camera::Camera;
 use super::picking::{screen_ray, Ray};
 use super::sketch_picks::to_screen;
+use super::state::ModelingViewportState;
 use glam::Vec3;
 use modeling_module::operation::insert::Placement;
 use nalgebra::{UnitQuaternion, Vector3};
@@ -300,4 +301,62 @@ fn rotated(start: &Placement, axis: usize, angle: f64, near: [f64; 3]) -> [f64; 
         .into_iter()
         .min_by(|a, b| distance(a).total_cmp(&distance(b)))
         .expect("two candidate triples")
+}
+
+/// Starts a manipulator drag when the press hits one of its handles.
+pub(super) fn grab_manipulator(state: &mut ModelingViewportState, bounds: iced::Rectangle) -> bool {
+    let Some(manipulator) = state.manipulator else {
+        return false;
+    };
+    let cursor = state.cursor_position;
+    let Some(handle) = handle_at(&state.camera, bounds, &manipulator, cursor) else {
+        return false;
+    };
+    state.manipulator_drag = Some(Drag::new(
+        handle,
+        manipulator.placement,
+        &state.camera,
+        bounds,
+        cursor,
+    ));
+    // The press belongs to the manipulator, so its release neither picks nor pans.
+    state.press_position = None;
+    state.dragging = false;
+    true
+}
+
+/// Moves the dragged handle to `position`, or updates which handle is hovered.
+/// Returns whether the manipulator took the move.
+pub(super) fn drag_manipulator(
+    state: &mut ModelingViewportState,
+    position: iced::Point,
+    bounds: iced::Rectangle,
+) -> bool {
+    let Some(manipulator) = state.manipulator else {
+        state.manipulator_hover = None;
+        state.manipulator_drag = None;
+        return false;
+    };
+    if let Some(mut drag) = state.manipulator_drag.take() {
+        let fine = state.modifiers.shift();
+        if let Some(moved) = drag.update(
+            &state.camera,
+            bounds,
+            position,
+            fine,
+            manipulator.step,
+            state.manipulator_moved,
+        ) {
+            state.manipulator_moved = Some(moved);
+        }
+        state.manipulator_hover = Some(drag.handle);
+        state.manipulator_drag = Some(drag);
+        return true;
+    }
+    state.manipulator_hover = if state.l_button_pressed || state.r_button_pressed {
+        None
+    } else {
+        handle_at(&state.camera, bounds, &manipulator, position)
+    };
+    false
 }
