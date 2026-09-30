@@ -120,16 +120,19 @@ impl Shape {
         FaceIterator(ffi::FaceIterator_create(&self.0))
     }
 
+    /// A null shape when the kernel cannot fuse them.
     #[must_use]
     pub fn fuse(&self, other: &Self) -> Self {
         Self(ffi::Shape_fuse(&self.0, &other.0))
     }
 
+    /// A null shape when the kernel cannot subtract `other`.
     #[must_use]
     pub fn subtract(&self, other: &Self) -> Self {
         Self(ffi::Shape_subtract(&self.0, &other.0))
     }
 
+    /// A null shape when the kernel cannot intersect them.
     #[must_use]
     pub fn intersect(&self, other: &Self) -> Self {
         Self(ffi::Shape_intersect(&self.0, &other.0))
@@ -708,8 +711,8 @@ pub struct FilletBuilder(pub(crate) cxx::UniquePtr<ffi::FilletBuilder>);
 /// Error returned when OCCT cannot build a fillet, `OpenCASCADE`s fillet algorithm is highly complex
 /// and doesn't handle all cases. Usually the radius is too large for the geometry.
 #[derive(Debug, thiserror::Error)]
-#[error("Failed to build fillet: {0}")]
-pub struct FilletError(String);
+#[error("Failed to build fillet.")]
+pub struct FilletError;
 
 impl FilletBuilder {
     pub fn add(&mut self, radius: f64, edge: &Edge) {
@@ -718,9 +721,8 @@ impl FilletBuilder {
     /// # Errors
     /// Returns [`FilletError`] when OCCT cannot build the fillet, usually because the radius is too large for the geometry.
     pub fn build(&mut self) -> Result<Shape, FilletError> {
-        ffi::FilletBuilder_build(self.0.pin_mut())
-            .map(Shape)
-            .map_err(|e| FilletError(e.what().to_string()))
+        let shape = ffi::FilletBuilder_build(self.0.pin_mut());
+        (!shape.is_null()).then(|| Shape(shape)).ok_or(FilletError)
     }
 }
 
@@ -747,8 +749,8 @@ pub struct ChamferBuilder(pub(crate) cxx::UniquePtr<ffi::ChamferBuilder>);
 /// Error returned when OCCT cannot build a chamfer, usually because the
 /// distance is too large for the geometry.
 #[derive(Debug, thiserror::Error)]
-#[error("Failed to build chamfer: {0}")]
-pub struct ChamferError(String);
+#[error("Failed to build chamfer.")]
+pub struct ChamferError;
 
 impl ChamferBuilder {
     pub fn add(&mut self, distance: f64, edge: &Edge) {
@@ -758,9 +760,8 @@ impl ChamferBuilder {
     /// # Errors
     /// Returns [`ChamferError`] when OCCT cannot build the chamfer.
     pub fn build(&mut self) -> Result<Shape, ChamferError> {
-        ffi::ChamferBuilder_build(self.0.pin_mut())
-            .map(Shape)
-            .map_err(|e| ChamferError(e.what().to_string()))
+        let shape = ffi::ChamferBuilder_build(self.0.pin_mut());
+        (!shape.is_null()).then(|| Shape(shape)).ok_or(ChamferError)
     }
 }
 
@@ -818,21 +819,15 @@ impl ShellBuilder {
     /// # Errors
     /// Returns [`ShellError`] when OCCT cannot hollow the solid.
     pub fn build(&mut self) -> Result<Shape, ShellError> {
-        ffi::ShellBuilder_build(self.0.pin_mut())
-            .map(Shape)
-            .map_err(|e| ShellError(e.what().to_string()))
+        let shape = ffi::ShellBuilder_build(self.0.pin_mut());
+        (!shape.is_null()).then(|| Shape(shape)).ok_or(ShellError)
     }
 }
 
 /// Error returned when OCCT cannot hollow a solid.
 #[derive(Debug, thiserror::Error)]
-#[error("Failed to shell the solid: {0}")]
-pub struct ShellError(String);
-
-/// Error returned when OCCT cannot sweep a profile along a spine.
-#[derive(Debug, thiserror::Error)]
-#[error("Failed to sweep the profile: {0}")]
-pub struct PipeError(String);
+#[error("Failed to shell the solid.")]
+pub struct ShellError;
 
 impl ShapeHistory for ShellBuilder {
     fn modified(&self, sub: &Shape) -> Vec<Shape> {
@@ -994,13 +989,9 @@ impl Face {
     }
 
     /// Sweep of this face along `spine`, with history.
-    ///
-    /// # Errors
-    /// Returns [`PipeError`] when OCCT cannot sweep the profile.
-    pub fn pipe_op(&self, spine: &Wire) -> Result<ShapeOperation, PipeError> {
-        ffi::Face_pipe_op(&self.0, &spine.0)
-            .map(ShapeOperation)
-            .map_err(|e| PipeError(e.what().to_string()))
+    #[must_use]
+    pub fn pipe_op(&self, spine: &Wire) -> ShapeOperation {
+        ShapeOperation(ffi::Face_pipe_op(&self.0, &spine.0))
     }
 
     /// Planar face from one outer loop wire and its hole wires.
@@ -1012,9 +1003,8 @@ impl Face {
         for hole in holes {
             ffi::ShapeList_push_wire(list.pin_mut(), &hole.0);
         }
-        ffi::Face_from_wires(&outer.0, &list)
-            .map(Face)
-            .map_err(|e| FromWiresError(e.what().to_string()))
+        let face = ffi::Face_from_wires(&outer.0, &list);
+        (!face.is_null()).then(|| Self(face)).ok_or(FromWiresError)
     }
 
     /// True when the point lies inside or on the boundary of the face.
@@ -1039,8 +1029,8 @@ impl Face {
 
 /// Error returned when loops cannot be turned into a planar face.
 #[derive(Debug, thiserror::Error)]
-#[error("Failed to build face from wires: {0}")]
-pub struct FromWiresError(String);
+#[error("Failed to build face from wires.")]
+pub struct FromWiresError;
 
 impl Clone for Face {
     fn clone(&self) -> Self {
@@ -1068,8 +1058,8 @@ pub struct Wire(pub(crate) cxx::UniquePtr<ffi::Wire>);
 /// Error returned when edges cannot be assembled into a wire, usually because
 /// they do not connect end to end.
 #[derive(Debug, thiserror::Error)]
-#[error("Failed to build wire: {0}")]
-pub struct WireError(String);
+#[error("Failed to build wire.")]
+pub struct WireError;
 
 impl Wire {
     /// # Errors
@@ -1079,9 +1069,8 @@ impl Wire {
         for edge in edges {
             edge.add_to_wire(w.pin_mut());
         }
-        ffi::Wire_create(w.pin_mut())
-            .map(Self)
-            .map_err(|e| WireError(e.what().to_string()))
+        let wire = ffi::Wire_create(w.pin_mut());
+        (!wire.is_null()).then(|| Self(wire)).ok_or(WireError)
     }
 
     /// # Errors
@@ -1163,9 +1152,8 @@ impl Loft {
     /// # Errors
     /// Returns [`LoftError`] when OCCT cannot loft through the sections.
     pub fn build(&mut self) -> Result<Shape, LoftError> {
-        ffi::Loft_build(self.0.pin_mut())
-            .map(Shape)
-            .map_err(|e| LoftError(e.what().to_string()))
+        let shape = ffi::Loft_build(self.0.pin_mut());
+        (!shape.is_null()).then(|| Shape(shape)).ok_or(LoftError)
     }
 
     /// Cap face on the first section. `None` for open or unbuilt lofts.
@@ -1185,8 +1173,8 @@ impl Loft {
 
 /// Error returned when OCCT cannot loft through the sections.
 #[derive(Debug, thiserror::Error)]
-#[error("Failed to loft through the sections: {0}")]
-pub struct LoftError(String);
+#[error("Failed to loft through the sections.")]
+pub struct LoftError;
 
 impl ShapeHistory for Loft {
     fn modified(&self, sub: &Shape) -> Vec<Shape> {

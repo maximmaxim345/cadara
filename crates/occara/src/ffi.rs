@@ -278,8 +278,7 @@ pub mod ffi {
             edge: &Edge,
         );
         #[namespace = "occara::shape"]
-        fn FilletBuilder_build(fillet_builder: Pin<&mut FilletBuilder>)
-            -> Result<UniquePtr<Shape>>;
+        fn FilletBuilder_build(fillet_builder: Pin<&mut FilletBuilder>) -> UniquePtr<Shape>;
         #[namespace = "occara::shape"]
         fn FilletBuilder_modified(
             fillet_builder: &FilletBuilder,
@@ -313,7 +312,7 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Face_revolve_op(face: &Face, axis: &Axis, angle: f64) -> UniquePtr<ShapeOperation>;
         #[namespace = "occara::shape"]
-        fn Face_pipe_op(face: &Face, spine: &Wire) -> Result<UniquePtr<ShapeOperation>>;
+        fn Face_pipe_op(face: &Face, spine: &Wire) -> UniquePtr<ShapeOperation>;
         #[namespace = "occara::shape"]
         fn Shape_transform_op(
             shape: &Shape,
@@ -356,9 +355,7 @@ pub mod ffi {
             edge: &Edge,
         );
         #[namespace = "occara::shape"]
-        fn ChamferBuilder_build(
-            chamfer_builder: Pin<&mut ChamferBuilder>,
-        ) -> Result<UniquePtr<Shape>>;
+        fn ChamferBuilder_build(chamfer_builder: Pin<&mut ChamferBuilder>) -> UniquePtr<Shape>;
         #[namespace = "occara::shape"]
         fn ChamferBuilder_modified(
             chamfer_builder: &ChamferBuilder,
@@ -384,7 +381,7 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn ShellBuilder_set_tolerance(shell_builder: Pin<&mut ShellBuilder>, tolerance: f64);
         #[namespace = "occara::shape"]
-        fn ShellBuilder_build(shell_builder: Pin<&mut ShellBuilder>) -> Result<UniquePtr<Shape>>;
+        fn ShellBuilder_build(shell_builder: Pin<&mut ShellBuilder>) -> UniquePtr<Shape>;
         #[namespace = "occara::shape"]
         fn ShellBuilder_modified(shell_builder: &ShellBuilder, sub: &Shape)
             -> UniquePtr<ShapeList>;
@@ -506,7 +503,7 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Face_cylinder_radius(face: &Face, radius: &mut f64) -> bool;
         #[namespace = "occara::shape"]
-        fn Face_from_wires(outer: &Wire, holes: &ShapeList) -> Result<UniquePtr<Face>>;
+        fn Face_from_wires(outer: &Wire, holes: &ShapeList) -> UniquePtr<Face>;
 
         // FaceIterator functions
         #[namespace = "occara::shape"]
@@ -530,7 +527,7 @@ pub mod ffi {
 
         // Wire functions
         #[namespace = "occara::shape"]
-        fn Wire_create(make_wire: Pin<&mut WireBuilder>) -> Result<UniquePtr<Wire>>;
+        fn Wire_create(make_wire: Pin<&mut WireBuilder>) -> UniquePtr<Wire>;
         #[namespace = "occara::shape"]
         fn Wire_clone(wire: &Wire) -> UniquePtr<Wire>;
         #[namespace = "occara::shape"]
@@ -558,7 +555,7 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Loft_ensure_wire_compatibility(loft: Pin<&mut Loft>, check: bool);
         #[namespace = "occara::shape"]
-        fn Loft_build(loft: Pin<&mut Loft>) -> Result<UniquePtr<Shape>>;
+        fn Loft_build(loft: Pin<&mut Loft>) -> UniquePtr<Shape>;
         #[namespace = "occara::shape"]
         fn Loft_modified(loft: &Loft, sub: &Shape) -> UniquePtr<ShapeList>;
         #[namespace = "occara::shape"]

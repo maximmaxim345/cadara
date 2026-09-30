@@ -37,6 +37,12 @@ void push_point(std::vector<double> &points, const gp_Pnt &point) {
   points.push_back(point.Z());
 }
 
+// Null when the maker fails, where Shape() would raise StdFail_NotDone.
+Shape built_shape(BRepBuilderAPI_MakeShape &maker) {
+  maker.Build();
+  return maker.IsDone() ? Shape{maker.Shape()} : Shape{};
+}
+
 ShapeList list_of(const TopTools_ListOfShape &shapes) {
   ShapeList list;
   for (const TopoDS_Shape &shape : shapes) {
@@ -66,7 +72,7 @@ void FilletBuilder::add_edge(Standard_Real radius, const Edge &edge) {
   make_fillet.Add(radius, edge.edge);
 }
 
-Shape FilletBuilder::build() { return Shape{make_fillet.Shape()}; }
+Shape FilletBuilder::build() { return built_shape(make_fillet); }
 
 // ChamferBuilder
 
@@ -76,7 +82,7 @@ void ChamferBuilder::add_edge(Standard_Real distance, const Edge &edge) {
   make_chamfer.Add(distance, edge.edge);
 }
 
-Shape ChamferBuilder::build() { return Shape{make_chamfer.Shape()}; }
+Shape ChamferBuilder::build() { return built_shape(make_chamfer); }
 
 // ShellBuilder
 
@@ -101,7 +107,7 @@ void ShellBuilder::set_tolerance(Standard_Real tolerance) {
 Shape ShellBuilder::build() {
   maker = std::make_shared<BRepOffsetAPI_MakeThickSolid>();
   maker->MakeThickSolidByJoin(shape, faces_to_remove, offset, tolerance);
-  return Shape{maker->Shape()};
+  return built_shape(*maker);
 }
 
 // Shape
@@ -121,15 +127,15 @@ ChamferBuilder Shape::chamfer() const {
 }
 
 Shape Shape::fuse(const Shape &other) const {
-  return Shape{BRepAlgoAPI_Fuse(shape, other.shape).Shape()};
+  return ShapeOperation::fuse(*this, other).shape();
 }
 
 Shape Shape::subtract(const Shape &other) const {
-  return Shape{BRepAlgoAPI_Cut(shape, other.shape).Shape()};
+  return ShapeOperation::subtract(*this, other).shape();
 }
 
 Shape Shape::intersect(const Shape &other) const {
-  return Shape{BRepAlgoAPI_Common(shape, other.shape).Shape()};
+  return ShapeOperation::intersect(*this, other).shape();
 }
 
 Shape Shape::cylinder(const occara::geom::PlaneAxis &axis, Standard_Real radius,
@@ -692,7 +698,7 @@ void Loft::ensure_wire_compatibility(Standard_Boolean check) {
   loft.CheckCompatibility(check);
 }
 
-Shape Loft::build() { return Shape{loft.Shape()}; }
+Shape Loft::build() { return built_shape(loft); }
 
 Shape Loft::first_shape() const {
   return Shape{const_cast<BRepOffsetAPI_ThruSections &>(loft).FirstShape()};

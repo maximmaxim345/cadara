@@ -3264,7 +3264,7 @@ fn sweep_region(
     path_edge: &Edge,
     path_key: CurveFragmentKey,
 ) -> Result<(Shape, NameRegistry), ()> {
-    let op = region.face.pipe_op(spine).map_err(|_| ())?;
+    let op = region.face.pipe_op(spine);
     let solid = op.shape().map_err(|_| ())?;
     let mut names = NameRegistry::default();
     if let Some(cap) = op.first_shape() {

@@ -8,7 +8,6 @@
 #include <STEPControl_Writer.hxx>
 #endif
 #include <memory>
-#include <stdexcept>
 
 // This file provides wrappers that adapt the existing C++ API to work with cxx
 // by returning std::unique_ptr instead of values
@@ -272,6 +271,12 @@ inline std::unique_ptr<CylindricalSurface> CylindricalSurface_clone(const Cylind
 
 namespace shape {
 
+// Fallible wrappers never throw. They return null, or an operation whose
+// is_done() is false, and catch the Standard_Failure OCCT raises internally.
+inline std::unique_ptr<Shape> shape_or_null(const Shape& shape) {
+    return shape.is_null() ? nullptr : std::make_unique<Shape>(shape);
+}
+
 // Vertex wrappers
 inline std::unique_ptr<Vertex> Vertex_create(const geom::Point& point) {
     return std::make_unique<Vertex>(Vertex::create(point));
@@ -299,15 +304,27 @@ inline std::unique_ptr<FilletBuilder> Shape_fillet(const Shape& s) {
 }
 
 inline std::unique_ptr<Shape> Shape_fuse(const Shape& s, const Shape& other) {
-    return std::make_unique<Shape>(s.fuse(other));
+    try {
+        return std::make_unique<Shape>(s.fuse(other));
+    } catch (const Standard_Failure&) {
+        return std::make_unique<Shape>();
+    }
 }
 
 inline std::unique_ptr<Shape> Shape_subtract(const Shape& s, const Shape& other) {
-    return std::make_unique<Shape>(s.subtract(other));
+    try {
+        return std::make_unique<Shape>(s.subtract(other));
+    } catch (const Standard_Failure&) {
+        return std::make_unique<Shape>();
+    }
 }
 
 inline std::unique_ptr<Shape> Shape_intersect(const Shape& s, const Shape& other) {
-    return std::make_unique<Shape>(s.intersect(other));
+    try {
+        return std::make_unique<Shape>(s.intersect(other));
+    } catch (const Standard_Failure&) {
+        return std::make_unique<Shape>();
+    }
 }
 
 inline std::unique_ptr<Shape> Shape_cylinder(const geom::PlaneAxis& axis, Standard_Real radius, Standard_Real height) {
@@ -404,9 +421,9 @@ inline void FilletBuilder_add_edge(FilletBuilder& f, Standard_Real radius, const
 
 inline std::unique_ptr<Shape> FilletBuilder_build(FilletBuilder& f) {
     try {
-        return std::make_unique<Shape>(f.build());
-    } catch (const Standard_Failure& e) {
-        throw std::runtime_error(e.GetMessageString());
+        return shape_or_null(f.build());
+    } catch (const Standard_Failure&) {
+        return nullptr;
     }
 }
 
@@ -435,9 +452,7 @@ inline const std::vector<Shape>& ShapeList_shapes(const ShapeList& list) {
     return list.shapes;
 }
 
-// ShapeOperation wrappers. Construction catches Standard_Failure as a
-// native-side backstop (WASM cannot unwind); a caught failure yields an
-// operation whose is_done() is false.
+// ShapeOperation wrappers
 inline std::unique_ptr<ShapeOperation> Shape_fuse_op(const Shape& a, const Shape& b) {
     try {
         return std::make_unique<ShapeOperation>(ShapeOperation::fuse(a, b));
@@ -473,8 +488,8 @@ inline std::unique_ptr<ShapeOperation> Shape_transform_op(const Shape& s, const 
 inline std::unique_ptr<ShapeOperation> Face_pipe_op(const Face& f, const Wire& spine) {
     try {
         return std::make_unique<ShapeOperation>(ShapeOperation::pipe(f, spine));
-    } catch (const Standard_Failure& e) {
-        throw std::runtime_error(e.GetMessageString());
+    } catch (const Standard_Failure&) {
+        return std::make_unique<ShapeOperation>();
     }
 }
 
@@ -541,9 +556,9 @@ inline void ChamferBuilder_add_edge(ChamferBuilder& c, Standard_Real distance, c
 
 inline std::unique_ptr<Shape> ChamferBuilder_build(ChamferBuilder& c) {
     try {
-        return std::make_unique<Shape>(c.build());
-    } catch (const Standard_Failure& e) {
-        throw std::runtime_error(e.GetMessageString());
+        return shape_or_null(c.build());
+    } catch (const Standard_Failure&) {
+        return nullptr;
     }
 }
 
@@ -582,9 +597,9 @@ inline void ShellBuilder_set_tolerance(ShellBuilder& s, Standard_Real tolerance)
 
 inline std::unique_ptr<Shape> ShellBuilder_build(ShellBuilder& s) {
     try {
-        return std::make_unique<Shape>(s.build());
-    } catch (const Standard_Failure& e) {
-        throw std::runtime_error(e.GetMessageString());
+        return shape_or_null(s.build());
+    } catch (const Standard_Failure&) {
+        return nullptr;
     }
 }
 
@@ -716,12 +731,11 @@ inline bool Face_contains_point(const Face& f, const geom::Point& point) {
     return f.contains_point(point);
 }
 
-// Builds one planar face from an outer wire and hole wires. Fallible via the
-// FilletBuilder_build exception-to-Result pattern.
+// Builds one planar face from an outer wire and hole wires.
 inline std::unique_ptr<Face> Face_from_wires(const Wire& outer, const ShapeList& holes) {
     // MakeFace accepts an open wire, so closure is checked first.
     if (!BRep_Tool::IsClosed(outer.wire)) {
-        throw std::runtime_error("Cannot build a face from an open outer wire.");
+        return nullptr;
     }
     try {
         BRepBuilderAPI_MakeFace make_face(outer.wire);
@@ -729,11 +743,11 @@ inline std::unique_ptr<Face> Face_from_wires(const Wire& outer, const ShapeList&
             make_face.Add(TopoDS::Wire(hole.shape.Reversed()));
         }
         if (!make_face.IsDone()) {
-            throw std::runtime_error("The loops do not bound a valid planar face.");
+            return nullptr;
         }
         return std::make_unique<Face>(Face{make_face.Face()});
-    } catch (const Standard_Failure& e) {
-        throw std::runtime_error(e.GetMessageString());
+    } catch (const Standard_Failure&) {
+        return nullptr;
     }
 }
 
@@ -771,17 +785,12 @@ inline std::unique_ptr<Vertex> VertexIterator_next(VertexIterator& it) {
     return std::make_unique<Vertex>(it.next());
 }
 
-// Wire wrappers. Exception-to-cxx::Result translation happens only here, at
-// the FFI boundary, following the FilletBuilder_build pattern.
+// Wire wrappers
 inline std::unique_ptr<Wire> Wire_create(WireBuilder& make_wire) {
     if (!make_wire.make_wire.IsDone()) {
-        throw std::runtime_error("The edges do not connect into a single wire.");
+        return nullptr;
     }
-    try {
-        return std::make_unique<Wire>(Wire::create(make_wire));
-    } catch (const Standard_Failure& e) {
-        throw std::runtime_error(e.GetMessageString());
-    }
+    return std::make_unique<Wire>(Wire::create(make_wire));
 }
 
 inline std::unique_ptr<Wire> Wire_clone(const Wire& w) {
@@ -832,9 +841,9 @@ inline void Loft_ensure_wire_compatibility(Loft& l, Standard_Boolean check) {
 
 inline std::unique_ptr<Shape> Loft_build(Loft& l) {
     try {
-        return std::make_unique<Shape>(l.build());
-    } catch (const Standard_Failure& e) {
-        throw std::runtime_error(e.GetMessageString());
+        return shape_or_null(l.build());
+    } catch (const Standard_Failure&) {
+        return nullptr;
     }
 }
 
