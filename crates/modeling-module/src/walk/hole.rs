@@ -11,7 +11,6 @@ use occara::shape::Shape;
 use uuid::Uuid;
 
 impl WalkState<'_> {
-    #[allow(clippy::cast_possible_truncation)]
     pub(super) fn apply_hole(&mut self, step: Uuid, hole: &Hole) {
         if hole.centers.is_empty() {
             return;
@@ -37,9 +36,9 @@ impl WalkState<'_> {
         // Build one cutting tool per center and name its wall faces.
         let mut names = NameRegistry::default();
         let mut tool: Option<Shape> = None;
-        for (index, center) in hole.centers.iter().enumerate() {
+        for (index, center) in (0..).zip(&hole.centers) {
             let sections = hole_tool_sections(&frame, *center, hole.kind, span);
-            for (section, solid) in sections.iter().enumerate() {
+            for (section, solid) in (0..).zip(&sections) {
                 for face in solid.faces() {
                     // Curved faces are the drilled walls.
                     if face.surface().as_plane().is_some() {
@@ -50,8 +49,8 @@ impl WalkState<'_> {
                             step,
                             kind: SubshapeKind::Face,
                             tag: NameTag::HoleWall {
-                                center: index as u32,
-                                section: section as u8,
+                                center: index,
+                                section,
                             },
                             parents: vec![],
                         },
@@ -78,7 +77,6 @@ impl WalkState<'_> {
     }
 
     /// Rim edges: edges of a hole wall shared with another named face.
-    #[allow(clippy::cast_possible_truncation)]
     fn name_hole_rims(&mut self, step: Uuid, result: &Shape) {
         let walls: Vec<(u32, Shape)> = result
             .faces()
@@ -101,7 +99,7 @@ impl WalkState<'_> {
             let mut boundary: Vec<Shape> =
                 wall_face.edges().map(|e| Shape::from_edge(&e)).collect();
             boundary.sort_by_key(NameRegistry::fingerprint);
-            for (side, edge) in boundary.into_iter().enumerate() {
+            for (side, edge) in (0..).zip(boundary) {
                 if self.names.name_of(&edge).is_some() {
                     continue;
                 }
@@ -120,7 +118,7 @@ impl WalkState<'_> {
                         kind: SubshapeKind::Edge,
                         tag: NameTag::HoleRim {
                             center: *center,
-                            side: side as u8,
+                            side,
                         },
                         parents: vec![],
                     },

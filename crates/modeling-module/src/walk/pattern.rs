@@ -93,8 +93,7 @@ impl WalkState<'_> {
         };
         let mut body = BodyMeasure::default();
         let (mut short_cuts, mut loose_joins) = (Vec::new(), Vec::new());
-        for (offset, transformation) in transforms.iter().enumerate() {
-            let index = u32::try_from(offset).unwrap_or(u32::MAX).saturating_add(1);
+        for (index, transformation) in (1..).zip(&transforms) {
             let Some(fit) =
                 self.apply_pattern_instance(step, index, transformation, &deltas, &mut body)
             else {

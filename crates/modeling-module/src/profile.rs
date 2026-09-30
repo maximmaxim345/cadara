@@ -480,7 +480,7 @@ pub fn build_profile(sketch_id: Uuid, sketch: &Sketch) -> Profile {
             }
         }
         let spans = parameter_spans(geom, &unique);
-        for (fragment_index, (p0, p1)) in spans.iter().enumerate() {
+        for (fragment_index, (p0, p1)) in (0..).zip(&spans) {
             if p1 - p0 <= 1e-12 {
                 continue;
             }
@@ -505,7 +505,7 @@ pub fn build_profile(sketch_id: Uuid, sketch: &Sketch) -> Profile {
             fragments.push(CurveFragment {
                 key: CurveFragmentKey {
                     entity: *entity_id,
-                    fragment: u32::try_from(fragment_index).unwrap_or(u32::MAX),
+                    fragment: fragment_index,
                 },
                 source_entity: *entity_id,
                 start: interner.vertex(start_point),
@@ -1086,7 +1086,7 @@ fn assemble_regions(
             key: RegionKey {
                 sketch: sketch_id,
                 boundary,
-                ordinal: u32::try_from(ordinal).unwrap_or(u32::MAX),
+                ordinal: u32::try_from(ordinal).expect("a sketch has fewer than u32::MAX regions"),
             },
             outer: outer_loop.clone(),
             holes: holes.clone(),

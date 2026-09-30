@@ -1295,7 +1295,8 @@ fn build_sketch_region(
                 .map_or_else(
                     || CurveFragmentKey {
                         entity: Uuid::nil(),
-                        fragment: u32::try_from(index).unwrap_or(u32::MAX),
+                        fragment: u32::try_from(index)
+                            .expect("a face has fewer than u32::MAX edges"),
                     },
                     |(k, _)| *k,
                 );

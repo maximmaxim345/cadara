@@ -9,7 +9,6 @@ use occara::shape::Shape;
 use uuid::Uuid;
 
 impl WalkState<'_> {
-    #[allow(clippy::cast_possible_truncation)]
     pub(super) fn apply_loft(&mut self, step: Uuid, l: &Loft) {
         // A loft still missing its second section builds nothing.
         if l.sections.len() < 2 {
@@ -50,7 +49,7 @@ impl WalkState<'_> {
             if names.name_of(&sub).is_some() {
                 continue;
             }
-            'sections: for (ordinal, region) in sections.iter().enumerate() {
+            'sections: for (ordinal, region) in (0..).zip(&sections) {
                 for (key, edge) in &region.boundary_edges {
                     if face_touches_edge_endpoints(&sub, edge) {
                         names.insert(
@@ -58,7 +57,7 @@ impl WalkState<'_> {
                                 step,
                                 kind: SubshapeKind::Face,
                                 tag: NameTag::LoftSide {
-                                    section: ordinal as u32,
+                                    section: ordinal,
                                     boundary: *key,
                                 },
                                 parents: vec![],

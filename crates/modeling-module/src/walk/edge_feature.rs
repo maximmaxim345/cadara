@@ -185,7 +185,7 @@ impl WalkState<'_> {
         };
         let mut boundary: Vec<Shape> = face.edges().map(|e| Shape::from_edge(&e)).collect();
         boundary.sort_by_key(NameRegistry::fingerprint);
-        for (side, edge) in boundary.into_iter().enumerate() {
+        for (side, edge) in (0..).zip(boundary) {
             let adjacent = result.faces().find(|f| {
                 let candidate = Shape::from_face(f);
                 !candidate.is_same(created_face)
@@ -201,7 +201,7 @@ impl WalkState<'_> {
                 TopoName {
                     step,
                     kind: SubshapeKind::Edge,
-                    tag: feature.boundary_edge_tag(u8::try_from(side).unwrap_or(u8::MAX)),
+                    tag: feature.boundary_edge_tag(side),
                     parents,
                 },
                 edge,
