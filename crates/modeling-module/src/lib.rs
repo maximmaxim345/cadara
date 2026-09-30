@@ -4,6 +4,7 @@
 #![allow(clippy::cognitive_complexity)]
 
 pub mod body;
+mod built_model;
 mod dependencies;
 pub mod expression;
 mod joint_solver;
