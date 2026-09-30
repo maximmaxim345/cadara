@@ -1,4 +1,5 @@
 use super::WalkState;
+use crate::operation::extrude::RegionSelection;
 use crate::operation::pattern::{AxisRef, WorldAxis};
 use crate::operation::sketch::{PlaneFrame, ResolvedFrame, SketchPlane, SketchRegion};
 use crate::profile::{best_boundary_overlap, RegionRef};
@@ -120,9 +121,30 @@ impl WalkState<'_> {
     }
 }
 
+/// The regions `selection` picks, deduplicated, and whether some picked region is gone.
+pub(super) fn choose_regions(
+    regions: &[SketchRegion],
+    selection: &RegionSelection,
+    frame: &ResolvedFrame,
+) -> (Vec<SketchRegion>, bool) {
+    let RegionSelection::Regions(refs) = selection else {
+        return (regions.to_vec(), false);
+    };
+    let mut chosen: Vec<SketchRegion> = Vec::new();
+    let mut missing = false;
+    for r in refs {
+        match resolve_region(regions, r, frame) {
+            Some(hit) if chosen.iter().all(|c| c.key != hit.key) => chosen.push(hit.clone()),
+            Some(_) => {}
+            None => missing = true,
+        }
+    }
+    (chosen, missing)
+}
+
 /// Resolves a stored region reference: exact key, then probe containment,
 /// then unique best boundary overlap.
-pub(super) fn resolve_region<'a>(
+fn resolve_region<'a>(
     regions: &'a [SketchRegion],
     r: &RegionRef,
     frame: &ResolvedFrame,

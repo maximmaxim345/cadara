@@ -1,6 +1,5 @@
 use super::naming::{name_prism_caps, name_prism_sides_and_spines};
 use super::WalkState;
-use crate::operation::extrude::RegionSelection;
 use crate::operation::revolve::Revolve;
 use crate::operation::sketch::SketchRegion;
 use crate::step_error::{ProfileError, ProfileFeature};
@@ -12,15 +11,6 @@ use uuid::Uuid;
 
 impl WalkState<'_> {
     pub(super) fn apply_revolve(&mut self, step: Uuid, r: &Revolve) {
-        let Some(sketch) = self.sketch_outputs.get(&r.sketch_id) else {
-            self.fail(step, ProfileError::MissingSketch(ProfileFeature::Revolve));
-            return;
-        };
-        let (frame, all_regions, sketch_2d) = (
-            sketch.frame.clone(),
-            sketch.regions.clone(),
-            sketch.sketch.clone(),
-        );
         if r.angle.abs() <= 1e-9 {
             self.fail(step, ProfileError::ZeroAngle);
             return;
@@ -36,31 +26,21 @@ impl WalkState<'_> {
                 return;
             }
         };
-        let selected = self.select_regions(
+        self.apply_region_feature(
             step,
             ProfileFeature::Revolve,
-            &r.regions,
             r.sketch_id,
-            &sketch_2d,
-            &frame,
-            all_regions,
+            &r.regions,
+            r.mode,
+            |state, _, selected| {
+                state.preview_angle(step, &axis, &selected[0].face.centroid());
+                selected
+                    .iter()
+                    .map(|region| revolve_region(region, step, &axis, r.angle))
+                    .collect::<Result<_, _>>()
+                    .map_err(|_| ProfileError::Kernel(ProfileFeature::Revolve))
+            },
         );
-        if selected.is_empty() {
-            if matches!(r.regions, RegionSelection::All) {
-                self.fail(step, ProfileError::NoRegions(ProfileFeature::Revolve));
-            }
-            return;
-        }
-        self.preview_angle(step, &axis, &selected[0].face.centroid());
-        let mut parts: Vec<(Shape, NameRegistry)> = Vec::new();
-        for region in &selected {
-            let Ok(part) = revolve_region(region, step, &axis, r.angle) else {
-                self.fail(step, ProfileError::Kernel(ProfileFeature::Revolve));
-                return;
-            };
-            parts.push(part);
-        }
-        self.merge_feature_tool(step, parts, r.mode, ProfileFeature::Revolve);
     }
 }
 

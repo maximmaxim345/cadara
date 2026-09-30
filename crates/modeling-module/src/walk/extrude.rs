@@ -2,10 +2,10 @@ use super::naming::{
     cap_name, edge_touches_vertex, face_has_edge, name_cap_edges, name_prism_caps,
     name_prism_sides_and_spines,
 };
-use super::references::resolve_region;
+use super::references::choose_regions;
 use super::{body_is_empty, scaled_vector, WalkState};
 use crate::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
-use crate::operation::sketch::{merge_regions, PlaneFrame, ResolvedFrame, Sketch, SketchRegion};
+use crate::operation::sketch::{merge_regions, PlaneFrame, ResolvedFrame, SketchRegion};
 use crate::step_error::{ExtentError, ProfileError, ProfileFeature};
 use crate::topo::name::{CapSide, NameTag, SubshapeKind, TopoName, TopoRef};
 use crate::topo::registry::NameRegistry;
@@ -28,60 +28,32 @@ impl WalkState<'_> {
             self.apply_face_extrude(step, e);
             return;
         }
-        let Some(sketch) = self.sketch_outputs.get(&e.sketch_id) else {
-            self.fail(step, ProfileError::MissingSketch(ProfileFeature::Extrude));
-            return;
+        let extrude = |state: &mut Self, frame: &ResolvedFrame, selected: &[SketchRegion]| {
+            let span = state.resolve_extent(&e.extent, frame, selected)?;
+            let normal = frame.normal_dir();
+            let span = state.subtract_span_into_body(e.mode, span, &normal, &selected[0].face);
+            state.preview_depth(step, &e.extent, span, &selected[0].face.centroid(), &normal);
+            selected
+                .iter()
+                .map(|region| match span {
+                    ExtentSpan::OneSided(depth) => {
+                        extrude_region(region, step, &scaled_vector(&normal, depth))
+                    }
+                    ExtentSpan::TwoSided { start, end } => {
+                        extrude_region_two_sided(region, step, &normal, start, end)
+                    }
+                })
+                .collect::<Result<_, _>>()
+                .map_err(|_| ProfileError::Kernel(ProfileFeature::Extrude))
         };
-        let (frame, all_regions, sketch_2d) = (
-            sketch.frame.clone(),
-            sketch.regions.clone(),
-            sketch.sketch.clone(),
-        );
-        let selected = self.select_regions(
+        self.apply_region_feature(
             step,
             ProfileFeature::Extrude,
-            &e.regions,
             e.sketch_id,
-            &sketch_2d,
-            &frame,
-            all_regions,
+            &e.regions,
+            e.mode,
+            extrude,
         );
-        if selected.is_empty() {
-            if matches!(e.regions, RegionSelection::All) {
-                self.fail(step, ProfileError::NoRegions(ProfileFeature::Extrude));
-            }
-            return;
-        }
-        // Resolve the extent to concrete distances behind/in front of the
-        // sketch plane before touching the kernel.
-        let span = match self.resolve_extent(&e.extent, &frame, &selected) {
-            Ok(span) => span,
-            Err(error) => {
-                self.fail(step, ProfileError::Extent(error));
-                return;
-            }
-        };
-        let normal = frame.normal_dir();
-        let span = self.subtract_span_into_body(e.mode, span, &normal, &selected[0].face);
-        self.preview_depth(step, &e.extent, span, &selected[0].face.centroid(), &normal);
-        // Build and name each region's prism, fusing in deterministic order.
-        let mut parts: Vec<(Shape, NameRegistry)> = Vec::new();
-        for region in &selected {
-            let built = match span {
-                ExtentSpan::OneSided(depth) => {
-                    extrude_region(region, step, &scaled_vector(&normal, depth))
-                }
-                ExtentSpan::TwoSided { start, end } => {
-                    extrude_region_two_sided(region, step, &normal, start, end)
-                }
-            };
-            let Ok(part) = built else {
-                self.fail(step, ProfileError::Kernel(ProfileFeature::Extrude));
-                return;
-            };
-            parts.push(part);
-        }
-        self.merge_feature_tool(step, parts, e.mode, ProfileFeature::Extrude);
     }
 
     /// Extrudes planar body faces along their outward normals, one prism per face.
@@ -429,37 +401,41 @@ impl WalkState<'_> {
         reach
     }
 
-    /// Resolves a region selection against the sketch's regions.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn select_regions(
+    /// Builds tool solids from the regions `selection` picks in a sketch and combines them with the body.
+    pub(super) fn apply_region_feature(
         &mut self,
         step: Uuid,
         feature: ProfileFeature,
-        selection: &RegionSelection,
         sketch_id: Uuid,
-        sketch: &Sketch,
-        frame: &ResolvedFrame,
-        all_regions: Vec<SketchRegion>,
-    ) -> Vec<SketchRegion> {
-        let chosen = match selection {
-            RegionSelection::All => all_regions,
-            RegionSelection::Regions(refs) => {
-                let mut chosen: Vec<SketchRegion> = Vec::new();
-                for r in refs {
-                    if let Some(hit) = resolve_region(&all_regions, r, frame) {
-                        if chosen.iter().all(|c| c.key != hit.key) {
-                            chosen.push(hit.clone());
-                        }
-                    } else {
-                        self.fail(step, ProfileError::MissingRegion(feature));
-                    }
-                }
-                chosen
-            }
+        selection: &RegionSelection,
+        mode: ExtrudeMode,
+        tools: impl FnOnce(
+            &mut Self,
+            &ResolvedFrame,
+            &[SketchRegion],
+        ) -> Result<Vec<(Shape, NameRegistry)>, ProfileError>,
+    ) {
+        let Some(sketch) = self.sketch_outputs.get(&sketch_id) else {
+            self.fail(step, ProfileError::MissingSketch(feature));
+            return;
         };
+        let (chosen, missing) = choose_regions(&sketch.regions, selection, &sketch.frame);
         // Adjacent picks union into one profile: no interior seams to
         // split faces and hinder later fillets/chamfers.
-        merge_regions(sketch_id, sketch, frame, chosen)
+        let selected = merge_regions(sketch_id, &sketch.sketch, &sketch.frame, chosen);
+        let frame = sketch.frame.clone();
+        let built = (!selected.is_empty()).then(|| tools(self, &frame, &selected));
+        if missing {
+            self.fail(step, ProfileError::MissingRegion(feature));
+        }
+        match built {
+            Some(Ok(parts)) => self.merge_feature_tool(step, parts, mode, feature),
+            Some(Err(e)) => self.fail(step, e),
+            None if matches!(selection, RegionSelection::All) => {
+                self.fail(step, ProfileError::NoRegions(feature));
+            }
+            None => {}
+        }
     }
 }
 

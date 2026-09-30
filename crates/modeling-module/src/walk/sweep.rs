@@ -18,15 +18,6 @@ impl WalkState<'_> {
         if matches!(&s.regions, RegionSelection::Regions(r) if r.is_empty()) {
             return;
         }
-        let Some(profile) = self.sketch_outputs.get(&s.profile_sketch) else {
-            self.fail(step, ProfileError::MissingSketch(ProfileFeature::Sweep));
-            return;
-        };
-        let (frame, all_regions, sketch_2d) = (
-            profile.frame.clone(),
-            profile.regions.clone(),
-            profile.sketch.clone(),
-        );
         let Some(path) = self.sketch_outputs.get(&s.path_sketch) else {
             self.fail(step, ProfileError::MissingPathSketch);
             return;
@@ -39,34 +30,24 @@ impl WalkState<'_> {
             self.fail(step, ProfileError::PathWire);
             return;
         };
-        let selected = self.select_regions(
-            step,
-            ProfileFeature::Sweep,
-            &s.regions,
-            s.profile_sketch,
-            &sketch_2d,
-            &frame,
-            all_regions,
-        );
-        if selected.is_empty() {
-            if matches!(s.regions, RegionSelection::All) {
-                self.fail(step, ProfileError::NoRegions(ProfileFeature::Sweep));
-            }
-            return;
-        }
         let path_key = CurveFragmentKey {
             entity: path_entity,
             fragment: 0,
         };
-        let mut parts: Vec<(Shape, NameRegistry)> = Vec::new();
-        for region in &selected {
-            let Ok(part) = sweep_region(region, step, &spine, &path_edge, path_key) else {
-                self.fail(step, ProfileError::Kernel(ProfileFeature::Sweep));
-                return;
-            };
-            parts.push(part);
-        }
-        self.merge_feature_tool(step, parts, s.mode, ProfileFeature::Sweep);
+        self.apply_region_feature(
+            step,
+            ProfileFeature::Sweep,
+            s.profile_sketch,
+            &s.regions,
+            s.mode,
+            |_, _, selected| {
+                selected
+                    .iter()
+                    .map(|region| sweep_region(region, step, &spine, &path_edge, path_key))
+                    .collect::<Result<_, _>>()
+                    .map_err(|_| ProfileError::Kernel(ProfileFeature::Sweep))
+            },
+        );
     }
 }
 
