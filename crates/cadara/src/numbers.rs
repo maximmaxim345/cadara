@@ -267,7 +267,7 @@ impl Unit {
         match self {
             Self::Millimeter => "mm",
             Self::Degree => "\u{b0}",
-            Self::Count => "",
+            Self::Count => "total",
         }
     }
 }
