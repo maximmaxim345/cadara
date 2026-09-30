@@ -1,10 +1,10 @@
 use crate::occurrence::Occurrence;
 use crate::operation::joint::{PartRef, Snap};
 use crate::operation::sketch::{PlaneFrame, ResolvedFrame, Sketch};
-use crate::persistent_data::{face_frame, project_edge, REF_TOLERANCE};
 use crate::snap::snap_frame;
 use crate::topo::name::{NameTag, TopoRef};
 use crate::topo::registry::NameRegistry;
+use crate::walk::{face_frame, project_edge, REF_TOLERANCE};
 use nalgebra::Isometry3;
 use occara::shape::Shape;
 use uuid::Uuid;

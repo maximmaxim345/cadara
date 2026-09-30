@@ -18,6 +18,7 @@ pub mod session_data;
 mod shared_data;
 pub mod snap;
 pub mod topo;
+mod walk;
 
 #[derive(Debug, Clone, Default)]
 pub struct ModelingModule {}

@@ -2,9 +2,9 @@
 
 use crate::operation::joint::{Snap, SnapGeometry};
 use crate::operation::pattern::WorldAxis;
-use crate::persistent_data::REF_TOLERANCE;
 use crate::topo::name::TopoRef;
 use crate::topo::registry::NameRegistry;
+use crate::walk::REF_TOLERANCE;
 use nalgebra::{Isometry3, Point3, Rotation3, Translation3, UnitQuaternion, Vector3};
 use occara::shape::{Face, Shape};
 

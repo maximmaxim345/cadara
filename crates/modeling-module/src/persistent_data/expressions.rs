@@ -17,7 +17,7 @@ impl PersistentData {
     }
 
     /// The step with the values of the expressions that evaluate, and the first that does not.
-    pub(super) fn resolved<'a>(&self, step: &'a Step) -> (Cow<'a, Step>, Option<String>) {
+    pub(crate) fn resolved<'a>(&self, step: &'a Step) -> (Cow<'a, Step>, Option<String>) {
         if step.expressions.is_empty() {
             return (Cow::Borrowed(step), None);
         }
