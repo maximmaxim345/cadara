@@ -3,12 +3,13 @@ use super::naming::{
     name_prism_sides_and_spines,
 };
 use super::references::choose_regions;
-use super::{body_is_empty, scaled_vector, WalkState};
+use super::{body_is_empty, point3, scaled_vector, WalkState};
 use crate::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use crate::operation::sketch::{merge_regions, PlaneFrame, ResolvedFrame, SketchRegion};
 use crate::step_error::{ExtentError, ProfileError, ProfileFeature};
 use crate::topo::name::{CapSide, NameTag, SubshapeKind, TopoName, TopoRef};
 use crate::topo::registry::NameRegistry;
+use nalgebra::{Point3, Vector3};
 use occara::geom::{Direction, Vector};
 use occara::shape::{Compound, Edge, Face, OperationError, Shape, ShapeHistory, ShapeOperation};
 use uuid::Uuid;
@@ -110,8 +111,8 @@ impl WalkState<'_> {
         let centroid = face.centroid();
         let centroid = [centroid.x(), centroid.y(), centroid.z()];
         let frame = ResolvedFrame::on_plane(
-            centroid,
-            normal.into(),
+            centroid.into(),
+            normal,
             &PlaneFrame {
                 origin_hint: centroid,
                 x_hint: [1.0, 0.0, 0.0],
@@ -309,26 +310,14 @@ impl WalkState<'_> {
                     .as_plane()
                     .ok_or(ExtentError::MissingEndFace)?;
                 // Distance from the sketch plane to the target along the normal.
-                let location = plane.location();
-                let target_normal = plane.normal().get_components();
-                let to_target = [
-                    location.x() - frame.origin[0],
-                    location.y() - frame.origin[1],
-                    location.z() - frame.origin[2],
-                ];
-                let target_n: [f64; 3] = target_normal.into();
-                let denom = frame.normal[0].mul_add(
-                    target_n[0],
-                    frame.normal[1].mul_add(target_n[1], frame.normal[2] * target_n[2]),
-                );
+                let (x, y, z) = plane.normal().get_components();
+                let target_normal = Vector3::new(x, y, z);
+                let denom = frame.normal.dot(&target_normal);
                 if denom.abs() < 1e-9 {
                     return Err(ExtentError::MissingEndFace);
                 }
-                let numerator = to_target[0].mul_add(
-                    target_n[0],
-                    to_target[1].mul_add(target_n[1], to_target[2] * target_n[2]),
-                );
-                let depth = numerator / denom;
+                let to_target = point3(&plane.location()) - frame.origin;
+                let depth = to_target.dot(&target_normal) / denom;
                 if depth.abs() <= 1e-12 {
                     return Err(ExtentError::EndFaceOnSketchPlane);
                 }
@@ -355,23 +344,15 @@ impl WalkState<'_> {
     /// Distance from a region's centroid to the first body triangle along
     /// the sketch normal (backward hits count negative).
     fn first_hit_along_normal(&self, frame: &ResolvedFrame, region: &SketchRegion) -> Option<f64> {
-        let c = region.face.centroid();
-        let origin = [c.x(), c.y(), c.z()];
+        let origin = point3(&region.face.centroid());
         let mesh = self.body.mesh();
         let vertices = mesh.vertices();
         let indices = mesh.indices();
         let mut best: Option<f64> = None;
         for triangle in indices.as_chunks::<3>().0 {
-            let corner = |i: usize| {
-                let v = &vertices[triangle[i]];
-                [v.x(), v.y(), v.z()]
-            };
+            let corner = |i: usize| point3(&vertices[triangle[i]]);
             for direction in [1.0, -1.0] {
-                let dir = [
-                    frame.normal[0] * direction,
-                    frame.normal[1] * direction,
-                    frame.normal[2] * direction,
-                ];
+                let dir = frame.normal * direction;
                 if let Some(t) = ray_triangle_f64(origin, dir, corner(0), corner(1), corner(2)) {
                     let signed = t * direction;
                     if best.is_none_or(|b: f64| t < b.abs()) {
@@ -387,15 +368,7 @@ impl WalkState<'_> {
     fn body_reach(&self, frame: &ResolvedFrame) -> f64 {
         let mut reach: f64 = 1.0;
         for v in self.body.mesh().vertices() {
-            let rel = [
-                v.x() - frame.origin[0],
-                v.y() - frame.origin[1],
-                v.z() - frame.origin[2],
-            ];
-            let along = rel[0].mul_add(
-                frame.normal[0],
-                rel[1].mul_add(frame.normal[1], rel[2] * frame.normal[2]),
-            );
+            let along = (point3(&v) - frame.origin).dot(&frame.normal);
             reach = reach.max(along.abs() * 2.0);
         }
         reach
@@ -644,39 +617,30 @@ fn extrude_region_two_sided(
 
 /// Möller-Trumbore in f64, `None` on miss or grazing hits.
 fn ray_triangle_f64(
-    origin: [f64; 3],
-    dir: [f64; 3],
-    v0: [f64; 3],
-    v1: [f64; 3],
-    v2: [f64; 3],
+    origin: Point3<f64>,
+    dir: Vector3<f64>,
+    v0: Point3<f64>,
+    v1: Point3<f64>,
+    v2: Point3<f64>,
 ) -> Option<f64> {
-    let sub = |a: [f64; 3], b: [f64; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-    let cross = |a: [f64; 3], b: [f64; 3]| {
-        [
-            a[1].mul_add(b[2], -(a[2] * b[1])),
-            a[2].mul_add(b[0], -(a[0] * b[2])),
-            a[0].mul_add(b[1], -(a[1] * b[0])),
-        ]
-    };
-    let dot = |a: [f64; 3], b: [f64; 3]| a[2].mul_add(b[2], a[0].mul_add(b[0], a[1] * b[1]));
-    let e1 = sub(v1, v0);
-    let e2 = sub(v2, v0);
-    let pvec = cross(dir, e2);
-    let det = dot(e1, pvec);
+    let e1 = v1 - v0;
+    let e2 = v2 - v0;
+    let pvec = dir.cross(&e2);
+    let det = e1.dot(&pvec);
     if det.abs() < 1e-12 {
         return None;
     }
     let inv_det = 1.0 / det;
-    let svec = sub(origin, v0);
-    let u = dot(svec, pvec) * inv_det;
+    let svec = origin - v0;
+    let u = svec.dot(&pvec) * inv_det;
     if !(0.0..=1.0).contains(&u) {
         return None;
     }
-    let qvec = cross(svec, e1);
-    let v = dot(dir, qvec) * inv_det;
+    let qvec = svec.cross(&e1);
+    let v = dir.dot(&qvec) * inv_det;
     if v < 0.0 || u + v > 1.0 {
         return None;
     }
-    let t = dot(e2, qvec) * inv_det;
+    let t = e2.dot(&qvec) * inv_det;
     (t > 1e-9).then_some(t)
 }

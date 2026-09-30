@@ -756,7 +756,7 @@ fn read_centers(
                 .picked_points
                 .iter()
                 .filter_map(|p| match p {
-                    PointPick::Face { at, .. } => Some(frame.project(*at)),
+                    PointPick::Face { at, .. } => Some(frame.project((*at).into())),
                     PointPick::Sketch { .. } => None,
                 })
                 .collect();
@@ -1105,19 +1105,24 @@ impl App {
     /// Normal of the plane `step` was placed on, for steps placed on one.
     fn placement_normal(&self, built: &BuiltModel, step: Uuid) -> Option<[f64; 3]> {
         let frame_of = |frames: &[(Uuid, ResolvedFrame)], id: Uuid| {
-            frames.iter().find(|(f, _)| *f == id).map(|(_, f)| f.normal)
+            frames
+                .iter()
+                .find(|(f, _)| *f == id)
+                .map(|(_, f)| f.normal.into())
         };
         match self.step(step)?.operation {
             ModelingOperation::Extrude(e) => frame_of(&built.sketch_frames, e.sketch_id),
             ModelingOperation::Hole(h) => match &h.plane {
                 SketchPlane::World(plane) | SketchPlane::Offset { base: plane, .. } => {
-                    Some(ResolvedFrame::world(*plane).normal)
+                    Some(ResolvedFrame::world(*plane).normal.into())
                 }
                 SketchPlane::Datum(id) => frame_of(&built.datum_frames, *id),
                 SketchPlane::Face {
                     reference,
                     frame_hint,
-                } => built.face_frame(reference, frame_hint).map(|f| f.normal),
+                } => built
+                    .face_frame(reference, frame_hint)
+                    .map(|f| f.normal.into()),
             },
             _ => None,
         }

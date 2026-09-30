@@ -268,5 +268,5 @@ fn empty_sketch_still_resolves_its_frame() {
         .iter()
         .find(|(id, _)| *id == Uuid::from_u128(SKETCH1))
         .expect("the empty sketch has a resolved frame");
-    assert_eq!(frame.normal, [1.0, 0.0, 0.0]);
+    assert_eq!(frame.normal, nalgebra::Vector3::x());
 }

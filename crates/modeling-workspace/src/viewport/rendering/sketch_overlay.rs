@@ -32,7 +32,7 @@ pub(super) struct OverlayBuffers {
 
 /// In-plane axes used to draw fixed-pixel-size point markers.
 #[allow(clippy::cast_possible_truncation)]
-const fn plane_axes(frame: &ResolvedFrame) -> (glam::Vec3, glam::Vec3) {
+fn plane_axes(frame: &ResolvedFrame) -> (glam::Vec3, glam::Vec3) {
     (
         glam::Vec3::new(
             frame.x_axis[0] as f32,

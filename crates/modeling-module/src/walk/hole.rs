@@ -1,12 +1,12 @@
 use super::extrude::ExtentSpan;
 use super::naming::face_has_edge;
-use super::{body_is_empty, WalkState};
+use super::{body_is_empty, kernel_direction, kernel_point, point3, WalkState};
 use crate::operation::hole::{Hole, HoleKind};
 use crate::operation::sketch::{Point2D, ResolvedFrame};
 use crate::step_error::HoleError;
 use crate::topo::name::{NameTag, SubshapeKind, TopoName};
 use crate::topo::registry::NameRegistry;
-use occara::geom::{self, Direction, Point};
+use occara::geom;
 use occara::shape::Shape;
 use uuid::Uuid;
 
@@ -136,8 +136,7 @@ fn hole_tool_sections(
     kind: HoleKind,
     span: ExtentSpan,
 ) -> Vec<Shape> {
-    let center_world = frame.lift(center);
-    let world = [center_world.x(), center_world.y(), center_world.z()];
+    let center = point3(&frame.lift(center));
     let (behind, ahead) = match span {
         ExtentSpan::OneSided(depth) => {
             if depth >= 0.0 {
@@ -150,17 +149,10 @@ fn hole_tool_sections(
     };
     let axis_at = |along: f64, flip: bool| {
         let sign = if flip { -1.0 } else { 1.0 };
-        let base = Point::new(
-            frame.normal[0].mul_add(along, world[0]),
-            frame.normal[1].mul_add(along, world[1]),
-            frame.normal[2].mul_add(along, world[2]),
-        );
-        let dir = Direction::new(
-            frame.normal[0] * sign,
-            frame.normal[1] * sign,
-            frame.normal[2] * sign,
-        );
-        geom::PlaneAxis::new(&base, &dir)
+        geom::PlaneAxis::new(
+            &kernel_point(&(center + frame.normal * along)),
+            &kernel_direction(&(frame.normal * sign)),
+        )
     };
     let full = behind + ahead;
     if full <= 1e-12 {

@@ -1,4 +1,4 @@
-use super::WalkState;
+use super::{kernel_direction, kernel_point, point3, WalkState};
 use crate::operation::extrude::RegionSelection;
 use crate::operation::pattern::{AxisRef, WorldAxis};
 use crate::operation::sketch::{PlaneFrame, ResolvedFrame, SketchPlane, SketchRegion};
@@ -6,6 +6,7 @@ use crate::profile::{best_boundary_overlap, RegionRef};
 use crate::step_error::{AxisError, PlaneError};
 use crate::topo::name::TopoRef;
 use crate::topo::registry::NameRegistry;
+use nalgebra::{Point3, Vector3};
 use occara::geom::{self, Direction, Point};
 use occara::shape::Shape;
 
@@ -49,14 +50,14 @@ impl WalkState<'_> {
             AxisRef::PlaneNormal(plane) => {
                 let frame = self.resolve_sketch_plane(plane)?;
                 Ok(geom::Axis::new(
-                    &Point::new(frame.origin[0], frame.origin[1], frame.origin[2]),
+                    &kernel_point(&frame.origin),
                     &frame.normal_dir(),
                 ))
             }
             AxisRef::Datum(id) => {
                 let frame = self.datum_frames.get(id).ok_or(AxisError::MissingDatum)?;
                 Ok(geom::Axis::new(
-                    &Point::new(frame.origin[0], frame.origin[1], frame.origin[2]),
+                    &kernel_point(&frame.origin),
                     &frame.normal_dir(),
                 ))
             }
@@ -71,25 +72,11 @@ impl WalkState<'_> {
                     .copied()
                     .ok_or(AxisError::MissingLine)?;
                 let origin = output.frame.lift(a);
-                let tip = output.frame.lift(b);
-                let direction = [
-                    tip.x() - origin.x(),
-                    tip.y() - origin.y(),
-                    tip.z() - origin.z(),
-                ];
-                let length = direction[0]
-                    .mul_add(
-                        direction[0],
-                        direction[1].mul_add(direction[1], direction[2] * direction[2]),
-                    )
-                    .sqrt();
-                if length <= 1e-12 {
+                let direction = point3(&output.frame.lift(b)) - point3(&origin);
+                if direction.norm() <= 1e-12 {
                     return Err(AxisError::DegenerateLine);
                 }
-                Ok(geom::Axis::new(
-                    &origin,
-                    &Direction::new(direction[0], direction[1], direction[2]),
-                ))
+                Ok(geom::Axis::new(&origin, &kernel_direction(&direction)))
             }
             AxisRef::Edge(reference) => {
                 let edge = self
@@ -102,20 +89,11 @@ impl WalkState<'_> {
                 }
                 let (a, b) = edge.endpoints();
                 let (a, b) = (a.point(), b.point());
-                let direction = [b.x() - a.x(), b.y() - a.y(), b.z() - a.z()];
-                let length = direction[0]
-                    .mul_add(
-                        direction[0],
-                        direction[1].mul_add(direction[1], direction[2] * direction[2]),
-                    )
-                    .sqrt();
-                if length <= 1e-12 {
+                let direction = point3(&b) - point3(&a);
+                if direction.norm() <= 1e-12 {
                     return Err(AxisError::MissingEdge);
                 }
-                Ok(geom::Axis::new(
-                    &a,
-                    &Direction::new(direction[0], direction[1], direction[2]),
-                ))
+                Ok(geom::Axis::new(&a, &kernel_direction(&direction)))
             }
         }
     }
@@ -173,10 +151,10 @@ pub fn face_frame(
         .surface()
         .as_plane()?;
     let location = plane.location();
-    let normal = plane.normal().get_components();
+    let (x, y, z) = plane.normal().get_components();
     Some(ResolvedFrame::on_plane(
-        [location.x(), location.y(), location.z()],
-        normal.into(),
+        Point3::new(location.x(), location.y(), location.z()),
+        Vector3::new(x, y, z),
         hint,
     ))
 }

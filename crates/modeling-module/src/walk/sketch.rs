@@ -5,6 +5,7 @@ use crate::operation::sketch::{
 };
 use crate::operation::Operation;
 use crate::step_error::{ProjectionError, SketchError};
+use nalgebra::{Point3, Vector3};
 use occara::geom::Point;
 use occara::shape::{Edge, Shape};
 use uuid::Uuid;
@@ -136,7 +137,7 @@ pub fn project_edge(
 ) -> Result<Option<Projection>, ProjectionError> {
     use crate::operation::sketch::projected_point_ids;
     let [start_id, end_id, center_id] = projected_point_ids(id);
-    let world = |p: &Point| [p.x(), p.y(), p.z()];
+    let world = |p: &Point| Point3::new(p.x(), p.y(), p.z());
     let (first, last) = edge.endpoints();
     let (first, last) = (first.point(), last.point());
     let (a, b) = (frame.project(world(&first)), frame.project(world(&last)));
@@ -154,8 +155,7 @@ pub fn project_edge(
     }
     let axis = edge.circle_axis().ok_or(ProjectionError::Unsupported)?;
     let (nx, ny, nz) = axis.direction().get_components();
-    let [fx, fy, fz] = frame.normal;
-    if nx.mul_add(fx, ny.mul_add(fy, nz * fz)).abs() < 1.0 - 1e-9 {
+    if Vector3::new(nx, ny, nz).dot(&frame.normal).abs() < 1.0 - 1e-9 {
         return Err(ProjectionError::Unsupported);
     }
     let center = frame.project(world(&axis.location()));

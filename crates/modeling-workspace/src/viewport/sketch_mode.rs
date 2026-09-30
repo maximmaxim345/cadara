@@ -103,7 +103,11 @@ pub fn cursor_on_plane(ray: &Ray, frame: &ResolvedFrame) -> Option<Point2D> {
         return None;
     }
     let p = ray.origin + ray.dir * t;
-    Some(frame.project([f64::from(p.x), f64::from(p.y), f64::from(p.z)]))
+    Some(frame.project(nalgebra::Point3::new(
+        f64::from(p.x),
+        f64::from(p.y),
+        f64::from(p.z),
+    )))
 }
 
 /// Where a cursor position lands relative to existing sketch geometry.

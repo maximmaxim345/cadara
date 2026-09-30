@@ -1,9 +1,10 @@
-use super::{body_is_empty, WalkState};
+use super::{body_is_empty, kernel_point, WalkState};
 use crate::operation::pattern::Pattern;
 use crate::step_error::{PatternError, StepWarning};
 use crate::topo::name::{NameTag, SubshapeKind, TopoName};
 use crate::topo::registry::NameRegistry;
-use occara::geom::{self, Point, Vector};
+use nalgebra::Vector3;
+use occara::geom::{self, Vector};
 use occara::shape::{Compound, Shape, ShapeHistory};
 use uuid::Uuid;
 
@@ -222,9 +223,8 @@ impl WalkState<'_> {
         match p {
             Pattern::Mirror { plane, .. } => match self.resolve_sketch_plane(plane) {
                 Ok(frame) => {
-                    let origin = Point::new(frame.origin[0], frame.origin[1], frame.origin[2]);
-                    let normal = frame.normal_dir();
-                    let mirror_plane = origin.plane_axis_with(&normal);
+                    let mirror_plane =
+                        kernel_point(&frame.origin).plane_axis_with(&frame.normal_dir());
                     Some(vec![geom::Transformation::plane_mirror(&mirror_plane)])
                 }
                 Err(e) => {
@@ -245,23 +245,17 @@ impl WalkState<'_> {
                     return None;
                 }
                 let direction = match along.as_ref().map(|a| self.resolve_axis(a)) {
-                    None => *direction,
+                    None => Vector3::from(*direction),
                     Some(Ok(axis)) => {
                         let (x, y, z) = axis.direction().get_components();
-                        let side = if *flip { -1.0 } else { 1.0 };
-                        [x * side, y * side, z * side]
+                        Vector3::new(x, y, z) * if *flip { -1.0 } else { 1.0 }
                     }
                     Some(Err(e)) => {
                         self.fail(step, PatternError::Axis(e));
                         return None;
                     }
                 };
-                let length = direction[0]
-                    .mul_add(
-                        direction[0],
-                        direction[1].mul_add(direction[1], direction[2] * direction[2]),
-                    )
-                    .sqrt();
+                let length = direction.norm();
                 if length <= 1e-12 {
                     self.fail(step, PatternError::DegenerateDirection);
                     return None;
@@ -269,12 +263,8 @@ impl WalkState<'_> {
                 Some(
                     (1..*count)
                         .map(|i| {
-                            let d = f64::from(i) * spacing / length;
-                            geom::Transformation::translation(&Vector::new(
-                                direction[0] * d,
-                                direction[1] * d,
-                                direction[2] * d,
-                            ))
+                            let d = direction * (f64::from(i) * spacing / length);
+                            geom::Transformation::translation(&Vector::new(d.x, d.y, d.z))
                         })
                         .collect(),
                 )

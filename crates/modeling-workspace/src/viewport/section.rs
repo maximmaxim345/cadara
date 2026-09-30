@@ -37,8 +37,8 @@ impl Section {
     pub fn clip(&self, mesh: &RichMesh) -> Option<ClipPlane> {
         let frame = |frame: &ResolvedFrame| {
             #[allow(clippy::cast_possible_truncation, reason = "the viewport draws in f32")]
-            let vec = |v: [f64; 3]| Vec3::new(v[0] as f32, v[1] as f32, v[2] as f32);
-            (vec(frame.origin), vec(frame.normal))
+            let vec = |v: nalgebra::Vector3<f64>| Vec3::new(v.x as f32, v.y as f32, v.z as f32);
+            (vec(frame.origin.coords), vec(frame.normal))
         };
         let (origin, normal, direction) = match &self.plane {
             PlaneCandidate::World(plane) => {

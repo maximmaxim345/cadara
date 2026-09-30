@@ -9,7 +9,8 @@ use crate::operation::ModelingOperation;
 use crate::persistent_data::{PersistentData, Step};
 use crate::step_error::{InputError, StepError, StepWarning, WalkError};
 use crate::topo::registry::NameRegistry;
-use occara::geom::{Direction, Vector};
+use nalgebra::{Point3, Vector3};
+use occara::geom::{Direction, Point, Vector};
 use occara::shape::{Compound, Edge, OperationError, Shape};
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};
@@ -333,6 +334,18 @@ impl<'a> WalkState<'a> {
 
 fn body_is_empty(shape: &Shape) -> bool {
     shape.faces().next().is_none()
+}
+
+fn point3(p: &Point) -> Point3<f64> {
+    Point3::new(p.x(), p.y(), p.z())
+}
+
+fn kernel_point(p: &Point3<f64>) -> Point {
+    Point::new(p.x, p.y, p.z)
+}
+
+fn kernel_direction(v: &Vector3<f64>) -> Direction {
+    Direction::new(v.x, v.y, v.z)
 }
 
 fn scaled_vector(d: &Direction, s: f64) -> Vector {

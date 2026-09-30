@@ -1,5 +1,6 @@
 use crate::profile::{build_profile, FragmentCurve, Profile, ProfileLoop};
 use crate::topo::name::{CurveFragmentKey, RegionKey, TopoRef};
+use nalgebra::{Point3, Vector3};
 use occara::geom::{Direction, Point};
 use occara::shape::{Edge, Face, Wire};
 use serde::{Deserialize, Serialize};
@@ -152,73 +153,37 @@ impl Hash for PlaneFrame {
 /// A resolved world-space sketch coordinate frame.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ResolvedFrame {
-    pub origin: [f64; 3],
-    pub x_axis: [f64; 3],
-    pub y_axis: [f64; 3],
-    pub normal: [f64; 3],
-}
-
-fn vec_sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-
-fn vec_dot(a: [f64; 3], b: [f64; 3]) -> f64 {
-    a[2].mul_add(b[2], a[0].mul_add(b[0], a[1] * b[1]))
-}
-
-fn vec_cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
-    [
-        a[1].mul_add(b[2], -(a[2] * b[1])),
-        a[2].mul_add(b[0], -(a[0] * b[2])),
-        a[0].mul_add(b[1], -(a[1] * b[0])),
-    ]
-}
-
-fn vec_scale(a: [f64; 3], s: f64) -> [f64; 3] {
-    [a[0] * s, a[1] * s, a[2] * s]
-}
-
-fn vec_norm(a: [f64; 3]) -> f64 {
-    vec_dot(a, a).sqrt()
+    pub origin: Point3<f64>,
+    pub x_axis: Vector3<f64>,
+    pub y_axis: Vector3<f64>,
+    pub normal: Vector3<f64>,
 }
 
 impl ResolvedFrame {
     /// Canonical frame of a world plane, matching the historical `lift`
     /// coordinate placement.
     #[must_use]
-    pub const fn world(plane: Plane) -> Self {
-        match plane {
-            Plane::XY => Self {
-                origin: [0.0; 3],
-                x_axis: [1.0, 0.0, 0.0],
-                y_axis: [0.0, 1.0, 0.0],
-                normal: [0.0, 0.0, 1.0],
-            },
-            Plane::YZ => Self {
-                origin: [0.0; 3],
-                x_axis: [0.0, 1.0, 0.0],
-                y_axis: [0.0, 0.0, 1.0],
-                normal: [1.0, 0.0, 0.0],
-            },
-            Plane::XZ => Self {
-                origin: [0.0; 3],
-                x_axis: [1.0, 0.0, 0.0],
-                y_axis: [0.0, 0.0, 1.0],
-                normal: [0.0, 1.0, 0.0],
-            },
+    pub fn world(plane: Plane) -> Self {
+        let (x_axis, y_axis, normal) = match plane {
+            Plane::XY => (Vector3::x(), Vector3::y(), Vector3::z()),
+            Plane::YZ => (Vector3::y(), Vector3::z(), Vector3::x()),
+            Plane::XZ => (Vector3::x(), Vector3::z(), Vector3::y()),
+        };
+        Self {
+            origin: Point3::origin(),
+            x_axis,
+            y_axis,
+            normal,
         }
     }
 
     /// The frame moved along its normal.
     #[must_use]
     pub fn offset(&self, distance: f64) -> Self {
-        let mut moved = self.clone();
-        moved.origin = [
-            self.normal[0].mul_add(distance, self.origin[0]),
-            self.normal[1].mul_add(distance, self.origin[1]),
-            self.normal[2].mul_add(distance, self.origin[2]),
-        ];
-        moved
+        Self {
+            origin: self.origin + self.normal * distance,
+            ..self.clone()
+        }
     }
 
     /// Builds a frame on a resolved planar face from pick-time hints.
@@ -227,29 +192,25 @@ impl ResolvedFrame {
     /// projected hint direction, falling back to any perpendicular of the
     /// normal when near-parallel.
     #[must_use]
-    pub fn on_plane(origin_on_plane: [f64; 3], normal: [f64; 3], hint: &PlaneFrame) -> Self {
-        let normal = vec_scale(normal, 1.0 / vec_norm(normal).max(1e-12));
-        let to_hint = vec_sub(hint.origin_hint, origin_on_plane);
-        let origin = vec_sub(
-            hint.origin_hint,
-            vec_scale(normal, vec_dot(normal, to_hint)),
-        );
-        let mut x_axis = vec_sub(hint.x_hint, vec_scale(normal, vec_dot(normal, hint.x_hint)));
-        if vec_norm(x_axis) < 1e-9 {
-            // Fall back to any direction perpendicular to the normal.
-            let seed = if normal[0].abs() < 0.9 {
-                [1.0, 0.0, 0.0]
+    pub fn on_plane(origin_on_plane: Point3<f64>, normal: Vector3<f64>, hint: &PlaneFrame) -> Self {
+        let normal = normal / normal.norm().max(1e-12);
+        let origin_hint = Point3::from(hint.origin_hint);
+        let origin = origin_hint - normal * normal.dot(&(origin_hint - origin_on_plane));
+        let x_hint = Vector3::from(hint.x_hint);
+        let mut x_axis = x_hint - normal * normal.dot(&x_hint);
+        if x_axis.norm() < 1e-9 {
+            let seed = if normal.x.abs() < 0.9 {
+                Vector3::x()
             } else {
-                [0.0, 1.0, 0.0]
+                Vector3::y()
             };
-            x_axis = vec_cross(normal, seed);
+            x_axis = normal.cross(&seed);
         }
-        let x_axis = vec_scale(x_axis, 1.0 / vec_norm(x_axis).max(1e-12));
-        let y_axis = vec_cross(normal, x_axis);
+        let x_axis = x_axis / x_axis.norm().max(1e-12);
         Self {
             origin,
             x_axis,
-            y_axis,
+            y_axis: normal.cross(&x_axis),
             normal,
         }
     }
@@ -257,24 +218,21 @@ impl ResolvedFrame {
     /// Lifts a 2D sketch point into world coordinates.
     #[must_use]
     pub fn lift(&self, p: Point2D) -> Point {
-        Point::new(
-            self.x_axis[0].mul_add(p.x, self.y_axis[0].mul_add(p.y, self.origin[0])),
-            self.x_axis[1].mul_add(p.x, self.y_axis[1].mul_add(p.y, self.origin[1])),
-            self.x_axis[2].mul_add(p.x, self.y_axis[2].mul_add(p.y, self.origin[2])),
-        )
+        let world = self.origin + self.x_axis * p.x + self.y_axis * p.y;
+        Point::new(world.x, world.y, world.z)
     }
 
     /// Projects a world point into sketch coordinates.
     #[must_use]
-    pub fn project(&self, p: [f64; 3]) -> Point2D {
-        let rel = vec_sub(p, self.origin);
-        Point2D::new(vec_dot(rel, self.x_axis), vec_dot(rel, self.y_axis))
+    pub fn project(&self, p: Point3<f64>) -> Point2D {
+        let rel = p - self.origin;
+        Point2D::new(rel.dot(&self.x_axis), rel.dot(&self.y_axis))
     }
 
     /// The frame normal as an occara direction.
     #[must_use]
     pub fn normal_dir(&self) -> Direction {
-        Direction::new(self.normal[0], self.normal[1], self.normal[2])
+        Direction::new(self.normal.x, self.normal.y, self.normal.z)
     }
 }
 
