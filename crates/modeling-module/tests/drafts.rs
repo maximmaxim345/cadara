@@ -366,6 +366,18 @@ fn undo_in_draft_drops_the_last_batch_from_the_accept() {
 }
 
 #[test]
+fn undo_in_draft_restores_the_name_of_the_checkpoint() {
+    let mut f = Fixture::new();
+    let id = Uuid::from_u128(2);
+    f.session(SessionChange::OpenDraft(new_fillet_draft(id)));
+    f.session(SessionChange::CheckpointDraft);
+    f.edit_radius(id, 2.0);
+    f.session(SessionChange::RenameDraft("Fillet 2".into()));
+    f.session(SessionChange::UndoDraft);
+    assert_eq!(f.draft().unwrap().step.name, "Fillet 1");
+}
+
+#[test]
 fn a_placement_drag_records_one_edit_per_undo_batch() {
     use modeling_module::operation::insert::{Insert, InsertChange, InsertTarget, Placement};
     let mut f = Fixture::new();

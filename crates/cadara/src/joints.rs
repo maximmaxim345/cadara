@@ -124,18 +124,18 @@ impl App {
                     return;
                 };
                 // A new joint keeps its default name in step with its type.
-                if matches!(draft.origin, DraftOrigin::New { .. })
-                    && draft.step.name == self.default_joint_name(joint.kind)
-                {
-                    let name = self.default_joint_name(*kind);
-                    self.rename_draft.clone_from(&name);
-                    self.commit_session(SessionChange::RenameDraft(name));
-                }
+                let rename = (matches!(draft.origin, DraftOrigin::New { .. })
+                    && draft.step.name == self.default_joint_name(joint.kind))
+                .then(|| self.default_joint_name(*kind));
                 self.edit_draft(|op| {
                     if let ModelingOperation::Joint(j) = op {
                         j.kind = *kind;
                     }
                 });
+                if let Some(name) = rename {
+                    self.rename_draft.clone_from(&name);
+                    self.commit_session(SessionChange::RenameDraft(name));
+                }
             }
             Message::ToggleJointFlip => self.edit_draft(|op| {
                 if let ModelingOperation::Joint(j) = op {

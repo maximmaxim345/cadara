@@ -64,6 +64,7 @@ pub struct Draft {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct DraftCheckpoint {
     pub operation: crate::operation::ModelingOperation,
+    pub name: String,
     /// Length of the recorded edits of an edited step at that point.
     pub edits: usize,
 }
@@ -262,6 +263,7 @@ impl DataSection for SessionData {
                     };
                     draft.history.push(DraftCheckpoint {
                         operation: draft.step.operation.clone(),
+                        name: draft.step.name.clone(),
                         edits,
                     });
                 }
@@ -270,6 +272,7 @@ impl DataSection for SessionData {
                 if let Some(draft) = &mut self.draft {
                     if let Some(checkpoint) = draft.history.pop() {
                         draft.step.operation = checkpoint.operation;
+                        draft.step.name = checkpoint.name;
                         if let DraftOrigin::Edit { edits } = &mut draft.origin {
                             edits.truncate(checkpoint.edits);
                         }

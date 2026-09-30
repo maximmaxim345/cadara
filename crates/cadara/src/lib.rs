@@ -542,6 +542,9 @@ impl App {
                 }
                 self.commit_session(SessionChange::UndoDraft);
                 self.draft_batch = None;
+                if let Some(name) = self.draft().map(|d| d.step.name.clone()) {
+                    self.rename_draft = name;
+                }
                 self.load_numbers();
                 self.sync_offset_input();
                 if let Some(field) = self.active_field {
