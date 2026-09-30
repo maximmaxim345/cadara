@@ -308,7 +308,57 @@ fn linear_pattern_warns_about_an_instance_off_the_body() {
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     let warnings: Vec<_> = built.warnings.iter().map(|w| w.message.as_str()).collect();
-    assert_eq!(warnings, ["Instance 3 doesn't fit inside the body."]);
+    assert_eq!(warnings, ["Instance 3 cuts less than the original."]);
+}
+
+#[test]
+fn mirror_through_the_feature_does_not_warn() {
+    let mut pd = plate_with_hole([(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]);
+    add(
+        &mut pd,
+        PATTERN,
+        ModelingOperation::Pattern(Pattern::Mirror {
+            source_steps: vec![Uuid::from_u128(HOLE)],
+            plane: SketchPlane::Offset {
+                base: Plane::YZ,
+                distance: 0.5,
+            },
+        }),
+    );
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert!(built.warnings.is_empty(), "{:?}", built.warnings);
+}
+
+#[test]
+fn linear_pattern_warns_about_a_join_off_the_body() {
+    let mut pd = plate_with_hole([(0.0, 0.0), (3.0, 0.0), (3.0, 1.0), (0.0, 1.0)]);
+    add(
+        &mut pd,
+        BUMP_SKETCH,
+        ModelingOperation::Sketch(rectangle_sketch(
+            SketchPlane::World(Plane::XY),
+            30,
+            [(3.0, 0.0), (3.5, 0.0), (3.5, 1.0), (3.0, 1.0)],
+        )),
+    );
+    add(&mut pd, BUMP_EXTRUDE, extrude_of(BUMP_SKETCH, 0.2));
+    add(
+        &mut pd,
+        PATTERN,
+        ModelingOperation::Pattern(Pattern::Linear {
+            source_steps: vec![Uuid::from_u128(BUMP_EXTRUDE)],
+            direction: [1.0, 0.0, 0.0],
+            along: None,
+            flip: false,
+            count: 2,
+            spacing: 1.0,
+        }),
+    );
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let warnings: Vec<_> = built.warnings.iter().map(|w| w.message.as_str()).collect();
+    assert_eq!(warnings, ["Instance 2 doesn't touch the body."]);
 }
 
 #[test]

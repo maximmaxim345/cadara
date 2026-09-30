@@ -814,6 +814,35 @@ impl PersistentData {
     }
 }
 
+/// What a pattern step adds and removes per copy.
+struct PatternDeltas {
+    add: Shape,
+    sub: Shape,
+    sub_mass: f64,
+}
+
+/// Measures of the body kept between pattern copies, `None` once stale.
+#[derive(Default)]
+struct BodyMeasure {
+    mass: Option<f64>,
+    solids: Option<usize>,
+}
+
+struct InstanceFit {
+    cuts_fully: bool,
+    touches: bool,
+}
+
+/// Whether a pattern copy lands on its original, as a mirror through the feature does.
+fn coincides(copy: &Shape, original: &Shape) -> bool {
+    match (copy.bounding_box(), original.bounding_box()) {
+        (Some((a_min, a_max)), Some((b_min, b_max))) => {
+            (0..3).all(|i| (a_min[i] - b_min[i]).abs() < 1e-6 && (a_max[i] - b_max[i]).abs() < 1e-6)
+        }
+        _ => false,
+    }
+}
+
 /// Centroid tolerance for fingerprint repair when resolving user references.
 pub(crate) const REF_TOLERANCE: f64 = 0.1;
 
@@ -2146,41 +2175,69 @@ impl<'a> WalkState<'a> {
         let Some(transforms) = self.pattern_transforms(step, p) else {
             return;
         };
-        let mut misfits = Vec::new();
+        let deltas = PatternDeltas {
+            sub_mass: delta_sub.mass(),
+            add: delta_add,
+            sub: delta_sub,
+        };
+        let mut body = BodyMeasure::default();
+        let (mut short_cuts, mut loose_joins) = (Vec::new(), Vec::new());
         for (offset, transformation) in transforms.iter().enumerate() {
             let index = u32::try_from(offset).unwrap_or(u32::MAX).saturating_add(1);
-            match self.apply_pattern_instance(step, index, transformation, &delta_add, &delta_sub) {
-                None => return,
-                Some(false) => misfits.push((index + 1).to_string()),
-                Some(true) => {}
+            let Some(fit) =
+                self.apply_pattern_instance(step, index, transformation, &deltas, &mut body)
+            else {
+                return;
+            };
+            if !fit.cuts_fully {
+                short_cuts.push((index + 1).to_string());
+            }
+            if !fit.touches {
+                loose_joins.push((index + 1).to_string());
             }
         }
-        if !misfits.is_empty() {
-            let (noun, verb) = if misfits.len() == 1 {
-                ("Instance", "doesn't")
+        let plural = |list: &[String]| list.len() > 1;
+        if !short_cuts.is_empty() {
+            let verb = if plural(&short_cuts) { "cut" } else { "cuts" };
+            self.warn_instances(step, &short_cuts, &format!("{verb} less than the original"));
+        }
+        if !loose_joins.is_empty() {
+            let verb = if plural(&loose_joins) {
+                "don't"
             } else {
-                ("Instances", "don't")
+                "doesn't"
             };
-            self.warnings.push(StepError {
-                step,
-                message: format!("{noun} {} {verb} fit inside the body.", misfits.join(", ")),
-            });
+            self.warn_instances(step, &loose_joins, &format!("{verb} touch the body"));
         }
     }
 
-    /// Applies one transformed copy of the pattern deltas to the body.
-    /// Returns whether the copy removed all the material it should, `None`
-    /// when a kernel boolean failed.
+    fn warn_instances(&mut self, step: Uuid, instances: &[String], what: &str) {
+        let noun = if instances.len() > 1 {
+            "Instances"
+        } else {
+            "Instance"
+        };
+        self.warnings.push(StepError {
+            step,
+            message: format!("{noun} {} {what}.", instances.join(", ")),
+        });
+    }
+
+    /// Applies one transformed copy of the pattern deltas to the body,
+    /// `None` when a kernel boolean failed.
     fn apply_pattern_instance(
         &mut self,
         step: Uuid,
         index: u32,
         transformation: &geom::Transformation,
-        delta_add: &Shape,
-        delta_sub: &Shape,
-    ) -> Option<bool> {
-        let mut fits = true;
-        for (delta, subtract) in [(delta_add, false), (delta_sub, true)] {
+        deltas: &PatternDeltas,
+        body: &mut BodyMeasure,
+    ) -> Option<InstanceFit> {
+        let mut fit = InstanceFit {
+            cuts_fully: true,
+            touches: true,
+        };
+        for (delta, subtract) in [(&deltas.add, false), (&deltas.sub, true)] {
             if body_is_empty(delta) {
                 continue;
             }
@@ -2189,6 +2246,9 @@ impl<'a> WalkState<'a> {
                 self.fail(step, "The pattern transform failed in the kernel.");
                 return None;
             };
+            if coincides(&copy, delta) {
+                continue;
+            }
             // Copied faces inherit their source subshape's name as parent.
             let mut names = NameRegistry::default();
             for face in delta.faces() {
@@ -2217,8 +2277,13 @@ impl<'a> WalkState<'a> {
                     self.fail(step, "The pattern boolean failed in the kernel.");
                     return None;
                 };
-                // A copy that leaves the body or overlaps another removes less than it holds.
-                fits &= self.body.mass() - result.mass() >= copy.mass() * (1.0 - 1e-3);
+                let before = body.mass.unwrap_or_else(|| self.body.mass());
+                let after = result.mass();
+                fit.cuts_fully &= before - after >= deltas.sub_mass * (1.0 - 1e-3);
+                *body = BodyMeasure {
+                    mass: Some(after),
+                    solids: None,
+                };
                 self.names.merge(names);
                 self.names.apply_operation(&bop, step, &result);
                 self.body = result;
@@ -2226,18 +2291,26 @@ impl<'a> WalkState<'a> {
                 self.names.merge(names);
                 self.names.name_unclaimed_diagnostics(step, &copy);
                 self.body = copy;
+                *body = BodyMeasure::default();
             } else {
                 let bop = self.body.fuse_op(&copy);
                 let Ok(result) = bop.shape() else {
                     self.fail(step, "The pattern boolean failed in the kernel.");
                     return None;
                 };
+                let before = body.solids.unwrap_or_else(|| self.body.solids().len());
+                let after = result.solids().len();
+                fit.touches &= after <= before;
+                *body = BodyMeasure {
+                    mass: None,
+                    solids: Some(after),
+                };
                 self.names.merge(names);
                 self.names.apply_operation(&bop, step, &result);
                 self.body = result;
             }
         }
-        Some(fits)
+        Some(fit)
     }
 
     /// Instance transforms of a pattern, without the identity instance.
