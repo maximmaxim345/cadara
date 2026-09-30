@@ -1,5 +1,6 @@
 use computegraph::node;
 use modeling_module::body::PartId;
+use modeling_module::operation::insert::InsertTarget;
 use modeling_module::persistent_data::{BuiltModel, JointGrounding, StepError, StepProblem};
 use modeling_module::topo::name::{Fingerprint, NameTag, TopoName};
 use modeling_module::topo::registry::NameRegistry;
@@ -254,7 +255,8 @@ pub struct RichMesh {
     /// Resolved world frame of every datum plane step.
     pub datum_frames: Vec<(uuid::Uuid, ResolvedFrame)>,
     pub joint_grounding: Vec<JointGrounding>,
-    /// Every part, hidden ones included, with the creation number of bodies.
+    /// Every part, hidden ones included, with the creation number of bodies,
+    /// in its document for an inserted body, zero for an inserted document.
     pub parts: Vec<(PartId, u32)>,
 }
 
@@ -402,12 +404,13 @@ pub fn rich_mesh(built: &BuiltModel) -> RichMesh {
             .bodies
             .iter()
             .map(|b| (PartId::Body(b.id), b.number))
-            .chain(
-                built
-                    .occurrences
-                    .iter()
-                    .map(|o| (PartId::Insert(o.step), 0)),
-            )
+            .chain(built.occurrences.iter().map(|o| {
+                let number = match o.target {
+                    InsertTarget::Whole => 0,
+                    InsertTarget::Body(_) => o.source.bodies.first().map_or(0, |b| b.number),
+                };
+                (PartId::Insert(o.step), number)
+            }))
             .collect(),
     }
 }

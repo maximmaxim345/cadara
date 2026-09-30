@@ -1875,6 +1875,7 @@ impl<'a> WalkState<'a> {
             source,
             placement: crate::occurrence::isometry(&insert.placement),
             grounded: insert.grounded,
+            target: insert.target,
         });
     }
 

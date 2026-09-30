@@ -214,7 +214,10 @@ enum Message {
     /// A press outside the timeline, which takes the keys and selection from the Design panel.
     Blur,
     AddStep(StepKind),
-    PickInsertSource(project::DocumentId),
+    PickInsertSource(
+        project::DocumentId,
+        modeling_module::operation::insert::InsertTarget,
+    ),
     CloseInsertPicker,
     InsertPicker(inserts::PickerMessage),
     /// Opens the placement of the picked insert in its dialog.
@@ -652,8 +655,9 @@ impl App {
                 self.press_constraint(modeling_module::session_data::ConstraintKind::Dimension);
             }
             Message::Confirm if self.insert_picker.is_some() => {
-                if let Some(source) = self.insert_picker.as_ref().and_then(|p| p.selected) {
-                    self.update_inserts(&Message::PickInsertSource(source));
+                if let Some((source, target)) = self.insert_picker.as_ref().and_then(|p| p.selected)
+                {
+                    self.update_inserts(&Message::PickInsertSource(source, target));
                 }
             }
             Message::Confirm => {
@@ -732,7 +736,7 @@ impl App {
             | Message::SetSketchPlane(_) => self.update_params(&message),
             Message::InsertPicker(message) => self.update_insert_picker(message),
             Message::MoveInsert => self.move_picked_insert(),
-            Message::PickInsertSource(_)
+            Message::PickInsertSource(..)
             | Message::CloseInsertPicker
             | Message::ToggleInsertGrounded => {
                 self.update_inserts(&message);

@@ -111,7 +111,8 @@ Launch with `CADARA_DEBUG_DRIVER=<path>` pointing at a command file. Every
   `value:rotate_z=45`, `_` types a space).
   Inserts: `msg add:insert` (or key `i`) opens the document picker,
   `msg insert:<n>` opens it with the n-th document of the project by name
-  selected, `msg insertsrc:<n>` inserts that document right away, and
+  selected, `msg insertsrc:<n>` inserts that document right away,
+  `msg insertbody:<n>:<b>` inserts its b-th body (oldest first), and
   `msg ground` toggles Grounded. `msg move:<n>` opens the placement of the
   n-th insert step, `msg move` (or key `m`) that of the insert a face or edge
   picked in the viewport belongs to. A drafted insert that is not grounded

@@ -2,6 +2,7 @@
 //! messages of an insert's dialog.
 
 use crate::{App, Message};
+use modeling_module::body::{BodyId, PartId};
 use modeling_module::operation::insert::{Insert, InsertTarget, Placement};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::Step;
@@ -10,19 +11,36 @@ use modeling_module::topo::name::NameTag;
 use modeling_workspace::viewport::manipulator::{Handle, Manipulator};
 use modeling_workspace::viewport::state::ModelingViewportState;
 use project::{FolderPath, Path as DocPath};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
-/// The name a step shows: an unnamed insert follows its source document's name,
-/// numbered in timeline order when `steps` insert that document more than once.
-pub fn step_title(view: &project::ProjectView, steps: &[Step], step: &Step) -> String {
+/// The name a step shows: an unnamed insert follows the name of its source
+/// document or body, numbered in timeline order when `steps` insert it more
+/// than once. `body_number` gives the creation number of an insert's body in
+/// its document, when built.
+pub fn step_title(
+    view: &project::ProjectView,
+    steps: &[Step],
+    step: &Step,
+    body_number: impl Fn(Uuid) -> Option<u32>,
+) -> String {
     match &step.operation {
         ModelingOperation::Insert(insert) if step.name.is_empty() => {
-            let name = source_name(view, insert);
+            let name = match insert.target {
+                InsertTarget::Whole => None,
+                InsertTarget::Body(id) => {
+                    modeling_workspace::inserts::design_of(view, insert.source)
+                        .and_then(|design| design.body_name(id))
+                        .map(str::to_string)
+                        .or_else(|| body_number(step.id).map(|n| format!("Part {n}")))
+                }
+            }
+            .unwrap_or_else(|| source_name(view, insert));
             let instances: Vec<Uuid> = steps
                 .iter()
                 .filter(|s| {
-                    matches!(&s.operation, ModelingOperation::Insert(other) if other.source == insert.source)
+                    matches!(&s.operation, ModelingOperation::Insert(other)
+                        if other.source == insert.source && other.target == insert.target)
                 })
                 .map(|s| s.id)
                 .collect();
@@ -49,7 +67,13 @@ impl App {
                 draft.splice_into(&mut steps);
             }
         }
-        step_title(&self.project_view, &steps, step)
+        let parts = self.parts();
+        step_title(&self.project_view, &steps, step, |id| {
+            parts
+                .iter()
+                .find(|(part, _)| *part == PartId::Insert(id))
+                .map(|(_, number)| *number)
+        })
     }
 
     pub(crate) fn insert_source_name(&self, insert: &Insert) -> String {
@@ -58,7 +82,7 @@ impl App {
 
     pub(crate) fn update_inserts(&mut self, message: &Message) {
         match message {
-            Message::PickInsertSource(source) => {
+            Message::PickInsertSource(source, target) => {
                 if self.draft().is_some() || self.insertable(*source).is_err() {
                     return;
                 }
@@ -75,13 +99,13 @@ impl App {
                             | ModelingOperation::Loft(_)
                     )
                 });
-                let placement = self.new_insert_placement(*source);
+                let placement = self.new_insert_placement(*source, *target);
                 self.add_draft_step(
                     ModelingOperation::Insert(Insert {
                         source: *source,
                         placement,
                         grounded,
-                        target: InsertTarget::Whole,
+                        target: *target,
                     }),
                     Uuid::new_v4(),
                     String::new(),
@@ -192,13 +216,13 @@ impl App {
     }
 
     /// Placement of a new insert of `source` beside the parts at the timeline cursor, hidden ones too.
-    fn new_insert_placement(&self, source: project::DocumentId) -> Placement {
+    fn new_insert_placement(&self, source: project::DocumentId, target: InsertTarget) -> Placement {
         use modeling_module::operation::insert::InsertSource;
         let inserts = modeling_workspace::inserts::ProjectInserts::of_view(
             &self.project_view,
             self.document_id,
         );
-        let Ok(source) = inserts.built(source) else {
+        let Ok(source) = inserts.built(source).and_then(|b| target.select(b)) else {
             return Placement::default();
         };
         let session = modeling_module::session_data::SessionData {
@@ -216,13 +240,53 @@ impl App {
 
     /// Opens the document picker of a new insert, with `selected` as its row.
     pub(crate) fn open_insert_picker(&mut self, selected: Option<project::DocumentId>) {
+        let inserts = modeling_workspace::inserts::ProjectInserts::of_view(
+            &self.project_view,
+            self.document_id,
+        );
+        let bodies = self
+            .project_view
+            .documents()
+            .filter(|d| self.insertable(d.id).is_ok())
+            .map(|d| (d.id, self.source_bodies(&inserts, d.id)))
+            .filter(|(_, bodies)| bodies.len() > 1)
+            .collect();
         self.insert_picker = Some(InsertPicker {
-            selected: selected.filter(|d| self.insertable(*d).is_ok()),
+            selected: selected
+                .filter(|d| self.insertable(*d).is_ok())
+                .map(|d| (d, InsertTarget::Whole)),
+            bodies,
             ..InsertPicker::default()
         });
+        drop(inserts);
         if let Some(path) = self.project_path().map(std::path::Path::to_path_buf) {
             self.refresh_missing_thumbnails_in(&path);
         }
+    }
+
+    /// The bodies of `document` built to its end, oldest first, with the names the Parts panel shows.
+    pub(crate) fn source_bodies(
+        &self,
+        inserts: &modeling_workspace::inserts::ProjectInserts<'_>,
+        document: project::DocumentId,
+    ) -> Vec<(BodyId, String)> {
+        use modeling_module::operation::insert::InsertSource;
+        let (Ok(built), Some(design)) = (
+            inserts.built(document),
+            modeling_workspace::inserts::design_of(&self.project_view, document),
+        ) else {
+            return Vec::new();
+        };
+        built
+            .bodies
+            .iter()
+            .map(|b| {
+                let name = design
+                    .body_name(b.id)
+                    .map_or_else(|| format!("Part {}", b.number), str::to_string);
+                (b.id, name)
+            })
+            .collect()
     }
 
     /// Why `document` can't be inserted into the one on screen.
@@ -246,7 +310,7 @@ impl App {
     pub(crate) fn update_insert_picker(&mut self, message: PickerMessage) {
         match message {
             PickerMessage::Open(selected) => self.open_insert_picker(selected),
-            PickerMessage::Select(Some(d)) if self.insertable(d).is_err() => {}
+            PickerMessage::Select(Some((d, _))) if self.insertable(d).is_err() => {}
             PickerMessage::Select(selected) => {
                 if let Some(picker) = self.insert_picker.as_mut() {
                     picker.selected = selected;
@@ -263,7 +327,7 @@ impl App {
                     .insert_picker
                     .as_ref()
                     .and_then(|p| p.selected)
-                    .is_some_and(|d| !shown(d));
+                    .is_some_and(|(d, _)| !shown(d));
                 if let Some(picker) = self.insert_picker.as_mut() {
                     picker.filter = filter;
                     if hidden {
@@ -306,7 +370,7 @@ impl App {
             docs.sort_by(|a, b| a.0.cmp(&b.0));
             for (name, id, folder) in docs {
                 let location = crate::ui::library::folder_names(&folder).join(" / ");
-                rows.push(self.picker_document_row(picker, id, name, 0, location));
+                self.picker_document_rows(picker, id, name, 0, location, &mut rows);
             }
         }
         let preview: iced::Element<'_, Message> = picker.selected.map_or_else(
@@ -316,12 +380,15 @@ impl App {
                     .color(icara::theme::DISABLED_INK)
                     .into()
             },
-            |id| {
-                let name = self
+            |(id, target)| {
+                let mut name = self
                     .project_view
                     .open_document(id)
                     .map(|d| d.name().into_owned())
                     .unwrap_or_default();
+                if let Some((_, body)) = picker.body(id, target) {
+                    name = format!("{name} / {body}");
+                }
                 column![self.document_preview(id, 220.0, 150.0), text(name).size(14)]
                     .spacing(8)
                     .align_x(iced::Alignment::Center)
@@ -335,7 +402,7 @@ impl App {
             |t| Message::InsertPicker(PickerMessage::Filter(t)),
             picker.selected.map_or_else(
                 || Message::InsertPicker(PickerMessage::Filter(picker.filter.clone())),
-                Message::PickInsertSource,
+                |(d, t)| Message::PickInsertSource(d, t),
             ),
             None,
         ))
@@ -356,7 +423,12 @@ impl App {
             .spacing(12),
             icara::dialog_footer(
                 ("Cancel", Some(Message::CloseInsertPicker)),
-                ("Insert", picker.selected.map(Message::PickInsertSource)),
+                (
+                    "Insert",
+                    picker
+                        .selected
+                        .map(|(d, t)| Message::PickInsertSource(d, t)),
+                ),
             ),
         ]
         .spacing(10);
@@ -407,18 +479,20 @@ impl App {
             .collect();
         docs.sort();
         for (name, id) in docs {
-            rows.push(self.picker_document_row(picker, id, name, depth, String::new()));
+            self.picker_document_rows(picker, id, name, depth, String::new(), rows);
         }
     }
 
-    fn picker_document_row(
+    /// The row of a document, then one row per body when it has several.
+    fn picker_document_rows(
         &self,
         picker: &InsertPicker,
         id: project::DocumentId,
         name: String,
         depth: usize,
         meta: String,
-    ) -> iced::Element<'static, Message> {
+        rows: &mut Vec<iced::Element<'static, Message>>,
+    ) {
         let blocked = self.insertable(id).err();
         let name = iced::widget::text(name)
             .size(14)
@@ -432,15 +506,37 @@ impl App {
             lead: icara::RowLead::Document(self.document_preview(id, 64.0, 40.0)),
             name: name.into(),
             meta,
-            selected: picker.selected == Some(id),
+            selected: picker.selected == Some((id, InsertTarget::Whole)),
             highlighted: false,
-            on_press: Message::InsertPicker(PickerMessage::Select(Some(id))),
-            on_double_click: Message::PickInsertSource(id),
-            on_right_press: Message::InsertPicker(PickerMessage::Select(Some(id))),
+            on_press: Message::InsertPicker(PickerMessage::Select(Some((id, InsertTarget::Whole)))),
+            on_double_click: Message::PickInsertSource(id, InsertTarget::Whole),
+            on_right_press: Message::InsertPicker(PickerMessage::Select(Some((
+                id,
+                InsertTarget::Whole,
+            )))),
         });
-        match blocked {
+        rows.push(match blocked {
             Some(reason) => icara::tooltip(row, reason),
             None => row,
+        });
+        for (body, body_name) in picker.bodies.get(&id).into_iter().flatten() {
+            let target = InsertTarget::Body(*body);
+            let select = Message::InsertPicker(PickerMessage::Select(Some((id, target))));
+            rows.push(icara::file_row(icara::FileRow {
+                depth: depth + 1,
+                lead: icara::RowLead::Document(icara::icon(
+                    icara::Icon::Cube,
+                    22.0,
+                    icara::theme::INK,
+                )),
+                name: iced::widget::text(body_name.clone()).size(14).into(),
+                meta: String::new(),
+                selected: picker.selected == Some((id, target)),
+                highlighted: false,
+                on_press: select.clone(),
+                on_double_click: Message::PickInsertSource(id, target),
+                on_right_press: select,
+            }));
         }
     }
 }
@@ -450,15 +546,30 @@ const INSERT_FILTER_ID: &str = "insert-filter";
 /// The open document picker of a new insert.
 #[derive(Debug, Clone, Default)]
 pub struct InsertPicker {
-    pub selected: Option<project::DocumentId>,
+    pub selected: Option<(project::DocumentId, InsertTarget)>,
     pub filter: String,
     pub expanded: BTreeSet<DocPath>,
+    /// The bodies of each document with more than one, listed under it.
+    pub bodies: BTreeMap<project::DocumentId, Vec<(BodyId, String)>>,
+}
+
+impl InsertPicker {
+    fn body(
+        &self,
+        document: project::DocumentId,
+        target: InsertTarget,
+    ) -> Option<&(BodyId, String)> {
+        let InsertTarget::Body(id) = target else {
+            return None;
+        };
+        self.bodies.get(&document)?.iter().find(|(b, _)| *b == id)
+    }
 }
 
 #[derive(Debug, Clone)]
 pub enum PickerMessage {
     Open(Option<project::DocumentId>),
-    Select(Option<project::DocumentId>),
+    Select(Option<(project::DocumentId, InsertTarget)>),
     Filter(String),
     ToggleFolder(DocPath),
 }

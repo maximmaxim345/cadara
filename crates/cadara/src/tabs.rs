@@ -233,13 +233,18 @@ impl App {
         let mut steps = data.persistent.steps().to_vec();
         if let Some(draft) = &data.session_data.draft {
             draft.splice_into(&mut steps);
-            return Some(crate::inserts::step_title(view, &steps, &draft.step));
+            return Some(crate::inserts::step_title(
+                view,
+                &steps,
+                &draft.step,
+                |_| None,
+            ));
         }
         let pending = pending?;
         steps
             .iter()
             .find(|s| s.id == pending)
-            .map(|s| crate::inserts::step_title(view, &steps, s))
+            .map(|s| crate::inserts::step_title(view, &steps, s, |_| None))
     }
 
     /// Drops the step waiting for Accept or Cancel, like Cancel does.

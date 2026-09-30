@@ -414,7 +414,32 @@ impl App {
                     .map(|d| (d.name().into_owned(), d.id))
                     .collect();
                 docs.sort();
-                Message::PickInsertSource(docs.get(arg.parse::<usize>().ok()?)?.1)
+                Message::PickInsertSource(
+                    docs.get(arg.parse::<usize>().ok()?)?.1,
+                    modeling_module::operation::insert::InsertTarget::Whole,
+                )
+            }
+            "insertbody" => {
+                let mut docs: Vec<(String, project::DocumentId)> = self
+                    .project_view
+                    .documents()
+                    .map(|d| (d.name().into_owned(), d.id))
+                    .collect();
+                docs.sort();
+                let (doc, body) = arg.split_once(':')?;
+                let doc = docs.get(doc.parse::<usize>().ok()?)?.1;
+                let inserts = modeling_workspace::inserts::ProjectInserts::of_view(
+                    &self.project_view,
+                    self.document_id,
+                );
+                let body = self
+                    .source_bodies(&inserts, doc)
+                    .get(body.parse::<usize>().ok()?)?
+                    .0;
+                Message::PickInsertSource(
+                    doc,
+                    modeling_module::operation::insert::InsertTarget::Body(body),
+                )
             }
             "tab" => Message::Tab(TabMessage::Jump(arg.parse().ok()?)),
             "closetab" => Message::Tab(TabMessage::Close(
