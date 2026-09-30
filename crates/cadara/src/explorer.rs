@@ -92,16 +92,24 @@ impl App {
         self.home_view.project_path()
     }
 
-    /// Folder a dragged document would be dropped in.
+    /// Folder a dragged item would be dropped in, never a dragged folder or one inside it.
     pub(crate) fn drop_target(&self) -> Option<FolderPath> {
         let drag = self.home.drag.as_ref().filter(|d| d.moved)?;
-        drag.over.clone().map(FolderPath::Path).or_else(|| {
+        let target = drag.over.clone().map(FolderPath::Path).or_else(|| {
             let HomeView::Project { folder, .. } = &self.home_view else {
                 return None;
             };
             drag.over_page
                 .then(|| folder.clone().map_or(FolderPath::Root, FolderPath::Path))
-        })
+        })?;
+        match (&drag.item, &target) {
+            (Item::Folder(dragged), FolderPath::Path(folder))
+                if folder == dragged || folder.is_inside(dragged) =>
+            {
+                None
+            }
+            _ => Some(target),
+        }
     }
 
     /// Follows the cursor with a pressed explorer row.
@@ -123,6 +131,9 @@ impl App {
         else {
             return;
         };
+        if self.drop_target() != Some(FolderPath::Path(folder.clone())) {
+            return;
+        }
         if let Some(path) = self.page_project().map(Path::to_path_buf) {
             self.home.expanded.insert((path, folder));
         }
@@ -135,8 +146,9 @@ impl App {
             return;
         };
         if let (Some(folder), Some(path)) = (target, self.page_project().map(Path::to_path_buf)) {
-            if let Item::Document(document) = drag.item {
-                self.move_document(&path, document, folder);
+            match drag.item {
+                Item::Document(document) => self.move_document(&path, document, folder),
+                Item::Folder(dragged) => self.move_folder(&path, &dragged, folder),
             }
         }
     }
@@ -148,16 +160,14 @@ impl App {
         };
         match message {
             E::Select(item) => {
-                if matches!(item, Item::Document(_)) {
-                    self.home.drag = Some(ItemDrag {
-                        item: item.clone(),
-                        from: self.home.cursor,
-                        moved: false,
-                        over: None,
-                        over_since: iced::time::Instant::now(),
-                        over_page: true,
-                    });
-                }
+                self.home.drag = Some(ItemDrag {
+                    item: item.clone(),
+                    from: self.home.cursor,
+                    moved: false,
+                    over: None,
+                    over_since: iced::time::Instant::now(),
+                    over_page: true,
+                });
                 self.home.selected = Some(item);
             }
             E::ClearSelection => self.home.selected = None,
@@ -351,6 +361,23 @@ impl App {
                     self.home.expanded.insert((path.to_path_buf(), folder));
                 }
             }
+        }
+    }
+
+    fn move_folder(&mut self, path: &Path, folder: &DocPath, target: FolderPath) {
+        let Ok(to) = DocPath::in_folder(&target, &folder.get_name()) else {
+            return;
+        };
+        let result = self.edit_project(path, None, |view, cb| {
+            view.move_folder(cb, folder, to.clone())
+        });
+        if let Err(e) = result {
+            self.report_file_error(format!("Moving failed. {e}"));
+            return;
+        }
+        self.follow_folder_move(path, folder, &to);
+        if let FolderPath::Path(target) = target {
+            self.home.expanded.insert((path.to_path_buf(), target));
         }
     }
 
