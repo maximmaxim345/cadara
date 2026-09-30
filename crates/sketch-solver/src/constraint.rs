@@ -32,7 +32,7 @@ pub enum Constraint {
         a: PointHandle,
         b: PointHandle,
     },
-    /// Distance of point to infinite line ab == value.
+    /// Signed distance of point to infinite line ab == value.
     PointLineDistance {
         point: PointHandle,
         a: PointHandle,
@@ -168,7 +168,7 @@ impl Constraint {
             Self::PointLineDistance { point, a, b, value } => {
                 let (a, b, p) = (sys.point(a), sys.point(b), sys.point(point));
                 let ab = d(a, b);
-                out.push(cross(ab, d(a, p)).abs() / len(ab).max(1e-12) - value);
+                out.push(cross(ab, d(a, p)) / len(ab).max(1e-12) - value);
             }
             Self::Parallel { a, b } => {
                 let da = d(sys.point(a.0), sys.point(a.1));

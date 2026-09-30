@@ -211,6 +211,10 @@ fn translate_constraint(
             value,
         } => {
             if let (Some(point), Some((a, b))) = (point(&p), line(l)) {
+                let ((ax, ay), (bx, by), (px, py)) = (sys.point(a), sys.point(b), sys.point(point));
+                let side = (bx - ax).mul_add(py - ay, -((by - ay) * (px - ax)));
+                // Keeps the point on its current side so the residual stays smooth.
+                let value = value.copysign(side);
                 sys.constrain(Constraint::PointLineDistance { point, a, b, value });
             }
         }

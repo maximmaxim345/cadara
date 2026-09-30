@@ -285,3 +285,46 @@ fn a_rectangle_dimensioned_from_the_origin_is_fully_defined() {
     assert_eq!(definition.defined.len(), 4);
     assert!(definition.conflicting.is_empty());
 }
+
+#[test]
+fn a_point_on_the_line_moves_off_it_to_the_dimensioned_distance() {
+    let point = |id, x, y, fixed| {
+        (
+            Uuid::from_u128(id),
+            SketchPoint {
+                pos: Point2D::new(x, y),
+                fixed,
+            },
+        )
+    };
+    let sketch = Sketch {
+        points: vec![
+            point(1, 0.0, 0.0, true),
+            point(2, 4.0, 0.0, true),
+            point(3, 1.0, 0.0, false),
+        ],
+        entities: vec![(
+            Uuid::from_u128(11),
+            SketchEntity::Line {
+                start: Uuid::from_u128(1),
+                end: Uuid::from_u128(2),
+            },
+        )],
+        constraints: vec![(
+            Uuid::from_u128(21),
+            SketchConstraint::PointLineDistance {
+                point: Uuid::from_u128(3),
+                line: Uuid::from_u128(11),
+                value: 2.0,
+            },
+        )],
+        ..Sketch::default()
+    };
+    let solved = solve_sketch(&sketch, None);
+    let (_, p) = solved
+        .positions
+        .iter()
+        .find(|(id, _)| *id == Uuid::from_u128(3))
+        .unwrap();
+    assert!((p.y.abs() - 2.0).abs() < 1e-6, "{p:?}");
+}
