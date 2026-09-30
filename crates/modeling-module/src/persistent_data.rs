@@ -785,6 +785,26 @@ pub enum RepairTransactionHint {
     JointSnap,
 }
 
+/// A feature that turns sketch profiles into a tool solid.
+#[derive(Debug, Clone, Copy)]
+enum ProfileFeature {
+    Extrude,
+    Revolve,
+    Sweep,
+    Loft,
+}
+
+impl std::fmt::Display for ProfileFeature {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Extrude => "extrude",
+            Self::Revolve => "revolve",
+            Self::Sweep => "sweep",
+            Self::Loft => "loft",
+        })
+    }
+}
+
 impl PersistentData {
     #[must_use]
     pub fn build(&self) -> BuiltModel {
@@ -1302,6 +1322,7 @@ impl<'a> WalkState<'a> {
         );
         let selected = self.select_regions(
             step,
+            ProfileFeature::Extrude,
             &e.regions,
             e.sketch_id,
             &sketch_2d,
@@ -1346,7 +1367,7 @@ impl<'a> WalkState<'a> {
             };
             parts.push(part);
         }
-        self.merge_feature_tool(step, parts, e.mode, "extrude");
+        self.merge_feature_tool(step, parts, e.mode, ProfileFeature::Extrude);
     }
 
     /// Extrudes planar body faces along their outward normals, one prism per face.
@@ -1398,7 +1419,7 @@ impl<'a> WalkState<'a> {
             };
             parts.push(part);
         }
-        self.merge_feature_tool(step, parts, e.mode, "extrude");
+        self.merge_feature_tool(step, parts, e.mode, ProfileFeature::Extrude);
     }
 
     /// Resolves a planar body face and names its edges and vertices by their neighbor faces.
@@ -1515,7 +1536,7 @@ impl<'a> WalkState<'a> {
         step: Uuid,
         parts: Vec<(Shape, NameRegistry)>,
         mode: ExtrudeMode,
-        feature: &str,
+        feature: ProfileFeature,
     ) {
         let boolean_error = format!("The {feature} boolean failed in the kernel.");
         let mut combined: Option<(Shape, NameRegistry)> = None;
@@ -1736,9 +1757,11 @@ impl<'a> WalkState<'a> {
     }
 
     /// Resolves a region selection against the sketch's regions.
+    #[allow(clippy::too_many_arguments)]
     fn select_regions(
         &mut self,
         step: Uuid,
+        feature: ProfileFeature,
         selection: &RegionSelection,
         sketch_id: Uuid,
         sketch: &Sketch,
@@ -1757,7 +1780,9 @@ impl<'a> WalkState<'a> {
                     } else {
                         self.fail_repairable(
                             step,
-                            "An extrude region could not be found after rebuilding.",
+                            &format!(
+                                "A region of the {feature} could not be found after rebuilding."
+                            ),
                             RepairTransactionHint::ExtrudeRegions,
                         );
                     }
@@ -1828,6 +1853,7 @@ impl<'a> WalkState<'a> {
         };
         let selected = self.select_regions(
             step,
+            ProfileFeature::Revolve,
             &r.regions,
             r.sketch_id,
             &sketch_2d,
@@ -1848,7 +1874,7 @@ impl<'a> WalkState<'a> {
             };
             parts.push(part);
         }
-        self.merge_feature_tool(step, parts, r.mode, "revolve");
+        self.merge_feature_tool(step, parts, r.mode, ProfileFeature::Revolve);
     }
 
     fn apply_sweep(&mut self, step: Uuid, s: &Sweep) {
@@ -1884,6 +1910,7 @@ impl<'a> WalkState<'a> {
         };
         let selected = self.select_regions(
             step,
+            ProfileFeature::Sweep,
             &s.regions,
             s.profile_sketch,
             &sketch_2d,
@@ -1908,7 +1935,7 @@ impl<'a> WalkState<'a> {
             };
             parts.push(part);
         }
-        self.merge_feature_tool(step, parts, s.mode, "sweep");
+        self.merge_feature_tool(step, parts, s.mode, ProfileFeature::Sweep);
     }
 
     #[allow(clippy::cast_possible_truncation)]
@@ -1978,7 +2005,7 @@ impl<'a> WalkState<'a> {
                 }
             }
         }
-        self.merge_feature_tool(step, vec![(solid, names)], l.mode, "loft");
+        self.merge_feature_tool(step, vec![(solid, names)], l.mode, ProfileFeature::Loft);
     }
 
     /// Places the source document's model and names its faces and edges

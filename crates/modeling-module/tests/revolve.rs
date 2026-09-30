@@ -260,3 +260,40 @@ fn revolve_without_axis_builds_nothing_quietly() {
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     assert!(built.shape.mass().abs() < 1e-9);
 }
+
+#[test]
+fn missing_revolve_region_names_the_revolve() {
+    use modeling_module::profile::{build_profile, RegionRef};
+    let sketch = ring_sketch();
+    let mut gone = build_profile(Uuid::from_u128(SKETCH), &sketch).regions[0]
+        .key
+        .clone();
+    gone.sketch = Uuid::from_u128(9999);
+    gone.boundary.clear();
+    let mut pd = PersistentData::default();
+    add(&mut pd, SKETCH, ModelingOperation::Sketch(sketch));
+    add(
+        &mut pd,
+        REVOLVE,
+        ModelingOperation::Revolve(Revolve {
+            sketch_id: Uuid::from_u128(SKETCH),
+            axis_entity: Uuid::from_u128(AXIS_LINE),
+            regions: RegionSelection::Regions(vec![RegionRef {
+                key: gone,
+                probe: Point2D::new(-5.0, -5.0),
+                boundary: vec![],
+            }]),
+            ..Revolve::default()
+        }),
+    );
+    let built = pd.build();
+    assert!(
+        built
+            .errors
+            .iter()
+            .any(|e| e.step == Uuid::from_u128(REVOLVE)
+                && e.message == "A region of the revolve could not be found after rebuilding."),
+        "{:?}",
+        built.errors
+    );
+}
