@@ -8,10 +8,9 @@ use modeling_module::operation::{
     extrude::ExtrudeMode,
     sketch::{Plane, SketchPlane},
 };
-use modeling_module::session_data::{Rollback, SessionChange, SketchTool};
+use modeling_module::session_data::{Rollback, SketchTool};
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::camera::StandardView;
-use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
 use std::sync::Arc;
 use uuid::Uuid;
 use workspace::Workspace;
@@ -439,9 +438,12 @@ impl App {
             | Message::SetTool(_)
             | Message::ToolKey(_)
             | Message::DeleteSelection => return self.update_sketch(&message),
-            Message::ToggleDesignPanel => self.design_collapsed = !self.design_collapsed,
-            Message::TogglePartsPanel => self.parts_collapsed = !self.parts_collapsed,
-            Message::ToggleParamsPanel => self.params_collapsed = !self.params_collapsed,
+            Message::ToggleDesignPanel
+            | Message::TogglePartsPanel
+            | Message::ToggleParamsPanel
+            | Message::TogglePartVisibility(_)
+            | Message::SelectPart(_)
+            | Message::ToggleStepVisibility(_) => self.update_panels(message),
             Message::Params(message) => return self.update_parameters(message),
             Message::Suggest(field, suggestion) => self.accept_suggestion(field, suggestion),
             Message::TabKey => {
@@ -455,36 +457,6 @@ impl App {
                 if units != self.units() {
                     self.set_units(units);
                 }
-            }
-            Message::TogglePartVisibility(part) => {
-                self.menu = None;
-                self.commit_session(SessionChange::TogglePartVisibility(part));
-                self.remember_hidden();
-            }
-            Message::SelectPart(part) => {
-                self.clear_parameter_selection();
-                self.body_selected = match &part {
-                    modeling_module::body::PartId::Body(body) => Some(body.clone()),
-                    modeling_module::body::PartId::Insert(_) => None,
-                };
-                self.viewport
-                    .state
-                    .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                        if s.pick_mode != PickMode::Normal {
-                            return;
-                        }
-                        s.selected_part = match part {
-                            modeling_module::body::PartId::Insert(step) => {
-                                s.selected.clear();
-                                Some(step)
-                            }
-                            modeling_module::body::PartId::Body(_) => None,
-                        };
-                    });
-            }
-            Message::ToggleStepVisibility(step_id) => {
-                self.commit_session(SessionChange::ToggleStepVisibility(step_id));
-                self.remember_hidden();
             }
             Message::NumberText(field, text) => self.update_number_text(field, text),
             Message::NumberFocused(field) => {

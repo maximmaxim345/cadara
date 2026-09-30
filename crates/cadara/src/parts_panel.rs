@@ -8,7 +8,7 @@ use icara::menu_item;
 use modeling_module::body::PartId;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::session_data::SessionChange;
-use modeling_workspace::viewport::state::ModelingViewportState;
+use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
 
 impl App {
     /// The part's given name, `Part N` by part number for bodies, or the insert's title.
@@ -214,5 +214,45 @@ impl App {
                 )))),
             ),
         ]
+    }
+
+    /// Side panel messages: collapsing the panels, and hiding or selecting parts and steps.
+    pub(crate) fn update_panels(&mut self, message: Message) {
+        match message {
+            Message::ToggleDesignPanel => self.design_collapsed = !self.design_collapsed,
+            Message::TogglePartsPanel => self.parts_collapsed = !self.parts_collapsed,
+            Message::ToggleParamsPanel => self.params_collapsed = !self.params_collapsed,
+            Message::TogglePartVisibility(part) => {
+                self.menu = None;
+                self.commit_session(SessionChange::TogglePartVisibility(part));
+                self.remember_hidden();
+            }
+            Message::SelectPart(part) => {
+                self.clear_parameter_selection();
+                self.body_selected = match &part {
+                    modeling_module::body::PartId::Body(body) => Some(body.clone()),
+                    modeling_module::body::PartId::Insert(_) => None,
+                };
+                self.viewport
+                    .state
+                    .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                        if s.pick_mode != PickMode::Normal {
+                            return;
+                        }
+                        s.selected_part = match part {
+                            modeling_module::body::PartId::Insert(step) => {
+                                s.selected.clear();
+                                Some(step)
+                            }
+                            modeling_module::body::PartId::Body(_) => None,
+                        };
+                    });
+            }
+            Message::ToggleStepVisibility(step_id) => {
+                self.commit_session(SessionChange::ToggleStepVisibility(step_id));
+                self.remember_hidden();
+            }
+            _ => {}
+        }
     }
 }
