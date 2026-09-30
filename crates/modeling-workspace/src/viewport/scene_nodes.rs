@@ -1046,6 +1046,7 @@ enum ModelHit {
     Snap(SnapPick),
 }
 
+#[allow(clippy::too_many_lines)]
 fn model_hit(
     state: &ModelingViewportState,
     sketches: &[VisibleSketch],
@@ -1062,9 +1063,24 @@ fn model_hit(
         PickMode::Edges => topo()
             .filter(|h| h.kind == SubshapeKind::Edge)
             .map(ModelHit::Pick),
-        PickMode::Faces => topo()
-            .filter(|h| h.kind == SubshapeKind::Face)
-            .map(ModelHit::Pick),
+        // Near a circular edge its curved face wins, so small holes and bosses
+        // stay pickable where their visible wall is only a few pixels wide.
+        PickMode::Faces => match topo() {
+            Some(edge) if edge.kind == SubshapeKind::Edge => mesh
+                .faces
+                .iter()
+                .find(|f| f.circles.contains(&edge.name))
+                .map(|face| super::picking::PickHit {
+                    name: face.name.clone(),
+                    kind: SubshapeKind::Face,
+                    fingerprint: face.fingerprint,
+                    planar: false,
+                    t: edge.t,
+                })
+                .or_else(|| face_hit(mesh, &screen_ray(camera, position, bounds), clip)),
+            hit => hit,
+        }
+        .map(ModelHit::Pick),
         PickMode::Regions => region_hit(sketches, camera, position, bounds)
             .map(|(_, sketch, region)| ModelHit::Region(sketch, region)),
         PickMode::Curves => curve_hit(sketches, camera, position, bounds)

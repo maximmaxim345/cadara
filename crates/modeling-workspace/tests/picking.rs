@@ -1128,3 +1128,32 @@ fn section_hides_the_side_of_the_camera() {
         assert!(!clip.keeps(eye), "{eye} is kept by {clip:?}");
     }
 }
+
+#[test]
+fn faces_click_on_a_small_hole_picks_its_wall() {
+    use modeling_module::operation::hole::{Hole, HoleKind};
+    use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
+    let mut txs = demo_steps(true);
+    txs.push(ModelingTransaction::Create(Create {
+        id: Uuid::from_u128(300),
+        before: None,
+        name: "hole".into(),
+        operation: ModelingOperation::Hole(Hole {
+            plane: SketchPlane::World(Plane::XY),
+            centers: vec![Point2D::new(0.5, 0.5)],
+            kind: HoleKind::Simple { diameter: 0.1 },
+            extent: ExtrudeExtent::ThroughAll,
+        }),
+    }));
+    let state = ModelingViewportState {
+        camera: test_camera(),
+        pick_mode: PickMode::Faces,
+        ..Default::default()
+    };
+    let state = click_center(&txs, &state);
+    let picked: Vec<_> = state.selected.iter().map(|p| &p.name.tag).collect();
+    assert!(
+        matches!(picked.as_slice(), [NameTag::HoleWall { .. }]),
+        "{picked:?}"
+    );
+}
