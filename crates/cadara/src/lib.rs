@@ -1530,7 +1530,7 @@ const fn step_glyph(kind: StepKind) -> &'static str {
         StepKind::Shell => "\u{25a3}",
         StepKind::Pattern => "\u{25a6}",
         StepKind::Datum => "\u{25b1}",
-        StepKind::Insert => "\u{29c9}",
-        StepKind::Joint => "\u{29bf}",
+        StepKind::Insert => "\u{2750}",
+        StepKind::Joint => "\u{25ce}",
     }
 }
