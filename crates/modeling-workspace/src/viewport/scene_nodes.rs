@@ -1231,8 +1231,8 @@ fn model_hit(
             if let Some((sketch, point)) = point_hit(sketches, camera, position, bounds) {
                 return Some(ModelHit::Point(PointPick::Sketch { sketch, point }));
             }
-            let hit = topo().filter(|h| h.kind == SubshapeKind::Face && h.planar)?;
             let ray = screen_ray(camera, position, bounds);
+            let hit = face_hit(mesh, &ray, clip).filter(|h| h.planar)?;
             let at = ray.origin + ray.dir * hit.t;
             Some(ModelHit::Point(PointPick::Face {
                 at: [f64::from(at.x), f64::from(at.y), f64::from(at.z)],

@@ -1029,6 +1029,26 @@ fn profiles_click_near_an_edge_picks_the_flat_face() {
 }
 
 #[test]
+fn faces_click_near_an_edge_picks_the_face() {
+    use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
+    let state = ModelingViewportState {
+        // Orbit view whose center ray meets the top cap just inside its front edge.
+        camera: Camera {
+            pos: Vec3::new(0.5, 0.03, 0.3) - Vec3::new(0.0, 0.835, -0.551) * 3.0,
+            yaw: FRAC_PI_2,
+            pitch: -0.583,
+            aspect: 1.0,
+            ..Camera::default()
+        },
+        pick_mode: PickMode::Faces,
+        ..Default::default()
+    };
+    let state = click_center(&demo_steps(true), &state);
+    assert_eq!(state.selected.len(), 1);
+    assert_eq!(state.selected.first().unwrap().kind, SubshapeKind::Face);
+}
+
+#[test]
 fn pick_through_a_section_hits_the_face_behind_the_cut() {
     let mesh = rich_mesh(&demo_box());
     let clip = Section {
