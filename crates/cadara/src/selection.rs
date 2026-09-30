@@ -865,6 +865,43 @@ impl App {
             .map(|s| pick_snapshot(&s));
     }
 
+    /// Whether a timeline click on `step` picks it into the Features field.
+    pub(crate) fn picks_feature_row(&self, step: &Step) -> bool {
+        self.active_field == Some(PickField::Features)
+            && self.draft().is_some_and(|d| d.step.id != step.id)
+            && !matches!(
+                step.operation,
+                ModelingOperation::Sketch(_)
+                    | ModelingOperation::Datum(_)
+                    | ModelingOperation::Insert(_)
+                    | ModelingOperation::Joint(_)
+            )
+    }
+
+    /// Toggles `step` in the Features field as if one of its faces was picked.
+    pub(crate) fn pick_feature_row(&mut self, step: Uuid) {
+        let face = self
+            .project_view
+            .open_data_by_id::<modeling_module::ModelingModule>(self.data_uuid)
+            .expect("the open document holds its modeling data")
+            .persistent
+            .build_session(self.session())
+            .face_of_step(step);
+        let Some(face) = face else {
+            return;
+        };
+        self.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                if s.selected.iter().any(|p| p.name.step == step) {
+                    s.selected.retain(|p| p.name.step != step);
+                } else {
+                    s.selected.insert(to_pick(&face, SubshapeKind::Face));
+                }
+            });
+        self.sync_field();
+    }
+
     /// Stops picking into the draft, keeping what is picked.
     pub(crate) fn deactivate_field(&mut self) {
         self.active_field = None;

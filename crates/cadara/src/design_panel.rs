@@ -88,6 +88,14 @@ impl App {
         } else {
             message
         };
+        if let Message::SelectRow(id) = message {
+            if let Some(step) = self.steps().iter().find(|s| s.id == *id) {
+                if self.picks_feature_row(step) {
+                    self.pick_feature_row(*id);
+                    return iced::Task::none();
+                }
+            }
+        }
         let drafting = self.draft().is_some();
         let restructure = matches!(message, Message::ReorderStep(..) | Message::DeleteStep);
         // The open dialog keeps the tree fixed until accepted or cancelled.
@@ -612,11 +620,13 @@ impl App {
         }
         let body = iced::widget::mouse_area(timeline).on_press(Message::ClearRowSelection);
         match draft {
-            Some(draft) => icara::tooltip(
-                body,
-                format!("Finish or cancel {} first", self.step_title(&draft.step)),
-            ),
-            None => body.into(),
+            Some(draft) if self.active_field != Some(crate::selection::PickField::Features) => {
+                icara::tooltip(
+                    body,
+                    format!("Finish or cancel {} first", self.step_title(&draft.step)),
+                )
+            }
+            _ => body.into(),
         }
     }
 
@@ -629,10 +639,11 @@ impl App {
         error: Option<String>,
     ) -> iced::Element<'_, Message> {
         let kind = step_kind(&step.operation);
+        let feature_pick = mark == RailMark::Active && self.picks_feature_row(step);
         let state = match mark {
             RailMark::Draft => RowState::Draft,
             RailMark::RolledBack | RailMark::Cursor => RowState::RolledBack,
-            RailMark::Active if drafting => RowState::Disabled,
+            RailMark::Active if drafting && !feature_pick => RowState::Disabled,
             RailMark::Active => RowState::Normal,
         };
         let eye = (has_eye(kind) && mark != RailMark::Draft).then(|| {
@@ -664,8 +675,17 @@ impl App {
             state,
             error.is_some(),
         )
-        .selected(!drafting && self.tree_selected == Some(step.id));
-        if !drafting {
+        .selected(if feature_pick {
+            self.draft().is_some_and(|d| match &d.step.operation {
+                ModelingOperation::Pattern(p) => p.source_steps().contains(&step.id),
+                _ => false,
+            })
+        } else {
+            !drafting && self.tree_selected == Some(step.id)
+        });
+        if feature_pick {
+            row = row.on_press(Message::SelectRow(step.id));
+        } else if !drafting {
             let id = step.id;
             row = row
                 .on_press(Message::SelectRow(id))
