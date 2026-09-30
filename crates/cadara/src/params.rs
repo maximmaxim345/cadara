@@ -3,7 +3,7 @@
 use crate::draft::{DraftBatch, Preselection};
 use crate::numbers::{Input, Number};
 use crate::selection::PickField;
-use crate::{App, ExtentKind, Message, PatternKind, StepKind};
+use crate::{App, Message, StepKind};
 use modeling_module::operation::pattern::{AxisRef, Pattern, WorldAxis};
 use modeling_module::operation::{
     extrude::{Extrude, ExtrudeExtent, ExtrudeMode},
@@ -17,6 +17,23 @@ use modeling_module::topo::name::{NameTag, RefSelector, TopoRef};
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
+
+/// Extent kinds the extrude dialog can switch to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExtentKind {
+    Blind,
+    Symmetric,
+    ThroughAll,
+    UpToFace,
+}
+
+/// Pattern types the pattern dialog can switch to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PatternKind {
+    Mirror,
+    Linear,
+    Circular,
+}
 
 impl App {
     /// The step a new step goes before: a rolled-back tree inserts new steps

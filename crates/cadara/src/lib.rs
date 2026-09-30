@@ -53,6 +53,7 @@ mod title;
 pub mod ui;
 mod view_controls;
 
+use params::{ExtentKind, PatternKind};
 use step_kind::{step_glyph, step_kind, StepKind};
 
 // Dialog and panel flags are independent of each other.
@@ -307,23 +308,6 @@ enum Message {
     SetView(StandardView),
     #[cfg(not(target_arch = "wasm32"))]
     DebugWriteShot(iced::window::Screenshot, String),
-}
-
-/// Extent kinds the extrude dialog can switch to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ExtentKind {
-    Blind,
-    Symmetric,
-    ThroughAll,
-    UpToFace,
-}
-
-/// Pattern types the pattern dialog can switch to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum PatternKind {
-    Mirror,
-    Linear,
-    Circular,
 }
 
 impl App {
