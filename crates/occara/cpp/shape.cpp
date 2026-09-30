@@ -522,16 +522,17 @@ bool Edge::circle_axis(geom::Axis &axis) const {
   return true;
 }
 
-Standard_Real Edge::circle_radius() const {
+bool Edge::circle_radius(Standard_Real &radius) const {
   Standard_Real first, last;
   if (BRep_Tool::Curve(edge, first, last).IsNull()) {
-    return 0.0;
+    return false;
   }
   const BRepAdaptor_Curve curve(edge);
   if (curve.GetType() != GeomAbs_Circle) {
-    return 0.0;
+    return false;
   }
-  return curve.Circle().Radius();
+  radius = curve.Circle().Radius();
+  return true;
 }
 
 void Edge::endpoints(Vertex &first, Vertex &last) const {
@@ -604,12 +605,13 @@ bool Face::is_reversed() const {
   return face.Orientation() == TopAbs_REVERSED;
 }
 
-Standard_Real Face::cylinder_radius() const {
+bool Face::cylinder_radius(Standard_Real &radius) const {
   const BRepAdaptor_Surface surface(face);
   if (surface.GetType() != GeomAbs_Cylinder) {
-    return 0.0;
+    return false;
   }
-  return surface.Cylinder().Radius();
+  radius = surface.Cylinder().Radius();
+  return true;
 }
 
 bool Face::contains_point(const geom::Point &point) const {

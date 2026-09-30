@@ -933,7 +933,8 @@ impl Edge {
     /// The radius of a circle or arc, `None` for other curves.
     #[must_use]
     pub fn circle_radius(&self) -> Option<f64> {
-        Some(ffi::Edge_circle_radius(&self.0)).filter(|r| *r > 0.0)
+        let mut radius = 0.0;
+        ffi::Edge_circle_radius(&self.0, &mut radius).then_some(radius)
     }
 
     #[must_use]
@@ -1050,7 +1051,8 @@ impl Face {
     /// The radius of a cylindrical face, `None` for other surfaces.
     #[must_use]
     pub fn cylinder_radius(&self) -> Option<f64> {
-        Some(ffi::Face_cylinder_radius(&self.0)).filter(|r| *r > 0.0)
+        let mut radius = 0.0;
+        ffi::Face_cylinder_radius(&self.0, &mut radius).then_some(radius)
     }
 }
 

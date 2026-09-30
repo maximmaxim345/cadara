@@ -645,8 +645,8 @@ inline std::unique_ptr<geom::Axis> Edge_circle_axis(const Edge& e) {
     return std::make_unique<geom::Axis>(axis);
 }
 
-inline Standard_Real Edge_circle_radius(const Edge& e) {
-    return e.circle_radius();
+inline bool Edge_circle_radius(const Edge& e, Standard_Real& radius) {
+    return e.circle_radius(radius);
 }
 
 inline std::unique_ptr<Vertex> Edge_first_vertex(const Edge& e) {
@@ -720,8 +720,8 @@ inline bool Face_is_reversed(const Face& f) {
     return f.is_reversed();
 }
 
-inline Standard_Real Face_cylinder_radius(const Face& f) {
-    return f.cylinder_radius();
+inline bool Face_cylinder_radius(const Face& f, Standard_Real& radius) {
+    return f.cylinder_radius(radius);
 }
 
 inline bool Face_contains_point(const Face& f, const geom::Point& point) {

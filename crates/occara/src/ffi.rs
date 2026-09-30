@@ -476,7 +476,7 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Edge_circle_axis(edge: &Edge) -> UniquePtr<Axis>;
         #[namespace = "occara::shape"]
-        fn Edge_circle_radius(edge: &Edge) -> f64;
+        fn Edge_circle_radius(edge: &Edge, radius: &mut f64) -> bool;
         #[namespace = "occara::shape"]
         fn Edge_first_vertex(edge: &Edge) -> UniquePtr<Vertex>;
         #[namespace = "occara::shape"]
@@ -510,7 +510,7 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Face_is_reversed(face: &Face) -> bool;
         #[namespace = "occara::shape"]
-        fn Face_cylinder_radius(face: &Face) -> f64;
+        fn Face_cylinder_radius(face: &Face, radius: &mut f64) -> bool;
         #[namespace = "occara::shape"]
         fn Face_from_wires(outer: &Wire, holes: &ShapeList) -> Result<UniquePtr<Face>>;
 
