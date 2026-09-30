@@ -266,7 +266,30 @@ fn shell_opening_tangent_to_fillet_reports_error() {
         built
             .errors
             .iter()
-            .any(|e| e.step == Uuid::from_u128(SHELL)),
+            .any(|e| e.step == Uuid::from_u128(SHELL) && e.message.contains("fillet")),
+        "{:?}",
+        built.errors
+    );
+}
+
+#[test]
+fn shell_too_thick_asks_for_a_smaller_thickness() {
+    let mut pd = box_model();
+    let cap = top_cap_ref(&pd.build());
+    add(
+        &mut pd,
+        SHELL,
+        ModelingOperation::Shell(Shell {
+            thickness: -0.6,
+            faces: vec![cap],
+        }),
+    );
+    let built = pd.build();
+    assert!(
+        built
+            .errors
+            .iter()
+            .any(|e| e.step == Uuid::from_u128(SHELL) && e.message.contains("smaller thickness")),
         "{:?}",
         built.errors
     );

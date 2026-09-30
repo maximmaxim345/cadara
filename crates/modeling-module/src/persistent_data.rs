@@ -2593,21 +2593,24 @@ impl<'a> WalkState<'a> {
         if chosen.is_empty() {
             return;
         }
-        let mut builder = self.body.shell();
         let picked: Vec<&Face> = chosen.iter().collect();
-        builder.faces_to_remove(&picked).offset(shell.thickness);
-        let Ok(result) = builder.build() else {
-            self.fail(step, "The shell failed in the kernel.");
+        let hollow = |thickness: f64| {
+            let mut builder = self.body.shell();
+            builder.faces_to_remove(&picked).offset(thickness);
+            let result = builder.build().ok()?;
+            // OCCT falls back to a zero offset without an error when it cannot offset, keeping the face count.
+            (result.faces().count() != self.body.faces().count()).then_some((builder, result))
+        };
+        let Some((builder, result)) = hollow(shell.thickness) else {
+            // Thin walls that do build mean the thickness is the input to change.
+            let message = if hollow(shell.thickness / 10.0).is_some() {
+                "The walls are too thick for this body. Try a smaller thickness."
+            } else {
+                "The shell failed for these faces, usually because an opening meets a fillet smoothly. Pick other faces, or move the shell above the fillet in the timeline."
+            };
+            self.fail(step, message);
             return;
         };
-        // OCCT falls back to a zero offset without an error when it cannot offset, keeping the face count.
-        if result.faces().count() == self.body.faces().count() {
-            self.fail(
-                step,
-                "The shell could not hollow the body. Openings that meet a neighboring face smoothly, like along a fillet, are not supported.",
-            );
-            return;
-        }
         // Capture source face names before the remap.
         let sources: Vec<(Shape, Option<TopoName>)> = self
             .body
