@@ -1,5 +1,5 @@
 use occara::{
-    geom::{Axis, Direction, Point, Vector},
+    geom::{Axis, Direction, Point, Transformation, Vector},
     shape::{Edge, Face, Shape, ShapeHistory, ShapeType, Wire},
 };
 use wasm_bindgen_test::*;
@@ -210,4 +210,19 @@ fn cut_reports_deleted_subshapes() {
         .filter(|f| op.is_deleted(&Shape::from_face(f)))
         .count();
     assert!(deleted >= 1, "expected at least one deleted input face");
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn transform_history_is_empty_for_a_subshape_it_never_saw() {
+    wasm_libc::init();
+    let moved = unit_box_at(0.0, 0.0, 0.0);
+    let other = unit_box_at(3.0, 0.0, 0.0);
+    let op = moved.transform_op(&Transformation::translation(&Vector::new(0.0, 0.0, 2.0)));
+    assert!(op.shape().is_ok());
+    let own = moved.faces().next().expect("a box has faces");
+    assert_eq!(op.modified(&Shape::from_face(&own)).len(), 1);
+    let foreign = Shape::from_face(&other.faces().next().expect("a box has faces"));
+    assert!(op.modified(&foreign).is_empty());
+    assert!(op.generated(&foreign).is_empty());
+    assert!(!op.is_deleted(&foreign));
 }

@@ -711,26 +711,40 @@ Shape Loft::last_shape() const {
 // History
 
 // History queries are non-const in OCCT because they fill the maker's result
-// lists.
+// lists. A subshape the maker never saw has no history, where some makers throw.
 ShapeList modified(const BRepBuilderAPI_MakeShape *maker, const Shape &sub) {
   if (!maker || !maker->IsDone()) {
     return {};
   }
-  return list_of(
-      const_cast<BRepBuilderAPI_MakeShape *>(maker)->Modified(sub.shape));
+  try {
+    return list_of(
+        const_cast<BRepBuilderAPI_MakeShape *>(maker)->Modified(sub.shape));
+  } catch (const Standard_Failure &) {
+    return {};
+  }
 }
 
 ShapeList generated(const BRepBuilderAPI_MakeShape *maker, const Shape &sub) {
   if (!maker || !maker->IsDone()) {
     return {};
   }
-  return list_of(
-      const_cast<BRepBuilderAPI_MakeShape *>(maker)->Generated(sub.shape));
+  try {
+    return list_of(
+        const_cast<BRepBuilderAPI_MakeShape *>(maker)->Generated(sub.shape));
+  } catch (const Standard_Failure &) {
+    return {};
+  }
 }
 
 bool is_deleted(const BRepBuilderAPI_MakeShape *maker, const Shape &sub) {
-  return maker && maker->IsDone() &&
-         const_cast<BRepBuilderAPI_MakeShape *>(maker)->IsDeleted(sub.shape);
+  if (!maker || !maker->IsDone()) {
+    return false;
+  }
+  try {
+    return const_cast<BRepBuilderAPI_MakeShape *>(maker)->IsDeleted(sub.shape);
+  } catch (const Standard_Failure &) {
+    return false;
+  }
 }
 
 // Compound
