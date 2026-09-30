@@ -1,0 +1,153 @@
+//! Levenberg-Marquardt placement of jointed parts, for joints that close a loop.
+
+use crate::operation::joint::{JointKind, PartRef};
+use nalgebra::{DMatrix, DVector, Isometry3, Translation3, UnitQuaternion, Vector3};
+use std::collections::BTreeMap;
+
+/// Largest mismatch, in mm and radians, a joint between settled parts accepts.
+pub const JOINT_TOLERANCE: f64 = 1e-6;
+
+const TARGET: f64 = 1e-10;
+const MAX_ITERATIONS: usize = 100;
+const STEP: f64 = 1e-7;
+
+/// One joint as the solver sees it: two snap frames that must meet.
+#[derive(Debug, Clone)]
+pub struct JointConstraint {
+    pub kind: JointKind,
+    /// The moving part, then the fixed part.
+    pub parts: [PartRef; 2],
+    /// Each snap's frame in its part's frame.
+    pub frames: [Isometry3<f64>; 2],
+    /// Offset and angle in the fixed snap's frame, the rest position of the free motion.
+    pub rest: Isometry3<f64>,
+    /// Turn from the rest frame onto the moving snap's frame.
+    pub facing: UnitQuaternion<f64>,
+}
+
+impl JointConstraint {
+    /// How far the moving snap sits from where the fixed snap wants it,
+    /// in the rest frame, when the parts are at `poses`.
+    fn error(&self, poses: &BTreeMap<PartRef, Isometry3<f64>>) -> Isometry3<f64> {
+        let [moving, fixed] = self.parts.map(|p| poses[&p]);
+        let moving = moving * self.frames[0];
+        let fixed = fixed * self.frames[1];
+        self.rest.inverse() * fixed.inverse() * moving * self.facing.inverse()
+    }
+
+    /// Six residuals that vanish when the joint holds. Revolute joints leave
+    /// the turn about Z free, Slider joints the shift along Z.
+    fn residuals(&self, poses: &BTreeMap<PartRef, Isometry3<f64>>, out: &mut Vec<f64>) {
+        let error = self.error(poses);
+        let t = error.translation.vector;
+        let turn = error.rotation.scaled_axis();
+        let tilt = error.rotation * Vector3::z() - Vector3::z();
+        match self.kind {
+            JointKind::Rigid => out.extend([t.x, t.y, t.z, turn.x, turn.y, turn.z]),
+            JointKind::Revolute => out.extend([t.x, t.y, t.z, tilt.x, tilt.y, tilt.z]),
+            JointKind::Slider => out.extend([t.x, t.y, 0.0, turn.x, turn.y, turn.z]),
+        }
+    }
+
+    /// Whether the joint holds at `poses`.
+    #[must_use]
+    pub fn holds(&self, poses: &BTreeMap<PartRef, Isometry3<f64>>) -> bool {
+        let mut residuals = Vec::with_capacity(6);
+        self.residuals(poses, &mut residuals);
+        residuals.iter().all(|r| r.abs() < JOINT_TOLERANCE)
+    }
+}
+
+fn residual_vector(
+    joints: &[&JointConstraint],
+    poses: &BTreeMap<PartRef, Isometry3<f64>>,
+) -> DVector<f64> {
+    let mut out = Vec::with_capacity(joints.len() * 6);
+    for joint in joints {
+        joint.residuals(poses, &mut out);
+    }
+    DVector::from_vec(out)
+}
+
+/// `pose` shifted by `delta[..3]` and turned by `delta[3..]` about its own origin.
+fn nudged(pose: &Isometry3<f64>, delta: &[f64]) -> Isometry3<f64> {
+    let turn = UnitQuaternion::from_scaled_axis(Vector3::new(delta[3], delta[4], delta[5]));
+    Isometry3::from_parts(
+        Translation3::from(pose.translation.vector + Vector3::new(delta[0], delta[1], delta[2])),
+        turn * pose.rotation,
+    )
+}
+
+fn jacobian(
+    joints: &[&JointConstraint],
+    poses: &mut BTreeMap<PartRef, Isometry3<f64>>,
+    free: &[PartRef],
+    base: &DVector<f64>,
+) -> DMatrix<f64> {
+    let mut jacobian = DMatrix::zeros(base.len(), free.len() * 6);
+    for (index, part) in free.iter().enumerate() {
+        let pose = poses[part];
+        for axis in 0..6 {
+            let mut delta = [0.0; 6];
+            delta[axis] = STEP;
+            poses.insert(*part, nudged(&pose, &delta));
+            let column = (residual_vector(joints, poses) - base) / STEP;
+            jacobian.set_column(index * 6 + axis, &column);
+        }
+        poses.insert(*part, pose);
+    }
+    jacobian
+}
+
+/// Moves the `free` parts in `poses` until every joint holds. Returns
+/// whether they all do, leaving the closest placement found in `poses`.
+pub fn solve(
+    joints: &[&JointConstraint],
+    poses: &mut BTreeMap<PartRef, Isometry3<f64>>,
+    free: &[PartRef],
+) -> bool {
+    let mut residuals = residual_vector(joints, poses);
+    if free.is_empty() {
+        return residuals.amax() < JOINT_TOLERANCE;
+    }
+    let size = free.len() * 6;
+    let mut jacobian = jacobian(joints, poses, free, &residuals);
+    let mut lambda = 1e-3;
+    for _ in 0..MAX_ITERATIONS {
+        if residuals.amax() < TARGET {
+            break;
+        }
+        let gradient = jacobian.transpose() * &residuals;
+        if gradient.amax() < TARGET * TARGET {
+            break;
+        }
+        let damped = jacobian.transpose() * &jacobian + DMatrix::identity(size, size) * lambda;
+        let Some(cholesky) = damped.cholesky() else {
+            lambda *= 10.0;
+            continue;
+        };
+        let step = cholesky.solve(&(-gradient));
+        let saved: Vec<Isometry3<f64>> = free.iter().map(|p| poses[p]).collect();
+        for (index, part) in free.iter().enumerate() {
+            poses.insert(
+                *part,
+                nudged(&saved[index], &step.as_slice()[index * 6..][..6]),
+            );
+        }
+        let trial = residual_vector(joints, poses);
+        if trial.norm() < residuals.norm() {
+            residuals = trial;
+            lambda = (lambda / 10.0).max(1e-12);
+            jacobian = self::jacobian(joints, poses, free, &residuals);
+        } else {
+            for (part, pose) in free.iter().zip(saved) {
+                poses.insert(*part, pose);
+            }
+            lambda *= 10.0;
+            if lambda > 1e10 {
+                break;
+            }
+        }
+    }
+    residuals.amax() < JOINT_TOLERANCE
+}

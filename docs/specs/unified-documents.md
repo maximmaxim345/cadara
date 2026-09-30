@@ -94,9 +94,11 @@ pub enum InsertError { Missing, Cycle, Empty }
   `moving_world = fixed_world * T(offset) * Rz(angle) * flip *
   inverse(moving_local)` and apply it to the moving rigid group (union-find
   over earlier joints). If the moving group is grounded or `Own`, move the
-  other group. If both groups are grounded, check consistency and report
-  `StepProblem::Error` on a conflict. At rest, Revolute and Slider place like
-  Rigid, so phase 1 needs no numeric solver.
+  other group. If both parts share a group or both groups are grounded, a
+  Levenberg-Marquardt solve over every joint of those groups moves their
+  parts that are not grounded, starting from the current placements, and
+  reports `StepProblem::Error` naming the conflicting joint when the joints
+  can't all hold. Revolute and Slider rest at their angle and offset.
 - `BuiltModel.shape` is the compound of the own body and the transformed
   occurrences. Meshing, picking, STEP export and thumbnails keep working.
 

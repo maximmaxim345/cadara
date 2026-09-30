@@ -1,4 +1,5 @@
 use crate::body::{BodyId, PartId};
+use crate::joint_solver::{self, JointConstraint};
 use crate::occurrence::Occurrence;
 use crate::operation::chamfer::{Chamfer, ChamferChange, ChamferTarget};
 use crate::operation::datum::{DatumChange, DatumPlane};
@@ -28,7 +29,7 @@ use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
 use occara::geom::{self, Direction, Point, Vector};
 use occara::shape::{Compound, Edge, Face, Shape, ShapeOperation};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use uuid::Uuid;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -788,9 +789,6 @@ impl PersistentData {
 /// Centroid tolerance for fingerprint repair when resolving user references.
 pub(crate) const REF_TOLERANCE: f64 = 0.1;
 
-/// Largest mismatch, in mm and radians, a joint between settled parts accepts.
-const JOINT_TOLERANCE: f64 = 1e-6;
-
 /// Why a joint's snap has no frame in the document.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 enum JointSnapError {
@@ -859,8 +857,8 @@ struct WalkState<'a> {
     occurrences: Vec<Occurrence>,
     /// Parts joined so far, each pointing towards its rigid group's root.
     joined: HashMap<PartRef, PartRef>,
-    /// Name and parts of every joint applied so far.
-    joints: Vec<(String, [PartRef; 2])>,
+    /// Name and constraint of every joint applied so far.
+    joints: Vec<(String, JointConstraint)>,
     joint_grounding: Vec<JointGrounding>,
     names: NameRegistry,
     errors: Vec<StepError>,
@@ -1926,63 +1924,127 @@ impl<'a> WalkState<'a> {
                 return;
             }
         };
-        let turn =
-            UnitQuaternion::from_axis_angle(&Vector3::z_axis(), joint.angle_deg.to_radians());
         let facing = if joint.flip {
             UnitQuaternion::identity()
         } else {
             UnitQuaternion::from_axis_angle(&Vector3::x_axis(), std::f64::consts::PI)
         };
-        let target = fixed_frame
-            * Isometry3::from_parts(
-                Translation3::from(Vector3::from(joint.offset)),
-                turn * facing,
-            );
-        let mut delta = target * moving_frame.inverse();
+        let rest = Isometry3::from_parts(
+            Translation3::from(Vector3::from(joint.offset)),
+            UnitQuaternion::from_axis_angle(&Vector3::z_axis(), joint.angle_deg.to_radians()),
+        );
+        let parts = [moving.part, fixed.part];
+        let constraint = JointConstraint {
+            kind: joint.kind,
+            parts,
+            frames: [
+                self.pose(moving.part).inverse() * moving_frame,
+                self.pose(fixed.part).inverse() * fixed_frame,
+            ],
+            rest,
+            facing,
+        };
         let (mut moving_group, mut fixed_group) =
             (self.group_of(moving.part), self.group_of(fixed.part));
+        let grounded = [
+            self.group_grounded(moving_group),
+            self.group_grounded(fixed_group),
+        ];
         self.joint_grounding.push(JointGrounding {
             step,
-            moving: self.group_grounded(moving_group),
-            fixed: self.group_grounded(fixed_group),
+            moving: grounded[0],
+            fixed: grounded[1],
         });
-        let settled = delta.translation.vector.norm() < JOINT_TOLERANCE
-            && delta.rotation.angle() < JOINT_TOLERANCE;
-        if moving_group == fixed_group {
-            if !settled {
-                let parts = [moving.part, fixed.part];
+        if moving_group != fixed_group && !(grounded[0] && grounded[1]) {
+            let mut delta = fixed_frame * rest * facing * moving_frame.inverse();
+            if grounded[0] {
+                std::mem::swap(&mut moving_group, &mut fixed_group);
+                delta = delta.inverse();
+            }
+            for index in 0..self.occurrences.len() {
+                if self.group_of(PartRef::Insert(self.occurrences[index].step)) == moving_group {
+                    let occurrence = &mut self.occurrences[index];
+                    occurrence.placement = delta * occurrence.placement;
+                }
+            }
+        } else if !constraint.holds(&self.poses()) {
+            if parts.iter().all(|p| self.part_grounded(*p)) {
+                self.fail(
+                    step,
+                    "Both parts are grounded, so the joint can't move either.",
+                );
+                return;
+            }
+            if !self.solve_joints(&constraint, [moving_group, fixed_group]) {
                 let (holding, _) = self
                     .joints
                     .iter()
                     .rev()
-                    .find(|(_, joined)| joined.iter().any(|p| parts.contains(p)))
-                    .expect("parts in one group were joined by an earlier joint");
+                    .find(|(_, held)| held.parts.iter().any(|p| parts.contains(p)))
+                    .expect("every part sharing a group was joined by an earlier joint");
                 self.fail(step, &format!("This joint conflicts with {holding}."));
-            }
-            return;
-        }
-        if self.group_grounded(moving_group) {
-            if self.group_grounded(fixed_group) {
-                if !settled {
-                    self.fail(
-                        step,
-                        "Both parts are grounded, so the joint can't move either.",
-                    );
-                }
                 return;
             }
-            std::mem::swap(&mut moving_group, &mut fixed_group);
-            delta = delta.inverse();
         }
-        for index in 0..self.occurrences.len() {
-            if self.group_of(PartRef::Insert(self.occurrences[index].step)) == moving_group {
-                let occurrence = &mut self.occurrences[index];
-                occurrence.placement = delta * occurrence.placement;
-            }
+        if moving_group != fixed_group {
+            self.joined.insert(moving_group, fixed_group);
         }
-        self.joined.insert(moving_group, fixed_group);
-        self.joints
-            .push((joint_step.name.clone(), [moving.part, fixed.part]));
+        self.joints.push((joint_step.name.clone(), constraint));
+    }
+
+    fn part_grounded(&self, part: PartRef) -> bool {
+        match part {
+            PartRef::Own => true,
+            PartRef::Insert(step) => self
+                .occurrences
+                .iter()
+                .any(|o| o.step == step && o.grounded),
+        }
+    }
+
+    fn pose(&self, part: PartRef) -> Isometry3<f64> {
+        match part {
+            PartRef::Own => Isometry3::identity(),
+            PartRef::Insert(step) => self
+                .occurrences
+                .iter()
+                .find(|o| o.step == step)
+                .map_or_else(Isometry3::identity, |o| o.placement),
+        }
+    }
+
+    fn poses(&self) -> BTreeMap<PartRef, Isometry3<f64>> {
+        std::iter::once(PartRef::Own)
+            .chain(self.occurrences.iter().map(|o| PartRef::Insert(o.step)))
+            .map(|p| (p, self.pose(p)))
+            .collect()
+    }
+
+    /// Solves `added` with every joint already holding the parts of `groups`,
+    /// moving their parts that are not grounded. Leaves the placements as
+    /// they were when the joints can't all hold.
+    fn solve_joints(&mut self, added: &JointConstraint, groups: [PartRef; 2]) -> bool {
+        let joints: Vec<&JointConstraint> = self
+            .joints
+            .iter()
+            .map(|(_, j)| j)
+            .filter(|j| groups.contains(&self.group_of(j.parts[0])))
+            .chain([added])
+            .collect();
+        let free: Vec<PartRef> = self
+            .occurrences
+            .iter()
+            .map(|o| PartRef::Insert(o.step))
+            .filter(|p| groups.contains(&self.group_of(*p)) && !self.part_grounded(*p))
+            .collect();
+        let mut poses = self.poses();
+        if !joint_solver::solve(&joints, &mut poses, &free) {
+            return false;
+        }
+        for occurrence in &mut self.occurrences {
+            occurrence.placement = poses[&PartRef::Insert(occurrence.step)];
+        }
+        true
     }
 
     fn apply_pattern(&mut self, step: Uuid, p: &Pattern) {

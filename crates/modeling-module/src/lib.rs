@@ -5,6 +5,7 @@
 
 pub mod body;
 mod dependencies;
+mod joint_solver;
 pub mod occurrence;
 pub mod operation;
 pub mod persistent_data;

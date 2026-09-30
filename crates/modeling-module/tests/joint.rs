@@ -1,6 +1,6 @@
 use modeling_module::occurrence::Occurrence;
 use modeling_module::operation::insert::{Insert, InsertError, InsertSource, Placement};
-use modeling_module::operation::joint::{Joint, PartRef, Snap, SnapGeometry};
+use modeling_module::operation::joint::{Joint, JointKind, PartRef, Snap, SnapGeometry};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{
     BuiltModel, JointGrounding, PersistentData, RepairTransactionHint, StepProblem,
@@ -21,6 +21,7 @@ const B: u128 = 901;
 const C: u128 = 902;
 const JOINT: u128 = 950;
 const SECOND_JOINT: u128 = 951;
+const THIRD_JOINT: u128 = 952;
 
 struct Sources(HashMap<project::DocumentId, Arc<BuiltModel>>);
 
@@ -446,4 +447,101 @@ fn edge_midpoint_snaps_meet_with_the_edges_reversed() {
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     assert_near(placed(&built, B, [1.0, 0.0, 0.0]), [1.0, 0.0, 1.0]);
     assert_near(placed(&built, B, [0.0, 1.0, 0.0]), [0.0, -1.0, 1.0]);
+}
+
+const FRONT: [f64; 3] = [0.5, 0.0, 0.5];
+
+/// Cubes A (grounded), B and C stacked by two joints, closed into a loop by
+/// a third joint putting C's bottom `lift` above A's top.
+fn stacked_loop(lift: f64) -> BuiltModel {
+    let (mut pd, sources, source) = cubes(&[(A, 0.0, true), (B, 5.0, false), (C, 9.0, false)]);
+    add(
+        &mut pd,
+        JOINT,
+        ModelingOperation::Joint(stack(&source, B, A)),
+    );
+    add(
+        &mut pd,
+        SECOND_JOINT,
+        ModelingOperation::Joint(stack(&source, C, B)),
+    );
+    let closing = Joint {
+        offset: [0.0, 0.0, lift],
+        ..stack(&source, C, A)
+    };
+    add(&mut pd, THIRD_JOINT, ModelingOperation::Joint(closing));
+    pd.build_with(&sources)
+}
+
+#[test]
+fn a_consistent_loop_of_rigid_joints_holds() {
+    let built = stacked_loop(1.0);
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert_near(placed(&built, C, [0.0, 0.0, 0.0]), [0.0, 0.0, 2.0]);
+}
+
+#[test]
+fn an_inconsistent_loop_fails_at_the_closing_joint() {
+    let built = stacked_loop(2.0);
+    assert_eq!(
+        errors(&built),
+        [(
+            Uuid::from_u128(THIRD_JOINT),
+            "This joint conflicts with Step 951."
+        )]
+    );
+    assert_near(placed(&built, B, [0.0, 0.0, 0.0]), [0.0, 0.0, 1.0]);
+    assert_near(placed(&built, C, [0.0, 0.0, 0.0]), [0.0, 0.0, 2.0]);
+}
+
+/// B turns on A through a revolute joint until its side meets grounded C,
+/// which sits a quarter turn away from the revolute's rest.
+fn revolute_held_by_rigid() -> BuiltModel {
+    let (mut pd, sources, source) = cubes(&[(A, 0.0, true), (B, 5.0, false)]);
+    add(
+        &mut pd,
+        C,
+        ModelingOperation::Insert(Insert {
+            source: *sources.0.keys().next().unwrap(),
+            placement: Placement {
+                translation: [0.0, 1.0, 1.0],
+                rotation_deg: [0.0; 3],
+            },
+            grounded: true,
+        }),
+    );
+    let hinge = Joint {
+        kind: JointKind::Revolute,
+        ..stack(&source, B, A)
+    };
+    add(&mut pd, JOINT, ModelingOperation::Joint(hinge));
+    let latch = Joint {
+        moving: snap(B, face_at(&source, SIDE)),
+        fixed: snap(C, face_at(&source, FRONT)),
+        angle_deg: 180.0,
+        ..Joint::default()
+    };
+    add(&mut pd, SECOND_JOINT, ModelingOperation::Joint(latch));
+    pd.build_with(&sources)
+}
+
+#[test]
+fn a_rigid_joint_turns_a_part_on_its_revolute_joint() {
+    let built = revolute_held_by_rigid();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert_near(placed(&built, B, [0.0, 0.0, 0.0]), [1.0, 0.0, 1.0]);
+    assert_near(placed(&built, B, [1.0, 0.0, 1.0]), [1.0, 1.0, 2.0]);
+}
+
+#[test]
+fn solving_the_same_document_twice_places_parts_identically() {
+    let [first, second] = [revolute_held_by_rigid(), revolute_held_by_rigid()];
+    let placements = |built: &BuiltModel| {
+        built
+            .occurrences
+            .iter()
+            .map(|o| o.placement.to_homogeneous())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(placements(&first), placements(&second));
 }
