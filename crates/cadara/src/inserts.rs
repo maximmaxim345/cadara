@@ -265,19 +265,25 @@ impl App {
         }
     }
 
-    /// The value of the manipulator drag next to the cursor.
-    pub(crate) fn manipulator_label(&self) -> Option<iced::Element<'_, Message>> {
+    /// The value of the manipulator or value handle drag next to the cursor.
+    pub(crate) fn drag_label(&self) -> Option<iced::Element<'_, Message>> {
         let state = self
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()?;
-        let drag = state.manipulator_drag.as_ref()?;
-        let unit = match drag.handle {
-            Handle::Ring(_) => Unit::Degree,
-            Handle::Arrow(_) | Handle::Center => Unit::Millimeter,
+        // The manipulator shows how far it moved, a value handle the value itself.
+        let (unit, value, signed) = if let Some(drag) = &state.manipulator_drag {
+            let unit = match drag.handle {
+                Handle::Ring(_) => Unit::Degree,
+                Handle::Arrow(_) | Handle::Center => Unit::Millimeter,
+            };
+            (unit, drag.value, true)
+        } else {
+            let drag = state.value_drag.as_ref()?;
+            (drag.handle.number.unit(), drag.value, false)
         };
-        let value = self.value_text(unit, drag.value);
-        let sign = if drag.value > 0.0 { "+" } else { "" };
+        let sign = if signed && value > 0.0 { "+" } else { "" };
+        let value = self.value_text(unit, value);
         let units = self.units();
         let label = match (unit, units.angle) {
             (Unit::Degree, AngleUnit::Degree) => format!("{sign}{value}\u{b0}"),

@@ -18,7 +18,7 @@ pub const ARROW_HEAD_PX: f32 = 12.0;
 const RING_PX: f32 = 40.0;
 /// Half the side of the center square.
 pub const CENTER_PX: f32 = 6.0;
-const GRAB_PX: f32 = 8.0;
+pub(super) const GRAB_PX: f32 = 8.0;
 const RING_START: f32 = std::f32::consts::PI / 12.0;
 const RING_SPAN: f32 = std::f32::consts::PI / 3.0;
 const ROTATION_STEP_DEG: f64 = 15.0;
@@ -72,7 +72,7 @@ pub(super) const fn origin(placement: &Placement) -> Vec3 {
 }
 
 /// Direction from the camera toward `at`.
-fn view_direction(camera: &Camera, bounds: iced::Rectangle, at: Vec3) -> Vec3 {
+pub(super) fn view_direction(camera: &Camera, bounds: iced::Rectangle, at: Vec3) -> Vec3 {
     to_screen(camera, bounds, at).map_or_else(
         || camera.front(),
         |p| screen_ray(camera, iced::Point::new(p.x, p.y), bounds).dir,
@@ -120,7 +120,7 @@ pub fn handles(
     out
 }
 
-fn segment_distance(p: glam::Vec2, a: glam::Vec2, b: glam::Vec2) -> f32 {
+pub(super) fn segment_distance(p: glam::Vec2, a: glam::Vec2, b: glam::Vec2) -> f32 {
     let ab = b - a;
     let along = if ab.length_squared() < 1e-9 {
         0.0
@@ -252,7 +252,7 @@ fn snapped(mm: f64, fine: bool) -> f64 {
 }
 
 /// Where the point on the axis line through `at` nearest `ray` sits along the axis.
-fn along_axis(ray: &Ray, at: Vec3, axis: Vec3) -> Option<f32> {
+pub(super) fn along_axis(ray: &Ray, at: Vec3, axis: Vec3) -> Option<f32> {
     let b = axis.dot(ray.dir);
     let denominator = b.mul_add(-b, 1.0);
     if denominator < 1e-6 {
@@ -262,7 +262,7 @@ fn along_axis(ray: &Ray, at: Vec3, axis: Vec3) -> Option<f32> {
     Some(b.mul_add(ray.dir.dot(w), -axis.dot(w)) / denominator)
 }
 
-fn on_plane(ray: &Ray, at: Vec3, normal: Vec3) -> Option<Vec3> {
+pub(super) fn on_plane(ray: &Ray, at: Vec3, normal: Vec3) -> Option<Vec3> {
     let facing = normal.dot(ray.dir);
     if facing.abs() < 1e-6 {
         return None;

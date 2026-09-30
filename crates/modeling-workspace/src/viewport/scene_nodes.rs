@@ -13,6 +13,7 @@ use super::{
     sketch_overlay::{resolved_sketch, SketchDrawData},
     sketch_picks::visible_sketches,
     state::{ModelingViewportState, SceneBounds, SelectedPick, SharedModel},
+    value_handle::{grab_value_handle, value_handle},
 };
 use modeling_module::operation::sketch::ResolvedFrame;
 use modeling_module::session_data::SketchTool;
@@ -112,6 +113,10 @@ pub struct UpdateStateNode {
 /// # Panics
 /// Panics when the project no longer contains the plugin's data id.
 #[must_use]
+#[expect(
+    clippy::too_many_lines,
+    reason = "dispatches every viewport event in one place"
+)]
 pub fn run(
     &self,
     event: &ViewportEvent,
@@ -136,6 +141,7 @@ pub fn run(
     apply_session_transitions(&mut state, &session, mesh, event.bounds);
     mirror_walked_sketches(&mut state, &session, data_view.persistent().steps(), mesh);
     let in_sketch_mode = session.active_sketch.is_some();
+    sync_value_handle(&mut state, &session, data_view.persistent(), mesh);
     // The sketch being edited plus its resolved frame, for tool gestures.
     let active_sketch = session.active_sketch.and_then(|step_id| {
         let frame = mesh
@@ -166,7 +172,9 @@ pub fn run(
     if let iced::Event::Mouse(m) = &event.event {
         match m {
             iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left)
-                if !in_sketch_mode && grab_manipulator(&mut state, event.bounds) =>
+                if !in_sketch_mode
+                    && (grab_manipulator(&mut state, event.bounds)
+                        || grab_value_handle(&mut state, event.bounds)) =>
             {
                 state.l_button_pressed = true;
             }
@@ -185,6 +193,7 @@ pub fn run(
             iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left) => {
                 state.l_button_pressed = false;
                 state.manipulator_drag = None;
+                state.value_drag = None;
                 // A press captured by the UI never reaches the viewport, so
                 // its release must not click either.
                 if state.press_position.take().is_some() {
@@ -223,6 +232,36 @@ pub fn run(
         }
     }
     state
+}
+
+/// Places the drag handle on the number of the step drafted outside sketch mode.
+fn sync_value_handle(
+    state: &mut ModelingViewportState,
+    session: &modeling_module::session_data::SessionData,
+    persistent: &modeling_module::persistent_data::PersistentData,
+    mesh: &RichMesh,
+) {
+    let handle = session
+        .draft
+        .as_ref()
+        .filter(|_| session.active_sketch.is_none())
+        .and_then(|draft| persistent.resolve(&draft.step).ok())
+        .and_then(|step| value_handle(step.id, &step.operation, mesh));
+    // A drag outlives a failed rebuild of its step, but not the step's dialog.
+    let drafted = session.draft.as_ref().map(|d| d.step.id);
+    if state
+        .value_drag
+        .as_ref()
+        .is_some_and(|d| Some(d.handle.step) != drafted)
+    {
+        state.value_drag = None;
+    }
+    if handle.is_none() {
+        state.value_handle_hover = false;
+    }
+    if state.value_handle != handle {
+        state.value_handle = handle;
+    }
 }
 
 /// Mirrors the sketches the walk solves, as stored and as walked, for the application.

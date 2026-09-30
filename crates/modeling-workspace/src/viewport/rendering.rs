@@ -23,6 +23,7 @@ mod planes;
 mod sketch_overlay;
 mod snap_markers;
 mod stroke_font;
+mod value_handle_mesh;
 mod view_cube;
 
 use colors::Colors;
@@ -39,6 +40,7 @@ use mesh_buffers::MeshBuffers;
 use planes::{datum_buffers, PlanePickBuffers};
 use sketch_overlay::{build_overlay_buffers, OverlayBuffers};
 use snap_markers::snap_markers;
+use value_handle_mesh::value_handle_triangles;
 use view_cube::view_cube_triangles;
 
 #[derive(Debug)]
@@ -183,6 +185,8 @@ struct RenderPipeline {
     manipulator: Option<(wgpu::Buffer, u32)>,
     /// Square of the view cube in physical pixels, relative to the view's corner.
     view_cube_rect: iced::Rectangle,
+    /// Drag handle on the draft's number, drawn over the model.
+    value_handle: Option<(wgpu::Buffer, u32)>,
     colors: Colors,
     mesh: Option<MeshBuffers>,
     /// Material the previewed draft adds and removes.
@@ -414,6 +418,7 @@ impl RenderPipeline {
             view_cube: None,
             manipulator: None,
             view_cube_rect: iced::Rectangle::default(),
+            value_handle: None,
             colors,
             mesh: None,
             added_ghost: None,
@@ -505,6 +510,15 @@ impl RenderPipeline {
                 let triangles = manipulator_triangles(&camera, bounds, &m, &primitive.state);
                 color_buffer(device, &triangles, "manipulator")
             });
+        self.value_handle = if primitive.sketch.sketch.is_none() {
+            color_buffer(
+                device,
+                &value_handle_triangles(&camera, bounds, &primitive.state),
+                "value handle",
+            )
+        } else {
+            None
+        };
         // The sketch overlay brings its own plane axes, the ground grid
         // only shows while modeling.
         self.grid = if primitive.sketch.sketch.is_none() {
@@ -803,7 +817,10 @@ impl RenderPipeline {
             self.draw_overlay(&mut render_pass, overlay, mesh_drawable);
         }
 
-        if let Some((buffer, count)) = &self.manipulator {
+        for (buffer, count) in [&self.manipulator, &self.value_handle]
+            .into_iter()
+            .flatten()
+        {
             render_pass.set_pipeline(&self.on_top_pipeline);
             render_pass.set_bind_group(0, &self.camera_bind_group, &[]);
             render_pass.set_vertex_buffer(0, buffer.slice(..));

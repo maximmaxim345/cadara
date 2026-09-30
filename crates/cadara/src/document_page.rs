@@ -110,7 +110,7 @@ impl App {
         if let Some(dialog) = self.close_tab_dialog() {
             layers = layers.push(dialog);
         }
-        if let Some(label) = self.manipulator_label() {
+        if let Some(label) = self.drag_label() {
             layers = layers.push(label);
         }
         layers.into()

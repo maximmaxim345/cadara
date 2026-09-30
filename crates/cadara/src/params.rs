@@ -342,6 +342,28 @@ impl App {
         });
     }
 
+    /// Writes the value a handle was dragged to into the draft, one draft undo step per drag.
+    pub(crate) fn apply_value_drags(&mut self) {
+        let Some(dragged) = self
+            .viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.value_dragged.take())
+            .flatten()
+        else {
+            return;
+        };
+        if self.draft().map(|d| d.step.id) != Some(dragged.step) {
+            return;
+        }
+        if dragged.first {
+            self.draft_batch = None;
+            self.load_numbers();
+        }
+        self.set_step_number(dragged.number, dragged.value);
+        // The dragged value replaces the number's expression.
+        self.set_step_expression(dragged.step, Input::Number(dragged.number), None);
+    }
+
     /// A reference to the single selected face, when there is exactly one.
     pub(crate) fn picked_face_ref(&self) -> Option<TopoRef> {
         let picks: Vec<_> = self

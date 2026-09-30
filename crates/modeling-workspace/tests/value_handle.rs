@@ -1,0 +1,259 @@
+use glam::Vec3;
+use modeling_module::number::Number;
+use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode};
+use modeling_module::operation::fillet::{Fillet, FilletTarget};
+use modeling_module::operation::sketch::{
+    Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
+};
+use modeling_module::operation::ModelingOperation;
+use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData, Step};
+use modeling_module::session_data::{Draft, DraftOrigin, SessionData};
+use modeling_module::topo::name::{RefSelector, TopoRef};
+use modeling_workspace::viewport::camera::{Camera, StandardView};
+use modeling_workspace::viewport::scene_nodes::{rich_mesh, RichMesh};
+use modeling_workspace::viewport::value_handle::{
+    value_handle, HandleShape, ValueDrag, ValueHandle,
+};
+use module::DataSection;
+use uuid::Uuid;
+
+const SKETCH: u128 = 1;
+const DRAFT: u128 = 9;
+
+/// A unit square on XY, one corner at the origin.
+fn unit_square() -> Sketch {
+    let corners = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];
+    Sketch {
+        plane: SketchPlane::World(Plane::XY),
+        points: (0..4u128)
+            .map(|i| {
+                let (x, y) = corners[i as usize];
+                (
+                    Uuid::from_u128(10 + i),
+                    SketchPoint {
+                        pos: Point2D::new(x, y),
+                        fixed: false,
+                    },
+                )
+            })
+            .collect(),
+        entities: (0..4u128)
+            .map(|i| {
+                (
+                    Uuid::from_u128(20 + i),
+                    SketchEntity::Line {
+                        start: Uuid::from_u128(10 + i),
+                        end: Uuid::from_u128(10 + (i + 1) % 4),
+                    },
+                )
+            })
+            .collect(),
+        constraints: vec![],
+        construction: vec![],
+        dimension_labels: vec![],
+    }
+}
+
+fn extrude(extent: ExtrudeExtent, mode: ExtrudeMode) -> ModelingOperation {
+    ModelingOperation::Extrude(Extrude {
+        sketch_id: Uuid::from_u128(SKETCH),
+        extent,
+        mode,
+        ..Extrude::default()
+    })
+}
+
+/// The unit square sketch, followed by a unit cube when `cube` is set.
+fn model(cube: bool) -> PersistentData {
+    let mut pd = PersistentData::default();
+    let mut steps = vec![(SKETCH, ModelingOperation::Sketch(unit_square()))];
+    if cube {
+        steps.push((
+            2,
+            extrude(ExtrudeExtent::Blind { depth: 1.0 }, ExtrudeMode::Add),
+        ));
+    }
+    for (id, operation) in steps {
+        pd.apply(ModelingTransaction::Create(Create {
+            id: Uuid::from_u128(id),
+            before: None,
+            name: String::new(),
+            operation,
+            part_number: None,
+        }));
+    }
+    pd
+}
+
+/// The mesh of `pd` while a new step running `operation` previews in its dialog.
+fn previewed(pd: &PersistentData, operation: ModelingOperation) -> RichMesh {
+    let session = SessionData {
+        draft: Some(Draft {
+            step: Step {
+                id: Uuid::from_u128(DRAFT),
+                name: String::new(),
+                operation,
+                part_number: None,
+                expressions: vec![],
+            },
+            origin: DraftOrigin::New { before: None },
+            preview: true,
+            history: vec![],
+            redo: vec![],
+        }),
+        ..SessionData::default()
+    };
+    rich_mesh(&pd.build_session(&session))
+}
+
+fn handle_of(pd: &PersistentData, operation: &ModelingOperation) -> ValueHandle {
+    value_handle(
+        Uuid::from_u128(DRAFT),
+        operation,
+        &previewed(pd, operation.clone()),
+    )
+    .expect("the previewed step has a handle")
+}
+
+fn close(a: Vec3, b: Vec3) -> bool {
+    a.distance(b) < 1e-4
+}
+
+#[test]
+fn an_extrude_arrow_sits_on_its_end_face_and_moves_with_the_depth() {
+    let operation = extrude(ExtrudeExtent::Blind { depth: 3.0 }, ExtrudeMode::Add);
+    let handle = handle_of(&model(false), &operation);
+    assert_eq!(handle.number, Number::Depth);
+    assert!(close(handle.at(3.0), Vec3::new(0.5, 0.5, 3.0)));
+    assert!(close(handle.at(5.0), Vec3::new(0.5, 0.5, 5.0)));
+}
+
+#[test]
+fn a_symmetric_extrude_arrow_moves_half_the_depth() {
+    let operation = extrude(ExtrudeExtent::Symmetric { depth: 2.0 }, ExtrudeMode::Add);
+    let handle = handle_of(&model(false), &operation);
+    assert!(close(handle.at(2.0), Vec3::new(0.5, 0.5, 1.0)));
+}
+
+#[test]
+fn a_cut_turned_into_the_body_puts_the_arrow_on_its_floor() {
+    // A backward cut misses the cube above the sketch, so the walk cuts upward instead.
+    let operation = extrude(ExtrudeExtent::Blind { depth: -0.5 }, ExtrudeMode::Subtract);
+    let handle = handle_of(&model(true), &operation);
+    assert!(close(handle.at(-0.5), Vec3::new(0.5, 0.5, 0.5)));
+}
+
+#[test]
+fn a_fillet_arrow_moves_with_the_rounded_face() {
+    let pd = model(true);
+    let corner = rich_mesh(&pd.build())
+        .edges
+        .into_iter()
+        .find(|e| e.polyline.iter().all(|p| p.x > 0.99 && p.y > 0.99))
+        .expect("the cube has a vertical edge at (1, 1)");
+    let operation = ModelingOperation::Fillet(Fillet {
+        radius: 0.25,
+        target: FilletTarget::Edges(vec![TopoRef {
+            name: corner.name,
+            selector: RefSelector::Single,
+            fingerprint: corner.fingerprint,
+            adjacency: vec![],
+        }]),
+    });
+    let handle = handle_of(&pd, &operation);
+    // A fillet of radius r rounds about the vertical axis at (1 - r, 1 - r).
+    for radius in [0.25, 0.5] {
+        let at = handle.at(radius);
+        let axis = glam::Vec2::splat(1.0 - radius as f32);
+        assert!(
+            (at.truncate().distance(axis) - radius as f32).abs() < 0.01,
+            "{radius}: {at}"
+        );
+        assert!((at.z - 0.5).abs() < 1e-3, "{at}");
+    }
+}
+
+fn bounds() -> iced::Rectangle {
+    iced::Rectangle::new(iced::Point::ORIGIN, iced::Size::new(800.0, 800.0))
+}
+
+fn screen(camera: &Camera, p: Vec3) -> iced::Point {
+    camera
+        .world_to_screen(p.to_array().map(f64::from), bounds())
+        .expect("in view")
+}
+
+fn iso() -> Camera {
+    let mut camera = Camera::default();
+    camera.set_view(StandardView::Iso);
+    camera.set_aspect(800.0, 800.0);
+    camera
+}
+
+fn arrow(number: Number, value: f64, direction: Vec3) -> ValueHandle {
+    ValueHandle {
+        step: Uuid::nil(),
+        number,
+        value,
+        shape: HandleShape::Arrow {
+            zero: Vec3::ZERO,
+            direction,
+        },
+    }
+}
+
+/// Drags `handle` from where it sits at its value to where it sits at `to`.
+fn drag_to(camera: &Camera, handle: ValueHandle, to: f64, fine: bool) -> (ValueDrag, Option<f64>) {
+    let mut drag = ValueDrag::new(
+        handle,
+        camera,
+        bounds(),
+        screen(camera, handle.at(handle.value)),
+    );
+    let dragged = drag.update(camera, bounds(), screen(camera, handle.at(to)), fine, None);
+    (drag, dragged.map(|d| d.value))
+}
+
+#[test]
+fn a_fine_arrow_drag_follows_the_cursor_along_the_arrow() {
+    let camera = iso();
+    let handle = arrow(Number::Depth, 2.0, Vec3::new(0.0, 0.0, 0.5));
+    let (_, value) = drag_to(&camera, handle, 3.3, true);
+    let value = value.expect("the view answers the drag");
+    assert!((value - 3.3).abs() < 0.05, "{value}");
+}
+
+#[test]
+fn an_arrow_drag_snaps_to_whole_millimeters() {
+    let camera = iso();
+    let handle = arrow(Number::Depth, 2.0, Vec3::Z);
+    let (_, value) = drag_to(&camera, handle, 3.3, false);
+    assert_eq!(value, Some(3.0));
+}
+
+#[test]
+fn a_radius_dragged_past_zero_keeps_its_last_value() {
+    let camera = iso();
+    let handle = arrow(Number::Radius, 2.0, Vec3::Z);
+    let (drag, value) = drag_to(&camera, handle, -1.0, false);
+    assert_eq!(value, None);
+    assert!((drag.value - 2.0).abs() < 1e-9);
+}
+
+#[test]
+fn an_arc_drag_turns_the_angle_in_15_degree_steps() {
+    let camera = iso();
+    let handle = ValueHandle {
+        step: Uuid::nil(),
+        number: Number::Angle,
+        value: 90.0,
+        shape: HandleShape::Arc {
+            center: Vec3::ZERO,
+            axis: Vec3::Z,
+            from: Vec3::X,
+        },
+    };
+    assert!(close(handle.at(90.0), Vec3::Y));
+    let (_, value) = drag_to(&camera, handle, 128.0, false);
+    assert_eq!(value, Some(135.0));
+}

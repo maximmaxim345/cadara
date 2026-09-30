@@ -159,6 +159,12 @@ Launch with `CADARA_DEBUG_DRIVER=<path>` pointing at a command file. Every
   shows the manipulator: drag its arrows, rings or center square with
   `move`/`press`/`move`/`release`. `dump` logs each insert's placement and
   world bounds, and the manipulator's handle under the cursor and drag value.
+  Value handles: a previewed Extrude (Distance or Symmetric), Revolve,
+  Fillet, Chamfer or Shell shows a drag handle on its number (an arrow, or a
+  knob on the Revolve arc). `dump` logs its number, value and `grab` point:
+  drag it with `move`/`press`/`move`/`release` split over several command
+  files. Drags snap to 1 mm or 15 degrees, Shift drags freely.
+  `msg raxis:<x|y|z>` sets a Revolve's origin axis.
   Export: `msg export` opens the Export dialog, `msg export:<step|stl|3mf>:<path>`
   writes that file right away with the open dialog's refinement and part.
   Measure: `msg measure` (or key `u`) opens or closes the Measure panel. Its

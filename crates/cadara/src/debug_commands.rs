@@ -11,6 +11,7 @@ use crate::{App, ExtentKind, Message, StepKind};
 use modeling_module::operation::{
     extrude::ExtrudeMode,
     joint::{JointKind, Snap},
+    pattern::WorldAxis,
     sketch::{Plane, SketchConstraint, SketchPlane},
     ModelingOperation,
 };
@@ -20,6 +21,7 @@ use modeling_workspace::viewport::camera::StandardView;
 use modeling_workspace::viewport::constrain;
 use modeling_workspace::viewport::navigation::view_cube;
 use modeling_workspace::viewport::state::ModelingViewportState;
+use modeling_workspace::viewport::value_handle::HandleShape;
 use uuid::Uuid;
 
 impl App {
@@ -244,6 +246,31 @@ impl App {
         }
     }
 
+    /// Logs the value handle and where a drag should press it.
+    fn dump_value_handle(&self, s: &ModelingViewportState) {
+        let Some(handle) = s.value_handle else {
+            return;
+        };
+        let bounds = self.viewport.bounds();
+        let grab = handle
+            .outline(handle.value, &s.camera, bounds)
+            .and_then(|line| match handle.shape {
+                HandleShape::Arrow { .. } => Some(line[0].midpoint(line[1])),
+                HandleShape::Arc { .. } => line.last().copied(),
+            })
+            .and_then(|p| {
+                s.camera
+                    .world_to_screen(p.to_array().map(f64::from), bounds)
+            });
+        log::error!(
+            "debug dump value handle: {:?}={} grab={grab:?} hover={} drag={:?}",
+            handle.number,
+            handle.value,
+            s.value_handle_hover,
+            s.value_drag.as_ref().map(|d| d.value),
+        );
+    }
+
     /// Logs pick and selection state, including hover and selected names.
     pub(crate) fn debug_dump(&self) {
         let state = self.viewport.state.plugin_state::<ModelingViewportState>();
@@ -302,6 +329,7 @@ impl App {
                 s.manipulator_hover,
                 s.manipulator_drag.as_ref().map(|d| (d.handle, d.value)),
             );
+            self.dump_value_handle(&s);
         }
         if let Some(ModelingOperation::Joint(joint)) = self.draft().map(|d| &d.step.operation) {
             let field = |snap: &Option<Box<Snap>>| snap.as_ref().map(|s| self.snap_summary(s));
@@ -396,6 +424,12 @@ impl App {
                 "rigid" => JointKind::Rigid,
                 "revolute" => JointKind::Revolute,
                 "slider" => JointKind::Slider,
+                _ => return None,
+            }),
+            "raxis" => Message::SetRevolveAxis(match arg {
+                "x" => WorldAxis::X,
+                "y" => WorldAxis::Y,
+                "z" => WorldAxis::Z,
                 _ => return None,
             }),
             "flip" if self.section.is_some() => Message::Section(SectionMessage::ToggleFlip),

@@ -1,6 +1,8 @@
 use modeling_module::body::PartId;
 use modeling_module::operation::sketch::{ResolvedFrame, Sketch};
-use modeling_module::persistent_data::{BuiltModel, JointGrounding, StepError, StepProblem};
+use modeling_module::persistent_data::{
+    BuiltModel, JointGrounding, StepError, StepProblem, ToolExtent,
+};
 use modeling_module::topo::name::{Fingerprint, NameTag, TopoName};
 use modeling_module::topo::registry::NameRegistry;
 use occara::shape::Shape;
@@ -46,6 +48,7 @@ pub struct RichMesh {
 pub struct PreviewMesh {
     pub added: GhostMesh,
     pub removed: GhostMesh,
+    pub extent: Option<ToolExtent>,
 }
 
 /// Triangles and edge polylines of preview solids, never pickable.
@@ -106,7 +109,7 @@ pub struct PickableEdge {
     pub snaps: Vec<SnapPoint>,
 }
 
-const fn point(p: &[f64; 3]) -> glam::Vec3 {
+pub(super) const fn point(p: &[f64; 3]) -> glam::Vec3 {
     glam::Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32)
 }
 
@@ -241,6 +244,7 @@ pub fn rich_mesh(built: &BuiltModel) -> RichMesh {
         preview: built.preview.as_ref().map(|preview| PreviewMesh {
             added: GhostMesh::of(&preview.added),
             removed: GhostMesh::of(&preview.removed),
+            extent: preview.extent,
         }),
     }
 }

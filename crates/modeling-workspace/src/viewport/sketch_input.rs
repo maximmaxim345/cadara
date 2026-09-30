@@ -16,6 +16,7 @@ use super::{
     },
     sketch_picks::VisibleSketch,
     state::{ModelingViewportState, PickMode},
+    value_handle::drag_value_handle,
 };
 
 /// Tools whose shape can be dragged out in one press-move-release.
@@ -38,7 +39,7 @@ pub(super) fn handle_cursor_moved(
     bounds: iced::Rectangle,
 ) {
     let in_sketch_mode = active_sketch.is_some() || state.last_active_sketch.is_some();
-    if drag_manipulator(state, position, bounds) {
+    if drag_manipulator(state, position, bounds) || drag_value_handle(state, position, bounds) {
         state.cursor_position = position;
         return;
     }

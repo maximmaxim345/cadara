@@ -71,6 +71,7 @@ impl App {
         self.sync_section();
         self.apply_plane_pick();
         self.apply_manipulator_moves();
+        self.apply_value_drags();
         // Ticks also drive redraws: Program::update mutates camera state
         // through a Mutex but does not request a redraw on its own, so
         // without them rotation, panning and resize never reach the screen.

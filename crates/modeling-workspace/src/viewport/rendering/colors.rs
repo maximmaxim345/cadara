@@ -45,6 +45,8 @@ pub(super) const X_AXIS_COLOR: [f32; 4] = [0.85, 0.25, 0.20, 0.9];
 pub(super) const Y_AXIS_COLOR: [f32; 4] = [0.25, 0.62, 0.28, 0.9];
 pub(super) const Z_AXIS_COLOR: [f32; 4] = [0.22, 0.42, 0.85, 0.9];
 pub(super) const MANIPULATOR_ACTIVE_COLOR: [f32; 4] = [0.98, 0.78, 0.15, 1.0];
+/// Drag handles on a draft's numbers, `ACCENT`.
+pub(super) const VALUE_HANDLE_COLOR: [f32; 4] = [0.30, 0.55, 0.90, 1.0];
 pub(super) const MANIPULATOR_CENTER_COLOR: [f32; 4] = [0.30, 0.30, 0.33, 1.0];
 /// View cube faces in the panel paper, the hovered region tinted with `ACCENT`.
 pub(super) const VIEW_CUBE_FACE_COLOR: [f32; 4] = [0.937, 0.933, 0.922, 1.0];

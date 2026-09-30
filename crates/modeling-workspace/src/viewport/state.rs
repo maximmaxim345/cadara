@@ -158,6 +158,12 @@ pub struct ModelingViewportState {
     pub manipulator_drag: Option<super::manipulator::Drag>,
     /// The placement the last drag moves produced, drained by the application.
     pub manipulator_moved: Option<super::manipulator::Moved>,
+    /// The drag handle on the drafted step's number, placed from the last build.
+    pub value_handle: Option<super::value_handle::ValueHandle>,
+    pub value_handle_hover: bool,
+    pub value_drag: Option<super::value_handle::ValueDrag>,
+    /// The value the last handle drag move produced, drained by the application.
+    pub value_dragged: Option<super::value_handle::ValueDragged>,
     /// Section plane hiding part of the model, set by the application.
     pub section: Option<super::section::Section>,
     /// The datum or face of `section` is not in the model.

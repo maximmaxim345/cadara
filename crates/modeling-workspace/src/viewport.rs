@@ -19,6 +19,7 @@ pub mod sketch_overlay;
 pub mod sketch_picks;
 pub mod state;
 mod strokes;
+pub mod value_handle;
 
 #[derive(Clone, Debug)]
 pub struct ModelingViewportPluginOutput {}

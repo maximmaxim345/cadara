@@ -318,6 +318,7 @@ impl App {
                 s.dragging = false;
                 s.press_position = None;
                 s.manipulator_drag = None;
+                s.value_drag = None;
             },
         );
         if let Some(previous) = self.active_doc {
