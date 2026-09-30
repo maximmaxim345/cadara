@@ -1,6 +1,7 @@
 //! The header: tab bar, Document group and the step-creation toolbar.
 
 use crate::{export, section, step_glyph, App, Message, StepKind};
+use icara::{Tool, ToolGroup};
 use modeling_module::operation::ModelingOperation;
 
 /// Why the toolbar greys out while a step dialog is open.
@@ -9,44 +10,12 @@ const OPEN_STEP_TIP: &str = "Finish or cancel the open step first";
 impl App {
     /// Tab bar plus the toolbar groups floating along the top edge.
     pub(crate) fn header(&self) -> iced::Element<'_, Message> {
-        use iced::widget::{column, row};
+        use iced::widget::column;
 
-        let session = self.session();
-        let tabs = self.tab_bar();
-        let doc = |glyph, label, message| icara::labeled_button(glyph, label, false, Some(message));
-        // A step dialog undoes and redoes only its own checkpoints.
-        let history = |glyph, label, message, enabled: bool| -> iced::Element<'_, Message> {
-            if enabled {
-                doc(glyph, label, message).into()
-            } else {
-                icara::tooltip(
-                    icara::labeled_button(glyph, label, false, None),
-                    OPEN_STEP_TIP,
-                )
-            }
-        };
-        let undo = session.draft.as_ref().is_none_or(|d| !d.history.is_empty());
-        let redo = session.draft.as_ref().is_none_or(|d| !d.redo.is_empty());
-        let document = icara::captioned_group(
-            "Document",
-            row![
-                doc(
-                    "\u{21d7}",
-                    "Export",
-                    Message::Export(export::ExportMessage::Open(None))
-                ),
-                history("\u{21b6}", "Undo", Message::Undo, undo),
-                history("\u{21b7}", "Redo", Message::Redo, redo),
-            ]
-            .spacing(3),
-        );
-        let band: iced::Element<'_, Message> = if session.active_sketch.is_some() {
-            self.sketch_toolbar(session.active_tool)
-        } else {
-            row![document, self.create_toolbar()].spacing(14).into()
-        };
+        let groups = self.toolbar_groups();
+        let band = icara::toolbar_band(&groups);
         column![
-            icara::tab_strip(tabs),
+            icara::tab_strip(self.tab_bar()),
             iced::widget::container(band)
                 .width(iced::Length::Fill)
                 .padding(8)
@@ -55,10 +24,40 @@ impl App {
         .into()
     }
 
-    /// The step-creation toolbar shown in model mode. Steps that cannot
+    /// The toolbar groups of the current mode: sketch tools while a sketch is active.
+    pub(crate) fn toolbar_groups(&self) -> Vec<ToolGroup<Message>> {
+        let session = self.session();
+        if session.active_sketch.is_some() {
+            return self.sketch_toolbar(session.active_tool);
+        }
+        // A step dialog undoes and redoes only its own checkpoints.
+        let history = |glyph, label, message, enabled: bool| {
+            Tool::new(glyph, label, false, enabled.then_some(message))
+                .tip((!enabled).then_some(OPEN_STEP_TIP))
+        };
+        let undo = session.draft.as_ref().is_none_or(|d| !d.history.is_empty());
+        let redo = session.draft.as_ref().is_none_or(|d| !d.redo.is_empty());
+        let document = ToolGroup::new(
+            "Document",
+            vec![
+                Tool::new(
+                    "\u{21d7}",
+                    "Export",
+                    false,
+                    Some(Message::Export(export::ExportMessage::Open(None))),
+                ),
+                history("\u{21b6}", "Undo", Message::Undo, undo),
+                history("\u{21b7}", "Redo", Message::Redo, redo),
+            ],
+        );
+        let mut groups = vec![document];
+        groups.extend(self.create_toolbar());
+        groups
+    }
+
+    /// The step-creation groups shown in model mode. Steps that cannot
     /// apply yet (no sketch to extrude, no solid to fillet) render disabled.
-    pub(crate) fn create_toolbar(&self) -> iced::Element<'_, Message> {
-        use iced::widget::row;
+    fn create_toolbar(&self) -> [ToolGroup<Message>; 3] {
         let steps = self.steps();
         let has_sketch = steps
             .iter()
@@ -76,22 +75,18 @@ impl App {
             .iter()
             .any(|s| matches!(s.operation, ModelingOperation::Insert(_)));
         let no_draft = self.draft().is_none();
-        let add = |label, kind, enabled: bool| -> iced::Element<'_, Message> {
-            let button = icara::labeled_button(
+        let add = |label, kind, enabled: bool| {
+            Tool::new(
                 step_glyph(kind),
                 label,
                 false,
                 (enabled && no_draft).then_some(Message::AddStep(kind)),
-            );
-            if no_draft {
-                button.into()
-            } else {
-                icara::tooltip(button, OPEN_STEP_TIP)
-            }
+            )
+            .tip((!no_draft).then_some(OPEN_STEP_TIP))
         };
-        let create = icara::captioned_group(
+        let create = ToolGroup::new(
             "Create",
-            row![
+            vec![
                 add("Sketch", StepKind::Sketch, true),
                 add("Extrude", StepKind::Extrude, has_sketch),
                 add("Revolve", StepKind::Revolve, has_sketch),
@@ -103,35 +98,32 @@ impl App {
                 add("Shell", StepKind::Shell, has_solid),
                 add("Pattern", StepKind::Pattern, has_solid),
                 add("Datum", StepKind::Datum, true),
-            ]
-            .spacing(3),
+            ],
         );
-        let assemble = icara::captioned_group(
+        let assemble = ToolGroup::new(
             "Assemble",
-            row![
+            vec![
                 add("Insert", StepKind::Insert, self.insert_picker.is_none()),
                 add("Joint", StepKind::Joint, has_insert),
-            ]
-            .spacing(3),
+            ],
         );
-        let inspect = icara::captioned_group(
+        let inspect = ToolGroup::new(
             "Inspect",
-            row![
-                icara::labeled_button(
+            vec![
+                Tool::new(
                     "\u{25e9}",
                     "Section",
                     self.section.is_some(),
                     no_draft.then_some(Message::Section(section::SectionMessage::Toggle)),
                 ),
-                icara::labeled_button(
+                Tool::new(
                     "\u{21a6}",
                     "Measure",
                     self.measure.is_some(),
                     no_draft.then_some(Message::ToggleMeasure),
                 ),
-            ]
-            .spacing(3),
+            ],
         );
-        row![create, assemble, inspect].spacing(14).into()
+        [create, assemble, inspect]
     }
 }

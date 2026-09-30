@@ -291,10 +291,10 @@ impl App {
     }
 
     /// The Constrain toolbar group, greying only buttons the selection cannot start.
-    pub(crate) fn constrain_group(&self, sketch: &Sketch) -> iced::Element<'_, Message> {
+    pub(crate) fn constrain_group(&self, sketch: &Sketch) -> icara::ToolGroup<Message> {
         let armed = self.armed_constraint();
         let (selection, _) = self.sketch_picks();
-        let buttons: Vec<iced::Element<'_, Message>> = KINDS
+        let tools = KINDS
             .into_iter()
             .map(|kind| {
                 let fit = if armed.is_some() || selection.is_empty() {
@@ -308,18 +308,14 @@ impl App {
                 };
                 let on_press =
                     (!matches!(fit, Fit::Invalid(_))).then_some(Message::ConstraintButton(kind));
-                let button = icara::labeled_button(
-                    glyph,
-                    constrain::name(kind),
-                    armed == Some(kind),
-                    on_press,
-                );
-                match fit {
-                    Fit::Invalid(needs) => icara::tooltip(button, needs),
-                    Fit::Complete(_) | Fit::Prefix => button.into(),
-                }
+                let tip = match fit {
+                    Fit::Invalid(needs) => Some(needs),
+                    Fit::Complete(_) | Fit::Prefix => None,
+                };
+                icara::Tool::new(glyph, constrain::name(kind), armed == Some(kind), on_press)
+                    .tip(tip)
             })
             .collect();
-        icara::captioned_group("Constrain", iced::widget::row(buttons).spacing(3))
+        icara::ToolGroup::new("Constrain", tools)
     }
 }

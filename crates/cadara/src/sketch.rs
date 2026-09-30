@@ -235,8 +235,8 @@ impl App {
     }
 
     /// The Draw, Modify, and Constrain groups shown in the header while sketching.
-    pub(crate) fn sketch_toolbar(&self, active_tool: SketchTool) -> iced::Element<'_, Message> {
-        use iced::widget::row;
+    pub(crate) fn sketch_toolbar(&self, active_tool: SketchTool) -> Vec<icara::ToolGroup<Message>> {
+        use icara::{Tool, ToolGroup};
 
         let tool = |glyph, label, tool: SketchTool| {
             let next = if active_tool == tool {
@@ -244,49 +244,43 @@ impl App {
             } else {
                 tool
             };
-            icara::labeled_button(
+            Tool::new(
                 glyph,
                 label,
                 active_tool == tool,
                 Some(Message::SetTool(next)),
             )
         };
-        let draw = icara::captioned_group(
+        let draw = ToolGroup::new(
             "Draw",
-            row![
+            vec![
                 tool("\u{2571}", "Line", SketchTool::Line),
                 tool("\u{25ad}", "Rect", SketchTool::Rectangle),
                 tool("\u{25ef}", "Circle", SketchTool::Circle),
                 tool("\u{25e0}", "Arc", SketchTool::Arc),
-            ]
-            .spacing(3),
+            ],
         );
-        let modify = icara::captioned_group(
+        let modify = ToolGroup::new(
             "Modify",
-            row![
+            vec![
                 tool("\u{2702}", "Trim", SketchTool::Trim),
                 tool("\u{21e2}", "Extend", SketchTool::Extend),
-                icara::labeled_button(
+                Tool::new(
                     "\u{254d}",
                     "Construction",
                     self.construction_armed,
-                    Some(Message::ToggleConstruction)
+                    Some(Message::ToggleConstruction),
                 ),
-                icara::tooltip(
-                    tool("\u{21e9}", "Project", SketchTool::Project),
-                    "Project model edges into this sketch"
-                ),
-            ]
-            .spacing(3),
+                tool("\u{21e9}", "Project", SketchTool::Project)
+                    .tip(Some("Project model edges into this sketch")),
+            ],
         );
-        let constrain = self
-            .active_sketch()
-            .map(|(_, sketch)| self.constrain_group(&sketch));
-        let mut groups = row![draw, modify].spacing(14);
-        if let Some(constrain) = constrain {
-            groups = groups.push(constrain);
-        }
-        groups.into()
+        let mut groups = vec![draw, modify];
+        groups.extend(
+            self.active_sketch()
+                .map(|(_, sketch)| self.constrain_group(&sketch)),
+        );
+        groups
     }
 
     /// Opens a committed sketch as a draft in sketch mode, ending any pick aimed at another step.
