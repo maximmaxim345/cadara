@@ -7,13 +7,48 @@ use iced::border::Radius;
 use iced::widget::{button, container, text};
 use iced::{Background, Border, Element, Shadow, Theme};
 
+/// Height of a tab above the edge of the content below it.
+pub const TAB_HEIGHT: f32 = 32.0;
+/// How far the active tab reaches down, covering the outline of the content below.
+const SEAM: f32 = 2.0;
+const TAB_BORDER: f32 = 1.5;
+
+/// Sits a tab on the content below, the active one painting out its own bottom edge.
+fn seated<'a, Message: 'a>(
+    tab: impl Into<Element<'a, Message>>,
+    active: bool,
+) -> Element<'a, Message> {
+    use iced::widget::{column, space, stack};
+    if !active {
+        return container(tab).height(TAB_HEIGHT).into();
+    }
+    let patch = container(space().width(iced::Length::Fill).height(SEAM)).style(|_theme| {
+        container::Style {
+            background: Some(Background::Color(PANEL)),
+            ..container::Style::default()
+        }
+    });
+    let patch = container(patch).padding(iced::Padding {
+        left: TAB_BORDER,
+        right: TAB_BORDER,
+        ..iced::Padding::ZERO
+    });
+    container(stack![
+        tab.into(),
+        column![space().height(iced::Length::Fill), patch]
+    ])
+    .height(TAB_HEIGHT + SEAM)
+    .into()
+}
+
 /// A document tab. The active tab reads as raised (lighter fill).
 pub fn tab<'a, Message: Clone + 'a>(
     label: impl text::IntoFragment<'a>,
     active: bool,
     on_press: Option<Message>,
-) -> button::Button<'a, Message> {
-    button(text(label).size(TEXT_ROW).color(INK))
+) -> Element<'a, Message> {
+    let label = container(text(label).size(TEXT_ROW).color(INK)).center_y(TAB_HEIGHT);
+    let button = button(label)
         .style(move |_theme, status| button::Style {
             background: Some(Background::Color(match status {
                 _ if active => PANEL,
@@ -23,14 +58,16 @@ pub fn tab<'a, Message: Clone + 'a>(
             text_color: INK,
             border: Border {
                 color: OUTLINE,
-                width: 1.5,
+                width: TAB_BORDER,
                 radius: Radius::default().top_left(RADIUS_LG).top_right(RADIUS_LG),
             },
             shadow: Shadow::default(),
             snap: false,
         })
-        .padding([6, 16])
-        .on_press_maybe(on_press)
+        .padding([0, 16])
+        .height(iced::Length::Fill)
+        .on_press_maybe(on_press);
+    seated(button, active)
 }
 
 /// Narrowest a [`document_tab`] shrinks to before the strip scrolls.
@@ -147,15 +184,16 @@ impl<'a, Message: Clone + 'a> From<DocumentTab<'a, Message>> for Element<'a, Mes
             .push(close)
             .spacing(6)
             .align_y(iced::Alignment::Center);
-        let body = container(content)
-            .padding([4, 8])
+        let body = container(container(content).center_y(TAB_HEIGHT))
+            .padding([0, 8])
             .width(width)
+            .height(iced::Length::Fill)
             .style(move |_theme| container::Style {
                 background: Some(Background::Color(if active { PANEL } else { ACTIVE_FILL })),
                 text_color: Some(INK),
                 border: Border {
                     color: OUTLINE,
-                    width: 1.5,
+                    width: TAB_BORDER,
                     radius: Radius::default().top_left(RADIUS_LG).top_right(RADIUS_LG),
                 },
                 shadow: Shadow::default(),
@@ -167,7 +205,7 @@ impl<'a, Message: Clone + 'a> From<DocumentTab<'a, Message>> for Element<'a, Mes
         if let Some(message) = on_enter {
             area = area.on_enter(message);
         }
-        area.into()
+        seated(area, active)
     }
 }
 
@@ -186,18 +224,22 @@ pub(crate) fn tab_strip_style(_theme: &Theme) -> container::Style {
     }
 }
 
-/// Full-width strip along the window top. Tabs sit flush on its bottom
-/// edge so the active one merges into the header band below.
+/// Full-width strip of `tabs` along the window top, above `content`.
+///
+/// Tabs sit flush on the top outline of `content`, which the active tab
+/// covers so it merges into the content below.
 pub fn tab_strip<'a, Message: 'a>(
     tabs: impl Into<Element<'a, Message>>,
-) -> container::Container<'a, Message> {
-    container(tabs)
-        .width(iced::Length::Fill)
-        .padding(iced::Padding {
-            top: STRIP_TOP_PADDING,
-            left: 8.0,
-            right: 8.0,
-            bottom: 0.0,
-        })
-        .style(tab_strip_style)
+    content: impl Into<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    let strip = container(iced::widget::space().width(iced::Length::Fill))
+        .height(STRIP_TOP_PADDING + TAB_HEIGHT)
+        .style(tab_strip_style);
+    let tabs = container(tabs).padding(iced::Padding {
+        top: STRIP_TOP_PADDING,
+        left: 8.0,
+        right: 8.0,
+        bottom: 0.0,
+    });
+    iced::widget::stack![iced::widget::column![strip, content.into()], tabs].into()
 }

@@ -121,7 +121,7 @@ const PROJECTS_TAB_SPACE: f32 = 130.0;
 const TAB_GAP: f32 = 4.0;
 
 /// Height of the row of tabs, without the strip's top padding.
-pub const STRIP_HEIGHT: f32 = 35.0;
+pub const STRIP_HEIGHT: f32 = icara::tab::TAB_HEIGHT;
 
 /// Tab strip interactions.
 #[derive(Debug, Clone, Copy)]
@@ -647,8 +647,7 @@ impl App {
             }),
         ]
         .spacing(TAB_GAP)
-        .width(iced::Length::Fill)
-        .height(STRIP_HEIGHT);
+        .width(iced::Length::Fill);
         iced::widget::sensor(strip)
             .on_show(|size| Message::Tab(TabMessage::Resized(size.width)))
             .on_resize(|size| Message::Tab(TabMessage::Resized(size.width)))

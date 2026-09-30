@@ -11,20 +11,17 @@ const OPEN_STEP_TIP: &str = "Finish or cancel the open step first";
 impl App {
     /// Tab bar plus the toolbar groups floating along the top edge.
     pub(crate) fn header(&self) -> iced::Element<'_, Message> {
-        use iced::widget::column;
-
         let groups = self.toolbar_groups();
         let band = icara::toolbar_band(&groups, |group, at| {
             Message::OpenMenu(MenuTarget::Toolbar(group), at)
         });
-        column![
-            icara::tab_strip(self.tab_bar()),
+        icara::tab_strip(
+            self.tab_bar(),
             iced::widget::container(band)
                 .width(iced::Length::Fill)
                 .padding(8)
                 .style(icara::theme::header_band_style),
-        ]
-        .into()
+        )
     }
 
     /// The toolbar groups of the current mode: sketch tools while a sketch is active.

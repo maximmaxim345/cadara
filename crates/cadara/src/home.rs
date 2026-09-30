@@ -541,8 +541,11 @@ impl App {
         .width(iced::Length::Fill)
         .height(iced::Length::Fill);
         let content = iced::widget::sensor(
-            iced::widget::mouse_area(column![icara::tab_strip(self.tab_bar()), page])
-                .on_move(|p| Message::Home(HomeMessage::CursorMoved(p))),
+            iced::widget::mouse_area(icara::tab_strip(
+                self.tab_bar(),
+                column![icara::hairline(icara::theme::OUTLINE), page],
+            ))
+            .on_move(|p| Message::Home(HomeMessage::CursorMoved(p))),
         )
         .on_show(|size| Message::Home(HomeMessage::Resized(size)))
         .on_resize(|size| Message::Home(HomeMessage::Resized(size)));
