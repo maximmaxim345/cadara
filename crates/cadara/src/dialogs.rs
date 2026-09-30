@@ -96,7 +96,7 @@ impl App {
             panel = panel.push(
                 text(format!("! {}", warning.message))
                     .size(11)
-                    .color(icara::theme::DANGER),
+                    .color(icara::theme::WARNING_INK),
             );
         }
         // Problems of the selected step, with a repair pick where possible.

@@ -51,6 +51,8 @@ pub const DISABLED_OUTLINE: Color = Color::from_rgb(0.62, 0.62, 0.60);
 pub const SEPARATOR: Color = Color::from_rgb(0.78, 0.78, 0.76);
 /// Danger color of the theme palette, also outlining error notices.
 pub const DANGER: Color = Color::from_rgb(0.80, 0.20, 0.20);
+/// Ink of warnings, a darker amber than the palette's so small text stays legible.
+pub const WARNING_INK: Color = Color::from_rgb(0.62, 0.40, 0.02);
 
 /// Width of the floating design tree panel.
 pub const SIDE_PANEL_WIDTH: f32 = 300.0;
