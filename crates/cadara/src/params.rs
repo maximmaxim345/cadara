@@ -313,28 +313,33 @@ impl App {
             self.commit_session(SessionChange::SetDraftPreview(true));
         }
         if let Some(value) = parsed {
-            let mode_chosen = self.mode_chosen;
-            self.edit_draft_in(Some(DraftBatch::Number(number)), |op| {
-                number.set(op, value);
-                let ModelingOperation::Extrude(e) = op else {
-                    return;
-                };
-                if mode_chosen || e.faces.is_empty() {
-                    return;
-                }
-                if let ExtrudeExtent::Blind { depth } = e.extent {
-                    e.mode = if depth < 0.0 {
-                        ExtrudeMode::Subtract
-                    } else {
-                        ExtrudeMode::Add
-                    };
-                }
-            });
+            self.set_step_number(number, value);
             if let Some(draft) = self.draft() {
                 let step_id = draft.step.id;
                 self.set_step_expression(step_id, Input::Number(number), expression);
             }
         }
+    }
+
+    /// Writes `value` into the draft's `number`, one undo step while it keeps changing.
+    fn set_step_number(&mut self, number: Number, value: f64) {
+        let mode_chosen = self.mode_chosen;
+        self.edit_draft_in(Some(DraftBatch::Number(number)), |op| {
+            number.set(op, value);
+            let ModelingOperation::Extrude(e) = op else {
+                return;
+            };
+            if mode_chosen || e.faces.is_empty() {
+                return;
+            }
+            if let ExtrudeExtent::Blind { depth } = e.extent {
+                e.mode = if depth < 0.0 {
+                    ExtrudeMode::Subtract
+                } else {
+                    ExtrudeMode::Add
+                };
+            }
+        });
     }
 
     /// A reference to the single selected face, when there is exactly one.
