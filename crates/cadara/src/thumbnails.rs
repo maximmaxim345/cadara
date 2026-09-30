@@ -1,10 +1,13 @@
-//! Document thumbnails: rendered off the UI thread from each document's
-//! model, cached in memory and under `.library/thumbnails`.
+//! Document thumbnails: rendered from each document's model on worker threads,
+//! or between frames in the browser, cached in memory and under
+//! `.library/thumbnails`.
 
 use crate::ui::{library, storage, thumbnail};
 use crate::{App, Message};
-use iced::futures::channel::{mpsc, oneshot};
-use iced::futures::{stream, FutureExt, Stream, StreamExt};
+use iced::futures::channel::mpsc;
+#[cfg(not(target_arch = "wasm32"))]
+use iced::futures::{channel::oneshot, FutureExt};
+use iced::futures::{stream, Stream, StreamExt};
 use iced::time::{Duration, Instant};
 use image::ImageEncoder;
 use modeling_module::ModelingModule;
@@ -95,9 +98,11 @@ impl Job {
     }
 }
 
-/// Runs the jobs sent to the queue it starts with, each on its own thread.
+/// Runs the jobs sent to the queue it starts with, each on its own thread,
+/// or one at a time in the browser.
 fn worker() -> impl Stream<Item = Event> {
     let (queue, jobs) = mpsc::unbounded::<Job>();
+    #[cfg(not(target_arch = "wasm32"))]
     let rendered = jobs
         .flat_map_unordered(None, |job| {
             let (done, result) = oneshot::channel();
@@ -107,7 +112,24 @@ fn worker() -> impl Stream<Item = Event> {
             result.into_stream()
         })
         .filter_map(|result| std::future::ready(result.ok()));
+    #[cfg(target_arch = "wasm32")]
+    let rendered = jobs.then(|job| async move {
+        yield_to_browser().await;
+        job.run()
+    });
     stream::once(std::future::ready(Event::Started(Queue(queue)))).chain(rendered)
+}
+
+/// Lets the browser handle input and draw before the next render blocks it.
+#[cfg(target_arch = "wasm32")]
+#[allow(clippy::future_not_send)]
+async fn yield_to_browser() {
+    let timeout = js_sys::Promise::new(&mut |resolve, _| {
+        let _ = web_sys::window()
+            .expect("the app runs in a browser window")
+            .set_timeout_with_callback(&resolve);
+    });
+    let _ = wasm_bindgen_futures::JsFuture::from(timeout).await;
 }
 
 pub fn subscription() -> iced::Subscription<Message> {
@@ -252,10 +274,6 @@ impl App {
         path: &std::path::Path,
         document: project::DocumentId,
     ) {
-        // wasm has no threads to render off the UI thread.
-        if cfg!(target_arch = "wasm32") {
-            return;
-        }
         let Some(view) = self.project_view_of(path).map(Arc::clone) else {
             return;
         };
@@ -332,7 +350,7 @@ impl App {
         }
     }
 
-    /// Refreshes the changing document on screen once a minute.
+    /// Notes the document on screen, and natively refreshes it once a minute while it changes.
     pub(crate) fn poll_thumbnails(&mut self) {
         let (Some(index), Some(path)) = (self.active_doc, self.project_path()) else {
             return;
@@ -342,7 +360,7 @@ impl App {
         let log_len = self.project.log_len();
         match self.thumbnails.last_refresh {
             Some((last, at, seen)) if last == document => {
-                if seen != log_len && at.elapsed() >= REFRESH {
+                if cfg!(not(target_arch = "wasm32")) && seen != log_len && at.elapsed() >= REFRESH {
                     self.thumbnails.last_refresh = Some((document, Instant::now(), log_len));
                     self.refresh_with_users(&path, document);
                 }

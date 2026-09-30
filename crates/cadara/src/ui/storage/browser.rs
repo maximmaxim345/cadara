@@ -209,14 +209,23 @@ fn persist(state: &mut State, changes: &[Change], retry: bool) {
 
 fn failed(state: &mut State, paths: Vec<PathBuf>, error: &str, retry: bool) {
     log::error!("writing to browser storage failed: {error}");
+    if retry {
+        state.retries_in_flight -= 1;
+    }
+    // Thumbnails render again from their documents, so a lost write needs no retry.
+    let thumbnails = crate::ui::library::thumbnails_dir(&crate::ui::library::projects_root());
+    let paths: Vec<PathBuf> = paths
+        .into_iter()
+        .filter(|path| !path.starts_with(&thumbnails))
+        .collect();
+    if paths.is_empty() {
+        return;
+    }
     state.retry.extend(paths);
     state.recovered = false;
     state.failure = Some(format!(
         "Saving to browser storage failed, retrying. {error}"
     ));
-    if retry {
-        state.retries_in_flight -= 1;
-    }
     if state.next_retry.is_none() {
         if retry {
             state.retry_wait = (state.retry_wait * 2).min(MAX_RETRY_WAIT);

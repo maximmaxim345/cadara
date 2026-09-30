@@ -175,12 +175,15 @@ pub fn library_dir(root: &Path) -> PathBuf {
     root.join(".library")
 }
 
+#[must_use]
+pub fn thumbnails_dir(root: &Path) -> PathBuf {
+    library_dir(root).join("thumbnails")
+}
+
 /// Cached thumbnail of a document.
 #[must_use]
 pub fn thumbnail_path(root: &Path, document: project::DocumentId) -> PathBuf {
-    library_dir(root)
-        .join("thumbnails")
-        .join(format!("{}.png", document.uuid()))
+    thumbnails_dir(root).join(format!("{}.png", document.uuid()))
 }
 
 /// Reads the library state, defaulting when missing or unreadable.
