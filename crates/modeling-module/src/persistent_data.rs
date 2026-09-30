@@ -1975,13 +1975,22 @@ impl<'a> WalkState<'a> {
                 );
                 return;
             }
-            if !self.solve_joints(&constraint, [moving_group, fixed_group]) {
+            let groups = [moving_group, fixed_group];
+            if !self.solve_joints(&constraint, groups) {
                 let (holding, _) = self
                     .joints
                     .iter()
                     .rev()
-                    .find(|(_, held)| held.parts.iter().any(|p| parts.contains(p)))
-                    .expect("every part sharing a group was joined by an earlier joint");
+                    .find(|(_, held)| {
+                        groups.contains(&self.group_of(held.parts[0]))
+                            && held
+                                .parts
+                                .iter()
+                                .any(|p| parts.contains(p) && !self.part_grounded(*p))
+                    })
+                    .expect(
+                        "a part of the pair that is not grounded was joined by an earlier joint",
+                    );
                 self.fail(step, &format!("This joint conflicts with {holding}."));
                 return;
             }

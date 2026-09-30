@@ -494,6 +494,34 @@ fn an_inconsistent_loop_fails_at_the_closing_joint() {
     assert_near(placed(&built, C, [0.0, 0.0, 0.0]), [0.0, 0.0, 2.0]);
 }
 
+#[test]
+fn a_conflict_names_the_joint_holding_the_moving_part() {
+    let (mut pd, sources, source) = cubes(&[(A, 0.0, true), (B, 5.0, false), (C, 9.0, false)]);
+    add(
+        &mut pd,
+        JOINT,
+        ModelingOperation::Joint(stack(&source, B, A)),
+    );
+    add(
+        &mut pd,
+        SECOND_JOINT,
+        ModelingOperation::Joint(stack(&source, C, A)),
+    );
+    let lifted = Joint {
+        offset: [0.0, 0.0, 1.0],
+        ..stack(&source, B, A)
+    };
+    add(&mut pd, THIRD_JOINT, ModelingOperation::Joint(lifted));
+    let built = pd.build_with(&sources);
+    assert_eq!(
+        errors(&built),
+        [(
+            Uuid::from_u128(THIRD_JOINT),
+            "This joint conflicts with Step 950."
+        )]
+    );
+}
+
 /// B turns on A through a revolute joint until its side meets grounded C,
 /// which sits a quarter turn away from the revolute's rest. The source cube
 /// sits `shift` along X from its document's origin.
