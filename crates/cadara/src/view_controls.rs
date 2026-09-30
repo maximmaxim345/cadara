@@ -10,24 +10,40 @@ const MARGIN: f32 = 10.0;
 const GROUP_CHROME: f32 = 10.0;
 
 impl App {
-    /// Viewport margins under the floating header, the left column with the
-    /// parameter dialog beside it, and the view controls.
+    /// Viewport margins under the floating header, the left column, the
+    /// parameter dialog, and the view controls. An open dialog leaves either
+    /// the part beside it or the part below it free, whichever is larger.
     pub(crate) fn viewport_insets(&self) -> iced::Padding {
         let view_controls = if self.session().active_sketch.is_some() {
             0.0
         } else {
             4.0f32.mul_add(icara::CUBE_FACE_WIDTH, GROUP_CHROME)
         };
-        let left = if self.selected_step.is_some() {
-            crate::design_panel::DIALOG_LEFT + icara::DIALOG_WIDTH
-        } else {
-            crate::design_panel::COLUMN_MARGIN + icara::SIDE_PANEL_WIDTH
-        };
-        iced::Padding {
+        let column = iced::Padding {
             top: crate::PANEL_TOP,
-            left: left + MARGIN,
+            left: crate::design_panel::COLUMN_MARGIN + icara::SIDE_PANEL_WIDTH + MARGIN,
             right: 2.0f32.mul_add(MARGIN, view_controls),
             bottom: 0.0,
+        };
+        if self.selected_step.is_none() {
+            return column;
+        }
+        let beside = iced::Padding {
+            left: crate::design_panel::DIALOG_LEFT + icara::DIALOG_WIDTH + MARGIN,
+            ..column
+        };
+        let below = iced::Padding {
+            top: crate::PANEL_TOP + self.dialog_height + MARGIN,
+            ..column
+        };
+        let bounds = self.viewport.bounds();
+        let area = |p: iced::Padding| {
+            (bounds.width - p.left - p.right).max(0.0) * (bounds.height - p.top - p.bottom).max(0.0)
+        };
+        if area(below) > area(beside) {
+            below
+        } else {
+            beside
         }
     }
 

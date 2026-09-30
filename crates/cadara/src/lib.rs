@@ -83,6 +83,8 @@ struct App {
     menu: Option<(design_panel::MenuTarget, iced::Point)>,
     /// Measured height of the title box, to open its menu below it.
     title_height: f32,
+    /// Height of the open parameter dialog, for the free part of the view.
+    dialog_height: f32,
     /// Name of the open draft, shown as its dialog title.
     rename_draft: String,
     /// Offset field contents of the sketch dialog.
@@ -265,6 +267,7 @@ enum Message {
     ToggleJointFlip,
     StartDocRename,
     TitleResized(iced::Size),
+    DialogResized(iced::Size),
     ShowInProject,
     DocRenameDraft(String),
     CommitDocRename,
@@ -349,6 +352,7 @@ impl App {
             renaming: None,
             menu: None,
             title_height: 40.0,
+            dialog_height: 0.0,
             rename_draft: String::new(),
             selected_constraint: None,
             design_collapsed: false,
@@ -802,6 +806,7 @@ impl App {
             Message::ToggleMeasure => self.toggle_measure(),
             Message::Undo | Message::Redo => self.undo_redo(matches!(message, Message::Undo)),
             Message::FitView => self.fit_view(),
+            Message::DialogResized(size) => self.dialog_height = size.height,
             Message::SetView(view) => self.set_view(view),
             #[cfg(not(target_arch = "wasm32"))]
             Message::DebugWriteShot(shot, path) => {
@@ -957,6 +962,7 @@ impl App {
     }
 
     /// The document tab: the modeling workspace stack.
+    #[allow(clippy::too_many_lines)]
     fn document_page(&self) -> iced::Element<'_, Message> {
         use icara::shield;
         use iced::widget::{container, stack};
@@ -1019,7 +1025,10 @@ impl App {
             layers = layers.push(tip);
         }
         if let Some(dialog) = self.param_dialog() {
-            layers = layers.push(container(shield(dialog)).padding(iced::Padding {
+            let dialog = iced::widget::sensor(shield(dialog))
+                .on_show(Message::DialogResized)
+                .on_resize(Message::DialogResized);
+            layers = layers.push(container(dialog).padding(iced::Padding {
                 top: PANEL_TOP,
                 left: design_panel::DIALOG_LEFT,
                 right: 0.0,
