@@ -98,7 +98,6 @@ impl App {
                 add("Loft", StepKind::Loft, has_sketch),
                 add("Fillet", StepKind::Fillet, has_solid),
                 add("Chamfer", StepKind::Chamfer, has_solid),
-                add("Hole", StepKind::Hole, has_solid),
                 add("Shell", StepKind::Shell, has_solid),
                 add("Pattern", StepKind::Pattern, has_solid),
                 add("Datum", StepKind::Datum, true),
