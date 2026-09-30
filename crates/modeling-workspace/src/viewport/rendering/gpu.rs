@@ -166,6 +166,7 @@ pub(super) fn create_flat_pipeline(
 }
 
 /// Alpha-blended pipeline drawing [`ColorVertex`] geometry.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn create_color_pipeline(
     device: &wgpu::Device,
     shader: &wgpu::ShaderModule,
@@ -173,6 +174,7 @@ pub(super) fn create_color_pipeline(
     format: wgpu::TextureFormat,
     topology: wgpu::PrimitiveTopology,
     depth_compare: wgpu::CompareFunction,
+    depth_write_enabled: bool,
     vertex_entry: &str,
 ) -> wgpu::RenderPipeline {
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -200,7 +202,7 @@ pub(super) fn create_color_pipeline(
         },
         depth_stencil: Some(DepthStencilState {
             format: wgpu::TextureFormat::Depth32Float,
-            depth_write_enabled: false,
+            depth_write_enabled,
             depth_compare,
             stencil: wgpu::StencilState::default(),
             bias: wgpu::DepthBiasState::default(),

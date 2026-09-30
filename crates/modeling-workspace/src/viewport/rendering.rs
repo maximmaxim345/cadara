@@ -3,7 +3,8 @@ use iced::widget::shader;
 use viewport::ErasedPrimitive;
 
 use super::{
-    camera::{Camera, CameraUniform, Projection},
+    camera::{Camera, CameraUniform},
+    navigation::view_cube::{cube_camera, cube_rect},
     rich_mesh::RichMesh,
     sketch_overlay::SketchDrawData,
     state::ModelingViewportState,
@@ -20,7 +21,8 @@ mod mesh_buffers;
 mod planes;
 mod sketch_overlay;
 mod snap_markers;
-mod triad;
+mod stroke_font;
+mod view_cube;
 
 use colors::Colors;
 use gpu::{
@@ -34,7 +36,7 @@ use mesh_buffers::MeshBuffers;
 use planes::{datum_buffers, PlanePickBuffers};
 use sketch_overlay::{build_overlay_buffers, OverlayBuffers};
 use snap_markers::snap_markers;
-use triad::{triad_triangles, TRIAD_SIZE};
+use view_cube::view_cube_triangles;
 
 #[derive(Debug)]
 pub struct RenderPrimitive {
@@ -73,7 +75,7 @@ pub struct MeshData {
     pub id: uuid::Uuid,
 }
 
-/// Vertex of the colored grid and triad. It fades out toward radius
+/// Vertex of the colored grid, manipulator and view cube. It fades out toward radius
 /// `fade[2]` around `fade[0..2]` on the XY plane, a zero radius never fades.
 #[derive(Copy, Clone, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 #[repr(C)]
@@ -158,25 +160,24 @@ struct RenderPipeline {
     overlay_line_pipeline: wgpu::RenderPipeline,
     /// Ground grid, depth-tested so the model hides it.
     grid_pipeline: wgpu::RenderPipeline,
-    /// Axis triad, drawn over everything in its corner.
-    triad_pipeline: wgpu::RenderPipeline,
+    /// Colored geometry drawn over everything, the placement manipulator.
+    on_top_pipeline: wgpu::RenderPipeline,
+    /// The view cube, depth-tested against itself in its own pass.
+    view_cube_pipeline: wgpu::RenderPipeline,
     camera_bind_group: wgpu::BindGroup,
     /// The camera with the section plane, for the model's faces and edges.
     sectioned_camera_bind_group: wgpu::BindGroup,
     camera: wgpu::Buffer,
     section: wgpu::Buffer,
-    /// Rotation-only camera of the axis triad.
-    triad_camera_bind_group: wgpu::BindGroup,
-    triad_camera: wgpu::Buffer,
+    /// Rotation-only camera of the view cube.
+    view_cube_camera_bind_group: wgpu::BindGroup,
+    view_cube_camera: wgpu::Buffer,
     grid: Option<(wgpu::Buffer, u32)>,
-    triad: Option<(wgpu::Buffer, u32)>,
+    view_cube: Option<(wgpu::Buffer, u32)>,
     /// Placement manipulator, drawn over the model.
     manipulator: Option<(wgpu::Buffer, u32)>,
-    /// Triad side length in physical pixels.
-    triad_size: f32,
-    /// Left edge of the free part of the view, in fractions of its width,
-    /// so the triad clears the side panel.
-    triad_left: f32,
+    /// Square of the view cube in physical pixels, relative to the view's corner.
+    view_cube_rect: iced::Rectangle,
     colors: Colors,
     mesh: Option<MeshBuffers>,
     idle_lines: Option<StrokeBuffer>,
@@ -335,7 +336,7 @@ impl RenderPipeline {
             &color_bind_group_layout,
         );
 
-        let color_pipeline = |topology, depth_compare, vertex_entry| {
+        let color_pipeline = |topology, depth_compare, depth_write, vertex_entry| {
             create_color_pipeline(
                 device,
                 &shader,
@@ -343,6 +344,7 @@ impl RenderPipeline {
                 format,
                 topology,
                 depth_compare,
+                depth_write,
                 vertex_entry,
             )
         };
@@ -351,23 +353,31 @@ impl RenderPipeline {
         let grid_pipeline = color_pipeline(
             wgpu::PrimitiveTopology::LineList,
             wgpu::CompareFunction::Less,
+            false,
             "vs_grid",
         );
-        let triad_pipeline = color_pipeline(
+        let on_top_pipeline = color_pipeline(
             wgpu::PrimitiveTopology::TriangleList,
             wgpu::CompareFunction::Always,
+            false,
             "vs_color",
         );
-        let triad_camera = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("triad camera"),
+        let view_cube_pipeline = color_pipeline(
+            wgpu::PrimitiveTopology::TriangleList,
+            wgpu::CompareFunction::LessEqual,
+            true,
+            "vs_color",
+        );
+        let view_cube_camera = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("view cube camera"),
             size: size_of::<CameraUniform>() as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let triad_camera_bind_group = create_camera_bind_group(
+        let view_cube_camera_bind_group = create_camera_bind_group(
             device,
             &camera_bind_group_layout,
-            &triad_camera,
+            &view_cube_camera,
             &no_section,
         );
 
@@ -380,18 +390,18 @@ impl RenderPipeline {
             translucent_pipeline,
             overlay_line_pipeline,
             grid_pipeline,
-            triad_pipeline,
+            on_top_pipeline,
+            view_cube_pipeline,
             camera_bind_group,
             sectioned_camera_bind_group,
             camera,
             section,
-            triad_camera_bind_group,
-            triad_camera,
+            view_cube_camera_bind_group,
+            view_cube_camera,
             grid: None,
-            triad: None,
+            view_cube: None,
             manipulator: None,
-            triad_size: TRIAD_SIZE,
-            triad_left: 0.0,
+            view_cube_rect: iced::Rectangle::default(),
             colors,
             mesh: None,
             overlay: None,
@@ -453,25 +463,26 @@ impl RenderPipeline {
         queue.write_buffer(&self.section, 0, bytemuck::cast_slice(&section));
         self.strokes.update(queue, &camera, bounds);
 
-        let triad_camera = Camera {
-            pos: -camera.front() * 3.0,
-            target: glam::Vec3::ZERO,
-            projection: Projection::Orthographic { height: 2.9 },
-            aspect: 1.0,
-            near: 0.1,
-            far: 10.0,
-            lens_shift: glam::Vec2::ZERO,
-            ..camera.clone()
-        };
+        let cube_camera = cube_camera(&camera);
         queue.write_buffer(
-            &self.triad_camera,
+            &self.view_cube_camera,
             0,
-            bytemuck::cast_slice(&[CameraUniform::from(&triad_camera)]),
+            bytemuck::cast_slice(&[CameraUniform::from(&cube_camera)]),
         );
-        self.triad_size = TRIAD_SIZE * scale_factor;
-        self.triad_left = primitive.state.free_frame.map_or(0.0, |frame| frame.x);
-        let triad = triad_triangles(&camera, bounds, self.triad_left);
-        self.triad = color_buffer(device, &triad, "axis triad");
+        let rect = cube_rect(bounds, primitive.state.top_inset);
+        self.view_cube_rect = iced::Rectangle {
+            x: (rect.x - bounds.x) * scale_factor,
+            y: (rect.y - bounds.y) * scale_factor,
+            width: rect.width * scale_factor,
+            height: rect.height * scale_factor,
+        };
+        let cube = view_cube_triangles(
+            cube_camera.front(),
+            cube_camera.right(),
+            cube_camera.up(),
+            primitive.state.view_cube_hover,
+        );
+        self.view_cube = color_buffer(device, &cube, "view cube");
         self.manipulator = primitive
             .state
             .manipulator
@@ -764,12 +775,13 @@ impl RenderPipeline {
         }
 
         if let Some((buffer, count)) = &self.manipulator {
-            render_pass.set_pipeline(&self.triad_pipeline);
+            render_pass.set_pipeline(&self.on_top_pipeline);
             render_pass.set_bind_group(0, &self.camera_bind_group, &[]);
             render_pass.set_vertex_buffer(0, buffer.slice(..));
             render_pass.draw(0..*count, 0..1);
         }
-        self.draw_triad(&mut render_pass, viewport);
+        drop(render_pass);
+        self.draw_view_cube(encoder, target, viewport);
     }
 
     /// Draws the sketch-mode overlay: dimmed model, region fills, curves.

@@ -1,4 +1,5 @@
 use super::camera::Camera;
+use super::navigation::{view_cube::CubeRegion, ViewAnimation};
 use super::plane_pick::PlaneCandidate;
 use super::sketch_mode::{SketchPick, ToolState};
 use modeling_module::operation::joint::{PartRef, Snap, SnapGeometry};
@@ -161,6 +162,14 @@ pub struct ModelingViewportState {
     pub section: Option<super::section::Section>,
     /// The datum or face of `section` is not in the model.
     pub section_lost: bool,
+    /// Height the floating header covers at the top of the view, the view cube sits below it.
+    pub top_inset: f32,
+    /// The view cube face, edge or corner under the cursor.
+    pub view_cube_hover: Option<CubeRegion>,
+    /// Where a left press on the view cube went down, a drag from it orbits.
+    pub view_cube_press: Option<iced::Point>,
+    /// The camera turning to a clicked view, advanced every frame.
+    pub view_animation: Option<ViewAnimation>,
 }
 
 /// Minimum and maximum corner of a world-space box.
@@ -169,6 +178,11 @@ pub type SceneBounds = Option<(glam::Vec3, glam::Vec3)>;
 impl ModelingViewportState {
     /// Frames the whole scene. An empty scene keeps the view.
     pub fn fit_all(&mut self) {
+        self.view_animation = None;
+        self.fit_camera_to_scene();
+    }
+
+    fn fit_camera_to_scene(&mut self) {
         if let Some((min, max)) = self.scene_bounds {
             let frame = self.free_frame.unwrap_or(iced::Rectangle {
                 x: 0.0,
@@ -177,6 +191,33 @@ impl ModelingViewportState {
                 height: 1.0,
             });
             self.camera.fit(min, max, frame);
+        }
+    }
+
+    /// Starts turning the camera to look along `yaw` and `pitch`, ending with the scene framed.
+    pub fn orient(&mut self, (yaw, pitch): (f32, f32)) {
+        let from = self.camera.clone();
+        let distance = self.camera.distance();
+        (self.camera.yaw, self.camera.pitch) = (yaw, pitch);
+        self.camera.set_distance(distance);
+        self.fit_camera_to_scene();
+        let to = std::mem::replace(&mut self.camera, from.clone());
+        self.view_animation = Some(ViewAnimation::new(from, to));
+    }
+
+    /// Moves the camera along a turn started by [`Self::orient`] to where it is at `now`.
+    pub fn animate_view(&mut self, now: iced::time::Instant) {
+        let Some(animation) = &mut self.view_animation else {
+            return;
+        };
+        let (camera, done) = animation.camera_at(now);
+        self.camera = Camera {
+            aspect: self.camera.aspect,
+            ..camera
+        };
+        self.camera.clip_to(self.scene_bounds);
+        if done {
+            self.view_animation = None;
         }
     }
 

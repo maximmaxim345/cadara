@@ -92,6 +92,12 @@ Launch with `CADARA_DEBUG_DRIVER=<path>` pointing at a command file. Every
   `msg field:edges`, `msg clear:profiles`, `msg finish` (or `msg accept`),
   `msg cancel`, `msg escape`, `msg undo`, `msg redo`, `msg save`, `msg fit`,
   `msg view:<front|back|top|bottom|left|right|iso>`.
+  `msg cube:<region>` clicks the view cube through real viewport input,
+  naming a face, edge or corner by its faces joined with `-` (`front`,
+  `top-front`, `top-front-right`). It logs an error when the region faces
+  away. `dump` logs the cube's square, the region under the cursor and the
+  camera's yaw, pitch and projection. Cube clicks animate the camera for a
+  third of a second, so wait before a `shot`.
   `msg add:NAME` takes `sketch`, `extrude`, `fillet`, `chamfer`, `hole`,
   `datum`, `shell`, `revolve`, `sweep`, `loft`, `pattern`, `insert` and
   `joint`. `msg plane:face` puts the new sketch on the picked face.
@@ -222,6 +228,10 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
 
 - Camera orbits `camera.target`: shift-drag or right-drag rotates, plain drag
   pans, scroll zooms toward the point under the cursor. Rotation is locked in
+  sketch mode.
+- The view cube sits in the top-right corner below the header. Hovering
+  highlights a face, edge or corner, clicking one animates the camera to it
+  and frames the scene, dragging it orbits. It is inert in
   sketch mode.
 - `F` or the view controls frame the scene inside the area the floating
   panels leave free. Leaving a sketch, or closing the dialog of the first

@@ -51,7 +51,7 @@ impl App {
         }
     }
 
-    /// Tells the viewport which part of it fits and the axis triad may use.
+    /// Tells the viewport which part of it fits, and where the view cube goes.
     pub(crate) fn sync_free_frame(&self) {
         let bounds = self.viewport.bounds();
         let insets = self.viewport_insets();
@@ -67,7 +67,10 @@ impl App {
         });
         self.viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.free_frame = frame);
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.free_frame = frame;
+                s.top_inset = crate::PANEL_TOP;
+            });
     }
 
     pub(crate) fn fit_view(&self) {

@@ -6,7 +6,7 @@ use viewport::{ErasedPrimitive, ProjectState, ViewportEvent};
 
 use super::{
     manipulator::grab_manipulator,
-    navigation::{fit_if_covered, fit_new_body, is_fit_key, wheel_zoom},
+    navigation::{fit_if_covered, fit_new_body, navigate, wheel_zoom},
     rendering::RenderPrimitive,
     sketch_input::{handle_cursor_moved, handle_left_release, sketch_snap_at},
     sketch_mode::{tessellate_entity, Snap},
@@ -155,8 +155,8 @@ pub fn run(
     {
         state.modifiers = *modifiers;
     }
-    if is_fit_key(&event.event) {
-        state.fit_all();
+    if navigate(&mut state, &event.event, event.bounds, in_sketch_mode) {
+        return state;
     }
     if let iced::Event::Mouse(m) = &event.event {
         match m {

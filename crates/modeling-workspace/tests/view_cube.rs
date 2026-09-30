@@ -1,0 +1,121 @@
+use glam::Vec3;
+use iced::time::{Duration, Instant};
+use modeling_workspace::viewport::camera::{Camera, StandardView};
+use modeling_workspace::viewport::navigation::view_cube::{
+    cube_camera, cube_rect, region_at, CubeRegion,
+};
+use modeling_workspace::viewport::state::ModelingViewportState;
+
+fn rect() -> iced::Rectangle {
+    cube_rect(
+        iced::Rectangle {
+            x: 0.0,
+            y: 0.0,
+            width: 1000.0,
+            height: 700.0,
+        },
+        140.0,
+    )
+}
+
+fn looking(view: StandardView) -> Camera {
+    let mut camera = Camera::default();
+    camera.set_view(view);
+    camera
+}
+
+/// The cube region under the screen point of a point on the cube surface.
+fn region_under(camera: &Camera, point: Vec3) -> Option<CubeRegion> {
+    let screen = cube_camera(camera)
+        .world_to_screen(point.to_array().map(f64::from), rect())
+        .expect("the cube lies inside its camera's depth range");
+    region_at(camera, rect(), screen)
+}
+
+fn assert_near(a: Vec3, b: Vec3) {
+    assert!(a.distance(b) < 1e-4, "{a:?} != {b:?}");
+}
+
+#[test]
+fn region_at_splits_faces_into_face_edge_and_corner_bands() {
+    let camera = looking(StandardView::Front);
+
+    assert_eq!(
+        region_under(&camera, Vec3::new(0.2, -1.0, -0.3)),
+        Some(CubeRegion([0, -1, 0]))
+    );
+    assert_eq!(
+        region_under(&camera, Vec3::new(0.0, -1.0, 0.9)),
+        Some(CubeRegion([0, -1, 1]))
+    );
+    assert_eq!(
+        region_under(&camera, Vec3::new(-0.9, -1.0, -0.9)),
+        Some(CubeRegion([-1, -1, -1]))
+    );
+    assert_eq!(
+        region_at(
+            &camera,
+            rect(),
+            iced::Point::new(rect().x + 2.0, rect().y + 2.0)
+        ),
+        None
+    );
+}
+
+#[test]
+fn region_at_turns_with_the_camera() {
+    let rect = rect();
+    let center = rect.center();
+
+    assert_eq!(
+        region_at(&looking(StandardView::Iso), rect, center),
+        Some(CubeRegion([1, -1, 1]))
+    );
+    assert_eq!(
+        region_at(&looking(StandardView::Back), rect, center),
+        Some(CubeRegion([0, 1, 0]))
+    );
+}
+
+#[test]
+fn clicked_region_turns_the_camera_to_look_at_it() {
+    for region in [
+        CubeRegion([0, 0, 1]),
+        CubeRegion([0, -1, 1]),
+        CubeRegion([1, -1, 1]),
+    ] {
+        let mut state = ModelingViewportState::default();
+        state.camera.set_view(StandardView::Left);
+        let start = Instant::now();
+
+        state.orient(region.yaw_pitch());
+        state.animate_view(start);
+        state.animate_view(start + Duration::from_secs(1));
+
+        assert_near(state.camera.front(), -region.direction());
+        assert!(state.view_animation.is_none());
+    }
+    let (yaw, pitch) = StandardView::Iso.yaw_pitch();
+    let (corner_yaw, corner_pitch) = CubeRegion([1, -1, 1]).yaw_pitch();
+    assert!((corner_yaw - yaw).abs() < 1e-5 && (corner_pitch - pitch).abs() < 1e-5);
+    let mut top = Camera::default();
+    (top.yaw, top.pitch) = CubeRegion([0, 0, 1]).yaw_pitch();
+    assert_near(top.up(), Vec3::Y);
+}
+
+#[test]
+fn view_turn_takes_the_short_way_around() {
+    let mut state = ModelingViewportState::default();
+    state.camera.yaw = 3.0;
+    state.camera.pitch = 0.0;
+    let start = Instant::now();
+
+    state.orient(CubeRegion([0, 1, 0]).yaw_pitch());
+    state.animate_view(start);
+    state.animate_view(start + Duration::from_millis(100));
+    let halfway = state.camera.yaw;
+    state.animate_view(start + Duration::from_secs(1));
+
+    assert!(halfway > 3.0, "turned the long way: {halfway}");
+    assert_near(state.camera.front(), Vec3::NEG_Y);
+}

@@ -41,6 +41,11 @@ pub(super) const Y_AXIS_COLOR: [f32; 4] = [0.25, 0.62, 0.28, 0.9];
 pub(super) const Z_AXIS_COLOR: [f32; 4] = [0.22, 0.42, 0.85, 0.9];
 pub(super) const MANIPULATOR_ACTIVE_COLOR: [f32; 4] = [0.98, 0.78, 0.15, 1.0];
 pub(super) const MANIPULATOR_CENTER_COLOR: [f32; 4] = [0.30, 0.30, 0.33, 1.0];
+/// View cube faces in the panel paper, the hovered region tinted with `ACCENT`.
+pub(super) const VIEW_CUBE_FACE_COLOR: [f32; 4] = [0.937, 0.933, 0.922, 1.0];
+pub(super) const VIEW_CUBE_HOVER_COLOR: [f32; 4] = [0.62, 0.74, 0.91, 1.0];
+pub(super) const VIEW_CUBE_EDGE_COLOR: [f32; 4] = [0.35, 0.35, 0.36, 1.0];
+pub(super) const VIEW_CUBE_LABEL_COLOR: [f32; 4] = [0.08, 0.08, 0.08, 1.0];
 
 /// Every flat color the overlay pipelines draw with.
 #[derive(Debug)]

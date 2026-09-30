@@ -18,6 +18,7 @@ use modeling_module::session_data::SketchTool;
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::camera::StandardView;
 use modeling_workspace::viewport::constrain;
+use modeling_workspace::viewport::navigation::view_cube;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
 
@@ -148,6 +149,8 @@ impl App {
                 let name = parts.next().unwrap_or_default();
                 if let Some(definition) = name.strip_prefix("addparam:") {
                     self.debug_add_parameter(definition);
+                } else if let Some(region) = name.strip_prefix("cube:") {
+                    self.debug_click_cube(driver, region);
                 } else if let Some(message) = self.debug_message(name) {
                     return self.update(message);
                 }
@@ -167,6 +170,47 @@ impl App {
             ParamMessage::Commit,
         ] {
             let _ = self.update_parameters(message);
+        }
+    }
+
+    /// Clicks the view cube region named by face words joined with `-`,
+    /// e.g. `front`, `top-front` or `top-front-right`, through real
+    /// viewport input at a visible point of it.
+    fn debug_click_cube(&self, driver: &mut debug_driver::DebugDriver, name: &str) {
+        use iced::mouse::{Button, Event as Mouse};
+        let mut region = [0i8; 3];
+        for word in name.split('-') {
+            let (axis, sign) = match word {
+                "right" => (0, 1),
+                "left" => (0, -1),
+                "back" => (1, 1),
+                "front" => (1, -1),
+                "top" => (2, 1),
+                "bottom" => (2, -1),
+                _ => {
+                    log::error!("debug cube: unknown face {word:?}");
+                    return;
+                }
+            };
+            region[axis] = sign;
+        }
+        let Some(state) = self.viewport.state.plugin_state::<ModelingViewportState>() else {
+            return;
+        };
+        let rect = view_cube::cube_rect(self.viewport.bounds(), state.top_inset);
+        let Some(point) =
+            view_cube::region_point(&state.camera, rect, view_cube::CubeRegion(region))
+        else {
+            log::error!("debug cube: {name} faces away from the camera");
+            return;
+        };
+        driver.cursor = point;
+        for event in [
+            Mouse::CursorMoved { position: point },
+            Mouse::ButtonPressed(Button::Left),
+            Mouse::ButtonReleased(Button::Left),
+        ] {
+            self.viewport.inject_event(iced::Event::Mouse(event), point);
         }
     }
 
@@ -244,6 +288,14 @@ impl App {
             for snap in &s.picked_snaps {
                 log::error!("debug dump picked snap: {:?}", snap.point);
             }
+            log::error!(
+                "debug dump view cube: rect={:?} hover={:?} camera yaw={} pitch={} projection={:?}",
+                view_cube::cube_rect(self.viewport.bounds(), s.top_inset),
+                s.view_cube_hover,
+                s.camera.yaw,
+                s.camera.pitch,
+                s.camera.projection,
+            );
             log::error!(
                 "debug dump manipulator: {:?} hover={:?} drag={:?}",
                 s.manipulator,
