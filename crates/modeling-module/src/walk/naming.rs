@@ -21,16 +21,15 @@ pub(super) fn name_prism_caps(
     op: &ShapeOperation,
     step: Uuid,
     region: &SketchRegion,
-    first: CapSide,
-    last: CapSide,
 ) {
-    if let Some(cap) = op.first_shape() {
-        names.insert(cap_name(step, region, first), cap.clone());
-        name_cap_edges(names, op, step, region, &cap, first);
-    }
-    if let Some(cap) = op.last_shape() {
-        names.insert(cap_name(step, region, last), cap.clone());
-        name_cap_edges(names, op, step, region, &cap, last);
+    for (cap, side) in [
+        (op.first_shape(), CapSide::Start),
+        (op.last_shape(), CapSide::End),
+    ] {
+        if let Some(cap) = cap {
+            names.insert(cap_name(step, region, side), cap.clone());
+            name_cap_edges(names, op, step, region, &cap, side);
+        }
     }
 }
 
@@ -81,10 +80,7 @@ pub(super) fn name_prism_sides_and_spines(
                 TopoName {
                     step,
                     kind: SubshapeKind::Edge,
-                    tag: NameTag::ExtrudeSpineEdge {
-                        point: Uuid::nil(),
-                        incident: pair,
-                    },
+                    tag: NameTag::ExtrudeSpineEdge { incident: pair },
                     parents: vec![],
                 },
                 spine,

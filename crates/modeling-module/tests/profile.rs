@@ -18,10 +18,10 @@ fn fragment_counts(sketch: &Sketch) -> Vec<(Uuid, usize)> {
     let profile = build_profile(sketch_id(), sketch);
     let mut counts: Vec<(Uuid, usize)> = Vec::new();
     for f in &profile.fragments {
-        if let Some(slot) = counts.iter_mut().find(|(id, _)| *id == f.source_entity) {
+        if let Some(slot) = counts.iter_mut().find(|(id, _)| *id == f.key.entity) {
             slot.1 += 1;
         } else {
-            counts.push((f.source_entity, 1));
+            counts.push((f.key.entity, 1));
         }
     }
     counts.sort();
@@ -342,7 +342,6 @@ fn square_sketch() -> Sketch {
 fn square_yields_one_region() {
     let profile = build_profile(sketch_id(), &square_sketch());
     assert_eq!(profile.fragments.len(), 4);
-    assert_eq!(profile.loops.len(), 1);
     assert_eq!(profile.regions.len(), 1);
     let region = &profile.regions[0];
     assert!(region.holes.is_empty());
@@ -453,24 +452,6 @@ fn open_polyline_has_fragments_but_no_regions() {
     let profile = build_profile(sketch_id(), &sketch);
     assert_eq!(profile.fragments.len(), 2);
     assert!(profile.regions.is_empty());
-}
-
-#[test]
-fn resolve_region_falls_back_to_probe() {
-    use modeling_module::profile::RegionRef;
-    let profile = build_profile(sketch_id(), &square_sketch());
-    let region = &profile.regions[0];
-    // A reference whose key no longer matches (different sketch uuid inside
-    // the key) still resolves through the contained probe.
-    let mut dead_key = region.key.clone();
-    dead_key.sketch = Uuid::from_u128(9999);
-    let reference = RegionRef {
-        key: dead_key,
-        probe: Point2D::new(0.5, 0.5),
-        boundary: region.key.boundary.clone(),
-    };
-    let resolved = profile.resolve_region(&reference).expect("probe fallback");
-    assert_eq!(resolved.key, region.key);
 }
 
 #[test]

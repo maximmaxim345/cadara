@@ -156,7 +156,10 @@ fn resolve_region<'a>(
     if let Some(hit) = regions.iter().find(|reg| reg.face.contains_point(&probe)) {
         return Some(hit);
     }
-    best_boundary_overlap(regions.iter().map(|reg| (&reg.boundary, reg)), &r.boundary)
+    best_boundary_overlap(
+        regions.iter().map(|reg| (&reg.key.boundary, reg)),
+        &r.boundary,
+    )
 }
 
 pub fn face_frame(

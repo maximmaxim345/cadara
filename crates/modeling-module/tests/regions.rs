@@ -83,9 +83,8 @@ fn overlapping_circles_expose_three_regions() {
     let profile = build_profile(sketch_id(), &sketch);
     for (computed, profiled) in regions.iter().zip(&profile.regions) {
         assert_eq!(computed.key, profiled.key);
-        assert_eq!(computed.boundary, profiled.key.boundary);
         assert_eq!(
-            computed.boundary.len(),
+            computed.key.boundary.len(),
             2,
             "lens and crescents have two arcs"
         );
@@ -101,21 +100,29 @@ fn square_with_hole_boundaries_are_attributed() {
     let circle = Uuid::from_u128(15);
     let ring = regions
         .iter()
-        .find(|r| r.boundary.len() == 5)
+        .find(|r| r.key.boundary.len() == 5)
         .expect("ring bounded by 4 lines and the circle");
     assert_eq!(
-        ring.boundary.iter().filter(|k| k.entity == circle).count(),
+        ring.key
+            .boundary
+            .iter()
+            .filter(|k| k.entity == circle)
+            .count(),
         1
     );
     assert_eq!(
-        ring.boundary.iter().filter(|k| k.entity != circle).count(),
+        ring.key
+            .boundary
+            .iter()
+            .filter(|k| k.entity != circle)
+            .count(),
         4
     );
     let disk = regions
         .iter()
-        .find(|r| r.boundary.len() == 1)
+        .find(|r| r.key.boundary.len() == 1)
         .expect("disk bounded by the circle only");
-    assert_eq!(disk.boundary[0].entity, circle);
+    assert_eq!(disk.key.boundary[0].entity, circle);
 }
 
 #[test]
@@ -125,11 +132,11 @@ fn region_computation_is_deterministic() {
     let second = compute_regions(sketch_id(), &sketch, &ResolvedFrame::world(Plane::XY)).unwrap();
     let keys: Vec<_> = first
         .iter()
-        .map(|r| (r.key.clone(), r.boundary.clone()))
+        .map(|r| (r.key.clone(), r.key.boundary.clone()))
         .collect();
     let keys_again: Vec<_> = second
         .iter()
-        .map(|r| (r.key.clone(), r.boundary.clone()))
+        .map(|r| (r.key.clone(), r.key.boundary.clone()))
         .collect();
     assert_eq!(keys, keys_again);
 }
@@ -176,7 +183,7 @@ fn region_ref_at(sketch: &Sketch, probe: Point2D) -> RegionRef {
     RegionRef {
         key: hit.key.clone(),
         probe,
-        boundary: hit.boundary.clone(),
+        boundary: hit.key.boundary.clone(),
     }
 }
 

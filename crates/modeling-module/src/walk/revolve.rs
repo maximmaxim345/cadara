@@ -3,7 +3,6 @@ use super::WalkState;
 use crate::operation::revolve::Revolve;
 use crate::operation::sketch::SketchRegion;
 use crate::step_error::{ProfileError, ProfileFeature};
-use crate::topo::name::CapSide;
 use crate::topo::registry::NameRegistry;
 use occara::geom;
 use occara::shape::{OperationError, Shape};
@@ -55,7 +54,7 @@ fn revolve_region(
     let solid = op.shape()?;
     let mut names = NameRegistry::default();
     if angle.abs() < std::f64::consts::TAU - 1e-9 {
-        name_prism_caps(&mut names, &op, step, region, CapSide::Start, CapSide::End);
+        name_prism_caps(&mut names, &op, step, region);
     }
     name_prism_sides_and_spines(&mut names, &op, step, region);
     Ok((solid, names))

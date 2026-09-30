@@ -21,7 +21,6 @@ const AREA_EPS: f64 = 1e-12;
 #[derive(Debug, Clone, PartialEq)]
 pub struct Profile {
     pub fragments: Vec<CurveFragment>,
-    pub loops: Vec<ProfileLoop>,
     pub regions: Vec<ProfileRegion>,
 }
 
@@ -29,7 +28,6 @@ pub struct Profile {
 #[derive(Debug, Clone, PartialEq)]
 pub struct CurveFragment {
     pub key: CurveFragmentKey,
-    pub source_entity: Uuid,
     pub start: ProfileVertex,
     pub end: ProfileVertex,
     pub curve: FragmentCurve,
@@ -66,7 +64,6 @@ pub enum FragmentCurve {
 pub struct ProfileLoop {
     /// Fragments in traversal order with their direction (true = forward).
     pub fragments: Vec<(CurveFragmentKey, bool)>,
-    pub clockwise: bool,
 }
 
 /// One enclosed area of the sketch.
@@ -503,7 +500,6 @@ pub fn build_profile(sketch_id: Uuid, sketch: &Sketch) -> Profile {
                     entity: *entity_id,
                     fragment: fragment_index,
                 },
-                source_entity: *entity_id,
                 start: interner.vertex(start_point),
                 end: interner.vertex(end_point),
                 curve,
@@ -513,12 +509,8 @@ pub fn build_profile(sketch_id: Uuid, sketch: &Sketch) -> Profile {
     fragments.sort_by_key(|f| f.key);
     let fragments = dedupe_coincident(fragments);
 
-    let (loops, regions) = assemble_regions(sketch_id, &fragments);
-    Profile {
-        fragments,
-        loops,
-        regions,
-    }
+    let regions = assemble_regions(sketch_id, &fragments);
+    Profile { fragments, regions }
 }
 
 /// Coincident spans from different entities become one shared fragment,
@@ -589,22 +581,6 @@ impl Profile {
         }
         best.map(|(r, _)| r)
     }
-
-    /// Resolves a persistent region reference: exact key first, then the
-    /// region containing the probe, then best boundary overlap.
-    #[must_use]
-    pub fn resolve_region(&self, reference: &RegionRef) -> Option<&ProfileRegion> {
-        if let Some(hit) = self.regions.iter().find(|r| r.key == reference.key) {
-            return Some(hit);
-        }
-        if let Some(hit) = self.region_containing(reference.probe) {
-            return Some(hit);
-        }
-        best_boundary_overlap(
-            self.regions.iter().map(|r| (&r.key.boundary, r)),
-            &reference.boundary,
-        )
-    }
 }
 
 /// Unique best Jaccard overlap above 0.5, `None` on ties or weak overlap.
@@ -664,7 +640,7 @@ pub(crate) fn merge_profile_regions(
         .filter(|f| counts.get(&f.key) == Some(&1))
         .cloned()
         .collect();
-    let (_, merged) = assemble_regions(sketch_id, &boundary);
+    let merged = assemble_regions(sketch_id, &boundary);
     merged
         .into_iter()
         .filter(|m| {
@@ -1000,10 +976,7 @@ fn traverse_loops(fragments: &[CurveFragment], alive: &[bool]) -> Vec<LoopData> 
 }
 
 /// Assembles loops via half-edge traversal, then groups them into regions.
-fn assemble_regions(
-    sketch_id: Uuid,
-    fragments: &[CurveFragment],
-) -> (Vec<ProfileLoop>, Vec<ProfileRegion>) {
+fn assemble_regions(sketch_id: Uuid, fragments: &[CurveFragment]) -> Vec<ProfileRegion> {
     let alive = prune_dangles(fragments);
     let loops = traverse_loops(fragments, &alive);
 
@@ -1027,7 +1000,6 @@ fn assemble_regions(
         hole_assignment[hole_idx] = best.map(|(i, _)| i);
     }
 
-    let mut profile_loops: Vec<ProfileLoop> = Vec::new();
     let mut regions: Vec<ProfileRegion> = Vec::new();
     for (region_idx, outer) in ccw.iter().enumerate() {
         let directed = |l: &&LoopData| -> Vec<(CurveFragmentKey, bool)> {
@@ -1039,7 +1011,6 @@ fn assemble_regions(
         };
         let outer_loop = ProfileLoop {
             fragments: directed(outer),
-            clockwise: false,
         };
         let holes: Vec<ProfileLoop> = cw
             .iter()
@@ -1047,7 +1018,6 @@ fn assemble_regions(
             .filter(|(hole_idx, _)| hole_assignment[*hole_idx] == Some(region_idx))
             .map(|(_, hole)| ProfileLoop {
                 fragments: directed(hole),
-                clockwise: true,
             })
             .collect();
 
@@ -1084,16 +1054,13 @@ fn assemble_regions(
                 boundary,
                 ordinal: u32::try_from(ordinal).expect("a sketch has fewer than u32::MAX regions"),
             },
-            outer: outer_loop.clone(),
-            holes: holes.clone(),
+            outer: outer_loop,
+            holes,
             probe,
         });
-        profile_loops.push(outer_loop);
-        profile_loops.extend(holes);
     }
     regions.sort_by(|a, b| a.key.cmp(&b.key));
-
-    (profile_loops, regions)
+    regions
 }
 
 /// A point just outside a clockwise loop's enclosed area, inside whatever

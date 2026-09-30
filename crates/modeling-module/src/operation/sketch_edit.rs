@@ -75,7 +75,7 @@ pub fn trim_changes(
     let fragments: Vec<&crate::profile::CurveFragment> = profile
         .fragments
         .iter()
-        .filter(|f| f.source_entity == entity)
+        .filter(|f| f.key.entity == entity)
         .collect();
     // No intersections to split at: trimming deletes the whole entity.
     if fragments.len() < 2 {

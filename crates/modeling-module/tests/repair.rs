@@ -42,10 +42,7 @@ fn spine_ref(pd: &PersistentData, incident: [u128; 2]) -> TopoRef {
     let name = TopoName {
         step: Uuid::from_u128(EXTRUDE),
         kind: SubshapeKind::Edge,
-        tag: NameTag::ExtrudeSpineEdge {
-            point: Uuid::nil(),
-            incident: keys,
-        },
+        tag: NameTag::ExtrudeSpineEdge { incident: keys },
         parents: vec![],
     };
     let fingerprint = pd.build().names.resolve(&name)[0].fingerprint;

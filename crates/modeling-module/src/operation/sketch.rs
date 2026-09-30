@@ -968,18 +968,6 @@ impl SketchChange {
     }
 }
 
-/// Normal direction of a world sketch plane.
-#[must_use]
-pub fn plane_normal(plane: Plane) -> Direction {
-    ResolvedFrame::world(plane).normal_dir()
-}
-
-/// Lifts a 2D sketch point onto a world plane.
-#[must_use]
-pub fn lift(plane: Plane, p: Point2D) -> Point {
-    ResolvedFrame::world(plane).lift(p)
-}
-
 /// One enclosed area of the sketch, in world coordinates on the sketch plane.
 #[derive(Debug, Clone)]
 pub struct SketchRegion {
@@ -987,8 +975,6 @@ pub struct SketchRegion {
     pub face: Face,
     /// Outer loop wire of `face`, the loft section boundary.
     pub outer: Wire,
-    /// Curve fragments bounding this region (sorted, deduped).
-    pub boundary: Vec<CurveFragmentKey>,
     /// Boundary edges of `face` attributed to their profile fragments, the
     /// source of extrude side-face naming.
     pub boundary_edges: Vec<(CurveFragmentKey, Edge)>,
@@ -1313,7 +1299,6 @@ fn build_sketch_region(
         key: region.key.clone(),
         face,
         outer,
-        boundary: region.key.boundary.clone(),
         boundary_edges,
     })
 }

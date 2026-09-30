@@ -55,7 +55,7 @@ fn override_moves_only_affected_polylines() {
 }
 
 use glam::Vec3;
-use modeling_module::operation::sketch::{lift, Plane, ResolvedFrame};
+use modeling_module::operation::sketch::{Plane, ResolvedFrame};
 use modeling_workspace::viewport::picking::Ray;
 use modeling_workspace::viewport::sketch_mode::{cursor_on_plane, snap, Snap};
 
@@ -63,7 +63,7 @@ use modeling_workspace::viewport::sketch_mode::{cursor_on_plane, snap, Snap};
 fn cursor_on_plane_round_trips_lift() {
     let p2d = Point2D::new(0.7, -0.3);
     for plane in [Plane::XY, Plane::YZ, Plane::XZ] {
-        let world = lift(plane, p2d);
+        let world = ResolvedFrame::world(plane).lift(p2d);
         let target = Vec3::new(world.x() as f32, world.y() as f32, world.z() as f32);
         let origin = target
             + match plane {

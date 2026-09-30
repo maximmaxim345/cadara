@@ -448,7 +448,7 @@ fn extrude_region(
     let op = region.face.extrude_op(vector);
     let solid = op.shape()?;
     let mut names = NameRegistry::default();
-    name_prism_caps(&mut names, &op, step, region, CapSide::Start, CapSide::End);
+    name_prism_caps(&mut names, &op, step, region);
     name_prism_sides_and_spines(&mut names, &op, step, region);
     Ok((solid, names))
 }

@@ -61,10 +61,7 @@ pub enum NameTag {
     },
     /// Edge swept from one profile vertex. `incident` are the two boundary
     /// fragments that meet at that vertex, sorted deterministically.
-    ExtrudeSpineEdge {
-        point: Uuid,
-        incident: [CurveFragmentKey; 2],
-    },
+    ExtrudeSpineEdge { incident: [CurveFragmentKey; 2] },
     /// Cap face of an extruded body face. The first parent is the source face.
     FaceExtrudeCap { side: CapSide },
     /// Side face swept from one source face edge. The parents are the source

@@ -82,7 +82,6 @@ fn spine_name() -> TopoName {
         step: Uuid::from_u128(EXTRUDE),
         kind: SubshapeKind::Edge,
         tag: NameTag::ExtrudeSpineEdge {
-            point: Uuid::nil(),
             incident: [
                 CurveFragmentKey {
                     entity: Uuid::from_u128(LINE_IDS[0]),
