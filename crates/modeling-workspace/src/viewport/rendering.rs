@@ -17,10 +17,15 @@ use modeling_module::session_data::{ConstraintKind, SketchTool};
 use modeling_module::topo::name::{NameTag, TopoName};
 
 mod colors;
+mod gpu;
 
 use colors::{
     Colors, GRID_MAJOR_COLOR, GRID_MINOR_COLOR, MANIPULATOR_ACTIVE_COLOR, MANIPULATOR_CENTER_COLOR,
     X_AXIS_COLOR, Y_AXIS_COLOR, Z_AXIS_COLOR,
+};
+use gpu::{
+    color_buffer, create_camera_bind_group, create_camera_layout, create_color_layout,
+    create_color_pipeline, create_depth_texture, create_flat_pipeline, OverlayDepth, NO_SECTION,
 };
 
 /// Dash and gap length of construction curves in logical pixels.
@@ -197,215 +202,6 @@ impl MeshBuffers {
             id: mesh.mesh.id,
         }
     }
-}
-
-fn create_color_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
-    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("color_bind_group_layout"),
-        entries: &[wgpu::BindGroupLayoutEntry {
-            binding: 0,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty: wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Uniform,
-                has_dynamic_offset: false,
-                min_binding_size: None,
-            },
-            count: None,
-        }],
-    })
-}
-
-/// Section plane uniform that keeps every point.
-const NO_SECTION: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
-
-/// Layout of the camera plus the section plane that clips model faces and edges.
-fn create_camera_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
-    let entry = |binding, visibility| wgpu::BindGroupLayoutEntry {
-        binding,
-        visibility,
-        ty: wgpu::BindingType::Buffer {
-            ty: wgpu::BufferBindingType::Uniform,
-            has_dynamic_offset: false,
-            min_binding_size: None,
-        },
-        count: None,
-    };
-    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("camera_bind_group_layout"),
-        entries: &[
-            entry(0, wgpu::ShaderStages::VERTEX),
-            entry(1, wgpu::ShaderStages::FRAGMENT),
-        ],
-    })
-}
-
-fn create_camera_bind_group(
-    device: &wgpu::Device,
-    layout: &wgpu::BindGroupLayout,
-    camera: &wgpu::Buffer,
-    section: &wgpu::Buffer,
-) -> wgpu::BindGroup {
-    device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: None,
-        layout,
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: camera.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: section.as_entire_binding(),
-            },
-        ],
-    })
-}
-
-fn create_depth_texture(
-    device: &wgpu::Device,
-    target_size: iced::Size<u32>,
-) -> (wgpu::Texture, wgpu::TextureView) {
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
-        size: wgpu::Extent3d {
-            width: target_size.width,
-            height: target_size.height,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Depth32Float,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-        label: Some("depth_texture"),
-        view_formats: &[],
-    });
-    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-    (texture, view)
-}
-
-/// Depth handling of a flat overlay pipeline.
-#[derive(Clone, Copy)]
-enum OverlayDepth {
-    /// Depth-tested with a bias toward the camera (highlights over faces).
-    Biased,
-    /// Like `Biased`, alpha blended for translucent previews.
-    BiasedBlended,
-    /// Drawn regardless of depth with alpha blending (sketch overlay).
-    Ignore,
-}
-
-/// Overlay pipeline drawing with a flat color.
-fn create_flat_pipeline(
-    device: &wgpu::Device,
-    shader: &wgpu::ShaderModule,
-    layout: &wgpu::PipelineLayout,
-    format: wgpu::TextureFormat,
-    topology: wgpu::PrimitiveTopology,
-    depth: OverlayDepth,
-) -> wgpu::RenderPipeline {
-    let (depth_compare, bias, blend) = match depth {
-        OverlayDepth::Biased | OverlayDepth::BiasedBlended => (
-            wgpu::CompareFunction::LessEqual,
-            wgpu::DepthBiasState {
-                constant: -2,
-                ..Default::default()
-            },
-            matches!(depth, OverlayDepth::BiasedBlended)
-                .then_some(wgpu::BlendState::ALPHA_BLENDING),
-        ),
-        OverlayDepth::Ignore => (
-            wgpu::CompareFunction::Always,
-            wgpu::DepthBiasState::default(),
-            Some(wgpu::BlendState::ALPHA_BLENDING),
-        ),
-    };
-    // WebGPU only allows a depth bias on triangles, so lines offset their depth in the shader.
-    let (vertex_entry, bias) =
-        if topology == wgpu::PrimitiveTopology::LineList && bias.constant != 0 {
-            ("vs_edge", wgpu::DepthBiasState::default())
-        } else {
-            ("vs_main", bias)
-        };
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("flat overlay"),
-        layout: Some(layout),
-        vertex: wgpu::VertexState {
-            module: shader,
-            entry_point: Some(vertex_entry),
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
-            buffers: &[Vertex::desc()],
-        },
-        fragment: Some(wgpu::FragmentState {
-            module: shader,
-            entry_point: Some("fs_flat"),
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format,
-                blend,
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-        }),
-        primitive: wgpu::PrimitiveState {
-            topology,
-            ..wgpu::PrimitiveState::default()
-        },
-        depth_stencil: Some(DepthStencilState {
-            format: wgpu::TextureFormat::Depth32Float,
-            depth_write_enabled: false,
-            depth_compare,
-            stencil: wgpu::StencilState::default(),
-            bias,
-        }),
-        multisample: wgpu::MultisampleState::default(),
-        multiview: None,
-        cache: None,
-    })
-}
-
-/// Alpha-blended pipeline drawing [`ColorVertex`] geometry.
-fn create_color_pipeline(
-    device: &wgpu::Device,
-    shader: &wgpu::ShaderModule,
-    layout: &wgpu::PipelineLayout,
-    format: wgpu::TextureFormat,
-    topology: wgpu::PrimitiveTopology,
-    depth_compare: wgpu::CompareFunction,
-    vertex_entry: &str,
-) -> wgpu::RenderPipeline {
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("color lines"),
-        layout: Some(layout),
-        vertex: wgpu::VertexState {
-            module: shader,
-            entry_point: Some(vertex_entry),
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
-            buffers: &[ColorVertex::desc()],
-        },
-        fragment: Some(wgpu::FragmentState {
-            module: shader,
-            entry_point: Some("fs_color"),
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format,
-                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-        }),
-        primitive: wgpu::PrimitiveState {
-            topology,
-            ..wgpu::PrimitiveState::default()
-        },
-        depth_stencil: Some(DepthStencilState {
-            format: wgpu::TextureFormat::Depth32Float,
-            depth_write_enabled: false,
-            depth_compare,
-            stencil: wgpu::StencilState::default(),
-            bias: wgpu::DepthBiasState::default(),
-        }),
-        multisample: wgpu::MultisampleState::default(),
-        multiview: None,
-        cache: None,
-    })
 }
 
 /// GPU buffers of the sketch overlay, rebuilt every frame in sketch mode.
@@ -1300,25 +1096,6 @@ fn dimension_strokes(
         ));
     }
     out
-}
-
-fn color_buffer(
-    device: &wgpu::Device,
-    vertices: &[ColorVertex],
-    label: &str,
-) -> Option<(wgpu::Buffer, u32)> {
-    #[allow(clippy::cast_possible_truncation)]
-    let count = vertices.len() as u32;
-    (count > 0).then(|| {
-        (
-            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some(label),
-                contents: bytemuck::cast_slice(vertices),
-                usage: wgpu::BufferUsages::VERTEX,
-            }),
-            count,
-        )
-    })
 }
 
 /// Line list of the ground grid on the XY plane around the camera target.
