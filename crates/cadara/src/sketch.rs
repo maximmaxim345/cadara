@@ -285,6 +285,42 @@ impl App {
         }
         groups.into()
     }
+
+    /// Opens a committed sketch as a draft in sketch mode, ending any pick aimed at another step.
+    pub(crate) fn enter_sketch(&mut self, step_id: Uuid) {
+        if self.draft().is_some() {
+            return;
+        }
+        let Some(step) = self.steps().into_iter().find(|s| s.id == step_id) else {
+            return;
+        };
+        self.open_edit_draft(step);
+        self.commit_session(SessionChange::EnterSketch(step_id));
+    }
+
+    pub(crate) fn delete_selection(&mut self) {
+        self.hover_glyph(None);
+        let Some((step_id, sketch)) = self.active_sketch() else {
+            return;
+        };
+        let picks = self
+            .viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                std::mem::take(&mut s.sketch_selection)
+            })
+            .unwrap_or_default();
+        let changes: Vec<SketchChange> = self
+            .selected_constraint
+            .take()
+            .into_iter()
+            .map(|id| SketchChange::DeleteConstraint { id })
+            .chain(modeling_workspace::viewport::sketch_mode::delete_changes(
+                &sketch, &picks,
+            ))
+            .collect();
+        self.edit_sketch(step_id, changes);
+    }
 }
 
 /// Changes taking the stored points, circles and dimension values of `stored` to where `walked` has them.

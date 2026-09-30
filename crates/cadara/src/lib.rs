@@ -6,7 +6,7 @@
 use iced::{time, Subscription};
 use modeling_module::operation::{
     extrude::ExtrudeMode,
-    sketch::{Plane, SketchChange, SketchPlane},
+    sketch::{Plane, SketchPlane},
 };
 use modeling_module::session_data::{Rollback, SessionChange, SketchTool};
 use modeling_module::ModelingModule;
@@ -418,18 +418,6 @@ impl App {
         (project, project_view, data_uuid, document_id)
     }
 
-    /// Opens a committed sketch as a draft in sketch mode, ending any pick aimed at another step.
-    fn enter_sketch(&mut self, step_id: Uuid) {
-        if self.draft().is_some() {
-            return;
-        }
-        let Some(step) = self.steps().into_iter().find(|s| s.id == step_id) else {
-            return;
-        };
-        self.open_edit_draft(step);
-        self.commit_session(SessionChange::EnterSketch(step_id));
-    }
-
     #[allow(clippy::too_many_lines)]
     fn update(&mut self, message: Message) -> iced::Task<Message> {
         let confirming_delete =
@@ -693,30 +681,6 @@ impl App {
             }
         }
         iced::Task::none()
-    }
-
-    fn delete_selection(&mut self) {
-        self.hover_glyph(None);
-        let Some((step_id, sketch)) = self.active_sketch() else {
-            return;
-        };
-        let picks = self
-            .viewport
-            .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                std::mem::take(&mut s.sketch_selection)
-            })
-            .unwrap_or_default();
-        let changes: Vec<SketchChange> = self
-            .selected_constraint
-            .take()
-            .into_iter()
-            .map(|id| SketchChange::DeleteConstraint { id })
-            .chain(modeling_workspace::viewport::sketch_mode::delete_changes(
-                &sketch, &picks,
-            ))
-            .collect();
-        self.edit_sketch(step_id, changes);
     }
 
     fn view(&self) -> iced::Element<'_, Message> {
