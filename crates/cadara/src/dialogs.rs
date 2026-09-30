@@ -69,7 +69,7 @@ impl App {
                     let reason = iced::widget::container(blocker.map(|reason| {
                         iced::widget::container(
                             iced::widget::text(reason)
-                                .size(12)
+                                .size(icara::theme::TEXT_SMALL)
                                 .color(icara::theme::DISABLED_INK),
                         )
                         .padding(iced::Padding::default().bottom(8))
@@ -104,7 +104,7 @@ impl App {
         for warning in warnings.iter().filter(|w| w.step == step.id) {
             panel = panel.push(
                 text(format!("! {}", warning.message))
-                    .size(11)
+                    .size(icara::theme::TEXT_CAPTION)
                     .color(icara::theme::WARNING_INK),
             );
         }
@@ -164,7 +164,7 @@ impl App {
                     panel = panel.push(
                         row![
                             text("A joint snaps two parts together and sets how they can move.")
-                                .size(12)
+                                .size(icara::theme::TEXT_SMALL)
                                 .width(iced::Length::Fill),
                             icara::pill_button("\u{2715}", Some(Message::DismissJointIntro)),
                         ]
@@ -173,7 +173,11 @@ impl App {
                     );
                 }
                 if let Some(note) = self.joint_swap_note(joint) {
-                    panel = panel.push(text(note).size(12).color(icara::theme::DISABLED_INK));
+                    panel = panel.push(
+                        text(note)
+                            .size(icara::theme::TEXT_SMALL)
+                            .color(icara::theme::DISABLED_INK),
+                    );
                 }
                 for (field, snap) in [
                     (PickField::MovingSnap, &joint.moving),
@@ -221,12 +225,15 @@ impl App {
                             "{} is grounded, it won't move.",
                             self.step_title(&step)
                         ))
-                        .size(12)
+                        .size(icara::theme::TEXT_SMALL)
                         .color(icara::theme::DISABLED_INK),
                     );
                 }
                 panel = panel
-                    .push(text(format!("Document: {}", self.insert_source_name(insert))).size(12))
+                    .push(
+                        text(format!("Document: {}", self.insert_source_name(insert)))
+                            .size(icara::theme::TEXT_SMALL),
+                    )
                     .push(self.number_fields(&step.operation))
                     .push(row![icara::segment_button(
                         "Grounded",
@@ -540,9 +547,12 @@ pub fn caption<'a>(
     label: &'a str,
     content: impl Into<iced::Element<'a, Message>>,
 ) -> iced::Element<'a, Message> {
-    iced::widget::column![iced::widget::text(label).size(12), content.into()]
-        .spacing(2)
-        .into()
+    iced::widget::column![
+        iced::widget::text(label).size(icara::theme::TEXT_SMALL),
+        content.into()
+    ]
+    .spacing(2)
+    .into()
 }
 
 /// The dialog's extent choice an extrude currently uses, if any.

@@ -1,6 +1,6 @@
 //! Hover tips.
 
-use crate::theme::{panel_style, toolbar_group_style};
+use crate::theme::{panel_style, toolbar_group_style, TEXT_SMALL};
 use iced::widget::{container, text};
 use iced::Element;
 
@@ -11,7 +11,7 @@ pub fn tooltip<'a, Message: 'a>(
 ) -> Element<'a, Message> {
     iced::widget::tooltip(
         content,
-        container(text(tip).size(12))
+        container(text(tip).size(TEXT_SMALL))
             .style(panel_style)
             .padding([4, 8]),
         iced::widget::tooltip::Position::Bottom,
@@ -24,7 +24,7 @@ pub fn tooltip<'a, Message: 'a>(
 pub fn tip<'a, Message: 'a>(
     label: impl text::IntoFragment<'a>,
 ) -> container::Container<'a, Message> {
-    container::Container::new(text(label).size(12))
+    container::Container::new(text(label).size(TEXT_SMALL))
         .style(toolbar_group_style)
         .padding([2, 6])
 }

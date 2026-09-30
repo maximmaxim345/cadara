@@ -1,7 +1,10 @@
 //! File explorer building blocks: tree rows, thumbnails, empty states.
 
 use crate::icon::{icon, Icon};
-use crate::theme::{ACTIVE_FILL, DISABLED_INK, DISABLED_OUTLINE, HOVER_FILL, INK, OUTLINE};
+use crate::theme::{
+    ACTIVE_FILL, DISABLED_INK, DISABLED_OUTLINE, HOVER_FILL, INK, INVERSE_INK, OUTLINE, RADIUS_LG,
+    RADIUS_SM, TEXT_LARGE, TEXT_ROW, TEXT_SMALL,
+};
 use iced::widget::{button, column, container, image, mouse_area, row, space, text};
 use iced::{Background, Border, Element, Length, Shadow};
 
@@ -78,7 +81,7 @@ pub fn file_row<Message: Clone + 'static>(row_data: FileRow<'_, Message>) -> Ele
             row![
                 button(
                     text(if expanded { "\u{2304}" } else { "\u{203a}" })
-                        .size(15)
+                        .size(TEXT_LARGE)
                         .color(INK)
                 )
                 .style(|_theme, _status| button::Style::default())
@@ -107,7 +110,7 @@ pub fn file_row<Message: Clone + 'static>(row_data: FileRow<'_, Message>) -> Ele
         lead,
         name,
         space().width(Length::Fill),
-        text(meta).size(12).color(DISABLED_INK),
+        text(meta).size(TEXT_SMALL).color(DISABLED_INK),
     ]
     .spacing(12)
     .padding([0, 8])
@@ -125,7 +128,7 @@ pub fn file_row<Message: Clone + 'static>(row_data: FileRow<'_, Message>) -> Ele
         .style(move |_theme| container::Style {
             background: fill.map(Background::Color),
             border: Border {
-                radius: 6.0.into(),
+                radius: RADIUS_SM.into(),
                 ..Border::default()
             },
             ..container::Style::default()
@@ -143,15 +146,15 @@ pub fn empty_state<'a, Message: Clone + 'a>(
     action: impl text::IntoFragment<'a>,
     on_press: Message,
 ) -> Element<'a, Message> {
-    let primary = button(text(action).size(14))
+    let primary = button(text(action).size(TEXT_ROW))
         .style(|_theme, status| button::Style {
             background: Some(Background::Color(match status {
                 button::Status::Hovered | button::Status::Pressed => INK,
                 _ => OUTLINE,
             })),
-            text_color: iced::Color::WHITE,
+            text_color: INVERSE_INK,
             border: Border {
-                radius: 10.0.into(),
+                radius: RADIUS_LG.into(),
                 ..Border::default()
             },
             shadow: Shadow::default(),
@@ -160,7 +163,7 @@ pub fn empty_state<'a, Message: Clone + 'a>(
         .padding([6, 16])
         .on_press(on_press);
     container(
-        column![text(message).size(15).color(DISABLED_INK), primary]
+        column![text(message).size(TEXT_LARGE).color(DISABLED_INK), primary]
             .spacing(14)
             .align_x(iced::Alignment::Center),
     )
@@ -179,7 +182,7 @@ pub fn empty_prompt<'a, Message: Clone + 'a>(
         .into_iter()
         .map(|(label, on_press)| crate::button::pill_button(label, Some(on_press)).into());
     column![
-        text(message).size(15).color(DISABLED_INK),
+        text(message).size(TEXT_LARGE).color(DISABLED_INK),
         row(pills).spacing(8)
     ]
     .spacing(14)

@@ -1,6 +1,6 @@
 //! Toolbar strips holding groups of buttons.
 
-use crate::theme::toolbar_group_style;
+use crate::theme::{toolbar_group_style, TEXT_CAPTION};
 use iced::widget::{container, text};
 use iced::Element;
 
@@ -18,7 +18,7 @@ pub fn captioned_group<'a, Message: 'a>(
     caption: impl text::IntoFragment<'a>,
     content: impl Into<Element<'a, Message>>,
 ) -> Element<'a, Message> {
-    iced::widget::column![text(caption).size(11), toolbar_group(content)]
+    iced::widget::column![text(caption).size(TEXT_CAPTION), toolbar_group(content)]
         .spacing(1)
         .into()
 }

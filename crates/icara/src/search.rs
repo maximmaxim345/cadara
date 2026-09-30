@@ -2,7 +2,8 @@
 
 use crate::icon::{icon, Icon};
 use crate::theme::{
-    ghost_button_style, panel_style, ACTIVE_FILL, DISABLED_INK, INK, OUTLINE, PANEL,
+    ghost_button_style, panel_style, ACTIVE_FILL, DISABLED_INK, INK, OUTLINE, PANEL, RADIUS_LG,
+    RADIUS_XL, TEXT_BODY, TEXT_CAPTION, TEXT_GLYPH, TEXT_LARGE, TEXT_ROW, TEXT_SMALL,
 };
 use iced::widget::{button, column, container, row, text, text_input};
 use iced::{Background, Border, Element, Length, Shadow};
@@ -16,7 +17,7 @@ pub fn breadcrumb<'a, Message: Clone + 'a>(
     let labels = std::iter::once(root).chain(
         segments
             .into_iter()
-            .map(|(label, message)| (text(label).size(17).color(INK).into(), message)),
+            .map(|(label, message)| (text(label).size(TEXT_GLYPH).color(INK).into(), message)),
     );
     let mut crumbs = row![].spacing(10).align_y(iced::Alignment::Center);
     for (index, (label, message)) in labels.enumerate() {
@@ -50,7 +51,7 @@ pub fn search_field<'a, Message: Clone + 'a>(
         .id(id)
         .on_input(on_input)
         .on_submit(on_submit)
-        .size(15)
+        .size(TEXT_LARGE)
         .padding([4, 2])
         .style(|theme, status| {
             let mut style = text_input::default(theme, status);
@@ -65,15 +66,18 @@ pub fn search_field<'a, Message: Clone + 'a>(
     if let Some((label, on_remove)) = scope {
         content = content.push(
             button(
-                row![text(label).size(12), text("\u{2715}").size(11)]
-                    .spacing(6)
-                    .align_y(iced::Alignment::Center),
+                row![
+                    text(label).size(TEXT_SMALL),
+                    text("\u{2715}").size(TEXT_CAPTION)
+                ]
+                .spacing(6)
+                .align_y(iced::Alignment::Center),
             )
             .style(|_theme, _status| button::Style {
                 background: Some(Background::Color(ACTIVE_FILL)),
                 text_color: INK,
                 border: Border {
-                    radius: 10.0.into(),
+                    radius: RADIUS_LG.into(),
                     ..Border::default()
                 },
                 shadow: Shadow::default(),
@@ -91,7 +95,7 @@ pub fn search_field<'a, Message: Clone + 'a>(
             border: Border {
                 color: OUTLINE,
                 width: 1.5,
-                radius: 12.0.into(),
+                radius: RADIUS_XL.into(),
             },
             ..container::Style::default()
         })
@@ -120,21 +124,21 @@ pub fn results_dropdown<'a, Message: Clone + 'a>(
             continue;
         }
         any = true;
-        list = list.push(container(text(title).size(12).color(DISABLED_INK)).padding(
-            iced::Padding {
+        list = list.push(
+            container(text(title).size(TEXT_SMALL).color(DISABLED_INK)).padding(iced::Padding {
                 top: 6.0,
                 left: 8.0,
                 right: 8.0,
                 bottom: 2.0,
-            },
-        ));
+            }),
+        );
         for result in results {
             let highlighted = result.highlighted;
             let content = row![
                 result.preview,
                 column![
-                    text(result.name).size(14).color(INK),
-                    text(result.location).size(11).color(DISABLED_INK),
+                    text(result.name).size(TEXT_ROW).color(INK),
+                    text(result.location).size(TEXT_CAPTION).color(DISABLED_INK),
                 ]
                 .spacing(1),
             ]
@@ -156,7 +160,8 @@ pub fn results_dropdown<'a, Message: Clone + 'a>(
         }
     }
     if !any {
-        list = list.push(container(text(empty_message).size(13).color(DISABLED_INK)).padding(10));
+        list = list
+            .push(container(text(empty_message).size(TEXT_BODY).color(DISABLED_INK)).padding(10));
     }
     container(list)
         .style(panel_style)

@@ -1,6 +1,8 @@
 //! Document tabs: rounded-top outlined tabs.
 
-use crate::theme::{ghost_button_style, ACTIVE_FILL, INK, OUTLINE, PANEL, STRIP};
+use crate::theme::{
+    ghost_button_style, ACTIVE_FILL, INK, OUTLINE, PANEL, RADIUS_LG, STRIP, TEXT_ROW, TEXT_SMALL,
+};
 use iced::border::Radius;
 use iced::widget::{button, container, text};
 use iced::{Background, Border, Element, Shadow, Theme};
@@ -11,7 +13,7 @@ pub fn tab<'a, Message: Clone + 'a>(
     active: bool,
     on_press: Option<Message>,
 ) -> button::Button<'a, Message> {
-    button(text(label).size(14).color(INK))
+    button(text(label).size(TEXT_ROW).color(INK))
         .style(move |_theme, status| button::Style {
             background: Some(Background::Color(match status {
                 _ if active => PANEL,
@@ -22,7 +24,7 @@ pub fn tab<'a, Message: Clone + 'a>(
             border: Border {
                 color: OUTLINE,
                 width: 1.5,
-                radius: Radius::default().top_left(10).top_right(10),
+                radius: Radius::default().top_left(RADIUS_LG).top_right(RADIUS_LG),
             },
             shadow: Shadow::default(),
             snap: false,
@@ -65,7 +67,7 @@ pub fn document_tab<'a, Message: Clone + 'a>(
         reason = "tab widths are small positive pixel counts"
     )]
     let max_chars = ((width - 70.0) / 7.5).max(4.0) as usize;
-    let close = button(text("\u{2715}").size(12).color(INK))
+    let close = button(text("\u{2715}").size(TEXT_SMALL).color(INK))
         .style(|theme, status| button::Style {
             background: matches!(status, button::Status::Hovered | button::Status::Pressed)
                 .then_some(Background::Color(ACTIVE_FILL)),
@@ -75,7 +77,9 @@ pub fn document_tab<'a, Message: Clone + 'a>(
         .on_press(on_close.clone());
     let content = iced::widget::row![
         lead.into(),
-        text(ellipsize_middle(label, max_chars)).size(14).color(INK),
+        text(ellipsize_middle(label, max_chars))
+            .size(TEXT_ROW)
+            .color(INK),
         iced::widget::space().width(iced::Length::Fill),
         close,
     ]
@@ -90,7 +94,7 @@ pub fn document_tab<'a, Message: Clone + 'a>(
             border: Border {
                 color: OUTLINE,
                 width: 1.5,
-                radius: Radius::default().top_left(10).top_right(10),
+                radius: Radius::default().top_left(RADIUS_LG).top_right(RADIUS_LG),
             },
             shadow: Shadow::default(),
             snap: false,

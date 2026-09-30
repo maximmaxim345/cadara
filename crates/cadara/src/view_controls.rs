@@ -126,7 +126,7 @@ impl App {
 fn cube_face_button(label: &str, on_press: Option<Message>) -> iced::widget::Button<'_, Message> {
     iced::widget::button(
         iced::widget::text(label)
-            .size(11)
+            .size(icara::theme::TEXT_CAPTION)
             .width(iced::Length::Fill)
             .align_x(iced::Alignment::Center),
     )

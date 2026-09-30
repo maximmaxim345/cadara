@@ -45,7 +45,7 @@ impl<Message> canvas::Program<Message> for DimensionLine {
         frame.stroke(
             &path,
             Stroke::default()
-                .with_color(iced::Color::WHITE)
+                .with_color(crate::theme::INVERSE_INK)
                 .with_width(4.0),
         );
         frame.stroke(

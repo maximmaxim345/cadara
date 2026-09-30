@@ -342,6 +342,7 @@ impl App {
     }
 
     pub(crate) fn parameters_panel(&self) -> iced::Element<'_, Message> {
+        use icara::theme::{DANGER, TEXT_CAPTION};
         use iced::widget::{column, container, row, text};
 
         let mut rows = column![].spacing(2);
@@ -370,7 +371,7 @@ impl App {
                 .flatten();
             icara::commit_outside(
                 column![fields]
-                    .push(error.map(|e| text(e).size(11).color(icara::theme::DANGER)))
+                    .push(error.map(|e| text(e).size(TEXT_CAPTION).color(DANGER)))
                     .spacing(2),
                 Message::Params(ParamMessage::Commit),
                 Message::Escape,
@@ -384,15 +385,15 @@ impl App {
             let name = parameter.name.clone();
             let line = row![
                 text(parameter.name.clone())
-                    .size(14)
+                    .size(icara::theme::TEXT_ROW)
                     .width(iced::Length::FillPortion(2)),
                 text(parameter.expression.text.clone())
-                    .size(14)
+                    .size(icara::theme::TEXT_ROW)
                     .width(iced::Length::FillPortion(3)),
             ]
             .push(
                 text(self.parameter_value_text(parameter).unwrap_or_default())
-                    .size(13)
+                    .size(icara::theme::TEXT_BODY)
                     .color(icara::theme::DISABLED_INK)
                     .width(iced::Length::FillPortion(2)),
             )
@@ -421,7 +422,7 @@ impl App {
             rows = rows.push(
                 container(
                     text("No parameters yet")
-                        .size(14)
+                        .size(icara::theme::TEXT_ROW)
                         .color(icara::theme::DISABLED_INK),
                 )
                 .padding([6, 6]),
@@ -477,7 +478,8 @@ impl App {
             ),
         };
         let body = iced::widget::column![
-            iced::widget::text(format!("Delete parameter \u{201c}{name}\u{201d}?{users}")).size(13),
+            iced::widget::text(format!("Delete parameter \u{201c}{name}\u{201d}?{users}"))
+                .size(icara::theme::TEXT_BODY),
             icara::dialog_footer(
                 ("Cancel", Some(Message::Params(ParamMessage::CancelDelete))),
                 ("Delete", Some(Message::Params(ParamMessage::ConfirmDelete))),

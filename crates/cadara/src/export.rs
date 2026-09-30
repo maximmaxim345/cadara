@@ -286,7 +286,7 @@ impl App {
         if !Format::Step.available() {
             body = body.push(
                 text("STEP export needs the desktop app.")
-                    .size(12)
+                    .size(icara::theme::TEXT_SMALL)
                     .color(icara::theme::DISABLED_INK),
             );
         }

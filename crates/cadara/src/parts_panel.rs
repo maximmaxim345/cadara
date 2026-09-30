@@ -94,7 +94,7 @@ impl App {
             rows = rows.push(
                 container(
                     text("No parts yet")
-                        .size(14)
+                        .size(icara::theme::TEXT_ROW)
                         .color(icara::theme::DISABLED_INK),
                 )
                 .padding([6, 6]),

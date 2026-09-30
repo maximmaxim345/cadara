@@ -1,6 +1,9 @@
 //! Rows of the Design and Parts lists: icon, name, trailing control.
 
-use crate::theme::{ACTIVE_FILL, DANGER, DISABLED_INK, HOVER_FILL, INK, SEPARATOR};
+use crate::theme::{
+    ACTIVE_FILL, DANGER, DIMMED_INK, DISABLED_INK, HOVER_FILL, INK, INVERSE_INK, RADIUS_SM,
+    SELECTED_HOVER_FILL, SEPARATOR, TEXT_ROW, TEXT_SMALL, TEXT_TINY,
+};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Operation, Tree};
 use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell, Widget};
@@ -9,6 +12,8 @@ use iced::{Background, Border, Color, Element, Event, Length, Point, Rectangle, 
 
 /// Height of one list row.
 pub const ROW_HEIGHT: f32 = 32.0;
+/// Side of the icon of a row.
+const ICON_SIZE: f32 = 18.0;
 /// Where the icon starts inside the row, which is also where the separator starts.
 const ICON_INSET: f32 = 6.0;
 
@@ -29,7 +34,7 @@ impl RowState {
         match self {
             Self::Normal => INK,
             Self::Draft | Self::RolledBack => DISABLED_INK,
-            Self::Disabled => Color::from_rgb(0.42, 0.42, 0.41),
+            Self::Disabled => DIMMED_INK,
         }
     }
 }
@@ -37,11 +42,11 @@ impl RowState {
 /// The white-on-red "!" disc that marks a failed step.
 #[must_use]
 pub(crate) fn error_badge<'a, Message: 'a>() -> Element<'a, Message> {
-    container(text("!").size(10).color(Color::WHITE))
+    container(text("!").size(TEXT_TINY).color(INVERSE_INK))
         .style(|_| container::Style {
             background: Some(Background::Color(DANGER)),
             border: Border {
-                radius: 6.0.into(),
+                radius: RADIUS_SM.into(),
                 ..Border::default()
             },
             ..container::Style::default()
@@ -62,8 +67,8 @@ pub fn tree_row<'a, Message: Clone + 'a>(
 ) -> TreeRow<'a, Message> {
     let ink = state.ink();
     let icon: Element<'a, Message> = match glyph {
-        RowIcon::Text(glyph) => text(glyph).size(18).color(ink).into(),
-        RowIcon::Icon(glyph) => crate::icon(glyph, 18.0, ink),
+        RowIcon::Text(glyph) => text(glyph).size(ICON_SIZE).color(ink).into(),
+        RowIcon::Icon(glyph) => crate::icon(glyph, ICON_SIZE, ink),
         RowIcon::Linked(glyph) => {
             let badge =
                 container(crate::icon(crate::Icon::Link, 10.0, ink)).style(|_| container::Style {
@@ -71,7 +76,7 @@ pub fn tree_row<'a, Message: Clone + 'a>(
                     ..container::Style::default()
                 });
             stack![
-                crate::icon(glyph, 18.0, ink),
+                crate::icon(glyph, ICON_SIZE, ink),
                 container(badge).align_right(20).align_bottom(20),
             ]
             .into()
@@ -89,7 +94,7 @@ pub fn tree_row<'a, Message: Clone + 'a>(
     let name: Element<'a, Message> = match name.into() {
         NameCell::Label(label) => {
             let mut label = text(label)
-                .size(14)
+                .size(TEXT_ROW)
                 .color(ink)
                 .wrapping(text::Wrapping::None);
             if state == RowState::Draft {
@@ -103,11 +108,11 @@ pub fn tree_row<'a, Message: Clone + 'a>(
         }
         NameCell::Noted(label, note) => row![
             text(label)
-                .size(14)
+                .size(TEXT_ROW)
                 .color(ink)
                 .wrapping(text::Wrapping::None),
             text(note)
-                .size(12)
+                .size(TEXT_SMALL)
                 .color(DISABLED_INK)
                 .wrapping(text::Wrapping::None),
         ]
@@ -261,7 +266,7 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for TreeRow<'_
         let bounds = layout.bounds();
         let hovered = self.interactive() && cursor.is_over(bounds);
         let fill = match (self.selected, hovered) {
-            (true, true) => Some(Color::from_rgb(0.74, 0.74, 0.72)),
+            (true, true) => Some(SELECTED_HOVER_FILL),
             (true, false) => Some(ACTIVE_FILL),
             (false, true) => Some(HOVER_FILL),
             (false, false) => None,
@@ -274,7 +279,7 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for TreeRow<'_
                         ..bounds
                     },
                     border: Border {
-                        radius: 6.0.into(),
+                        radius: RADIUS_SM.into(),
                         ..Border::default()
                     },
                     ..renderer::Quad::default()

@@ -459,7 +459,7 @@ impl App {
             }
         };
         let body = iced::widget::column![
-            iced::widget::text(question).size(13),
+            iced::widget::text(question).size(icara::theme::TEXT_BODY),
             iced::widget::row![
                 icara::pill_button("Cancel", Some(explorer(ExplorerMessage::CancelDelete))),
                 icara::pill_button("Delete", Some(explorer(ExplorerMessage::ConfirmDelete))),
@@ -502,7 +502,7 @@ impl App {
                     1 => "1 document".to_string(),
                     n => format!("{n} documents"),
                 })
-                .size(13),
+                .size(icara::theme::TEXT_BODY),
             ]
             .spacing(6),
         )
@@ -671,7 +671,7 @@ impl Tree<'_> {
             )
             .width(280)
             .into(),
-            _ => iced::widget::text(name).size(14).into(),
+            _ => iced::widget::text(name).size(icara::theme::TEXT_ROW).into(),
         }
     }
 

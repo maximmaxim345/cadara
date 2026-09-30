@@ -664,7 +664,7 @@ impl App {
                 "{step} in {} is not accepted yet. Closing the tab discards it.",
                 self.tab_name(tab)
             ))
-            .size(13),
+            .size(icara::theme::TEXT_BODY),
             iced::widget::row![
                 icara::pill_button("Cancel", Some(Message::Tab(TabMessage::CancelClose))),
                 icara::pill_button(

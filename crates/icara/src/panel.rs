@@ -1,6 +1,8 @@
 //! Floating panels: framed, titled surfaces.
 
-use crate::theme::{error_banner_style, panel_style, INK, OUTLINE, SERIF};
+use crate::theme::{
+    error_banner_style, panel_style, INK, OUTLINE, RADIUS_SM, SERIF, TEXT_BODY, TEXT_HEADING,
+};
 use iced::widget::{column, container, rule, text};
 use iced::{Element, Font};
 
@@ -80,11 +82,11 @@ pub fn dialog_footer<'a, Message: Clone + 'a>(
     let action = |(label, on_press): (&'a str, Option<Message>)| {
         iced::widget::button(
             iced::widget::text(label)
-                .size(13)
+                .size(TEXT_BODY)
                 .width(iced::Length::Fill)
                 .align_x(iced::Alignment::Center),
         )
-        .style(|_theme, status| crate::theme::button_style(status, false, 0.0, 6.0))
+        .style(|_theme, status| crate::theme::button_style(status, false, 0.0, RADIUS_SM))
         .padding([6, 10])
         .width(iced::Length::Fill)
         .on_press_maybe(on_press)
@@ -109,7 +111,7 @@ pub fn heading<'a>(label: impl text::IntoFragment<'a>) -> text::Text<'a> {
             weight: iced::font::Weight::Semibold,
             ..Font::DEFAULT
         })
-        .size(19)
+        .size(TEXT_HEADING)
         .color(INK)
 }
 
@@ -117,7 +119,7 @@ pub fn heading<'a>(label: impl text::IntoFragment<'a>) -> text::Text<'a> {
 pub fn error_banner<'a, Message: 'a>(
     message: impl text::IntoFragment<'a>,
 ) -> container::Container<'a, Message> {
-    container::Container::new(text(message).size(13))
+    container::Container::new(text(message).size(TEXT_BODY))
         .style(error_banner_style)
         .padding([6, 12])
 }

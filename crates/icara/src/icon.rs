@@ -1,5 +1,6 @@
 //! Line icons drawn as vector strokes.
 
+use crate::theme::RADIUS_SM;
 use iced::widget::canvas::{self, path::Arc, Frame, Geometry, Path, Stroke};
 use iced::{mouse, Color, Element, Length, Point, Radians, Rectangle, Renderer, Theme};
 
@@ -211,7 +212,7 @@ pub fn icon_toggle<'a, Message: Clone + 'a>(
     on_press: Option<Message>,
 ) -> Element<'a, Message> {
     iced::widget::button(icon(glyph, 20.0, crate::theme::INK))
-        .style(move |_theme, status| crate::theme::button_style(status, active, 0.0, 6.0))
+        .style(move |_theme, status| crate::theme::button_style(status, active, 0.0, RADIUS_SM))
         .padding([4, 6])
         .on_press_maybe(on_press)
         .into()

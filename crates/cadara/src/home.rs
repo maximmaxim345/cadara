@@ -692,7 +692,7 @@ impl App {
         sections = if recent.is_empty() {
             sections.push(
                 text("No projects yet. Create one in a collection below.")
-                    .size(14)
+                    .size(icara::theme::TEXT_ROW)
                     .color(icara::theme::DISABLED_INK),
             )
         } else {
@@ -728,7 +728,7 @@ impl App {
                         draft_input,
                         Message::Home(HomeMessage::SubmitDraft),
                     )
-                    .size(16),
+                    .size(icara::theme::TEXT_TITLE),
                     Message::Home(HomeMessage::CancelDraft),
                     Message::Home(HomeMessage::DismissMenu),
                 ),
@@ -764,7 +764,8 @@ impl App {
             || icara::thumbnail(None, 72.0, 48.0),
             |d| self.document_preview(d.id, 72.0, 48.0),
         );
-        let footer = iced::widget::text(format!("in {}", p.collection)).size(12);
+        let footer =
+            iced::widget::text(format!("in {}", p.collection)).size(icara::theme::TEXT_SMALL);
         let card = if let Some(name) = renaming {
             icara::aside_card(
                 icara::inline_text(
@@ -773,7 +774,7 @@ impl App {
                     draft_input,
                     Message::Home(HomeMessage::SubmitDraft),
                 )
-                .size(16),
+                .size(icara::theme::TEXT_TITLE),
                 body,
                 footer,
                 aside,
@@ -840,7 +841,7 @@ impl App {
             } else {
                 format!("\u{b7}  {count} Projects")
             })
-            .size(15),
+            .size(icara::theme::TEXT_LARGE),
             iced::widget::space().width(iced::Length::Fill),
             filter_field("Filter projects", &self.home.filter),
         ]
@@ -1036,7 +1037,7 @@ fn wordmark<'a>() -> iced::Element<'a, Message> {
             family: icara::theme::SERIF,
             ..iced::Font::DEFAULT
         }),
-        iced::widget::text("ara").size(17),
+        iced::widget::text("ara").size(icara::theme::TEXT_GLYPH),
     ]
     .align_y(iced::Alignment::End)
     .into()
@@ -1053,7 +1054,7 @@ fn under_construction_card<'a>(
 
     let pill = container(
         text("Under construction")
-            .size(11)
+            .size(icara::theme::TEXT_CAPTION)
             .color(icara::theme::DISABLED_INK),
     )
     .padding([2, 8])

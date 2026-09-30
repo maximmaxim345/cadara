@@ -1,6 +1,8 @@
 //! Context menus: a floating list of actions opened at the cursor.
 
-use crate::theme::{ghost_button_style, panel_style, DISABLED_INK, INK, SEPARATOR};
+use crate::theme::{
+    ghost_button_style, panel_style, DISABLED_INK, INK, SEPARATOR, TEXT_BODY, TEXT_SMALL,
+};
 use iced::widget::{button, column, container, mouse_area, row, space, text};
 use iced::{Element, Length, Point};
 
@@ -86,9 +88,9 @@ fn list<'a, Message: Clone + 'a>(
             "\u{203a}".to_string()
         };
         let content = row![
-            text(item.label.clone()).size(13).color(ink),
+            text(item.label.clone()).size(TEXT_BODY).color(ink),
             space().width(Length::Fill),
-            text(trailing).size(12).color(DISABLED_INK),
+            text(trailing).size(TEXT_SMALL).color(DISABLED_INK),
         ]
         .align_y(iced::Alignment::Center);
         let entry = button(content)

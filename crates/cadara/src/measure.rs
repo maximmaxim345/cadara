@@ -174,7 +174,7 @@ impl App {
             1 => "Pick a second one to measure between them.",
             _ => "Pick another to measure from the last one.",
         })
-        .size(12)
+        .size(icara::theme::TEXT_SMALL)
         .color(icara::theme::DISABLED_INK)]
         .spacing(6);
         if !tool.picks.is_empty() {
@@ -264,8 +264,10 @@ impl App {
 fn result_row(label: &str, value: String) -> iced::Element<'_, Message> {
     use iced::widget::{row, text};
     row![
-        text(label).size(13).width(iced::Length::Fixed(90.0)),
-        text(value).size(13),
+        text(label)
+            .size(icara::theme::TEXT_BODY)
+            .width(iced::Length::Fixed(90.0)),
+        text(value).size(icara::theme::TEXT_BODY),
     ]
     .into()
 }

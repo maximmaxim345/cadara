@@ -137,17 +137,17 @@ fn dof_line<'a>(sketch: &Sketch) -> iced::Element<'a, Message> {
     match (solved.status, solved.state) {
         (SolveStatus::Converged, Some(ConstraintState::UnderConstrained { dof })) => {
             icara::with_tip(
-                text(format!("Under defined: {dof} free")).size(12),
+                text(format!("Under defined: {dof} free")).size(icara::theme::TEXT_SMALL),
                 format!(
                     "{dof} degrees of freedom left. Add dimensions or constraints to fix the sketch."
                 ),
             )
         }
         (SolveStatus::Converged, Some(ConstraintState::FullyConstrained)) => {
-            text("\u{2713} Fully defined").size(12).into()
+            text("\u{2713} Fully defined").size(icara::theme::TEXT_SMALL).into()
         }
         _ => text("Over defined")
-            .size(12)
+            .size(icara::theme::TEXT_SMALL)
             .color(icara::theme::DANGER)
             .into(),
     }

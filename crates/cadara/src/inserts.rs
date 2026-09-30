@@ -443,7 +443,7 @@ impl App {
         let preview: iced::Element<'_, Message> = picker.selected.clone().map_or_else(
             || {
                 text("Select a document to see it here.")
-                    .size(12)
+                    .size(icara::theme::TEXT_SMALL)
                     .color(icara::theme::DISABLED_INK)
                     .into()
             },
@@ -460,10 +460,13 @@ impl App {
                         name = format!("{name} / {body}");
                     }
                 }
-                column![self.document_preview(id, 220.0, 150.0), text(name).size(14)]
-                    .spacing(8)
-                    .align_x(iced::Alignment::Center)
-                    .into()
+                column![
+                    self.document_preview(id, 220.0, 150.0),
+                    text(name).size(icara::theme::TEXT_ROW)
+                ]
+                .spacing(8)
+                .align_x(iced::Alignment::Center)
+                .into()
             },
         );
         let filter = container(icara::search_field(
@@ -480,7 +483,7 @@ impl App {
         .width(220);
         let body = column![
             row![
-                text(project).size(13),
+                text(project).size(icara::theme::TEXT_BODY),
                 space().width(iced::Length::Fill),
                 filter
             ]
@@ -530,7 +533,7 @@ impl App {
                     on_toggle: toggle.clone(),
                 },
                 name: iced::widget::text(folder.get_name().into_owned())
-                    .size(14)
+                    .size(icara::theme::TEXT_ROW)
                     .into(),
                 meta: String::new(),
                 selected: false,
@@ -566,13 +569,14 @@ impl App {
         rows: &mut Vec<iced::Element<'static, Message>>,
     ) {
         let blocked = self.insertable(id).err();
-        let name = iced::widget::text(name)
-            .size(14)
-            .color(if blocked.is_some() {
-                icara::theme::DISABLED_INK
-            } else {
-                icara::theme::INK
-            });
+        let name =
+            iced::widget::text(name)
+                .size(icara::theme::TEXT_ROW)
+                .color(if blocked.is_some() {
+                    icara::theme::DISABLED_INK
+                } else {
+                    icara::theme::INK
+                });
         let row = icara::file_row(icara::FileRow {
             depth,
             lead: icara::RowLead::Document(self.document_preview(id, 64.0, 40.0)),
@@ -608,7 +612,9 @@ impl App {
                     22.0,
                     icara::theme::INK,
                 )),
-                name: iced::widget::text(body_name.clone()).size(14).into(),
+                name: iced::widget::text(body_name.clone())
+                    .size(icara::theme::TEXT_ROW)
+                    .into(),
                 meta: String::new(),
                 selected: picker.selected == Some((id, target.clone())),
                 highlighted: false,

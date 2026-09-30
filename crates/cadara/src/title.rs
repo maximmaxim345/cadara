@@ -65,12 +65,12 @@ impl App {
                             Message::DocRenameDraft,
                             Message::CommitDocRename,
                         )
-                        .size(16),
+                        .size(icara::theme::TEXT_TITLE),
                         Message::CommitDocRename,
                         Message::Escape,
                     ),
                     iced::widget::text("Enter renames it, Esc cancels.")
-                        .size(12)
+                        .size(icara::theme::TEXT_SMALL)
                         .color(icara::theme::DISABLED_INK),
                 ]
                 .spacing(4),
@@ -128,12 +128,12 @@ impl App {
 fn title_box<'a>(label: String, on_press: Message) -> iced::Element<'a, Message> {
     let body = move |hovered: bool| {
         let mut content = iced::widget::row![iced::widget::text(label.clone())
-            .size(16)
+            .size(icara::theme::TEXT_TITLE)
             .width(iced::Length::Fill)]
         .spacing(6)
         .align_y(iced::Alignment::Center);
         if hovered {
-            content = content.push(iced::widget::text("\u{2304}").size(16));
+            content = content.push(iced::widget::text("\u{2304}").size(icara::theme::TEXT_TITLE));
         }
         iced::widget::container(content)
             .style(move |theme| {

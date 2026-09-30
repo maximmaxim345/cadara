@@ -437,7 +437,7 @@ impl App {
             .extend(names(deleted).map(|users| format!("{users} it and will be deleted with it.")));
         question.extend(names(broken).map(|users| format!("{users} it and will show errors.")));
         let body = iced::widget::column![
-            iced::widget::text(question.join(" ")).size(13),
+            iced::widget::text(question.join(" ")).size(icara::theme::TEXT_BODY),
             icara::dialog_footer(
                 ("Cancel", Some(Message::CancelDeleteStep)),
                 ("Delete", Some(Message::ConfirmDeleteStep)),
@@ -536,7 +536,11 @@ impl App {
             .as_ref()
             .filter(|_| self.draft().is_none())
         {
-            body = body.push(text(notice.clone()).size(12).color(icara::theme::DANGER));
+            body = body.push(
+                text(notice.clone())
+                    .size(icara::theme::TEXT_SMALL)
+                    .color(icara::theme::DANGER),
+            );
         }
         icara::collapsible_panel(
             "Design",
@@ -586,14 +590,17 @@ impl App {
         };
         let cursor_row = || -> (iced::Element<'_, Message>, RailMark) {
             (
-                row![space().width(iced::Length::Fill), text("\u{283f}").size(15)]
-                    .height(24)
-                    .padding(iced::Padding {
-                        right: 8.0,
-                        ..iced::Padding::ZERO
-                    })
-                    .align_y(iced::Alignment::Center)
-                    .into(),
+                row![
+                    space().width(iced::Length::Fill),
+                    text("\u{283f}").size(icara::theme::TEXT_LARGE)
+                ]
+                .height(24)
+                .padding(iced::Padding {
+                    right: 8.0,
+                    ..iced::Padding::ZERO
+                })
+                .align_y(iced::Alignment::Center)
+                .into(),
                 RailMark::Cursor,
             )
         };
@@ -619,7 +626,7 @@ impl App {
             rows.push((
                 iced::widget::container(
                     text("Create a sketch to start")
-                        .size(14)
+                        .size(icara::theme::TEXT_ROW)
                         .color(icara::theme::DISABLED_INK),
                 )
                 .padding([6, 6])

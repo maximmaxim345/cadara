@@ -1,6 +1,6 @@
 //! In-place text editing.
 
-use crate::theme::{OUTLINE, PANEL};
+use crate::theme::{OUTLINE, PANEL, RADIUS_SM, TEXT_ROW};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Operation, Tree};
 use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell, Widget};
@@ -18,7 +18,7 @@ pub fn inline_text<'a, Message: Clone + 'a>(
         .id(id)
         .on_input(on_input)
         .on_submit(on_submit)
-        .size(14)
+        .size(TEXT_ROW)
         .padding([2, 6])
         .style(|theme, status| {
             let mut style = text_input::default(theme, status);
@@ -26,7 +26,7 @@ pub fn inline_text<'a, Message: Clone + 'a>(
             style.border = Border {
                 color: OUTLINE,
                 width: 1.0,
-                radius: 6.0.into(),
+                radius: RADIUS_SM.into(),
             };
             style
         })

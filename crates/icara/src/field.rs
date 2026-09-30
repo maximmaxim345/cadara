@@ -1,6 +1,9 @@
 //! Labelled input rows of dialogs.
 
-use crate::theme::{DANGER, DISABLED_INK, DISABLED_OUTLINE, INK, OUTLINE, PANEL};
+use crate::theme::{
+    DANGER, DISABLED_INK, DISABLED_OUTLINE, INK, OUTLINE, PANEL, RADIUS_SM, RADIUS_XS,
+    TEXT_CAPTION, TEXT_SMALL,
+};
 use iced::widget::{column, container, row, text, text_input};
 use iced::{Background, Border, Element, Length};
 use std::borrow::Cow;
@@ -83,7 +86,7 @@ impl<'a, Message: Clone + 'a> From<ValueField<'a, Message>> for Element<'a, Mess
     fn from(field: ValueField<'a, Message>) -> Self {
         let enabled = field.on_input.is_some();
         let mut input = text_input("", &field.value)
-            .size(12)
+            .size(TEXT_SMALL)
             .padding([2, 4])
             .width(Length::Fill)
             .style(move |_theme, _status| text_input::Style {
@@ -107,7 +110,7 @@ impl<'a, Message: Clone + 'a> From<ValueField<'a, Message>> for Element<'a, Mess
         let boxed = container(
             row![
                 crate::select_on_focus(input, field.on_focus),
-                text(field.unit).size(12).color(DISABLED_INK)
+                text(field.unit).size(TEXT_SMALL).color(DISABLED_INK)
             ]
             .spacing(2)
             .align_y(iced::Alignment::Center),
@@ -125,13 +128,13 @@ impl<'a, Message: Clone + 'a> From<ValueField<'a, Message>> for Element<'a, Mess
                     DISABLED_OUTLINE
                 },
                 width: if invalid { 1.5 } else { 1.0 },
-                radius: 6.0.into(),
+                radius: RADIUS_SM.into(),
             },
             ..container::Style::default()
         });
         let line = row![
             text(field.label)
-                .size(12)
+                .size(TEXT_SMALL)
                 .color(if enabled { INK } else { DISABLED_INK })
                 .width(Length::Fill),
             boxed,
@@ -140,9 +143,9 @@ impl<'a, Message: Clone + 'a> From<ValueField<'a, Message>> for Element<'a, Mess
         .align_y(iced::Alignment::Center);
         // One shape with or without the hint, so the input keeps its focus.
         let below: Option<Element<'a, Message>> = match (field.error, field.note) {
-            (Some(hint), _) => Some(text(hint).size(11).color(DANGER).into()),
+            (Some(hint), _) => Some(text(hint).size(TEXT_CAPTION).color(DANGER).into()),
             (None, Some(note)) => Some(
-                container(text(note).size(11).color(DISABLED_INK))
+                container(text(note).size(TEXT_CAPTION).color(DISABLED_INK))
                     .width(Length::Fill)
                     .align_x(iced::alignment::Horizontal::Right)
                     .into(),
@@ -156,17 +159,20 @@ impl<'a, Message: Clone + 'a> From<ValueField<'a, Message>> for Element<'a, Mess
 /// One-line instruction under a dialog title, in [`ACCENT`](crate::theme::ACCENT) while blinking.
 pub fn prompt_line<'a>(prompt: impl text::IntoFragment<'a>, blink: bool) -> text::Text<'a> {
     text(prompt)
-        .size(12)
+        .size(TEXT_SMALL)
         .color(if blink { crate::theme::ACCENT } else { INK })
 }
 
 /// A step error inside a dialog, marked with the same badge as its timeline row.
 pub fn error_line<'a, Message: 'a>(message: impl text::IntoFragment<'a>) -> Element<'a, Message> {
-    row![crate::error_badge(), text(message).size(11)]
+    row![crate::error_badge(), text(message).size(TEXT_CAPTION)]
         .spacing(6)
         .align_y(iced::Alignment::Start)
         .into()
 }
+
+/// Side of a [`checkbox`] box.
+const CHECKBOX_SIZE: f32 = 14.0;
 
 /// A paper-theme checkbox with its label on the right.
 pub fn checkbox<'a, Message: 'a>(
@@ -177,8 +183,8 @@ pub fn checkbox<'a, Message: 'a>(
     iced::widget::checkbox(checked)
         .label(label)
         .on_toggle(on_toggle)
-        .size(14)
-        .text_size(12)
+        .size(CHECKBOX_SIZE)
+        .text_size(TEXT_SMALL)
         .style(|_theme, status| {
             use iced::widget::checkbox::Status;
             let (checked, hovered) = match status {
@@ -199,7 +205,7 @@ pub fn checkbox<'a, Message: 'a>(
                 border: Border {
                     color: OUTLINE,
                     width: 1.2,
-                    radius: 4.0.into(),
+                    radius: RADIUS_XS.into(),
                 },
                 text_color: Some(INK),
             }

@@ -59,6 +59,48 @@ pub const SEPARATOR: Color = Color::from_rgb(0.78, 0.78, 0.76);
 pub const DANGER: Color = Color::from_rgb(0.80, 0.20, 0.20);
 /// Ink of warnings, a darker amber than the palette's so small text stays legible.
 pub const WARNING_INK: Color = Color::from_rgb(0.62, 0.40, 0.02);
+/// Success color of the theme palette.
+pub const SUCCESS: Color = Color::from_rgb(0.25, 0.60, 0.30);
+/// Warning color of the theme palette.
+pub const WARNING: Color = Color::from_rgb(0.85, 0.60, 0.10);
+/// Hovered fill of a selected row, a step darker than [`ACTIVE_FILL`].
+pub const SELECTED_HOVER_FILL: Color = Color::from_rgb(0.74, 0.74, 0.72);
+/// Text of rows dimmed while another step's dialog is open.
+pub const DIMMED_INK: Color = Color::from_rgb(0.42, 0.42, 0.41);
+/// Text on dark fills, and the halo behind strokes drawn over the viewport.
+pub const INVERSE_INK: Color = Color::WHITE;
+
+/// Corner radius of checkboxes.
+pub const RADIUS_XS: f32 = 4.0;
+/// Corner radius of list rows, fields and borderless buttons.
+pub const RADIUS_SM: f32 = 6.0;
+/// Corner radius of pill buttons and pick chips.
+pub const RADIUS_MD: f32 = 8.0;
+/// Corner radius of toolbar groups, cards and tabs.
+pub const RADIUS_LG: f32 = 10.0;
+/// Corner radius of floating panels.
+pub const RADIUS_XL: f32 = 12.0;
+
+/// Font size of badges and toolbar button captions.
+pub const TEXT_TINY: f32 = 10.0;
+/// Font size of hints, notes and captions.
+pub const TEXT_CAPTION: f32 = 11.0;
+/// Font size of field labels, tips and secondary detail.
+pub const TEXT_SMALL: f32 = 12.0;
+/// Font size of buttons and body text.
+pub const TEXT_BODY: f32 = 13.0;
+/// Font size of list rows and tabs.
+pub const TEXT_ROW: f32 = 14.0;
+/// Font size of empty-page messages and the search input.
+pub const TEXT_LARGE: f32 = 15.0;
+/// Font size of card titles and the document title.
+pub const TEXT_TITLE: f32 = 16.0;
+/// Font size of toolbar glyphs and breadcrumbs.
+pub const TEXT_GLYPH: f32 = 17.0;
+/// Font size of panel headings.
+pub const TEXT_HEADING: f32 = 19.0;
+/// Font size of page section headings.
+pub const TEXT_DISPLAY: f32 = 26.0;
 
 /// The application theme: a light paper palette.
 #[must_use]
@@ -69,8 +111,8 @@ pub fn theme() -> Theme {
             background: CANVAS,
             text: INK,
             primary: ACCENT,
-            success: Color::from_rgb(0.25, 0.60, 0.30),
-            warning: Color::from_rgb(0.85, 0.60, 0.10),
+            success: SUCCESS,
+            warning: WARNING,
             danger: DANGER,
         },
     )
@@ -98,7 +140,7 @@ const fn panel_shadow() -> Shadow {
 pub fn panel_style(_theme: &Theme) -> container::Style {
     container::Style {
         background: Some(Background::Color(PANEL)),
-        border: outline(1.5, 12),
+        border: outline(1.5, RADIUS_XL),
         shadow: panel_shadow(),
         text_color: Some(INK),
         snap: false,
@@ -118,7 +160,7 @@ pub fn panel_translucent_style(theme: &Theme) -> container::Style {
 #[must_use]
 pub(crate) fn toolbar_group_style(theme: &Theme) -> container::Style {
     container::Style {
-        border: outline(1.5, 10),
+        border: outline(1.5, RADIUS_LG),
         shadow: Shadow::default(),
         ..panel_style(theme)
     }
@@ -139,7 +181,7 @@ pub fn drop_zone_style(_theme: &Theme) -> container::Style {
     container::Style {
         background: Some(Background::Color(HOVER_FILL)),
         border: Border {
-            radius: 8.0.into(),
+            radius: RADIUS_MD.into(),
             ..Border::default()
         },
         ..container::Style::default()
@@ -152,7 +194,7 @@ pub(crate) fn error_banner_style(theme: &Theme) -> container::Style {
     container::Style {
         border: Border {
             color: DANGER,
-            ..outline(1.5, 10)
+            ..outline(1.5, RADIUS_LG)
         },
         ..panel_style(theme)
     }
@@ -166,7 +208,7 @@ pub(crate) fn ghost_button_style(_theme: &Theme, status: button::Status) -> butt
             .then_some(Background::Color(HOVER_FILL)),
         text_color: INK,
         border: Border {
-            radius: 6.0.into(),
+            radius: RADIUS_SM.into(),
             ..Border::default()
         },
         shadow: Shadow::default(),

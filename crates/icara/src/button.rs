@@ -1,6 +1,9 @@
 //! Buttons of the design language: pills, segments, toolbar and link buttons.
 
-use crate::theme::{button_style, ACTIVE_FILL, DANGER, HOVER_FILL, INK, OUTLINE};
+use crate::theme::{
+    button_style, ACTIVE_FILL, DANGER, HOVER_FILL, INK, OUTLINE, RADIUS_MD, RADIUS_SM, TEXT_BODY,
+    TEXT_GLYPH, TEXT_TINY,
+};
 use iced::widget::{button, text};
 use iced::{Background, Border, Shadow};
 
@@ -9,8 +12,8 @@ pub fn pill_button<'a, Message: Clone + 'a>(
     label: impl text::IntoFragment<'a>,
     on_press: Option<Message>,
 ) -> button::Button<'a, Message> {
-    button(text(label).size(13))
-        .style(|_theme, status| button_style(status, false, 1.2, 8.0))
+    button(text(label).size(TEXT_BODY))
+        .style(|_theme, status| button_style(status, false, 1.2, RADIUS_MD))
         .padding([4, 10])
         .on_press_maybe(on_press)
 }
@@ -20,8 +23,8 @@ pub fn link_button<'a, Message: Clone + 'a>(
     label: impl text::IntoFragment<'a>,
     on_press: Option<Message>,
 ) -> button::Button<'a, Message> {
-    button(text(label).size(13))
-        .style(|_theme, status| button_style(status, false, 0.0, 6.0))
+    button(text(label).size(TEXT_BODY))
+        .style(|_theme, status| button_style(status, false, 0.0, RADIUS_SM))
         .padding([2, 6])
         .on_press_maybe(on_press)
 }
@@ -31,8 +34,8 @@ pub fn icon_button<'a, Message: Clone + 'a>(
     glyph: impl text::IntoFragment<'a>,
     on_press: Option<Message>,
 ) -> button::Button<'a, Message> {
-    button(text(glyph).size(17))
-        .style(|_theme, status| button_style(status, false, 0.0, 6.0))
+    button(text(glyph).size(TEXT_GLYPH))
+        .style(|_theme, status| button_style(status, false, 0.0, RADIUS_SM))
         .padding([2, 8])
         .on_press_maybe(on_press)
 }
@@ -46,7 +49,7 @@ pub fn glyph_button<'a, Message: Clone + 'a>(
     alert: bool,
     on_press: Option<Message>,
 ) -> button::Button<'a, Message> {
-    button(text(glyph).size(13))
+    button(text(glyph).size(TEXT_BODY))
         .style(move |_theme, status| {
             let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
             button::Style {
@@ -59,7 +62,7 @@ pub fn glyph_button<'a, Message: Clone + 'a>(
                 border: Border {
                     color: if alert { DANGER } else { OUTLINE },
                     width: if selected || alert { 1.0 } else { 0.0 },
-                    radius: 6.0.into(),
+                    radius: RADIUS_SM.into(),
                 },
                 shadow: Shadow::default(),
                 snap: false,
@@ -78,13 +81,15 @@ pub fn labeled_button<'a, Message: Clone + 'a>(
     on_press: Option<Message>,
 ) -> button::Button<'a, Message> {
     let content = iced::widget::column![
-        text(glyph).size(17).align_x(iced::Alignment::Center),
-        text(label).size(10).align_x(iced::Alignment::Center),
+        text(glyph)
+            .size(TEXT_GLYPH)
+            .align_x(iced::Alignment::Center),
+        text(label).size(TEXT_TINY).align_x(iced::Alignment::Center),
     ]
     .align_x(iced::Alignment::Center)
     .spacing(1);
     button(content)
-        .style(move |_theme, status| button_style(status, active, 1.2, 8.0))
+        .style(move |_theme, status| button_style(status, active, 1.2, RADIUS_MD))
         .padding([3, 8])
         .on_press_maybe(on_press)
 }
@@ -95,8 +100,8 @@ pub fn tool_button<'a, Message: Clone + 'a>(
     active: bool,
     on_press: Option<Message>,
 ) -> button::Button<'a, Message> {
-    button(text(label).size(13))
-        .style(move |_theme, status| button_style(status, active, 1.2, 8.0))
+    button(text(label).size(TEXT_BODY))
+        .style(move |_theme, status| button_style(status, active, 1.2, RADIUS_MD))
         .padding([4, 10])
         .on_press_maybe(on_press)
 }
@@ -107,7 +112,7 @@ pub fn segment_button<'a, Message: Clone + 'a>(
     active: bool,
     on_press: Option<Message>,
 ) -> button::Button<'a, Message> {
-    button(text(label).size(13))
+    button(text(label).size(TEXT_BODY))
         .style(move |_theme, status| button_style(status, active, 1.2, 0.0))
         .padding([4, 10])
         .on_press_maybe(on_press)

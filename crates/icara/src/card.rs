@@ -1,6 +1,9 @@
 //! Clickable content cards of the browser-style pages.
 
-use crate::theme::{DISABLED_INK, DISABLED_OUTLINE, HOVER_FILL, INK, OUTLINE, PANEL};
+use crate::theme::{
+    DISABLED_INK, DISABLED_OUTLINE, HOVER_FILL, INK, OUTLINE, PANEL, RADIUS_LG, TEXT_BODY,
+    TEXT_DISPLAY, TEXT_SMALL, TEXT_TITLE,
+};
 use iced::widget::{button, column, row, text};
 use iced::{Background, Border, Element, Shadow};
 
@@ -16,15 +19,15 @@ pub fn card<'a, Message: Clone + 'a>(
     let ink = if disabled { DISABLED_INK } else { INK };
     let content = column![
         text(title)
-            .size(16)
+            .size(TEXT_TITLE)
             .font(iced::Font {
                 family: crate::theme::SANS,
                 weight: iced::font::Weight::Semibold,
                 ..iced::Font::DEFAULT
             })
             .color(ink),
-        text(body).size(13).color(ink),
-        column![text(footer).size(12).color(ink)]
+        text(body).size(TEXT_BODY).color(ink),
+        column![text(footer).size(TEXT_SMALL).color(ink)]
             .width(iced::Length::Fill)
             .align_x(iced::Alignment::End),
     ]
@@ -40,7 +43,7 @@ pub fn card<'a, Message: Clone + 'a>(
             border: Border {
                 color: if disabled { DISABLED_INK } else { OUTLINE },
                 width: 1.5,
-                radius: 10.0.into(),
+                radius: RADIUS_LG.into(),
             },
             shadow: Shadow::default(),
             snap: false,
@@ -62,7 +65,7 @@ pub fn aside_card<'a, Message: Clone + 'a>(
     let ink = if disabled { DISABLED_INK } else { INK };
     let content = column![
         row![
-            column![title.into(), text(body).size(13).color(ink),]
+            column![title.into(), text(body).size(TEXT_BODY).color(ink),]
                 .spacing(6)
                 .width(iced::Length::Fill),
             aside.into(),
@@ -84,7 +87,7 @@ pub fn aside_card<'a, Message: Clone + 'a>(
             border: Border {
                 color: if disabled { DISABLED_OUTLINE } else { OUTLINE },
                 width: 1.5,
-                radius: 10.0.into(),
+                radius: RADIUS_LG.into(),
             },
             shadow: Shadow::default(),
             snap: false,
@@ -97,7 +100,7 @@ pub fn aside_card<'a, Message: Clone + 'a>(
 
 /// Semibold title text of a card, in the card's text color.
 pub fn card_title<'a>(label: impl text::IntoFragment<'a>) -> text::Text<'a> {
-    text(label).size(16).font(iced::Font {
+    text(label).size(TEXT_TITLE).font(iced::Font {
         family: crate::theme::SANS,
         weight: iced::font::Weight::Semibold,
         ..iced::Font::DEFAULT
@@ -112,7 +115,7 @@ pub fn display_heading<'a>(label: impl text::IntoFragment<'a>) -> text::Text<'a>
             weight: iced::font::Weight::Semibold,
             ..iced::Font::DEFAULT
         })
-        .size(26)
+        .size(TEXT_DISPLAY)
         .color(INK)
 }
 

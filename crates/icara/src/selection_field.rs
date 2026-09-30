@@ -1,6 +1,9 @@
 //! Dialog input filled by picking in the viewport.
 
-use crate::theme::{ghost_button_style, ACCENT, DANGER, DISABLED_INK, INK, OUTLINE, PANEL};
+use crate::theme::{
+    ghost_button_style, ACCENT, DANGER, DISABLED_INK, INK, OUTLINE, PANEL, RADIUS_MD, TEXT_BODY,
+    TEXT_CAPTION, TEXT_SMALL,
+};
 use iced::widget::{button, column, container, row, text};
 use iced::{Background, Border, Element, Length};
 
@@ -20,8 +23,8 @@ pub fn selection_field<'a, Message: Clone + 'a>(
 ) -> Element<'a, Message> {
     let picked = summary.is_some();
     let summary = summary.map_or_else(
-        || text(placeholder).size(13).color(DISABLED_INK),
-        |s| text(s).size(13).color(INK),
+        || text(placeholder).size(TEXT_BODY).color(DISABLED_INK),
+        |s| text(s).size(TEXT_BODY).color(INK),
     );
     let mut chip = row![button(summary)
         .style(ghost_button_style)
@@ -31,7 +34,7 @@ pub fn selection_field<'a, Message: Clone + 'a>(
     .align_y(iced::Alignment::Center);
     if picked {
         chip = chip.push(
-            button(text("\u{2715}").size(11))
+            button(text("\u{2715}").size(TEXT_CAPTION))
                 .style(ghost_button_style)
                 .padding([0, 4])
                 .on_press(on_clear),
@@ -56,17 +59,17 @@ pub fn selection_field<'a, Message: Clone + 'a>(
                 } else {
                     1.2
                 },
-                radius: 8.0.into(),
+                radius: RADIUS_MD.into(),
             },
             ..container::Style::default()
         })
         .padding(1)
         .width(CHIP_WIDTH);
-    let line = row![text(label).size(12).width(Length::Fill), chip]
+    let line = row![text(label).size(TEXT_SMALL).width(Length::Fill), chip]
         .spacing(4)
         .align_y(iced::Alignment::Center);
     column![line]
-        .push(error.map(|hint| text(hint).size(11).color(DANGER)))
+        .push(error.map(|hint| text(hint).size(TEXT_CAPTION).color(DANGER)))
         .spacing(2)
         .into()
 }
