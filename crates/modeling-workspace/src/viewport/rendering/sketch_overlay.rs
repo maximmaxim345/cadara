@@ -1,0 +1,356 @@
+use iced::wgpu::{self, util::DeviceExt};
+use modeling_module::operation::sketch::{Point2D, ResolvedFrame, SketchPoint, ORIGIN};
+use modeling_module::session_data::{ConstraintKind, SketchTool};
+
+use super::Vertex;
+use crate::viewport::{
+    camera::{Camera, Projection, DEFAULT_VIEW_SIZE},
+    ruler,
+    sketch_mode::tessellate_entity,
+    state::ModelingViewportState,
+    strokes::{Segment, Stroke, StrokeBuffer},
+};
+
+/// Dash and gap length of construction curves in logical pixels.
+const CONSTRUCTION_DASH_PX: f32 = 6.0;
+
+/// GPU buffers of the sketch overlay, rebuilt every frame in sketch mode.
+#[derive(Debug)]
+pub(super) struct OverlayBuffers {
+    pub(super) region_vertex: wgpu::Buffer,
+    pub(super) region_index: wgpu::Buffer,
+    pub(super) region_index_count: u32,
+    /// Per-region index range and whether the region is picked.
+    pub(super) region_ranges: Vec<(std::ops::Range<u32>, bool)>,
+    pub(super) line_vertex: wgpu::Buffer,
+    /// The plane axes lead the line list and draw under the strokes, the
+    /// preview, dimension leaders and anchor crosses after them.
+    pub(super) axis_vertex_count: u32,
+    pub(super) line_vertex_count: u32,
+    pub(super) strokes: Option<StrokeBuffer>,
+}
+
+/// In-plane axes used to draw fixed-pixel-size point markers.
+#[allow(clippy::cast_possible_truncation)]
+const fn plane_axes(frame: &ResolvedFrame) -> (glam::Vec3, glam::Vec3) {
+    (
+        glam::Vec3::new(
+            frame.x_axis[0] as f32,
+            frame.x_axis[1] as f32,
+            frame.x_axis[2] as f32,
+        ),
+        glam::Vec3::new(
+            frame.y_axis[0] as f32,
+            frame.y_axis[1] as f32,
+            frame.y_axis[2] as f32,
+        ),
+    )
+}
+
+fn lift_vec3(frame: &ResolvedFrame, p: Point2D) -> glam::Vec3 {
+    let point = frame.lift(p);
+    glam::Vec3::new(point.x() as f32, point.y() as f32, point.z() as f32)
+}
+
+/// Stroke of a sketch element, from its selection and hover state.
+fn sketch_stroke(
+    state: &ModelingViewportState,
+    pick: &crate::viewport::sketch_mode::SketchPick,
+) -> Stroke {
+    if state.sketch_selection.contains(pick) || state.constraint_picks.contains(pick) {
+        Stroke::Selected
+    } else if state.sketch_hover.as_ref() == Some(pick) || state.highlighted.contains(pick) {
+        Stroke::Hovered
+    } else {
+        Stroke::Sketch
+    }
+}
+
+/// Plane axes, dimension leaders, and the tool preview as one line list,
+/// plus the entity polylines as strokes.
+fn overlay_line_list(
+    active: &crate::viewport::sketch_overlay::ActiveSketchDraw,
+    state: &ModelingViewportState,
+    world_per_px: f32,
+) -> (Vec<Vertex>, Vec<(Stroke, Vec<Segment>)>) {
+    use crate::viewport::sketch_mode::SketchPick;
+    let mut lines: Vec<Vertex> = Vec::new();
+    let mut strokes = Vec::new();
+    let segment_into = |lines: &mut Vec<Vertex>, from: Point2D, to: Point2D| {
+        lines.push(Vertex {
+            pos: lift_vec3(&active.frame, from),
+        });
+        lines.push(Vertex {
+            pos: lift_vec3(&active.frame, to),
+        });
+    };
+    // Entities honor drag previews.
+    for (id, _) in &active.sketch.entities {
+        let Some(polyline) =
+            tessellate_entity(&active.sketch, *id, &state.drag_preview, &state.drag_radii)
+        else {
+            continue;
+        };
+        let stroke = match sketch_stroke(state, &SketchPick::Entity(*id)) {
+            Stroke::Sketch if active.projected.contains(id) => Stroke::Projected,
+            Stroke::Sketch if active.definition.conflicting.contains(id) => Stroke::Conflict,
+            Stroke::Sketch if !active.definition.defined.contains(id) => Stroke::Free,
+            stroke => stroke,
+        };
+        let points: Vec<glam::Vec3> = polyline
+            .iter()
+            .map(|p| lift_vec3(&active.frame, *p))
+            .collect();
+        let segments = if active.sketch.construction.contains(id) {
+            Segment::dashed(&points, stroke.width(), CONSTRUCTION_DASH_PX * world_per_px)
+        } else {
+            Segment::polyline(&points, stroke.width()).collect()
+        };
+        strokes.push((stroke, segments));
+    }
+    let mut segment = |from: Point2D, to: Point2D| segment_into(&mut lines, from, to);
+    // Plane axes through the sketch origin, so a fresh empty sketch shows
+    // where drawing will land.
+    let axis = f64::from(DEFAULT_VIEW_SIZE) / 2.0;
+    segment(Point2D::new(-axis, 0.0), Point2D::new(axis, 0.0));
+    segment(Point2D::new(0.0, -axis), Point2D::new(0.0, axis));
+    // Rubber-band preview of the active drawing tool.
+    for pair in state.tool_state.preview.windows(2) {
+        segment(pair[0], pair[1]);
+    }
+    strokes.extend(dimension_strokes(active, state, world_per_px));
+    (lines, strokes)
+}
+
+/// Dimension line and dashed extension lines of one dimension.
+fn dimension_segments(
+    active: &crate::viewport::sketch_overlay::ActiveSketchDraw,
+    ruler: &ruler::Ruler,
+    placed: Option<Point2D>,
+    stroke: Stroke,
+    world_per_px: f32,
+) -> (Stroke, Vec<Segment>) {
+    let lift = |p| lift_vec3(&active.frame, p);
+    let ((a, b), _) = ruler.layout(placed, ruler::OFFSET_PX * f64::from(world_per_px));
+    let mut segments = vec![];
+    match ruler.measure {
+        ruler::Measure::Angle => {
+            let arc: Vec<glam::Vec3> = ruler
+                .arc(placed)
+                .unwrap_or_default()
+                .into_iter()
+                .map(lift)
+                .collect();
+            segments.extend(Segment::polyline(&arc, stroke.width()));
+        }
+        ruler::Measure::Diameter | ruler::Measure::Radius => segments.push(Segment {
+            a: lift(a),
+            b: lift(b),
+            width: stroke.width(),
+        }),
+        ruler::Measure::Length => {
+            segments.push(Segment {
+                a: lift(a),
+                b: lift(b),
+                width: stroke.width(),
+            });
+            for (from, to) in [(ruler.from, a), (ruler.to, b)] {
+                segments.extend(Segment::dashed(
+                    &[lift(from), lift(to)],
+                    stroke.width(),
+                    CONSTRUCTION_DASH_PX * world_per_px / 2.0,
+                ));
+            }
+        }
+    }
+    (stroke, segments)
+}
+
+/// Existing dimensions, plus the one being typed, placed, or offered as the selection's ruler.
+fn dimension_strokes(
+    active: &crate::viewport::sketch_overlay::ActiveSketchDraw,
+    state: &ModelingViewportState,
+    world_per_px: f32,
+) -> Vec<(Stroke, Vec<Segment>)> {
+    let sketch = &active.sketch;
+    let mut out: Vec<(Stroke, Vec<Segment>)> = sketch
+        .constraints
+        .iter()
+        .filter_map(|(id, constraint)| {
+            let ruler = ruler::Ruler::of(sketch, constraint)?;
+            Some(dimension_segments(
+                active,
+                &ruler,
+                sketch.dimension_label(*id).map(|at| ruler.placed_at(at)),
+                Stroke::Dimension,
+                world_per_px,
+            ))
+        })
+        .collect();
+    let armed = matches!(
+        state.last_tool,
+        SketchTool::Constrain(ConstraintKind::Dimension)
+    );
+    let pending = if let Some((constraint, placed)) = &state.dimension_preview {
+        ruler::Ruler::of(sketch, constraint)
+            .filter(|r| !sketch.has_equivalent(&r.constraint))
+            .map(|r| (r, *placed, Stroke::Dimension))
+    } else if armed {
+        ruler::dimension_for(sketch, &state.constraint_picks)
+            .map(|r| (r, state.sketch_cursor, Stroke::Ruler))
+    } else {
+        ruler::measure(sketch, &state.sketch_selection).map(|r| (r, None, Stroke::Ruler))
+    };
+    if let Some((ruler, placed, stroke)) = pending {
+        out.push(dimension_segments(
+            active,
+            &ruler,
+            placed,
+            stroke,
+            world_per_px,
+        ));
+    }
+    out
+}
+
+#[allow(
+    clippy::too_many_lines,
+    reason = "one pass builds every overlay buffer of the sketch"
+)]
+pub(super) fn build_overlay_buffers(
+    device: &wgpu::Device,
+    active: &crate::viewport::sketch_overlay::ActiveSketchDraw,
+    state: &ModelingViewportState,
+    camera: &Camera,
+    bounds: iced::Rectangle,
+) -> OverlayBuffers {
+    // Regions: concatenate every region mesh into one buffer pair, tracking
+    // per-region ranges so picked regions draw in the accent color.
+    let mut region_vertices: Vec<Vertex> = Vec::new();
+    let mut region_indices: Vec<u32> = Vec::new();
+    let mut region_ranges: Vec<(std::ops::Range<u32>, bool)> = Vec::new();
+    // Fills recompute on commit only, so they lag live drags: hide them
+    // until the drag lands instead of showing stale shapes.
+    let region_meshes: &[crate::viewport::sketch_overlay::RegionMesh] =
+        if state.drag_preview.is_empty() {
+            &active.region_meshes
+        } else {
+            &[]
+        };
+    for mesh in region_meshes {
+        let base = region_vertices.len() as u32;
+        let start = region_indices.len() as u32;
+        region_vertices.extend(mesh.vertices.iter().map(|p| Vertex { pos: *p }));
+        region_indices.extend(mesh.indices.iter().map(|i| i + base));
+        let picked = state
+            .picked_regions
+            .iter()
+            .any(|(sketch, r)| *sketch == active.step_id && r.boundary == mesh.boundary);
+        region_ranges.push((start..region_indices.len() as u32, picked));
+    }
+
+    let world_per_px = camera.world_per_pixel(bounds.height.max(1.0));
+    let (mut lines, mut strokes) = overlay_line_list(active, state, world_per_px);
+
+    // Points as square dots over the curves. Anchored points add two
+    // fixed-pixel-size crosses.
+    let half = match camera.projection {
+        Projection::Orthographic { height } => 6.0 * height / bounds.height.max(1.0),
+        Projection::Perspective { .. } => 0.02,
+    };
+    let (axis_x, axis_y) = plane_axes(&active.frame);
+    let origin = (
+        ORIGIN,
+        SketchPoint {
+            pos: Point2D::default(),
+            fixed: false,
+        },
+    );
+    for (id, point) in active.sketch.points.iter().chain([&origin]) {
+        let pos = state
+            .drag_preview
+            .iter()
+            .find(|(i, _)| i == id)
+            .map_or(point.pos, |(_, p)| *p);
+        let center = lift_vec3(&active.frame, pos);
+        if active.projected.contains(id) {
+            let stroke =
+                match sketch_stroke(state, &crate::viewport::sketch_mode::SketchPick::Point(*id)) {
+                    Stroke::Sketch => Stroke::Projected,
+                    stroke => stroke,
+                };
+            strokes.push((
+                stroke,
+                vec![Segment {
+                    a: center,
+                    b: center,
+                    width: stroke.dot_width(),
+                }],
+            ));
+            continue;
+        }
+        if point.fixed {
+            let mut arm = |dir: glam::Vec3| {
+                lines.push(Vertex {
+                    pos: center - dir * half,
+                });
+                lines.push(Vertex {
+                    pos: center + dir * half,
+                });
+            };
+            arm(axis_x);
+            arm(axis_y);
+            arm((axis_x + axis_y).normalize());
+            arm((axis_x - axis_y).normalize());
+        }
+        let stroke = sketch_stroke(state, &crate::viewport::sketch_mode::SketchPick::Point(*id));
+        strokes.push((
+            stroke,
+            vec![Segment {
+                a: center,
+                b: center,
+                width: stroke.dot_width(),
+            }],
+        ));
+    }
+    let strokes = StrokeBuffer::build(device, strokes);
+
+    // Empty buffers are invalid in wgpu, keep one degenerate element.
+    if region_vertices.is_empty() {
+        region_vertices.push(Vertex {
+            pos: glam::Vec3::ZERO,
+        });
+    }
+    if lines.is_empty() {
+        lines.extend(
+            [Vertex {
+                pos: glam::Vec3::ZERO,
+            }; 2],
+        );
+    }
+    let region_vertex = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("Region Vertex Buffer"),
+        contents: bytemuck::cast_slice(&region_vertices),
+        usage: wgpu::BufferUsages::VERTEX,
+    });
+    let region_index = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("Region Index Buffer"),
+        contents: bytemuck::cast_slice(&region_indices),
+        usage: wgpu::BufferUsages::INDEX,
+    });
+    let line_vertex = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("Sketch Line Buffer"),
+        contents: bytemuck::cast_slice(&lines),
+        usage: wgpu::BufferUsages::VERTEX,
+    });
+    OverlayBuffers {
+        region_vertex,
+        region_index,
+        region_index_count: region_indices.len() as u32,
+        region_ranges,
+        line_vertex,
+        axis_vertex_count: 4,
+        line_vertex_count: lines.len() as u32,
+        strokes,
+    }
+}
