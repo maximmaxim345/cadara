@@ -249,6 +249,10 @@ pub struct ToolState {
     pub chain_start: Option<Uuid>,
 }
 
+fn is_fixed(sketch: &Sketch, point: Uuid) -> bool {
+    sketch.points.iter().any(|(i, p)| *i == point && p.fixed)
+}
+
 /// Transactions produced by one tool interaction.
 #[derive(Debug, Default)]
 pub struct ToolOutput {
@@ -264,12 +268,7 @@ pub struct ToolOutput {
 /// points belong to projected geometry.
 fn materialize(snap: &Snap, sketch: &Sketch, changes: &mut Vec<SketchChange>) -> Uuid {
     match snap {
-        Snap::Point(id, p)
-            if sketch
-                .points
-                .iter()
-                .any(|(i, point)| i == id && point.fixed) =>
-        {
+        Snap::Point(id, p) if is_fixed(sketch, *id) => {
             let point = materialize(&Snap::Free(*p), sketch, changes);
             changes.push(SketchChange::AddConstraint {
                 id: Uuid::new_v4(),
@@ -398,6 +397,9 @@ fn extend_click(snap: &Snap, sketch: &Sketch, out: &mut ToolOutput) {
         let SketchEntity::Line { start, end } = entity else {
             continue;
         };
+        if is_fixed(sketch, *start) {
+            continue;
+        }
         for endpoint in [start, end] {
             let Some(pos) = point_pos(sketch, *endpoint, &[]) else {
                 continue;
@@ -419,12 +421,12 @@ fn extend_click(snap: &Snap, sketch: &Sketch, out: &mut ToolOutput) {
     }
 }
 
-/// The line entity whose curve is nearest to the cursor.
+/// The editable line entity whose curve is nearest to the cursor.
 fn nearest_line_entity(sketch: &Sketch, at: Point2D) -> Option<Uuid> {
     sketch
         .entities
         .iter()
-        .filter(|(_, e)| matches!(e, SketchEntity::Line { .. }))
+        .filter(|(_, e)| matches!(e, SketchEntity::Line { start, .. } if !is_fixed(sketch, *start)))
         .filter_map(|(id, e)| Some((*id, dist2d(closest_on_entity(sketch, e, at)?, at))))
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .map(|(id, _)| id)

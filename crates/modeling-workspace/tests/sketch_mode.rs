@@ -454,3 +454,63 @@ fn the_origin_beats_a_farther_point_in_snap_range() {
         Some(SketchPick::Point(corner))
     );
 }
+
+/// A projected vertical line from (0, -1) to (0, 1) and a user line.
+fn projected_and_user_line(from: Point2D, to: Point2D) -> Sketch {
+    let fixed = |x, y| SketchPoint {
+        pos: Point2D::new(x, y),
+        fixed: true,
+    };
+    let [a, b, c, d] = [1, 2, 3, 4].map(Uuid::from_u128);
+    Sketch {
+        points: vec![
+            (a, fixed(0.0, -1.0)),
+            (b, fixed(0.0, 1.0)),
+            (c, pt(from.x, from.y)),
+            (d, pt(to.x, to.y)),
+        ],
+        entities: vec![
+            (Uuid::from_u128(21), SketchEntity::Line { start: a, end: b }),
+            (Uuid::from_u128(22), SketchEntity::Line { start: c, end: d }),
+        ],
+        ..Sketch::default()
+    }
+}
+
+#[test]
+fn trim_near_a_projected_line_trims_the_user_line() {
+    let sketch = projected_and_user_line(Point2D::new(-2.0, 0.0), Point2D::new(2.0, 0.0));
+    let out = tool_click(
+        SketchTool::Trim,
+        &mut ToolState::default(),
+        free(0.5, 0.8),
+        &sketch,
+    );
+    let deleted: Vec<Uuid> = out
+        .changes
+        .iter()
+        .filter_map(|c| match c {
+            SketchChange::DeleteEntity { id } => Some(*id),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(deleted, vec![Uuid::from_u128(22)]);
+}
+
+#[test]
+fn extend_near_a_projected_line_extends_the_user_line() {
+    let sketch = projected_and_user_line(Point2D::new(-3.0, 0.0), Point2D::new(-1.0, 0.0));
+    let out = tool_click(
+        SketchTool::Extend,
+        &mut ToolState::default(),
+        free(0.1, 0.9),
+        &sketch,
+    );
+    assert_eq!(
+        out.changes,
+        vec![SketchChange::MovePoint {
+            id: Uuid::from_u128(4),
+            pos: Point2D::new(0.0, 0.0),
+        }]
+    );
+}
