@@ -4,8 +4,8 @@ use crate::system::{PointHandle, ScalarHandle, System};
 
 /// One geometric constraint between variables of a [`System`].
 ///
-/// Every variant contributes [`Self::arity`] residual equations that are zero
-/// exactly when the constraint is satisfied.
+/// Every variant contributes residual equations that are zero exactly when
+/// the constraint is satisfied.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Constraint {
     /// p == q (two equations).
@@ -126,20 +126,7 @@ fn wrap(x: f64) -> f64 {
 }
 
 impl Constraint {
-    /// Number of equations this constraint contributes.
-    #[must_use]
-    pub const fn arity(&self) -> usize {
-        match self {
-            Self::Coincident(..)
-            | Self::Symmetric { .. }
-            | Self::Midpoint { .. }
-            | Self::Drag { .. } => 2,
-            _ => 1,
-        }
-    }
-
-    /// Writes [`Self::arity`] residual values into `out`.
-    pub fn residuals(&self, sys: &System, out: &mut Vec<f64>) {
+    pub(crate) fn residuals(&self, sys: &System, out: &mut Vec<f64>) {
         match *self {
             Self::Coincident(p, q) => {
                 let (p, q) = (sys.point(p), sys.point(q));

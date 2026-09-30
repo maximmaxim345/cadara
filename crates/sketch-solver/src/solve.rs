@@ -17,8 +17,6 @@ pub enum SolveStatus {
 pub struct SolveResult {
     /// Whether the residuals vanished.
     pub status: SolveStatus,
-    /// Number of LM iterations spent.
-    pub iterations: usize,
     /// Infinity norm of the final residual vector.
     pub residual: f64,
 }
@@ -70,7 +68,6 @@ impl System {
         if free.is_empty() || self.constraints.is_empty() {
             return SolveResult {
                 status: SolveStatus::Converged,
-                iterations: 0,
                 residual: 0.0,
             };
         }
@@ -79,35 +76,35 @@ impl System {
         let residual_count = residuals.len();
         let mut jacobian = self.numeric_jacobian(&free, residual_count);
         let mut lambda = 1e-3;
-        let mut iterations = 0;
 
-        while iterations < MAX_ITERATIONS && residuals.amax() >= TOLERANCE {
-            iterations += 1;
+        for _ in 0..MAX_ITERATIONS {
+            if residuals.amax() < TOLERANCE {
+                break;
+            }
             let damped = jacobian.transpose() * &jacobian
                 + DMatrix::identity(free_count, free_count) * lambda;
             let gradient = jacobian.transpose() * &residuals;
-            let Some(cholesky) = damped.cholesky() else {
-                lambda *= 10.0;
-                if lambda > 1e10 {
-                    break;
+            let improved = damped.cholesky().is_some_and(|cholesky| {
+                let step = cholesky.solve(&(-gradient));
+                let saved: Vec<f64> = free.iter().map(|&slot| self.vars[slot]).collect();
+                for (col, &slot) in free.iter().enumerate() {
+                    self.vars[slot] += step[col];
                 }
-                continue;
-            };
-            let step = cholesky.solve(&(-gradient));
-
-            let saved: Vec<f64> = free.iter().map(|&slot| self.vars[slot]).collect();
-            for (col, &slot) in free.iter().enumerate() {
-                self.vars[slot] += step[col];
-            }
-            let new_residuals = self.residual_vector();
-            if new_residuals.norm() < residuals.norm() {
-                residuals = new_residuals;
+                let trial = self.residual_vector();
+                if trial.norm() < residuals.norm() {
+                    residuals = trial;
+                    true
+                } else {
+                    for (col, &slot) in free.iter().enumerate() {
+                        self.vars[slot] = saved[col];
+                    }
+                    false
+                }
+            });
+            if improved {
                 lambda = (lambda / 10.0).max(1e-12);
                 jacobian = self.numeric_jacobian(&free, residual_count);
             } else {
-                for (col, &slot) in free.iter().enumerate() {
-                    self.vars[slot] = saved[col];
-                }
                 lambda *= 10.0;
                 if lambda > 1e10 {
                     break;
@@ -122,7 +119,6 @@ impl System {
             } else {
                 SolveStatus::Inconsistent
             },
-            iterations,
             residual,
         }
     }
@@ -131,9 +127,7 @@ impl System {
     /// a converged solve. Drag constraints are ignored.
     #[must_use]
     pub fn analyze(&self) -> ConstraintState {
-        let mut sys = self.clone();
-        sys.constraints
-            .retain(|c| !matches!(c, crate::Constraint::Drag { .. }));
+        let mut sys = self.without_drags();
         let free = sys.free_slots();
         if free.is_empty() {
             return ConstraintState::FullyConstrained;
@@ -157,9 +151,7 @@ impl System {
     /// Which variables the constraints pin down at the current values, ignoring drags.
     #[must_use]
     pub fn determined(&self) -> Determination {
-        let mut sys = self.clone();
-        sys.constraints
-            .retain(|c| !matches!(c, crate::Constraint::Drag { .. }));
+        let mut sys = self.without_drags();
         let mut vars = sys.frozen.clone();
         let free = sys.free_slots();
         if !free.is_empty() && !sys.constraints.is_empty() {
@@ -184,6 +176,13 @@ impl System {
             point_slots: sys.point_slots().to_vec(),
             scalar_slots: sys.scalar_slots().to_vec(),
         }
+    }
+
+    fn without_drags(&self) -> Self {
+        let mut sys = self.clone();
+        sys.constraints
+            .retain(|c| !matches!(c, crate::Constraint::Drag { .. }));
+        sys
     }
 
     pub(crate) fn free_slots(&self) -> Vec<usize> {
