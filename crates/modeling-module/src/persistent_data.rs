@@ -2258,6 +2258,7 @@ impl<'a> WalkState<'a> {
             Pattern::Linear {
                 direction,
                 along,
+                flip,
                 count,
                 spacing,
                 ..
@@ -2270,14 +2271,7 @@ impl<'a> WalkState<'a> {
                     None => *direction,
                     Some(Ok(axis)) => {
                         let (x, y, z) = axis.direction().get_components();
-                        let side = if x
-                            .mul_add(direction[0], y.mul_add(direction[1], z * direction[2]))
-                            < 0.0
-                        {
-                            -1.0
-                        } else {
-                            1.0
-                        };
+                        let side = if *flip { -1.0 } else { 1.0 };
                         [x * side, y * side, z * side]
                     }
                     Some(Err(message)) => {

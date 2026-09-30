@@ -43,11 +43,14 @@ pub enum Pattern {
     },
     Linear {
         source_steps: Vec<Uuid>,
-        /// The copies' direction, or which way along `along` they go when set.
+        /// The copies' direction while `along` is unset.
         direction: [f64; 3],
         /// Model geometry the copies follow.
         #[serde(default)]
         along: Option<AxisRef>,
+        /// Reverses the direction `along` gives.
+        #[serde(default)]
+        flip: bool,
         count: u32,
         spacing: f64,
     },
@@ -77,6 +80,7 @@ impl Hash for Pattern {
                 source_steps,
                 direction,
                 along,
+                flip,
                 count,
                 spacing,
             } => {
@@ -86,6 +90,7 @@ impl Hash for Pattern {
                     c.to_bits().hash(state);
                 }
                 along.hash(state);
+                flip.hash(state);
                 count.hash(state);
                 spacing.to_bits().hash(state);
             }

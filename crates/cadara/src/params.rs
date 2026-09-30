@@ -271,8 +271,18 @@ impl App {
                 }
             }
             Message::FlipPatternDirection => self.edit_draft(|op| {
-                if let ModelingOperation::Pattern(Pattern::Linear { direction, .. }) = op {
-                    *direction = direction.map(|c| -c);
+                if let ModelingOperation::Pattern(Pattern::Linear {
+                    direction,
+                    along,
+                    flip,
+                    ..
+                }) = op
+                {
+                    if along.is_some() {
+                        *flip = !*flip;
+                    } else {
+                        *direction = direction.map(|c| -c);
+                    }
                 }
             }),
             Message::SetPatternDirection(axis) => {
@@ -433,6 +443,7 @@ impl App {
             source_steps,
             direction: [1.0, 0.0, 0.0],
             along: None,
+            flip: false,
             count: 3,
             spacing,
         }

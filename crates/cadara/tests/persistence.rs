@@ -156,6 +156,7 @@ fn small_part_round_trips_through_cadara_format() {
             source_steps: vec![Uuid::from_u128(300)],
             direction: [1.0, 0.0, 0.0],
             along: None,
+            flip: false,
             count: 2,
             spacing: 0.5,
         }),

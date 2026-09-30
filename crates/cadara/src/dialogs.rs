@@ -301,7 +301,10 @@ impl App {
                             panel.push(self.pick_field(PickField::MirrorPlane, &step.operation));
                     }
                     Pattern::Linear {
-                        direction, along, ..
+                        direction,
+                        along,
+                        flip,
+                        ..
                     } => {
                         panel = panel
                             .push(self.pick_field(PickField::PatternDirection, &step.operation));
@@ -326,7 +329,11 @@ impl App {
                                 ],
                                 icara::segment_button(
                                     "Flip",
-                                    direction.iter().sum::<f64>() < 0.0,
+                                    if along.is_some() {
+                                        *flip
+                                    } else {
+                                        direction.iter().sum::<f64>() < 0.0
+                                    },
                                     Some(Message::FlipPatternDirection),
                                 ),
                             ]

@@ -1053,7 +1053,8 @@ impl App {
         if operation == draft.step.operation {
             return;
         }
-        let first_pick = field.summary(&draft.step.operation).is_none()
+        let first_pick = field != PickField::PatternDirection
+            && field.summary(&draft.step.operation).is_none()
             && matches!(draft.origin, DraftOrigin::New { .. })
             && !self.numbers_edited;
         if first_pick {

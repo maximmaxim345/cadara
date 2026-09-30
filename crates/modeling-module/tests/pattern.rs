@@ -109,6 +109,7 @@ fn linear_pattern_repeats_holes() {
             source_steps: vec![Uuid::from_u128(HOLE)],
             direction: [1.0, 0.0, 0.0],
             along: None,
+            flip: false,
             count: 3,
             spacing: 1.0,
         }),
@@ -272,6 +273,7 @@ fn pattern_with_missing_source_reports_error() {
             source_steps: vec![Uuid::from_u128(999)],
             direction: [1.0, 0.0, 0.0],
             along: None,
+            flip: false,
             count: 3,
             spacing: 1.0,
         }),
@@ -297,6 +299,7 @@ fn linear_pattern_warns_about_an_instance_off_the_body() {
             source_steps: vec![Uuid::from_u128(HOLE)],
             direction: [1.0, 0.0, 0.0],
             along: None,
+            flip: false,
             count: 3,
             spacing: 1.25,
         }),
@@ -340,18 +343,43 @@ fn fitted_linear_spreads_copies_to_the_far_margin() {
 }
 
 #[test]
-fn linear_pattern_follows_a_plane_normal_on_the_hinted_side() {
+fn linear_pattern_follows_a_plane_normal() {
     let mut pd = plate_with_hole([(0.0, 0.0), (1.0, 0.0), (1.0, 3.0), (0.0, 3.0)]);
     add(
         &mut pd,
         PATTERN,
         ModelingOperation::Pattern(Pattern::Linear {
             source_steps: vec![Uuid::from_u128(HOLE)],
-            // Off the XZ normal, so copies only fit when they follow the normal.
-            direction: [1.0, 1.0, 0.0],
+            // Copies along X would leave the plate, so they only fit along the normal.
+            direction: [1.0, 0.0, 0.0],
             along: Some(AxisRef::PlaneNormal(Box::new(SketchPlane::World(
                 Plane::XZ,
             )))),
+            flip: false,
+            count: 3,
+            spacing: 1.0,
+        }),
+    );
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert!(built.warnings.is_empty(), "{:?}", built.warnings);
+    let expected = 3.0f64.mul_add(0.2, -(3.0 * hole_volume()));
+    assert!((built.shape.mass() - expected).abs() < 1e-6);
+}
+
+#[test]
+fn linear_pattern_flips_a_picked_direction() {
+    let mut pd = plate_with_hole([(0.0, -2.0), (1.0, -2.0), (1.0, 1.0), (0.0, 1.0)]);
+    add(
+        &mut pd,
+        PATTERN,
+        ModelingOperation::Pattern(Pattern::Linear {
+            source_steps: vec![Uuid::from_u128(HOLE)],
+            direction: [0.0, 1.0, 0.0],
+            along: Some(AxisRef::PlaneNormal(Box::new(SketchPlane::World(
+                Plane::XZ,
+            )))),
+            flip: true,
             count: 3,
             spacing: 1.0,
         }),
