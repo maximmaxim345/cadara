@@ -330,7 +330,7 @@ impl App {
         ));
         Some(iced::widget::opaque(
             iced::widget::container(
-                icara::dialog("Export", body)
+                icara::panel("Export", body)
                     .style(icara::theme::panel_translucent_style)
                     .width(360),
             )

@@ -220,7 +220,7 @@ impl App {
             Some(Message::ToggleMeasure)
         )]);
         Some(
-            icara::dialog("Measure", body)
+            icara::panel("Measure", body)
                 .style(icara::theme::panel_translucent_style)
                 .width(crate::design_panel::DIALOG_WIDTH)
                 .into(),

@@ -508,7 +508,7 @@ impl App {
         ]
         .spacing(10);
         Some(
-            container(icara::shield(icara::dialog("Insert", body).width(720)))
+            container(icara::shield(icara::panel("Insert", body).width(720)))
                 .center(iced::Length::Fill)
                 .into(),
         )

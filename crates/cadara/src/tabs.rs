@@ -677,7 +677,7 @@ impl App {
         .spacing(12);
         Some(
             iced::widget::container(icara::shield(
-                icara::dialog("Discard the open step?", body).width(420),
+                icara::panel("Discard the open step?", body).width(420),
             ))
             .center(iced::Length::Fill)
             .into(),

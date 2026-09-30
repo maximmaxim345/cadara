@@ -94,18 +94,6 @@ pub fn labeled_button<'a, Message: Clone + 'a>(
         .on_press_maybe(on_press)
 }
 
-/// Tool button that shows a pressed state while its tool is active.
-pub fn tool_button<'a, Message: Clone + 'a>(
-    label: impl text::IntoFragment<'a>,
-    active: bool,
-    on_press: Option<Message>,
-) -> button::Button<'a, Message> {
-    button(text(label).size(TEXT_BODY))
-        .style(move |_theme, status| button_style(status, active, 1.2, RADIUS_MD))
-        .padding([4, 10])
-        .on_press_maybe(on_press)
-}
-
 /// One choice of a segmented control, squared so segments visually join.
 pub fn segment_button<'a, Message: Clone + 'a>(
     label: impl text::IntoFragment<'a>,

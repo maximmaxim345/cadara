@@ -720,7 +720,7 @@ impl App {
                 .draft
                 .clone()
                 .map_or_else(String::new, |mut d| std::mem::take(d.name_mut()));
-            return icara::aside_card(
+            return icara::card(
                 icara::commit_outside(
                     icara::inline_text(
                         DRAFT_ID,
@@ -738,7 +738,7 @@ impl App {
                 None,
             );
         }
-        icara::aside_card(
+        icara::card(
             icara::card_title(format!("+ {title}")),
             body,
             iced::widget::space(),
@@ -767,7 +767,7 @@ impl App {
         let footer =
             iced::widget::text(format!("in {}", p.collection)).size(icara::theme::TEXT_SMALL);
         let card = if let Some(name) = renaming {
-            icara::aside_card(
+            icara::card(
                 icara::inline_text(
                     DRAFT_ID,
                     name,
@@ -781,7 +781,7 @@ impl App {
                 None,
             )
         } else {
-            icara::aside_card(
+            icara::card(
                 icara::card_title(p.name.clone()),
                 body,
                 footer,
@@ -980,7 +980,7 @@ fn collection_card(c: &Collection) -> iced::Element<'_, Message> {
 }
 
 fn collection_card_owned<'a>(c: Collection) -> iced::Element<'a, Message> {
-    icara::aside_card(
+    icara::card(
         icara::card_title(c.name.clone()),
         c.description,
         iced::widget::space(),
@@ -1067,7 +1067,7 @@ fn under_construction_card<'a>(
         ..container::Style::default()
     });
     icara::tooltip(
-        icara::aside_card(icara::card_title(title), body, pill, aside, None),
+        icara::card(icara::card_title(title), body, pill, aside, None),
         tip,
     )
 }

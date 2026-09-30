@@ -61,7 +61,7 @@ impl App {
             ("Cancel", Some(Message::CancelStep)),
             ("Accept", accept),
         ));
-        icara::dialog(&self.rename_draft, body)
+        icara::panel(&self.rename_draft, body)
             .style(icara::theme::panel_translucent_style)
             .width(crate::design_panel::DIALOG_WIDTH)
             .into()

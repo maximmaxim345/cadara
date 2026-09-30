@@ -22,7 +22,7 @@ impl App {
             return self.drafting(step.id).then(|| self.sketch_dialog(&sketch));
         }
         Some(
-            icara::dialog(
+            icara::panel(
                 match step.operation {
                     modeling_module::operation::ModelingOperation::Sketch(_) => "Sketch",
                     modeling_module::operation::ModelingOperation::Extrude(_) => "Extrude",

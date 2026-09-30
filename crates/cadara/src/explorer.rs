@@ -468,7 +468,7 @@ impl App {
         ]
         .spacing(12);
         Some(
-            iced::widget::container(icara::shield(icara::dialog("Delete", body).width(420)))
+            iced::widget::container(icara::shield(icara::panel("Delete", body).width(420)))
                 .center(iced::Length::Fill)
                 .into(),
         )

@@ -66,14 +66,6 @@ pub fn collapsible_panel<'a, Message: Clone + 'a>(
         .padding(4)
 }
 
-/// A floating dialog panel without inner padding rules, for tool options.
-pub fn dialog<'a, Message: 'a>(
-    title: &'a str,
-    content: impl Into<Element<'a, Message>>,
-) -> container::Container<'a, Message> {
-    panel(title, content)
-}
-
 /// A dialog's full-width action bar, secondary action left and primary right.
 pub fn dialog_footer<'a, Message: Clone + 'a>(
     secondary: (&'a str, Option<Message>),

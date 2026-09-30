@@ -31,16 +31,15 @@ pub mod tree_row;
 
 pub use button::{
     glyph_button, icon_button, labeled_button, link_button, pill_button, segment_button,
-    tool_button,
 };
-pub use card::{aside_card, card, card_row, card_title, display_heading};
+pub use card::{card, card_row, card_title, display_heading};
 pub use dimension_line::dimension_line;
 pub use explorer::{empty_prompt, empty_state, file_row, thumbnail, FileRow, RowLead};
 pub use field::{checkbox, error_line, prompt_line, value_field};
 pub use icon::{eye_toggle, icon, icon_toggle, Icon};
 pub use inline_text::{commit_outside, inline_text};
 pub use menu::{context_menu, menu_item, menu_separator, MenuItem};
-pub use panel::{collapsible_panel, dialog, dialog_footer, error_banner, hairline, heading, panel};
+pub use panel::{collapsible_panel, dialog_footer, error_banner, hairline, heading, panel};
 pub use search::{breadcrumb, results_dropdown, search_field, SearchResult};
 pub(crate) use select_on_focus::select_on_focus;
 pub use selection_field::selection_field;

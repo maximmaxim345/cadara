@@ -446,7 +446,7 @@ impl App {
         .spacing(12);
         Some(iced::widget::opaque(
             iced::widget::container(
-                icara::dialog("Delete", body)
+                icara::panel("Delete", body)
                     .style(icara::theme::panel_translucent_style)
                     .width(420),
             )
