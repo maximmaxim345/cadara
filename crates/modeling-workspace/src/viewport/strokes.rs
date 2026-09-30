@@ -175,6 +175,8 @@ pub struct StrokeRenderer {
     overlay: wgpu::RenderPipeline,
     uniform: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
+    /// Also clips by the section plane, for the model's edges.
+    sectioned_bind_group: wgpu::BindGroup,
 }
 
 impl StrokeRenderer {
@@ -182,6 +184,8 @@ impl StrokeRenderer {
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
         camera: &wgpu::Buffer,
+        section: &wgpu::Buffer,
+        no_section: &wgpu::Buffer,
         color_layout: &wgpu::BindGroupLayout,
     ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -190,9 +194,9 @@ impl StrokeRenderer {
                 "stroke.wgsl"
             ))),
         });
-        let entry = |binding| wgpu::BindGroupLayoutEntry {
+        let entry = |binding, visibility| wgpu::BindGroupLayoutEntry {
             binding,
-            visibility: wgpu::ShaderStages::VERTEX,
+            visibility,
             ty: wgpu::BindingType::Buffer {
                 ty: wgpu::BufferBindingType::Uniform,
                 has_dynamic_offset: false,
@@ -202,7 +206,11 @@ impl StrokeRenderer {
         };
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("stroke_bind_group_layout"),
-            entries: &[entry(0), entry(1)],
+            entries: &[
+                entry(0, wgpu::ShaderStages::VERTEX),
+                entry(1, wgpu::ShaderStages::VERTEX),
+                entry(2, wgpu::ShaderStages::FRAGMENT),
+            ],
         });
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("stroke uniform"),
@@ -210,20 +218,26 @@ impl StrokeRenderer {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: None,
-            layout: &layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: camera.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: uniform.as_entire_binding(),
-                },
-            ],
-        });
+        let bind_group = |section: &wgpu::Buffer| {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: None,
+                layout: &layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: camera.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: uniform.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: section.as_entire_binding(),
+                    },
+                ],
+            })
+        };
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
             bind_group_layouts: &[&layout, color_layout],
@@ -268,8 +282,9 @@ impl StrokeRenderer {
                 wgpu::CompareFunction::Always,
                 Some(wgpu::BlendState::ALPHA_BLENDING),
             ),
+            bind_group: bind_group(no_section),
+            sectioned_bind_group: bind_group(section),
             uniform,
-            bind_group,
         }
     }
 
@@ -294,13 +309,15 @@ impl StrokeRenderer {
         queue.write_buffer(&self.uniform, 0, bytemuck::cast_slice(&[uniform]));
     }
 
-    /// Draws `strokes`, depth-tested against the model or on top of it,
-    /// then puts `camera` back into bind group 0 for the other pipelines.
+    /// Draws `strokes`, depth-tested against the model or on top of it and
+    /// optionally clipped by the section plane, then puts `camera` back into
+    /// bind group 0 for the other pipelines.
     pub fn draw<'a>(
         &self,
         render_pass: &mut wgpu::RenderPass<'_>,
         strokes: &StrokeBuffer,
         depth_tested: bool,
+        sectioned: bool,
         color: impl Fn(Stroke) -> &'a wgpu::BindGroup,
         camera: &wgpu::BindGroup,
     ) {
@@ -309,7 +326,15 @@ impl StrokeRenderer {
         } else {
             &self.overlay
         });
-        render_pass.set_bind_group(0, &self.bind_group, &[]);
+        render_pass.set_bind_group(
+            0,
+            if sectioned {
+                &self.sectioned_bind_group
+            } else {
+                &self.bind_group
+            },
+            &[],
+        );
         render_pass.set_vertex_buffer(0, strokes.instances.slice(..));
         for (range, stroke) in &strokes.ranges {
             render_pass.set_bind_group(1, color(*stroke), &[]);

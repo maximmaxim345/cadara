@@ -722,7 +722,14 @@ impl RenderPipeline {
         let overlay_line_pipeline = flat(wgpu::PrimitiveTopology::LineList, OverlayDepth::Ignore);
 
         let colors = Colors::new(device, &color_bind_group_layout);
-        let strokes = StrokeRenderer::new(device, format, &camera, &color_bind_group_layout);
+        let strokes = StrokeRenderer::new(
+            device,
+            format,
+            &camera,
+            &section,
+            &no_section,
+            &color_bind_group_layout,
+        );
 
         let color_pipeline = |topology, depth_compare, vertex_entry| {
             create_color_pipeline(
@@ -1047,6 +1054,7 @@ impl RenderPipeline {
                     &mut render_pass,
                     highlights,
                     true,
+                    true,
                     |s| self.colors.stroke(s),
                     &self.sectioned_camera_bind_group,
                 );
@@ -1067,6 +1075,7 @@ impl RenderPipeline {
                     &mut render_pass,
                     idle_lines,
                     true,
+                    false,
                     |s| self.colors.stroke(s),
                     &self.camera_bind_group,
                 );
@@ -1089,6 +1098,7 @@ impl RenderPipeline {
                     &mut render_pass,
                     picks,
                     true,
+                    false,
                     |s| self.colors.stroke(s),
                     &self.camera_bind_group,
                 );
@@ -1097,6 +1107,7 @@ impl RenderPipeline {
                 self.strokes.draw(
                     &mut render_pass,
                     markers,
+                    false,
                     false,
                     |s| self.colors.stroke(s),
                     &self.camera_bind_group,
@@ -1210,6 +1221,7 @@ impl RenderPipeline {
             self.strokes.draw(
                 render_pass,
                 strokes,
+                false,
                 false,
                 |s| self.colors.stroke(s),
                 &self.camera_bind_group,
