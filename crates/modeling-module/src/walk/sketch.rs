@@ -48,15 +48,15 @@ impl WalkState<'_> {
                 let SketchEntity::Line { start, end } = entity else {
                     return None;
                 };
-                let a = sketch.points.iter().find(|(pid, _)| pid == start)?.1.pos;
-                let b = sketch.points.iter().find(|(pid, _)| pid == end)?.1.pos;
+                let a = sketch.point_position(*start)?;
+                let b = sketch.point_position(*end)?;
                 Some((*id, (a, b)))
             })
             .collect();
         let entity_edges = sketch
             .entities
             .iter()
-            .filter_map(|(id, entity)| Some((*id, entity_edge(entity, &sketch.points, &frame)?)))
+            .filter_map(|(id, entity)| Some((*id, entity_edge(entity, sketch, &frame)?)))
             .collect();
         // A sketch without enclosed areas (open curves) is normal.
         self.sketch_outputs.insert(
@@ -190,13 +190,9 @@ pub fn project_edge(
 }
 
 /// World-space B-Rep edge of one raw sketch entity, `None` when degenerate.
-fn entity_edge(
-    entity: &SketchEntity,
-    points: &[(Uuid, crate::operation::sketch::SketchPoint)],
-    frame: &ResolvedFrame,
-) -> Option<Edge> {
+fn entity_edge(entity: &SketchEntity, sketch: &Sketch, frame: &ResolvedFrame) -> Option<Edge> {
     use std::f64::consts::TAU;
-    let pos = |id: &Uuid| points.iter().find(|(pid, _)| pid == id).map(|(_, p)| p.pos);
+    let pos = |id: &Uuid| sketch.point_position(*id);
     match entity {
         SketchEntity::Line { start, end } => {
             let (a, b) = (pos(start)?, pos(end)?);

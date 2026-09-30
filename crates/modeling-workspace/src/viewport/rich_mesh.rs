@@ -3,7 +3,7 @@ use modeling_module::operation::sketch::{ResolvedFrame, Sketch};
 use modeling_module::persistent_data::{
     BuiltModel, JointGrounding, StepError, StepWarning, ToolExtent,
 };
-use modeling_module::topo::name::{Fingerprint, NameTag, TopoName};
+use modeling_module::topo::name::{Fingerprint, TopoName};
 use modeling_module::topo::registry::NameRegistry;
 use occara::shape::Shape;
 
@@ -147,7 +147,7 @@ fn edge_snaps(edge: &occara::shape::Edge) -> Vec<SnapPoint> {
 fn semantic_name(names: &NameRegistry, sub: &Shape) -> Option<TopoName> {
     names
         .name_of(sub)
-        .filter(|n| !matches!(n.tag, NameTag::UnnamedDiagnostic { .. }))
+        .filter(|n| !n.tag.is_diagnostic())
         .cloned()
 }
 

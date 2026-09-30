@@ -733,7 +733,7 @@ impl Sketch {
             let Some((_, resolved)) = walked.entities.iter().find(|(i, _)| i == id) else {
                 continue;
             };
-            let points = entity_points(resolved);
+            let points = resolved.points();
             out.points.extend(
                 walked
                     .points
@@ -763,37 +763,40 @@ pub const fn projected_point_ids(entity: Uuid) -> [Uuid; 3] {
     ]
 }
 
-/// Point ids an entity references.
-#[must_use]
-pub fn entity_points(entity: &SketchEntity) -> Vec<Uuid> {
-    match entity {
-        SketchEntity::Line { start, end } => vec![*start, *end],
-        SketchEntity::Circle { center, .. } => vec![*center],
-        SketchEntity::Arc { center, start, end } => vec![*center, *start, *end],
-        SketchEntity::ProjectedEdge { .. } => vec![],
+impl SketchEntity {
+    /// Point ids the entity references.
+    #[must_use]
+    pub fn points(&self) -> Vec<Uuid> {
+        match self {
+            Self::Line { start, end } => vec![*start, *end],
+            Self::Circle { center, .. } => vec![*center],
+            Self::Arc { center, start, end } => vec![*center, *start, *end],
+            Self::ProjectedEdge { .. } => vec![],
+        }
     }
 }
 
-/// All ids (points or entities) a constraint references.
-#[must_use]
-pub fn constraint_refs(constraint: &SketchConstraint) -> Vec<Uuid> {
-    match constraint {
-        SketchConstraint::Coincident { a, b }
-        | SketchConstraint::Distance { a, b, .. }
-        | SketchConstraint::Parallel { a, b }
-        | SketchConstraint::Perpendicular { a, b }
-        | SketchConstraint::Angle { a, b, .. }
-        | SketchConstraint::EqualLength { a, b }
-        | SketchConstraint::Tangent { a, b }
-        | SketchConstraint::EqualRadius { a, b } => vec![*a, *b],
-        SketchConstraint::Horizontal { line } | SketchConstraint::Vertical { line } => {
-            vec![*line]
+impl SketchConstraint {
+    /// All point and entity ids the constraint references.
+    #[must_use]
+    pub fn refs(&self) -> Vec<Uuid> {
+        match self {
+            Self::Coincident { a, b }
+            | Self::Distance { a, b, .. }
+            | Self::Parallel { a, b }
+            | Self::Perpendicular { a, b }
+            | Self::Angle { a, b, .. }
+            | Self::EqualLength { a, b }
+            | Self::Tangent { a, b }
+            | Self::EqualRadius { a, b } => vec![*a, *b],
+            Self::Horizontal { line } | Self::Vertical { line } => vec![*line],
+            Self::Radius { entity, .. } => vec![*entity],
+            Self::PointOnEntity { point, entity } => vec![*point, *entity],
+            Self::Symmetric { a, b, axis } => vec![*a, *b, *axis],
+            Self::Midpoint { point, line } | Self::PointLineDistance { point, line, .. } => {
+                vec![*point, *line]
+            }
         }
-        SketchConstraint::Radius { entity, .. } => vec![*entity],
-        SketchConstraint::PointOnEntity { point, entity } => vec![*point, *entity],
-        SketchConstraint::Symmetric { a, b, axis } => vec![*a, *b, *axis],
-        SketchConstraint::Midpoint { point, line }
-        | SketchConstraint::PointLineDistance { point, line, .. } => vec![*point, *line],
     }
 }
 
@@ -822,11 +825,11 @@ impl crate::operation::Operation for Sketch {
                 let dead_entities: Vec<Uuid> = self
                     .entities
                     .iter()
-                    .filter(|(_, e)| entity_points(e).contains(&id))
+                    .filter(|(_, e)| e.points().contains(&id))
                     .map(|(i, _)| *i)
                     .collect();
                 self.constraints.retain(|(_, c)| {
-                    let refs = constraint_refs(c);
+                    let refs = c.refs();
                     !refs.contains(&id) && !refs.iter().any(|r| dead_entities.contains(r))
                 });
                 self.entities.retain(|(i, _)| !dead_entities.contains(i));
@@ -846,7 +849,7 @@ impl crate::operation::Operation for Sketch {
                     dead.extend(projected_point_ids(id));
                 }
                 self.constraints
-                    .retain(|(_, c)| !constraint_refs(c).iter().any(|r| dead.contains(r)));
+                    .retain(|(_, c)| !c.refs().iter().any(|r| dead.contains(r)));
                 self.entities.retain(|(i, _)| *i != id);
             }
             SketchChange::SetCircleRadius { id, radius } => {

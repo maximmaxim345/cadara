@@ -270,11 +270,7 @@ impl App {
                     }) = op
                     {
                         *along = None;
-                        *direction = match axis {
-                            WorldAxis::X => [1.0, 0.0, 0.0],
-                            WorldAxis::Y => [0.0, 1.0, 0.0],
-                            WorldAxis::Z => [0.0, 0.0, 1.0],
-                        };
+                        *direction = axis.direction().into();
                     }
                 });
                 if self.active_field == Some(PickField::PatternDirection) {

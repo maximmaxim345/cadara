@@ -1,7 +1,6 @@
 //! Frames of joint snaps, resolved against a part's names in the part's frame.
 
 use crate::operation::joint::{Snap, SnapGeometry};
-use crate::operation::pattern::WorldAxis;
 use crate::topo::name::TopoRef;
 use crate::topo::registry::NameRegistry;
 use nalgebra::{Isometry3, Point3, Rotation3, Translation3, UnitQuaternion, Vector3};
@@ -134,13 +133,6 @@ fn geometry_frame(
             let [a, b] = straight_edge(names, edge)?;
             Ok(frame(if *end == 0 { a } else { b }, b - a))
         }
-        SnapGeometry::Origin { axis } => Ok(frame(
-            Point3::origin(),
-            match axis {
-                WorldAxis::X => Vector3::x(),
-                WorldAxis::Y => Vector3::y(),
-                WorldAxis::Z => Vector3::z(),
-            },
-        )),
+        SnapGeometry::Origin { axis } => Ok(frame(Point3::origin(), axis.direction())),
     }
 }

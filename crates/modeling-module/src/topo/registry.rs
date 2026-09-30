@@ -177,7 +177,7 @@ impl NameRegistry {
         };
         let mut pieces = Vec::new();
         for (name, live) in &mut self.entries {
-            if matches!(name.tag, NameTag::UnnamedDiagnostic { .. }) {
+            if name.tag.is_diagnostic() {
                 continue;
             }
             let mut on: Vec<(Option<usize>, LiveSubshape)> =
@@ -306,11 +306,7 @@ impl NameRegistry {
         u32::try_from(
             self.entries
                 .iter()
-                .filter(|(n, _)| {
-                    n.step == step
-                        && n.kind == kind
-                        && matches!(n.tag, NameTag::UnnamedDiagnostic { .. })
-                })
+                .filter(|(n, _)| n.step == step && n.kind == kind && n.tag.is_diagnostic())
                 .count(),
         )
         .expect("diagnostic name count fits u32")

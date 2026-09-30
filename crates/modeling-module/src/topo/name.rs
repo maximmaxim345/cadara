@@ -113,6 +113,14 @@ pub enum NameTag {
     UnnamedDiagnostic { index: u32 },
 }
 
+impl NameTag {
+    /// Whether the name is diagnostic only, which picks must never hold.
+    #[must_use]
+    pub const fn is_diagnostic(&self) -> bool {
+        matches!(self, Self::UnnamedDiagnostic { .. })
+    }
+}
+
 /// Geometric snapshot used to repair references when a name no longer resolves.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Fingerprint {

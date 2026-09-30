@@ -8,6 +8,7 @@
 
 use super::sketch::SketchPlane;
 use crate::topo::name::TopoRef;
+use nalgebra::Vector3;
 use serde::{Deserialize, Serialize};
 use std::hash::{Hash, Hasher};
 use uuid::Uuid;
@@ -18,6 +19,17 @@ pub enum WorldAxis {
     X,
     Y,
     Z,
+}
+
+impl WorldAxis {
+    #[must_use]
+    pub fn direction(self) -> Vector3<f64> {
+        match self {
+            Self::X => Vector3::x(),
+            Self::Y => Vector3::y(),
+            Self::Z => Vector3::z(),
+        }
+    }
 }
 
 /// A rotation axis resolved against the model walked so far.

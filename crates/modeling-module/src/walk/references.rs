@@ -1,13 +1,13 @@
 use super::{kernel_direction, kernel_point, point3, WalkState};
 use crate::operation::extrude::RegionSelection;
-use crate::operation::pattern::{AxisRef, WorldAxis};
+use crate::operation::pattern::AxisRef;
 use crate::operation::sketch::{PlaneFrame, ResolvedFrame, SketchPlane, SketchRegion};
 use crate::profile::{best_boundary_overlap, RegionRef};
 use crate::step_error::{AxisError, PlaneError};
 use crate::topo::name::TopoRef;
 use crate::topo::registry::NameRegistry;
 use nalgebra::{Point3, Vector3};
-use occara::geom::{self, Direction, Point};
+use occara::geom::{self, Point};
 use occara::shape::Shape;
 
 impl WalkState<'_> {
@@ -36,17 +36,10 @@ impl WalkState<'_> {
     /// Resolves an [`AxisRef`] against the model walked so far.
     pub(super) fn resolve_axis(&self, r: &AxisRef) -> Result<geom::Axis, AxisError> {
         match r {
-            AxisRef::World(axis) => {
-                let (x, y, z) = match axis {
-                    WorldAxis::X => (1.0, 0.0, 0.0),
-                    WorldAxis::Y => (0.0, 1.0, 0.0),
-                    WorldAxis::Z => (0.0, 0.0, 1.0),
-                };
-                Ok(geom::Axis::new(
-                    &Point::new(0.0, 0.0, 0.0),
-                    &Direction::new(x, y, z),
-                ))
-            }
+            AxisRef::World(axis) => Ok(geom::Axis::new(
+                &Point::new(0.0, 0.0, 0.0),
+                &kernel_direction(&axis.direction()),
+            )),
             AxisRef::PlaneNormal(plane) => {
                 let frame = self.resolve_sketch_plane(plane)?;
                 Ok(geom::Axis::new(

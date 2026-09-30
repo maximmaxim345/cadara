@@ -112,13 +112,7 @@ pub fn trim_changes(
 /// line to the first other line it hits. `None` when nothing is hit.
 #[must_use]
 pub fn extend_changes(sketch: &Sketch, entity: Uuid, endpoint: Uuid) -> Option<Vec<SketchChange>> {
-    let pos = |id: &Uuid| {
-        sketch
-            .points
-            .iter()
-            .find(|(i, _)| i == id)
-            .map(|(_, p)| p.pos)
-    };
+    let pos = |id: &Uuid| sketch.point_position(*id);
     let (_, SketchEntity::Line { start, end }) =
         sketch.entities.iter().find(|(i, _)| *i == entity)?
     else {

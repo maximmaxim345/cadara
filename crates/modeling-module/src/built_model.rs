@@ -3,7 +3,7 @@ use crate::operation::joint::{PartRef, Snap};
 use crate::operation::sketch::{PlaneFrame, ResolvedFrame, Sketch};
 use crate::snap::snap_frame;
 use crate::step_error::{ProjectionError, StepError, StepWarning};
-use crate::topo::name::{NameTag, TopoRef};
+use crate::topo::name::TopoRef;
 use crate::topo::registry::NameRegistry;
 use crate::walk::{face_frame, project_edge};
 use nalgebra::Isometry3;
@@ -92,7 +92,7 @@ impl BuiltModel {
                 let name = self
                     .names
                     .name_of(&sub)
-                    .filter(|n| !matches!(n.tag, NameTag::UnnamedDiagnostic { .. }))?;
+                    .filter(|n| !n.tag.is_diagnostic())?;
                 Some(TopoRef {
                     name: name.clone(),
                     selector: crate::topo::name::RefSelector::Single,
@@ -128,10 +128,7 @@ impl BuiltModel {
             }
             for edge in sub.edges() {
                 let esub = Shape::from_edge(&edge);
-                let Some(name) = self
-                    .names
-                    .name_of(&esub)
-                    .filter(|n| !matches!(n.tag, NameTag::UnnamedDiagnostic { .. }))
+                let Some(name) = self.names.name_of(&esub).filter(|n| !n.tag.is_diagnostic())
                 else {
                     continue;
                 };
@@ -154,9 +151,10 @@ impl BuiltModel {
     pub fn face_of_step(&self, step: Uuid) -> Option<TopoRef> {
         self.shape.faces().into_iter().find_map(|face| {
             let sub = Shape::from_face(&face);
-            let name = self.names.name_of(&sub).filter(|n| {
-                n.step == step && !matches!(n.tag, NameTag::UnnamedDiagnostic { .. })
-            })?;
+            let name = self
+                .names
+                .name_of(&sub)
+                .filter(|n| n.step == step && !n.tag.is_diagnostic())?;
             Some(TopoRef {
                 name: name.clone(),
                 selector: crate::topo::name::RefSelector::Single,

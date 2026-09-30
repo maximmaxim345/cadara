@@ -2,9 +2,7 @@
 
 use crate::constraint_tool::{constraint_label, glyph};
 use crate::{dimension, App, Message};
-use modeling_module::operation::sketch::{
-    constraint_refs, Point2D, Sketch, SketchConstraint, SketchEntity, ORIGIN,
-};
+use modeling_module::operation::sketch::{Point2D, Sketch, SketchConstraint, SketchEntity, ORIGIN};
 use modeling_module::session_data::ConstraintKind;
 use modeling_workspace::viewport::sketch_mode::SketchPick;
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -26,7 +24,8 @@ pub struct Glyph {
 
 /// The sketch elements a constraint references.
 pub fn constraint_picks(sketch: &Sketch, constraint: &SketchConstraint) -> Vec<SketchPick> {
-    constraint_refs(constraint)
+    constraint
+        .refs()
         .into_iter()
         .map(|id| {
             if sketch.entities.iter().any(|(i, _)| *i == id) {

@@ -349,13 +349,7 @@ impl VertexInterner {
 
 /// Resolves an entity to parametric geometry, skipping dangling or degenerate ones.
 fn entity_geom(sketch: &Sketch, entity: &SketchEntity) -> Option<EntityGeom> {
-    let pos = |id: &Uuid| {
-        sketch
-            .points
-            .iter()
-            .find(|(i, _)| i == id)
-            .map(|(_, p)| p.pos)
-    };
+    let pos = |id: &Uuid| sketch.point_position(*id);
     match entity {
         SketchEntity::Line { start, end } => {
             let (a, b) = (pos(start)?, pos(end)?);
