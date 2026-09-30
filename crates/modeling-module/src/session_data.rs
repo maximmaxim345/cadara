@@ -58,15 +58,18 @@ pub struct Draft {
     /// States before each undoable edit batch, newest last.
     #[serde(default)]
     pub history: Vec<DraftCheckpoint>,
+    /// States undone since the last edit, newest last.
+    #[serde(default)]
+    pub redo: Vec<DraftCheckpoint>,
 }
 
-/// The draft as it was before one edit batch.
+/// The draft as it was at one undo step.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct DraftCheckpoint {
     pub operation: crate::operation::ModelingOperation,
     pub name: String,
-    /// Length of the recorded edits of an edited step at that point.
-    pub edits: usize,
+    /// The recorded edits of an edited step at that point.
+    pub edits: Vec<ModelingTransaction>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -134,6 +137,25 @@ impl Draft {
         };
         session.push(SessionChange::CloseDraft);
         (transactions, session)
+    }
+
+    fn checkpoint(&self) -> DraftCheckpoint {
+        DraftCheckpoint {
+            operation: self.step.operation.clone(),
+            name: self.step.name.clone(),
+            edits: match &self.origin {
+                DraftOrigin::New { .. } => vec![],
+                DraftOrigin::Edit { edits } => edits.clone(),
+            },
+        }
+    }
+
+    fn restore(&mut self, checkpoint: DraftCheckpoint) {
+        self.step.operation = checkpoint.operation;
+        self.step.name = checkpoint.name;
+        if let DraftOrigin::Edit { edits } = &mut self.origin {
+            *edits = checkpoint.edits;
+        }
     }
 }
 
@@ -210,6 +232,8 @@ pub enum SessionChange {
     CheckpointDraft,
     /// Reverts the draft to its newest checkpoint.
     UndoDraft,
+    /// Reapplies the newest undone batch.
+    RedoDraft,
     RenameDraft(String),
     SetDraftPreview(bool),
     CloseDraft,
@@ -241,8 +265,9 @@ impl DataSection for SessionData {
             SessionChange::OpenDraft(draft) => self.draft = Some(draft),
             SessionChange::EditDraft(edit) => {
                 if let Some(draft) = &mut self.draft {
+                    draft.redo.clear();
                     draft.step.apply_edit(edit.clone());
-                    let batch_start = draft.history.last().map_or(0, |c| c.edits);
+                    let batch_start = draft.history.last().map_or(0, |c| c.edits.len());
                     if let DraftOrigin::Edit { edits } = &mut draft.origin {
                         // A drag sends a placement per frame, the batch keeps the last one.
                         let in_batch = edits.len() > batch_start;
@@ -257,25 +282,25 @@ impl DataSection for SessionData {
             }
             SessionChange::CheckpointDraft => {
                 if let Some(draft) = &mut self.draft {
-                    let edits = match &draft.origin {
-                        DraftOrigin::New { .. } => 0,
-                        DraftOrigin::Edit { edits } => edits.len(),
-                    };
-                    draft.history.push(DraftCheckpoint {
-                        operation: draft.step.operation.clone(),
-                        name: draft.step.name.clone(),
-                        edits,
-                    });
+                    let checkpoint = draft.checkpoint();
+                    draft.history.push(checkpoint);
                 }
             }
             SessionChange::UndoDraft => {
                 if let Some(draft) = &mut self.draft {
                     if let Some(checkpoint) = draft.history.pop() {
-                        draft.step.operation = checkpoint.operation;
-                        draft.step.name = checkpoint.name;
-                        if let DraftOrigin::Edit { edits } = &mut draft.origin {
-                            edits.truncate(checkpoint.edits);
-                        }
+                        let undone = draft.checkpoint();
+                        draft.redo.push(undone);
+                        draft.restore(checkpoint);
+                    }
+                }
+            }
+            SessionChange::RedoDraft => {
+                if let Some(draft) = &mut self.draft {
+                    if let Some(checkpoint) = draft.redo.pop() {
+                        let current = draft.checkpoint();
+                        draft.history.push(current);
+                        draft.restore(checkpoint);
                     }
                 }
             }
@@ -306,6 +331,7 @@ impl DataSection for SessionData {
             SessionChange::EditDraft(_) => "Edit step dialog",
             SessionChange::CheckpointDraft => "Checkpoint step dialog",
             SessionChange::UndoDraft => "Undo in step dialog",
+            SessionChange::RedoDraft => "Redo in step dialog",
             SessionChange::RenameDraft(_) => "Rename step dialog",
             SessionChange::SetDraftPreview(_) => "Toggle step preview",
             SessionChange::CloseDraft => "Close step dialog",

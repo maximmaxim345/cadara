@@ -308,6 +308,7 @@ impl App {
             origin: DraftOrigin::New { before },
             preview: true,
             history: vec![],
+            redo: vec![],
         });
         if is_sketch {
             if preselected_plane {
@@ -362,6 +363,7 @@ impl App {
             origin: DraftOrigin::Edit { edits: vec![] },
             preview: true,
             history: vec![],
+            redo: vec![],
         });
     }
 

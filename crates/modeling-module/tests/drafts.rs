@@ -106,6 +106,7 @@ fn new_fillet_draft(id: Uuid) -> Draft {
         origin: DraftOrigin::New { before: None },
         preview: true,
         history: vec![],
+        redo: vec![],
     }
 }
 
@@ -150,6 +151,7 @@ fn accepted_draft_is_one_undo_entry() {
         origin: DraftOrigin::Edit { edits: vec![] },
         preview: true,
         history: vec![],
+        redo: vec![],
     }));
     f.edit_radius(id, 4.0);
     f.edit_radius(id, 5.0);
@@ -234,6 +236,7 @@ fn session_build_walks_up_to_the_draft() {
             origin: DraftOrigin::Edit { edits: vec![] },
             preview: true,
             history: vec![],
+            redo: vec![],
         }),
         ..SessionData::default()
     };
@@ -338,6 +341,7 @@ fn undo_in_draft_drops_the_last_batch_from_the_accept() {
         origin: DraftOrigin::Edit { edits: vec![] },
         preview: true,
         history: vec![],
+        redo: vec![],
     }));
     let add_point = |n: u128| {
         SessionChange::EditDraft(ModelingTransaction::EditSketch {
@@ -363,6 +367,67 @@ fn undo_in_draft_drops_the_last_batch_from_the_accept() {
     };
     let ids: Vec<Uuid> = sketch.points.iter().map(|(id, _)| *id).collect();
     assert_eq!(ids, [Uuid::from_u128(10), Uuid::from_u128(11)]);
+}
+
+fn add_point(n: u128) -> SessionChange {
+    SessionChange::EditDraft(ModelingTransaction::EditSketch {
+        step_id: Uuid::from_u128(1),
+        change: SketchChange::AddPoint {
+            id: Uuid::from_u128(n),
+            point: SketchPoint {
+                pos: Point2D::new(0.0, 0.0),
+                fixed: false,
+            },
+        },
+    })
+}
+
+/// Point ids of the accepted fixture sketch after adding `points` one undo step each, then `then`.
+fn accepted_points(points: &[u128], then: &[SessionChange]) -> Vec<Uuid> {
+    let mut f = Fixture::new();
+    let committed = f.steps()[0].clone();
+    f.session(SessionChange::OpenDraft(Draft {
+        step: committed,
+        origin: DraftOrigin::Edit { edits: vec![] },
+        preview: true,
+        history: vec![],
+        redo: vec![],
+    }));
+    for n in points {
+        f.session(SessionChange::CheckpointDraft);
+        f.session(add_point(*n));
+    }
+    for change in then {
+        f.session(change.clone());
+    }
+    f.accept();
+    let ModelingOperation::Sketch(sketch) = &f.steps()[0].operation else {
+        panic!("step 1 is the fixture sketch");
+    };
+    sketch.points.iter().map(|(id, _)| *id).collect()
+}
+
+#[test]
+fn redo_in_draft_brings_back_the_undone_batch() {
+    let points = accepted_points(
+        &[10, 11],
+        &[SessionChange::UndoDraft, SessionChange::RedoDraft],
+    );
+    assert_eq!(points, [Uuid::from_u128(10), Uuid::from_u128(11)]);
+}
+
+#[test]
+fn an_edit_after_undo_in_draft_drops_the_redo() {
+    let points = accepted_points(
+        &[10, 11],
+        &[
+            SessionChange::UndoDraft,
+            SessionChange::CheckpointDraft,
+            add_point(12),
+            SessionChange::RedoDraft,
+        ],
+    );
+    assert_eq!(points, [Uuid::from_u128(10), Uuid::from_u128(12)]);
 }
 
 #[test]
@@ -406,6 +471,7 @@ fn a_placement_drag_records_one_edit_per_undo_batch() {
         origin: DraftOrigin::Edit { edits: vec![] },
         preview: true,
         history: vec![],
+        redo: vec![],
     }));
     let place = |x: f64| {
         SessionChange::EditDraft(ModelingTransaction::EditInsert {

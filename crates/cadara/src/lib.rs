@@ -537,21 +537,23 @@ impl App {
     /// Steps the change log one entry back or forward.
     fn undo_redo(&mut self, undo: bool) {
         if self.draft().is_some() {
-            if undo {
-                self.drop_ruler_edit();
-                if self.armed_constraint().is_some() {
-                    self.commit_session(SessionChange::SetTool(SketchTool::Select));
-                }
-                self.commit_session(SessionChange::UndoDraft);
-                self.draft_batch = None;
-                if let Some(name) = self.draft().map(|d| d.step.name.clone()) {
-                    self.rename_draft = name;
-                }
-                self.load_numbers();
-                self.sync_offset_input();
-                if let Some(field) = self.active_field {
-                    self.activate_field(field);
-                }
+            self.drop_ruler_edit();
+            if self.armed_constraint().is_some() {
+                self.commit_session(SessionChange::SetTool(SketchTool::Select));
+            }
+            self.commit_session(if undo {
+                SessionChange::UndoDraft
+            } else {
+                SessionChange::RedoDraft
+            });
+            self.draft_batch = None;
+            if let Some(name) = self.draft().map(|d| d.step.name.clone()) {
+                self.rename_draft = name;
+            }
+            self.load_numbers();
+            self.sync_offset_input();
+            if let Some(field) = self.active_field {
+                self.activate_field(field);
             }
             return;
         }
