@@ -94,7 +94,7 @@ pub struct RecentDocument {
     pub opened: u64,
 }
 
-/// Documents kept in the recents.
+/// Documents the recents show.
 pub const RECENT_DOCUMENTS: usize = 10;
 
 /// Stored details of one collection.
@@ -254,7 +254,23 @@ pub fn record_document_opened(
             opened: now,
         },
     );
-    state.recent_documents.truncate(RECENT_DOCUMENTS);
+    save_state(root, &state)
+}
+
+/// Drops `documents` of the project at `path` from the recents.
+///
+/// # Errors
+/// Returns [`SaveStateError`] when the state can not be written.
+pub fn forget_documents(
+    root: &Path,
+    path: &Path,
+    documents: &[project::DocumentId],
+) -> Result<(), SaveStateError> {
+    let mut state = load_state(root);
+    let key = relative(root, path);
+    state
+        .recent_documents
+        .retain(|r| r.path != key || !documents.contains(&r.document));
     save_state(root, &state)
 }
 

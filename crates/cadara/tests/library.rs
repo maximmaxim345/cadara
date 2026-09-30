@@ -99,12 +99,7 @@ fn recent_documents_keep_the_latest_opening_of_each() {
     let recent: Vec<project::DocumentId> =
         listing.recent_documents.iter().map(|(_, id)| *id).collect();
     let mut expected = vec![ids[5]];
-    expected.extend(
-        ids.iter()
-            .rev()
-            .filter(|id| **id != ids[5])
-            .take(RECENT_DOCUMENTS - 1),
-    );
+    expected.extend(ids.iter().rev().filter(|id| **id != ids[5]));
     assert_eq!(recent, expected);
     std::fs::remove_dir_all(&root).unwrap();
 }

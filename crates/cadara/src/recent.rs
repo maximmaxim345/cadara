@@ -53,6 +53,7 @@ impl App {
                     on_press: Message::Home(HomeMessage::OpenDocument(path.clone(), *document)),
                 })
             })
+            .take(crate::ui::library::RECENT_DOCUMENTS)
             .collect();
         let dropdown = iced::widget::container(icara::shield(
             iced::widget::container(icara::results_dropdown(

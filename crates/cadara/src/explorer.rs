@@ -353,6 +353,10 @@ impl App {
             }
             Ok::<(), std::convert::Infallible>(())
         });
+        let root = crate::ui::library::projects_root();
+        if let Err(e) = crate::ui::library::forget_documents(&root, path, &doomed) {
+            self.report_file_error(format!("Updating the recents failed. {e}"));
+        }
         self.home.selected = None;
     }
 
