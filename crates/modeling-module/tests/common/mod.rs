@@ -2,7 +2,7 @@
 #![allow(dead_code)]
 
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
-use modeling_module::operation::insert::{Insert, Placement};
+use modeling_module::operation::insert::{Insert, InsertTarget, Placement};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
@@ -131,6 +131,7 @@ pub fn insert_of(source: project::DocumentId, placement: Placement) -> ModelingO
         source,
         placement,
         grounded: false,
+        target: InsertTarget::Whole,
     })
 }
 

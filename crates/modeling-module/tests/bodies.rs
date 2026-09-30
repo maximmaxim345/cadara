@@ -2,7 +2,9 @@ use modeling_module::body::{BodyId, PartId};
 use modeling_module::operation::extrude::{
     Extrude, ExtrudeChange, ExtrudeExtent, ExtrudeMode, RegionSelection,
 };
-use modeling_module::operation::insert::{InsertError, InsertSource, Placement};
+use modeling_module::operation::insert::{
+    Insert, InsertError, InsertSource, InsertTarget, Placement,
+};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
@@ -287,4 +289,74 @@ fn hiding_a_body_keeps_inserted_parts_in_the_shape() {
     assert_eq!(solids.len(), 1);
     assert!(solids[0].mesh().vertices().iter().all(|v| v.x() > 4.0));
     assert_eq!(built.bodies.len(), 1);
+}
+
+fn two_body_source() -> PersistentData {
+    let (sketch, boss) = (Uuid::new_v4(), Uuid::new_v4());
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        sketch,
+        ModelingOperation::Sketch(rectangles(&[(0.0, 0.0, 1.0, 1.0), (3.0, 0.0, 4.0, 1.0)])),
+    );
+    add(
+        &mut pd,
+        boss,
+        extrude(
+            sketch,
+            ExtrudeExtent::Blind { depth: 1.0 },
+            ExtrudeMode::Add,
+        ),
+    );
+    pd
+}
+
+fn build_body_insert(source_pd: &PersistentData, body: BodyId) -> (Uuid, BuiltModel) {
+    let source = common::document_id();
+    let step = Uuid::new_v4();
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        step,
+        ModelingOperation::Insert(Insert {
+            source,
+            placement: Placement::default(),
+            grounded: true,
+            target: InsertTarget::Body(body),
+        }),
+    );
+    let built = pd.build_with(&Source(source, Arc::new(source_pd.build())));
+    (step, built)
+}
+
+#[test]
+fn a_body_insert_brings_in_only_that_body() {
+    let source = two_body_source();
+    let right = bodies_by_x(&source)[1].0;
+
+    let (_, built) = build_body_insert(&source, right);
+
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let solids = built.shape.solids();
+    assert_eq!(solids.len(), 1);
+    assert!(solids[0].mesh().vertices().iter().all(|v| v.x() > 2.9));
+}
+
+#[test]
+fn a_body_insert_of_a_gone_body_fails_on_its_step() {
+    let source = two_body_source();
+    let gone = BodyId {
+        step: Uuid::new_v4(),
+        index: 0,
+    };
+
+    let (step, built) = build_body_insert(&source, gone);
+
+    assert_eq!(built.errors.len(), 1);
+    assert_eq!(built.errors[0].step, step);
+    assert_eq!(
+        built.errors[0].message,
+        InsertError::MissingBody.to_string()
+    );
+    assert!(built.shape.solids().is_empty());
 }

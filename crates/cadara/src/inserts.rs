@@ -2,7 +2,7 @@
 //! messages of an insert's dialog.
 
 use crate::{App, Message};
-use modeling_module::operation::insert::{Insert, Placement};
+use modeling_module::operation::insert::{Insert, InsertTarget, Placement};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::Step;
 use modeling_module::session_data::SessionChange;
@@ -81,6 +81,7 @@ impl App {
                         source: *source,
                         placement,
                         grounded,
+                        target: InsertTarget::Whole,
                     }),
                     Uuid::new_v4(),
                     String::new(),

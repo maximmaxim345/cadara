@@ -440,6 +440,9 @@ impl Step {
                 if a.grounded != b.grounded {
                     changes.push(InsertChange::SetGrounded(b.grounded));
                 }
+                if a.target != b.target {
+                    changes.push(InsertChange::SetTarget(b.target));
+                }
                 changes
                     .into_iter()
                     .map(|change| ModelingTransaction::EditInsert { step_id, change })
@@ -555,6 +558,7 @@ fn undo_name(args: &ModelingTransaction) -> String {
             InsertChange::SetSource(_) => "Set inserted document".into(),
             InsertChange::SetPlacement(_) => "Move insert".into(),
             InsertChange::SetGrounded(_) => "Set grounded".into(),
+            InsertChange::SetTarget(_) => "Set inserted body".into(),
         },
         ModelingTransaction::EditJoint { change, .. } => match change {
             JointChange::SetKind(_) => "Set joint motion".into(),
@@ -1851,7 +1855,11 @@ impl<'a> WalkState<'a> {
     /// Places the source document's model and names its faces and edges
     /// after the source's names.
     fn apply_insert(&mut self, step: Uuid, insert: &Insert) {
-        let source = match self.sources.built(insert.source) {
+        let source = match self
+            .sources
+            .built(insert.source)
+            .and_then(|built| insert.target.select(built))
+        {
             Ok(built) => built,
             Err(e) => {
                 self.fail(step, &e.to_string());

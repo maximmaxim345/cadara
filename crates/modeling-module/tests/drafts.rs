@@ -362,7 +362,7 @@ fn undo_in_draft_drops_the_last_batch_from_the_accept() {
 
 #[test]
 fn a_placement_drag_records_one_edit_per_undo_batch() {
-    use modeling_module::operation::insert::{Insert, InsertChange, Placement};
+    use modeling_module::operation::insert::{Insert, InsertChange, InsertTarget, Placement};
     let mut f = Fixture::new();
     let id = Uuid::from_u128(2);
     let source = f
@@ -380,6 +380,7 @@ fn a_placement_drag_records_one_edit_per_undo_batch() {
             source,
             placement: Placement::default(),
             grounded: false,
+            target: InsertTarget::Whole,
         }),
     };
     f.session(SessionChange::OpenDraft(Draft {

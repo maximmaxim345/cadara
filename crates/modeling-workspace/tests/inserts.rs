@@ -1,5 +1,5 @@
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
-use modeling_module::operation::insert::{Insert, InsertError, Placement};
+use modeling_module::operation::insert::{Insert, InsertError, InsertTarget, Placement};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
@@ -164,6 +164,7 @@ impl Fixture {
                     rotation_deg: [0.0; 3],
                 },
                 grounded: false,
+                target: InsertTarget::Whole,
             }),
         );
     }

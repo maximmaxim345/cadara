@@ -7,6 +7,7 @@
 //!
 //! [`NameTag::Inserted`]: crate::topo::name::NameTag::Inserted
 
+use crate::body::BodyId;
 use crate::persistent_data::BuiltModel;
 use serde::{Deserialize, Serialize};
 use std::hash::{Hash, Hasher};
@@ -36,6 +37,42 @@ pub struct Insert {
     pub placement: Placement,
     /// Joints never move a grounded insert.
     pub grounded: bool,
+    #[serde(default)]
+    pub target: InsertTarget,
+}
+
+/// What of the source document an insert brings in.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum InsertTarget {
+    /// The whole document, its inserts included.
+    #[default]
+    Whole,
+    /// One body of the document's own.
+    Body(BodyId),
+}
+
+impl InsertTarget {
+    /// The part of `built` this target brings in.
+    ///
+    /// # Errors
+    /// Returns [`InsertError::MissingBody`] when the body is gone from `built`.
+    pub fn select(self, built: Arc<BuiltModel>) -> Result<Arc<BuiltModel>, InsertError> {
+        let Self::Body(id) = self else {
+            return Ok(built);
+        };
+        let body = built
+            .bodies
+            .iter()
+            .find(|b| b.id == id)
+            .ok_or(InsertError::MissingBody)?
+            .clone();
+        Ok(Arc::new(BuiltModel {
+            shape: body.shape.clone(),
+            occurrences: Vec::new(),
+            bodies: vec![body],
+            ..(*built).clone()
+        }))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -43,6 +80,7 @@ pub enum InsertChange {
     SetSource(project::DocumentId),
     SetPlacement(Placement),
     SetGrounded(bool),
+    SetTarget(InsertTarget),
 }
 
 impl crate::operation::Operation for Insert {
@@ -53,6 +91,7 @@ impl crate::operation::Operation for Insert {
             InsertChange::SetSource(source) => self.source = source,
             InsertChange::SetPlacement(placement) => self.placement = placement,
             InsertChange::SetGrounded(grounded) => self.grounded = grounded,
+            InsertChange::SetTarget(target) => self.target = target,
         }
     }
 }
@@ -66,6 +105,8 @@ pub enum InsertError {
     Cycle,
     #[error("The inserted document has no design.")]
     Empty,
+    #[error("The inserted body no longer exists in its document.")]
+    MissingBody,
 }
 
 /// Builds the documents insert steps bring in.

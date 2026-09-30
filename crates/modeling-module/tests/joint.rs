@@ -1,5 +1,7 @@
 use modeling_module::occurrence::Occurrence;
-use modeling_module::operation::insert::{Insert, InsertError, InsertSource, Placement};
+use modeling_module::operation::insert::{
+    Insert, InsertError, InsertSource, InsertTarget, Placement,
+};
 use modeling_module::operation::joint::{Joint, JointKind, PartRef, Snap, SnapGeometry};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{
@@ -48,6 +50,7 @@ fn insert(
                 rotation_deg: [0.0; 3],
             },
             grounded,
+            target: InsertTarget::Whole,
         }),
     );
 }
@@ -552,6 +555,7 @@ fn revolute_held_by_rigid(shift: f64) -> BuiltModel {
                 rotation_deg: [0.0; 3],
             },
             grounded: true,
+            target: InsertTarget::Whole,
         }),
     );
     let hinge = Joint {
