@@ -197,26 +197,37 @@ impl App {
                 }
             }
             ModelingOperation::Fillet(fillet) => {
-                fillet.radius = self.body_fraction(0.1).unwrap_or(DEFAULT_RADIUS);
-                if !preselection.edges.is_empty() {
-                    fillet.radius = default_radius(&preselection.edges);
-                    fillet.target = FilletTarget::Edges(preselection.edges.clone());
+                let edges = &preselection.edges;
+                fillet.radius = self.last_sizes.fillet.unwrap_or_else(|| {
+                    if edges.is_empty() {
+                        self.body_fraction(0.1).unwrap_or(DEFAULT_RADIUS)
+                    } else {
+                        default_radius(edges)
+                    }
+                });
+                if !edges.is_empty() {
+                    fillet.target = FilletTarget::Edges(edges.clone());
                 }
-                fillet.radius = self.last_sizes.fillet.unwrap_or(fillet.radius);
             }
             ModelingOperation::Chamfer(chamfer) => {
-                chamfer.distance = self.body_fraction(0.1).unwrap_or(DEFAULT_RADIUS);
-                if !preselection.edges.is_empty() {
-                    chamfer.distance = default_radius(&preselection.edges);
-                    chamfer.target = ChamferTarget::Edges(preselection.edges.clone());
+                let edges = &preselection.edges;
+                chamfer.distance = self.last_sizes.chamfer.unwrap_or_else(|| {
+                    if edges.is_empty() {
+                        self.body_fraction(0.1).unwrap_or(DEFAULT_RADIUS)
+                    } else {
+                        default_radius(edges)
+                    }
+                });
+                if !edges.is_empty() {
+                    chamfer.target = ChamferTarget::Edges(edges.clone());
                 }
-                chamfer.distance = self.last_sizes.chamfer.unwrap_or(chamfer.distance);
             }
             ModelingOperation::Shell(shell) => {
-                if let Some(thickness) = self.body_fraction(0.05) {
-                    shell.thickness = -thickness;
-                }
-                shell.thickness = self.last_sizes.shell.unwrap_or(shell.thickness);
+                let fallback = shell.thickness;
+                shell.thickness = self.last_sizes.shell.unwrap_or_else(|| {
+                    self.body_fraction(0.05)
+                        .map_or(fallback, |thickness| -thickness)
+                });
                 shell.faces.clone_from(&preselection.faces);
             }
             ModelingOperation::Hole(hole) => {
@@ -345,10 +356,10 @@ impl App {
 /// Sizes of the last accepted step of each kind, which new steps of that kind start from.
 #[derive(Debug, Default)]
 pub struct LastSizes {
-    hole: Option<f64>,
-    pub fillet: Option<f64>,
-    pub chamfer: Option<f64>,
-    shell: Option<f64>,
+    pub(crate) hole: Option<f64>,
+    pub(crate) fillet: Option<f64>,
+    pub(crate) chamfer: Option<f64>,
+    pub(crate) shell: Option<f64>,
 }
 
 impl LastSizes {
