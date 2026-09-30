@@ -151,6 +151,39 @@ impl Draft {
         (transactions, session)
     }
 
+    /// Applies `edit` to the step, recording it when the draft edits a committed step.
+    fn edit(&mut self, edit: ModelingTransaction) {
+        self.redo.clear();
+        if edit.step_id() == Some(self.step.id) {
+            self.step.apply_edit(edit.clone());
+        }
+        let batch_start = self.history.last().map_or(0, |c| c.edits.len());
+        if let DraftOrigin::Edit { edits } = &mut self.origin {
+            // A drag sends a placement per frame, the batch keeps the last one.
+            let in_batch = edits.len() > batch_start;
+            match edits.last_mut() {
+                Some(last) if in_batch && is_placement(last) && is_placement(&edit) => *last = edit,
+                _ => edits.push(edit),
+            }
+        }
+    }
+
+    fn undo(&mut self) {
+        if let Some(checkpoint) = self.history.pop() {
+            let undone = self.checkpoint();
+            self.redo.push(undone);
+            self.restore(checkpoint);
+        }
+    }
+
+    fn redo(&mut self) {
+        if let Some(checkpoint) = self.redo.pop() {
+            let current = self.checkpoint();
+            self.history.push(current);
+            self.restore(checkpoint);
+        }
+    }
+
     fn checkpoint(&self) -> DraftCheckpoint {
         DraftCheckpoint {
             operation: self.step.operation.clone(),
@@ -313,21 +346,7 @@ impl DataSection for SessionData {
             SessionChange::OpenDraft(draft) => self.draft = Some(draft),
             SessionChange::EditDraft(edit) => {
                 if let Some(draft) = &mut self.draft {
-                    draft.redo.clear();
-                    if edit.step_id() == Some(draft.step.id) {
-                        draft.step.apply_edit(edit.clone());
-                    }
-                    let batch_start = draft.history.last().map_or(0, |c| c.edits.len());
-                    if let DraftOrigin::Edit { edits } = &mut draft.origin {
-                        // A drag sends a placement per frame, the batch keeps the last one.
-                        let in_batch = edits.len() > batch_start;
-                        match edits.last_mut() {
-                            Some(last) if in_batch && is_placement(last) && is_placement(&edit) => {
-                                *last = edit;
-                            }
-                            _ => edits.push(edit),
-                        }
-                    }
+                    draft.edit(edit);
                 }
             }
             SessionChange::CheckpointDraft => {
@@ -338,20 +357,12 @@ impl DataSection for SessionData {
             }
             SessionChange::UndoDraft => {
                 if let Some(draft) = &mut self.draft {
-                    if let Some(checkpoint) = draft.history.pop() {
-                        let undone = draft.checkpoint();
-                        draft.redo.push(undone);
-                        draft.restore(checkpoint);
-                    }
+                    draft.undo();
                 }
             }
             SessionChange::RedoDraft => {
                 if let Some(draft) = &mut self.draft {
-                    if let Some(checkpoint) = draft.redo.pop() {
-                        let current = draft.checkpoint();
-                        draft.history.push(current);
-                        draft.restore(checkpoint);
-                    }
+                    draft.redo();
                 }
             }
             SessionChange::RenameDraft(name) => {
