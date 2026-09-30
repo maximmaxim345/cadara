@@ -91,7 +91,7 @@ Launch with `CADARA_DEBUG_DRIVER=<path>` pointing at a command file. Every
   `msg plane:yz`, `msg tool:circle`, `msg value:0.8`, `msg extent:blind`,
   `msg field:edges`, `msg clear:profiles`, `msg finish` (or `msg accept`),
   `msg cancel`, `msg escape`, `msg undo`, `msg redo`, `msg save`, `msg fit`,
-  `msg view:<front|back|top|bottom|left|right|iso>`.
+  `msg lookat`, `msg view:<front|back|top|bottom|left|right|iso>`.
   `msg cube:<region>` clicks the view cube through real viewport input,
   naming a face, edge or corner by its faces joined with `-` (`front`,
   `top-front`, `top-front-right`). It logs an error when the region faces
@@ -235,12 +235,13 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
 ### Viewport interaction semantics
 
 - Camera orbits `camera.target`: shift-drag or right-drag rotates, plain drag
-  pans, scroll zooms toward the point under the cursor. Rotation is locked in
-  sketch mode.
+  pans, scroll zooms toward the point under the cursor. Sketch mode rotates
+  too, and `Look at` (`msg lookat`) looks straight onto the sketch plane again.
 - The view cube sits in the top-right corner below the header. Hovering
   highlights a face, edge or corner, clicking one animates the camera to it
-  and frames the scene, dragging it orbits. It is inert in
-  sketch mode. The Home button under it animates back to the iso view.
+  and frames the scene, dragging it orbits, in sketch mode too. The Home
+  button under it animates back to the iso view. Sketch mode shows Look at
+  in its place.
 - The projection button under the view cube (or `O`) switches between
   perspective and orthographic, remembered per document tab for the
   session. Sketch mode always views its plane orthographically and restores

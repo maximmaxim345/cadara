@@ -26,6 +26,8 @@ pub enum Icon {
     Home,
     /// Four corner brackets, for framing the view.
     Fit,
+    /// A square seen face on with a sight at its center, for looking straight onto a plane.
+    LookAt,
     /// A box with parallel edges, for the orthographic projection.
     Orthographic,
     /// A box narrowing into the distance, for the perspective projection.
@@ -191,6 +193,19 @@ fn outline(icon: Icon, s: f32) -> Path {
                 b.line_to(p(x, y + dy));
             }
             b.rectangle(p(0.36, 0.36), iced::Size::new(0.28 * s, 0.28 * s));
+        }
+        Icon::LookAt => {
+            b.rectangle(p(0.14, 0.14), iced::Size::new(0.72 * s, 0.72 * s));
+            b.circle(p(0.5, 0.5), 0.14 * s);
+            for (x0, y0, x1, y1) in [
+                (0.5, 0.26, 0.5, 0.36),
+                (0.5, 0.64, 0.5, 0.74),
+                (0.26, 0.5, 0.36, 0.5),
+                (0.64, 0.5, 0.74, 0.5),
+            ] {
+                b.move_to(p(x0, y0));
+                b.line_to(p(x1, y1));
+            }
         }
         Icon::Orthographic => {
             b.rectangle(p(0.1, 0.34), iced::Size::new(0.52 * s, 0.52 * s));

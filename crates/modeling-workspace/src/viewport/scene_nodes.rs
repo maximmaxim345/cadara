@@ -166,7 +166,7 @@ pub fn run(
     {
         state.modifiers = *modifiers;
     }
-    if navigate(&mut state, &event.event, event.bounds, in_sketch_mode) {
+    if navigate(&mut state, &event.event, event.bounds) {
         return state;
     }
     if let iced::Event::Mouse(m) = &event.event {

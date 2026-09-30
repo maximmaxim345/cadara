@@ -259,6 +259,15 @@ impl ModelingViewportState {
         self.camera.set_orthographic(self.orthographic);
         self.camera.clip_to(self.scene_bounds);
     }
+
+    /// Looks straight onto the active sketch's plane again after orbiting away.
+    pub fn look_at_sketch(&mut self) {
+        if let Some(frame) = &self.last_sketch_frame {
+            self.view_animation = None;
+            self.camera.align_to(frame, self.scene_bounds);
+            self.fit_all();
+        }
+    }
 }
 
 /// What the viewport picks on click.

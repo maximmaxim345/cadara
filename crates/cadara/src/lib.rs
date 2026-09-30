@@ -311,6 +311,8 @@ enum Message {
     Undo,
     Redo,
     FitView,
+    /// Looks straight onto the active sketch's plane.
+    LookAt,
     SetView(StandardView),
     ToggleProjection,
     #[cfg(not(target_arch = "wasm32"))]
@@ -533,6 +535,7 @@ impl App {
             Message::Thumbnails(event) => self.update_thumbnails(event),
             Message::Undo | Message::Redo => self.route_undo_redo(matches!(message, Message::Undo)),
             Message::FitView => self.fit_view(),
+            Message::LookAt => self.look_at(),
             Message::DialogResized(size) => self.dialog_height = size.height,
             Message::SetView(view) => self.set_view(view),
             Message::ToggleProjection => self.toggle_projection(),

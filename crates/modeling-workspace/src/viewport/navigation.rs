@@ -157,7 +157,6 @@ pub(super) fn navigate(
     state: &mut ModelingViewportState,
     event: &iced::Event,
     bounds: iced::Rectangle,
-    in_sketch: bool,
 ) -> bool {
     use iced::mouse::Event as Mouse;
     match event {
@@ -170,17 +169,16 @@ pub(super) fn navigate(
     if is_fit_key(event) {
         state.fit_all();
     }
-    view_cube_input(state, event, bounds, in_sketch)
+    view_cube_input(state, event, bounds)
 }
 
 /// Cursor moves and left clicks over the view cube: hovering highlights a
 /// region, clicking turns the camera to it and dragging orbits. Returns
-/// whether the cube took the event. Sketch mode keeps the cube inert.
+/// whether the cube took the event.
 fn view_cube_input(
     state: &mut ModelingViewportState,
     event: &iced::Event,
     bounds: iced::Rectangle,
-    in_sketch: bool,
 ) -> bool {
     use iced::mouse::{Button, Event as Mouse};
     let rect = cube_rect(bounds, state.top_inset);
@@ -202,7 +200,7 @@ fn view_cube_input(
                 state.view_cube_hover = None;
                 return false;
             }
-            state.view_cube_hover = (!in_sketch && !state.dragging)
+            state.view_cube_hover = (!state.dragging)
                 .then(|| region_at(&state.camera, rect, *position))
                 .flatten();
             state.hovered = None;
@@ -219,10 +217,8 @@ fn view_cube_input(
         Mouse::ButtonPressed(Button::Left)
             if rect.contains(state.cursor_position) && !state.r_button_pressed =>
         {
-            if !in_sketch {
-                state.view_cube_press = Some(state.cursor_position);
-                state.dragging = false;
-            }
+            state.view_cube_press = Some(state.cursor_position);
+            state.dragging = false;
             true
         }
         Mouse::ButtonReleased(Button::Left) if state.view_cube_press.is_some() => {

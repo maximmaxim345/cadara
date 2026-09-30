@@ -98,7 +98,7 @@ pub(super) fn handle_cursor_moved(
         if let Some((_, hit)) = sketch_snap_at(state, active_sketch, position, bounds) {
             tool_hover(active_tool, &mut state.tool_state, &hit);
         }
-    } else if state.l_button_pressed && state.modifiers.shift() && !in_sketch_mode {
+    } else if state.l_button_pressed && state.modifiers.shift() {
         // Shift-drag orbits, the touchpad-friendly rotate.
         let c = position - state.cursor_position;
         state.camera.rotate(-c.x * 0.003, c.y * 0.003);
@@ -108,8 +108,7 @@ pub(super) fn handle_cursor_moved(
             .camera
             .drag_pan(position - state.cursor_position, bounds.height);
         state.dragging = true;
-    } else if state.r_button_pressed && !in_sketch_mode {
-        // Rotation is locked while sketching on a plane.
+    } else if state.r_button_pressed {
         let c = position - state.cursor_position;
         state.camera.rotate(-c.x * 0.003, c.y * 0.003);
         state.dragging = true;

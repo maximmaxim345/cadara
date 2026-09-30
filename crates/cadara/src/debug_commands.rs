@@ -718,6 +718,7 @@ impl App {
             "undo" => Message::Undo,
             "fit" => Message::FitView,
             "projection" => Message::ToggleProjection,
+            "lookat" => Message::LookAt,
             "view" => Message::SetView(match arg {
                 "front" => StandardView::Front,
                 "back" => StandardView::Back,

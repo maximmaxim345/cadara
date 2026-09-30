@@ -71,6 +71,12 @@ impl App {
             .with_plugin_state_mut(ModelingViewportState::fit_all);
     }
 
+    pub(crate) fn look_at(&self) {
+        self.viewport
+            .state
+            .with_plugin_state_mut(ModelingViewportState::look_at_sketch);
+    }
+
     pub(crate) fn set_view(&self, view: StandardView) {
         self.viewport
             .state
@@ -86,7 +92,7 @@ impl App {
     }
 
     /// Home view, fit and projection buttons centered under the view cube.
-    /// Sketch mode locks the orientation and projection, so it only offers fit.
+    /// Sketch mode keeps its projection and offers Look at in place of home.
     pub(crate) fn view_controls(&self) -> iced::Element<'_, Message> {
         use icara::Icon;
         let button = |icon, tip, message| {
@@ -94,7 +100,7 @@ impl App {
         };
         let fit = button(Icon::Fit, "Fit (F)", Message::FitView);
         let buttons = if self.session().active_sketch.is_some() {
-            iced::widget::row![fit]
+            iced::widget::row![button(Icon::LookAt, "Look at", Message::LookAt), fit]
         } else {
             let orthographic = self
                 .viewport
