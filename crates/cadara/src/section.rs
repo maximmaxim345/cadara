@@ -1,6 +1,7 @@
 //! The Section Analysis panel: cuts the view of the model with a plane, leaving the model unchanged.
 
 use crate::{App, Message};
+use glam::Vec3;
 use modeling_module::operation::sketch::Plane;
 use modeling_workspace::viewport::plane_pick::PlaneCandidate;
 use modeling_workspace::viewport::section::Section;
@@ -15,6 +16,8 @@ pub struct SectionPanel {
     offset_input: String,
     /// Last valid offset in millimeters, kept while the field holds a typo.
     offset: f64,
+    /// The camera position when the plane was set.
+    eye: Vec3,
     flip: bool,
 }
 
@@ -80,6 +83,7 @@ impl App {
             picking: true,
             offset_input: "0".into(),
             offset: 0.0,
+            eye: Vec3::ZERO,
             flip: false,
         });
         self.set_plane_picking(true);
@@ -95,8 +99,14 @@ impl App {
     }
 
     fn set_section_plane(&mut self, plane: PlaneCandidate) {
-        if let Some(panel) = &mut self.section {
+        let eye = self
+            .viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.camera.pos);
+        if let (Some(panel), Some(eye)) = (&mut self.section, eye) {
             panel.plane = Some(plane);
+            panel.eye = eye;
+            panel.flip = false;
             panel.picking = false;
             self.set_plane_picking(false);
         }
@@ -142,6 +152,7 @@ impl App {
             Some(Section {
                 plane: panel.plane.clone()?,
                 offset: panel.offset,
+                eye: panel.eye,
                 flip: panel.flip,
             })
         });

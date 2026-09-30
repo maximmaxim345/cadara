@@ -481,6 +481,7 @@ dependencies = [
  "console_error_panic_hook",
  "console_log",
  "getrandom 0.4.2",
+ "glam 0.33.1",
  "icara",
  "iced",
  "image",

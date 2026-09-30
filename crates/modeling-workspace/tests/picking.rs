@@ -1023,6 +1023,7 @@ fn pick_through_a_section_hits_the_face_behind_the_cut() {
     let clip = Section {
         plane: PlaneCandidate::World(Plane::XY),
         offset: 0.15,
+        eye: test_camera().pos,
         flip: false,
     }
     .clip(&mesh);
@@ -1048,7 +1049,7 @@ fn pick_through_a_section_hits_the_face_behind_the_cut() {
 }
 
 #[test]
-fn section_on_a_face_offsets_along_its_outward_normal() {
+fn section_on_a_face_offsets_into_the_body() {
     let mesh = rich_mesh(&demo_box());
     let end = mesh
         .faces
@@ -1070,11 +1071,28 @@ fn section_on_a_face_offsets_along_its_outward_normal() {
             fingerprint: end.fingerprint,
             planar: true,
         }),
-        offset: -0.1,
+        offset: 0.1,
+        eye: test_camera().pos,
         flip: false,
     }
     .clip(&mesh)
     .expect("the face is in the mesh");
     assert!(clip.normal.abs_diff_eq(Vec3::Z, 1e-5), "{:?}", clip.normal);
     assert!((clip.distance - 0.2).abs() < 1e-5, "{}", clip.distance);
+}
+
+#[test]
+fn section_hides_the_side_of_the_camera() {
+    let mesh = rich_mesh(&demo_box());
+    for eye in [Vec3::new(0.5, -5.0, 0.2), Vec3::new(0.5, 5.0, 0.2)] {
+        let clip = Section {
+            plane: PlaneCandidate::World(Plane::XZ),
+            offset: 0.0,
+            eye,
+            flip: false,
+        }
+        .clip(&mesh)
+        .expect("origin planes always resolve");
+        assert!(!clip.keeps(eye), "{eye} is kept by {clip:?}");
+    }
 }

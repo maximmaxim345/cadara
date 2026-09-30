@@ -9,9 +9,11 @@ use modeling_module::operation::sketch::ResolvedFrame;
 #[derive(Debug, Clone, PartialEq)]
 pub struct Section {
     pub plane: PlaneCandidate,
-    /// Along the plane normal, in millimeters.
+    /// In millimeters, along the plane normal or into the body for a face.
     pub offset: f64,
-    /// Hides the side opposite the normal instead.
+    /// The camera position when the plane was set, whose side is hidden.
+    pub eye: Vec3,
+    /// Hides the side away from `eye` instead.
     pub flip: bool,
 }
 
@@ -38,13 +40,19 @@ impl Section {
             let vec = |v: [f64; 3]| Vec3::new(v[0] as f32, v[1] as f32, v[2] as f32);
             (vec(frame.origin), vec(frame.normal))
         };
-        let (origin, normal) = match &self.plane {
-            PlaneCandidate::World(plane) => frame(&ResolvedFrame::world(*plane)),
+        let (origin, normal, direction) = match &self.plane {
+            PlaneCandidate::World(plane) => {
+                let (origin, normal) = frame(&ResolvedFrame::world(*plane));
+                (origin, normal, normal)
+            }
             PlaneCandidate::Datum(id) => mesh
                 .datum_frames
                 .iter()
                 .find(|(datum, _)| datum == id)
-                .map(|(_, f)| frame(f))?,
+                .map(|(_, f)| {
+                    let (origin, normal) = frame(f);
+                    (origin, normal, normal)
+                })?,
             PlaneCandidate::Face(pick) => {
                 let face = mesh
                     .faces
@@ -61,15 +69,21 @@ impl Section {
                     origin.get_or_insert(a);
                     normal += (b - a).cross(c - a);
                 }
-                (origin?, normal.try_normalize()?)
+                let normal = normal.try_normalize()?;
+                (origin?, normal, -normal)
             }
         };
-        let sign = if self.flip { -1.0 } else { 1.0 };
+        let facing = if normal.dot(self.eye - origin) < 0.0 {
+            -1.0
+        } else {
+            1.0
+        };
+        let sign = if self.flip { -facing } else { facing };
         #[allow(clippy::cast_possible_truncation, reason = "the viewport draws in f32")]
-        let offset = self.offset as f32;
+        let point = origin + direction * self.offset as f32;
         Some(ClipPlane {
             normal: normal * sign,
-            distance: normal.dot(origin).mul_add(sign, offset * sign),
+            distance: normal.dot(point) * sign,
         })
     }
 }
