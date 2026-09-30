@@ -1,0 +1,138 @@
+use iced::wgpu::{self, util::DeviceExt};
+
+use crate::viewport::strokes::Stroke;
+
+/// Highlight and edge colors.
+const HOVER_COLOR: [f32; 4] = [0.35, 0.55, 0.85, 1.0];
+const SELECTED_COLOR: [f32; 4] = [0.95, 0.60, 0.15, 1.0];
+const EDGE_COLOR: [f32; 4] = [0.15, 0.15, 0.15, 1.0];
+const SNAP_COLOR: [f32; 4] = [0.08, 0.08, 0.1, 1.0];
+const HALO_COLOR: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
+/// Sketch overlay colors.
+const REGION_FILL_COLOR: [f32; 4] = [0.4, 0.6, 0.9, 0.25];
+const SKETCH_LINE_COLOR: [f32; 4] = [0.10, 0.10, 0.12, 1.0];
+/// Sketch curves that can still move, `ACCENT`.
+const FREE_LINE_COLOR: [f32; 4] = [0.30, 0.55, 0.90, 1.0];
+/// Projected model geometry, magenta as in Fusion 360.
+const PROJECTED_LINE_COLOR: [f32; 4] = [0.66, 0.22, 0.72, 1.0];
+/// Measurements not yet made dimensions, `DISABLED_INK`.
+const RULER_LINE_COLOR: [f32; 4] = [0.58, 0.58, 0.56, 1.0];
+/// Sketch curves of contradicting constraints, `DANGER`.
+const CONFLICT_LINE_COLOR: [f32; 4] = [0.80, 0.20, 0.20, 1.0];
+const DIM_COLOR: [f32; 4] = [0.08, 0.08, 0.1, 0.55];
+const PICKED_REGION_COLOR: [f32; 4] = [0.95, 0.60, 0.15, 0.45];
+/// Pending-step preview tints (mockups: green adds, red subtracts).
+const PREVIEW_ADD_COLOR: [f32; 4] = [0.30, 0.70, 0.35, 0.55];
+const PREVIEW_SUB_COLOR: [f32; 4] = [0.85, 0.30, 0.25, 0.55];
+/// Curves of sketches that are not being edited.
+const IDLE_SKETCH_COLOR: [f32; 4] = [0.20, 0.28, 0.45, 1.0];
+/// Datum plane fill and outline.
+const DATUM_FILL_COLOR: [f32; 4] = [0.45, 0.55, 0.70, 0.12];
+const DATUM_EDGE_COLOR: [f32; 4] = [0.35, 0.45, 0.60, 0.9];
+/// Origin planes offered while choosing a sketch plane, `ACCENT` tints.
+const PLANE_FILL_COLOR: [f32; 4] = [0.30, 0.55, 0.90, 0.15];
+const PLANE_HOVER_COLOR: [f32; 4] = [0.30, 0.55, 0.90, 0.30];
+const PLANE_EDGE_COLOR: [f32; 4] = [0.30, 0.55, 0.90, 0.9];
+/// Ground grid lines and the colored world axes on it.
+pub(super) const GRID_MINOR_COLOR: [f32; 4] = [0.30, 0.30, 0.33, 0.10];
+pub(super) const GRID_MAJOR_COLOR: [f32; 4] = [0.25, 0.25, 0.28, 0.25];
+pub(super) const X_AXIS_COLOR: [f32; 4] = [0.85, 0.25, 0.20, 0.9];
+pub(super) const Y_AXIS_COLOR: [f32; 4] = [0.25, 0.62, 0.28, 0.9];
+pub(super) const Z_AXIS_COLOR: [f32; 4] = [0.22, 0.42, 0.85, 0.9];
+pub(super) const MANIPULATOR_ACTIVE_COLOR: [f32; 4] = [0.98, 0.78, 0.15, 1.0];
+pub(super) const MANIPULATOR_CENTER_COLOR: [f32; 4] = [0.30, 0.30, 0.33, 1.0];
+
+/// Every flat color the overlay pipelines draw with.
+#[derive(Debug)]
+pub(super) struct Colors {
+    pub(super) hover: ColorBinding,
+    pub(super) selected: ColorBinding,
+    pub(super) edge: ColorBinding,
+    pub(super) region: ColorBinding,
+    pub(super) picked_region: ColorBinding,
+    pub(super) sketch_line: ColorBinding,
+    free_line: ColorBinding,
+    projected_line: ColorBinding,
+    conflict_line: ColorBinding,
+    ruler_line: ColorBinding,
+    pub(super) dim: ColorBinding,
+    pub(super) preview_add: ColorBinding,
+    pub(super) preview_sub: ColorBinding,
+    idle_sketch: ColorBinding,
+    pub(super) datum_fill: ColorBinding,
+    pub(super) datum_edge: ColorBinding,
+    pub(super) plane_fill: ColorBinding,
+    pub(super) plane_hover: ColorBinding,
+    pub(super) plane_edge: ColorBinding,
+    snap: ColorBinding,
+    halo: ColorBinding,
+}
+
+impl Colors {
+    pub(super) const fn stroke(&self, stroke: Stroke) -> &wgpu::BindGroup {
+        match stroke {
+            Stroke::Sketch | Stroke::Dimension => &self.sketch_line.bind_group,
+            Stroke::Free => &self.free_line.bind_group,
+            Stroke::Projected => &self.projected_line.bind_group,
+            Stroke::Ruler => &self.ruler_line.bind_group,
+            Stroke::Conflict => &self.conflict_line.bind_group,
+            Stroke::Idle => &self.idle_sketch.bind_group,
+            Stroke::Hovered => &self.hover.bind_group,
+            Stroke::Selected => &self.selected.bind_group,
+            Stroke::Snap => &self.snap.bind_group,
+            Stroke::Halo => &self.halo.bind_group,
+        }
+    }
+
+    pub(super) fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> Self {
+        let color = |c| ColorBinding::new(device, layout, c);
+        Self {
+            hover: color(HOVER_COLOR),
+            selected: color(SELECTED_COLOR),
+            edge: color(EDGE_COLOR),
+            region: color(REGION_FILL_COLOR),
+            picked_region: color(PICKED_REGION_COLOR),
+            sketch_line: color(SKETCH_LINE_COLOR),
+            free_line: color(FREE_LINE_COLOR),
+            projected_line: color(PROJECTED_LINE_COLOR),
+            ruler_line: color(RULER_LINE_COLOR),
+            conflict_line: color(CONFLICT_LINE_COLOR),
+            dim: color(DIM_COLOR),
+            preview_add: color(PREVIEW_ADD_COLOR),
+            preview_sub: color(PREVIEW_SUB_COLOR),
+            idle_sketch: color(IDLE_SKETCH_COLOR),
+            datum_fill: color(DATUM_FILL_COLOR),
+            datum_edge: color(DATUM_EDGE_COLOR),
+            plane_fill: color(PLANE_FILL_COLOR),
+            plane_hover: color(PLANE_HOVER_COLOR),
+            plane_edge: color(PLANE_EDGE_COLOR),
+            snap: color(SNAP_COLOR),
+            halo: color(HALO_COLOR),
+        }
+    }
+}
+
+/// One flat-color uniform + bind group for the highlight/edge pipelines.
+#[derive(Debug)]
+pub(super) struct ColorBinding {
+    pub(super) bind_group: wgpu::BindGroup,
+}
+
+impl ColorBinding {
+    fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, color: [f32; 4]) -> Self {
+        let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("flat color"),
+            contents: bytemuck::cast_slice(&color),
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: buffer.as_entire_binding(),
+            }],
+        });
+        Self { bind_group }
+    }
+}
