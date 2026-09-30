@@ -11,7 +11,9 @@ use modeling_module::operation::sketch::{
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData, RenameBody};
+use modeling_module::topo::name::TopoName;
 use module::DataSection;
+use occara::shape::Shape;
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -383,4 +385,26 @@ fn a_body_insert_fails_once_its_profile_is_deleted() {
         InsertError::MissingBody.to_string()
     );
     assert!(built.shape.solids().is_empty());
+}
+
+#[test]
+fn a_body_insert_names_only_that_body() {
+    let (source, _) = two_body_source();
+    let order = bodies_by_x(&source);
+    let built = Arc::new(source.build());
+    let face_names = |id: &BodyId| -> Vec<TopoName> {
+        let body = built.bodies.iter().find(|b| b.id == *id).unwrap();
+        body.shape
+            .faces()
+            .filter_map(|f| built.names.name_of(&Shape::from_face(&f)).cloned())
+            .collect()
+    };
+    let (left, right) = (face_names(&order[0].0), face_names(&order[1].0));
+
+    let selected = InsertTarget::Body(order[0].0.clone())
+        .select(Arc::clone(&built))
+        .unwrap();
+
+    assert!(left.iter().all(|n| !selected.names.resolve(n).is_empty()));
+    assert!(right.iter().all(|n| selected.names.resolve(n).is_empty()));
 }

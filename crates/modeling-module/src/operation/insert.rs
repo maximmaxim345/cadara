@@ -9,6 +9,8 @@
 
 use crate::body::BodyId;
 use crate::persistent_data::BuiltModel;
+use crate::topo::registry::NameRegistry;
+use occara::shape::Shape;
 use serde::{Deserialize, Serialize};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
@@ -66,9 +68,22 @@ impl InsertTarget {
             .find(|b| b.id == *id)
             .ok_or(InsertError::MissingBody)?
             .clone();
+        let mut names = NameRegistry::default();
+        let subshapes = body
+            .shape
+            .faces()
+            .map(|face| Shape::from_face(&face))
+            .chain(body.shape.edges().map(|edge| Shape::from_edge(&edge)))
+            .chain(body.shape.vertices().map(|v| Shape::from_vertex(&v)));
+        for sub in subshapes {
+            if let Some(name) = built.names.name_of(&sub) {
+                names.insert(name.clone(), sub);
+            }
+        }
         Ok(Arc::new(BuiltModel {
             shape: body.shape.clone(),
             occurrences: Vec::new(),
+            names,
             bodies: vec![body],
             ..(*built).clone()
         }))
