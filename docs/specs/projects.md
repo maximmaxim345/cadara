@@ -221,10 +221,10 @@ What the user sees:
 
 ## icara mapping
 
-Existing: `aside_card`, `card_row`, `display_heading` (page headings),
+Existing: `card`, `card_row`, `display_heading` (page headings),
 `panel` (Collection, Project panels), `tab`, `tab_strip`,
 `pill_button` (tag pills, New buttons), `icon_button` (back, forward, recent,
-chevrons), `dialog` (confirm dialogs), theme colors.
+chevrons), `panel` and `dialog_footer` (confirm dialogs), theme colors.
 
 NEW:
 - `breadcrumb`: clickable path segments with `/` separators and a logo first
@@ -239,8 +239,8 @@ NEW:
 - `document_tab`: close button, middle-click, drag reorder, min and max width,
   middle ellipsis. Plus a `tab_overflow_menu` (not built yet).
 - `tag_pill`: toggleable pill for tag filters (not built yet).
-- `empty_state`: centered message with one primary action.
-- `under_construction_card`: disabled card with a pill badge.
+- `empty_state`: centered message over a row of pill actions.
+- `under_construction_card` (in `cadara`): disabled card with a pill badge.
 - Reuse `inline_text`, `context_menu`, `tooltip` from design-panel.md.
 
 ## Phasing

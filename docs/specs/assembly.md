@@ -237,7 +237,7 @@ rows are drag sources for Path B. Collapses after a drop.
 
 ## 6. First-time user
 
-- Empty document viewport shows an `empty_prompt` in the center: "Start with a
+- Empty document viewport shows an `empty_state` in the center: "Start with a
   sketch, or insert a part from this project" with `Sketch` and `Insert` pills.
   It disappears on the first step and never shows again for this document.
 - Every dialog shows a prompt line for the current field ("Click a circle, face
@@ -252,13 +252,13 @@ rows are drag sources for Path B. Collapses after a drop.
 
 ## icara mapping
 
-Existing: `dialog` (Insert, Move, Joint), `segment_button` (motion type),
+Existing: `panel` (Insert, Move, Joint), `segment_button` (motion type),
 `pill_button` (Flip, empty state actions), `collapsible_panel` (Parts),
 `captioned_group` + `labeled_button` (Assemble group), `shield`, theme colors.
 
 NEW (shared with other specs): `dialog_footer`, `value_field`,
 `selection_field`, `prompt_line`, `tree_row`, `file_row`, `thumbnail`,
-`context_menu`, `empty_prompt`, `tooltip`.
+`context_menu`, `empty_state`, `tooltip`.
 
 NEW (this spec):
 - `document_picker`: the project tree plus preview used inside the Insert

@@ -256,7 +256,7 @@ Replaces the always-visible text input.
 
 ## icara mapping
 
-Existing: `collapsible_panel` (Design, Parts), `dialog` (feature dialogs,
+Existing: `collapsible_panel` (Design, Parts), `panel` (feature dialogs,
 confirm dialog), `heading`, `icon_button` (chevrons), `pill_button` and
 `segment_button` (dialog content), `shield`, theme colors `PANEL`, `INK`,
 `OUTLINE`, `HOVER_FILL`, `ACTIVE_FILL`, `DISABLED_INK`, `ACCENT`.

@@ -321,7 +321,7 @@ Extrude flow B, tool first:
 
 ## icara mapping
 
-Existing: `dialog` (Sketch, Extrude), `captioned_group` + `labeled_button`
+Existing: `panel` (Sketch, Extrude), `captioned_group` + `labeled_button`
 (Draw, Modify, Constrain, `active` for the armed tool), `segment_button`
 (Extent, Operation), `glyph_button` (constraint glyphs), `pill_button`,
 `shield`, theme colors.
