@@ -110,7 +110,7 @@ pub fn rich_mesh(built: &BuiltModel) -> RichMesh {
         .vertices()
         .iter()
         .map(|p| Vertex {
-            pos: glam::Vec3::new(p.x() as f32, p.y() as f32, p.z() as f32),
+            pos: glam::Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32),
         })
         .collect();
     let indices: Vec<u32> = mapped.indices().iter().map(|i| *i as u32).collect();
@@ -153,7 +153,7 @@ pub fn rich_mesh(built: &BuiltModel) -> RichMesh {
                 fingerprint: NameRegistry::fingerprint(&sub),
                 polyline: polyline
                     .iter()
-                    .map(|p| glam::Vec3::new(p.x() as f32, p.y() as f32, p.z() as f32))
+                    .map(|p| glam::Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32))
                     .collect(),
                 snaps: edge_snaps(&edge),
             });

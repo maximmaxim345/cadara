@@ -201,7 +201,7 @@ fn region_meshes(step_id: Uuid, sketch: &Sketch, frame: &ResolvedFrame) -> Vec<R
                 vertices: mapped
                     .vertices()
                     .iter()
-                    .map(|p| glam::Vec3::new(p.x() as f32, p.y() as f32, p.z() as f32))
+                    .map(|p| glam::Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32))
                     .collect(),
                 indices: mapped.indices().iter().map(|i| *i as u32).collect(),
                 boundary: region.boundary,

@@ -31,6 +31,12 @@ void skip_seen(TopExp_Explorer &explorer, const TopTools_MapOfShape &seen) {
   }
 }
 
+void push_point(std::vector<double> &points, const gp_Pnt &point) {
+  points.push_back(point.X());
+  points.push_back(point.Y());
+  points.push_back(point.Z());
+}
+
 ShapeList list_of(const TopTools_ListOfShape &shapes) {
   ShapeList list;
   for (const TopoDS_Shape &shape : shapes) {
@@ -234,11 +240,11 @@ MappedMesh Shape::mesh_mapped(Standard_Real deflection) const {
     Handle(Poly_Triangulation) triangulation =
         BRep_Tool::Triangulation(face.face, loc);
     if (!triangulation.IsNull()) {
-      const size_t base = result.vertices.size();
+      const size_t base = result.vertices.size() / 3;
       const gp_Trsf &transform = loc.Transformation();
       for (Standard_Integer i = 1; i <= triangulation->NbNodes(); ++i) {
-        const gp_Pnt p = triangulation->Node(i).Transformed(transform);
-        result.vertices.push_back(geom::Point{p});
+        push_point(result.vertices,
+                   triangulation->Node(i).Transformed(transform));
       }
       const bool reversed = face.face.Orientation() == TopAbs_REVERSED;
       for (Standard_Integer i = 1; i <= triangulation->NbTriangles(); ++i) {
@@ -261,7 +267,7 @@ MappedMesh Shape::mesh_mapped(Standard_Real deflection) const {
 
   for (EdgeIterator it = EdgeIterator::create(*this); it.more();) {
     const Edge edge = it.next();
-    const size_t start = result.edge_points.size();
+    const size_t start = result.edge_points.size() / 3;
     bool done = false;
     if (edge_face_map.Contains(edge.edge)) {
       const TopTools_ListOfShape &adjacent =
@@ -277,9 +283,8 @@ MappedMesh Shape::mesh_mapped(Standard_Real deflection) const {
           const gp_Trsf &transform = loc.Transformation();
           const TColStd_Array1OfInteger &nodes = polygon->Nodes();
           for (Standard_Integer i = nodes.Lower(); i <= nodes.Upper(); ++i) {
-            const gp_Pnt p =
-                triangulation->Node(nodes(i)).Transformed(transform);
-            result.edge_points.push_back(geom::Point{p});
+            push_point(result.edge_points,
+                       triangulation->Node(nodes(i)).Transformed(transform));
           }
           done = true;
         }
@@ -295,12 +300,12 @@ MappedMesh Shape::mesh_mapped(Standard_Real deflection) const {
         const GCPnts_TangentialDeflection discretizer(adaptor, 0.35,
                                                       deflection);
         for (Standard_Integer i = 1; i <= discretizer.NbPoints(); ++i) {
-          result.edge_points.push_back(geom::Point{discretizer.Value(i)});
+          push_point(result.edge_points, discretizer.Value(i));
         }
       }
     }
     result.edge_starts.push_back(start);
-    result.edge_counts.push_back(result.edge_points.size() - start);
+    result.edge_counts.push_back(result.edge_points.size() / 3 - start);
   }
 
   return result;

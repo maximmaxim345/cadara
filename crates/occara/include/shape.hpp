@@ -316,26 +316,13 @@ struct Mesh {
 // Mesh with per-face triangle spans and per-edge polylines. Span order is
 // identical to FaceIterator/EdgeIterator order so callers can zip them.
 struct MappedMesh {
-  std::vector<geom::Point> vertices;
+  std::vector<double> vertices;    // x, y, z per vertex
   std::vector<size_t> indices;     // triangle list into vertices
   std::vector<size_t> face_starts; // per face: first index into `indices`
   std::vector<size_t> face_counts; // per face: number of indices (multiple of 3)
-  std::vector<geom::Point> edge_points; // concatenated polyline points
-  std::vector<size_t> edge_starts; // per edge: first index into edge_points
+  std::vector<double> edge_points; // concatenated polyline points, x, y, z each
+  std::vector<size_t> edge_starts; // per edge: first point in edge_points
   std::vector<size_t> edge_counts; // per edge: number of points
-
-  size_t vertices_size() const { return vertices.size(); }
-  geom::Point vertices_at(size_t index) const { return vertices[index]; }
-  size_t indices_size() const { return indices.size(); }
-  size_t indices_at(size_t index) const { return indices[index]; }
-  size_t face_count() const { return face_starts.size(); }
-  size_t face_start_at(size_t index) const { return face_starts[index]; }
-  size_t face_count_at(size_t index) const { return face_counts[index]; }
-  size_t edge_points_size() const { return edge_points.size(); }
-  geom::Point edge_point_at(size_t index) const { return edge_points[index]; }
-  size_t edge_count() const { return edge_starts.size(); }
-  size_t edge_start_at(size_t index) const { return edge_starts[index]; }
-  size_t edge_count_at(size_t index) const { return edge_counts[index]; }
 };
 
 } // namespace occara::shape

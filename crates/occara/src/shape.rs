@@ -506,40 +506,39 @@ pub struct FaceSpan {
 
 impl MappedMesh {
     #[must_use]
-    pub fn vertices(&self) -> Vec<geom::Point> {
-        (0..ffi::MappedMesh_vertices_size(&self.0))
-            .map(|i| geom::Point(ffi::MappedMesh_vertices_at(&self.0, i)))
-            .collect()
+    pub fn vertices(&self) -> &[[f64; 3]] {
+        ffi::MappedMesh_vertices(&self.0).as_slice().as_chunks().0
     }
 
     #[must_use]
-    pub fn indices(&self) -> Vec<usize> {
-        (0..ffi::MappedMesh_indices_size(&self.0))
-            .map(|i| ffi::MappedMesh_indices_at(&self.0, i))
-            .collect()
+    pub fn indices(&self) -> &[usize] {
+        ffi::MappedMesh_indices(&self.0).as_slice()
     }
 
     #[must_use]
     pub fn face_spans(&self) -> Vec<FaceSpan> {
-        (0..ffi::MappedMesh_face_count(&self.0))
-            .map(|i| FaceSpan {
-                start: ffi::MappedMesh_face_start_at(&self.0, i),
-                count: ffi::MappedMesh_face_count_at(&self.0, i),
-            })
+        let starts = ffi::MappedMesh_face_starts(&self.0).as_slice();
+        let counts = ffi::MappedMesh_face_counts(&self.0).as_slice();
+        starts
+            .iter()
+            .zip(counts)
+            .map(|(&start, &count)| FaceSpan { start, count })
             .collect()
     }
 
     /// Polylines in [`Shape::edges`] iterator order.
     #[must_use]
-    pub fn edge_polylines(&self) -> Vec<Vec<geom::Point>> {
-        (0..ffi::MappedMesh_edge_count(&self.0))
-            .map(|i| {
-                let start = ffi::MappedMesh_edge_start_at(&self.0, i);
-                let count = ffi::MappedMesh_edge_count_at(&self.0, i);
-                (start..start + count)
-                    .map(|j| geom::Point(ffi::MappedMesh_edge_point_at(&self.0, j)))
-                    .collect()
-            })
+    pub fn edge_polylines(&self) -> Vec<&[[f64; 3]]> {
+        let points: &[[f64; 3]] = ffi::MappedMesh_edge_points(&self.0)
+            .as_slice()
+            .as_chunks()
+            .0;
+        let starts = ffi::MappedMesh_edge_starts(&self.0).as_slice();
+        let counts = ffi::MappedMesh_edge_counts(&self.0).as_slice();
+        starts
+            .iter()
+            .zip(counts)
+            .map(|(&start, &count)| &points[start..start + count])
             .collect()
     }
 }
@@ -547,10 +546,10 @@ impl MappedMesh {
 impl fmt::Debug for MappedMesh {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("MappedMesh")
-            .field("vertices", &ffi::MappedMesh_vertices_size(&self.0))
-            .field("indices", &ffi::MappedMesh_indices_size(&self.0))
-            .field("faces", &ffi::MappedMesh_face_count(&self.0))
-            .field("edges", &ffi::MappedMesh_edge_count(&self.0))
+            .field("vertices", &self.vertices().len())
+            .field("indices", &self.indices().len())
+            .field("faces", &ffi::MappedMesh_face_starts(&self.0).len())
+            .field("edges", &ffi::MappedMesh_edge_starts(&self.0).len())
             .finish()
     }
 }

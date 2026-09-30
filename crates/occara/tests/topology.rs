@@ -112,8 +112,7 @@ fn mapped_mesh_triangles_lie_on_their_faces() {
             .position(|v| v.abs() < 1e-9 || (v - 1.0).abs() < 1e-9)
             .expect("box face centroid has a coordinate on the surface");
         for &vertex_index in &indices[span.start..span.start + span.count] {
-            let v = &vertices[vertex_index];
-            let coords = [v.x(), v.y(), v.z()];
+            let coords = vertices[vertex_index];
             assert!(
                 (coords[axis] - centroid[axis]).abs() < 1e-6,
                 "triangle vertex off its face plane: {coords:?}"
@@ -136,8 +135,8 @@ fn mapped_mesh_edge_polylines_match_edge_endpoints() {
             [last.x(), last.y(), last.z()],
         ];
         let poly_ends = [polyline.first().unwrap(), polyline.last().unwrap()];
-        let dist = |a: &[f64; 3], b: &occara::geom::Point| {
-            ((a[0] - b.x()).powi(2) + (a[1] - b.y()).powi(2) + (a[2] - b.z()).powi(2)).sqrt()
+        let dist = |a: &[f64; 3], b: &[f64; 3]| {
+            ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
         };
         let straight = dist(&ends[0], poly_ends[0]) < 1e-6 && dist(&ends[1], poly_ends[1]) < 1e-6;
         let flipped = dist(&ends[0], poly_ends[1]) < 1e-6 && dist(&ends[1], poly_ends[0]) < 1e-6;

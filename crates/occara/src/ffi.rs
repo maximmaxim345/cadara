@@ -602,29 +602,19 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Shape_mesh_mapped(shape: &Shape, deflection: f64) -> UniquePtr<MappedMesh>;
         #[namespace = "occara::shape"]
-        fn MappedMesh_vertices_size(mesh: &MappedMesh) -> usize;
+        fn MappedMesh_vertices(mesh: &MappedMesh) -> &CxxVector<f64>;
         #[namespace = "occara::shape"]
-        fn MappedMesh_vertices_at(mesh: &MappedMesh, index: usize) -> UniquePtr<Point>;
+        fn MappedMesh_indices(mesh: &MappedMesh) -> &CxxVector<usize>;
         #[namespace = "occara::shape"]
-        fn MappedMesh_indices_size(mesh: &MappedMesh) -> usize;
+        fn MappedMesh_face_starts(mesh: &MappedMesh) -> &CxxVector<usize>;
         #[namespace = "occara::shape"]
-        fn MappedMesh_indices_at(mesh: &MappedMesh, index: usize) -> usize;
+        fn MappedMesh_face_counts(mesh: &MappedMesh) -> &CxxVector<usize>;
         #[namespace = "occara::shape"]
-        fn MappedMesh_face_count(mesh: &MappedMesh) -> usize;
+        fn MappedMesh_edge_points(mesh: &MappedMesh) -> &CxxVector<f64>;
         #[namespace = "occara::shape"]
-        fn MappedMesh_face_start_at(mesh: &MappedMesh, index: usize) -> usize;
+        fn MappedMesh_edge_starts(mesh: &MappedMesh) -> &CxxVector<usize>;
         #[namespace = "occara::shape"]
-        fn MappedMesh_face_count_at(mesh: &MappedMesh, index: usize) -> usize;
-        #[namespace = "occara::shape"]
-        fn MappedMesh_edge_points_size(mesh: &MappedMesh) -> usize;
-        #[namespace = "occara::shape"]
-        fn MappedMesh_edge_point_at(mesh: &MappedMesh, index: usize) -> UniquePtr<Point>;
-        #[namespace = "occara::shape"]
-        fn MappedMesh_edge_count(mesh: &MappedMesh) -> usize;
-        #[namespace = "occara::shape"]
-        fn MappedMesh_edge_start_at(mesh: &MappedMesh, index: usize) -> usize;
-        #[namespace = "occara::shape"]
-        fn MappedMesh_edge_count_at(mesh: &MappedMesh, index: usize) -> usize;
+        fn MappedMesh_edge_counts(mesh: &MappedMesh) -> &CxxVector<usize>;
 
         // MakeBottle function (in global namespace, returns occara::shape::Shape)
         fn MakeBottle_wrapper(theWidth: f64, theHeight: f64, theThickness: f64)

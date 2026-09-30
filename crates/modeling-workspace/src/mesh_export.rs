@@ -44,7 +44,7 @@ impl Triangles {
             .vertices()
             .iter()
             .map(|p| {
-                let at = [p.x() as f32, p.y() as f32, p.z() as f32];
+                let at = [p[0] as f32, p[1] as f32, p[2] as f32];
                 // Adding zero turns -0.0 into 0.0 so both weld.
                 *welded
                     .entry(at.map(|v| (v + 0.0).to_bits()))
