@@ -8,19 +8,14 @@ UX.
 
 ## Today
 
-- `project` already allows several data per document (`Document { data:
-  Vec<DataId>, path }`) and has no document type. The app infers the kind:
-  `OpenDocument` prefers `AssemblyModule` data, `NewPartDocument` and
-  `NewAssemblyDocument` create one data each, and the Projects page splits
-  documents into Parts and Assemblies.
-- `AssemblyModule` stores instances with translation-only offsets and mates
-  (`Fixed`, `Fastened`, `Distance`) between instance origins. There are no
-  geometry references, no rotation and no names, so assembly geometry can't
-  be picked.
-- Opening an assembly leaves `data_uuid` pointing at the previous part's
-  modeling data, so `export_step` and `steps()` read the wrong data.
-- `read_project` fails with `LoadError::NoPart` on a project that only has
-  assemblies.
+- `project` allows several data per document (`Document { data:
+  Vec<DataId>, path }`) and has no document type. A new document gets one
+  Design (`ModelingModule`) data, opening a document shows its first Design
+  data, and the Projects page lists every document the same way.
+- Inserts and joints are steps of `ModelingModule` (see Types). The
+  `assembly-module` crate is gone.
+- `read_project` fails only on a file it can't read or parse, or on a module
+  it doesn't know.
 
 ## Options
 
@@ -54,23 +49,23 @@ pub struct Insert {
     #[serde(default)] pub target: InsertTarget,
 }
 pub struct Placement { pub translation: [f64; 3], pub rotation_deg: [f64; 3] }
-pub enum InsertTarget { #[default] Whole }
+pub enum InsertTarget { #[default] Whole, Body(BodyId) }
 
 pub struct Joint {
     pub kind: JointKind,
-    pub moving: Snap,
-    pub fixed: Snap,
+    pub moving: Option<Box<Snap>>,
+    pub fixed: Option<Box<Snap>>,
     pub offset: [f64; 3],
     pub angle_deg: f64,
     pub flip: bool,
 }
 pub enum JointKind { Rigid, Revolute, Slider }
-pub struct Snap { pub part: PartRef, pub at: SnapGeometry }
+pub struct Snap { pub part: PartRef, pub at: SnapGeometry, pub on: Option<TopoRef> }
 pub enum PartRef { Own, Insert(Uuid) }
 pub enum SnapGeometry {
     FaceCenter(TopoRef), CircleCenter(TopoRef), EdgeMidpoint(TopoRef),
     EdgeEnd { edge: TopoRef, end: u8 },
-    Origin { axis: Axis },
+    Origin { axis: WorldAxis },
 }
 ```
 
@@ -83,7 +78,7 @@ existing `Edit*` pattern.
 pub trait InsertSource {
     fn built(&self, doc: DocumentId) -> Result<Arc<BuiltModel>, InsertError>;
 }
-pub enum InsertError { Missing, Cycle, Empty }
+pub enum InsertError { Missing, Cycle, Empty, MissingBody }
 ```
 
 - Insert step: take the source's `BuiltModel`, transform it, and register
@@ -106,10 +101,10 @@ pub enum InsertError { Missing, Cycle, Empty }
 
 - `Insert.source` is a `DocumentId`, so it survives renames and moves. It is
   always built to the end, ignoring the source's session rollback.
-- `modeling-workspace` gets `ProjectInsertSource`, which resolves inserts
-  depth-first from the open document with a stack for cycle detection, and a
-  `BuildCache` keyed by document with transitive `CacheValidator` records.
-  `ModelNode` uses them, and `AssemblyModelNode` is deleted.
+- `modeling-workspace` gets `ProjectInserts`, which resolves inserts
+  depth-first from the open document with a stack for cycle detection, and
+  records every document it reads on the tracked project view.
+  `ModelNode` uses it, and `AssemblyModelNode` is deleted.
 - The UI greys out the current document and every document that uses it
   (`users_of`). A cycle created by a merge fails deterministically at the
   insert that closes it.
@@ -128,7 +123,7 @@ already fit the model and load unchanged.
 1. One New document. It always creates a Design data, the Projects page
    shows one list, the stale `data_uuid` is fixed and `LoadError::NoPart` is
    removed. Legacy assemblies still open the old way.
-2. Inserts: the operation and walk, `ProjectInsertSource` and `BuildCache`,
+2. Inserts: the operation and walk, `ProjectInserts`,
    then the Assemble group, the Insert dialog, timeline rows and placement
    fields.
 3. Joints (Rigid, Revolute, Slider): snaps, propagation and conflicts,
