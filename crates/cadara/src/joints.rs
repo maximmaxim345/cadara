@@ -94,10 +94,13 @@ impl App {
         if moving.part == fixed.part {
             return Some("Pick a snap on another part.".into());
         }
-        if self
-            .draft_joint_grounding()
-            .is_some_and(|g| g.moving && g.fixed)
-        {
+        let grounded = |part: PartRef| match part {
+            PartRef::Own => true,
+            PartRef::Insert(step) => self.step(step).is_some_and(
+                |s| matches!(s.operation, ModelingOperation::Insert(insert) if insert.grounded),
+            ),
+        };
+        if grounded(moving.part) && grounded(fixed.part) {
             return Some("Both parts are grounded.".into());
         }
         let step = self.draft()?.step.id;
