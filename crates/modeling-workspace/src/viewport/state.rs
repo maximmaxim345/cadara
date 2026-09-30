@@ -170,6 +170,8 @@ pub struct ModelingViewportState {
     pub view_cube_press: Option<iced::Point>,
     /// The camera turning to a clicked view, advanced every frame.
     pub view_animation: Option<ViewAnimation>,
+    /// The projection outside sketch mode is orthographic.
+    pub orthographic: bool,
 }
 
 /// Minimum and maximum corner of a world-space box.
@@ -239,7 +241,19 @@ impl ModelingViewportState {
     /// Returns to the default view direction and frames the scene.
     pub fn fit_default_view(&mut self) {
         self.camera.default_perspective();
+        self.camera.set_orthographic(self.orthographic);
         self.fit_all();
+    }
+
+    /// Switches between orthographic and perspective projection. Sketch mode keeps its orthographic view.
+    pub fn toggle_projection(&mut self) {
+        if self.last_active_sketch.is_some() {
+            return;
+        }
+        self.orthographic = !self.orthographic;
+        self.view_animation = None;
+        self.camera.set_orthographic(self.orthographic);
+        self.camera.clip_to(self.scene_bounds);
     }
 }
 

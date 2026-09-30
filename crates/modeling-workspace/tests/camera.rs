@@ -1,6 +1,7 @@
 use glam::Vec3;
 use modeling_workspace::viewport::camera::{Camera, Projection, StandardView};
 use modeling_workspace::viewport::picking::screen_ray;
+use modeling_workspace::viewport::state::ModelingViewportState;
 
 fn bounds() -> iced::Rectangle {
     iced::Rectangle {
@@ -180,4 +181,72 @@ fn sketch_camera_stays_above_tall_geometry() {
     let top = world_to_screen(&camera, Vec3::new(0.5, 0.5, 12.0));
     let bottom = world_to_screen(&camera, Vec3::new(0.5, 0.5, 0.0));
     assert_near(top, bottom);
+}
+
+#[test]
+fn projection_toggle_keeps_the_target_size_and_round_trips() {
+    let mut state = ModelingViewportState::default();
+    state.camera.set_aspect(bounds().width, bounds().height);
+    let (distance, scale) = (
+        state.camera.distance(),
+        state.camera.world_per_pixel(bounds().height),
+    );
+
+    state.toggle_projection();
+    let orthographic = state.camera.projection;
+    let ortho_scale = state.camera.world_per_pixel(bounds().height);
+    state.toggle_projection();
+
+    assert!(matches!(orthographic, Projection::Orthographic { .. }));
+    assert!((ortho_scale - scale).abs() < 1e-4);
+    assert!(matches!(
+        state.camera.projection,
+        Projection::Perspective { .. }
+    ));
+    assert!((state.camera.distance() - distance).abs() < 1e-3);
+}
+
+#[test]
+fn sketch_mode_keeps_its_projection_and_leaving_restores_the_choice() {
+    let mut state = ModelingViewportState {
+        last_active_sketch: Some(uuid::Uuid::nil()),
+        ..Default::default()
+    };
+
+    state.toggle_projection();
+    assert!(!state.orthographic);
+
+    state.last_active_sketch = None;
+    state.toggle_projection();
+    state.fit_default_view();
+    assert!(matches!(
+        state.camera.projection,
+        Projection::Orthographic { .. }
+    ));
+}
+
+#[test]
+fn orthographic_clip_keeps_a_large_scene_in_front_of_the_camera_while_orbiting() {
+    let mut camera = camera();
+    camera.target = Vec3::new(0.0, -300.0, 0.0);
+    camera.set_distance(150.0);
+    camera.set_orthographic(true);
+    let scene = (Vec3::splat(-400.0), Vec3::splat(400.0));
+
+    camera.clip_to(Some(scene));
+    camera.rotate(std::f32::consts::PI, 0.4);
+
+    for i in 0..8 {
+        let corner = Vec3::select(
+            glam::BVec3::new(i & 1 != 0, i & 2 != 0, i & 4 != 0),
+            scene.1,
+            scene.0,
+        );
+        assert!(
+            camera
+                .world_to_screen(corner.to_array().map(f64::from), bounds())
+                .is_some(),
+            "{corner:?} is clipped"
+        );
+    }
 }

@@ -1,4 +1,4 @@
-//! Viewport navigation controls under the view cube: home view and fit.
+//! Viewport navigation controls under the view cube: home view, fit and projection.
 
 use crate::{App, Message};
 use modeling_workspace::viewport::camera::StandardView;
@@ -79,22 +79,40 @@ impl App {
             });
     }
 
-    /// Home view and fit buttons centered under the view cube. Sketch mode
-    /// locks the orientation, so it only offers fit.
+    pub(crate) fn toggle_projection(&self) {
+        self.viewport
+            .state
+            .with_plugin_state_mut(ModelingViewportState::toggle_projection);
+    }
+
+    /// Home view, fit and projection buttons centered under the view cube.
+    /// Sketch mode locks the orientation and projection, so it only offers fit.
     pub(crate) fn view_controls(&self) -> iced::Element<'_, Message> {
         use icara::Icon;
         let button = |icon, tip, message| {
             icara::tooltip(icara::icon_toggle(icon, false, Some(message)), tip)
         };
-        let mut buttons = iced::widget::row![].spacing(2);
-        if self.session().active_sketch.is_none() {
-            buttons = buttons.push(button(
-                Icon::Home,
-                "Home view",
-                Message::SetView(StandardView::Iso),
-            ));
+        let fit = button(Icon::Fit, "Fit (F)", Message::FitView);
+        let buttons = if self.session().active_sketch.is_some() {
+            iced::widget::row![fit]
+        } else {
+            let orthographic = self
+                .viewport
+                .state
+                .with_plugin_state_mut(|s: &mut ModelingViewportState| s.orthographic)
+                .unwrap_or_default();
+            let (icon, tip) = if orthographic {
+                (Icon::Orthographic, "Orthographic (O)")
+            } else {
+                (Icon::Perspective, "Perspective (O)")
+            };
+            iced::widget::row![
+                button(Icon::Home, "Home view", Message::SetView(StandardView::Iso)),
+                fit,
+                button(icon, tip, Message::ToggleProjection),
+            ]
         }
-        buttons = buttons.push(button(Icon::Fit, "Fit (F)", Message::FitView));
+        .spacing(2);
         let group = iced::widget::container(icara::shield(icara::toolbar_group(buttons)))
             .center_x(VIEW_CUBE_SIZE);
         iced::widget::container(group)

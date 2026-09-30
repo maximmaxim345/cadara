@@ -683,6 +683,7 @@ impl App {
             "cancel" => Message::CancelStep,
             "undo" => Message::Undo,
             "fit" => Message::FitView,
+            "projection" => Message::ToggleProjection,
             "view" => Message::SetView(match arg {
                 "front" => StandardView::Front,
                 "back" => StandardView::Back,

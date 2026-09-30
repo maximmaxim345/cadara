@@ -7,6 +7,9 @@ const MIN_DISTANCE: f32 = 0.05;
 /// Size in mm an empty view spans.
 pub const DEFAULT_VIEW_SIZE: f32 = 100.0;
 
+/// Vertical field of view of the perspective projection.
+pub const FOV: f32 = std::f32::consts::FRAC_PI_3;
+
 /// How the camera projects the scene.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Projection {
@@ -74,9 +77,7 @@ impl Default for Camera {
             yaw,
             pitch,
             target: Vec3::ZERO,
-            projection: Projection::Perspective {
-                fov: 60.0_f32.to_radians(),
-            },
+            projection: Projection::Perspective { fov: FOV },
             aspect: 1.0,
             near: 0.1,
             far: 1000.0,
@@ -238,6 +239,7 @@ impl Camera {
                 let shift = offset - front * offset.dot(front);
                 self.pos += shift;
                 self.target += shift;
+                self.clip_to(Some((min, max)));
             }
         }
         // The box center sits on the view axis, so it also stays in place
@@ -248,15 +250,47 @@ impl Camera {
         );
     }
 
-    /// Keeps the perspective clip planes around the target and the scene.
+    /// Keeps the clip planes around the target and the scene.
     pub fn clip_to(&mut self, scene: Option<(Vec3, Vec3)>) {
-        if let Projection::Perspective { .. } = self.projection {
-            let distance = self.distance();
-            let reach = scene.map_or(0.0, |(min, max)| {
-                (self.pos - (min + max) / 2.0).length() + (max - min).length() / 2.0
-            });
-            self.near = distance * 0.01;
-            self.far = (distance * 100.0).max(reach * 1.1);
+        match self.projection {
+            Projection::Perspective { .. } => {
+                let distance = self.distance();
+                let reach = scene.map_or(0.0, |(min, max)| {
+                    (self.pos - (min + max) / 2.0).length() + (max - min).length() / 2.0
+                });
+                self.near = distance * 0.01;
+                self.far = (distance * 100.0).max(reach * 1.1);
+            }
+            // The camera depth does not change the image, so the camera
+            // backs off until the scene lies in front of it from every
+            // direction, which keeps it there while orbiting.
+            Projection::Orthographic { .. } => {
+                let Some((min, max)) = scene else {
+                    return;
+                };
+                let reach = ((min + max) / 2.0 - self.target).length() + (max - min).length() / 2.0;
+                let distance = self.distance().max(reach + 1.0);
+                self.set_distance(distance);
+                self.near = Self::default().near;
+                self.far = self.far.max(distance + reach + 1.0);
+            }
+        }
+    }
+
+    /// Switches between the projections, keeping how large the target's
+    /// depth appears.
+    pub fn set_orthographic(&mut self, orthographic: bool) {
+        match (self.projection, orthographic) {
+            (Projection::Perspective { .. }, true) => {
+                self.projection = Projection::Orthographic {
+                    height: self.view_height(),
+                };
+            }
+            (Projection::Orthographic { height }, false) => {
+                self.projection = Projection::Perspective { fov: FOV };
+                self.set_distance(height / (2.0 * (FOV / 2.0).tan()));
+            }
+            _ => {}
         }
     }
 
@@ -338,14 +372,19 @@ impl Camera {
         ))
     }
 
+    /// World height the view spans at the target's depth.
+    #[must_use]
+    pub fn view_height(&self) -> f32 {
+        match self.projection {
+            Projection::Perspective { fov } => 2.0 * self.distance() * (fov / 2.0).tan(),
+            Projection::Orthographic { height } => height,
+        }
+    }
+
     /// World length one pixel covers at the target's depth.
     #[must_use]
     pub fn world_per_pixel(&self, viewport_height: f32) -> f32 {
-        let visible_height = match self.projection {
-            Projection::Perspective { fov } => 2.0 * self.distance() * (fov / 2.0).tan(),
-            Projection::Orthographic { height } => height,
-        };
-        visible_height / viewport_height
+        self.view_height() / viewport_height
     }
 
     /// World length one pixel covers at the depth of `point`.

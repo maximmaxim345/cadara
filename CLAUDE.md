@@ -98,6 +98,8 @@ Launch with `CADARA_DEBUG_DRIVER=<path>` pointing at a command file. Every
   away. `dump` logs the cube's square, the region under the cursor and the
   camera's yaw, pitch and projection. Cube clicks and `msg view:` animate
   the camera for a third of a second, so wait before a `shot`.
+  `msg projection` (or key `o`) toggles orthographic and perspective
+  projection outside sketch mode.
   `msg add:NAME` takes `sketch`, `extrude`, `fillet`, `chamfer`, `hole`,
   `datum`, `shell`, `revolve`, `sweep`, `loft`, `pattern`, `insert` and
   `joint`. `msg plane:face` puts the new sketch on the picked face.
@@ -233,6 +235,10 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   highlights a face, edge or corner, clicking one animates the camera to it
   and frames the scene, dragging it orbits. It is inert in
   sketch mode. The Home button under it animates back to the iso view.
+- The projection button under the view cube (or `O`) switches between
+  perspective and orthographic, remembered per document tab for the
+  session. Sketch mode always views its plane orthographically and restores
+  the choice when it ends.
 - `F` or the Fit button under the view cube frame the scene inside the area
   the floating panels leave free. Leaving a sketch, or closing the dialog of the first
   body, frames the scene automatically.

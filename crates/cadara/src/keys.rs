@@ -244,6 +244,7 @@ fn shortcut(event: &iced::Event, status: iced::event::Status) -> Option<Message>
         Key::Character("m") if plain => Some(Message::MoveInsert),
         Key::Character("v") if plain => Some(Message::Section(section::SectionMessage::Toggle)),
         Key::Character("u") if plain => Some(Message::ToggleMeasure),
+        Key::Character("o") if plain => Some(Message::ToggleProjection),
         Key::Character(c) if plain => {
             let tool = match c.to_ascii_lowercase().as_str() {
                 "l" => SketchTool::Line,

@@ -26,6 +26,10 @@ pub enum Icon {
     Home,
     /// Four corner brackets, for framing the view.
     Fit,
+    /// A box with parallel edges, for the orthographic projection.
+    Orthographic,
+    /// A box narrowing into the distance, for the perspective projection.
+    Perspective,
 }
 
 struct LineIcon {
@@ -187,6 +191,26 @@ fn outline(icon: Icon, s: f32) -> Path {
                 b.line_to(p(x, y + dy));
             }
             b.rectangle(p(0.36, 0.36), iced::Size::new(0.28 * s, 0.28 * s));
+        }
+        Icon::Orthographic => {
+            b.rectangle(p(0.1, 0.34), iced::Size::new(0.52 * s, 0.52 * s));
+            b.move_to(p(0.1, 0.34));
+            b.line_to(p(0.38, 0.12));
+            b.line_to(p(0.9, 0.12));
+            b.line_to(p(0.9, 0.64));
+            b.line_to(p(0.62, 0.86));
+            b.move_to(p(0.62, 0.34));
+            b.line_to(p(0.9, 0.12));
+        }
+        Icon::Perspective => {
+            b.rectangle(p(0.08, 0.3), iced::Size::new(0.6 * s, 0.6 * s));
+            b.move_to(p(0.08, 0.3));
+            b.line_to(p(0.56, 0.12));
+            b.line_to(p(0.86, 0.12));
+            b.line_to(p(0.86, 0.42));
+            b.line_to(p(0.68, 0.9));
+            b.move_to(p(0.68, 0.3));
+            b.line_to(p(0.86, 0.12));
         }
         Icon::Book => {
             b.move_to(p(0.5, 0.25));

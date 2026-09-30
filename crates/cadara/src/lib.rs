@@ -310,6 +310,7 @@ enum Message {
     Redo,
     FitView,
     SetView(StandardView),
+    ToggleProjection,
     #[cfg(not(target_arch = "wasm32"))]
     DebugWriteShot(iced::window::Screenshot, String),
 }
@@ -528,6 +529,7 @@ impl App {
             Message::FitView => self.fit_view(),
             Message::DialogResized(size) => self.dialog_height = size.height,
             Message::SetView(view) => self.set_view(view),
+            Message::ToggleProjection => self.toggle_projection(),
             #[cfg(not(target_arch = "wasm32"))]
             Message::DebugWriteShot(shot, path) => {
                 debug_driver::write_raw_screenshot(&shot, &path);
