@@ -46,11 +46,14 @@ mod selection;
 mod sketch;
 mod sketch_dialog;
 mod sketch_plane;
+mod step_kind;
 mod tabs;
 mod thumbnails;
 mod title;
 pub mod ui;
 mod view_controls;
+
+use step_kind::{step_glyph, step_kind, StepKind};
 
 // Dialog and panel flags are independent of each other.
 #[allow(clippy::struct_excessive_bools)]
@@ -321,24 +324,6 @@ enum PatternKind {
     Mirror,
     Linear,
     Circular,
-}
-
-/// Step kinds offered by the add buttons.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum StepKind {
-    Sketch,
-    Extrude,
-    Fillet,
-    Chamfer,
-    Datum,
-    Hole,
-    Shell,
-    Revolve,
-    Sweep,
-    Loft,
-    Pattern,
-    Insert,
-    Joint,
 }
 
 impl App {
@@ -1556,43 +1541,4 @@ fn run_app() {
         .exit_on_close_request(false)
         .run()
         .unwrap();
-}
-
-/// Step kind of an operation, for glyphs and per-kind tree controls.
-const fn step_kind(operation: &ModelingOperation) -> StepKind {
-    match operation {
-        ModelingOperation::Sketch(_) => StepKind::Sketch,
-        ModelingOperation::Extrude(_) => StepKind::Extrude,
-        ModelingOperation::Fillet(_) => StepKind::Fillet,
-        ModelingOperation::Chamfer(_) => StepKind::Chamfer,
-        ModelingOperation::Hole(_) => StepKind::Hole,
-        ModelingOperation::Datum(_) => StepKind::Datum,
-        ModelingOperation::Shell(_) => StepKind::Shell,
-        ModelingOperation::Revolve(_) => StepKind::Revolve,
-        ModelingOperation::Sweep(_) => StepKind::Sweep,
-        ModelingOperation::Loft(_) => StepKind::Loft,
-        ModelingOperation::Pattern(_) => StepKind::Pattern,
-        ModelingOperation::Insert(_) => StepKind::Insert,
-        ModelingOperation::Joint(_) => StepKind::Joint,
-    }
-}
-
-/// Placeholder glyph of a step kind, shown above toolbar labels and in
-/// the design tree.
-const fn step_glyph(kind: StepKind) -> &'static str {
-    match kind {
-        StepKind::Sketch => "\u{270e}",
-        StepKind::Extrude => "\u{21a5}",
-        StepKind::Revolve => "\u{21bb}",
-        StepKind::Sweep => "\u{21dd}",
-        StepKind::Loft => "\u{224b}",
-        StepKind::Fillet => "\u{25dc}",
-        StepKind::Chamfer => "\u{25e3}",
-        StepKind::Hole => "\u{25c9}",
-        StepKind::Shell => "\u{25a3}",
-        StepKind::Pattern => "\u{25a6}",
-        StepKind::Datum => "\u{25b1}",
-        StepKind::Insert => "\u{2750}",
-        StepKind::Joint => "\u{25ce}",
-    }
 }
