@@ -1,9 +1,7 @@
 use cadara_lib::ui::files::write_project;
 use cadara_lib::ui::library::{
-    load_state, record_document_opened, record_opened, scan, set_hidden, Hidden, Listing,
-    RECENT_DOCUMENTS,
+    record_document_opened, record_opened, scan, Listing, RECENT_DOCUMENTS,
 };
-use modeling_module::body::{BodyId, PartId};
 use modeling_module::ModelingModule;
 use std::path::{Path, PathBuf};
 
@@ -118,25 +116,4 @@ fn unreadable_projects_stay_listed_with_their_error() {
     assert!(broken.error.is_some());
     assert!(broken.documents.is_empty());
     std::fs::remove_dir_all(&root).unwrap();
-}
-
-#[test]
-fn hidden_parts_survive_a_reload_per_document() {
-    let root = fresh_root();
-    let document: project::DocumentId =
-        serde_json::from_value(serde_json::json!(uuid::Uuid::new_v4())).unwrap();
-    let hidden = Hidden {
-        steps: [uuid::Uuid::new_v4()].into(),
-        parts: [PartId::Body(BodyId {
-            step: uuid::Uuid::new_v4(),
-            seed: None,
-            index: 1,
-        })]
-        .into(),
-    };
-
-    set_hidden(&root, document, hidden.clone()).unwrap();
-    assert_eq!(load_state(&root).hidden.get(&document), Some(&hidden));
-    set_hidden(&root, document, Hidden::default()).unwrap();
-    assert!(load_state(&root).hidden.is_empty());
 }

@@ -38,14 +38,14 @@ impl App {
             .unwrap_or_default()
     }
 
-    /// The steps and parts of `hidden` the document still has.
+    /// The steps and parts of `hidden` whose step the document still has.
     fn existing(&self, mut hidden: Hidden) -> Hidden {
         let steps = self.steps();
-        let bodies = self.source_bodies.of(&self.project_view, self.document_id);
-        hidden.steps.retain(|id| steps.iter().any(|s| s.id == *id));
+        let exists = |id: &uuid::Uuid| steps.iter().any(|s| s.id == *id);
+        hidden.steps.retain(exists);
         hidden.parts.retain(|part| match part {
-            PartId::Body(id) => bodies.iter().any(|(body, _)| body == id),
-            PartId::Insert(step) => steps.iter().any(|s| s.id == *step),
+            PartId::Body(id) => exists(&id.step),
+            PartId::Insert(step) => exists(step),
         });
         hidden
     }
@@ -73,16 +73,15 @@ impl App {
             return;
         };
         let stored = self.existing(stored);
-        for id in stored.steps {
-            if !self.session().hidden_steps.contains(&id) {
-                self.commit_session(SessionChange::ToggleStepVisibility(id));
+        self.commit(|data, cb| {
+            let session = &data.session_data;
+            for id in stored.steps.difference(&session.hidden_steps) {
+                data.apply_session(SessionChange::ToggleStepVisibility(*id), cb);
             }
-        }
-        for part in stored.parts {
-            if !self.session().hidden_parts.contains(&part) {
-                self.commit_session(SessionChange::TogglePartVisibility(part));
+            for part in stored.parts.difference(&session.hidden_parts) {
+                data.apply_session(SessionChange::TogglePartVisibility(part.clone()), cb);
             }
-        }
+        });
     }
 
     pub(crate) fn parts_panel(&self) -> iced::Element<'_, Message> {
