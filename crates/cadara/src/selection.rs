@@ -481,9 +481,10 @@ impl PickField {
                 l.sections = sections;
             }
             (Self::Features, ModelingOperation::Pattern(p)) => {
+                state.selected.retain(|pick| pick.name.step != context.draft_id);
                 let mut features: Vec<Uuid> = Vec::new();
                 for pick in &state.selected {
-                    if pick.name.step != context.draft_id && !features.contains(&pick.name.step) {
+                    if !features.contains(&pick.name.step) {
                         features.push(pick.name.step);
                     }
                 }
@@ -887,8 +888,10 @@ impl App {
         };
         self.active_field = Some(field);
         let steps = self.steps();
-        if draft.preview == field.picks_model() {
-            self.commit_session(SessionChange::SetDraftPreview(!field.picks_model()));
+        // Features are whole steps, so the pattern's copies can show while picking them.
+        let preview = field == PickField::Features || !field.picks_model();
+        if draft.preview != preview {
+            self.commit_session(SessionChange::SetDraftPreview(preview));
         }
         let view = std::sync::Arc::clone(&self.project_view);
         let (data_uuid, document) = (self.data_uuid, self.document_id);
