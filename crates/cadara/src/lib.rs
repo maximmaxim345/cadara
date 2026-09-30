@@ -1119,20 +1119,24 @@ impl App {
         let session = self.session();
         let tabs = self.tab_bar();
         let doc = |glyph, label, message| icara::labeled_button(glyph, label, false, Some(message));
-        let history = |glyph, label, message| {
-            icara::labeled_button(
-                glyph,
-                label,
-                false,
-                session.draft.is_none().then_some(message),
-            )
+        // A step dialog undoes only to its checkpoints and keeps no redo history.
+        let history = |glyph, label, message, enabled: bool| -> iced::Element<'_, Message> {
+            if enabled {
+                doc(glyph, label, message).into()
+            } else {
+                icara::tooltip(
+                    icara::labeled_button(glyph, label, false, None),
+                    OPEN_STEP_TIP,
+                )
+            }
         };
+        let undo = session.draft.as_ref().is_none_or(|d| !d.history.is_empty());
         let document = icara::captioned_group(
             "Document",
             row![
                 doc("\u{21d7}", "Export", Message::ExportStep),
-                history("\u{21b6}", "Undo", Message::Undo),
-                history("\u{21b7}", "Redo", Message::Redo),
+                history("\u{21b6}", "Undo", Message::Undo, undo),
+                history("\u{21b7}", "Redo", Message::Redo, session.draft.is_none()),
             ]
             .spacing(3),
         );
@@ -1194,13 +1198,18 @@ impl App {
             .iter()
             .any(|s| matches!(s.operation, ModelingOperation::Insert(_)));
         let no_draft = self.draft().is_none();
-        let add = |label, kind, enabled: bool| {
-            icara::labeled_button(
+        let add = |label, kind, enabled: bool| -> iced::Element<'_, Message> {
+            let button = icara::labeled_button(
                 step_glyph(kind),
                 label,
                 false,
                 (enabled && no_draft).then_some(Message::AddStep(kind)),
-            )
+            );
+            if no_draft {
+                button.into()
+            } else {
+                icara::tooltip(button, OPEN_STEP_TIP)
+            }
         };
         let create = icara::captioned_group(
             "Create",
@@ -1269,6 +1278,9 @@ impl App {
         ])
     }
 }
+
+/// Why the toolbar greys out while a step dialog is open.
+const OPEN_STEP_TIP: &str = "Finish or cancel the open step first";
 
 /// Top edge of the floating panels below the header.
 const PANEL_TOP: f32 = 140.0;
