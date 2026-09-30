@@ -355,28 +355,40 @@ fn freedom(sketch: &Sketch) -> Option<usize> {
     }
 }
 
+/// What adding constraints does to the degrees of freedom of a sketch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Trial {
+    Constrains,
+    Implied,
+    Conflicts,
+    Inconsistent,
+}
+
 /// How adding `changes` one after another affects the degrees of freedom.
-fn trial(sketch: &Sketch, changes: &[SketchChange]) -> Addition {
+fn trial(sketch: &Sketch, changes: &[SketchChange]) -> Trial {
     let Some(mut left) = freedom(sketch) else {
-        return Addition::Inconsistent;
+        return Trial::Inconsistent;
     };
     let mut trial = sketch.clone();
     for change in changes {
         trial.apply_change(change.clone());
         match freedom(&trial) {
-            None => return Addition::Conflicts(vec![]),
-            Some(next) if next >= left => return Addition::Implied,
+            None => return Trial::Conflicts,
+            Some(next) if next >= left => return Trial::Implied,
             Some(next) => left = next,
         }
     }
-    Addition::Constrains
+    Trial::Constrains
 }
 
 /// Classifies adding `changes`, naming the constraints a contradiction comes from.
 #[must_use]
 pub fn classify_addition(sketch: &Sketch, changes: &[SketchChange]) -> Addition {
     match trial(sketch, changes) {
-        Addition::Conflicts(_) => Addition::Conflicts(
+        Trial::Constrains => Addition::Constrains,
+        Trial::Implied => Addition::Implied,
+        Trial::Inconsistent => Addition::Inconsistent,
+        Trial::Conflicts => Addition::Conflicts(
             sketch
                 .constraints
                 .iter()
@@ -384,11 +396,10 @@ pub fn classify_addition(sketch: &Sketch, changes: &[SketchChange]) -> Addition 
                 .filter(|id| {
                     let mut without = sketch.clone();
                     without.constraints.retain(|(i, _)| i != id);
-                    trial(&without, changes) == Addition::Constrains
+                    trial(&without, changes) == Trial::Constrains
                 })
                 .collect(),
         ),
-        other => other,
     }
 }
 
