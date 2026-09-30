@@ -119,6 +119,13 @@ impl App {
                 SubshapeKind::Face => built.face_edge_refs(&reference),
                 _ => vec![reference],
             };
+            if let Some(message) = edges
+                .iter()
+                .find_map(|edge| built.projection_error(edge, step_id))
+            {
+                self.notify(message.into());
+                continue;
+            }
             for edge in edges {
                 if names.contains(&edge.name) {
                     continue;

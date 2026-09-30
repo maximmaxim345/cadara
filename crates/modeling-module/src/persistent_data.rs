@@ -638,6 +638,18 @@ impl BuiltModel {
             .collect()
     }
 
+    /// Why `edge` cannot be projected into sketch `sketch`, `None` when it can.
+    #[must_use]
+    pub fn projection_error(&self, edge: &TopoRef, sketch: Uuid) -> Option<&'static str> {
+        let (_, frame) = self.sketch_frames.iter().find(|(id, _)| *id == sketch)?;
+        let edge = self
+            .names
+            .resolve_ref(edge, REF_TOLERANCE)
+            .first()?
+            .as_edge()?;
+        project_edge(&edge, frame, Uuid::nil()).err()
+    }
+
     /// The sketch frame on a planar face, as a face sketch plane resolves it.
     #[must_use]
     pub fn face_frame(&self, reference: &TopoRef, hint: &PlaneFrame) -> Option<ResolvedFrame> {
