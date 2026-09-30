@@ -32,6 +32,17 @@ pub struct BuiltModel {
     /// The connected solids of the own body with their identities, oldest
     /// first. Inserted parts are in `occurrences` instead.
     pub bodies: Vec<crate::body::Body>,
+    /// What the draft step the session previews would change.
+    pub preview: Option<ToolPreview>,
+}
+
+/// A previewed draft step's material, apart from `BuiltModel::shape` so it can show translucent.
+#[derive(Debug, Clone, Default)]
+pub struct ToolPreview {
+    /// Solids the step adds, left out of the shape.
+    pub added: Vec<Shape>,
+    /// Material the step cuts out of the shape.
+    pub removed: Vec<Shape>,
 }
 
 impl BuiltModel {

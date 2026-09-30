@@ -1,6 +1,6 @@
 use crate::body::PartId;
 use crate::built_model::{
-    BuiltModel, JointGrounding, RepairTransactionHint, StepError, StepProblem,
+    BuiltModel, JointGrounding, RepairTransactionHint, StepError, StepProblem, ToolPreview,
 };
 use crate::joint_solver::JointConstraint;
 use crate::occurrence::Occurrence;
@@ -23,6 +23,7 @@ mod hole;
 mod loft;
 mod naming;
 mod pattern;
+mod preview;
 mod references;
 mod revolve;
 mod shell;
@@ -121,6 +122,7 @@ impl PersistentData {
         let mut steps = self.steps.clone();
         draft.splice_into(&mut steps);
         let mut state = WalkState::new(sources, &steps);
+        state.preview_step = draft.preview.then_some(draft.step.id);
         for step in &steps {
             if step.id == draft.step.id && !draft.preview {
                 break;
@@ -176,6 +178,9 @@ struct WalkState<'a> {
     snapshots: Vec<(Uuid, Shape)>,
     problems: Vec<StepProblem>,
     bodies: crate::body::BodyTracker,
+    /// The draft step shown as a preview, whose additions stay out of the body.
+    preview_step: Option<Uuid>,
+    preview: ToolPreview,
 }
 
 impl<'a> WalkState<'a> {
@@ -197,6 +202,8 @@ impl<'a> WalkState<'a> {
             bodies: crate::body::BodyTracker::new(
                 steps.iter().filter_map(|s| s.part_number).collect(),
             ),
+            preview_step: None,
+            preview: ToolPreview::default(),
         }
     }
 
@@ -265,6 +272,7 @@ impl<'a> WalkState<'a> {
                 .collect(),
             joint_grounding: self.joint_grounding,
             bodies,
+            preview: self.preview_step.map(|_| self.preview),
         }
     }
 

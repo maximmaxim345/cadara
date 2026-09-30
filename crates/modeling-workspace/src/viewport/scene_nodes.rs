@@ -25,6 +25,11 @@ pub struct SceneBoundsNode {}
 #[node(SceneBoundsNode)]
 fn run(&self, mesh: &RichMesh, sketch: &SketchDrawData) -> SceneBounds {
     let mut points: Vec<glam::Vec3> = mesh.mesh.vertices.iter().map(|v| v.pos).collect();
+    if let Some(preview) = &mesh.preview {
+        for ghost in [&preview.added, &preview.removed] {
+            points.extend(ghost.mesh.vertices.iter().map(|v| v.pos));
+        }
+    }
     points.extend(sketch.idle_curves.iter().flatten());
     // Datum quads have a fixed display size, so only their centers count.
     points.extend(sketch.datum_planes.iter().map(|q| (q[0] + q[2]) / 2.0));

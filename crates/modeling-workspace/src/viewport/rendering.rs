@@ -13,6 +13,7 @@ use super::{
 use modeling_module::topo::name::{NameTag, TopoName};
 
 mod colors;
+mod ghosts;
 mod gpu;
 mod grid;
 mod idle_sketches;
@@ -25,9 +26,11 @@ mod stroke_font;
 mod view_cube;
 
 use colors::Colors;
+use ghosts::GhostBuffers;
 use gpu::{
     color_buffer, create_camera_bind_group, create_camera_layout, create_color_layout,
-    create_color_pipeline, create_depth_texture, create_flat_pipeline, OverlayDepth, NO_SECTION,
+    create_color_pipeline, create_depth_texture, create_flat_pipeline, create_ghost_pipeline,
+    OverlayDepth, NO_SECTION,
 };
 use grid::grid_lines;
 use idle_sketches::{idle_pick_strokes, idle_region_fills, idle_strokes, RegionFills};
@@ -158,6 +161,8 @@ struct RenderPipeline {
     edge_pipeline: wgpu::RenderPipeline,
     translucent_pipeline: wgpu::RenderPipeline,
     overlay_line_pipeline: wgpu::RenderPipeline,
+    /// Preview volumes, far faces first so the near ones blend over them.
+    ghost_pipelines: [wgpu::RenderPipeline; 2],
     /// Ground grid, depth-tested so the model hides it.
     grid_pipeline: wgpu::RenderPipeline,
     /// Colored geometry drawn over everything, the placement manipulator.
@@ -180,6 +185,9 @@ struct RenderPipeline {
     view_cube_rect: iced::Rectangle,
     colors: Colors,
     mesh: Option<MeshBuffers>,
+    /// Material the previewed draft adds and removes.
+    added_ghost: Option<GhostBuffers>,
+    removed_ghost: Option<GhostBuffers>,
     idle_lines: Option<StrokeBuffer>,
     /// Hovered and picked regions of idle sketches, flagged when picked.
     idle_region_fills: Option<RegionFills>,
@@ -325,6 +333,9 @@ impl RenderPipeline {
         let translucent_pipeline =
             flat(wgpu::PrimitiveTopology::TriangleList, OverlayDepth::Ignore);
         let overlay_line_pipeline = flat(wgpu::PrimitiveTopology::LineList, OverlayDepth::Ignore);
+        let ghost_pipelines = [wgpu::Face::Front, wgpu::Face::Back].map(|cull| {
+            create_ghost_pipeline(device, &shader, &flat_pipeline_layout, format, cull)
+        });
 
         let colors = Colors::new(device, &color_bind_group_layout);
         let strokes = StrokeRenderer::new(
@@ -389,6 +400,7 @@ impl RenderPipeline {
             edge_pipeline,
             translucent_pipeline,
             overlay_line_pipeline,
+            ghost_pipelines,
             grid_pipeline,
             on_top_pipeline,
             view_cube_pipeline,
@@ -404,6 +416,8 @@ impl RenderPipeline {
             view_cube_rect: iced::Rectangle::default(),
             colors,
             mesh: None,
+            added_ghost: None,
+            removed_ghost: None,
             overlay: None,
             depth_texture,
             depth_texture_view,
@@ -506,6 +520,15 @@ impl RenderPipeline {
             }
             _ => self.mesh = Some(MeshBuffers::build(device, &primitive.mesh)),
         }
+        let preview = primitive.mesh.preview.as_ref();
+        for (buffers, ghost) in [
+            (&mut self.added_ghost, preview.map(|p| &p.added)),
+            (&mut self.removed_ghost, preview.map(|p| &p.removed)),
+        ] {
+            if buffers.as_ref().map(|b| b.id) != ghost.map(|g| g.mesh.id) {
+                *buffers = ghost.and_then(|g| GhostBuffers::build(device, g));
+            }
+        }
 
         // Sketch overlay buffers: small data, rebuilt every frame while in
         // sketch mode.
@@ -566,7 +589,10 @@ impl RenderPipeline {
             .filter(|f| is_hovered(&f.name) && !is_selected(&f.name))
             .map(|f| f.start as u32..(f.start + f.count) as u32)
             .collect();
-        self.preview_face_spans = state.preview.map_or((Vec::new(), false), |(step, sub)| {
+        // Preview volumes show a tool step's material, so its faces stay untinted.
+        let ghosted = self.added_ghost.is_some() || self.removed_ghost.is_some();
+        let preview = state.preview.filter(|_| !ghosted);
+        self.preview_face_spans = preview.map_or((Vec::new(), false), |(step, sub)| {
             (
                 primitive
                     .mesh
@@ -691,6 +717,9 @@ impl RenderPipeline {
             render_pass.set_vertex_buffer(0, buffer.slice(..));
             render_pass.draw(0..*count, 0..1);
         }
+        if self.overlay.is_none() {
+            self.draw_ghosts(&mut render_pass);
+        }
 
         // Finished sketches and datum planes stay visible while modeling.
         if self.overlay.is_none() {
@@ -782,6 +811,41 @@ impl RenderPipeline {
         }
         drop(render_pass);
         self.draw_view_cube(encoder, target, viewport);
+    }
+
+    /// Draws the previewed draft's material translucent, with its edges.
+    fn draw_ghosts(&self, render_pass: &mut wgpu::RenderPass<'_>) {
+        render_pass.set_bind_group(0, &self.sectioned_camera_bind_group, &[]);
+        for (ghost, fill, edge) in [
+            (
+                &self.removed_ghost,
+                &self.colors.ghost_sub,
+                &self.colors.ghost_sub_edge,
+            ),
+            (
+                &self.added_ghost,
+                &self.colors.ghost_add,
+                &self.colors.ghost_add_edge,
+            ),
+        ] {
+            let Some(ghost) = ghost else {
+                continue;
+            };
+            render_pass.set_vertex_buffer(0, ghost.vertex.slice(..));
+            render_pass.set_index_buffer(ghost.index.slice(..), wgpu::IndexFormat::Uint32);
+            render_pass.set_bind_group(1, &fill.bind_group, &[]);
+            for pipeline in &self.ghost_pipelines {
+                render_pass.set_pipeline(pipeline);
+                render_pass.draw_indexed(0..ghost.index_count, 0, 0..1);
+            }
+            if let Some((buffer, count)) = &ghost.edge_vertex {
+                render_pass.set_pipeline(&self.edge_pipeline);
+                render_pass.set_vertex_buffer(0, buffer.slice(..));
+                render_pass.set_bind_group(1, &edge.bind_group, &[]);
+                render_pass.draw(0..*count, 0..1);
+            }
+        }
+        render_pass.set_bind_group(0, &self.camera_bind_group, &[]);
     }
 
     /// Draws the sketch-mode overlay: dimmed model, region fills, curves.

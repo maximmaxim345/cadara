@@ -37,6 +37,51 @@ pub struct RichMesh {
     pub parts: Vec<(PartId, u32)>,
     /// The model the mesh shows, `None` for a mesh built outside the scene graph.
     pub model: Option<SharedModel>,
+    /// Translucent volumes of the previewed draft step.
+    pub preview: Option<PreviewMesh>,
+}
+
+/// The previewed draft's material, drawn translucent over the model.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PreviewMesh {
+    pub added: GhostMesh,
+    pub removed: GhostMesh,
+}
+
+/// Triangles and edge polylines of preview solids, never pickable.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GhostMesh {
+    pub mesh: MeshData,
+    pub edges: Vec<Vec<glam::Vec3>>,
+}
+
+impl GhostMesh {
+    fn of(shapes: &[Shape]) -> Self {
+        let mut vertices: Vec<Vertex> = Vec::new();
+        let mut indices: Vec<u32> = Vec::new();
+        let mut edges = Vec::new();
+        for shape in shapes {
+            let mapped = shape.mesh_mapped(0.01);
+            let offset = vertices.len() as u32;
+            vertices.extend(mapped.vertices().iter().map(|p| Vertex { pos: point(p) }));
+            indices.extend(mapped.indices().iter().map(|i| offset + *i as u32));
+            edges.extend(
+                mapped
+                    .edge_polylines()
+                    .iter()
+                    .filter(|polyline| polyline.len() >= 2)
+                    .map(|polyline| polyline.iter().map(point).collect()),
+            );
+        }
+        Self {
+            mesh: MeshData {
+                vertices,
+                indices,
+                id: uuid::Uuid::new_v4(),
+            },
+            edges,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -59,6 +104,10 @@ pub struct PickableEdge {
     pub fingerprint: Fingerprint,
     pub polyline: Vec<glam::Vec3>,
     pub snaps: Vec<SnapPoint>,
+}
+
+const fn point(p: &[f64; 3]) -> glam::Vec3 {
+    glam::Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32)
 }
 
 #[allow(clippy::cast_possible_truncation, reason = "the viewport draws in f32")]
@@ -189,5 +238,9 @@ pub fn rich_mesh(built: &BuiltModel) -> RichMesh {
             )
             .collect(),
         model: None,
+        preview: built.preview.as_ref().map(|preview| PreviewMesh {
+            added: GhostMesh::of(&preview.added),
+            removed: GhostMesh::of(&preview.removed),
+        }),
     }
 }

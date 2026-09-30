@@ -191,6 +191,7 @@ impl WalkState<'_> {
                     self.fail(step, "The pattern boolean failed in the kernel.");
                     return None;
                 };
+                self.preview_cuts(step, &copy);
                 let before = body.mass.unwrap_or_else(|| self.body.mass());
                 let after = result.mass();
                 fit.cuts_fully &= before - after >= deltas.sub_mass * (1.0 - 1e-3);
@@ -202,6 +203,9 @@ impl WalkState<'_> {
                 self.names.apply_operation(&bop, step, &result);
                 self.body = result;
             } else if body_is_empty(&self.body) {
+                if self.preview_adds(step, &copy) {
+                    continue;
+                }
                 self.names.merge(names);
                 self.names.name_unclaimed_diagnostics(step, &copy);
                 self.body = copy;
@@ -215,6 +219,9 @@ impl WalkState<'_> {
                 let before = body.solids.unwrap_or_else(|| self.body.solids().len());
                 let after = result.solids().len();
                 fit.touches &= after <= before;
+                if self.preview_adds(step, &copy) {
+                    continue;
+                }
                 *body = BodyMeasure {
                     mass: None,
                     solids: Some(after),

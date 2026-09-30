@@ -69,6 +69,7 @@ impl WalkState<'_> {
             self.fail(step, "The hole cut failed in the kernel.");
             return;
         };
+        self.preview_cuts(step, &tool);
         self.names.merge(names);
         self.names.apply_history(&op, &result);
         self.name_hole_rims(step, &result);

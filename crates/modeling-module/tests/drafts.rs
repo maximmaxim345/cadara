@@ -1,6 +1,6 @@
 use modeling_module::expression::{Expression, Parameter, Units};
 use modeling_module::number::{Input, Number};
-use modeling_module::operation::extrude::{Extrude, ExtrudeExtent};
+use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode};
 use modeling_module::operation::fillet::{Fillet, FilletChange};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
@@ -244,10 +244,21 @@ fn session_build_walks_up_to_the_draft() {
         }),
         ..SessionData::default()
     };
-    let mass = pd.build_session(&edit).shape.mass();
+    let built = pd.build_session(&edit);
+    let added: f64 = built
+        .preview
+        .expect("the session previews its draft")
+        .added
+        .iter()
+        .map(occara::shape::Shape::mass)
+        .sum();
     assert!(
-        (mass - 2.0).abs() < 1e-6,
-        "edit draft replaces its step and later steps are not built, got {mass}"
+        (added - 2.0).abs() < 1e-6,
+        "edit draft replaces its step and later steps are not built, got {added}"
+    );
+    assert!(
+        built.shape.mass().abs() < 1e-6,
+        "a previewed draft's material stays out of the shape"
     );
 
     edit.draft.as_mut().unwrap().preview = false;
@@ -256,6 +267,57 @@ fn session_build_walks_up_to_the_draft() {
         mass.abs() < 1e-6,
         "a draft outside the preview stops the walk before it, got {mass}"
     );
+}
+
+#[test]
+fn a_previewed_cut_shows_the_material_it_removes() {
+    let mut pd = PersistentData::default();
+    for (id, operation) in [
+        (1, ModelingOperation::Sketch(unit_square())),
+        (2, extrude(1.0)),
+    ] {
+        pd.apply(ModelingTransaction::Create(Create {
+            id: Uuid::from_u128(id),
+            before: None,
+            name: String::new(),
+            operation,
+            part_number: None,
+        }));
+    }
+    let session = SessionData {
+        draft: Some(Draft {
+            step: Step {
+                id: Uuid::from_u128(3),
+                name: String::new(),
+                operation: ModelingOperation::Extrude(Extrude {
+                    sketch_id: Uuid::from_u128(1),
+                    extent: ExtrudeExtent::Symmetric { depth: 1.0 },
+                    mode: ExtrudeMode::Subtract,
+                    ..Extrude::default()
+                }),
+                part_number: None,
+                expressions: vec![],
+            },
+            origin: DraftOrigin::New { before: None },
+            preview: true,
+            history: vec![],
+            redo: vec![],
+        }),
+        ..SessionData::default()
+    };
+    let built = pd.build_session(&session);
+    let removed: f64 = built
+        .preview
+        .expect("the session previews its draft")
+        .removed
+        .iter()
+        .map(occara::shape::Shape::mass)
+        .sum();
+    assert!(
+        (removed - 0.5).abs() < 1e-6,
+        "only the cut half of the tool overlaps the body, got {removed}"
+    );
+    assert!((built.shape.mass() - 0.5).abs() < 1e-6);
 }
 
 #[test]

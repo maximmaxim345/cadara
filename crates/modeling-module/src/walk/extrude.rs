@@ -282,6 +282,9 @@ impl WalkState<'_> {
         self.body = match mode {
             ExtrudeMode::Add => {
                 if body_is_empty(&self.body) {
+                    if self.preview_adds(step, &tool) {
+                        return;
+                    }
                     self.names.merge(new_names);
                     self.names.name_unclaimed_diagnostics(step, &tool);
                     tool
@@ -291,6 +294,9 @@ impl WalkState<'_> {
                         self.fail(step, &boolean_error);
                         return;
                     };
+                    if self.preview_adds(step, &tool) {
+                        return;
+                    }
                     self.names.merge(new_names);
                     self.names.apply_operation(&op, step, &result);
                     result
@@ -309,6 +315,7 @@ impl WalkState<'_> {
                     self.fail(step, &boolean_error);
                     return;
                 };
+                self.preview_cuts(step, &tool);
                 self.names.merge(new_names);
                 self.names.apply_operation(&op, step, &result);
                 result
@@ -316,6 +323,9 @@ impl WalkState<'_> {
             // Places the tool as a separate solid: no boolean touches the
             // existing body, so both name sets carry over unchanged.
             ExtrudeMode::NewBody => {
+                if self.preview_adds(step, &tool) {
+                    return;
+                }
                 if body_is_empty(&self.body) {
                     self.names.merge(new_names);
                     self.names.name_unclaimed_diagnostics(step, &tool);
