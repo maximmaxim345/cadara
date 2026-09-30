@@ -64,6 +64,18 @@ pub fn tree_row<'a, Message: Clone + 'a>(
     let icon: Element<'a, Message> = match glyph {
         RowIcon::Text(glyph) => text(glyph).size(18).color(ink).into(),
         RowIcon::Icon(glyph) => crate::icon(glyph, 18.0, ink),
+        RowIcon::Linked(glyph) => {
+            let badge =
+                container(crate::icon(crate::Icon::Link, 10.0, ink)).style(|_| container::Style {
+                    background: Some(Background::Color(crate::theme::PANEL)),
+                    ..container::Style::default()
+                });
+            stack![
+                crate::icon(glyph, 18.0, ink),
+                container(badge).align_right(20).align_bottom(20),
+            ]
+            .into()
+        }
     };
     let icon: Element<'a, Message> = if error {
         stack![
@@ -88,6 +100,19 @@ pub fn tree_row<'a, Message: Clone + 'a>(
             }
             label.into()
         }
+        NameCell::Noted(label, note) => row![
+            text(label)
+                .size(14)
+                .color(ink)
+                .wrapping(text::Wrapping::None),
+            text(note)
+                .size(12)
+                .color(DISABLED_INK)
+                .wrapping(text::Wrapping::None),
+        ]
+        .spacing(8)
+        .align_y(iced::Alignment::Center)
+        .into(),
         NameCell::Editor(editor) => editor,
     };
     let mut content = row![icon, container(name).width(Length::Fill).clip(true)]
@@ -117,11 +142,15 @@ pub fn tree_row<'a, Message: Clone + 'a>(
 pub enum RowIcon<'a> {
     Text(&'a str),
     Icon(crate::Icon),
+    /// An icon with a link badge, for items that reference another document.
+    Linked(crate::Icon),
 }
 
 /// The name part of a row.
 pub enum NameCell<'a, Message> {
     Label(String),
+    /// A name followed by a secondary note.
+    Noted(String, String),
     Editor(Element<'a, Message>),
 }
 

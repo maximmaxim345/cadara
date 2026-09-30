@@ -5,6 +5,7 @@ use crate::design_panel::{MenuTarget, RenameTarget, RENAME_FIELD};
 use crate::{App, Message};
 use icara::menu_item;
 use modeling_module::body::PartId;
+use modeling_module::operation::ModelingOperation;
 use modeling_workspace::viewport::state::ModelingViewportState;
 
 impl App {
@@ -36,7 +37,7 @@ impl App {
     }
 
     pub(crate) fn parts_panel(&self) -> iced::Element<'_, Message> {
-        use iced::widget::{column, container, scrollable, text};
+        use iced::widget::{column, container, row, scrollable, text};
 
         let hidden = &self.session().hidden_parts;
         let mut rows = column![];
@@ -52,6 +53,13 @@ impl App {
             );
         }
         for (part, _) in parts {
+            let insert = match &part {
+                PartId::Insert(step) => self.step(*step).and_then(|s| match s.operation {
+                    ModelingOperation::Insert(insert) => Some(insert),
+                    _ => None,
+                }),
+                PartId::Body(_) => None,
+            };
             let name: icara::tree_row::NameCell<'_, Message> = match &self.renaming {
                 Some(renaming) if renaming.target == RenameTarget::Part(part.clone()) => {
                     icara::tree_row::NameCell::Editor(icara::commit_outside(
@@ -65,16 +73,37 @@ impl App {
                         Message::Escape,
                     ))
                 }
-                _ => self.part_title(&part).into(),
+                _ => insert.as_ref().map_or_else(
+                    || self.part_title(&part).into(),
+                    |insert| {
+                        icara::tree_row::NameCell::Noted(
+                            self.part_title(&part),
+                            format!("from {}", self.insert_source_name(insert)),
+                        )
+                    },
+                ),
+            };
+            let eye = icara::eye_toggle(
+                hidden.contains(&part),
+                Some(Message::TogglePartVisibility(part.clone())),
+            );
+            let trailing = if insert.as_ref().is_some_and(|i| i.grounded) {
+                row![icara::icon(icara::Icon::Pin, 14.0, icara::theme::INK), eye]
+                    .spacing(6)
+                    .align_y(iced::Alignment::Center)
+                    .into()
+            } else {
+                eye
             };
             rows = rows.push(
                 icara::tree_row(
-                    icara::RowIcon::Icon(icara::Icon::Cube),
+                    if insert.is_some() {
+                        icara::RowIcon::Linked(icara::Icon::Cube)
+                    } else {
+                        icara::RowIcon::Icon(icara::Icon::Cube)
+                    },
                     name,
-                    Some(icara::eye_toggle(
-                        hidden.contains(&part),
-                        Some(Message::TogglePartVisibility(part.clone())),
-                    )),
+                    Some(trailing),
                     icara::RowState::Normal,
                     false,
                 )
@@ -84,6 +113,12 @@ impl App {
                 .on_right_press(move |at| Message::OpenMenu(MenuTarget::Part(part.clone()), at)),
             );
         }
+        rows = rows.push(icara::link_button(
+            "+ Insert",
+            self.draft()
+                .is_none()
+                .then_some(Message::AddStep(crate::StepKind::Insert)),
+        ));
         let body = scrollable(container(rows).padding(iced::Padding {
             left: icara::timeline::GUTTER,
             ..iced::Padding::ZERO

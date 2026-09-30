@@ -17,6 +17,10 @@ pub enum Icon {
     Eye,
     /// An eye struck through, for hidden items.
     EyeHidden,
+    /// Two chain links, for items that reference another document.
+    Link,
+    /// A pushpin head on its needle, for grounded parts.
+    Pin,
 }
 
 struct LineIcon {
@@ -57,6 +61,7 @@ impl<Message> canvas::Program<Message> for LineIcon {
 }
 
 /// Strokes of `icon` scaled to a square of side `s`.
+#[expect(clippy::too_many_lines, reason = "one match draws every icon")]
 fn outline(icon: Icon, s: f32) -> Path {
     let p = |x: f32, y: f32| Point::new(x * s, y * s);
     let arc = |b: &mut canvas::path::Builder, x: f32, y: f32, r: f32, from: f32, to: f32| {
@@ -138,6 +143,20 @@ fn outline(icon: Icon, s: f32) -> Path {
             b.line_to(p(0.66, 0.62));
         }
         Icon::Eye | Icon::EyeHidden => eye(b, s, icon == Icon::EyeHidden),
+        Icon::Link => {
+            for x in [0.06, 0.42] {
+                b.rounded_rectangle(
+                    p(x, 0.3),
+                    iced::Size::new(0.52 * s, 0.4 * s),
+                    (0.2 * s).into(),
+                );
+            }
+        }
+        Icon::Pin => {
+            b.circle(p(0.5, 0.3), 0.2 * s);
+            b.move_to(p(0.5, 0.5));
+            b.line_to(p(0.5, 0.95));
+        }
         Icon::Book => {
             b.move_to(p(0.5, 0.25));
             b.line_to(p(0.5, 0.88));

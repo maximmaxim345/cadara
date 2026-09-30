@@ -42,7 +42,7 @@ pub use shield::shield;
 pub use tab::{document_tab, ellipsize_middle, tab, tab_strip};
 pub use theme::{
     captioned_group, cube_face_button, error_banner, glyph_button, header_band_style, heading,
-    icon_button, labeled_button, pill_button, segment_button, theme, tip, tool_button,
+    icon_button, labeled_button, link_button, pill_button, segment_button, theme, tip, tool_button,
     toolbar_group, with_tip, CUBE_FACE_WIDTH, DIALOG_WIDTH, SIDE_PANEL_WIDTH,
 };
 pub use timeline::{timeline, RailMark};

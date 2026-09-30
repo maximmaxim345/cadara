@@ -269,6 +269,17 @@ pub fn pill_button<'a, Message: Clone + 'a>(
         .on_press_maybe(on_press)
 }
 
+/// Borderless small text button, for secondary actions at the end of a list.
+pub fn link_button<'a, Message: Clone + 'a>(
+    label: impl text::IntoFragment<'a>,
+    on_press: Option<Message>,
+) -> button::Button<'a, Message> {
+    button(text(label).size(13))
+        .style(|_theme, status| button_style(status, false, 0.0, 6.0))
+        .padding([2, 6])
+        .on_press_maybe(on_press)
+}
+
 /// Compact borderless icon button for toolbar strips.
 pub fn icon_button<'a, Message: Clone + 'a>(
     glyph: impl text::IntoFragment<'a>,
