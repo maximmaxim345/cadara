@@ -736,7 +736,8 @@ impl App {
                 iced::widget::space(),
                 iced::widget::space(),
                 None,
-            );
+            )
+            .into();
         }
         icara::card(
             icara::card_title(format!("+ {title}")),
@@ -745,6 +746,7 @@ impl App {
             iced::widget::space(),
             Some(Message::Home(start)),
         )
+        .into()
     }
 
     /// One project card: name, document count, collection, and the
@@ -987,6 +989,7 @@ fn collection_card_owned<'a>(c: Collection) -> iced::Element<'a, Message> {
             c.name,
         )))),
     )
+    .into()
 }
 
 /// Keys of the Projects tab and the mouse back and forward buttons.

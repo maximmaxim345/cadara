@@ -14,7 +14,7 @@ pub fn card<'a, Message: Clone + 'a>(
     footer: impl Into<Element<'a, Message>>,
     aside: impl Into<Element<'a, Message>>,
     on_press: Option<Message>,
-) -> Element<'a, Message> {
+) -> button::Button<'a, Message> {
     let disabled = on_press.is_none();
     let ink = if disabled { DISABLED_INK } else { INK };
     let content = column![
@@ -49,7 +49,6 @@ pub fn card<'a, Message: Clone + 'a>(
         .padding(14)
         .width(iced::Length::Fill)
         .on_press_maybe(on_press)
-        .into()
 }
 
 /// Semibold title text of a card, in the card's text color.

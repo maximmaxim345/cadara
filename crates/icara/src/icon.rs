@@ -191,7 +191,7 @@ fn eye(b: &mut canvas::path::Builder, s: f32, struck: bool) {
 pub fn eye_toggle<'a, Message: Clone + 'a>(
     hidden: bool,
     on_press: Option<Message>,
-) -> Element<'a, Message> {
+) -> iced::widget::Button<'a, Message> {
     let color = if on_press.is_some() {
         crate::theme::INK
     } else {
@@ -202,7 +202,6 @@ pub fn eye_toggle<'a, Message: Clone + 'a>(
         .style(|_theme, _status| iced::widget::button::Style::default())
         .padding(0)
         .on_press_maybe(on_press)
-        .into()
 }
 
 /// Borderless button showing a line icon, pressed in while `active`.
@@ -210,10 +209,9 @@ pub fn icon_toggle<'a, Message: Clone + 'a>(
     glyph: Icon,
     active: bool,
     on_press: Option<Message>,
-) -> Element<'a, Message> {
+) -> iced::widget::Button<'a, Message> {
     iced::widget::button(icon(glyph, 20.0, crate::theme::INK))
         .style(move |_theme, status| crate::theme::button_style(status, active, 0.0, RADIUS_SM))
         .padding([4, 6])
         .on_press_maybe(on_press)
-        .into()
 }

@@ -24,7 +24,7 @@ pub fn hairline<'a>(color: iced::Color) -> rule::Rule<'a> {
 
 /// A floating titled panel, like the `Design` and `Parts` panels.
 pub fn panel<'a, Message: 'a>(
-    title: &'a str,
+    title: impl text::IntoFragment<'a>,
     content: impl Into<Element<'a, Message>>,
 ) -> container::Container<'a, Message> {
     container::Container::new(
@@ -41,7 +41,7 @@ pub fn panel<'a, Message: 'a>(
 
 /// A titled panel whose body collapses behind a chevron, with an optional heading `action`.
 pub fn collapsible_panel<'a, Message: Clone + 'a>(
-    title: &'a str,
+    title: impl text::IntoFragment<'a>,
     collapsed: bool,
     on_toggle: Message,
     action: Option<(&'a str, Message)>,

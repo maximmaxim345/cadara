@@ -61,7 +61,7 @@ pub struct FileRow<'a, Message> {
 }
 
 /// An explorer tree row with a hairline below, 36 px for folders and 44 px for documents.
-pub fn file_row<Message: Clone + 'static>(row_data: FileRow<'_, Message>) -> Element<'_, Message> {
+pub fn file_row<'a, Message: Clone + 'a>(row_data: FileRow<'a, Message>) -> Element<'a, Message> {
     let FileRow {
         depth,
         lead,

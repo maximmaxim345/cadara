@@ -16,7 +16,7 @@ impl App {
             Some(Message::Home(HomeMessage::ToggleRecent)),
         );
         if self.home.recent_open {
-            button
+            button.into()
         } else {
             icara::tooltip(button, "Recent documents")
         }

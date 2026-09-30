@@ -165,7 +165,7 @@ pub struct SearchResult<'a, Message> {
 
 /// Grouped search results under a search field.
 pub fn results_dropdown<'a, Message: Clone + 'a>(
-    groups: Vec<(&'static str, Vec<SearchResult<'a, Message>>)>,
+    groups: Vec<(&'a str, Vec<SearchResult<'a, Message>>)>,
     empty_message: &'a str,
 ) -> Element<'a, Message> {
     let mut list = column![].spacing(2);

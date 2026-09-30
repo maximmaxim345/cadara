@@ -678,6 +678,7 @@ impl App {
                 hidden,
                 (mark == RailMark::Active).then_some(Message::ToggleStepVisibility(step.id)),
             )
+            .into()
         });
         let name: icara::tree_row::NameCell<'_, Message> = match &self.renaming {
             Some(renaming) if renaming.target == RenameTarget::Step(step.id) => {

@@ -135,14 +135,15 @@ impl App {
                 hidden.contains(&part),
                 Some(Message::TogglePartVisibility(part.clone())),
             );
-            let trailing = if insert.as_ref().is_some_and(|i| i.grounded) {
-                row![icara::icon(icara::Icon::Pin, 14.0, icara::theme::INK), eye]
-                    .spacing(6)
-                    .align_y(iced::Alignment::Center)
-                    .into()
-            } else {
-                eye
-            };
+            let trailing: iced::Element<'_, Message> =
+                if insert.as_ref().is_some_and(|i| i.grounded) {
+                    row![icara::icon(icara::Icon::Pin, 14.0, icara::theme::INK), eye]
+                        .spacing(6)
+                        .align_y(iced::Alignment::Center)
+                        .into()
+                } else {
+                    eye.into()
+                };
             rows = rows.push(
                 icara::tree_row(
                     if insert.is_some() {
