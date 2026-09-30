@@ -94,6 +94,7 @@ pub fn tree_row<'a, Message: Clone + 'a>(
                 .wrapping(text::Wrapping::None);
             if state == RowState::Draft {
                 label = label.font(iced::Font {
+                    family: crate::theme::SANS,
                     style: iced::font::Style::Italic,
                     ..iced::Font::DEFAULT
                 });

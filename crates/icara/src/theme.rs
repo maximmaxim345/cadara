@@ -23,9 +23,15 @@ pub const SANS: iced::font::Family = iced::font::Family::SansSerif;
 /// Sans family of body text, bundled on wasm since browsers expose no system fonts.
 #[cfg(target_arch = "wasm32")]
 pub const SANS: iced::font::Family = iced::font::Family::Name("Fira Sans");
-/// Semibold of the [`SANS`] family, for the app to load next to the Regular iced bundles.
+/// Semibold and Italic of the [`SANS`] family, for the app to load next to the Regular iced bundles.
 #[cfg(target_arch = "wasm32")]
-pub const SANS_FONTS: [&[u8]; 1] = [include_bytes!("../fonts/FiraSans-SemiBold.ttf")];
+pub const SANS_FONTS: [&[u8]; 2] = [
+    include_bytes!("../fonts/FiraSans-SemiBold.ttf"),
+    include_bytes!("../fonts/FiraSans-Italic.ttf"),
+];
+/// `DejaVu Sans` cut down to the symbols of toolbar and constraint glyphs, which the text fonts lack.
+#[cfg(target_arch = "wasm32")]
+pub const SYMBOL_FONT: &[u8] = include_bytes!("../fonts/DejaVuSans-Symbols.ttf");
 
 /// Paper-gray application canvas behind the viewport.
 pub const CANVAS: Color = Color::from_rgb(0.795, 0.795, 0.795);

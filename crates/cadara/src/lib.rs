@@ -1480,6 +1480,7 @@ fn run_app() {
     let app = icara::theme::SERIF_FONTS
         .into_iter()
         .chain(icara::theme::SANS_FONTS)
+        .chain([icara::theme::SYMBOL_FONT])
         .fold(app, iced::Application::font);
     let background = std::env::var_os("CADARA_DEBUG_DRIVER").is_some()
         && std::env::var_os("CADARA_BACKGROUND").is_some();
