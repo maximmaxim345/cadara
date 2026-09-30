@@ -523,9 +523,7 @@ impl PickField {
                 if let Some(snap) = (context.snap)(&pick) {
                     *field = Some(Box::new(snap));
                 }
-                state
-                    .picked_snaps
-                    .retain(|p| p.pick.name == pick.pick.name || is_other(p));
+                state.picked_snaps.retain(|p| *p == pick || is_other(p));
             }
             _ => {}
         }

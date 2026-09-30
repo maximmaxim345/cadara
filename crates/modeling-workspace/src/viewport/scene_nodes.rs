@@ -1283,7 +1283,7 @@ fn toggle_model_pick(
             if let Some(index) = state
                 .picked_snaps
                 .iter()
-                .position(|s| s.pick.name == snap.pick.name)
+                .position(|s| s.pick.name == snap.pick.name && s.point.kind == snap.point.kind)
             {
                 state.picked_snaps.remove(index);
             } else {
