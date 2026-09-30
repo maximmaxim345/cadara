@@ -469,17 +469,15 @@ impl App {
                 .into()
             },
         );
-        let filter = container(icara::search_field(
-            INSERT_FILTER_ID,
-            "Filter documents",
-            &picker.filter,
-            |t| Message::InsertPicker(PickerMessage::Filter(t)),
-            picker.selected.clone().map_or_else(
-                || Message::InsertPicker(PickerMessage::Filter(picker.filter.clone())),
-                |(d, t)| Message::PickInsertSource(d, t),
-            ),
-            None,
-        ))
+        let filter = container(
+            icara::search_field("Filter documents", &picker.filter)
+                .id(INSERT_FILTER_ID)
+                .on_input(|t| Message::InsertPicker(PickerMessage::Filter(t)))
+                .on_submit(picker.selected.clone().map_or_else(
+                    || Message::InsertPicker(PickerMessage::Filter(picker.filter.clone())),
+                    |(d, t)| Message::PickInsertSource(d, t),
+                )),
+        )
         .width(220);
         let body = column![
             row![

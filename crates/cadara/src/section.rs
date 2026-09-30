@@ -185,23 +185,27 @@ impl App {
             ));
         }
         let pick = Message::Section(SectionMessage::PickPlane);
-        body = body.push(icara::selection_field(
-            "Plane",
-            panel
-                .plane
-                .as_ref()
-                .filter(|_| !panel.picking)
-                .map(|plane| self.plane_candidate_label(plane)),
-            "Pick a plane or flat face",
-            panel.picking,
-            pick.clone(),
-            pick,
-            self.viewport
-                .state
-                .plugin_state::<ModelingViewportState>()
-                .is_some_and(|s| s.section_lost && !panel.picking)
-                .then_some("This plane is no longer in the model."),
-        ));
+        body = body.push(
+            icara::selection_field(
+                "Plane",
+                panel
+                    .plane
+                    .as_ref()
+                    .filter(|_| !panel.picking)
+                    .map(|plane| self.plane_candidate_label(plane)),
+                "Pick a plane or flat face",
+            )
+            .active(panel.picking)
+            .on_activate(pick.clone())
+            .on_clear(pick)
+            .error(
+                self.viewport
+                    .state
+                    .plugin_state::<ModelingViewportState>()
+                    .is_some_and(|s| s.section_lost && !panel.picking)
+                    .then_some("This plane is no longer in the model."),
+            ),
+        );
         body = body.push(self.number_field(
             Field::SectionOffset,
             "Offset",

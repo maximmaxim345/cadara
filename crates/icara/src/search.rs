@@ -38,68 +38,119 @@ pub fn breadcrumb<'a, Message: Clone + 'a>(
     crumbs.into()
 }
 
-/// An outlined search field with a magnifier and an optional removable scope chip.
-pub fn search_field<'a, Message: Clone + 'a>(
-    id: impl Into<iced::widget::Id>,
-    placeholder: &str,
-    value: &str,
-    on_input: impl Fn(String) -> Message + 'a,
-    on_submit: Message,
+/// An outlined search field with a magnifier, built with [`search_field`].
+pub struct SearchField<'a, Message> {
+    placeholder: &'a str,
+    value: &'a str,
+    id: Option<iced::widget::Id>,
+    on_input: Option<Box<dyn Fn(String) -> Message + 'a>>,
+    on_submit: Option<Message>,
     scope: Option<(String, Message)>,
-) -> Element<'a, Message> {
-    let input = text_input(placeholder, value)
-        .id(id)
-        .on_input(on_input)
-        .on_submit(on_submit)
-        .size(TEXT_LARGE)
-        .padding([4, 2])
-        .style(|theme, status| {
-            let mut style = text_input::default(theme, status);
-            style.background = Background::Color(PANEL);
-            style.border = Border::default();
-            style.placeholder = DISABLED_INK;
-            style
-        });
-    let mut content = row![icon(Icon::Search, 20.0, INK)]
-        .spacing(8)
-        .align_y(iced::Alignment::Center);
-    if let Some((label, on_remove)) = scope {
-        content = content.push(
-            button(
-                row![
-                    text(label).size(TEXT_SMALL),
-                    text("\u{2715}").size(TEXT_CAPTION)
-                ]
-                .spacing(6)
-                .align_y(iced::Alignment::Center),
-            )
-            .style(|_theme, _status| button::Style {
-                background: Some(Background::Color(ACTIVE_FILL)),
-                text_color: INK,
-                border: Border {
-                    radius: RADIUS_LG.into(),
-                    ..Border::default()
-                },
-                shadow: Shadow::default(),
-                snap: false,
-            })
-            .padding([2, 8])
-            .on_press(on_remove),
-        );
+}
+
+/// A search field showing `value`, or `placeholder` while it is empty.
+#[must_use]
+pub fn search_field<'a, Message>(placeholder: &'a str, value: &'a str) -> SearchField<'a, Message> {
+    SearchField {
+        placeholder,
+        value,
+        id: None,
+        on_input: None,
+        on_submit: None,
+        scope: None,
     }
-    container(content.push(input))
-        .padding([4, 12])
-        .width(Length::Fill)
-        .style(|_theme| container::Style {
-            background: Some(Background::Color(PANEL)),
-            border: Border {
-                color: OUTLINE,
-                width: 1.5,
-                radius: RADIUS_XL.into(),
-            },
-            ..container::Style::default()
-        })
-        .into()
+}
+
+impl<'a, Message> SearchField<'a, Message> {
+    /// Names the text input, so focus operations can target it.
+    #[must_use]
+    pub fn id(mut self, id: impl Into<iced::widget::Id>) -> Self {
+        self.id = Some(id.into());
+        self
+    }
+
+    #[must_use]
+    pub fn on_input(mut self, on_input: impl Fn(String) -> Message + 'a) -> Self {
+        self.on_input = Some(Box::new(on_input));
+        self
+    }
+
+    #[must_use]
+    pub fn on_submit(mut self, message: Message) -> Self {
+        self.on_submit = Some(message);
+        self
+    }
+
+    /// Shows a chip with `label` before the input, removed by sending its message.
+    #[must_use]
+    pub fn scope(mut self, scope: Option<(String, Message)>) -> Self {
+        self.scope = scope;
+        self
+    }
+}
+
+impl<'a, Message: Clone + 'a> From<SearchField<'a, Message>> for Element<'a, Message> {
+    fn from(field: SearchField<'a, Message>) -> Self {
+        let mut input = text_input(field.placeholder, field.value)
+            .size(TEXT_LARGE)
+            .padding([4, 2])
+            .style(|theme, status| {
+                let mut style = text_input::default(theme, status);
+                style.background = Background::Color(PANEL);
+                style.border = Border::default();
+                style.placeholder = DISABLED_INK;
+                style
+            });
+        if let Some(id) = field.id {
+            input = input.id(id);
+        }
+        if let Some(on_input) = field.on_input {
+            input = input.on_input(on_input);
+        }
+        if let Some(message) = field.on_submit {
+            input = input.on_submit(message);
+        }
+        let mut content = row![icon(Icon::Search, 20.0, INK)]
+            .spacing(8)
+            .align_y(iced::Alignment::Center);
+        if let Some((label, on_remove)) = field.scope {
+            content = content.push(
+                button(
+                    row![
+                        text(label).size(TEXT_SMALL),
+                        text("\u{2715}").size(TEXT_CAPTION)
+                    ]
+                    .spacing(6)
+                    .align_y(iced::Alignment::Center),
+                )
+                .style(|_theme, _status| button::Style {
+                    background: Some(Background::Color(ACTIVE_FILL)),
+                    text_color: INK,
+                    border: Border {
+                        radius: RADIUS_LG.into(),
+                        ..Border::default()
+                    },
+                    shadow: Shadow::default(),
+                    snap: false,
+                })
+                .padding([2, 8])
+                .on_press(on_remove),
+            );
+        }
+        container(content.push(input))
+            .padding([4, 12])
+            .width(Length::Fill)
+            .style(|_theme| container::Style {
+                background: Some(Background::Color(PANEL)),
+                border: Border {
+                    color: OUTLINE,
+                    width: 1.5,
+                    radius: RADIUS_XL.into(),
+                },
+                ..container::Style::default()
+            })
+            .into()
+    }
 }
 
 /// One entry of a [`results_dropdown`].

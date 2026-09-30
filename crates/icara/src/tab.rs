@@ -51,59 +51,123 @@ pub(crate) fn ellipsize_middle(label: &str, max: usize) -> String {
     format!("{head}...{tail}")
 }
 
-/// A closable document tab that sends `on_press` on mouse down so a drag can start.
-pub fn document_tab<'a, Message: Clone + 'a>(
-    lead: impl Into<Element<'a, Message>>,
-    label: &str,
+/// A closable document tab, built with [`document_tab`].
+pub struct DocumentTab<'a, Message> {
+    label: String,
+    lead: Option<Element<'a, Message>>,
     active: bool,
     width: f32,
     on_press: Message,
-    on_enter: Message,
+    on_enter: Option<Message>,
     on_close: Message,
-) -> Element<'a, Message> {
-    #[allow(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "tab widths are small positive pixel counts"
-    )]
-    let max_chars = ((width - 70.0) / 7.5).max(4.0) as usize;
-    let close = button(text("\u{2715}").size(TEXT_SMALL).color(INK))
-        .style(|theme, status| button::Style {
-            background: matches!(status, button::Status::Hovered | button::Status::Pressed)
-                .then_some(Background::Color(ACTIVE_FILL)),
-            ..ghost_button_style(theme, status)
-        })
-        .padding([1, 5])
-        .on_press(on_close.clone());
-    let content = iced::widget::row![
-        lead.into(),
-        text(ellipsize_middle(label, max_chars))
-            .size(TEXT_ROW)
-            .color(INK),
-        iced::widget::space().width(iced::Length::Fill),
-        close,
-    ]
-    .spacing(6)
-    .align_y(iced::Alignment::Center);
-    let body = container(content)
-        .padding([4, 8])
-        .width(width)
-        .style(move |_theme| container::Style {
-            background: Some(Background::Color(if active { PANEL } else { ACTIVE_FILL })),
-            text_color: Some(INK),
-            border: Border {
-                color: OUTLINE,
-                width: 1.5,
-                radius: Radius::default().top_left(RADIUS_LG).top_right(RADIUS_LG),
-            },
-            shadow: Shadow::default(),
-            snap: false,
-        });
-    iced::widget::mouse_area(body)
-        .on_press(on_press)
-        .on_enter(on_enter)
-        .on_middle_press(on_close)
-        .into()
+}
+
+/// A document tab that sends `on_press` on mouse down so a drag can start,
+/// and `on_close` from its close button or a middle click.
+pub fn document_tab<'a, Message>(
+    label: impl Into<String>,
+    on_press: Message,
+    on_close: Message,
+) -> DocumentTab<'a, Message> {
+    DocumentTab {
+        label: label.into(),
+        lead: None,
+        active: false,
+        width: TAB_MAX_WIDTH,
+        on_press,
+        on_enter: None,
+        on_close,
+    }
+}
+
+impl<'a, Message> DocumentTab<'a, Message> {
+    /// Shows `lead` before the label, like a document preview.
+    #[must_use]
+    pub fn lead(mut self, lead: impl Into<Element<'a, Message>>) -> Self {
+        self.lead = Some(lead.into());
+        self
+    }
+
+    /// Raises the tab with a lighter fill.
+    #[must_use]
+    pub const fn active(mut self, active: bool) -> Self {
+        self.active = active;
+        self
+    }
+
+    /// Sets the tab width, eliding the middle of labels that do not fit.
+    #[must_use]
+    pub const fn width(mut self, width: f32) -> Self {
+        self.width = width;
+        self
+    }
+
+    /// Sends `message` when the cursor enters the tab.
+    #[must_use]
+    pub fn on_enter(mut self, message: Message) -> Self {
+        self.on_enter = Some(message);
+        self
+    }
+}
+
+impl<'a, Message: Clone + 'a> From<DocumentTab<'a, Message>> for Element<'a, Message> {
+    fn from(tab: DocumentTab<'a, Message>) -> Self {
+        let DocumentTab {
+            label,
+            lead,
+            active,
+            width,
+            on_press,
+            on_enter,
+            on_close,
+        } = tab;
+        #[allow(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "tab widths are small positive pixel counts"
+        )]
+        let max_chars = ((width - 70.0) / 7.5).max(4.0) as usize;
+        let close = button(text("\u{2715}").size(TEXT_SMALL).color(INK))
+            .style(|theme, status| button::Style {
+                background: matches!(status, button::Status::Hovered | button::Status::Pressed)
+                    .then_some(Background::Color(ACTIVE_FILL)),
+                ..ghost_button_style(theme, status)
+            })
+            .padding([1, 5])
+            .on_press(on_close.clone());
+        let content = iced::widget::row![]
+            .push(lead)
+            .push(
+                text(ellipsize_middle(&label, max_chars))
+                    .size(TEXT_ROW)
+                    .color(INK),
+            )
+            .push(iced::widget::space().width(iced::Length::Fill))
+            .push(close)
+            .spacing(6)
+            .align_y(iced::Alignment::Center);
+        let body = container(content)
+            .padding([4, 8])
+            .width(width)
+            .style(move |_theme| container::Style {
+                background: Some(Background::Color(if active { PANEL } else { ACTIVE_FILL })),
+                text_color: Some(INK),
+                border: Border {
+                    color: OUTLINE,
+                    width: 1.5,
+                    radius: Radius::default().top_left(RADIUS_LG).top_right(RADIUS_LG),
+                },
+                shadow: Shadow::default(),
+                snap: false,
+            });
+        let mut area = iced::widget::mouse_area(body)
+            .on_press(on_press)
+            .on_middle_press(on_close);
+        if let Some(message) = on_enter {
+            area = area.on_enter(message);
+        }
+        area.into()
+    }
 }
 
 /// Space above the tabs inside a [`tab_strip`].

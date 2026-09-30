@@ -168,15 +168,11 @@ impl App {
             Some(_) => None,
             None => Some(self.sketch_plane_label(plane)),
         };
-        icara::selection_field(
-            "Plane",
-            summary,
-            "Pick a plane or flat face",
-            self.plane_pick.is_some(),
-            Message::ChangeSketchPlane,
-            Message::ChangeSketchPlane,
-            None,
-        )
+        icara::selection_field("Plane", summary, "Pick a plane or flat face")
+            .active(self.plane_pick.is_some())
+            .on_activate(Message::ChangeSketchPlane)
+            .on_clear(Message::ChangeSketchPlane)
+            .into()
     }
 
     /// The name of the plane under the cursor, following it while planes are offered.

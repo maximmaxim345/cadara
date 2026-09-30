@@ -151,10 +151,8 @@ impl App {
                         icara::RowIcon::Icon(icara::Icon::Cube)
                     },
                     name,
-                    Some(trailing),
-                    icara::RowState::Normal,
-                    false,
                 )
+                .trailing(trailing)
                 .selected(self.part_row_selected(&part))
                 .on_press(Message::SelectPart(part.clone()))
                 .on_double_click(Message::StartRename(RenameTarget::Part(part.clone())))

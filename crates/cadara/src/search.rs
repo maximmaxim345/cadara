@@ -195,15 +195,16 @@ impl App {
     /// The header search field with its scope chip.
     pub(crate) fn search_field(&self) -> iced::Element<'_, Message> {
         let search = |m: SearchMessage| Message::Home(HomeMessage::Search(m));
-        iced::widget::container(icara::search_field(
-            SEARCH_ID,
-            "Search",
-            &self.home.search.text,
-            move |t| search(SearchMessage::Input(t)),
-            search(SearchMessage::Submit),
-            self.search_scope()
-                .map(|name| (format!("in {name}"), search(SearchMessage::RemoveScope))),
-        ))
+        iced::widget::container(
+            icara::search_field("Search", &self.home.search.text)
+                .id(SEARCH_ID)
+                .on_input(move |t| search(SearchMessage::Input(t)))
+                .on_submit(search(SearchMessage::Submit))
+                .scope(
+                    self.search_scope()
+                        .map(|name| (format!("in {name}"), search(SearchMessage::RemoveScope))),
+                ),
+        )
         .width(SEARCH_WIDTH)
         .into()
     }

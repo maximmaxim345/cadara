@@ -942,15 +942,13 @@ pub fn project_name(path: &Path) -> String {
 }
 
 /// A page filter field: magnifier and inline text, Esc clears it.
-pub fn filter_field<'a>(placeholder: &str, value: &str) -> iced::Element<'a, Message> {
-    iced::widget::container(icara::search_field(
-        "home-filter",
-        placeholder,
-        value,
-        |t| Message::Home(HomeMessage::Filter(t)),
-        Message::Home(HomeMessage::Filter(value.to_string())),
-        None,
-    ))
+pub fn filter_field<'a>(placeholder: &'a str, value: &'a str) -> iced::Element<'a, Message> {
+    iced::widget::container(
+        icara::search_field(placeholder, value)
+            .id("home-filter")
+            .on_input(|t| Message::Home(HomeMessage::Filter(t)))
+            .on_submit(Message::Home(HomeMessage::Filter(value.to_string()))),
+    )
     .width(240)
     .into()
 }

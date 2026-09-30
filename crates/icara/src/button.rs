@@ -5,7 +5,7 @@ use crate::theme::{
     TEXT_GLYPH, TEXT_TINY,
 };
 use iced::widget::{button, text};
-use iced::{Background, Border, Shadow};
+use iced::{Background, Border, Element, Shadow};
 
 /// Pill-shaped labelled button, the default control of panels.
 pub fn pill_button<'a, Message: Clone + 'a>(
@@ -40,36 +40,73 @@ pub fn icon_button<'a, Message: Clone + 'a>(
         .on_press_maybe(on_press)
 }
 
-/// Bare annotation glyph rendered over the viewport. Clickable, but drawn
-/// as a plain marker: no chrome until hovered or selected. An alert glyph
-/// shows in [`DANGER`].
-pub fn glyph_button<'a, Message: Clone + 'a>(
-    glyph: impl text::IntoFragment<'a>,
+/// Bare annotation glyph rendered over the viewport, built with [`glyph_button`].
+pub struct GlyphButton<'a, Message> {
+    glyph: text::Fragment<'a>,
     selected: bool,
     alert: bool,
     on_press: Option<Message>,
-) -> button::Button<'a, Message> {
-    button(text(glyph).size(TEXT_BODY))
-        .style(move |_theme, status| {
-            let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
-            button::Style {
-                background: (selected || hovered).then_some(Background::Color(if selected {
-                    ACTIVE_FILL
-                } else {
-                    HOVER_FILL
-                })),
-                text_color: if alert { DANGER } else { INK },
-                border: Border {
-                    color: if alert { DANGER } else { OUTLINE },
-                    width: if selected || alert { 1.0 } else { 0.0 },
-                    radius: RADIUS_SM.into(),
-                },
-                shadow: Shadow::default(),
-                snap: false,
-            }
-        })
-        .padding([1, 4])
-        .on_press_maybe(on_press)
+}
+
+/// A clickable glyph drawn as a plain marker, with no chrome until hovered or selected.
+pub fn glyph_button<'a, Message>(
+    glyph: impl text::IntoFragment<'a>,
+    on_press: Option<Message>,
+) -> GlyphButton<'a, Message> {
+    GlyphButton {
+        glyph: glyph.into_fragment(),
+        selected: false,
+        alert: false,
+        on_press,
+    }
+}
+
+impl<Message> GlyphButton<'_, Message> {
+    #[must_use]
+    pub const fn selected(mut self, selected: bool) -> Self {
+        self.selected = selected;
+        self
+    }
+
+    /// Shows the glyph in [`DANGER`].
+    #[must_use]
+    pub const fn alert(mut self, alert: bool) -> Self {
+        self.alert = alert;
+        self
+    }
+}
+
+impl<'a, Message: Clone + 'a> From<GlyphButton<'a, Message>> for Element<'a, Message> {
+    fn from(glyph: GlyphButton<'a, Message>) -> Self {
+        let GlyphButton {
+            glyph,
+            selected,
+            alert,
+            on_press,
+        } = glyph;
+        button(text(glyph).size(TEXT_BODY))
+            .style(move |_theme, status| {
+                let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+                button::Style {
+                    background: (selected || hovered).then_some(Background::Color(if selected {
+                        ACTIVE_FILL
+                    } else {
+                        HOVER_FILL
+                    })),
+                    text_color: if alert { DANGER } else { INK },
+                    border: Border {
+                        color: if alert { DANGER } else { OUTLINE },
+                        width: if selected || alert { 1.0 } else { 0.0 },
+                        radius: RADIUS_SM.into(),
+                    },
+                    shadow: Shadow::default(),
+                    snap: false,
+                }
+            })
+            .padding([1, 4])
+            .on_press_maybe(on_press)
+            .into()
+    }
 }
 
 /// Icon-over-label toolbar button. The text label keeps placeholder

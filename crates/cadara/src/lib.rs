@@ -1233,12 +1233,10 @@ impl App {
                 }
                 Plate::Glyph(glyph) => {
                     let selected = self.selected_constraint == Some(id);
-                    let plate = icara::glyph_button(
-                        glyph.symbol,
-                        selected || self.hovered_glyph == Some(id),
-                        glyph.alert,
-                        Some(Message::SelectConstraint(id)),
-                    );
+                    let plate =
+                        icara::glyph_button(glyph.symbol, Some(Message::SelectConstraint(id)))
+                            .selected(selected || self.hovered_glyph == Some(id))
+                            .alert(glyph.alert);
                     row = row.push(icara::with_tip(
                         iced::widget::mouse_area(plate)
                             .on_enter(Message::HoverGlyph(Some(id)))

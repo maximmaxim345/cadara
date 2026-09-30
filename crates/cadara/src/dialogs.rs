@@ -183,15 +183,16 @@ impl App {
                     (PickField::MovingSnap, &joint.moving),
                     (PickField::FixedSnap, &joint.fixed),
                 ] {
-                    panel = panel.push(icara::selection_field(
-                        field.label(),
-                        snap.as_ref().map(|s| self.snap_summary(s)),
-                        field.placeholder(&step.operation),
-                        self.active_field == Some(field),
-                        Message::ActivateField(field),
-                        Message::ClearField(field),
-                        None,
-                    ));
+                    panel = panel.push(
+                        icara::selection_field(
+                            field.label(),
+                            snap.as_ref().map(|s| self.snap_summary(s)),
+                            field.placeholder(&step.operation),
+                        )
+                        .active(self.active_field == Some(field))
+                        .on_activate(Message::ActivateField(field))
+                        .on_clear(Message::ClearField(field)),
+                    );
                 }
                 let kind = |label, kind| {
                     icara::segment_button(
@@ -441,11 +442,11 @@ impl App {
             field.label(),
             field.summary(operation),
             field.placeholder(operation),
-            self.active_field == Some(field),
-            Message::ActivateField(field),
-            Message::ClearField(field),
-            None,
         )
+        .active(self.active_field == Some(field))
+        .on_activate(Message::ActivateField(field))
+        .on_clear(Message::ClearField(field))
+        .into()
     }
 
     /// Labelled number fields of the drafted operation, with units and hints.

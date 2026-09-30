@@ -403,9 +403,6 @@ impl App {
                 icara::tree_row(
                     icara::RowIcon::Text("\u{192}x"),
                     icara::tree_row::NameCell::Editor(line.into()),
-                    None,
-                    icara::RowState::Normal,
-                    false,
                 )
                 .selected(self.params.selected.as_ref() == Some(&parameter.name))
                 .on_press(Message::Params(ParamMessage::Select(name.clone())))

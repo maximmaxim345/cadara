@@ -620,14 +620,14 @@ impl App {
         {
             tabs = tabs.push(icara::tooltip(
                 icara::document_tab(
-                    icara::thumbnail(handle.as_ref(), 26.0, 16.0),
-                    name,
-                    *active,
-                    width,
+                    name.as_str(),
                     Message::Tab(TabMessage::Press(index)),
-                    Message::Tab(TabMessage::Enter(index)),
                     Message::Tab(TabMessage::Close(index)),
-                ),
+                )
+                .lead(icara::thumbnail(handle.as_ref(), 26.0, 16.0))
+                .active(*active)
+                .width(width)
+                .on_enter(Message::Tab(TabMessage::Enter(index))),
                 tip.clone(),
             ));
         }

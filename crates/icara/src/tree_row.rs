@@ -56,15 +56,31 @@ pub(crate) fn error_badge<'a, Message: 'a>() -> Element<'a, Message> {
         .into()
 }
 
-/// A list row: `glyph` icon with an optional error badge, a name, and an
-/// optional trailing control such as an eye.
-pub fn tree_row<'a, Message: Clone + 'a>(
+/// A list row: `glyph` icon, a name, and an optional trailing control such as an eye.
+pub fn tree_row<'a, Message>(
     glyph: RowIcon<'a>,
     name: impl Into<NameCell<'a, Message>>,
+) -> TreeRow<'a, Message> {
+    TreeRow {
+        glyph,
+        name: name.into(),
+        trailing: None,
+        state: RowState::Normal,
+        error: false,
+        selected: false,
+        on_press: None,
+        on_double_click: None,
+        on_right_press: None,
+    }
+}
+
+fn row_content<'a, Message: Clone + 'a>(
+    glyph: RowIcon<'a>,
+    name: NameCell<'a, Message>,
     trailing: Option<Element<'a, Message>>,
     state: RowState,
     error: bool,
-) -> TreeRow<'a, Message> {
+) -> Element<'a, Message> {
     let ink = state.ink();
     let icon: Element<'a, Message> = match glyph {
         RowIcon::Text(glyph) => text(glyph).size(ICON_SIZE).color(ink).into(),
@@ -91,7 +107,7 @@ pub fn tree_row<'a, Message: Clone + 'a>(
     } else {
         container(icon).width(22).into()
     };
-    let name: Element<'a, Message> = match name.into() {
+    let name: Element<'a, Message> = match name {
         NameCell::Label(label) => {
             let mut label = text(label)
                 .size(TEXT_ROW)
@@ -128,19 +144,13 @@ pub fn tree_row<'a, Message: Clone + 'a>(
     if let Some(trailing) = trailing {
         content = content.push(trailing);
     }
-    TreeRow {
-        content: container(content.push(space().width(2)))
-            .padding(iced::Padding {
-                left: ICON_INSET,
-                right: 4.0,
-                ..iced::Padding::ZERO
-            })
-            .into(),
-        selected: false,
-        on_press: None,
-        on_double_click: None,
-        on_right_press: None,
-    }
+    container(content.push(space().width(2)))
+        .padding(iced::Padding {
+            left: ICON_INSET,
+            right: 4.0,
+            ..iced::Padding::ZERO
+        })
+        .into()
 }
 
 /// The icon of a row.
@@ -169,7 +179,11 @@ impl<Message> From<String> for NameCell<'_, Message> {
 /// A row from [`tree_row`]. Without an `on_press` handler it is inert and
 /// shows no hover fill.
 pub struct TreeRow<'a, Message> {
-    content: Element<'a, Message>,
+    glyph: RowIcon<'a>,
+    name: NameCell<'a, Message>,
+    trailing: Option<Element<'a, Message>>,
+    state: RowState,
+    error: bool,
     selected: bool,
     on_press: Option<Message>,
     on_double_click: Option<Message>,
@@ -177,6 +191,26 @@ pub struct TreeRow<'a, Message> {
 }
 
 impl<'a, Message> TreeRow<'a, Message> {
+    /// Shows `trailing` at the right end of the row.
+    #[must_use]
+    pub fn trailing(mut self, trailing: impl Into<Option<Element<'a, Message>>>) -> Self {
+        self.trailing = trailing.into();
+        self
+    }
+
+    #[must_use]
+    pub const fn state(mut self, state: RowState) -> Self {
+        self.state = state;
+        self
+    }
+
+    /// Marks the icon with an error badge.
+    #[must_use]
+    pub const fn error(mut self, error: bool) -> Self {
+        self.error = error;
+        self
+    }
+
     #[must_use]
     pub const fn selected(mut self, selected: bool) -> Self {
         self.selected = selected;
@@ -201,7 +235,17 @@ impl<'a, Message> TreeRow<'a, Message> {
         self.on_right_press = Some(Box::new(on_press));
         self
     }
+}
 
+struct Row<'a, Message> {
+    content: Element<'a, Message>,
+    selected: bool,
+    on_press: Option<Message>,
+    on_double_click: Option<Message>,
+    on_right_press: Option<Box<dyn Fn(Point) -> Message + 'a>>,
+}
+
+impl<Message> Row<'_, Message> {
     const fn interactive(&self) -> bool {
         self.on_press.is_some()
     }
@@ -213,7 +257,7 @@ struct State {
     window_cursor: Option<Point>,
 }
 
-impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for TreeRow<'_, Message> {
+impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Row<'_, Message> {
     fn tag(&self) -> tree::Tag {
         tree::Tag::of::<State>()
     }
@@ -419,6 +463,12 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for TreeRow<'_
 
 impl<'a, Message: Clone + 'a> From<TreeRow<'a, Message>> for Element<'a, Message> {
     fn from(row: TreeRow<'a, Message>) -> Self {
-        Self::new(row)
+        Self::new(Row {
+            content: row_content(row.glyph, row.name, row.trailing, row.state, row.error),
+            selected: row.selected,
+            on_press: row.on_press,
+            on_double_click: row.on_double_click,
+            on_right_press: row.on_right_press,
+        })
     }
 }

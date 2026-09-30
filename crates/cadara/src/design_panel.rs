@@ -694,23 +694,20 @@ impl App {
             }
             _ => self.step_title(step).into(),
         };
-        let mut row = icara::tree_row(
-            icara::RowIcon::Text(row_glyph(&step.operation)),
-            name,
-            eye,
-            state,
-            error.is_some(),
-        )
-        .selected(if feature_pick {
-            self.draft().is_some_and(|d| match &d.step.operation {
-                ModelingOperation::Pattern(p) => p.source_steps().contains(&step.id),
-                _ => false,
-            })
-        } else {
-            !drafting
-                && (self.tree_selected == Some(step.id)
-                    || self.params.shown_uses.contains(&step.id))
-        });
+        let mut row = icara::tree_row(icara::RowIcon::Text(row_glyph(&step.operation)), name)
+            .trailing(eye)
+            .state(state)
+            .error(error.is_some())
+            .selected(if feature_pick {
+                self.draft().is_some_and(|d| match &d.step.operation {
+                    ModelingOperation::Pattern(p) => p.source_steps().contains(&step.id),
+                    _ => false,
+                })
+            } else {
+                !drafting
+                    && (self.tree_selected == Some(step.id)
+                        || self.params.shown_uses.contains(&step.id))
+            });
         if feature_pick {
             row = row.on_press(Message::SelectRow(step.id));
         } else if !drafting {

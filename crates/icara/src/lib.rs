@@ -31,6 +31,7 @@ pub mod tree_row;
 
 pub use button::{
     glyph_button, icon_button, labeled_button, link_button, pill_button, segment_button,
+    GlyphButton,
 };
 pub use card::{card, card_row, card_title, display_heading};
 pub use dimension_line::dimension_line;
@@ -40,11 +41,11 @@ pub use icon::{eye_toggle, icon, icon_toggle, Icon};
 pub use inline_text::{commit_outside, inline_text};
 pub use menu::{context_menu, menu_item, menu_separator, MenuItem};
 pub use panel::{collapsible_panel, dialog_footer, error_banner, hairline, heading, panel};
-pub use search::{breadcrumb, results_dropdown, search_field, SearchResult};
+pub use search::{breadcrumb, results_dropdown, search_field, SearchField, SearchResult};
 pub(crate) use select_on_focus::select_on_focus;
-pub use selection_field::selection_field;
+pub use selection_field::{selection_field, SelectionField};
 pub use shield::shield;
-pub use tab::{document_tab, tab, tab_strip};
+pub use tab::{document_tab, tab, tab_strip, DocumentTab};
 pub use theme::theme;
 pub use timeline::{timeline, RailMark};
 pub use toolbar::{captioned_group, toolbar_group};
