@@ -6,10 +6,9 @@
 use iced::{time, Subscription};
 use modeling_module::operation::{
     extrude::ExtrudeMode,
-    sketch::{Plane, Sketch, SketchChange, SketchPlane},
+    sketch::{Plane, SketchChange, SketchPlane},
     ModelingOperation,
 };
-use modeling_module::persistent_data::ModelingTransaction;
 use modeling_module::session_data::{Rollback, SessionChange, SketchTool};
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::camera::StandardView;
@@ -26,6 +25,7 @@ mod debug_driver;
 mod design_panel;
 mod dialogs;
 mod dimension;
+mod document;
 mod draft;
 mod explorer;
 mod export;
@@ -494,30 +494,6 @@ impl App {
         iced::Task::none()
     }
 
-    /// Commits one persistent transaction and refreshes the project view.
-    fn commit_tx(&mut self, tx: ModelingTransaction) {
-        self.commit(|data, cb| {
-            data.apply_persistent(tx, cb);
-        });
-    }
-
-    /// Commits one batch of recorded changes and refreshes the project view.
-    fn commit(
-        &mut self,
-        record: impl FnOnce(&project::DataView<ModelingModule>, &mut project::ChangeBuilder),
-    ) {
-        let data = self
-            .project_view
-            .open_data_by_id::<ModelingModule>(self.data_uuid)
-            .unwrap();
-        let mut cb = project::ChangeBuilder::from(&data);
-        record(&data, &mut cb);
-        self.project
-            .apply_changes_in(cb, self.document_id, &self.reg)
-            .unwrap();
-        self.project_view = Arc::new(self.project.create_view(&self.reg).unwrap());
-    }
-
     /// Steps the change log one entry back or forward.
     fn undo_redo(&mut self, undo: bool) {
         if self.draft().is_some() {
@@ -587,21 +563,6 @@ impl App {
         };
         self.open_edit_draft(step);
         self.commit_session(SessionChange::EnterSketch(step_id));
-    }
-
-    /// Commits one session change through the normal pipeline.
-    fn commit_session(&mut self, change: SessionChange) {
-        self.commit(|data, cb| {
-            data.apply_session(change, cb);
-        });
-    }
-
-    /// The session state as seen by the current project view.
-    fn session(&self) -> &modeling_module::session_data::SessionData {
-        self.project_view
-            .open_data_by_id::<ModelingModule>(self.data_uuid)
-            .unwrap()
-            .session_data
     }
 
     #[allow(clippy::too_many_lines)]
@@ -972,52 +933,6 @@ impl App {
         }
     }
 
-    /// Steps of the model, cloned from the project view.
-    fn steps(&self) -> Vec<modeling_module::persistent_data::Step> {
-        self.project_view
-            .open_data_by_id::<ModelingModule>(self.data_uuid)
-            .unwrap()
-            .persistent
-            .steps()
-            .to_vec()
-    }
-
-    /// `<label> N`, numbered past every step already named `<label> N` so a
-    /// new step never repeats a live name.
-    pub(crate) fn next_step_name(&self, label: &str) -> String {
-        let last = self
-            .steps()
-            .iter()
-            .filter_map(|s| {
-                s.name
-                    .strip_prefix(label)?
-                    .strip_prefix(' ')?
-                    .parse::<u32>()
-                    .ok()
-            })
-            .max()
-            .unwrap_or(0);
-        format!("{label} {}", last + 1)
-    }
-
-    /// The sketch currently being edited, cloned from the project view, with
-    /// projected edges resolved.
-    fn active_sketch(&self) -> Option<(Uuid, Sketch)> {
-        let data = self
-            .project_view
-            .open_data_by_id::<ModelingModule>(self.data_uuid)
-            .unwrap();
-        let step_id = data.session_data.active_sketch?;
-        let sketch = data
-            .session_data
-            .step(data.persistent.steps(), step_id)
-            .and_then(|s| match &s.operation {
-                modeling_module::operation::ModelingOperation::Sketch(sk) => Some(sk.clone()),
-                _ => None,
-            })?;
-        Some((step_id, self.shown_sketch(step_id, sketch)))
-    }
-
     fn view(&self) -> iced::Element<'_, Message> {
         let content = match self.active_tab {
             home::ActiveTab::Projects => self.home_page(),
@@ -1382,14 +1297,6 @@ impl App {
             .spacing(3),
         );
         row![create, assemble, inspect].spacing(14).into()
-    }
-
-    /// Left floating panel: the feature tree with its inline controls.
-    /// The document's name, shown on its tab and title box.
-    fn document_name(&self) -> String {
-        self.project_view
-            .open_document(self.document_id)
-            .map_or_else(|| "Untitled".into(), |d| d.name().into_owned())
     }
 
     #[expect(clippy::unused_self, reason = "iced subscription takes &self")]
