@@ -98,7 +98,12 @@ fn translate(sketch: &Sketch) -> Translated {
                 let (Some(c), Some(s)) = (pos_of(center), pos_of(start)) else {
                     continue;
                 };
-                let scalar = sys.add_scalar((s.x - c.x).hypot(s.y - c.y));
+                let radius = (s.x - c.x).hypot(s.y - c.y);
+                if *center == projected_point_ids(*id)[2] {
+                    scalars.insert(*id, sys.add_fixed_scalar(radius));
+                    continue;
+                }
+                let scalar = sys.add_scalar(radius);
                 scalars.insert(*id, scalar);
                 if let (Some(&center), Some(&start), Some(&end)) =
                     (points.get(center), points.get(start), points.get(end))

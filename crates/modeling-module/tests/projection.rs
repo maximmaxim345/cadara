@@ -146,6 +146,60 @@ fn projected_arc_keeps_its_side_of_the_chord() {
 }
 
 #[test]
+fn a_projected_fillet_arc_solves() {
+    use modeling_module::operation::fillet::{Fillet, FilletTarget};
+    use modeling_module::topo::registry::NameRegistry;
+    let mut pd = prism(unit_square());
+    add_step(
+        &mut pd,
+        EXTRUDE,
+        ModelingOperation::Fillet(Fillet {
+            radius: 0.2,
+            target: FilletTarget::WholeBody,
+        }),
+    );
+    let built = pd.build();
+    let arc = built
+        .shape
+        .edges()
+        .find(|e| {
+            let (first, last) = e.endpoints();
+            let (first, last) = (first.point(), last.point());
+            e.circle_axis()
+                .is_some_and(|a| a.direction().get_components().2.abs() > 1.0 - 1e-9)
+                && (first.x() - last.x()).hypot(first.y() - last.y()) > 1e-6
+        })
+        .expect("the rounded corners have horizontal arcs");
+    let sub = occara::shape::Shape::from_edge(&arc);
+    let mut follower = sketch(vec![(60, 0.0, 0.0)], vec![]);
+    follower.entities.push((
+        id(50),
+        SketchEntity::ProjectedEdge {
+            reference: Box::new(TopoRef {
+                name: built
+                    .names
+                    .name_of(&sub)
+                    .expect("fillet arcs are named")
+                    .clone(),
+                selector: RefSelector::Single,
+                fingerprint: NameRegistry::fingerprint(&sub),
+                adjacency: vec![],
+            }),
+        },
+    ));
+    follower.constraints.push((
+        id(62),
+        SketchConstraint::Coincident {
+            a: id(60),
+            b: projected_point_ids(id(50))[0],
+        },
+    ));
+    add_step(&mut pd, SKETCH, ModelingOperation::Sketch(follower));
+    let built = pd.build();
+    assert!(built.problems.is_empty(), "{:?}", built.problems);
+}
+
+#[test]
 fn projected_circle_is_a_profile() {
     let base = sketch(
         vec![(1, 0.0, 0.0)],
