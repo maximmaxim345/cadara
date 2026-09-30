@@ -114,6 +114,26 @@ impl App {
         iced::Task::none()
     }
 
+    /// Esc: ends the title rename, parameter edit or selection, or closes the Section panel, else goes to the Design panel.
+    pub(crate) fn escape_key(&mut self) -> iced::Task<Message> {
+        // The Projects tab handles its own Esc.
+        if self.active_tab != home::ActiveTab::Document {
+            return iced::Task::none();
+        }
+        if self.doc_rename.is_some() {
+            self.doc_rename = None;
+        } else if self.params.edit.is_some() {
+            self.params.edit = None;
+        } else if self.params.selected.is_some() {
+            self.clear_parameter_selection();
+        } else if self.section.is_some() {
+            self.close_section();
+        } else {
+            return self.update_tree(&Message::Escape);
+        }
+        iced::Task::none()
+    }
+
     /// Escape backs out one level per press: the Export dialog or Measure
     /// panel closes (its picks first), a drawing tool ends, then an
     /// active pick field stops, then the open draft closes, then selections

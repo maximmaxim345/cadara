@@ -506,12 +506,7 @@ impl App {
                 }
             }
             Message::DeleteSelection => self.delete_selection(),
-            // The Projects tab handles its own Esc.
-            Message::Escape if self.active_tab != home::ActiveTab::Document => {}
-            Message::Escape if self.doc_rename.is_some() => self.doc_rename = None,
-            Message::Escape if self.params.edit.is_some() => self.params.edit = None,
-            Message::Escape if self.params.selected.is_some() => self.clear_parameter_selection(),
-            Message::Escape if self.section.is_some() => self.close_section(),
+            Message::Escape => return self.escape_key(),
             Message::Section(message) => self.update_section(message),
             Message::Undo | Message::Redo if self.active_tab != home::ActiveTab::Document => {
                 if let Some(path) = self
@@ -531,7 +526,6 @@ impl App {
             Message::SelectDimension(id) => return self.edit_dimension(id),
             Message::AcceptStep
             | Message::CancelStep
-            | Message::Escape
             | Message::SelectRow(_)
             | Message::ClearRowSelection
             | Message::EditStep(_)
