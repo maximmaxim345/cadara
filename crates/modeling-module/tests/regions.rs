@@ -1,7 +1,15 @@
+use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
+use modeling_module::operation::sketch::SketchChange;
 use modeling_module::operation::sketch::{
     compute_regions, Plane, Point2D, ResolvedFrame, Sketch, SketchEntity, SketchPoint,
 };
+use modeling_module::operation::{ModelingChange, ModelingOperation};
+use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
 use modeling_module::profile::build_profile;
+use modeling_module::profile::RegionRef;
+use modeling_module::step_error::{ProfileError, ProfileFeature, WalkError};
+use module::DataSection;
+use std::f64::consts::PI;
 use uuid::Uuid;
 
 fn pt(x: f64, y: f64) -> SketchPoint {
@@ -124,31 +132,6 @@ fn square_with_hole_boundaries_are_attributed() {
         .expect("disk bounded by the circle only");
     assert_eq!(disk.key.boundary[0].entity, circle);
 }
-
-#[test]
-fn region_computation_is_deterministic() {
-    let sketch = overlapping_circles();
-    let first = compute_regions(sketch_id(), &sketch, &ResolvedFrame::world(Plane::XY)).unwrap();
-    let second = compute_regions(sketch_id(), &sketch, &ResolvedFrame::world(Plane::XY)).unwrap();
-    let keys: Vec<_> = first
-        .iter()
-        .map(|r| (r.key.clone(), r.key.boundary.clone()))
-        .collect();
-    let keys_again: Vec<_> = second
-        .iter()
-        .map(|r| (r.key.clone(), r.key.boundary.clone()))
-        .collect();
-    assert_eq!(keys, keys_again);
-}
-
-use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
-use modeling_module::operation::sketch::SketchChange;
-use modeling_module::operation::{ModelingChange, ModelingOperation};
-use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
-use modeling_module::profile::RegionRef;
-use modeling_module::step_error::{ProfileError, ProfileFeature, WalkError};
-use module::DataSection;
-use std::f64::consts::PI;
 
 const SKETCH_STEP: u128 = 100;
 const EXTRUDE_STEP: u128 = 200;

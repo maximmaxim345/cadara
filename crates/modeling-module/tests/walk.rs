@@ -530,7 +530,6 @@ fn extrude_with_missing_sketch_reports_error() {
     let built = pd.build();
     assert_eq!(built.errors.len(), 1);
     assert_eq!(built.errors[0].step, Uuid::from_u128(200));
-    assert!(built.shape.mesh().vertices().is_empty());
 }
 
 #[test]

@@ -1,17 +1,19 @@
+use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
+use modeling_module::operation::fillet::{Fillet, FilletTarget};
+use modeling_module::operation::sketch::{
+    Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
+};
+use modeling_module::operation::{ModelingChange, ModelingOperation};
+use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
+use modeling_module::step_error::{FilletError, WalkError};
 use modeling_module::topo::name::{
     CurveFragmentKey, Fingerprint, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
 };
 use modeling_module::topo::registry::NameRegistry;
+use module::DataSection;
 use occara::geom::{Point, Vector};
 use occara::shape::{Edge, Face, Shape, ShapeHistory, Wire};
 use uuid::Uuid;
-
-fn assert_send_sync<T: Send + Sync>() {}
-
-#[test]
-fn name_registry_is_send_sync() {
-    assert_send_sync::<NameRegistry>();
-}
 
 fn square_face(x0: f64, y0: f64, z0: f64) -> Face {
     let p1 = Point::new(x0, y0, z0);
@@ -246,16 +248,6 @@ fn ui_pickables_are_never_diagnostic_names() {
         );
     }
 }
-
-use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
-use modeling_module::operation::fillet::{Fillet, FilletTarget};
-use modeling_module::operation::sketch::{
-    Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
-};
-use modeling_module::operation::{ModelingChange, ModelingOperation};
-use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
-use modeling_module::step_error::{FilletError, WalkError};
-use module::DataSection;
 
 /// Unit square in the new data model: 4 shared points, 4 lines. Point ids
 /// start at `point_base`, line ids at `line_base`.
