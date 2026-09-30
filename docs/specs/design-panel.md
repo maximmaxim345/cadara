@@ -337,8 +337,8 @@ The owner accepted every recommendation below on 2026-09-28.
 1. Should the eye on sketches be shown always or only when hidden and on hover?
    Recommendation: always, as drawn in `modeling.png`.
 2. Should visibility (steps and parts) persist per user across sessions?
-   Recommendation: yes, store it as persistent user data (not shared, not in
-   undo), so reopening a document keeps the view. Today it is session-only.
+   Recommendation: yes, store it per user and document in the library state
+   (not shared, not in undo), so reopening a document keeps the view.
 3. Part identity: if per-body identity through the walk lands later, accept
    positional names (Part N by creation order) in phase 1? Recommendation:
    yes, but ship rename only once identity is stable, otherwise renamed parts
