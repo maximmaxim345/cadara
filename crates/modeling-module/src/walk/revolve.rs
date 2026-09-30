@@ -3,10 +3,10 @@ use super::WalkState;
 use crate::operation::extrude::RegionSelection;
 use crate::operation::revolve::Revolve;
 use crate::operation::sketch::SketchRegion;
-use crate::step_error::{AxisError, ProfileError, ProfileFeature};
+use crate::step_error::{ProfileError, ProfileFeature};
 use crate::topo::name::CapSide;
 use crate::topo::registry::NameRegistry;
-use occara::geom::{self, Direction};
+use occara::geom;
 use occara::shape::{OperationError, Shape};
 use uuid::Uuid;
 
@@ -25,44 +25,16 @@ impl WalkState<'_> {
             self.fail(step, ProfileError::ZeroAngle);
             return;
         }
-        let axis = if let Some(axis) = &r.axis {
-            match self.resolve_axis(axis) {
-                Ok(axis) => axis,
-                Err(e) => {
-                    self.fail(step, ProfileError::Axis(e));
-                    return;
-                }
-            }
-        } else {
-            // A revolve without an axis yet builds nothing.
-            if r.axis_entity.is_nil() {
+        // A revolve without an axis yet builds nothing.
+        let Some(axis) = &r.axis else {
+            return;
+        };
+        let axis = match self.resolve_axis(axis) {
+            Ok(axis) => axis,
+            Err(e) => {
+                self.fail(step, ProfileError::Axis(e));
                 return;
             }
-            let Some((a, b)) = sketch.lines.get(&r.axis_entity).copied() else {
-                self.fail(step, ProfileError::Axis(AxisError::MissingLine));
-                return;
-            };
-            let origin = frame.lift(a);
-            let tip = frame.lift(b);
-            let axis_vec = [
-                tip.x() - origin.x(),
-                tip.y() - origin.y(),
-                tip.z() - origin.z(),
-            ];
-            let length = axis_vec[0]
-                .mul_add(
-                    axis_vec[0],
-                    axis_vec[1].mul_add(axis_vec[1], axis_vec[2] * axis_vec[2]),
-                )
-                .sqrt();
-            if length <= 1e-12 {
-                self.fail(step, ProfileError::Axis(AxisError::DegenerateLine));
-                return;
-            }
-            geom::Axis::new(
-                &origin,
-                &Direction::new(axis_vec[0], axis_vec[1], axis_vec[2]),
-            )
         };
         let selected = self.select_regions(
             step,

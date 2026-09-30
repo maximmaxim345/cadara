@@ -503,7 +503,7 @@ impl App {
             ModelingOperation::Sweep(sw) => {
                 if matches!(&sw.regions, RegionSelection::Regions(list) if list.is_empty()) {
                     "Pick the regions to sweep."
-                } else if sw.path_entity.is_nil() {
+                } else if sw.path_entity.is_none() {
                     "Pick the path to sweep along."
                 } else {
                     return None;
@@ -519,7 +519,7 @@ impl App {
             ModelingOperation::Revolve(r) => {
                 if matches!(&r.regions, RegionSelection::Regions(list) if list.is_empty()) {
                     "Pick the regions to revolve."
-                } else if r.axis.is_none() && r.axis_entity.is_nil() {
+                } else if r.axis.is_none() {
                     "Pick the axis to revolve around."
                 } else {
                     return None;

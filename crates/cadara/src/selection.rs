@@ -132,9 +132,7 @@ impl PickField {
             (Self::Profiles, ModelingOperation::Extrude(e)) => profile_summary(&e.regions),
             (Self::Profiles, ModelingOperation::Revolve(r)) => profile_summary(&r.regions),
             (Self::Profiles, ModelingOperation::Sweep(s)) => profile_summary(&s.regions),
-            (Self::Path, ModelingOperation::Sweep(s)) => {
-                (!s.path_entity.is_nil()).then(|| "1 curve".into())
-            }
+            (Self::Path, ModelingOperation::Sweep(s)) => s.path_entity.map(|_| "1 curve".into()),
             (Self::Sections, ModelingOperation::Loft(l)) => {
                 count(l.sections.len(), "sketch", "sketches")
             }
@@ -153,10 +151,7 @@ impl PickField {
                     along: Some(along), ..
                 }),
             ) => Some(axis_summary(along)),
-            (Self::Axis, ModelingOperation::Revolve(r)) => r.axis.as_ref().map_or_else(
-                || (!r.axis_entity.is_nil()).then(|| "1 line".into()),
-                |axis| Some(axis_summary(axis)),
-            ),
+            (Self::Axis, ModelingOperation::Revolve(r)) => r.axis.as_ref().map(axis_summary),
             (Self::Centers, ModelingOperation::Hole(h)) => {
                 count(h.centers.len(), "point", "points")
             }
@@ -204,10 +199,7 @@ impl PickField {
             (Self::Profiles, ModelingOperation::Revolve(r)) => {
                 r.regions = RegionSelection::Regions(vec![]);
             }
-            (Self::Axis, ModelingOperation::Revolve(r)) => {
-                r.axis = None;
-                r.axis_entity = Uuid::nil();
-            }
+            (Self::Axis, ModelingOperation::Revolve(r)) => r.axis = None,
             (Self::Centers, ModelingOperation::Hole(h)) => h.centers.clear(),
             (Self::BasePlane, ModelingOperation::Datum(d)) => {
                 d.base = SketchPlane::World(Plane::XY);
@@ -215,7 +207,7 @@ impl PickField {
             (Self::Profiles, ModelingOperation::Sweep(s)) => {
                 s.regions = RegionSelection::Regions(vec![]);
             }
-            (Self::Path, ModelingOperation::Sweep(s)) => s.path_entity = Uuid::nil(),
+            (Self::Path, ModelingOperation::Sweep(s)) => s.path_entity = None,
             (Self::Sections, ModelingOperation::Loft(l)) => l.sections.clear(),
             (Self::Features, ModelingOperation::Pattern(p)) => match p {
                 Pattern::Mirror { source_steps, .. }
@@ -286,15 +278,11 @@ impl PickField {
                     state.picked_regions = list.iter().map(|x| (r.sketch_id, x.clone())).collect();
                 }
             }
-            (Self::Axis, ModelingOperation::Revolve(r)) => match &r.axis {
-                Some(AxisRef::SketchLine { sketch, entity }) => {
+            (Self::Axis, ModelingOperation::Revolve(r)) => {
+                if let Some(AxisRef::SketchLine { sketch, entity }) = &r.axis {
                     state.picked_curves = vec![(*sketch, *entity)];
                 }
-                None if !r.axis_entity.is_nil() => {
-                    state.picked_curves = vec![(r.sketch_id, r.axis_entity)];
-                }
-                _ => {}
-            },
+            }
             (Self::BasePlane, ModelingOperation::Datum(d)) => {
                 if let SketchPlane::Face { reference, .. } = &d.base {
                     state
@@ -309,8 +297,8 @@ impl PickField {
                 }
             }
             (Self::Path, ModelingOperation::Sweep(s)) => {
-                if !s.path_entity.is_nil() {
-                    state.picked_curves = vec![(s.path_sketch, s.path_entity)];
+                if let Some(entity) = s.path_entity {
+                    state.picked_curves = vec![(s.path_sketch, entity)];
                 }
             }
             (Self::Sections, ModelingOperation::Loft(l)) => {
@@ -438,15 +426,7 @@ impl PickField {
                 }
             }
             (Self::Profiles, ModelingOperation::Revolve(r)) => {
-                let old = r.sketch_id;
                 (r.sketch_id, r.regions) = read_profiles(state, r.sketch_id);
-                // An axis line given by entity alone belongs to the old sketch.
-                if r.sketch_id != old && r.axis.is_none() && !r.axis_entity.is_nil() {
-                    r.axis = Some(AxisRef::SketchLine {
-                        sketch: old,
-                        entity: r.axis_entity,
-                    });
-                }
             }
             (Self::Axis, ModelingOperation::Revolve(r)) => {
                 if let Some((sketch, entity)) = read_line(state, steps) {
@@ -465,7 +445,7 @@ impl PickField {
                 if let Some(&(sketch, entity)) = state.picked_curves.last() {
                     state.picked_curves = vec![(sketch, entity)];
                     s.path_sketch = sketch;
-                    s.path_entity = entity;
+                    s.path_entity = Some(entity);
                 }
             }
             (Self::Sections, ModelingOperation::Loft(l)) => {

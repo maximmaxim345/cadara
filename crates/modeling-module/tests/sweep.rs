@@ -101,7 +101,7 @@ fn sweep_step() -> ModelingOperation {
         profile_sketch: Uuid::from_u128(PROFILE),
         regions: RegionSelection::All,
         path_sketch: Uuid::from_u128(PATH),
-        path_entity: Uuid::from_u128(PATH_ENTITY),
+        path_entity: Some(Uuid::from_u128(PATH_ENTITY)),
         mode: ExtrudeMode::Add,
     })
 }
@@ -242,7 +242,7 @@ fn sweep_with_missing_path_entity_reports_error() {
             profile_sketch: Uuid::from_u128(PROFILE),
             regions: RegionSelection::All,
             path_sketch: Uuid::from_u128(PATH),
-            path_entity: Uuid::from_u128(999),
+            path_entity: Some(Uuid::from_u128(999)),
             mode: ExtrudeMode::Add,
         }),
     );

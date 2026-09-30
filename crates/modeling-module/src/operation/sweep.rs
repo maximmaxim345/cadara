@@ -15,8 +15,8 @@ pub struct Sweep {
     pub profile_sketch: Uuid,
     pub regions: RegionSelection,
     pub path_sketch: Uuid,
-    /// Sketch entity swept along, in the path sketch.
-    pub path_entity: Uuid,
+    /// Sketch entity swept along, in the path sketch, `None` until picked.
+    pub path_entity: Option<Uuid>,
     pub mode: ExtrudeMode,
 }
 
@@ -38,7 +38,7 @@ impl Default for Sweep {
             profile_sketch: Uuid::nil(),
             regions: RegionSelection::All,
             path_sketch: Uuid::nil(),
-            path_entity: Uuid::nil(),
+            path_entity: None,
             mode: ExtrudeMode::Add,
         }
     }
@@ -49,7 +49,7 @@ pub enum SweepChange {
     SetProfileSketch(Uuid),
     SetRegions(RegionSelection),
     SetPathSketch(Uuid),
-    SetPathEntity(Uuid),
+    SetPathEntity(Option<Uuid>),
     SetMode(ExtrudeMode),
 }
 

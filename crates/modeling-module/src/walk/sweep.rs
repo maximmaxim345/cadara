@@ -12,9 +12,10 @@ use uuid::Uuid;
 impl WalkState<'_> {
     pub(super) fn apply_sweep(&mut self, step: Uuid, s: &Sweep) {
         // A sweep still missing its profiles or path builds nothing.
-        if s.path_entity.is_nil()
-            || matches!(&s.regions, RegionSelection::Regions(r) if r.is_empty())
-        {
+        let Some(path_entity) = s.path_entity else {
+            return;
+        };
+        if matches!(&s.regions, RegionSelection::Regions(r) if r.is_empty()) {
             return;
         }
         let Some(profile) = self.sketch_outputs.get(&s.profile_sketch) else {
@@ -30,7 +31,7 @@ impl WalkState<'_> {
             self.fail(step, ProfileError::MissingPathSketch);
             return;
         };
-        let Some(path_edge) = path.entity_edges.get(&s.path_entity).cloned() else {
+        let Some(path_edge) = path.entity_edges.get(&path_entity).cloned() else {
             self.fail(step, ProfileError::MissingPath);
             return;
         };
@@ -54,7 +55,7 @@ impl WalkState<'_> {
             return;
         }
         let path_key = CurveFragmentKey {
-            entity: s.path_entity,
+            entity: path_entity,
             fragment: 0,
         };
         let mut parts: Vec<(Shape, NameRegistry)> = Vec::new();

@@ -12,8 +12,7 @@ use uuid::Uuid;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Revolve {
     pub sketch_id: Uuid,
-    /// Sketch line entity used as the rotation axis when `axis` is unset.
-    pub axis_entity: Uuid,
+    /// `None` until picked.
     pub axis: Option<AxisRef>,
     /// Sweep angle in radians.
     pub angle: f64,
@@ -26,7 +25,6 @@ impl Eq for Revolve {}
 impl Hash for Revolve {
     fn hash<H: Hasher>(&self, state: &mut H) {
         self.sketch_id.hash(state);
-        self.axis_entity.hash(state);
         self.axis.hash(state);
         self.angle.to_bits().hash(state);
         self.mode.hash(state);
@@ -38,7 +36,6 @@ impl Default for Revolve {
     fn default() -> Self {
         Self {
             sketch_id: Uuid::nil(),
-            axis_entity: Uuid::nil(),
             axis: None,
             angle: std::f64::consts::TAU,
             mode: ExtrudeMode::Add,
@@ -50,7 +47,6 @@ impl Default for Revolve {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum RevolveChange {
     SetSketchId(Uuid),
-    SetAxisEntity(Uuid),
     SetAxis(Option<AxisRef>),
     SetAngle(f64),
     SetMode(ExtrudeMode),
@@ -64,10 +60,6 @@ impl Hash for RevolveChange {
         match self {
             Self::SetSketchId(id) => {
                 0u8.hash(state);
-                id.hash(state);
-            }
-            Self::SetAxisEntity(id) => {
-                1u8.hash(state);
                 id.hash(state);
             }
             Self::SetAxis(axis) => {
@@ -96,7 +88,6 @@ impl crate::operation::Operation for Revolve {
     fn apply_change(&mut self, change: RevolveChange) {
         match change {
             RevolveChange::SetSketchId(id) => self.sketch_id = id,
-            RevolveChange::SetAxisEntity(id) => self.axis_entity = id,
             RevolveChange::SetAxis(axis) => self.axis = axis,
             RevolveChange::SetAngle(a) => self.angle = a,
             RevolveChange::SetMode(m) => self.mode = m,
@@ -108,9 +99,6 @@ impl crate::operation::Operation for Revolve {
         let mut changes = vec![];
         if self.sketch_id != target.sketch_id {
             changes.push(RevolveChange::SetSketchId(target.sketch_id));
-        }
-        if self.axis_entity != target.axis_entity {
-            changes.push(RevolveChange::SetAxisEntity(target.axis_entity));
         }
         if self.axis != target.axis {
             changes.push(RevolveChange::SetAxis(target.axis.clone()));
@@ -133,7 +121,7 @@ impl RevolveChange {
     pub const fn undo_name(&self) -> &'static str {
         match self {
             Self::SetSketchId(_) => "Set sketch",
-            Self::SetAxisEntity(_) | Self::SetAxis(_) => "Set axis",
+            Self::SetAxis(_) => "Set axis",
             Self::SetAngle(_) => "Set angle",
             Self::SetMode(_) => "Set mode",
             Self::SetRegions(_) => "Set regions",

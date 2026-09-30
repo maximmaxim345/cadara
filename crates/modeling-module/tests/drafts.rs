@@ -363,7 +363,6 @@ fn changes_to_reproduce_every_changed_field() {
             ModelingOperation::Revolve(Revolve::default()),
             ModelingOperation::Revolve(Revolve {
                 sketch_id: Uuid::from_u128(7),
-                axis_entity: Uuid::from_u128(8),
                 axis: Some(modeling_module::operation::pattern::AxisRef::World(
                     modeling_module::operation::pattern::WorldAxis::Z,
                 )),
@@ -378,7 +377,7 @@ fn changes_to_reproduce_every_changed_field() {
                 profile_sketch: Uuid::from_u128(7),
                 regions: RegionSelection::Regions(vec![]),
                 path_sketch: Uuid::from_u128(8),
-                path_entity: Uuid::from_u128(9),
+                path_entity: Some(Uuid::from_u128(9)),
                 mode: ExtrudeMode::Subtract,
             }),
         ),

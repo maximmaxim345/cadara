@@ -1,4 +1,5 @@
 use modeling_module::operation::extrude::{ExtrudeMode, RegionSelection};
+use modeling_module::operation::pattern::AxisRef;
 use modeling_module::operation::revolve::Revolve;
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
@@ -93,8 +94,10 @@ fn revolved_ring(angle: f64) -> PersistentData {
         REVOLVE,
         ModelingOperation::Revolve(Revolve {
             sketch_id: Uuid::from_u128(SKETCH),
-            axis_entity: Uuid::from_u128(AXIS_LINE),
-            axis: None,
+            axis: Some(AxisRef::SketchLine {
+                sketch: Uuid::from_u128(SKETCH),
+                entity: Uuid::from_u128(AXIS_LINE),
+            }),
             angle,
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
@@ -206,8 +209,10 @@ fn revolve_with_missing_axis_reports_error() {
         REVOLVE,
         ModelingOperation::Revolve(Revolve {
             sketch_id: Uuid::from_u128(SKETCH),
-            axis_entity: Uuid::from_u128(999),
-            axis: None,
+            axis: Some(AxisRef::SketchLine {
+                sketch: Uuid::from_u128(SKETCH),
+                entity: Uuid::from_u128(999),
+            }),
             angle: TAU,
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
@@ -278,7 +283,10 @@ fn missing_revolve_region_names_the_revolve() {
         REVOLVE,
         ModelingOperation::Revolve(Revolve {
             sketch_id: Uuid::from_u128(SKETCH),
-            axis_entity: Uuid::from_u128(AXIS_LINE),
+            axis: Some(AxisRef::SketchLine {
+                sketch: Uuid::from_u128(SKETCH),
+                entity: Uuid::from_u128(AXIS_LINE),
+            }),
             regions: RegionSelection::Regions(vec![RegionRef {
                 key: gone,
                 probe: Point2D::new(-5.0, -5.0),

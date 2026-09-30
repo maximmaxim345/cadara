@@ -6,6 +6,7 @@ use modeling_module::operation::chamfer::{Chamfer, ChamferTarget};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::hole::{Hole, HoleKind};
+use modeling_module::operation::pattern::AxisRef;
 use modeling_module::operation::pattern::Pattern;
 use modeling_module::operation::revolve::Revolve;
 use modeling_module::operation::shell::Shell;
@@ -423,8 +424,10 @@ fn revolved_shaft() -> PersistentData {
         200,
         ModelingOperation::Revolve(Revolve {
             sketch_id: Uuid::from_u128(100),
-            axis_entity: Uuid::from_u128(35),
-            axis: None,
+            axis: Some(AxisRef::SketchLine {
+                sketch: Uuid::from_u128(100),
+                entity: Uuid::from_u128(35),
+            }),
             angle: TAU,
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
@@ -436,8 +439,10 @@ fn revolved_shaft() -> PersistentData {
         400,
         ModelingOperation::Revolve(Revolve {
             sketch_id: Uuid::from_u128(300),
-            axis_entity: Uuid::from_u128(65),
-            axis: None,
+            axis: Some(AxisRef::SketchLine {
+                sketch: Uuid::from_u128(300),
+                entity: Uuid::from_u128(65),
+            }),
             angle: TAU,
             mode: ExtrudeMode::Subtract,
             regions: RegionSelection::All,
