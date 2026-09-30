@@ -1,7 +1,6 @@
 //! The ruler on a dimensionable selection and turning it into a dimension.
 
-use crate::numbers::Field;
-use crate::sketch_dialog::format_number;
+use crate::numbers::{format_value, Field};
 use crate::{App, Message};
 use modeling_module::operation::sketch::{Point2D, SketchChange, SketchConstraint};
 use modeling_module::operation::sketch_solve::solve_sketch;
@@ -35,7 +34,7 @@ const fn ruler_input_id() -> iced::widget::Id {
 
 /// The value with its unit, as rulers and dimensions show it.
 pub fn measure_label(measure: Measure, value: f64) -> String {
-    let number = format_number(value);
+    let number = format_value(value);
     match measure {
         Measure::Length => format!("{number} mm"),
         Measure::Diameter => format!("\u{2300} {number} mm"),
@@ -92,7 +91,7 @@ impl App {
     ) -> iced::Task<Message> {
         let constraint = ruler.constraint.clone();
         self.dimension_edit = Some(DimensionEdit {
-            input: format_number(ruler.value),
+            input: format_value(ruler.value),
             ruler,
             placed,
             existing,
@@ -144,7 +143,7 @@ impl App {
         };
         let (constraint, placed) = (edit.ruler.constraint_with(value), edit.placed);
         if let Some(id) = edit.existing {
-            let typed = edit.input != format_number(edit.ruler.value);
+            let typed = edit.input != format_value(edit.ruler.value);
             self.drop_ruler_edit();
             if typed {
                 self.set_dimension_value(id, &constraint);

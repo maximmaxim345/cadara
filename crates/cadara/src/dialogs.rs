@@ -442,42 +442,17 @@ impl App {
     }
 
     /// Labelled number fields of the drafted operation, with units and hints.
-    fn number_fields<'a>(&self, operation: &ModelingOperation) -> iced::Element<'a, Message> {
-        use iced::widget::{column, row, text, text_input};
-        let mut fields = column![].spacing(4);
+    fn number_fields<'a>(&'a self, operation: &ModelingOperation) -> iced::Element<'a, Message> {
+        let mut fields = iced::widget::column![].spacing(4);
         for number in Number::of(operation) {
-            let number = *number;
-            let typed = self.numbers.get(&number);
-            let valid = typed.is_none_or(|t| number.parse(t).is_some());
-            let value = typed
-                .cloned()
-                .unwrap_or_else(|| number.get(operation).map(format_value).unwrap_or_default());
-            fields = fields.push(
-                row![
-                    text(number.label()).size(12).width(iced::Length::Fill),
-                    icara::select_on_focus(
-                        text_input("", &value)
-                            .on_input(move |t| Message::NumberText(Field::Step(number), t))
-                            .on_submit(Message::AcceptStep)
-                            .style(if valid {
-                                text_input::default
-                            } else {
-                                icara::theme::invalid_text_input_style
-                            })
-                            .size(12)
-                            .width(150)
-                    ),
-                    text(number.unit().suffix())
-                        .size(12)
-                        .color(icara::theme::DISABLED_INK)
-                        .width(26),
-                ]
-                .spacing(4)
-                .align_y(iced::Alignment::Center),
+            let text = self.numbers.get(number).map_or_else(
+                || number.get(operation).map(format_value).unwrap_or_default(),
+                Clone::clone,
             );
-            if !valid {
-                fields = fields.push(text(number.hint()).size(11).color(icara::theme::DANGER));
-            }
+            fields = fields.push(
+                self.number_field(Field::Step(*number), number.label(), text)
+                    .on_submit(Message::AcceptStep),
+            );
         }
         fields.into()
     }

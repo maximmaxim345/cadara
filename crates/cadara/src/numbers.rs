@@ -263,9 +263,10 @@ impl Unit {
     }
 }
 
-/// A value for a dialog field with 2 decimals, trailing zeros trimmed.
+/// A value for a number field with 2 decimals, trailing zeros trimmed.
 pub fn format_value(value: f64) -> String {
-    let text = format!("{value:.2}");
+    let rounded = (value * 100.0).round() / 100.0;
+    let text = format!("{rounded:.2}");
     let text = text.trim_end_matches('0').trim_end_matches('.');
     if text == "-0" { "0" } else { text }.to_string()
 }

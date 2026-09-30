@@ -1,20 +1,12 @@
 //! The Sketch dialog: plane, offset, how defined the sketch is, and Cancel or Accept.
 
-use crate::numbers::Field;
+use crate::numbers::{format_value, Field};
 use crate::sketch_plane::PlanePick;
 use crate::{App, Message};
 use modeling_module::operation::sketch::{Sketch, SketchChange, SketchPlane};
 use modeling_module::operation::sketch_solve::solve_sketch;
 use modeling_module::operation::ModelingOperation;
 use sketch_solver::{ConstraintState, SolveStatus};
-
-/// A number with up to two decimals, trailing zeros trimmed.
-pub fn format_number(value: f64) -> String {
-    let rounded = (value * 100.0).round() / 100.0;
-    let text = format!("{rounded:.2}");
-    let text = text.trim_end_matches('0').trim_end_matches('.');
-    if text == "-0" { "0" } else { text }.to_string()
-}
 
 impl App {
     pub(crate) fn sketch_dialog<'a>(&'a self, sketch: &Sketch) -> iced::Element<'a, Message> {
@@ -77,7 +69,7 @@ impl App {
     /// Shows the drafted sketch's offset in the offset field.
     pub(crate) fn sync_offset_input(&mut self) {
         if let Some(ModelingOperation::Sketch(sketch)) = self.draft().map(|d| &d.step.operation) {
-            self.offset_input = format_number(match sketch.plane {
+            self.offset_input = format_value(match sketch.plane {
                 SketchPlane::Offset { distance, .. } => distance,
                 _ => 0.0,
             });
@@ -105,7 +97,7 @@ impl App {
         if plane != sketch.plane {
             self.edit_sketch(step_id, vec![SketchChange::SetPlane(plane)]);
         }
-        self.offset_input = format_number(distance);
+        self.offset_input = format_value(distance);
     }
 }
 
