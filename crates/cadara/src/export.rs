@@ -1,0 +1,322 @@
+//! The Export dialog: STEP, STL and 3MF of the document or one part.
+
+use crate::dialogs::caption;
+use crate::{App, Message};
+use modeling_module::body::PartId;
+use modeling_module::topo::name::NameTag;
+use modeling_module::ModelingModule;
+use modeling_workspace::mesh_export::{Refinement, Triangles};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Format {
+    Step,
+    Stl,
+    ThreeMf,
+}
+
+impl Format {
+    /// The format named by its file extension.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn from_extension(extension: &str) -> Option<Self> {
+        [Self::Step, Self::Stl, Self::ThreeMf]
+            .into_iter()
+            .find(|f| f.extension() == extension)
+    }
+
+    const fn extension(self) -> &'static str {
+        match self {
+            Self::Step => "step",
+            Self::Stl => "stl",
+            Self::ThreeMf => "3mf",
+        }
+    }
+
+    const fn label(self) -> &'static str {
+        match self {
+            Self::Step => "STEP",
+            Self::Stl => "STL",
+            Self::ThreeMf => "3MF",
+        }
+    }
+
+    /// Whether this build can write the format, which excludes STEP in the browser.
+    const fn available(self) -> bool {
+        !matches!(self, Self::Step) || cfg!(not(target_arch = "wasm32"))
+    }
+}
+
+/// Choices of the open Export dialog.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExportDialog {
+    pub format: Format,
+    pub refinement: Refinement,
+    /// The part the dialog offers besides the whole document.
+    pub part: Option<PartId>,
+    /// Only `part` is exported.
+    pub part_only: bool,
+}
+
+impl ExportDialog {
+    fn exported_part(&self) -> Option<&PartId> {
+        self.part.as_ref().filter(|_| self.part_only)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub enum ExportMessage {
+    /// Opens the dialog for the whole document, or for one part from its row menu.
+    Open(Option<PartId>),
+    SetFormat(Format),
+    SetRefinement(Refinement),
+    SetPartOnly(bool),
+    Save,
+    /// Writes to `path` without asking, with the open dialog's other choices.
+    #[cfg(not(target_arch = "wasm32"))]
+    SaveTo(Format, std::path::PathBuf),
+    Close,
+}
+
+/// Why an export produced no file.
+#[derive(Debug, thiserror::Error)]
+pub enum ExportError {
+    #[error("There is no solid to export.")]
+    Empty,
+    #[error("OpenCASCADE could not write the STEP file.")]
+    #[cfg(not(target_arch = "wasm32"))]
+    Step,
+    #[error("Writing the file failed: {0}")]
+    Write(#[from] std::io::Error),
+}
+
+impl App {
+    pub(crate) fn update_export(&mut self, message: ExportMessage) {
+        match message {
+            ExportMessage::Open(part) => {
+                self.menu = None;
+                self.export = Some(ExportDialog {
+                    format: if Format::Step.available() {
+                        Format::Step
+                    } else {
+                        Format::Stl
+                    },
+                    refinement: Refinement::default(),
+                    part_only: part.is_some(),
+                    part: part.or_else(|| self.part_selected.clone()),
+                });
+            }
+            ExportMessage::SetFormat(format) => {
+                if let Some(dialog) = &mut self.export {
+                    dialog.format = format;
+                }
+            }
+            ExportMessage::SetRefinement(refinement) => {
+                if let Some(dialog) = &mut self.export {
+                    dialog.refinement = refinement;
+                }
+            }
+            ExportMessage::SetPartOnly(part_only) => {
+                if let Some(dialog) = &mut self.export {
+                    dialog.part_only = part_only;
+                }
+            }
+            ExportMessage::Save => {
+                if let Some(dialog) = self.export.take() {
+                    self.save_export(&dialog);
+                }
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            ExportMessage::SaveTo(format, path) => {
+                let dialog = ExportDialog {
+                    format,
+                    ..self.export.take().unwrap_or_else(|| ExportDialog {
+                        format,
+                        refinement: Refinement::default(),
+                        part: None,
+                        part_only: false,
+                    })
+                };
+                if let Err(e) = self.export_to(&dialog, &path) {
+                    self.report_file_error(format!("Export failed. {e}"));
+                }
+            }
+            ExportMessage::Close => self.export = None,
+        }
+    }
+
+    /// Asks where to save, then writes the export there (or downloads it in the browser).
+    fn save_export(&mut self, dialog: &ExportDialog) {
+        let name = dialog
+            .exported_part()
+            .map_or_else(|| self.document_name(), |part| self.part_title(part));
+        let file_name = format!("{name}.{}", dialog.format.extension());
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let extensions: &[&str] = if dialog.format == Format::Step {
+                &["step", "stp"]
+            } else {
+                &[dialog.format.extension()]
+            };
+            let Some(path) = rfd::FileDialog::new()
+                .add_filter(dialog.format.label(), extensions)
+                .set_file_name(&file_name)
+                .save_file()
+            else {
+                return;
+            };
+            if let Err(e) = self.export_to(dialog, &path) {
+                self.report_file_error(format!("Export failed. {e}"));
+            }
+        }
+        #[cfg(target_arch = "wasm32")]
+        match self.export_bytes(dialog) {
+            Ok(bytes) => crate::ui::download::offer(&file_name, &bytes),
+            Err(e) => self.report_file_error(format!("Export failed. {e}")),
+        }
+    }
+
+    /// Writes the export of `dialog`'s choices to `path`.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn export_to(
+        &self,
+        dialog: &ExportDialog,
+        path: &std::path::Path,
+    ) -> Result<(), ExportError> {
+        if dialog.format == Format::Step {
+            let shape = self
+                .export_solids(dialog.exported_part())
+                .ok_or(ExportError::Empty)?;
+            let written = path.to_str().is_some_and(|p| shape.write_step(p).is_ok());
+            return if written {
+                Ok(())
+            } else {
+                Err(ExportError::Step)
+            };
+        }
+        std::fs::write(path, self.export_bytes(dialog)?)?;
+        Ok(())
+    }
+
+    /// The STL or 3MF file of `dialog`'s choices.
+    fn export_bytes(&self, dialog: &ExportDialog) -> Result<Vec<u8>, ExportError> {
+        let shape = self
+            .export_solids(dialog.exported_part())
+            .ok_or(ExportError::Empty)?;
+        let parts: Vec<Triangles> = shape
+            .solids()
+            .iter()
+            .map(|solid| Triangles::of(solid, dialog.refinement))
+            .collect();
+        Ok(match dialog.format {
+            Format::ThreeMf => modeling_workspace::mesh_export::three_mf(&parts),
+            Format::Stl | Format::Step => modeling_workspace::mesh_export::stl(&parts),
+        })
+    }
+
+    /// The solids of the whole model or of one part, `None` when there are none.
+    fn export_solids(&self, part: Option<&PartId>) -> Option<occara::shape::Shape> {
+        let data = self
+            .project_view
+            .open_data_by_id::<ModelingModule>(self.data_uuid)?;
+        let inserts = modeling_workspace::inserts::ProjectInserts::of_view(
+            &self.project_view,
+            self.document_id,
+        );
+        let built = data.persistent.build_with(&inserts);
+        let shape = match part {
+            None => built.shape,
+            Some(PartId::Body(id)) => built.bodies.into_iter().find(|b| b.id == *id)?.shape,
+            Some(PartId::Insert(step)) => {
+                let mut compound = occara::shape::Compound::builder();
+                for solid in built.shape.solids() {
+                    let inserted = solid.faces().next().is_some_and(|face| {
+                        built
+                            .names
+                            .name_of(&occara::shape::Shape::from_face(&face))
+                            .is_some_and(|n| n.tag == NameTag::Inserted && n.step == *step)
+                    });
+                    if inserted {
+                        compound.add(&solid);
+                    }
+                }
+                compound.build()
+            }
+        };
+        (!shape.solids().is_empty()).then_some(shape)
+    }
+
+    /// The Export dialog, centered over the document.
+    pub(crate) fn export_dialog(&self) -> Option<iced::Element<'_, Message>> {
+        use iced::widget::{column, row, text};
+        let dialog = self.export.as_ref()?;
+        let send = |message| Message::Export(message);
+        let format = |f: Format| {
+            icara::segment_button(
+                f.label(),
+                dialog.format == f,
+                f.available().then_some(send(ExportMessage::SetFormat(f))),
+            )
+        };
+        let mut body = column![caption(
+            "Format",
+            row![
+                format(Format::Step),
+                format(Format::Stl),
+                format(Format::ThreeMf)
+            ]
+        )]
+        .spacing(10);
+        if !Format::Step.available() {
+            body = body.push(
+                text("STEP export needs the desktop app.")
+                    .size(12)
+                    .color(icara::theme::DISABLED_INK),
+            );
+        }
+        if dialog.format != Format::Step {
+            let refinement = |label, r: Refinement| {
+                icara::segment_button(
+                    label,
+                    dialog.refinement == r,
+                    Some(send(ExportMessage::SetRefinement(r))),
+                )
+            };
+            body = body.push(caption(
+                "Refinement",
+                row![
+                    refinement("Low", Refinement::Low),
+                    refinement("Medium", Refinement::Medium),
+                    refinement("High", Refinement::High),
+                ],
+            ));
+        }
+        if let Some(part) = &dialog.part {
+            body = body.push(caption(
+                "Export",
+                row![
+                    icara::segment_button(
+                        "All parts",
+                        !dialog.part_only,
+                        Some(send(ExportMessage::SetPartOnly(false)))
+                    ),
+                    icara::segment_button(
+                        self.part_title(part),
+                        dialog.part_only,
+                        Some(send(ExportMessage::SetPartOnly(true)))
+                    ),
+                ],
+            ));
+        }
+        body = body.push(icara::dialog_footer(
+            ("Cancel", Some(send(ExportMessage::Close))),
+            ("Export", Some(send(ExportMessage::Save))),
+        ));
+        Some(iced::widget::opaque(
+            iced::widget::container(
+                icara::dialog("Export", body)
+                    .style(icara::theme::panel_translucent_style)
+                    .width(360),
+            )
+            .center(iced::Length::Fill),
+        ))
+    }
+}

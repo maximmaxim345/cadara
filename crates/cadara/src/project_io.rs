@@ -1,9 +1,7 @@
-//! Autosaving, opening, importing, and exporting projects.
+//! Autosaving, opening, and importing projects.
 
 use crate::ui;
 use crate::{App, Message};
-#[cfg(not(target_arch = "wasm32"))]
-use modeling_module::ModelingModule;
 use std::sync::Arc;
 
 /// Error editing an open project.
@@ -333,34 +331,5 @@ impl App {
         let project = ui::files::deserialize_project(&bytes, &self.reg)?;
         let view = Arc::new(project.create_view(&self.reg)?);
         Ok((project, view))
-    }
-
-    /// Exports the current body as a STEP file (native only).
-    pub(crate) fn export_step(&self) {
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            let Some(path) = rfd::FileDialog::new()
-                .add_filter("STEP", &["step", "stp"])
-                .save_file()
-            else {
-                return;
-            };
-            let Some(data) = self
-                .project_view
-                .open_data_by_id::<ModelingModule>(self.data_uuid)
-            else {
-                return;
-            };
-            let inserts = modeling_workspace::inserts::ProjectInserts::of_view(
-                &self.project_view,
-                self.document_id,
-            );
-            let shape = data.persistent.build_with(&inserts).shape;
-            match path.to_str().map(|p| shape.write_step(p)) {
-                Some(Ok(())) => {}
-                Some(Err(e)) => log::error!("STEP export failed: {e}"),
-                None => log::error!("STEP export failed: invalid path"),
-            }
-        }
     }
 }

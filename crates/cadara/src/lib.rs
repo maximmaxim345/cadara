@@ -28,6 +28,7 @@ mod dialogs;
 mod dimension;
 mod draft;
 mod explorer;
+mod export;
 mod glyphs;
 mod home;
 mod inserts;
@@ -155,6 +156,8 @@ struct App {
     thumbnails: thumbnails::Thumbnails,
     /// Last failed file operation and whether its banner was dismissed.
     file_error: Option<(String, bool)>,
+    /// The open Export dialog.
+    export: Option<export::ExportDialog>,
     /// File-driven UI automation, `None` outside debug sessions.
     #[cfg(not(target_arch = "wasm32"))]
     debug: Option<debug_driver::DebugDriver>,
@@ -268,7 +271,7 @@ enum Message {
     DismissFileError,
     CloseRequested(iced::window::Id),
     ImportProject,
-    ExportStep,
+    Export(export::ExportMessage),
     Undo,
     Redo,
     FitView,
@@ -382,6 +385,7 @@ impl App {
             tab_strip: tabs::TabStrip::default(),
             thumbnails: thumbnails::Thumbnails::default(),
             file_error: None,
+            export: None,
             #[cfg(not(target_arch = "wasm32"))]
             debug: debug_driver::DebugDriver::from_env(),
         };
@@ -782,10 +786,10 @@ impl App {
             | Message::ShowInProject => return self.update_title(message),
             Message::Home(message) => return self.update_home(message),
             Message::Tab(message) => self.update_tabs(message),
-            Message::FlushProject
-            | Message::DismissFileError
-            | Message::ImportProject
-            | Message::ExportStep => self.update_files(&message),
+            Message::FlushProject | Message::DismissFileError | Message::ImportProject => {
+                self.update_files(&message);
+            }
+            Message::Export(message) => self.update_export(message),
             Message::Undo | Message::Redo => self.undo_redo(matches!(message, Message::Undo)),
             Message::FitView => self.fit_view(),
             Message::SetView(view) => self.set_view(view),
@@ -801,7 +805,7 @@ impl App {
     /// active pick field stops, then the open draft closes, then selections
     /// clear, then the open dialog closes.
     fn escape(&mut self) {
-        if self.insert_picker.take().is_some() {
+        if self.export.take().is_some() || self.insert_picker.take().is_some() {
             return;
         }
         if self.drop_ruler_edit() {
@@ -890,7 +894,6 @@ impl App {
                 }
             }
             Message::ImportProject => self.import_project(),
-            Message::ExportStep => self.export_step(),
             _ => {}
         }
     }
@@ -1019,6 +1022,9 @@ impl App {
         if let Some(menu) = self.menu_layer() {
             layers = layers.push(menu);
         }
+        if let Some(dialog) = self.export_dialog() {
+            layers = layers.push(dialog);
+        }
         if let Some(dialog) = self.delete_step_dialog() {
             layers = layers.push(dialog);
         }
@@ -1135,7 +1141,11 @@ impl App {
         let document = icara::captioned_group(
             "Document",
             row![
-                doc("\u{21d7}", "Export", Message::ExportStep),
+                doc(
+                    "\u{21d7}",
+                    "Export",
+                    Message::Export(export::ExportMessage::Open(None))
+                ),
                 history("\u{21b6}", "Undo", Message::Undo, undo),
                 history("\u{21b7}", "Redo", Message::Redo, session.draft.is_none()),
             ]

@@ -109,7 +109,13 @@ impl App {
             ),
             menu_item(
                 if hidden { "Show" } else { "Hide" },
-                Some(Message::TogglePartVisibility(part)),
+                Some(Message::TogglePartVisibility(part.clone())),
+            ),
+            menu_item(
+                "Export\u{2026}",
+                Some(Message::Export(crate::export::ExportMessage::Open(Some(
+                    part,
+                )))),
             ),
         ]
     }

@@ -123,6 +123,8 @@ Launch with `CADARA_DEBUG_DRIVER=<path>` pointing at a command file. Every
   shows the manipulator: drag its arrows, rings or center square with
   `move`/`press`/`move`/`release`. `dump` logs each insert's placement and
   world bounds, and the manipulator's handle under the cursor and drag value.
+  Export: `msg export` opens the Export dialog, `msg export:<step|stl|3mf>:<path>`
+  writes that file right away with the open dialog's refinement and part.
   See `debug_message` in `crates/cadara/src/debug_commands.rs` for the full list
 
 Write commands atomically (write to a temp file, then `mv` onto the command

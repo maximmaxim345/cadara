@@ -489,6 +489,7 @@ dependencies = [
  "log",
  "modeling-module",
  "modeling-workspace",
+ "occara",
  "project",
  "rfd",
  "serde",

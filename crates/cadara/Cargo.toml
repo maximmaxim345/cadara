@@ -20,6 +20,7 @@ icara.workspace = true
 workspace.workspace = true
 modeling-workspace.workspace = true
 modeling-module.workspace = true
+occara.workspace = true
 sketch-solver.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -44,8 +45,13 @@ wasm-bindgen.workspace = true
 wasm-bindgen-futures.workspace = true
 js-sys.workspace = true
 web-sys = { workspace = true, features = [
+  "Blob",
+  "Document",
   "DomException",
+  "Element",
   "Event",
+  "HtmlAnchorElement",
+  "HtmlElement",
   "IdbDatabase",
   "IdbFactory",
   "IdbObjectStore",
@@ -55,6 +61,7 @@ web-sys = { workspace = true, features = [
   "IdbTransactionMode",
   "Navigator",
   "StorageManager",
+  "Url",
   "Window",
 ] }
 

@@ -528,7 +528,7 @@ impl App {
 }
 
 /// A captioned control row of a dialog.
-fn caption<'a>(
+pub fn caption<'a>(
     label: &'a str,
     content: impl Into<iced::Element<'a, Message>>,
 ) -> iced::Element<'a, Message> {
