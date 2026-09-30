@@ -271,6 +271,17 @@ impl App {
                 .ok()
                 .and_then(|i| steps.get(i).map(|s| s.id))
         };
+        let nth_document = |n: &str| {
+            let mut docs: Vec<(String, project::DocumentId)> = self
+                .project_view
+                .documents()
+                .map(|d| (d.name().into_owned(), d.id))
+                .collect();
+            docs.sort();
+            n.parse::<usize>()
+                .ok()
+                .and_then(|i| docs.get(i).map(|d| d.1))
+        };
         Some(match head {
             "add" => Message::AddStep(match arg {
                 "sketch" => StepKind::Sketch,
@@ -394,40 +405,15 @@ impl App {
                 )))
             }
             "insert" => {
-                let mut docs: Vec<(String, project::DocumentId)> = self
-                    .project_view
-                    .documents()
-                    .map(|d| (d.name().into_owned(), d.id))
-                    .collect();
-                docs.sort();
-                let id = arg
-                    .parse::<usize>()
-                    .ok()
-                    .and_then(|n| docs.get(n))
-                    .map(|d| d.1);
-                Message::InsertPicker(crate::inserts::PickerMessage::Open(id))
+                Message::InsertPicker(crate::inserts::PickerMessage::Open(nth_document(arg)))
             }
-            "insertsrc" => {
-                let mut docs: Vec<(String, project::DocumentId)> = self
-                    .project_view
-                    .documents()
-                    .map(|d| (d.name().into_owned(), d.id))
-                    .collect();
-                docs.sort();
-                Message::PickInsertSource(
-                    docs.get(arg.parse::<usize>().ok()?)?.1,
-                    modeling_module::operation::insert::InsertTarget::Whole,
-                )
-            }
+            "insertsrc" => Message::PickInsertSource(
+                nth_document(arg)?,
+                modeling_module::operation::insert::InsertTarget::Whole,
+            ),
             "insertbody" => {
-                let mut docs: Vec<(String, project::DocumentId)> = self
-                    .project_view
-                    .documents()
-                    .map(|d| (d.name().into_owned(), d.id))
-                    .collect();
-                docs.sort();
                 let (doc, body) = arg.split_once(':')?;
-                let doc = docs.get(doc.parse::<usize>().ok()?)?.1;
+                let doc = nth_document(doc)?;
                 let body = self
                     .named_bodies(doc)
                     .get(body.parse::<usize>().ok()?)?
