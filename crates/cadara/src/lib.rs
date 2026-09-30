@@ -34,6 +34,7 @@ mod history;
 mod home;
 mod inserts;
 mod joints;
+mod keys;
 mod measure;
 mod numbers;
 mod parameters;
@@ -55,6 +56,7 @@ mod title;
 pub mod ui;
 mod view_controls;
 
+use keys::app_event;
 use params::{ExtentKind, PatternKind};
 use step_kind::{step_glyph, step_kind, StepKind};
 
@@ -692,70 +694,6 @@ impl App {
         iced::Task::none()
     }
 
-    /// Escape backs out one level per press: the Export dialog or Measure
-    /// panel closes (its picks first), a drawing tool ends, then an
-    /// active pick field stops, then the open draft closes, then selections
-    /// clear, then the open dialog closes.
-    fn escape(&mut self) {
-        if self.export.take().is_some() || self.insert_picker.take().is_some() {
-            return;
-        }
-        if self.measure.is_some() {
-            self.escape_measure();
-            return;
-        }
-        if self.drop_ruler_edit() {
-            return;
-        }
-        if self.plane_pick.is_some() {
-            self.leave_plane_pick();
-            return;
-        }
-        if self.clear_constraint_picks() {
-            return;
-        }
-        let session = self.session();
-        if session.active_sketch.is_some() && session.active_tool != SketchTool::Select {
-            self.commit_session(SessionChange::SetTool(SketchTool::Select));
-            return;
-        }
-        if session.draft.is_some() {
-            // A sketch with edits in it survives Esc, only Cancel discards it.
-            let keep = session.draft.as_ref().is_some_and(|d| {
-                matches!(d.step.operation, ModelingOperation::Sketch(_)) && !d.history.is_empty()
-            });
-            if self.active_field.is_some() {
-                self.deactivate_field();
-            } else if !keep {
-                self.cancel_draft();
-            }
-            return;
-        }
-        let has_selection = self
-            .viewport
-            .state
-            .plugin_state::<ModelingViewportState>()
-            .is_some_and(|s| {
-                !s.sketch_selection.is_empty()
-                    || !s.selected.is_empty()
-                    || s.selected_part.is_some()
-                    || !s.picked_regions.is_empty()
-            });
-        if has_selection || self.selected_constraint.is_some() || self.body_selected.is_some() {
-            self.release_fields();
-            self.body_selected = None;
-            self.viewport
-                .state
-                .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                    s.sketch_selection.clear();
-                });
-            self.selected_constraint = None;
-            return;
-        }
-        self.pending_step = None;
-        self.selected_step = None;
-    }
-
     fn delete_selection(&mut self) {
         self.hover_glyph(None);
         let Some((step_id, sketch)) = self.active_sketch() else {
@@ -1182,70 +1120,6 @@ const OPEN_STEP_TIP: &str = "Finish or cancel the open step first";
 
 /// Top edge of the floating panels below the header.
 const PANEL_TOP: f32 = 140.0;
-
-/// The message the app handles for a window event, given whether a widget captured it.
-fn app_event(event: &iced::Event, status: iced::event::Status) -> Option<Message> {
-    match event {
-        iced::Event::Mouse(iced::mouse::Event::ButtonPressed(_)) => {
-            Some(if status == iced::event::Status::Ignored {
-                Message::Blur
-            } else {
-                Message::PointerPressed
-            })
-        }
-        _ => shortcut(event, status),
-    }
-}
-
-/// The message bound to a key press, plain keys only when no widget captured it.
-fn shortcut(event: &iced::Event, status: iced::event::Status) -> Option<Message> {
-    use iced::keyboard::{key::Named, Key};
-    let iced::Event::Keyboard(iced::keyboard::Event::KeyPressed { key, modifiers, .. }) = event
-    else {
-        return None;
-    };
-    let primary = modifiers.command() || modifiers.control();
-    let uncaptured = status == iced::event::Status::Ignored;
-    let plain = !primary && !modifiers.alt() && !modifiers.shift();
-    match key.as_ref() {
-        _ if !uncaptured => None,
-        Key::Character("z") if primary && modifiers.shift() => Some(Message::Redo),
-        Key::Character("z") if primary => Some(Message::Undo),
-        Key::Character("y") if primary => Some(Message::Redo),
-        Key::Character("s") if primary => Some(Message::FlushProject),
-        Key::Named(Named::Escape) => Some(Message::Escape),
-        Key::Named(Named::Enter) => Some(Message::Confirm),
-        Key::Named(Named::Tab) if !modifiers.shift() => Some(Message::TabKey),
-        Key::Character(c) if modifiers.shift() && !primary && c.eq_ignore_ascii_case("c") => {
-            Some(Message::ToggleShowConstraints)
-        }
-        Key::Named(Named::Delete | Named::Backspace) if plain => Some(Message::DeleteSelection),
-        _ if design_panel::tree_key(key, *modifiers).is_some() => {
-            design_panel::tree_key(key, *modifiers).map(Message::TreeKey)
-        }
-        Key::Character("j") if plain => Some(Message::AddStep(StepKind::Joint)),
-        Key::Character("i") if plain => Some(Message::AddStep(StepKind::Insert)),
-        Key::Character("m") if plain => Some(Message::MoveInsert),
-        Key::Character("v") if plain => Some(Message::Section(section::SectionMessage::Toggle)),
-        Key::Character("u") if plain => Some(Message::ToggleMeasure),
-        Key::Character(c) if plain => {
-            let tool = match c.to_ascii_lowercase().as_str() {
-                "l" => SketchTool::Line,
-                "r" => SketchTool::Rectangle,
-                "c" => SketchTool::Circle,
-                "a" => SketchTool::Arc,
-                "t" => SketchTool::Trim,
-                "e" => SketchTool::Extend,
-                "p" => SketchTool::Project,
-                "x" => return Some(Message::ToggleConstruction),
-                "d" => return Some(Message::DimensionKey),
-                _ => return None,
-            };
-            Some(Message::ToolKey(tool))
-        }
-        _ => None,
-    }
-}
 
 /// Initializes and runs `CADara`.
 ///
