@@ -508,17 +508,6 @@ impl App {
             Message::DeleteSelection => self.delete_selection(),
             Message::Escape => return self.escape_key(),
             Message::Section(message) => self.update_section(message),
-            Message::Undo | Message::Redo if self.active_tab != home::ActiveTab::Document => {
-                if let Some(path) = self
-                    .home_view
-                    .project_path()
-                    .map(std::path::Path::to_path_buf)
-                {
-                    self.undo_redo_project(&path, matches!(message, Message::Undo));
-                }
-            }
-            // Undo belongs to the document title while it is being typed.
-            Message::Undo | Message::Redo if self.doc_rename.is_some() => {}
             Message::ConstraintButton(_)
             | Message::SelectConstraint(_)
             | Message::DeleteConstraint
@@ -589,7 +578,7 @@ impl App {
             Message::Export(message) => self.update_export(message),
             Message::ToggleMeasure => self.toggle_measure(),
             Message::Thumbnails(event) => self.update_thumbnails(event),
-            Message::Undo | Message::Redo => self.undo_redo(matches!(message, Message::Undo)),
+            Message::Undo | Message::Redo => self.route_undo_redo(matches!(message, Message::Undo)),
             Message::FitView => self.fit_view(),
             Message::DialogResized(size) => self.dialog_height = size.height,
             Message::SetView(view) => self.set_view(view),
