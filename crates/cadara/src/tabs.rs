@@ -263,7 +263,6 @@ impl App {
             .position(|t| t.path == path && t.document_id == document_id)
         {
             self.switch_tab(index);
-            self.note_document_opened(path, document_id);
             return;
         }
         if !self.ensure_open(path) {
@@ -282,7 +281,6 @@ impl App {
             parked: Some(state),
         });
         self.switch_tab(self.tabs.len() - 1);
-        self.note_document_opened(path, document_id);
     }
 
     /// Shows the tab at `index`, parking the one on screen.
@@ -290,6 +288,8 @@ impl App {
         if index >= self.tabs.len() {
             return;
         }
+        let (path, document) = (self.tabs[index].path.clone(), self.tabs[index].document_id);
+        self.note_document_opened(&path, document);
         self.active_tab = home::ActiveTab::Document;
         if self.active_doc == Some(index) {
             return;
@@ -297,7 +297,6 @@ impl App {
         let Some(mut state) = self.tabs[index].parked.take() else {
             return;
         };
-        let path = self.tabs[index].path.clone();
         if let Some(previous) = self.active_doc {
             let left = self.tabs[previous].document_id;
             if let Some(left_path) = self.project_path().map(Path::to_path_buf) {
