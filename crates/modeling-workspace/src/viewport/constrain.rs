@@ -41,7 +41,7 @@ pub const fn name(kind: ConstraintKind) -> &'static str {
 const fn needs(kind: ConstraintKind) -> &'static str {
     match kind {
         ConstraintKind::Dimension => {
-            "Dimension needs a line, a circle or arc, two points, or two lines"
+            "Dimension needs a line, a circle or arc, two points, two lines, or a point and a line"
         }
         ConstraintKind::Coincident => "Coincident needs two points, or a point and a curve",
         ConstraintKind::Horizontal => "Horizontal needs lines only",
@@ -224,6 +224,12 @@ pub fn evaluate(kind: ConstraintKind, sketch: &Sketch, picks: &[SketchPick]) -> 
             b: points[1],
             axis: lines[0],
         }]),
+        (K::Dimension, (1, 1, 0))
+            if line_ends(sketch, lines[0])
+                .is_some_and(|(a, b)| points[0] == a || points[0] == b) =>
+        {
+            Fit::Invalid("Dimension needs a point off the ends of the line")
+        }
         (K::Dimension, _) => dimension(sketch, &roles).map_or(invalid, |c| Fit::Complete(vec![c])),
         _ => invalid,
     }
@@ -277,7 +283,7 @@ pub fn prompt(kind: ConstraintKind, sketch: &Sketch, picks: &[SketchPick]) -> St
     let counts = Roles::of(sketch, picks).map_or((0, 0, 0), |r| r.counts());
     let next = match (kind, counts) {
         (K::Dimension, (0, 0, 0)) => "pick a line, circle, arc, or point",
-        (K::Dimension, (0, 1, 0)) => "click to place it, or pick a second line for an angle",
+        (K::Dimension, (0, 1, 0)) => "click to place it, or pick a point or a second line",
         (K::Dimension, (2, 0, 0) | (1, 1, 0) | (0, 0, 1) | (0, 2, 0)) => "click to place it",
         (K::Coincident, (1, 0, 0)) => "pick a second point or a curve",
         (K::Coincident, (0, 0, 0)) => "pick a point or a curve",

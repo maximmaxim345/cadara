@@ -135,3 +135,19 @@ fn a_dimension_waits_for_placement_so_a_second_line_makes_an_angle() {
             if matches!(constraints[..], [SketchConstraint::Angle { .. }])
     ));
 }
+
+#[test]
+fn a_point_line_dimension_refuses_the_line_s_own_endpoint() {
+    let sketch = sketch();
+    let fit = |picks: &[SketchPick]| evaluate(ConstraintKind::Dimension, &sketch, picks);
+    let end = SketchPick::Point(Uuid::from_u128(2));
+    assert!(matches!(fit(&[LINE_A, end]), Fit::Invalid(_)));
+    assert_eq!(
+        fit(&[LINE_A, FREE_1]),
+        Fit::Complete(vec![SketchConstraint::PointLineDistance {
+            point: Uuid::from_u128(7),
+            line: Uuid::from_u128(11),
+            value: 2.0,
+        }])
+    );
+}
