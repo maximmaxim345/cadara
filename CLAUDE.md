@@ -144,7 +144,9 @@ Launch with `CADARA_DEBUG_DRIVER=<path>` pointing at a command file. Every
   Flip, and `msg value:offset=<mm>` / `msg value:angle=<deg>` set the numbers.
   `dump` also logs the snap under the cursor, the joint fields and which
   inserts are grounded.
-  Section: `msg section` (or key `v`) toggles the Section Analysis panel,
+  Section: `msg section` (or key `v`) opens or closes the Section Analysis
+  panel. Closing it keeps the cut (a chip at the top right edits or removes
+  it) until `msg section:off`,
   `msg section:<xy|yz|xz>` opens it cut along that origin plane and
   `msg section:pick` picks the plane in the view again. While it is open,
   `msg value:offset=<mm>` sets the offset and `msg flip` hides the other side.

@@ -91,7 +91,7 @@ impl App {
             .with_plugin_state_mut(ModelingViewportState::toggle_projection);
     }
 
-    /// Home view, fit and projection buttons centered under the view cube.
+    /// Home view, fit and projection buttons centered under the view cube, above the section chip.
     /// Sketch mode keeps its projection and offers Look at in place of home.
     pub(crate) fn view_controls(&self) -> iced::Element<'_, Message> {
         use icara::Icon;
@@ -119,8 +119,13 @@ impl App {
             ]
         }
         .spacing(2);
-        let group = iced::widget::container(icara::shield(icara::toolbar_group(buttons)))
-            .center_x(VIEW_CUBE_SIZE);
+        let controls = iced::widget::column![
+            icara::shield(icara::toolbar_group(buttons)),
+            self.section_chip().map(icara::shield),
+        ]
+        .spacing(6)
+        .align_x(iced::Alignment::Center);
+        let group = iced::widget::container(controls).center_x(VIEW_CUBE_SIZE);
         iced::widget::container(group)
             .width(iced::Length::Fill)
             .align_x(iced::alignment::Horizontal::Right)

@@ -126,7 +126,7 @@ impl App {
             self.params.edit = None;
         } else if self.params.selected.is_some() {
             self.clear_parameter_selection();
-        } else if self.section.is_some() {
+        } else if self.section_shown() {
             self.close_section();
         } else {
             return self.update_tree(&Message::Escape);

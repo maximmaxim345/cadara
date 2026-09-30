@@ -434,11 +434,12 @@ impl App {
                 "z" => WorldAxis::Z,
                 _ => return None,
             }),
-            "flip" if self.section.is_some() => Message::Section(SectionMessage::ToggleFlip),
+            "flip" if self.section_shown() => Message::Section(SectionMessage::ToggleFlip),
             "flip" => Message::ToggleJointFlip,
             "section" => Message::Section(match arg {
                 "" => SectionMessage::Toggle,
                 "pick" => SectionMessage::PickPlane,
+                "off" => SectionMessage::Remove,
                 "xy" => SectionMessage::OnPlane(Plane::XY),
                 "yz" => SectionMessage::OnPlane(Plane::YZ),
                 "xz" => SectionMessage::OnPlane(Plane::XZ),
@@ -598,7 +599,7 @@ impl App {
                 arg.parse::<usize>().ok()?.checked_sub(1)?,
             )),
             "edit" => Message::EnterSketch(nth_step(arg)?),
-            "value" if self.section.is_some() => {
+            "value" if self.section_shown() => {
                 let (_, text) = arg.split_once('=').unwrap_or(("", arg));
                 Message::NumberText(crate::numbers::Field::SectionOffset, text.into())
             }

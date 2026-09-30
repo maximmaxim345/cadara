@@ -41,7 +41,7 @@ impl App {
         }
         self.selected_step = None;
         self.pending_step = None;
-        self.close_section();
+        self.hide_section_panel();
         self.release_fields();
         self.viewport
             .state

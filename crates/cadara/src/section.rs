@@ -8,9 +8,11 @@ use modeling_workspace::viewport::plane_pick::PlaneCandidate;
 use modeling_workspace::viewport::section::Section;
 use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
 
-/// What the open panel cuts with.
+/// The section of this viewer, kept after its panel closes until removed.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SectionPanel {
+    /// The Section Analysis panel is open.
+    pub shown: bool,
     plane: Option<PlaneCandidate>,
     /// Clicks in the view pick the plane.
     pub picking: bool,
@@ -30,16 +32,26 @@ pub enum SectionMessage {
     OnPlane(Plane),
     PickPlane,
     ToggleFlip,
+    /// Closes the panel, keeping a section that has its plane.
     Close,
+    /// Turns the section off.
+    Remove,
 }
 
 impl App {
+    /// Whether the Section Analysis panel is open.
+    pub(crate) fn section_shown(&self) -> bool {
+        self.section.as_ref().is_some_and(|s| s.shown)
+    }
+
     pub(crate) fn update_section(&mut self, message: SectionMessage) {
         match message {
-            SectionMessage::Toggle if self.section.is_some() => self.close_section(),
+            SectionMessage::Toggle if self.section_shown() => {
+                self.hide_section_panel();
+            }
             SectionMessage::Toggle => self.open_section(),
             SectionMessage::OnPlane(plane) => {
-                if self.section.is_none() {
+                if !self.section_shown() {
                     self.open_section();
                 }
                 self.set_section_plane(PlaneCandidate::World(plane));
@@ -61,7 +73,8 @@ impl App {
                     panel.flip = !panel.flip;
                 }
             }
-            SectionMessage::Close => self.close_section(),
+            SectionMessage::Close => self.hide_section_panel(),
+            SectionMessage::Remove => self.close_section(),
         }
     }
 
@@ -86,12 +99,18 @@ impl App {
         }
     }
 
+    /// Opens the panel on the current section, or on a new one picking its plane.
     fn open_section(&mut self) {
         if self.draft().is_some() {
             return;
         }
         self.selected_step = None;
+        if let Some(panel) = &mut self.section {
+            panel.shown = true;
+            return;
+        }
         self.section = Some(SectionPanel {
+            shown: true,
             plane: None,
             picking: true,
             offset_input: "0".into(),
@@ -100,6 +119,21 @@ impl App {
             flip: false,
         });
         self.set_plane_picking(true);
+    }
+
+    /// Closes the panel, and the section too while it has no plane yet.
+    pub(crate) fn hide_section_panel(&mut self) {
+        let Some(panel) = &mut self.section else {
+            return;
+        };
+        if panel.plane.is_none() {
+            self.close_section();
+            return;
+        }
+        panel.shown = false;
+        if std::mem::take(&mut panel.picking) {
+            self.set_plane_picking(false);
+        }
     }
 
     pub(crate) fn close_section(&mut self) {
@@ -141,16 +175,18 @@ impl App {
             });
     }
 
-    /// Takes a plane clicked in the view and shows the panel's cut, closing
-    /// the panel when a step dialog or sketch takes over.
+    /// Takes a plane clicked in the view and shows the cut, closing the
+    /// panel when a step dialog or sketch takes over.
     pub(crate) fn sync_section(&mut self) {
         let Some(panel) = &self.section else {
             return;
         };
-        if self.selected_step.is_some() || self.session().active_sketch.is_some() {
-            self.close_section();
-            return;
+        if panel.shown && (self.selected_step.is_some() || self.session().active_sketch.is_some()) {
+            self.hide_section_panel();
         }
+        let Some(panel) = &self.section else {
+            return;
+        };
         if panel.picking {
             if let Some(picked) = self
                 .viewport
@@ -176,7 +212,7 @@ impl App {
 
     pub(crate) fn section_dialog(&self) -> Option<iced::Element<'_, Message>> {
         use iced::widget::{column, row};
-        let panel = self.section.as_ref()?;
+        let panel = self.section.as_ref().filter(|s| s.shown)?;
         let mut body = column![].spacing(8);
         if panel.picking {
             body = body.push(icara::prompt_line(
@@ -218,16 +254,45 @@ impl App {
             panel.flip,
             Some(Message::Section(SectionMessage::ToggleFlip))
         )]);
-        let close = Some(Message::Section(SectionMessage::Close));
         body = body.push(icara::dialog_footer(
-            ("Cancel", close.clone()),
-            ("OK", close),
+            ("Cancel", Some(Message::Section(SectionMessage::Remove))),
+            ("OK", Some(Message::Section(SectionMessage::Close))),
         ));
         Some(
             icara::panel("Section Analysis", body)
                 .style(icara::theme::panel_translucent_style)
                 .width(crate::design_panel::DIALOG_WIDTH)
                 .into(),
+        )
+    }
+
+    /// A chip naming the section while its panel is closed, to edit or remove it.
+    pub(crate) fn section_chip(&self) -> Option<iced::Element<'_, Message>> {
+        use iced::widget::{row, text};
+        self.section.as_ref().filter(|s| !s.shown)?;
+        Some(
+            icara::toolbar_group(
+                row![
+                    text("\u{25e9} Section").size(icara::theme::TEXT_BODY),
+                    icara::link_button(
+                        "Edit",
+                        self.draft()
+                            .is_none()
+                            .then_some(Message::Section(SectionMessage::Toggle))
+                    ),
+                    icara::tooltip(
+                        icara::icon_button(
+                            "\u{2715}",
+                            Some(Message::Section(SectionMessage::Remove))
+                        ),
+                        "Turn the section off"
+                    ),
+                ]
+                .spacing(6)
+                .align_y(iced::Alignment::Center),
+            )
+            .padding([2, 8])
+            .into(),
         )
     }
 }
