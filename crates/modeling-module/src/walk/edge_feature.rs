@@ -1,10 +1,9 @@
-use super::naming::{edge_touches_vertex, face_has_edge};
+use super::naming::{edge_touches_vertex, named_boundary};
 use super::WalkState;
 use crate::operation::chamfer::{Chamfer, ChamferTarget};
 use crate::operation::fillet::{Fillet, FilletTarget};
 use crate::step_error::{ChamferError, FilletError, WalkError};
 use crate::topo::name::{NameTag, SubshapeKind, TopoName};
-use crate::topo::registry::NameRegistry;
 use occara::shape::{Edge, Shape};
 use uuid::Uuid;
 
@@ -180,23 +179,9 @@ impl WalkState<'_> {
         result: &Shape,
         feature: EdgeFeature,
     ) {
-        let Some(face) = created_face.as_face() else {
-            return;
-        };
-        let mut boundary: Vec<Shape> = face.edges().map(|e| Shape::from_edge(&e)).collect();
-        boundary.sort_by_key(NameRegistry::fingerprint);
-        for (side, edge) in (0..).zip(boundary) {
-            let adjacent = result.faces().find(|f| {
-                let candidate = Shape::from_face(f);
-                !candidate.is_same(created_face)
-                    && face_has_edge(f, &edge)
-                    && self.names.name_of(&candidate).is_some()
-            });
-            let Some(adjacent) = adjacent else { continue };
+        for (side, edge, neighbor) in named_boundary(&self.names, created_face, result) {
             let mut parents = target_parents.to_vec();
-            if let Some(n) = self.names.name_of(&Shape::from_face(&adjacent)) {
-                parents.push(n.clone());
-            }
+            parents.push(neighbor);
             self.names.insert(
                 TopoName {
                     step,

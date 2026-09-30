@@ -1,5 +1,5 @@
 use super::extrude::ExtentSpan;
-use super::naming::face_has_edge;
+use super::naming::named_boundary;
 use super::{body_is_empty, kernel_direction, kernel_point, point3, WalkState};
 use crate::operation::hole::{Hole, HoleKind};
 use crate::operation::sketch::{Point2D, ResolvedFrame};
@@ -93,23 +93,8 @@ impl WalkState<'_> {
             })
             .collect();
         for (center, wall) in &walls {
-            let Some(wall_face) = wall.as_face() else {
-                continue;
-            };
-            let mut boundary: Vec<Shape> =
-                wall_face.edges().map(|e| Shape::from_edge(&e)).collect();
-            boundary.sort_by_key(NameRegistry::fingerprint);
-            for (side, edge) in (0..).zip(boundary) {
+            for (side, edge, _) in named_boundary(&self.names, wall, result) {
                 if self.names.name_of(&edge).is_some() {
-                    continue;
-                }
-                let adjacent = result.faces().any(|f| {
-                    let candidate = Shape::from_face(&f);
-                    !candidate.is_same(wall)
-                        && face_has_edge(&f, &edge)
-                        && self.names.name_of(&candidate).is_some()
-                });
-                if !adjacent {
                     continue;
                 }
                 self.names.insert(

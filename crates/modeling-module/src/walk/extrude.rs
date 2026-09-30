@@ -1,5 +1,5 @@
 use super::naming::{
-    cap_name, edge_touches_vertex, face_has_edge, name_cap_edges, name_prism_caps,
+    cap_edges_along, cap_name, edge_touches_vertex, face_has_edge, name_cap_edges, name_prism_caps,
     name_prism_sides_and_spines,
 };
 use super::references::choose_regions;
@@ -497,9 +497,9 @@ fn name_face_cap(
     cap: &Shape,
     side: CapSide,
 ) {
-    let Some(cap_face) = cap.as_face() else {
+    if cap.as_face().is_none() {
         return;
-    };
+    }
     names.insert(
         TopoName {
             step,
@@ -510,27 +510,19 @@ fn name_face_cap(
         cap.clone(),
     );
     for (parents, index, edge) in &profile.edges {
-        for side_face in op.generated(&Shape::from_edge(edge)) {
-            let Some(side_face) = side_face.as_face() else {
-                continue;
-            };
-            for cap_edge in cap_face.edges() {
-                let cap_edge = Shape::from_edge(&cap_edge);
-                if face_has_edge(&side_face, &cap_edge) {
-                    names.insert(
-                        TopoName {
-                            step,
-                            kind: SubshapeKind::Edge,
-                            tag: NameTag::FaceExtrudeCapEdge {
-                                side,
-                                index: *index,
-                            },
-                            parents: parents.clone(),
-                        },
-                        cap_edge,
-                    );
-                }
-            }
+        for cap_edge in cap_edges_along(op, cap, edge) {
+            names.insert(
+                TopoName {
+                    step,
+                    kind: SubshapeKind::Edge,
+                    tag: NameTag::FaceExtrudeCapEdge {
+                        side,
+                        index: *index,
+                    },
+                    parents: parents.clone(),
+                },
+                cap_edge,
+            );
         }
     }
 }

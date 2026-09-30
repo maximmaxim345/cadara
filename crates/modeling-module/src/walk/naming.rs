@@ -100,32 +100,39 @@ pub(super) fn name_cap_edges(
     cap: &Shape,
     side: CapSide,
 ) {
-    let Some(cap_face) = cap.as_face() else {
-        return;
-    };
     for (boundary, edge) in &region.boundary_edges {
-        for side_face in op.generated(&Shape::from_edge(edge)) {
-            let Some(side_face) = side_face.as_face() else {
-                continue;
-            };
-            for cap_edge in cap_face.edges() {
-                if face_has_edge(&side_face, &Shape::from_edge(&cap_edge)) {
-                    names.insert(
-                        TopoName {
-                            step,
-                            kind: SubshapeKind::Edge,
-                            tag: NameTag::ExtrudeCapEdge {
-                                boundary: *boundary,
-                                side,
-                            },
-                            parents: vec![],
-                        },
-                        Shape::from_edge(&cap_edge),
-                    );
-                }
-            }
+        for cap_edge in cap_edges_along(op, cap, edge) {
+            names.insert(
+                TopoName {
+                    step,
+                    kind: SubshapeKind::Edge,
+                    tag: NameTag::ExtrudeCapEdge {
+                        boundary: *boundary,
+                        side,
+                    },
+                    parents: vec![],
+                },
+                cap_edge,
+            );
         }
     }
+}
+
+/// The edges of `cap` on the side faces `op` swept from `profile_edge`.
+pub(super) fn cap_edges_along(op: &ShapeOperation, cap: &Shape, profile_edge: &Edge) -> Vec<Shape> {
+    let Some(cap_face) = cap.as_face() else {
+        return Vec::new();
+    };
+    op.generated(&Shape::from_edge(profile_edge))
+        .iter()
+        .filter_map(Shape::as_face)
+        .flat_map(|side_face| {
+            cap_face
+                .edges()
+                .map(|e| Shape::from_edge(&e))
+                .filter(move |cap_edge| face_has_edge(&side_face, cap_edge))
+        })
+        .collect()
 }
 
 /// True when the face has corner vertices at both endpoints of the edge.
@@ -139,6 +146,33 @@ pub(super) fn face_touches_edge_endpoints(face: &Shape, edge: &Edge) -> bool {
         })
     };
     close(&a) && close(&b)
+}
+
+/// The edges of `face` in fingerprint order with their side index, for those
+/// running along another named face of `result`, with that face's name.
+pub(super) fn named_boundary(
+    names: &NameRegistry,
+    face: &Shape,
+    result: &Shape,
+) -> Vec<(u8, Shape, TopoName)> {
+    let Some(face_ref) = face.as_face() else {
+        return Vec::new();
+    };
+    let mut boundary: Vec<Shape> = face_ref.edges().map(|e| Shape::from_edge(&e)).collect();
+    boundary.sort_by_key(NameRegistry::fingerprint);
+    (0..)
+        .zip(boundary)
+        .filter_map(|(side, edge)| {
+            let neighbor = result.faces().find_map(|f| {
+                let candidate = Shape::from_face(&f);
+                if candidate.is_same(face) || !face_has_edge(&f, &edge) {
+                    return None;
+                }
+                names.name_of(&candidate).cloned()
+            })?;
+            Some((side, edge, neighbor))
+        })
+        .collect()
 }
 
 pub(super) fn face_has_edge(face: &Face, edge: &Shape) -> bool {
