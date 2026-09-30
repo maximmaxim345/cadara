@@ -87,9 +87,12 @@ impl<'a, Message: Clone + 'a> From<ValueField<'a, Message>> for Element<'a, Mess
         }
         let invalid = field.error.is_some();
         let boxed = container(
-            row![input, text(field.unit).size(12).color(DISABLED_INK)]
-                .spacing(2)
-                .align_y(iced::Alignment::Center),
+            row![
+                crate::select_on_focus(input),
+                text(field.unit).size(12).color(DISABLED_INK)
+            ]
+            .spacing(2)
+            .align_y(iced::Alignment::Center),
         )
         .padding([1, 6])
         .width(110)

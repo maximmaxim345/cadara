@@ -431,16 +431,18 @@ impl App {
             fields = fields.push(
                 row![
                     text(number.label()).size(12).width(iced::Length::Fill),
-                    text_input("", &value)
-                        .on_input(move |t| Message::NumberInput(number, t))
-                        .on_submit(Message::AcceptStep)
-                        .style(if valid {
-                            text_input::default
-                        } else {
-                            icara::theme::invalid_text_input_style
-                        })
-                        .size(12)
-                        .width(150),
+                    icara::select_on_focus(
+                        text_input("", &value)
+                            .on_input(move |t| Message::NumberInput(number, t))
+                            .on_submit(Message::AcceptStep)
+                            .style(if valid {
+                                text_input::default
+                            } else {
+                                icara::theme::invalid_text_input_style
+                            })
+                            .size(12)
+                            .width(150)
+                    ),
                     text(number.unit().suffix())
                         .size(12)
                         .color(icara::theme::DISABLED_INK)

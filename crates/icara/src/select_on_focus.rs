@@ -1,0 +1,178 @@
+//! Text inputs that select their whole value when a click focuses them.
+
+use iced::advanced::layout::{self, Layout};
+use iced::advanced::widget::{tree, Operation, Tree};
+use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell, Widget};
+use iced::widget::text_input;
+use iced::{Element, Event, Length, Point, Rectangle, Size, Vector};
+
+type InputState = text_input::State<<iced::Renderer as iced::advanced::text::Renderer>::Paragraph>;
+
+/// Travel between press and release beyond which a click selects a range instead.
+const CLICK_SLOP: f32 = 4.0;
+
+/// Wraps a text input so a click that focuses it selects all of its text,
+/// the way CAD dialogs let typing replace a value.
+pub fn select_on_focus<'a, Message: Clone + 'a>(
+    input: text_input::TextInput<'a, Message>,
+) -> Element<'a, Message> {
+    Element::new(SelectOnFocus {
+        input: input.into(),
+    })
+}
+
+struct SelectOnFocus<'a, Message> {
+    input: Element<'a, Message>,
+}
+
+/// Where the press that focused the input happened.
+#[derive(Default)]
+struct State {
+    focused_at: Option<Point>,
+}
+
+impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SelectOnFocus<'_, Message> {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<State>()
+    }
+
+    fn state(&self) -> tree::State {
+        tree::State::new(State::default())
+    }
+
+    fn children(&self) -> Vec<Tree> {
+        vec![Tree::new(&self.input)]
+    }
+
+    fn diff(&self, tree: &mut Tree) {
+        tree.diff_children(std::slice::from_ref(&self.input));
+    }
+
+    fn size(&self) -> Size<Length> {
+        self.input.as_widget().size()
+    }
+
+    fn layout(
+        &mut self,
+        tree: &mut Tree,
+        renderer: &iced::Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        self.input
+            .as_widget_mut()
+            .layout(&mut tree.children[0], renderer, limits)
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut iced::Renderer,
+        theme: &iced::Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        self.input.as_widget().draw(
+            &tree.children[0],
+            renderer,
+            theme,
+            style,
+            layout,
+            cursor,
+            viewport,
+        );
+    }
+
+    fn operate(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &iced::Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        self.input
+            .as_widget_mut()
+            .operate(&mut tree.children[0], layout, renderer, operation);
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &iced::Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
+        let was_focused = tree.children[0]
+            .state
+            .downcast_ref::<InputState>()
+            .is_focused();
+        self.input.as_widget_mut().update(
+            &mut tree.children[0],
+            event,
+            layout,
+            cursor,
+            renderer,
+            clipboard,
+            shell,
+            viewport,
+        );
+        let input = tree.children[0].state.downcast_mut::<InputState>();
+        let state = tree.state.downcast_mut::<State>();
+        match event {
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
+                state.focused_at = (!was_focused && input.is_focused())
+                    .then(|| cursor.position())
+                    .flatten();
+            }
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
+                let clicked = state.focused_at.take().zip(cursor.position());
+                if clicked.is_some_and(|(from, to)| from.distance(to) <= CLICK_SLOP)
+                    && input.is_focused()
+                {
+                    input.select_all();
+                    shell.request_redraw();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn mouse_interaction(
+        &self,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        renderer: &iced::Renderer,
+    ) -> mouse::Interaction {
+        self.input.as_widget().mouse_interaction(
+            &tree.children[0],
+            layout,
+            cursor,
+            viewport,
+            renderer,
+        )
+    }
+
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut Tree,
+        layout: Layout<'b>,
+        renderer: &iced::Renderer,
+        viewport: &Rectangle,
+        translation: Vector,
+    ) -> Option<overlay::Element<'b, Message, iced::Theme, iced::Renderer>> {
+        self.input.as_widget_mut().overlay(
+            &mut tree.children[0],
+            layout,
+            renderer,
+            viewport,
+            translation,
+        )
+    }
+}
