@@ -60,6 +60,7 @@ web-sys = { workspace = true, features = [
   "IdbTransaction",
   "IdbTransactionMode",
   "Navigator",
+  "Node",
   "StorageManager",
   "Url",
   "Window",
