@@ -89,7 +89,7 @@ pub(super) fn wheel_zoom(
     mesh: &RichMesh,
     bounds: iced::Rectangle,
 ) {
-    let clip = state.section.as_ref().and_then(|s| s.clip(mesh));
+    let clip = state.clip(mesh);
     let cursor = state.cursor_position;
     let camera = &mut state.camera;
     let (y, per_step) = match delta {

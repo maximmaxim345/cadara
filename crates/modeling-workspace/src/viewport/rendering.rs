@@ -472,9 +472,7 @@ impl RenderPipeline {
         queue.write_buffer(&self.camera, 0, bytemuck::cast_slice(&[camera_uniform]));
         let section = primitive
             .state
-            .section
-            .as_ref()
-            .and_then(|s| s.clip(&primitive.mesh))
+            .clip(&primitive.mesh)
             .map_or(NO_SECTION, |clip| {
                 let n = clip.normal;
                 [n.x, n.y, n.z, clip.distance]

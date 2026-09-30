@@ -31,7 +31,7 @@ fn model_hit(
 ) -> Option<ModelHit> {
     use modeling_module::topo::name::SubshapeKind;
     let camera = &state.camera;
-    let clip = state.section.as_ref().and_then(|s| s.clip(mesh));
+    let clip = state.clip(mesh);
     let topo = || pick(mesh, camera, position, bounds, clip);
     let hit = match state.pick_mode {
         PickMode::Off | PickMode::Plane => None,
@@ -251,7 +251,7 @@ pub(super) fn project_hit(
     position: iced::Point,
     bounds: iced::Rectangle,
 ) -> Option<super::picking::PickHit> {
-    let clip = state.section.as_ref().and_then(|s| s.clip(mesh));
+    let clip = state.clip(mesh);
     pick(mesh, &state.camera, position, bounds, clip).filter(|hit| hit.planar)
 }
 
@@ -277,7 +277,7 @@ pub(super) fn model_hover(
     state.hovered_curve = None;
     state.hovered_snap = None;
     state.snap_candidates = if state.pick_mode == PickMode::Snaps {
-        let clip = state.section.as_ref().and_then(|s| s.clip(mesh));
+        let clip = state.clip(mesh);
         face_hit(mesh, &screen_ray(&state.camera, position, bounds), clip)
             .and_then(|hit| {
                 mesh.faces
