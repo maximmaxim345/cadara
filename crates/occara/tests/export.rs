@@ -23,7 +23,7 @@ fn unit_box_exports_as_step() {
     let dir = std::env::temp_dir().join("occara_step_export_test");
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("box.step");
-    solid.write_step(path.to_str().unwrap()).unwrap();
+    solid.write_step(&path).unwrap();
 
     let contents = std::fs::read(&path).unwrap();
     assert!(contents.len() > 1024, "file size: {}", contents.len());

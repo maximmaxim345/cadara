@@ -85,9 +85,6 @@ pub enum ExportError {
     #[error(transparent)]
     #[cfg(not(target_arch = "wasm32"))]
     Step(#[from] occara::shape::StepExportError),
-    #[error("The file path is not valid UTF-8.")]
-    #[cfg(not(target_arch = "wasm32"))]
-    Path,
     #[error("STEP export needs the desktop app.")]
     StepInBrowser,
     #[error("Writing the file failed: {0}")]
@@ -198,7 +195,7 @@ impl App {
             let shape = self
                 .export_solids(dialog.exported_part())
                 .ok_or(ExportError::Empty)?;
-            shape.write_step(path.to_str().ok_or(ExportError::Path)?)?;
+            shape.write_step(path)?;
             return Ok(());
         }
         std::fs::write(path, self.export_bytes(dialog)?)?;
