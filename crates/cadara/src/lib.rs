@@ -977,6 +977,24 @@ impl App {
             .to_vec()
     }
 
+    /// `<label> N`, numbered past every step already named `<label> N` so a
+    /// new step never repeats a live name.
+    pub(crate) fn next_step_name(&self, label: &str) -> String {
+        let last = self
+            .steps()
+            .iter()
+            .filter_map(|s| {
+                s.name
+                    .strip_prefix(label)?
+                    .strip_prefix(' ')?
+                    .parse::<u32>()
+                    .ok()
+            })
+            .max()
+            .unwrap_or(0);
+        format!("{label} {}", last + 1)
+    }
+
     /// The sketch currently being edited, cloned from the project view, with
     /// projected edges resolved.
     fn active_sketch(&self) -> Option<(Uuid, Sketch)> {

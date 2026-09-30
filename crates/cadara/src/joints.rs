@@ -19,14 +19,8 @@ const fn kind_label(kind: JointKind) -> &'static str {
 }
 
 impl App {
-    /// `<Type> N`, numbered after the joints of that type already in the document.
     fn default_joint_name(&self, kind: JointKind) -> String {
-        let count = self
-            .steps()
-            .iter()
-            .filter(|s| matches!(&s.operation, ModelingOperation::Joint(j) if j.kind == kind))
-            .count();
-        format!("{} {}", kind_label(kind), count + 1)
+        self.next_step_name(kind_label(kind))
     }
 
     pub(crate) fn add_joint(&mut self) {

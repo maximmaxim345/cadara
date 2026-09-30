@@ -50,7 +50,6 @@ impl App {
                 self.insert_picker = None;
                 // The value draft belongs to the previous step's panel.
                 self.value_input.clear();
-                let steps = self.steps();
                 let (operation, label) = match kind {
                     StepKind::Sketch => (ModelingOperation::Sketch(Sketch::default()), "Sketch"),
                     StepKind::Extrude => {
@@ -109,12 +108,7 @@ impl App {
                         return;
                     }
                 };
-                let count = steps
-                    .iter()
-                    .filter(|s| {
-                        std::mem::discriminant(&s.operation) == std::mem::discriminant(&operation)
-                    })
-                    .count();
+                let name = self.next_step_name(label);
                 let id = Uuid::new_v4();
                 let rollback = self.session().rollback;
                 let insert_before = self.new_step_position();
@@ -130,13 +124,7 @@ impl App {
                 }
                 if crate::draft::uses_draft(&operation) {
                     let preselection = self.preselection(&operation);
-                    self.add_draft_step(
-                        operation,
-                        id,
-                        format!("{label} {}", count + 1),
-                        insert_before,
-                        &preselection,
-                    );
+                    self.add_draft_step(operation, id, name, insert_before, &preselection);
                     if face_plane.is_some() {
                         self.viewport.state.with_plugin_state_mut(
                             |s: &mut ModelingViewportState| {
@@ -151,7 +139,7 @@ impl App {
                         ModelingTransaction::Create(Create {
                             id,
                             before: insert_before,
-                            name: format!("{label} {}", count + 1),
+                            name: name.clone(),
                             operation,
                             part_number: None,
                         }),
@@ -180,7 +168,7 @@ impl App {
                 }
                 self.pending_step = (!matches!(kind, StepKind::Sketch)).then_some(id);
                 self.selected_step = Some(id);
-                self.rename_draft = format!("{label} {}", count + 1);
+                self.rename_draft = name;
             }
             Message::ValueInput(text) => self.value_input.clone_from(text),
             Message::NumberInput(number, text) => {
