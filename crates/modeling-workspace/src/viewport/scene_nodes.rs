@@ -482,6 +482,10 @@ pub fn run(
         project.open_data_by_id(self.data_uuid).unwrap();
     let session = (*data_view.session_data()).clone();
     state.scene_bounds = *scene_bounds;
+    state.section_lost = state
+        .section
+        .as_ref()
+        .is_some_and(|s| s.clip(mesh).is_none());
     apply_session_transitions(&mut state, &session, mesh);
     let in_sketch_mode = session.active_sketch.is_some();
     // The sketch being edited plus its resolved frame, for tool gestures.

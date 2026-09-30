@@ -164,6 +164,7 @@ impl App {
                         self.active_field == Some(field),
                         Message::ActivateField(field),
                         Message::ClearField(field),
+                        None,
                     ));
                 }
                 let kind = |label, kind| {
@@ -409,6 +410,7 @@ impl App {
             self.active_field == Some(field),
             Message::ActivateField(field),
             Message::ClearField(field),
+            None,
         )
     }
 

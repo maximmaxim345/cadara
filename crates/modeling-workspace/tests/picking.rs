@@ -1082,6 +1082,38 @@ fn section_on_a_face_offsets_into_the_body() {
 }
 
 #[test]
+fn section_on_a_face_follows_it_when_its_fingerprint_changes() {
+    let mesh = rich_mesh(&demo_box());
+    let end = mesh
+        .faces
+        .iter()
+        .find(|f| {
+            matches!(
+                f.name.tag,
+                NameTag::ExtrudeCap {
+                    side: CapSide::End,
+                    ..
+                }
+            )
+        })
+        .expect("the box has an end cap");
+    let mut fingerprint = end.fingerprint;
+    fingerprint.centroid[2] += 1.0;
+    let section = Section {
+        plane: PlaneCandidate::Face(SelectedPick {
+            name: end.name.clone(),
+            kind: SubshapeKind::Face,
+            fingerprint,
+            planar: true,
+        }),
+        offset: 0.0,
+        eye: test_camera().pos,
+        flip: false,
+    };
+    assert!(section.clip(&mesh).is_some());
+}
+
+#[test]
 fn section_hides_the_side_of_the_camera() {
     let mesh = rich_mesh(&demo_box());
     for eye in [Vec3::new(0.5, -5.0, 0.2), Vec3::new(0.5, 5.0, 0.2)] {

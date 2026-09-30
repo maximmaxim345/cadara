@@ -54,10 +54,7 @@ impl Section {
                     (origin, normal, normal)
                 })?,
             PlaneCandidate::Face(pick) => {
-                let face = mesh
-                    .faces
-                    .iter()
-                    .find(|f| f.name == pick.name && f.fingerprint == pick.fingerprint)?;
+                let face = mesh.faces.iter().find(|f| f.name == pick.name)?;
                 let corners = mesh.mesh.indices[face.start..face.start + face.count]
                     .as_chunks::<3>()
                     .0

@@ -183,6 +183,11 @@ impl App {
             panel.picking,
             pick.clone(),
             pick,
+            self.viewport
+                .state
+                .plugin_state::<ModelingViewportState>()
+                .is_some_and(|s| s.section_lost && !panel.picking)
+                .then_some("This plane is no longer in the model."),
         ));
         body = body.push(
             icara::value_field("Offset", &panel.offset_input, "mm")

@@ -1,7 +1,7 @@
 //! Dialog input filled by picking in the viewport.
 
-use crate::theme::{ACCENT, DISABLED_INK, HOVER_FILL, INK, OUTLINE, PANEL};
-use iced::widget::{button, container, row, text};
+use crate::theme::{ACCENT, DANGER, DISABLED_INK, HOVER_FILL, INK, OUTLINE, PANEL};
+use iced::widget::{button, column, container, row, text};
 use iced::{Background, Border, Element, Length, Shadow};
 
 /// Width of the chip showing what is picked.
@@ -22,7 +22,8 @@ fn chip_button_style(status: button::Status) -> button::Style {
     }
 }
 
-/// A labelled chip showing what a dialog input holds, pressed to pick into it.
+/// A labelled chip showing what a dialog input holds, pressed to pick into it,
+/// outlined in [`DANGER`] with `error` below while what it holds is broken.
 pub fn selection_field<'a, Message: Clone + 'a>(
     label: impl text::IntoFragment<'a>,
     summary: Option<String>,
@@ -30,6 +31,7 @@ pub fn selection_field<'a, Message: Clone + 'a>(
     active: bool,
     on_activate: Message,
     on_clear: Message,
+    error: Option<&'a str>,
 ) -> Element<'a, Message> {
     let picked = summary.is_some();
     let summary = summary.map_or_else(
@@ -50,20 +52,36 @@ pub fn selection_field<'a, Message: Clone + 'a>(
                 .on_press(on_clear),
         );
     }
+    let invalid = error.is_some();
     let chip = container(chip)
         .style(move |_theme| container::Style {
             background: Some(Background::Color(PANEL)),
             border: Border {
-                color: if active { ACCENT } else { OUTLINE },
-                width: if active { 2.0 } else { 1.2 },
+                color: if active {
+                    ACCENT
+                } else if invalid {
+                    DANGER
+                } else {
+                    OUTLINE
+                },
+                width: if active {
+                    2.0
+                } else if invalid {
+                    1.5
+                } else {
+                    1.2
+                },
                 radius: 8.0.into(),
             },
             ..container::Style::default()
         })
         .padding(1)
         .width(CHIP_WIDTH);
-    row![text(label).size(12).width(Length::Fill), chip]
+    let line = row![text(label).size(12).width(Length::Fill), chip]
         .spacing(4)
-        .align_y(iced::Alignment::Center)
+        .align_y(iced::Alignment::Center);
+    column![line]
+        .push(error.map(|hint| text(hint).size(11).color(DANGER)))
+        .spacing(2)
         .into()
 }

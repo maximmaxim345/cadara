@@ -132,6 +132,8 @@ pub struct ModelingViewportState {
     pub manipulator_moved: Option<super::manipulator::Moved>,
     /// Section plane hiding part of the model, set by the application.
     pub section: Option<super::section::Section>,
+    /// The datum or face of `section` is not in the model.
+    pub section_lost: bool,
 }
 
 /// Minimum and maximum corner of a world-space box.

@@ -168,6 +168,7 @@ impl App {
             self.plane_pick.is_some(),
             Message::ChangeSketchPlane,
             Message::ChangeSketchPlane,
+            None,
         )
     }
 
