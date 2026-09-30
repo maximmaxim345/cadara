@@ -312,6 +312,37 @@ pub enum Addition {
     Inconsistent,
 }
 
+/// Solves the sketch and returns `MovePoint`s for the converged positions.
+#[must_use]
+pub fn converged_moves(sketch: &Sketch) -> Vec<SketchChange> {
+    let solved = solve_sketch(sketch, None);
+    if solved.status != SolveStatus::Converged {
+        return Vec::new();
+    }
+    let moves = solved
+        .positions
+        .into_iter()
+        .filter(|(id, pos)| {
+            sketch
+                .points
+                .iter()
+                .find(|(i, _)| i == id)
+                .is_some_and(|(_, p)| (p.pos.x - pos.x).hypot(p.pos.y - pos.y) > 1e-12)
+        })
+        .map(|(id, pos)| SketchChange::MovePoint { id, pos });
+    let radii = solved
+        .radii
+        .into_iter()
+        .filter(|(id, radius)| {
+            sketch.entities.iter().any(|(i, e)| {
+                i == id
+                    && matches!(e, SketchEntity::Circle { radius: r, .. } if (r - radius).abs() > 1e-12)
+            })
+        })
+        .map(|(id, radius)| SketchChange::SetCircleRadius { id, radius });
+    moves.chain(radii).collect()
+}
+
 /// Degrees of freedom left, `None` when the constraints contradict.
 fn freedom(sketch: &Sketch) -> Option<usize> {
     let solved = solve_sketch(sketch, None);

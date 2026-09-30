@@ -3,7 +3,7 @@
 use crate::dimension::measure_label;
 use crate::{App, Message};
 use modeling_module::operation::sketch::{Sketch, SketchChange, SketchEntity};
-use modeling_module::operation::sketch_solve::solve_sketch;
+use modeling_module::operation::sketch_solve::converged_moves;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::operation::Operation;
 use modeling_module::persistent_data::BuiltModel;
@@ -13,7 +13,6 @@ use modeling_module::topo::name::{RefSelector, SubshapeKind, TopoName, TopoRef};
 use modeling_workspace::viewport::ruler::Ruler;
 use modeling_workspace::viewport::sketch_mode::SketchPick;
 use modeling_workspace::viewport::state::ModelingViewportState;
-use sketch_solver::SolveStatus;
 use uuid::Uuid;
 
 impl App {
@@ -286,7 +285,6 @@ impl App {
     }
 }
 
-/// Solves the sketch and returns `MovePoint`s for the converged positions.
 /// Moves taking the stored points and circles of `stored` to where `walked` has them.
 fn followed_moves(stored: &Sketch, walked: &Sketch) -> Vec<SketchChange> {
     let moves = stored.points.iter().filter_map(|(id, p)| {
@@ -309,34 +307,5 @@ fn followed_moves(stored: &Sketch, walked: &Sketch) -> Vec<SketchChange> {
             radius: *radius,
         })
     });
-    moves.chain(radii).collect()
-}
-
-pub fn converged_moves(sketch: &Sketch) -> Vec<SketchChange> {
-    let solved = solve_sketch(sketch, None);
-    if solved.status != SolveStatus::Converged {
-        return Vec::new();
-    }
-    let moves = solved
-        .positions
-        .into_iter()
-        .filter(|(id, pos)| {
-            sketch
-                .points
-                .iter()
-                .find(|(i, _)| i == id)
-                .is_some_and(|(_, p)| (p.pos.x - pos.x).hypot(p.pos.y - pos.y) > 1e-12)
-        })
-        .map(|(id, pos)| SketchChange::MovePoint { id, pos });
-    let radii = solved
-        .radii
-        .into_iter()
-        .filter(|(id, radius)| {
-            sketch.entities.iter().any(|(i, e)| {
-                i == id
-                    && matches!(e, SketchEntity::Circle { radius: r, .. } if (r - radius).abs() > 1e-12)
-            })
-        })
-        .map(|(id, radius)| SketchChange::SetCircleRadius { id, radius });
     moves.chain(radii).collect()
 }
