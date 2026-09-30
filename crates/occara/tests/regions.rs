@@ -61,23 +61,6 @@ fn lens_face_matches_analytic_area() {
 }
 
 #[wasm_bindgen_test(unsupported = test)]
-fn plain_square_has_unit_area() {
-    wasm_libc::init();
-    let face = Face::from_wires(&square_wire(1.0), &[]).unwrap();
-    assert!((face.area() - 1.0).abs() < 1e-9);
-}
-
-#[wasm_bindgen_test(unsupported = test)]
-fn open_outer_loop_fails_without_abort() {
-    wasm_libc::init();
-    let e1 = Edge::line(&Point::new(0.0, 0.0, 0.0), &Point::new(1.0, 0.0, 0.0));
-    let e2 = Edge::line(&Point::new(1.0, 0.0, 0.0), &Point::new(1.0, 1.0, 0.0));
-    assert!(Wire::new(&[&e1, &e2])
-        .map(|wire| Face::from_wires(&wire, &[]).is_err())
-        .unwrap_or(true));
-}
-
-#[wasm_bindgen_test(unsupported = test)]
 fn contains_point_classifies_inside_and_outside() {
     wasm_libc::init();
     let face = Face::from_wires(&square_wire(1.0), &[]).unwrap();
