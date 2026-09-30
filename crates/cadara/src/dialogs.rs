@@ -34,6 +34,14 @@ impl App {
                     modeling_module::operation::ModelingOperation::Sweep(_) => "Sweep",
                     modeling_module::operation::ModelingOperation::Loft(_) => "Loft",
                     modeling_module::operation::ModelingOperation::Pattern(_) => "Pattern",
+                    modeling_module::operation::ModelingOperation::Insert(_)
+                        if matches!(
+                            self.draft().map(|d| &d.origin),
+                            Some(DraftOrigin::Edit { .. })
+                        ) =>
+                    {
+                        "Move"
+                    }
                     modeling_module::operation::ModelingOperation::Insert(_) => "Insert",
                     modeling_module::operation::ModelingOperation::Joint(_) => "Joint",
                 },
