@@ -231,6 +231,8 @@ enum Message {
     CancelDeleteStep,
     OpenMenu(design_panel::MenuTarget, iced::Point),
     CloseMenu,
+    /// An entry of a collapsed toolbar group's dropdown was chosen.
+    ToolbarPick(Box<Self>),
     /// The pointer entered a row of the open menu.
     HoverMenu(Option<usize>),
     StartRename(design_panel::RenameTarget),
@@ -427,6 +429,10 @@ impl App {
             Message::Tick => return self.tick(),
             Message::CloseRequested(window) => return self.close_window(window),
             Message::HoverMenu(submenu) => self.menu_submenu = submenu,
+            Message::ToolbarPick(message) => {
+                self.menu = None;
+                return self.update(*message);
+            }
             Message::EnterSketch(_)
             | Message::ToggleConstruction
             | Message::CommitSketchOffset

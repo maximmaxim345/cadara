@@ -45,6 +45,8 @@ pub enum MenuTarget {
     Part(PartId),
     Title,
     Parameter(String),
+    /// The dropdown of the toolbar group at this index.
+    Toolbar(usize),
 }
 
 /// Keys the Design panel handles while it has focus.
@@ -467,6 +469,13 @@ impl App {
             }
             MenuTarget::Parameter(name) => {
                 return Some(self.context_menu(position, &Self::parameter_menu_items(&name)));
+            }
+            MenuTarget::Toolbar(group) => {
+                let items = self
+                    .toolbar_groups()
+                    .get(group)?
+                    .menu_items(|m| Message::ToolbarPick(Box::new(m)));
+                return Some(self.context_menu(position, &items));
             }
         };
         let steps = self.steps();

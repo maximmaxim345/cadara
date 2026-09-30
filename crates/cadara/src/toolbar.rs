@@ -1,5 +1,6 @@
 //! The header: tab bar, Document group and the step-creation toolbar.
 
+use crate::design_panel::MenuTarget;
 use crate::{export, section, step_glyph, App, Message, StepKind};
 use icara::{Tool, ToolGroup};
 use modeling_module::operation::ModelingOperation;
@@ -13,7 +14,9 @@ impl App {
         use iced::widget::column;
 
         let groups = self.toolbar_groups();
-        let band = icara::toolbar_band(&groups);
+        let band = icara::toolbar_band(&groups, |group, at| {
+            Message::OpenMenu(MenuTarget::Toolbar(group), at)
+        });
         column![
             icara::tab_strip(self.tab_bar()),
             iced::widget::container(band)
@@ -49,7 +52,8 @@ impl App {
                 history("\u{21b6}", "Undo", Message::Undo, undo),
                 history("\u{21b7}", "Redo", Message::Redo, redo),
             ],
-        );
+        )
+        .pinned();
         let mut groups = vec![document];
         groups.extend(self.create_toolbar());
         groups
