@@ -4,6 +4,7 @@ use modeling_module::operation::sketch::{
 };
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{Create, Delete, ModelingTransaction, PersistentData};
+use modeling_module::step_error::{ExtentError, ProfileError, WalkError};
 use modeling_module::topo::name::{
     CapSide, CurveFragmentKey, Fingerprint, NameTag, RefSelector, RegionKey, SubshapeKind,
     TopoName, TopoRef,
@@ -237,10 +238,8 @@ fn up_to_face_reports_error_when_target_dies() {
     }));
     let built = pd.build();
     assert!(
-        built
-            .errors
-            .iter()
-            .any(|e| e.step == Uuid::from_u128(400) && e.message.contains("end face")),
+        built.errors.iter().any(|e| e.step == Uuid::from_u128(400)
+            && e.error == WalkError::Profile(ProfileError::Extent(ExtentError::MissingEndFace))),
         "{:?}",
         built.errors
     );

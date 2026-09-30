@@ -104,7 +104,7 @@ No outline, no rounded box, no pill around rows.
 | draft | icon and text `DISABLED_INK`, name in italics, no eye, not selectable or draggable |
 | being edited | the row itself becomes the draft: greyed, italic, rail ends at it, rows below are rolled back while the dialog is open |
 | rolled back | icon and text `DISABLED_INK`, no rail tick. Still selectable, editable, renamable, reorderable |
-| error | `DANGER` (NEW color, muted red) `!` badge overlapping the icon's bottom right, name stays `INK`. Tooltip shows the problem text (`StepProblem`). Steps after it build on the last good model |
+| error | `DANGER` (NEW color, muted red) `!` badge overlapping the icon's bottom right, name stays `INK`. Tooltip shows the error text (`StepError`). Steps after it build on the last good model |
 | hidden | struck eye shown permanently, name stays `INK` (hiding is not suppressing) |
 | disabled (another draft open) | whole panel 60% opacity, hover shows only the tooltip "Finish or cancel Sketch 2 first" |
 

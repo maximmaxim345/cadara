@@ -4,7 +4,7 @@ use super::plane_pick::PlaneCandidate;
 use super::sketch_mode::{SketchPick, ToolState};
 use modeling_module::operation::joint::{PartRef, Snap, SnapGeometry};
 use modeling_module::operation::sketch::{Point2D, Sketch, SketchChange, SketchConstraint};
-use modeling_module::persistent_data::{BuiltModel, JointGrounding, StepError, StepProblem};
+use modeling_module::persistent_data::{BuiltModel, JointGrounding, StepError, StepWarning};
 use modeling_module::profile::RegionRef;
 use modeling_module::session_data::SketchTool;
 use modeling_module::topo::name::{
@@ -124,9 +124,7 @@ pub struct ModelingViewportState {
     /// Walk errors of the last build, mirrored for the application.
     pub step_errors: Vec<StepError>,
     /// Walk warnings of the last build, mirrored for the application.
-    pub step_warnings: Vec<StepError>,
-    /// The same failures with repairability context.
-    pub step_problems: Vec<StepProblem>,
+    pub step_warnings: Vec<StepWarning>,
     /// One face of each step in the last build, for picking steps from the timeline.
     pub step_faces: Vec<SelectedPick>,
     /// Grounding of each joint's parts in the last build, mirrored for the application.

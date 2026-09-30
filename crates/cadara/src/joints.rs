@@ -105,7 +105,7 @@ impl App {
             .step_errors
             .into_iter()
             .find(|e| e.step == step)
-            .map(|e| e.message)
+            .map(|e| e.error.to_string())
     }
 
     pub(crate) fn update_joints(&mut self, message: &Message) {

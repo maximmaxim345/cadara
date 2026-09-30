@@ -5,7 +5,7 @@ use modeling_module::operation::sketch::{
 };
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{
-    Create, ModelingTransaction, PersistentData, RepairTransactionHint, StepProblem,
+    Create, ModelingTransaction, PersistentData, RepairTransactionHint,
 };
 use modeling_module::topo::name::{
     CurveFragmentKey, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
@@ -148,16 +148,13 @@ fn broken_fillet_reference_is_repairable_by_reselecting() {
     break_referenced_corner(&mut pd);
     let broken = pd.build();
     assert!(
-        broken.problems.iter().any(|p| matches!(
-            p,
-            StepProblem::RepairableReference {
-                step,
-                transaction_hint: RepairTransactionHint::FilletTarget,
-                ..
-            } if *step == Uuid::from_u128(FILLET)
-        )),
+        broken
+            .errors
+            .iter()
+            .any(|e| e.step == Uuid::from_u128(FILLET)
+                && e.error.repair() == Some(RepairTransactionHint::FilletTarget)),
         "{:?}",
-        broken.problems
+        broken.errors
     );
     // The walk skipped the fillet, leaving the plain triangle prism.
     assert!((broken.shape.mass() - 0.5).abs() < 1e-6);
@@ -171,7 +168,7 @@ fn broken_fillet_reference_is_repairable_by_reselecting() {
         ]))),
     });
     let repaired = pd.build();
-    assert!(repaired.problems.is_empty(), "{:?}", repaired.problems);
+    assert!(repaired.errors.is_empty(), "{:?}", repaired.errors);
     assert!(
         repaired.shape.mass() < 0.5,
         "the fillet rebuilds on the reselected edge: {}",

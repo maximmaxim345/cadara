@@ -2,6 +2,7 @@ use crate::occurrence::Occurrence;
 use crate::operation::joint::{PartRef, Snap};
 use crate::operation::sketch::{PlaneFrame, ResolvedFrame, Sketch};
 use crate::snap::snap_frame;
+use crate::step_error::{ProjectionError, StepError, StepWarning};
 use crate::topo::name::{NameTag, TopoRef};
 use crate::topo::registry::NameRegistry;
 use crate::walk::{face_frame, project_edge, REF_TOLERANCE};
@@ -17,10 +18,7 @@ pub struct BuiltModel {
     pub occurrences: Vec<Occurrence>,
     pub names: NameRegistry,
     pub errors: Vec<StepError>,
-    /// Steps that applied but likely not as meant.
-    pub warnings: Vec<StepError>,
-    /// The same failures as `errors`, with repairability context.
-    pub problems: Vec<StepProblem>,
+    pub warnings: Vec<StepWarning>,
     /// Resolved world frame of every sketch step, for viewport display.
     pub sketch_frames: Vec<(Uuid, ResolvedFrame)>,
     /// Every walked sketch step with its projected edges resolved and followed.
@@ -107,7 +105,7 @@ impl BuiltModel {
 
     /// Why `edge` cannot be projected into sketch `sketch`, `None` when it can.
     #[must_use]
-    pub fn projection_error(&self, edge: &TopoRef, sketch: Uuid) -> Option<&'static str> {
+    pub fn projection_error(&self, edge: &TopoRef, sketch: Uuid) -> Option<ProjectionError> {
         let (_, frame) = self.sketch_frames.iter().find(|(id, _)| *id == sketch)?;
         let edge = self
             .names
@@ -212,36 +210,4 @@ pub struct JointGrounding {
     pub step: Uuid,
     pub moving: bool,
     pub fixed: bool,
-}
-
-/// A step that could not be applied. The walk skips it and continues.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct StepError {
-    pub step: Uuid,
-    pub message: String,
-}
-
-/// A step failure, distinguishing broken references the UI can repair by
-/// reselecting from plain errors.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum StepProblem {
-    Error(StepError),
-    RepairableReference {
-        step: Uuid,
-        transaction_hint: RepairTransactionHint,
-        message: String,
-    },
-}
-
-/// Which reselect flow repairs a broken reference.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RepairTransactionHint {
-    FilletTarget,
-    ChamferTarget,
-    ShellFaces,
-    SketchPlaneFace,
-    ExtrudeUpToFace,
-    ExtrudeRegions,
-    ProjectedEdge,
-    JointSnap,
 }

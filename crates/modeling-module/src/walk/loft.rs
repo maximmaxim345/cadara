@@ -1,7 +1,8 @@
 use super::naming::{cap_name, face_touches_edge_endpoints};
-use super::{ProfileFeature, WalkState};
+use super::WalkState;
 use crate::operation::loft::Loft;
 use crate::operation::sketch::SketchRegion;
+use crate::step_error::{ProfileError, ProfileFeature};
 use crate::topo::name::{CapSide, NameTag, SubshapeKind, TopoName};
 use crate::topo::registry::NameRegistry;
 use occara::shape::Shape;
@@ -17,14 +18,11 @@ impl WalkState<'_> {
         let mut sections: Vec<SketchRegion> = Vec::new();
         for sketch_id in &l.sections {
             let Some(output) = self.sketch_outputs.get(sketch_id) else {
-                self.fail(step, "Loft references a sketch step that does not exist.");
+                self.fail(step, ProfileError::MissingSketch(ProfileFeature::Loft));
                 return;
             };
             let [region] = output.regions.as_slice() else {
-                self.fail(
-                    step,
-                    "Each loft section sketch must contain exactly one region.",
-                );
+                self.fail(step, ProfileError::LoftSection);
                 return;
             };
             sections.push(region.clone());
@@ -33,10 +31,7 @@ impl WalkState<'_> {
         let wires: Vec<&occara::shape::Wire> = sections.iter().map(|r| &r.outer).collect();
         loft.add_wires(&wires).ensure_wire_compatibility(true);
         let Ok(solid) = loft.build() else {
-            self.fail(
-                step,
-                "The loft sections are incompatible or failed in the kernel.",
-            );
+            self.fail(step, ProfileError::LoftSections);
             return;
         };
         let mut names = NameRegistry::default();

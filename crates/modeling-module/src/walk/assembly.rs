@@ -1,23 +1,15 @@
 use super::{body_is_empty, WalkState};
-use crate::built_model::{JointGrounding, RepairTransactionHint};
+use crate::built_model::JointGrounding;
 use crate::joint_solver::{self, JointConstraint};
 use crate::occurrence::Occurrence;
 use crate::operation::insert::{Insert, InsertError};
 use crate::operation::joint::{Joint, PartRef, Snap};
 use crate::persistent_data::Step;
-use crate::snap::{snap_frame, SnapError};
+use crate::snap::snap_frame;
+use crate::step_error::JointError;
 use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
 use std::collections::BTreeMap;
 use uuid::Uuid;
-
-/// Why a joint's snap has no frame in the document.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-enum JointSnapError {
-    #[error("The part this joint uses is not inserted before it.")]
-    NotInserted,
-    #[error(transparent)]
-    Snap(#[from] SnapError),
-}
 
 impl WalkState<'_> {
     /// Places the source document's model and names its faces and edges
@@ -30,12 +22,12 @@ impl WalkState<'_> {
         {
             Ok(built) => built,
             Err(e) => {
-                self.fail(step, &e.to_string());
+                self.fail(step, e);
                 return;
             }
         };
         if body_is_empty(&source.shape) {
-            self.fail(step, &InsertError::Empty.to_string());
+            self.fail(step, InsertError::Empty);
             return;
         }
         self.occurrences.push(Occurrence {
@@ -61,7 +53,7 @@ impl WalkState<'_> {
                 .any(|o| o.grounded && self.group_of(PartRef::Insert(o.step)) == group)
     }
 
-    fn snap_world_frame(&self, snap: &Snap) -> Result<Isometry3<f64>, JointSnapError> {
+    fn snap_world_frame(&self, snap: &Snap) -> Result<Isometry3<f64>, JointError> {
         match snap.part {
             PartRef::Own => Ok(snap_frame(&self.names, &self.body, snap)?),
             PartRef::Insert(step) => {
@@ -69,7 +61,7 @@ impl WalkState<'_> {
                     .occurrences
                     .iter()
                     .find(|o| o.step == step)
-                    .ok_or(JointSnapError::NotInserted)?;
+                    .ok_or(JointError::NotInserted)?;
                 let local = snap_frame(&occurrence.source.names, &occurrence.source.shape, snap)?;
                 Ok(occurrence.placement * local)
             }
@@ -82,7 +74,7 @@ impl WalkState<'_> {
             return;
         };
         if moving.part == fixed.part {
-            self.fail(step, "Both snaps of this joint are on the same part.");
+            self.fail(step, JointError::SamePart);
             return;
         }
         let frames = self
@@ -90,12 +82,8 @@ impl WalkState<'_> {
             .and_then(|m| Ok((m, self.snap_world_frame(fixed)?)));
         let (moving_frame, fixed_frame) = match frames {
             Ok(frames) => frames,
-            Err(JointSnapError::NotInserted) => {
-                self.fail(step, &JointSnapError::NotInserted.to_string());
-                return;
-            }
-            Err(JointSnapError::Snap(e)) => {
-                self.fail_repairable(step, &e.to_string(), RepairTransactionHint::JointSnap);
+            Err(e) => {
+                self.fail(step, e);
                 return;
             }
         };
@@ -144,10 +132,7 @@ impl WalkState<'_> {
             }
         } else if !constraint.holds(&self.poses()) {
             if parts.iter().all(|p| self.part_grounded(*p)) {
-                self.fail(
-                    step,
-                    "Both parts are grounded, so the joint can't move either.",
-                );
+                self.fail(step, JointError::BothGrounded);
                 return;
             }
             let groups = [moving_group, fixed_group];
@@ -166,7 +151,7 @@ impl WalkState<'_> {
                     .expect(
                         "a part of the pair that is not grounded was joined by an earlier joint",
                     );
-                self.fail(step, &format!("This joint conflicts with {holding}."));
+                self.fail(step, JointError::Conflict(holding.clone()));
                 return;
             }
         }

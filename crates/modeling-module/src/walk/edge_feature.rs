@@ -1,8 +1,8 @@
 use super::naming::{edge_touches_vertex, face_has_edge};
 use super::{WalkState, REF_TOLERANCE};
-use crate::built_model::RepairTransactionHint;
 use crate::operation::chamfer::{Chamfer, ChamferTarget};
 use crate::operation::fillet::{Fillet, FilletTarget};
+use crate::step_error::{ChamferError, FilletError, WalkError};
 use crate::topo::name::{NameTag, SubshapeKind, TopoName};
 use crate::topo::registry::NameRegistry;
 use occara::shape::{Edge, Shape};
@@ -30,10 +30,10 @@ impl EdgeFeature {
         }
     }
 
-    const fn kernel_error(self) -> &'static str {
+    const fn kernel_error(self) -> WalkError {
         match self {
-            Self::Fillet { .. } => "The fillet failed in the kernel.",
-            Self::Chamfer { .. } => "The chamfer failed in the kernel.",
+            Self::Fillet { .. } => WalkError::Fillet(FilletError::Kernel),
+            Self::Chamfer { .. } => WalkError::Chamfer(ChamferError::Kernel),
         }
     }
 }
@@ -72,11 +72,7 @@ impl WalkState<'_> {
             }
         };
         if unresolved {
-            self.fail_repairable(
-                step,
-                "A fillet reference could not be resolved after rebuilding.",
-                RepairTransactionHint::FilletTarget,
-            );
+            self.fail(step, FilletError::MissingTarget);
         }
         // An empty pick list is a fillet still being set up, not an error.
         if chosen.is_empty() {
@@ -100,11 +96,7 @@ impl WalkState<'_> {
             chosen.extend(live);
         }
         if unresolved {
-            self.fail_repairable(
-                step,
-                "A chamfer reference could not be resolved after rebuilding.",
-                RepairTransactionHint::ChamferTarget,
-            );
+            self.fail(step, ChamferError::MissingTarget);
         }
         // An empty pick list is a chamfer still being set up, not an error.
         if chosen.is_empty() {
@@ -122,39 +114,33 @@ impl WalkState<'_> {
     /// Shared fillet/chamfer path: build, remap names through kernel
     /// history, and name the created faces and their boundary edges.
     fn apply_edge_feature(&mut self, step: Uuid, chosen: &[Edge], feature: EdgeFeature) {
-        let built: Result<(Shape, Box<dyn occara::shape::ShapeHistory>), ()> = match feature {
+        let built: Option<(Shape, Box<dyn occara::shape::ShapeHistory>)> = match feature {
             EdgeFeature::Fillet { radius } => {
                 let mut builder = self.body.fillet();
                 for edge in chosen {
                     builder.add(radius, edge);
                 }
-                builder
-                    .build()
-                    .map(|shape| {
-                        (
-                            shape,
-                            Box::new(builder) as Box<dyn occara::shape::ShapeHistory>,
-                        )
-                    })
-                    .map_err(|_| ())
+                builder.build().ok().map(|shape| {
+                    (
+                        shape,
+                        Box::new(builder) as Box<dyn occara::shape::ShapeHistory>,
+                    )
+                })
             }
             EdgeFeature::Chamfer { distance } => {
                 let mut builder = self.body.chamfer();
                 for edge in chosen {
                     builder.add(distance, edge);
                 }
-                builder
-                    .build()
-                    .map(|shape| {
-                        (
-                            shape,
-                            Box::new(builder) as Box<dyn occara::shape::ShapeHistory>,
-                        )
-                    })
-                    .map_err(|_| ())
+                builder.build().ok().map(|shape| {
+                    (
+                        shape,
+                        Box::new(builder) as Box<dyn occara::shape::ShapeHistory>,
+                    )
+                })
             }
         };
-        let Ok((result, history)) = built else {
+        let Some((result, history)) = built else {
             self.fail(step, feature.kernel_error());
             return;
         };

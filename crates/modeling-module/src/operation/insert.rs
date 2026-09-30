@@ -150,6 +150,8 @@ pub enum InsertError {
     Empty,
     #[error("The inserted body no longer exists in its document.")]
     MissingBody,
+    #[error("Placing the inserted document failed in the kernel.")]
+    Placement,
 }
 
 /// Builds the documents insert steps bring in.

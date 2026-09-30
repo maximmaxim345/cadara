@@ -1,5 +1,6 @@
 use modeling_module::operation::insert::{InsertError, InsertSource, Placement};
 use modeling_module::persistent_data::{BuiltModel, PersistentData};
+use modeling_module::step_error::WalkError;
 use modeling_module::topo::name::NameTag;
 use occara::shape::Shape;
 use std::sync::Arc;
@@ -96,7 +97,7 @@ fn unbuildable_source_fails_only_the_insert_step() {
     let built = pd.build_with(&Fixed(id, Err(InsertError::Cycle)));
     assert_eq!(built.errors.len(), 1);
     assert_eq!(built.errors[0].step, Uuid::from_u128(INSERT));
-    assert_eq!(built.errors[0].message, InsertError::Cycle.to_string());
+    assert_eq!(built.errors[0].error, WalkError::Insert(InsertError::Cycle));
     let (lo, _) = bounds(&built.shape);
     assert_near(lo, [3.0, 0.0, 0.0]);
 }

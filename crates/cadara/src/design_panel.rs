@@ -618,7 +618,7 @@ impl App {
             let error = step_errors
                 .iter()
                 .find(|e| e.step == step.id)
-                .map(|e| e.message.clone());
+                .map(|e| e.error.to_string());
             rows.push((self.step_row(step, mark, draft.is_some(), error), mark));
         }
         if steps.is_empty() {

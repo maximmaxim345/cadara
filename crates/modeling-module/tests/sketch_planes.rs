@@ -7,6 +7,7 @@ use modeling_module::operation::sketch::{
 };
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{Create, Delete, ModelingTransaction, PersistentData};
+use modeling_module::step_error::{PlaneError, SketchError, WalkError};
 use modeling_module::topo::name::{
     CapSide, CurveFragmentKey, NameTag, RefSelector, RegionKey, SubshapeKind, TopoName, TopoRef,
 };
@@ -236,11 +237,8 @@ fn dead_face_reference_reports_error() {
     }));
     let built = pd.build();
     assert!(
-        built
-            .errors
-            .iter()
-            .any(|e| e.step == Uuid::from_u128(300)
-                && e.message.contains("sketch plane face reference")),
+        built.errors.iter().any(|e| e.step == Uuid::from_u128(300)
+            && e.error == WalkError::Sketch(SketchError::Plane(PlaneError::MissingFace))),
         "{:?}",
         built.errors
     );

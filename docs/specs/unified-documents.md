@@ -92,7 +92,7 @@ pub enum InsertError { Missing, Cycle, Empty, MissingBody }
   other group. If both parts share a group or both groups are grounded, a
   Levenberg-Marquardt solve over every joint of those groups moves their
   parts that are not grounded, starting from the current placements, and
-  reports `StepProblem::Error` naming the conflicting joint when the joints
+  reports a `JointError::Conflict` naming the conflicting joint when the joints
   can't all hold. Revolute and Slider rest at their angle and offset.
 - `BuiltModel.shape` is the compound of the own body and the transformed
   occurrences. Meshing, picking, STEP export and thumbnails keep working.

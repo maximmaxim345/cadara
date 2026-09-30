@@ -132,7 +132,10 @@ fn a_parameter_cycle_fails_the_step_using_it() {
     let built = pd.build();
     assert_eq!(built.errors.len(), 1);
     assert_eq!(built.errors[0].step, Uuid::from_u128(EXTRUDE));
-    assert!(built.errors[0].message.contains("depends on itself"));
+    assert!(built.errors[0]
+        .error
+        .to_string()
+        .contains("depends on itself"));
 }
 
 #[test]
@@ -276,7 +279,7 @@ fn a_sketch_whose_expression_fails_is_still_walked_with_the_stored_value() {
     let built = pd.build();
     assert_eq!(built.errors.len(), 1);
     assert_eq!(built.errors[0].step, Uuid::from_u128(SKETCH));
-    assert!(built.errors[0].message.contains("missing"));
+    assert!(built.errors[0].error.to_string().contains("missing"));
     assert!(built.sketches.contains(&(Uuid::from_u128(SKETCH), sketch)));
 }
 

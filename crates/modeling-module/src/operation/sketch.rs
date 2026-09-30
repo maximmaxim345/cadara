@@ -990,7 +990,7 @@ pub struct SketchRegion {
 }
 
 /// Error computing the enclosed regions of a sketch.
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum ComputeRegionsError {
     #[error("A region loop could not be assembled into a wire.")]
     Wire,

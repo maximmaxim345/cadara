@@ -3,14 +3,14 @@ use super::naming::{
     name_prism_sides_and_spines,
 };
 use super::references::resolve_region;
-use super::{body_is_empty, scaled_vector, ProfileFeature, WalkState, REF_TOLERANCE};
-use crate::built_model::RepairTransactionHint;
+use super::{body_is_empty, scaled_vector, WalkState, REF_TOLERANCE};
 use crate::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use crate::operation::sketch::{merge_regions, PlaneFrame, ResolvedFrame, Sketch, SketchRegion};
+use crate::step_error::{ExtentError, ProfileError, ProfileFeature};
 use crate::topo::name::{CapSide, NameTag, SubshapeKind, TopoName, TopoRef};
 use crate::topo::registry::NameRegistry;
 use occara::geom::{Direction, Vector};
-use occara::shape::{Compound, Edge, Face, Shape, ShapeHistory, ShapeOperation};
+use occara::shape::{Compound, Edge, Face, OperationError, Shape, ShapeHistory, ShapeOperation};
 use uuid::Uuid;
 
 /// Concrete distances an extent resolved to.
@@ -29,10 +29,7 @@ impl WalkState<'_> {
             return;
         }
         let Some(sketch) = self.sketch_outputs.get(&e.sketch_id) else {
-            self.fail(
-                step,
-                "Extrude references a sketch step that does not exist.",
-            );
+            self.fail(step, ProfileError::MissingSketch(ProfileFeature::Extrude));
             return;
         };
         let (frame, all_regions, sketch_2d) = (
@@ -51,20 +48,16 @@ impl WalkState<'_> {
         );
         if selected.is_empty() {
             if matches!(e.regions, RegionSelection::All) {
-                self.fail(step, "Extrude has no sketch regions to extrude.");
+                self.fail(step, ProfileError::NoRegions(ProfileFeature::Extrude));
             }
             return;
         }
         // Resolve the extent to concrete distances behind/in front of the
         // sketch plane before touching the kernel.
-        let span = match self.resolve_extent(e, &frame, &selected) {
+        let span = match self.resolve_extent(&e.extent, &frame, &selected) {
             Ok(span) => span,
-            Err(message) => {
-                if matches!(e.extent, ExtrudeExtent::UpToFace(_)) {
-                    self.fail_repairable(step, &message, RepairTransactionHint::ExtrudeUpToFace);
-                } else {
-                    self.fail(step, &message);
-                }
+            Err(error) => {
+                self.fail(step, ProfileError::Extent(error));
                 return;
             }
         };
@@ -83,7 +76,7 @@ impl WalkState<'_> {
                 }
             };
             let Ok(part) = built else {
-                self.fail(step, "The extrude failed in the kernel.");
+                self.fail(step, ProfileError::Kernel(ProfileFeature::Extrude));
                 return;
             };
             parts.push(part);
@@ -94,17 +87,13 @@ impl WalkState<'_> {
     /// Extrudes planar body faces along their outward normals, one prism per face.
     fn apply_face_extrude(&mut self, step: Uuid, e: &Extrude) {
         if matches!(e.extent, ExtrudeExtent::UpToNext) {
-            self.fail(step, "An up-to-next extrude needs sketch regions.");
+            self.fail(step, ProfileError::UpToNextOnFaces);
             return;
         }
         let mut profiles: Vec<FaceProfile> = Vec::new();
         for reference in &e.faces {
             let Some(profile) = self.face_profile(reference) else {
-                self.fail_repairable(
-                    step,
-                    "An extrude face could not be found after rebuilding.",
-                    RepairTransactionHint::ExtrudeRegions,
-                );
+                self.fail(step, ProfileError::MissingFace);
                 continue;
             };
             let sub = Shape::from_face(&profile.face);
@@ -117,18 +106,10 @@ impl WalkState<'_> {
         }
         let mut parts: Vec<(Shape, NameRegistry)> = Vec::new();
         for profile in &profiles {
-            let span = match self.resolve_extent(e, &profile.frame, &[]) {
+            let span = match self.resolve_extent(&e.extent, &profile.frame, &[]) {
                 Ok(span) => span,
-                Err(message) => {
-                    if matches!(e.extent, ExtrudeExtent::UpToFace(_)) {
-                        self.fail_repairable(
-                            step,
-                            &message,
-                            RepairTransactionHint::ExtrudeUpToFace,
-                        );
-                    } else {
-                        self.fail(step, &message);
-                    }
+                Err(error) => {
+                    self.fail(step, ProfileError::Extent(error));
                     return;
                 }
             };
@@ -136,7 +117,7 @@ impl WalkState<'_> {
             let span = self.subtract_span_into_body(e.mode, span, &normal, &profile.face);
             self.preview_depth(step, &e.extent, span, &profile.face.centroid(), &normal);
             let Ok(part) = extrude_face_profile(profile, step, &normal, span) else {
-                self.fail(step, "The extrude failed in the kernel.");
+                self.fail(step, ProfileError::Kernel(ProfileFeature::Extrude));
                 return;
             };
             parts.push(part);
@@ -261,7 +242,6 @@ impl WalkState<'_> {
         mode: ExtrudeMode,
         feature: ProfileFeature,
     ) {
-        let boolean_error = format!("The {feature} boolean failed in the kernel.");
         let mut combined: Option<(Shape, NameRegistry)> = None;
         for (solid, names) in parts {
             combined = Some(match combined {
@@ -269,7 +249,7 @@ impl WalkState<'_> {
                 Some((acc, mut acc_names)) => {
                     let op = acc.fuse_op(&solid);
                     let Ok(result) = op.shape() else {
-                        self.fail(step, &boolean_error);
+                        self.fail(step, ProfileError::Boolean(feature));
                         return;
                     };
                     acc_names.merge(names);
@@ -293,7 +273,7 @@ impl WalkState<'_> {
                 } else {
                     let op = self.body.fuse_op(&tool);
                     let Ok(result) = op.shape() else {
-                        self.fail(step, &boolean_error);
+                        self.fail(step, ProfileError::Boolean(feature));
                         return;
                     };
                     if self.preview_adds(step, &tool) {
@@ -306,15 +286,12 @@ impl WalkState<'_> {
             }
             ExtrudeMode::Subtract => {
                 if body_is_empty(&self.body) {
-                    self.fail(
-                        step,
-                        &format!("Subtract {feature} has no body to cut from."),
-                    );
+                    self.fail(step, ProfileError::NoBody(feature));
                     return;
                 }
                 let op = self.body.subtract_op(&tool);
                 let Ok(result) = op.shape() else {
-                    self.fail(step, &boolean_error);
+                    self.fail(step, ProfileError::Boolean(feature));
                     return;
                 };
                 self.preview_cuts(step, &tool);
@@ -344,21 +321,20 @@ impl WalkState<'_> {
     /// Turns an [`ExtrudeExtent`] into concrete distances along the normal.
     pub(super) fn resolve_extent(
         &self,
-        e: &Extrude,
+        extent: &ExtrudeExtent,
         frame: &ResolvedFrame,
         regions: &[SketchRegion],
-    ) -> Result<ExtentSpan, String> {
-        const ZERO: &str = "Extrude depth is zero.";
-        match &e.extent {
+    ) -> Result<ExtentSpan, ExtentError> {
+        match extent {
             ExtrudeExtent::Blind { depth } => {
                 if depth.abs() <= 1e-12 {
-                    return Err(ZERO.into());
+                    return Err(ExtentError::Zero);
                 }
                 Ok(ExtentSpan::OneSided(*depth))
             }
             ExtrudeExtent::Symmetric { depth } => {
                 if depth.abs() <= 1e-12 {
-                    return Err(ZERO.into());
+                    return Err(ExtentError::Zero);
                 }
                 Ok(ExtentSpan::TwoSided {
                     start: depth / 2.0,
@@ -367,7 +343,7 @@ impl WalkState<'_> {
             }
             ExtrudeExtent::TwoSides { start, end } => {
                 if start.abs() <= 1e-12 && end.abs() <= 1e-12 {
-                    return Err(ZERO.into());
+                    return Err(ExtentError::Zero);
                 }
                 Ok(ExtentSpan::TwoSided {
                     start: *start,
@@ -376,7 +352,7 @@ impl WalkState<'_> {
             }
             ExtrudeExtent::ThroughAll => {
                 if body_is_empty(&self.body) {
-                    return Err("A through-all extrude has no body to pass through.".into());
+                    return Err(ExtentError::NoBodyToPass);
                 }
                 // A prism long enough to pass the whole body in both
                 // directions. ponytail: bbox-diagonal bound via mesh vertices
@@ -387,13 +363,15 @@ impl WalkState<'_> {
                 })
             }
             ExtrudeExtent::UpToFace(reference) => {
-                const ERROR: &str = "The extrude end face could not be resolved after rebuilding.";
                 let resolved = self.names.resolve_ref(reference, REF_TOLERANCE);
                 let [single] = resolved.as_slice() else {
-                    return Err(ERROR.into());
+                    return Err(ExtentError::MissingEndFace);
                 };
-                let face = single.as_face().ok_or_else(|| ERROR.to_string())?;
-                let plane = face.surface().as_plane().ok_or_else(|| ERROR.to_string())?;
+                let face = single.as_face().ok_or(ExtentError::MissingEndFace)?;
+                let plane = face
+                    .surface()
+                    .as_plane()
+                    .ok_or(ExtentError::MissingEndFace)?;
                 // Distance from the sketch plane to the target along the normal.
                 let location = plane.location();
                 let target_normal = plane.normal().get_components();
@@ -408,7 +386,7 @@ impl WalkState<'_> {
                     frame.normal[1].mul_add(target_n[1], frame.normal[2] * target_n[2]),
                 );
                 if denom.abs() < 1e-9 {
-                    return Err(ERROR.into());
+                    return Err(ExtentError::MissingEndFace);
                 }
                 let numerator = to_target[0].mul_add(
                     target_n[0],
@@ -416,13 +394,13 @@ impl WalkState<'_> {
                 );
                 let depth = numerator / denom;
                 if depth.abs() <= 1e-12 {
-                    return Err(ZERO.into());
+                    return Err(ExtentError::EndFaceOnSketchPlane);
                 }
                 Ok(ExtentSpan::OneSided(depth))
             }
             ExtrudeExtent::UpToNext => {
                 if body_is_empty(&self.body) {
-                    return Err("An up-to-next extrude has no body to reach.".into());
+                    return Err(ExtentError::NoBodyToReach);
                 }
                 // Farthest first-hit over the selected regions, so every
                 // region reaches its next face.
@@ -431,9 +409,7 @@ impl WalkState<'_> {
                     .filter_map(|region| self.first_hit_along_normal(frame, region))
                     .fold(f64::NAN, f64::max);
                 if !depth.is_finite() || depth.abs() <= 1e-12 {
-                    return Err(
-                        "An up-to-next extrude does not hit the body along the normal.".into(),
-                    );
+                    return Err(ExtentError::NoHit);
                 }
                 Ok(ExtentSpan::OneSided(depth))
             }
@@ -511,13 +487,7 @@ impl WalkState<'_> {
                             chosen.push(hit.clone());
                         }
                     } else {
-                        self.fail_repairable(
-                            step,
-                            &format!(
-                                "A region of the {feature} could not be found after rebuilding."
-                            ),
-                            RepairTransactionHint::ExtrudeRegions,
-                        );
+                        self.fail(step, ProfileError::MissingRegion(feature));
                     }
                 }
                 chosen
@@ -534,9 +504,9 @@ fn extrude_region(
     region: &SketchRegion,
     step: Uuid,
     vector: &Vector,
-) -> Result<(Shape, NameRegistry), ()> {
+) -> Result<(Shape, NameRegistry), OperationError> {
     let op = region.face.extrude_op(vector);
-    let solid = op.shape().map_err(|_| ())?;
+    let solid = op.shape()?;
     let mut names = NameRegistry::default();
     name_prism_caps(&mut names, &op, step, region, CapSide::Start, CapSide::End);
     name_prism_sides_and_spines(&mut names, &op, step, region);
@@ -575,34 +545,35 @@ fn extrude_face_profile(
     step: Uuid,
     normal: &Direction,
     span: ExtentSpan,
-) -> Result<(Shape, NameRegistry), ()> {
+) -> Result<(Shape, NameRegistry), OperationError> {
     let (start, end) = match span {
         ExtentSpan::OneSided(depth) => (0.0, depth),
         ExtentSpan::TwoSided { start, end } => (start, end),
     };
     let mut names = NameRegistry::default();
-    let mut solids: Vec<Shape> = Vec::new();
+    let mut solid: Option<Shape> = None;
     for (depth, side) in [(end, CapSide::End), (-start, CapSide::Start)] {
         if depth.abs() <= 1e-12 {
             continue;
         }
         let op = profile.face.extrude_op(&scaled_vector(normal, depth));
-        solids.push(op.shape().map_err(|_| ())?);
+        let prism = op.shape()?;
         if let Some(cap) = op.last_shape() {
             name_face_cap(&mut names, &op, step, profile, &cap, side);
         }
         name_face_sides_and_spines(&mut names, &op, step, profile);
+        solid = Some(match solid {
+            None => prism,
+            Some(up) => {
+                let fuse = up.fuse_op(&prism);
+                let fused = fuse.shape()?;
+                names.apply_history(&fuse, &fused);
+                fused
+            }
+        });
     }
-    match solids.as_slice() {
-        [single] => Ok((single.clone(), names)),
-        [up, down] => {
-            let fuse = up.fuse_op(down);
-            let solid = fuse.shape().map_err(|_| ())?;
-            names.apply_history(&fuse, &solid);
-            Ok((solid, names))
-        }
-        _ => Err(()),
-    }
+    let solid = solid.expect("a resolved extent spans a nonzero depth");
+    Ok((solid, names))
 }
 
 fn name_face_cap(
@@ -701,7 +672,7 @@ fn extrude_region_two_sided(
     normal: &Direction,
     start: f64,
     end: f64,
-) -> Result<(Shape, NameRegistry), ()> {
+) -> Result<(Shape, NameRegistry), OperationError> {
     if start.abs() <= 1e-12 {
         return extrude_region(region, step, &scaled_vector(normal, end));
     }
@@ -710,8 +681,8 @@ fn extrude_region_two_sided(
     }
     let up_op = region.face.extrude_op(&scaled_vector(normal, end));
     let down_op = region.face.extrude_op(&scaled_vector(normal, -start));
-    let up = up_op.shape().map_err(|_| ())?;
-    let down = down_op.shape().map_err(|_| ())?;
+    let up = up_op.shape()?;
+    let down = down_op.shape()?;
 
     let mut names = NameRegistry::default();
     if let Some(cap) = down_op.last_shape() {
@@ -726,7 +697,7 @@ fn extrude_region_two_sided(
     name_prism_sides_and_spines(&mut names, &down_op, step, region);
 
     let fuse = up.fuse_op(&down);
-    let solid = fuse.shape().map_err(|_| ())?;
+    let solid = fuse.shape()?;
     names.apply_history(&fuse, &solid);
     Ok((solid, names))
 }

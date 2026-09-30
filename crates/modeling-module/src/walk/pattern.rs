@@ -1,6 +1,6 @@
 use super::{body_is_empty, WalkState};
-use crate::built_model::StepError;
 use crate::operation::pattern::Pattern;
+use crate::step_error::{PatternError, StepWarning};
 use crate::topo::name::{NameTag, SubshapeKind, TopoName};
 use crate::topo::registry::NameRegistry;
 use occara::geom::{self, Point, Vector};
@@ -44,10 +44,7 @@ impl WalkState<'_> {
         let mut indices: Vec<usize> = Vec::new();
         for id in p.source_steps() {
             let Some(i) = self.snapshots.iter().position(|(s, _)| s == id) else {
-                self.fail(
-                    step,
-                    "A pattern source step does not exist before the pattern.",
-                );
+                self.fail(step, PatternError::MissingSource);
                 return;
             };
             indices.push(i);
@@ -67,7 +64,7 @@ impl WalkState<'_> {
         } else {
             let op = after.subtract_op(&before);
             let Ok(delta) = op.shape() else {
-                self.fail(step, "The pattern delta boolean failed in the kernel.");
+                self.fail(step, PatternError::Boolean);
                 return;
             };
             delta
@@ -77,13 +74,13 @@ impl WalkState<'_> {
         } else {
             let op = before.subtract_op(&after);
             let Ok(delta) = op.shape() else {
-                self.fail(step, "The pattern delta boolean failed in the kernel.");
+                self.fail(step, PatternError::Boolean);
                 return;
             };
             delta
         };
         if body_is_empty(&delta_add) && body_is_empty(&delta_sub) {
-            self.fail(step, "The pattern source steps changed no material.");
+            self.fail(step, PatternError::NoMaterial);
             return;
         }
         let Some(transforms) = self.pattern_transforms(step, p) else {
@@ -131,7 +128,7 @@ impl WalkState<'_> {
         } else {
             "Instance"
         };
-        self.warnings.push(StepError {
+        self.warnings.push(StepWarning {
             step,
             message: format!("{noun} {} {what}.", instances.join(", ")),
         });
@@ -157,7 +154,7 @@ impl WalkState<'_> {
             }
             let op = delta.transform_op(transformation);
             let Ok(copy) = op.shape() else {
-                self.fail(step, "The pattern transform failed in the kernel.");
+                self.fail(step, PatternError::Transform);
                 return None;
             };
             if coincides(&copy, delta) {
@@ -188,7 +185,7 @@ impl WalkState<'_> {
                 }
                 let bop = self.body.subtract_op(&copy);
                 let Ok(result) = bop.shape() else {
-                    self.fail(step, "The pattern boolean failed in the kernel.");
+                    self.fail(step, PatternError::Boolean);
                     return None;
                 };
                 self.preview_cuts(step, &copy);
@@ -213,7 +210,7 @@ impl WalkState<'_> {
             } else {
                 let bop = self.body.fuse_op(&copy);
                 let Ok(result) = bop.shape() else {
-                    self.fail(step, "The pattern boolean failed in the kernel.");
+                    self.fail(step, PatternError::Boolean);
                     return None;
                 };
                 let before = body.solids.unwrap_or_else(|| self.body.solids().len());
@@ -244,8 +241,8 @@ impl WalkState<'_> {
                     let mirror_plane = origin.plane_axis_with(&normal);
                     Some(vec![geom::Transformation::plane_mirror(&mirror_plane)])
                 }
-                Err(message) => {
-                    self.fail(step, &message);
+                Err(e) => {
+                    self.fail(step, PatternError::Plane(e));
                     None
                 }
             },
@@ -258,7 +255,7 @@ impl WalkState<'_> {
                 ..
             } => {
                 if *count < 2 {
-                    self.fail(step, "Pattern count must be at least two.");
+                    self.fail(step, PatternError::Count);
                     return None;
                 }
                 let direction = match along.as_ref().map(|a| self.resolve_axis(a)) {
@@ -268,8 +265,8 @@ impl WalkState<'_> {
                         let side = if *flip { -1.0 } else { 1.0 };
                         [x * side, y * side, z * side]
                     }
-                    Some(Err(message)) => {
-                        self.fail(step, &message);
+                    Some(Err(e)) => {
+                        self.fail(step, PatternError::Axis(e));
                         return None;
                     }
                 };
@@ -280,7 +277,7 @@ impl WalkState<'_> {
                     )
                     .sqrt();
                 if length <= 1e-12 {
-                    self.fail(step, "The pattern direction is degenerate.");
+                    self.fail(step, PatternError::DegenerateDirection);
                     return None;
                 }
                 Some(
@@ -300,13 +297,13 @@ impl WalkState<'_> {
                 axis, count, angle, ..
             } => {
                 if *count < 2 {
-                    self.fail(step, "Pattern count must be at least two.");
+                    self.fail(step, PatternError::Count);
                     return None;
                 }
                 let axis = match self.resolve_axis(axis) {
                     Ok(axis) => axis,
-                    Err(message) => {
-                        self.fail(step, &message);
+                    Err(e) => {
+                        self.fail(step, PatternError::Axis(e));
                         return None;
                     }
                 };

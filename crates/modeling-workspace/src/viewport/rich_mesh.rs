@@ -1,7 +1,7 @@
 use modeling_module::body::PartId;
 use modeling_module::operation::sketch::{ResolvedFrame, Sketch};
 use modeling_module::persistent_data::{
-    BuiltModel, JointGrounding, StepError, StepProblem, ToolExtent,
+    BuiltModel, JointGrounding, StepError, StepWarning, ToolExtent,
 };
 use modeling_module::topo::name::{Fingerprint, NameTag, TopoName};
 use modeling_module::topo::registry::NameRegistry;
@@ -25,9 +25,7 @@ pub struct RichMesh {
     /// Steps the walk skipped, surfaced to the feature tree.
     pub errors: Vec<StepError>,
     /// Steps that applied but likely not as meant.
-    pub warnings: Vec<StepError>,
-    /// The same failures with repairability context, for the panels.
-    pub problems: Vec<StepProblem>,
+    pub warnings: Vec<StepWarning>,
     /// Resolved world frame of every sketch step.
     pub sketch_frames: Vec<(uuid::Uuid, ResolvedFrame)>,
     /// Every walked sketch, projected edges resolved.
@@ -224,7 +222,6 @@ pub fn rich_mesh(built: &BuiltModel) -> RichMesh {
         unnamed,
         errors: built.errors.clone(),
         warnings: built.warnings.clone(),
-        problems: built.problems.clone(),
         sketch_frames: built.sketch_frames.clone(),
         sketches: built.sketches.clone(),
         datum_frames: built.datum_frames.clone(),

@@ -5,6 +5,7 @@ use modeling_module::operation::sketch::{
 };
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{Create, ModelingTransaction};
+use modeling_module::step_error::WalkError;
 use modeling_module::ModelingModule;
 use modeling_workspace::inserts::{design_of, placement_beside, users_of, ProjectInserts};
 use std::collections::BTreeSet;
@@ -255,7 +256,7 @@ fn inserting_a_user_fails_as_a_cycle() {
     let built = design_of(&view, f.id(part)).unwrap().build_with(&inserts);
     assert_eq!(built.errors.len(), 1);
     assert_eq!(built.errors[0].step, Uuid::from_u128(30));
-    assert_eq!(built.errors[0].message, InsertError::Cycle.to_string());
+    assert_eq!(built.errors[0].error, WalkError::Insert(InsertError::Cycle));
 }
 
 #[test]

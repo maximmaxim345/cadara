@@ -5,6 +5,7 @@ use modeling_module::operation::sketch::{
 };
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
+use modeling_module::step_error::{ProfileError, ProfileFeature, WalkError};
 use modeling_module::topo::name::{CapSide, NameTag, RefSelector, TopoRef};
 use modeling_module::topo::registry::NameRegistry;
 use module::DataSection;
@@ -292,7 +293,8 @@ fn missing_revolve_region_names_the_revolve() {
             .errors
             .iter()
             .any(|e| e.step == Uuid::from_u128(REVOLVE)
-                && e.message == "A region of the revolve could not be found after rebuilding."),
+                && e.error
+                    == WalkError::Profile(ProfileError::MissingRegion(ProfileFeature::Revolve))),
         "{:?}",
         built.errors
     );

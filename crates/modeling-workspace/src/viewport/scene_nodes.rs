@@ -355,9 +355,6 @@ fn apply_session_transitions(
     if state.step_faces != step_faces {
         state.step_faces = step_faces;
     }
-    if state.step_problems != mesh.problems {
-        state.step_problems.clone_from(&mesh.problems);
-    }
     if state.joint_grounding != mesh.joint_grounding {
         state.joint_grounding.clone_from(&mesh.joint_grounding);
     }

@@ -1,11 +1,10 @@
 use super::{SketchOutput, WalkState, REF_TOLERANCE};
-use crate::built_model::RepairTransactionHint;
 use crate::operation::datum::DatumPlane;
 use crate::operation::sketch::{
-    compute_regions, Point2D, ResolvedFrame, Sketch, SketchChange, SketchEntity, SketchPlane,
-    SketchPoint,
+    compute_regions, Point2D, ResolvedFrame, Sketch, SketchChange, SketchEntity, SketchPoint,
 };
 use crate::operation::Operation;
+use crate::step_error::{ProjectionError, SketchError};
 use occara::geom::Point;
 use occara::shape::Edge;
 use uuid::Uuid;
@@ -17,7 +16,7 @@ impl WalkState<'_> {
                 self.datum_frames
                     .insert(step_id, frame.offset(datum.offset));
             }
-            Err(message) => self.fail(step_id, &message),
+            Err(e) => self.fail(step_id, e),
         }
     }
 
@@ -26,12 +25,8 @@ impl WalkState<'_> {
     pub(super) fn apply_sketch(&mut self, step_id: Uuid, sketch: &Sketch, solve: bool) {
         let frame = match self.resolve_sketch_plane(&sketch.plane) {
             Ok(frame) => frame,
-            Err(message) => {
-                if matches!(sketch.plane, SketchPlane::Face { .. }) {
-                    self.fail_repairable(step_id, &message, RepairTransactionHint::SketchPlaneFace);
-                } else {
-                    self.fail(step_id, &message);
-                }
+            Err(e) => {
+                self.fail(step_id, SketchError::Plane(e));
                 return;
             }
         };
@@ -41,7 +36,7 @@ impl WalkState<'_> {
         let regions = match compute_regions(step_id, sketch, &frame) {
             Ok(regions) => regions,
             Err(e) => {
-                self.fail(step_id, &e.to_string());
+                self.fail(step_id, SketchError::Regions(e));
                 Vec::new()
             }
         };
@@ -95,11 +90,7 @@ impl WalkState<'_> {
                 _ => None,
             };
             let Some(edge) = edge else {
-                self.fail_repairable(
-                    step,
-                    "A projected edge reference could not be resolved after rebuilding.",
-                    RepairTransactionHint::ProjectedEdge,
-                );
+                self.fail(step, SketchError::MissingProjectedEdge);
                 continue;
             };
             match project_edge(&edge, frame, id) {
@@ -113,7 +104,7 @@ impl WalkState<'_> {
                 }
                 // An edge seen end-on projects to a single point and draws nothing.
                 Ok(None) => {}
-                Err(message) => self.fail(step, message),
+                Err(e) => self.fail(step, SketchError::Projection(e)),
             }
         }
         if solve && !out.constraints.is_empty() {
@@ -126,15 +117,9 @@ impl WalkState<'_> {
                     out.apply_change(SketchChange::SetCircleRadius { id, radius });
                 }
             } else if sketch.has_projections() {
-                self.fail(
-                    step,
-                    "The sketch constraints no longer solve with its projected geometry.",
-                );
+                self.fail(step, SketchError::ProjectionsUnsolved);
             } else {
-                self.fail(
-                    step,
-                    "The sketch constraints do not solve with these dimension values.",
-                );
+                self.fail(step, SketchError::Unsolved);
             }
         }
         out
@@ -149,7 +134,7 @@ pub fn project_edge(
     edge: &Edge,
     frame: &ResolvedFrame,
     id: Uuid,
-) -> Result<Option<Projection>, &'static str> {
+) -> Result<Option<Projection>, ProjectionError> {
     use crate::operation::sketch::projected_point_ids;
     let [start_id, end_id, center_id] = projected_point_ids(id);
     let world = |p: &Point| [p.x(), p.y(), p.z()];
@@ -168,13 +153,11 @@ pub fn project_edge(
             },
         )));
     }
-    let unsupported =
-        "Only straight edges and circles parallel to the sketch plane can be projected.";
-    let axis = edge.circle_axis().ok_or(unsupported)?;
+    let axis = edge.circle_axis().ok_or(ProjectionError::Unsupported)?;
     let (nx, ny, nz) = axis.direction().get_components();
     let [fx, fy, fz] = frame.normal;
     if nx.mul_add(fx, ny.mul_add(fy, nz * fz)).abs() < 1.0 - 1e-9 {
-        return Err(unsupported);
+        return Err(ProjectionError::Unsupported);
     }
     let center = frame.project(world(&axis.location()));
     let radius = (a.x - center.x).hypot(a.y - center.y);

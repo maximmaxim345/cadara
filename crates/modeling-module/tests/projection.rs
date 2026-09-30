@@ -5,8 +5,9 @@ use modeling_module::operation::sketch::{
 };
 use modeling_module::operation::{ModelingChange, ModelingOperation, Operation};
 use modeling_module::persistent_data::{
-    Create, ModelingTransaction, PersistentData, RepairTransactionHint, StepProblem,
+    Create, ModelingTransaction, PersistentData, RepairTransactionHint, StepError,
 };
+use modeling_module::step_error::{SketchError, WalkError};
 use modeling_module::topo::name::{
     CapSide, CurveFragmentKey, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
 };
@@ -197,7 +198,7 @@ fn a_projected_fillet_arc_solves() {
     ));
     add_step(&mut pd, SKETCH, ModelingOperation::Sketch(follower));
     let built = pd.build();
-    assert!(built.problems.is_empty(), "{:?}", built.problems);
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
 }
 
 #[test]
@@ -305,13 +306,13 @@ fn a_projection_the_constraints_cannot_follow_is_a_problem() {
             },
         }),
     });
-    assert!(pd.build().problems.is_empty());
+    assert!(pd.build().errors.is_empty());
     move_base_point(&mut pd, 3, 1.0, 2.0);
     assert!(
-        pd.build()
-            .problems
-            .iter()
-            .any(|p| matches!(p, StepProblem::Error(e) if e.step == id(SKETCH))),
+        pd.build().errors.contains(&StepError {
+            step: id(SKETCH),
+            error: WalkError::Sketch(SketchError::ProjectionsUnsolved),
+        }),
         "the stretched edge cannot keep the circle one unit from its end"
     );
 }
@@ -326,16 +327,10 @@ fn vanished_projected_edge_is_repairable() {
     });
     let built = pd.build();
     assert!(
-        built.problems.iter().any(|p| matches!(
-            p,
-            StepProblem::RepairableReference {
-                step,
-                transaction_hint: RepairTransactionHint::ProjectedEdge,
-                ..
-            } if *step == id(SKETCH)
-        )),
+        built.errors.iter().any(|e| e.step == id(SKETCH)
+            && e.error.repair() == Some(RepairTransactionHint::ProjectedEdge)),
         "{:?}",
-        built.problems
+        built.errors
     );
 }
 

@@ -254,6 +254,7 @@ use modeling_module::operation::sketch::{
 };
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
+use modeling_module::step_error::{FilletError, WalkError};
 use module::DataSection;
 
 /// Unit square in the new data model: 4 shared points, 4 lines. Point ids
@@ -472,7 +473,7 @@ fn fillet_reports_error_when_reference_dies() {
             .errors
             .iter()
             .any(|e| e.step == Uuid::from_u128(FILLET_ID)
-                && e.message.contains("could not be resolved")),
+                && e.error == WalkError::Fillet(FilletError::MissingTarget)),
         "expected an unresolved-reference error, got {:?}",
         rebuilt.errors
     );

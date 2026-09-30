@@ -4,9 +4,9 @@ use modeling_module::operation::insert::{
 };
 use modeling_module::operation::joint::{Joint, JointKind, PartRef, Snap, SnapGeometry};
 use modeling_module::operation::ModelingOperation;
-use modeling_module::persistent_data::{
-    BuiltModel, JointGrounding, PersistentData, RepairTransactionHint, StepProblem,
-};
+use modeling_module::persistent_data::{BuiltModel, JointGrounding, PersistentData, StepError};
+use modeling_module::snap::SnapError;
+use modeling_module::step_error::{JointError, WalkError};
 use modeling_module::topo::name::{RefSelector, TopoRef};
 use modeling_module::topo::registry::NameRegistry;
 use nalgebra::Point3;
@@ -155,11 +155,11 @@ fn assert_near(actual: Point3<f64>, expected: [f64; 3]) {
     );
 }
 
-fn errors(built: &BuiltModel) -> Vec<(Uuid, &str)> {
+fn errors(built: &BuiltModel) -> Vec<(Uuid, WalkError)> {
     built
         .errors
         .iter()
-        .map(|e| (e.step, e.message.as_str()))
+        .map(|e| (e.step, e.error.clone()))
         .collect()
 }
 
@@ -283,7 +283,7 @@ fn a_joint_between_grounded_parts_fails() {
         errors(&built),
         [(
             Uuid::from_u128(JOINT),
-            "Both parts are grounded, so the joint can't move either."
+            WalkError::Joint(JointError::BothGrounded)
         )]
     );
     assert_near(placed(&built, B, [0.0, 0.0, 0.0]), [5.0, 0.0, 0.0]);
@@ -308,7 +308,7 @@ fn a_joint_the_joined_parts_cannot_meet_fails() {
         errors(&built),
         [(
             Uuid::from_u128(SECOND_JOINT),
-            "This joint conflicts with Step 950."
+            WalkError::Joint(JointError::Conflict("Step 950".into()))
         )]
     );
     assert_near(placed(&built, B, [0.0, 0.0, 0.0]), [0.0, 0.0, 1.0]);
@@ -329,7 +329,7 @@ fn a_snap_on_a_part_inserted_later_fails() {
         errors(&built),
         [(
             Uuid::from_u128(JOINT),
-            "The part this joint uses is not inserted before it."
+            WalkError::Joint(JointError::NotInserted)
         )]
     );
 }
@@ -347,11 +347,10 @@ fn a_snap_whose_face_is_gone_fails() {
     add(&mut pd, JOINT, ModelingOperation::Joint(joint));
     let built = pd.build_with(&sources);
     assert_eq!(
-        built.problems,
-        [StepProblem::RepairableReference {
+        built.errors,
+        [StepError {
             step: Uuid::from_u128(JOINT),
-            transaction_hint: RepairTransactionHint::JointSnap,
-            message: "The face this joint used is gone.".into(),
+            error: WalkError::Joint(JointError::Snap(SnapError::FaceGone)),
         }]
     );
 }
@@ -490,7 +489,7 @@ fn an_inconsistent_loop_fails_at_the_closing_joint() {
         errors(&built),
         [(
             Uuid::from_u128(THIRD_JOINT),
-            "This joint conflicts with Step 951."
+            WalkError::Joint(JointError::Conflict("Step 951".into()))
         )]
     );
     assert_near(placed(&built, B, [0.0, 0.0, 0.0]), [0.0, 0.0, 1.0]);
@@ -528,7 +527,7 @@ fn a_conflict_names_the_joint_holding_the_moving_part() {
         errors(&built),
         [(
             Uuid::from_u128(THIRD_JOINT),
-            "This joint conflicts with Step 950."
+            WalkError::Joint(JointError::Conflict("Step 950".into()))
         )]
     );
 }

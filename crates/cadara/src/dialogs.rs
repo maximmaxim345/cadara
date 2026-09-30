@@ -95,11 +95,11 @@ impl App {
             return column![].into();
         };
         let mut panel = column![].spacing(3);
-        let (problems, warnings) = self
+        let (errors, warnings) = self
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .map(|s| (s.step_problems, s.step_warnings))
+            .map(|s| (s.step_errors, s.step_warnings))
             .unwrap_or_default();
         for warning in warnings.iter().filter(|w| w.step == step.id) {
             panel = panel.push(
@@ -108,53 +108,41 @@ impl App {
                     .color(icara::theme::WARNING_INK),
             );
         }
-        // Problems of the selected step, with a repair pick where possible.
-        for problem in &problems {
-            use modeling_module::persistent_data::{RepairTransactionHint, StepProblem};
-            match problem {
-                StepProblem::Error(e) if e.step == step.id => {
-                    panel = panel.push(icara::error_line(e.message.clone()));
-                }
-                StepProblem::RepairableReference {
-                    step: problem_step,
-                    transaction_hint,
-                    message,
-                } if *problem_step == step.id => {
-                    panel = panel.push(icara::error_line(message.clone()));
-                    let repair: Option<(&str, Message)> = match transaction_hint {
-                        RepairTransactionHint::FilletTarget
-                        | RepairTransactionHint::ChamferTarget => Some((
-                            "Repair: pick edges",
-                            Message::ActivateField(PickField::Edges),
-                        )),
-                        RepairTransactionHint::ShellFaces => Some((
-                            "Repair: pick faces",
-                            Message::ActivateField(PickField::OpenFaces),
-                        )),
-                        RepairTransactionHint::ExtrudeUpToFace => Some((
-                            "Repair: pick the end face",
-                            Message::ActivateField(PickField::EndFace),
-                        )),
-                        RepairTransactionHint::ExtrudeRegions => Some((
-                            if matches!(step.operation, ModelingOperation::Extrude(_)) {
-                                "Repair: pick profiles"
-                            } else {
-                                "Repair: pick regions"
-                            },
-                            Message::ActivateField(PickField::Profiles),
-                        )),
-                        RepairTransactionHint::SketchPlaneFace => self
-                            .picked_face_plane()
-                            .map(|m| ("Repair: use picked face", m)),
-                        RepairTransactionHint::ProjectedEdge | RepairTransactionHint::JointSnap => {
-                            None
-                        }
-                    };
-                    if let Some((label, message)) = repair {
-                        panel = panel.push(icara::pill_button(label, None).on_press(message));
-                    }
-                }
-                _ => {}
+        // Errors of the selected step, with a repair pick where possible.
+        for error in errors.iter().filter(|e| e.step == step.id) {
+            use modeling_module::persistent_data::RepairTransactionHint;
+            panel = panel.push(icara::error_line(error.error.to_string()));
+            let repair: Option<(&str, Message)> = match error.error.repair() {
+                Some(
+                    RepairTransactionHint::FilletTarget | RepairTransactionHint::ChamferTarget,
+                ) => Some((
+                    "Repair: pick edges",
+                    Message::ActivateField(PickField::Edges),
+                )),
+                Some(RepairTransactionHint::ShellFaces) => Some((
+                    "Repair: pick faces",
+                    Message::ActivateField(PickField::OpenFaces),
+                )),
+                Some(RepairTransactionHint::ExtrudeUpToFace) => Some((
+                    "Repair: pick the end face",
+                    Message::ActivateField(PickField::EndFace),
+                )),
+                Some(RepairTransactionHint::ExtrudeRegions) => Some((
+                    if matches!(step.operation, ModelingOperation::Extrude(_)) {
+                        "Repair: pick profiles"
+                    } else {
+                        "Repair: pick regions"
+                    },
+                    Message::ActivateField(PickField::Profiles),
+                )),
+                Some(RepairTransactionHint::SketchPlaneFace) => self
+                    .picked_face_plane()
+                    .map(|m| ("Repair: use picked face", m)),
+                Some(RepairTransactionHint::ProjectedEdge | RepairTransactionHint::JointSnap)
+                | None => None,
+            };
+            if let Some((label, message)) = repair {
+                panel = panel.push(icara::pill_button(label, None).on_press(message));
             }
         }
         match &step.operation {

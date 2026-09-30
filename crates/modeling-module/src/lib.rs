@@ -17,6 +17,7 @@ pub mod profile;
 pub mod session_data;
 mod shared_data;
 pub mod snap;
+pub mod step_error;
 pub mod topo;
 mod walk;
 

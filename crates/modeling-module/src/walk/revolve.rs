@@ -1,21 +1,19 @@
 use super::naming::{name_prism_caps, name_prism_sides_and_spines};
-use super::{ProfileFeature, WalkState};
+use super::WalkState;
 use crate::operation::extrude::RegionSelection;
 use crate::operation::revolve::Revolve;
 use crate::operation::sketch::SketchRegion;
+use crate::step_error::{AxisError, ProfileError, ProfileFeature};
 use crate::topo::name::CapSide;
 use crate::topo::registry::NameRegistry;
 use occara::geom::{self, Direction};
-use occara::shape::Shape;
+use occara::shape::{OperationError, Shape};
 use uuid::Uuid;
 
 impl WalkState<'_> {
     pub(super) fn apply_revolve(&mut self, step: Uuid, r: &Revolve) {
         let Some(sketch) = self.sketch_outputs.get(&r.sketch_id) else {
-            self.fail(
-                step,
-                "Revolve references a sketch step that does not exist.",
-            );
+            self.fail(step, ProfileError::MissingSketch(ProfileFeature::Revolve));
             return;
         };
         let (frame, all_regions, sketch_2d) = (
@@ -24,14 +22,14 @@ impl WalkState<'_> {
             sketch.sketch.clone(),
         );
         if r.angle.abs() <= 1e-9 {
-            self.fail(step, "Revolve angle is zero.");
+            self.fail(step, ProfileError::ZeroAngle);
             return;
         }
         let axis = if let Some(axis) = &r.axis {
             match self.resolve_axis(axis) {
                 Ok(axis) => axis,
-                Err(message) => {
-                    self.fail(step, &message);
+                Err(e) => {
+                    self.fail(step, ProfileError::Axis(e));
                     return;
                 }
             }
@@ -41,7 +39,7 @@ impl WalkState<'_> {
                 return;
             }
             let Some((a, b)) = sketch.lines.get(&r.axis_entity).copied() else {
-                self.fail(step, "The revolve axis line is not in the sketch.");
+                self.fail(step, ProfileError::Axis(AxisError::MissingLine));
                 return;
             };
             let origin = frame.lift(a);
@@ -58,7 +56,7 @@ impl WalkState<'_> {
                 )
                 .sqrt();
             if length <= 1e-12 {
-                self.fail(step, "The revolve axis line is degenerate.");
+                self.fail(step, ProfileError::Axis(AxisError::DegenerateLine));
                 return;
             }
             geom::Axis::new(
@@ -77,7 +75,7 @@ impl WalkState<'_> {
         );
         if selected.is_empty() {
             if matches!(r.regions, RegionSelection::All) {
-                self.fail(step, "Revolve has no sketch regions to revolve.");
+                self.fail(step, ProfileError::NoRegions(ProfileFeature::Revolve));
             }
             return;
         }
@@ -85,7 +83,7 @@ impl WalkState<'_> {
         let mut parts: Vec<(Shape, NameRegistry)> = Vec::new();
         for region in &selected {
             let Ok(part) = revolve_region(region, step, &axis, r.angle) else {
-                self.fail(step, "The revolve failed in the kernel.");
+                self.fail(step, ProfileError::Kernel(ProfileFeature::Revolve));
                 return;
             };
             parts.push(part);
@@ -100,9 +98,9 @@ fn revolve_region(
     step: Uuid,
     axis: &geom::Axis,
     angle: f64,
-) -> Result<(Shape, NameRegistry), ()> {
+) -> Result<(Shape, NameRegistry), OperationError> {
     let op = region.face.revolve_op(axis, angle);
-    let solid = op.shape().map_err(|_| ())?;
+    let solid = op.shape()?;
     let mut names = NameRegistry::default();
     if angle.abs() < std::f64::consts::TAU - 1e-9 {
         name_prism_caps(&mut names, &op, step, region, CapSide::Start, CapSide::End);

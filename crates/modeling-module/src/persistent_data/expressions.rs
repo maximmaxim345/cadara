@@ -2,6 +2,7 @@ use super::{PersistentData, Step};
 use crate::expression::{Expression, Parameter};
 use crate::number::Input;
 use crate::operation::{ModelingOperation, Operation};
+use crate::step_error::InputError;
 use std::borrow::Cow;
 use uuid::Uuid;
 
@@ -11,23 +12,23 @@ impl PersistentData {
     /// # Errors
     ///
     /// Names the first input whose expression does not evaluate or is out of range.
-    pub fn resolve(&self, step: &Step) -> Result<Step, String> {
+    pub fn resolve(&self, step: &Step) -> Result<Step, InputError> {
         let (resolved, error) = self.resolved(step);
         error.map_or_else(|| Ok(resolved.into_owned()), Err)
     }
 
     /// The step with the values of the expressions that evaluate, and the first that does not.
-    pub(crate) fn resolved<'a>(&self, step: &'a Step) -> (Cow<'a, Step>, Option<String>) {
+    pub(crate) fn resolved<'a>(&self, step: &'a Step) -> (Cow<'a, Step>, Option<InputError>) {
         if step.expressions.is_empty() {
             return (Cow::Borrowed(step), None);
         }
         let mut resolved = step.clone();
         let mut error = None;
         for (input, expression) in step.live_expressions() {
-            if let Err(message) =
+            if let Err(e) =
                 resolve_input(input, expression, &mut resolved.operation, &self.parameters)
             {
-                error.get_or_insert(message);
+                error.get_or_insert(e);
             }
         }
         (Cow::Owned(resolved), error)
@@ -85,21 +86,27 @@ fn resolve_input(
     expression: &Expression,
     operation: &mut ModelingOperation,
     parameters: &[Parameter],
-) -> Result<(), String> {
+) -> Result<(), InputError> {
     let label = input.label();
     let value = expression
         .evaluate(input.unit(operation), parameters)
-        .map_err(|e| format!("{label}: {e}"))?;
+        .map_err(|error| InputError::Expression { label, error })?;
     match (input, operation) {
         (Input::Number(number), operation) => {
             if !number.accepts(value) {
-                return Err(format!("{label}: {}", number.hint()));
+                return Err(InputError::OutOfRange {
+                    label,
+                    hint: number.hint(),
+                });
             }
             number.set(operation, value);
         }
         (Input::Dimension(id), ModelingOperation::Sketch(sketch)) => {
             if value <= 0.0 {
-                return Err(format!("{label}: Enter a value above 0."));
+                return Err(InputError::OutOfRange {
+                    label,
+                    hint: "Enter a value above 0.",
+                });
             }
             sketch.set_dimension(*id, value);
         }

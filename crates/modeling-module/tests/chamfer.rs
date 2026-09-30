@@ -5,6 +5,7 @@ use modeling_module::operation::sketch::{
 };
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
+use modeling_module::step_error::{ChamferError, WalkError};
 use modeling_module::topo::name::{
     CurveFragmentKey, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
 };
@@ -196,7 +197,8 @@ fn chamfer_reports_error_when_reference_dies() {
         rebuilt
             .errors
             .iter()
-            .any(|e| e.step == Uuid::from_u128(CHAMFER) && e.message.contains("chamfer reference")),
+            .any(|e| e.step == Uuid::from_u128(CHAMFER)
+                && e.error == WalkError::Chamfer(ChamferError::MissingTarget)),
         "{:?}",
         rebuilt.errors
     );

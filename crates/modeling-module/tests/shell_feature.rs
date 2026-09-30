@@ -6,6 +6,7 @@ use modeling_module::operation::sketch::{
 };
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{BuiltModel, Create, ModelingTransaction, PersistentData};
+use modeling_module::step_error::{ShellError, WalkError};
 use modeling_module::topo::name::{
     CapSide, Fingerprint, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
 };
@@ -267,7 +268,8 @@ fn shell_opening_tangent_to_fillet_reports_error() {
         built
             .errors
             .iter()
-            .any(|e| e.step == Uuid::from_u128(SHELL) && e.message.contains("other faces")),
+            .any(|e| e.step == Uuid::from_u128(SHELL)
+                && e.error == WalkError::Shell(ShellError::Kernel)),
         "{:?}",
         built.errors
     );
@@ -287,10 +289,8 @@ fn shell_too_thick_asks_for_a_smaller_thickness() {
     );
     let built = pd.build();
     assert!(
-        built
-            .errors
-            .iter()
-            .any(|e| e.step == Uuid::from_u128(SHELL) && e.message.contains("smaller thickness")),
+        built.errors.iter().any(|e| e.step == Uuid::from_u128(SHELL)
+            && e.error == WalkError::Shell(ShellError::TooThick)),
         "{:?}",
         built.errors
     );

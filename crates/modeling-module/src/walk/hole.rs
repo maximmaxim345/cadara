@@ -1,9 +1,9 @@
 use super::extrude::ExtentSpan;
 use super::naming::face_has_edge;
 use super::{body_is_empty, WalkState};
-use crate::operation::extrude::{Extrude, ExtrudeMode, RegionSelection};
 use crate::operation::hole::{Hole, HoleKind};
 use crate::operation::sketch::{Point2D, ResolvedFrame};
+use crate::step_error::HoleError;
 use crate::topo::name::{NameTag, SubshapeKind, TopoName};
 use crate::topo::registry::NameRegistry;
 use occara::geom::{self, Direction, Point};
@@ -17,20 +17,20 @@ impl WalkState<'_> {
             return;
         }
         if body_is_empty(&self.body) {
-            self.fail(step, "A hole has no body to cut from.");
+            self.fail(step, HoleError::NoBody);
             return;
         }
         let frame = match self.resolve_sketch_plane(&hole.plane) {
             Ok(frame) => frame,
-            Err(message) => {
-                self.fail(step, &message);
+            Err(e) => {
+                self.fail(step, HoleError::Plane(e));
                 return;
             }
         };
-        let span = match self.resolve_hole_extent(hole, &frame) {
+        let span = match self.resolve_extent(&hole.extent, &frame, &[]) {
             Ok(span) => span,
-            Err(message) => {
-                self.fail(step, &message);
+            Err(e) => {
+                self.fail(step, HoleError::Extent(e));
                 return;
             }
         };
@@ -66,7 +66,7 @@ impl WalkState<'_> {
         };
         let op = self.body.subtract_op(&tool);
         let Ok(result) = op.shape() else {
-            self.fail(step, "The hole cut failed in the kernel.");
+            self.fail(step, HoleError::Kernel);
             return;
         };
         self.preview_cuts(step, &tool);
@@ -128,22 +128,6 @@ impl WalkState<'_> {
                 );
             }
         }
-    }
-
-    /// Hole extents resolve like extrudes, without region context.
-    fn resolve_hole_extent(
-        &self,
-        hole: &Hole,
-        frame: &ResolvedFrame,
-    ) -> Result<ExtentSpan, String> {
-        let stand_in = Extrude {
-            sketch_id: Uuid::nil(),
-            extent: hole.extent.clone(),
-            mode: ExtrudeMode::Subtract,
-            regions: RegionSelection::All,
-            faces: Vec::new(),
-        };
-        self.resolve_extent(&stand_in, frame, &[])
     }
 }
 

@@ -139,6 +139,7 @@ use modeling_module::operation::sketch::SketchChange;
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
 use modeling_module::profile::RegionRef;
+use modeling_module::step_error::{ProfileError, ProfileFeature, WalkError};
 use module::DataSection;
 use std::f64::consts::PI;
 
@@ -265,7 +266,10 @@ fn dead_region_reports_error() {
     let built = pd.build();
     assert_eq!(built.errors.len(), 1, "{:?}", built.errors);
     assert_eq!(built.errors[0].step, Uuid::from_u128(EXTRUDE_STEP));
-    assert!(built.errors[0].message.contains("region"));
+    assert_eq!(
+        built.errors[0].error,
+        WalkError::Profile(ProfileError::MissingRegion(ProfileFeature::Extrude))
+    );
 }
 
 #[test]

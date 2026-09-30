@@ -129,7 +129,7 @@ impl App {
                 .iter()
                 .find_map(|edge| built.projection_error(edge, step_id))
             {
-                self.notify(message.into());
+                self.notify(message.to_string());
                 continue;
             }
             for edge in edges {

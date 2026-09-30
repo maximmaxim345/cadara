@@ -13,6 +13,7 @@ use modeling_module::persistent_data::BuiltModel;
 use modeling_module::persistent_data::{
     Create, Delete, ModelingTransaction, PersistentData, RenameBody,
 };
+use modeling_module::step_error::WalkError;
 use modeling_module::topo::name::TopoName;
 use module::DataSection;
 use occara::shape::Shape;
@@ -384,8 +385,8 @@ fn a_body_insert_fails_once_its_profile_is_deleted() {
     assert_eq!(built.errors.len(), 1);
     assert_eq!(built.errors[0].step, step);
     assert_eq!(
-        built.errors[0].message,
-        InsertError::MissingBody.to_string()
+        built.errors[0].error,
+        WalkError::Insert(InsertError::MissingBody)
     );
     assert!(built.shape.solids().is_empty());
 }

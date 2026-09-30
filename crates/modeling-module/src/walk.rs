@@ -1,14 +1,13 @@
 use crate::body::PartId;
-use crate::built_model::{
-    BuiltModel, JointGrounding, RepairTransactionHint, StepError, StepProblem, ToolPreview,
-};
+use crate::built_model::{BuiltModel, JointGrounding, ToolPreview};
 use crate::joint_solver::JointConstraint;
 use crate::occurrence::Occurrence;
-use crate::operation::insert::{InsertSource, NoInserts};
+use crate::operation::insert::{InsertError, InsertSource, NoInserts};
 use crate::operation::joint::PartRef;
 use crate::operation::sketch::{Point2D, ResolvedFrame, Sketch, SketchRegion};
 use crate::operation::ModelingOperation;
 use crate::persistent_data::{PersistentData, Step};
+use crate::step_error::{InputError, StepError, StepWarning, WalkError};
 use crate::topo::registry::NameRegistry;
 use occara::geom::{Direction, Vector};
 use occara::shape::{Compound, Edge, Shape};
@@ -32,26 +31,6 @@ mod sweep;
 
 pub use references::face_frame;
 pub use sketch::project_edge;
-
-/// A feature that turns sketch profiles into a tool solid.
-#[derive(Debug, Clone, Copy)]
-enum ProfileFeature {
-    Extrude,
-    Revolve,
-    Sweep,
-    Loft,
-}
-
-impl std::fmt::Display for ProfileFeature {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            Self::Extrude => "extrude",
-            Self::Revolve => "revolve",
-            Self::Sweep => "sweep",
-            Self::Loft => "loft",
-        })
-    }
-}
 
 impl PersistentData {
     #[must_use]
@@ -170,13 +149,12 @@ struct WalkState<'a> {
     joint_grounding: Vec<JointGrounding>,
     names: NameRegistry,
     errors: Vec<StepError>,
-    warnings: Vec<StepError>,
+    warnings: Vec<StepWarning>,
     sketch_outputs: HashMap<Uuid, SketchOutput>,
     /// Resolved frames of datum plane steps walked so far.
     datum_frames: HashMap<Uuid, ResolvedFrame>,
     /// Body after each step walked so far, in step order, for patterns.
     snapshots: Vec<(Uuid, Shape)>,
-    problems: Vec<StepProblem>,
     bodies: crate::body::BodyTracker,
     /// The draft step shown as a preview, whose additions stay out of the body.
     preview_step: Option<Uuid>,
@@ -198,7 +176,6 @@ impl<'a> WalkState<'a> {
             sketch_outputs: HashMap::new(),
             datum_frames: HashMap::new(),
             snapshots: Vec::new(),
-            problems: Vec::new(),
             bodies: crate::body::BodyTracker::new(
                 steps.iter().filter_map(|s| s.part_number).collect(),
             ),
@@ -229,10 +206,7 @@ impl<'a> WalkState<'a> {
         {
             match occurrence.placed() {
                 Some(shape_and_names) => placed.push(shape_and_names),
-                None => self.fail(
-                    occurrence.step,
-                    "Placing the inserted document failed in the kernel.",
-                ),
+                None => self.fail(occurrence.step, InsertError::Placement),
             }
         }
         let shape = if placed.is_empty() {
@@ -254,7 +228,6 @@ impl<'a> WalkState<'a> {
             names: self.names,
             errors: self.errors,
             warnings: self.warnings,
-            problems: self.problems,
             sketch_frames: self
                 .sketch_outputs
                 .iter()
@@ -276,34 +249,17 @@ impl<'a> WalkState<'a> {
         }
     }
 
-    fn fail(&mut self, step: Uuid, message: &str) {
+    fn fail(&mut self, step: Uuid, error: impl Into<WalkError>) {
         self.errors.push(StepError {
             step,
-            message: message.into(),
-        });
-        self.problems.push(StepProblem::Error(StepError {
-            step,
-            message: message.into(),
-        }));
-    }
-
-    /// A reference-resolution failure the UI can repair by reselecting.
-    fn fail_repairable(&mut self, step: Uuid, message: &str, hint: RepairTransactionHint) {
-        self.errors.push(StepError {
-            step,
-            message: message.into(),
-        });
-        self.problems.push(StepProblem::RepairableReference {
-            step,
-            transaction_hint: hint,
-            message: message.into(),
+            error: error.into(),
         });
     }
 
     /// Applies `step`, failing it with `error` but still walking a failed sketch so it stays visible.
-    fn apply(&mut self, (step, error): &(Cow<'_, Step>, Option<String>)) {
-        if let Some(message) = error {
-            self.fail(step.id, message);
+    fn apply(&mut self, (step, error): &(Cow<'_, Step>, Option<InputError>)) {
+        if let Some(error) = error {
+            self.fail(step.id, error.clone());
             if !matches!(step.operation, ModelingOperation::Sketch(_)) {
                 self.snapshots.push((step.id, self.body.clone()));
                 return;

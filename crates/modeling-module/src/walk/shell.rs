@@ -1,6 +1,6 @@
 use super::{body_is_empty, WalkState, REF_TOLERANCE};
-use crate::built_model::RepairTransactionHint;
 use crate::operation::shell::Shell;
+use crate::step_error::ShellError;
 use crate::topo::name::{NameTag, SubshapeKind, TopoName};
 use occara::shape::{Face, Shape, ShapeHistory};
 use uuid::Uuid;
@@ -11,7 +11,7 @@ impl WalkState<'_> {
             return;
         }
         if body_is_empty(&self.body) {
-            self.fail(step, "A shell has no body to hollow.");
+            self.fail(step, ShellError::NoBody);
             return;
         }
         let mut unresolved = false;
@@ -27,11 +27,7 @@ impl WalkState<'_> {
             chosen.extend(live);
         }
         if unresolved {
-            self.fail_repairable(
-                step,
-                "A shell reference could not be resolved after rebuilding.",
-                RepairTransactionHint::ShellFaces,
-            );
+            self.fail(step, ShellError::MissingFace);
         }
         if chosen.is_empty() {
             return;
@@ -46,12 +42,12 @@ impl WalkState<'_> {
         };
         let Some((builder, result)) = hollow(shell.thickness) else {
             // Thin walls that do build mean the thickness is the input to change.
-            let message = if hollow(shell.thickness / 10.0).is_some() {
-                "The walls are too thick for this body. Try a smaller thickness."
+            let error = if hollow(shell.thickness / 10.0).is_some() {
+                ShellError::TooThick
             } else {
-                "The shell failed for this body. Try a smaller thickness or other faces."
+                ShellError::Kernel
             };
-            self.fail(step, message);
+            self.fail(step, error);
             return;
         };
         // Capture source face names before the remap.

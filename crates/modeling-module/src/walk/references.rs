@@ -2,6 +2,7 @@ use super::{WalkState, REF_TOLERANCE};
 use crate::operation::pattern::{AxisRef, WorldAxis};
 use crate::operation::sketch::{PlaneFrame, ResolvedFrame, SketchPlane, SketchRegion};
 use crate::profile::{best_boundary_overlap, RegionRef};
+use crate::step_error::{AxisError, PlaneError};
 use crate::topo::name::TopoRef;
 use crate::topo::registry::NameRegistry;
 use occara::geom::{self, Direction, Point};
@@ -11,36 +12,26 @@ impl WalkState<'_> {
     pub(super) fn resolve_sketch_plane(
         &self,
         plane: &SketchPlane,
-    ) -> Result<ResolvedFrame, String> {
+    ) -> Result<ResolvedFrame, PlaneError> {
         match plane {
             SketchPlane::World(p) => Ok(ResolvedFrame::world(*p)),
             SketchPlane::Offset { base, distance } => {
                 Ok(ResolvedFrame::world(*base).offset(*distance))
             }
-            SketchPlane::Datum(id) => {
-                self.datum_frames.get(id).cloned().ok_or_else(|| {
-                    "The sketch references a datum plane that does not exist.".into()
-                })
-            }
+            SketchPlane::Datum(id) => self
+                .datum_frames
+                .get(id)
+                .cloned()
+                .ok_or(PlaneError::MissingDatum),
             SketchPlane::Face {
                 reference,
                 frame_hint,
-            } => self.resolve_face_frame(reference, frame_hint),
+            } => face_frame(&self.names, reference, frame_hint).ok_or(PlaneError::MissingFace),
         }
     }
 
-    fn resolve_face_frame(
-        &self,
-        reference: &crate::topo::name::TopoRef,
-        hint: &PlaneFrame,
-    ) -> Result<ResolvedFrame, String> {
-        face_frame(&self.names, reference, hint).ok_or_else(|| {
-            "A sketch plane face reference could not be resolved after rebuilding.".into()
-        })
-    }
-
     /// Resolves an [`AxisRef`] against the model walked so far.
-    pub(super) fn resolve_axis(&self, r: &AxisRef) -> Result<geom::Axis, String> {
+    pub(super) fn resolve_axis(&self, r: &AxisRef) -> Result<geom::Axis, AxisError> {
         match r {
             AxisRef::World(axis) => {
                 let (x, y, z) = match axis {
@@ -61,10 +52,7 @@ impl WalkState<'_> {
                 ))
             }
             AxisRef::Datum(id) => {
-                let frame = self
-                    .datum_frames
-                    .get(id)
-                    .ok_or("The pattern axis references a datum plane that does not exist.")?;
+                let frame = self.datum_frames.get(id).ok_or(AxisError::MissingDatum)?;
                 Ok(geom::Axis::new(
                     &Point::new(frame.origin[0], frame.origin[1], frame.origin[2]),
                     &frame.normal_dir(),
@@ -74,12 +62,12 @@ impl WalkState<'_> {
                 let output = self
                     .sketch_outputs
                     .get(sketch)
-                    .ok_or("The pattern axis references a sketch that does not exist.")?;
+                    .ok_or(AxisError::MissingSketch)?;
                 let (a, b) = output
                     .lines
                     .get(entity)
                     .copied()
-                    .ok_or("The pattern axis line is not in the sketch.")?;
+                    .ok_or(AxisError::MissingLine)?;
                 let origin = output.frame.lift(a);
                 let tip = output.frame.lift(b);
                 let direction = [
@@ -94,7 +82,7 @@ impl WalkState<'_> {
                     )
                     .sqrt();
                 if length <= 1e-12 {
-                    return Err("The pattern axis line is degenerate.".into());
+                    return Err(AxisError::DegenerateLine);
                 }
                 Ok(geom::Axis::new(
                     &origin,
@@ -102,12 +90,11 @@ impl WalkState<'_> {
                 ))
             }
             AxisRef::Edge(reference) => {
-                const ERROR: &str = "The pattern axis edge could not be resolved.";
                 let resolved = self.names.resolve_ref(reference, REF_TOLERANCE);
                 let [single] = resolved.as_slice() else {
-                    return Err(ERROR.into());
+                    return Err(AxisError::MissingEdge);
                 };
-                let edge = single.as_edge().ok_or_else(|| ERROR.to_string())?;
+                let edge = single.as_edge().ok_or(AxisError::MissingEdge)?;
                 if let Some(axis) = edge.circle_axis() {
                     return Ok(axis);
                 }
@@ -121,7 +108,7 @@ impl WalkState<'_> {
                     )
                     .sqrt();
                 if length <= 1e-12 {
-                    return Err(ERROR.into());
+                    return Err(AxisError::MissingEdge);
                 }
                 Ok(geom::Axis::new(
                     &a,
