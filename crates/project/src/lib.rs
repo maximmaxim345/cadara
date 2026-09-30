@@ -974,7 +974,7 @@ fn apply_change(
         | Change::MoveFolder { .. }
         | Change::CreateFolder(_)
         | Change::DeleteFolder(_) => {
-            folder::apply_folder_change(change, data, documents, folders);
+            folder::apply_folder_change(change, documents, folders);
         }
         Change::CreateData { id, module, owner } => {
             data.insert(

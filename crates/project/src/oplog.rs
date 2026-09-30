@@ -75,7 +75,7 @@ pub enum Change {
         new_path: Path,
     },
     CreateFolder(Path),
-    /// Removes the folder, its subfolders, and every document inside them.
+    /// Removes the folder and its subfolders, after a `DeleteDocument` per document inside.
     DeleteFolder(Path),
     CreateData {
         id: DataId,

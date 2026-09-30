@@ -118,3 +118,38 @@ fn deleting_a_folder_deletes_only_its_documents() {
     assert!(view.open_document(p.doc2).is_some());
     assert!(view.folders().is_empty());
 }
+
+#[test]
+fn deleting_a_folder_keeps_documents_another_session_moved_into_it() {
+    let mut p = setup_project();
+    let mut other = p.project.fork_replica(UserId::new());
+    let (doc1, doc2) = (p.doc1, p.doc2);
+    apply(&mut p, |view, cb| {
+        view.open_document(doc1)
+            .unwrap()
+            .move_to_folder(cb, FolderPath::Path(path("/Old")))
+            .unwrap();
+    });
+    // Orders the deletion after the other session's move, which opens a session first.
+    apply(&mut p, |view, cb| {
+        view.create_folder(cb, path("/New")).unwrap()
+    });
+    apply(&mut p, |view, cb| view.delete_folder(cb, &path("/Old")));
+
+    let other_view = other.create_view(&p.reg).unwrap();
+    let mut cb = ChangeBuilder::from(&other_view);
+    other_view
+        .open_document(doc2)
+        .unwrap()
+        .move_to_folder(&mut cb, FolderPath::Path(path("/Old")))
+        .unwrap();
+    other.apply_changes(cb, &p.reg).unwrap();
+    p.project.merge_remote(&other, &p.reg).unwrap();
+
+    let view = p.view();
+    assert!(view.open_document(doc1).is_none());
+    assert_eq!(
+        view.open_document(doc2).unwrap().path(),
+        Some(&path("/Old/doc2"))
+    );
+}

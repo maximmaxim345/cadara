@@ -1,7 +1,6 @@
 use crate::document::Document;
-use crate::module_data::ErasedData;
+use crate::DocumentId;
 use crate::{Change, ChangeBuilder, Path, PendingChange, ProjectSource, ProjectView};
-use crate::{DataId, DocumentId};
 use std::collections::{BTreeSet, HashMap};
 
 /// Error planning [`ProjectView::create_folder`].
@@ -134,6 +133,12 @@ impl ProjectView {
             cb.is_same_source_as(self),
             "ChangeBuilder must stem from the same project"
         );
+        for (id, document) in &self.documents {
+            if document.path.as_ref().is_some_and(|p| p.is_inside(path)) {
+                cb.changes
+                    .push(PendingChange::Change(Change::DeleteDocument(*id)));
+            }
+        }
         cb.changes
             .push(PendingChange::Change(Change::DeleteFolder(path.clone())));
     }
@@ -142,7 +147,6 @@ impl ProjectView {
 /// Replays one folder change onto the documents and folders of a view.
 pub fn apply_folder_change(
     change: &Change,
-    data: &mut HashMap<DataId, ErasedData>,
     documents: &mut HashMap<DocumentId, Document>,
     folders: &mut BTreeSet<Path>,
 ) {
@@ -178,15 +182,6 @@ pub fn apply_folder_change(
         }
         Change::DeleteFolder(path) => {
             folders.retain(|f| f != path && !f.is_inside(path));
-            documents.retain(|_, document| {
-                let inside = document.path.as_ref().is_some_and(|p| p.is_inside(path));
-                if inside {
-                    for data_id in &document.data {
-                        data.remove(data_id);
-                    }
-                }
-                !inside
-            });
         }
         _ => {}
     }
