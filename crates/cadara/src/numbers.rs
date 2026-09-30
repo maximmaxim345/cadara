@@ -411,4 +411,29 @@ impl App {
         self.accept_suggestion(field, first);
         true
     }
+
+    /// Number field messages: typing, completions and the document units.
+    pub(crate) fn update_numbers(&mut self, message: Message) -> iced::Task<Message> {
+        match message {
+            Message::Suggest(field, suggestion) => self.accept_suggestion(field, suggestion),
+            Message::TabKey => {
+                if let Some(task) = self.tab_in_parameter() {
+                    return task;
+                }
+                self.complete_typing();
+            }
+            Message::SetUnits(units) => {
+                self.menu = None;
+                if units != self.units() {
+                    self.set_units(units);
+                }
+            }
+            Message::NumberText(field, text) => self.update_number_text(field, text),
+            Message::NumberFocused(field) if self.params.typing != Some(field) => {
+                self.params.typing = None;
+            }
+            _ => {}
+        }
+        iced::Task::none()
+    }
 }

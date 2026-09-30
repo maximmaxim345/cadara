@@ -445,25 +445,11 @@ impl App {
             | Message::SelectPart(_)
             | Message::ToggleStepVisibility(_) => self.update_panels(message),
             Message::Params(message) => return self.update_parameters(message),
-            Message::Suggest(field, suggestion) => self.accept_suggestion(field, suggestion),
-            Message::TabKey => {
-                if let Some(task) = self.tab_in_parameter() {
-                    return task;
-                }
-                self.complete_typing();
-            }
-            Message::SetUnits(units) => {
-                self.menu = None;
-                if units != self.units() {
-                    self.set_units(units);
-                }
-            }
-            Message::NumberText(field, text) => self.update_number_text(field, text),
-            Message::NumberFocused(field) => {
-                if self.params.typing != Some(field) {
-                    self.params.typing = None;
-                }
-            }
+            Message::Suggest(..)
+            | Message::TabKey
+            | Message::SetUnits(_)
+            | Message::NumberText(..)
+            | Message::NumberFocused(_) => return self.update_numbers(message),
             Message::Confirm => return self.confirm(),
             Message::DimensionKey => return self.dimension_key(),
             Message::Escape => return self.escape_key(),
