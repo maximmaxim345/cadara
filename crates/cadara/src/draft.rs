@@ -307,7 +307,9 @@ impl App {
         let Some(draft) = self.draft().cloned() else {
             return;
         };
-        if self.accept_blocker(&draft.step.operation).is_some() {
+        if self.has_invalid_number(&draft.step.operation)
+            || self.accept_blocker(&draft.step.operation).is_some()
+        {
             return;
         }
         self.release_fields();

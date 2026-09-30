@@ -47,7 +47,11 @@ impl App {
                     {
                         icara::dialog_footer(
                             ("Cancel", Some(Message::CancelStep)),
-                            ("Accept", blocker.is_none().then_some(Message::AcceptStep)),
+                            (
+                                "Accept",
+                                (blocker.is_none() && !self.has_invalid_number(&step.operation))
+                                    .then_some(Message::AcceptStep),
+                            ),
                         )
                     } else {
                         icara::pill_button("Close", Some(Message::AcceptStep)).into()
@@ -458,14 +462,15 @@ impl App {
         fields.into()
     }
 
-    /// Why the draft cannot be accepted yet, `None` when it can.
-    pub(crate) fn accept_blocker(&self, operation: &ModelingOperation) -> Option<String> {
-        if let Some(number) = Number::of(operation)
+    /// Whether a number field of the draft holds text that does not parse.
+    pub(crate) fn has_invalid_number(&self, operation: &ModelingOperation) -> bool {
+        Number::of(operation)
             .iter()
-            .find(|n| self.numbers.get(n).is_some_and(|t| n.parse(t).is_none()))
-        {
-            return Some(format!("Enter a valid {}.", number.label().to_lowercase()));
-        }
+            .any(|n| self.numbers.get(n).is_some_and(|t| n.parse(t).is_none()))
+    }
+
+    /// Why the draft cannot be accepted yet besides invalid numbers, `None` when nothing blocks it.
+    pub(crate) fn accept_blocker(&self, operation: &ModelingOperation) -> Option<String> {
         let reason = match operation {
             ModelingOperation::Extrude(e) => {
                 if e.faces.is_empty()
