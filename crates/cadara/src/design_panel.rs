@@ -527,6 +527,7 @@ impl App {
             "Design",
             self.design_collapsed,
             Message::ToggleDesignPanel,
+            None,
             container(body.spacing(4)).max_height(self.design_max_height()),
         )
         .style(icara::theme::panel_translucent_style)

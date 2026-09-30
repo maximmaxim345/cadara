@@ -12,7 +12,9 @@ pub struct ValueField<'a, Message> {
     unit: &'a str,
     on_input: Option<Box<dyn Fn(String) -> Message + 'a>>,
     on_submit: Option<Message>,
-    error: Option<&'a str>,
+    on_focus: Option<Message>,
+    error: Option<Cow<'a, str>>,
+    note: Option<Cow<'a, str>>,
     id: Option<iced::widget::Id>,
 }
 
@@ -29,7 +31,9 @@ pub fn value_field<'a, Message>(
         unit,
         on_input: None,
         on_submit: None,
+        on_focus: None,
         error: None,
+        note: None,
         id: None,
     }
 }
@@ -47,6 +51,12 @@ impl<'a, Message> ValueField<'a, Message> {
         self
     }
 
+    #[must_use]
+    pub fn on_focus(mut self, message: Message) -> Self {
+        self.on_focus = Some(message);
+        self
+    }
+
     /// Names the text input, so focus and selection operations can target it.
     #[must_use]
     pub fn id(mut self, id: iced::widget::Id) -> Self {
@@ -56,8 +66,15 @@ impl<'a, Message> ValueField<'a, Message> {
 
     /// Outlines the field in [`DANGER`] with `hint` below it.
     #[must_use]
-    pub const fn error(mut self, hint: Option<&'a str>) -> Self {
-        self.error = hint;
+    pub fn error(mut self, hint: Option<impl Into<Cow<'a, str>>>) -> Self {
+        self.error = hint.map(Into::into);
+        self
+    }
+
+    /// Shows `note` below the field in muted ink, unless an error shows.
+    #[must_use]
+    pub fn note(mut self, note: Option<impl Into<Cow<'a, str>>>) -> Self {
+        self.note = note.map(Into::into);
         self
     }
 }
@@ -89,7 +106,7 @@ impl<'a, Message: Clone + 'a> From<ValueField<'a, Message>> for Element<'a, Mess
         let invalid = field.error.is_some();
         let boxed = container(
             row![
-                crate::select_on_focus(input),
+                crate::select_on_focus(input, field.on_focus),
                 text(field.unit).size(12).color(DISABLED_INK)
             ]
             .spacing(2)
@@ -122,10 +139,17 @@ impl<'a, Message: Clone + 'a> From<ValueField<'a, Message>> for Element<'a, Mess
         .spacing(8)
         .align_y(iced::Alignment::Center);
         // One shape with or without the hint, so the input keeps its focus.
-        column![line]
-            .push(field.error.map(|hint| text(hint).size(11).color(DANGER)))
-            .spacing(2)
-            .into()
+        let below: Option<Element<'a, Message>> = match (field.error, field.note) {
+            (Some(hint), _) => Some(text(hint).size(11).color(DANGER).into()),
+            (None, Some(note)) => Some(
+                container(text(note).size(11).color(DISABLED_INK))
+                    .width(Length::Fill)
+                    .align_x(iced::alignment::Horizontal::Right)
+                    .into(),
+            ),
+            (None, None) => None,
+        };
+        column![line].push(below).spacing(2).into()
     }
 }
 

@@ -12,26 +12,30 @@ type InputState = text_input::State<<iced::Renderer as iced::advanced::text::Ren
 const CLICK_SLOP: f32 = 4.0;
 
 /// Wraps a text input so a click that focuses it selects all of its text,
-/// the way CAD dialogs let typing replace a value.
+/// the way CAD dialogs let typing replace a value. Publishes `on_focus` when it gains focus.
 pub fn select_on_focus<'a, Message: Clone + 'a>(
     input: text_input::TextInput<'a, Message>,
+    on_focus: Option<Message>,
 ) -> Element<'a, Message> {
     Element::new(SelectOnFocus {
         input: input.into(),
+        on_focus,
     })
 }
 
 struct SelectOnFocus<'a, Message> {
     input: Element<'a, Message>,
+    on_focus: Option<Message>,
 }
 
-/// Where the press that focused the input happened.
 #[derive(Default)]
 struct State {
+    /// Where the press that focused the input happened.
     focused_at: Option<Point>,
+    focused: bool,
 }
 
-impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SelectOnFocus<'_, Message> {
+impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for SelectOnFocus<'_, Message> {
     fn tag(&self) -> tree::Tag {
         tree::Tag::of::<State>()
     }
@@ -123,6 +127,12 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SelectOnFocus<'_,
         );
         let input = tree.children[0].state.downcast_mut::<InputState>();
         let state = tree.state.downcast_mut::<State>();
+        if input.is_focused() != state.focused {
+            state.focused = input.is_focused();
+            if let Some(message) = self.on_focus.clone().filter(|_| state.focused) {
+                shell.publish(message);
+            }
+        }
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
                 state.focused_at = (!was_focused && input.is_focused())

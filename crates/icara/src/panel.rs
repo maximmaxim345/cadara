@@ -37,19 +37,21 @@ pub fn panel<'a, Message: 'a>(
     .padding(4)
 }
 
-/// A titled panel whose body collapses behind a chevron in the heading.
+/// A titled panel whose body collapses behind a chevron, with an optional heading `action`.
 pub fn collapsible_panel<'a, Message: Clone + 'a>(
     title: &'a str,
     collapsed: bool,
     on_toggle: Message,
+    action: Option<(&'a str, Message)>,
     content: impl Into<Element<'a, Message>>,
 ) -> container::Container<'a, Message> {
     let chevron = if collapsed { "\u{2304}" } else { "\u{2303}" };
     let header = iced::widget::row![
         container::Container::new(heading(title)).padding([2, 8]),
         iced::widget::space().width(iced::Length::Fill),
-        crate::theme::icon_button(chevron, Some(on_toggle)),
     ]
+    .push(action.map(|(label, message)| crate::theme::link_button(label, Some(message))))
+    .push(crate::theme::icon_button(chevron, Some(on_toggle)))
     .align_y(iced::Alignment::Center);
     let mut body = column![header];
     if !collapsed {

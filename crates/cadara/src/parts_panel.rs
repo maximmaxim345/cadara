@@ -175,6 +175,7 @@ impl App {
             "Parts",
             self.parts_collapsed,
             Message::TogglePartsPanel,
+            None,
             body,
         )
         .style(icara::theme::panel_translucent_style)
