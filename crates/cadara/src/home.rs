@@ -114,6 +114,7 @@ pub struct HomeState {
     pub search: crate::search::HeaderSearch,
     /// The recent documents dropdown is open.
     pub recent_open: bool,
+    pub drag: Option<crate::explorer::DocumentDrag>,
     /// Size of the window, for keeping context menus inside it.
     pub window: iced::Size,
 }
@@ -144,6 +145,9 @@ pub enum HomeMessage {
     Explorer(crate::explorer::ExplorerMessage),
     Search(crate::search::SearchMessage),
     ToggleRecent,
+    DragEnter(project::Path),
+    DragExit(project::Path),
+    DragRelease,
     OpenDocument(PathBuf, project::DocumentId),
     Key(Key),
     Escape,
@@ -257,7 +261,10 @@ impl App {
                 }
             }
             HomeMessage::SubmitDraft => self.submit_draft(),
-            HomeMessage::CursorMoved(position) => self.home.cursor = position,
+            HomeMessage::CursorMoved(position) => {
+                self.home.cursor = position;
+                self.drag_to(position);
+            }
             HomeMessage::Resized(size) => self.home.window = size,
             HomeMessage::OpenMenu(target) => {
                 if let MenuTarget::Item(item) = &target {
@@ -293,6 +300,19 @@ impl App {
             }
             HomeMessage::Search(message) => return self.update_search(message),
             HomeMessage::ToggleRecent => self.home.recent_open = !self.home.recent_open,
+            HomeMessage::DragEnter(folder) => {
+                if let Some(drag) = &mut self.home.drag {
+                    drag.over = Some(folder);
+                }
+            }
+            HomeMessage::DragExit(folder) => {
+                if let Some(drag) = &mut self.home.drag {
+                    if drag.over.as_ref() == Some(&folder) {
+                        drag.over = None;
+                    }
+                }
+            }
+            HomeMessage::DragRelease => self.drop_document(),
             HomeMessage::OpenDocument(path, document) => {
                 self.home.recent_open = false;
                 self.open_tab(&path, document);
@@ -306,6 +326,7 @@ impl App {
     /// Esc closes the menu, recents, search results, dialog or name field, else clears the filter.
     fn home_escape(&mut self) {
         if self.active_tab == ActiveTab::Projects
+            && self.home.drag.take().is_none_or(|d| !d.moved)
             && self.home.menu.take().is_none()
             && !std::mem::take(&mut self.home.recent_open)
             && !self.escape_search()
@@ -933,6 +954,9 @@ pub fn event_message(event: &iced::Event, status: iced::event::Status) -> Option
         }
         iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Forward)) => {
             HomeMessage::Forward
+        }
+        iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left)) => {
+            HomeMessage::DragRelease
         }
         iced::Event::Keyboard(KeyEvent::KeyPressed { key, modifiers, .. }) => match key.as_ref() {
             K::Named(Named::Escape) => HomeMessage::Escape,

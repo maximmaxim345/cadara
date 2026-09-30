@@ -33,6 +33,19 @@ pub enum ExplorerMessage {
     ClearSelection,
 }
 
+/// A press on a document row that becomes a drag once the cursor travels.
+#[derive(Debug, Clone)]
+pub struct DocumentDrag {
+    pub document: project::DocumentId,
+    pub from: iced::Point,
+    pub moved: bool,
+    /// Folder row under the cursor.
+    pub over: Option<DocPath>,
+}
+
+/// Cursor travel in logical pixels that turns a press into a drag.
+const DRAG_THRESHOLD: f32 = 4.0;
+
 /// Error renaming a document.
 #[derive(Debug, thiserror::Error)]
 pub enum RenameDocumentError {
@@ -72,13 +85,50 @@ impl App {
         self.home_view.project_path()
     }
 
+    /// Folder a dragged document would be dropped on.
+    pub(crate) fn drop_target(&self) -> Option<&DocPath> {
+        self.home
+            .drag
+            .as_ref()
+            .filter(|d| d.moved)
+            .and_then(|d| d.over.as_ref())
+    }
+
+    /// Follows the cursor with a pressed document row.
+    pub(crate) fn drag_to(&mut self, position: iced::Point) {
+        if let Some(drag) = &mut self.home.drag {
+            drag.moved |= drag.from.distance(position) > DRAG_THRESHOLD;
+        }
+    }
+
+    /// Moves a dragged document into the folder under the cursor.
+    pub(crate) fn drop_document(&mut self) {
+        let target = self.drop_target().cloned();
+        let Some(drag) = self.home.drag.take() else {
+            return;
+        };
+        if let (Some(folder), Some(path)) = (target, self.page_project().map(Path::to_path_buf)) {
+            self.move_document(&path, drag.document, FolderPath::Path(folder));
+        }
+    }
+
     pub(crate) fn update_explorer(&mut self, message: ExplorerMessage) -> iced::Task<Message> {
         use ExplorerMessage as E;
         let Some(path) = self.page_project().map(Path::to_path_buf) else {
             return iced::Task::none();
         };
         match message {
-            E::Select(item) => self.home.selected = Some(item),
+            E::Select(item) => {
+                if let Item::Document(document) = item {
+                    self.home.drag = Some(DocumentDrag {
+                        document,
+                        from: self.home.cursor,
+                        moved: false,
+                        over: None,
+                    });
+                }
+                self.home.selected = Some(item);
+            }
             E::ClearSelection => self.home.selected = None,
             E::Activate(Item::Document(id)) => self.open_tab(&path, id),
             E::Activate(Item::Folder(folder)) | E::ToggleFolder(folder) => {
@@ -573,7 +623,7 @@ impl Tree<'_> {
         let item = Item::Folder(folder.clone());
         let as_parent = FolderPath::Path(folder.clone());
         let count = self.subfolders(&as_parent).len() + self.documents(&as_parent).len();
-        icara::file_row(icara::FileRow {
+        let row = icara::file_row(icara::FileRow {
             depth,
             lead: icara::RowLead::Folder {
                 expanded,
@@ -585,11 +635,15 @@ impl Tree<'_> {
                 n => format!("{n} items"),
             },
             selected: self.app.home.selected.as_ref() == Some(&item),
-            highlighted: false,
+            highlighted: self.app.drop_target() == Some(folder),
             on_press: explorer(ExplorerMessage::Select(item.clone())),
             on_double_click: explorer(ExplorerMessage::Activate(item.clone())),
             on_right_press: Message::Home(HomeMessage::OpenMenu(MenuTarget::Item(item))),
-        })
+        });
+        iced::widget::mouse_area(row)
+            .on_enter(Message::Home(HomeMessage::DragEnter(folder.clone())))
+            .on_exit(Message::Home(HomeMessage::DragExit(folder.clone())))
+            .into()
     }
 
     fn draft_folder_row(name: &str, depth: usize) -> iced::Element<'static, Message> {
