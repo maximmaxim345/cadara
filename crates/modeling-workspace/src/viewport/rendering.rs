@@ -18,16 +18,18 @@ use modeling_module::topo::name::{NameTag, TopoName};
 
 mod colors;
 mod gpu;
+mod grid;
 mod mesh_buffers;
 
 use colors::{
-    Colors, GRID_MAJOR_COLOR, GRID_MINOR_COLOR, MANIPULATOR_ACTIVE_COLOR, MANIPULATOR_CENTER_COLOR,
-    X_AXIS_COLOR, Y_AXIS_COLOR, Z_AXIS_COLOR,
+    Colors, MANIPULATOR_ACTIVE_COLOR, MANIPULATOR_CENTER_COLOR, X_AXIS_COLOR, Y_AXIS_COLOR,
+    Z_AXIS_COLOR,
 };
 use gpu::{
     color_buffer, create_camera_bind_group, create_camera_layout, create_color_layout,
     create_color_pipeline, create_depth_texture, create_flat_pipeline, OverlayDepth, NO_SECTION,
 };
+use grid::grid_lines;
 use mesh_buffers::MeshBuffers;
 
 /// Dash and gap length of construction curves in logical pixels.
@@ -1041,79 +1043,6 @@ fn dimension_strokes(
         ));
     }
     out
-}
-
-/// Line list of the ground grid on the XY plane around the camera target.
-/// Spacing follows powers of ten of the camera distance, with a major
-/// line every tenth minor line and the X and Y axes in color.
-fn grid_lines(camera: &Camera) -> Vec<ColorVertex> {
-    let distance = camera.distance();
-    let major = 10.0_f32.powf(distance.log10().floor());
-    let center = glam::Vec2::new(camera.target.x, camera.target.y);
-    let mut lines = Vec::new();
-    let mut add = |from: glam::Vec2, to: glam::Vec2, color: [f32; 4], radius: f32| {
-        let fade = [center.x, center.y, radius];
-        lines.push(ColorVertex {
-            pos: from.extend(0.0),
-            color,
-            fade,
-        });
-        lines.push(ColorVertex {
-            pos: to.extend(0.0),
-            color,
-            fade,
-        });
-    };
-    for (minor, spacing, radius, color) in [
-        (true, major / 10.0, distance * 1.5, GRID_MINOR_COLOR),
-        (false, major, distance * 4.0, GRID_MAJOR_COLOR),
-    ] {
-        #[allow(clippy::cast_possible_truncation)]
-        let steps = |c: f32| {
-            ((c - radius) / spacing).floor() as i32..=((c + radius) / spacing).ceil() as i32
-        };
-        for i in steps(center.x) {
-            #[allow(clippy::cast_precision_loss)]
-            let x = i as f32 * spacing;
-            // Minor lines under major ones and the Y axis are drawn separately.
-            if i == 0 || (minor && i % 10 == 0) {
-                continue;
-            }
-            add(
-                glam::Vec2::new(x, center.y - radius),
-                glam::Vec2::new(x, center.y + radius),
-                color,
-                radius,
-            );
-        }
-        for i in steps(center.y) {
-            #[allow(clippy::cast_precision_loss)]
-            let y = i as f32 * spacing;
-            if i == 0 || (minor && i % 10 == 0) {
-                continue;
-            }
-            add(
-                glam::Vec2::new(center.x - radius, y),
-                glam::Vec2::new(center.x + radius, y),
-                color,
-                radius,
-            );
-        }
-    }
-    let radius = distance * 4.0;
-    add(
-        glam::Vec2::new(center.x - radius, 0.0),
-        glam::Vec2::new(center.x + radius, 0.0),
-        X_AXIS_COLOR,
-        radius,
-    );
-    add(
-        glam::Vec2::new(0.0, center.y - radius),
-        glam::Vec2::new(0.0, center.y + radius),
-        Y_AXIS_COLOR,
-        radius,
-    );
-    lines
 }
 
 /// Start and end of a letter stroke in a unit box around the letter center.
