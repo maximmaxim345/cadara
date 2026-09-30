@@ -68,16 +68,6 @@ void FilletBuilder::add_edge(Standard_Real radius, const Edge &edge) {
 
 Shape FilletBuilder::build() { return Shape{make_fillet.Shape()}; }
 
-size_t FilletBuilder::edge_count() const {
-  size_t count = 0;
-  // NbContours/NbEdges are non-const in OCCT but do not mutate the builder.
-  auto &fillet = const_cast<BRepFilletAPI_MakeFillet &>(make_fillet);
-  for (Standard_Integer i = 1; i <= fillet.NbContours(); ++i) {
-    count += static_cast<size_t>(fillet.NbEdges(i));
-  }
-  return count;
-}
-
 // ChamferBuilder
 
 ChamferBuilder ChamferBuilder::clone() const { return *this; }
@@ -87,16 +77,6 @@ void ChamferBuilder::add_edge(Standard_Real distance, const Edge &edge) {
 }
 
 Shape ChamferBuilder::build() { return Shape{make_chamfer.Shape()}; }
-
-size_t ChamferBuilder::edge_count() const {
-  size_t count = 0;
-  // NbContours/NbEdges are non-const in OCCT but do not mutate the builder.
-  auto &chamfer = const_cast<BRepFilletAPI_MakeChamfer &>(make_chamfer);
-  for (Standard_Integer i = 1; i <= chamfer.NbContours(); ++i) {
-    count += static_cast<size_t>(chamfer.NbEdges(i));
-  }
-  return count;
-}
 
 // ShellBuilder
 
@@ -363,10 +343,6 @@ ShapeList Shape::solids() const {
 
 bool Shape::is_same(const Shape &other) const {
   return shape.IsSame(other.shape);
-}
-
-bool Shape::is_partner(const Shape &other) const {
-  return shape.IsPartner(other.shape);
 }
 
 Shape Shape::from_face(const Face &face) { return Shape{face.face}; }

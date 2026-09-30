@@ -281,8 +281,6 @@ pub mod ffi {
         fn FilletBuilder_build(fillet_builder: Pin<&mut FilletBuilder>)
             -> Result<UniquePtr<Shape>>;
         #[namespace = "occara::shape"]
-        fn FilletBuilder_edge_count(fillet_builder: &FilletBuilder) -> usize;
-        #[namespace = "occara::shape"]
         fn FilletBuilder_modified(
             fillet_builder: &FilletBuilder,
             sub: &Shape,
@@ -361,8 +359,6 @@ pub mod ffi {
         fn ChamferBuilder_build(
             chamfer_builder: Pin<&mut ChamferBuilder>,
         ) -> Result<UniquePtr<Shape>>;
-        #[namespace = "occara::shape"]
-        fn ChamferBuilder_edge_count(chamfer_builder: &ChamferBuilder) -> usize;
         #[namespace = "occara::shape"]
         fn ChamferBuilder_modified(
             chamfer_builder: &ChamferBuilder,
@@ -443,8 +439,6 @@ pub mod ffi {
         fn Shape_write_step(shape: &Shape, path: &str) -> bool;
         #[namespace = "occara::shape"]
         fn Shape_is_same(shape: &Shape, other: &Shape) -> bool;
-        #[namespace = "occara::shape"]
-        fn Shape_is_partner(shape: &Shape, other: &Shape) -> bool;
         #[namespace = "occara::shape"]
         fn Shape_from_face(face: &Face) -> UniquePtr<Shape>;
         #[namespace = "occara::shape"]

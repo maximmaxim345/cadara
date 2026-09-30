@@ -62,7 +62,6 @@ struct FilletBuilder {
 
   void add_edge(Standard_Real radius, const Edge &edge);
   Shape build();
-  size_t edge_count() const;
 };
 
 struct ChamferBuilder {
@@ -72,7 +71,6 @@ struct ChamferBuilder {
 
   void add_edge(Standard_Real distance, const Edge &edge);
   Shape build();
-  size_t edge_count() const;
 };
 
 struct ShellBuilder {
@@ -131,7 +129,6 @@ struct Shape {
   ShapeList solids() const;
 
   bool is_same(const Shape &other) const;
-  bool is_partner(const Shape &other) const;
 
   static Shape from_face(const Face &face);
   static Shape from_edge(const Edge &edge);

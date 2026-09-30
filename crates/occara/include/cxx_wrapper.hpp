@@ -369,10 +369,6 @@ inline bool Shape_is_same(const Shape& s, const Shape& other) {
     return s.is_same(other);
 }
 
-inline bool Shape_is_partner(const Shape& s, const Shape& other) {
-    return s.is_partner(other);
-}
-
 inline std::unique_ptr<Shape> Shape_from_face(const Face& face) {
     return std::make_unique<Shape>(Shape::from_face(face));
 }
@@ -412,10 +408,6 @@ inline std::unique_ptr<Shape> FilletBuilder_build(FilletBuilder& f) {
     } catch (const Standard_Failure& e) {
         throw std::runtime_error(e.GetMessageString());
     }
-}
-
-inline size_t FilletBuilder_edge_count(const FilletBuilder& f) {
-    return f.edge_count();
 }
 
 inline std::unique_ptr<ShapeList> FilletBuilder_modified(const FilletBuilder& f, const Shape& sub) {
@@ -553,10 +545,6 @@ inline std::unique_ptr<Shape> ChamferBuilder_build(ChamferBuilder& c) {
     } catch (const Standard_Failure& e) {
         throw std::runtime_error(e.GetMessageString());
     }
-}
-
-inline size_t ChamferBuilder_edge_count(const ChamferBuilder& c) {
-    return c.edge_count();
 }
 
 inline std::unique_ptr<ShapeList> ChamferBuilder_modified(const ChamferBuilder& c, const Shape& sub) {

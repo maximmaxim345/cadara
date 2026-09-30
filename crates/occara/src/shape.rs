@@ -221,13 +221,6 @@ impl Shape {
         ffi::Shape_is_same(&self.0, &other.0)
     }
 
-    /// Returns whether both shapes share the same underlying `TShape`,
-    /// ignoring location and orientation.
-    #[must_use]
-    pub fn is_partner(&self, other: &Self) -> bool {
-        ffi::Shape_is_partner(&self.0, &other.0)
-    }
-
     #[must_use]
     pub fn vertices(&self) -> VertexIterator {
         VertexIterator(ffi::VertexIterator_create(&self.0))
@@ -729,12 +722,6 @@ impl FilletBuilder {
             .map(Shape)
             .map_err(|e| FilletError(e.what().to_string()))
     }
-
-    /// Number of edges added so far, letting callers detect "nothing was added".
-    #[must_use]
-    pub fn edge_count(&self) -> usize {
-        ffi::FilletBuilder_edge_count(&self.0)
-    }
 }
 
 impl Clone for FilletBuilder {
@@ -774,12 +761,6 @@ impl ChamferBuilder {
         ffi::ChamferBuilder_build(self.0.pin_mut())
             .map(Shape)
             .map_err(|e| ChamferError(e.what().to_string()))
-    }
-
-    /// Number of edges added so far, letting callers detect "nothing was added".
-    #[must_use]
-    pub fn edge_count(&self) -> usize {
-        ffi::ChamferBuilder_edge_count(&self.0)
     }
 }
 
