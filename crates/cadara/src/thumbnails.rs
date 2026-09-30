@@ -33,7 +33,7 @@ pub struct Thumbnails {
     queued: HashMap<project::DocumentId, PathBuf>,
     /// Documents whose last render had nothing to show.
     blank: HashSet<project::DocumentId>,
-    /// Last render of the document on screen, and the log length it saw.
+    /// Document on screen, when it was shown or last rendered, and the log length then.
     last_refresh: Option<(project::DocumentId, Instant, usize)>,
     sender: mpsc::Sender<(project::DocumentId, Rendered)>,
     receiver: mpsc::Receiver<(project::DocumentId, Rendered)>,
@@ -122,14 +122,21 @@ fn store(document: project::DocumentId, pixels: &[u8]) -> Result<(), image::Imag
 }
 
 impl App {
-    /// Renders the document on screen, for leaving its tab.
+    /// Renders the document on screen when it changed while shown, for leaving its tab.
     pub(crate) fn refresh_shown_thumbnail(&mut self) {
         let (Some(index), Some(path)) = (self.active_doc, self.project_path()) else {
             return;
         };
         let (path, document) = (path.to_path_buf(), self.tabs[index].document_id);
-        self.thumbnails.last_refresh = Some((document, Instant::now(), self.project.log_len()));
-        self.refresh_with_users(&path, document);
+        let log_len = self.project.log_len();
+        let unchanged = matches!(
+            self.thumbnails.last_refresh,
+            Some((last, _, seen)) if last == document && seen == log_len
+        );
+        self.thumbnails.last_refresh = Some((document, Instant::now(), log_len));
+        if !unchanged {
+            self.refresh_with_users(&path, document);
+        }
     }
 
     /// Renders `document` and every document inserting it.
@@ -278,15 +285,14 @@ impl App {
         let path = path.to_path_buf();
         let document = self.tabs[index].document_id;
         let log_len = self.project.log_len();
-        let due = match self.thumbnails.last_refresh {
+        match self.thumbnails.last_refresh {
             Some((last, at, seen)) if last == document => {
-                seen != log_len && at.elapsed() >= REFRESH
+                if seen != log_len && at.elapsed() >= REFRESH {
+                    self.thumbnails.last_refresh = Some((document, Instant::now(), log_len));
+                    self.refresh_with_users(&path, document);
+                }
             }
-            _ => true,
-        };
-        if due {
-            self.thumbnails.last_refresh = Some((document, Instant::now(), log_len));
-            self.refresh_with_users(&path, document);
+            _ => self.thumbnails.last_refresh = Some((document, Instant::now(), log_len)),
         }
     }
 }

@@ -301,12 +301,7 @@ impl App {
         let Some(mut state) = self.tabs[index].parked.take() else {
             return;
         };
-        if let Some(previous) = self.active_doc {
-            let left = self.tabs[previous].document_id;
-            if let Some(left_path) = self.project_path().map(Path::to_path_buf) {
-                self.refresh_with_users(&left_path, left);
-            }
-        }
+        self.refresh_shown_thumbnail();
         if !self.activate_project(&path) {
             self.tabs[index].parked = Some(state);
             return;
