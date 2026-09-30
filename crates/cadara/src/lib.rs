@@ -544,6 +544,9 @@ impl App {
                 self.draft_batch = None;
                 self.load_numbers();
                 self.sync_offset_input();
+                if let Some(field) = self.active_field {
+                    self.activate_field(field);
+                }
             }
             return;
         }
