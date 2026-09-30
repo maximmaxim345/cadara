@@ -1520,7 +1520,8 @@ impl<'a> WalkState<'a> {
             profile
                 .extrude_op(&scaled_vector(normal, depth))
                 .shape()
-                .is_ok_and(|tool| self.body.intersect(&tool).mass() > 1e-9)
+                .and_then(|tool| self.body.intersect_op(&tool).shape())
+                .is_ok_and(|common| common.mass() > 1e-9)
         };
         if !cuts(depth) && cuts(-depth) {
             ExtentSpan::OneSided(-depth)

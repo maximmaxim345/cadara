@@ -475,7 +475,11 @@ inline std::unique_ptr<ShapeOperation> Shape_intersect_op(const Shape& a, const 
 }
 
 inline std::unique_ptr<ShapeOperation> Shape_transform_op(const Shape& s, const geom::Transformation& t) {
-    return std::make_unique<ShapeOperation>(ShapeOperation::transform(s, t));
+    try {
+        return std::make_unique<ShapeOperation>(ShapeOperation::transform(s, t));
+    } catch (const Standard_Failure&) {
+        return std::make_unique<ShapeOperation>();
+    }
 }
 
 inline std::unique_ptr<ShapeOperation> Face_pipe_op(const Face& f, const Wire& spine) {
@@ -491,7 +495,11 @@ inline std::unique_ptr<ShapeList> ShapeOperation_generated_pipe(const ShapeOpera
 }
 
 inline std::unique_ptr<ShapeOperation> Face_revolve_op(const Face& f, const geom::Axis& axis, double angle) {
-    return std::make_unique<ShapeOperation>(ShapeOperation::revolve(f, axis, angle));
+    try {
+        return std::make_unique<ShapeOperation>(ShapeOperation::revolve(f, axis, angle));
+    } catch (const Standard_Failure&) {
+        return std::make_unique<ShapeOperation>();
+    }
 }
 
 inline std::unique_ptr<ShapeOperation> Face_extrude_op(const Face& f, const geom::Vector& v) {
