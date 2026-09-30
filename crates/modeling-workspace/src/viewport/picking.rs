@@ -2,7 +2,7 @@
 //! behaves identically on native and WASM.
 
 use super::camera::Camera;
-use super::scene_nodes::RichMesh;
+use super::rich_mesh::RichMesh;
 use super::section::ClipPlane;
 use glam::Vec3;
 use modeling_module::topo::name::{Fingerprint, SubshapeKind, TopoName};

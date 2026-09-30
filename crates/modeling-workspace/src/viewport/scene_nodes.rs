@@ -1,9 +1,6 @@
 use computegraph::node;
-use modeling_module::body::PartId;
-use modeling_module::persistent_data::{BuiltModel, JointGrounding, StepError, StepProblem};
-use modeling_module::topo::name::{Fingerprint, NameTag, SubshapeKind, TopoName};
-use modeling_module::topo::registry::NameRegistry;
-use occara::shape::Shape;
+use modeling_module::persistent_data::BuiltModel;
+use modeling_module::topo::name::{NameTag, SubshapeKind};
 use project::TrackedDataView;
 use viewport::{ErasedPrimitive, ProjectState, ViewportEvent};
 
@@ -12,7 +9,8 @@ use super::{
     constrain, manipulator,
     picking::{face_hit, pick, screen_ray},
     plane_pick,
-    rendering::{MeshData, RenderPrimitive, Vertex},
+    rendering::RenderPrimitive,
+    rich_mesh::{PickableEdge, PickableFace},
     sketch_mode::{
         cursor_on_plane, drag_release_changes, drag_solve, pick_at, snap, tessellate_entity,
         tool_click, tool_hover, SketchPick, Snap,
@@ -20,7 +18,7 @@ use super::{
     sketch_picks::{curve_hit, near_cursor, point_hit, region_hit, to_screen, VisibleSketch},
     state::{
         ModelingViewportState, PickMode, PointPick, SceneBounds, SelectedPick, SharedModel,
-        SnapKind, SnapPick, SnapPoint,
+        SnapKind, SnapPick,
     },
 };
 use modeling_module::operation::sketch::{
@@ -30,6 +28,8 @@ use modeling_module::operation::sketch_solve::{sketch_definition, SketchDefiniti
 use modeling_module::session_data::SketchTool;
 use modeling_module::topo::name::CurveFragmentKey;
 use uuid::Uuid;
+
+pub use super::rich_mesh::{rich_mesh, RichMesh};
 
 /// Cursor distance in logical pixels within which a snap marker fills.
 const SNAP_MARKER_PX: f32 = 16.0;
@@ -262,188 +262,6 @@ fn run(&self, mesh: &RichMesh, sketch: &SketchDrawData) -> SceneBounds {
             .iter()
             .fold((first, first), |(min, max), p| (min.min(*p), max.max(*p))),
     )
-}
-
-/// A tessellated model whose triangles and polylines carry topological names.
-#[derive(Debug, Clone, PartialEq)]
-pub struct RichMesh {
-    pub mesh: MeshData,
-    /// Triangle index spans per face.
-    pub faces: Vec<PickableFace>,
-    pub edges: Vec<PickableEdge>,
-    /// Subshapes that had no semantic name and are therefore not pickable.
-    /// Zero for supported feature chains.
-    pub unnamed: usize,
-    /// Steps the walk skipped, surfaced to the feature tree.
-    pub errors: Vec<StepError>,
-    /// Steps that applied but likely not as meant.
-    pub warnings: Vec<StepError>,
-    /// The same failures with repairability context, for the panels.
-    pub problems: Vec<StepProblem>,
-    /// Resolved world frame of every sketch step.
-    pub sketch_frames: Vec<(uuid::Uuid, ResolvedFrame)>,
-    /// Every walked sketch, projected edges resolved.
-    pub sketches: Vec<(uuid::Uuid, Sketch)>,
-    /// Resolved world frame of every datum plane step.
-    pub datum_frames: Vec<(uuid::Uuid, ResolvedFrame)>,
-    pub joint_grounding: Vec<JointGrounding>,
-    /// Every part, hidden ones included, with the part number of bodies.
-    pub parts: Vec<(PartId, u32)>,
-    /// The model the mesh shows, `None` for a mesh built outside the scene graph.
-    pub model: Option<SharedModel>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct PickableFace {
-    pub name: TopoName,
-    pub fingerprint: Fingerprint,
-    /// Planar faces can host sketch planes.
-    pub planar: bool,
-    pub snap: Option<SnapPoint>,
-    /// Named edges bounding the face, whose snaps it offers too.
-    pub edges: Vec<TopoName>,
-    /// Range into `mesh.indices`, length is a multiple of 3.
-    pub start: usize,
-    pub count: usize,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct PickableEdge {
-    pub name: TopoName,
-    pub fingerprint: Fingerprint,
-    pub polyline: Vec<glam::Vec3>,
-    pub snaps: Vec<SnapPoint>,
-}
-
-#[allow(clippy::cast_possible_truncation, reason = "the viewport draws in f32")]
-fn vec3(p: &occara::geom::Point) -> glam::Vec3 {
-    glam::Vec3::new(p.x() as f32, p.y() as f32, p.z() as f32)
-}
-
-fn edge_snaps(edge: &occara::shape::Edge) -> Vec<SnapPoint> {
-    if let Some(axis) = edge.circle_axis() {
-        return vec![SnapPoint {
-            kind: SnapKind::CircleCenter,
-            at: vec3(&axis.location()),
-        }];
-    }
-    if !edge.is_line() {
-        return Vec::new();
-    }
-    let (first, last) = edge.endpoints();
-    let (a, b) = (vec3(&first.point()), vec3(&last.point()));
-    vec![
-        SnapPoint {
-            kind: SnapKind::EdgeMidpoint,
-            at: a.midpoint(b),
-        },
-        SnapPoint {
-            kind: SnapKind::EdgeEnd(0),
-            at: a,
-        },
-        SnapPoint {
-            kind: SnapKind::EdgeEnd(1),
-            at: b,
-        },
-    ]
-}
-
-fn semantic_name(names: &NameRegistry, sub: &Shape) -> Option<TopoName> {
-    names
-        .name_of(sub)
-        .filter(|n| !matches!(n.tag, NameTag::UnnamedDiagnostic { .. }))
-        .cloned()
-}
-
-/// Meshes a built model and attributes every triangle span and polyline to
-/// its topological name.
-#[must_use]
-pub fn rich_mesh(built: &BuiltModel) -> RichMesh {
-    let mapped = built.shape.mesh_mapped(0.01);
-    let vertices: Vec<Vertex> = mapped
-        .vertices()
-        .iter()
-        .map(|p| Vertex {
-            pos: glam::Vec3::new(p.x() as f32, p.y() as f32, p.z() as f32),
-        })
-        .collect();
-    let indices: Vec<u32> = mapped.indices().iter().map(|i| *i as u32).collect();
-
-    let mut unnamed = 0;
-    let mut faces = Vec::new();
-    for (span, face) in mapped.face_spans().iter().zip(built.shape.faces()) {
-        let sub = Shape::from_face(&face);
-        if let Some(name) = semantic_name(&built.names, &sub) {
-            let planar = face.surface().as_plane().is_some();
-            faces.push(PickableFace {
-                name,
-                fingerprint: NameRegistry::fingerprint(&sub),
-                planar,
-                snap: planar.then(|| SnapPoint {
-                    kind: SnapKind::FaceCenter,
-                    at: vec3(&face.centroid()),
-                }),
-                edges: face
-                    .edges()
-                    .filter_map(|e| semantic_name(&built.names, &Shape::from_edge(&e)))
-                    .collect(),
-                start: span.start,
-                count: span.count,
-            });
-        } else {
-            unnamed += 1;
-        }
-    }
-    let mut edges = Vec::new();
-    for (polyline, edge) in mapped.edge_polylines().iter().zip(built.shape.edges()) {
-        if polyline.len() < 2 {
-            // Degenerate edges have no geometry and are never pickable.
-            continue;
-        }
-        let sub = Shape::from_edge(&edge);
-        if let Some(name) = semantic_name(&built.names, &sub) {
-            edges.push(PickableEdge {
-                name,
-                fingerprint: NameRegistry::fingerprint(&sub),
-                polyline: polyline
-                    .iter()
-                    .map(|p| glam::Vec3::new(p.x() as f32, p.y() as f32, p.z() as f32))
-                    .collect(),
-                snaps: edge_snaps(&edge),
-            });
-        } else {
-            unnamed += 1;
-        }
-    }
-    RichMesh {
-        mesh: MeshData {
-            vertices,
-            indices,
-            id: uuid::Uuid::new_v4(),
-        },
-        faces,
-        edges,
-        unnamed,
-        errors: built.errors.clone(),
-        warnings: built.warnings.clone(),
-        problems: built.problems.clone(),
-        sketch_frames: built.sketch_frames.clone(),
-        sketches: built.sketches.clone(),
-        datum_frames: built.datum_frames.clone(),
-        joint_grounding: built.joint_grounding.clone(),
-        parts: built
-            .bodies
-            .iter()
-            .map(|b| (PartId::Body(b.id.clone()), b.number))
-            .chain(
-                built
-                    .occurrences
-                    .iter()
-                    .map(|o| (PartId::Insert(o.step), 0)),
-            )
-            .collect(),
-        model: None,
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

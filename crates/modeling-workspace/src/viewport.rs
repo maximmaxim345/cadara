@@ -7,6 +7,7 @@ pub mod manipulator;
 pub mod picking;
 pub mod plane_pick;
 mod rendering;
+pub mod rich_mesh;
 pub mod ruler;
 pub mod scene_nodes;
 pub mod section;

@@ -5,8 +5,9 @@ use viewport::ErasedPrimitive;
 use super::{
     camera::{Camera, CameraUniform, Projection, DEFAULT_VIEW_SIZE},
     plane_pick::{plane_quads, PlaneCandidate},
+    rich_mesh::RichMesh,
     ruler,
-    scene_nodes::{RichMesh, SketchDrawData},
+    scene_nodes::SketchDrawData,
     sketch_mode::tessellate_entity,
     state::{ModelingViewportState, PickMode},
     strokes::{Segment, Stroke, StrokeBuffer, StrokeRenderer},

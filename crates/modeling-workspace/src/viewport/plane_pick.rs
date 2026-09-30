@@ -1,7 +1,7 @@
 //! Choosing a sketch plane in the view: origin planes, datum planes, and planar faces.
 
 use super::picking::{face_hit, ray_triangle, screen_ray};
-use super::scene_nodes::RichMesh;
+use super::rich_mesh::RichMesh;
 use super::state::{ModelingViewportState, SceneBounds, SelectedPick};
 use modeling_module::operation::sketch::{Plane, Point2D, ResolvedFrame};
 use uuid::Uuid;
