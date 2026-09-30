@@ -130,6 +130,8 @@ Launch with `CADARA_DEBUG_DRIVER=<path>` pointing at a command file. Every
   `constraint:parallel`), `msg dim:<n>` opens the n-th dimension's value,
   `msg dimval:<value>` and `msg dimcommit` type and commit it,
   `msg selcon:<n>` selects the n-th constraint and `msg delcon` deletes it.
+  Sketches slice the model at their plane (the dialog's Slice checkbox,
+  `msg slice` / `msg slice:off`, kept for the session).
   `msg hovercon:<n>` hovers the glyph of the n-th constraint of the
   active sketch, highlighting its geometry like a real hover.
   `msg tool:project` (or key `p`) arms Project: clicking a model edge

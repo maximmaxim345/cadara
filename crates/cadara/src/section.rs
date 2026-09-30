@@ -175,9 +175,13 @@ impl App {
             });
     }
 
-    /// Takes a plane clicked in the view and shows the cut, closing the
-    /// panel when a step dialog or sketch takes over.
+    /// Passes on the sketch slice, takes a plane clicked in the view and
+    /// shows the cut, closing the panel when a step dialog or sketch takes over.
     pub(crate) fn sync_section(&mut self) {
+        let slice = self.sketch_slice;
+        self.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.sketch_slice = slice);
         let Some(panel) = &self.section else {
             return;
         };

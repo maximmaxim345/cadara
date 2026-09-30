@@ -164,6 +164,8 @@ pub struct ModelingViewportState {
     pub value_dragged: Option<super::value_handle::ValueDragged>,
     /// Section plane hiding part of the model, set by the application.
     pub section: Option<super::section::Section>,
+    /// While sketching, the sketch plane cuts away the model in front of it, set by the application.
+    pub sketch_slice: bool,
     /// The datum or face of `section` is not in the model.
     pub section_lost: bool,
     /// Height the floating header covers at the top of the view, the view cube sits below it.
@@ -260,9 +262,16 @@ impl ModelingViewportState {
         self.camera.clip_to(self.scene_bounds);
     }
 
-    /// The plane cutting the view, if any.
+    /// The plane cutting the view: the sliced sketch's plane, else the section's.
     #[must_use]
     pub fn clip(&self, mesh: &super::rich_mesh::RichMesh) -> Option<super::section::ClipPlane> {
+        if let Some(frame) = self
+            .last_sketch_frame
+            .as_ref()
+            .filter(|_| self.sketch_slice)
+        {
+            return Some(super::section::ClipPlane::slice(frame));
+        }
         self.section.as_ref().and_then(|s| s.clip(mesh))
     }
 

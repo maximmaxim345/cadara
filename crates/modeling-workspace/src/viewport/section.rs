@@ -24,10 +24,25 @@ pub struct ClipPlane {
     pub distance: f32,
 }
 
+/// How far past a sketch plane its slice keeps geometry, so the sketch itself stays visible.
+const SLICE_TOLERANCE: f32 = 1e-3;
+
 impl ClipPlane {
     #[must_use]
     pub fn keeps(&self, p: Vec3) -> bool {
         self.normal.dot(p) <= self.distance
+    }
+
+    /// Cuts away what lies on the side a sketch plane's normal faces.
+    #[must_use]
+    pub fn slice(frame: &ResolvedFrame) -> Self {
+        #[allow(clippy::cast_possible_truncation, reason = "the viewport draws in f32")]
+        let vec = |v: nalgebra::Vector3<f64>| Vec3::new(v.x as f32, v.y as f32, v.z as f32);
+        let normal = vec(frame.normal);
+        Self {
+            normal,
+            distance: normal.dot(vec(frame.origin.coords)) + SLICE_TOLERANCE,
+        }
     }
 }
 

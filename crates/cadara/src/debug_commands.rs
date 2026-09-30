@@ -743,6 +743,7 @@ impl App {
             "fit" => Message::FitView,
             "projection" => Message::ToggleProjection,
             "lookat" => Message::LookAt,
+            "slice" => Message::SketchSlice(arg != "off"),
             "view" => Message::SetView(match arg {
                 "front" => StandardView::Front,
                 "back" => StandardView::Back,

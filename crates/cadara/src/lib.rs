@@ -136,6 +136,8 @@ struct App {
     hovered_glyph: Option<Uuid>,
     /// Every constraint glyph shows, kept in the library state for all documents.
     show_constraints: bool,
+    /// Sketches cut away the model in front of their plane, for this session.
+    sketch_slice: bool,
     /// The Joint dialog's first-use explanation was dismissed on this machine.
     joint_intro_dismissed: bool,
     /// Sketch clicks already seen, see `ModelingViewportState::sketch_clicks`.
@@ -203,6 +205,7 @@ enum Message {
     ConvertRuler,
     HoverGlyph(Option<Uuid>),
     ShowConstraints(bool),
+    SketchSlice(bool),
     /// Shift+C.
     ToggleShowConstraints,
     CommitRuler,
@@ -380,6 +383,7 @@ impl App {
             dimension_edit: None,
             hovered_glyph: None,
             show_constraints: library_state.show_constraints,
+            sketch_slice: true,
             joint_intro_dismissed: library_state.joint_intro_dismissed,
             seen_sketch_clicks: 0,
             insert_picker: None,
@@ -446,6 +450,7 @@ impl App {
             | Message::ConvertRuler
             | Message::HoverGlyph(_)
             | Message::ShowConstraints(_)
+            | Message::SketchSlice(_)
             | Message::ToggleShowConstraints
             | Message::CommitRuler
             | Message::ChangeSketchPlane

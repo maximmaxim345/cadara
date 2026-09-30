@@ -54,6 +54,11 @@ impl App {
                 self.show_constraints,
                 Message::ShowConstraints,
             ));
+            body = body.push(icara::checkbox(
+                "Slice the model at the sketch plane",
+                self.sketch_slice,
+                Message::SketchSlice,
+            ));
         }
         let accept = (self.plane_pick != Some(PlanePick::First) && offset_error.is_none())
             .then_some(Message::AcceptStep);
