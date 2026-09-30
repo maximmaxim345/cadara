@@ -20,6 +20,7 @@ use std::collections::{BTreeSet, HashMap, VecDeque};
 /// (`NewSession`, `Checkpoint`) are ignored at this layer.
 ///
 /// `Undo` and `Redo` only reach entries with the same `document` as themselves.
+/// A new entry clears the redo buffer of its `document`.
 pub fn per_session_active_set(entries: &[&LogEntry]) -> BTreeSet<usize> {
     let mut active: BTreeSet<usize> = BTreeSet::new();
     let mut redo_bufs: HashMap<Option<DocumentId>, Vec<usize>> = HashMap::new();
@@ -28,6 +29,7 @@ pub fn per_session_active_set(entries: &[&LogEntry]) -> BTreeSet<usize> {
         match entry.payload {
             LogPayload::Changes(_) | LogPayload::MergeBranch { .. } => {
                 active.insert(i);
+                redo_bufs.remove(&entry.document);
             }
             LogPayload::Undo => {
                 if let Some(&j) = active

@@ -65,15 +65,15 @@ fn trace_three_undos_after_branchy_history() {
 }
 
 #[test]
-fn trace_redo_after_new_edit_brings_back_undone() {
-    // [x6, Undo, x7, Redo] -> active {x6, x7}; LWW winner by lamport is x7.
-    assert_eq!(run_sequence(&[6, 0, 7, -1]), 7);
+fn trace_new_edit_after_undo_clears_redo() {
+    // [x6, x7, Undo, x8, Redo, Undo] -> Redo is a no-op, active {x6}.
+    assert_eq!(run_sequence(&[6, 7, 0, 8, -1, 0]), 6);
 }
 
 #[test]
 fn trace_undo_after_redo_targets_max_active() {
-    // [x6, Undo, x7, Redo, Undo] -> active {x6}; state [x6].
-    assert_eq!(run_sequence(&[6, 0, 7, -1, 0]), 6);
+    // [x6, x7, Undo, Redo, Undo] -> active {x6}; state [x6].
+    assert_eq!(run_sequence(&[6, 7, 0, -1, 0]), 6);
 }
 
 #[test]
