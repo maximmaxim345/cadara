@@ -318,4 +318,28 @@ impl App {
             .collect();
         icara::ToolGroup::new("Constrain", tools)
     }
+
+    /// Glyphs of the constraints the next drawing click adds, following the cursor.
+    pub(crate) fn inference_tip(&self) -> Option<iced::Element<'_, Message>> {
+        self.session().active_sketch?;
+        let state = self
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()?;
+        if state.tool_state.hints.is_empty() {
+            return None;
+        }
+        let glyphs: Vec<&str> = state.tool_state.hints.iter().map(|k| glyph(*k)).collect();
+        let at = state.cursor_position;
+        Some(
+            iced::widget::container(icara::tip(glyphs.join(" ")))
+                .padding(iced::Padding {
+                    top: at.y + 18.0,
+                    left: at.x + 14.0,
+                    right: 0.0,
+                    bottom: 0.0,
+                })
+                .into(),
+        )
+    }
 }

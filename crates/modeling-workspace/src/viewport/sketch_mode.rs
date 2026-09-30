@@ -117,6 +117,8 @@ pub enum Snap {
     Point(Uuid, Point2D),
     /// Snapped onto an entity curve: auto point-on-entity on commit.
     OnEntity(Uuid, Point2D),
+    /// Snapped onto the middle of a line: auto midpoint on commit.
+    Midpoint(Uuid, Point2D),
     Free(Point2D),
 }
 
@@ -125,7 +127,7 @@ impl Snap {
     #[must_use]
     pub const fn pos(&self) -> Point2D {
         match self {
-            Self::Point(_, p) | Self::OnEntity(_, p) | Self::Free(p) => *p,
+            Self::Point(_, p) | Self::OnEntity(_, p) | Self::Midpoint(_, p) | Self::Free(p) => *p,
         }
     }
 }
@@ -191,7 +193,7 @@ pub fn pick_at(snap: &Snap, cursor: Point2D, px_per_world: f64) -> Option<Sketch
     let origin_wins = to_origin <= POINT_SNAP_PX / px_per_world.max(1e-9)
         && match snap {
             Snap::Point(_, pos) => to_origin < dist2d(cursor, *pos),
-            Snap::OnEntity(..) | Snap::Free(_) => true,
+            Snap::OnEntity(..) | Snap::Midpoint(..) | Snap::Free(_) => true,
         };
     if origin_wins {
         return Some(SketchPick::Point(ORIGIN));
@@ -205,7 +207,7 @@ pub fn pick_at(snap: &Snap, cursor: Point2D, px_per_world: f64) -> Option<Sketch
         .filter(|(_, d)| *d <= ENTITY_SNAP_PX / px_per_world.max(1e-9))
         .filter(|(_, d)| match snap {
             Snap::Point(..) => false,
-            Snap::OnEntity(_, pos) => *d < dist2d(cursor, *pos),
+            Snap::OnEntity(_, pos) | Snap::Midpoint(_, pos) => *d < dist2d(cursor, *pos),
             Snap::Free(_) => true,
         });
     if let Some((id, _)) = axis {
@@ -213,7 +215,7 @@ pub fn pick_at(snap: &Snap, cursor: Point2D, px_per_world: f64) -> Option<Sketch
     }
     match snap {
         Snap::Point(id, _) => Some(SketchPick::Point(*id)),
-        Snap::OnEntity(id, _) => Some(SketchPick::Entity(*id)),
+        Snap::OnEntity(id, _) | Snap::Midpoint(id, _) => Some(SketchPick::Entity(*id)),
         Snap::Free(_) => None,
     }
 }
@@ -252,7 +254,7 @@ pub fn snap(sketch: &Sketch, cursor: Point2D, px_per_world: f64) -> Snap {
 use modeling_module::operation::sketch::{
     SketchChange, SketchConstraint, SketchPoint, ORIGIN, X_AXIS, Y_AXIS,
 };
-use modeling_module::session_data::SketchTool;
+use modeling_module::session_data::{ConstraintKind, SketchTool};
 
 /// Tools whose shape can be dragged out in one press-move-release.
 pub(super) const fn drag_draws(tool: SketchTool) -> bool {
@@ -262,8 +264,10 @@ pub(super) const fn drag_draws(tool: SketchTool) -> bool {
     )
 }
 
-/// Auto horizontal/vertical constraint threshold.
+/// Auto horizontal, vertical, parallel and perpendicular threshold.
 const AUTO_CONSTRAINT_DEGREES: f64 = 3.0;
+/// Auto tangent threshold, looser since arcs are drawn by eye.
+const TANGENT_DEGREES: f64 = 8.0;
 
 /// Clicks accumulated toward the current shape plus preview geometry.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -274,6 +278,8 @@ pub struct ToolState {
     pub preview: Vec<Point2D>,
     /// First point of the line chain being drawn.
     pub chain_start: Option<Uuid>,
+    /// Constraints the next click adds, for the glyphs beside the cursor.
+    pub hints: Vec<ConstraintKind>,
 }
 
 fn is_fixed(sketch: &Sketch, point: Uuid) -> bool {
@@ -291,11 +297,11 @@ pub struct ToolOutput {
 }
 
 /// Resolves a snap to a point id, emitting the changes that materialize it.
-/// A snap to a fixed point gets a new point coincident with it, since fixed
-/// points belong to projected geometry.
+/// A snap to a fixed point or the origin gets a new point coincident with
+/// it, since entities only reference stored points they can move.
 fn materialize(snap: &Snap, sketch: &Sketch, changes: &mut Vec<SketchChange>) -> Uuid {
     match snap {
-        Snap::Point(id, p) if is_fixed(sketch, *id) => {
+        Snap::Point(id, p) if is_fixed(sketch, *id) || *id == ORIGIN => {
             let point = materialize(&Snap::Free(*p), sketch, changes);
             changes.push(SketchChange::AddConstraint {
                 id: Uuid::new_v4(),
@@ -304,6 +310,14 @@ fn materialize(snap: &Snap, sketch: &Sketch, changes: &mut Vec<SketchChange>) ->
             point
         }
         Snap::Point(id, _) => *id,
+        Snap::Midpoint(line, p) => {
+            let point = materialize(&Snap::Free(*p), sketch, changes);
+            changes.push(SketchChange::AddConstraint {
+                id: Uuid::new_v4(),
+                constraint: SketchConstraint::Midpoint { point, line: *line },
+            });
+            point
+        }
         Snap::OnEntity(entity, p) => {
             let id = Uuid::new_v4();
             changes.push(SketchChange::AddPoint {
@@ -336,24 +350,276 @@ fn materialize(snap: &Snap, sketch: &Sketch, changes: &mut Vec<SketchChange>) ->
     }
 }
 
-/// Adds a `Horizontal`/`Vertical` constraint when the segment is within 3
-/// degrees of one.
-fn auto_axis_constraint(line: Uuid, from: Point2D, to: Point2D, changes: &mut Vec<SketchChange>) {
-    let angle = (to.y - from.y).atan2(to.x - from.x).abs().to_degrees();
-    let constraint =
-        if !(AUTO_CONSTRAINT_DEGREES..=180.0 - AUTO_CONSTRAINT_DEGREES).contains(&angle) {
-            Some(SketchConstraint::Horizontal { line })
-        } else if (angle - 90.0).abs() < AUTO_CONSTRAINT_DEGREES {
-            Some(SketchConstraint::Vertical { line })
+/// A constraint a drawn line or arc picks up from the geometry it is drawn against.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Inferred {
+    Horizontal,
+    Vertical,
+    Parallel(Uuid),
+    Perpendicular(Uuid),
+    Tangent(Uuid),
+}
+
+impl Inferred {
+    const fn kind(self) -> ConstraintKind {
+        match self {
+            Self::Horizontal => ConstraintKind::Horizontal,
+            Self::Vertical => ConstraintKind::Vertical,
+            Self::Parallel(_) => ConstraintKind::Parallel,
+            Self::Perpendicular(_) => ConstraintKind::Perpendicular,
+            Self::Tangent(_) => ConstraintKind::Tangent,
+        }
+    }
+
+    const fn constraint(self, entity: Uuid) -> SketchConstraint {
+        match self {
+            Self::Horizontal => SketchConstraint::Horizontal { line: entity },
+            Self::Vertical => SketchConstraint::Vertical { line: entity },
+            Self::Parallel(other) => SketchConstraint::Parallel {
+                a: entity,
+                b: other,
+            },
+            Self::Perpendicular(other) => SketchConstraint::Perpendicular {
+                a: entity,
+                b: other,
+            },
+            Self::Tangent(other) => SketchConstraint::Tangent {
+                a: other,
+                b: entity,
+            },
+        }
+    }
+}
+
+/// Unit direction of `a` to `b`, `None` for coincident points.
+fn unit(a: Point2D, b: Point2D) -> Option<(f64, f64)> {
+    let length = dist2d(a, b);
+    (length > 1e-12).then(|| ((b.x - a.x) / length, (b.y - a.y) / length))
+}
+
+/// Lines through the stored point `point`, other than projected ones.
+fn lines_at(sketch: &Sketch, point: Uuid) -> impl Iterator<Item = (Uuid, (f64, f64))> + '_ {
+    let fixed = is_fixed(sketch, point);
+    sketch.entities.iter().filter_map(move |(id, entity)| {
+        let SketchEntity::Line { start, end } = entity else {
+            return None;
+        };
+        let other = if fixed {
+            return None;
+        } else if *start == point {
+            end
+        } else if *end == point {
+            start
+        } else {
+            return None;
+        };
+        Some((
+            *id,
+            unit(
+                point_pos(sketch, point, &[])?,
+                point_pos(sketch, *other, &[])?,
+            )?,
+        ))
+    })
+}
+
+/// Whether a snap puts its point on the sketch `axis`.
+fn on_axis(sketch: &Sketch, snap: &Snap, axis: Uuid) -> bool {
+    match snap {
+        Snap::Point(id, _) => {
+            *id == ORIGIN
+                || sketch.constraints.iter().any(|(_, c)| {
+                    matches!(
+                        c,
+                        SketchConstraint::PointOnEntity { point, entity }
+                            if point == id && *entity == axis
+                    )
+                })
+        }
+        Snap::OnEntity(id, _) => *id == axis,
+        Snap::Midpoint(..) | Snap::Free(_) => false,
+    }
+}
+
+/// The direction constraint a line drawn from `from` to `to` picks up,
+/// unless both ends already sit on the axis it would align with.
+fn drawn_direction(sketch: &Sketch, from: &Snap, to: &Snap) -> Option<Inferred> {
+    line_direction(sketch, from, to.pos()).filter(|inferred| match inferred {
+        Inferred::Horizontal => !(on_axis(sketch, from, X_AXIS) && on_axis(sketch, to, X_AXIS)),
+        Inferred::Vertical => !(on_axis(sketch, from, Y_AXIS) && on_axis(sketch, to, Y_AXIS)),
+        _ => true,
+    })
+}
+
+/// How a line from `from` to `to` lines up: with an axis, or parallel or
+/// perpendicular to a line it starts on, within the inference tolerance.
+fn line_direction(sketch: &Sketch, from: &Snap, to: Point2D) -> Option<Inferred> {
+    let (dx, dy) = unit(from.pos(), to)?;
+    let tolerance = AUTO_CONSTRAINT_DEGREES.to_radians().sin();
+    if dy.abs() < tolerance {
+        return Some(Inferred::Horizontal);
+    }
+    if dx.abs() < tolerance {
+        return Some(Inferred::Vertical);
+    }
+    let Snap::Point(start, _) = from else {
+        return None;
+    };
+    lines_at(sketch, *start).find_map(|(line, (lx, ly))| {
+        let cross = dx.mul_add(ly, -(dy * lx));
+        let dot = dx.mul_add(lx, dy * ly);
+        if cross.abs() < tolerance {
+            Some(Inferred::Parallel(line))
+        } else if dot.abs() < tolerance {
+            Some(Inferred::Perpendicular(line))
         } else {
             None
-        };
-    if let Some(constraint) = constraint {
-        changes.push(SketchChange::AddConstraint {
-            id: Uuid::new_v4(),
-            constraint,
-        });
+        }
+    })
+}
+
+/// The circle or arc a line ending at `end` on it touches tangentially.
+fn line_tangent(sketch: &Sketch, from: Point2D, end: &Snap) -> Option<Inferred> {
+    let Snap::OnEntity(round, at) = end else {
+        return None;
+    };
+    let center = match sketch.entity(*round)? {
+        SketchEntity::Circle { center, .. } | SketchEntity::Arc { center, .. } => center,
+        SketchEntity::Line { .. } | SketchEntity::ProjectedEdge { .. } => return None,
+    };
+    let (dx, dy) = unit(from, *at)?;
+    let (rx, ry) = unit(point_pos(sketch, center, &[])?, *at)?;
+    (dx.mul_add(rx, dy * ry).abs() < TANGENT_DEGREES.to_radians().sin())
+        .then_some(Inferred::Tangent(*round))
+}
+
+/// The line an arc starting at `start` around `center` leaves tangentially.
+fn arc_tangent(sketch: &Sketch, start: &Snap, center: Point2D) -> Option<Inferred> {
+    let Snap::Point(point, at) = start else {
+        return None;
+    };
+    let (rx, ry) = unit(center, *at)?;
+    let tolerance = TANGENT_DEGREES.to_radians().sin();
+    lines_at(sketch, *point)
+        .find(|(_, (lx, ly))| lx.mul_add(rx, ly * ry).abs() < tolerance)
+        .map(|(line, _)| Inferred::Tangent(line))
+}
+
+/// Where a drawing tool's next click lands.
+///
+/// Stored points, the origin and line midpoints win, then curves and the
+/// sketch axes, then for a line the direction from its start (`from`)
+/// snapped onto an inferred one.
+#[must_use]
+pub fn draw_snap(sketch: &Sketch, cursor: Point2D, px_per_world: f64, from: Option<&Snap>) -> Snap {
+    let point_radius = POINT_SNAP_PX / px_per_world.max(1e-9);
+    let snapped = snap(sketch, cursor, px_per_world);
+    if matches!(snapped, Snap::Point(..)) {
+        return snapped;
     }
+    let midpoints = sketch.entities.iter().filter_map(|(id, entity)| {
+        let SketchEntity::Line { start, end } = entity else {
+            return None;
+        };
+        let (a, b) = (
+            point_pos(sketch, *start, &[])?,
+            point_pos(sketch, *end, &[])?,
+        );
+        Some(Snap::Midpoint(
+            *id,
+            Point2D::new(f64::midpoint(a.x, b.x), f64::midpoint(a.y, b.y)),
+        ))
+    });
+    let special = std::iter::once(Snap::Point(ORIGIN, Point2D::default()))
+        .chain(midpoints)
+        .map(|s| (dist2d(cursor, s.pos()), s))
+        .filter(|(d, _)| *d <= point_radius)
+        .min_by(|a, b| a.0.total_cmp(&b.0));
+    if let Some((_, special)) = special {
+        return special;
+    }
+    if matches!(snapped, Snap::OnEntity(..)) {
+        return snapped;
+    }
+    let entity_radius = ENTITY_SNAP_PX / px_per_world.max(1e-9);
+    if cursor.y.abs() <= entity_radius && cursor.y.abs() <= cursor.x.abs() {
+        return Snap::OnEntity(X_AXIS, Point2D::new(cursor.x, 0.0));
+    }
+    if cursor.x.abs() <= entity_radius {
+        return Snap::OnEntity(Y_AXIS, Point2D::new(0.0, cursor.y));
+    }
+    let Some(from) = from else {
+        return snapped;
+    };
+    let start = from.pos();
+    let along = |(dx, dy): (f64, f64)| {
+        let t = (cursor.x - start.x).mul_add(dx, (cursor.y - start.y) * dy);
+        Snap::Free(Point2D::new(dx.mul_add(t, start.x), dy.mul_add(t, start.y)))
+    };
+    match line_direction(sketch, from, cursor) {
+        Some(Inferred::Horizontal) => along((1.0, 0.0)),
+        Some(Inferred::Vertical) => along((0.0, 1.0)),
+        Some(Inferred::Parallel(line)) => {
+            lines_direction(sketch, from, line).map_or(snapped, along)
+        }
+        Some(Inferred::Perpendicular(line)) => {
+            lines_direction(sketch, from, line).map_or(snapped, |(lx, ly)| along((-ly, lx)))
+        }
+        Some(Inferred::Tangent(_)) | None => snapped,
+    }
+}
+
+/// Direction of `line` away from the point `from` snapped to.
+fn lines_direction(sketch: &Sketch, from: &Snap, line: Uuid) -> Option<(f64, f64)> {
+    let Snap::Point(point, _) = from else {
+        return None;
+    };
+    lines_at(sketch, *point)
+        .find(|(id, _)| *id == line)
+        .map(|(_, direction)| direction)
+}
+
+/// Constraints the next click would add, shown next to the cursor while drawing.
+#[must_use]
+pub fn inferred_kinds(
+    tool: SketchTool,
+    state: &ToolState,
+    snap: &Snap,
+    sketch: &Sketch,
+) -> Vec<ConstraintKind> {
+    let mut kinds = Vec::new();
+    // A circle's rim click and an arc's third click only give a position.
+    let places_point = !matches!(
+        (tool, state.pending.len()),
+        (SketchTool::Circle, 1) | (SketchTool::Arc, 2)
+    );
+    match snap {
+        _ if !places_point => {}
+        Snap::Point(id, _)
+            if state
+                .pending
+                .first()
+                .is_none_or(|p| !matches!(p, Snap::Point(s, _) if s == id)) =>
+        {
+            kinds.push(ConstraintKind::Coincident);
+        }
+        Snap::OnEntity(..) => kinds.push(ConstraintKind::Coincident),
+        Snap::Midpoint(..) => kinds.push(ConstraintKind::Midpoint),
+        Snap::Point(..) | Snap::Free(_) => {}
+    }
+    match (tool, state.pending.as_slice()) {
+        (SketchTool::Line, [start, ..]) => {
+            kinds.extend(drawn_direction(sketch, start, snap).map(Inferred::kind));
+            kinds.extend(line_tangent(sketch, start.pos(), snap).map(Inferred::kind));
+        }
+        (SketchTool::Arc, [start, end, ..]) => {
+            if let Some(center) = circumcenter(start.pos(), end.pos(), snap.pos()) {
+                kinds.extend(arc_tangent(sketch, start, center).map(Inferred::kind));
+            }
+        }
+        _ => {}
+    }
+    kinds
 }
 
 /// Circumcenter of three points, `None` when collinear.
@@ -476,7 +742,14 @@ fn line_click(state: &mut ToolState, snap: Snap, sketch: &Sketch, out: &mut Tool
         id: line,
         entity: SketchEntity::Line { start, end },
     });
-    auto_axis_constraint(line, start_pos, end_pos, &mut out.changes);
+    let inferred = drawn_direction(sketch, &start_snap, &snap)
+        .into_iter()
+        .chain(line_tangent(sketch, start_pos, &snap));
+    out.changes
+        .extend(inferred.map(|inferred| SketchChange::AddConstraint {
+            id: Uuid::new_v4(),
+            constraint: inferred.constraint(line),
+        }));
     out.committed = true;
     if end == *state.chain_start.get_or_insert(start) {
         out.finished = true;
@@ -578,20 +851,32 @@ fn arc_click(state: &mut ToolState, snap: Snap, sketch: &Sketch, out: &mut ToolO
     } else {
         (start_id, end_id)
     };
+    let arc = Uuid::new_v4();
     out.changes.push(SketchChange::AddEntity {
-        id: Uuid::new_v4(),
+        id: arc,
         entity: SketchEntity::Arc {
             center: center_id,
             start,
             end,
         },
     });
+    if let Some(inferred) = arc_tangent(sketch, &start_snap, center) {
+        out.changes.push(SketchChange::AddConstraint {
+            id: Uuid::new_v4(),
+            constraint: inferred.constraint(arc),
+        });
+    }
     out.committed = true;
     state.pending.clear();
 }
 
-/// Update the rubber-band preview for the current cursor position.
-pub fn tool_hover(tool: SketchTool, state: &mut ToolState, snap: &Snap) {
+/// Update the rubber-band preview and inferred constraints for the current cursor position.
+pub fn tool_hover(tool: SketchTool, state: &mut ToolState, snap: &Snap, sketch: &Sketch) {
+    state.hints = if drag_draws(tool) {
+        inferred_kinds(tool, state, snap, sketch)
+    } else {
+        Vec::new()
+    };
     let cursor = snap.pos();
     state.preview = match (tool, state.pending.as_slice()) {
         (SketchTool::Line, [start, ..]) | (SketchTool::Arc, [start]) => {

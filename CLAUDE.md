@@ -266,6 +266,11 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   over a face they are not behind. The active selection field of a dialog
   sets `PickMode` (`Edges`, `Faces`, `Regions`, ...) to restrict what clicks
   toggle, and a dialog without one sets `Off`.
+- Drawing tools infer constraints (`draw_snap`): points, the origin and
+  line midpoints snap first, then curves and the axes, then a line's
+  direction snaps horizontal, vertical, or parallel or perpendicular to a
+  line it starts on. Lines ending on circles and arcs leaving a line end
+  tangentially get Tangent. The inferred glyphs follow the cursor.
 - New fillets/chamfers start with an empty edge list and stay inert until
   edges are picked (a whole-body default would make every pickable edge
   self-referential).

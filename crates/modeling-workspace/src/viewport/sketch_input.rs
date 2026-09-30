@@ -11,8 +11,8 @@ use super::{
     plane_pick,
     rich_mesh::RichMesh,
     sketch_mode::{
-        cursor_on_plane, drag_draws, drag_release_changes, drag_solve, pick_at, snap, tool_click,
-        tool_hover, SketchPick, Snap,
+        cursor_on_plane, drag_draws, drag_release_changes, drag_solve, draw_snap, pick_at, snap,
+        tool_click, tool_hover, SketchPick, Snap,
     },
     sketch_picks::VisibleSketch,
     state::{ModelingViewportState, PickMode},
@@ -87,8 +87,11 @@ pub(super) fn handle_cursor_moved(
                 }
             }
         }
-        if let Some((_, hit)) = sketch_snap_at(state, active_sketch, position, bounds) {
-            tool_hover(active_tool, &mut state.tool_state, &hit);
+        if let (Some((_, hit)), Some((_, sketch, _))) = (
+            sketch_snap_at(state, active_sketch, position, bounds),
+            active_sketch,
+        ) {
+            tool_hover(active_tool, &mut state.tool_state, &hit, sketch);
         }
     } else if state.l_button_pressed && state.modifiers.shift() {
         // Shift-drag orbits, the touchpad-friendly rotate.
@@ -130,22 +133,22 @@ fn sketch_hover(
     bounds: iced::Rectangle,
 ) {
     state.hovered = None;
-    if let Some((_, hit)) = sketch_snap_at(state, active_sketch, position, bounds) {
+    if let (Some((_, hit)), Some((_, sketch, frame))) = (
+        sketch_snap_at(state, active_sketch, position, bounds),
+        active_sketch,
+    ) {
         state.sketch_cursor = Some(hit.pos());
         let ray = screen_ray(&state.camera, position, bounds);
-        let pick = active_sketch
-            .and_then(|(_, _, frame)| cursor_on_plane(&ray, frame))
+        let pick = cursor_on_plane(&ray, frame)
             .and_then(|cursor| pick_at(&hit, cursor, px_per_world(state, bounds)));
         state.sketch_hover = match (pick, active_tool) {
             (Some(pick), SketchTool::Select) => Some(pick),
-            (Some(pick), SketchTool::Constrain(kind)) => active_sketch
-                .filter(|(_, sketch, _)| {
-                    constrain::accepts(kind, sketch, &state.constraint_picks, pick)
-                })
-                .map(|_| pick),
+            (Some(pick), SketchTool::Constrain(kind)) => {
+                constrain::accepts(kind, sketch, &state.constraint_picks, pick).then_some(pick)
+            }
             _ => None,
         };
-        tool_hover(active_tool, &mut state.tool_state, &hit);
+        tool_hover(active_tool, &mut state.tool_state, &hit, sketch);
     } else {
         state.sketch_hover = None;
     }
@@ -161,7 +164,18 @@ pub(super) fn sketch_snap_at(
     let (step_id, sketch, frame) = active_sketch?;
     let ray = screen_ray(&state.camera, position, bounds);
     let cursor = cursor_on_plane(&ray, frame)?;
-    Some((*step_id, snap(sketch, cursor, px_per_world(state, bounds))))
+    let px_per_world = px_per_world(state, bounds);
+    let hit = if drag_draws(state.last_tool) {
+        let from = state
+            .tool_state
+            .pending
+            .first()
+            .filter(|_| state.last_tool == SketchTool::Line);
+        draw_snap(sketch, cursor, px_per_world, from)
+    } else {
+        snap(sketch, cursor, px_per_world)
+    };
+    Some((*step_id, hit))
 }
 
 /// What a selecting or constraining click on `hit` picks.

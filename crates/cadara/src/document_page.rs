@@ -64,6 +64,9 @@ impl App {
         if let Some(tip) = self.plane_tip() {
             layers = layers.push(tip);
         }
+        if let Some(tip) = self.inference_tip() {
+            layers = layers.push(tip);
+        }
         if let Some(dialog) = self.param_dialog() {
             let dialog = iced::widget::sensor(shield(dialog))
                 .key(self.selected_step)
