@@ -43,14 +43,14 @@ impl App {
         let document = ToolGroup::new(
             "Document",
             vec![
+                history("\u{21b6}", "Undo", Message::Undo, undo),
+                history("\u{21b7}", "Redo", Message::Redo, redo),
                 Tool::new(
                     "\u{21d7}",
                     "Export",
                     false,
                     Some(Message::Export(export::ExportMessage::Open(None))),
                 ),
-                history("\u{21b6}", "Undo", Message::Undo, undo),
-                history("\u{21b7}", "Redo", Message::Redo, redo),
             ],
         )
         .pinned();
