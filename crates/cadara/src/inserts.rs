@@ -287,7 +287,7 @@ impl App {
         let bounds = self.viewport.bounds();
         let at = state.cursor_position;
         Some(
-            iced::widget::container(icara::theme::tip(label))
+            iced::widget::container(icara::tip(label))
                 .padding(iced::Padding {
                     top: bounds.y + at.y + 18.0,
                     left: bounds.x + at.x + 14.0,

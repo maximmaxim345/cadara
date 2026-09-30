@@ -1310,7 +1310,7 @@ impl App {
             iced::widget::container(band)
                 .width(iced::Length::Fill)
                 .padding(8)
-                .style(icara::header_band_style),
+                .style(icara::theme::header_band_style),
         ]
         .into()
     }

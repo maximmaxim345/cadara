@@ -38,7 +38,7 @@ pub const TAB_MAX_WIDTH: f32 = 240.0;
 
 /// `label` shortened to about `max` characters by eliding its middle.
 #[must_use]
-pub fn ellipsize_middle(label: &str, max: usize) -> String {
+pub(crate) fn ellipsize_middle(label: &str, max: usize) -> String {
     let count = label.chars().count();
     if count <= max || max < 5 {
         return label.to_string();
@@ -113,7 +113,7 @@ pub const STRIP_TOP_PADDING: f32 = 6.0;
 
 /// Style of the window-top strip the tabs sit on.
 #[must_use]
-pub fn tab_strip_style(_theme: &Theme) -> container::Style {
+pub(crate) fn tab_strip_style(_theme: &Theme) -> container::Style {
     container::Style {
         background: Some(Background::Color(STRIP)),
         border: Border::default(),

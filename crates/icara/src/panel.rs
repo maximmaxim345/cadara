@@ -1,8 +1,8 @@
 //! Floating panels: framed, titled surfaces.
 
-use crate::theme::{heading, panel_style, OUTLINE};
-use iced::widget::{column, container, rule};
-use iced::Element;
+use crate::theme::{error_banner_style, panel_style, INK, OUTLINE, SERIF};
+use iced::widget::{column, container, rule, text};
+use iced::{Element, Font};
 
 fn heading_rule(theme: &iced::Theme) -> rule::Style {
     let mut style = rule::default(theme);
@@ -50,8 +50,8 @@ pub fn collapsible_panel<'a, Message: Clone + 'a>(
         container::Container::new(heading(title)).padding([2, 8]),
         iced::widget::space().width(iced::Length::Fill),
     ]
-    .push(action.map(|(label, message)| crate::theme::link_button(label, Some(message))))
-    .push(crate::theme::icon_button(chevron, Some(on_toggle)))
+    .push(action.map(|(label, message)| crate::button::link_button(label, Some(message))))
+    .push(crate::button::icon_button(chevron, Some(on_toggle)))
     .align_y(iced::Alignment::Center);
     let mut body = column![header];
     if !collapsed {
@@ -99,4 +99,25 @@ pub fn dialog_footer<'a, Message: Clone + 'a>(
         .height(32),
     ]
     .into()
+}
+
+/// Serif heading used as panel titles.
+pub fn heading<'a>(label: impl text::IntoFragment<'a>) -> text::Text<'a> {
+    text(label)
+        .font(Font {
+            family: SERIF,
+            weight: iced::font::Weight::Semibold,
+            ..Font::DEFAULT
+        })
+        .size(19)
+        .color(INK)
+}
+
+/// Non-blocking error notice shown over a page.
+pub fn error_banner<'a, Message: 'a>(
+    message: impl text::IntoFragment<'a>,
+) -> container::Container<'a, Message> {
+    container::Container::new(text(message).size(13))
+        .style(error_banner_style)
+        .padding([6, 12])
 }

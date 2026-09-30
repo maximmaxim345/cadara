@@ -177,7 +177,7 @@ pub fn empty_prompt<'a, Message: Clone + 'a>(
 ) -> Element<'a, Message> {
     let pills = actions
         .into_iter()
-        .map(|(label, on_press)| crate::theme::pill_button(label, Some(on_press)).into());
+        .map(|(label, on_press)| crate::button::pill_button(label, Some(on_press)).into());
     column![
         text(message).size(15).color(DISABLED_INK),
         row(pills).spacing(8)

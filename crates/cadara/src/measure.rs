@@ -251,7 +251,7 @@ impl App {
             self.value_text(Unit::Millimeter, distance),
             self.units().length.suffix()
         );
-        let label = iced::widget::container(icara::theme::tip(label)).padding(iced::Padding {
+        let label = iced::widget::container(icara::tip(label)).padding(iced::Padding {
             top: (middle.y + 8.0).max(0.0),
             left: (middle.x + 8.0).max(0.0),
             right: 0.0,

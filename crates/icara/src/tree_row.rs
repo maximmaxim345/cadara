@@ -36,7 +36,7 @@ impl RowState {
 
 /// The white-on-red "!" disc that marks a failed step.
 #[must_use]
-pub fn error_badge<'a, Message: 'a>() -> Element<'a, Message> {
+pub(crate) fn error_badge<'a, Message: 'a>() -> Element<'a, Message> {
     container(text("!").size(10).color(Color::WHITE))
         .style(|_| container::Style {
             background: Some(Background::Color(DANGER)),

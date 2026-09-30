@@ -1,8 +1,8 @@
 //! Palette and widget styles of the `CADara` design language.
 
 use iced::border::Radius;
-use iced::widget::{button, container, text, text_input};
-use iced::{Background, Border, Color, Element, Font, Shadow, Theme, Vector};
+use iced::widget::{button, container};
+use iced::{Background, Border, Color, Shadow, Theme, Vector};
 
 /// Serif family of headings, bundled on wasm since browsers expose no system fonts.
 #[cfg(not(target_arch = "wasm32"))]
@@ -116,7 +116,7 @@ pub fn panel_translucent_style(theme: &Theme) -> container::Style {
 
 /// Style of a grouped toolbar strip.
 #[must_use]
-pub fn toolbar_group_style(_theme: &Theme) -> container::Style {
+pub(crate) fn toolbar_group_style(_theme: &Theme) -> container::Style {
     container::Style {
         background: Some(Background::Color(PANEL)),
         border: outline(1.5, 10),
@@ -153,7 +153,7 @@ pub fn drop_zone_style(_theme: &Theme) -> container::Style {
 
 /// Style of an error notice: a floating panel outlined in [`DANGER`].
 #[must_use]
-pub fn error_banner_style(_theme: &Theme) -> container::Style {
+pub(crate) fn error_banner_style(_theme: &Theme) -> container::Style {
     container::Style {
         background: Some(Background::Color(PANEL)),
         border: Border {
@@ -165,63 +165,6 @@ pub fn error_banner_style(_theme: &Theme) -> container::Style {
         text_color: Some(INK),
         snap: false,
     }
-}
-
-/// Text input outlined in [`DANGER`] while its text is not accepted.
-#[must_use]
-pub fn invalid_text_input_style(theme: &Theme, status: text_input::Status) -> text_input::Style {
-    let mut style = text_input::default(theme, status);
-    style.border.color = DANGER;
-    style
-}
-
-/// Non-blocking error notice shown over a page.
-pub fn error_banner<'a, Message: 'a>(
-    message: impl text::IntoFragment<'a>,
-) -> container::Container<'a, Message> {
-    container::Container::new(text(message).size(13))
-        .style(error_banner_style)
-        .padding([6, 12])
-}
-
-/// Small outlined label that follows the cursor, naming what is under it.
-pub fn tip<'a, Message: 'a>(
-    label: impl text::IntoFragment<'a>,
-) -> container::Container<'a, Message> {
-    container::Container::new(text(label).size(12))
-        .style(toolbar_group_style)
-        .padding([2, 6])
-}
-
-/// Shows `label` as a [`tip`] below `content` while it is hovered.
-pub fn with_tip<'a, Message: 'a>(
-    content: impl Into<Element<'a, Message>>,
-    label: impl text::IntoFragment<'a>,
-) -> Element<'a, Message> {
-    iced::widget::tooltip(content, tip(label), iced::widget::tooltip::Position::Bottom)
-        .gap(4)
-        .into()
-}
-
-/// An outlined toolbar strip holding a row of buttons.
-pub fn toolbar_group<'a, Message: 'a>(
-    content: impl Into<Element<'a, Message>>,
-) -> container::Container<'a, Message> {
-    container::Container::new(content)
-        .style(toolbar_group_style)
-        .padding(4)
-}
-
-/// Serif heading used as panel titles.
-pub fn heading<'a>(label: impl text::IntoFragment<'a>) -> text::Text<'a> {
-    text(label)
-        .font(Font {
-            family: SERIF,
-            weight: iced::font::Weight::Semibold,
-            ..Font::DEFAULT
-        })
-        .size(19)
-        .color(INK)
 }
 
 const fn button_fill(status: button::Status, active: bool) -> Color {
@@ -256,123 +199,4 @@ pub fn button_style(
         shadow: Shadow::default(),
         snap: false,
     }
-}
-
-/// Pill-shaped labelled button, the default control of panels.
-pub fn pill_button<'a, Message: Clone + 'a>(
-    label: impl text::IntoFragment<'a>,
-    on_press: Option<Message>,
-) -> button::Button<'a, Message> {
-    button(text(label).size(13))
-        .style(|_theme, status| button_style(status, false, 1.2, 8.0))
-        .padding([4, 10])
-        .on_press_maybe(on_press)
-}
-
-/// Borderless small text button, for secondary actions at the end of a list.
-pub fn link_button<'a, Message: Clone + 'a>(
-    label: impl text::IntoFragment<'a>,
-    on_press: Option<Message>,
-) -> button::Button<'a, Message> {
-    button(text(label).size(13))
-        .style(|_theme, status| button_style(status, false, 0.0, 6.0))
-        .padding([2, 6])
-        .on_press_maybe(on_press)
-}
-
-/// Compact borderless icon button for toolbar strips.
-pub fn icon_button<'a, Message: Clone + 'a>(
-    glyph: impl text::IntoFragment<'a>,
-    on_press: Option<Message>,
-) -> button::Button<'a, Message> {
-    button(text(glyph).size(17))
-        .style(|_theme, status| button_style(status, false, 0.0, 6.0))
-        .padding([2, 8])
-        .on_press_maybe(on_press)
-}
-
-/// Bare annotation glyph rendered over the viewport. Clickable, but drawn
-/// as a plain marker: no chrome until hovered or selected. An alert glyph
-/// shows in [`DANGER`].
-pub fn glyph_button<'a, Message: Clone + 'a>(
-    glyph: impl text::IntoFragment<'a>,
-    selected: bool,
-    alert: bool,
-    on_press: Option<Message>,
-) -> button::Button<'a, Message> {
-    button(text(glyph).size(13))
-        .style(move |_theme, status| {
-            let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
-            button::Style {
-                background: (selected || hovered).then_some(Background::Color(if selected {
-                    ACTIVE_FILL
-                } else {
-                    HOVER_FILL
-                })),
-                text_color: if alert { DANGER } else { INK },
-                border: Border {
-                    color: if alert { DANGER } else { OUTLINE },
-                    width: if selected || alert { 1.0 } else { 0.0 },
-                    radius: 6.0.into(),
-                },
-                shadow: Shadow::default(),
-                snap: false,
-            }
-        })
-        .padding([1, 4])
-        .on_press_maybe(on_press)
-}
-
-/// Icon-over-label toolbar button. The text label keeps placeholder
-/// glyphs legible for users who do not know the icon yet.
-pub fn labeled_button<'a, Message: Clone + 'a>(
-    glyph: impl text::IntoFragment<'a>,
-    label: impl text::IntoFragment<'a>,
-    active: bool,
-    on_press: Option<Message>,
-) -> button::Button<'a, Message> {
-    let content = iced::widget::column![
-        text(glyph).size(17).align_x(iced::Alignment::Center),
-        text(label).size(10).align_x(iced::Alignment::Center),
-    ]
-    .align_x(iced::Alignment::Center)
-    .spacing(1);
-    button(content)
-        .style(move |_theme, status| button_style(status, active, 1.2, 8.0))
-        .padding([3, 8])
-        .on_press_maybe(on_press)
-}
-
-/// Toolbar group with a small caption above it.
-pub fn captioned_group<'a, Message: 'a>(
-    caption: impl text::IntoFragment<'a>,
-    content: impl Into<Element<'a, Message>>,
-) -> Element<'a, Message> {
-    iced::widget::column![text(caption).size(11), toolbar_group(content)]
-        .spacing(1)
-        .into()
-}
-
-/// Tool button that shows a pressed state while its tool is active.
-pub fn tool_button<'a, Message: Clone + 'a>(
-    label: impl text::IntoFragment<'a>,
-    active: bool,
-    on_press: Option<Message>,
-) -> button::Button<'a, Message> {
-    button(text(label).size(13))
-        .style(move |_theme, status| button_style(status, active, 1.2, 8.0))
-        .padding([4, 10])
-        .on_press_maybe(on_press)
-}
-
-/// One choice of a segmented control, squared so segments visually join.
-pub fn segment_button<'a, Message: Clone + 'a>(
-    label: impl text::IntoFragment<'a>,
-    active: bool,
-    on_press: Option<Message>,
-) -> button::Button<'a, Message> {
-    button(text(label).size(13))
-        .style(move |_theme, status| button_style(status, active, 1.2, 0.0))
-        .padding([4, 10])
-        .on_press_maybe(on_press)
 }
