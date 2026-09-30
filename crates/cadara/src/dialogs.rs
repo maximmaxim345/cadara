@@ -91,14 +91,14 @@ impl App {
             use modeling_module::persistent_data::{RepairTransactionHint, StepProblem};
             match problem {
                 StepProblem::Error(e) if e.step == step.id => {
-                    panel = panel.push(text(format!("! {}", e.message)).size(11));
+                    panel = panel.push(icara::error_line(e.message.clone()));
                 }
                 StepProblem::RepairableReference {
                     step: problem_step,
                     transaction_hint,
                     message,
                 } if *problem_step == step.id => {
-                    panel = panel.push(text(format!("! {message}")).size(11));
+                    panel = panel.push(icara::error_line(message.clone()));
                     let repair: Option<(&str, Message)> = match transaction_hint {
                         RepairTransactionHint::FilletTarget
                         | RepairTransactionHint::ChamferTarget => Some((

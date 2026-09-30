@@ -132,6 +132,14 @@ pub fn prompt_line<'a>(prompt: impl text::IntoFragment<'a>, blink: bool) -> text
         .color(if blink { crate::theme::ACCENT } else { INK })
 }
 
+/// A step error inside a dialog, marked with the same [`error_badge`](crate::error_badge) as its timeline row.
+pub fn error_line<'a, Message: 'a>(message: impl text::IntoFragment<'a>) -> Element<'a, Message> {
+    row![crate::error_badge(), text(message).size(11)]
+        .spacing(6)
+        .align_y(iced::Alignment::Start)
+        .into()
+}
+
 /// A paper-theme checkbox with its label on the right.
 pub fn checkbox<'a, Message: 'a>(
     label: impl text::IntoFragment<'a>,
