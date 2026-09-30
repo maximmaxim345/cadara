@@ -52,17 +52,20 @@ impl App {
                     } else {
                         icara::pill_button("Close", Some(Message::AcceptStep)).into()
                     };
-                    let mut body = iced::widget::column![].spacing(8);
-                    // The reason line keeps its space so fields do not jump when it clears.
-                    if drafting {
-                        body = body.push(
-                            iced::widget::text(blocker.unwrap_or_default())
+                    // The reason line sits in a wrapper that always exists, so the
+                    // fields keep their widget state and focus when it clears.
+                    let reason = iced::widget::container(blocker.map(|reason| {
+                        iced::widget::container(
+                            iced::widget::text(reason)
                                 .size(12)
-                                .height(16)
                                 .color(icara::theme::DISABLED_INK),
-                        );
-                    }
-                    body.push(self.param_panel()).push(actions)
+                        )
+                        .padding(iced::Padding::default().bottom(8))
+                    }));
+                    iced::widget::column![
+                        reason,
+                        iced::widget::column![self.param_panel(), actions].spacing(8),
+                    ]
                 },
             )
             .style(icara::theme::panel_translucent_style)
