@@ -122,7 +122,8 @@ impl ModelingOperation {
     }
 }
 
-/// Whether the step at `index` creates a body: the first one adding material, or a New body step.
+/// Whether the step at `index` creates a body: the first one adding material,
+/// a New body step, or a pattern of steps adding material.
 fn creates_body(steps: &[Step], index: usize) -> bool {
     let adds = |step: &Step| {
         matches!(
@@ -130,6 +131,11 @@ fn creates_body(steps: &[Step], index: usize) -> bool {
             Some(ExtrudeMode::Add | ExtrudeMode::NewBody)
         )
     };
+    if let ModelingOperation::Pattern(pattern) = &steps[index].operation {
+        return steps
+            .iter()
+            .any(|step| pattern.source_steps().contains(&step.id) && adds(step));
+    }
     match steps[index].operation.material_mode() {
         Some(ExtrudeMode::NewBody) => true,
         Some(ExtrudeMode::Add) => !steps[..index].iter().any(adds),
@@ -137,16 +143,21 @@ fn creates_body(steps: &[Step], index: usize) -> bool {
     }
 }
 
+/// The step before `index` that created the body, `None` with no body or several.
+fn sole_creator(steps: &[Step], index: usize) -> Option<usize> {
+    let mut creators = (0..index).filter(|i| creates_body(steps, *i));
+    let first = creators.next()?;
+    creators.next().is_none().then_some(first)
+}
+
 /// Whether the step at `later` builds on the step at `earlier`, by reference
-/// or by acting on the body `earlier` created.
+/// or by acting on the only body, which `earlier` created.
 fn uses(steps: &[Step], later: usize, earlier: usize) -> bool {
     steps[later]
         .operation
         .referenced_steps()
         .contains(&steps[earlier].id)
-        || (earlier < later
-            && steps[later].operation.acts_on_body()
-            && creates_body(steps, earlier))
+        || (steps[later].operation.acts_on_body() && sole_creator(steps, later) == Some(earlier))
 }
 
 impl PersistentData {
@@ -175,21 +186,18 @@ impl PersistentData {
     pub fn dependents(&self, id: Uuid) -> Vec<Uuid> {
         let steps = self.steps();
         let mut affected = vec![id];
-        let mut created_body = false;
         for (index, step) in steps.iter().enumerate() {
-            let own = step.id == id;
-            if own
-                || step
+            if step.id != id
+                && (step
                     .operation
                     .referenced_steps()
                     .iter()
                     .any(|r| affected.contains(r))
-                || (created_body && step.operation.acts_on_body())
+                    || (step.operation.acts_on_body()
+                        && sole_creator(steps, index)
+                            .is_some_and(|creator| affected.contains(&steps[creator].id))))
             {
-                if !own {
-                    affected.push(step.id);
-                }
-                created_body |= creates_body(steps, index);
+                affected.push(step.id);
             }
         }
         affected.remove(0);

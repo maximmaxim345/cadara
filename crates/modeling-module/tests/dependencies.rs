@@ -1,8 +1,9 @@
 use modeling_module::operation::extrude::{Extrude, ExtrudeMode};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
+use modeling_module::operation::hole::Hole;
 use modeling_module::operation::insert::Placement;
 use modeling_module::operation::joint::{Joint, PartRef, Snap, SnapGeometry};
-use modeling_module::operation::pattern::WorldAxis;
+use modeling_module::operation::pattern::{Pattern, WorldAxis};
 use modeling_module::operation::sketch::Sketch;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
@@ -110,6 +111,65 @@ fn features_acting_on_the_body_depend_on_the_step_that_created_it() {
 
     assert_eq!(pd.dependents(base), vec![cut, fillet]);
     assert!(pd.dependents(joined).is_empty());
+}
+
+fn extrude(sketch_id: Uuid, mode: ExtrudeMode) -> ModelingOperation {
+    ModelingOperation::Extrude(Extrude {
+        sketch_id,
+        mode,
+        ..Extrude::default()
+    })
+}
+
+#[test]
+fn a_feature_after_a_second_body_can_move_above_it() {
+    let (sketch, hole) = (Uuid::new_v4(), Uuid::new_v4());
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        sketch,
+        ModelingOperation::Sketch(Sketch::default()),
+    );
+    add(&mut pd, Uuid::new_v4(), extrude(sketch, ExtrudeMode::Add));
+    add(
+        &mut pd,
+        Uuid::new_v4(),
+        extrude(sketch, ExtrudeMode::NewBody),
+    );
+    add(&mut pd, hole, ModelingOperation::Hole(Hole::default()));
+
+    assert_eq!(pd.order_blocker(3, 2), None);
+}
+
+#[test]
+fn a_pattern_of_added_material_counts_as_another_body() {
+    let (sketch, base, pattern) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        sketch,
+        ModelingOperation::Sketch(Sketch::default()),
+    );
+    add(&mut pd, base, extrude(sketch, ExtrudeMode::Add));
+    add(
+        &mut pd,
+        pattern,
+        ModelingOperation::Pattern(Pattern::Linear {
+            source_steps: vec![base],
+            direction: [1.0, 0.0, 0.0],
+            along: None,
+            flip: false,
+            count: 2,
+            spacing: 2.0,
+        }),
+    );
+    add(
+        &mut pd,
+        Uuid::new_v4(),
+        ModelingOperation::Hole(Hole::default()),
+    );
+
+    assert_eq!(pd.dependents(base), vec![pattern]);
 }
 
 #[test]
