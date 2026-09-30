@@ -121,6 +121,7 @@ struct Shape {
   TopoDS_Shape shape;
 
   Shape clone() const;
+  Shape deep_copy() const;
 
   FilletBuilder fillet() const;
   ChamferBuilder chamfer() const;
@@ -138,6 +139,7 @@ struct Shape {
   Standard_Boolean is_closed() const;
   Standard_Real mass() const;
   bool bounding_box(double *out) const;
+  bool distance(const Shape &other, double *out) const;
   ShapeList solids() const;
 
   bool is_same(const Shape &other) const;
@@ -165,6 +167,7 @@ struct Edge {
   void endpoints(Vertex &first, Vertex &last) const;
   bool is_line() const;
   bool circle_axis(geom::Axis &axis) const;
+  Standard_Real circle_radius() const;
 };
 
 // Iterators deduplicate with a seen-set: TopExp_Explorer visits shared
@@ -193,6 +196,7 @@ struct Face {
   Standard_Real area() const;
   bool contains_point(const geom::Point &point) const;
   bool is_reversed() const;
+  Standard_Real cylinder_radius() const;
 };
 
 struct FaceIterator {

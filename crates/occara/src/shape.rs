@@ -151,6 +151,12 @@ impl Shape {
         Self(ffi::Shape_cone(&axis.0, radius1, radius2, height))
     }
 
+    /// A copy with its own geometry and no triangulation, unlike `clone` which shares both.
+    #[must_use]
+    pub fn deep_copy(&self) -> Self {
+        Self(ffi::Shape_deep_copy(&self.0))
+    }
+
     #[must_use]
     pub fn mesh(&self) -> Mesh {
         Mesh(ffi::Shape_mesh(&self.0))
@@ -189,6 +195,17 @@ impl Shape {
         let mut out = [0.0; 6];
         ffi::Shape_bounding_box(&self.0, &mut out)
             .then(|| ([out[0], out[1], out[2]], [out[3], out[4], out[5]]))
+    }
+
+    /// The closest points between this shape and `other`, or `None` without a solution.
+    #[must_use]
+    pub fn distance(&self, other: &Self) -> Option<Distance> {
+        let mut out = [0.0; 7];
+        ffi::Shape_distance(&self.0, &other.0, &mut out).then(|| Distance {
+            value: out[0],
+            on_self: [out[1], out[2], out[3]],
+            on_other: [out[4], out[5], out[6]],
+        })
     }
 
     /// The solids of this shape in explorer order.
@@ -313,6 +330,14 @@ unsafe impl Send for Shape {}
 // SAFETY: Safe because this type provides no shared mutable access, and the underlying
 // C++ type is designed for thread-safe read operations.
 unsafe impl Sync for Shape {}
+
+/// The minimum distance between two shapes and where it is reached.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Distance {
+    pub value: f64,
+    pub on_self: [f64; 3],
+    pub on_other: [f64; 3],
+}
 
 pub struct Mesh(pub(crate) cxx::UniquePtr<ffi::Mesh>);
 
@@ -1020,6 +1045,12 @@ impl Edge {
         (!axis.is_null()).then(|| geom::Axis(axis))
     }
 
+    /// The radius of a circle or arc, `None` for other curves.
+    #[must_use]
+    pub fn circle_radius(&self) -> Option<f64> {
+        Some(ffi::Edge_circle_radius(&self.0)).filter(|r| *r > 0.0)
+    }
+
     #[must_use]
     pub fn endpoints(&self) -> (Vertex, Vertex) {
         (
@@ -1129,6 +1160,12 @@ impl Face {
     #[must_use]
     pub fn is_reversed(&self) -> bool {
         ffi::Face_is_reversed(&self.0)
+    }
+
+    /// The radius of a cylindrical face, `None` for other surfaces.
+    #[must_use]
+    pub fn cylinder_radius(&self) -> Option<f64> {
+        Some(ffi::Face_cylinder_radius(&self.0)).filter(|r| *r > 0.0)
     }
 }
 

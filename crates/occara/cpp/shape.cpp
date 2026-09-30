@@ -1,5 +1,6 @@
 #include "shape.hpp"
 #include "BRepAlgoAPI_Common.hxx"
+#include "BRepBuilderAPI_Copy.hxx"
 #include "BRepAlgoAPI_Cut.hxx"
 #include "BRepAlgoAPI_Fuse.hxx"
 #include "BRepPrimAPI_MakeCone.hxx"
@@ -9,6 +10,8 @@
 #include <Bnd_Box.hxx>
 #include <BRepLib.hxx>
 #include <BRepAdaptor_Curve.hxx>
+#include <BRepAdaptor_Surface.hxx>
+#include <BRepExtrema_DistShapeShape.hxx>
 #include <BRepClass_FaceClassifier.hxx>
 #include <GCPnts_TangentialDeflection.hxx>
 #include <GProp_GProps.hxx>
@@ -169,6 +172,10 @@ bool ShellBuilder::is_deleted(const Shape &sub) const {
 // Shape
 
 Shape Shape::clone() const { return *this; }
+
+Shape Shape::deep_copy() const {
+  return Shape{BRepBuilderAPI_Copy(shape, Standard_True, Standard_False).Shape()};
+}
 
 FilletBuilder Shape::fillet() const {
   return FilletBuilder{BRepFilletAPI_MakeFillet(shape)};
@@ -374,6 +381,23 @@ bool Shape::bounding_box(double *out) const {
   return true;
 }
 
+bool Shape::distance(const Shape &other, double *out) const {
+  BRepExtrema_DistShapeShape extrema(shape, other.shape);
+  if (!extrema.IsDone() || extrema.NbSolution() < 1) {
+    return false;
+  }
+  const gp_Pnt a = extrema.PointOnShape1(1);
+  const gp_Pnt b = extrema.PointOnShape2(1);
+  out[0] = extrema.Value();
+  out[1] = a.X();
+  out[2] = a.Y();
+  out[3] = a.Z();
+  out[4] = b.X();
+  out[5] = b.Y();
+  out[6] = b.Z();
+  return true;
+}
+
 ShapeList Shape::solids() const {
   ShapeList list;
   for (TopExp_Explorer explorer(shape, TopAbs_SOLID); explorer.More();
@@ -573,6 +597,18 @@ bool Edge::circle_axis(geom::Axis &axis) const {
   return true;
 }
 
+Standard_Real Edge::circle_radius() const {
+  Standard_Real first, last;
+  if (BRep_Tool::Curve(edge, first, last).IsNull()) {
+    return 0.0;
+  }
+  const BRepAdaptor_Curve curve(edge);
+  if (curve.GetType() != GeomAbs_Circle) {
+    return 0.0;
+  }
+  return curve.Circle().Radius();
+}
+
 void Edge::endpoints(Vertex &first, Vertex &last) const {
   TopoDS_Vertex v1, v2;
   TopExp::Vertices(edge, v1, v2);
@@ -641,6 +677,14 @@ Standard_Real Face::area() const {
 
 bool Face::is_reversed() const {
   return face.Orientation() == TopAbs_REVERSED;
+}
+
+Standard_Real Face::cylinder_radius() const {
+  const BRepAdaptor_Surface surface(face);
+  if (surface.GetType() != GeomAbs_Cylinder) {
+    return 0.0;
+  }
+  return surface.Cylinder().Radius();
 }
 
 bool Face::contains_point(const geom::Point &point) const {

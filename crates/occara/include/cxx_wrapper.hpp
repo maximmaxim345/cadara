@@ -290,6 +290,10 @@ inline std::unique_ptr<Shape> Shape_clone(const Shape& s) {
     return std::make_unique<Shape>(s.clone());
 }
 
+inline std::unique_ptr<Shape> Shape_deep_copy(const Shape& s) {
+    return std::make_unique<Shape>(s.deep_copy());
+}
+
 inline std::unique_ptr<FilletBuilder> Shape_fillet(const Shape& s) {
     return std::make_unique<FilletBuilder>(s.fillet());
 }
@@ -336,6 +340,10 @@ inline Standard_Real Shape_mass(const Shape& s) {
 
 inline bool Shape_bounding_box(const Shape& s, rust::Slice<double> out) {
     return out.size() == 6 && s.bounding_box(out.data());
+}
+
+inline bool Shape_distance(const Shape& s, const Shape& other, rust::Slice<double> out) {
+    return out.size() == 7 && s.distance(other, out.data());
 }
 
 inline std::unique_ptr<ShapeList> Shape_solids(const Shape& s) {
@@ -633,6 +641,10 @@ inline std::unique_ptr<geom::Axis> Edge_circle_axis(const Edge& e) {
     return std::make_unique<geom::Axis>(axis);
 }
 
+inline Standard_Real Edge_circle_radius(const Edge& e) {
+    return e.circle_radius();
+}
+
 inline std::unique_ptr<Vertex> Edge_first_vertex(const Edge& e) {
     Vertex first, last;
     e.endpoints(first, last);
@@ -702,6 +714,10 @@ inline Standard_Real Face_area(const Face& f) {
 
 inline bool Face_is_reversed(const Face& f) {
     return f.is_reversed();
+}
+
+inline Standard_Real Face_cylinder_radius(const Face& f) {
+    return f.cylinder_radius();
 }
 
 inline bool Face_contains_point(const Face& f, const geom::Point& point) {
