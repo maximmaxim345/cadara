@@ -99,7 +99,7 @@ Launch with `CADARA_DEBUG_DRIVER=<path>` pointing at a command file. Every
   active sketch, highlighting its geometry like a real hover.
   `msg field:NAME` and `msg clear:NAME` take the selection field names
   `profiles`, `endface`, `edges`, `faces`, `axis`, `centers`, `base`,
-  `features`, `mirror`, `paxis`, `path`, `sections`, and the joint snaps
+  `features`, `mirror`, `paxis`, `pdir`, `path`, `sections`, and the joint snaps
   `moving` and `fixed`.
   Joints: `msg add:joint` (or `msg joint`) opens the Joint dialog,
   `msg jtype:<rigid|revolute|slider>` sets the motion, `msg flip` toggles

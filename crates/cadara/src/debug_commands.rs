@@ -483,6 +483,7 @@ impl App {
                     "features" => PickField::Features,
                     "mirror" => PickField::MirrorPlane,
                     "paxis" => PickField::PatternAxis,
+                    "pdir" => PickField::PatternDirection,
                     "path" => PickField::Path,
                     "sections" => PickField::Sections,
                     "moving" => PickField::MovingSnap,

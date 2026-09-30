@@ -168,6 +168,7 @@ fn mounting_plate() -> PersistentData {
         ModelingOperation::Pattern(Pattern::Linear {
             source_steps: vec![Uuid::from_u128(300)],
             direction: [1.0, 0.0, 0.0],
+            along: None,
             count: 2,
             spacing: 2.0,
         }),
@@ -178,6 +179,7 @@ fn mounting_plate() -> PersistentData {
         ModelingOperation::Pattern(Pattern::Linear {
             source_steps: vec![Uuid::from_u128(300), Uuid::from_u128(400)],
             direction: [0.0, 1.0, 0.0],
+            along: None,
             count: 2,
             spacing: 1.0,
         }),

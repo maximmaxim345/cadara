@@ -300,19 +300,24 @@ impl App {
                         panel =
                             panel.push(self.pick_field(PickField::MirrorPlane, &step.operation));
                     }
-                    Pattern::Linear { direction, .. } => {
-                        let axis = |label, world, along: [f64; 3]| {
+                    Pattern::Linear {
+                        direction, along, ..
+                    } => {
+                        panel = panel
+                            .push(self.pick_field(PickField::PatternDirection, &step.operation));
+                        let axis = |label, world, unit: [f64; 3]| {
                             icara::segment_button(
                                 label,
-                                direction
-                                    .iter()
-                                    .zip(along)
-                                    .all(|(a, b)| (a.abs() - b).abs() < 1e-9),
+                                along.is_none()
+                                    && direction
+                                        .iter()
+                                        .zip(unit)
+                                        .all(|(a, b)| (a.abs() - b).abs() < 1e-9),
                                 Some(Message::SetPatternDirection(world)),
                             )
                         };
                         panel = panel.push(caption(
-                            "Direction",
+                            "Origin axis",
                             row![
                                 row![
                                     axis("X", WorldAxis::X, [1.0, 0.0, 0.0]),

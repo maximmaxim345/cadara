@@ -275,15 +275,24 @@ impl App {
                     *direction = direction.map(|c| -c);
                 }
             }),
-            Message::SetPatternDirection(axis) => self.edit_draft(|op| {
-                if let ModelingOperation::Pattern(Pattern::Linear { direction, .. }) = op {
-                    *direction = match axis {
-                        WorldAxis::X => [1.0, 0.0, 0.0],
-                        WorldAxis::Y => [0.0, 1.0, 0.0],
-                        WorldAxis::Z => [0.0, 0.0, 1.0],
-                    };
+            Message::SetPatternDirection(axis) => {
+                self.edit_draft(|op| {
+                    if let ModelingOperation::Pattern(Pattern::Linear {
+                        direction, along, ..
+                    }) = op
+                    {
+                        *along = None;
+                        *direction = match axis {
+                            WorldAxis::X => [1.0, 0.0, 0.0],
+                            WorldAxis::Y => [0.0, 1.0, 0.0],
+                            WorldAxis::Z => [0.0, 0.0, 1.0],
+                        };
+                    }
+                });
+                if self.active_field == Some(PickField::PatternDirection) {
+                    self.activate_field(PickField::PatternDirection);
                 }
-            }),
+            }
             Message::SetPatternAxis(world) => {
                 self.edit_draft(|op| {
                     if let ModelingOperation::Pattern(Pattern::Circular { axis, .. }) = op {
@@ -423,6 +432,7 @@ impl App {
         Pattern::Linear {
             source_steps,
             direction: [1.0, 0.0, 0.0],
+            along: None,
             count: 3,
             spacing,
         }

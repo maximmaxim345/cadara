@@ -32,6 +32,7 @@ pub enum PickField {
     Features,
     MirrorPlane,
     PatternAxis,
+    PatternDirection,
     Path,
     Sections,
     MovingSnap,
@@ -47,6 +48,7 @@ impl PickField {
             Self::Profiles | Self::Sections => PickMode::Regions,
             Self::EndFace | Self::OpenFaces | Self::BasePlane | Self::Features => PickMode::Faces,
             Self::MirrorPlane => PickMode::Plane,
+            Self::PatternDirection => PickMode::Normal,
             Self::Edges => PickMode::Edges,
             Self::Axis | Self::PatternAxis | Self::Path => PickMode::Curves,
             Self::Centers => PickMode::Points,
@@ -73,6 +75,7 @@ impl PickField {
             Self::BasePlane => "Base plane",
             Self::Features => "Features",
             Self::MirrorPlane => "Mirror plane",
+            Self::PatternDirection => "Direction",
             Self::Path => "Path",
             Self::Sections => "Sections",
             Self::MovingSnap => "Moving part snap",
@@ -88,6 +91,7 @@ impl PickField {
             Self::Profiles => "Pick regions",
             Self::EndFace | Self::BasePlane => "Pick a flat face",
             Self::MirrorPlane => "Pick a plane or flat face",
+            Self::PatternDirection => "Pick an edge or flat face",
             Self::Features => "Pick faces of features",
             Self::Path => "Pick a sketch curve",
             Self::Sections => "Pick a region per sketch",
@@ -143,6 +147,12 @@ impl PickField {
             (Self::PatternAxis, ModelingOperation::Pattern(Pattern::Circular { axis, .. })) => {
                 Some(axis_summary(axis))
             }
+            (
+                Self::PatternDirection,
+                ModelingOperation::Pattern(Pattern::Linear {
+                    along: Some(along), ..
+                }),
+            ) => Some(axis_summary(along)),
             (Self::Axis, ModelingOperation::Revolve(r)) => r.axis.as_ref().map_or_else(
                 || (!r.axis_entity.is_nil()).then(|| "1 line".into()),
                 |axis| Some(axis_summary(axis)),
@@ -217,6 +227,9 @@ impl PickField {
             }
             (Self::PatternAxis, ModelingOperation::Pattern(Pattern::Circular { axis, .. })) => {
                 *axis = AxisRef::World(WorldAxis::Z);
+            }
+            (Self::PatternDirection, ModelingOperation::Pattern(Pattern::Linear { along, .. })) => {
+                *along = None;
             }
             (Self::MovingSnap, ModelingOperation::Joint(j)) => j.moving = None,
             (Self::FixedSnap, ModelingOperation::Joint(j)) => j.fixed = None,
@@ -327,6 +340,24 @@ impl PickField {
             ) => {
                 state.picked_curves = vec![(*sketch, *entity)];
             }
+            (
+                Self::PatternDirection,
+                ModelingOperation::Pattern(Pattern::Linear {
+                    along: Some(along), ..
+                }),
+            ) => match along {
+                AxisRef::Edge(edge) => {
+                    state.selected.insert(to_pick(edge, SubshapeKind::Edge));
+                }
+                AxisRef::PlaneNormal(plane) => {
+                    if let SketchPlane::Face { reference, .. } = &**plane {
+                        state
+                            .selected
+                            .insert(to_pick(reference, SubshapeKind::Face));
+                    }
+                }
+                _ => {}
+            },
             // The other snap shows too, so both markers stay in view.
             (Self::MovingSnap | Self::FixedSnap, ModelingOperation::Joint(j)) => {
                 let (own, other) = if self == Self::MovingSnap {
@@ -464,6 +495,32 @@ impl PickField {
                     | Pattern::Circular { source_steps, .. } => *source_steps = features,
                 }
             }
+            (Self::PatternDirection, ModelingOperation::Pattern(Pattern::Linear { along, .. })) => {
+                state.picked_regions.clear();
+                state
+                    .selected
+                    .retain(|p| p.kind == SubshapeKind::Edge || p.planar);
+                // The newest pick replaces the one already in the field.
+                let current = along.as_ref().and_then(|a| match a {
+                    AxisRef::Edge(edge) => Some(edge.name.clone()),
+                    AxisRef::PlaneNormal(plane) => match &**plane {
+                        SketchPlane::Face { reference, .. } => Some(reference.name.clone()),
+                        _ => None,
+                    },
+                    _ => None,
+                });
+                if state.selected.len() > 1 {
+                    state.selected.retain(|p| Some(&p.name) != current.as_ref());
+                }
+                if let Some(pick) = state.selected.first() {
+                    *along = Some(match pick.kind {
+                        SubshapeKind::Edge => AxisRef::Edge(Box::new(to_ref(pick))),
+                        _ => AxisRef::PlaneNormal(Box::new(crate::sketch_plane::face_plane(
+                            to_ref(pick),
+                        ))),
+                    });
+                }
+            }
             (Self::Centers, ModelingOperation::Hole(h)) => read_centers(h, state, context),
             (Self::BasePlane, ModelingOperation::Datum(d)) => {
                 if let Some(face) = read_face_plane(state, &d.base) {
@@ -547,6 +604,10 @@ fn axis_summary(axis: &AxisRef) -> String {
         AxisRef::SketchLine { .. } => "1 line".into(),
         AxisRef::Edge(_) => "1 edge".into(),
         AxisRef::Datum(_) => "Datum normal".into(),
+        AxisRef::PlaneNormal(plane) => match **plane {
+            SketchPlane::Face { .. } => "Face normal".into(),
+            _ => format!("{} normal", plane_summary(plane)),
+        },
     }
 }
 
@@ -1034,6 +1095,7 @@ impl App {
                 direction,
                 count,
                 spacing,
+                ..
             }) => {
                 let built = self
                     .project_view

@@ -2257,6 +2257,7 @@ impl<'a> WalkState<'a> {
             },
             Pattern::Linear {
                 direction,
+                along,
                 count,
                 spacing,
                 ..
@@ -2265,6 +2266,25 @@ impl<'a> WalkState<'a> {
                     self.fail(step, "Pattern count must be at least two.");
                     return None;
                 }
+                let direction = match along.as_ref().map(|a| self.resolve_axis(a)) {
+                    None => *direction,
+                    Some(Ok(axis)) => {
+                        let (x, y, z) = axis.direction().get_components();
+                        let side = if x
+                            .mul_add(direction[0], y.mul_add(direction[1], z * direction[2]))
+                            < 0.0
+                        {
+                            -1.0
+                        } else {
+                            1.0
+                        };
+                        [x * side, y * side, z * side]
+                    }
+                    Some(Err(message)) => {
+                        self.fail(step, &message);
+                        return None;
+                    }
+                };
                 let length = direction[0]
                     .mul_add(
                         direction[0],
@@ -2324,6 +2344,13 @@ impl<'a> WalkState<'a> {
                 Ok(geom::Axis::new(
                     &Point::new(0.0, 0.0, 0.0),
                     &Direction::new(x, y, z),
+                ))
+            }
+            AxisRef::PlaneNormal(plane) => {
+                let frame = self.resolve_sketch_plane(plane)?;
+                Ok(geom::Axis::new(
+                    &Point::new(frame.origin[0], frame.origin[1], frame.origin[2]),
+                    &frame.normal_dir(),
                 ))
             }
             AxisRef::Datum(id) => {

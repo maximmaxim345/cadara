@@ -73,7 +73,16 @@ impl ModelingOperation {
                     refs.extend(source_steps);
                     plane_refs(plane, &mut refs);
                 }
-                Pattern::Linear { source_steps, .. } => refs.extend(source_steps),
+                Pattern::Linear {
+                    source_steps,
+                    along,
+                    ..
+                } => {
+                    refs.extend(source_steps);
+                    if let Some(along) = along {
+                        axis_refs(along, &mut refs);
+                    }
+                }
                 Pattern::Circular {
                     source_steps, axis, ..
                 } => {
@@ -118,6 +127,7 @@ fn axis_refs(axis: &AxisRef, refs: &mut Vec<Uuid>) {
         AxisRef::Datum(id) => refs.push(*id),
         AxisRef::SketchLine { sketch, .. } => refs.push(*sketch),
         AxisRef::Edge(edge) => topo_refs(edge, refs),
+        AxisRef::PlaneNormal(plane) => plane_refs(plane, refs),
     }
 }
 

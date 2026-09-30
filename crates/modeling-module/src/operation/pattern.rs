@@ -31,6 +31,8 @@ pub enum AxisRef {
         entity: Uuid,
     },
     Edge(Box<TopoRef>),
+    /// Normal of a world plane, datum, or planar face, through its origin.
+    PlaneNormal(Box<SketchPlane>),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -41,7 +43,11 @@ pub enum Pattern {
     },
     Linear {
         source_steps: Vec<Uuid>,
+        /// The copies' direction, or which way along `along` they go when set.
         direction: [f64; 3],
+        /// Model geometry the copies follow.
+        #[serde(default)]
+        along: Option<AxisRef>,
         count: u32,
         spacing: f64,
     },
@@ -70,6 +76,7 @@ impl Hash for Pattern {
             Self::Linear {
                 source_steps,
                 direction,
+                along,
                 count,
                 spacing,
             } => {
@@ -78,6 +85,7 @@ impl Hash for Pattern {
                 for c in direction {
                     c.to_bits().hash(state);
                 }
+                along.hash(state);
                 count.hash(state);
                 spacing.to_bits().hash(state);
             }
