@@ -266,7 +266,7 @@ impl Unit {
     pub const fn suffix(self) -> &'static str {
         match self {
             Self::Millimeter => "mm",
-            Self::Degree => "\u{b0}",
+            Self::Degree => "deg",
             Self::Count => "total",
         }
     }
