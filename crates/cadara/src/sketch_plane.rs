@@ -44,6 +44,7 @@ impl App {
                 s.pick_mode = PickMode::Plane;
                 s.sketch_selection.clear();
                 s.selected.clear();
+                s.selected_part = None;
             });
     }
 
