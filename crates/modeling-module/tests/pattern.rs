@@ -6,13 +6,16 @@ use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
 };
 use modeling_module::operation::{ModelingChange, ModelingOperation};
-use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
+use modeling_module::persistent_data::{ModelingTransaction, PersistentData};
 use modeling_module::topo::name::{NameTag, RefSelector, TopoRef};
 use modeling_module::topo::registry::NameRegistry;
 use module::DataSection;
 use occara::shape::Shape;
 use std::f64::consts::{PI, TAU};
 use uuid::Uuid;
+
+mod common;
+use common::add;
 
 const BASE_SKETCH: u128 = 100;
 const BASE_EXTRUDE: u128 = 200;
@@ -21,16 +24,6 @@ const BUMP_EXTRUDE: u128 = 400;
 const HOLE: u128 = 500;
 const DATUM: u128 = 600;
 const PATTERN: u128 = 700;
-
-fn add(pd: &mut PersistentData, id: u128, operation: ModelingOperation) {
-    pd.apply(ModelingTransaction::Create(Create {
-        id: Uuid::from_u128(id),
-        before: None,
-        name: "x".into(),
-        operation,
-        part_number: None,
-    }));
-}
 
 fn rectangle_sketch(plane: SketchPlane, id_base: u128, corners: [(f64, f64); 4]) -> Sketch {
     Sketch {

@@ -4,7 +4,7 @@ use modeling_module::operation::sketch::{
 };
 use modeling_module::operation::sweep::Sweep;
 use modeling_module::operation::{ModelingChange, ModelingOperation};
-use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
+use modeling_module::persistent_data::{ModelingTransaction, PersistentData};
 use modeling_module::topo::name::{NameTag, RefSelector, TopoRef};
 use modeling_module::topo::registry::NameRegistry;
 use module::DataSection;
@@ -12,20 +12,13 @@ use occara::shape::Shape;
 use std::f64::consts::FRAC_PI_2;
 use uuid::Uuid;
 
+mod common;
+use common::add;
+
 const PROFILE: u128 = 100;
 const PATH: u128 = 200;
 const SWEEP: u128 = 300;
 const PATH_ENTITY: u128 = 50;
-
-fn add(pd: &mut PersistentData, id: u128, operation: ModelingOperation) {
-    pd.apply(ModelingTransaction::Create(Create {
-        id: Uuid::from_u128(id),
-        before: None,
-        name: "x".into(),
-        operation,
-        part_number: None,
-    }));
-}
 
 /// 0.2 x 0.2 square centered on the origin of the XY plane.
 fn profile_sketch() -> Sketch {

@@ -4,26 +4,19 @@ use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
 };
 use modeling_module::operation::{ModelingChange, ModelingOperation};
-use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
+use modeling_module::persistent_data::{ModelingTransaction, PersistentData};
 use modeling_module::topo::name::{CapSide, NameTag, RefSelector, TopoRef};
 use modeling_module::topo::registry::NameRegistry;
 use module::DataSection;
 use occara::shape::Shape;
 use uuid::Uuid;
 
+mod common;
+use common::add;
+
 const BOTTOM: u128 = 100;
 const TOP: u128 = 200;
 const LOFT: u128 = 300;
-
-fn add(pd: &mut PersistentData, id: u128, operation: ModelingOperation) {
-    pd.apply(ModelingTransaction::Create(Create {
-        id: Uuid::from_u128(id),
-        before: None,
-        name: "x".into(),
-        operation,
-        part_number: None,
-    }));
-}
 
 /// Square of the given half side centered on the plane origin.
 fn square_sketch(plane: SketchPlane, id_base: u128, half: f64) -> Sketch {

@@ -5,7 +5,7 @@ use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
 };
 use modeling_module::operation::{ModelingChange, ModelingOperation};
-use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
+use modeling_module::persistent_data::{ModelingTransaction, PersistentData};
 use modeling_module::step_error::{ProfileError, ProfileFeature, WalkError};
 use modeling_module::topo::name::{CapSide, NameTag, RefSelector, TopoRef};
 use modeling_module::topo::registry::NameRegistry;
@@ -14,19 +14,12 @@ use occara::shape::Shape;
 use std::f64::consts::{PI, TAU};
 use uuid::Uuid;
 
+mod common;
+use common::add;
+
 const SKETCH: u128 = 100;
 const REVOLVE: u128 = 300;
 const AXIS_LINE: u128 = 30;
-
-fn add(pd: &mut PersistentData, id: u128, operation: ModelingOperation) {
-    pd.apply(ModelingTransaction::Create(Create {
-        id: Uuid::from_u128(id),
-        before: None,
-        name: "x".into(),
-        operation,
-        part_number: None,
-    }));
-}
 
 /// Unit square at x in [1, 2] plus a detached axis line along the y axis.
 fn ring_sketch() -> Sketch {

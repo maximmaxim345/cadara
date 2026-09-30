@@ -6,7 +6,7 @@ use modeling_module::operation::sketch::{
     Plane, PlaneFrame, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
 use modeling_module::operation::{ModelingChange, ModelingOperation};
-use modeling_module::persistent_data::{Create, Delete, ModelingTransaction, PersistentData};
+use modeling_module::persistent_data::{Delete, ModelingTransaction, PersistentData};
 use modeling_module::step_error::{PlaneError, SketchError, WalkError};
 use modeling_module::topo::name::{
     CapSide, CurveFragmentKey, NameTag, RefSelector, RegionKey, SubshapeKind, TopoName, TopoRef,
@@ -14,18 +14,11 @@ use modeling_module::topo::name::{
 use module::DataSection;
 use uuid::Uuid;
 
+mod common;
+use common::add;
+
 const SKETCH1: u128 = 100;
 const EXTRUDE1: u128 = 200;
-
-fn add(pd: &mut PersistentData, id: u128, operation: ModelingOperation) {
-    pd.apply(ModelingTransaction::Create(Create {
-        id: Uuid::from_u128(id),
-        before: None,
-        name: "x".into(),
-        operation,
-        part_number: None,
-    }));
-}
 
 /// Unit square with the given plane; point ids from `base`, line ids follow.
 fn square(plane: SketchPlane, x0: f64, y0: f64, side: f64, base: u128) -> Sketch {

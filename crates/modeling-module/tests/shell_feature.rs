@@ -5,7 +5,7 @@ use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
 };
 use modeling_module::operation::{ModelingChange, ModelingOperation};
-use modeling_module::persistent_data::{BuiltModel, Create, ModelingTransaction, PersistentData};
+use modeling_module::persistent_data::{BuiltModel, ModelingTransaction, PersistentData};
 use modeling_module::step_error::{ShellError, WalkError};
 use modeling_module::topo::name::{
     CapSide, Fingerprint, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
@@ -14,20 +14,13 @@ use module::DataSection;
 use occara::shape::Shape;
 use uuid::Uuid;
 
+mod common;
+use common::add;
+
 const SKETCH: u128 = 100;
 const EXTRUDE: u128 = 200;
 const FILLET: u128 = 300;
 const SHELL: u128 = 500;
-
-fn add(pd: &mut PersistentData, id: u128, operation: ModelingOperation) {
-    pd.apply(ModelingTransaction::Create(Create {
-        id: Uuid::from_u128(id),
-        before: None,
-        name: "x".into(),
-        operation,
-        part_number: None,
-    }));
-}
 
 fn box_model() -> PersistentData {
     let corners = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];

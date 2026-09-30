@@ -5,7 +5,7 @@ use modeling_module::operation::sketch::{
 };
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{
-    Create, ModelingTransaction, PersistentData, RepairTransactionHint,
+    ModelingTransaction, PersistentData, RepairTransactionHint,
 };
 use modeling_module::topo::name::{
     CurveFragmentKey, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
@@ -13,19 +13,12 @@ use modeling_module::topo::name::{
 use module::DataSection;
 use uuid::Uuid;
 
+mod common;
+use common::add;
+
 const SKETCH: u128 = 100;
 const EXTRUDE: u128 = 200;
 const FILLET: u128 = 300;
-
-fn add(pd: &mut PersistentData, id: u128, operation: ModelingOperation) {
-    pd.apply(ModelingTransaction::Create(Create {
-        id: Uuid::from_u128(id),
-        before: None,
-        name: "x".into(),
-        operation,
-        part_number: None,
-    }));
-}
 
 fn spine_ref(pd: &PersistentData, incident: [u128; 2]) -> TopoRef {
     let mut keys = [

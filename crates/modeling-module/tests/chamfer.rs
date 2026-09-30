@@ -4,7 +4,7 @@ use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
 };
 use modeling_module::operation::{ModelingChange, ModelingOperation};
-use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
+use modeling_module::persistent_data::{ModelingTransaction, PersistentData};
 use modeling_module::step_error::{ChamferError, WalkError};
 use modeling_module::topo::name::{
     CurveFragmentKey, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
@@ -12,21 +12,14 @@ use modeling_module::topo::name::{
 use module::DataSection;
 use uuid::Uuid;
 
+mod common;
+use common::add;
+
 const SKETCH: u128 = 100;
 const EXTRUDE: u128 = 200;
 const CHAMFER: u128 = 500;
 const LINE_IDS: [u128; 4] = [20, 21, 22, 23];
 const POINT_BASE: u128 = 10;
-
-fn add(pd: &mut PersistentData, id: u128, operation: ModelingOperation) {
-    pd.apply(ModelingTransaction::Create(Create {
-        id: Uuid::from_u128(id),
-        before: None,
-        name: "x".into(),
-        operation,
-        part_number: None,
-    }));
-}
 
 fn box_model() -> PersistentData {
     let corners = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];
