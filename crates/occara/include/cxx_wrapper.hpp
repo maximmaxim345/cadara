@@ -731,6 +731,7 @@ inline bool Face_contains_point(const Face& f, const geom::Point& point) {
 // Builds one planar face from an outer wire and hole wires. Fallible via the
 // FilletBuilder_build exception-to-Result pattern.
 inline std::unique_ptr<Face> Face_from_wires(const Wire& outer, const ShapeList& holes) {
+    // MakeFace accepts an open wire, so closure is checked first.
     if (!BRep_Tool::IsClosed(outer.wire)) {
         throw std::runtime_error("Cannot build a face from an open outer wire.");
     }
@@ -801,23 +802,6 @@ inline std::unique_ptr<Wire> Wire_clone(const Wire& w) {
 
 inline std::unique_ptr<Wire> Wire_transform(const Wire& w, const geom::Transformation& transformation) {
     return std::make_unique<Wire>(w.transform(transformation));
-}
-
-inline std::unique_ptr<Face> Wire_face(const Wire& w) {
-    // MakeFace accepts an open wire, so check closure explicitly: a wire is
-    // closed when every vertex is shared by two of its edges.
-    if (!BRep_Tool::IsClosed(w.wire)) {
-        throw std::runtime_error("Cannot build a face from an open wire.");
-    }
-    try {
-        BRepBuilderAPI_MakeFace make_face(w.wire);
-        if (!make_face.IsDone()) {
-            throw std::runtime_error("Cannot build a planar face from the wire.");
-        }
-        return std::make_unique<Face>(Face{make_face.Face()});
-    } catch (const Standard_Failure& e) {
-        throw std::runtime_error(e.GetMessageString());
-    }
 }
 
 inline void Wire_build_curves_3d(Wire& w) {

@@ -216,7 +216,6 @@ struct Wire {
   Wire clone() const;
 
   Wire transform(const occara::geom::Transformation &transformation) const;
-  Face face() const;
   void build_curves_3d();
 };
 

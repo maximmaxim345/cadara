@@ -686,8 +686,6 @@ Wire Wire::transform(const occara::geom::Transformation &transformation) const {
   return Wire{TopoDS::Wire(transform.Shape())};
 }
 
-Face Wire::face() const { return Face{BRepBuilderAPI_MakeFace(wire)}; }
-
 void Wire::build_curves_3d() { BRepLib::BuildCurves3d(wire); }
 
 // WireBuilder

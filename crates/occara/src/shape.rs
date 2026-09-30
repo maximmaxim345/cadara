@@ -1083,12 +1083,6 @@ pub struct Wire(pub(crate) cxx::UniquePtr<ffi::Wire>);
 #[error("Failed to build wire: {0}")]
 pub struct WireError(String);
 
-/// Error returned when a wire cannot be turned into a face, usually because
-/// the wire is open or not planar.
-#[derive(Debug, thiserror::Error)]
-#[error("Failed to build face: {0}")]
-pub struct FaceError(String);
-
 impl Wire {
     /// # Errors
     /// Returns [`WireError`] when the edges do not connect into a single wire.
@@ -1103,11 +1097,9 @@ impl Wire {
     }
 
     /// # Errors
-    /// Returns [`FaceError`] when no planar face can be built from the wire.
-    pub fn face(&self) -> Result<Face, FaceError> {
-        ffi::Wire_face(&self.0)
-            .map(Face)
-            .map_err(|e| FaceError(e.what().to_string()))
+    /// Returns [`FromWiresError`] when the wire does not bound a valid planar face.
+    pub fn face(&self) -> Result<Face, FromWiresError> {
+        Face::from_wires(self, &[])
     }
 
     #[must_use]
