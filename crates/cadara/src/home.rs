@@ -91,7 +91,13 @@ pub struct Menu {
     pub position: iced::Point,
     pub target: MenuTarget,
     pub submenu: Option<usize>,
+    /// When the open submenu closes, after the cursor left its parent row
+    /// for a plain one, so a diagonal path into the submenu keeps it open.
+    pub submenu_closes: Option<iced::time::Instant>,
 }
+
+/// How long an open submenu waits before closing, as on Windows.
+const SUBMENU_CLOSE_DELAY: iced::time::Duration = iced::time::Duration::from_millis(400);
 
 /// State of the Projects tab besides the page itself.
 #[derive(Debug, Default)]
@@ -274,11 +280,19 @@ impl App {
                     position: self.home.cursor,
                     target,
                     submenu: None,
+                    submenu_closes: None,
                 });
             }
             HomeMessage::HoverMenu(index) => {
                 if let Some(menu) = &mut self.home.menu {
-                    menu.submenu = index;
+                    if index.is_none() && menu.submenu.is_some() {
+                        menu.submenu_closes.get_or_insert_with(|| {
+                            iced::time::Instant::now() + SUBMENU_CLOSE_DELAY
+                        });
+                    } else {
+                        menu.submenu = index;
+                        menu.submenu_closes = None;
+                    }
                 }
             }
             HomeMessage::DismissMenu => self.home.menu = None,
@@ -321,6 +335,19 @@ impl App {
             HomeMessage::Escape => self.home_escape(),
         }
         iced::Task::none()
+    }
+
+    /// Closes a submenu whose close delay ran out.
+    pub(crate) fn close_stale_submenu(&mut self) {
+        if let Some(menu) = &mut self.home.menu {
+            if menu
+                .submenu_closes
+                .is_some_and(|at| iced::time::Instant::now() >= at)
+            {
+                menu.submenu = None;
+                menu.submenu_closes = None;
+            }
+        }
     }
 
     /// Esc closes the menu, recents, search results, dialog or name field, else clears the filter.
