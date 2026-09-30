@@ -10,6 +10,7 @@
 //! panel headings, and grouped pill-shaped tool buttons.
 
 pub mod card;
+pub mod dimension_line;
 pub mod explorer;
 pub mod field;
 pub mod icon;
@@ -27,6 +28,7 @@ pub mod tooltip;
 pub mod tree_row;
 
 pub use card::{aside_card, card, card_row, card_title, display_heading, under_construction_card};
+pub use dimension_line::dimension_line;
 pub use explorer::{empty_prompt, empty_state, file_row, thumbnail, FileRow, RowLead};
 pub use field::{checkbox, error_line, prompt_line, value_field};
 pub use icon::{eye_toggle, icon, icon_toggle, Icon};
