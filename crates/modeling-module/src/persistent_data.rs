@@ -584,6 +584,8 @@ pub struct BuiltModel {
     pub problems: Vec<StepProblem>,
     /// Resolved world frame of every sketch step, for viewport display.
     pub sketch_frames: Vec<(Uuid, ResolvedFrame)>,
+    /// Every walked sketch step with its projected edges resolved and followed.
+    pub sketches: Vec<(Uuid, Sketch)>,
     /// Resolved world frame of every datum plane step.
     pub datum_frames: Vec<(Uuid, ResolvedFrame)>,
     /// Whether each walked joint's parts were tied to ground when it was applied.
@@ -606,6 +608,34 @@ impl BuiltModel {
                 Some(occurrence.placement * local)
             }
         }
+    }
+
+    /// References to the named edges bounding a face, outer and inner loops.
+    #[must_use]
+    pub fn face_edge_refs(&self, face: &TopoRef) -> Vec<TopoRef> {
+        let Some(face) = self
+            .names
+            .resolve_ref(face, REF_TOLERANCE)
+            .first()
+            .and_then(|s| s.as_face())
+        else {
+            return Vec::new();
+        };
+        face.edges()
+            .filter_map(|edge| {
+                let sub = Shape::from_edge(&edge);
+                let name = self
+                    .names
+                    .name_of(&sub)
+                    .filter(|n| !matches!(n.tag, NameTag::UnnamedDiagnostic { .. }))?;
+                Some(TopoRef {
+                    name: name.clone(),
+                    selector: crate::topo::name::RefSelector::Single,
+                    fingerprint: NameRegistry::fingerprint(&sub),
+                    adjacency: vec![],
+                })
+            })
+            .collect()
     }
 
     /// The sketch frame on a planar face, as a face sketch plane resolves it.
@@ -1013,6 +1043,11 @@ impl<'a> WalkState<'a> {
                 .iter()
                 .map(|(id, out)| (*id, out.frame.clone()))
                 .collect(),
+            sketches: self
+                .sketch_outputs
+                .iter()
+                .map(|(id, out)| (*id, out.sketch.clone()))
+                .collect(),
             datum_frames: self
                 .datum_frames
                 .iter()
@@ -1166,17 +1201,15 @@ impl<'a> WalkState<'a> {
         );
     }
 
-    /// Replaces projected-edge entities with plain lines at their projected
-    /// endpoint positions, keeping entity ids stable for fragment keys.
+    /// Replaces projected-edge entities with fixed lines, circles and arcs
+    /// at their projected positions, then re-solves so constrained geometry
+    /// follows them. Entity ids stay stable for fragment keys.
     fn resolve_projected_edges(
         &mut self,
         step: Uuid,
         sketch: &Sketch,
         frame: &ResolvedFrame,
     ) -> Sketch {
-        // Salts deriving deterministic synthetic point ids from entity ids.
-        const START_SALT: u128 = 0x9e37_79b9_7f4a_7c15_f39c_c060_5ced_c834;
-        const END_SALT: u128 = 0x2545_f491_4f6c_dd1d_8a5c_d9d0_46b9_7bc3;
         let mut out = sketch.clone();
         for i in 0..out.entities.len() {
             let (id, SketchEntity::ProjectedEdge { reference }) = &out.entities[i] else {
@@ -1196,30 +1229,30 @@ impl<'a> WalkState<'a> {
                 );
                 continue;
             };
-            let (a, b) = edge.endpoints();
-            let (a, b) = (a.point(), b.point());
-            let start = frame.project([a.x(), a.y(), a.z()]);
-            let end = frame.project([b.x(), b.y(), b.z()]);
-            let start_id = Uuid::from_u128(id.as_u128() ^ START_SALT);
-            let end_id = Uuid::from_u128(id.as_u128() ^ END_SALT);
-            out.points.push((
-                start_id,
-                SketchPoint {
-                    pos: start,
-                    fixed: true,
-                },
-            ));
-            out.points.push((
-                end_id,
-                SketchPoint {
-                    pos: end,
-                    fixed: true,
-                },
-            ));
-            out.entities[i].1 = SketchEntity::Line {
-                start: start_id,
-                end: end_id,
-            };
+            match project_edge(&edge, frame, id) {
+                Ok(Some((points, entity))) => {
+                    out.points.extend(
+                        points
+                            .into_iter()
+                            .map(|(pid, pos)| (pid, SketchPoint { pos, fixed: true })),
+                    );
+                    out.entities[i].1 = entity;
+                }
+                // An edge seen end-on projects to a single point and draws nothing.
+                Ok(None) => {}
+                Err(message) => self.fail(step, message),
+            }
+        }
+        if sketch.has_projections() && !out.constraints.is_empty() {
+            let solved = crate::operation::sketch_solve::solve_sketch(&out, None);
+            if solved.status == sketch_solver::SolveStatus::Converged {
+                for (id, pos) in solved.positions {
+                    out.apply_change(SketchChange::MovePoint { id, pos });
+                }
+                for (id, radius) in solved.radii {
+                    out.apply_change(SketchChange::SetCircleRadius { id, radius });
+                }
+            }
         }
         out
     }
@@ -3207,6 +3240,73 @@ fn sweep_region(
         }
     }
     Ok((solid, names))
+}
+
+/// Fixed points and the entity a projected edge resolves to.
+type Projection = (Vec<(Uuid, Point2D)>, SketchEntity);
+
+/// What a model edge projects to, `None` when it degenerates to a point.
+fn project_edge(
+    edge: &Edge,
+    frame: &ResolvedFrame,
+    id: Uuid,
+) -> Result<Option<Projection>, &'static str> {
+    use crate::operation::sketch::projected_point_ids;
+    let [start_id, end_id, center_id] = projected_point_ids(id);
+    let world = |p: &Point| [p.x(), p.y(), p.z()];
+    let (first, last) = edge.endpoints();
+    let (first, last) = (first.point(), last.point());
+    let (a, b) = (frame.project(world(&first)), frame.project(world(&last)));
+    if edge.is_line() {
+        if (a.x - b.x).hypot(a.y - b.y) < 1e-9 {
+            return Ok(None);
+        }
+        return Ok(Some((
+            vec![(start_id, a), (end_id, b)],
+            SketchEntity::Line {
+                start: start_id,
+                end: end_id,
+            },
+        )));
+    }
+    let unsupported =
+        "Only straight edges and circles parallel to the sketch plane can be projected.";
+    let axis = edge.circle_axis().ok_or(unsupported)?;
+    let (nx, ny, nz) = axis.direction().get_components();
+    let [fx, fy, fz] = frame.normal;
+    if nx.mul_add(fx, ny.mul_add(fy, nz * fz)).abs() < 1.0 - 1e-9 {
+        return Err(unsupported);
+    }
+    let center = frame.project(world(&axis.location()));
+    let radius = (a.x - center.x).hypot(a.y - center.y);
+    if (a.x - b.x).hypot(a.y - b.y) < 1e-9 {
+        return Ok(Some((
+            vec![(center_id, center)],
+            SketchEntity::Circle {
+                center: center_id,
+                radius,
+            },
+        )));
+    }
+    // An arc's centroid lies on the bisector of its sweep, so it tells the
+    // counterclockwise order of the endpoints.
+    let mid = frame.project(world(&edge.centroid()));
+    let a0 = (a.y - center.y).atan2(a.x - center.x);
+    let a1 = (b.y - center.y).atan2(b.x - center.x);
+    let bisector = (a1 - a0).rem_euclid(std::f64::consts::TAU).mul_add(0.5, a0);
+    let ccw = bisector
+        .cos()
+        .mul_add(mid.x - center.x, bisector.sin() * (mid.y - center.y))
+        > 0.0;
+    let (s, e) = if ccw { (a, b) } else { (b, a) };
+    Ok(Some((
+        vec![(center_id, center), (start_id, s), (end_id, e)],
+        SketchEntity::Arc {
+            center: center_id,
+            start: start_id,
+            end: end_id,
+        },
+    )))
 }
 
 /// World-space B-Rep edge of one raw sketch entity, `None` when degenerate.

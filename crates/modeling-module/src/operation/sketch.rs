@@ -262,6 +262,7 @@ pub const ORIGIN: Uuid = Uuid::from_u128(0xbea7_0eaf_e327_4028_bc61_bec3_40af_51
 ///
 /// Coordinates are always explicit and already solved, the constraint solver
 /// runs in the UI and commits plain [`SketchChange::MovePoint`] transactions.
+/// The model walk re-solves sketches with projected edges so they follow the model.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Sketch {
     pub plane: SketchPlane,
@@ -311,7 +312,7 @@ pub enum SketchEntity {
         end: Uuid,
     },
     /// A model edge projected into the sketch plane. Resolved on every
-    /// rebuild; only straight edges are supported.
+    /// rebuild into a fixed line, circle or arc on [`projected_point_ids`].
     ProjectedEdge {
         /// Boxed: a reference dwarfs the other variants.
         reference: Box<TopoRef>,
@@ -689,6 +690,54 @@ impl Sketch {
             _ => false,
         })
     }
+
+    #[must_use]
+    pub fn has_projections(&self) -> bool {
+        self.entities
+            .iter()
+            .any(|(_, e)| matches!(e, SketchEntity::ProjectedEdge { .. }))
+    }
+
+    /// This sketch with its projected edges replaced by the fixed geometry
+    /// they resolved to in `walked`, the same sketch as the model walk built it.
+    #[must_use]
+    pub fn with_projections(&self, walked: &Self) -> Self {
+        let mut out = self.clone();
+        for (id, entity) in &mut out.entities {
+            if !matches!(entity, SketchEntity::ProjectedEdge { .. }) {
+                continue;
+            }
+            let Some((_, resolved)) = walked.entities.iter().find(|(i, _)| i == id) else {
+                continue;
+            };
+            let points = entity_points(resolved);
+            out.points.extend(
+                walked
+                    .points
+                    .iter()
+                    .filter(|(p, _)| points.contains(p))
+                    .copied(),
+            );
+            *entity = resolved.clone();
+        }
+        out
+    }
+}
+
+/// Ids of the start, end and center point a projected edge resolves to.
+#[must_use]
+pub const fn projected_point_ids(entity: Uuid) -> [Uuid; 3] {
+    const SALTS: [u128; 3] = [
+        0x9e37_79b9_7f4a_7c15_f39c_c060_5ced_c834,
+        0x2545_f491_4f6c_dd1d_8a5c_d9d0_46b9_7bc3,
+        0x6a09_e667_f3bc_c908_b2fb_1366_ea95_7d3e,
+    ];
+    let id = entity.as_u128();
+    [
+        Uuid::from_u128(id ^ SALTS[0]),
+        Uuid::from_u128(id ^ SALTS[1]),
+        Uuid::from_u128(id ^ SALTS[2]),
+    ]
 }
 
 /// Point ids an entity references.
@@ -765,8 +814,15 @@ impl crate::operation::Operation for Sketch {
                 }
             }
             SketchChange::DeleteEntity { id } => {
+                let mut dead = vec![id];
+                if matches!(
+                    self.entities.iter().find(|(i, _)| *i == id),
+                    Some((_, SketchEntity::ProjectedEdge { .. }))
+                ) {
+                    dead.extend(projected_point_ids(id));
+                }
                 self.constraints
-                    .retain(|(_, c)| !constraint_refs(c).contains(&id));
+                    .retain(|(_, c)| !constraint_refs(c).iter().any(|r| dead.contains(r)));
                 self.entities.retain(|(i, _)| *i != id);
             }
             SketchChange::SetCircleRadius { id, radius } => {

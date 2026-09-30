@@ -5,8 +5,8 @@
 //! transactions with explicit coordinates.
 
 use super::sketch::{
-    constraint_refs, entity_points, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity,
-    ORIGIN,
+    constraint_refs, entity_points, projected_point_ids, Point2D, Sketch, SketchChange,
+    SketchConstraint, SketchEntity, ORIGIN,
 };
 use crate::operation::Operation;
 use sketch_solver::{Constraint, ConstraintState, PointHandle, ScalarHandle, SolveStatus, System};
@@ -86,8 +86,13 @@ fn translate(sketch: &Sketch) -> Translated {
     };
     for (id, entity) in &sketch.entities {
         match entity {
-            SketchEntity::Circle { radius, .. } => {
-                scalars.insert(*id, sys.add_scalar(*radius));
+            SketchEntity::Circle { center, radius } => {
+                let scalar = if *center == projected_point_ids(*id)[2] {
+                    sys.add_fixed_scalar(*radius)
+                } else {
+                    sys.add_scalar(*radius)
+                };
+                scalars.insert(*id, scalar);
             }
             SketchEntity::Arc { center, start, end } => {
                 let (Some(c), Some(s)) = (pos_of(center), pos_of(start)) else {
