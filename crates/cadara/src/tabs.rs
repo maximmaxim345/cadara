@@ -29,7 +29,7 @@ pub struct DocState {
     mode_chosen: bool,
     end_face_pending: bool,
     tree_selected: Option<Uuid>,
-    part_selected: Option<modeling_module::body::PartId>,
+    body_selected: Option<modeling_module::body::BodyId>,
     tree_focused: bool,
     renaming: Option<crate::design_panel::Renaming>,
     menu: Option<(crate::design_panel::MenuTarget, iced::Point)>,
@@ -83,7 +83,7 @@ impl DocState {
             mode_chosen: false,
             end_face_pending: false,
             tree_selected: None,
-            part_selected: None,
+            body_selected: None,
             tree_focused: false,
             renaming: None,
             menu: None,
@@ -198,7 +198,7 @@ impl App {
         swap(&mut self.mode_chosen, &mut state.mode_chosen);
         swap(&mut self.end_face_pending, &mut state.end_face_pending);
         swap(&mut self.tree_selected, &mut state.tree_selected);
-        swap(&mut self.part_selected, &mut state.part_selected);
+        swap(&mut self.body_selected, &mut state.body_selected);
         swap(&mut self.tree_focused, &mut state.tree_focused);
         swap(&mut self.renaming, &mut state.renaming);
         swap(&mut self.menu, &mut state.menu);

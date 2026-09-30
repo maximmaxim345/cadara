@@ -6,6 +6,7 @@ use modeling_module::body::PartId;
 use modeling_module::topo::name::NameTag;
 use modeling_module::ModelingModule;
 use modeling_workspace::mesh_export::{Refinement, Triangles};
+use modeling_workspace::viewport::state::ModelingViewportState;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {
@@ -106,7 +107,14 @@ impl App {
                     },
                     refinement: Refinement::default(),
                     part_only: part.is_some(),
-                    part: part.or_else(|| self.part_selected.clone()),
+                    part: part.or_else(|| {
+                        self.viewport
+                            .state
+                            .plugin_state::<ModelingViewportState>()
+                            .and_then(|s| s.selected_part)
+                            .map(PartId::Insert)
+                            .or_else(|| self.body_selected.clone().map(PartId::Body))
+                    }),
                 });
             }
             ExportMessage::SetFormat(format) => {

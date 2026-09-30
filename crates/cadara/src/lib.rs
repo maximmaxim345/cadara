@@ -69,8 +69,8 @@ struct App {
     design_collapsed: bool,
     /// Parts panel collapsed to its heading.
     parts_collapsed: bool,
-    /// Row selected in the Parts panel.
-    part_selected: Option<modeling_module::body::PartId>,
+    /// Body row selected in the Parts panel, inserts select through the viewport.
+    body_selected: Option<modeling_module::body::BodyId>,
     /// Step whose dialog is open.
     selected_step: Option<Uuid>,
     /// Row selected in the Design panel.
@@ -358,7 +358,7 @@ impl App {
             selected_constraint: None,
             design_collapsed: false,
             parts_collapsed: false,
-            part_selected: None,
+            body_selected: None,
             pending_step: None,
             value_input: String::new(),
             active_field: None,
@@ -496,7 +496,6 @@ impl App {
         self.sync_manipulator();
         self.sync_free_frame();
         self.sync_measure();
-        self.sync_part_selection();
         iced::Task::batch([placement, self.run_debug_commands()])
     }
 
@@ -673,7 +672,10 @@ impl App {
                 self.commit_session(SessionChange::TogglePartVisibility(part));
             }
             Message::SelectPart(part) => {
-                self.part_selected = Some(part.clone());
+                self.body_selected = match &part {
+                    modeling_module::body::PartId::Body(body) => Some(body.clone()),
+                    modeling_module::body::PartId::Insert(_) => None,
+                };
                 self.viewport
                     .state
                     .with_plugin_state_mut(|s: &mut ModelingViewportState| {
@@ -881,9 +883,9 @@ impl App {
                     || s.selected_part.is_some()
                     || !s.picked_regions.is_empty()
             });
-        if has_selection || self.selected_constraint.is_some() || self.part_selected.is_some() {
+        if has_selection || self.selected_constraint.is_some() || self.body_selected.is_some() {
             self.release_fields();
-            self.part_selected = None;
+            self.body_selected = None;
             self.viewport
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| {

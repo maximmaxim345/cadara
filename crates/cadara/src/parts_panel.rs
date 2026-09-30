@@ -107,7 +107,7 @@ impl App {
                     icara::RowState::Normal,
                     false,
                 )
-                .selected(self.part_selected.as_ref() == Some(&part))
+                .selected(self.part_row_selected(&part))
                 .on_press(Message::SelectPart(part.clone()))
                 .on_double_click(Message::StartRename(RenameTarget::Part(part.clone())))
                 .on_right_press(move |at| Message::OpenMenu(MenuTarget::Part(part.clone()), at)),
@@ -134,17 +134,16 @@ impl App {
         .into()
     }
 
-    /// Mirrors a part picked in the viewport into the Parts panel.
-    pub(crate) fn sync_part_selection(&mut self) {
+    /// Whether `part` shows selected, a part picked in the viewport taking over from a body row.
+    fn part_row_selected(&self, part: &PartId) -> bool {
         let viewport = self
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
             .and_then(|s| s.selected_part);
-        if let Some(step) = viewport {
-            self.part_selected = Some(PartId::Insert(step));
-        } else if matches!(self.part_selected, Some(PartId::Insert(_))) {
-            self.part_selected = None;
+        match part {
+            PartId::Insert(step) => viewport == Some(*step),
+            PartId::Body(body) => viewport.is_none() && self.body_selected.as_ref() == Some(body),
         }
     }
 
