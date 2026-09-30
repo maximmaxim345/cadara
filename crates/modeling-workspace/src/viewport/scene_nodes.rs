@@ -19,8 +19,8 @@ use super::{
     },
     sketch_picks::{curve_hit, near_cursor, point_hit, region_hit, to_screen, VisibleSketch},
     state::{
-        ModelingViewportState, PickMode, PointPick, SceneBounds, SelectedPick, SnapKind, SnapPick,
-        SnapPoint,
+        ModelingViewportState, PickMode, PointPick, SceneBounds, SelectedPick, SharedModel,
+        SnapKind, SnapPick, SnapPoint,
     },
 };
 use modeling_module::operation::sketch::{compute_regions, ResolvedFrame, Sketch};
@@ -256,6 +256,8 @@ pub struct RichMesh {
     pub joint_grounding: Vec<JointGrounding>,
     /// Every part, hidden ones included, with the creation number of bodies.
     pub parts: Vec<(PartId, u32)>,
+    /// The model the mesh shows, `None` for a mesh built outside the scene graph.
+    pub model: Option<SharedModel>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -409,6 +411,7 @@ pub fn rich_mesh(built: &BuiltModel) -> RichMesh {
                     .map(|o| (PartId::Insert(o.step), 0)),
             )
             .collect(),
+        model: None,
     }
 }
 
@@ -419,21 +422,26 @@ pub struct ModelNode {
 }
 
 #[node(ModelNode -> !)]
-fn run(&self, project: &ProjectState) -> BuiltModel {
+fn run(&self, project: &ProjectState) -> std::sync::Arc<BuiltModel> {
     let data_view: TrackedDataView<modeling_module::ModelingModule> =
         project.open_data_by_id(self.data_uuid).unwrap();
     let inserts = crate::inserts::ProjectInserts::of_tracked(project, self.document);
-    data_view
-        .persistent()
-        .build_session_with(data_view.session_data(), &inserts)
+    std::sync::Arc::new(
+        data_view
+            .persistent()
+            .build_session_with(data_view.session_data(), &inserts),
+    )
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MeshingNode {}
 
 #[node(MeshingNode)]
-fn run(&self, model: &BuiltModel) -> RichMesh {
-    rich_mesh(model)
+fn run(&self, model: &std::sync::Arc<BuiltModel>) -> RichMesh {
+    RichMesh {
+        model: Some(SharedModel(std::sync::Arc::clone(model))),
+        ..rich_mesh(model)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -861,6 +869,9 @@ fn apply_session_transitions(
     }
     if state.parts != mesh.parts {
         state.parts.clone_from(&mesh.parts);
+    }
+    if state.model != mesh.model {
+        state.model.clone_from(&mesh.model);
     }
 }
 

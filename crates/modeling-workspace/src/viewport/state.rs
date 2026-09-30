@@ -23,6 +23,16 @@ pub struct SelectedPick {
     pub planar: bool,
 }
 
+/// A built model compared by identity, so states holding it stay cheap to compare.
+#[derive(Debug, Clone)]
+pub struct SharedModel(pub std::sync::Arc<BuiltModel>);
+
+impl PartialEq for SharedModel {
+    fn eq(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
 /// Interactive state of the modeling viewport plugin.
 #[derive(Default, Clone, Debug, PartialEq)]
 // Input state is naturally a set of independent flags.
@@ -112,6 +122,8 @@ pub struct ModelingViewportState {
     pub joint_grounding: Vec<JointGrounding>,
     /// Parts of the last build with the creation number of bodies, for the Parts panel.
     pub parts: Vec<(modeling_module::body::PartId, u32)>,
+    /// The last build, for queries on its exact geometry.
+    pub model: Option<SharedModel>,
     /// World box around the model and visible sketches, `None` when empty.
     pub scene_bounds: SceneBounds,
     /// Whether the model had a body on the previous update, so the first
