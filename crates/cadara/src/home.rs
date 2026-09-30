@@ -333,6 +333,7 @@ impl App {
             HomeMessage::DragEnter(folder) => {
                 if let Some(drag) = &mut self.home.drag {
                     drag.over = Some(folder);
+                    drag.over_since = iced::time::Instant::now();
                 }
             }
             HomeMessage::DragExit(folder) => {

@@ -41,12 +41,17 @@ pub struct DocumentDrag {
     pub moved: bool,
     /// Folder row under the cursor.
     pub over: Option<DocPath>,
+    /// When the cursor entered the folder row under it.
+    pub over_since: iced::time::Instant,
     /// The cursor is over the listing of the page.
     pub over_page: bool,
 }
 
 /// Cursor travel in logical pixels that turns a press into a drag.
 const DRAG_THRESHOLD: f32 = 4.0;
+
+/// How long a drag hovers over a collapsed folder before it expands.
+const HOVER_EXPAND_DELAY: iced::time::Duration = iced::time::Duration::from_millis(500);
 
 /// Error renaming a document.
 #[derive(Debug, thiserror::Error)]
@@ -106,6 +111,23 @@ impl App {
         }
     }
 
+    /// Expands the collapsed folder a drag has hovered over long enough.
+    pub(crate) fn expand_hovered_folder(&mut self) {
+        let Some(drag) = self.home.drag.as_ref().filter(|d| d.moved) else {
+            return;
+        };
+        let Some(folder) = drag
+            .over
+            .clone()
+            .filter(|_| drag.over_since.elapsed() >= HOVER_EXPAND_DELAY)
+        else {
+            return;
+        };
+        if let Some(path) = self.page_project().map(Path::to_path_buf) {
+            self.home.expanded.insert((path, folder));
+        }
+    }
+
     /// Moves a dragged document into the folder under the cursor.
     pub(crate) fn drop_document(&mut self) {
         let target = self.drop_target();
@@ -130,6 +152,7 @@ impl App {
                         from: self.home.cursor,
                         moved: false,
                         over: None,
+                        over_since: iced::time::Instant::now(),
                         over_page: true,
                     });
                 }

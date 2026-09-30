@@ -415,6 +415,7 @@ impl App {
         self.poll_autosave();
         self.poll_thumbnails();
         self.close_stale_submenu();
+        self.expand_hovered_folder();
         // Drain sketch transactions produced by viewport gestures and commit
         // them through the normal change pipeline (one tick of latency,
         // imperceptible). One batch = one ChangeBuilder = one undo step.
