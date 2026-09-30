@@ -12,7 +12,7 @@ use modeling_workspace::viewport::manipulator::{Handle, Manipulator};
 use modeling_workspace::viewport::state::ModelingViewportState;
 use project::{FolderPath, Path as DocPath};
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap};
 use uuid::Uuid;
 
 /// The name a step shows, which for an unnamed insert follows its source.
@@ -302,51 +302,31 @@ impl App {
 
     /// Opens the document picker of a new insert, with `selected` as its row.
     pub(crate) fn open_insert_picker(&mut self, selected: Option<project::DocumentId>) {
-        let inserts = modeling_workspace::inserts::ProjectInserts::of_view(
-            &self.project_view,
-            self.document_id,
-        );
-        let bodies = self
-            .project_view
-            .documents()
-            .filter(|d| self.insertable(d.id).is_ok())
-            .map(|d| (d.id, self.source_bodies(&inserts, d.id)))
-            .filter(|(_, bodies)| bodies.len() > 1)
-            .collect();
         self.insert_picker = Some(InsertPicker {
             selected: selected
                 .filter(|d| self.insertable(*d).is_ok())
                 .map(|d| (d, InsertTarget::Whole)),
-            bodies,
             ..InsertPicker::default()
         });
-        drop(inserts);
         if let Some(path) = self.project_path().map(std::path::Path::to_path_buf) {
             self.refresh_missing_thumbnails_in(&path);
         }
     }
 
-    /// The bodies of `document` built to its end, oldest first, with the names the Parts panel shows.
-    pub(crate) fn source_bodies(
-        &self,
-        inserts: &modeling_workspace::inserts::ProjectInserts<'_>,
-        document: project::DocumentId,
-    ) -> Vec<(BodyId, String)> {
-        use modeling_module::operation::insert::InsertSource;
-        let (Ok(built), Some(design)) = (
-            inserts.built(document),
-            modeling_workspace::inserts::design_of(&self.project_view, document),
-        ) else {
+    /// The bodies of `document` built to its end, oldest first, named like its Parts panel.
+    pub(crate) fn named_bodies(&self, document: project::DocumentId) -> Vec<(BodyId, String)> {
+        let Some(design) = modeling_workspace::inserts::design_of(&self.project_view, document)
+        else {
             return Vec::new();
         };
-        built
-            .bodies
-            .iter()
-            .map(|b| {
+        self.source_bodies
+            .of(&self.project_view, document)
+            .into_iter()
+            .map(|(id, number)| {
                 let name = design
-                    .body_name(&b.id)
-                    .map_or_else(|| format!("Part {}", b.number), str::to_string);
-                (b.id.clone(), name)
+                    .body_name(&id)
+                    .map_or_else(|| format!("Part {number}"), str::to_string);
+                (id, name)
             })
             .collect()
     }
@@ -448,8 +428,12 @@ impl App {
                     .open_document(id)
                     .map(|d| d.name().into_owned())
                     .unwrap_or_default();
-                if let Some((_, body)) = picker.body(id, target) {
-                    name = format!("{name} / {body}");
+                if let InsertTarget::Body(body) = target {
+                    if let Some((_, body)) =
+                        self.named_bodies(id).into_iter().find(|(b, _)| *b == body)
+                    {
+                        name = format!("{name} / {body}");
+                    }
                 }
                 column![self.document_preview(id, 220.0, 150.0), text(name).size(14)]
                     .spacing(8)
@@ -546,7 +530,7 @@ impl App {
         }
     }
 
-    /// The row of a document, then one row per body when it has several.
+    /// The row of a document, then one row per body when it is selected and has several.
     fn picker_document_rows(
         &self,
         picker: &InsertPicker,
@@ -582,7 +566,14 @@ impl App {
             Some(reason) => icara::tooltip(row, reason),
             None => row,
         });
-        for (body, body_name) in picker.bodies.get(&id).into_iter().flatten() {
+        let bodies = match &picker.selected {
+            Some((selected, _)) if *selected == id => self.named_bodies(id),
+            _ => Vec::new(),
+        };
+        if bodies.len() < 2 {
+            return;
+        }
+        for (body, body_name) in bodies {
             let target = InsertTarget::Body(body.clone());
             let select = Message::InsertPicker(PickerMessage::Select(Some((id, target.clone()))));
             rows.push(icara::file_row(icara::FileRow {
@@ -612,21 +603,6 @@ pub struct InsertPicker {
     pub selected: Option<(project::DocumentId, InsertTarget)>,
     pub filter: String,
     pub expanded: BTreeSet<DocPath>,
-    /// The bodies of each document with more than one, listed under it.
-    pub bodies: BTreeMap<project::DocumentId, Vec<(BodyId, String)>>,
-}
-
-impl InsertPicker {
-    fn body(
-        &self,
-        document: project::DocumentId,
-        target: InsertTarget,
-    ) -> Option<&(BodyId, String)> {
-        let InsertTarget::Body(id) = target else {
-            return None;
-        };
-        self.bodies.get(&document)?.iter().find(|(b, _)| *b == id)
-    }
 }
 
 #[derive(Debug, Clone)]

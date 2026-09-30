@@ -428,12 +428,8 @@ impl App {
                 docs.sort();
                 let (doc, body) = arg.split_once(':')?;
                 let doc = docs.get(doc.parse::<usize>().ok()?)?.1;
-                let inserts = modeling_workspace::inserts::ProjectInserts::of_view(
-                    &self.project_view,
-                    self.document_id,
-                );
                 let body = self
-                    .source_bodies(&inserts, doc)
+                    .named_bodies(doc)
                     .get(body.parse::<usize>().ok()?)?
                     .0
                     .clone();
