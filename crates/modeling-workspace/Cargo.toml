@@ -24,6 +24,7 @@ glam.workspace = true
 nalgebra.workspace = true
 uuid.workspace = true
 sketch-solver.workspace = true
+flate2.workspace = true
 
 [dev-dependencies]
 module.workspace = true

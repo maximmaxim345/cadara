@@ -5,6 +5,7 @@
 #![allow(clippy::cast_possible_truncation)]
 
 pub mod inserts;
+pub mod mesh_export;
 pub mod viewport;
 
 use ::viewport::DynamicViewportPlugin;

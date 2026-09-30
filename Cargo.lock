@@ -2540,6 +2540,7 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "computegraph",
+ "flate2",
  "glam 0.33.1",
  "iced",
  "modeling-module",
