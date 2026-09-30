@@ -142,7 +142,7 @@ pub fn run(
             .step(data_view.persistent().steps(), step_id)
             .and_then(|s| match &s.operation {
                 modeling_module::operation::ModelingOperation::Sketch(sk) => {
-                    Some((step_id, resolved_sketch(mesh, step_id, sk), frame))
+                    Some((step_id, resolved_sketch(mesh, s, sk), frame))
                 }
                 _ => None,
             })
@@ -220,7 +220,7 @@ pub fn run(
     state
 }
 
-/// Mirrors sketches with projected edges, as stored and as walked, for the application.
+/// Mirrors the sketches the walk solves, as stored and as walked, for the application.
 fn mirror_walked_sketches(
     state: &mut ModelingViewportState,
     session: &modeling_module::session_data::SessionData,
@@ -228,9 +228,10 @@ fn mirror_walked_sketches(
     mesh: &RichMesh,
 ) {
     let walked = mesh.sketches.iter().filter_map(|(id, walked)| {
-        match &session.step(steps, *id)?.operation {
+        let step = session.step(steps, *id)?;
+        match &step.operation {
             modeling_module::operation::ModelingOperation::Sketch(stored)
-                if stored.has_projections() =>
+                if step.solves_in_walk() =>
             {
                 Some((*id, stored, walked))
             }

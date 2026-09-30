@@ -68,6 +68,7 @@ pub struct Draft {
 pub struct DraftCheckpoint {
     pub operation: crate::operation::ModelingOperation,
     pub name: String,
+    pub expressions: Vec<(crate::number::Input, crate::expression::Expression)>,
     /// The recorded edits of an edited step at that point.
     pub edits: Vec<ModelingTransaction>,
 }
@@ -112,16 +113,27 @@ impl Draft {
                 if rollback != Rollback::End {
                     session.push(SessionChange::SetRollback(Rollback::After(self.step.id)));
                 }
-                vec![ModelingTransaction::Create(Create {
+                let create = ModelingTransaction::Create(Create {
                     id: self.step.id,
                     before: *before,
                     name: self.step.name.clone(),
                     operation: self.step.operation.clone(),
                     part_number: self.step.part_number,
-                })]
+                });
+                std::iter::once(create)
+                    .chain(self.step.expressions.iter().map(|(input, expression)| {
+                        ModelingTransaction::SetExpression {
+                            step_id: self.step.id,
+                            input: *input,
+                            expression: Some(expression.clone()),
+                        }
+                    }))
+                    .collect()
             }
             DraftOrigin::Edit { edits } => committed.map_or_else(Vec::new, |step| {
-                let mut txs = if step.operation == self.step.operation {
+                let mut txs = if step.operation == self.step.operation
+                    && step.expressions == self.step.expressions
+                {
                     vec![]
                 } else {
                     edits.clone()
@@ -143,6 +155,7 @@ impl Draft {
         DraftCheckpoint {
             operation: self.step.operation.clone(),
             name: self.step.name.clone(),
+            expressions: self.step.expressions.clone(),
             edits: match &self.origin {
                 DraftOrigin::New { .. } => vec![],
                 DraftOrigin::Edit { edits } => edits.clone(),
@@ -150,9 +163,39 @@ impl Draft {
         }
     }
 
+    fn replace_parameter(&mut self, from: &str, to: &str) {
+        let replace =
+            |expressions: &mut Vec<(crate::number::Input, crate::expression::Expression)>| {
+                for (_, expression) in expressions {
+                    expression.text = crate::expression::replace_name(&expression.text, from, to);
+                }
+            };
+        let replace_in_edits = |edits: &mut Vec<ModelingTransaction>| {
+            for edit in edits {
+                if let ModelingTransaction::SetExpression {
+                    expression: Some(expression),
+                    ..
+                } = edit
+                {
+                    expression.text = crate::expression::replace_name(&expression.text, from, to);
+                }
+            }
+        };
+        replace(&mut self.step.expressions);
+        self.step.settle_plain_expressions();
+        if let DraftOrigin::Edit { edits } = &mut self.origin {
+            replace_in_edits(edits);
+        }
+        for checkpoint in self.history.iter_mut().chain(&mut self.redo) {
+            replace(&mut checkpoint.expressions);
+            replace_in_edits(&mut checkpoint.edits);
+        }
+    }
+
     fn restore(&mut self, checkpoint: DraftCheckpoint) {
         self.step.operation = checkpoint.operation;
         self.step.name = checkpoint.name;
+        self.step.expressions = checkpoint.expressions;
         if let DraftOrigin::Edit { edits } = &mut self.origin {
             *edits = checkpoint.edits;
         }
@@ -235,6 +278,11 @@ pub enum SessionChange {
     /// Reapplies the newest undone batch.
     RedoDraft,
     RenameDraft(String),
+    /// Puts `to` in place of parameter `from` in the draft's expressions, undo steps and edits.
+    ReplaceParameter {
+        from: String,
+        to: String,
+    },
     SetDraftPreview(bool),
     CloseDraft,
 }
@@ -309,6 +357,11 @@ impl DataSection for SessionData {
                     draft.step.name = name;
                 }
             }
+            SessionChange::ReplaceParameter { from, to } => {
+                if let Some(draft) = &mut self.draft {
+                    draft.replace_parameter(&from, &to);
+                }
+            }
             SessionChange::SetDraftPreview(preview) => {
                 if let Some(draft) = &mut self.draft {
                     draft.preview = preview;
@@ -333,6 +386,7 @@ impl DataSection for SessionData {
             SessionChange::UndoDraft => "Undo in step dialog",
             SessionChange::RedoDraft => "Redo in step dialog",
             SessionChange::RenameDraft(_) => "Rename step dialog",
+            SessionChange::ReplaceParameter { .. } => "Rename parameter in step dialog",
             SessionChange::SetDraftPreview(_) => "Toggle step preview",
             SessionChange::CloseDraft => "Close step dialog",
         }

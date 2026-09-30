@@ -70,6 +70,24 @@ pub enum SketchPlane {
     },
 }
 
+impl SketchPlane {
+    /// This origin plane moved to `distance` from its base, `None` for other planes.
+    #[must_use]
+    pub const fn with_offset(&self, distance: f64) -> Option<Self> {
+        let (Self::World(base) | Self::Offset { base, .. }) = self else {
+            return None;
+        };
+        Some(if distance == 0.0 {
+            Self::World(*base)
+        } else {
+            Self::Offset {
+                base: *base,
+                distance,
+            }
+        })
+    }
+}
+
 impl Default for SketchPlane {
     fn default() -> Self {
         Self::World(Plane::XY)
@@ -709,6 +727,30 @@ impl Sketch {
             ) => axis == axis2 && pair(a, b, a2, b2),
             _ => false,
         })
+    }
+
+    /// Sets dimension `id` to the value it shows, a diameter for circles and degrees for angles.
+    pub fn set_dimension(&mut self, id: Uuid, shown: f64) {
+        let entities = &self.entities;
+        let circle = |entity: &Uuid| {
+            entities
+                .iter()
+                .any(|(i, e)| i == entity && matches!(e, SketchEntity::Circle { .. }))
+        };
+        let Some((_, constraint)) = self.constraints.iter_mut().find(|(i, _)| *i == id) else {
+            return;
+        };
+        match constraint {
+            SketchConstraint::Distance { value, .. }
+            | SketchConstraint::PointLineDistance { value, .. } => *value = shown,
+            SketchConstraint::Radius { entity, value } => {
+                *value = if circle(entity) { shown / 2.0 } else { shown };
+            }
+            SketchConstraint::Angle { radians, .. } => {
+                *radians = radians.signum() * shown.to_radians();
+            }
+            _ => {}
+        }
     }
 
     #[must_use]

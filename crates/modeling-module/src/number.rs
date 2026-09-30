@@ -1,9 +1,11 @@
 //! Labelled numeric inputs of the steps, with their units.
 
+use crate::operation::sketch::{SketchConstraint, SketchPlane};
 use crate::operation::{
     extrude::ExtrudeExtent, hole::HoleKind, pattern::Pattern, ModelingOperation,
 };
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 /// One numeric input of a step dialog.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -234,7 +236,7 @@ impl Number {
             | Self::RotateY
             | Self::RotateZ
             | Self::JointAngle => true,
-            Self::Count => value >= 2.0,
+            Self::Count => value >= 2.0 && value.fract() == 0.0,
         }
     }
 
@@ -263,6 +265,71 @@ impl Unit {
             Self::Millimeter => "mm",
             Self::Degree => "deg",
             Self::Count => "total",
+        }
+    }
+}
+
+/// A number of a step that can be typed as an expression.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Input {
+    Number(Number),
+    /// The value of a sketch dimension.
+    Dimension(Uuid),
+    /// How far an origin-plane sketch sits from its plane.
+    SketchOffset,
+}
+
+impl Input {
+    /// The unit of the input in `operation`, lengths for missing dimensions.
+    #[must_use]
+    pub fn unit(self, operation: &ModelingOperation) -> Unit {
+        match (self, operation) {
+            (Self::Number(number), _) => number.unit(),
+            (Self::Dimension(id), ModelingOperation::Sketch(sketch))
+                if sketch
+                    .constraints
+                    .iter()
+                    .any(|(i, c)| *i == id && matches!(c, SketchConstraint::Angle { .. })) =>
+            {
+                Unit::Degree
+            }
+            (Self::Dimension(_) | Self::SketchOffset, _) => Unit::Millimeter,
+        }
+    }
+
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Number(number) => number.label(),
+            Self::Dimension(_) => "Dimension",
+            Self::SketchOffset => "Offset",
+        }
+    }
+
+    /// Whether `operation` has this input, which a change of its kind or extent can remove.
+    #[must_use]
+    pub fn is_in(self, operation: &ModelingOperation) -> bool {
+        match (self, operation) {
+            (Self::Number(number), operation) => Number::of(operation).contains(&number),
+            (Self::Dimension(id), ModelingOperation::Sketch(sketch)) => {
+                sketch.constraints.iter().any(|(i, c)| {
+                    *i == id
+                        && matches!(
+                            c,
+                            SketchConstraint::Distance { .. }
+                                | SketchConstraint::PointLineDistance { .. }
+                                | SketchConstraint::Radius { .. }
+                                | SketchConstraint::Angle { .. }
+                        )
+                })
+            }
+            (Self::SketchOffset, ModelingOperation::Sketch(sketch)) => {
+                matches!(
+                    sketch.plane,
+                    SketchPlane::World(_) | SketchPlane::Offset { .. }
+                )
+            }
+            _ => false,
         }
     }
 }

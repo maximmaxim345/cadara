@@ -77,7 +77,7 @@ fn run(&self, project: &ProjectState, mesh: &RichMesh) -> SketchDrawData {
         let modeling_module::operation::ModelingOperation::Sketch(sk) = &step.operation else {
             continue;
         };
-        let sk = &resolved_sketch(mesh, step.id, sk);
+        let sk = &resolved_sketch(mesh, step, sk);
         let Some(frame) = mesh.sketch_frames.iter().find(|(id, _)| *id == step.id) else {
             continue;
         };
@@ -149,7 +149,7 @@ fn run(&self, project: &ProjectState, mesh: &RichMesh) -> SketchDrawData {
         return idle(idle_curves);
     };
     SketchDrawData {
-        sketch: Some(ActiveSketchDraw::new(step_id, frame, sketch, mesh)),
+        sketch: Some(ActiveSketchDraw::new(step, frame, sketch, mesh)),
         idle_curves,
         idle_curve_ids: Vec::new(),
         idle_regions: Vec::new(),
@@ -159,14 +159,20 @@ fn run(&self, project: &ProjectState, mesh: &RichMesh) -> SketchDrawData {
 }
 
 impl ActiveSketchDraw {
-    fn new(step_id: Uuid, frame: ResolvedFrame, stored: &Sketch, mesh: &RichMesh) -> Self {
+    fn new(
+        step: &modeling_module::persistent_data::Step,
+        frame: ResolvedFrame,
+        stored: &Sketch,
+        mesh: &RichMesh,
+    ) -> Self {
+        let step_id = step.id;
         let projected = stored
             .entities
             .iter()
             .filter(|(_, e)| matches!(e, SketchEntity::ProjectedEdge { .. }))
             .flat_map(|(id, _)| std::iter::once(*id).chain(projected_point_ids(*id)))
             .collect();
-        let sketch = resolved_sketch(mesh, step_id, stored);
+        let sketch = resolved_sketch(mesh, step, stored);
         Self {
             step_id,
             region_meshes: region_meshes(step_id, &sketch, &frame),
@@ -178,14 +184,18 @@ impl ActiveSketchDraw {
     }
 }
 
-/// The stored sketch as the walk built it when projected edges need resolving.
-pub(super) fn resolved_sketch(mesh: &RichMesh, step_id: Uuid, stored: &Sketch) -> Sketch {
-    if !stored.has_projections() {
+/// The stored sketch of `step` as the walk built it when the walk solves it.
+pub(super) fn resolved_sketch(
+    mesh: &RichMesh,
+    step: &modeling_module::persistent_data::Step,
+    stored: &Sketch,
+) -> Sketch {
+    if !step.solves_in_walk() {
         return stored.clone();
     }
     mesh.sketches
         .iter()
-        .find(|(id, _)| *id == step_id)
+        .find(|(id, _)| *id == step.id)
         .map_or_else(|| stored.clone(), |(_, walked)| walked.clone())
 }
 

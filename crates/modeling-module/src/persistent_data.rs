@@ -1,5 +1,7 @@
 use crate::body::{BodyId, PartId};
+use crate::expression::{Expression, Parameter, Units};
 use crate::joint_solver::{self, JointConstraint};
+use crate::number::Input;
 use crate::occurrence::Occurrence;
 use crate::operation::chamfer::{Chamfer, ChamferChange, ChamferTarget};
 use crate::operation::datum::{DatumChange, DatumPlane};
@@ -29,6 +31,7 @@ use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
 use occara::geom::{self, Direction, Point, Vector};
 use occara::shape::{Compound, Edge, Face, Shape, ShapeHistory, ShapeOperation};
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use uuid::Uuid;
 
@@ -40,6 +43,8 @@ pub struct Step {
     /// Number of the first `Part N` this step creates, later ones count up from it.
     #[serde(default)]
     pub part_number: Option<u32>,
+    /// Inputs typed as expressions, which the walk evaluates over the operation's values.
+    pub expressions: Vec<(Input, Expression)>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -48,6 +53,8 @@ pub struct PersistentData {
     /// Names given to bodies, which otherwise show a default name.
     #[serde(default)]
     body_names: Vec<(BodyId, String)>,
+    parameters: Vec<Parameter>,
+    units: Units,
 }
 
 impl PersistentData {
@@ -63,6 +70,122 @@ impl PersistentData {
             .find(|(named, _)| named == id)
             .map(|(_, name)| name.as_str())
     }
+
+    #[must_use]
+    pub fn parameters(&self) -> &[Parameter] {
+        &self.parameters
+    }
+
+    #[must_use]
+    pub const fn units(&self) -> Units {
+        self.units
+    }
+
+    /// The step with the values of its expressions, or why one does not evaluate.
+    ///
+    /// # Errors
+    ///
+    /// Names the first input whose expression does not evaluate or is out of range.
+    pub fn resolve(&self, step: &Step) -> Result<Step, String> {
+        let (resolved, error) = self.resolved(step);
+        error.map_or_else(|| Ok(resolved.into_owned()), Err)
+    }
+
+    /// The step with the values of the expressions that evaluate, and the first that does not.
+    fn resolved<'a>(&self, step: &'a Step) -> (Cow<'a, Step>, Option<String>) {
+        if step.expressions.is_empty() {
+            return (Cow::Borrowed(step), None);
+        }
+        let mut resolved = step.clone();
+        let mut error = None;
+        for (input, expression) in step.live_expressions() {
+            if let Err(message) =
+                resolve_input(input, expression, &mut resolved.operation, &self.parameters)
+            {
+                error.get_or_insert(message);
+            }
+        }
+        (Cow::Owned(resolved), error)
+    }
+
+    /// Every expression of the document: parameters first, then step inputs.
+    fn expressions_mut(&mut self) -> impl Iterator<Item = &mut Expression> {
+        self.parameters.iter_mut().map(|p| &mut p.expression).chain(
+            self.steps
+                .iter_mut()
+                .flat_map(|s| s.expressions.iter_mut().map(|(_, e)| e)),
+        )
+    }
+
+    /// Steps using parameter `name` directly or through other parameters, with `draft` in place of its step.
+    #[must_use]
+    pub fn parameter_uses(&self, name: &str, draft: Option<&Step>) -> Vec<Uuid> {
+        let mut using = vec![name.to_string()];
+        loop {
+            let more: Vec<String> = self
+                .parameters
+                .iter()
+                .filter(|p| !using.contains(&p.name))
+                .filter(|p| {
+                    crate::expression::names(&p.expression.text)
+                        .iter()
+                        .any(|n| using.contains(n))
+                })
+                .map(|p| p.name.clone())
+                .collect();
+            if more.is_empty() {
+                break;
+            }
+            using.extend(more);
+        }
+        let new_draft = draft.filter(|d| self.steps.iter().all(|s| s.id != d.id));
+        self.steps
+            .iter()
+            .map(|s| draft.filter(|d| d.id == s.id).unwrap_or(s))
+            .chain(new_draft)
+            .filter(|s| {
+                s.live_expressions().any(|(_, e)| {
+                    crate::expression::names(&e.text)
+                        .iter()
+                        .any(|n| using.contains(n))
+                })
+            })
+            .map(|s| s.id)
+            .collect()
+    }
+}
+
+fn resolve_input(
+    input: &Input,
+    expression: &Expression,
+    operation: &mut ModelingOperation,
+    parameters: &[Parameter],
+) -> Result<(), String> {
+    let label = input.label();
+    let value = expression
+        .evaluate(input.unit(operation), parameters)
+        .map_err(|e| format!("{label}: {e}"))?;
+    match (input, operation) {
+        (Input::Number(number), operation) => {
+            if !number.accepts(value) {
+                return Err(format!("{label}: {}", number.hint()));
+            }
+            number.set(operation, value);
+        }
+        (Input::Dimension(id), ModelingOperation::Sketch(sketch)) => {
+            if value <= 0.0 {
+                return Err(format!("{label}: Enter a value above 0."));
+            }
+            sketch.set_dimension(*id, value);
+        }
+        (Input::SketchOffset, ModelingOperation::Sketch(sketch)) => {
+            if let Some(plane) = sketch.plane.with_offset(value) {
+                sketch.plane = plane;
+            }
+        }
+        _ => {}
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -124,6 +247,26 @@ pub enum ModelingTransaction {
         step_id: Uuid,
         change: JointChange,
     },
+    /// Types an input of a step as an expression, `None` keeps only its value.
+    SetExpression {
+        step_id: Uuid,
+        input: Input,
+        expression: Option<Expression>,
+    },
+    /// Adds a parameter, or changes the expression of the one with its name.
+    SetParameter(Parameter),
+    /// Renames a parameter and every use of it.
+    RenameParameter {
+        from: String,
+        to: String,
+    },
+    /// Removes a parameter, putting `value` where it was used.
+    DeleteParameter {
+        name: String,
+        /// Text of the parameter's value when deleted, `None` leaves its uses unresolved.
+        value: Option<String>,
+    },
+    SetUnits(Units),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -179,6 +322,7 @@ impl DataSection for PersistentData {
                         name: c.name,
                         operation: c.operation,
                         part_number: c.part_number,
+                        expressions: vec![],
                     },
                 );
             }
@@ -204,6 +348,45 @@ impl DataSection for PersistentData {
                     .unwrap_or(self.steps.len());
                 self.steps.insert(to, item);
             }
+            ModelingTransaction::SetParameter(parameter) => {
+                if let Some(slot) = self
+                    .parameters
+                    .iter_mut()
+                    .find(|p| p.name == parameter.name)
+                {
+                    *slot = parameter;
+                } else {
+                    self.parameters.push(parameter);
+                }
+            }
+            ModelingTransaction::RenameParameter { from, to } => {
+                if !crate::expression::valid_name(&to)
+                    || self.parameters.iter().any(|p| p.name == to)
+                {
+                    return;
+                }
+                for parameter in &mut self.parameters {
+                    if parameter.name == from {
+                        parameter.name.clone_from(&to);
+                    }
+                }
+                for expression in self.expressions_mut() {
+                    expression.text = crate::expression::replace_name(&expression.text, &from, &to);
+                }
+            }
+            ModelingTransaction::DeleteParameter { name, value } => {
+                self.parameters.retain(|p| p.name != name);
+                if let Some(value) = value {
+                    for expression in self.expressions_mut() {
+                        expression.text =
+                            crate::expression::replace_name(&expression.text, &name, &value);
+                    }
+                    for step in &mut self.steps {
+                        step.settle_plain_expressions();
+                    }
+                }
+            }
+            ModelingTransaction::SetUnits(units) => self.units = units,
             edit => {
                 if let Some(step) = self.steps.iter_mut().find(|s| Some(s.id) == edit.step_id()) {
                     step.apply_edit(edit);
@@ -218,12 +401,65 @@ impl DataSection for PersistentData {
 }
 
 impl Step {
+    /// Expressions of the inputs the operation has now.
+    pub fn live_expressions(&self) -> impl Iterator<Item = (&Input, &Expression)> {
+        self.expressions
+            .iter()
+            .filter(|(input, _)| input.is_in(&self.operation))
+            .map(|(input, expression)| (input, expression))
+    }
+
+    /// Whether the walk solves this sketch again for projected edges or dimension expressions.
+    #[must_use]
+    pub fn solves_in_walk(&self) -> bool {
+        let ModelingOperation::Sketch(sketch) = &self.operation else {
+            return false;
+        };
+        sketch.has_projections()
+            || self
+                .live_expressions()
+                .any(|(input, _)| matches!(input, Input::Dimension(_)))
+    }
+
+    /// Stores the value of each live expression without parameter names in place of it.
+    pub fn settle_plain_expressions(&mut self) {
+        let before = self.expressions.len();
+        let operation = &mut self.operation;
+        self.expressions.retain(|(input, expression)| {
+            !(expression.is_plain()
+                && input.is_in(operation)
+                && resolve_input(input, expression, operation, &[]).is_ok())
+        });
+        if self.expressions.len() == before {
+            return;
+        }
+        if let ModelingOperation::Sketch(sketch) = &mut self.operation {
+            if !sketch.has_projections() {
+                for change in crate::operation::sketch_solve::converged_moves(sketch) {
+                    sketch.apply_change(change);
+                }
+            }
+        }
+    }
+
     /// Applies a per-step edit transaction aimed at this step.
     pub fn apply_edit(&mut self, edit: ModelingTransaction) {
         if edit.step_id() != Some(self.id) {
             return;
         }
         match (edit, &mut self.operation) {
+            (
+                ModelingTransaction::SetExpression {
+                    input, expression, ..
+                },
+                _,
+            ) => {
+                self.expressions.retain(|(i, _)| *i != input);
+                if let Some(expression) = expression {
+                    self.expressions.push((input, expression));
+                    self.settle_plain_expressions();
+                }
+            }
             (ModelingTransaction::EditSketch { change, .. }, ModelingOperation::Sketch(op)) => {
                 op.apply_change(change);
             }
@@ -501,12 +737,17 @@ impl ModelingTransaction {
             | Self::EditLoft { step_id, .. }
             | Self::EditPattern { step_id, .. }
             | Self::EditInsert { step_id, .. }
-            | Self::EditJoint { step_id, .. } => Some(*step_id),
+            | Self::EditJoint { step_id, .. }
+            | Self::SetExpression { step_id, .. } => Some(*step_id),
             Self::Create(_)
             | Self::Delete(_)
             | Self::Rename(_)
             | Self::Reorder(_)
-            | Self::RenameBody(_) => None,
+            | Self::RenameBody(_)
+            | Self::SetParameter(_)
+            | Self::RenameParameter { .. }
+            | Self::DeleteParameter { .. }
+            | Self::SetUnits(_) => None,
         }
     }
 }
@@ -518,6 +759,11 @@ fn undo_name(args: &ModelingTransaction) -> String {
         ModelingTransaction::Rename(_) => "Rename".into(),
         ModelingTransaction::RenameBody(_) => "Rename part".into(),
         ModelingTransaction::Reorder(_) => "Reorder".into(),
+        ModelingTransaction::SetExpression { .. } => "Set expression".into(),
+        ModelingTransaction::SetParameter(_) => "Set parameter".into(),
+        ModelingTransaction::RenameParameter { .. } => "Rename parameter".into(),
+        ModelingTransaction::DeleteParameter { .. } => "Delete parameter".into(),
+        ModelingTransaction::SetUnits(_) => "Set units".into(),
         ModelingTransaction::EditSketch { change, .. } => sketch_undo_name(change),
         ModelingTransaction::EditExtrude { change, .. } => extrude_undo_name(change),
         ModelingTransaction::EditFillet { change, .. } => fillet_undo_name(change),
@@ -845,7 +1091,7 @@ impl PersistentData {
         let mut state = WalkState::new(sources, &self.steps);
         if rollback != Rollback::Start {
             for step in &self.steps {
-                state.apply(step);
+                state.apply(&self.resolved(step));
                 if rollback == Rollback::After(step.id) {
                     break;
                 }
@@ -878,7 +1124,7 @@ impl PersistentData {
             if step.id == draft.step.id && !draft.preview {
                 break;
             }
-            state.apply(step);
+            state.apply(&self.resolved(step));
             if step.id == draft.step.id {
                 break;
             }
@@ -1122,9 +1368,17 @@ impl<'a> WalkState<'a> {
         });
     }
 
-    fn apply(&mut self, step: &Step) {
+    /// Applies `step`, failing it with `error` but still walking a failed sketch so it stays visible.
+    fn apply(&mut self, (step, error): &(Cow<'_, Step>, Option<String>)) {
+        if let Some(message) = error {
+            self.fail(step.id, message);
+            if !matches!(step.operation, ModelingOperation::Sketch(_)) {
+                self.snapshots.push((step.id, self.body.clone()));
+                return;
+            }
+        }
         match &step.operation {
-            ModelingOperation::Sketch(s) => self.apply_sketch(step.id, s),
+            ModelingOperation::Sketch(s) => self.apply_sketch(step.id, s, step.solves_in_walk()),
             ModelingOperation::Extrude(e) => self.apply_extrude(step.id, e),
             ModelingOperation::Fillet(f) => self.apply_fillet(step.id, f),
             ModelingOperation::Chamfer(c) => self.apply_chamfer(step.id, c),
@@ -1190,7 +1444,7 @@ impl<'a> WalkState<'a> {
 
     // Empty sketches still resolve their frame: the viewport needs it to
     // place the very first entity.
-    fn apply_sketch(&mut self, step_id: Uuid, sketch: &Sketch) {
+    fn apply_sketch(&mut self, step_id: Uuid, sketch: &Sketch, solve: bool) {
         let frame = match self.resolve_sketch_plane(&sketch.plane) {
             Ok(frame) => frame,
             Err(message) => {
@@ -1202,7 +1456,7 @@ impl<'a> WalkState<'a> {
                 return;
             }
         };
-        let sketch = &self.resolve_projected_edges(step_id, sketch, &frame);
+        let sketch = &self.resolve_projected_edges(step_id, sketch, &frame, solve);
         // A failed region build still outputs the sketch, so the drawn
         // curves stay visible while the user repairs them.
         let regions = match compute_regions(step_id, sketch, &frame) {
@@ -1242,14 +1496,13 @@ impl<'a> WalkState<'a> {
         );
     }
 
-    /// Replaces projected-edge entities with fixed lines, circles and arcs
-    /// at their projected positions, then re-solves so constrained geometry
-    /// follows them. Entity ids stay stable for fragment keys.
+    /// Fixes projected edges at their projected positions, then re-solves the sketch when `solve`.
     fn resolve_projected_edges(
         &mut self,
         step: Uuid,
         sketch: &Sketch,
         frame: &ResolvedFrame,
+        solve: bool,
     ) -> Sketch {
         let mut out = sketch.clone();
         for i in 0..out.entities.len() {
@@ -1284,7 +1537,7 @@ impl<'a> WalkState<'a> {
                 Err(message) => self.fail(step, message),
             }
         }
-        if sketch.has_projections() && !out.constraints.is_empty() {
+        if solve && !out.constraints.is_empty() {
             let solved = crate::operation::sketch_solve::solve_sketch(&out, None);
             if solved.status == sketch_solver::SolveStatus::Converged {
                 for (id, pos) in solved.positions {
@@ -1293,10 +1546,15 @@ impl<'a> WalkState<'a> {
                 for (id, radius) in solved.radii {
                     out.apply_change(SketchChange::SetCircleRadius { id, radius });
                 }
-            } else {
+            } else if sketch.has_projections() {
                 self.fail(
                     step,
                     "The sketch constraints no longer solve with its projected geometry.",
+                );
+            } else {
+                self.fail(
+                    step,
+                    "The sketch constraints do not solve with these dimension values.",
                 );
             }
         }

@@ -47,7 +47,7 @@ pub(super) fn visible_sketches(
                     .map(|(_, f)| f.clone())?;
                 Some(VisibleSketch {
                     step_id: s.id,
-                    sketch: resolved_sketch(mesh, s.id, sk),
+                    sketch: resolved_sketch(mesh, s, sk),
                     frame,
                 })
             }

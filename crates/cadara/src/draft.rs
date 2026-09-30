@@ -304,6 +304,7 @@ impl App {
                 name,
                 operation,
                 part_number,
+                expressions: vec![],
             },
             origin: DraftOrigin::New { before },
             preview: true,

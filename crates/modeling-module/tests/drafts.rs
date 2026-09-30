@@ -1,3 +1,5 @@
+use modeling_module::expression::{Expression, Parameter, Units};
+use modeling_module::number::{Input, Number};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent};
 use modeling_module::operation::fillet::{Fillet, FilletChange};
 use modeling_module::operation::sketch::{
@@ -102,6 +104,7 @@ fn new_fillet_draft(id: Uuid) -> Draft {
             name: "Fillet 1".into(),
             operation: ModelingOperation::Fillet(Fillet::default()),
             part_number: None,
+            expressions: vec![],
         },
         origin: DraftOrigin::New { before: None },
         preview: true,
@@ -232,6 +235,7 @@ fn session_build_walks_up_to_the_draft() {
                 name: String::new(),
                 operation: extrude(2.0),
                 part_number: None,
+                expressions: vec![],
             },
             origin: DraftOrigin::Edit { edits: vec![] },
             preview: true,
@@ -323,6 +327,7 @@ fn edits_to_reproduce_every_changed_field() {
             name: String::new(),
             operation: from,
             part_number: None,
+            expressions: vec![],
         };
         for edit in step.edits_to(&to) {
             step.apply_edit(edit);
@@ -465,6 +470,7 @@ fn a_placement_drag_records_one_edit_per_undo_batch() {
             target: InsertTarget::Whole,
         }),
         part_number: None,
+        expressions: vec![],
     };
     f.session(SessionChange::OpenDraft(Draft {
         step: insert,
@@ -501,4 +507,71 @@ fn a_placement_drag_records_one_edit_per_undo_batch() {
         panic!("a placement edit, got {edits:?}");
     };
     assert_eq!(placement.translation[0], 3.0);
+}
+
+fn fillet_radius(step: &Step) -> Option<f64> {
+    match &step.operation {
+        ModelingOperation::Fillet(f) => Some(f.radius),
+        _ => None,
+    }
+}
+
+fn radius_expression(id: Uuid, text: Option<&str>) -> ModelingTransaction {
+    ModelingTransaction::SetExpression {
+        step_id: id,
+        input: Input::Number(Number::Radius),
+        expression: text.map(|text| Expression::new(text, Units::default())),
+    }
+}
+
+#[test]
+fn a_plain_radius_typed_over_an_expression_survives_accept() {
+    let mut f = Fixture::new();
+    let id = Uuid::from_u128(2);
+    f.commit(|data, cb| {
+        data.apply_persistent(
+            ModelingTransaction::SetParameter(Parameter::new("r", "3")),
+            cb,
+        );
+    });
+    f.session(SessionChange::OpenDraft(new_fillet_draft(id)));
+    f.session(SessionChange::EditDraft(radius_expression(id, Some("r"))));
+    f.accept();
+    let committed = f.steps()[1].clone();
+    f.session(SessionChange::OpenDraft(Draft {
+        step: committed,
+        origin: DraftOrigin::Edit { edits: vec![] },
+        preview: true,
+        history: vec![],
+        redo: vec![],
+    }));
+    f.edit_radius(id, 2.0);
+    f.session(SessionChange::EditDraft(radius_expression(id, None)));
+    f.accept();
+    let step = &f.steps()[1];
+    assert!(step.expressions.is_empty());
+    assert_eq!(fillet_radius(step), Some(2.0));
+}
+
+#[test]
+fn a_parameter_rename_reaches_the_undo_steps_of_the_draft() {
+    let mut f = Fixture::new();
+    let id = Uuid::from_u128(2);
+    f.session(SessionChange::OpenDraft(new_fillet_draft(id)));
+    f.session(SessionChange::EditDraft(radius_expression(
+        id,
+        Some("w * 2"),
+    )));
+    f.session(SessionChange::CheckpointDraft);
+    f.session(SessionChange::EditDraft(radius_expression(
+        id,
+        Some("w * 3"),
+    )));
+    f.session(SessionChange::ReplaceParameter {
+        from: "w".into(),
+        to: "width".into(),
+    });
+    f.session(SessionChange::UndoDraft);
+    let draft = f.draft().unwrap();
+    assert_eq!(draft.step.expressions[0].1.text, "width * 2");
 }

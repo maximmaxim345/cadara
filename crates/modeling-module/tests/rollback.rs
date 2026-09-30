@@ -11,6 +11,7 @@ fn steps(ids: &[u128]) -> Vec<Step> {
             name: id.to_string(),
             operation: ModelingOperation::Shell(Shell::default()),
             part_number: None,
+            expressions: vec![],
         })
         .collect()
 }

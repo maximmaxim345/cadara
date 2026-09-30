@@ -2,7 +2,7 @@
 
 use crate::dimension::measure_label;
 use crate::{App, Message};
-use modeling_module::operation::sketch::{Sketch, SketchChange, SketchEntity};
+use modeling_module::operation::sketch::{Sketch, SketchChange, SketchConstraint, SketchEntity};
 use modeling_module::operation::sketch_solve::converged_moves;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::operation::Operation;
@@ -169,11 +169,8 @@ impl App {
             .flatten()
     }
 
-    /// `stored` as the viewport shows it, with projected edges resolved.
+    /// `stored` as the viewport shows it, as walked when the walk solves it.
     pub(crate) fn shown_sketch(&self, step_id: Uuid, stored: Sketch) -> Sketch {
-        if !stored.has_projections() {
-            return stored;
-        }
         match self.walked_sketch(step_id) {
             Some((built_from, walked)) if built_from == stored => walked,
             Some((_, walked)) => stored.with_projections(&walked),
@@ -190,14 +187,12 @@ impl App {
         if changes.is_empty() {
             return;
         }
-        let walked = self
-            .walked_sketch(step_id)
-            .filter(|_| sketch.has_projections());
-        // Solve from where the walk moved the geometry to follow the model, as shown.
+        let walked = self.walked_sketch(step_id);
+        // Solve from where the walk moved the geometry to follow the model and parameters, as shown.
         let followed = walked
             .as_ref()
             .filter(|(built_from, _)| *built_from == sketch)
-            .map(|(_, walked)| followed_moves(&sketch, walked))
+            .map(|(_, walked)| followed_changes(&sketch, walked))
             .unwrap_or_default();
         let changes: Vec<SketchChange> = followed.into_iter().chain(changes).collect();
         for change in &changes {
@@ -285,8 +280,8 @@ impl App {
     }
 }
 
-/// Moves taking the stored points and circles of `stored` to where `walked` has them.
-fn followed_moves(stored: &Sketch, walked: &Sketch) -> Vec<SketchChange> {
+/// Changes taking the stored points, circles and dimension values of `stored` to where `walked` has them.
+fn followed_changes(stored: &Sketch, walked: &Sketch) -> Vec<SketchChange> {
     let moves = stored.points.iter().filter_map(|(id, p)| {
         let (_, w) = walked.points.iter().find(|(i, _)| i == id)?;
         ((p.pos.x - w.pos.x).hypot(p.pos.y - w.pos.y) > 1e-12).then_some(SketchChange::MovePoint {
@@ -307,5 +302,16 @@ fn followed_moves(stored: &Sketch, walked: &Sketch) -> Vec<SketchChange> {
             radius: *radius,
         })
     });
-    moves.chain(radii).collect()
+    let values = stored.constraints.iter().filter_map(|(id, c)| {
+        let (_, w) = walked.constraints.iter().find(|(i, _)| i == id)?;
+        let value = match w {
+            SketchConstraint::Distance { value, .. }
+            | SketchConstraint::PointLineDistance { value, .. }
+            | SketchConstraint::Radius { value, .. } => *value,
+            SketchConstraint::Angle { radians, .. } => *radians,
+            _ => return None,
+        };
+        (c != w).then_some(SketchChange::SetConstraintValue { id: *id, value })
+    });
+    moves.chain(radii).chain(values).collect()
 }

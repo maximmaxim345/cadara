@@ -130,7 +130,7 @@ pub struct ModelingViewportState {
     pub step_faces: Vec<SelectedPick>,
     /// Grounding of each joint's parts in the last build, mirrored for the application.
     pub joint_grounding: Vec<JointGrounding>,
-    /// Sketches with projected edges as stored and as the last build walked them,
+    /// Sketches the walk solves as stored and as the last build walked them,
     /// mirrored for the application.
     pub walked_sketches: Vec<(Uuid, Sketch, Sketch)>,
     /// Parts of the last build with the part number of bodies, for the Parts panel.
