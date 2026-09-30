@@ -481,7 +481,9 @@ impl PickField {
                 l.sections = sections;
             }
             (Self::Features, ModelingOperation::Pattern(p)) => {
-                state.selected.retain(|pick| pick.name.step != context.draft_id);
+                state
+                    .selected
+                    .retain(|pick| pick.name.step != context.draft_id);
                 let mut features: Vec<Uuid> = Vec::new();
                 for pick in &state.selected {
                     if !features.contains(&pick.name.step) {
@@ -937,23 +939,13 @@ impl App {
 
     /// Toggles `step` in the Features field as if one of its faces was picked.
     pub(crate) fn pick_feature_row(&mut self, step: Uuid) {
-        let face = self
-            .project_view
-            .open_data_by_id::<modeling_module::ModelingModule>(self.data_uuid)
-            .expect("the open document holds its modeling data")
-            .persistent
-            .build_session(self.session())
-            .face_of_step(step);
-        let Some(face) = face else {
-            return;
-        };
         self.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 if s.selected.iter().any(|p| p.name.step == step) {
                     s.selected.retain(|p| p.name.step != step);
-                } else {
-                    s.selected.insert(to_pick(&face, SubshapeKind::Face));
+                } else if let Some(face) = s.step_faces.iter().find(|f| f.name.step == step) {
+                    s.selected.insert(face.clone());
                 }
             });
         self.sync_field();

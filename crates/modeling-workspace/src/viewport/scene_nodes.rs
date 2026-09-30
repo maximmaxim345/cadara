@@ -1,7 +1,7 @@
 use computegraph::node;
 use modeling_module::body::PartId;
 use modeling_module::persistent_data::{BuiltModel, JointGrounding, StepError, StepProblem};
-use modeling_module::topo::name::{Fingerprint, NameTag, TopoName};
+use modeling_module::topo::name::{Fingerprint, NameTag, SubshapeKind, TopoName};
 use modeling_module::topo::registry::NameRegistry;
 use occara::shape::Shape;
 use project::TrackedDataView;
@@ -866,6 +866,20 @@ fn apply_session_transitions(
     }
     if state.step_warnings != mesh.warnings {
         state.step_warnings.clone_from(&mesh.warnings);
+    }
+    let mut step_faces: Vec<SelectedPick> = Vec::new();
+    for face in &mesh.faces {
+        if step_faces.iter().all(|f| f.name.step != face.name.step) {
+            step_faces.push(SelectedPick {
+                name: face.name.clone(),
+                kind: SubshapeKind::Face,
+                fingerprint: face.fingerprint,
+                planar: face.planar,
+            });
+        }
+    }
+    if state.step_faces != step_faces {
+        state.step_faces = step_faces;
     }
     if state.step_problems != mesh.problems {
         state.step_problems.clone_from(&mesh.problems);

@@ -120,6 +120,8 @@ pub struct ModelingViewportState {
     pub step_warnings: Vec<StepError>,
     /// The same failures with repairability context.
     pub step_problems: Vec<StepProblem>,
+    /// One face of each step in the last build, for picking steps from the timeline.
+    pub step_faces: Vec<SelectedPick>,
     /// Grounding of each joint's parts in the last build, mirrored for the application.
     pub joint_grounding: Vec<JointGrounding>,
     /// Parts of the last build with the creation number of bodies, for the Parts panel.
