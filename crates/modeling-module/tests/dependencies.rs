@@ -92,6 +92,7 @@ fn a_joint_depends_on_the_inserts_it_snaps_to() {
         Some(Box::new(Snap {
             part,
             at: SnapGeometry::Origin { axis: WorldAxis::Z },
+            on: None,
         }))
     };
     add(

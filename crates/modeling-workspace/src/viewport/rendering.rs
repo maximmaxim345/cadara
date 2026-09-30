@@ -1835,6 +1835,13 @@ fn snap_markers(
         .iter()
         .map(|s| (s.point.at, true))
         .chain(state.hovered_snap.map(|(point, near)| (point.at, near)))
+        .chain(
+            state
+                .snap_candidates
+                .iter()
+                .filter(|at| state.hovered_snap.is_none_or(|(p, _)| p.at != **at))
+                .map(|at| (*at, false)),
+        )
         .collect();
     let halos = markers
         .iter()

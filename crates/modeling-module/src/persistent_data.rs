@@ -598,12 +598,11 @@ impl BuiltModel {
     #[must_use]
     pub fn snap_frame(&self, snap: &Snap) -> Option<Isometry3<f64>> {
         match snap.part {
-            PartRef::Own => snap_frame(&self.names, &self.shape, &snap.at).ok(),
+            PartRef::Own => snap_frame(&self.names, &self.shape, snap).ok(),
             PartRef::Insert(step) => {
                 let occurrence = self.occurrences.iter().find(|o| o.step == step)?;
                 let local =
-                    snap_frame(&occurrence.source.names, &occurrence.source.shape, &snap.at)
-                        .ok()?;
+                    snap_frame(&occurrence.source.names, &occurrence.source.shape, snap).ok()?;
                 Some(occurrence.placement * local)
             }
         }
@@ -1966,15 +1965,14 @@ impl<'a> WalkState<'a> {
 
     fn snap_world_frame(&self, snap: &Snap) -> Result<Isometry3<f64>, JointSnapError> {
         match snap.part {
-            PartRef::Own => Ok(snap_frame(&self.names, &self.body, &snap.at)?),
+            PartRef::Own => Ok(snap_frame(&self.names, &self.body, snap)?),
             PartRef::Insert(step) => {
                 let occurrence = self
                     .occurrences
                     .iter()
                     .find(|o| o.step == step)
                     .ok_or(JointSnapError::NotInserted)?;
-                let local =
-                    snap_frame(&occurrence.source.names, &occurrence.source.shape, &snap.at)?;
+                let local = snap_frame(&occurrence.source.names, &occurrence.source.shape, snap)?;
                 Ok(occurrence.placement * local)
             }
         }

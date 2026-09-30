@@ -49,6 +49,9 @@ pub enum SnapGeometry {
 pub struct Snap {
     pub part: PartRef,
     pub at: SnapGeometry,
+    /// The planar face an edge or circle snap was picked on, whose normal is then its Z axis.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on: Option<TopoRef>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

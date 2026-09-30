@@ -144,6 +144,9 @@ fn snap_refs(snap: &Snap, refs: &mut Vec<Uuid>) {
             SnapGeometry::Origin { .. } => {}
         },
     }
+    if let (PartRef::Own, Some(on)) = (snap.part, &snap.on) {
+        topo_refs(on, refs);
+    }
 }
 
 fn plane_refs(plane: &SketchPlane, refs: &mut Vec<Uuid>) {

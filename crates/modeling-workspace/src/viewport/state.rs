@@ -116,6 +116,8 @@ pub struct ModelingViewportState {
     /// Snap point of the face or edge under the cursor, and whether the
     /// cursor is close enough to fill its marker.
     pub hovered_snap: Option<(SnapPoint, bool)>,
+    /// Every snap the face under the cursor offers, shown as hollow markers.
+    pub snap_candidates: Vec<glam::Vec3>,
     /// Walk errors of the last build, mirrored for the application.
     pub step_errors: Vec<StepError>,
     /// Walk warnings of the last build, mirrored for the application.
@@ -246,35 +248,85 @@ pub struct SnapPoint {
 pub struct SnapPick {
     pub pick: SelectedPick,
     pub point: SnapPoint,
+    /// The planar face an edge or circle snap was picked on.
+    pub on: Option<SelectedPick>,
 }
 
-impl SnapPick {
-    /// The joint snap on the picked part, with inserted references in the
-    /// source document's names and frame. `None` when `built` lacks the insert.
-    #[must_use]
-    pub fn snap(&self, built: &BuiltModel) -> Option<Snap> {
-        let name = &self.pick.name;
-        let (part, name, fingerprint) = if name.tag == NameTag::Inserted {
-            let occurrence = built.occurrences.iter().find(|o| o.step == name.step)?;
-            let local = occurrence
-                .placement
-                .inverse_transform_point(&self.pick.fingerprint.centroid.into());
-            (
-                PartRef::Insert(name.step),
-                name.parents.first()?.clone(),
-                Fingerprint {
-                    centroid: local.coords.into(),
-                    size: self.pick.fingerprint.size,
-                },
-            )
-        } else {
-            (PartRef::Own, name.clone(), self.pick.fingerprint)
-        };
-        let reference = TopoRef {
+/// The part `pick` lies on and its reference, inserted ones in the source
+/// document's names and frame. `None` when `built` lacks the insert.
+fn part_reference(pick: &SelectedPick, built: &BuiltModel) -> Option<(PartRef, TopoRef)> {
+    let name = &pick.name;
+    let (part, name, fingerprint) = if name.tag == NameTag::Inserted {
+        let occurrence = built.occurrences.iter().find(|o| o.step == name.step)?;
+        let local = occurrence
+            .placement
+            .inverse_transform_point(&pick.fingerprint.centroid.into());
+        (
+            PartRef::Insert(name.step),
+            name.parents.first()?.clone(),
+            Fingerprint {
+                centroid: local.coords.into(),
+                size: pick.fingerprint.size,
+            },
+        )
+    } else {
+        (PartRef::Own, name.clone(), pick.fingerprint)
+    };
+    Some((
+        part,
+        TopoRef {
             name,
             selector: RefSelector::Single,
             fingerprint,
             adjacency: vec![],
+        },
+    ))
+}
+
+/// The pick showing `reference` on `part`, `None` when `built` lacks the insert.
+fn stored_pick(part: PartRef, reference: &TopoRef, built: &BuiltModel) -> Option<SelectedPick> {
+    let fingerprint = match part {
+        PartRef::Own => reference.fingerprint,
+        PartRef::Insert(step) => {
+            let occurrence = built.occurrences.iter().find(|o| o.step == step)?;
+            let centroid = occurrence
+                .placement
+                .transform_point(&reference.fingerprint.centroid.into());
+            Fingerprint {
+                centroid: centroid.coords.into(),
+                size: reference.fingerprint.size,
+            }
+        }
+    };
+    Some(SelectedPick {
+        name: document_name(part, reference),
+        kind: reference.name.kind,
+        fingerprint,
+        planar: true,
+    })
+}
+
+/// The name `reference` on `part` carries in the document.
+fn document_name(part: PartRef, reference: &TopoRef) -> TopoName {
+    match part {
+        PartRef::Own => reference.name.clone(),
+        PartRef::Insert(step) => TopoName {
+            step,
+            kind: reference.name.kind,
+            tag: NameTag::Inserted,
+            parents: vec![reference.name.clone()],
+        },
+    }
+}
+
+impl SnapPick {
+    /// The joint snap on the picked part. `None` when `built` lacks the insert.
+    #[must_use]
+    pub fn snap(&self, built: &BuiltModel) -> Option<Snap> {
+        let (part, reference) = part_reference(&self.pick, built)?;
+        let on = match &self.on {
+            Some(face) => Some(part_reference(face, built)?.1),
+            None => None,
         };
         Some(Snap {
             part,
@@ -287,6 +339,7 @@ impl SnapPick {
                     end,
                 },
             },
+            on,
         })
     }
 
@@ -301,28 +354,15 @@ impl SnapPick {
             SnapGeometry::Origin { .. } => return None,
         };
         let at = built.snap_frame(snap)?.translation.vector;
-        let fingerprint = match snap.part {
-            PartRef::Own => reference.fingerprint,
-            PartRef::Insert(step) => {
-                let occurrence = built.occurrences.iter().find(|o| o.step == step)?;
-                let centroid = occurrence
-                    .placement
-                    .transform_point(&reference.fingerprint.centroid.into());
-                Fingerprint {
-                    centroid: centroid.coords.into(),
-                    size: reference.fingerprint.size,
-                }
-            }
-        };
         let at = glam::Vec3::new(at.x as f32, at.y as f32, at.z as f32);
+        let on = match &snap.on {
+            Some(face) => Some(stored_pick(snap.part, face, built)?),
+            None => None,
+        };
         Some(Self {
-            pick: SelectedPick {
-                name: Self::name_of(snap)?,
-                kind: reference.name.kind,
-                fingerprint,
-                planar: true,
-            },
+            pick: stored_pick(snap.part, reference, built)?,
             point: SnapPoint { kind, at },
+            on,
         })
     }
 
@@ -336,15 +376,7 @@ impl SnapPick {
             | SnapGeometry::EdgeEnd { edge: r, .. } => r,
             SnapGeometry::Origin { .. } => return None,
         };
-        Some(match snap.part {
-            PartRef::Own => reference.name.clone(),
-            PartRef::Insert(step) => TopoName {
-                step,
-                kind: reference.name.kind,
-                tag: NameTag::Inserted,
-                parents: vec![reference.name.clone()],
-            },
-        })
+        Some(document_name(snap.part, reference))
     }
 }
 

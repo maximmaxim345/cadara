@@ -382,6 +382,25 @@ fn snap_hover(
 }
 
 #[test]
+fn a_face_near_an_edge_snaps_to_its_center() {
+    use modeling_workspace::viewport::state::{SnapKind, SnapPoint};
+    let (f, [_, sub, _, _]) = chain();
+    let tilt = (-std::f32::consts::FRAC_PI_2, -1.2);
+    let front = glam::Vec3::new(0.0, -1.2f32.cos(), -1.2f32.sin());
+    let state = snap_hover(
+        &f,
+        sub,
+        glam::Vec3::new(2.25, 0.97, 1.0) - front * 4.0,
+        tilt,
+    );
+    let Some((SnapPoint { kind, at }, false)) = state.hovered_snap else {
+        panic!("a hollow snap marker, got {:?}", state.hovered_snap);
+    };
+    assert_eq!(kind, SnapKind::FaceCenter);
+    assert!(at.distance(glam::Vec3::new(2.5, 0.5, 1.0)) < 1e-4);
+}
+
+#[test]
 fn straight_edges_snap_to_their_nearest_end() {
     use modeling_workspace::viewport::state::{SnapKind, SnapPick, SnapPoint};
     let (f, [_, sub, _, _]) = chain();
@@ -415,6 +434,7 @@ fn straight_edges_snap_to_their_nearest_end() {
             planar: true,
         },
         point: SnapPoint { kind, at },
+        on: None,
     };
     let frame = built.snap_frame(&pick.snap(&built).unwrap()).unwrap();
     let origin = frame.translation.vector;

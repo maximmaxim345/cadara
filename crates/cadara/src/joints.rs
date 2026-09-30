@@ -62,9 +62,10 @@ impl App {
 
     pub(crate) fn snap_summary(&self, snap: &Snap) -> String {
         let at = match snap.at {
-            SnapGeometry::FaceCenter(_) => "face",
-            SnapGeometry::CircleCenter(_) => "circle",
-            SnapGeometry::EdgeMidpoint(_) | SnapGeometry::EdgeEnd { .. } => "edge",
+            SnapGeometry::FaceCenter(_) => "face center",
+            SnapGeometry::CircleCenter(_) => "circle center",
+            SnapGeometry::EdgeMidpoint(_) => "edge midpoint",
+            SnapGeometry::EdgeEnd { .. } => "edge end",
             SnapGeometry::Origin { .. } => "origin",
         };
         format!("{}: {at}", self.part_name(snap.part))

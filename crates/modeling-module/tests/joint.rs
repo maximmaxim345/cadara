@@ -112,7 +112,7 @@ fn edge_at(source: &BuiltModel, center: [f64; 3]) -> TopoRef {
 }
 
 fn snap_at(part: PartRef, at: SnapGeometry) -> Option<Box<Snap>> {
-    Some(Box::new(Snap { part, at }))
+    Some(Box::new(Snap { part, at, on: None }))
 }
 
 fn snap(part: u128, face: TopoRef) -> Option<Box<Snap>> {
@@ -589,4 +589,23 @@ fn a_loop_far_from_the_part_origins_solves() {
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     assert_near(placed(&built, B, [1400.0, 0.0, 0.0]), [1401.0, 0.0, 1.0]);
     assert_near(placed(&built, B, [1401.0, 0.0, 1.0]), [1401.0, 1.0, 2.0]);
+}
+
+#[test]
+fn an_edge_snap_picked_on_a_face_takes_the_face_normal() {
+    let (mut pd, sources, source) = cubes(&[(A, 0.0, true), (B, 5.0, false)]);
+    let joint = Joint {
+        moving: Some(Box::new(Snap {
+            part: PartRef::Insert(Uuid::from_u128(B)),
+            at: SnapGeometry::EdgeMidpoint(edge_at(&source, [0.5, 0.0, 1.0])),
+            on: Some(face_at(&source, TOP)),
+        })),
+        fixed: snap(A, face_at(&source, TOP)),
+        ..Joint::default()
+    };
+    add(&mut pd, JOINT, ModelingOperation::Joint(joint));
+    let built = pd.build_with(&sources);
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert_near(placed(&built, B, [0.5, 0.0, 1.0]), [0.5, 0.5, 1.0]);
+    assert!((placed(&built, B, [0.0, 0.0, 0.0]).z - 2.0).abs() < 1e-9);
 }

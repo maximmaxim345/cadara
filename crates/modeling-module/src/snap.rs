@@ -1,6 +1,6 @@
 //! Frames of joint snaps, resolved against a part's names in the part's frame.
 
-use crate::operation::joint::SnapGeometry;
+use crate::operation::joint::{Snap, SnapGeometry};
 use crate::operation::pattern::WorldAxis;
 use crate::persistent_data::REF_TOLERANCE;
 use crate::topo::name::TopoRef;
@@ -69,6 +69,22 @@ fn straight_edge(names: &NameRegistry, reference: &TopoRef) -> Result<[Point3<f6
     Ok([point(&first.point()), point(&last.point())])
 }
 
+/// The outward normal of the planar face `reference` names on `shape`.
+fn face_normal(
+    names: &NameRegistry,
+    shape: &Shape,
+    reference: &TopoRef,
+) -> Result<(Face, Vector3<f64>), SnapError> {
+    let resolved = resolve(names, reference).ok_or(SnapError::FaceGone)?;
+    // Named faces lose their orientation in the solid, the part's own faces keep it.
+    let face = shape
+        .faces()
+        .find(|f| Shape::from_face(f).is_same(resolved))
+        .ok_or(SnapError::FaceGone)?;
+    let normal = outward_normal(&face).ok_or(SnapError::NotPlanar)?;
+    Ok((face, normal))
+}
+
 /// The snap's frame on the part `shape`, named by `names`, in the part's frame.
 ///
 /// # Errors
@@ -76,17 +92,28 @@ fn straight_edge(names: &NameRegistry, reference: &TopoRef) -> Result<[Point3<f6
 pub fn snap_frame(
     names: &NameRegistry,
     shape: &Shape,
+    snap: &Snap,
+) -> Result<Isometry3<f64>, SnapError> {
+    let frame = geometry_frame(names, shape, &snap.at)?;
+    match (&snap.on, &snap.at) {
+        (None, _) | (Some(_), SnapGeometry::FaceCenter(_) | SnapGeometry::Origin { .. }) => {
+            Ok(frame)
+        }
+        (Some(on), _) => Ok(self::frame(
+            frame.translation.vector.into(),
+            face_normal(names, shape, on)?.1,
+        )),
+    }
+}
+
+fn geometry_frame(
+    names: &NameRegistry,
+    shape: &Shape,
     at: &SnapGeometry,
 ) -> Result<Isometry3<f64>, SnapError> {
     match at {
         SnapGeometry::FaceCenter(reference) => {
-            let resolved = resolve(names, reference).ok_or(SnapError::FaceGone)?;
-            // Named faces lose their orientation in the solid, the part's own faces keep it.
-            let face = shape
-                .faces()
-                .find(|f| Shape::from_face(f).is_same(resolved))
-                .ok_or(SnapError::FaceGone)?;
-            let normal = outward_normal(&face).ok_or(SnapError::NotPlanar)?;
+            let (face, normal) = face_normal(names, shape, reference)?;
             Ok(frame(point(&face.centroid()), normal))
         }
         SnapGeometry::CircleCenter(reference) => {
