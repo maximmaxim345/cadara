@@ -523,6 +523,8 @@ impl App {
             }
             return;
         }
+        let rollback = self.session().rollback;
+        let before = self.steps();
         if undo {
             self.project.undo_in(self.document_id);
         } else {
@@ -530,6 +532,11 @@ impl App {
         }
         self.project_view = Arc::new(self.project.create_view(&self.reg).unwrap());
         self.close_vanished_tabs();
+        // The bar is not in the undo history, so keep the steps it rolled back rolled back.
+        let carried = rollback.carried_over(&before, &self.steps());
+        if carried != rollback {
+            self.commit_session(SessionChange::SetRollback(carried));
+        }
         // Undo can remove the sketch being edited: leave sketch mode
         // instead of editing a step that no longer exists.
         if let Some(active) = self.session().active_sketch {
