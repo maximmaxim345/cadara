@@ -79,3 +79,8 @@ repository = "https://github.com/maximmaxim345/cadara"
 homepage = "https://github.com/maximmaxim345/cadara"
 categories = ["gui"]
 keywords = ["cad", "gui", "brep", "graphics", "iced"]
+
+[patch.crates-io]
+naga = { path = "../cadara-wgpu-hal/naga" }
+wgpu-hal = { path = "../cadara-wgpu-hal/wgpu-hal" }
+wgpu-types = { path = "../cadara-wgpu-hal/wgpu-types" }
