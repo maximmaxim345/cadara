@@ -51,12 +51,6 @@ mod title;
 pub mod ui;
 mod view_controls;
 
-/// A walked sketch keyed by project view, document and step.
-type WalkedSketch = (
-    (Arc<project::ProjectView>, project::DataId, Uuid),
-    Option<Sketch>,
-);
-
 // Dialog and panel flags are independent of each other.
 #[allow(clippy::struct_excessive_bools)]
 struct App {
@@ -111,8 +105,6 @@ struct App {
     mode_chosen: bool,
     /// `To face` is chosen for the extrude but no face is picked yet.
     end_face_pending: bool,
-    /// Last walked version of a sketch with projected edges, see `App::walked_sketch`.
-    walked_sketch: std::cell::RefCell<Option<WalkedSketch>>,
     /// Sketch draft waiting for a plane picked in the view.
     plane_pick: Option<sketch_plane::PlanePick>,
     /// Typed text of the sketch dialog's offset field.
@@ -363,7 +355,6 @@ impl App {
             dialog_height: 0.0,
             rename_draft: String::new(),
             selected_constraint: None,
-            walked_sketch: std::cell::RefCell::default(),
             design_collapsed: false,
             parts_collapsed: false,
             body_selected: None,
@@ -974,10 +965,7 @@ impl App {
                 modeling_module::operation::ModelingOperation::Sketch(sk) => Some(sk.clone()),
                 _ => None,
             })?;
-        if sketch.has_projections() {
-            return Some((step_id, self.walked_sketch(step_id).unwrap_or(sketch)));
-        }
-        Some((step_id, sketch))
+        Some((step_id, self.shown_sketch(step_id, sketch)))
     }
 
     fn view(&self) -> iced::Element<'_, Message> {

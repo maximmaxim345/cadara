@@ -526,6 +526,7 @@ pub fn run(
         .as_ref()
         .is_some_and(|s| s.clip(mesh).is_none());
     apply_session_transitions(&mut state, &session, mesh, event.bounds);
+    mirror_walked_sketches(&mut state, &session, data_view.persistent().steps(), mesh);
     let in_sketch_mode = session.active_sketch.is_some();
     // The sketch being edited plus its resolved frame, for tool gestures.
     let active_sketch = session.active_sketch.and_then(|step_id| {
@@ -892,6 +893,33 @@ fn handle_cursor_moved(
         model_hover(state, sketches, mesh, position, bounds);
     }
     state.cursor_position = position;
+}
+
+/// Mirrors sketches with projected edges, as stored and as walked, for the application.
+fn mirror_walked_sketches(
+    state: &mut ModelingViewportState,
+    session: &modeling_module::session_data::SessionData,
+    steps: &[modeling_module::persistent_data::Step],
+    mesh: &RichMesh,
+) {
+    let walked = mesh.sketches.iter().filter_map(|(id, walked)| {
+        match &session.step(steps, *id)?.operation {
+            modeling_module::operation::ModelingOperation::Sketch(stored)
+                if stored.has_projections() =>
+            {
+                Some((*id, stored, walked))
+            }
+            _ => None,
+        }
+    });
+    if !walked
+        .clone()
+        .eq(state.walked_sketches.iter().map(|(id, s, w)| (*id, s, w)))
+    {
+        state.walked_sketches = walked
+            .map(|(id, stored, walked)| (id, stored.clone(), walked.clone()))
+            .collect();
+    }
 }
 
 /// Flips the camera on sketch enter/leave and resets tools on switches.

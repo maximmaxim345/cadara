@@ -14,7 +14,6 @@ use modeling_workspace::viewport::ruler::Ruler;
 use modeling_workspace::viewport::sketch_mode::SketchPick;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use sketch_solver::SolveStatus;
-use std::sync::Arc;
 use uuid::Uuid;
 
 impl App {
@@ -151,23 +150,29 @@ impl App {
             )
     }
 
-    /// Sketch `step_id` as the model walk built it, with projected edges
-    /// resolved, cached per project view.
-    pub(crate) fn walked_sketch(&self, step_id: Uuid) -> Option<Sketch> {
-        let key = (self.project_view.clone(), self.data_uuid, step_id);
-        if let Some(((view, data, step), sketch)) = self.walked_sketch.borrow().as_ref() {
-            if Arc::ptr_eq(view, &key.0) && (*data, *step) == (key.1, key.2) {
-                return sketch.clone();
-            }
+    /// Sketch `step_id` as stored when the viewport last walked it, and as walked.
+    fn walked_sketch(&self, step_id: Uuid) -> Option<(Sketch, Sketch)> {
+        self.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.walked_sketches
+                    .iter()
+                    .find(|(id, _, _)| *id == step_id)
+                    .map(|(_, stored, walked)| (stored.clone(), walked.clone()))
+            })
+            .flatten()
+    }
+
+    /// `stored` as the viewport shows it, with projected edges resolved.
+    pub(crate) fn shown_sketch(&self, step_id: Uuid, stored: Sketch) -> Sketch {
+        if !stored.has_projections() {
+            return stored;
         }
-        let sketch = self
-            .build_session()
-            .sketches
-            .into_iter()
-            .find(|(id, _)| *id == step_id)
-            .map(|(_, sketch)| sketch);
-        *self.walked_sketch.borrow_mut() = Some((key, sketch.clone()));
-        sketch
+        match self.walked_sketch(step_id) {
+            Some((built_from, walked)) if built_from == stored => walked,
+            Some((_, walked)) => stored.with_projections(&walked),
+            None => stored,
+        }
     }
 
     /// Applies sketch changes plus the solver's `MovePoint`s as one undo step of the draft.
@@ -183,11 +188,10 @@ impl App {
             sketch.apply_change(change.clone());
         }
         let moves = if sketch.has_projections() {
-            converged_moves(
-                &self
-                    .walked_sketch(step_id)
-                    .map_or_else(|| sketch.clone(), |walked| sketch.with_projections(&walked)),
-            )
+            converged_moves(&self.walked_sketch(step_id).map_or_else(
+                || sketch.clone(),
+                |(_, walked)| sketch.with_projections(&walked),
+            ))
         } else {
             converged_moves(&sketch)
         };
