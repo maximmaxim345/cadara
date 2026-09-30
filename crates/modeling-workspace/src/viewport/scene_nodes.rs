@@ -1228,9 +1228,7 @@ fn model_hit(
     })
 }
 
-/// The snap under the cursor: of the face under it, the nearest of its
-/// snaps within the marker radius, else its center. Off the model, the
-/// nearest snap of an edge within picking distance.
+/// The snap of the face under the cursor, else of the nearest edge off the model.
 fn snap_at(
     mesh: &RichMesh,
     camera: &super::camera::Camera,
@@ -1288,8 +1286,7 @@ fn snap_of(
         .or_else(|| nearest(snaps))
 }
 
-/// Snaps a face offers: its center when planar, then those of its edges.
-/// A curved face offers only the centers of its circles.
+/// Snaps a face offers, only its circle centers when it is curved.
 fn face_snaps(mesh: &RichMesh, face: &PickableFace) -> Vec<SnapPick> {
     use modeling_module::topo::name::SubshapeKind;
     let pick = SelectedPick {

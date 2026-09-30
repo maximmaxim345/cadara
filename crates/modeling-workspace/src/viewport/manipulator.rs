@@ -180,8 +180,7 @@ impl Drag {
         }
     }
 
-    /// The placement for the cursor at `cursor`, snapped to whole millimeters
-    /// and 15 degree turns unless `fine`. `None` where the view gives no answer.
+    /// The placement for `cursor`, snapped unless `fine`, `None` where the view gives no answer.
     pub fn update(
         &mut self,
         camera: &Camera,

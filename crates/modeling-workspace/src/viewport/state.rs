@@ -252,8 +252,7 @@ pub struct SnapPick {
     pub on: Option<SelectedPick>,
 }
 
-/// The part `pick` lies on and its reference, inserted ones in the source
-/// document's names and frame. `None` when `built` lacks the insert.
+/// The part `pick` lies on and its reference in that part's own document.
 fn part_reference(pick: &SelectedPick, built: &BuiltModel) -> Option<(PartRef, TopoRef)> {
     let name = &pick.name;
     let (part, name, fingerprint) = if name.tag == NameTag::Inserted {
@@ -306,7 +305,6 @@ fn stored_pick(part: PartRef, reference: &TopoRef, built: &BuiltModel) -> Option
     })
 }
 
-/// The name `reference` on `part` carries in the document.
 fn document_name(part: PartRef, reference: &TopoRef) -> TopoName {
     match part {
         PartRef::Own => reference.name.clone(),
