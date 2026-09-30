@@ -156,6 +156,15 @@ Launch with `CADARA_DEBUG_DRIVER=<path>` pointing at a command file. Every
   Measure: `msg measure` (or key `u`) opens or closes the Measure panel. Its
   picks use `PickMode::Measure`: faces and edges, or a snap point when the
   cursor is within 16 px of it.
+  Parameters: `msg addparam:<name>=<expression>` adds a row through the
+  panel's own editing (`_` types a space), `msg editparam:<name>` opens a row
+  for editing, `msg paramname:<text>`, `msg paramexpr:<text>` and
+  `msg paramcommit` type into and save it, `msg delparam:<name>` deletes (or
+  asks first when steps use it, `msg confirmdelparam` answers),
+  `msg showuses:<name>` highlights the using steps and
+  `msg parammenu:<name>` opens the row menu. Number fields take expressions: `msg value:depth*2`,
+  `msg dimval:width`, then `key Tab` takes the first completion shown under
+  the field. `msg units:<mm|cm|m|in|deg|rad>` sets the document units.
   See `debug_message` in `crates/cadara/src/debug_commands.rs` for the full list
 
 Write commands atomically (write to a temp file, then `mv` onto the command
