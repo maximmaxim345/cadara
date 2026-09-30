@@ -80,11 +80,10 @@ impl WalkState<'_> {
         solve: bool,
     ) -> Sketch {
         let mut out = sketch.clone();
-        for i in 0..out.entities.len() {
-            let (id, SketchEntity::ProjectedEdge { reference }) = &out.entities[i] else {
+        for (id, entity) in &mut out.entities {
+            let SketchEntity::ProjectedEdge { reference } = entity else {
                 continue;
             };
-            let id = *id;
             let Some(edge) = self
                 .names
                 .resolve_single(reference)
@@ -93,14 +92,14 @@ impl WalkState<'_> {
                 self.fail(step, SketchError::MissingProjectedEdge);
                 continue;
             };
-            match project_edge(&edge, frame, id) {
-                Ok(Some((points, entity))) => {
+            match project_edge(&edge, frame, *id) {
+                Ok(Some((points, projected))) => {
                     out.points.extend(
                         points
                             .into_iter()
                             .map(|(pid, pos)| (pid, SketchPoint { pos, fixed: true })),
                     );
-                    out.entities[i].1 = entity;
+                    *entity = projected;
                 }
                 // An edge seen end-on projects to a single point and draws nothing.
                 Ok(None) => {}

@@ -785,13 +785,18 @@ fn polyline(fragment: &CurveFragment, forward: bool) -> Vec<Point2D> {
     }
 }
 
+/// The edges of a closed polyline, the last one back to the start.
+fn polygon_edges(polygon: &[Point2D]) -> impl Iterator<Item = (Point2D, Point2D)> + '_ {
+    polygon
+        .iter()
+        .copied()
+        .zip(polygon.iter().copied().cycle().skip(1))
+}
+
 /// Even-odd point-in-polygon over a closed polyline.
 fn point_in_polygon(polygon: &[Point2D], point: Point2D) -> bool {
     let mut inside = false;
-    let count = polygon.len();
-    for i in 0..count {
-        let seg_a = polygon[i];
-        let seg_b = polygon[(i + 1) % count];
+    for (seg_a, seg_b) in polygon_edges(polygon) {
         if (seg_a.y > point.y) != (seg_b.y > point.y) {
             let crossing_x =
                 (seg_b.x - seg_a.x) * (point.y - seg_a.y) / (seg_b.y - seg_a.y) + seg_a.x;
@@ -831,14 +836,10 @@ fn loop_area(profile: &Profile, l: &ProfileLoop) -> f64 {
 }
 
 fn polygon_area(polygon: &[Point2D]) -> f64 {
-    let n = polygon.len();
-    let mut area = 0.0;
-    for i in 0..n {
-        let a = polygon[i];
-        let b = polygon[(i + 1) % n];
-        area += cross((a.x, a.y), (b.x, b.y));
-    }
-    area / 2.0
+    polygon_edges(polygon)
+        .map(|(a, b)| cross((a.x, a.y), (b.x, b.y)))
+        .sum::<f64>()
+        / 2.0
 }
 
 /// Polygonization of a region loop from its stored fragment directions.
@@ -1102,10 +1103,7 @@ fn representative_point(outer: &[Point2D], holes: &[Vec<Point2D>]) -> Option<Poi
         let y = (max_y - min_y).mul_add(f64::from(k) / 64.0, min_y);
         let mut crossings: Vec<f64> = Vec::new();
         for polygon in std::iter::once(outer).chain(holes.iter().map(Vec::as_slice)) {
-            let n = polygon.len();
-            for i in 0..n {
-                let a = polygon[i];
-                let b = polygon[(i + 1) % n];
+            for (a, b) in polygon_edges(polygon) {
                 if (a.y > y) != (b.y > y) {
                     crossings.push((b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x);
                 }
