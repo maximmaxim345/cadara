@@ -2606,7 +2606,7 @@ impl<'a> WalkState<'a> {
             let message = if hollow(shell.thickness / 10.0).is_some() {
                 "The walls are too thick for this body. Try a smaller thickness."
             } else {
-                "The shell failed for these faces, usually because an opening meets a fillet smoothly. Pick other faces, or move the shell above the fillet in the timeline."
+                "The shell failed for this body. Try a smaller thickness or other faces."
             };
             self.fail(step, message);
             return;

@@ -266,7 +266,7 @@ fn shell_opening_tangent_to_fillet_reports_error() {
         built
             .errors
             .iter()
-            .any(|e| e.step == Uuid::from_u128(SHELL) && e.message.contains("fillet")),
+            .any(|e| e.step == Uuid::from_u128(SHELL) && e.message.contains("other faces")),
         "{:?}",
         built.errors
     );
