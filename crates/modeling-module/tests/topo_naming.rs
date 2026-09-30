@@ -137,13 +137,13 @@ fn fingerprint_fallback_recovers_lost_name() {
         fingerprint,
         adjacency: vec![],
     };
-    let resolved = registry.resolve_ref(&reference, 0.1);
+    let resolved = registry.resolve_all(&reference);
     assert_eq!(resolved.len(), 1);
     assert!(resolved[0].is_same(&expected));
 }
 
 #[test]
-fn resolve_ref_returns_empty_on_hopeless_reference() {
+fn resolve_all_returns_empty_on_hopeless_reference() {
     let step = Uuid::from_u128(10);
     let (_solid, registry, names) = extruded_box_with_named_sides(step);
 
@@ -159,7 +159,7 @@ fn resolve_ref_returns_empty_on_hopeless_reference() {
         },
         adjacency: vec![],
     };
-    assert!(registry.resolve_ref(&reference, 0.1).is_empty());
+    assert!(registry.resolve_all(&reference).is_empty());
 }
 
 #[test]

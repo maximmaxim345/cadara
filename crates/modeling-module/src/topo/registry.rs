@@ -181,10 +181,10 @@ impl NameRegistry {
     /// Returns an empty vector on ambiguity or no acceptable candidate, callers
     /// turn that into a step error rather than picking arbitrarily.
     #[must_use]
-    pub fn resolve_ref(&self, r: &TopoRef, tolerance: f64) -> Vec<&Shape> {
+    pub fn resolve_all(&self, r: &TopoRef) -> Vec<&Shape> {
         let live = self.resolve(&r.name);
         if live.is_empty() {
-            return self.fingerprint_repair(r, tolerance).into_iter().collect();
+            return self.fingerprint_repair(r).into_iter().collect();
         }
         match r.selector {
             RefSelector::All => live.iter().map(|l| &l.shape).collect(),
@@ -214,11 +214,41 @@ impl NameRegistry {
                 if let [only] = best.as_slice() {
                     return vec![&only.shape];
                 }
-                pick_by_fingerprint(&best, &r.fingerprint, tolerance)
+                pick_by_fingerprint(&best, &r.fingerprint)
                     .into_iter()
                     .collect()
             }
         }
+    }
+
+    /// The one subshape a reference resolves to, `None` when it resolves to none or several.
+    #[must_use]
+    pub fn resolve_single(&self, r: &TopoRef) -> Option<&Shape> {
+        match self.resolve_all(r).as_slice() {
+            [single] => Some(single),
+            _ => None,
+        }
+    }
+
+    /// The subshapes of every reference as `T`, and whether some reference
+    /// resolved to nothing or to other kinds.
+    pub(crate) fn resolve_each<T>(
+        &self,
+        refs: &[TopoRef],
+        cast: impl Fn(&Shape) -> Option<T>,
+    ) -> (Vec<T>, bool) {
+        let mut unresolved = false;
+        let mut live = Vec::new();
+        for r in refs {
+            let resolved = self.resolve_all(r);
+            let cast: Vec<T> = resolved.iter().filter_map(|s| cast(s)).collect();
+            if cast.is_empty() || cast.len() != resolved.len() {
+                unresolved = true;
+                continue;
+            }
+            live.extend(cast);
+        }
+        (live, unresolved)
     }
 
     fn diagnostic_count(&self, step: Uuid, kind: SubshapeKind) -> u32 {
@@ -242,22 +272,24 @@ impl NameRegistry {
             .count()
     }
 
-    fn fingerprint_repair(&self, r: &TopoRef, tolerance: f64) -> Option<&Shape> {
+    fn fingerprint_repair(&self, r: &TopoRef) -> Option<&Shape> {
         let candidates: Vec<&LiveSubshape> = self
             .entries
             .iter()
             .filter(|(n, _)| n.kind == r.name.kind)
             .flat_map(|(_, live)| live)
             .collect();
-        pick_by_fingerprint(&candidates, &r.fingerprint, tolerance)
+        pick_by_fingerprint(&candidates, &r.fingerprint)
     }
 }
 
-/// Nearest candidate by centroid, accepted only within tolerance and 10% size.
+/// Centroid distance within which fingerprint repair accepts a candidate.
+const REPAIR_TOLERANCE: f64 = 0.1;
+
+/// Nearest candidate by centroid, accepted only within [`REPAIR_TOLERANCE`] and 10% size.
 fn pick_by_fingerprint<'a>(
     candidates: &[&'a LiveSubshape],
     target: &Fingerprint,
-    tolerance: f64,
 ) -> Option<&'a Shape> {
     let winner = candidates.iter().min_by(|a, b| {
         centroid_distance(&a.fingerprint, target)
@@ -265,7 +297,7 @@ fn pick_by_fingerprint<'a>(
     })?;
     let distance = centroid_distance(&winner.fingerprint, target);
     let size_ok = (winner.fingerprint.size - target.size).abs() <= 0.1 * target.size.max(1e-9);
-    (distance < tolerance && size_ok).then_some(&winner.shape)
+    (distance < REPAIR_TOLERANCE && size_ok).then_some(&winner.shape)
 }
 
 fn centroid_distance(a: &Fingerprint, b: &Fingerprint) -> f64 {

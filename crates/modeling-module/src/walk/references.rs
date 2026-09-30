@@ -1,4 +1,4 @@
-use super::{WalkState, REF_TOLERANCE};
+use super::WalkState;
 use crate::operation::pattern::{AxisRef, WorldAxis};
 use crate::operation::sketch::{PlaneFrame, ResolvedFrame, SketchPlane, SketchRegion};
 use crate::profile::{best_boundary_overlap, RegionRef};
@@ -6,6 +6,7 @@ use crate::step_error::{AxisError, PlaneError};
 use crate::topo::name::TopoRef;
 use crate::topo::registry::NameRegistry;
 use occara::geom::{self, Direction, Point};
+use occara::shape::Shape;
 
 impl WalkState<'_> {
     /// Resolves a sketch plane against the model walked so far.
@@ -90,11 +91,11 @@ impl WalkState<'_> {
                 ))
             }
             AxisRef::Edge(reference) => {
-                let resolved = self.names.resolve_ref(reference, REF_TOLERANCE);
-                let [single] = resolved.as_slice() else {
-                    return Err(AxisError::MissingEdge);
-                };
-                let edge = single.as_edge().ok_or(AxisError::MissingEdge)?;
+                let edge = self
+                    .names
+                    .resolve_single(reference)
+                    .and_then(Shape::as_edge)
+                    .ok_or(AxisError::MissingEdge)?;
                 if let Some(axis) = edge.circle_axis() {
                     return Ok(axis);
                 }
@@ -141,11 +142,11 @@ pub fn face_frame(
     reference: &TopoRef,
     hint: &PlaneFrame,
 ) -> Option<ResolvedFrame> {
-    let resolved = names.resolve_ref(reference, REF_TOLERANCE);
-    let [single] = resolved.as_slice() else {
-        return None;
-    };
-    let plane = single.as_face()?.surface().as_plane()?;
+    let plane = names
+        .resolve_single(reference)?
+        .as_face()?
+        .surface()
+        .as_plane()?;
     let location = plane.location();
     let normal = plane.normal().get_components();
     Some(ResolvedFrame::on_plane(

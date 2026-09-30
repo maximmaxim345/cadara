@@ -1,4 +1,4 @@
-use super::{SketchOutput, WalkState, REF_TOLERANCE};
+use super::{SketchOutput, WalkState};
 use crate::operation::datum::DatumPlane;
 use crate::operation::sketch::{
     compute_regions, Point2D, ResolvedFrame, Sketch, SketchChange, SketchEntity, SketchPoint,
@@ -6,7 +6,7 @@ use crate::operation::sketch::{
 use crate::operation::Operation;
 use crate::step_error::{ProjectionError, SketchError};
 use occara::geom::Point;
-use occara::shape::Edge;
+use occara::shape::{Edge, Shape};
 use uuid::Uuid;
 
 impl WalkState<'_> {
@@ -84,12 +84,11 @@ impl WalkState<'_> {
                 continue;
             };
             let id = *id;
-            let resolved = self.names.resolve_ref(reference, REF_TOLERANCE);
-            let edge = match resolved.as_slice() {
-                [single] => single.as_edge(),
-                _ => None,
-            };
-            let Some(edge) = edge else {
+            let Some(edge) = self
+                .names
+                .resolve_single(reference)
+                .and_then(Shape::as_edge)
+            else {
                 self.fail(step, SketchError::MissingProjectedEdge);
                 continue;
             };

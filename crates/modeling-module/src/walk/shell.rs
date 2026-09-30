@@ -1,4 +1,4 @@
-use super::{body_is_empty, WalkState, REF_TOLERANCE};
+use super::{body_is_empty, WalkState};
 use crate::operation::shell::Shell;
 use crate::step_error::ShellError;
 use crate::topo::name::{NameTag, SubshapeKind, TopoName};
@@ -14,18 +14,7 @@ impl WalkState<'_> {
             self.fail(step, ShellError::NoBody);
             return;
         }
-        let mut unresolved = false;
-        let mut chosen: Vec<Face> = Vec::new();
-        for r in &shell.faces {
-            let resolved = self.names.resolve_ref(r, REF_TOLERANCE);
-            let live: Vec<Face> = resolved.iter().filter_map(|s| s.as_face()).collect();
-            // Resolved shapes of any other kind count as unresolved.
-            if live.is_empty() || live.len() != resolved.len() {
-                unresolved = true;
-                continue;
-            }
-            chosen.extend(live);
-        }
+        let (chosen, unresolved) = self.names.resolve_each(&shell.faces, Shape::as_face);
         if unresolved {
             self.fail(step, ShellError::MissingFace);
         }

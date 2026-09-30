@@ -4,7 +4,6 @@ use crate::operation::joint::{Snap, SnapGeometry};
 use crate::operation::pattern::WorldAxis;
 use crate::topo::name::TopoRef;
 use crate::topo::registry::NameRegistry;
-use crate::walk::REF_TOLERANCE;
 use nalgebra::{Isometry3, Point3, Rotation3, Translation3, UnitQuaternion, Vector3};
 use occara::shape::{Face, Shape};
 
@@ -43,13 +42,6 @@ fn point(p: &occara::geom::Point) -> Point3<f64> {
     Point3::new(p.x(), p.y(), p.z())
 }
 
-fn resolve<'a>(names: &'a NameRegistry, reference: &TopoRef) -> Option<&'a Shape> {
-    match names.resolve_ref(reference, REF_TOLERANCE).as_slice() {
-        [single] => Some(*single),
-        _ => None,
-    }
-}
-
 /// The normal of a planar face pointing out of the part, `None` for curved faces.
 pub(crate) fn outward_normal(face: &Face) -> Option<Vector3<f64>> {
     let plane = face.surface().as_plane()?;
@@ -59,7 +51,8 @@ pub(crate) fn outward_normal(face: &Face) -> Option<Vector3<f64>> {
 
 /// The straight edge `reference` names, as its two end points.
 fn straight_edge(names: &NameRegistry, reference: &TopoRef) -> Result<[Point3<f64>; 2], SnapError> {
-    let edge = resolve(names, reference)
+    let edge = names
+        .resolve_single(reference)
         .and_then(Shape::as_edge)
         .ok_or(SnapError::EdgeGone)?;
     if !edge.is_line() {
@@ -75,7 +68,7 @@ fn face_normal(
     shape: &Shape,
     reference: &TopoRef,
 ) -> Result<(Face, Vector3<f64>), SnapError> {
-    let resolved = resolve(names, reference).ok_or(SnapError::FaceGone)?;
+    let resolved = names.resolve_single(reference).ok_or(SnapError::FaceGone)?;
     // Named faces lose their orientation in the solid, the part's own faces keep it.
     let face = shape
         .faces()
@@ -117,7 +110,7 @@ fn geometry_frame(
             Ok(frame(point(&face.centroid()), normal))
         }
         SnapGeometry::CircleCenter(reference) => {
-            let edge = resolve(names, reference).ok_or(SnapError::EdgeGone)?;
+            let edge = names.resolve_single(reference).ok_or(SnapError::EdgeGone)?;
             let axis = edge
                 .as_edge()
                 .ok_or(SnapError::EdgeGone)?

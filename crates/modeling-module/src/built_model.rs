@@ -5,7 +5,7 @@ use crate::snap::snap_frame;
 use crate::step_error::{ProjectionError, StepError, StepWarning};
 use crate::topo::name::{NameTag, TopoRef};
 use crate::topo::registry::NameRegistry;
-use crate::walk::{face_frame, project_edge, REF_TOLERANCE};
+use crate::walk::{face_frame, project_edge};
 use nalgebra::Isometry3;
 use occara::shape::Shape;
 use uuid::Uuid;
@@ -80,7 +80,7 @@ impl BuiltModel {
     pub fn face_edge_refs(&self, face: &TopoRef) -> Vec<TopoRef> {
         let Some(face) = self
             .names
-            .resolve_ref(face, REF_TOLERANCE)
+            .resolve_all(face)
             .first()
             .and_then(|s| s.as_face())
         else {
@@ -107,11 +107,7 @@ impl BuiltModel {
     #[must_use]
     pub fn projection_error(&self, edge: &TopoRef, sketch: Uuid) -> Option<ProjectionError> {
         let (_, frame) = self.sketch_frames.iter().find(|(id, _)| *id == sketch)?;
-        let edge = self
-            .names
-            .resolve_ref(edge, REF_TOLERANCE)
-            .first()?
-            .as_edge()?;
+        let edge = self.names.resolve_all(edge).first()?.as_edge()?;
         project_edge(&edge, frame, Uuid::nil()).err()
     }
 

@@ -3,7 +3,7 @@ use super::naming::{
     name_prism_sides_and_spines,
 };
 use super::references::resolve_region;
-use super::{body_is_empty, scaled_vector, WalkState, REF_TOLERANCE};
+use super::{body_is_empty, scaled_vector, WalkState};
 use crate::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use crate::operation::sketch::{merge_regions, PlaneFrame, ResolvedFrame, Sketch, SketchRegion};
 use crate::step_error::{ExtentError, ProfileError, ProfileFeature};
@@ -127,10 +127,7 @@ impl WalkState<'_> {
 
     /// Resolves a planar body face and names its edges and vertices by their neighbor faces.
     fn face_profile(&self, reference: &TopoRef) -> Option<FaceProfile> {
-        let resolved = self.names.resolve_ref(reference, REF_TOLERANCE);
-        let [single] = resolved.as_slice() else {
-            return None;
-        };
+        let single = self.names.resolve_single(reference)?;
         // The body's own copy carries the orientation the outward normal needs.
         let faces: Vec<Face> = self.body.faces().collect();
         let face = faces
@@ -363,11 +360,11 @@ impl WalkState<'_> {
                 })
             }
             ExtrudeExtent::UpToFace(reference) => {
-                let resolved = self.names.resolve_ref(reference, REF_TOLERANCE);
-                let [single] = resolved.as_slice() else {
-                    return Err(ExtentError::MissingEndFace);
-                };
-                let face = single.as_face().ok_or(ExtentError::MissingEndFace)?;
+                let face = self
+                    .names
+                    .resolve_single(reference)
+                    .and_then(Shape::as_face)
+                    .ok_or(ExtentError::MissingEndFace)?;
                 let plane = face
                     .surface()
                     .as_plane()

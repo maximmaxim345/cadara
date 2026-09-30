@@ -1,5 +1,5 @@
 use super::naming::{edge_touches_vertex, face_has_edge};
-use super::{WalkState, REF_TOLERANCE};
+use super::WalkState;
 use crate::operation::chamfer::{Chamfer, ChamferTarget};
 use crate::operation::fillet::{Fillet, FilletTarget};
 use crate::step_error::{ChamferError, FilletError, WalkError};
@@ -40,36 +40,17 @@ impl EdgeFeature {
 
 impl WalkState<'_> {
     pub(super) fn apply_fillet(&mut self, step: Uuid, f: &Fillet) {
-        let mut unresolved = false;
-        let chosen: Vec<Edge> = match &f.target {
-            FilletTarget::WholeBody => self.body.edges().collect(),
-            FilletTarget::Face(r) => {
-                // A face ref must resolve to exactly one live face, which is
-                // then expanded to its boundary edges.
-                let resolved = self.names.resolve_ref(r, REF_TOLERANCE);
-                match resolved.as_slice() {
-                    [single] => single.as_face().map(|face| face.edges().collect()),
-                    _ => None,
-                }
-                .unwrap_or_else(|| {
-                    unresolved = true;
-                    Vec::new()
-                })
-            }
-            FilletTarget::Edges(refs) => {
-                let mut edges = Vec::new();
-                for r in refs {
-                    let resolved = self.names.resolve_ref(r, REF_TOLERANCE);
-                    let live: Vec<Edge> = resolved.iter().filter_map(|s| s.as_edge()).collect();
-                    // Resolved shapes of any other kind count as unresolved.
-                    if live.is_empty() || live.len() != resolved.len() {
-                        unresolved = true;
-                        continue;
-                    }
-                    edges.extend(live);
-                }
-                edges
-            }
+        let (chosen, unresolved): (Vec<Edge>, bool) = match &f.target {
+            FilletTarget::WholeBody => (self.body.edges().collect(), false),
+            FilletTarget::Face(r) => self
+                .names
+                .resolve_single(r)
+                .and_then(Shape::as_face)
+                .map_or_else(
+                    || (Vec::new(), true),
+                    |face| (face.edges().collect(), false),
+                ),
+            FilletTarget::Edges(refs) => self.names.resolve_each(refs, Shape::as_edge),
         };
         if unresolved {
             self.fail(step, FilletError::MissingTarget);
@@ -82,19 +63,8 @@ impl WalkState<'_> {
     }
 
     pub(super) fn apply_chamfer(&mut self, step: Uuid, c: &Chamfer) {
-        let mut unresolved = false;
         let ChamferTarget::Edges(refs) = &c.target;
-        let mut chosen: Vec<Edge> = Vec::new();
-        for r in refs {
-            let resolved = self.names.resolve_ref(r, REF_TOLERANCE);
-            let live: Vec<Edge> = resolved.iter().filter_map(|s| s.as_edge()).collect();
-            // Resolved shapes of any other kind count as unresolved.
-            if live.is_empty() || live.len() != resolved.len() {
-                unresolved = true;
-                continue;
-            }
-            chosen.extend(live);
-        }
+        let (chosen, unresolved) = self.names.resolve_each(refs, Shape::as_edge);
         if unresolved {
             self.fail(step, ChamferError::MissingTarget);
         }

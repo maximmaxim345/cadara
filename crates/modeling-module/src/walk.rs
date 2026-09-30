@@ -121,9 +121,6 @@ impl PersistentData {
     }
 }
 
-/// Centroid tolerance for fingerprint repair when resolving user references.
-pub const REF_TOLERANCE: f64 = 0.1;
-
 struct SketchOutput {
     /// Resolved world-space frame the sketch lives on.
     frame: ResolvedFrame,
