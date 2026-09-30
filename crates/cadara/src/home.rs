@@ -701,13 +701,17 @@ impl App {
                 .clone()
                 .map_or_else(String::new, |mut d| std::mem::take(d.name_mut()));
             return icara::aside_card(
-                icara::inline_text(
-                    DRAFT_ID,
-                    &name,
-                    draft_input,
+                icara::commit_outside(
+                    icara::inline_text(
+                        DRAFT_ID,
+                        &name,
+                        draft_input,
+                        Message::Home(HomeMessage::SubmitDraft),
+                    )
+                    .size(16),
                     Message::Home(HomeMessage::SubmitDraft),
-                )
-                .size(16),
+                    Message::Home(HomeMessage::DismissMenu),
+                ),
                 "Enter creates it, Esc cancels.",
                 iced::widget::space(),
                 iced::widget::space(),

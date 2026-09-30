@@ -653,15 +653,18 @@ impl Tree<'_> {
                 expanded: false,
                 on_toggle: Message::Home(HomeMessage::SubmitDraft),
             },
-            name: icara::inline_text(
-                DRAFT_ID,
-                name,
-                |t| Message::Home(HomeMessage::DraftInput(t)),
+            name: icara::commit_outside(
+                icara::inline_text(
+                    DRAFT_ID,
+                    name,
+                    |t| Message::Home(HomeMessage::DraftInput(t)),
+                    Message::Home(HomeMessage::SubmitDraft),
+                )
+                .width(280),
                 Message::Home(HomeMessage::SubmitDraft),
-            )
-            .width(280)
-            .into(),
-            meta: String::new(),
+                Message::Home(HomeMessage::DismissMenu),
+            ),
+            meta: "Enter creates it, Esc cancels.".to_string(),
             selected: false,
             highlighted: true,
             on_press: Message::Home(HomeMessage::DismissMenu),

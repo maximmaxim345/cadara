@@ -55,17 +55,25 @@ impl App {
     /// inline rename field while renaming.
     pub(crate) fn doc_title(&self) -> iced::Element<'_, Message> {
         if let Some(draft) = &self.doc_rename {
-            return iced::widget::container(icara::commit_outside(
-                icara::inline_text(
-                    DOC_TITLE_ID,
-                    draft,
-                    Message::DocRenameDraft,
-                    Message::CommitDocRename,
-                )
-                .size(16),
-                Message::CommitDocRename,
-                Message::Escape,
-            ))
+            return iced::widget::container(
+                iced::widget::column![
+                    icara::commit_outside(
+                        icara::inline_text(
+                            DOC_TITLE_ID,
+                            draft,
+                            Message::DocRenameDraft,
+                            Message::CommitDocRename,
+                        )
+                        .size(16),
+                        Message::CommitDocRename,
+                        Message::Escape,
+                    ),
+                    iced::widget::text("Enter renames it, Esc cancels.")
+                        .size(12)
+                        .color(icara::theme::DISABLED_INK),
+                ]
+                .spacing(4),
+            )
             .style(icara::theme::panel_translucent_style)
             .padding([6, 8])
             .width(iced::Length::Fill)
