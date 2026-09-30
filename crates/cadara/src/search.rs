@@ -131,14 +131,28 @@ impl App {
         ]
     }
 
+    fn load_hit_thumbnails(&mut self) {
+        let shown: Vec<_> = self
+            .search_hits()
+            .into_iter()
+            .flat_map(|(_, hits)| hits)
+            .filter_map(|hit| hit.document)
+            .collect();
+        self.load_thumbnails(shown);
+    }
+
     pub(crate) fn update_search(&mut self, message: SearchMessage) -> iced::Task<Message> {
         let search = &mut self.home.search;
         match message {
             SearchMessage::Input(text) => {
                 search.text = text;
                 search.highlight = 0;
+                self.load_hit_thumbnails();
             }
-            SearchMessage::RemoveScope => search.unscoped = true,
+            SearchMessage::RemoveScope => {
+                search.unscoped = true;
+                self.load_hit_thumbnails();
+            }
             SearchMessage::Move(step) => {
                 let count: usize = self.search_hits().iter().map(|(_, h)| h.len()).sum();
                 let search = &mut self.home.search;

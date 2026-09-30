@@ -235,6 +235,7 @@ impl App {
             .chain(iced::widget::operation::select_all(DRAFT_ID))
     }
 
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn update_home(&mut self, message: HomeMessage) -> iced::Task<Message> {
         match message {
             HomeMessage::Show => {
@@ -315,7 +316,18 @@ impl App {
                 return self.update_explorer(message);
             }
             HomeMessage::Search(message) => return self.update_search(message),
-            HomeMessage::ToggleRecent => self.home.recent_open = !self.home.recent_open,
+            HomeMessage::ToggleRecent => {
+                self.home.recent_open = !self.home.recent_open;
+                if self.home.recent_open {
+                    let shown: Vec<_> = self
+                        .home_listing
+                        .recent_documents
+                        .iter()
+                        .map(|(_, document)| *document)
+                        .collect();
+                    self.load_thumbnails(shown);
+                }
+            }
             HomeMessage::DragEnter(folder) => {
                 if let Some(drag) = &mut self.home.drag {
                     drag.over = Some(folder);
