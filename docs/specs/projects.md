@@ -88,7 +88,7 @@ New project flow:
 1. Click `+ New project`. The card shows a focused name field with "New
    project" selected.
 2. Enter creates the project and opens its project page (empty state below).
-   Esc cancels, nothing is created.
+   Esc or a click elsewhere cancels, nothing is created.
 
 ## Project page (the file explorer)
 

@@ -651,7 +651,7 @@ impl Tree<'_> {
             depth,
             lead: icara::RowLead::Folder {
                 expanded: false,
-                on_toggle: Message::Home(HomeMessage::SubmitDraft),
+                on_toggle: Message::Home(HomeMessage::CancelDraft),
             },
             name: icara::commit_outside(
                 icara::inline_text(
@@ -661,7 +661,7 @@ impl Tree<'_> {
                     Message::Home(HomeMessage::SubmitDraft),
                 )
                 .width(280),
-                Message::Home(HomeMessage::SubmitDraft),
+                Message::Home(HomeMessage::CancelDraft),
                 Message::Home(HomeMessage::DismissMenu),
             ),
             meta: "Enter creates it, Esc cancels.".to_string(),

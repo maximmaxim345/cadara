@@ -141,6 +141,7 @@ pub enum HomeMessage {
     CreateProject(String),
     DraftInput(String),
     SubmitDraft,
+    CancelDraft,
     CursorMoved(iced::Point),
     Resized(iced::Size),
     OpenMenu(MenuTarget),
@@ -267,6 +268,7 @@ impl App {
                 }
             }
             HomeMessage::SubmitDraft => self.submit_draft(),
+            HomeMessage::CancelDraft => self.home.draft = None,
             HomeMessage::CursorMoved(position) => {
                 self.home.cursor = position;
                 self.drag_to(position);
@@ -709,7 +711,7 @@ impl App {
                         Message::Home(HomeMessage::SubmitDraft),
                     )
                     .size(16),
-                    Message::Home(HomeMessage::SubmitDraft),
+                    Message::Home(HomeMessage::CancelDraft),
                     Message::Home(HomeMessage::DismissMenu),
                 ),
                 "Enter creates it, Esc cancels.",
