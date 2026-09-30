@@ -50,6 +50,15 @@ struct Tracked {
     faces: Vec<TopoName>,
 }
 
+/// A solid of the model while it is matched to the bodies before a step.
+struct Candidate {
+    /// Position among the model's solids, the last tie breaker of new bodies.
+    index: usize,
+    shape: Shape,
+    faces: Vec<TopoName>,
+    volume: f64,
+}
+
 /// The bodies of the model while walking the steps, in creation order.
 #[derive(Debug, Clone)]
 pub(crate) struct BodyTracker {
@@ -78,72 +87,66 @@ impl BodyTracker {
         model: &Shape,
         names: &NameRegistry,
     ) {
-        let solids: Vec<(Shape, Vec<TopoName>, f64)> = model
-            .solids()
-            .into_iter()
-            .map(|solid| {
-                let mut faces: Vec<TopoName> = solid
-                    .faces()
-                    .filter_map(|face| names.name_of(&Shape::from_face(&face)).cloned())
-                    .collect();
-                faces.sort();
-                faces.dedup();
-                let volume = solid.mass();
-                (solid, faces, volume)
-            })
-            .collect();
-        // Each solid claims the oldest earlier body it shares a face with.
-        let claims: Vec<Option<usize>> = solids
-            .iter()
-            .map(|(_, faces, _)| {
-                self.bodies
+        let mut kept: Vec<(usize, Candidate)> = Vec::new();
+        let mut fresh: Vec<Candidate> = Vec::new();
+        for (index, shape) in model.solids().into_iter().enumerate() {
+            let mut faces: Vec<TopoName> = shape
+                .faces()
+                .filter_map(|face| names.name_of(&Shape::from_face(&face)).cloned())
+                .collect();
+            faces.sort();
+            faces.dedup();
+            let candidate = Candidate {
+                index,
+                volume: shape.mass(),
+                shape,
+                faces,
+            };
+            // Each solid claims the oldest earlier body it shares a face with,
+            // which only the largest claimant keeps.
+            let claim = self.bodies.iter().position(|b| {
+                candidate
+                    .faces
                     .iter()
-                    .position(|b| faces.iter().any(|f| b.faces.binary_search(f).is_ok()))
+                    .any(|f| b.faces.binary_search(f).is_ok())
+            });
+            let Some(owner) = claim else {
+                fresh.push(candidate);
+                continue;
+            };
+            match kept.iter_mut().find(|(o, _)| *o == owner) {
+                Some((_, holder)) if holder.volume.total_cmp(&candidate.volume).is_lt() => {
+                    fresh.push(std::mem::replace(holder, candidate));
+                }
+                Some(_) => fresh.push(candidate),
+                None => kept.push((owner, candidate)),
+            }
+        }
+        kept.sort_by_key(|(owner, _)| *owner);
+        fresh.sort_by(|a, b| {
+            a.faces
+                .cmp(&b.faces)
+                .then(a.volume.total_cmp(&b.volume))
+                .then(a.index.cmp(&b.index))
+        });
+        let mut bodies: Vec<Tracked> = kept
+            .into_iter()
+            .map(|(owner, candidate)| {
+                let body = &self.bodies[owner].body;
+                Tracked {
+                    body: Body {
+                        id: body.id.clone(),
+                        number: body.number,
+                        shape: candidate.shape,
+                    },
+                    faces: candidate.faces,
+                }
             })
             .collect();
-        let mut kept: Vec<Option<usize>> = vec![None; solids.len()];
-        for owner in 0..self.bodies.len() {
-            let largest = (0..solids.len())
-                .filter(|s| claims[*s] == Some(owner))
-                .rev()
-                .max_by(|a, b| solids[*a].2.total_cmp(&solids[*b].2));
-            if let Some(solid) = largest {
-                kept[solid] = Some(owner);
-            }
-        }
-        let mut fresh: Vec<usize> = (0..solids.len()).filter(|s| kept[*s].is_none()).collect();
-        fresh.sort_by(|a, b| {
-            solids[*a]
-                .1
-                .cmp(&solids[*b].1)
-                .then(solids[*a].2.total_cmp(&solids[*b].2))
-        });
-        let mut next: Vec<(usize, Tracked)> = Vec::with_capacity(solids.len());
-        let mut solids: Vec<Option<(Shape, Vec<TopoName>, f64)>> =
-            solids.into_iter().map(Some).collect();
-        for (solid, owner) in kept.iter().enumerate() {
-            if let Some(owner) = owner {
-                let (shape, faces, _) = solids[solid].take().expect("each solid is kept once");
-                let body = &self.bodies[*owner].body;
-                next.push((
-                    *owner,
-                    Tracked {
-                        body: Body {
-                            id: body.id.clone(),
-                            number: body.number,
-                            shape,
-                        },
-                        faces,
-                    },
-                ));
-            }
-        }
-        let first_fresh = self.bodies.len();
         let mut previous: Option<BodyId> = None;
         let mut wanted = part_number.unwrap_or(1);
-        for (order, solid) in fresh.into_iter().enumerate() {
-            let (shape, faces, _) = solids[solid].take().expect("fresh solids are not kept");
-            let seed = faces.first().cloned();
+        for candidate in fresh {
+            let seed = candidate.faces.first().cloned();
             let index = previous
                 .as_ref()
                 .filter(|p| p.seed == seed)
@@ -157,16 +160,16 @@ impl BodyTracker {
                 .expect("a walk never numbers every u32");
             self.taken.insert(number);
             wanted = number + 1;
-            next.push((
-                first_fresh + order,
-                Tracked {
-                    body: Body { id, number, shape },
-                    faces,
+            bodies.push(Tracked {
+                body: Body {
+                    id,
+                    number,
+                    shape: candidate.shape,
                 },
-            ));
+                faces: candidate.faces,
+            });
         }
-        next.sort_by_key(|(order, _)| *order);
-        self.bodies = next.into_iter().map(|(_, tracked)| tracked).collect();
+        self.bodies = bodies;
     }
 
     /// The current bodies, oldest first.
