@@ -30,6 +30,7 @@ mod draft;
 mod explorer;
 mod export;
 mod glyphs;
+mod history;
 mod home;
 mod inserts;
 mod joints;
@@ -492,65 +493,6 @@ impl App {
     #[cfg(target_arch = "wasm32")]
     fn run_debug_commands(&mut self) -> iced::Task<Message> {
         iced::Task::none()
-    }
-
-    /// Steps the change log one entry back or forward.
-    fn undo_redo(&mut self, undo: bool) {
-        if self.draft().is_some() {
-            self.drop_ruler_edit();
-            if self.armed_constraint().is_some() {
-                self.commit_session(SessionChange::SetTool(SketchTool::Select));
-            }
-            self.commit_session(if undo {
-                SessionChange::UndoDraft
-            } else {
-                SessionChange::RedoDraft
-            });
-            self.draft_batch = None;
-            if let Some(name) = self.draft().map(|d| d.step.name.clone()) {
-                self.rename_draft = name;
-            }
-            self.load_numbers();
-            self.sync_offset_input();
-            if let Some(field) = self.active_field {
-                self.activate_field(field);
-            }
-            return;
-        }
-        let before = self.steps();
-        if undo {
-            self.project.undo_in(self.document_id);
-        } else {
-            self.project.redo_in(self.document_id);
-        }
-        self.project_view = Arc::new(self.project.create_view(&self.reg).unwrap());
-        self.close_vanished_tabs();
-        self.carry_rollback_over(&before);
-        // Undo can remove the sketch being edited: leave sketch mode
-        // instead of editing a step that no longer exists.
-        if let Some(active) = self.session().active_sketch {
-            if !self.steps().iter().any(|s| s.id == active) {
-                self.commit_session(SessionChange::LeaveSketch);
-            }
-        }
-        // The selected step can vanish the same way, taking its dialog.
-        if let Some(selected) = self.selected_step {
-            if !self.steps().iter().any(|s| s.id == selected) {
-                self.selected_step = None;
-                self.pending_step = None;
-            }
-        }
-    }
-
-    /// Keeps the steps the bar rolled back rolled back after the steps changed from `before`.
-    fn carry_rollback_over(&mut self, before: &[modeling_module::persistent_data::Step]) {
-        let (rollback, removed) = self.session().carried_over(before, &self.steps());
-        if rollback != self.session().rollback {
-            self.commit_session(SessionChange::SetRollback(rollback));
-        }
-        if removed != self.session().removed_rolled_back {
-            self.commit_session(SessionChange::SetRemovedRolledBack(removed));
-        }
     }
 
     /// Opens a committed sketch as a draft in sketch mode, ending any pick aimed at another step.
