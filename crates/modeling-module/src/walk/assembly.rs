@@ -56,15 +56,12 @@ impl WalkState<'_> {
     fn snap_world_frame(&self, snap: &Snap) -> Result<Isometry3<f64>, JointError> {
         match snap.part {
             PartRef::Own => Ok(snap_frame(&self.names, &self.body, snap)?),
-            PartRef::Insert(step) => {
-                let occurrence = self
-                    .occurrences
-                    .iter()
-                    .find(|o| o.step == step)
-                    .ok_or(JointError::NotInserted)?;
-                let local = snap_frame(&occurrence.source.names, &occurrence.source.shape, snap)?;
-                Ok(occurrence.placement * local)
-            }
+            PartRef::Insert(step) => Ok(self
+                .occurrences
+                .iter()
+                .find(|o| o.step == step)
+                .ok_or(JointError::NotInserted)?
+                .snap_frame(snap)?),
         }
     }
 

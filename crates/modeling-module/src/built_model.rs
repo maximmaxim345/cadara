@@ -66,12 +66,12 @@ impl BuiltModel {
     pub fn snap_frame(&self, snap: &Snap) -> Option<Isometry3<f64>> {
         match snap.part {
             PartRef::Own => snap_frame(&self.names, &self.shape, snap).ok(),
-            PartRef::Insert(step) => {
-                let occurrence = self.occurrences.iter().find(|o| o.step == step)?;
-                let local =
-                    snap_frame(&occurrence.source.names, &occurrence.source.shape, snap).ok()?;
-                Some(occurrence.placement * local)
-            }
+            PartRef::Insert(step) => self
+                .occurrences
+                .iter()
+                .find(|o| o.step == step)?
+                .snap_frame(snap)
+                .ok(),
         }
     }
 

@@ -2,7 +2,9 @@
 //! frame, and where it sits.
 
 use crate::operation::insert::Placement;
+use crate::operation::joint::Snap;
 use crate::persistent_data::BuiltModel;
+use crate::snap::{snap_frame, SnapError};
 use crate::topo::name::{NameTag, TopoName};
 use crate::topo::registry::NameRegistry;
 use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
@@ -55,6 +57,14 @@ fn kernel_steps(isometry: &Isometry3<f64>) -> Vec<geom::Transformation> {
 }
 
 impl Occurrence {
+    /// The frame of `snap` on the source model, placed into the document.
+    ///
+    /// # Errors
+    /// Returns the [`SnapError`] of a snap whose geometry is gone from the source.
+    pub fn snap_frame(&self, snap: &Snap) -> Result<Isometry3<f64>, SnapError> {
+        Ok(self.placement * snap_frame(&self.source.names, &self.source.shape, snap)?)
+    }
+
     /// The source model moved into the document, with every named face and
     /// edge registered under the insert step. `None` when the kernel fails.
     #[must_use]
