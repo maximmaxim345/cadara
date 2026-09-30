@@ -35,7 +35,7 @@ pub struct Renaming {
 }
 
 /// What an open popup menu belongs to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MenuTarget {
     Step(Uuid),
     Part(PartId),
@@ -127,7 +127,7 @@ impl App {
                     self.tree_selected = Some(*id);
                     self.tree_focused = true;
                 }
-                self.menu = Some((*target, *position));
+                self.menu = Some((target.clone(), *position));
             }
             Message::CloseMenu => self.menu = None,
             Message::StartRename(target) => {
@@ -287,7 +287,7 @@ impl App {
                 };
                 self.step_title(&step)
             }
-            RenameTarget::Part(part) => self.part_title(*part),
+            RenameTarget::Part(part) => self.part_title(part),
         };
         self.renaming = Some(Renaming { target, text });
         iced::widget::operation::focus(RENAME_FIELD)
@@ -318,7 +318,7 @@ impl App {
                     ));
                 }
             }
-            RenameTarget::Part(part) if name != self.part_title(part) => match part {
+            RenameTarget::Part(part) if name != self.part_title(&part) => match part {
                 PartId::Body(id) => self.commit_tx(ModelingTransaction::RenameBody(
                     modeling_module::persistent_data::RenameBody {
                         id,
@@ -432,7 +432,7 @@ impl App {
 
     /// The open popup menu as a full-window layer.
     pub(crate) fn menu_layer(&self) -> Option<iced::Element<'_, Message>> {
-        let (target, position) = self.menu?;
+        let (target, position) = self.menu.clone()?;
         let id = match target {
             MenuTarget::Step(id) => id,
             MenuTarget::Part(part) => {

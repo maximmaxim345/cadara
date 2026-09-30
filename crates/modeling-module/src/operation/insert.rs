@@ -42,7 +42,7 @@ pub struct Insert {
 }
 
 /// What of the source document an insert brings in.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum InsertTarget {
     /// The whole document, its inserts included.
     #[default]
@@ -56,14 +56,14 @@ impl InsertTarget {
     ///
     /// # Errors
     /// Returns [`InsertError::MissingBody`] when the body is gone from `built`.
-    pub fn select(self, built: Arc<BuiltModel>) -> Result<Arc<BuiltModel>, InsertError> {
+    pub fn select(&self, built: Arc<BuiltModel>) -> Result<Arc<BuiltModel>, InsertError> {
         let Self::Body(id) = self else {
             return Ok(built);
         };
         let body = built
             .bodies
             .iter()
-            .find(|b| b.id == id)
+            .find(|b| b.id == *id)
             .ok_or(InsertError::MissingBody)?
             .clone();
         Ok(Arc::new(BuiltModel {

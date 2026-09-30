@@ -655,7 +655,8 @@ impl App {
                 self.press_constraint(modeling_module::session_data::ConstraintKind::Dimension);
             }
             Message::Confirm if self.insert_picker.is_some() => {
-                if let Some((source, target)) = self.insert_picker.as_ref().and_then(|p| p.selected)
+                if let Some((source, target)) =
+                    self.insert_picker.as_ref().and_then(|p| p.selected.clone())
                 {
                     self.update_inserts(&Message::PickInsertSource(source, target));
                 }

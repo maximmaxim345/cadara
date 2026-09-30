@@ -6,11 +6,11 @@ use modeling_module::operation::insert::{
     Insert, InsertError, InsertSource, InsertTarget, Placement,
 };
 use modeling_module::operation::sketch::{
-    Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
+    Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
 };
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::BuiltModel;
-use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
+use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData, RenameBody};
 use module::DataSection;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -94,7 +94,7 @@ fn bodies_by_x(pd: &PersistentData) -> Vec<(BodyId, f64)> {
                 .iter()
                 .map(occara::geom::Point::x)
                 .fold(f64::INFINITY, f64::min);
-            (b.id, x)
+            (b.id.clone(), x)
         })
         .collect();
     bodies.sort_by(|a, b| a.1.total_cmp(&b.1));
@@ -160,7 +160,7 @@ fn a_join_keeps_the_oldest_body() {
             ExtrudeMode::Add,
         ),
     );
-    let first = pd.build().bodies[0].id;
+    let first = pd.build().bodies[0].id.clone();
     add(
         &mut pd,
         bridge_sketch,
@@ -205,7 +205,7 @@ fn a_split_gives_the_larger_piece_the_old_identity_and_both_stay_stable() {
             ExtrudeMode::Add,
         ),
     );
-    let original = pd.build().bodies[0].id;
+    let original = pd.build().bodies[0].id.clone();
     add(
         &mut pd,
         cut_sketch,
@@ -219,13 +219,7 @@ fn a_split_gives_the_larger_piece_the_old_identity_and_both_stay_stable() {
 
     let split = bodies_by_x(&pd);
     assert_eq!(split.len(), 2);
-    assert_eq!(
-        split[0].0,
-        BodyId {
-            step: cut,
-            index: 0
-        }
-    );
+    assert_eq!(split[0].0.step, cut);
     assert_eq!(split[1].0, original);
 
     set_depth(&mut pd, boss, 2.0);
@@ -251,14 +245,8 @@ fn an_insert_adds_no_own_body() {
     );
     let built = pd.build_with(&Source(source, common::source_cube()));
 
-    let own: Vec<BodyId> = built.bodies.iter().map(|b| b.id).collect();
-    assert_eq!(
-        own,
-        vec![BodyId {
-            step: Uuid::from_u128(2),
-            index: 0
-        }]
-    );
+    let own: Vec<Uuid> = built.bodies.iter().map(|b| b.id.step).collect();
+    assert_eq!(own, vec![Uuid::from_u128(2)]);
     assert_eq!(built.occurrences[0].source.bodies.len(), 1);
 }
 
@@ -279,10 +267,9 @@ fn hiding_a_body_keeps_inserted_parts_in_the_shape() {
         ),
     );
     let mut session = modeling_module::session_data::SessionData::default();
-    session.hidden_parts.insert(PartId::Body(BodyId {
-        step: Uuid::from_u128(2),
-        index: 0,
-    }));
+    session
+        .hidden_parts
+        .insert(PartId::Body(pd.build().bodies[0].id.clone()));
     let built = pd.build_session_with(&session, &Source(source, common::source_cube()));
 
     let solids = built.shape.solids();
@@ -291,7 +278,8 @@ fn hiding_a_body_keeps_inserted_parts_in_the_shape() {
     assert_eq!(built.bodies.len(), 1);
 }
 
-fn two_body_source() -> PersistentData {
+/// Two squares side by side and one extrude, with the sketch's step id.
+fn two_body_source() -> (PersistentData, Uuid) {
     let (sketch, boss) = (Uuid::new_v4(), Uuid::new_v4());
     let mut pd = PersistentData::default();
     add(
@@ -308,7 +296,26 @@ fn two_body_source() -> PersistentData {
             ExtrudeMode::Add,
         ),
     );
-    pd
+    (pd, sketch)
+}
+
+/// Deletes the `n`-th rectangle of the sketch at `step`.
+fn delete_rectangle(pd: &mut PersistentData, step: Uuid, n: usize) {
+    let ModelingOperation::Sketch(sketch) =
+        &pd.steps().iter().find(|s| s.id == step).unwrap().operation
+    else {
+        panic!("the step is a sketch");
+    };
+    let corners: Vec<Uuid> = sketch.points[n * 4..n * 4 + 4]
+        .iter()
+        .map(|(id, _)| *id)
+        .collect();
+    for id in corners {
+        pd.apply(ModelingTransaction::EditSketch {
+            step_id: step,
+            change: SketchChange::DeletePoint { id },
+        });
+    }
 }
 
 fn build_body_insert(source_pd: &PersistentData, body: BodyId) -> (Uuid, BuiltModel) {
@@ -331,8 +338,8 @@ fn build_body_insert(source_pd: &PersistentData, body: BodyId) -> (Uuid, BuiltMo
 
 #[test]
 fn a_body_insert_brings_in_only_that_body() {
-    let source = two_body_source();
-    let right = bodies_by_x(&source)[1].0;
+    let (source, _) = two_body_source();
+    let right = bodies_by_x(&source)[1].0.clone();
 
     let (_, built) = build_body_insert(&source, right);
 
@@ -343,15 +350,32 @@ fn a_body_insert_brings_in_only_that_body() {
 }
 
 #[test]
-fn a_body_insert_of_a_gone_body_fails_on_its_step() {
-    let source = two_body_source();
-    let gone = BodyId {
-        step: Uuid::new_v4(),
-        index: 0,
-    };
+fn a_body_keeps_its_id_when_a_sibling_profile_is_deleted() {
+    let (mut source, sketch) = two_body_source();
+    let left = bodies_by_x(&source)[0].0.clone();
+    source.apply(ModelingTransaction::RenameBody(RenameBody {
+        id: left.clone(),
+        new_name: "Left".into(),
+    }));
 
-    let (step, built) = build_body_insert(&source, gone);
+    delete_rectangle(&mut source, sketch, 1);
 
+    assert_eq!(source.body_name(&left), Some("Left"));
+    let (_, built) = build_body_insert(&source, left);
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let solids = built.shape.solids();
+    assert_eq!(solids.len(), 1);
+    assert!(solids[0].mesh().vertices().iter().all(|v| v.x() < 1.1));
+}
+
+#[test]
+fn a_body_insert_fails_once_its_profile_is_deleted() {
+    let (mut source, sketch) = two_body_source();
+    let left = bodies_by_x(&source)[0].0.clone();
+
+    delete_rectangle(&mut source, sketch, 0);
+
+    let (step, built) = build_body_insert(&source, left);
     assert_eq!(built.errors.len(), 1);
     assert_eq!(built.errors[0].step, step);
     assert_eq!(

@@ -358,7 +358,7 @@ impl App {
                     .plugin_state::<ModelingViewportState>()
                     .map(|s| s.parts)
                     .unwrap_or_default();
-                let part = parts.get(arg.parse::<usize>().ok()?)?.0;
+                let part = parts.get(arg.parse::<usize>().ok()?)?.0.clone();
                 match head {
                     "part" => Message::SelectPart(part),
                     "partrename" => {
@@ -435,7 +435,8 @@ impl App {
                 let body = self
                     .source_bodies(&inserts, doc)
                     .get(body.parse::<usize>().ok()?)?
-                    .0;
+                    .0
+                    .clone();
                 Message::PickInsertSource(
                     doc,
                     modeling_module::operation::insert::InsertTarget::Body(body),

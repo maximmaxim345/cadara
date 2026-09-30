@@ -54,10 +54,10 @@ impl PersistentData {
     }
 
     #[must_use]
-    pub fn body_name(&self, id: BodyId) -> Option<&str> {
+    pub fn body_name(&self, id: &BodyId) -> Option<&str> {
         self.body_names
             .iter()
-            .find(|(named, _)| *named == id)
+            .find(|(named, _)| named == id)
             .map(|(_, name)| name.as_str())
     }
 }
@@ -441,7 +441,7 @@ impl Step {
                     changes.push(InsertChange::SetGrounded(b.grounded));
                 }
                 if a.target != b.target {
-                    changes.push(InsertChange::SetTarget(b.target));
+                    changes.push(InsertChange::SetTarget(b.target.clone()));
                 }
                 changes
                     .into_iter()
@@ -896,10 +896,13 @@ impl<'a> WalkState<'a> {
 
     fn into_built(mut self, hidden: &BTreeSet<PartId>) -> BuiltModel {
         let bodies = self.bodies.bodies();
-        if bodies.iter().any(|b| hidden.contains(&PartId::Body(b.id))) {
+        if bodies
+            .iter()
+            .any(|b| hidden.contains(&PartId::Body(b.id.clone())))
+        {
             let mut visible = Compound::builder();
             for body in &bodies {
-                if !hidden.contains(&PartId::Body(body.id)) {
+                if !hidden.contains(&PartId::Body(body.id.clone())) {
                     visible.add(&body.shape);
                 }
             }
@@ -1875,7 +1878,7 @@ impl<'a> WalkState<'a> {
             source,
             placement: crate::occurrence::isometry(&insert.placement),
             grounded: insert.grounded,
-            target: insert.target,
+            target: insert.target.clone(),
         });
     }
 

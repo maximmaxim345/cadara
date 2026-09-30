@@ -13,16 +13,20 @@ use occara::shape::Shape;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-/// Persistent identity of one body: the step that first created it and its
-/// index among the bodies that step created, ordered by their face names.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+/// Persistent identity of one body: the step that first created it and the
+/// smallest name among its faces then, which edits to sibling bodies keep.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct BodyId {
     pub step: Uuid,
+    /// `None` for a body without named faces, and in ids saved before seeds.
+    #[serde(default)]
+    pub seed: Option<TopoName>,
+    /// Orders the bodies of `step` with the same seed.
     pub index: u32,
 }
 
 /// A part of the document: one body of its own, or one inserted document.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum PartId {
     Body(BodyId),
     /// The document placed by this insert step.
@@ -106,7 +110,7 @@ impl BodyTracker {
                     *owner,
                     Tracked {
                         body: Body {
-                            id: body.id,
+                            id: body.id.clone(),
                             number: body.number,
                             shape,
                         },
@@ -116,14 +120,22 @@ impl BodyTracker {
             }
         }
         let first_fresh = self.bodies.len();
-        for (index, solid) in (0u32..).zip(fresh) {
+        let mut previous: Option<BodyId> = None;
+        for (order, solid) in fresh.into_iter().enumerate() {
             let (shape, faces, _) = solids[solid].take().expect("fresh solids are not kept");
+            let seed = faces.first().cloned();
+            let index = previous
+                .as_ref()
+                .filter(|p| p.seed == seed)
+                .map_or(0, |p| p.index + 1);
+            let id = BodyId { step, seed, index };
+            previous = Some(id.clone());
             self.created += 1;
             next.push((
-                first_fresh + index as usize,
+                first_fresh + order,
                 Tracked {
                     body: Body {
-                        id: BodyId { step, index },
+                        id,
                         number: self.created,
                         shape,
                     },

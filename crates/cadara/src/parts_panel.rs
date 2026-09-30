@@ -9,7 +9,7 @@ use modeling_workspace::viewport::state::ModelingViewportState;
 
 impl App {
     /// The part's given name, `Part N` by creation order for bodies, or the insert's title.
-    pub(crate) fn part_title(&self, part: PartId) -> String {
+    pub(crate) fn part_title(&self, part: &PartId) -> String {
         match part {
             PartId::Body(id) => {
                 if let Some(name) = self.persistent().body_name(id) {
@@ -17,11 +17,11 @@ impl App {
                 }
                 self.parts()
                     .into_iter()
-                    .find_map(|(p, number)| (p == part).then_some(number))
+                    .find_map(|(p, number)| (p == *part).then_some(number))
                     .map_or_else(String::new, |number| format!("Part {number}"))
             }
             PartId::Insert(step) => self
-                .step(step)
+                .step(*step)
                 .map_or_else(String::new, |step| self.step_title(&step)),
         }
     }
@@ -54,7 +54,7 @@ impl App {
         }
         for (part, _) in parts {
             let name: icara::tree_row::NameCell<'_, Message> = match &self.renaming {
-                Some(renaming) if renaming.target == RenameTarget::Part(part) => {
+                Some(renaming) if renaming.target == RenameTarget::Part(part.clone()) => {
                     icara::tree_row::NameCell::Editor(icara::commit_outside(
                         icara::inline_text(
                             RENAME_FIELD,
@@ -66,7 +66,7 @@ impl App {
                         Message::Escape,
                     ))
                 }
-                _ => self.part_title(part).into(),
+                _ => self.part_title(&part).into(),
             };
             rows = rows.push(
                 icara::tree_row(
@@ -74,15 +74,15 @@ impl App {
                     name,
                     Some(icara::eye_toggle(
                         hidden.contains(&part),
-                        Some(Message::TogglePartVisibility(part)),
+                        Some(Message::TogglePartVisibility(part.clone())),
                     )),
                     icara::RowState::Normal,
                     false,
                 )
-                .selected(self.part_selected == Some(part))
-                .on_press(Message::SelectPart(part))
-                .on_double_click(Message::StartRename(RenameTarget::Part(part)))
-                .on_right_press(move |at| Message::OpenMenu(MenuTarget::Part(part), at)),
+                .selected(self.part_selected.as_ref() == Some(&part))
+                .on_press(Message::SelectPart(part.clone()))
+                .on_double_click(Message::StartRename(RenameTarget::Part(part.clone())))
+                .on_right_press(move |at| Message::OpenMenu(MenuTarget::Part(part.clone()), at)),
             );
         }
         let body = scrollable(container(rows).padding(iced::Padding {
@@ -106,7 +106,7 @@ impl App {
         vec![
             menu_item(
                 "Rename",
-                Some(Message::StartRename(RenameTarget::Part(part))),
+                Some(Message::StartRename(RenameTarget::Part(part.clone()))),
             ),
             menu_item(
                 if hidden { "Show" } else { "Hide" },

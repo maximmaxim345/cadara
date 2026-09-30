@@ -403,7 +403,7 @@ pub fn rich_mesh(built: &BuiltModel) -> RichMesh {
         parts: built
             .bodies
             .iter()
-            .map(|b| (PartId::Body(b.id), b.number))
+            .map(|b| (PartId::Body(b.id.clone()), b.number))
             .chain(built.occurrences.iter().map(|o| {
                 let number = match o.target {
                     InsertTarget::Whole => 0,

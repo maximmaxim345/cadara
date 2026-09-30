@@ -26,7 +26,7 @@ pub fn step_title(
 ) -> String {
     match &step.operation {
         ModelingOperation::Insert(insert) if step.name.is_empty() => {
-            let name = match insert.target {
+            let name = match &insert.target {
                 InsertTarget::Whole => None,
                 InsertTarget::Body(id) => {
                     modeling_workspace::inserts::design_of(view, insert.source)
@@ -99,13 +99,13 @@ impl App {
                             | ModelingOperation::Loft(_)
                     )
                 });
-                let placement = self.new_insert_placement(*source, *target);
+                let placement = self.new_insert_placement(*source, target);
                 self.add_draft_step(
                     ModelingOperation::Insert(Insert {
                         source: *source,
                         placement,
                         grounded,
-                        target: *target,
+                        target: target.clone(),
                     }),
                     Uuid::new_v4(),
                     String::new(),
@@ -216,7 +216,11 @@ impl App {
     }
 
     /// Placement of a new insert of `source` beside the parts at the timeline cursor, hidden ones too.
-    fn new_insert_placement(&self, source: project::DocumentId, target: InsertTarget) -> Placement {
+    fn new_insert_placement(
+        &self,
+        source: project::DocumentId,
+        target: &InsertTarget,
+    ) -> Placement {
         use modeling_module::operation::insert::InsertSource;
         let inserts = modeling_workspace::inserts::ProjectInserts::of_view(
             &self.project_view,
@@ -282,9 +286,9 @@ impl App {
             .iter()
             .map(|b| {
                 let name = design
-                    .body_name(b.id)
+                    .body_name(&b.id)
                     .map_or_else(|| format!("Part {}", b.number), str::to_string);
-                (b.id, name)
+                (b.id.clone(), name)
             })
             .collect()
     }
@@ -326,8 +330,8 @@ impl App {
                 let hidden = self
                     .insert_picker
                     .as_ref()
-                    .and_then(|p| p.selected)
-                    .is_some_and(|(d, _)| !shown(d));
+                    .and_then(|p| p.selected.as_ref())
+                    .is_some_and(|(d, _)| !shown(*d));
                 if let Some(picker) = self.insert_picker.as_mut() {
                     picker.filter = filter;
                     if hidden {
@@ -373,7 +377,7 @@ impl App {
                 self.picker_document_rows(picker, id, name, 0, location, &mut rows);
             }
         }
-        let preview: iced::Element<'_, Message> = picker.selected.map_or_else(
+        let preview: iced::Element<'_, Message> = picker.selected.clone().map_or_else(
             || {
                 text("Select a document to see it here.")
                     .size(12)
@@ -400,7 +404,7 @@ impl App {
             "Filter documents",
             &picker.filter,
             |t| Message::InsertPicker(PickerMessage::Filter(t)),
-            picker.selected.map_or_else(
+            picker.selected.clone().map_or_else(
                 || Message::InsertPicker(PickerMessage::Filter(picker.filter.clone())),
                 |(d, t)| Message::PickInsertSource(d, t),
             ),
@@ -427,6 +431,7 @@ impl App {
                     "Insert",
                     picker
                         .selected
+                        .clone()
                         .map(|(d, t)| Message::PickInsertSource(d, t)),
                 ),
             ),
@@ -520,8 +525,8 @@ impl App {
             None => row,
         });
         for (body, body_name) in picker.bodies.get(&id).into_iter().flatten() {
-            let target = InsertTarget::Body(*body);
-            let select = Message::InsertPicker(PickerMessage::Select(Some((id, target))));
+            let target = InsertTarget::Body(body.clone());
+            let select = Message::InsertPicker(PickerMessage::Select(Some((id, target.clone()))));
             rows.push(icara::file_row(icara::FileRow {
                 depth: depth + 1,
                 lead: icara::RowLead::Document(icara::icon(
@@ -531,7 +536,7 @@ impl App {
                 )),
                 name: iced::widget::text(body_name.clone()).size(14).into(),
                 meta: String::new(),
-                selected: picker.selected == Some((id, target)),
+                selected: picker.selected == Some((id, target.clone())),
                 highlighted: false,
                 on_press: select.clone(),
                 on_double_click: Message::PickInsertSource(id, target),
