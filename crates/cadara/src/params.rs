@@ -578,10 +578,9 @@ impl App {
             }
             let step = self.step(id)?;
             let subtractive = match &step.operation {
-                ModelingOperation::Extrude(e) => e.mode == ExtrudeMode::Subtract,
                 ModelingOperation::Hole(_) | ModelingOperation::Shell(_) => true,
                 ModelingOperation::Sketch(_) | ModelingOperation::Datum(_) => return None,
-                _ => false,
+                operation => operation.mode() == Some(ExtrudeMode::Subtract),
             };
             Some((id, subtractive))
         });
