@@ -113,6 +113,7 @@ impl Draft {
                     before: *before,
                     name: self.step.name.clone(),
                     operation: self.step.operation.clone(),
+                    part_number: self.step.part_number,
                 })]
             }
             DraftOrigin::Edit { edits } => committed.map_or_else(Vec::new, |step| {

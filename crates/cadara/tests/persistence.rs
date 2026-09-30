@@ -61,6 +61,7 @@ fn project_round_trips_through_json() {
         before: None,
         name: "sketch".into(),
         operation: ModelingOperation::Sketch(square_sketch()),
+        part_number: None,
     }));
     data.apply_persistent(ModelingTransaction::Create(Create {
         id: Uuid::from_u128(200),
@@ -73,6 +74,7 @@ fn project_round_trips_through_json() {
             regions: RegionSelection::All,
             faces: Vec::new(),
         }),
+        part_number: None,
     }));
     data.apply_persistent(ModelingTransaction::Create(Create {
         id: Uuid::from_u128(300),
@@ -82,6 +84,7 @@ fn project_round_trips_through_json() {
             radius: 0.05,
             target: FilletTarget::WholeBody,
         }),
+        part_number: None,
     }));
     project.apply_changes(cb, &reg).unwrap();
 
@@ -120,6 +123,7 @@ fn small_part_round_trips_through_cadara_format() {
         before: None,
         name: "plate".into(),
         operation: ModelingOperation::Sketch(square_sketch()),
+        part_number: None,
     }));
     data.apply_persistent(ModelingTransaction::Create(Create {
         id: Uuid::from_u128(200),
@@ -132,6 +136,7 @@ fn small_part_round_trips_through_cadara_format() {
             regions: RegionSelection::All,
             faces: Vec::new(),
         }),
+        part_number: None,
     }));
     data.apply_persistent(ModelingTransaction::Create(Create {
         id: Uuid::from_u128(300),
@@ -147,6 +152,7 @@ fn small_part_round_trips_through_cadara_format() {
             },
             extent: ExtrudeExtent::ThroughAll,
         }),
+        part_number: None,
     }));
     data.apply_persistent(ModelingTransaction::Create(Create {
         id: Uuid::from_u128(400),
@@ -160,6 +166,7 @@ fn small_part_round_trips_through_cadara_format() {
             count: 2,
             spacing: 0.5,
         }),
+        part_number: None,
     }));
     project.apply_changes(cb, &reg).unwrap();
 

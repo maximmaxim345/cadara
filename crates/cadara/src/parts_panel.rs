@@ -9,7 +9,7 @@ use modeling_module::operation::ModelingOperation;
 use modeling_workspace::viewport::state::ModelingViewportState;
 
 impl App {
-    /// The part's given name, `Part N` by creation order for bodies, or the insert's title.
+    /// The part's given name, `Part N` by part number for bodies, or the insert's title.
     pub(crate) fn part_title(&self, part: &PartId) -> String {
         match part {
             PartId::Body(id) => {
@@ -27,8 +27,8 @@ impl App {
         }
     }
 
-    /// Parts at the cursor with the creation number of bodies, zero for inserts.
-    fn parts(&self) -> Vec<(PartId, u32)> {
+    /// Parts at the cursor with the part number of bodies, zero for inserts.
+    pub(crate) fn parts(&self) -> Vec<(PartId, u32)> {
         self.viewport
             .state
             .plugin_state::<ModelingViewportState>()

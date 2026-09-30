@@ -171,6 +171,7 @@ fn ui_pickables_are_never_diagnostic_names() {
             before: None,
             name: "x".into(),
             operation,
+            part_number: None,
         }));
     };
     let s1 = Uuid::from_u128(100);
@@ -309,6 +310,7 @@ fn add_step(pd: &mut PersistentData, id: u128, operation: ModelingOperation) {
         before: None,
         name: "x".into(),
         operation,
+        part_number: None,
     }));
 }
 

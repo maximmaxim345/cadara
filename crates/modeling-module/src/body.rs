@@ -11,6 +11,7 @@ use crate::topo::name::TopoName;
 use crate::topo::registry::NameRegistry;
 use occara::shape::Shape;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use uuid::Uuid;
 
 /// Persistent identity of one body: the step that first created it and the
@@ -37,7 +38,8 @@ pub enum PartId {
 #[derive(Debug, Clone)]
 pub struct Body {
     pub id: BodyId,
-    /// Creation order among every body of the walk, from 1, never reused.
+    /// Number of its default `Part N` name, counted up from the part number
+    /// of its step, else the lowest one no body or step holds.
     pub number: u32,
     pub shape: Shape,
 }
@@ -50,15 +52,33 @@ struct Tracked {
 }
 
 /// The bodies of the model while walking the steps, in creation order.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub(crate) struct BodyTracker {
     bodies: Vec<Tracked>,
-    created: u32,
+    /// Numbers of every body of the walk so far, never given twice.
+    taken: BTreeSet<u32>,
+    /// Part numbers stored on the steps, which bodies of steps without one skip.
+    reserved: BTreeSet<u32>,
 }
 
 impl BodyTracker {
-    /// Re-identifies the solids of `model` after `step` changed it.
-    pub(crate) fn update(&mut self, step: Uuid, model: &Shape, names: &NameRegistry) {
+    pub(crate) const fn new(reserved: BTreeSet<u32>) -> Self {
+        Self {
+            bodies: Vec::new(),
+            taken: BTreeSet::new(),
+            reserved,
+        }
+    }
+
+    /// Re-identifies the solids of `model` after `step` changed it, numbering
+    /// its new bodies from `part_number`.
+    pub(crate) fn update(
+        &mut self,
+        step: Uuid,
+        part_number: Option<u32>,
+        model: &Shape,
+        names: &NameRegistry,
+    ) {
         let solids: Vec<(Shape, Vec<TopoName>, f64)> = model
             .solids()
             .into_iter()
@@ -121,6 +141,7 @@ impl BodyTracker {
         }
         let first_fresh = self.bodies.len();
         let mut previous: Option<BodyId> = None;
+        let mut wanted = part_number.unwrap_or(1);
         for (order, solid) in fresh.into_iter().enumerate() {
             let (shape, faces, _) = solids[solid].take().expect("fresh solids are not kept");
             let seed = faces.first().cloned();
@@ -130,15 +151,17 @@ impl BodyTracker {
                 .map_or(0, |p| p.index + 1);
             let id = BodyId { step, seed, index };
             previous = Some(id.clone());
-            self.created += 1;
+            let number = (wanted..=u32::MAX)
+                .find(|n| {
+                    !self.taken.contains(n) && (part_number.is_some() || !self.reserved.contains(n))
+                })
+                .expect("a walk never numbers every u32");
+            self.taken.insert(number);
+            wanted = number + 1;
             next.push((
                 first_fresh + order,
                 Tracked {
-                    body: Body {
-                        id,
-                        number: self.created,
-                        shape,
-                    },
+                    body: Body { id, number, shape },
                     faces,
                 },
             ));

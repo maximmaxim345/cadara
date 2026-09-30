@@ -153,6 +153,7 @@ impl App {
                             before: insert_before,
                             name: format!("{label} {}", count + 1),
                             operation,
+                            part_number: None,
                         }),
                         cb,
                     );

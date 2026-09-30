@@ -37,6 +37,9 @@ pub struct Step {
     pub id: Uuid,
     pub name: String,
     pub operation: ModelingOperation,
+    /// Number of the first `Part N` this step creates, later ones count up from it.
+    #[serde(default)]
+    pub part_number: Option<u32>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -129,6 +132,8 @@ pub struct Create {
     pub before: Option<Uuid>,
     pub name: String,
     pub operation: ModelingOperation,
+    #[serde(default)]
+    pub part_number: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -173,6 +178,7 @@ impl DataSection for PersistentData {
                         id: c.id,
                         name: c.name,
                         operation: c.operation,
+                        part_number: c.part_number,
                     },
                 );
             }
@@ -816,7 +822,7 @@ impl PersistentData {
         hidden: &BTreeSet<PartId>,
     ) -> BuiltModel {
         use crate::session_data::Rollback;
-        let mut state = WalkState::new(sources);
+        let mut state = WalkState::new(sources, &self.steps);
         if rollback != Rollback::Start {
             for step in &self.steps {
                 state.apply(step);
@@ -847,7 +853,7 @@ impl PersistentData {
         };
         let mut steps = self.steps.clone();
         draft.splice_into(&mut steps);
-        let mut state = WalkState::new(sources);
+        let mut state = WalkState::new(sources, &steps);
         for step in &steps {
             if step.id == draft.step.id && !draft.preview {
                 break;
@@ -983,7 +989,7 @@ struct WalkState<'a> {
 }
 
 impl<'a> WalkState<'a> {
-    fn new(sources: &'a dyn InsertSource) -> Self {
+    fn new(sources: &'a dyn InsertSource, steps: &[Step]) -> Self {
         Self {
             sources,
             body: Compound::builder().build(),
@@ -998,7 +1004,9 @@ impl<'a> WalkState<'a> {
             datum_frames: HashMap::new(),
             snapshots: Vec::new(),
             problems: Vec::new(),
-            bodies: crate::body::BodyTracker::default(),
+            bodies: crate::body::BodyTracker::new(
+                steps.iter().filter_map(|s| s.part_number).collect(),
+            ),
         }
     }
 
@@ -1115,7 +1123,8 @@ impl<'a> WalkState<'a> {
             .last()
             .is_none_or(|(_, before)| !before.is_same(&self.body))
         {
-            self.bodies.update(step.id, &self.body, &self.names);
+            self.bodies
+                .update(step.id, step.part_number, &self.body, &self.names);
         }
         self.snapshots.push((step.id, self.body.clone()));
     }

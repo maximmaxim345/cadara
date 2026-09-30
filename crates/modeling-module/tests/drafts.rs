@@ -38,6 +38,7 @@ impl Fixture {
                     before: None,
                     name: "Sketch 1".into(),
                     operation: ModelingOperation::Sketch(Sketch::default()),
+                    part_number: None,
                 }),
                 cb,
             );
@@ -100,6 +101,7 @@ fn new_fillet_draft(id: Uuid) -> Draft {
             id,
             name: "Fillet 1".into(),
             operation: ModelingOperation::Fillet(Fillet::default()),
+            part_number: None,
         },
         origin: DraftOrigin::New { before: None },
         preview: true,
@@ -218,6 +220,7 @@ fn session_build_walks_up_to_the_draft() {
             before: None,
             name: String::new(),
             operation,
+            part_number: None,
         }));
     }
     let mut edit = SessionData {
@@ -226,6 +229,7 @@ fn session_build_walks_up_to_the_draft() {
                 id: Uuid::from_u128(2),
                 name: String::new(),
                 operation: extrude(2.0),
+                part_number: None,
             },
             origin: DraftOrigin::Edit { edits: vec![] },
             preview: true,
@@ -315,6 +319,7 @@ fn edits_to_reproduce_every_changed_field() {
             id: Uuid::from_u128(3),
             name: String::new(),
             operation: from,
+            part_number: None,
         };
         for edit in step.edits_to(&to) {
             step.apply_edit(edit);
@@ -382,6 +387,7 @@ fn a_placement_drag_records_one_edit_per_undo_batch() {
             grounded: false,
             target: InsertTarget::Whole,
         }),
+        part_number: None,
     };
     f.session(SessionChange::OpenDraft(Draft {
         step: insert,

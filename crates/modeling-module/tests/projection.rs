@@ -29,6 +29,7 @@ fn add_step(pd: &mut PersistentData, step: u128, operation: ModelingOperation) {
         before: None,
         name: "x".into(),
         operation,
+        part_number: None,
     }));
 }
 

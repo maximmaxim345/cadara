@@ -77,7 +77,7 @@ struct Listing {
 }
 
 impl SourceBodies {
-    /// The bodies of `document` in `view`, oldest first, with their creation numbers.
+    /// The bodies of `document` in `view`, oldest first, with their part numbers.
     pub fn of(
         &self,
         view: &project::ProjectView,

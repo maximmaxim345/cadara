@@ -20,6 +20,7 @@ fn add(pd: &mut PersistentData, id: Uuid, operation: ModelingOperation) {
         before: None,
         name: String::new(),
         operation,
+        part_number: None,
     }));
 }
 

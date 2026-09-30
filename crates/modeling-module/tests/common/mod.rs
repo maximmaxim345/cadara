@@ -19,6 +19,7 @@ pub fn add(pd: &mut PersistentData, id: u128, operation: ModelingOperation) {
         before: None,
         name: format!("Step {id}"),
         operation,
+        part_number: None,
     }));
 }
 

@@ -18,6 +18,7 @@ fn create(id: Uuid, name: &str, before: Option<Uuid>) -> ModelingTransaction {
         before,
         name: name.to_string(),
         operation: op_sketch(),
+        part_number: None,
     })
 }
 
@@ -170,6 +171,7 @@ fn edit_sketch_on_extrude_step_is_noop() {
         before: None,
         name: "e".into(),
         operation: ModelingOperation::Extrude(Extrude::default()),
+        part_number: None,
     }));
     pd.apply(ModelingTransaction::EditSketch {
         step_id: id,
@@ -189,6 +191,7 @@ fn edit_extrude_dispatches_to_extrude() {
         before: None,
         name: "e".into(),
         operation: ModelingOperation::Extrude(Extrude::default()),
+        part_number: None,
     }));
     pd.apply(ModelingTransaction::EditExtrude {
         step_id: id,
@@ -209,6 +212,7 @@ fn edit_fillet_dispatches_to_fillet() {
         before: None,
         name: "f".into(),
         operation: ModelingOperation::Fillet(Fillet::default()),
+        part_number: None,
     }));
     pd.apply(ModelingTransaction::EditFillet {
         step_id: id,

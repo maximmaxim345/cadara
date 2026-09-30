@@ -18,6 +18,7 @@ fn add(pd: &mut PersistentData, id: Uuid, op: ModelingOperation) {
         before: None,
         name: "x".into(),
         operation: op,
+        part_number: None,
     }));
 }
 

@@ -133,7 +133,7 @@ pub struct ModelingViewportState {
     /// Sketches with projected edges as stored and as the last build walked them,
     /// mirrored for the application.
     pub walked_sketches: Vec<(Uuid, Sketch, Sketch)>,
-    /// Parts of the last build with the creation number of bodies, for the Parts panel.
+    /// Parts of the last build with the part number of bodies, for the Parts panel.
     pub parts: Vec<(modeling_module::body::PartId, u32)>,
     /// The last build, for queries on its exact geometry.
     pub model: Option<SharedModel>,

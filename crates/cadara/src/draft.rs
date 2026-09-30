@@ -266,11 +266,21 @@ impl App {
             &operation,
             ModelingOperation::Sketch(s) if matches!(s.plane, SketchPlane::Face { .. })
         );
+        let part_number = matches!(
+            operation,
+            ModelingOperation::Extrude(_)
+                | ModelingOperation::Revolve(_)
+                | ModelingOperation::Sweep(_)
+                | ModelingOperation::Loft(_)
+                | ModelingOperation::Pattern(_)
+        )
+        .then(|| self.next_part_number(before));
         self.open_draft(Draft {
             step: Step {
                 id,
                 name,
                 operation,
+                part_number,
             },
             origin: DraftOrigin::New { before },
             preview: true,
@@ -285,6 +295,22 @@ impl App {
         } else if let Some(field) = first.filter(|f| !prefilled || !f.picks_model()) {
             self.activate_field(field);
         }
+    }
+
+    /// The part number for a new step at `before`: above every part shown and
+    /// every part number of the steps after it.
+    fn next_part_number(&self, before: Option<Uuid>) -> u32 {
+        let steps = self.steps();
+        let later = before
+            .and_then(|b| steps.iter().position(|s| s.id == b))
+            .map_or(&[][..], |i| &steps[i..]);
+        self.parts()
+            .into_iter()
+            .map(|(_, number)| number)
+            .chain(later.iter().filter_map(|s| s.part_number))
+            .max()
+            .unwrap_or(0)
+            + 1
     }
 
     /// `fraction` of the smallest side of the scene's bounding box, rounded.

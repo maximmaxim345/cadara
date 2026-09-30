@@ -10,7 +10,9 @@ use modeling_module::operation::sketch::{
 };
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::BuiltModel;
-use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData, RenameBody};
+use modeling_module::persistent_data::{
+    Create, Delete, ModelingTransaction, PersistentData, RenameBody,
+};
 use modeling_module::topo::name::TopoName;
 use module::DataSection;
 use occara::shape::Shape;
@@ -35,6 +37,7 @@ fn add(pd: &mut PersistentData, id: Uuid, operation: ModelingOperation) {
         before: None,
         name: String::new(),
         operation,
+        part_number: None,
     }));
 }
 
@@ -407,4 +410,48 @@ fn a_body_insert_names_only_that_body() {
 
     assert!(left.iter().all(|n| !selected.names.resolve(n).is_empty()));
     assert!(right.iter().all(|n| selected.names.resolve(n).is_empty()));
+}
+
+/// Adds a unit box at `x` as a new body numbered from `part_number`.
+fn add_box(pd: &mut PersistentData, x: f64, part_number: u32) -> Uuid {
+    let (sketch, boss) = (Uuid::new_v4(), Uuid::new_v4());
+    add(
+        pd,
+        sketch,
+        ModelingOperation::Sketch(rectangles(&[(x, 0.0, x + 1.0, 1.0)])),
+    );
+    pd.apply(ModelingTransaction::Create(Create {
+        id: boss,
+        before: None,
+        name: String::new(),
+        operation: extrude(
+            sketch,
+            ExtrudeExtent::Blind { depth: 1.0 },
+            ExtrudeMode::NewBody,
+        ),
+        part_number: Some(part_number),
+    }));
+    boss
+}
+
+#[test]
+fn parts_keep_their_number_when_an_earlier_part_goes() {
+    let mut pd = PersistentData::default();
+    let first = add_box(&mut pd, 0.0, 1);
+    add_box(&mut pd, 2.0, 2);
+    add_box(&mut pd, 4.0, 3);
+    pd.apply(ModelingTransaction::Delete(Delete { id: first }));
+
+    let numbers: Vec<u32> = pd.build().bodies.iter().map(|b| b.number).collect();
+    assert_eq!(numbers, vec![2, 3]);
+}
+
+#[test]
+fn parts_created_concurrently_with_the_same_number_get_distinct_ones() {
+    let mut pd = PersistentData::default();
+    add_box(&mut pd, 0.0, 1);
+    add_box(&mut pd, 2.0, 1);
+
+    let numbers: Vec<u32> = pd.build().bodies.iter().map(|b| b.number).collect();
+    assert_eq!(numbers, vec![1, 2]);
 }

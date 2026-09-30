@@ -50,6 +50,7 @@ fn demo_box() -> BuiltModel {
         before: None,
         name: "sketch".into(),
         operation: ModelingOperation::Sketch(sketch),
+        part_number: None,
     }));
     pd.apply(ModelingTransaction::Create(Create {
         id: Uuid::from_u128(200),
@@ -62,6 +63,7 @@ fn demo_box() -> BuiltModel {
             regions: RegionSelection::All,
             faces: Vec::new(),
         }),
+        part_number: None,
     }));
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);
@@ -344,6 +346,7 @@ fn rich_mesh_carries_walk_errors() {
             regions: RegionSelection::All,
             faces: Vec::new(),
         }),
+        part_number: None,
     }));
     let mesh = rich_mesh(&pd.build());
     assert_eq!(mesh.errors.len(), 1);
@@ -364,6 +367,7 @@ fn first_line_lands_in_a_fresh_empty_sketch() {
         before: None,
         name: "sketch".into(),
         operation: ModelingOperation::Sketch(Sketch::default()),
+        part_number: None,
     });
 
     let mut reg = project::ModuleRegistry::new();
@@ -457,6 +461,7 @@ fn camera_realigns_when_active_sketch_plane_changes() {
         before: None,
         name: "sketch".into(),
         operation: ModelingOperation::Sketch(Sketch::default()),
+        part_number: None,
     }));
     data.apply_session(SessionChange::EnterSketch(sketch_id));
     proj.apply_changes(cb, &reg).unwrap();
@@ -525,6 +530,7 @@ fn jittery_touchpad_click_still_draws() {
         before: None,
         name: "sketch".into(),
         operation: ModelingOperation::Sketch(Sketch::default()),
+        part_number: None,
     });
     let mut reg = project::ModuleRegistry::new();
     reg.register::<modeling_module::ModelingModule>();
@@ -632,6 +638,7 @@ fn rich_mesh_names_merged_touching_rectangles() {
         before: None,
         name: "sketch".into(),
         operation: ModelingOperation::Sketch(sketch),
+        part_number: None,
     }));
     pd.apply(ModelingTransaction::Create(Create {
         id: Uuid::from_u128(200),
@@ -644,6 +651,7 @@ fn rich_mesh_names_merged_touching_rectangles() {
             regions: RegionSelection::All,
             faces: Vec::new(),
         }),
+        part_number: None,
     }));
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);
@@ -703,6 +711,7 @@ impl RectangleSketch {
             before: None,
             name: "sketch".into(),
             operation: ModelingOperation::Sketch(Sketch::default()),
+            part_number: None,
         });
         let mut reg = project::ModuleRegistry::new();
         reg.register::<modeling_module::ModelingModule>();
@@ -890,6 +899,7 @@ fn demo_steps(with_extrude: bool) -> Vec<ModelingTransaction> {
         before: None,
         name: "sketch".into(),
         operation: ModelingOperation::Sketch(sketch),
+        part_number: None,
     })];
     if with_extrude {
         txs.push(ModelingTransaction::Create(Create {
@@ -903,6 +913,7 @@ fn demo_steps(with_extrude: bool) -> Vec<ModelingTransaction> {
                 regions: RegionSelection::All,
                 faces: Vec::new(),
             }),
+            part_number: None,
         }));
     }
     txs
@@ -1144,6 +1155,7 @@ fn faces_click_on_a_small_hole_picks_its_wall() {
             kind: HoleKind::Simple { diameter: 0.1 },
             extent: ExtrudeExtent::ThroughAll,
         }),
+        part_number: None,
     }));
     let state = ModelingViewportState {
         camera: test_camera(),
@@ -1187,6 +1199,7 @@ fn faces_click_beside_a_large_bore_picks_the_flat_face() {
             kind: HoleKind::Simple { diameter: 0.46 },
             extent: ExtrudeExtent::ThroughAll,
         }),
+        part_number: None,
     }));
     let state = ModelingViewportState {
         camera: test_camera(),

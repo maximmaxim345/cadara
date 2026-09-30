@@ -287,7 +287,7 @@ pub struct RichMesh {
     /// Resolved world frame of every datum plane step.
     pub datum_frames: Vec<(uuid::Uuid, ResolvedFrame)>,
     pub joint_grounding: Vec<JointGrounding>,
-    /// Every part, hidden ones included, with the creation number of bodies.
+    /// Every part, hidden ones included, with the part number of bodies.
     pub parts: Vec<(PartId, u32)>,
     /// The model the mesh shows, `None` for a mesh built outside the scene graph.
     pub model: Option<SharedModel>,
