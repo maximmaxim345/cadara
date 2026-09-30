@@ -1,11 +1,84 @@
 //! Keyboard shortcuts and how Escape backs out.
 
-use crate::{design_panel, section, App, Message, StepKind};
+use crate::{design_panel, home, parameters, section, App, Message, StepKind};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::session_data::{SessionChange, SketchTool};
 use modeling_workspace::viewport::state::ModelingViewportState;
 
 impl App {
+    /// Handles the keys the delete confirm, another tab or a focused panel takes, `None` for the rest.
+    pub(crate) fn gate(&mut self, message: &Message) -> Option<iced::Task<Message>> {
+        let confirming_delete =
+            self.confirm_delete_step.is_some() && self.active_tab == home::ActiveTab::Document;
+        match message {
+            // The delete confirm is modal: Enter confirms, Esc cancels, other keys wait.
+            Message::Confirm if confirming_delete => {
+                Some(self.update_tree(&Message::ConfirmDeleteStep))
+            }
+            Message::Escape if confirming_delete => {
+                Some(self.update_tree(&Message::CancelDeleteStep))
+            }
+            Message::AddStep(_)
+            | Message::MoveInsert
+            | Message::ToggleMeasure
+            | Message::ToolKey(_)
+            | Message::DeleteSelection
+            | Message::ToggleConstruction
+            | Message::DimensionKey
+            | Message::ToggleShowConstraints
+            | Message::TreeKey(_)
+            | Message::Undo
+            | Message::Redo
+            | Message::Section(_)
+                if confirming_delete =>
+            {
+                Some(iced::Task::none())
+            }
+            // Sketch and step keys act on the document on screen only.
+            Message::AddStep(_)
+            | Message::Section(_)
+            | Message::MoveInsert
+            | Message::ToggleMeasure
+            | Message::ToolKey(_)
+            | Message::DeleteSelection
+            | Message::ToggleConstruction
+            | Message::Confirm
+            | Message::DimensionKey
+            | Message::ToggleShowConstraints
+                if self.active_tab != home::ActiveTab::Document =>
+            {
+                Some(iced::Task::none())
+            }
+            Message::TreeKey(_)
+                if !self.tree_focused
+                    || self.renaming.is_some()
+                    || self.doc_rename.is_some()
+                    || self.active_tab != home::ActiveTab::Document =>
+            {
+                Some(iced::Task::none())
+            }
+            Message::Confirm | Message::DeleteSelection
+                if self.tree_focused
+                    && self.tree_selected.is_some()
+                    && self.insert_picker.is_none()
+                    && self.session().active_sketch.is_none()
+                    && self.draft().is_none() =>
+            {
+                let key = if matches!(message, Message::Confirm) {
+                    design_panel::TreeKey::Edit
+                } else {
+                    design_panel::TreeKey::Delete
+                };
+                Some(self.update_tree(&Message::TreeKey(key)))
+            }
+            Message::TreeKey(design_panel::TreeKey::Rename) if self.params.selected.is_some() => {
+                let name = self.params.selected.clone().unwrap_or_default();
+                Some(self.update_parameters(parameters::ParamMessage::Edit(name)))
+            }
+            _ => None,
+        }
+    }
+
     /// Escape backs out one level per press: the Export dialog or Measure
     /// panel closes (its picks first), a drawing tool ends, then an
     /// active pick field stops, then the open draft closes, then selections

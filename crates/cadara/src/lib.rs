@@ -420,63 +420,13 @@ impl App {
 
     #[allow(clippy::too_many_lines)]
     fn update(&mut self, message: Message) -> iced::Task<Message> {
-        let confirming_delete =
-            self.confirm_delete_step.is_some() && self.active_tab == home::ActiveTab::Document;
+        if let Some(task) = self.gate(&message) {
+            return task;
+        }
         match message {
             Message::Tick => return self.tick(),
             Message::CloseRequested(window) => return self.close_window(window),
-            // The delete confirm is modal: Enter confirms, Esc cancels, other keys wait.
-            Message::Confirm if confirming_delete => {
-                return self.update_tree(&Message::ConfirmDeleteStep);
-            }
-            Message::Escape if confirming_delete => {
-                return self.update_tree(&Message::CancelDeleteStep);
-            }
-            Message::AddStep(_)
-            | Message::MoveInsert
-            | Message::ToggleMeasure
-            | Message::ToolKey(_)
-            | Message::DeleteSelection
-            | Message::ToggleConstruction
-            | Message::DimensionKey
-            | Message::ToggleShowConstraints
-            | Message::TreeKey(_)
-            | Message::Undo
-            | Message::Redo
-            | Message::Section(_)
-                if confirming_delete => {}
-            // Sketch and step keys act on the document on screen only.
-            Message::AddStep(_)
-            | Message::Section(_)
-            | Message::MoveInsert
-            | Message::ToggleMeasure
-            | Message::ToolKey(_)
-            | Message::DeleteSelection
-            | Message::ToggleConstruction
-            | Message::Confirm
-            | Message::DimensionKey
-            | Message::ToggleShowConstraints
-                if self.active_tab != home::ActiveTab::Document => {}
-            Message::TreeKey(_)
-                if !self.tree_focused
-                    || self.renaming.is_some()
-                    || self.doc_rename.is_some()
-                    || self.active_tab != home::ActiveTab::Document => {}
             Message::HoverMenu(submenu) => self.menu_submenu = submenu,
-            Message::Confirm | Message::DeleteSelection
-                if self.tree_focused
-                    && self.tree_selected.is_some()
-                    && self.insert_picker.is_none()
-                    && self.session().active_sketch.is_none()
-                    && self.draft().is_none() =>
-            {
-                let key = if matches!(message, Message::Confirm) {
-                    design_panel::TreeKey::Edit
-                } else {
-                    design_panel::TreeKey::Delete
-                };
-                return self.update_tree(&Message::TreeKey(key));
-            }
             Message::EnterSketch(step_id) => self.enter_sketch(step_id),
             Message::ToggleDesignPanel => self.design_collapsed = !self.design_collapsed,
             Message::TogglePartsPanel => self.parts_collapsed = !self.parts_collapsed,
@@ -494,10 +444,6 @@ impl App {
                 if units != self.units() {
                     self.set_units(units);
                 }
-            }
-            Message::TreeKey(design_panel::TreeKey::Rename) if self.params.selected.is_some() => {
-                let name = self.params.selected.clone().unwrap_or_default();
-                return self.update_parameters(parameters::ParamMessage::Edit(name));
             }
             Message::TogglePartVisibility(part) => {
                 self.menu = None;
