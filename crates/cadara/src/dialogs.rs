@@ -56,8 +56,7 @@ impl App {
                     } else {
                         icara::pill_button("Close", Some(Message::AcceptStep)).into()
                     };
-                    // The reason line sits in a wrapper that always exists, so the
-                    // fields keep their widget state and focus when it clears.
+                    // An always present wrapper keeps the fields' widget state when the reason clears.
                     let reason = iced::widget::container(blocker.map(|reason| {
                         iced::widget::container(
                             iced::widget::text(reason)

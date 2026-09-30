@@ -91,8 +91,7 @@ pub struct Menu {
     pub position: iced::Point,
     pub target: MenuTarget,
     pub submenu: Option<usize>,
-    /// When the open submenu closes, after the cursor left its parent row
-    /// for a plain one, so a diagonal path into the submenu keeps it open.
+    /// When the open submenu closes, delayed so a diagonal path into it keeps it open.
     pub submenu_closes: Option<iced::time::Instant>,
 }
 

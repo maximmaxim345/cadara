@@ -51,8 +51,7 @@ pub fn write_raw_screenshot(shot: &iced::window::Screenshot, path: &str) {
     }
 }
 
-/// A key press by named key or character, with `cmd`, `ctrl`, or `shift` modifiers
-/// held around it, as widgets track them from modifier changes.
+/// A key press wrapped in modifier changes, since widgets track modifiers from those.
 pub fn key_press<'a>(
     name: &str,
     modifier_names: impl Iterator<Item = &'a str>,
