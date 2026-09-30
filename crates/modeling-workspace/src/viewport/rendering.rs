@@ -827,6 +827,15 @@ impl RenderPipeline {
         scale_factor: f32,
         primitive: &RenderPrimitive,
     ) {
+        // Update depth texture if target size changed
+        if self.depth_texture.size().width != target_size.width
+            || self.depth_texture.size().height != target_size.height
+        {
+            let (texture, view) = create_depth_texture(device, target_size);
+            self.depth_texture = texture;
+            self.depth_texture_view = view;
+        }
+
         let mesh_data = &primitive.mesh.mesh;
         let mut camera: Camera = primitive.state.camera.clone();
         camera.set_aspect(bounds.width, bounds.height);
@@ -974,15 +983,6 @@ impl RenderPipeline {
             ))
         });
         self.edge_highlights = StrokeBuffer::build(device, edge_curves);
-
-        // Update depth texture if target size changed
-        if self.depth_texture.size().width != target_size.width
-            || self.depth_texture.size().height != target_size.height
-        {
-            let (texture, view) = create_depth_texture(device, target_size);
-            self.depth_texture = texture;
-            self.depth_texture_view = view;
-        }
     }
 
     #[allow(clippy::too_many_lines)]
