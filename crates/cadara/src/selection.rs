@@ -48,7 +48,7 @@ impl PickField {
             Self::Profiles | Self::Sections => PickMode::Regions,
             Self::EndFace | Self::OpenFaces | Self::BasePlane | Self::Features => PickMode::Faces,
             Self::MirrorPlane => PickMode::Plane,
-            Self::PatternDirection => PickMode::Normal,
+            Self::PatternDirection => PickMode::Directions,
             Self::Edges => PickMode::Edges,
             Self::Axis | Self::PatternAxis | Self::Path => PickMode::Curves,
             Self::Centers => PickMode::Points,

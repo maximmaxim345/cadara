@@ -185,6 +185,8 @@ pub enum PickMode {
     /// Only edges are pickable, face hits are ignored.
     Edges,
     Faces,
+    /// Edges and planar faces, which give a direction.
+    Directions,
     /// Regions of visible sketches.
     Regions,
     /// Regions of visible sketches and planar faces.
