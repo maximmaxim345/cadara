@@ -878,10 +878,12 @@ impl App {
             .is_some_and(|s| {
                 !s.sketch_selection.is_empty()
                     || !s.selected.is_empty()
+                    || s.selected_part.is_some()
                     || !s.picked_regions.is_empty()
             });
-        if has_selection || self.selected_constraint.is_some() {
+        if has_selection || self.selected_constraint.is_some() || self.part_selected.is_some() {
             self.release_fields();
+            self.part_selected = None;
             self.viewport
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| {
