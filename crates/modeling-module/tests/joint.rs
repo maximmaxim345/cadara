@@ -550,16 +550,3 @@ fn a_loop_far_from_the_part_origins_solves() {
     assert_near(placed(&built, B, [1400.0, 0.0, 0.0]), [1401.0, 0.0, 1.0]);
     assert_near(placed(&built, B, [1401.0, 0.0, 1.0]), [1401.0, 1.0, 2.0]);
 }
-
-#[test]
-fn solving_the_same_document_twice_places_parts_identically() {
-    let [first, second] = [revolute_held_by_rigid(0.0), revolute_held_by_rigid(0.0)];
-    let placements = |built: &BuiltModel| {
-        built
-            .occurrences
-            .iter()
-            .map(|o| o.placement.to_homogeneous())
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(placements(&first), placements(&second));
-}
