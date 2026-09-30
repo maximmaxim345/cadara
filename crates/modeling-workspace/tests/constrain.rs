@@ -151,3 +151,21 @@ fn a_point_line_dimension_refuses_the_line_s_own_endpoint() {
         }])
     );
 }
+
+#[test]
+fn a_line_can_be_made_parallel_to_an_axis_but_an_axis_not_horizontal() {
+    use modeling_module::operation::sketch::X_AXIS;
+    let sketch = sketch();
+    let axis = SketchPick::Entity(X_AXIS);
+    assert_eq!(
+        evaluate(ConstraintKind::Parallel, &sketch, &[LINE_B, axis]),
+        Fit::Complete(vec![SketchConstraint::Parallel {
+            a: Uuid::from_u128(12),
+            b: X_AXIS,
+        }])
+    );
+    assert!(matches!(
+        evaluate(ConstraintKind::Horizontal, &sketch, &[axis]),
+        Fit::Invalid(_)
+    ));
+}

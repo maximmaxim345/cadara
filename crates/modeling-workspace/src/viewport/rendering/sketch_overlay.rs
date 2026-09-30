@@ -1,5 +1,7 @@
 use iced::wgpu::{self, util::DeviceExt};
-use modeling_module::operation::sketch::{Point2D, ResolvedFrame, SketchPoint, ORIGIN};
+use modeling_module::operation::sketch::{
+    Point2D, ResolvedFrame, SketchPoint, ORIGIN, X_AXIS, Y_AXIS,
+};
 use modeling_module::session_data::{ConstraintKind, SketchTool};
 
 use super::Vertex;
@@ -112,8 +114,18 @@ fn overlay_line_list(
     // Plane axes through the sketch origin, so a fresh empty sketch shows
     // where drawing will land.
     let axis = f64::from(DEFAULT_VIEW_SIZE) / 2.0;
-    segment(Point2D::new(-axis, 0.0), Point2D::new(axis, 0.0));
-    segment(Point2D::new(0.0, -axis), Point2D::new(0.0, axis));
+    for (id, direction) in [
+        (X_AXIS, Point2D::new(axis, 0.0)),
+        (Y_AXIS, Point2D::new(0.0, axis)),
+    ] {
+        let ends = [Point2D::new(-direction.x, -direction.y), direction];
+        segment(ends[0], ends[1]);
+        let stroke = sketch_stroke(state, &SketchPick::Entity(id));
+        if stroke != Stroke::Sketch {
+            let points = ends.map(|p| lift_vec3(&active.frame, p));
+            strokes.push((stroke, Segment::polyline(&points, stroke.width()).collect()));
+        }
+    }
     // Rubber-band preview of the active drawing tool.
     for pair in state.tool_state.preview.windows(2) {
         segment(pair[0], pair[1]);

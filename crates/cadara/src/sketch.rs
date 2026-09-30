@@ -1,7 +1,9 @@
 //! Sketch editing: constraints, dimensions, and the sketch toolbar and panel.
 
 use crate::{sketch_plane, App, Message};
-use modeling_module::operation::sketch::{Sketch, SketchChange, SketchConstraint, SketchEntity};
+use modeling_module::operation::sketch::{
+    axis_line, Sketch, SketchChange, SketchConstraint, SketchEntity,
+};
 use modeling_module::operation::sketch_solve::converged_moves;
 use modeling_module::operation::Operation;
 use modeling_module::operation::{ModelingChange, ModelingOperation};
@@ -79,6 +81,7 @@ impl App {
         let changes: Vec<SketchChange> = selection
             .iter()
             .filter_map(|pick| match pick {
+                SketchPick::Entity(id) if axis_line(*id).is_some() => None,
                 SketchPick::Entity(id) => Some(SketchChange::SetConstruction {
                     id: *id,
                     construction: !sketch.construction.contains(id),

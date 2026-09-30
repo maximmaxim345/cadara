@@ -183,7 +183,7 @@ fn closest_on_entity(sketch: &Sketch, entity: &SketchEntity, cursor: Point2D) ->
     }
 }
 
-/// What a selecting or constraining click picks, else the origin under the cursor.
+/// What a selecting or constraining click picks, else the origin or an axis under the cursor.
 #[must_use]
 pub fn pick_at(snap: &Snap, cursor: Point2D, px_per_world: f64) -> Option<SketchPick> {
     // Only picks reach the origin, entities can only reference stored points.
@@ -195,6 +195,21 @@ pub fn pick_at(snap: &Snap, cursor: Point2D, px_per_world: f64) -> Option<Sketch
         };
     if origin_wins {
         return Some(SketchPick::Point(ORIGIN));
+    }
+    let axis = if cursor.y.abs() <= cursor.x.abs() {
+        (X_AXIS, cursor.y.abs())
+    } else {
+        (Y_AXIS, cursor.x.abs())
+    };
+    let axis = Some(axis)
+        .filter(|(_, d)| *d <= ENTITY_SNAP_PX / px_per_world.max(1e-9))
+        .filter(|(_, d)| match snap {
+            Snap::Point(..) => false,
+            Snap::OnEntity(_, pos) => *d < dist2d(cursor, *pos),
+            Snap::Free(_) => true,
+        });
+    if let Some((id, _)) = axis {
+        return Some(SketchPick::Entity(id));
     }
     match snap {
         Snap::Point(id, _) => Some(SketchPick::Point(*id)),
@@ -234,7 +249,9 @@ pub fn snap(sketch: &Sketch, cursor: Point2D, px_per_world: f64) -> Snap {
     Snap::Free(cursor)
 }
 
-use modeling_module::operation::sketch::{SketchChange, SketchConstraint, SketchPoint, ORIGIN};
+use modeling_module::operation::sketch::{
+    SketchChange, SketchConstraint, SketchPoint, ORIGIN, X_AXIS, Y_AXIS,
+};
 use modeling_module::session_data::SketchTool;
 
 /// Auto horizontal/vertical constraint threshold.

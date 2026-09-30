@@ -229,6 +229,33 @@ impl ResolvedFrame {
 
 /// Id of the fixed sketch origin at (0, 0), never stored in [`Sketch::points`].
 pub const ORIGIN: Uuid = Uuid::from_u128(0xbea7_0eaf_e327_4028_bc61_bec3_40af_51f9);
+/// Id of the fixed sketch X axis through [`ORIGIN`], never stored in [`Sketch::entities`].
+pub const X_AXIS: Uuid = Uuid::from_u128(0xe669_2fba_77a2_4146_8a94_bc09_56ee_1db7);
+/// Id of the fixed sketch Y axis through [`ORIGIN`], never stored in [`Sketch::entities`].
+pub const Y_AXIS: Uuid = Uuid::from_u128(0xfe80_e8a1_8c12_4e8b_9049_0efc_0d0e_7045);
+/// Fixed points one unit along the axes, giving the axis lines their direction.
+const X_AXIS_END: Uuid = Uuid::from_u128(0x97e0_1ea3_8599_4f1a_a197_6c11_d5e4_b4cd);
+const Y_AXIS_END: Uuid = Uuid::from_u128(0x80ee_23ae_ccf9_4351_aff7_ff0c_9ca8_36b4);
+
+/// The line [`X_AXIS`] or [`Y_AXIS`] stands for, `None` for other ids.
+#[must_use]
+pub const fn axis_line(id: Uuid) -> Option<SketchEntity> {
+    let end = match id {
+        X_AXIS => X_AXIS_END,
+        Y_AXIS => Y_AXIS_END,
+        _ => return None,
+    };
+    Some(SketchEntity::Line { start: ORIGIN, end })
+}
+
+/// The fixed points of the sketch axes besides [`ORIGIN`], with their positions.
+#[must_use]
+pub const fn axis_ends() -> [(Uuid, Point2D); 2] {
+    [
+        (X_AXIS_END, Point2D::new(1.0, 0.0)),
+        (Y_AXIS_END, Point2D::new(0.0, 1.0)),
+    ]
+}
 
 /// A parametric sketch with solved coordinates, which the walk solves again only for projected edges and expressions.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -602,16 +629,30 @@ impl Hash for SketchChange {
 }
 
 impl Sketch {
-    /// Position of a stored point or of [`ORIGIN`].
+    /// Position of a stored point, of [`ORIGIN`], or of a fixed axis point.
     #[must_use]
     pub fn point_position(&self, id: Uuid) -> Option<Point2D> {
         if id == ORIGIN {
             return Some(Point2D::default());
         }
+        if let Some((_, pos)) = axis_ends().into_iter().find(|(i, _)| *i == id) {
+            return Some(pos);
+        }
         self.points
             .iter()
             .find(|(i, _)| *i == id)
             .map(|(_, p)| p.pos)
+    }
+
+    /// A stored entity or the line of a sketch axis.
+    #[must_use]
+    pub fn entity(&self, id: Uuid) -> Option<SketchEntity> {
+        axis_line(id).or_else(|| {
+            self.entities
+                .iter()
+                .find(|(i, _)| *i == id)
+                .map(|(_, e)| e.clone())
+        })
     }
 
     /// Where the user put the value of dimension `id`.

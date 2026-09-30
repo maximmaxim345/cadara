@@ -2,7 +2,9 @@
 
 use crate::constraint_tool::{constraint_label, glyph};
 use crate::{dimension, App, Message};
-use modeling_module::operation::sketch::{Point2D, Sketch, SketchConstraint, SketchEntity, ORIGIN};
+use modeling_module::operation::sketch::{
+    Point2D, Sketch, SketchConstraint, SketchEntity, ORIGIN, X_AXIS, Y_AXIS,
+};
 use modeling_module::session_data::ConstraintKind;
 use modeling_workspace::viewport::sketch_mode::SketchPick;
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -28,7 +30,7 @@ pub fn constraint_picks(sketch: &Sketch, constraint: &SketchConstraint) -> Vec<S
         .refs()
         .into_iter()
         .map(|id| {
-            if sketch.entities.iter().any(|(i, _)| *i == id) {
+            if sketch.entity(id).is_some() {
                 SketchPick::Entity(id)
             } else {
                 SketchPick::Point(id)
@@ -47,6 +49,8 @@ fn element_name(sketch: &Sketch, pick: SketchPick) -> String {
     };
     match pick {
         SketchPick::Point(id) if id == ORIGIN => "Origin".into(),
+        SketchPick::Entity(id) if id == X_AXIS => "X axis".into(),
+        SketchPick::Entity(id) if id == Y_AXIS => "Y axis".into(),
         SketchPick::Point(id) => {
             let number = sketch.points.iter().take_while(|(i, _)| *i != id).count() + 1;
             format!("Point {number}")
@@ -73,21 +77,20 @@ fn anchor(sketch: &Sketch, pick: SketchPick) -> Option<Point2D> {
         SketchPick::Point(id) => return sketch.point_position(id),
         SketchPick::Entity(id) => id,
     };
-    let (_, entity) = sketch.entities.iter().find(|(i, _)| *i == id)?;
-    match entity {
+    match sketch.entity(id)? {
         SketchEntity::Line { start, end } => {
-            let (a, b) = (sketch.point_position(*start)?, sketch.point_position(*end)?);
+            let (a, b) = (sketch.point_position(start)?, sketch.point_position(end)?);
             Some(Point2D::new(
                 f64::midpoint(a.x, b.x),
                 f64::midpoint(a.y, b.y),
             ))
         }
         SketchEntity::Circle { center, radius } => {
-            let c = sketch.point_position(*center)?;
+            let c = sketch.point_position(center)?;
             let half = radius * std::f64::consts::FRAC_1_SQRT_2;
             Some(Point2D::new(c.x - half, c.y + half))
         }
-        SketchEntity::Arc { center, .. } => sketch.point_position(*center),
+        SketchEntity::Arc { center, .. } => sketch.point_position(center),
         SketchEntity::ProjectedEdge { .. } => None,
     }
 }

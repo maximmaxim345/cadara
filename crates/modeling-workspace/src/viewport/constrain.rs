@@ -6,7 +6,7 @@
 //! result for the same entities.
 
 use super::sketch_mode::SketchPick;
-use modeling_module::operation::sketch::{Sketch, SketchConstraint, SketchEntity};
+use modeling_module::operation::sketch::{axis_line, Sketch, SketchConstraint, SketchEntity};
 use modeling_module::session_data::ConstraintKind;
 use uuid::Uuid;
 
@@ -63,6 +63,8 @@ struct Roles {
     points: Vec<Uuid>,
     lines: Vec<Uuid>,
     rounds: Vec<Uuid>,
+    /// How many of `lines` are sketch axes.
+    axes: usize,
 }
 
 impl Roles {
@@ -72,7 +74,11 @@ impl Roles {
         for pick in picks {
             match pick {
                 SketchPick::Point(id) => roles.points.push(*id),
-                SketchPick::Entity(id) => match entity(sketch, *id)? {
+                SketchPick::Entity(id) if axis_line(*id).is_some() => {
+                    roles.axes += 1;
+                    roles.lines.push(*id);
+                }
+                SketchPick::Entity(id) => match sketch.entity(*id)? {
                     SketchEntity::Line { .. } => roles.lines.push(*id),
                     SketchEntity::Circle { .. } | SketchEntity::Arc { .. } => {
                         roles.rounds.push(*id);
@@ -87,19 +93,24 @@ impl Roles {
     const fn counts(&self) -> (usize, usize, usize) {
         (self.points.len(), self.lines.len(), self.rounds.len())
     }
-}
 
-fn entity(sketch: &Sketch, id: Uuid) -> Option<&SketchEntity> {
-    sketch
-        .entities
-        .iter()
-        .find(|(i, _)| *i == id)
-        .map(|(_, e)| e)
+    /// The axes are fixed and infinite, so only constraints relating geometry to them apply.
+    fn fits_axes(&self, kind: ConstraintKind) -> bool {
+        use ConstraintKind as K;
+        match self.axes {
+            0 => true,
+            1 => {
+                !(matches!(kind, K::Horizontal | K::Vertical | K::Equal | K::Midpoint)
+                    || kind == K::Dimension && self.counts() == (0, 1, 0))
+            }
+            _ => false,
+        }
+    }
 }
 
 fn line_ends(sketch: &Sketch, id: Uuid) -> Option<(Uuid, Uuid)> {
-    match entity(sketch, id)? {
-        SketchEntity::Line { start, end } => Some((*start, *end)),
+    match sketch.entity(id)? {
+        SketchEntity::Line { start, end } => Some((start, end)),
         _ => None,
     }
 }
@@ -111,9 +122,9 @@ fn distance(sketch: &Sketch, a: Uuid, b: Uuid) -> Option<f64> {
 
 /// Radius of a circle or arc.
 fn radius(sketch: &Sketch, id: Uuid) -> Option<f64> {
-    match entity(sketch, id)? {
-        SketchEntity::Circle { radius, .. } => Some(*radius),
-        SketchEntity::Arc { center, start, .. } => distance(sketch, *center, *start),
+    match sketch.entity(id)? {
+        SketchEntity::Circle { radius, .. } => Some(radius),
+        SketchEntity::Arc { center, start, .. } => distance(sketch, center, start),
         _ => None,
     }
 }
@@ -145,13 +156,14 @@ pub fn evaluate(kind: ConstraintKind, sketch: &Sketch, picks: &[SketchPick]) -> 
         .iter()
         .enumerate()
         .any(|(i, pick)| picks[..i].contains(pick));
-    let Some(roles) = Roles::of(sketch, picks).filter(|_| !repeated) else {
+    let Some(roles) = Roles::of(sketch, picks).filter(|r| !repeated && r.fits_axes(kind)) else {
         return invalid;
     };
     let Roles {
         points,
         lines,
         rounds,
+        ..
     } = &roles;
     match (kind, roles.counts()) {
         (K::Coincident, (2, 0, 0)) => Fit::Complete(vec![C::Coincident {

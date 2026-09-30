@@ -328,3 +328,36 @@ fn a_point_on_the_line_moves_off_it_to_the_dimensioned_distance() {
         .unwrap();
     assert!((p.y.abs() - 2.0).abs() < 1e-6, "{p:?}");
 }
+
+#[test]
+fn a_point_dimensioned_to_the_y_axis_moves_to_that_distance() {
+    use modeling_module::operation::sketch::Y_AXIS;
+    let point = Uuid::from_u128(1);
+    let sketch = Sketch {
+        points: vec![(
+            point,
+            SketchPoint {
+                pos: Point2D::new(3.0, 2.0),
+                fixed: false,
+            },
+        )],
+        constraints: vec![(
+            Uuid::from_u128(2),
+            SketchConstraint::PointLineDistance {
+                point,
+                line: Y_AXIS,
+                value: 7.0,
+            },
+        )],
+        ..Sketch::default()
+    };
+    let solved = solve_sketch(&sketch, None);
+    assert_eq!(solved.status, SolveStatus::Converged);
+    let (_, pos) = solved
+        .positions
+        .iter()
+        .find(|(id, _)| *id == point)
+        .unwrap();
+    assert!((pos.x - 7.0).abs() < 1e-9, "{pos:?}");
+    assert!((pos.y - 2.0).abs() < 1e-6, "{pos:?}");
+}

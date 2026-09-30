@@ -40,9 +40,9 @@ const fn midpoint(a: Point2D, b: Point2D) -> Point2D {
 }
 
 fn line_ends(sketch: &Sketch, id: uuid::Uuid) -> Option<(Point2D, Point2D)> {
-    match sketch.entities.iter().find(|(i, _)| *i == id)? {
-        (_, SketchEntity::Line { start, end }) => {
-            Some((sketch.point_position(*start)?, sketch.point_position(*end)?))
+    match sketch.entity(id)? {
+        SketchEntity::Line { start, end } => {
+            Some((sketch.point_position(start)?, sketch.point_position(end)?))
         }
         _ => None,
     }

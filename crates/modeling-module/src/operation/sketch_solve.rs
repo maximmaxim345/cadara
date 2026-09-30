@@ -1,7 +1,8 @@
 //! Mapping between the sketch data model and the constraint solver.
 
 use super::sketch::{
-    projected_point_ids, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, ORIGIN,
+    axis_ends, projected_point_ids, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity,
+    ORIGIN,
 };
 use crate::operation::Operation;
 use sketch_solver::{Constraint, ConstraintState, PointHandle, ScalarHandle, SolveStatus, System};
@@ -26,11 +27,10 @@ fn line_handles(
     points: &HashMap<Uuid, PointHandle>,
     id: Uuid,
 ) -> Option<(PointHandle, PointHandle)> {
-    let (_, SketchEntity::Line { start, end }) = sketch.entities.iter().find(|(i, _)| *i == id)?
-    else {
+    let SketchEntity::Line { start, end } = sketch.entity(id)? else {
         return None;
     };
-    Some((*points.get(start)?, *points.get(end)?))
+    Some((*points.get(&start)?, *points.get(&end)?))
 }
 
 /// Center and radius scalar of a circle or arc entity.
@@ -61,6 +61,9 @@ fn translate(sketch: &Sketch) -> Translated {
     let mut points: HashMap<Uuid, PointHandle> = HashMap::new();
     let mut scalars: HashMap<Uuid, ScalarHandle> = HashMap::new();
     points.insert(ORIGIN, sys.add_fixed_point(0.0, 0.0));
+    for (id, pos) in axis_ends() {
+        points.insert(id, sys.add_fixed_point(pos.x, pos.y));
+    }
 
     for (id, p) in &sketch.points {
         let handle = if p.fixed {

@@ -295,10 +295,12 @@ impl App {
                 .active_sketch()
                 .map(|(_, sketch)| sketch.constraints.len());
             log::error!(
-                "debug dump sketch: armed={:?} picks={:?} selection={:?} dof={dof:?} constraints={constraints:?}",
+                "debug dump sketch: armed={:?} picks={:?} selection={:?} hover={:?} at={:?} dof={dof:?} constraints={constraints:?}",
                 self.armed_constraint(),
                 s.constraint_picks,
                 s.sketch_selection,
+                s.sketch_hover,
+                s.sketch_cursor,
             );
         }
         if let Some(s) = state {

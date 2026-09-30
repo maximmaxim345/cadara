@@ -252,6 +252,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
 - Entering a sketch aligns the camera orthographically onto the plane; the
   camera realigns whenever the active sketch's resolved frame changes.
 - Picking: faces by ray-triangle, edges win within 12 px of their polyline.
+  In a sketch the origin and the X and Y axes (`X_AXIS`, `Y_AXIS`, never
+  stored) pick like a point and lines for constraints and dimensions.
   Outside sketch mode, regions of visible sketches are pickable too and win
   over a face they are not behind. The active selection field of a dialog
   sets `PickMode` (`Edges`, `Faces`, `Regions`, ...) to restrict what clicks
