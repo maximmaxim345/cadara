@@ -81,6 +81,7 @@ impl WalkState<'_> {
             }
             return;
         }
+        self.preview_angle(step, &axis, &selected[0].face.centroid());
         let mut parts: Vec<(Shape, NameRegistry)> = Vec::new();
         for region in &selected {
             let Ok(part) = revolve_region(region, step, &axis, r.angle) else {

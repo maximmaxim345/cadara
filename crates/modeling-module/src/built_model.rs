@@ -43,6 +43,23 @@ pub struct ToolPreview {
     pub added: Vec<Shape>,
     /// Material the step cuts out of the shape.
     pub removed: Vec<Shape>,
+    pub extent: Option<ToolExtent>,
+}
+
+/// Where a previewed step's depth or angle ends in the world.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ToolExtent {
+    /// The depth ends at `origin + direction * depth`.
+    Depth {
+        origin: [f64; 3],
+        direction: [f64; 3],
+    },
+    /// The angle ends at `from` turned by the angle about the axis through `origin`.
+    Angle {
+        origin: [f64; 3],
+        axis: [f64; 3],
+        from: [f64; 3],
+    },
 }
 
 impl BuiltModel {

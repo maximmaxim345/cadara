@@ -13,7 +13,8 @@ mod transaction;
 mod undo_name;
 
 pub use crate::built_model::{
-    BuiltModel, JointGrounding, RepairTransactionHint, StepError, StepProblem, ToolPreview,
+    BuiltModel, JointGrounding, RepairTransactionHint, StepError, StepProblem, ToolExtent,
+    ToolPreview,
 };
 pub use transaction::{Create, Delete, ModelingTransaction, Rename, RenameBody, Reorder};
 

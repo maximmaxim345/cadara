@@ -70,6 +70,7 @@ impl WalkState<'_> {
         };
         let normal = frame.normal_dir();
         let span = self.subtract_span_into_body(e.mode, span, &normal, &selected[0].face);
+        self.preview_depth(step, &e.extent, span, &selected[0].face.centroid(), &normal);
         // Build and name each region's prism, fusing in deterministic order.
         let mut parts: Vec<(Shape, NameRegistry)> = Vec::new();
         for region in &selected {
@@ -133,6 +134,7 @@ impl WalkState<'_> {
             };
             let normal = profile.frame.normal_dir();
             let span = self.subtract_span_into_body(e.mode, span, &normal, &profile.face);
+            self.preview_depth(step, &e.extent, span, &profile.face.centroid(), &normal);
             let Ok(part) = extrude_face_profile(profile, step, &normal, span) else {
                 self.fail(step, "The extrude failed in the kernel.");
                 return;
