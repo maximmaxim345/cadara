@@ -680,9 +680,9 @@ impl App {
             )
             .into()
         });
-        let name: icara::tree_row::NameCell<'_, Message> = match &self.renaming {
+        let name: icara::NameCell<'_, Message> = match &self.renaming {
             Some(renaming) if renaming.target == RenameTarget::Step(step.id) => {
-                icara::tree_row::NameCell::Editor(icara::commit_outside(
+                icara::NameCell::Editor(icara::commit_outside(
                     icara::inline_text(
                         RENAME_FIELD,
                         &renaming.text,

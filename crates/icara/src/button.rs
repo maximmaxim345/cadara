@@ -49,6 +49,7 @@ pub struct GlyphButton<'a, Message> {
 }
 
 /// A clickable glyph drawn as a plain marker, with no chrome until hovered or selected.
+#[must_use]
 pub fn glyph_button<'a, Message>(
     glyph: impl text::IntoFragment<'a>,
     on_press: Option<Message>,

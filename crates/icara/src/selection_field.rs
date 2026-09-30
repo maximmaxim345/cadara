@@ -22,6 +22,7 @@ pub struct SelectionField<'a, Message> {
 }
 
 /// A field showing `summary`, or `placeholder` while nothing is picked.
+#[must_use]
 pub fn selection_field<'a, Message>(
     label: impl text::IntoFragment<'a>,
     summary: Option<String>,

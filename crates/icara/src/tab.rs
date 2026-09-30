@@ -64,6 +64,7 @@ pub struct DocumentTab<'a, Message> {
 
 /// A document tab that sends `on_press` on mouse down so a drag can start,
 /// and `on_close` from its close button or a middle click.
+#[must_use]
 pub fn document_tab<'a, Message>(
     label: impl Into<String>,
     on_press: Message,

@@ -402,7 +402,7 @@ impl App {
             rows = rows.push(
                 icara::tree_row(
                     icara::RowIcon::Text("\u{192}x"),
-                    icara::tree_row::NameCell::Editor(line.into()),
+                    icara::NameCell::Editor(line.into()),
                 )
                 .selected(self.params.selected.as_ref() == Some(&parameter.name))
                 .on_press(Message::Params(ParamMessage::Select(name.clone())))

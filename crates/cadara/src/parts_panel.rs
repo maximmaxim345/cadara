@@ -108,9 +108,9 @@ impl App {
                 }),
                 PartId::Body(_) => None,
             };
-            let name: icara::tree_row::NameCell<'_, Message> = match &self.renaming {
+            let name: icara::NameCell<'_, Message> = match &self.renaming {
                 Some(renaming) if renaming.target == RenameTarget::Part(part.clone()) => {
-                    icara::tree_row::NameCell::Editor(icara::commit_outside(
+                    icara::NameCell::Editor(icara::commit_outside(
                         icara::inline_text(
                             RENAME_FIELD,
                             &renaming.text,
@@ -124,7 +124,7 @@ impl App {
                 _ => insert.as_ref().map_or_else(
                     || self.part_title(&part).into(),
                     |insert| {
-                        icara::tree_row::NameCell::Noted(
+                        icara::NameCell::Noted(
                             self.part_title(&part),
                             format!("from {}", self.insert_source_name(insert)),
                         )

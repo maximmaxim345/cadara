@@ -57,6 +57,7 @@ pub(crate) fn error_badge<'a, Message: 'a>() -> Element<'a, Message> {
 }
 
 /// A list row: `glyph` icon, a name, and an optional trailing control such as an eye.
+#[must_use]
 pub fn tree_row<'a, Message>(
     glyph: RowIcon<'a>,
     name: impl Into<NameCell<'a, Message>>,
