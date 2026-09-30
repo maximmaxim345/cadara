@@ -2,8 +2,10 @@
 //! messages of an insert's dialog.
 
 use crate::draft::DraftBatch;
+use crate::numbers::{Input, Number, Unit};
 use crate::{App, Message};
 use modeling_module::body::BodyId;
+use modeling_module::expression::AngleUnit;
 use modeling_module::operation::insert::{Insert, InsertTarget, Placement};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{PersistentData, Step};
@@ -205,9 +207,12 @@ impl App {
 
     /// Shows the manipulator on the drafted insert unless it is grounded.
     pub(crate) fn sync_manipulator(&self) {
-        let drafted = self.draft().and_then(|d| match &d.step.operation {
+        let resolved = self
+            .draft()
+            .and_then(|d| self.persistent().resolve(&d.step).ok());
+        let drafted = resolved.and_then(|step| match step.operation {
             ModelingOperation::Insert(insert) if !insert.grounded => Some(Manipulator {
-                step: d.step.id,
+                step: step.id,
                 placement: insert.placement,
             }),
             _ => None,
@@ -240,11 +245,24 @@ impl App {
             self.draft_batch = None;
             self.load_numbers();
         }
+        let before = self
+            .draft()
+            .and_then(|d| self.persistent().resolve(&d.step).ok())
+            .map(|step| step.operation);
         self.edit_draft_in(Some(DraftBatch::Placement), |op| {
             if let ModelingOperation::Insert(insert) = op {
                 insert.placement = moved.placement;
             }
         });
+        // The dragged value replaces the expression of each placement number it changes.
+        let after = self.draft().map(|d| d.step.operation.clone());
+        if let (Some(before), Some(after)) = (before, after) {
+            for number in Number::of(&after) {
+                if number.get(&before) != number.get(&after) {
+                    self.set_step_expression(moved.step, Input::Number(*number), None);
+                }
+            }
+        }
     }
 
     /// The value of the manipulator drag next to the cursor.
@@ -254,11 +272,17 @@ impl App {
             .state
             .plugin_state::<ModelingViewportState>()?;
         let drag = state.manipulator_drag.as_ref()?;
-        let value = crate::numbers::format_value(drag.value);
+        let unit = match drag.handle {
+            Handle::Ring(_) => Unit::Degree,
+            Handle::Arrow(_) | Handle::Center => Unit::Millimeter,
+        };
+        let value = self.value_text(unit, drag.value);
         let sign = if drag.value > 0.0 { "+" } else { "" };
-        let label = match drag.handle {
-            Handle::Ring(_) => format!("{sign}{value}\u{b0}"),
-            Handle::Arrow(_) | Handle::Center => format!("{sign}{value} mm"),
+        let units = self.units();
+        let label = match (unit, units.angle) {
+            (Unit::Degree, AngleUnit::Degree) => format!("{sign}{value}\u{b0}"),
+            (Unit::Degree, AngleUnit::Radian) => format!("{sign}{value} rad"),
+            _ => format!("{sign}{value} {}", units.length.suffix()),
         };
         let bounds = self.viewport.bounds();
         let at = state.cursor_position;

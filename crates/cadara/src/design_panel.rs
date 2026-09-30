@@ -40,6 +40,7 @@ pub enum MenuTarget {
     Step(Uuid),
     Part(PartId),
     Title,
+    Parameter(String),
 }
 
 /// Keys the Design panel handles while it has focus.
@@ -124,18 +125,22 @@ impl App {
                 self.reorder_notice = None;
                 self.tree_selected = Some(*id);
                 self.tree_focused = true;
+                self.clear_parameter_selection();
             }
             Message::ClearRowSelection => {
                 self.reorder_notice = None;
                 self.tree_selected = None;
                 self.tree_focused = true;
+                self.clear_parameter_selection();
             }
             Message::OpenMenu(target, position) => {
                 if let MenuTarget::Step(id) = target {
                     self.tree_selected = Some(*id);
                     self.tree_focused = true;
+                    self.clear_parameter_selection();
                 }
                 self.menu = Some((target.clone(), *position));
+                self.menu_submenu = None;
             }
             Message::CloseMenu => self.menu = None,
             Message::StartRename(target) => {
@@ -143,6 +148,7 @@ impl App {
                 return self.start_rename(target.clone());
             }
             Message::RenameInput(text) => {
+                self.params.typing = None;
                 if let Some(renaming) = &mut self.renaming {
                     renaming.text.clone_from(text);
                 }
@@ -156,6 +162,8 @@ impl App {
             Message::Blur => {
                 self.tree_focused = false;
                 self.tree_selected = None;
+                self.params.typing = None;
+                self.clear_parameter_selection();
             }
             Message::EditStep(id) => self.edit_step_from_tree(*id),
             Message::CursorDrag(gap) => {
@@ -451,7 +459,10 @@ impl App {
                 return Some(self.context_menu(position, &self.part_menu_items(part)));
             }
             MenuTarget::Title => {
-                return Some(self.context_menu(position, &Self::title_menu_items()));
+                return Some(self.context_menu(position, &self.title_menu_items()));
+            }
+            MenuTarget::Parameter(name) => {
+                return Some(self.context_menu(position, &Self::parameter_menu_items(&name)));
             }
         };
         let steps = self.steps();
@@ -506,8 +517,8 @@ impl App {
         icara::context_menu(
             position,
             items,
-            None,
-            |_| Message::HoverMenu,
+            self.menu_submenu,
+            Message::HoverMenu,
             Message::CloseMenu,
         )
     }
@@ -685,7 +696,9 @@ impl App {
                 _ => false,
             })
         } else {
-            !drafting && self.tree_selected == Some(step.id)
+            !drafting
+                && (self.tree_selected == Some(step.id)
+                    || self.params.shown_uses.contains(&step.id))
         });
         if feature_pick {
             row = row.on_press(Message::SelectRow(step.id));

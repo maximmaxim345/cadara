@@ -1,7 +1,8 @@
 //! The ruler on a dimensionable selection and turning it into a dimension.
 
-use crate::numbers::{format_value, Field};
+use crate::numbers::{Field, Input, Unit};
 use crate::{App, Message};
+use modeling_module::expression::Expression;
 use modeling_module::operation::sketch::{Point2D, SketchChange, SketchConstraint};
 use modeling_module::operation::sketch_solve::solve_sketch;
 use modeling_module::operation::Operation;
@@ -32,18 +33,45 @@ const fn ruler_input_id() -> iced::widget::Id {
     iced::widget::Id::new("ruler-input")
 }
 
-/// The value with its unit, as rulers and dimensions show it.
-pub fn measure_label(measure: Measure, value: f64) -> String {
-    let number = format_value(value);
+const fn measure_unit(measure: Measure) -> Unit {
     match measure {
-        Measure::Length => format!("{number} mm"),
-        Measure::Diameter => format!("\u{2300} {number} mm"),
-        Measure::Radius => format!("R {number} mm"),
-        Measure::Angle => format!("{number}\u{b0}"),
+        Measure::Angle => Unit::Degree,
+        Measure::Length | Measure::Diameter | Measure::Radius => Unit::Millimeter,
     }
 }
 
 impl App {
+    /// The value with its unit, as rulers and dimensions show it.
+    pub(crate) fn measure_label(&self, measure: Measure, value: f64) -> String {
+        let unit = measure_unit(measure);
+        let number = self.value_text(unit, value);
+        let units = self.units();
+        let suffix = match unit {
+            Unit::Degree => units.angle.suffix(),
+            _ => units.length.suffix(),
+        };
+        match measure {
+            Measure::Diameter => format!("\u{2300} {number} {suffix}"),
+            Measure::Radius => format!("R {number} {suffix}"),
+            Measure::Angle if suffix == "\u{b0}" => format!("{number}{suffix}"),
+            Measure::Length | Measure::Angle => format!("{number} {suffix}"),
+        }
+    }
+
+    /// The text a dimension's value field opens with: its expression, else its value.
+    pub(crate) fn dimension_text(&self, ruler: &Ruler, existing: Option<Uuid>) -> String {
+        existing
+            .and_then(|id| {
+                let (step_id, _) = self.active_sketch()?;
+                let step = self.step(step_id)?;
+                step.expressions
+                    .into_iter()
+                    .find(|(input, _)| *input == Input::Dimension(id))
+                    .map(|(_, e)| e.text)
+            })
+            .unwrap_or_else(|| self.value_text(measure_unit(ruler.measure), ruler.value))
+    }
+
     /// The ruler of the current selection in the drafted sketch.
     pub(crate) fn ruler(&self) -> Option<Ruler> {
         let (_, sketch) = self.active_sketch().filter(|(id, _)| self.drafting(*id))?;
@@ -90,8 +118,9 @@ impl App {
         existing: Option<Uuid>,
     ) -> iced::Task<Message> {
         let constraint = ruler.constraint.clone();
+        self.params.typing = None;
         self.dimension_edit = Some(DimensionEdit {
-            input: format_value(ruler.value),
+            input: self.dimension_text(&ruler, existing),
             ruler,
             placed,
             existing,
@@ -135,18 +164,16 @@ impl App {
         let Some(edit) = &self.dimension_edit else {
             return;
         };
-        let Some(value) = self
-            .parse_field(Field::Dimension, &edit.input)
-            .filter(|v| *v > 0.0)
-        else {
+        let Some(value) = self.parse_field(Field::Dimension, &edit.input) else {
             return;
         };
         let (constraint, placed) = (edit.ruler.constraint_with(value), edit.placed);
+        let expression = self.typed_expression(&edit.input);
         if let Some(id) = edit.existing {
-            let typed = edit.input != format_value(edit.ruler.value);
+            let typed = edit.input != self.dimension_text(&edit.ruler, Some(id));
             self.drop_ruler_edit();
-            if typed {
-                self.set_dimension_value(id, &constraint);
+            if typed && self.set_dimension_value(id, &constraint) {
+                self.set_sketch_expression(Input::Dimension(id), expression);
             }
             return;
         }
@@ -156,7 +183,11 @@ impl App {
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| s.sketch_selection.clear());
         }
-        self.add_constraints_placed(ConstraintKind::Dimension, vec![constraint], placed);
+        if let Some(id) =
+            self.add_constraints_placed(ConstraintKind::Dimension, vec![constraint], placed)
+        {
+            self.set_sketch_expression(Input::Dimension(id), expression);
+        }
     }
 
     /// Commits the open value field, dropping it when its text is not a valid value.
@@ -165,24 +196,32 @@ impl App {
         self.drop_ruler_edit();
     }
 
+    fn set_sketch_expression(&mut self, input: Input, expression: Option<Expression>) {
+        if let Some((step_id, _)) = self.active_sketch() {
+            self.set_step_expression(step_id, input, expression);
+        }
+    }
+
     /// Changes a dimension's value unless the other constraints cannot reach it.
-    fn set_dimension_value(&mut self, id: Uuid, constraint: &SketchConstraint) {
+    fn set_dimension_value(&mut self, id: Uuid, constraint: &SketchConstraint) -> bool {
         let Some((step_id, mut sketch)) = self.active_sketch() else {
-            return;
+            return false;
         };
         let value = match constraint {
             SketchConstraint::Distance { value, .. }
             | SketchConstraint::PointLineDistance { value, .. }
             | SketchConstraint::Radius { value, .. } => *value,
             SketchConstraint::Angle { radians, .. } => *radians,
-            _ => return,
+            _ => return false,
         };
         let change = SketchChange::SetConstraintValue { id, value };
         sketch.apply_change(change.clone());
         if solve_sketch(&sketch, None).status == SolveStatus::Converged {
             self.edit_sketch(step_id, vec![change]);
+            true
         } else {
             self.notify("The other constraints cannot reach this value".into());
+            false
         }
     }
 
@@ -212,14 +251,18 @@ impl App {
         if self.ruler().as_ref() != Some(&edit.ruler) {
             let edit = edit.clone();
             let value = self.parse_field(Field::Dimension, &edit.input);
+            let expression = self.typed_expression(&edit.input);
             self.drop_ruler_edit();
-            let Some(value) = value.filter(|v| *v > 0.0) else {
+            let Some(value) = value else {
                 return;
             };
-            self.add_constraints(
+            if let Some(id) = self.add_constraints_placed(
                 ConstraintKind::Dimension,
                 vec![edit.ruler.constraint_with(value)],
-            );
+                None,
+            ) {
+                self.set_sketch_expression(Input::Dimension(id), expression);
+            }
         }
     }
 
@@ -249,11 +292,13 @@ impl App {
             &self.dimension_edit
         {
             (
-                iced::widget::row![iced::widget::container(
-                    self.number_field(Field::Dimension, "", &edit.input)
-                        .id(ruler_input_id())
-                        .on_submit(Message::CommitRuler),
-                )
+                iced::widget::row![iced::widget::container(self.number_field(
+                    Field::Dimension,
+                    "",
+                    &edit.input,
+                    Some(Message::CommitRuler),
+                    Some(ruler_input_id()),
+                ),)
                 .width(130)]
                 .push(
                     edit.existing
@@ -268,7 +313,7 @@ impl App {
             let ruler = self.ruler()?;
             (
                 icara::pill_button(
-                    format!("{}  +", measure_label(ruler.measure, ruler.value)),
+                    format!("{}  +", self.measure_label(ruler.measure, ruler.value)),
                     Some(Message::ConvertRuler),
                 )
                 .into(),

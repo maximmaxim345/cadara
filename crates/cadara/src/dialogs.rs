@@ -1,6 +1,6 @@
 //! The per-step parameter dialog.
 
-use crate::numbers::{format_value, Field, Number};
+use crate::numbers::{Field, Number};
 use crate::selection::PickField;
 use crate::{App, ExtentKind, Message, PatternKind};
 use modeling_module::operation::{
@@ -445,14 +445,24 @@ impl App {
     fn number_fields<'a>(&'a self, operation: &ModelingOperation) -> iced::Element<'a, Message> {
         let mut fields = iced::widget::column![].spacing(4);
         for number in Number::of(operation) {
-            let text = self.numbers.get(number).map_or_else(
-                || number.get(operation).map(format_value).unwrap_or_default(),
-                Clone::clone,
-            );
-            fields = fields.push(
-                self.number_field(Field::Step(*number), number.label(), text)
-                    .on_submit(Message::AcceptStep),
-            );
+            let text = self.numbers.get(number).cloned().unwrap_or_else(|| {
+                self.draft().map_or_else(
+                    || {
+                        number
+                            .get(operation)
+                            .map(|v| self.value_text(number.unit(), v))
+                            .unwrap_or_default()
+                    },
+                    |draft| self.step_field_text(&draft.step, *number),
+                )
+            });
+            fields = fields.push(self.number_field(
+                Field::Step(*number),
+                number.label(),
+                text,
+                Some(Message::AcceptStep),
+                None,
+            ));
         }
         fields.into()
     }

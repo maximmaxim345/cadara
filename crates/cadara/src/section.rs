@@ -14,7 +14,7 @@ pub struct SectionPanel {
     plane: Option<PlaneCandidate>,
     /// Clicks in the view pick the plane.
     pub picking: bool,
-    offset_input: String,
+    pub(crate) offset_input: String,
     /// Last valid offset in millimeters, kept while the field holds a typo.
     offset: f64,
     /// The camera position when the plane was set.
@@ -62,6 +62,17 @@ impl App {
                 }
             }
             SectionMessage::Close => self.close_section(),
+        }
+    }
+
+    /// Shows the section offset in the document units.
+    pub(crate) fn sync_section_offset(&mut self) {
+        let Some(offset) = self.section.as_ref().map(|p| p.offset) else {
+            return;
+        };
+        let text = self.value_text(crate::numbers::Unit::Millimeter, offset);
+        if let Some(panel) = &mut self.section {
+            panel.offset_input = text;
         }
     }
 
@@ -191,7 +202,13 @@ impl App {
                 .is_some_and(|s| s.section_lost && !panel.picking)
                 .then_some("This plane is no longer in the model."),
         ));
-        body = body.push(self.number_field(Field::SectionOffset, "Offset", &panel.offset_input));
+        body = body.push(self.number_field(
+            Field::SectionOffset,
+            "Offset",
+            &panel.offset_input,
+            None,
+            None,
+        ));
         body = body.push(row![icara::segment_button(
             "Flip",
             panel.flip,

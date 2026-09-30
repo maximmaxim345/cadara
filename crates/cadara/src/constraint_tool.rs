@@ -167,17 +167,14 @@ impl App {
         self.add_constraints_placed(kind, constraints, None);
     }
 
-    /// Adds constraints like [`Self::add_constraints`], putting a single dimension's value at `placed`.
+    /// Adds constraints, placing a single added dimension at `placed` and returning its id.
     pub(crate) fn add_constraints_placed(
         &mut self,
         kind: ConstraintKind,
         constraints: Vec<SketchConstraint>,
         placed: Option<Point2D>,
-    ) {
-        let Some((step_id, sketch)) = self.active_sketch().filter(|(id, _)| self.drafting(*id))
-        else {
-            return;
-        };
+    ) -> Option<Uuid> {
+        let (step_id, sketch) = self.active_sketch().filter(|(id, _)| self.drafting(*id))?;
         let changes: Vec<SketchChange> = constraints
             .into_iter()
             .filter(|c| !sketch.has_equivalent(c))
@@ -188,7 +185,7 @@ impl App {
             .collect();
         if changes.is_empty() {
             self.notify(already(kind));
-            return;
+            return None;
         }
         match classify_addition(&sketch, &changes) {
             Addition::Constrains => {
@@ -201,7 +198,12 @@ impl App {
                     }
                     _ => None,
                 };
+                let added = match &changes[..] {
+                    [SketchChange::AddConstraint { id, .. }] => Some(*id),
+                    _ => None,
+                };
                 self.edit_sketch(step_id, changes.into_iter().chain(label).collect());
+                return added;
             }
             Addition::Implied => self.notify(already(kind)),
             Addition::Inconsistent => self.notify(
@@ -223,6 +225,7 @@ impl App {
                 self.notify_conflicts(text, conflicts);
             }
         }
+        None
     }
 
     pub(crate) fn notify(&mut self, text: String) {

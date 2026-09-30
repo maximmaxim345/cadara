@@ -1,6 +1,5 @@
 //! Sketch editing: constraints, dimensions, and the sketch toolbar and panel.
 
-use crate::dimension::measure_label;
 use crate::{App, Message};
 use modeling_module::operation::sketch::{Sketch, SketchChange, SketchConstraint, SketchEntity};
 use modeling_module::operation::sketch_solve::converged_moves;
@@ -42,9 +41,10 @@ impl App {
 
     /// Screen-anchored dimension values of the active sketch: id, text with unit, and position.
     pub(crate) fn dimension_labels(&self) -> Vec<(Uuid, String, iced::Point)> {
-        let Some((_, sketch)) = self.active_sketch() else {
+        let Some((step_id, sketch)) = self.active_sketch() else {
             return vec![];
         };
+        let step = self.step(step_id);
         sketch
             .constraints
             .iter()
@@ -52,7 +52,14 @@ impl App {
                 let ruler = Ruler::of(&sketch, constraint)?;
                 let placed = sketch.dimension_label(*id).map(|at| ruler.placed_at(at));
                 let at = self.dimension_anchor(&ruler, placed)?;
-                Some((*id, measure_label(ruler.measure, ruler.value), at))
+                let label = self.measure_label(ruler.measure, ruler.value);
+                let label = match step.as_ref().and_then(|step| {
+                    Self::input_parameter(step, crate::numbers::Input::Dimension(*id))
+                }) {
+                    Some(name) => format!("{name} = {label}"),
+                    None => label,
+                };
+                Some((*id, label, at))
             })
             .collect()
     }

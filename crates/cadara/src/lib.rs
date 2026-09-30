@@ -35,6 +35,7 @@ mod inserts;
 mod joints;
 mod measure;
 mod numbers;
+mod parameters;
 mod params;
 mod parts_panel;
 mod project_io;
@@ -71,6 +72,9 @@ struct App {
     parts_collapsed: bool,
     /// Body row selected in the Parts panel, inserts select through the viewport.
     body_selected: Option<modeling_module::body::BodyId>,
+    /// Parameters panel collapsed to its heading.
+    params_collapsed: bool,
+    params: parameters::ParamsUi,
     /// Step whose dialog is open.
     selected_step: Option<Uuid>,
     /// Row selected in the Design panel.
@@ -81,6 +85,8 @@ struct App {
     renaming: Option<design_panel::Renaming>,
     /// Open row or title menu and where it opens.
     menu: Option<(design_panel::MenuTarget, iced::Point)>,
+    /// Entry of the open menu whose submenu shows.
+    menu_submenu: Option<usize>,
     /// Measured height of the title box, to open its menu below it.
     title_height: f32,
     /// Height of the open parameter dialog, for the free part of the view.
@@ -218,7 +224,7 @@ enum Message {
     OpenMenu(design_panel::MenuTarget, iced::Point),
     CloseMenu,
     /// The pointer entered a row of the open menu.
-    HoverMenu,
+    HoverMenu(Option<usize>),
     StartRename(design_panel::RenameTarget),
     RenameInput(String),
     CommitRename,
@@ -242,6 +248,7 @@ enum Message {
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     ValueInput(String),
     NumberText(numbers::Field, String),
+    NumberFocused(numbers::Field),
     /// Makes the field the pick target, or stops picking when it already is.
     ActivateField(selection::PickField),
     ClearField(selection::PickField),
@@ -262,6 +269,13 @@ enum Message {
     /// Offers the planes in the view again for the drafted sketch.
     ChangeSketchPlane,
     CommitSketchOffset,
+    Params(parameters::ParamMessage),
+    ToggleParamsPanel,
+    /// Takes a completion offered under a number field.
+    Suggest(numbers::Field, numbers::Suggestion),
+    /// Tab outside widgets that take it.
+    TabKey,
+    SetUnits(modeling_module::expression::Units),
     DismissJointIntro,
     SetJointKind(modeling_module::operation::joint::JointKind),
     ToggleJointFlip,
@@ -355,6 +369,7 @@ impl App {
             tree_focused: false,
             renaming: None,
             menu: None,
+            menu_submenu: None,
             title_height: 40.0,
             dialog_height: 0.0,
             rename_draft: String::new(),
@@ -362,6 +377,8 @@ impl App {
             design_collapsed: false,
             parts_collapsed: false,
             body_selected: None,
+            params_collapsed: false,
+            params: parameters::ParamsUi::default(),
             pending_step: None,
             value_input: String::new(),
             active_field: None,
@@ -662,7 +679,7 @@ impl App {
                     || self.renaming.is_some()
                     || self.doc_rename.is_some()
                     || self.active_tab != home::ActiveTab::Document => {}
-            Message::HoverMenu => {}
+            Message::HoverMenu(submenu) => self.menu_submenu = submenu,
             Message::Confirm | Message::DeleteSelection
                 if self.tree_focused
                     && self.tree_selected.is_some()
@@ -680,12 +697,32 @@ impl App {
             Message::EnterSketch(step_id) => self.enter_sketch(step_id),
             Message::ToggleDesignPanel => self.design_collapsed = !self.design_collapsed,
             Message::TogglePartsPanel => self.parts_collapsed = !self.parts_collapsed,
+            Message::ToggleParamsPanel => self.params_collapsed = !self.params_collapsed,
+            Message::Params(message) => return self.update_parameters(message),
+            Message::Suggest(field, suggestion) => self.accept_suggestion(field, suggestion),
+            Message::TabKey => {
+                if let Some(task) = self.tab_in_parameter() {
+                    return task;
+                }
+                self.complete_typing();
+            }
+            Message::SetUnits(units) => {
+                self.menu = None;
+                if units != self.units() {
+                    self.set_units(units);
+                }
+            }
+            Message::TreeKey(design_panel::TreeKey::Rename) if self.params.selected.is_some() => {
+                let name = self.params.selected.clone().unwrap_or_default();
+                return self.update_parameters(parameters::ParamMessage::Edit(name));
+            }
             Message::TogglePartVisibility(part) => {
                 self.menu = None;
                 self.commit_session(SessionChange::TogglePartVisibility(part));
                 self.remember_hidden();
             }
             Message::SelectPart(part) => {
+                self.clear_parameter_selection();
                 self.body_selected = match &part {
                     modeling_module::body::PartId::Body(body) => Some(body.clone()),
                     modeling_module::body::PartId::Insert(_) => None,
@@ -711,6 +748,11 @@ impl App {
             }
             Message::ToggleConstruction => self.toggle_construction(),
             Message::NumberText(field, text) => self.update_number_text(field, text),
+            Message::NumberFocused(field) => {
+                if self.params.typing != Some(field) {
+                    self.params.typing = None;
+                }
+            }
             Message::CommitSketchOffset => self.commit_sketch_offset(),
             Message::ConvertRuler => return self.convert_ruler(),
             Message::HoverGlyph(id) => self.hover_glyph(id),
@@ -760,6 +802,8 @@ impl App {
             // The Projects tab handles its own Esc.
             Message::Escape if self.active_tab != home::ActiveTab::Document => {}
             Message::Escape if self.doc_rename.is_some() => self.doc_rename = None,
+            Message::Escape if self.params.edit.is_some() => self.params.edit = None,
+            Message::Escape if self.params.selected.is_some() => self.clear_parameter_selection(),
             Message::Escape if self.section.is_some() => self.close_section(),
             Message::Section(message) => self.update_section(message),
             Message::Undo | Message::Redo if self.active_tab != home::ActiveTab::Document => {
@@ -1056,9 +1100,14 @@ impl App {
         layers = layers.push(shield(self.header()));
         layers = layers.push(
             container(shield(
-                iced::widget::column![self.doc_title(), self.design_panel(), self.parts_panel()]
-                    .spacing(10)
-                    .width(icara::SIDE_PANEL_WIDTH),
+                iced::widget::column![
+                    self.doc_title(),
+                    self.design_panel(),
+                    self.parts_panel(),
+                    self.parameters_panel()
+                ]
+                .spacing(10)
+                .width(icara::SIDE_PANEL_WIDTH),
             ))
             .padding(iced::Padding {
                 top: PANEL_TOP,
@@ -1119,6 +1168,9 @@ impl App {
             layers = layers.push(menu);
         }
         if let Some(dialog) = self.export_dialog() {
+            layers = layers.push(dialog);
+        }
+        if let Some(dialog) = self.delete_parameter_dialog() {
             layers = layers.push(dialog);
         }
         if let Some(dialog) = self.delete_step_dialog() {
@@ -1427,6 +1479,7 @@ fn shortcut(event: &iced::Event, status: iced::event::Status) -> Option<Message>
         Key::Character("s") if primary => Some(Message::FlushProject),
         Key::Named(Named::Escape) => Some(Message::Escape),
         Key::Named(Named::Enter) => Some(Message::Confirm),
+        Key::Named(Named::Tab) if !modifiers.shift() => Some(Message::TabKey),
         Key::Character(c) if modifiers.shift() && !primary && c.eq_ignore_ascii_case("c") => {
             Some(Message::ToggleShowConstraints)
         }

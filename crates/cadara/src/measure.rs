@@ -1,8 +1,9 @@
 //! The Measure tool: pick one or two faces, edges or snap points and read
 //! their sizes, distance and angle.
 
-use crate::numbers::format_value;
+use crate::numbers::Unit;
 use crate::{App, Message};
+use modeling_module::expression::AngleUnit;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::topo::name::SubshapeKind;
 use modeling_module::topo::registry::NameRegistry;
@@ -188,22 +189,28 @@ impl App {
                 .collect();
             body = body.push(result_row("Selection", names.join(", ")));
         }
+        let length = |v: f64| self.value_text(Unit::Millimeter, v);
+        let suffix = self.units().length.suffix();
         for quantity in &tool.measurement.quantities {
             let (label, value) = match *quantity {
-                Quantity::Distance(v) => ("Distance", format!("{} mm", format_value(v))),
-                Quantity::Angle(v) => ("Angle", format!("{}\u{b0}", format_value(v))),
-                Quantity::Length(v) => ("Length", format!("{} mm", format_value(v))),
-                Quantity::Area(v) => ("Area", format!("{} mm\u{b2}", format_value(v))),
-                Quantity::Radius(v) => ("Radius", format!("{} mm", format_value(v))),
-                Quantity::Diameter(v) => ("Diameter", format!("{} mm", format_value(v))),
+                Quantity::Distance(v) => ("Distance", format!("{} {suffix}", length(v))),
+                Quantity::Angle(v) => {
+                    let angle = self.units().angle;
+                    let space = if angle == AngleUnit::Degree { "" } else { " " };
+                    let value = self.value_text(Unit::Degree, v);
+                    ("Angle", format!("{value}{space}{}", angle.suffix()))
+                }
+                Quantity::Length(v) => ("Length", format!("{} {suffix}", length(v))),
+                Quantity::Area(v) => {
+                    let area = v / self.units().length.millimeters().powi(2);
+                    let area = self.shown_text(Unit::Millimeter, area);
+                    ("Area", format!("{area} {suffix}\u{b2}"))
+                }
+                Quantity::Radius(v) => ("Radius", format!("{} {suffix}", length(v))),
+                Quantity::Diameter(v) => ("Diameter", format!("{} {suffix}", length(v))),
                 Quantity::Position([x, y, z]) => (
                     "Position",
-                    format!(
-                        "{}, {}, {} mm",
-                        format_value(x),
-                        format_value(y),
-                        format_value(z)
-                    ),
+                    format!("{}, {}, {} {suffix}", length(x), length(y), length(z)),
                 ),
             };
             body = body.push(result_row(label, value));
@@ -239,14 +246,17 @@ impl App {
         let from = state.camera.world_to_screen(from, bounds)?;
         let to = state.camera.world_to_screen(to, bounds)?;
         let middle = iced::Point::new(f32::midpoint(from.x, to.x), f32::midpoint(from.y, to.y));
-        let label =
-            iced::widget::container(icara::theme::tip(format!("{} mm", format_value(distance))))
-                .padding(iced::Padding {
-                    top: (middle.y + 8.0).max(0.0),
-                    left: (middle.x + 8.0).max(0.0),
-                    right: 0.0,
-                    bottom: 0.0,
-                });
+        let label = format!(
+            "{} {}",
+            self.value_text(Unit::Millimeter, distance),
+            self.units().length.suffix()
+        );
+        let label = iced::widget::container(icara::theme::tip(label)).padding(iced::Padding {
+            top: (middle.y + 8.0).max(0.0),
+            left: (middle.x + 8.0).max(0.0),
+            right: 0.0,
+            bottom: 0.0,
+        });
         Some(iced::widget::stack![icara::dimension_line(from, to), label].into())
     }
 }

@@ -1,6 +1,6 @@
 //! The Sketch dialog: plane, offset, how defined the sketch is, and Cancel or Accept.
 
-use crate::numbers::{format_value, Field};
+use crate::numbers::{Field, Input, Unit};
 use crate::sketch_plane::PlanePick;
 use crate::{App, Message};
 use modeling_module::operation::sketch::{Sketch, SketchChange, SketchPlane};
@@ -28,13 +28,20 @@ impl App {
             SketchPlane::World(_) | SketchPlane::Offset { .. }
         );
         if origin_plane && self.plane_pick.is_none() {
-            body = body.push(
-                self.number_field(Field::SketchOffset, "Offset from plane", &self.offset_input)
-                    .on_submit(Message::CommitSketchOffset),
-            );
+            body = body.push(self.number_field(
+                Field::SketchOffset,
+                "Offset from plane",
+                &self.offset_input,
+                Some(Message::CommitSketchOffset),
+                None,
+            ));
         } else {
             body = body.push(icara::with_tip(
-                icara::value_field("Offset from plane", &self.offset_input, "mm"),
+                icara::value_field(
+                    "Offset from plane",
+                    &self.offset_input,
+                    self.units().length.suffix(),
+                ),
                 "Offsets work on origin planes. Use a Datum plane for other offsets.",
             ));
         }
@@ -60,44 +67,66 @@ impl App {
             .into()
     }
 
-    pub(crate) fn offset_error(&self) -> Option<&'static str> {
-        self.parse_field(Field::SketchOffset, &self.offset_input)
-            .is_none()
-            .then_some("Enter a length, like 5 or 5 mm.")
+    pub(crate) fn offset_error(&self) -> Option<String> {
+        self.evaluate_field(Field::SketchOffset, &self.offset_input)
+            .err()
+    }
+
+    /// The drafted sketch's offset as its field shows it untyped: its expression, else its value.
+    fn offset_text(&self) -> Option<String> {
+        let step = &self.draft()?.step;
+        let ModelingOperation::Sketch(sketch) = &step.operation else {
+            return None;
+        };
+        Some(
+            step.expressions
+                .iter()
+                .find(|(input, _)| *input == Input::SketchOffset)
+                .map_or_else(
+                    || {
+                        self.value_text(
+                            Unit::Millimeter,
+                            match sketch.plane {
+                                SketchPlane::Offset { distance, .. } => distance,
+                                _ => 0.0,
+                            },
+                        )
+                    },
+                    |(_, expression)| expression.text.clone(),
+                ),
+        )
     }
 
     /// Shows the drafted sketch's offset in the offset field.
     pub(crate) fn sync_offset_input(&mut self) {
-        if let Some(ModelingOperation::Sketch(sketch)) = self.draft().map(|d| &d.step.operation) {
-            self.offset_input = format_value(match sketch.plane {
-                SketchPlane::Offset { distance, .. } => distance,
-                _ => 0.0,
-            });
+        if let Some(text) = self.offset_text() {
+            self.offset_input = text;
         }
     }
 
     /// Moves an origin-plane sketch along its normal by the typed offset.
     pub(crate) fn commit_sketch_offset(&mut self) {
+        if self.offset_text().as_ref() == Some(&self.offset_input) {
+            return;
+        }
         let Some(distance) = self.parse_field(Field::SketchOffset, &self.offset_input) else {
             return;
         };
-        let Some((step_id, sketch)) = self.active_sketch().filter(|(id, _)| self.drafting(*id))
-        else {
+        let Some(step) = self.draft().map(|d| d.step.clone()) else {
             return;
         };
-        let base = match sketch.plane {
-            SketchPlane::World(base) | SketchPlane::Offset { base, .. } => base,
-            SketchPlane::Datum(_) | SketchPlane::Face { .. } => return,
+        let ModelingOperation::Sketch(sketch) = &step.operation else {
+            return;
         };
-        let plane = if distance == 0.0 {
-            SketchPlane::World(base)
-        } else {
-            SketchPlane::Offset { base, distance }
+        let Some(plane) = sketch.plane.with_offset(distance) else {
+            return;
         };
         if plane != sketch.plane {
-            self.edit_sketch(step_id, vec![SketchChange::SetPlane(plane)]);
+            self.edit_sketch(step.id, vec![SketchChange::SetPlane(plane)]);
         }
-        self.offset_input = format_value(distance);
+        let expression = self.typed_expression(&self.offset_input);
+        self.set_step_expression(step.id, Input::SketchOffset, expression);
+        self.sync_offset_input();
     }
 }
 

@@ -1,7 +1,7 @@
 //! Parameter edits and pick sessions of the selected step.
 
 use crate::draft::{DraftBatch, Preselection};
-use crate::numbers::Number;
+use crate::numbers::{Input, Number};
 use crate::selection::PickField;
 use crate::{App, ExtentKind, Message, PatternKind, StepKind};
 use modeling_module::operation::pattern::{AxisRef, Pattern, WorldAxis};
@@ -170,7 +170,10 @@ impl App {
                 self.selected_step = Some(id);
                 self.rename_draft = name;
             }
-            Message::ValueInput(text) => self.value_input.clone_from(text),
+            Message::ValueInput(text) => {
+                self.params.typing = None;
+                self.value_input.clone_from(text);
+            }
             Message::ActivateField(field) => {
                 if self.active_field == Some(*field) {
                     self.deactivate_field();
@@ -283,6 +286,7 @@ impl App {
     /// Typing into a number of the step dialog: previews and applies the value once it parses.
     pub(crate) fn step_number_input(&mut self, number: Number, text: String) {
         let parsed = self.parse_field(crate::numbers::Field::Step(number), &text);
+        let expression = self.typed_expression(&text);
         self.numbers.insert(number, text);
         self.numbers_edited = true;
         // Preview the typed value while the field keeps picking.
@@ -309,6 +313,10 @@ impl App {
                     };
                 }
             });
+            if let Some(draft) = self.draft() {
+                let step_id = draft.step.id;
+                self.set_step_expression(step_id, Input::Number(number), expression);
+            }
         }
     }
 

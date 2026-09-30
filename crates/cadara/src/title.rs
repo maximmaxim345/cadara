@@ -4,6 +4,7 @@ use crate::design_panel::{MenuTarget, COLUMN_MARGIN};
 use crate::explorer::{Item, DOC_TITLE_ID};
 use crate::{App, Message};
 use icara::{menu_item, menu_separator};
+use modeling_module::expression::{AngleUnit, LengthUnit, Units};
 
 impl App {
     /// Document title rename and menu: open the rename field, edit the draft, commit.
@@ -90,10 +91,32 @@ impl App {
     }
 
     /// Entries of the document menu under the title box.
-    pub(crate) fn title_menu_items() -> Vec<icara::MenuItem<Message>> {
+    pub(crate) fn title_menu_items(&self) -> Vec<icara::MenuItem<Message>> {
+        let units = self.units();
+        let check =
+            |on: bool, name: &str| format!("{}{name}", if on { "\u{2713} " } else { "    " });
+        let lengths = LengthUnit::ALL
+            .into_iter()
+            .map(|length| {
+                menu_item(
+                    check(length == units.length, length.name()),
+                    Some(Message::SetUnits(Units { length, ..units })),
+                )
+            })
+            .collect();
+        let angles = AngleUnit::ALL
+            .into_iter()
+            .map(|angle| {
+                menu_item(
+                    check(angle == units.angle, angle.name()),
+                    Some(Message::SetUnits(Units { angle, ..units })),
+                )
+            })
+            .collect();
         vec![
             menu_item("Rename", Some(Message::StartDocRename)),
-            menu_item("Units: Millimeters", None),
+            menu_item(format!("Length: {}", units.length.name()), None).submenu(lengths),
+            menu_item(format!("Angle: {}", units.angle.name()), None).submenu(angles),
             menu_separator(),
             menu_item("Show in project", Some(Message::ShowInProject)),
         ]

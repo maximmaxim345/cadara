@@ -3,6 +3,7 @@
 use crate::debug_driver;
 use crate::explorer::ExplorerMessage;
 use crate::home::HomeMessage;
+use crate::parameters::ParamMessage;
 use crate::search::SearchMessage;
 use crate::section::SectionMessage;
 use crate::tabs::TabMessage;
@@ -144,13 +145,29 @@ impl App {
             Some("meshdump") => self.debug_meshdump(),
             Some("dump") => self.debug_dump(),
             Some("msg") => {
-                if let Some(message) = parts.next().and_then(|name| self.debug_message(name)) {
+                let name = parts.next().unwrap_or_default();
+                if let Some(definition) = name.strip_prefix("addparam:") {
+                    self.debug_add_parameter(definition);
+                } else if let Some(message) = self.debug_message(name) {
                     return self.update(message);
                 }
             }
             _ => {}
         }
         iced::Task::none()
+    }
+
+    /// Adds a parameter from `name=expression` through the panel's own row editing.
+    fn debug_add_parameter(&mut self, definition: &str) {
+        let (name, expression) = definition.split_once('=').unwrap_or((definition, ""));
+        for message in [
+            ParamMessage::Add,
+            ParamMessage::NameInput(name.into()),
+            ParamMessage::ExpressionInput(expression.replace('_', " ")),
+            ParamMessage::Commit,
+        ] {
+            let _ = self.update_parameters(message);
+        }
     }
 
     /// Logs the pickable mesh of the current document: faces, edges, and
@@ -386,6 +403,37 @@ impl App {
                         32.0f32.mul_add(f32::from(n), crate::PANEL_TOP + 110.0),
                     ),
                 )
+            }
+            "parammenu" => Message::OpenMenu(
+                crate::design_panel::MenuTarget::Parameter(arg.into()),
+                iced::Point::new(120.0, 600.0),
+            ),
+            "editparam" => Message::Params(ParamMessage::Edit(arg.into())),
+            "paramname" => Message::Params(ParamMessage::NameInput(arg.into())),
+            "paramexpr" => Message::Params(ParamMessage::ExpressionInput(arg.replace('_', " "))),
+            "paramcommit" => Message::Params(ParamMessage::Commit),
+            "delparam" => Message::Params(ParamMessage::AskDelete(arg.into())),
+            "confirmdelparam" => Message::Params(ParamMessage::ConfirmDelete),
+            "showuses" => Message::Params(ParamMessage::ShowUses(arg.into())),
+            "tabkey" => Message::TabKey,
+            "units" => {
+                let units = self.units();
+                let length = modeling_module::expression::LengthUnit::ALL
+                    .into_iter()
+                    .find(|l| l.suffix() == arg);
+                let angle = modeling_module::expression::AngleUnit::ALL
+                    .into_iter()
+                    .find(|a| {
+                        matches!(
+                            (a, arg),
+                            (modeling_module::expression::AngleUnit::Degree, "deg")
+                                | (modeling_module::expression::AngleUnit::Radian, "rad")
+                        )
+                    });
+                Message::SetUnits(modeling_module::expression::Units {
+                    length: length.unwrap_or(units.length),
+                    angle: angle.unwrap_or(units.angle),
+                })
             }
             "title_menu" => Message::OpenMenu(
                 crate::design_panel::MenuTarget::Title,

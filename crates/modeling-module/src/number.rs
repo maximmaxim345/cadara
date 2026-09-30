@@ -258,17 +258,6 @@ impl Number {
     }
 }
 
-impl Unit {
-    #[must_use]
-    pub const fn suffix(self) -> &'static str {
-        match self {
-            Self::Millimeter => "mm",
-            Self::Degree => "deg",
-            Self::Count => "total",
-        }
-    }
-}
-
 /// A number of a step that can be typed as an expression.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Input {

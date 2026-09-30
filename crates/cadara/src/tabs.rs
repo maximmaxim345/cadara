@@ -46,6 +46,7 @@ pub struct DocState {
     seen_sketch_clicks: u32,
     reorder_notice: Option<String>,
     confirm_delete_step: Option<Uuid>,
+    params: crate::parameters::ParamsUi,
 }
 
 impl DocState {
@@ -100,6 +101,7 @@ impl DocState {
             seen_sketch_clicks: 0,
             reorder_notice: None,
             confirm_delete_step: None,
+            params: crate::parameters::ParamsUi::default(),
         })
     }
 }
@@ -214,6 +216,7 @@ impl App {
         swap(&mut self.hovered_glyph, &mut state.hovered_glyph);
         swap(&mut self.seen_sketch_clicks, &mut state.seen_sketch_clicks);
         swap(&mut self.reorder_notice, &mut state.reorder_notice);
+        swap(&mut self.params, &mut state.params);
         swap(
             &mut self.confirm_delete_step,
             &mut state.confirm_delete_step,

@@ -120,6 +120,7 @@ impl App {
     /// Drops typed number text so the fields show the draft's values.
     pub(crate) fn load_numbers(&mut self) {
         self.numbers.clear();
+        self.params.typing = None;
     }
 
     pub(crate) fn open_draft(&mut self, draft: Draft) {
