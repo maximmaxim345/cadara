@@ -99,8 +99,8 @@ struct App {
     numbers: std::collections::BTreeMap<numbers::Number, String>,
     /// A number field was typed into since the dialog opened.
     numbers_edited: bool,
-    /// The newest draft undo step is a manipulator drag.
-    placement_dragged: bool,
+    /// What the newest draft undo step groups, extended while it continues.
+    draft_batch: Option<draft::DraftBatch>,
     /// The draft's operation mode is the user's, not derived from the depth sign.
     mode_chosen: bool,
     /// `To face` is chosen for the extrude but no face is picked yet.
@@ -368,7 +368,7 @@ impl App {
             read_picks: None,
             numbers: std::collections::BTreeMap::new(),
             numbers_edited: false,
-            placement_dragged: false,
+            draft_batch: None,
             mode_chosen: false,
             end_face_pending: false,
             plane_pick: None,
@@ -541,6 +541,7 @@ impl App {
                     self.commit_session(SessionChange::SetTool(SketchTool::Select));
                 }
                 self.commit_session(SessionChange::UndoDraft);
+                self.draft_batch = None;
                 self.load_numbers();
                 self.sync_offset_input();
             }

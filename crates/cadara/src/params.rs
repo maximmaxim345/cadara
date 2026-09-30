@@ -1,6 +1,6 @@
 //! Parameter edits and pick sessions of the selected step.
 
-use crate::draft::Preselection;
+use crate::draft::{DraftBatch, Preselection};
 use crate::numbers::Number;
 use crate::selection::PickField;
 use crate::{App, ExtentKind, Message, PatternKind, StepKind};
@@ -193,12 +193,8 @@ impl App {
                     self.commit_session(SessionChange::SetDraftPreview(true));
                 }
                 if let Some(value) = number.parse(text) {
-                    // Typing after a drag starts its own undo step.
-                    if std::mem::take(&mut self.placement_dragged) {
-                        self.commit_session(SessionChange::CheckpointDraft);
-                    }
                     let mode_chosen = self.mode_chosen;
-                    self.edit_draft(|op| {
+                    self.edit_draft_in(Some(DraftBatch::Number(*number)), |op| {
                         number.set(op, value);
                         let ModelingOperation::Extrude(e) = op else {
                             return;

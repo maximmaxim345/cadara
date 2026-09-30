@@ -18,6 +18,13 @@ use modeling_module::topo::name::TopoRef;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
 
+/// A run of draft edits that undo as one step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DraftBatch {
+    Number(crate::numbers::Number),
+    Placement,
+}
+
 /// Step kinds whose dialog edits a draft instead of committing each change.
 pub const fn uses_draft(operation: &ModelingOperation) -> bool {
     matches!(
@@ -76,8 +83,19 @@ impl App {
         self.steps().into_iter().find(|s| s.id == step_id)
     }
 
-    /// Changes the draft's operation, recording one edit per changed field.
+    /// Changes the draft's operation as its own undo step, recording one edit
+    /// per changed field.
     pub(crate) fn edit_draft(&mut self, edit: impl FnOnce(&mut ModelingOperation)) {
+        self.edit_draft_in(None, edit);
+    }
+
+    /// Edits the draft as its own undo step, or as part of the newest one
+    /// while `batch` continues it.
+    pub(crate) fn edit_draft_in(
+        &mut self,
+        batch: Option<DraftBatch>,
+        edit: impl FnOnce(&mut ModelingOperation),
+    ) {
         let Some(draft) = self.draft() else {
             return;
         };
@@ -87,7 +105,12 @@ impl App {
         if edits.is_empty() {
             return;
         }
+        let checkpoint = batch.is_none() || batch != self.draft_batch;
+        self.draft_batch = batch;
         self.commit(|data, cb| {
+            if checkpoint {
+                data.apply_session(SessionChange::CheckpointDraft, cb);
+            }
             for tx in edits {
                 data.apply_session(SessionChange::EditDraft(tx), cb);
             }
@@ -102,7 +125,7 @@ impl App {
     pub(crate) fn open_draft(&mut self, draft: Draft) {
         self.numbers_edited = false;
         self.dialog_height = 0.0;
-        self.placement_dragged = false;
+        self.draft_batch = None;
         self.mode_chosen = !matches!(draft.origin, DraftOrigin::New { .. });
         self.end_face_pending = false;
         self.rename_draft.clone_from(&draft.step.name);

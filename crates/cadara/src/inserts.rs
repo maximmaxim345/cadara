@@ -1,12 +1,12 @@
 //! Inserting other documents of the project: the source picker and the
 //! messages of an insert's dialog.
 
+use crate::draft::DraftBatch;
 use crate::{App, Message};
 use modeling_module::body::BodyId;
 use modeling_module::operation::insert::{Insert, InsertTarget, Placement};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{PersistentData, Step};
-use modeling_module::session_data::SessionChange;
 use modeling_module::topo::name::NameTag;
 use modeling_workspace::viewport::manipulator::{Handle, Manipulator};
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -237,11 +237,10 @@ impl App {
             return;
         }
         if moved.first {
-            self.commit_session(SessionChange::CheckpointDraft);
+            self.draft_batch = None;
             self.load_numbers();
-            self.placement_dragged = true;
         }
-        self.edit_draft(|op| {
+        self.edit_draft_in(Some(DraftBatch::Placement), |op| {
             if let ModelingOperation::Insert(insert) = op {
                 insert.placement = moved.placement;
             }
