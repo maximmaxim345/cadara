@@ -100,35 +100,3 @@ pub fn dialog_footer<'a, Message: Clone + 'a>(
     ]
     .into()
 }
-
-/// The document title box: plain wrapping text in a translucent panel,
-/// with a hover fill and a chevron hinting at the menu a press opens.
-pub fn title_box<'a, Message: Clone + 'a>(
-    label: String,
-    on_press: Message,
-) -> Element<'a, Message> {
-    let body = move |hovered: bool| {
-        let mut content = iced::widget::row![iced::widget::text(label.clone())
-            .size(16)
-            .width(iced::Length::Fill)]
-        .spacing(6)
-        .align_y(iced::Alignment::Center);
-        if hovered {
-            content = content.push(iced::widget::text("\u{2304}").size(16));
-        }
-        container::Container::new(content)
-            .style(move |theme| {
-                let mut style = crate::theme::panel_translucent_style(theme);
-                if hovered {
-                    style.background = Some(iced::Background::Color(crate::theme::HOVER_FILL));
-                }
-                style
-            })
-            .padding([8, 12])
-            .width(iced::Length::Fill)
-    };
-    iced::widget::mouse_area(iced::widget::hover(body(false), body(true)))
-        .on_press(on_press)
-        .interaction(iced::mouse::Interaction::Pointer)
-        .into()
-}

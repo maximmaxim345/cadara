@@ -27,23 +27,23 @@ pub mod timeline;
 pub mod tooltip;
 pub mod tree_row;
 
-pub use card::{aside_card, card, card_row, card_title, display_heading, under_construction_card};
+pub use card::{aside_card, card, card_row, card_title, display_heading};
 pub use dimension_line::dimension_line;
 pub use explorer::{empty_prompt, empty_state, file_row, thumbnail, FileRow, RowLead};
 pub use field::{checkbox, error_line, prompt_line, value_field};
 pub use icon::{eye_toggle, icon, icon_toggle, Icon};
 pub use inline_text::{commit_outside, inline_text};
 pub use menu::{context_menu, menu_item, menu_separator, MenuItem};
-pub use panel::{collapsible_panel, dialog, dialog_footer, hairline, panel, title_box};
-pub use search::{breadcrumb, results_dropdown, search_field, wordmark, SearchResult};
+pub use panel::{collapsible_panel, dialog, dialog_footer, hairline, panel};
+pub use search::{breadcrumb, results_dropdown, search_field, SearchResult};
 pub use select_on_focus::select_on_focus;
 pub use selection_field::selection_field;
 pub use shield::shield;
 pub use tab::{document_tab, ellipsize_middle, tab, tab_strip};
 pub use theme::{
-    captioned_group, cube_face_button, error_banner, glyph_button, header_band_style, heading,
-    icon_button, labeled_button, link_button, pill_button, segment_button, theme, tip, tool_button,
-    toolbar_group, with_tip, CUBE_FACE_WIDTH, DIALOG_WIDTH, SIDE_PANEL_WIDTH,
+    captioned_group, error_banner, glyph_button, header_band_style, heading, icon_button,
+    labeled_button, link_button, pill_button, segment_button, theme, tip, tool_button,
+    toolbar_group, with_tip,
 };
 pub use timeline::{timeline, RailMark};
 pub use tooltip::tooltip;

@@ -81,7 +81,7 @@ impl App {
                 },
             )
             .style(icara::theme::panel_translucent_style)
-            .width(icara::DIALOG_WIDTH)
+            .width(crate::design_panel::DIALOG_WIDTH)
             .into(),
         )
     }

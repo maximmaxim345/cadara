@@ -8,6 +8,8 @@ use modeling_workspace::viewport::state::ModelingViewportState;
 const MARGIN: f32 = 10.0;
 /// Padding and outline a toolbar group adds around its buttons.
 const GROUP_CHROME: f32 = 10.0;
+/// Width of one face of the view cube net.
+const CUBE_FACE_WIDTH: f32 = 50.0;
 
 impl App {
     /// Viewport margins under the floating header, the left column, the
@@ -17,11 +19,13 @@ impl App {
         let view_controls = if self.session().active_sketch.is_some() {
             0.0
         } else {
-            4.0f32.mul_add(icara::CUBE_FACE_WIDTH, GROUP_CHROME)
+            4.0f32.mul_add(CUBE_FACE_WIDTH, GROUP_CHROME)
         };
         let column = iced::Padding {
             top: crate::PANEL_TOP,
-            left: crate::design_panel::COLUMN_MARGIN + icara::SIDE_PANEL_WIDTH + MARGIN,
+            left: crate::design_panel::COLUMN_MARGIN
+                + crate::design_panel::SIDE_PANEL_WIDTH
+                + MARGIN,
             right: 2.0f32.mul_add(MARGIN, view_controls),
             bottom: 0.0,
         };
@@ -29,7 +33,7 @@ impl App {
             return column;
         }
         let beside = iced::Padding {
-            left: crate::design_panel::DIALOG_LEFT + icara::DIALOG_WIDTH + MARGIN,
+            left: crate::design_panel::DIALOG_LEFT + crate::design_panel::DIALOG_WIDTH + MARGIN,
             ..column
         };
         let below = iced::Padding {
@@ -90,8 +94,8 @@ impl App {
         if self.session().active_sketch.is_some() {
             return icara::toolbar_group(fit).into();
         }
-        let face = |label, view| icara::cube_face_button(label, Some(Message::SetView(view)));
-        let gap = || Space::new().width(icara::CUBE_FACE_WIDTH);
+        let face = |label, view| cube_face_button(label, Some(Message::SetView(view)));
+        let gap = || Space::new().width(CUBE_FACE_WIDTH);
         let net = column![
             row![gap(), face("Top", StandardView::Top)],
             row![
@@ -115,4 +119,19 @@ impl App {
             .spacing(6),
         )
     }
+}
+
+/// Fixed-size square-cornered face of the view cube net, so faces join
+/// into the unfolded cube.
+fn cube_face_button(label: &str, on_press: Option<Message>) -> iced::widget::Button<'_, Message> {
+    iced::widget::button(
+        iced::widget::text(label)
+            .size(11)
+            .width(iced::Length::Fill)
+            .align_x(iced::Alignment::Center),
+    )
+    .style(|_theme, status| icara::theme::button_style(status, false, 1.0, 0.0))
+    .padding([4, 2])
+    .width(CUBE_FACE_WIDTH)
+    .on_press_maybe(on_press)
 }

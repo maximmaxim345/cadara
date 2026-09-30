@@ -617,13 +617,15 @@ impl App {
 
         let back = self.home.position > 0;
         let forward = self.home.position + 1 < self.home.history.len();
+        let mut segments = self.breadcrumb();
+        let (_, home) = segments.remove(0);
         row![
             icara::icon_button("\u{2039}", back.then_some(Message::Home(HomeMessage::Back))),
             icara::icon_button(
                 "\u{203a}",
                 forward.then_some(Message::Home(HomeMessage::Forward))
             ),
-            icara::breadcrumb(self.breadcrumb()),
+            icara::breadcrumb((wordmark(), home), segments),
             iced::widget::space().width(iced::Length::Fill),
             icara::pill_button("Import", Some(Message::ImportProject)),
             self.recent_button(),
@@ -678,7 +680,7 @@ impl App {
         ]
         .into_iter()
         .map(|(title, body, icon)| {
-            icara::under_construction_card(
+            under_construction_card(
                 title,
                 body,
                 icara::icon(icon, 56.0, icara::theme::DISABLED_INK),
@@ -1025,4 +1027,46 @@ pub fn event_message(event: &iced::Event, status: iced::event::Status) -> Option
         _ => return None,
     };
     Some(Message::Home(message))
+}
+
+/// The `CADara` wordmark: serif CAD with a small ara.
+fn wordmark<'a>() -> iced::Element<'a, Message> {
+    iced::widget::row![
+        iced::widget::text("CAD").size(30).font(iced::Font {
+            family: icara::theme::SERIF,
+            ..iced::Font::DEFAULT
+        }),
+        iced::widget::text("ara").size(17),
+    ]
+    .align_y(iced::Alignment::End)
+    .into()
+}
+
+/// A greyed, unclickable card with an `Under construction` pill and a hover tip.
+fn under_construction_card<'a>(
+    title: &'a str,
+    body: &'a str,
+    aside: impl Into<iced::Element<'a, Message>>,
+    tip: &'a str,
+) -> iced::Element<'a, Message> {
+    use iced::widget::{container, text};
+
+    let pill = container(
+        text("Under construction")
+            .size(11)
+            .color(icara::theme::DISABLED_INK),
+    )
+    .padding([2, 8])
+    .style(|_theme| container::Style {
+        border: iced::Border {
+            color: icara::theme::DISABLED_OUTLINE,
+            width: 1.0,
+            radius: 9.0.into(),
+        },
+        ..container::Style::default()
+    });
+    icara::tooltip(
+        icara::aside_card(icara::card_title(title), body, pill, aside, None),
+        tip,
+    )
 }

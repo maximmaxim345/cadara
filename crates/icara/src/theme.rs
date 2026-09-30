@@ -60,13 +60,6 @@ pub const DANGER: Color = Color::from_rgb(0.80, 0.20, 0.20);
 /// Ink of warnings, a darker amber than the palette's so small text stays legible.
 pub const WARNING_INK: Color = Color::from_rgb(0.62, 0.40, 0.02);
 
-/// Width of the floating design tree panel.
-pub const SIDE_PANEL_WIDTH: f32 = 300.0;
-/// Width of the floating parameter dialog.
-pub const DIALOG_WIDTH: f32 = 360.0;
-/// Width of one face of the view cube net.
-pub const CUBE_FACE_WIDTH: f32 = 50.0;
-
 /// The application theme: a light paper palette.
 #[must_use]
 pub fn theme() -> Theme {
@@ -244,7 +237,8 @@ const fn button_fill(status: button::Status, active: bool) -> Color {
 /// Outlined button style, greyed out when disabled. An active button never
 /// greys: the pressed-in look also marks the current tool, which takes no
 /// clicks.
-pub(crate) fn button_style(
+#[must_use]
+pub fn button_style(
     status: button::Status,
     active: bool,
     border_width: f32,
@@ -381,22 +375,4 @@ pub fn segment_button<'a, Message: Clone + 'a>(
         .style(move |_theme, status| button_style(status, active, 1.2, 0.0))
         .padding([4, 10])
         .on_press_maybe(on_press)
-}
-
-/// Fixed-size square-cornered face of the view cube net, so faces join
-/// into the unfolded cube.
-pub fn cube_face_button<'a, Message: Clone + 'a>(
-    label: impl text::IntoFragment<'a>,
-    on_press: Option<Message>,
-) -> button::Button<'a, Message> {
-    button(
-        text(label)
-            .size(11)
-            .width(iced::Length::Fill)
-            .align_x(iced::Alignment::Center),
-    )
-    .style(|_theme, status| button_style(status, false, 1.0, 0.0))
-    .padding([4, 2])
-    .width(CUBE_FACE_WIDTH)
-    .on_press_maybe(on_press)
 }

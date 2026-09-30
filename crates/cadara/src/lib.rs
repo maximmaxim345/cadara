@@ -1107,7 +1107,7 @@ impl App {
                     self.parameters_panel()
                 ]
                 .spacing(10)
-                .width(icara::SIDE_PANEL_WIDTH),
+                .width(crate::design_panel::SIDE_PANEL_WIDTH),
             ))
             .padding(iced::Padding {
                 top: PANEL_TOP,

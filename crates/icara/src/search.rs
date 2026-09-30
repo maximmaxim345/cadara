@@ -3,7 +3,7 @@
 use crate::icon::{icon, Icon};
 use crate::theme::{panel_style, ACTIVE_FILL, DISABLED_INK, HOVER_FILL, INK, OUTLINE, PANEL};
 use iced::widget::{button, column, container, row, text, text_input};
-use iced::{Background, Border, Element, Font, Length, Shadow};
+use iced::{Background, Border, Element, Length, Shadow};
 
 fn plain_button_style(_theme: &iced::Theme, status: button::Status) -> button::Style {
     button::Style {
@@ -19,37 +19,23 @@ fn plain_button_style(_theme: &iced::Theme, status: button::Status) -> button::S
     }
 }
 
-/// The `CADara` wordmark: serif CAD with a small ara.
-#[must_use]
-pub fn wordmark<'a, Message: 'a>() -> Element<'a, Message> {
-    row![
-        text("CAD").size(30).font(Font {
-            family: crate::theme::SERIF,
-            ..Font::DEFAULT
-        }),
-        text("ara").size(17),
-    ]
-    .align_y(iced::Alignment::End)
-    .into()
-}
-
-/// Clickable path segments led by the wordmark, the last one is plain text.
+/// Clickable path segments after a `root` crumb, the last one is plain text.
 pub fn breadcrumb<'a, Message: Clone + 'a>(
+    root: (Element<'a, Message>, Message),
     segments: Vec<(String, Message)>,
 ) -> Element<'a, Message> {
-    let count = segments.len();
+    let count = segments.len() + 1;
+    let labels = std::iter::once(root).chain(
+        segments
+            .into_iter()
+            .map(|(label, message)| (text(label).size(17).color(INK).into(), message)),
+    );
     let mut crumbs = row![].spacing(10).align_y(iced::Alignment::Center);
-    for (index, (label, message)) in segments.into_iter().enumerate() {
-        let last = index + 1 == count;
+    for (index, (label, message)) in labels.enumerate() {
         if index > 0 {
             crumbs = crumbs.push(text("/").size(18).color(INK));
         }
-        let label: Element<'a, Message> = if index == 0 {
-            wordmark()
-        } else {
-            text(label).size(17).color(INK).into()
-        };
-        crumbs = crumbs.push(if last {
+        crumbs = crumbs.push(if index + 1 == count {
             container(label).padding([2, 4]).into()
         } else {
             Element::from(

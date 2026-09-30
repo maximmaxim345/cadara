@@ -1,7 +1,7 @@
 //! Clickable content cards of the browser-style pages.
 
 use crate::theme::{DISABLED_INK, DISABLED_OUTLINE, HOVER_FILL, INK, OUTLINE, PANEL};
-use iced::widget::{button, column, container, row, text};
+use iced::widget::{button, column, row, text};
 use iced::{Background, Border, Element, Shadow};
 
 /// An outlined card with a title, a short body, and a right-aligned
@@ -102,26 +102,6 @@ pub fn card_title<'a>(label: impl text::IntoFragment<'a>) -> text::Text<'a> {
         weight: iced::font::Weight::Semibold,
         ..iced::Font::DEFAULT
     })
-}
-
-/// A greyed, unclickable card with an `Under construction` pill and a hover tip.
-pub fn under_construction_card<'a, Message: Clone + 'a>(
-    title: impl text::IntoFragment<'a>,
-    body: impl text::IntoFragment<'a>,
-    aside: impl Into<Element<'a, Message>>,
-    tip: impl text::IntoFragment<'a>,
-) -> Element<'a, Message> {
-    let pill = container(text("Under construction").size(11).color(DISABLED_INK))
-        .padding([2, 8])
-        .style(|_theme| container::Style {
-            border: Border {
-                color: DISABLED_OUTLINE,
-                width: 1.0,
-                radius: 9.0.into(),
-            },
-            ..container::Style::default()
-        });
-    crate::tooltip::tooltip(aside_card(card_title(title), body, pill, aside, None), tip)
 }
 
 /// Large serif heading of a page section.

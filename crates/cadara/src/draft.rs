@@ -141,7 +141,7 @@ impl App {
             let dialog = iced::Rectangle {
                 x: crate::design_panel::DIALOG_LEFT / bounds.width,
                 y: crate::PANEL_TOP / bounds.height,
-                width: icara::DIALOG_WIDTH / bounds.width,
+                width: crate::design_panel::DIALOG_WIDTH / bounds.width,
                 height: 1.0 - crate::PANEL_TOP / bounds.height,
             };
             self.viewport

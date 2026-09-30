@@ -14,8 +14,12 @@ use uuid::Uuid;
 
 /// Gap between the left column and the window edge.
 pub const COLUMN_MARGIN: f32 = 16.0;
+/// Width of the floating design tree panel.
+pub const SIDE_PANEL_WIDTH: f32 = 300.0;
+/// Width of the floating parameter dialog.
+pub const DIALOG_WIDTH: f32 = 360.0;
 /// Left edge of feature dialogs, right of the left column.
-pub const DIALOG_LEFT: f32 = COLUMN_MARGIN + icara::SIDE_PANEL_WIDTH + 12.0;
+pub const DIALOG_LEFT: f32 = COLUMN_MARGIN + SIDE_PANEL_WIDTH + 12.0;
 
 /// Widget id of the inline rename field, focused when a rename starts.
 pub const RENAME_FIELD: &str = "inline-rename";
