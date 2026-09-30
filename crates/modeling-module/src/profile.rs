@@ -123,10 +123,6 @@ fn cross(a: (f64, f64), b: (f64, f64)) -> f64 {
     a.0.mul_add(b.1, -(a.1 * b.0))
 }
 
-fn dist(a: Point2D, b: Point2D) -> f64 {
-    (a.x - b.x).hypot(a.y - b.y)
-}
-
 impl EntityGeom {
     fn point_at(&self, param: f64) -> Point2D {
         match *self {
@@ -157,7 +153,7 @@ impl EntityGeom {
     fn param_of(&self, p: Point2D, tolerance: f64) -> Option<f64> {
         match *self {
             Self::Line { a, b } => {
-                let len = dist(a, b);
+                let len = a.distance(b);
                 if len < POINT_TOLERANCE {
                     return None;
                 }
@@ -200,7 +196,7 @@ fn intersections(a: &EntityGeom, b: &EntityGeom) -> Vec<Point2D> {
             line_circle(*la, *lb, *c, *r)
         }
         (EntityGeom::Arc { c: c1, r: r1, .. }, EntityGeom::Arc { c: c2, r: r2, .. }) => {
-            if dist(*c1, *c2) < POINT_TOLERANCE && (r1 - r2).abs() < POINT_TOLERANCE {
+            if c1.distance(*c2) < POINT_TOLERANCE && (r1 - r2).abs() < POINT_TOLERANCE {
                 // Same circle: split each arc at the other's endpoints, the
                 // coincident spans deduplicate into one fragment later.
                 return [a, b]
@@ -273,7 +269,7 @@ fn line_circle(line_a: Point2D, line_b: Point2D, center: Point2D, radius: f64) -
 /// Intersections of two distinct circles (coincident circles are split at
 /// arc endpoints by the caller instead).
 fn circle_circle(c1: Point2D, r1: f64, c2: Point2D, r2: f64) -> Vec<Point2D> {
-    let d = dist(c1, c2);
+    let d = c1.distance(c2);
     if d < POINT_TOLERANCE {
         return vec![];
     }
@@ -313,14 +309,14 @@ impl VertexInterner {
         candidates.retain(|p| {
             sketch_points
                 .iter()
-                .all(|(_, sp)| dist(*p, *sp) >= POINT_TOLERANCE)
+                .all(|(_, sp)| p.distance(*sp) >= POINT_TOLERANCE)
         });
         candidates.sort_by(|a, b| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)));
         let mut virtual_positions: Vec<Point2D> = Vec::new();
         for p in candidates {
             if virtual_positions
                 .iter()
-                .all(|q| dist(p, *q) >= POINT_TOLERANCE)
+                .all(|q| p.distance(*q) >= POINT_TOLERANCE)
             {
                 virtual_positions.push(p);
             }
@@ -335,7 +331,7 @@ impl VertexInterner {
         if let Some((id, _)) = self
             .sketch_points
             .iter()
-            .find(|(_, sp)| dist(p, *sp) < POINT_TOLERANCE)
+            .find(|(_, sp)| p.distance(*sp) < POINT_TOLERANCE)
         {
             return ProfileVertex {
                 point: Some(*id),
@@ -345,7 +341,7 @@ impl VertexInterner {
         let ordinal = self
             .virtual_positions
             .iter()
-            .position(|q| dist(p, *q) < POINT_TOLERANCE)
+            .position(|q| p.distance(*q) < POINT_TOLERANCE)
             .unwrap_or(usize::MAX);
         ProfileVertex {
             point: None,
@@ -366,7 +362,7 @@ fn entity_geom(sketch: &Sketch, entity: &SketchEntity) -> Option<EntityGeom> {
     match entity {
         SketchEntity::Line { start, end } => {
             let (a, b) = (pos(start)?, pos(end)?);
-            (dist(a, b) > POINT_TOLERANCE).then_some(EntityGeom::Line { a, b })
+            (a.distance(b) > POINT_TOLERANCE).then_some(EntityGeom::Line { a, b })
         }
         SketchEntity::Circle { center, radius } => {
             let c = pos(center)?;
@@ -379,7 +375,7 @@ fn entity_geom(sketch: &Sketch, entity: &SketchEntity) -> Option<EntityGeom> {
         }
         SketchEntity::Arc { center, start, end } => {
             let (c, s, e) = (pos(center)?, pos(start)?, pos(end)?);
-            let r = dist(c, s);
+            let r = c.distance(s);
             if r <= POINT_TOLERANCE {
                 return None;
             }
@@ -474,7 +470,7 @@ pub fn build_profile(sketch_id: Uuid, sketch: &Sketch) -> Profile {
         for &p in params.iter() {
             if unique
                 .iter()
-                .all(|&q| dist(geom.point_at(p), geom.point_at(q)) >= POINT_TOLERANCE)
+                .all(|&q| geom.point_at(p).distance(geom.point_at(q)) >= POINT_TOLERANCE)
             {
                 unique.push(p);
             }
@@ -569,11 +565,11 @@ fn curve_samples(curve: &FragmentCurve) -> (Point2D, Point2D, Point2D) {
 fn coincident_curves(a: &FragmentCurve, b: &FragmentCurve) -> bool {
     let (a0, a1, am) = curve_samples(a);
     let (b0, b1, bm) = curve_samples(b);
-    if dist(am, bm) >= POINT_TOLERANCE {
+    if am.distance(bm) >= POINT_TOLERANCE {
         return false;
     }
-    (dist(a0, b0) < POINT_TOLERANCE && dist(a1, b1) < POINT_TOLERANCE)
-        || (dist(a0, b1) < POINT_TOLERANCE && dist(a1, b0) < POINT_TOLERANCE)
+    (a0.distance(b0) < POINT_TOLERANCE && a1.distance(b1) < POINT_TOLERANCE)
+        || (a0.distance(b1) < POINT_TOLERANCE && a1.distance(b0) < POINT_TOLERANCE)
 }
 
 impl Profile {

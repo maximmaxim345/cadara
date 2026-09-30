@@ -141,7 +141,7 @@ pub fn project_edge(
     let (first, last) = (first.point(), last.point());
     let (a, b) = (frame.project(world(&first)), frame.project(world(&last)));
     if edge.is_line() {
-        if (a.x - b.x).hypot(a.y - b.y) < 1e-9 {
+        if a.distance(b) < 1e-9 {
             return Ok(None);
         }
         return Ok(Some((
@@ -159,8 +159,8 @@ pub fn project_edge(
         return Err(ProjectionError::Unsupported);
     }
     let center = frame.project(world(&axis.location()));
-    let radius = (a.x - center.x).hypot(a.y - center.y);
-    if (a.x - b.x).hypot(a.y - b.y) < 1e-9 {
+    let radius = a.distance(center);
+    if a.distance(b) < 1e-9 {
         return Ok(Some((
             vec![(center_id, center)],
             SketchEntity::Circle {
@@ -201,8 +201,7 @@ fn entity_edge(
     match entity {
         SketchEntity::Line { start, end } => {
             let (a, b) = (pos(start)?, pos(end)?);
-            ((a.x - b.x).hypot(a.y - b.y) > 1e-12)
-                .then(|| Edge::line(&frame.lift(a), &frame.lift(b)))
+            (a.distance(b) > 1e-12).then(|| Edge::line(&frame.lift(a), &frame.lift(b)))
         }
         SketchEntity::Circle { center, radius } => {
             let c = pos(center)?;
@@ -211,7 +210,7 @@ fn entity_edge(
         SketchEntity::ProjectedEdge { .. } => None,
         SketchEntity::Arc { center, start, end } => {
             let (c, s, e) = (pos(center)?, pos(start)?, pos(end)?);
-            let radius = (s.x - c.x).hypot(s.y - c.y);
+            let radius = s.distance(c);
             if radius <= 1e-12 {
                 return None;
             }

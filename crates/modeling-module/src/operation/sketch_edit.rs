@@ -8,10 +8,6 @@ use super::sketch::{Point2D, Sketch, SketchChange, SketchEntity, SketchPoint};
 use crate::profile::{build_profile, FragmentCurve};
 use uuid::Uuid;
 
-fn dist(a: Point2D, b: Point2D) -> f64 {
-    (a.x - b.x).hypot(a.y - b.y)
-}
-
 fn midpoint(c: &FragmentCurve) -> Point2D {
     match c {
         FragmentCurve::Line { from, to } => {
@@ -40,10 +36,14 @@ fn point_at(
     pos: Point2D,
     next_id: &mut impl FnMut() -> Uuid,
 ) -> Uuid {
-    if let Some((id, _)) = sketch.points.iter().find(|(_, p)| dist(p.pos, pos) < 1e-9) {
+    if let Some((id, _)) = sketch
+        .points
+        .iter()
+        .find(|(_, p)| p.pos.distance(pos) < 1e-9)
+    {
         return *id;
     }
-    if let Some((id, _)) = added.iter().find(|(_, p)| dist(*p, pos) < 1e-9) {
+    if let Some((id, _)) = added.iter().find(|(_, p)| p.distance(pos) < 1e-9) {
         return *id;
     }
     let id = next_id();
@@ -83,7 +83,11 @@ pub fn trim_changes(
     }
     let clicked = fragments
         .iter()
-        .min_by(|a, b| dist(midpoint(&a.curve), at).total_cmp(&dist(midpoint(&b.curve), at)))?
+        .min_by(|a, b| {
+            midpoint(&a.curve)
+                .distance(at)
+                .total_cmp(&midpoint(&b.curve).distance(at))
+        })?
         .key;
     let mut changes = vec![SketchChange::DeleteEntity { id: entity }];
     let mut added: Vec<(Uuid, Point2D)> = Vec::new();

@@ -18,6 +18,11 @@ impl Point2D {
     pub const fn new(x: f64, y: f64) -> Self {
         Self { x, y }
     }
+
+    #[must_use]
+    pub fn distance(self, other: Self) -> f64 {
+        (self.x - other.x).hypot(self.y - other.y)
+    }
 }
 
 impl Eq for Point2D {}
@@ -1002,8 +1007,9 @@ pub enum ComputeRegionsError {
 /// `None` for degenerate fragments.
 pub(crate) fn fragment_edge(curve: &FragmentCurve, frame: &ResolvedFrame) -> Option<Edge> {
     match curve {
-        FragmentCurve::Line { from, to } => ((from.x - to.x).hypot(from.y - to.y) > 1e-12)
-            .then(|| Edge::line(&frame.lift(*from), &frame.lift(*to))),
+        FragmentCurve::Line { from, to } => {
+            (from.distance(*to) > 1e-12).then(|| Edge::line(&frame.lift(*from), &frame.lift(*to)))
+        }
         FragmentCurve::Arc {
             center,
             radius,
@@ -1031,7 +1037,7 @@ pub(crate) fn fragment_edge(curve: &FragmentCurve, frame: &ResolvedFrame) -> Opt
                 ));
             }
             let (a, m, b) = (at(*start), at(start + sweep / 2.0), at(*end));
-            if (a.x - b.x).hypot(a.y - b.y) < 1e-12 {
+            if a.distance(b) < 1e-12 {
                 return None;
             }
             Some(Edge::arc_of_circle(
@@ -1092,7 +1098,7 @@ fn join_curves(first: &DirectedCurve, second: &DirectedCurve) -> Option<Directed
     const TOL: f64 = 1e-7;
     match (*first, *second) {
         (DirectedCurve::Seg { a, b }, DirectedCurve::Seg { a: c, b: d }) => {
-            if (b.x - c.x).hypot(b.y - c.y) >= TOL {
+            if b.distance(c) >= TOL {
                 return None;
             }
             let d1 = (b.x - a.x, b.y - a.y);
@@ -1119,9 +1125,9 @@ fn join_curves(first: &DirectedCurve, second: &DirectedCurve) -> Option<Directed
         ) => {
             let contact = arc_point(center, radius, from + sweep);
             let onset = arc_point(c2, r2, f2);
-            let same_circle = (center.x - c2.x).hypot(center.y - c2.y) < TOL
+            let same_circle = center.distance(c2) < TOL
                 && (radius - r2).abs() < TOL
-                && (contact.x - onset.x).hypot(contact.y - onset.y) < TOL;
+                && contact.distance(onset) < TOL;
             (same_circle && sweep.signum() == s2.signum() && (sweep + s2).abs() <= TAU + 1e-9)
                 .then_some(DirectedCurve::Arc {
                     center,

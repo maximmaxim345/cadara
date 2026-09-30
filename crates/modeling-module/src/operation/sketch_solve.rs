@@ -98,7 +98,7 @@ fn translate(sketch: &Sketch) -> Translated {
                 let (Some(c), Some(s)) = (pos_of(center), pos_of(start)) else {
                     continue;
                 };
-                let radius = (s.x - c.x).hypot(s.y - c.y);
+                let radius = s.distance(c);
                 if *center == projected_point_ids(*id)[2] {
                     scalars.insert(*id, sys.add_fixed_scalar(radius));
                     continue;
@@ -327,7 +327,7 @@ pub fn converged_moves(sketch: &Sketch) -> Vec<SketchChange> {
                 .points
                 .iter()
                 .find(|(i, _)| i == id)
-                .is_some_and(|(_, p)| (p.pos.x - pos.x).hypot(p.pos.y - pos.y) > 1e-12)
+                .is_some_and(|(_, p)| p.pos.distance(*pos) > 1e-12)
         })
         .map(|(id, pos)| SketchChange::MovePoint { id, pos });
     let radii = solved
