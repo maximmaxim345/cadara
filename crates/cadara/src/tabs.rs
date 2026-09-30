@@ -235,16 +235,16 @@ impl App {
             draft.splice_into(&mut steps);
             return Some(crate::inserts::step_title(
                 view,
+                &self.source_bodies,
                 &steps,
                 &draft.step,
-                |_| None,
             ));
         }
         let pending = pending?;
         steps
             .iter()
             .find(|s| s.id == pending)
-            .map(|s| crate::inserts::step_title(view, &steps, s, |_| None))
+            .map(|s| crate::inserts::step_title(view, &self.source_bodies, &steps, s))
     }
 
     /// Drops the step waiting for Accept or Cancel, like Cancel does.

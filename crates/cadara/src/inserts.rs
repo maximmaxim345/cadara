@@ -2,40 +2,43 @@
 //! messages of an insert's dialog.
 
 use crate::{App, Message};
-use modeling_module::body::{BodyId, PartId};
+use modeling_module::body::BodyId;
 use modeling_module::operation::insert::{Insert, InsertTarget, Placement};
 use modeling_module::operation::ModelingOperation;
-use modeling_module::persistent_data::Step;
+use modeling_module::persistent_data::{PersistentData, Step};
 use modeling_module::session_data::SessionChange;
 use modeling_module::topo::name::NameTag;
 use modeling_workspace::viewport::manipulator::{Handle, Manipulator};
 use modeling_workspace::viewport::state::ModelingViewportState;
 use project::{FolderPath, Path as DocPath};
-use std::collections::{BTreeMap, BTreeSet};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use uuid::Uuid;
 
-/// The name a step shows: an unnamed insert follows the name of its source
-/// document or body, numbered in timeline order when `steps` insert it more
-/// than once. `body_number` gives the creation number of an insert's body in
-/// its document, when built.
+/// The name a step shows, which for an unnamed insert follows its source.
 pub fn step_title(
     view: &project::ProjectView,
+    bodies: &SourceBodies,
     steps: &[Step],
     step: &Step,
-    body_number: impl Fn(Uuid) -> Option<u32>,
 ) -> String {
     match &step.operation {
         ModelingOperation::Insert(insert) if step.name.is_empty() => {
-            let name = match &insert.target {
-                InsertTarget::Whole => None,
-                InsertTarget::Body(id) => {
-                    modeling_workspace::inserts::design_of(view, insert.source)
-                        .and_then(|design| design.body_name(id))
-                        .map(str::to_string)
-                        .or_else(|| body_number(step.id).map(|n| format!("Part {n}")))
-                }
+            let mut name = source_name(view, insert);
+            if let InsertTarget::Body(id) = &insert.target {
+                let body = modeling_workspace::inserts::design_of(view, insert.source)
+                    .and_then(|design| design.body_name(id))
+                    .map(str::to_string)
+                    .or_else(|| {
+                        bodies
+                            .of(view, insert.source)
+                            .into_iter()
+                            .find(|(b, _)| b == id)
+                            .map(|(_, number)| format!("Part {number}"))
+                    })
+                    .unwrap_or_else(|| "Missing part".into());
+                name = format!("{name} / {body}");
             }
-            .unwrap_or_else(|| source_name(view, insert));
             let instances: Vec<Uuid> = steps
                 .iter()
                 .filter(|s| {
@@ -45,6 +48,11 @@ pub fn step_title(
                 .map(|s| s.id)
                 .collect();
             match instances.iter().position(|id| *id == step.id) {
+                Some(index)
+                    if instances.len() > 1 && name.ends_with(|c: char| c.is_ascii_digit()) =>
+                {
+                    format!("{name} ({})", index + 1)
+                }
                 Some(index) if instances.len() > 1 => format!("{name} {}", index + 1),
                 _ => name,
             }
@@ -58,6 +66,62 @@ fn source_name(view: &project::ProjectView, insert: &Insert) -> String {
         .map_or_else(|| "Missing document".into(), |d| d.name().into_owned())
 }
 
+/// The bodies of each document built to its end, kept until a design the build read changes.
+#[derive(Debug, Default)]
+pub struct SourceBodies(RefCell<HashMap<project::DocumentId, Listing>>);
+
+#[derive(Debug)]
+struct Listing {
+    read: Vec<(project::DocumentId, Option<PersistentData>)>,
+    bodies: Vec<(BodyId, u32)>,
+}
+
+impl SourceBodies {
+    /// The bodies of `document` in `view`, oldest first, with their creation numbers.
+    pub fn of(
+        &self,
+        view: &project::ProjectView,
+        document: project::DocumentId,
+    ) -> Vec<(BodyId, u32)> {
+        use modeling_workspace::inserts::design_of;
+        if let Some(listing) = self.0.borrow().get(&document) {
+            if listing
+                .read
+                .iter()
+                .all(|(d, design)| design_of(view, *d) == design.as_ref())
+            {
+                return listing.bodies.clone();
+            }
+        }
+        let root = design_of(view, document);
+        let read = RefCell::new(vec![(document, root.cloned())]);
+        let inserts = modeling_workspace::inserts::ProjectInserts::new(document, |d| {
+            let design = design_of(view, d).cloned();
+            read.borrow_mut().push((d, design.clone()));
+            design
+        });
+        let bodies: Vec<(BodyId, u32)> = root
+            .map(|design| {
+                design
+                    .build_with(&inserts)
+                    .bodies
+                    .iter()
+                    .map(|b| (b.id.clone(), b.number))
+                    .collect()
+            })
+            .unwrap_or_default();
+        drop(inserts);
+        self.0.borrow_mut().insert(
+            document,
+            Listing {
+                read: read.into_inner(),
+                bodies: bodies.clone(),
+            },
+        );
+        bodies
+    }
+}
+
 impl App {
     pub(crate) fn step_title(&self, step: &Step) -> String {
         let mut steps = Vec::new();
@@ -67,13 +131,7 @@ impl App {
                 draft.splice_into(&mut steps);
             }
         }
-        let parts = self.parts();
-        step_title(&self.project_view, &steps, step, |id| {
-            parts
-                .iter()
-                .find(|(part, _)| *part == PartId::Insert(id))
-                .map(|(_, number)| *number)
-        })
+        step_title(&self.project_view, &self.source_bodies, &steps, step)
     }
 
     pub(crate) fn insert_source_name(&self, insert: &Insert) -> String {

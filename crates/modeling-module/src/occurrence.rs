@@ -1,7 +1,7 @@
 //! Inserted documents placed in the walk: the source model in its own
 //! frame, and where it sits.
 
-use crate::operation::insert::{InsertTarget, Placement};
+use crate::operation::insert::Placement;
 use crate::persistent_data::BuiltModel;
 use crate::topo::name::{NameTag, TopoName};
 use crate::topo::registry::NameRegistry;
@@ -17,9 +17,7 @@ use uuid::Uuid;
 pub struct Occurrence {
     /// The insert step that placed it.
     pub step: Uuid,
-    /// The source model, only the inserted body for a body insert.
     pub source: Arc<BuiltModel>,
-    pub target: InsertTarget,
     pub placement: Isometry3<f64>,
     pub grounded: bool,
 }

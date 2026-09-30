@@ -26,9 +26,8 @@ impl App {
         }
     }
 
-    /// Parts at the cursor with the creation number of bodies, in its
-    /// document for an inserted body, zero for an inserted document.
-    pub(crate) fn parts(&self) -> Vec<(PartId, u32)> {
+    /// Parts at the cursor with the creation number of bodies, zero for inserts.
+    fn parts(&self) -> Vec<(PartId, u32)> {
         self.viewport
             .state
             .plugin_state::<ModelingViewportState>()

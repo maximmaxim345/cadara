@@ -121,6 +121,7 @@ struct App {
     seen_sketch_clicks: u32,
     /// The document picker of a new insert is open.
     insert_picker: Option<inserts::InsertPicker>,
+    source_bodies: inserts::SourceBodies,
     /// Why the last reorder of the selected step was refused.
     reorder_notice: Option<String>,
     /// Step waiting for the confirmation to delete it.
@@ -359,6 +360,7 @@ impl App {
             joint_intro_dismissed: library_state.joint_intro_dismissed,
             seen_sketch_clicks: 0,
             insert_picker: None,
+            source_bodies: inserts::SourceBodies::default(),
             reorder_notice: None,
             confirm_delete_step: None,
             active_tab: home::ActiveTab::Projects,
