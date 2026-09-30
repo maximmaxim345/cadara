@@ -95,7 +95,7 @@ In sketch mode the header replaces the Document and Create groups with:
   (section 3).
 - Degrees of freedom: dialog line `Under defined: 7 free` (tooltip "7 degrees
   of freedom left. Add dimensions or constraints to fix the sketch"),
-  `Fully defined` with a check, or `Over defined` in `ERROR` with the
+  `Fully defined` with a check, or `Over defined` in `DANGER` with the
   conflicting constraints highlighted. SolidWorks wording.
 
 ## 3. Constraint model: both directions, one state machine
@@ -165,7 +165,7 @@ Both directions:
     inputs write anything. Therefore geometry first and constraint first
     produce identical results for the same entities, in any order.
 16. If a new constraint would over define the sketch, nothing is written,
-    the conflicting constraints flash in `ERROR` for 1.5 s and the prompt says
+    the conflicting constraints flash in `DANGER` for 1.5 s and the prompt says
     "This would over define the sketch (conflicts with Perpendicular 2)".
 17. Redundant constraints (already implied, like Horizontal on a line that is
     already Horizontal) are not added. The prompt says "Already horizontal".
@@ -245,7 +245,7 @@ Interaction:
   (fixes "it stays selected").
 
 Geometry state colors (SolidWorks and Fusion convention): under-defined curves
-`ACCENT`-blue, fully defined curves `INK`, over-defined curves `ERROR`,
+`ACCENT`-blue, fully defined curves `INK`, over-defined curves `DANGER`,
 construction curves dashed. Line widths and point sizes come from the
 in-progress visibility work.
 
@@ -261,7 +261,7 @@ editing.
 - After commit the field keeps showing the value with its unit. No
   "Extent: Blind { depth: 30.0 }" style text anywhere.
 - Accepted input: a number, a number with a unit (`10`, `10mm`, `1 in`,
-  `45deg`), later expressions. Invalid input gives the field an `ERROR`
+  `45deg`), later expressions. Invalid input gives the field a `DANGER`
   outline and a one-line hint below it. Accept is disabled while invalid.
 - Document length unit is millimeters in phase 1, angles in degrees. Values
   show 2 decimals, trailing zeros trimmed ("10 mm", "12.5 mm").
@@ -322,7 +322,7 @@ Extrude flow B, tool first:
 ## icara mapping
 
 Existing: `dialog` (Sketch, Extrude), `captioned_group` + `labeled_button`
-(Draw, Modify, Constrain), `tool_button` (armed state), `segment_button`
+(Draw, Modify, Constrain, `active` for the armed tool), `segment_button`
 (Extent, Operation), `glyph_button` (constraint glyphs), `pill_button`,
 `shield`, theme colors.
 
