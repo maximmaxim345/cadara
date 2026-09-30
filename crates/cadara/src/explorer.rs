@@ -41,6 +41,8 @@ pub struct DocumentDrag {
     pub moved: bool,
     /// Folder row under the cursor.
     pub over: Option<DocPath>,
+    /// The cursor is over the listing of the page.
+    pub over_page: bool,
 }
 
 /// Cursor travel in logical pixels that turns a press into a drag.
@@ -85,13 +87,16 @@ impl App {
         self.home_view.project_path()
     }
 
-    /// Folder a dragged document would be dropped on.
-    pub(crate) fn drop_target(&self) -> Option<&DocPath> {
-        self.home
-            .drag
-            .as_ref()
-            .filter(|d| d.moved)
-            .and_then(|d| d.over.as_ref())
+    /// Folder a dragged document would be dropped in.
+    pub(crate) fn drop_target(&self) -> Option<FolderPath> {
+        let drag = self.home.drag.as_ref().filter(|d| d.moved)?;
+        drag.over.clone().map(FolderPath::Path).or_else(|| {
+            let HomeView::Project { folder, .. } = &self.home_view else {
+                return None;
+            };
+            drag.over_page
+                .then(|| folder.clone().map_or(FolderPath::Root, FolderPath::Path))
+        })
     }
 
     /// Follows the cursor with a pressed document row.
@@ -103,12 +108,12 @@ impl App {
 
     /// Moves a dragged document into the folder under the cursor.
     pub(crate) fn drop_document(&mut self) {
-        let target = self.drop_target().cloned();
+        let target = self.drop_target();
         let Some(drag) = self.home.drag.take() else {
             return;
         };
         if let (Some(folder), Some(path)) = (target, self.page_project().map(Path::to_path_buf)) {
-            self.move_document(&path, drag.document, FolderPath::Path(folder));
+            self.move_document(&path, drag.document, folder);
         }
     }
 
@@ -125,6 +130,7 @@ impl App {
                         from: self.home.cursor,
                         moved: false,
                         over: None,
+                        over_page: true,
                     });
                 }
                 self.home.selected = Some(item);
@@ -496,11 +502,17 @@ impl App {
             } else {
                 column(rows).into()
             };
-        let area = iced::widget::mouse_area(
+        let mut body = iced::widget::container(
             column![listing, iced::widget::space().height(240)].width(iced::Length::Fill),
-        )
-        .on_press(explorer(ExplorerMessage::ClearSelection))
-        .on_right_press(Message::Home(HomeMessage::OpenMenu(MenuTarget::Page)));
+        );
+        if self.drop_target() == Some(root) {
+            body = body.style(icara::theme::drop_zone_style);
+        }
+        let area = iced::widget::mouse_area(body)
+            .on_press(explorer(ExplorerMessage::ClearSelection))
+            .on_right_press(Message::Home(HomeMessage::OpenMenu(MenuTarget::Page)))
+            .on_enter(Message::Home(HomeMessage::DragOverPage(true)))
+            .on_exit(Message::Home(HomeMessage::DragOverPage(false)));
         row![
             side,
             column![actions, area].spacing(16).width(iced::Length::Fill)
@@ -639,7 +651,7 @@ impl Tree<'_> {
                 n => format!("{n} items"),
             },
             selected: self.app.home.selected.as_ref() == Some(&item),
-            highlighted: self.app.drop_target() == Some(folder),
+            highlighted: self.app.drop_target() == Some(as_parent),
             on_press: explorer(ExplorerMessage::Select(item.clone())),
             on_double_click: explorer(ExplorerMessage::Activate(item.clone())),
             on_right_press: Message::Home(HomeMessage::OpenMenu(MenuTarget::Item(item))),

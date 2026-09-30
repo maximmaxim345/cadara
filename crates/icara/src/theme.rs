@@ -137,6 +137,19 @@ pub fn header_band_style(_theme: &Theme) -> container::Style {
     }
 }
 
+/// Background of the area a dragged item would drop into.
+#[must_use]
+pub fn drop_zone_style(_theme: &Theme) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(HOVER_FILL)),
+        border: Border {
+            radius: 8.0.into(),
+            ..Border::default()
+        },
+        ..container::Style::default()
+    }
+}
+
 /// Style of an error notice: a floating panel outlined in [`DANGER`].
 #[must_use]
 pub fn error_banner_style(_theme: &Theme) -> container::Style {

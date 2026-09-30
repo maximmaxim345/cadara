@@ -154,6 +154,7 @@ pub enum HomeMessage {
     ToggleRecent,
     DragEnter(project::Path),
     DragExit(project::Path),
+    DragOverPage(bool),
     DragRelease,
     OpenDocument(PathBuf, project::DocumentId),
     Key(Key),
@@ -339,6 +340,11 @@ impl App {
                     if drag.over.as_ref() == Some(&folder) {
                         drag.over = None;
                     }
+                }
+            }
+            HomeMessage::DragOverPage(over) => {
+                if let Some(drag) = &mut self.home.drag {
+                    drag.over_page = over;
                 }
             }
             HomeMessage::DragRelease => self.drop_document(),
