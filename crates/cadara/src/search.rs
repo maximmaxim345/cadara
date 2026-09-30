@@ -8,7 +8,7 @@ use crate::{App, Message};
 /// Id of the header search field.
 pub const SEARCH_ID: &str = "home-search";
 /// Width of the header search field and its results.
-const SEARCH_WIDTH: f32 = 340.0;
+pub const SEARCH_WIDTH: f32 = 340.0;
 /// Results shown per group.
 const PER_GROUP: usize = 5;
 

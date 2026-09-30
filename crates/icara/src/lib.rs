@@ -28,7 +28,7 @@ pub mod tree_row;
 pub use card::{aside_card, card, card_row, card_title, display_heading, under_construction_card};
 pub use explorer::{empty_prompt, empty_state, file_row, thumbnail, FileRow, RowLead};
 pub use field::{checkbox, error_line, prompt_line, value_field};
-pub use icon::{eye_toggle, icon, Icon};
+pub use icon::{eye_toggle, icon, icon_toggle, Icon};
 pub use inline_text::{commit_outside, inline_text};
 pub use menu::{context_menu, menu_item, menu_separator, MenuItem};
 pub use panel::{collapsible_panel, dialog, dialog_footer, hairline, panel, title_box};

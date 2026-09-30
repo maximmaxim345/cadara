@@ -112,6 +112,8 @@ pub struct HomeState {
     /// Cursor position over the Projects tab, where context menus open.
     pub cursor: iced::Point,
     pub search: crate::search::HeaderSearch,
+    /// The recent documents dropdown is open.
+    pub recent_open: bool,
     /// Size of the window, for keeping context menus inside it.
     pub window: iced::Size,
 }
@@ -141,6 +143,7 @@ pub enum HomeMessage {
     ForgetRecent(PathBuf),
     Explorer(crate::explorer::ExplorerMessage),
     Search(crate::search::SearchMessage),
+    ToggleRecent,
     OpenDocument(PathBuf, project::DocumentId),
     Key(Key),
     Escape,
@@ -158,6 +161,8 @@ pub enum Key {
 pub const HEADER_HEIGHT: f32 = 64.0;
 /// Padding of the navigation header, sideways as width and up and down as height.
 pub const HEADER_PADDING: iced::Size = iced::Size::new(16.0, 10.0);
+/// Gap between the controls of the navigation header.
+pub const HEADER_SPACING: f32 = 10.0;
 
 /// Id of the in-place name field, focused when a draft starts.
 pub const DRAFT_ID: &str = "home-draft";
@@ -190,6 +195,7 @@ impl App {
         self.home.menu = None;
         self.home.selected = None;
         self.home.search = crate::search::HeaderSearch::default();
+        self.home.recent_open = false;
         self.active_tab = ActiveTab::Projects;
         self.release_unused_projects();
     }
@@ -286,17 +292,22 @@ impl App {
                 return self.update_explorer(message);
             }
             HomeMessage::Search(message) => return self.update_search(message),
-            HomeMessage::OpenDocument(path, document) => self.open_tab(&path, document),
+            HomeMessage::ToggleRecent => self.home.recent_open = !self.home.recent_open,
+            HomeMessage::OpenDocument(path, document) => {
+                self.home.recent_open = false;
+                self.open_tab(&path, document);
+            }
             HomeMessage::Key(key) => return self.home_key(key),
             HomeMessage::Escape => self.home_escape(),
         }
         iced::Task::none()
     }
 
-    /// Esc closes the menu, search results, dialog or name field, else clears the filter.
+    /// Esc closes the menu, recents, search results, dialog or name field, else clears the filter.
     fn home_escape(&mut self) {
         if self.active_tab == ActiveTab::Projects
             && self.home.menu.take().is_none()
+            && !std::mem::take(&mut self.home.recent_open)
             && !self.escape_search()
             && self.home.confirm_delete.take().is_none()
             && self.home.draft.take().is_none()
@@ -470,6 +481,9 @@ impl App {
         if let Some(dropdown) = self.search_dropdown() {
             layers = layers.push(dropdown);
         }
+        if let Some(dropdown) = self.recent_dropdown() {
+            layers = layers.push(dropdown);
+        }
         if let Some(menu) = self.home_menu() {
             layers = layers.push(menu);
         }
@@ -546,9 +560,10 @@ impl App {
                 "Import",
                 cfg!(not(target_arch = "wasm32")).then_some(Message::ImportProject)
             ),
+            self.recent_button(),
             self.search_field(),
         ]
-        .spacing(10)
+        .spacing(HEADER_SPACING)
         .padding([HEADER_PADDING.height, HEADER_PADDING.width])
         .height(HEADER_HEIGHT)
         .align_y(iced::Alignment::Center)

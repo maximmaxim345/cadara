@@ -50,6 +50,20 @@ impl App {
         self.rescan();
     }
 
+    /// Moves `document` to the front of the recent documents.
+    pub(crate) fn note_document_opened(
+        &mut self,
+        path: &std::path::Path,
+        document: project::DocumentId,
+    ) {
+        let now = ui::library::now_secs();
+        let root = ui::library::projects_root();
+        if let Err(e) = ui::library::record_document_opened(&root, path, document, now) {
+            log::error!("recording the opened document failed: {e}");
+        }
+        self.rescan();
+    }
+
     /// Writes pending changes, then closes the window. A failed write keeps
     /// it open with the error showing, and closing again closes anyway.
     pub(crate) fn close_window(&mut self, window: iced::window::Id) -> iced::Task<Message> {

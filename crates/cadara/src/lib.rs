@@ -36,6 +36,7 @@ mod numbers;
 mod params;
 mod parts_panel;
 mod project_io;
+mod recent;
 mod search;
 mod section;
 mod selection;

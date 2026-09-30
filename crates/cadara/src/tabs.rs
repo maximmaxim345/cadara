@@ -263,6 +263,7 @@ impl App {
             .position(|t| t.path == path && t.document_id == document_id)
         {
             self.switch_tab(index);
+            self.note_document_opened(path, document_id);
             return;
         }
         if !self.ensure_open(path) {
@@ -281,6 +282,7 @@ impl App {
             parked: Some(state),
         });
         self.switch_tab(self.tabs.len() - 1);
+        self.note_document_opened(path, document_id);
     }
 
     /// Shows the tab at `index`, parking the one on screen.

@@ -1,5 +1,7 @@
 use cadara_lib::ui::files::write_project;
-use cadara_lib::ui::library::{record_opened, scan, Listing};
+use cadara_lib::ui::library::{
+    record_document_opened, record_opened, scan, Listing, RECENT_DOCUMENTS,
+};
 use modeling_module::ModelingModule;
 use std::path::{Path, PathBuf};
 
@@ -75,6 +77,35 @@ fn recently_opened_projects_come_first() {
 
     let names: Vec<&str> = listing.projects.iter().map(|p| p.name.as_str()).collect();
     assert_eq!(names, ["Old", "New"]);
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn recent_documents_keep_the_latest_opening_of_each() {
+    let reg = registry();
+    let root = fresh_root();
+    let path = root.join("Engine.cadara");
+    write_part(&reg, &path, "/A");
+    let ids: Vec<project::DocumentId> = (0..=RECENT_DOCUMENTS)
+        .map(|_| serde_json::from_value(uuid::Uuid::new_v4().to_string().into()).unwrap())
+        .collect();
+    for (now, id) in (0..).zip(&ids) {
+        record_document_opened(&root, &path, *id, now).unwrap();
+    }
+    record_document_opened(&root, &path, ids[5], 100).unwrap();
+
+    let listing = scan(&root, &reg, &Listing::default());
+
+    let recent: Vec<project::DocumentId> =
+        listing.recent_documents.iter().map(|(_, id)| *id).collect();
+    let mut expected = vec![ids[5]];
+    expected.extend(
+        ids.iter()
+            .rev()
+            .filter(|id| **id != ids[5])
+            .take(RECENT_DOCUMENTS - 1),
+    );
+    assert_eq!(recent, expected);
     std::fs::remove_dir_all(&root).unwrap();
 }
 

@@ -68,6 +68,8 @@ pub struct Listing {
     pub projects: Vec<ProjectCard>,
     /// Personal first, the rest alphabetical.
     pub collections: Vec<Collection>,
+    /// Documents of listed projects, most recently opened first.
+    pub recent_documents: Vec<(PathBuf, project::DocumentId)>,
 }
 
 impl Listing {
@@ -84,6 +86,17 @@ pub struct RecentEntry {
     pub opened: u64,
 }
 
+/// When a document was last opened, by its project's path relative to the projects root.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecentDocument {
+    pub path: String,
+    pub document: project::DocumentId,
+    pub opened: u64,
+}
+
+/// Documents kept in the recents.
+pub const RECENT_DOCUMENTS: usize = 10;
+
 /// Stored details of one collection.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct CollectionMeta {
@@ -98,6 +111,8 @@ pub struct CollectionMeta {
 pub struct LibraryState {
     #[serde(default)]
     pub recent: Vec<RecentEntry>,
+    #[serde(default)]
+    pub recent_documents: Vec<RecentDocument>,
     #[serde(default)]
     pub collections: BTreeMap<String, CollectionMeta>,
     /// Constraint glyphs show on all sketch geometry, not only hovered or selected geometry.
@@ -216,6 +231,33 @@ pub fn record_opened(root: &Path, path: &Path, now: u64) -> Result<(), SaveState
     save_state(root, &state)
 }
 
+/// Notes that `document` of the project at `path` was opened at `now`.
+///
+/// # Errors
+/// Returns [`SaveStateError`] when the state can not be written.
+pub fn record_document_opened(
+    root: &Path,
+    path: &Path,
+    document: project::DocumentId,
+    now: u64,
+) -> Result<(), SaveStateError> {
+    let mut state = load_state(root);
+    let key = relative(root, path);
+    state
+        .recent_documents
+        .retain(|r| r.path != key || r.document != document);
+    state.recent_documents.insert(
+        0,
+        RecentDocument {
+            path: key,
+            document,
+            opened: now,
+        },
+    );
+    state.recent_documents.truncate(RECENT_DOCUMENTS);
+    save_state(root, &state)
+}
+
 /// Drops the project at `path` from the recents.
 ///
 /// # Errors
@@ -235,6 +277,11 @@ pub fn rename_opened(root: &Path, from: &Path, to: &Path) -> Result<(), SaveStat
     let mut state = load_state(root);
     let (from, to) = (relative(root, from), relative(root, to));
     for entry in &mut state.recent {
+        if entry.path == from {
+            entry.path.clone_from(&to);
+        }
+    }
+    for entry in &mut state.recent_documents {
         if entry.path == from {
             entry.path.clone_from(&to);
         }
@@ -433,9 +480,16 @@ pub fn scan(root: &Path, reg: &project::ModuleRegistry, previous: &Listing) -> L
             .then(a.name.cmp(&b.name))
     });
     collections[1..].sort_by(|a, b| a.name.cmp(&b.name));
+    let recent_documents = state
+        .recent_documents
+        .iter()
+        .map(|r| (root.join(&r.path), r.document))
+        .filter(|(path, _)| projects.iter().any(|p| p.path == *path))
+        .collect();
     Listing {
         projects,
         collections,
+        recent_documents,
     }
 }
 
