@@ -1,5 +1,4 @@
-//! Inserted documents placed in the walk: the source model in its own
-//! frame, and where it sits.
+//! Inserted documents placed in the walk: the source model in its own frame, and where it sits.
 
 use crate::operation::insert::Placement;
 use crate::operation::joint::Snap;

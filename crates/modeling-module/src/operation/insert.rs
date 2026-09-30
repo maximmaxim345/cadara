@@ -1,11 +1,4 @@
 //! Insert steps: another document of the project placed as a component.
-//!
-//! An insert adds the source document's built model, moved by its
-//! placement, next to the own body. Later features act on the own body
-//! only. Inserted topology is tagged [`NameTag::Inserted`] with the source
-//! subshape's name as parent.
-//!
-//! [`NameTag::Inserted`]: crate::topo::name::NameTag::Inserted
 
 use crate::body::BodyId;
 use crate::persistent_data::BuiltModel;

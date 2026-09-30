@@ -1,8 +1,4 @@
 //! Mapping between the sketch data model and the constraint solver.
-//!
-//! Solving never happens inside transaction replay: the UI calls
-//! [`solve_sketch`] and turns the result into `MovePoint`/`SetCircleRadius`
-//! transactions with explicit coordinates.
 
 use super::sketch::{
     projected_point_ids, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, ORIGIN,
@@ -12,8 +8,7 @@ use sketch_solver::{Constraint, ConstraintState, PointHandle, ScalarHandle, Solv
 use std::collections::HashMap;
 use uuid::Uuid;
 
-/// Positions and radii after solving. Never applied automatically; the UI
-/// turns this into `MovePoint`/`SetCircleRadius` transactions.
+/// Positions and radii after solving, which the UI commits as `MovePoint` and `SetCircleRadius` changes.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SolvedSketch {
     pub status: SolveStatus,
@@ -128,8 +123,7 @@ fn translate(sketch: &Sketch) -> Translated {
     }
 }
 
-/// Builds a solver system from the sketch, optionally with a drag target, and
-/// solves it.
+/// Solves the sketch, pulling a point toward a drag target when given.
 #[must_use]
 pub fn solve_sketch(sketch: &Sketch, drag: Option<(Uuid, Point2D)>) -> SolvedSketch {
     let Translated {

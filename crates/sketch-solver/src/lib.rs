@@ -5,11 +5,7 @@
 
 //! 2D geometric constraint solving for parametric sketches.
 //!
-//! A [`System`] holds point and scalar variables plus constraints between
-//! them. Constraints provide residual functions only, derivatives come from
-//! numeric differentiation inside the solver. The solver never runs inside
-//! deterministic transaction replay, callers solve in the UI and persist the
-//! resulting coordinates.
+//! Constraints provide residual functions only, the solver differentiates them numerically.
 //!
 //! # Example
 //!

@@ -1,10 +1,4 @@
-//! Loft steps: skin a solid through ordered section sketches.
-//!
-//! Each section sketch must contain exactly one region. Caps reuse the
-//! extrude cap tags; lateral faces carry [`NameTag::LoftSide`] combining
-//! the section ordinal with the section's profile fragment.
-//!
-//! [`NameTag::LoftSide`]: crate::topo::name::NameTag::LoftSide
+//! Loft steps: skin a solid through ordered section sketches of one region each.
 
 use super::extrude::ExtrudeMode;
 use serde::{Deserialize, Serialize};

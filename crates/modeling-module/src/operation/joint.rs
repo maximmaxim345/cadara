@@ -1,10 +1,4 @@
 //! Joint steps: place one part against another by matching two snap points.
-//!
-//! The walk resolves both snaps to frames and moves the moving part's rigid
-//! group so the frames coincide with their Z axes opposed. A joint between
-//! parts already tied together or to ground is solved with every joint on
-//! those parts, and Revolute and Slider joints rest at their angle and offset
-//! until such a joint turns or slides them.
 
 use crate::operation::pattern::WorldAxis;
 use crate::topo::name::TopoRef;

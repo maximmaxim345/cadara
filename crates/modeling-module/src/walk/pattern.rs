@@ -58,7 +58,6 @@ impl WalkState<'_> {
             self.snapshots[first - 1].1.clone()
         };
         let after = self.snapshots[last].1.clone();
-        // Material the source range added and removed.
         let empty = || Compound::builder().build();
         let delta_add = if body_is_empty(&before) {
             after.clone()
@@ -160,7 +159,6 @@ impl WalkState<'_> {
             if coincides(&copy, delta) {
                 continue;
             }
-            // Copied faces inherit their source subshape's name as parent.
             let mut names = NameRegistry::default();
             for face in delta.faces() {
                 let sub = Shape::from_face(&face);

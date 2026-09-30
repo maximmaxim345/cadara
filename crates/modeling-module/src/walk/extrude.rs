@@ -255,7 +255,7 @@ impl WalkState<'_> {
         }
     }
 
-    /// Turns an [`ExtrudeExtent`] into concrete distances along the normal.
+    /// The distances along the normal an extent reaches.
     pub(super) fn resolve_extent(
         &self,
         extent: &ExtrudeExtent,
@@ -291,8 +291,6 @@ impl WalkState<'_> {
                 if body_is_empty(&self.body) {
                     return Err(ExtentError::NoBodyToPass);
                 }
-                // A prism long enough to pass the whole body in both
-                // directions. ponytail: bbox-diagonal bound via mesh vertices
                 let reach = self.body_reach(frame);
                 Ok(ExtentSpan::TwoSided {
                     start: reach,
@@ -309,7 +307,6 @@ impl WalkState<'_> {
                     .surface()
                     .as_plane()
                     .ok_or(ExtentError::MissingEndFace)?;
-                // Distance from the sketch plane to the target along the normal.
                 let (x, y, z) = plane.normal().get_components();
                 let target_normal = Vector3::new(x, y, z);
                 let denom = frame.normal.dot(&target_normal);
@@ -565,12 +562,8 @@ fn name_face_sides_and_spines(
     }
 }
 
-/// Symmetric extrude: two half prisms fused. The outer caps carry the cap
-/// names (down's far cap is `Start`, up's far cap is `End`), the coplanar
-/// inner caps are consumed by the fuse.
 /// Two prisms fused, `start` behind and `end` in front of the sketch plane.
-/// The outer caps carry the cap names, the coplanar inner caps are consumed
-/// by the fuse. One zero side degrades to a single prism.
+/// The outer caps carry the cap names, the fuse consumes the inner ones.
 fn extrude_region_two_sided(
     region: &SketchRegion,
     step: Uuid,

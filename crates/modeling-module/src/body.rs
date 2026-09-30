@@ -1,11 +1,4 @@
-//! Body identity: which connected solid of the model is which part, kept
-//! stable across rebuilds by following the topological names of its faces.
-//!
-//! After every step that changes the model, each solid is matched to the
-//! bodies of the previous step that share a face name with it. A solid
-//! matching one body keeps that body's identity. A solid joining several
-//! bodies keeps the oldest one. When a body splits, its largest piece keeps
-//! the identity and the other pieces become new bodies of the splitting step.
+//! Body identity across rebuilds: solids match earlier bodies by face names, and a split's largest piece keeps the identity.
 
 use crate::topo::name::TopoName;
 use crate::topo::registry::NameRegistry;

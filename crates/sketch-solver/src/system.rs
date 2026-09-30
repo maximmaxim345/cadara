@@ -25,7 +25,6 @@ pub struct System {
 }
 
 impl System {
-    /// Creates an empty system.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
@@ -58,19 +57,16 @@ impl System {
         ScalarHandle(self.scalar_slots.len() - 1)
     }
 
-    /// Adds a constraint between existing variables.
     pub fn constrain(&mut self, c: Constraint) {
         self.constraints.push(c);
     }
 
-    /// Current coordinates of a point.
     #[must_use]
     pub fn point(&self, h: PointHandle) -> (f64, f64) {
         let slot = self.point_slots[h.0];
         (self.vars[slot], self.vars[slot + 1])
     }
 
-    /// Current value of a scalar.
     #[must_use]
     pub fn scalar(&self, h: ScalarHandle) -> f64 {
         self.vars[self.scalar_slots[h.0]]

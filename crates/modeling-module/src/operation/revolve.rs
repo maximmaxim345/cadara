@@ -1,7 +1,4 @@
-//! Revolve steps: sweep selected sketch regions around a sketch line.
-//!
-//! Created topology reuses the extrude name tags (caps, sides, spine
-//! edges); the owning step id distinguishes revolves from extrudes.
+//! Revolve steps: sweep selected sketch regions around an axis.
 
 use super::extrude::{ExtrudeMode, RegionSelection};
 use super::pattern::AxisRef;

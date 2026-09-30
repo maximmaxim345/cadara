@@ -160,8 +160,6 @@ pub struct ResolvedFrame {
 }
 
 impl ResolvedFrame {
-    /// Canonical frame of a world plane, matching the historical `lift`
-    /// coordinate placement.
     #[must_use]
     pub fn world(plane: Plane) -> Self {
         let (x_axis, y_axis, normal) = match plane {
@@ -186,11 +184,7 @@ impl ResolvedFrame {
         }
     }
 
-    /// Builds a frame on a resolved planar face from pick-time hints.
-    ///
-    /// The origin is the hint projected onto the plane; the X axis is the
-    /// projected hint direction, falling back to any perpendicular of the
-    /// normal when near-parallel.
+    /// A frame on a planar face with the hint's origin and X direction projected onto it.
     #[must_use]
     pub fn on_plane(origin_on_plane: Point3<f64>, normal: Vector3<f64>, hint: &PlaneFrame) -> Self {
         let normal = normal / normal.norm().max(1e-12);
@@ -215,21 +209,18 @@ impl ResolvedFrame {
         }
     }
 
-    /// Lifts a 2D sketch point into world coordinates.
     #[must_use]
     pub fn lift(&self, p: Point2D) -> Point {
         let world = self.origin + self.x_axis * p.x + self.y_axis * p.y;
         Point::new(world.x, world.y, world.z)
     }
 
-    /// Projects a world point into sketch coordinates.
     #[must_use]
     pub fn project(&self, p: Point3<f64>) -> Point2D {
         let rel = p - self.origin;
         Point2D::new(rel.dot(&self.x_axis), rel.dot(&self.y_axis))
     }
 
-    /// The frame normal as an occara direction.
     #[must_use]
     pub fn normal_dir(&self) -> Direction {
         Direction::new(self.normal.x, self.normal.y, self.normal.z)
@@ -239,11 +230,7 @@ impl ResolvedFrame {
 /// Id of the fixed sketch origin at (0, 0), never stored in [`Sketch::points`].
 pub const ORIGIN: Uuid = Uuid::from_u128(0xbea7_0eaf_e327_4028_bc61_bec3_40af_51f9);
 
-/// A parametric sketch: shared points, entities referencing them, constraints.
-///
-/// Coordinates are always explicit and already solved, the constraint solver
-/// runs in the UI and commits plain [`SketchChange::MovePoint`] transactions.
-/// The model walk re-solves sketches with projected edges so they follow the model.
+/// A parametric sketch with solved coordinates, which the walk solves again only for projected edges and expressions.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Sketch {
     pub plane: SketchPlane,
@@ -283,8 +270,7 @@ pub enum SketchEntity {
         center: Uuid,
         radius: f64,
     },
-    /// Counterclockwise from start to end around center. Radius is implied by
-    /// |start - center|; the solver keeps |end - center| equal to it.
+    /// Counterclockwise from start to end around center, with the radius of `start`.
     Arc {
         center: Uuid,
         start: Uuid,
@@ -1150,11 +1136,7 @@ fn wire_from_edges(edges: &[(CurveFragmentKey, Edge)]) -> Option<Wire> {
     Wire::new(&refs).ok()
 }
 
-/// Computes all regions by building a [`Profile`], then converting each
-/// profile region's loops to an `OpenCASCADE` face.
-///
-/// A sketch with only open curves is `Ok(vec![])`, an unfinished sketch is
-/// normal, not an error.
+/// The regions of the sketch as B-Rep faces, none for a sketch of open curves.
 ///
 /// # Errors
 /// Returns [`ComputeRegionsError`] on wire or face conversion failures.

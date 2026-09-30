@@ -5,9 +5,6 @@ use occara::shape::{Shape, ShapeHistory, ShapeOperation, ShapeType};
 use uuid::Uuid;
 
 /// Maps semantic [`TopoName`]s to live subshapes of the model being built.
-///
-/// Backed by a plain vector, model sizes stay small at this stage.
-// ponytail: linear scans, switch to an id-keyed map if walks get slow
 #[derive(Debug, Clone, Default)]
 pub struct NameRegistry {
     entries: Vec<(TopoName, Vec<LiveSubshape>)>,
@@ -21,7 +18,6 @@ pub struct LiveSubshape {
 }
 
 impl NameRegistry {
-    /// Returns the live subshapes this name currently resolves to.
     #[must_use]
     pub fn resolve(&self, name: &TopoName) -> &[LiveSubshape] {
         self.entries
@@ -30,7 +26,6 @@ impl NameRegistry {
             .map_or(&[], |(_, live)| live.as_slice())
     }
 
-    /// Returns the semantic name pointing at this subshape, if any.
     #[must_use]
     pub fn name_of(&self, sub: &Shape) -> Option<&TopoName> {
         self.entries
@@ -56,40 +51,23 @@ impl NameRegistry {
     }
 
     /// Geometric snapshot of a subshape: centroid plus area/length/0.0.
-    ///
-    /// # Panics
-    /// Panics if the kernel misreports a shape's type, which indicates a bug
-    /// in the occara bindings.
     #[must_use]
     pub fn fingerprint(sub: &Shape) -> Fingerprint {
-        match sub.shape_type() {
-            ShapeType::Face => {
-                let face = sub.as_face().expect("shape type checked above");
-                let c = face.centroid();
-                Fingerprint {
-                    centroid: [c.x(), c.y(), c.z()],
-                    size: face.area(),
-                }
-            }
-            ShapeType::Edge => {
-                let edge = sub.as_edge().expect("shape type checked above");
-                let c = edge.centroid();
-                Fingerprint {
-                    centroid: [c.x(), c.y(), c.z()],
-                    size: edge.length(),
-                }
-            }
-            ShapeType::Vertex => {
-                let p = sub.as_vertex().expect("shape type checked above").point();
-                Fingerprint {
-                    centroid: [p.x(), p.y(), p.z()],
-                    size: 0.0,
-                }
-            }
-            _ => Fingerprint {
+        let (c, size) = if let Some(face) = sub.as_face() {
+            (face.centroid(), face.area())
+        } else if let Some(edge) = sub.as_edge() {
+            (edge.centroid(), edge.length())
+        } else if let Some(vertex) = sub.as_vertex() {
+            (vertex.point(), 0.0)
+        } else {
+            return Fingerprint {
                 centroid: [0.0; 3],
                 size: 0.0,
-            },
+            };
+        };
+        Fingerprint {
+            centroid: [c.x(), c.y(), c.z()],
+            size,
         }
     }
 
@@ -122,14 +100,11 @@ impl NameRegistry {
                 }
                 let modified = history.modified(&sub);
                 if modified.is_empty() {
-                    // Untouched: keep it if it still exists in the result.
                     if contains_same(result, &sub) {
                         push(&mut remapped, sub);
                     }
                 } else {
-                    // A split maps the semantic name to several live fragments,
-                    // kept in deterministic order (RefSelector::Fragment
-                    // indexes into it).
+                    // `RefSelector::Fragment` indexes into the deterministic order.
                     for frag in sorted_deterministic(modified) {
                         push(&mut remapped, frag);
                     }
@@ -204,7 +179,6 @@ impl NameRegistry {
     }
 
     /// Assigns diagnostic-only names to result subshapes no semantic entry points at.
-    /// Deterministic: candidates sorted by centroid before indexing.
     pub fn name_unclaimed_diagnostics(&mut self, step: Uuid, result: &Shape) {
         for kind in [SubshapeKind::Face, SubshapeKind::Edge, SubshapeKind::Vertex] {
             let unclaimed: Vec<Shape> = subshapes_of_kind(result, kind)
@@ -390,7 +364,6 @@ fn subshapes_of_kind(shape: &Shape, kind: SubshapeKind) -> Vec<Shape> {
 }
 
 /// Total order on shapes by centroid then size, `f64::total_cmp` per component.
-/// Used everywhere a set of subshapes needs a reproducible order.
 fn sorted_deterministic(shapes: Vec<Shape>) -> Vec<Shape> {
     let mut keyed: Vec<(Fingerprint, Shape)> = shapes
         .into_iter()

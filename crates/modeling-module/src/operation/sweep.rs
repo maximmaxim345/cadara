@@ -1,9 +1,4 @@
 //! Sweep steps: sweep profile regions along one path entity.
-//!
-//! Caps reuse the extrude cap tags; side faces carry [`NameTag::SweepSide`]
-//! combining the profile fragment with the path fragment.
-//!
-//! [`NameTag::SweepSide`]: crate::topo::name::NameTag::SweepSide
 
 use super::extrude::{ExtrudeMode, RegionSelection};
 use serde::{Deserialize, Serialize};

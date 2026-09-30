@@ -7,7 +7,7 @@ use crate::topo::name::{NameTag, SubshapeKind, TopoName};
 use occara::shape::{Edge, Shape};
 use uuid::Uuid;
 
-/// Edge feature kind shared by the fillet and chamfer walk path.
+/// A fillet or chamfer with its size.
 #[derive(Debug, Clone, Copy)]
 enum EdgeFeature {
     Fillet { radius: f64 },
@@ -80,8 +80,7 @@ impl WalkState<'_> {
         );
     }
 
-    /// Shared fillet/chamfer path: build, remap names through kernel
-    /// history, and name the created faces and their boundary edges.
+    /// Builds the feature on `chosen` and names the faces and boundary edges it creates.
     fn apply_edge_feature(&mut self, step: Uuid, chosen: &[Edge], feature: EdgeFeature) {
         let built: Option<(Shape, Box<dyn occara::shape::ShapeHistory>)> = match feature {
             EdgeFeature::Fillet { radius } => {

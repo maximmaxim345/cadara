@@ -58,7 +58,6 @@ impl WalkState<'_> {
             .iter()
             .filter_map(|(id, entity)| Some((*id, entity_edge(entity, sketch, &frame)?)))
             .collect();
-        // A sketch without enclosed areas (open curves) is normal.
         self.sketch_outputs.insert(
             step_id,
             SketchOutput {

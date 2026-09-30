@@ -1,9 +1,4 @@
-//! Deterministic 2D profile graph of a sketch.
-//!
-//! Sketch curves are split at their intersections into curve fragments,
-//! fragments assemble into loops, and loops define enclosed regions with
-//! stable identity. This module owns sketch-region identity; `OpenCASCADE` is
-//! only used downstream to realize one region's loops as a face.
+//! Sketch curves split at their intersections into fragments, assembled into regions with stable identity.
 
 use crate::operation::sketch::{Point2D, Sketch, SketchEntity};
 use crate::topo::name::{CurveFragmentKey, RegionKey};
@@ -213,9 +208,8 @@ fn line_line(a1: Point2D, b1: Point2D, a2: Point2D, b2: Point2D) -> Vec<Point2D>
     let denom = cross(d1, d2);
     let offset = sub(a2, a1);
     if denom.abs() < 1e-12 {
-        // Parallel. Off the shared line there is no intersection; on it,
-        // splitting at all four endpoints handles touching and overlapping
-        // spans alike (overlaps deduplicate into one fragment later).
+        // Parallel lines only meet on a shared line, where splitting at all
+        // four endpoints handles touching and overlapping spans alike.
         if cross(d1, offset).abs() > POINT_TOLERANCE {
             return vec![];
         }
@@ -403,11 +397,7 @@ fn parameter_spans(geom: &EntityGeom, unique: &[f64]) -> Vec<(f64, f64)> {
     }
 }
 
-/// Builds deterministic curve fragments, loops, and regions from a sketch.
-///
-/// Open curves are allowed; they simply do not contribute to regions.
-/// Coincident curve spans (touching rectangles sharing an edge, stacked
-/// circles) collapse into one shared fragment.
+/// Builds deterministic curve fragments and regions, coincident curve spans collapsing into one fragment.
 #[must_use]
 pub fn build_profile(sketch_id: Uuid, sketch: &Sketch) -> Profile {
     let geoms: Vec<(Uuid, EntityGeom)> = sketch
@@ -417,7 +407,6 @@ pub fn build_profile(sketch_id: Uuid, sketch: &Sketch) -> Profile {
         .filter_map(|(id, e)| entity_geom(sketch, e).map(|g| (*id, g)))
         .collect();
 
-    // Split parameters per entity, seeded with the curve ends.
     let mut split_params: Vec<Vec<f64>> = geoms
         .iter()
         .map(|(_, g)| {
@@ -443,8 +432,7 @@ pub fn build_profile(sketch_id: Uuid, sketch: &Sketch) -> Profile {
             }
         }
     }
-    // Endpoints shared between entities are vertices too; sketch points cover
-    // them. Full-circle anchors need a virtual position.
+    // Sketch points cover the endpoints shared between entities, full-circle anchors need a virtual position.
     for (idx, (_, g)) in geoms.iter().enumerate() {
         if g.is_full_circle() && split_params[idx].is_empty() {
             crossing_points.push(g.point_at(0.0));
@@ -456,7 +444,6 @@ pub fn build_profile(sketch_id: Uuid, sketch: &Sketch) -> Profile {
     for (idx, (entity_id, geom)) in geoms.iter().enumerate() {
         let params = &mut split_params[idx];
         params.sort_by(f64::total_cmp);
-        // Deduplicate parameters mapping to the same position.
         let mut unique: Vec<f64> = Vec::new();
         for &p in params.iter() {
             if unique
@@ -645,10 +632,6 @@ pub(crate) fn merge_profile_regions(
         .collect()
 }
 
-// ---------------------------------------------------------------------------
-// Loop and region assembly
-// ---------------------------------------------------------------------------
-
 /// A fragment traversed in one direction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct HalfEdge {
@@ -820,11 +803,7 @@ fn find_fragment(profile: &Profile, key: CurveFragmentKey) -> Option<&CurveFragm
     profile.fragments.iter().find(|f| f.key == key)
 }
 
-/// Signed area of a loop as stored on a region (fragments traversed in the
-/// direction that walks the loop; recomputed from directed polylines).
 fn loop_area(profile: &Profile, l: &ProfileLoop) -> f64 {
-    // Region loops store their traversal implicitly via the polygonized
-    // boundary; approximate the area from the polygon.
     let polygon = region_loop_polygon(profile, l);
     polygon_area(&polygon)
 }

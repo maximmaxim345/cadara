@@ -33,7 +33,6 @@ impl WalkState<'_> {
                 return;
             }
         };
-        // Build one cutting tool per center and name its wall faces.
         let mut names = NameRegistry::default();
         let mut tool: Option<Shape> = None;
         for (index, center) in (0..).zip(&hole.centers) {
@@ -76,7 +75,7 @@ impl WalkState<'_> {
         self.body = result;
     }
 
-    /// Rim edges: edges of a hole wall shared with another named face.
+    /// Names the edges of the step's hole walls shared with another named face.
     fn name_hole_rims(&mut self, step: Uuid, result: &Shape) {
         let walls: Vec<(u32, Shape)> = result
             .faces()

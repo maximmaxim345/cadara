@@ -1,10 +1,4 @@
 //! Pattern steps: mirror, linear, and circular copies of earlier steps.
-//!
-//! A pattern replays the material its source steps added and removed at
-//! transformed locations. Copied topology is tagged
-//! [`NameTag::PatternInstance`] with the source subshape's name as parent.
-//!
-//! [`NameTag::PatternInstance`]: crate::topo::name::NameTag::PatternInstance
 
 use super::sketch::SketchPlane;
 use crate::topo::name::TopoRef;

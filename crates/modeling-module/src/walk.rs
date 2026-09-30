@@ -115,7 +115,6 @@ impl PersistentData {
         state.into_built(&session.hidden_parts)
     }
 
-    /// Convenience for callers that only need geometry.
     #[must_use]
     pub fn shape(&self) -> Shape {
         self.build().shape
@@ -123,13 +122,12 @@ impl PersistentData {
 }
 
 struct SketchOutput {
-    /// Resolved world-space frame the sketch lives on.
     frame: ResolvedFrame,
     /// The sketch as built (projected edges resolved), for region merging.
     sketch: Sketch,
     /// All enclosed regions of the sketch, deterministically ordered.
     regions: Vec<SketchRegion>,
-    /// Endpoint positions of line entities, for revolve axes.
+    /// Endpoint positions of line entities, for axes.
     lines: HashMap<Uuid, (Point2D, Point2D)>,
     /// World-space edge of each entity, for sweep paths.
     entity_edges: HashMap<Uuid, Edge>,

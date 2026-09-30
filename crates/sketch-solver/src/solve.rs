@@ -15,7 +15,6 @@ pub enum SolveStatus {
 /// Solve statistics returned by [`System::solve`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct SolveResult {
-    /// Whether the residuals vanished.
     pub status: SolveStatus,
     /// Infinity norm of the final residual vector.
     pub residual: f64,
