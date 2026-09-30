@@ -719,21 +719,6 @@ impl App {
         self.edit_sketch(step_id, changes);
     }
 
-    /// File actions and Projects-tab navigation.
-    fn update_files(&mut self, message: &Message) {
-        match message {
-            Message::FlushProject => {
-                let _ = self.flush_autosave();
-            }
-            Message::DismissFileError => {
-                if let Some((_, dismissed)) = &mut self.file_error {
-                    *dismissed = true;
-                }
-            }
-            _ => {}
-        }
-    }
-
     fn view(&self) -> iced::Element<'_, Message> {
         let content = match self.active_tab {
             home::ActiveTab::Projects => self.home_page(),
@@ -748,28 +733,6 @@ impl App {
             );
         }
         content
-    }
-
-    /// Bottom-centered notice of the last failed file operation.
-    fn file_error_banner(&self) -> Option<iced::Element<'_, Message>> {
-        let Some((error, false)) = &self.file_error else {
-            return None;
-        };
-        let banner = iced::widget::row![
-            icara::error_banner(error.as_str()),
-            icara::pill_button("\u{2715}", Some(Message::DismissFileError)),
-        ]
-        .spacing(6)
-        .align_y(iced::Alignment::Center);
-        Some(
-            iced::widget::container(icara::shield(banner))
-                .width(iced::Length::Fill)
-                .height(iced::Length::Fill)
-                .align_x(iced::alignment::Horizontal::Center)
-                .align_y(iced::alignment::Vertical::Bottom)
-                .padding(16)
-                .into(),
-        )
     }
 
     #[expect(clippy::unused_self, reason = "iced subscription takes &self")]
