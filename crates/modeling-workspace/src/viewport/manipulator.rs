@@ -24,11 +24,13 @@ const RING_SPAN: f32 = std::f32::consts::PI / 3.0;
 const ROTATION_STEP_DEG: f64 = 15.0;
 const TRANSLATION_STEP_MM: f64 = 1.0;
 
-/// The insert the manipulator sits on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// The insert or moved body the manipulator sits on.
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Manipulator {
     pub step: Uuid,
     pub placement: Placement,
+    /// Where the handles sit before the placement's shift.
+    pub pivot: [f64; 3],
 }
 
 /// A grabbable part of the manipulator, with the world axis index it acts along.
@@ -44,6 +46,7 @@ pub enum Handle {
 pub struct Drag {
     pub handle: Handle,
     pub start: Placement,
+    pivot: [f64; 3],
     press: Ray,
     /// Millimeters for arrows and the square, degrees for rings.
     pub value: f64,
@@ -65,9 +68,10 @@ pub struct Moved {
 
 const AXES: [Vec3; 3] = [Vec3::X, Vec3::Y, Vec3::Z];
 
+/// Where the handles of a placement shifted from `pivot` sit.
 #[allow(clippy::cast_possible_truncation, reason = "the viewport draws in f32")]
-pub(super) const fn origin(placement: &Placement) -> Vec3 {
-    let [x, y, z] = placement.translation;
+pub(super) fn origin(pivot: [f64; 3], placement: &Placement) -> Vec3 {
+    let [x, y, z] = [0, 1, 2].map(|i| pivot[i] + placement.translation[i]);
     Vec3::new(x as f32, y as f32, z as f32)
 }
 
@@ -86,7 +90,7 @@ pub fn handles(
     bounds: iced::Rectangle,
     manipulator: &Manipulator,
 ) -> Vec<(Handle, Vec<Vec3>)> {
-    let at = origin(&manipulator.placement);
+    let at = origin(manipulator.pivot, &manipulator.placement);
     let unit = camera.world_per_pixel_at(at, bounds.height);
     let view = view_direction(camera, bounds, at);
     let mut out = Vec::new();
@@ -139,7 +143,11 @@ pub fn handle_at(
     cursor: iced::Point,
 ) -> Option<Handle> {
     let cursor = glam::Vec2::new(cursor.x, cursor.y);
-    let center = to_screen(camera, bounds, origin(&manipulator.placement))?;
+    let center = to_screen(
+        camera,
+        bounds,
+        origin(manipulator.pivot, &manipulator.placement),
+    )?;
     let offset = (cursor - center).abs();
     if offset.x <= CENTER_PX + 2.0 && offset.y <= CENTER_PX + 2.0 {
         return Some(Handle::Center);
@@ -166,6 +174,7 @@ impl Drag {
     pub fn new(
         handle: Handle,
         start: Placement,
+        pivot: [f64; 3],
         camera: &Camera,
         bounds: iced::Rectangle,
         cursor: iced::Point,
@@ -173,6 +182,7 @@ impl Drag {
         Self {
             handle,
             start,
+            pivot,
             press: screen_ray(camera, cursor, bounds),
             value: 0.0,
             moved: false,
@@ -192,7 +202,7 @@ impl Drag {
         previous: Option<Moved>,
     ) -> Option<Moved> {
         let ray = screen_ray(camera, cursor, bounds);
-        let at = origin(&self.start);
+        let at = origin(self.pivot, &self.start);
         let mut placement = self.start;
         match self.handle {
             Handle::Arrow(i) => {
@@ -315,6 +325,7 @@ pub(super) fn grab_manipulator(state: &mut ModelingViewportState, bounds: iced::
     state.manipulator_drag = Some(Drag::new(
         handle,
         manipulator.placement,
+        manipulator.pivot,
         &state.camera,
         bounds,
         cursor,

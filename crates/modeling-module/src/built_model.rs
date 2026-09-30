@@ -3,7 +3,7 @@ use crate::operation::joint::{PartRef, Snap};
 use crate::operation::sketch::{PlaneFrame, ResolvedFrame, Sketch};
 use crate::snap::snap_frame;
 use crate::step_error::{ProjectionError, StepError, StepWarning};
-use crate::topo::name::TopoRef;
+use crate::topo::name::{TopoName, TopoRef};
 use crate::topo::registry::NameRegistry;
 use crate::walk::{face_frame, project_edge};
 use nalgebra::Isometry3;
@@ -73,6 +73,16 @@ impl BuiltModel {
                 .snap_frame(snap)
                 .ok(),
         }
+    }
+
+    /// The body of the own model holding the face named `face`.
+    #[must_use]
+    pub fn body_of_face(&self, face: &TopoName) -> Option<&crate::body::Body> {
+        self.bodies.iter().find(|body| {
+            body.shape
+                .faces()
+                .any(|f| self.names.name_of(&Shape::from_face(&f)) == Some(face))
+        })
     }
 
     /// References to the named edges bounding a face, outer and inner loops.

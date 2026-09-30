@@ -56,6 +56,8 @@ pub enum WalkError {
     Insert(#[from] InsertError),
     #[error(transparent)]
     Joint(#[from] JointError),
+    #[error(transparent)]
+    Move(#[from] MoveError),
 }
 
 impl WalkError {
@@ -297,4 +299,12 @@ pub enum JointError {
     BothGrounded,
     #[error("This joint conflicts with {0}.")]
     Conflict(String),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum MoveError {
+    #[error("The body to move is no longer in the model.")]
+    MissingBody,
+    #[error("Moving the body failed in the kernel.")]
+    Kernel,
 }

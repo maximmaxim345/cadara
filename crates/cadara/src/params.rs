@@ -8,12 +8,14 @@ use modeling_module::operation::pattern::{AxisRef, Pattern, WorldAxis};
 use modeling_module::operation::{
     extrude::{Extrude, ExtrudeExtent, ExtrudeMode},
     fillet::Fillet,
+    insert::Placement,
+    move_body::{default_pivot, MoveBody},
     sketch::{Sketch, SketchChange, SketchPlane},
     ModelingChange, ModelingOperation,
 };
 use modeling_module::persistent_data::{Create, ModelingTransaction};
 use modeling_module::session_data::{Rollback, SessionChange};
-use modeling_module::topo::name::{NameTag, RefSelector, TopoRef};
+use modeling_module::topo::name::{NameTag, RefSelector, SubshapeKind, TopoRef};
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
@@ -115,6 +117,7 @@ impl App {
                         ModelingOperation::Pattern(self.default_linear(Vec::new())),
                         "Pattern",
                     ),
+                    StepKind::Move => (ModelingOperation::Move(self.new_move()), "Move"),
                     StepKind::Joint => {
                         self.add_joint();
                         return;
@@ -557,6 +560,34 @@ impl App {
                 ..Preselection::default()
             },
             _ => Preselection::default(),
+        }
+    }
+
+    /// A move of the body a picked face belongs to, else of the only body.
+    fn new_move(&self) -> MoveBody {
+        let built = self.build_session();
+        let picked = self
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .and_then(|s| {
+                s.selected
+                    .iter()
+                    .find(|p| p.kind == SubshapeKind::Face)
+                    .and_then(|p| built.body_of_face(&p.name))
+                    .cloned()
+            });
+        let body = picked.or_else(|| match built.bodies.as_slice() {
+            [only] => Some(only.clone()),
+            _ => None,
+        });
+        MoveBody {
+            pivot: body
+                .as_ref()
+                .and_then(|b| default_pivot(&b.shape))
+                .unwrap_or_default(),
+            body: body.map(|b| b.id),
+            placement: Placement::default(),
         }
     }
 

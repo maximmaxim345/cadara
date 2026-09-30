@@ -35,7 +35,7 @@ pub fn isometry(placement: &Placement) -> Isometry3<f64> {
 }
 
 /// Kernel transformations applying `isometry`, one rotation then one translation.
-fn kernel_steps(isometry: &Isometry3<f64>) -> Vec<geom::Transformation> {
+pub(crate) fn kernel_steps(isometry: &Isometry3<f64>) -> Vec<geom::Transformation> {
     let mut steps = Vec::new();
     if let Some((axis, angle)) = isometry.rotation.axis_angle() {
         steps.push(geom::Transformation::rotation(

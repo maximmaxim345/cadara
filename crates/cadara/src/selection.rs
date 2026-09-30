@@ -1,7 +1,9 @@
 //! Dialog inputs filled by picking in the viewport.
 
 use crate::App;
+use modeling_module::body::Body;
 use modeling_module::operation::joint::Snap;
+use modeling_module::operation::move_body::default_pivot;
 use modeling_module::operation::{
     chamfer::ChamferTarget,
     extrude::{ExtrudeExtent, RegionSelection},
@@ -13,7 +15,7 @@ use modeling_module::operation::{
 use modeling_module::persistent_data::{BuiltModel, Step};
 use modeling_module::profile::RegionRef;
 use modeling_module::session_data::{DraftOrigin, SessionChange};
-use modeling_module::topo::name::{NameTag, RefSelector, SubshapeKind, TopoRef};
+use modeling_module::topo::name::{NameTag, RefSelector, SubshapeKind, TopoName, TopoRef};
 use modeling_workspace::viewport::state::{
     ModelingViewportState, PickMode, PointPick, SelectedPick, SnapPick,
 };
@@ -37,6 +39,7 @@ pub enum PickField {
     Sections,
     MovingSnap,
     FixedSnap,
+    MoveBody,
 }
 
 impl PickField {
@@ -46,7 +49,9 @@ impl PickField {
                 PickMode::Profiles
             }
             Self::Profiles | Self::Sections => PickMode::Regions,
-            Self::EndFace | Self::OpenFaces | Self::BasePlane | Self::Features => PickMode::Faces,
+            Self::EndFace | Self::OpenFaces | Self::BasePlane | Self::Features | Self::MoveBody => {
+                PickMode::Faces
+            }
             Self::MirrorPlane => PickMode::Plane,
             Self::PatternDirection => PickMode::Directions,
             Self::Edges => PickMode::Edges,
@@ -80,6 +85,7 @@ impl PickField {
             Self::Sections => "Sections",
             Self::MovingSnap => "Moving part snap",
             Self::FixedSnap => "Fixed to snap",
+            Self::MoveBody => "Body",
         }
     }
 
@@ -101,6 +107,7 @@ impl PickField {
             Self::Centers => "Pick points",
             Self::MovingSnap => "Pick a face or edge on the part that moves",
             Self::FixedSnap => "Pick a face or edge on another part",
+            Self::MoveBody => "Pick a face of the body to move",
         }
     }
 
@@ -116,6 +123,7 @@ impl PickField {
             ModelingOperation::Fillet(_) | ModelingOperation::Chamfer(_) => Some(Self::Edges),
             ModelingOperation::Shell(_) => Some(Self::OpenFaces),
             ModelingOperation::Joint(_) => Some(Self::MovingSnap),
+            ModelingOperation::Move(_) => Some(Self::MoveBody),
             _ => None,
         }
     }
@@ -175,6 +183,9 @@ impl PickField {
             (Self::FixedSnap, ModelingOperation::Joint(j)) => {
                 j.fixed.as_ref().map(|_| "1 snap".into())
             }
+            (Self::MoveBody, ModelingOperation::Move(m)) => {
+                m.body.as_ref().map(|_| "1 body".into())
+            }
             _ => None,
         }
     }
@@ -225,6 +236,7 @@ impl PickField {
             }
             (Self::MovingSnap, ModelingOperation::Joint(j)) => j.moving = None,
             (Self::FixedSnap, ModelingOperation::Joint(j)) => j.fixed = None,
+            (Self::MoveBody, ModelingOperation::Move(m)) => m.body = None,
             _ => {}
         }
     }
@@ -558,6 +570,25 @@ impl PickField {
                 }
                 state.picked_snaps.retain(|p| *p == pick || is_other(p));
             }
+            (Self::MoveBody, ModelingOperation::Move(m)) => {
+                // A pick on another body than the current one replaces it.
+                let picked: Vec<_> = state
+                    .selected
+                    .iter()
+                    .filter_map(|p| Some((p.clone(), (context.body_of)(&p.name)?)))
+                    .collect();
+                let Some((pick, body)) = picked
+                    .iter()
+                    .find(|(_, body)| m.body.as_ref() != Some(&body.id))
+                    .or_else(|| picked.first())
+                    .cloned()
+                else {
+                    return;
+                };
+                state.selected.retain(|p| *p == pick);
+                m.pivot = default_pivot(&body.shape).unwrap_or(m.pivot);
+                m.body = Some(body.id);
+            }
             _ => {}
         }
     }
@@ -569,6 +600,7 @@ struct ReadContext<'a> {
     draft_id: Uuid,
     face_frame: &'a dyn Fn(&TopoRef, &PlaneFrame) -> Option<ResolvedFrame>,
     snap: &'a dyn Fn(&SnapPick) -> Option<Snap>,
+    body_of: &'a dyn Fn(&TopoName) -> Option<Body>,
 }
 
 fn plane_summary(plane: &SketchPlane) -> String {
@@ -1012,6 +1044,10 @@ impl App {
                     )
             }))
         };
+        let body_of = |face: &TopoName| {
+            let built = built.get_or_init(|| self.build_session());
+            built.body_of_face(face).cloned()
+        };
         field.read(
             &mut operation,
             &mut read,
@@ -1020,6 +1056,7 @@ impl App {
                 draft_id: draft.step.id,
                 face_frame: &face_frame,
                 snap: &snap,
+                body_of: &body_of,
             },
         );
         self.read_picks = Some(pick_snapshot(&read));

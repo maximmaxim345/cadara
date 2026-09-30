@@ -91,6 +91,7 @@ impl ModelingOperation {
                 }
             },
             Self::Insert(_) => {}
+            Self::Move(m) => refs.extend(m.body.as_ref().map(|body| body.step)),
             Self::Joint(joint) => {
                 for snap in [&joint.moving, &joint.fixed].into_iter().flatten() {
                     snap_refs(snap, &mut refs);

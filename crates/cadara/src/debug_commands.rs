@@ -411,6 +411,7 @@ impl App {
                 "pattern" => StepKind::Pattern,
                 "insert" => StepKind::Insert,
                 "joint" => StepKind::Joint,
+                "move" => StepKind::Move,
                 _ => return None,
             }),
             "joint" => Message::AddStep(StepKind::Joint),
@@ -640,6 +641,7 @@ impl App {
                     "sections" => PickField::Sections,
                     "moving" => PickField::MovingSnap,
                     "fixed" => PickField::FixedSnap,
+                    "body" => PickField::MoveBody,
                     _ => return None,
                 };
                 if head == "field" {

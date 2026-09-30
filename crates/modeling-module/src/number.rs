@@ -2,7 +2,8 @@
 
 use crate::operation::sketch::{SketchConstraint, SketchPlane};
 use crate::operation::{
-    extrude::ExtrudeExtent, hole::HoleKind, pattern::Pattern, ModelingOperation,
+    extrude::ExtrudeExtent, hole::HoleKind, insert::Insert, move_body::MoveBody, pattern::Pattern,
+    ModelingOperation,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -98,7 +99,7 @@ impl Number {
             ModelingOperation::Datum(_) => &[Self::Offset],
             ModelingOperation::Pattern(Pattern::Linear { .. }) => &[Self::Count, Self::Spacing],
             ModelingOperation::Pattern(Pattern::Circular { .. }) => &[Self::Count, Self::Angle],
-            ModelingOperation::Insert(_) => &[
+            ModelingOperation::Insert(_) | ModelingOperation::Move(_) => &[
                 Self::X,
                 Self::Y,
                 Self::Z,
@@ -147,9 +148,13 @@ impl Number {
             }
             (Self::Offset, ModelingOperation::Joint(j)) => Some(j.offset[2]),
             (Self::JointAngle, ModelingOperation::Joint(j)) => Some(j.angle_deg),
-            (_, ModelingOperation::Insert(insert)) => match self.placement_index() {
-                Some(i) if i < 3 => Some(insert.placement.translation[i]),
-                Some(i) => Some(insert.placement.rotation_deg[i - 3]),
+            (
+                _,
+                ModelingOperation::Insert(Insert { placement, .. })
+                | ModelingOperation::Move(MoveBody { placement, .. }),
+            ) => match self.placement_index() {
+                Some(i) if i < 3 => Some(placement.translation[i]),
+                Some(i) => Some(placement.rotation_deg[i - 3]),
                 None => None,
             },
             _ => None,
@@ -199,16 +204,20 @@ impl Number {
             }
             (Self::Offset, ModelingOperation::Joint(j)) => j.offset[2] = value,
             (Self::JointAngle, ModelingOperation::Joint(j)) => j.angle_deg = value,
-            (_, ModelingOperation::Insert(insert)) => match self.placement_index() {
-                Some(i) if i < 3 => insert.placement.translation[i] = value,
-                Some(i) => insert.placement.rotation_deg[i - 3] = value,
+            (
+                _,
+                ModelingOperation::Insert(Insert { placement, .. })
+                | ModelingOperation::Move(MoveBody { placement, .. }),
+            ) => match self.placement_index() {
+                Some(i) if i < 3 => placement.translation[i] = value,
+                Some(i) => placement.rotation_deg[i - 3] = value,
                 None => {}
             },
             _ => {}
         }
     }
 
-    /// Position in an insert's placement: X, Y, Z, then the rotations.
+    /// Position in an insert's or move's placement: X, Y, Z, then the rotations.
     const fn placement_index(self) -> Option<usize> {
         match self {
             Self::X => Some(0),

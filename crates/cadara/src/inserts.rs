@@ -205,7 +205,7 @@ impl App {
         }
     }
 
-    /// Shows the manipulator on the drafted insert unless it is grounded.
+    /// Shows the manipulator on the drafted insert unless it is grounded, or on the moved body.
     pub(crate) fn sync_manipulator(&self) {
         let resolved = self
             .draft()
@@ -214,6 +214,12 @@ impl App {
             ModelingOperation::Insert(insert) if !insert.grounded => Some(Manipulator {
                 step: step.id,
                 placement: insert.placement,
+                pivot: [0.0; 3],
+            }),
+            ModelingOperation::Move(m) if m.body.is_some() => Some(Manipulator {
+                step: step.id,
+                placement: m.placement,
+                pivot: m.pivot,
             }),
             _ => None,
         });
@@ -249,10 +255,10 @@ impl App {
             .draft()
             .and_then(|d| self.persistent().resolve(&d.step).ok())
             .map(|step| step.operation);
-        self.edit_draft_in(Some(DraftBatch::Placement), |op| {
-            if let ModelingOperation::Insert(insert) = op {
-                insert.placement = moved.placement;
-            }
+        self.edit_draft_in(Some(DraftBatch::Placement), |op| match op {
+            ModelingOperation::Insert(insert) => insert.placement = moved.placement,
+            ModelingOperation::Move(m) => m.placement = moved.placement,
+            _ => {}
         });
         // The dragged value replaces the expression of each placement number it changes.
         let after = self.draft().map(|d| d.step.operation.clone());

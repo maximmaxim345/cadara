@@ -101,8 +101,11 @@ Launch with `CADARA_DEBUG_DRIVER=<path>` pointing at a command file. Every
   `msg projection` (or key `o`) toggles orthographic and perspective
   projection outside sketch mode.
   `msg add:NAME` takes `sketch`, `extrude`, `fillet`, `chamfer`, `hole`,
-  `datum`, `shell`, `revolve`, `sweep`, `loft`, `pattern`, `insert` and
-  `joint`. `msg plane:face` puts the new sketch on the picked face.
+  `datum`, `shell`, `revolve`, `sweep`, `loft`, `pattern`, `insert`,
+  `joint` and `move`. The Move dialog starts on the picked or only body,
+  `msg field:body` then takes the body of the next face clicked, and the
+  manipulator or `msg value:x=<mm>` / `msg value:rotate_z=<deg>` place it.
+  `msg plane:face` puts the new sketch on the picked face.
   `msg extent:<blind|symmetric|through|toface>` and
   `msg emode:<add|subtract|newbody>` set the Extrude options.
   Design panel (`n` counts steps from the top): `msg row:<n>` selects a row,
@@ -139,8 +142,8 @@ Launch with `CADARA_DEBUG_DRIVER=<path>` pointing at a command file. Every
   stays armed until Esc.
   `msg field:NAME` and `msg clear:NAME` take the selection field names
   `profiles`, `endface`, `edges`, `faces`, `axis`, `centers`, `base`,
-  `features`, `mirror`, `paxis`, `pdir`, `path`, `sections`, and the joint snaps
-  `moving` and `fixed`.
+  `features`, `mirror`, `paxis`, `pdir`, `path`, `sections`, `body`, and the
+  joint snaps `moving` and `fixed`.
   Joints: `msg add:joint` (or `msg joint`) opens the Joint dialog,
   `msg jtype:<rigid|revolute|slider>` sets the motion, `msg flip` toggles
   Flip, and `msg value:offset=<mm>` / `msg value:angle=<deg>` set the numbers.

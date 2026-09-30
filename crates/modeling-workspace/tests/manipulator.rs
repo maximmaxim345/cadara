@@ -35,7 +35,7 @@ fn drag(
     to: iced::Point,
     fine: bool,
 ) -> (Drag, Moved) {
-    let mut drag = Drag::new(handle, start, camera, bounds(), from);
+    let mut drag = Drag::new(handle, start, [0.0; 3], camera, bounds(), from);
     let moved = drag
         .update(camera, bounds(), to, fine, Uuid::nil(), None)
         .expect("the view answers the drag");
@@ -196,6 +196,7 @@ fn a_press_on_a_handle_neither_pans_nor_picks() {
         manipulator: Some(Manipulator {
             step: Uuid::nil(),
             placement: at(0.0),
+            pivot: [0.0; 3],
         }),
         ..ModelingViewportState::default()
     };

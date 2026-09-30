@@ -324,6 +324,8 @@ fn a_previewed_cut_shows_the_material_it_removes() {
 fn changes_to_reproduce_every_changed_field() {
     use modeling_module::operation::extrude::{ExtrudeMode, RegionSelection};
     use modeling_module::operation::hole::{Hole, HoleKind};
+    use modeling_module::operation::insert::Placement;
+    use modeling_module::operation::move_body::MoveBody;
     use modeling_module::operation::revolve::Revolve;
     use modeling_module::operation::sweep::Sweep;
     let pairs = [
@@ -379,6 +381,21 @@ fn changes_to_reproduce_every_changed_field() {
                 path_sketch: Uuid::from_u128(8),
                 path_entity: Some(Uuid::from_u128(9)),
                 mode: ExtrudeMode::Subtract,
+            }),
+        ),
+        (
+            ModelingOperation::Move(MoveBody::default()),
+            ModelingOperation::Move(MoveBody {
+                body: Some(modeling_module::body::BodyId {
+                    step: Uuid::from_u128(7),
+                    seed: None,
+                    index: 0,
+                }),
+                pivot: [1.0, 2.0, 3.0],
+                placement: Placement {
+                    translation: [4.0, 0.0, 0.0],
+                    rotation_deg: [0.0, 0.0, 45.0],
+                },
             }),
         ),
     ];

@@ -45,6 +45,7 @@ impl App {
                     }
                     modeling_module::operation::ModelingOperation::Insert(_) => "Insert",
                     modeling_module::operation::ModelingOperation::Joint(_) => "Joint",
+                    modeling_module::operation::ModelingOperation::Move(_) => "Move",
                 },
                 {
                     let drafting = self.draft().is_some();
@@ -231,6 +232,10 @@ impl App {
                     )]);
             }
             ModelingOperation::Sketch(_) => {}
+            ModelingOperation::Move(_) => {
+                panel = panel.push(self.pick_field(PickField::MoveBody, &step.operation));
+                panel = panel.push(self.number_fields(&step.operation));
+            }
             ModelingOperation::Chamfer(_) | ModelingOperation::Fillet(_) => {
                 panel = panel.push(self.pick_field(PickField::Edges, &step.operation));
                 panel = panel.push(self.number_fields(&step.operation));

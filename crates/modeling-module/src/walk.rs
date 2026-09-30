@@ -21,6 +21,7 @@ mod edge_feature;
 mod extrude;
 mod hole;
 mod loft;
+mod move_body;
 mod naming;
 mod pattern;
 mod preview;
@@ -316,6 +317,7 @@ impl<'a> WalkState<'a> {
             ModelingOperation::Pattern(p) => self.apply_pattern(step.id, p),
             ModelingOperation::Insert(i) => self.apply_insert(step.id, i),
             ModelingOperation::Joint(j) => self.apply_joint(step, j),
+            ModelingOperation::Move(m) => self.apply_move(step.id, m),
         }
         if self
             .snapshots

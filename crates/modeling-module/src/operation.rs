@@ -9,6 +9,7 @@ pub mod hole;
 pub mod insert;
 pub mod joint;
 pub mod loft;
+pub mod move_body;
 pub mod pattern;
 pub mod revolve;
 pub mod shell;
@@ -41,6 +42,7 @@ pub enum ModelingOperation {
     Pattern(pattern::Pattern),
     Insert(insert::Insert),
     Joint(joint::Joint),
+    Move(move_body::MoveBody),
 }
 
 /// A change to the operation of one step.
@@ -59,6 +61,7 @@ pub enum ModelingChange {
     Pattern(pattern::PatternChange),
     Insert(insert::InsertChange),
     Joint(joint::JointChange),
+    Move(move_body::MoveBodyChange),
 }
 
 impl ModelingChange {
@@ -78,6 +81,7 @@ impl ModelingChange {
             Self::Pattern(c) => c.undo_name(),
             Self::Insert(c) => c.undo_name(),
             Self::Joint(c) => c.undo_name(),
+            Self::Move(c) => c.undo_name(),
         }
     }
 }
@@ -100,6 +104,7 @@ impl Operation for ModelingOperation {
             (Self::Pattern(op), ModelingChange::Pattern(c)) => op.apply_change(c),
             (Self::Insert(op), ModelingChange::Insert(c)) => op.apply_change(c),
             (Self::Joint(op), ModelingChange::Joint(c)) => op.apply_change(c),
+            (Self::Move(op), ModelingChange::Move(c)) => op.apply_change(c),
             _ => {}
         }
     }
@@ -123,6 +128,7 @@ impl Operation for ModelingOperation {
             (Self::Pattern(a), Self::Pattern(b)) => wrap(a.changes_to(b), ModelingChange::Pattern),
             (Self::Insert(a), Self::Insert(b)) => wrap(a.changes_to(b), ModelingChange::Insert),
             (Self::Joint(a), Self::Joint(b)) => wrap(a.changes_to(b), ModelingChange::Joint),
+            (Self::Move(a), Self::Move(b)) => wrap(a.changes_to(b), ModelingChange::Move),
             _ => vec![],
         }
     }
