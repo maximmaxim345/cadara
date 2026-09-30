@@ -280,6 +280,7 @@ enum Message {
     Export(export::ExportMessage),
     /// Opens or closes the Measure panel.
     ToggleMeasure,
+    Thumbnails(thumbnails::Event),
     Undo,
     Redo,
     FitView,
@@ -826,6 +827,7 @@ impl App {
             }
             Message::Export(message) => self.update_export(message),
             Message::ToggleMeasure => self.toggle_measure(),
+            Message::Thumbnails(event) => self.update_thumbnails(event),
             Message::Undo | Message::Redo => self.undo_redo(matches!(message, Message::Undo)),
             Message::FitView => self.fit_view(),
             Message::DialogResized(size) => self.dialog_height = size.height,
@@ -1355,6 +1357,7 @@ impl App {
             close,
             tabs::subscription(),
             home::subscription(),
+            thumbnails::subscription(),
         ])
     }
 }

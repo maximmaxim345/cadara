@@ -3,19 +3,22 @@
 
 use crate::ui::{library, storage, thumbnail};
 use crate::{App, Message};
+use iced::futures::channel::{mpsc, oneshot};
+use iced::futures::{stream, FutureExt, Stream, StreamExt};
 use iced::time::{Duration, Instant};
 use image::ImageEncoder;
 use modeling_module::ModelingModule;
 use modeling_workspace::inserts::{users_of, ProjectInserts};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::{mpsc, Arc};
+use std::sync::Arc;
 
 /// Shortest wait between refreshes of the document on screen.
 const REFRESH: Duration = Duration::from_secs(60);
 
 /// What rendering a document produced.
-enum Rendered {
+#[derive(Debug, Clone)]
+pub enum Rendered {
     Image(Vec<u8>),
     /// The document holds no geometry.
     Empty,
@@ -24,6 +27,7 @@ enum Rendered {
 }
 
 /// Loaded thumbnails and the renders still running.
+#[derive(Default)]
 pub struct Thumbnails {
     handles: HashMap<project::DocumentId, iced::widget::image::Handle>,
     /// Documents whose stored thumbnail was looked up already.
@@ -35,30 +39,79 @@ pub struct Thumbnails {
     blank: HashSet<project::DocumentId>,
     /// Document on screen, when it was shown or last rendered, and the log length then.
     last_refresh: Option<(project::DocumentId, Instant, usize)>,
-    sender: mpsc::Sender<(project::DocumentId, Rendered)>,
-    receiver: mpsc::Receiver<(project::DocumentId, Rendered)>,
-}
-
-impl Default for Thumbnails {
-    fn default() -> Self {
-        let (sender, receiver) = mpsc::channel();
-        Self {
-            handles: HashMap::new(),
-            looked_up: HashSet::new(),
-            running: HashSet::new(),
-            queued: HashMap::new(),
-            blank: HashSet::new(),
-            last_refresh: None,
-            sender,
-            receiver,
-        }
-    }
+    queue: Option<Queue>,
+    /// Jobs asked for before the render worker started.
+    waiting: Vec<Job>,
 }
 
 impl Thumbnails {
     pub fn handle(&self, document: project::DocumentId) -> Option<iced::widget::image::Handle> {
         self.handles.get(&document).cloned()
     }
+
+    fn submit(&mut self, job: Job) {
+        match &self.queue {
+            Some(Queue(queue)) => {
+                let _ = queue.unbounded_send(job);
+            }
+            None => self.waiting.push(job),
+        }
+    }
+}
+
+/// What the render worker reports.
+#[derive(Debug, Clone)]
+pub enum Event {
+    /// The worker runs and takes jobs through this queue.
+    Started(Queue),
+    Rendered(project::DocumentId, Rendered),
+}
+
+/// Job queue of the render worker.
+#[derive(Clone)]
+pub struct Queue(mpsc::UnboundedSender<Job>);
+
+impl std::fmt::Debug for Queue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Queue").finish_non_exhaustive()
+    }
+}
+
+/// Render of one document of `view`.
+struct Job {
+    view: Arc<project::ProjectView>,
+    document: project::DocumentId,
+}
+
+impl Job {
+    fn run(self) -> Event {
+        let rendered = render(&self.view, self.document);
+        if let Rendered::Image(pixels) = &rendered {
+            if let Err(e) = store(self.document, pixels) {
+                log::error!("storing a thumbnail failed: {e}");
+            }
+        }
+        Event::Rendered(self.document, rendered)
+    }
+}
+
+/// Runs the jobs sent to the queue it starts with, each on its own thread.
+fn worker() -> impl Stream<Item = Event> {
+    let (queue, jobs) = mpsc::unbounded::<Job>();
+    let rendered = jobs
+        .flat_map_unordered(None, |job| {
+            let (done, result) = oneshot::channel();
+            std::thread::spawn(move || {
+                let _ = done.send(job.run());
+            });
+            result.into_stream()
+        })
+        .filter_map(|result| std::future::ready(result.ok()));
+    stream::once(std::future::ready(Event::Started(Queue(queue)))).chain(rendered)
+}
+
+pub fn subscription() -> iced::Subscription<Message> {
+    iced::Subscription::run(worker).map(Message::Thumbnails)
 }
 
 impl std::fmt::Debug for Thumbnails {
@@ -210,17 +263,7 @@ impl App {
             self.thumbnails.queued.insert(document, path.to_path_buf());
             return;
         }
-        let sender = self.thumbnails.sender.clone();
-        let job = move || {
-            let rendered = render(&view, document);
-            if let Rendered::Image(pixels) = &rendered {
-                if let Err(e) = store(document, pixels) {
-                    log::error!("storing a thumbnail failed: {e}");
-                }
-            }
-            let _ = sender.send((document, rendered));
-        };
-        std::thread::spawn(job);
+        self.thumbnails.submit(Job { view, document });
     }
 
     /// Renders every document of the page's project that has no thumbnail yet.
@@ -246,39 +289,51 @@ impl App {
         }
     }
 
-    /// Takes finished renders and refreshes the changing document on screen once a minute.
-    pub(crate) fn poll_thumbnails(&mut self) {
-        while let Ok((document, rendered)) = self.thumbnails.receiver.try_recv() {
-            self.thumbnails.running.remove(&document);
-            if matches!(rendered, Rendered::Image(_)) {
-                self.thumbnails.blank.remove(&document);
-            } else {
-                self.thumbnails.blank.insert(document);
-            }
-            match rendered {
-                Rendered::Image(pixels) => {
-                    self.thumbnails.handles.insert(
-                        document,
-                        iced::widget::image::Handle::from_rgba(
-                            thumbnail::WIDTH,
-                            thumbnail::HEIGHT,
-                            pixels,
-                        ),
-                    );
+    /// Hands waiting jobs to the render worker once it runs, and takes finished renders.
+    pub(crate) fn update_thumbnails(&mut self, event: Event) {
+        let (document, rendered) = match event {
+            Event::Started(queue) => {
+                self.thumbnails.queue = Some(queue);
+                for job in std::mem::take(&mut self.thumbnails.waiting) {
+                    self.thumbnails.submit(job);
                 }
-                Rendered::Empty => {
-                    self.thumbnails.handles.remove(&document);
-                    let _ = storage::remove_file(&library::thumbnail_path(
-                        &library::projects_root(),
-                        document,
-                    ));
-                }
-                Rendered::Failed => {}
+                return;
             }
-            if let Some(path) = self.thumbnails.queued.remove(&document) {
-                self.refresh_thumbnail(&path, document);
-            }
+            Event::Rendered(document, rendered) => (document, rendered),
+        };
+        self.thumbnails.running.remove(&document);
+        if matches!(rendered, Rendered::Image(_)) {
+            self.thumbnails.blank.remove(&document);
+        } else {
+            self.thumbnails.blank.insert(document);
         }
+        match rendered {
+            Rendered::Image(pixels) => {
+                self.thumbnails.handles.insert(
+                    document,
+                    iced::widget::image::Handle::from_rgba(
+                        thumbnail::WIDTH,
+                        thumbnail::HEIGHT,
+                        pixels,
+                    ),
+                );
+            }
+            Rendered::Empty => {
+                self.thumbnails.handles.remove(&document);
+                let _ = storage::remove_file(&library::thumbnail_path(
+                    &library::projects_root(),
+                    document,
+                ));
+            }
+            Rendered::Failed => {}
+        }
+        if let Some(path) = self.thumbnails.queued.remove(&document) {
+            self.refresh_thumbnail(&path, document);
+        }
+    }
+
+    /// Refreshes the changing document on screen once a minute.
+    pub(crate) fn poll_thumbnails(&mut self) {
         let (Some(index), Some(path)) = (self.active_doc, self.project_path()) else {
             return;
         };
