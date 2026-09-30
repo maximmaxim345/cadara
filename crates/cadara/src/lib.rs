@@ -926,7 +926,11 @@ impl App {
         };
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(debug) = &self.debug {
-            return debug_driver::inject(content, debug.ui.clone(), shortcut);
+            return debug_driver::inject(
+                content,
+                debug.ui.clone(),
+                &[shortcut, home::event_message],
+            );
         }
         content
     }

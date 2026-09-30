@@ -108,24 +108,24 @@ impl UiInjector {
 
 /// Wraps the application root and replays queued synthetic events into it
 /// with the injector's cursor, so the debug driver can click real widgets.
-/// Each replayed event then goes to `uncaptured` with its capture status,
-/// like the runtime hands events to subscriptions.
+/// Each replayed event then goes to every `listeners` entry with its capture
+/// status, like the runtime hands events to subscriptions.
 pub fn inject<'a, Message: 'a>(
     content: impl Into<iced::Element<'a, Message>>,
     injector: UiInjector,
-    uncaptured: fn(&iced::Event, iced::event::Status) -> Option<Message>,
+    listeners: &'a [fn(&iced::Event, iced::event::Status) -> Option<Message>],
 ) -> iced::Element<'a, Message> {
     iced::Element::new(Inject {
         content: content.into(),
         injector,
-        uncaptured,
+        listeners,
     })
 }
 
 struct Inject<'a, Message> {
     content: iced::Element<'a, Message>,
     injector: UiInjector,
-    uncaptured: fn(&iced::Event, iced::event::Status) -> Option<Message>,
+    listeners: &'a [fn(&iced::Event, iced::event::Status) -> Option<Message>],
 }
 
 impl<Message> iced::advanced::Widget<Message, iced::Theme, iced::Renderer> for Inject<'_, Message> {
@@ -228,7 +228,8 @@ impl<Message> iced::advanced::Widget<Message, iced::Theme, iced::Renderer> for I
                 &mut local,
                 viewport,
             );
-            if let Some(message) = (self.uncaptured)(synthetic, local.event_status()) {
+            let status = local.event_status();
+            for message in self.listeners.iter().filter_map(|l| l(synthetic, status)) {
                 local.publish(message);
             }
             shell.merge(local, std::convert::identity);

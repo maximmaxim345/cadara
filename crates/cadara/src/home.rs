@@ -905,35 +905,36 @@ fn collection_card_owned<'a>(c: Collection) -> iced::Element<'a, Message> {
 
 /// Keys of the Projects tab and the mouse back and forward buttons.
 pub fn subscription() -> iced::Subscription<Message> {
+    iced::event::listen_with(|event, status, _window| event_message(&event, status))
+}
+
+/// The Projects tab message bound to an event, also for captured keys.
+pub fn event_message(event: &iced::Event, status: iced::event::Status) -> Option<Message> {
     use crate::search::SearchMessage;
     use iced::keyboard::{key::Named, Event as KeyEvent, Key as K};
-    iced::event::listen_with(|event, status, _window| {
-        let message = match event {
-            iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Back)) => {
-                HomeMessage::Back
+    let message = match event {
+        iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Back)) => {
+            HomeMessage::Back
+        }
+        iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Forward)) => {
+            HomeMessage::Forward
+        }
+        iced::Event::Keyboard(KeyEvent::KeyPressed { key, modifiers, .. }) => match key.as_ref() {
+            K::Named(Named::Escape) => HomeMessage::Escape,
+            K::Named(Named::ArrowDown) => HomeMessage::Search(SearchMessage::Move(1)),
+            K::Named(Named::ArrowUp) => HomeMessage::Search(SearchMessage::Move(-1)),
+            K::Character("f") if modifiers.command() || modifiers.control() => {
+                HomeMessage::Search(SearchMessage::Focus)
             }
-            iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Forward)) => {
-                HomeMessage::Forward
-            }
-            iced::Event::Keyboard(KeyEvent::KeyPressed { key, modifiers, .. }) => {
-                match key.as_ref() {
-                    K::Named(Named::Escape) => HomeMessage::Escape,
-                    K::Named(Named::ArrowDown) => HomeMessage::Search(SearchMessage::Move(1)),
-                    K::Named(Named::ArrowUp) => HomeMessage::Search(SearchMessage::Move(-1)),
-                    K::Character("f") if modifiers.command() || modifiers.control() => {
-                        HomeMessage::Search(SearchMessage::Focus)
-                    }
-                    _ if status == iced::event::Status::Captured => return None,
-                    K::Named(Named::ArrowLeft) if modifiers.alt() => HomeMessage::Back,
-                    K::Named(Named::ArrowRight) if modifiers.alt() => HomeMessage::Forward,
-                    K::Named(Named::Enter) => HomeMessage::Key(Key::Enter),
-                    K::Named(Named::F2) => HomeMessage::Key(Key::Rename),
-                    K::Named(Named::Delete | Named::Backspace) => HomeMessage::Key(Key::Delete),
-                    _ => return None,
-                }
-            }
+            _ if status == iced::event::Status::Captured => return None,
+            K::Named(Named::ArrowLeft) if modifiers.alt() => HomeMessage::Back,
+            K::Named(Named::ArrowRight) if modifiers.alt() => HomeMessage::Forward,
+            K::Named(Named::Enter) => HomeMessage::Key(Key::Enter),
+            K::Named(Named::F2) => HomeMessage::Key(Key::Rename),
+            K::Named(Named::Delete | Named::Backspace) => HomeMessage::Key(Key::Delete),
             _ => return None,
-        };
-        Some(Message::Home(message))
-    })
+        },
+        _ => return None,
+    };
+    Some(Message::Home(message))
 }
