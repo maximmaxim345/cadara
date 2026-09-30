@@ -139,8 +139,7 @@ fn creates_body(steps: &[Step], index: usize) -> bool {
 
 /// Whether the step at `later` builds on the step at `earlier`, by reference
 /// or by acting on the body `earlier` created.
-#[must_use]
-pub fn uses(steps: &[Step], later: usize, earlier: usize) -> bool {
+fn uses(steps: &[Step], later: usize, earlier: usize) -> bool {
     steps[later]
         .operation
         .referenced_steps()
@@ -151,6 +150,26 @@ pub fn uses(steps: &[Step], later: usize, earlier: usize) -> bool {
 }
 
 impl PersistentData {
+    /// The steps, later then earlier, whose order moving the step at `from`
+    /// into the gap `to` would reverse although the later one uses the earlier.
+    #[must_use]
+    pub fn order_blocker(&self, from: usize, to: usize) -> Option<(usize, usize)> {
+        let steps = self.steps();
+        if from >= steps.len() {
+            return None;
+        }
+        if to < from {
+            (to..from)
+                .rev()
+                .find(|i| uses(steps, from, *i))
+                .map(|earlier| (from, earlier))
+        } else {
+            (from + 1..to.min(steps.len()))
+                .find(|i| uses(steps, *i, from))
+                .map(|later| (later, from))
+        }
+    }
+
     /// Steps that build on `id` directly or through other steps, in timeline order.
     #[must_use]
     pub fn dependents(&self, id: Uuid) -> Vec<Uuid> {

@@ -265,7 +265,8 @@ impl App {
     fn refuses_restructure(&mut self, message: &Message) -> bool {
         let steps = self.steps();
         if let Message::ReorderStep(from, to) = message {
-            self.reorder_notice = order_blocker(&steps, *from, *to).map(|(later, earlier)| {
+            let blocker = self.persistent().order_blocker(*from, *to);
+            self.reorder_notice = blocker.map(|(later, earlier)| {
                 let (later, earlier) = (&steps[later], &steps[earlier]);
                 self.joint_order_notice(later, earlier).unwrap_or_else(|| {
                     format!(
@@ -614,8 +615,9 @@ impl App {
         }
         let mut timeline = icara::timeline(rows).on_press_outside(Message::Blur);
         if draft.is_none() && !steps.is_empty() {
+            let design = self.persistent().clone();
             timeline = timeline.on_cursor_drag(Message::CursorDrag).on_reorder(
-                move |from, to| order_blocker(&steps, from, to).is_none(),
+                move |from, to| design.order_blocker(from, to).is_none(),
                 Message::ReorderStep,
             );
         }
@@ -697,23 +699,6 @@ impl App {
             Some(error) => icara::tooltip(row, error),
             None => row.into(),
         }
-    }
-}
-
-/// The steps, later then earlier, whose order moving the step at `from`
-/// into the gap `to` would reverse although the later one uses the earlier.
-fn order_blocker(steps: &[Step], from: usize, to: usize) -> Option<(usize, usize)> {
-    use modeling_module::dependencies::uses;
-    steps.get(from)?;
-    if to < from {
-        (to..from)
-            .rev()
-            .find(|i| uses(steps, from, *i))
-            .map(|earlier| (from, earlier))
-    } else {
-        (from + 1..to.min(steps.len()))
-            .find(|i| uses(steps, *i, from))
-            .map(|later| (later, from))
     }
 }
 
