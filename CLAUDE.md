@@ -116,8 +116,10 @@ Launch with `CADARA_DEBUG_DRIVER=<path>` pointing at a command file. Every
   `msg partmenu:<n>` select, hide or show, rename, or open the menu of the
   n-th part.
   Projects tab: `msg newproject:<collection>` (creates and shows an empty
-  project), `msg newdoc` (new design in the shown project, opened in a tab),
-  `msg newfolder:<name>`, `msg opendoc:<n>` (n-th document of the shown
+  project), `msg newdoc` (new design in the shown project, opened in a tab,
+  `msg newdoc:<folder>` inside that folder), `msg openproject:<n>` (n-th
+  listed project), `msg newfolder:<name>`, `msg expand:<folder>` (toggles a
+  folder row), `msg opendoc:<n>` (n-th document of the shown
   project by name), `msg nav:<breadcrumb index>`, `msg home`, `msg tab:<n>`
   (0 is Projects), `msg closetab:<n>`, `msg draft:<text>` and
   `msg submitdraft` for in-place name fields (`_` types a space),

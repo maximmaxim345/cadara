@@ -698,8 +698,21 @@ impl App {
             "doccommit" => Message::CommitDocRename,
             "home" => Message::Home(HomeMessage::Show),
             "newproject" => Message::Home(HomeMessage::CreateProject(arg.into())),
+            "openproject" => Message::Home(HomeMessage::OpenProject(
+                self.home_listing
+                    .projects
+                    .get(arg.parse::<usize>().ok()?)?
+                    .path
+                    .clone(),
+            )),
+            "newdoc" if arg.is_empty() => Message::Home(HomeMessage::Explorer(
+                ExplorerMessage::NewDocument(project::FolderPath::Root),
+            )),
             "newdoc" => Message::Home(HomeMessage::Explorer(ExplorerMessage::NewDocument(
-                project::FolderPath::Root,
+                project::FolderPath::Path(project::Path::try_from(format!("/{arg}")).ok()?),
+            ))),
+            "expand" => Message::Home(HomeMessage::Explorer(ExplorerMessage::ToggleFolder(
+                project::Path::try_from(format!("/{arg}")).ok()?,
             ))),
             "newfolder" => Message::Home(HomeMessage::Explorer(ExplorerMessage::CreateFolder(
                 project::FolderPath::Root,

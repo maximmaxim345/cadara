@@ -9,6 +9,10 @@ use iced::{Background, Border, Element, Length};
 
 /// Indent per tree level of a [`file_row`].
 const INDENT: f32 = 22.0;
+/// Width of the disclosure chevron column of a [`file_row`].
+const CHEVRON_WIDTH: f32 = 22.0;
+/// Width of the icon or preview column of a [`file_row`], so names line up at each depth.
+const LEAD_WIDTH: f32 = 64.0;
 
 /// A fixed-size document preview, or an outline cube while there is none.
 #[must_use]
@@ -79,15 +83,16 @@ pub fn file_row<'a, Message: Clone + 'a>(row_data: FileRow<'a, Message>) -> Elem
         } => (
             row![
                 button(
-                    text(if expanded { "\u{2304}" } else { "\u{203a}" })
+                    text(if expanded { "\u{25be}" } else { "\u{25b8}" })
                         .size(TEXT_LARGE)
                         .color(INK)
+                        .center()
                 )
                 .style(|_theme, _status| button::Style::default())
-                .padding([0, 4])
-                .width(22)
+                .padding(0)
+                .width(CHEVRON_WIDTH)
                 .on_press(on_toggle),
-                icon(Icon::Folder, 22.0, INK),
+                container(icon(Icon::Folder, 22.0, INK)).center_x(LEAD_WIDTH),
             ]
             .spacing(6)
             .align_y(iced::Alignment::Center)
@@ -95,24 +100,30 @@ pub fn file_row<'a, Message: Clone + 'a>(row_data: FileRow<'a, Message>) -> Elem
             36.0,
         ),
         RowLead::Document(preview) => (
-            row![space().width(22), preview]
-                .spacing(6)
-                .align_y(iced::Alignment::Center)
-                .into(),
+            row![
+                space().width(CHEVRON_WIDTH),
+                container(preview).center_x(LEAD_WIDTH)
+            ]
+            .spacing(6)
+            .align_y(iced::Alignment::Center)
+            .into(),
             44.0,
         ),
     };
     #[allow(clippy::cast_precision_loss, reason = "tree depths are small")]
     let indent = INDENT * depth as f32;
     let content = row![
-        space().width(indent),
         lead,
         name,
         space().width(Length::Fill),
         text(meta).size(TEXT_SMALL).color(DISABLED_INK),
     ]
     .spacing(12)
-    .padding([0, 8])
+    .padding(iced::Padding {
+        left: 8.0 + indent,
+        right: 8.0,
+        ..iced::Padding::ZERO
+    })
     .height(height)
     .align_y(iced::Alignment::Center);
     let fill = if selected {
