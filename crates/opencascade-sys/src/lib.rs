@@ -98,7 +98,17 @@ impl OpenCascadeSource {
         // TODO: we split opencascade-sys and their bindings into two crates
         // The complex logic here was necessary to avoid rebuilding the library on every build, when rebuilding
         // bindings. this is not necessary anymore, so simplify this build script
-        if is_rebuild_required(source_path, &build_marker) {
+        // STEP export needs TKDESTEP (and its dependency closure), but
+        // only on native targets: WASM stays minimal for binary size.
+        let target_arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
+        let additional_toolkits = if target_arch == "wasm32" {
+            ""
+        } else {
+            "TKDESTEP"
+        };
+        let build_config = format!("BUILD_ADDITIONAL_TOOLKITS={additional_toolkits}\n");
+
+        if is_rebuild_required(source_path, &build_marker, &build_config) {
             // More or less minimal configuration for our use case
             config
                 .define("BUILD_MODULE_Draw", "OFF")
@@ -117,11 +127,8 @@ impl OpenCascadeSource {
                 .define("USE_TBB", "OFF")
                 .define("USE_VTK", "OFF");
 
-            // STEP export needs TKDESTEP (and its dependency closure), but
-            // only on native targets: WASM stays minimal for binary size.
-            let target_arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
-            if target_arch != "wasm32" {
-                config.define("BUILD_ADDITIONAL_TOOLKITS", "TKDESTEP");
+            if !additional_toolkits.is_empty() {
+                config.define("BUILD_ADDITIONAL_TOOLKITS", additional_toolkits);
             }
 
             // Set the installation directories
@@ -171,7 +178,7 @@ impl OpenCascadeSource {
             config.build();
 
             // Update/Touch the build marker to indicate that the build was successful
-            fs::write(&build_marker, "").expect("Failed to update build marker");
+            fs::write(&build_marker, &build_config).expect("Failed to update build marker");
         }
 
         // // Opencascade is now successfully built, export environment variables,
@@ -459,15 +466,20 @@ fn find_latest_modification_time(dir_path: &Path) -> Option<SystemTime> {
         .max()
 }
 
-/// Check if a rebuild is required, that means if the source files or the build.rs file were modified after the last build
+/// Check if a rebuild is required, that means if the source files or the build.rs file were modified after the last build,
+/// or the last build used a different configuration than `build_config`
 /// This does not check if the source is at the expected commit hash
-fn is_rebuild_required(source_path: &Path, build_marker: &Path) -> bool {
+fn is_rebuild_required(source_path: &Path, build_marker: &Path, build_config: &str) -> bool {
     if !source_path.exists() {
         // Always build if the source directory doesn't exist.
         return true;
     }
     if !build_marker.exists() {
         // We did not build yet, so we should build
+        return true;
+    }
+    if fs::read_to_string(build_marker).ok().as_deref() != Some(build_config) {
+        // The last build used another configuration, e.g. a different toolkit set
         return true;
     }
     // The commit is the same, but the user might have modified some source files
