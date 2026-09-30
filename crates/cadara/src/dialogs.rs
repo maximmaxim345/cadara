@@ -18,7 +18,13 @@ impl App {
     pub(crate) fn param_dialog(&self) -> Option<iced::Element<'_, Message>> {
         let step = self.selected_step.and_then(|id| self.step(id))?;
         if let ModelingOperation::Sketch(sketch) = &step.operation {
-            return self.drafting(step.id).then(|| self.sketch_dialog(sketch));
+            let sketch = if sketch.has_projections() {
+                self.walked_sketch(step.id)
+                    .unwrap_or_else(|| sketch.clone())
+            } else {
+                sketch.clone()
+            };
+            return self.drafting(step.id).then(|| self.sketch_dialog(&sketch));
         }
         Some(
             icara::dialog(

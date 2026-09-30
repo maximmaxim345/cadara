@@ -260,8 +260,23 @@ pub struct ToolOutput {
 }
 
 /// Resolves a snap to a point id, emitting the changes that materialize it.
-fn materialize(snap: &Snap, changes: &mut Vec<SketchChange>) -> Uuid {
+/// A snap to a fixed point gets a new point coincident with it, since fixed
+/// points belong to projected geometry.
+fn materialize(snap: &Snap, sketch: &Sketch, changes: &mut Vec<SketchChange>) -> Uuid {
     match snap {
+        Snap::Point(id, p)
+            if sketch
+                .points
+                .iter()
+                .any(|(i, point)| i == id && point.fixed) =>
+        {
+            let point = materialize(&Snap::Free(*p), sketch, changes);
+            changes.push(SketchChange::AddConstraint {
+                id: Uuid::new_v4(),
+                constraint: SketchConstraint::Coincident { a: point, b: *id },
+            });
+            point
+        }
         Snap::Point(id, _) => *id,
         Snap::OnEntity(entity, p) => {
             let id = Uuid::new_v4();
@@ -342,11 +357,11 @@ pub fn tool_click(
 ) -> ToolOutput {
     let mut out = ToolOutput::default();
     match tool {
-        SketchTool::Select | SketchTool::Constrain(_) => {}
-        SketchTool::Line => line_click(state, snap, &mut out),
-        SketchTool::Rectangle => rectangle_click(state, snap, &mut out),
-        SketchTool::Circle => circle_click(state, snap, &mut out),
-        SketchTool::Arc => arc_click(state, snap, &mut out),
+        SketchTool::Select | SketchTool::Project | SketchTool::Constrain(_) => {}
+        SketchTool::Line => line_click(state, snap, sketch, &mut out),
+        SketchTool::Rectangle => rectangle_click(state, snap, sketch, &mut out),
+        SketchTool::Circle => circle_click(state, snap, sketch, &mut out),
+        SketchTool::Arc => arc_click(state, snap, sketch, &mut out),
         SketchTool::Trim => trim_click(&snap, sketch, &mut out),
         SketchTool::Extend => extend_click(&snap, sketch, &mut out),
     }
@@ -415,7 +430,7 @@ fn nearest_line_entity(sketch: &Sketch, at: Point2D) -> Option<Uuid> {
         .map(|(id, _)| id)
 }
 
-fn line_click(state: &mut ToolState, snap: Snap, out: &mut ToolOutput) {
+fn line_click(state: &mut ToolState, snap: Snap, sketch: &Sketch, out: &mut ToolOutput) {
     let Some(start_snap) = state.pending.first().cloned() else {
         state.pending.push(snap);
         return;
@@ -425,8 +440,8 @@ fn line_click(state: &mut ToolState, snap: Snap, out: &mut ToolOutput) {
     if dist2d(start_pos, end_pos) < 1e-12 {
         return;
     }
-    let start = materialize(&start_snap, &mut out.changes);
-    let end = materialize(&snap, &mut out.changes);
+    let start = materialize(&start_snap, sketch, &mut out.changes);
+    let end = materialize(&snap, sketch, &mut out.changes);
     let line = Uuid::new_v4();
     out.changes.push(SketchChange::AddEntity {
         id: line,
@@ -444,7 +459,7 @@ fn line_click(state: &mut ToolState, snap: Snap, out: &mut ToolOutput) {
     state.pending = vec![Snap::Point(end, end_pos)];
 }
 
-fn rectangle_click(state: &mut ToolState, snap: Snap, out: &mut ToolOutput) {
+fn rectangle_click(state: &mut ToolState, snap: Snap, sketch: &Sketch, out: &mut ToolOutput) {
     let Some(first) = state.pending.first().cloned() else {
         state.pending.push(snap);
         return;
@@ -455,10 +470,18 @@ fn rectangle_click(state: &mut ToolState, snap: Snap, out: &mut ToolOutput) {
         state.pending.clear();
         return;
     }
-    let p0 = materialize(&first, &mut out.changes);
-    let p2 = materialize(&snap, &mut out.changes);
-    let p1 = materialize(&Snap::Free(Point2D::new(c2.x, c0.y)), &mut out.changes);
-    let p3 = materialize(&Snap::Free(Point2D::new(c0.x, c2.y)), &mut out.changes);
+    let p0 = materialize(&first, sketch, &mut out.changes);
+    let p2 = materialize(&snap, sketch, &mut out.changes);
+    let p1 = materialize(
+        &Snap::Free(Point2D::new(c2.x, c0.y)),
+        sketch,
+        &mut out.changes,
+    );
+    let p3 = materialize(
+        &Snap::Free(Point2D::new(c0.x, c2.y)),
+        sketch,
+        &mut out.changes,
+    );
     let lines: Vec<Uuid> = (0..4).map(|_| Uuid::new_v4()).collect();
     for (line, (start, end)) in lines.iter().zip([(p0, p1), (p1, p2), (p2, p3), (p3, p0)]) {
         out.changes.push(SketchChange::AddEntity {
@@ -481,7 +504,7 @@ fn rectangle_click(state: &mut ToolState, snap: Snap, out: &mut ToolOutput) {
     state.pending.clear();
 }
 
-fn circle_click(state: &mut ToolState, snap: Snap, out: &mut ToolOutput) {
+fn circle_click(state: &mut ToolState, snap: Snap, sketch: &Sketch, out: &mut ToolOutput) {
     let Some(center_snap) = state.pending.first().cloned() else {
         state.pending.push(snap);
         return;
@@ -491,7 +514,7 @@ fn circle_click(state: &mut ToolState, snap: Snap, out: &mut ToolOutput) {
         state.pending.clear();
         return;
     }
-    let center = materialize(&center_snap, &mut out.changes);
+    let center = materialize(&center_snap, sketch, &mut out.changes);
     out.changes.push(SketchChange::AddEntity {
         id: Uuid::new_v4(),
         entity: SketchEntity::Circle { center, radius },
@@ -500,7 +523,7 @@ fn circle_click(state: &mut ToolState, snap: Snap, out: &mut ToolOutput) {
     state.pending.clear();
 }
 
-fn arc_click(state: &mut ToolState, snap: Snap, out: &mut ToolOutput) {
+fn arc_click(state: &mut ToolState, snap: Snap, sketch: &Sketch, out: &mut ToolOutput) {
     if state.pending.len() < 2 {
         state.pending.push(snap);
         return;
@@ -518,9 +541,9 @@ fn arc_click(state: &mut ToolState, snap: Snap, out: &mut ToolOutput) {
     let mid_offset = (mid_angle - start_angle).rem_euclid(TAU);
     // Flip so the ccw sweep passes through the third click.
     let flipped = mid_offset > sweep;
-    let center_id = materialize(&Snap::Free(center), &mut out.changes);
-    let start_id = materialize(&start_snap, &mut out.changes);
-    let end_id = materialize(&end_snap, &mut out.changes);
+    let center_id = materialize(&Snap::Free(center), sketch, &mut out.changes);
+    let start_id = materialize(&start_snap, sketch, &mut out.changes);
+    let end_id = materialize(&end_snap, sketch, &mut out.changes);
     let (start, end) = if flipped {
         (end_id, start_id)
     } else {

@@ -15,6 +15,8 @@ pub enum SketchTool {
     Arc,
     Trim,
     Extend,
+    /// Projects clicked model edges and faces into the sketch.
+    Project,
     /// A constraint armed for picking its entities.
     Constrain(ConstraintKind),
 }

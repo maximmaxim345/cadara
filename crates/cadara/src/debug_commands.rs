@@ -357,6 +357,7 @@ impl App {
                 "circle" => SketchTool::Circle,
                 "arc" => SketchTool::Arc,
                 "trim" => SketchTool::Trim,
+                "project" => SketchTool::Project,
                 "extend" => SketchTool::Extend,
                 _ => return None,
             }),

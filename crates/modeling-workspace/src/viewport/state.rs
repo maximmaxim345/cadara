@@ -76,6 +76,8 @@ pub struct ModelingViewportState {
     pub constraint_picks: Vec<SketchPick>,
     /// Constraints completed by picking, drained by the application.
     pub pending_constraints: Vec<SketchConstraint>,
+    /// Model edges and faces clicked with the Project tool, drained by the application.
+    pub pending_projections: Vec<SelectedPick>,
     /// A pick was rejected by the armed constraint, drained by the application.
     pub pick_rejected: bool,
     /// A dimension whose value is being typed, with where its value sits.

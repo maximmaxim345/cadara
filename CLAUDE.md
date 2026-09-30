@@ -97,6 +97,9 @@ Launch with `CADARA_DEBUG_DRIVER=<path>` pointing at a command file. Every
   search.
   Sketch: `msg hovercon:<n>` hovers the glyph of the n-th constraint of the
   active sketch, highlighting its geometry like a real hover.
+  `msg tool:project` (or key `p`) arms Project: clicking a model edge
+  projects it into the active sketch, a planar face all its edge loops. It
+  stays armed until Esc.
   `msg field:NAME` and `msg clear:NAME` take the selection field names
   `profiles`, `endface`, `edges`, `faces`, `axis`, `centers`, `base`,
   `features`, `mirror`, `paxis`, `pdir`, `path`, `sections`, and the joint snaps

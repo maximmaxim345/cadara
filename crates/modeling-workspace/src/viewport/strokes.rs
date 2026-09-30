@@ -17,6 +17,8 @@ pub enum Stroke {
     Free,
     /// A sketch curve of contradicting constraints.
     Conflict,
+    /// Model geometry projected into the sketch.
+    Projected,
     /// A measurement that is not a dimension yet.
     Ruler,
     /// A dimension's line.
@@ -34,7 +36,7 @@ impl Stroke {
     pub const fn width(self) -> f32 {
         match self {
             Self::Ruler | Self::Dimension => 1.5,
-            Self::Sketch | Self::Free | Self::Conflict | Self::Idle => 2.0,
+            Self::Sketch | Self::Free | Self::Conflict | Self::Projected | Self::Idle => 2.0,
             Self::Hovered | Self::Snap => 3.0,
             Self::Selected | Self::Halo => 4.0,
         }
@@ -42,7 +44,10 @@ impl Stroke {
 
     /// Point dot size in logical pixels.
     pub const fn dot_width(self) -> f32 {
-        if matches!(self, Self::Sketch | Self::Free | Self::Conflict) {
+        if matches!(
+            self,
+            Self::Sketch | Self::Free | Self::Conflict | Self::Projected
+        ) {
             6.0
         } else {
             9.0

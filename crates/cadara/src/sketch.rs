@@ -6,13 +6,15 @@ use modeling_module::operation::sketch::{Sketch, SketchChange, SketchEntity};
 use modeling_module::operation::sketch_solve::solve_sketch;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::operation::Operation;
+use modeling_module::persistent_data::BuiltModel;
 use modeling_module::persistent_data::ModelingTransaction;
 use modeling_module::session_data::{SessionChange, SketchTool};
-use modeling_module::topo::name::{RefSelector, TopoRef};
+use modeling_module::topo::name::{RefSelector, SubshapeKind, TopoName, TopoRef};
 use modeling_workspace::viewport::ruler::Ruler;
 use modeling_workspace::viewport::sketch_mode::SketchPick;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use sketch_solver::SolveStatus;
+use std::sync::Arc;
 use uuid::Uuid;
 
 impl App {
@@ -85,39 +87,87 @@ impl App {
         self.edit_sketch(step_id, changes);
     }
 
-    /// Adds projected-edge entities for the model edges picked before the
-    /// sketch was opened.
-    pub(crate) fn project_selected_edges(&mut self) {
-        let Some((step_id, _)) = self.active_sketch() else {
-            return;
-        };
-        let refs: Vec<TopoRef> = self
+    /// Projects the model edges and faces clicked with the Project tool. Runs every tick.
+    pub(crate) fn apply_projections(&mut self) {
+        let picks = self
             .viewport
             .state
-            .plugin_state::<ModelingViewportState>()
-            .map(|s| {
-                s.selected
-                    .iter()
-                    .filter(|p| p.kind == modeling_module::topo::name::SubshapeKind::Edge)
-                    .map(|p| TopoRef {
-                        name: p.name.clone(),
-                        selector: RefSelector::Single,
-                        fingerprint: p.fingerprint,
-                        adjacency: vec![],
-                    })
-                    .collect()
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                std::mem::take(&mut s.pending_projections)
             })
             .unwrap_or_default();
-        let changes = refs
-            .into_iter()
-            .map(|reference| SketchChange::AddEntity {
-                id: Uuid::new_v4(),
-                entity: SketchEntity::ProjectedEdge {
-                    reference: Box::new(reference),
-                },
+        let Some((step_id, sketch)) = self.active_sketch().filter(|_| !picks.is_empty()) else {
+            return;
+        };
+        let built = self.build_session();
+        let mut names: Vec<TopoName> = sketch
+            .entities
+            .iter()
+            .filter_map(|(_, e)| match e {
+                SketchEntity::ProjectedEdge { reference } => Some(reference.name.clone()),
+                _ => None,
             })
             .collect();
+        let mut changes = Vec::new();
+        for pick in picks {
+            let reference = TopoRef {
+                name: pick.name,
+                selector: RefSelector::Single,
+                fingerprint: pick.fingerprint,
+                adjacency: vec![],
+            };
+            let edges = match pick.kind {
+                SubshapeKind::Face => built.face_edge_refs(&reference),
+                _ => vec![reference],
+            };
+            for edge in edges {
+                if names.contains(&edge.name) {
+                    continue;
+                }
+                names.push(edge.name.clone());
+                changes.push(SketchChange::AddEntity {
+                    id: Uuid::new_v4(),
+                    entity: SketchEntity::ProjectedEdge {
+                        reference: Box::new(edge),
+                    },
+                });
+            }
+        }
         self.edit_sketch(step_id, changes);
+    }
+
+    /// The model with the open draft, as the viewport shows it.
+    pub(crate) fn build_session(&self) -> BuiltModel {
+        self.project_view
+            .open_data_by_id::<modeling_module::ModelingModule>(self.data_uuid)
+            .expect("the open document holds its modeling data")
+            .persistent
+            .build_session_with(
+                self.session(),
+                &modeling_workspace::inserts::ProjectInserts::of_view(
+                    &self.project_view,
+                    self.document_id,
+                ),
+            )
+    }
+
+    /// Sketch `step_id` as the model walk built it, with projected edges
+    /// resolved, cached per project view.
+    pub(crate) fn walked_sketch(&self, step_id: Uuid) -> Option<Sketch> {
+        let key = (self.project_view.clone(), self.data_uuid, step_id);
+        if let Some(((view, data, step), sketch)) = self.walked_sketch.borrow().as_ref() {
+            if Arc::ptr_eq(view, &key.0) && (*data, *step) == (key.1, key.2) {
+                return sketch.clone();
+            }
+        }
+        let sketch = self
+            .build_session()
+            .sketches
+            .into_iter()
+            .find(|(id, _)| *id == step_id)
+            .map(|(_, sketch)| sketch);
+        *self.walked_sketch.borrow_mut() = Some((key, sketch.clone()));
+        sketch
     }
 
     /// Applies sketch changes plus the solver's `MovePoint`s as one undo step of the draft.
@@ -132,7 +182,15 @@ impl App {
         for change in &changes {
             sketch.apply_change(change.clone());
         }
-        let moves = converged_moves(&sketch);
+        let moves = if sketch.has_projections() {
+            converged_moves(
+                &self
+                    .walked_sketch(step_id)
+                    .map_or_else(|| sketch.clone(), |walked| sketch.with_projections(&walked)),
+            )
+        } else {
+            converged_moves(&sketch)
+        };
         let to_draft = self.drafting(step_id);
         self.commit(|data, cb| {
             if to_draft {
@@ -194,12 +252,7 @@ impl App {
                     Some(Message::ToggleConstruction)
                 ),
                 icara::with_tip(
-                    icara::labeled_button(
-                        "\u{21e9}",
-                        "Project",
-                        false,
-                        Some(Message::ProjectSelectedEdges)
-                    ),
+                    tool("\u{21e9}", "Project", SketchTool::Project),
                     "Project model edges into this sketch"
                 ),
             ]

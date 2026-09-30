@@ -23,7 +23,9 @@ use super::{
         SnapKind, SnapPick, SnapPoint,
     },
 };
-use modeling_module::operation::sketch::{compute_regions, ResolvedFrame, Sketch};
+use modeling_module::operation::sketch::{
+    compute_regions, projected_point_ids, ResolvedFrame, Sketch, SketchEntity,
+};
 use modeling_module::operation::sketch_solve::{sketch_definition, SketchDefinition};
 use modeling_module::session_data::SketchTool;
 use modeling_module::topo::name::CurveFragmentKey;
@@ -60,6 +62,8 @@ pub struct ActiveSketchDraw {
     pub region_meshes: Vec<RegionMesh>,
     /// Which curves the constraints hold, for their colors.
     pub definition: SketchDefinition,
+    /// Projected entities and their points.
+    pub projected: Vec<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -97,6 +101,7 @@ fn run(&self, project: &ProjectState, mesh: &RichMesh) -> SketchDrawData {
         let modeling_module::operation::ModelingOperation::Sketch(sk) = &step.operation else {
             continue;
         };
+        let sk = &resolved_sketch(mesh, step.id, sk);
         let Some(frame) = mesh.sketch_frames.iter().find(|(id, _)| *id == step.id) else {
             continue;
         };
@@ -167,21 +172,45 @@ fn run(&self, project: &ProjectState, mesh: &RichMesh) -> SketchDrawData {
     else {
         return idle(idle_curves);
     };
-    let region_meshes = region_meshes(step_id, sketch, &frame);
     SketchDrawData {
-        sketch: Some(ActiveSketchDraw {
-            step_id,
-            frame,
-            sketch: sketch.clone(),
-            region_meshes,
-            definition: sketch_definition(sketch),
-        }),
+        sketch: Some(ActiveSketchDraw::new(step_id, frame, sketch, mesh)),
         idle_curves,
         idle_curve_ids: Vec::new(),
         idle_regions: Vec::new(),
         idle_points: Vec::new(),
         datum_planes,
     }
+}
+
+impl ActiveSketchDraw {
+    fn new(step_id: Uuid, frame: ResolvedFrame, stored: &Sketch, mesh: &RichMesh) -> Self {
+        let projected = stored
+            .entities
+            .iter()
+            .filter(|(_, e)| matches!(e, SketchEntity::ProjectedEdge { .. }))
+            .flat_map(|(id, _)| std::iter::once(*id).chain(projected_point_ids(*id)))
+            .collect();
+        let sketch = resolved_sketch(mesh, step_id, stored);
+        Self {
+            step_id,
+            region_meshes: region_meshes(step_id, &sketch, &frame),
+            definition: sketch_definition(&sketch),
+            frame,
+            sketch,
+            projected,
+        }
+    }
+}
+
+/// The stored sketch as the walk built it when projected edges need resolving.
+fn resolved_sketch(mesh: &RichMesh, step_id: Uuid, stored: &Sketch) -> Sketch {
+    if !stored.has_projections() {
+        return stored.clone();
+    }
+    mesh.sketches
+        .iter()
+        .find(|(id, _)| *id == step_id)
+        .map_or_else(|| stored.clone(), |(_, walked)| walked.clone())
 }
 
 /// Shaded triangles of every enclosed region, none for a broken sketch.
@@ -253,6 +282,8 @@ pub struct RichMesh {
     pub problems: Vec<StepProblem>,
     /// Resolved world frame of every sketch step.
     pub sketch_frames: Vec<(uuid::Uuid, ResolvedFrame)>,
+    /// Every walked sketch, projected edges resolved.
+    pub sketches: Vec<(uuid::Uuid, Sketch)>,
     /// Resolved world frame of every datum plane step.
     pub datum_frames: Vec<(uuid::Uuid, ResolvedFrame)>,
     pub joint_grounding: Vec<JointGrounding>,
@@ -397,6 +428,7 @@ pub fn rich_mesh(built: &BuiltModel) -> RichMesh {
         warnings: built.warnings.clone(),
         problems: built.problems.clone(),
         sketch_frames: built.sketch_frames.clone(),
+        sketches: built.sketches.clone(),
         datum_frames: built.datum_frames.clone(),
         joint_grounding: built.joint_grounding.clone(),
         parts: built
@@ -506,7 +538,7 @@ pub fn run(
             .step(data_view.persistent().steps(), step_id)
             .and_then(|s| match &s.operation {
                 modeling_module::operation::ModelingOperation::Sketch(sk) => {
-                    Some((step_id, sk.clone(), frame))
+                    Some((step_id, resolved_sketch(mesh, step_id, sk), frame))
                 }
                 _ => None,
             })
@@ -826,6 +858,9 @@ fn handle_cursor_moved(
         let c = position - state.cursor_position;
         state.camera.rotate(-c.x * 0.003, c.y * 0.003);
         state.dragging = true;
+    } else if in_sketch_mode && active_tool == SketchTool::Project {
+        state.hovered = project_hit(state, mesh, position, bounds).map(|hit| hit.name);
+        state.sketch_hover = None;
     } else if in_sketch_mode {
         state.hovered = None;
         if let Some((_, hit)) = sketch_snap_at(state, active_sketch, position, bounds) {
@@ -993,7 +1028,7 @@ fn visible_sketches(
                     .map(|(_, f)| f.clone())?;
                 Some(VisibleSketch {
                     step_id: s.id,
-                    sketch: sk.clone(),
+                    sketch: resolved_sketch(mesh, s.id, sk),
                     frame,
                 })
             }
@@ -1041,6 +1076,10 @@ fn handle_left_release(
                 .extend(changes.into_iter().map(|c| (*step_id, c)));
             state.drag_preview.clear();
             state.drag_radii.clear();
+        }
+    } else if session.active_sketch.is_some() && session.active_tool == SketchTool::Project {
+        if let Some(hit) = project_hit(state, mesh, state.cursor_position, bounds) {
+            state.pending_projections.push(selected_pick(hit));
         }
     } else if session.active_sketch.is_some() {
         state.sketch_clicks = state.sketch_clicks.wrapping_add(1);
@@ -1328,6 +1367,17 @@ fn edge_snaps_of(edge: &PickableEdge, on: Option<&SelectedPick>) -> Vec<SnapPick
             on: on.cloned(),
         })
         .collect()
+}
+
+/// The model edge or planar face the Project tool would project.
+fn project_hit(
+    state: &ModelingViewportState,
+    mesh: &RichMesh,
+    position: iced::Point,
+    bounds: iced::Rectangle,
+) -> Option<super::picking::PickHit> {
+    let clip = state.section.as_ref().and_then(|s| s.clip(mesh));
+    pick(mesh, &state.camera, position, bounds, clip).filter(|hit| hit.planar)
 }
 
 fn selected_pick(hit: super::picking::PickHit) -> SelectedPick {

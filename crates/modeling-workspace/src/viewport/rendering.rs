@@ -26,6 +26,8 @@ const REGION_FILL_COLOR: [f32; 4] = [0.4, 0.6, 0.9, 0.25];
 const SKETCH_LINE_COLOR: [f32; 4] = [0.10, 0.10, 0.12, 1.0];
 /// Sketch curves that can still move, `ACCENT`.
 const FREE_LINE_COLOR: [f32; 4] = [0.30, 0.55, 0.90, 1.0];
+/// Projected model geometry, magenta as in Fusion 360.
+const PROJECTED_LINE_COLOR: [f32; 4] = [0.66, 0.22, 0.72, 1.0];
 /// Measurements not yet made dimensions, `DISABLED_INK`.
 const RULER_LINE_COLOR: [f32; 4] = [0.58, 0.58, 0.56, 1.0];
 /// Sketch curves of contradicting constraints, `DANGER`.
@@ -447,6 +449,7 @@ struct Colors {
     picked_region: ColorBinding,
     sketch_line: ColorBinding,
     free_line: ColorBinding,
+    projected_line: ColorBinding,
     conflict_line: ColorBinding,
     ruler_line: ColorBinding,
     dim: ColorBinding,
@@ -467,6 +470,7 @@ impl Colors {
         match stroke {
             Stroke::Sketch | Stroke::Dimension => &self.sketch_line.bind_group,
             Stroke::Free => &self.free_line.bind_group,
+            Stroke::Projected => &self.projected_line.bind_group,
             Stroke::Ruler => &self.ruler_line.bind_group,
             Stroke::Conflict => &self.conflict_line.bind_group,
             Stroke::Idle => &self.idle_sketch.bind_group,
@@ -487,6 +491,7 @@ impl Colors {
             picked_region: color(PICKED_REGION_COLOR),
             sketch_line: color(SKETCH_LINE_COLOR),
             free_line: color(FREE_LINE_COLOR),
+            projected_line: color(PROJECTED_LINE_COLOR),
             ruler_line: color(RULER_LINE_COLOR),
             conflict_line: color(CONFLICT_LINE_COLOR),
             dim: color(DIM_COLOR),
@@ -1302,6 +1307,7 @@ fn overlay_line_list(
             continue;
         };
         let stroke = match sketch_stroke(state, &SketchPick::Entity(*id)) {
+            Stroke::Sketch if active.projected.contains(id) => Stroke::Projected,
             Stroke::Sketch if active.definition.conflicting.contains(id) => Stroke::Conflict,
             Stroke::Sketch if !active.definition.defined.contains(id) => Stroke::Free,
             stroke => stroke,
@@ -1956,6 +1962,21 @@ fn build_overlay_buffers(
             .find(|(i, _)| i == id)
             .map_or(point.pos, |(_, p)| *p);
         let center = lift_vec3(&active.frame, pos);
+        if active.projected.contains(id) {
+            let stroke = match sketch_stroke(state, &super::sketch_mode::SketchPick::Point(*id)) {
+                Stroke::Sketch => Stroke::Projected,
+                stroke => stroke,
+            };
+            strokes.push((
+                stroke,
+                vec![Segment {
+                    a: center,
+                    b: center,
+                    width: stroke.dot_width(),
+                }],
+            ));
+            continue;
+        }
         if point.fixed {
             let mut arm = |dir: glam::Vec3| {
                 lines.push(Vertex {
