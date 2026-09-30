@@ -36,6 +36,7 @@ impl App {
 
     /// One debug automation line: synthetic viewport input, a screenshot,
     /// or an application message by name.
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn run_debug_line(
         &mut self,
         driver: &mut debug_driver::DebugDriver,
@@ -130,6 +131,14 @@ impl App {
                     return iced::window::latest()
                         .and_then(iced::window::screenshot)
                         .map(move |shot| Message::DebugWriteShot(shot, path.clone()));
+                }
+            }
+            Some("resize") => {
+                let mut size = parts.filter_map(|v| v.parse().ok());
+                if let (Some(width), Some(height)) = (size.next(), size.next()) {
+                    return iced::window::latest().and_then(move |id| {
+                        iced::window::resize(id, iced::Size::new(width, height))
+                    });
                 }
             }
             Some("meshdump") => self.debug_meshdump(),

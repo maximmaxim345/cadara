@@ -80,6 +80,7 @@ Launch with `CADARA_DEBUG_DRIVER=<path>` pointing at a command file. Every
   `Backspace`, `Enter`, or a character, e.g. `key f`) replayed into the
   whole widget tree, then to the app's shortcuts when no widget captured it
 - `scroll DY` - wheel scroll (zoom)
+- `resize W H` - resize the window to W x H logical pixels
 - `shot PATH` - write a screenshot as raw RGBA (`u32le width, u32le height,
   pixels`), taken via `iced::window::screenshot`
 - `dump` - log pick/selection state (`active_field`, `pick_mode`, selection
