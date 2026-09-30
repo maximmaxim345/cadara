@@ -702,16 +702,16 @@ impl App {
 /// The steps, later then earlier, whose order moving the step at `from`
 /// into the gap `to` would reverse although the later one uses the earlier.
 fn order_blocker(steps: &[Step], from: usize, to: usize) -> Option<(usize, usize)> {
-    let mover = steps.get(from)?;
+    use modeling_module::dependencies::uses;
+    steps.get(from)?;
     if to < from {
-        let refs = mover.operation.referenced_steps();
         (to..from)
             .rev()
-            .find(|i| refs.contains(&steps[*i].id))
+            .find(|i| uses(steps, from, *i))
             .map(|earlier| (from, earlier))
     } else {
         (from + 1..to.min(steps.len()))
-            .find(|i| steps[*i].operation.referenced_steps().contains(&mover.id))
+            .find(|i| uses(steps, *i, from))
             .map(|later| (later, from))
     }
 }

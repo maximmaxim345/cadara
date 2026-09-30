@@ -4,7 +4,7 @@
 #![allow(clippy::cognitive_complexity)]
 
 pub mod body;
-mod dependencies;
+pub mod dependencies;
 mod joint_solver;
 pub mod occurrence;
 pub mod operation;

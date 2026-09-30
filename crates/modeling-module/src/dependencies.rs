@@ -1,13 +1,13 @@
 //! Which steps build on which: the references between steps of the timeline.
 
 use crate::operation::chamfer::ChamferTarget;
-use crate::operation::extrude::ExtrudeExtent;
+use crate::operation::extrude::{ExtrudeExtent, ExtrudeMode};
 use crate::operation::fillet::FilletTarget;
 use crate::operation::joint::{PartRef, Snap, SnapGeometry};
 use crate::operation::pattern::{AxisRef, Pattern};
 use crate::operation::sketch::{SketchEntity, SketchPlane};
 use crate::operation::ModelingOperation;
-use crate::persistent_data::PersistentData;
+use crate::persistent_data::{PersistentData, Step};
 use crate::topo::name::TopoRef;
 use uuid::Uuid;
 
@@ -101,19 +101,76 @@ impl ModelingOperation {
     }
 }
 
+impl ModelingOperation {
+    /// Whether this operation changes the body built so far without referencing it.
+    fn acts_on_body(&self) -> bool {
+        match self {
+            Self::Fillet(fillet) => matches!(fillet.target, FilletTarget::WholeBody),
+            Self::Shell(_) | Self::Hole(_) => true,
+            _ => self.material_mode() == Some(ExtrudeMode::Subtract),
+        }
+    }
+
+    const fn material_mode(&self) -> Option<ExtrudeMode> {
+        match self {
+            Self::Extrude(extrude) => Some(extrude.mode),
+            Self::Revolve(revolve) => Some(revolve.mode),
+            Self::Sweep(sweep) => Some(sweep.mode),
+            Self::Loft(loft) => Some(loft.mode),
+            _ => None,
+        }
+    }
+}
+
+/// Whether the step at `index` creates a body: the first one adding material, or a New body step.
+fn creates_body(steps: &[Step], index: usize) -> bool {
+    let adds = |step: &Step| {
+        matches!(
+            step.operation.material_mode(),
+            Some(ExtrudeMode::Add | ExtrudeMode::NewBody)
+        )
+    };
+    match steps[index].operation.material_mode() {
+        Some(ExtrudeMode::NewBody) => true,
+        Some(ExtrudeMode::Add) => !steps[..index].iter().any(adds),
+        _ => false,
+    }
+}
+
+/// Whether the step at `later` builds on the step at `earlier`, by reference
+/// or by acting on the body `earlier` created.
+#[must_use]
+pub fn uses(steps: &[Step], later: usize, earlier: usize) -> bool {
+    steps[later]
+        .operation
+        .referenced_steps()
+        .contains(&steps[earlier].id)
+        || (earlier < later
+            && steps[later].operation.acts_on_body()
+            && creates_body(steps, earlier))
+}
+
 impl PersistentData {
     /// Steps that build on `id` directly or through other steps, in timeline order.
     #[must_use]
     pub fn dependents(&self, id: Uuid) -> Vec<Uuid> {
+        let steps = self.steps();
         let mut affected = vec![id];
-        for step in self.steps() {
-            if step
-                .operation
-                .referenced_steps()
-                .iter()
-                .any(|r| affected.contains(r))
+        let mut created_body = false;
+        for (index, step) in steps.iter().enumerate() {
+            let own = step.id == id;
+            if own
+                || step
+                    .operation
+                    .referenced_steps()
+                    .iter()
+                    .any(|r| affected.contains(r))
+                || (created_body && step.operation.acts_on_body())
             {
-                affected.push(step.id);
+                if !own {
+                    affected.push(step.id);
+                }
+                created_body |= creates_body(steps, index);
             }
         }
         affected.remove(0);

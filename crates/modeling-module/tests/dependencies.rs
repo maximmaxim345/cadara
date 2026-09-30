@@ -1,4 +1,4 @@
-use modeling_module::operation::extrude::Extrude;
+use modeling_module::operation::extrude::{Extrude, ExtrudeMode};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::insert::Placement;
 use modeling_module::operation::joint::{Joint, PartRef, Snap, SnapGeometry};
@@ -71,6 +71,44 @@ fn dependents_follow_references_through_later_steps() {
 
     assert_eq!(pd.dependents(sketch), vec![extrude, fillet]);
     assert!(pd.dependents(other).is_empty());
+}
+
+#[test]
+fn features_acting_on_the_body_depend_on_the_step_that_created_it() {
+    let (sketch, base, joined, cut, fillet) = (
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+    );
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        sketch,
+        ModelingOperation::Sketch(Sketch::default()),
+    );
+    let extrude = |mode| {
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: sketch,
+            mode,
+            ..Extrude::default()
+        })
+    };
+    add(&mut pd, base, extrude(ExtrudeMode::Add));
+    add(&mut pd, joined, extrude(ExtrudeMode::Add));
+    add(&mut pd, cut, extrude(ExtrudeMode::Subtract));
+    add(
+        &mut pd,
+        fillet,
+        ModelingOperation::Fillet(Fillet {
+            target: FilletTarget::WholeBody,
+            ..Fillet::default()
+        }),
+    );
+
+    assert_eq!(pd.dependents(base), vec![cut, fillet]);
+    assert!(pd.dependents(joined).is_empty());
 }
 
 #[test]
