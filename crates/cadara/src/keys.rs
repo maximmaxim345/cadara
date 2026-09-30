@@ -79,6 +79,41 @@ impl App {
         }
     }
 
+    /// Enter: commits the typed dimension, converts the ruler, inserts the picked document, else accepts the sketch.
+    pub(crate) fn confirm(&mut self) -> iced::Task<Message> {
+        if self.dimension_edit.is_some() {
+            self.commit_ruler();
+        } else if self.ruler().is_some() {
+            return self.convert_ruler();
+        } else if self.insert_picker.is_some() {
+            if let Some((source, target)) =
+                self.insert_picker.as_ref().and_then(|p| p.selected.clone())
+            {
+                self.update_inserts(&Message::PickInsertSource(source, target));
+            }
+        } else {
+            let sketching = self
+                .session()
+                .active_sketch
+                .is_some_and(|id| self.drafting(id));
+            if sketching && self.plane_pick.is_none() && self.offset_error().is_none() {
+                self.accept_draft();
+            }
+        }
+        iced::Task::none()
+    }
+
+    /// D: converts the ruler, else arms the Dimension constraint, ignored while a dimension is typed.
+    pub(crate) fn dimension_key(&mut self) -> iced::Task<Message> {
+        if self.dimension_edit.is_none() {
+            if self.ruler().is_some() {
+                return self.convert_ruler();
+            }
+            self.press_constraint(modeling_module::session_data::ConstraintKind::Dimension);
+        }
+        iced::Task::none()
+    }
+
     /// Escape backs out one level per press: the Export dialog or Measure
     /// panel closes (its picks first), a drawing tool ends, then an
     /// active pick field stops, then the open draft closes, then selections

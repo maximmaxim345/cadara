@@ -492,30 +492,8 @@ impl App {
                 }
             }
             Message::CommitRuler => self.commit_ruler(),
-            Message::Confirm if self.dimension_edit.is_some() => self.commit_ruler(),
-            Message::DimensionKey if self.dimension_edit.is_some() => {}
-            Message::DimensionKey | Message::Confirm if self.ruler().is_some() => {
-                return self.convert_ruler();
-            }
-            Message::DimensionKey => {
-                self.press_constraint(modeling_module::session_data::ConstraintKind::Dimension);
-            }
-            Message::Confirm if self.insert_picker.is_some() => {
-                if let Some((source, target)) =
-                    self.insert_picker.as_ref().and_then(|p| p.selected.clone())
-                {
-                    self.update_inserts(&Message::PickInsertSource(source, target));
-                }
-            }
-            Message::Confirm => {
-                let sketching = self
-                    .session()
-                    .active_sketch
-                    .is_some_and(|id| self.drafting(id));
-                if sketching && self.plane_pick.is_none() && self.offset_error().is_none() {
-                    self.accept_draft();
-                }
-            }
+            Message::Confirm => return self.confirm(),
+            Message::DimensionKey => return self.dimension_key(),
             Message::ChangeSketchPlane => {
                 if self.plane_pick.is_none() {
                     self.start_plane_pick(sketch_plane::PlanePick::Change);
