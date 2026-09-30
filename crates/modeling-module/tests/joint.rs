@@ -495,9 +495,17 @@ fn an_inconsistent_loop_fails_at_the_closing_joint() {
 }
 
 /// B turns on A through a revolute joint until its side meets grounded C,
-/// which sits a quarter turn away from the revolute's rest.
-fn revolute_held_by_rigid() -> BuiltModel {
-    let (mut pd, sources, source) = cubes(&[(A, 0.0, true), (B, 5.0, false)]);
+/// which sits a quarter turn away from the revolute's rest. The source cube
+/// sits `shift` along X from its document's origin.
+fn revolute_held_by_rigid(shift: f64) -> BuiltModel {
+    let mut source = PersistentData::default();
+    cube(&mut source, shift, 1);
+    let (mut pd, sources, source) = inserts(
+        Arc::new(source.build()),
+        PersistentData::default(),
+        &[(A, 0.0, true), (B, 5.0, false)],
+    );
+    let face = |center: [f64; 3]| face_at(&source, [center[0] + shift, center[1], center[2]]);
     add(
         &mut pd,
         C,
@@ -512,12 +520,14 @@ fn revolute_held_by_rigid() -> BuiltModel {
     );
     let hinge = Joint {
         kind: JointKind::Revolute,
-        ..stack(&source, B, A)
+        moving: snap(B, face(BOTTOM)),
+        fixed: snap(A, face(TOP)),
+        ..Joint::default()
     };
     add(&mut pd, JOINT, ModelingOperation::Joint(hinge));
     let latch = Joint {
-        moving: snap(B, face_at(&source, SIDE)),
-        fixed: snap(C, face_at(&source, FRONT)),
+        moving: snap(B, face(SIDE)),
+        fixed: snap(C, face(FRONT)),
         angle_deg: 180.0,
         ..Joint::default()
     };
@@ -527,15 +537,23 @@ fn revolute_held_by_rigid() -> BuiltModel {
 
 #[test]
 fn a_rigid_joint_turns_a_part_on_its_revolute_joint() {
-    let built = revolute_held_by_rigid();
+    let built = revolute_held_by_rigid(0.0);
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     assert_near(placed(&built, B, [0.0, 0.0, 0.0]), [1.0, 0.0, 1.0]);
     assert_near(placed(&built, B, [1.0, 0.0, 1.0]), [1.0, 1.0, 2.0]);
 }
 
 #[test]
+fn a_loop_far_from_the_part_origins_solves() {
+    let built = revolute_held_by_rigid(1400.0);
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert_near(placed(&built, B, [1400.0, 0.0, 0.0]), [1401.0, 0.0, 1.0]);
+    assert_near(placed(&built, B, [1401.0, 0.0, 1.0]), [1401.0, 1.0, 2.0]);
+}
+
+#[test]
 fn solving_the_same_document_twice_places_parts_identically() {
-    let [first, second] = [revolute_held_by_rigid(), revolute_held_by_rigid()];
+    let [first, second] = [revolute_held_by_rigid(0.0), revolute_held_by_rigid(0.0)];
     let placements = |built: &BuiltModel| {
         built
             .occurrences

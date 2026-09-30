@@ -1,7 +1,7 @@
 //! Levenberg-Marquardt placement of jointed parts, for joints that close a loop.
 
 use crate::operation::joint::{JointKind, PartRef};
-use nalgebra::{DMatrix, DVector, Isometry3, Translation3, UnitQuaternion, Vector3};
+use nalgebra::{DMatrix, DVector, Isometry3, Point3, Translation3, UnitQuaternion, Vector3};
 use std::collections::BTreeMap;
 
 /// Largest mismatch, in mm and radians, a joint between settled parts accepts.
@@ -69,19 +69,19 @@ fn residual_vector(
     DVector::from_vec(out)
 }
 
-/// `pose` shifted by `delta[..3]` and turned by `delta[3..]` about its own origin.
-fn nudged(pose: &Isometry3<f64>, delta: &[f64]) -> Isometry3<f64> {
+/// `pose` shifted by `delta[..3]` and turned by `delta[3..]` about `pivot`, a point in its frame.
+fn nudged(pose: &Isometry3<f64>, pivot: &Point3<f64>, delta: &[f64]) -> Isometry3<f64> {
     let turn = UnitQuaternion::from_scaled_axis(Vector3::new(delta[3], delta[4], delta[5]));
-    Isometry3::from_parts(
-        Translation3::from(pose.translation.vector + Vector3::new(delta[0], delta[1], delta[2])),
-        turn * pose.rotation,
-    )
+    let pivot = pose * pivot;
+    let shift = pivot.coords + Vector3::new(delta[0], delta[1], delta[2]) - turn * pivot.coords;
+    Isometry3::from_parts(Translation3::from(shift), turn) * pose
 }
 
 fn jacobian(
     joints: &[&JointConstraint],
     poses: &mut BTreeMap<PartRef, Isometry3<f64>>,
     free: &[PartRef],
+    pivots: &[Point3<f64>],
     base: &DVector<f64>,
 ) -> DMatrix<f64> {
     let mut jacobian = DMatrix::zeros(base.len(), free.len() * 6);
@@ -90,7 +90,7 @@ fn jacobian(
         for axis in 0..6 {
             let mut delta = [0.0; 6];
             delta[axis] = STEP;
-            poses.insert(*part, nudged(&pose, &delta));
+            poses.insert(*part, nudged(&pose, &pivots[index], &delta));
             let column = (residual_vector(joints, poses) - base) / STEP;
             jacobian.set_column(index * 6 + axis, &column);
         }
@@ -110,8 +110,21 @@ pub fn solve(
     if free.is_empty() {
         return residuals.amax() < JOINT_TOLERANCE;
     }
+    let pivots: Vec<Point3<f64>> = free
+        .iter()
+        .map(|part| {
+            let (sum, count) = joints
+                .iter()
+                .flat_map(|j| j.parts.iter().zip(&j.frames))
+                .filter(|(p, _)| *p == part)
+                .fold((Vector3::zeros(), 0.0), |(sum, count), (_, frame)| {
+                    (sum + frame.translation.vector, count + 1.0)
+                });
+            Point3::from(sum / count)
+        })
+        .collect();
     let size = free.len() * 6;
-    let mut jacobian = jacobian(joints, poses, free, &residuals);
+    let mut jacobian = jacobian(joints, poses, free, &pivots, &residuals);
     let mut lambda = 1e-3;
     for _ in 0..MAX_ITERATIONS {
         if residuals.amax() < TARGET {
@@ -131,14 +144,18 @@ pub fn solve(
         for (index, part) in free.iter().enumerate() {
             poses.insert(
                 *part,
-                nudged(&saved[index], &step.as_slice()[index * 6..][..6]),
+                nudged(
+                    &saved[index],
+                    &pivots[index],
+                    &step.as_slice()[index * 6..][..6],
+                ),
             );
         }
         let trial = residual_vector(joints, poses);
         if trial.norm() < residuals.norm() {
             residuals = trial;
             lambda = (lambda / 10.0).max(1e-12);
-            jacobian = self::jacobian(joints, poses, free, &residuals);
+            jacobian = self::jacobian(joints, poses, free, &pivots, &residuals);
         } else {
             for (part, pose) in free.iter().zip(saved) {
                 poses.insert(*part, pose);
