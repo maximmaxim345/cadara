@@ -10,18 +10,17 @@ use crate::operation::fillet::{Fillet, FilletTarget};
 use crate::operation::hole::{Hole, HoleKind};
 use crate::operation::insert::{Insert, InsertError, InsertSource, NoInserts};
 use crate::operation::joint::{Joint, PartRef, Snap};
-use crate::operation::loft::Loft;
 use crate::operation::pattern::Pattern;
 use crate::operation::shell::Shell;
 use crate::operation::sketch::{Point2D, ResolvedFrame, Sketch, SketchRegion};
 use crate::operation::ModelingOperation;
 use crate::persistent_data::{PersistentData, Step};
 use crate::snap::{snap_frame, SnapError};
-use crate::topo::name::{CapSide, NameTag, SubshapeKind, TopoName};
+use crate::topo::name::{NameTag, SubshapeKind, TopoName};
 use crate::topo::registry::NameRegistry;
 use extrude::ExtentSpan;
 use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
-use naming::{cap_name, edge_touches_vertex, face_has_edge, face_touches_edge_endpoints};
+use naming::{edge_touches_vertex, face_has_edge};
 use occara::geom::{self, Direction, Point, Vector};
 use occara::shape::{Compound, Edge, Face, Shape, ShapeHistory};
 use std::borrow::Cow;
@@ -29,6 +28,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use uuid::Uuid;
 
 mod extrude;
+mod loft;
 mod naming;
 mod references;
 mod revolve;
@@ -399,76 +399,6 @@ impl<'a> WalkState<'a> {
                 .update(step.id, step.part_number, &self.body, &self.names);
         }
         self.snapshots.push((step.id, self.body.clone()));
-    }
-
-    #[allow(clippy::cast_possible_truncation)]
-    fn apply_loft(&mut self, step: Uuid, l: &Loft) {
-        // A loft still missing its second section builds nothing.
-        if l.sections.len() < 2 {
-            return;
-        }
-        let mut sections: Vec<SketchRegion> = Vec::new();
-        for sketch_id in &l.sections {
-            let Some(output) = self.sketch_outputs.get(sketch_id) else {
-                self.fail(step, "Loft references a sketch step that does not exist.");
-                return;
-            };
-            let [region] = output.regions.as_slice() else {
-                self.fail(
-                    step,
-                    "Each loft section sketch must contain exactly one region.",
-                );
-                return;
-            };
-            sections.push(region.clone());
-        }
-        let mut loft = occara::shape::Loft::new_solid();
-        let wires: Vec<&occara::shape::Wire> = sections.iter().map(|r| &r.outer).collect();
-        loft.add_wires(&wires).ensure_wire_compatibility(true);
-        let Ok(solid) = loft.build() else {
-            self.fail(
-                step,
-                "The loft sections are incompatible or failed in the kernel.",
-            );
-            return;
-        };
-        let mut names = NameRegistry::default();
-        if let Some(cap) = loft.first_shape() {
-            names.insert(cap_name(step, &sections[0], CapSide::Start), cap);
-        }
-        if let Some(cap) = loft.last_shape() {
-            let last = sections.len() - 1;
-            names.insert(cap_name(step, &sections[last], CapSide::End), cap);
-        }
-        // The kernel remakes lateral edges, so lateral faces are attributed
-        // geometrically: a lateral face has corners at both endpoints of the
-        // section fragment it was skinned from.
-        for face in solid.faces() {
-            let sub = Shape::from_face(&face);
-            if names.name_of(&sub).is_some() {
-                continue;
-            }
-            'sections: for (ordinal, region) in sections.iter().enumerate() {
-                for (key, edge) in &region.boundary_edges {
-                    if face_touches_edge_endpoints(&sub, edge) {
-                        names.insert(
-                            TopoName {
-                                step,
-                                kind: SubshapeKind::Face,
-                                tag: NameTag::LoftSide {
-                                    section: ordinal as u32,
-                                    boundary: *key,
-                                },
-                                parents: vec![],
-                            },
-                            sub.clone(),
-                        );
-                        break 'sections;
-                    }
-                }
-            }
-        }
-        self.merge_feature_tool(step, vec![(solid, names)], l.mode, ProfileFeature::Loft);
     }
 
     /// Places the source document's model and names its faces and edges
