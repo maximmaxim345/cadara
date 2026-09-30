@@ -202,6 +202,7 @@ impl App {
                     fillet.radius = default_radius(&preselection.edges);
                     fillet.target = FilletTarget::Edges(preselection.edges.clone());
                 }
+                fillet.radius = self.last_sizes.fillet.unwrap_or(fillet.radius);
             }
             ModelingOperation::Chamfer(chamfer) => {
                 chamfer.distance = self.body_fraction(0.1).unwrap_or(DEFAULT_RADIUS);
@@ -209,18 +210,20 @@ impl App {
                     chamfer.distance = default_radius(&preselection.edges);
                     chamfer.target = ChamferTarget::Edges(preselection.edges.clone());
                 }
+                chamfer.distance = self.last_sizes.chamfer.unwrap_or(chamfer.distance);
             }
             ModelingOperation::Shell(shell) => {
                 if let Some(thickness) = self.body_fraction(0.05) {
                     shell.thickness = -thickness;
                 }
+                shell.thickness = self.last_sizes.shell.unwrap_or(shell.thickness);
                 shell.faces.clone_from(&preselection.faces);
             }
             ModelingOperation::Hole(hole) => {
-                if let (HoleKind::Simple { diameter }, Some(size)) =
-                    (&mut hole.kind, self.body_fraction(0.1))
-                {
-                    *diameter = size;
+                if let HoleKind::Simple { diameter } = &mut hole.kind {
+                    if let Some(size) = self.last_sizes.hole.or_else(|| self.body_fraction(0.1)) {
+                        *diameter = size;
+                    }
                 }
             }
             _ => {}
@@ -297,6 +300,7 @@ impl App {
             return;
         }
         self.release_fields();
+        self.last_sizes.remember(&draft.step.operation);
         let committed = self.steps().into_iter().find(|s| s.id == draft.step.id);
         let (transactions, mut session) = draft.accept(committed.as_ref(), self.session().rollback);
         if self.session().active_sketch == Some(draft.step.id) {
@@ -328,6 +332,33 @@ impl App {
             self.commit_session(SessionChange::LeaveSketch);
         }
         self.selected_step = None;
+    }
+}
+
+/// Sizes of the last accepted step of each kind, which new steps of that kind start from.
+#[derive(Debug, Default)]
+pub struct LastSizes {
+    hole: Option<f64>,
+    pub fillet: Option<f64>,
+    pub chamfer: Option<f64>,
+    shell: Option<f64>,
+}
+
+impl LastSizes {
+    const fn remember(&mut self, operation: &ModelingOperation) {
+        match operation {
+            ModelingOperation::Hole(hole) => {
+                self.hole = Some(match hole.kind {
+                    HoleKind::Simple { diameter }
+                    | HoleKind::Counterbore { diameter, .. }
+                    | HoleKind::Countersink { diameter, .. } => diameter,
+                });
+            }
+            ModelingOperation::Fillet(fillet) => self.fillet = Some(fillet.radius),
+            ModelingOperation::Chamfer(chamfer) => self.chamfer = Some(chamfer.distance),
+            ModelingOperation::Shell(shell) => self.shell = Some(shell.thickness),
+            _ => {}
+        }
     }
 }
 

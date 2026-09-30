@@ -990,12 +990,12 @@ impl App {
                     }
                 }
             }
-            ModelingOperation::Fillet(f) => {
+            ModelingOperation::Fillet(f) if self.last_sizes.fillet.is_none() => {
                 if let FilletTarget::Edges(edges) = &f.target {
                     f.radius = crate::draft::default_radius(edges);
                 }
             }
-            ModelingOperation::Chamfer(c) => {
+            ModelingOperation::Chamfer(c) if self.last_sizes.chamfer.is_none() => {
                 let ChamferTarget::Edges(edges) = &c.target;
                 c.distance = crate::draft::default_radius(edges);
             }

@@ -106,6 +106,7 @@ struct App {
     offset_input: String,
     /// The next drawn shape becomes construction geometry.
     construction_armed: bool,
+    last_sizes: draft::LastSizes,
     /// Constraint message the sketch dialog shows for a while.
     sketch_notice: Option<constraint_tool::SketchNotice>,
     /// Ticks left of the prompt highlight after a rejected pick.
@@ -356,6 +357,7 @@ impl App {
             plane_pick: None,
             offset_input: String::new(),
             construction_armed: false,
+            last_sizes: draft::LastSizes::default(),
             sketch_notice: None,
             prompt_blink: 0,
             dimension_edit: None,
