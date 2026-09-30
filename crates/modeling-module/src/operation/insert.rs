@@ -39,7 +39,6 @@ pub struct Insert {
     pub placement: Placement,
     /// Joints never move a grounded insert.
     pub grounded: bool,
-    #[serde(default)]
     pub target: InsertTarget,
 }
 

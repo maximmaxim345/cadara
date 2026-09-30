@@ -288,10 +288,8 @@ pub struct Sketch {
     pub entities: Vec<(Uuid, SketchEntity)>,
     pub constraints: Vec<(Uuid, SketchConstraint)>,
     /// Entities excluded from profile regions. They still constrain and snap.
-    #[serde(default)]
     pub construction: Vec<Uuid>,
     /// Where users placed dimension values, by constraint id.
-    #[serde(default)]
     pub dimension_labels: Vec<(Uuid, DimensionPlacement)>,
 }
 

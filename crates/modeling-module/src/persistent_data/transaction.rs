@@ -105,7 +105,6 @@ pub struct Create {
     pub before: Option<Uuid>,
     pub name: String,
     pub operation: ModelingOperation,
-    #[serde(default)]
     pub part_number: Option<u32>,
 }
 

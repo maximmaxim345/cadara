@@ -46,10 +46,8 @@ pub enum Pattern {
         /// The copies' direction while `along` is unset.
         direction: [f64; 3],
         /// Model geometry the copies follow.
-        #[serde(default)]
         along: Option<AxisRef>,
         /// Reverses the direction `along` gives.
-        #[serde(default)]
         flip: bool,
         count: u32,
         spacing: f64,

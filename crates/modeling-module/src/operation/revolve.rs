@@ -14,7 +14,6 @@ pub struct Revolve {
     pub sketch_id: Uuid,
     /// Sketch line entity used as the rotation axis when `axis` is unset.
     pub axis_entity: Uuid,
-    #[serde(default)]
     pub axis: Option<AxisRef>,
     /// Sweep angle in radians.
     pub angle: f64,

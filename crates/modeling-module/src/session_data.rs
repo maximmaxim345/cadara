@@ -56,10 +56,8 @@ pub struct Draft {
     /// Whether the walk includes the draft, off while picking upstream edges.
     pub preview: bool,
     /// States before each undoable edit batch, newest last.
-    #[serde(default)]
     pub history: Vec<DraftCheckpoint>,
     /// States undone since the last edit, newest last.
-    #[serde(default)]
     pub redo: Vec<DraftCheckpoint>,
 }
 

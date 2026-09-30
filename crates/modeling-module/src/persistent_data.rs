@@ -24,7 +24,6 @@ pub struct Step {
     pub name: String,
     pub operation: ModelingOperation,
     /// Number of the first `Part N` this step creates, later ones count up from it.
-    #[serde(default)]
     pub part_number: Option<u32>,
     /// Inputs typed as expressions, which the walk evaluates over the operation's values.
     pub expressions: Vec<(Input, Expression)>,
@@ -34,7 +33,6 @@ pub struct Step {
 pub struct PersistentData {
     pub(crate) steps: Vec<Step>,
     /// Names given to bodies, which otherwise show a default name.
-    #[serde(default)]
     body_names: Vec<(BodyId, String)>,
     parameters: Vec<Parameter>,
     units: Units,

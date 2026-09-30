@@ -2,7 +2,6 @@ use cadara_lib::ui::files::{deserialize_project, serialize_project};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::hole::{Hole, HoleKind};
-use modeling_module::operation::insert::{Insert, InsertTarget, Placement};
 use modeling_module::operation::pattern::Pattern;
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
@@ -193,46 +192,4 @@ fn small_part_round_trips_through_cadara_format() {
 
     assert_eq!(loaded_data.persistent.steps(), original_steps.as_slice());
     assert!((loaded_data.persistent.shape().mass() - original_built.shape.mass()).abs() < 1e-9);
-}
-
-#[test]
-fn extrude_saved_before_face_profiles_loads() {
-    let extrude = Extrude {
-        sketch_id: Uuid::from_u128(100),
-        extent: ExtrudeExtent::Blind { depth: 1.0 },
-        mode: ExtrudeMode::Add,
-        regions: RegionSelection::All,
-        faces: Vec::new(),
-    };
-    let mut saved = serde_json::to_value(&extrude).unwrap();
-    saved.as_object_mut().unwrap().remove("faces");
-    assert_eq!(serde_json::from_value::<Extrude>(saved).unwrap(), extrude);
-}
-
-#[test]
-fn insert_saved_before_body_targets_loads() {
-    let insert = Insert {
-        source: serde_json::from_value(serde_json::json!(Uuid::from_u128(7))).unwrap(),
-        placement: Placement::default(),
-        grounded: true,
-        target: InsertTarget::Whole,
-    };
-    let mut saved = serde_json::to_value(&insert).unwrap();
-    saved.as_object_mut().unwrap().remove("target");
-    assert_eq!(serde_json::from_value::<Insert>(saved).unwrap(), insert);
-}
-
-#[test]
-fn body_rename_saved_before_seeds_loads() {
-    let saved = serde_json::json!({
-        "RenameBody": {
-            "id": { "step": Uuid::from_u128(3), "index": 1 },
-            "new_name": "Lid",
-        }
-    });
-    let loaded = serde_json::from_value::<ModelingTransaction>(saved).unwrap();
-    let ModelingTransaction::RenameBody(rename) = loaded else {
-        panic!("a body rename loads as one");
-    };
-    assert_eq!(rename.id.seed, None);
 }

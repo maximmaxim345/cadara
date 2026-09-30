@@ -71,7 +71,6 @@ pub struct Extrude {
     pub mode: ExtrudeMode,
     pub regions: RegionSelection,
     /// Planar body faces extruded along their outward normals instead of sketch regions.
-    #[serde(default)]
     pub faces: Vec<TopoRef>,
 }
 

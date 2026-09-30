@@ -19,8 +19,7 @@ use uuid::Uuid;
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct BodyId {
     pub step: Uuid,
-    /// `None` for a body without named faces, and in ids saved before seeds.
-    #[serde(default)]
+    /// `None` for a body without named faces.
     pub seed: Option<TopoName>,
     /// Orders the bodies of `step` with the same seed.
     pub index: u32,
