@@ -72,7 +72,8 @@ pub fn plane_at(
             Some((t, candidate))
         })
         .min_by(|a, b| a.0.total_cmp(&b.0));
-    match (face_hit(mesh, &ray), quad_hit) {
+    let clip = state.section.as_ref().and_then(|s| s.clip(mesh));
+    match (face_hit(mesh, &ray, clip), quad_hit) {
         (Some(face), quad) if quad.as_ref().is_none_or(|(t, _)| face.t <= *t) => {
             face.planar.then_some(PlaneCandidate::Face(SelectedPick {
                 name: face.name,

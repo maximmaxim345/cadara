@@ -5,6 +5,18 @@ struct CameraUniform {
 @group(0) @binding(0)
 var<uniform> camera: CameraUniform;
 
+// Keeps points with `dot(plane.xyz, p) <= plane.w`, a zero normal keeps everything.
+struct SectionUniform {
+    plane: vec4<f32>,
+}
+
+@group(0) @binding(1)
+var<uniform> section: SectionUniform;
+
+fn sectioned(world: vec3<f32>) -> bool {
+    return dot(section.plane.xyz, world) > section.plane.w;
+}
+
 struct VertexOutput {
     @builtin(position) clip_position: vec4<f32>,
     @location(0) world_position: vec3<f32>,
@@ -43,11 +55,19 @@ fn vs_edge(vertex: Vertex) -> VertexOutput {
 }
 
 @fragment
-fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
+fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     // Calculate the normal using dpdx and dpdy on the world position
     let dx = dpdx(in.world_position);
     let dy = dpdy(in.world_position);
     let normal = normalize(cross(dy, dx));
+    if sectioned(in.world_position) {
+        discard;
+    }
+    // Inner sides of the solid only show through the cut, drawn as its hatched cap.
+    if !front && any(section.plane.xyz != vec3<f32>(0.0)) {
+        let stripe = fract((in.clip_position.x + in.clip_position.y) / 12.0) < 0.18;
+        return select(CAP_COLOR, CAP_HATCH_COLOR, stripe);
+    }
 
     // Blue-gray metal with a fixed-direction diffuse term, per the mockups.
     let light = normalize(vec3<f32>(0.4, 0.8, 0.45));
@@ -64,9 +84,15 @@ struct ColorUniform {
 @group(1) @binding(0)
 var<uniform> flat_color: ColorUniform;
 
+const CAP_COLOR: vec4<f32> = vec4<f32>(0.56, 0.60, 0.72, 1.0);
+const CAP_HATCH_COLOR: vec4<f32> = vec4<f32>(0.36, 0.40, 0.52, 1.0);
+
 // Flat-color fragment entry point shared by edge drawing and highlights.
 @fragment
 fn fs_flat(in: VertexOutput) -> @location(0) vec4<f32> {
+    if sectioned(in.world_position) {
+        discard;
+    }
     return flat_color.color;
 }
 

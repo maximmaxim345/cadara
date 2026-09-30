@@ -130,6 +130,8 @@ pub struct ModelingViewportState {
     pub manipulator_drag: Option<super::manipulator::Drag>,
     /// The placement the last drag moves produced, drained by the application.
     pub manipulator_moved: Option<super::manipulator::Moved>,
+    /// Section plane hiding part of the model, set by the application.
+    pub section: Option<super::section::Section>,
 }
 
 /// Minimum and maximum corner of a world-space box.

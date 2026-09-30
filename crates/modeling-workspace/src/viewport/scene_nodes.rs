@@ -7,7 +7,7 @@ use occara::shape::Shape;
 use project::TrackedDataView;
 use viewport::{ErasedPrimitive, ProjectState, ViewportEvent};
 
-use super::camera::{Camera, Projection};
+use super::camera::Projection;
 use super::{
     constrain, manipulator,
     picking::{face_hit, pick, screen_ray},
@@ -564,13 +564,7 @@ pub fn run(
                 );
             }
             iced::mouse::Event::WheelScrolled { delta } => {
-                wheel_zoom(
-                    &mut state.camera,
-                    *delta,
-                    state.cursor_position,
-                    mesh,
-                    event.bounds,
-                );
+                wheel_zoom(&mut state, *delta, mesh, event.bounds);
                 state.camera.clip_to(state.scene_bounds);
             }
             _ => {}
@@ -664,18 +658,20 @@ pub(super) fn fit_new_body(state: &mut ModelingViewportState, mesh: &RichMesh, i
 /// Zooms toward the model point under the cursor, or toward the focal
 /// plane where the cursor misses the model.
 pub(super) fn wheel_zoom(
-    camera: &mut Camera,
+    state: &mut ModelingViewportState,
     delta: iced::mouse::ScrollDelta,
-    cursor: iced::Point,
     mesh: &RichMesh,
     bounds: iced::Rectangle,
 ) {
+    let clip = state.section.as_ref().and_then(|s| s.clip(mesh));
+    let cursor = state.cursor_position;
+    let camera = &mut state.camera;
     let (y, per_step) = match delta {
         iced::mouse::ScrollDelta::Lines { x: _, y } => (y, 0.15),
         iced::mouse::ScrollDelta::Pixels { x: _, y } => (y, 0.005),
     };
     let ray = screen_ray(camera, cursor, bounds);
-    let point = pick(mesh, camera, cursor, bounds).map_or_else(
+    let point = pick(mesh, camera, cursor, bounds, clip).map_or_else(
         || camera.focal_point(ray.origin, ray.dir),
         |hit| ray.origin + ray.dir * hit.t,
     );
@@ -1044,7 +1040,8 @@ fn model_hit(
 ) -> Option<ModelHit> {
     use modeling_module::topo::name::SubshapeKind;
     let camera = &state.camera;
-    let topo = || pick(mesh, camera, position, bounds);
+    let clip = state.section.as_ref().and_then(|s| s.clip(mesh));
+    let topo = || pick(mesh, camera, position, bounds, clip);
     let hit = match state.pick_mode {
         PickMode::Off | PickMode::Plane => None,
         PickMode::Edges => topo()
@@ -1079,7 +1076,7 @@ fn model_hit(
             return topo()
                 .and_then(|hit| snap_of(mesh, hit, near))
                 .or_else(|| {
-                    face_hit(mesh, &screen_ray(camera, position, bounds))
+                    face_hit(mesh, &screen_ray(camera, position, bounds), clip)
                         .and_then(|hit| snap_of(mesh, hit, near))
                 })
                 .map(ModelHit::Snap);
@@ -1090,7 +1087,7 @@ fn model_hit(
             // Profiles take faces only, so an edge under the cursor yields its face.
             let hit = if profiles {
                 hit.filter(|h| h.kind == SubshapeKind::Face)
-                    .or_else(|| face_hit(mesh, &screen_ray(camera, position, bounds)))
+                    .or_else(|| face_hit(mesh, &screen_ray(camera, position, bounds), clip))
             } else {
                 hit
             };

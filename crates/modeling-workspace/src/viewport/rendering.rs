@@ -244,37 +244,50 @@ fn create_color_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     })
 }
 
-fn create_camera_binding(
-    device: &wgpu::Device,
-) -> (wgpu::BindGroupLayout, wgpu::Buffer, wgpu::BindGroup) {
-    let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+/// Section plane uniform that keeps every point.
+const NO_SECTION: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
+
+/// Layout of the camera plus the section plane that clips model faces and edges.
+fn create_camera_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    let entry = |binding, visibility| wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility,
+        ty: wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Uniform,
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        },
+        count: None,
+    };
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("camera_bind_group_layout"),
-        entries: &[wgpu::BindGroupLayoutEntry {
-            binding: 0,
-            visibility: wgpu::ShaderStages::VERTEX,
-            ty: wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Uniform,
-                has_dynamic_offset: false,
-                min_binding_size: None,
+        entries: &[
+            entry(0, wgpu::ShaderStages::VERTEX),
+            entry(1, wgpu::ShaderStages::FRAGMENT),
+        ],
+    })
+}
+
+fn create_camera_bind_group(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    camera: &wgpu::Buffer,
+    section: &wgpu::Buffer,
+) -> wgpu::BindGroup {
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: None,
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: camera.as_entire_binding(),
             },
-            count: None,
-        }],
-    });
-    let camera = device.create_buffer(&wgpu::BufferDescriptor {
-        label: None,
-        size: size_of::<CameraUniform>() as u64,
-        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-    let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: None,
-        layout: &layout,
-        entries: &[wgpu::BindGroupEntry {
-            binding: 0,
-            resource: camera.as_entire_binding(),
-        }],
-    });
-    (layout, camera, bind_group)
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: section.as_entire_binding(),
+            },
+        ],
+    })
 }
 
 fn create_depth_texture(
@@ -544,7 +557,10 @@ struct RenderPipeline {
     /// Axis triad, drawn over everything in its corner.
     triad_pipeline: wgpu::RenderPipeline,
     camera_bind_group: wgpu::BindGroup,
+    /// The camera with the section plane, for the model's faces and edges.
+    sectioned_camera_bind_group: wgpu::BindGroup,
     camera: wgpu::Buffer,
+    section: wgpu::Buffer,
     /// Rotation-only camera of the axis triad.
     triad_camera_bind_group: wgpu::BindGroup,
     triad_camera: wgpu::Buffer,
@@ -614,7 +630,27 @@ impl RenderPipeline {
             ))),
         });
 
-        let (camera_bind_group_layout, camera, camera_bind_group) = create_camera_binding(device);
+        let camera_bind_group_layout = create_camera_layout(device);
+        let camera = device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: size_of::<CameraUniform>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let section = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("section plane"),
+            contents: bytemuck::cast_slice(&NO_SECTION),
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        });
+        let no_section = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("no section plane"),
+            contents: bytemuck::cast_slice(&NO_SECTION),
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
+        let camera_bind_group =
+            create_camera_bind_group(device, &camera_bind_group_layout, &camera, &no_section);
+        let sectioned_camera_bind_group =
+            create_camera_bind_group(device, &camera_bind_group_layout, &camera, &section);
 
         let color_bind_group_layout = create_color_layout(device);
 
@@ -717,14 +753,12 @@ impl RenderPipeline {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let triad_camera_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: None,
-            layout: &camera_bind_group_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: triad_camera.as_entire_binding(),
-            }],
-        });
+        let triad_camera_bind_group = create_camera_bind_group(
+            device,
+            &camera_bind_group_layout,
+            &triad_camera,
+            &no_section,
+        );
 
         let (depth_texture, depth_texture_view) = create_depth_texture(device, target_size);
 
@@ -737,7 +771,9 @@ impl RenderPipeline {
             grid_pipeline,
             triad_pipeline,
             camera_bind_group,
+            sectioned_camera_bind_group,
             camera,
+            section,
             triad_camera_bind_group,
             triad_camera,
             grid: None,
@@ -785,6 +821,16 @@ impl RenderPipeline {
         let camera_uniform = CameraUniform::from(&camera);
 
         queue.write_buffer(&self.camera, 0, bytemuck::cast_slice(&[camera_uniform]));
+        let section = primitive
+            .state
+            .section
+            .as_ref()
+            .and_then(|s| s.clip(&primitive.mesh))
+            .map_or(NO_SECTION, |clip| {
+                let n = clip.normal;
+                [n.x, n.y, n.z, clip.distance]
+            });
+        queue.write_buffer(&self.section, 0, bytemuck::cast_slice(&section));
         self.strokes.update(queue, &camera, bounds);
 
         let triad_camera = Camera {
@@ -959,7 +1005,7 @@ impl RenderPipeline {
             0.0,
             1.0,
         );
-        render_pass.set_bind_group(0, &self.camera_bind_group, &[]);
+        render_pass.set_bind_group(0, &self.sectioned_camera_bind_group, &[]);
         // An empty model produces zero-size buffers whose slices panic.
         let mesh_drawable = self
             .mesh
@@ -1002,10 +1048,11 @@ impl RenderPipeline {
                     highlights,
                     true,
                     |s| self.colors.stroke(s),
-                    &self.camera_bind_group,
+                    &self.sectioned_camera_bind_group,
                 );
             }
         }
+        render_pass.set_bind_group(0, &self.camera_bind_group, &[]);
 
         if let Some((buffer, count)) = &self.grid {
             render_pass.set_pipeline(&self.grid_pipeline);
@@ -1130,10 +1177,12 @@ impl RenderPipeline {
     ) {
         if let Some(mesh) = self.mesh.as_ref().filter(|_| mesh_drawable) {
             render_pass.set_pipeline(&self.translucent_pipeline);
+            render_pass.set_bind_group(0, &self.sectioned_camera_bind_group, &[]);
             render_pass.set_vertex_buffer(0, mesh.vertex.slice(..));
             render_pass.set_index_buffer(mesh.index.slice(..), wgpu::IndexFormat::Uint32);
             render_pass.set_bind_group(1, &self.colors.dim.bind_group, &[]);
             render_pass.draw_indexed(0..mesh.index.size() as u32 / 4, 0, 0..1);
+            render_pass.set_bind_group(0, &self.camera_bind_group, &[]);
         }
         render_pass.set_pipeline(&self.translucent_pipeline);
         if overlay.region_index_count > 0 {

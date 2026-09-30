@@ -117,6 +117,9 @@ use glam::Vec3;
 use modeling_module::topo::name::SubshapeKind;
 use modeling_workspace::viewport::camera::Camera;
 use modeling_workspace::viewport::picking::{pick, ray_triangle, screen_ray, Ray};
+use modeling_workspace::viewport::plane_pick::PlaneCandidate;
+use modeling_workspace::viewport::section::Section;
+use modeling_workspace::viewport::state::SelectedPick;
 use std::f32::consts::FRAC_PI_2;
 
 /// Camera at (0.5, 0.5, 5) looking down -Z at the demo box.
@@ -178,6 +181,7 @@ fn pick_center_hits_end_cap() {
         &test_camera(),
         iced::Point::new(400.0, 400.0),
         test_bounds(),
+        None,
     )
     .expect("the box is under the cursor");
     assert_eq!(hit.kind, SubshapeKind::Face);
@@ -216,7 +220,7 @@ fn pick_on_silhouette_edge_hits_spine() {
         (ndc.x + 1.0) / 2.0 * bounds.width,
         (1.0 - ndc.y) / 2.0 * bounds.height,
     );
-    let hit = pick(&mesh, &camera, px, bounds).expect("edge under cursor");
+    let hit = pick(&mesh, &camera, px, bounds, None).expect("edge under cursor");
     assert_eq!(hit.kind, SubshapeKind::Edge);
     assert!(
         matches!(hit.name.tag, NameTag::ExtrudeSpineEdge { .. }),
@@ -238,7 +242,7 @@ fn pick_beside_a_top_edge_skips_the_hidden_edge_below_it() {
         (ndc.x + 1.0) / 2.0 * bounds.width,
         (1.0 - ndc.y) / 2.0 * bounds.height,
     );
-    let hit = pick(&mesh, &camera, px, bounds).expect("edge under cursor");
+    let hit = pick(&mesh, &camera, px, bounds, None).expect("edge under cursor");
     assert_eq!(hit.kind, SubshapeKind::Edge);
     assert!((hit.fingerprint.centroid[2] - 0.3).abs() < 1e-9, "{hit:?}");
 }
@@ -250,7 +254,8 @@ fn pick_in_empty_space_returns_none() {
         &mesh,
         &test_camera(),
         iced::Point::new(5.0, 5.0),
-        test_bounds()
+        test_bounds(),
+        None,
     )
     .is_none());
 }
@@ -669,7 +674,7 @@ fn pick_mid_edge_wins_over_the_adjacent_face() {
         (ndc.x + 1.0) / 2.0 * bounds.width,
         (1.0 - ndc.y) / 2.0 * bounds.height,
     );
-    let hit = pick(&mesh, &camera, px, bounds).expect("box under cursor");
+    let hit = pick(&mesh, &camera, px, bounds, None).expect("box under cursor");
     assert_eq!(
         hit.kind,
         SubshapeKind::Edge,
@@ -1010,4 +1015,66 @@ fn profiles_click_near_an_edge_picks_the_flat_face() {
     assert!(state.picked_regions.is_empty());
     assert_eq!(state.selected.len(), 1);
     assert_eq!(state.selected.first().unwrap().kind, SubshapeKind::Face);
+}
+
+#[test]
+fn pick_through_a_section_hits_the_face_behind_the_cut() {
+    let mesh = rich_mesh(&demo_box());
+    let clip = Section {
+        plane: PlaneCandidate::World(Plane::XY),
+        offset: 0.15,
+        flip: false,
+    }
+    .clip(&mesh);
+    let hit = pick(
+        &mesh,
+        &test_camera(),
+        iced::Point::new(400.0, 400.0),
+        test_bounds(),
+        clip,
+    )
+    .expect("the bottom of the box is under the cursor");
+    assert!(
+        matches!(
+            hit.name.tag,
+            NameTag::ExtrudeCap {
+                side: CapSide::Start,
+                ..
+            }
+        ),
+        "expected the far cap, got {:?}",
+        hit.name
+    );
+}
+
+#[test]
+fn section_on_a_face_offsets_along_its_outward_normal() {
+    let mesh = rich_mesh(&demo_box());
+    let end = mesh
+        .faces
+        .iter()
+        .find(|f| {
+            matches!(
+                f.name.tag,
+                NameTag::ExtrudeCap {
+                    side: CapSide::End,
+                    ..
+                }
+            )
+        })
+        .expect("the box has an end cap");
+    let clip = Section {
+        plane: PlaneCandidate::Face(SelectedPick {
+            name: end.name.clone(),
+            kind: SubshapeKind::Face,
+            fingerprint: end.fingerprint,
+            planar: true,
+        }),
+        offset: -0.1,
+        flip: false,
+    }
+    .clip(&mesh)
+    .expect("the face is in the mesh");
+    assert!(clip.normal.abs_diff_eq(Vec3::Z, 1e-5), "{:?}", clip.normal);
+    assert!((clip.distance - 0.2).abs() < 1e-5, "{}", clip.distance);
 }

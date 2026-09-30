@@ -9,6 +9,7 @@ pub mod plane_pick;
 mod rendering;
 pub mod ruler;
 pub mod scene_nodes;
+pub mod section;
 pub mod sketch_mode;
 pub mod sketch_picks;
 pub mod state;
