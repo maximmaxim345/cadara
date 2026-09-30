@@ -99,6 +99,20 @@ impl App {
         .into()
     }
 
+    /// Mirrors a part picked in the viewport into the Parts panel.
+    pub(crate) fn sync_part_selection(&mut self) {
+        let viewport = self
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .and_then(|s| s.selected_part);
+        if let Some(step) = viewport {
+            self.part_selected = Some(PartId::Insert(step));
+        } else if matches!(self.part_selected, Some(PartId::Insert(_))) {
+            self.part_selected = None;
+        }
+    }
+
     /// Entries of a part's row menu.
     pub(crate) fn part_menu_items(&self, part: PartId) -> Vec<icara::MenuItem<Message>> {
         let hidden = self.session().hidden_parts.contains(&part);

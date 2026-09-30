@@ -876,6 +876,7 @@ fn pick_snapshot(state: &ModelingViewportState) -> PickSnapshot {
 
 fn clear_picks(state: &mut ModelingViewportState) {
     state.selected.clear();
+    state.selected_part = None;
     state.picked_regions.clear();
     state.picked_curves.clear();
     state.picked_points.clear();

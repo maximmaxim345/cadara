@@ -44,6 +44,8 @@ pub struct ModelingViewportState {
     pub camera: Camera,
     pub hovered: Option<TopoName>,
     pub selected: BTreeSet<SelectedPick>,
+    /// The insert step selected as a whole part.
+    pub selected_part: Option<Uuid>,
     /// True while the left button moved between press and release
     /// (drag = camera, click = pick).
     pub dragging: bool,
@@ -167,6 +169,21 @@ impl ModelingViewportState {
             });
             self.camera.fit(min, max, frame);
         }
+    }
+
+    /// The insert a plain click on `name` selects as a whole, before its faces and edges.
+    #[must_use]
+    pub fn part_click_target(&self, name: &TopoName) -> Option<Uuid> {
+        let step = name.step;
+        (self.pick_mode == PickMode::Normal
+            && self.last_active_sketch.is_none()
+            && name.tag == NameTag::Inserted
+            && self.selected_part != Some(step)
+            && !self
+                .selected
+                .iter()
+                .any(|p| p.name.tag == NameTag::Inserted && p.name.step == step))
+        .then_some(step)
     }
 
     /// Returns to the default view direction and frames the scene.

@@ -279,7 +279,7 @@ fn only_selection_and_snaps_reach_inserted_faces() {
             .unwrap()
             .build_with(&inserts)
     };
-    let click = |document: usize, x: f32, pick_mode: PickMode| {
+    let click_in = |document: usize, x: f32, pick_mode: PickMode, selected_part| {
         let mesh = rich_mesh(&built(document));
         let node = UpdateStateNode {
             data_uuid: f.documents[document].1,
@@ -294,6 +294,7 @@ fn only_selection_and_snaps_reach_inserted_faces() {
             },
             cursor_position: center,
             pick_mode,
+            selected_part,
             ..ModelingViewportState::default()
         };
         for button in [
@@ -309,8 +310,16 @@ fn only_selection_and_snaps_reach_inserted_faces() {
         }
         state
     };
+    let click =
+        |document: usize, x: f32, pick_mode: PickMode| click_in(document, x, pick_mode, None);
     assert_eq!(click(part, 0.5, PickMode::Normal).selected.len(), 1);
-    assert_eq!(click(sub, 2.5, PickMode::Normal).selected.len(), 1);
+    let insert = Uuid::from_u128(10);
+    let first = click(sub, 2.5, PickMode::Normal);
+    assert!(first.selected.is_empty());
+    assert_eq!(first.selected_part, Some(insert));
+    let second = click_in(sub, 2.5, PickMode::Normal, Some(insert));
+    assert_eq!(second.selected.len(), 1);
+    assert_eq!(second.selected_part, None);
     assert!(click(sub, 2.5, PickMode::Faces).selected.is_empty());
 
     let snaps = click(sub, 2.5, PickMode::Snaps).picked_snaps;

@@ -13,7 +13,7 @@ use super::{
 };
 use modeling_module::operation::sketch::{Point2D, ResolvedFrame, SketchPoint, ORIGIN};
 use modeling_module::session_data::{ConstraintKind, SketchTool};
-use modeling_module::topo::name::TopoName;
+use modeling_module::topo::name::{NameTag, TopoName};
 
 /// Highlight and edge colors.
 const HOVER_COLOR: [f32; 4] = [0.35, 0.55, 0.85, 1.0];
@@ -912,6 +912,13 @@ impl RenderPipeline {
             return;
         }
         let state = &primitive.state;
+        let in_part = |name: &TopoName, part: Option<uuid::Uuid>| {
+            name.tag == NameTag::Inserted && Some(name.step) == part
+        };
+        let hovered_part = state
+            .hovered
+            .as_ref()
+            .and_then(|name| state.part_click_target(name));
         let is_selected = |name: &TopoName| {
             state.selected.iter().any(|pick| &pick.name == name)
                 || state
@@ -919,7 +926,8 @@ impl RenderPipeline {
                     .iter()
                     .any(|snap| &snap.pick.name == name)
         };
-        let is_hovered = |name: &TopoName| state.hovered.as_ref() == Some(name);
+        let is_hovered =
+            |name: &TopoName| state.hovered.as_ref() == Some(name) && hovered_part.is_none();
         self.selected_face_spans = primitive
             .mesh
             .faces
@@ -947,9 +955,10 @@ impl RenderPipeline {
             )
         });
         let edge_curves = primitive.mesh.edges.iter().filter_map(|edge| {
-            let stroke = if is_selected(&edge.name) {
+            // A whole part shows as its outline so its shading stays readable.
+            let stroke = if is_selected(&edge.name) || in_part(&edge.name, state.selected_part) {
                 Stroke::Selected
-            } else if is_hovered(&edge.name) {
+            } else if is_hovered(&edge.name) || in_part(&edge.name, hovered_part) {
                 Stroke::Hovered
             } else {
                 return None;

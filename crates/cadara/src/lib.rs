@@ -496,6 +496,7 @@ impl App {
         self.sync_manipulator();
         self.sync_free_frame();
         self.sync_measure();
+        self.sync_part_selection();
         iced::Task::batch([placement, self.run_debug_commands()])
     }
 
@@ -671,7 +672,20 @@ impl App {
                 self.menu = None;
                 self.commit_session(SessionChange::TogglePartVisibility(part));
             }
-            Message::SelectPart(part) => self.part_selected = Some(part),
+            Message::SelectPart(part) => {
+                self.part_selected = Some(part.clone());
+                self.viewport
+                    .state
+                    .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                        s.selected_part = match part {
+                            modeling_module::body::PartId::Insert(step) => {
+                                s.selected.clear();
+                                Some(step)
+                            }
+                            modeling_module::body::PartId::Body(_) => None,
+                        };
+                    });
+            }
             Message::ToggleStepVisibility(step_id) => {
                 self.commit_session(SessionChange::ToggleStepVisibility(step_id));
             }

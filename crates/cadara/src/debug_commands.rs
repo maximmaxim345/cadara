@@ -209,6 +209,9 @@ impl App {
             for pick in &s.selected {
                 log::error!("debug dump selected: {:?} {:?}", pick.kind, pick.name);
             }
+            if let Some(step) = s.selected_part {
+                log::error!("debug dump selected: Part {step}");
+            }
             if let Some((snap, near)) = s.hovered_snap {
                 log::error!("debug dump snap under cursor: {snap:?} filled={near}");
             }

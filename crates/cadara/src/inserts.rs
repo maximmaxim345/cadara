@@ -181,7 +181,7 @@ impl App {
         }
     }
 
-    /// Opens the placement of the insert a picked face or edge belongs to.
+    /// Opens the placement of the selected insert, or of the one a picked face or edge belongs to.
     pub(crate) fn move_picked_insert(&mut self) {
         if self.draft().is_some() {
             return;
@@ -191,10 +191,12 @@ impl App {
             .state
             .plugin_state::<ModelingViewportState>()
             .and_then(|s| {
-                s.selected
-                    .iter()
-                    .find(|p| p.name.tag == NameTag::Inserted)
-                    .map(|p| p.name.step)
+                s.selected_part.or_else(|| {
+                    s.selected
+                        .iter()
+                        .find(|p| p.name.tag == NameTag::Inserted)
+                        .map(|p| p.name.step)
+                })
             });
         if let Some(step) = picked.and_then(|id| self.step(id)) {
             self.open_edit_draft(step);

@@ -1288,7 +1288,12 @@ fn toggle_model_pick(
     bounds: iced::Rectangle,
 ) {
     match model_hit(state, sketches, mesh, state.cursor_position, bounds) {
+        Some(ModelHit::Pick(hit)) if state.part_click_target(&hit.name).is_some() => {
+            state.selected.clear();
+            state.selected_part = Some(hit.name.step);
+        }
         Some(ModelHit::Pick(hit)) => {
+            state.selected_part = None;
             // Picks seeded from stored references differ in details, the
             // name identifies them.
             let entry = selected_pick(hit);
@@ -1354,6 +1359,7 @@ fn toggle_model_pick(
         None => {
             if state.pick_mode == PickMode::Normal {
                 state.selected.clear();
+                state.selected_part = None;
                 state.picked_regions.clear();
             } else if state.pick_mode == PickMode::Measure {
                 state.selected.clear();
