@@ -139,6 +139,29 @@ fn center_drags_stay_in_the_view_plane() {
 }
 
 #[test]
+fn snapped_center_drags_keep_the_depth_axis() {
+    for (view, depth) in [
+        (StandardView::Front, 1),
+        (StandardView::Right, 0),
+        (StandardView::Top, 2),
+    ] {
+        let camera = camera(view);
+        let mut start = at(0.0);
+        start.translation[depth] = 0.37;
+        let mut point = Vec3::ZERO;
+        point[depth] = 0.37;
+        let origin = screen(&camera, point);
+        let to = iced::Point::new(origin.x + 330.0, origin.y - 270.0);
+        let (_, moved) = drag(&camera, Handle::Center, start, origin, to, false);
+        let depth_value = moved.placement.translation[depth];
+        assert!(
+            (depth_value - 0.37).abs() < 1e-12,
+            "{view:?}: {depth_value}"
+        );
+    }
+}
+
+#[test]
 fn a_press_on_a_handle_neither_pans_nor_picks() {
     use modeling_module::ModelingModule;
     use modeling_workspace::viewport::scene_nodes::UpdateStateNode;

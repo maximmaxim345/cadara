@@ -206,8 +206,8 @@ impl Drag {
                 let normal = camera.front();
                 let delta = on_plane(&ray, at, normal)? - on_plane(&self.press, at, normal)?;
                 for (i, c) in delta.to_array().into_iter().enumerate() {
-                    // Axes the view plane does not move along keep their value.
-                    if c.abs() > f32::EPSILON {
+                    // An axis along the view direction stays out of the view plane.
+                    if AXES[i].cross(normal).length() > 1e-4 {
                         placement.translation[i] =
                             snapped(self.start.translation[i] + f64::from(c), fine);
                     }
