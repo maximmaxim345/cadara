@@ -43,9 +43,18 @@ impl System {
 
     /// Adds a free scalar variable.
     pub fn add_scalar(&mut self, value: f64) -> ScalarHandle {
+        self.push_scalar(value, false)
+    }
+
+    /// Adds an anchored scalar excluded from solving.
+    pub fn add_fixed_scalar(&mut self, value: f64) -> ScalarHandle {
+        self.push_scalar(value, true)
+    }
+
+    fn push_scalar(&mut self, value: f64, fixed: bool) -> ScalarHandle {
         self.scalar_slots.push(self.vars.len());
         self.vars.push(value);
-        self.frozen.push(false);
+        self.frozen.push(fixed);
         ScalarHandle(self.scalar_slots.len() - 1)
     }
 
