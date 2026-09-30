@@ -451,15 +451,15 @@ fn edge_midpoint_snaps_meet_with_the_edges_reversed() {
 
 const FRONT: [f64; 3] = [0.5, 0.0, 0.5];
 
-/// Cubes A (grounded), B and C stacked by two joints, closed into a loop by
-/// a third joint putting C's bottom `lift` above A's top.
-fn stacked_loop(lift: f64) -> BuiltModel {
+/// Cubes A (grounded), B and C stacked by two joints, B on A by a `first`
+/// joint, closed into a loop by a third joint putting C's bottom `lift` above A's top.
+fn stacked_loop(first: JointKind, lift: f64) -> BuiltModel {
     let (mut pd, sources, source) = cubes(&[(A, 0.0, true), (B, 5.0, false), (C, 9.0, false)]);
-    add(
-        &mut pd,
-        JOINT,
-        ModelingOperation::Joint(stack(&source, B, A)),
-    );
+    let first = Joint {
+        kind: first,
+        ..stack(&source, B, A)
+    };
+    add(&mut pd, JOINT, ModelingOperation::Joint(first));
     add(
         &mut pd,
         SECOND_JOINT,
@@ -475,14 +475,14 @@ fn stacked_loop(lift: f64) -> BuiltModel {
 
 #[test]
 fn a_consistent_loop_of_rigid_joints_holds() {
-    let built = stacked_loop(1.0);
+    let built = stacked_loop(JointKind::Rigid, 1.0);
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     assert_near(placed(&built, C, [0.0, 0.0, 0.0]), [0.0, 0.0, 2.0]);
 }
 
 #[test]
 fn an_inconsistent_loop_fails_at_the_closing_joint() {
-    let built = stacked_loop(2.0);
+    let built = stacked_loop(JointKind::Rigid, 2.0);
     assert_eq!(
         errors(&built),
         [(
@@ -492,6 +492,14 @@ fn an_inconsistent_loop_fails_at_the_closing_joint() {
     );
     assert_near(placed(&built, B, [0.0, 0.0, 0.0]), [0.0, 0.0, 1.0]);
     assert_near(placed(&built, C, [0.0, 0.0, 0.0]), [0.0, 0.0, 2.0]);
+}
+
+#[test]
+fn a_slider_in_a_loop_slides_to_close_it() {
+    let built = stacked_loop(JointKind::Slider, 3.0);
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert_near(placed(&built, B, [0.0, 0.0, 0.0]), [0.0, 0.0, 3.0]);
+    assert_near(placed(&built, C, [1.0, 1.0, 0.0]), [1.0, 1.0, 4.0]);
 }
 
 #[test]
