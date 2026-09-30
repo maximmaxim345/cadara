@@ -1,4 +1,4 @@
-//! Document tabs: rounded-top outlined tabs from the mockups.
+//! Document tabs: rounded-top outlined tabs.
 
 use crate::theme::{ACTIVE_FILL, INK, OUTLINE, PANEL, STRIP};
 use iced::border::Radius;
@@ -123,7 +123,7 @@ pub fn tab_strip_style(_theme: &Theme) -> container::Style {
     }
 }
 
-/// Full-width strip along the window top; tabs sit flush on its bottom
+/// Full-width strip along the window top. Tabs sit flush on its bottom
 /// edge so the active one merges into the header band below.
 pub fn tab_strip<'a, Message: 'a>(
     tabs: impl Into<Element<'a, Message>>,

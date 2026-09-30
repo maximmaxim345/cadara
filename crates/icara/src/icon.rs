@@ -1,4 +1,4 @@
-//! Line icons of the mockups, drawn as vector strokes.
+//! Line icons drawn as vector strokes.
 
 use iced::widget::canvas::{self, path::Arc, Frame, Geometry, Path, Stroke};
 use iced::{mouse, Color, Element, Length, Point, Radians, Rectangle, Renderer, Theme};

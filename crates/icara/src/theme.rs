@@ -67,7 +67,7 @@ pub const DIALOG_WIDTH: f32 = 360.0;
 /// Width of one face of the view cube net.
 pub const CUBE_FACE_WIDTH: f32 = 50.0;
 
-/// The application theme: a light palette matching the mockups.
+/// The application theme: a light paper palette.
 #[must_use]
 pub fn theme() -> Theme {
     Theme::custom(
@@ -133,7 +133,7 @@ pub fn toolbar_group_style(_theme: &Theme) -> container::Style {
     }
 }
 
-/// Full-width band behind the header rows, per the mockups.
+/// Full-width band behind the header rows.
 #[must_use]
 pub fn header_band_style(_theme: &Theme) -> container::Style {
     container::Style {
@@ -349,7 +349,7 @@ pub fn labeled_button<'a, Message: Clone + 'a>(
         .on_press_maybe(on_press)
 }
 
-/// Toolbar group with a small caption above it, per the mockups.
+/// Toolbar group with a small caption above it.
 pub fn captioned_group<'a, Message: 'a>(
     caption: impl text::IntoFragment<'a>,
     content: impl Into<Element<'a, Message>>,

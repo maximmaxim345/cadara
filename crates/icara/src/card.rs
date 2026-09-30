@@ -124,7 +124,7 @@ pub fn under_construction_card<'a, Message: Clone + 'a>(
     crate::tooltip::tooltip(aside_card(card_title(title), body, pill, aside, None), tip)
 }
 
-/// Large serif heading of a page section, per the mockups.
+/// Large serif heading of a page section.
 pub fn display_heading<'a>(label: impl text::IntoFragment<'a>) -> text::Text<'a> {
     text(label)
         .font(iced::Font {

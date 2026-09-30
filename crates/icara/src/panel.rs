@@ -1,4 +1,4 @@
-//! Floating panels: the framed, titled surfaces of the mockups.
+//! Floating panels: framed, titled surfaces.
 
 use crate::theme::{heading, panel_style, OUTLINE};
 use iced::widget::{column, container, rule};
@@ -20,7 +20,7 @@ pub fn hairline<'a>(color: iced::Color) -> rule::Rule<'a> {
     })
 }
 
-/// A floating titled panel, like the mockups' `Design` and `Parts` panels.
+/// A floating titled panel, like the `Design` and `Parts` panels.
 pub fn panel<'a, Message: 'a>(
     title: &'a str,
     content: impl Into<Element<'a, Message>>,
