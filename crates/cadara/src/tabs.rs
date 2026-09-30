@@ -35,6 +35,7 @@ pub struct DocState {
     menu: Option<(crate::design_panel::MenuTarget, iced::Point)>,
     insert_picker: Option<crate::inserts::InsertPicker>,
     section: Option<crate::section::SectionPanel>,
+    measure: Option<crate::measure::MeasureTool>,
     plane_pick: Option<crate::sketch_plane::PlanePick>,
     offset_input: String,
     construction_armed: bool,
@@ -88,6 +89,7 @@ impl DocState {
             menu: None,
             insert_picker: None,
             section: None,
+            measure: None,
             plane_pick: None,
             offset_input: String::new(),
             construction_armed: false,
@@ -202,6 +204,7 @@ impl App {
         swap(&mut self.menu, &mut state.menu);
         swap(&mut self.insert_picker, &mut state.insert_picker);
         swap(&mut self.section, &mut state.section);
+        swap(&mut self.measure, &mut state.measure);
         swap(&mut self.plane_pick, &mut state.plane_pick);
         swap(&mut self.offset_input, &mut state.offset_input);
         swap(&mut self.construction_armed, &mut state.construction_armed);
