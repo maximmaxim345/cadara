@@ -713,7 +713,7 @@ Shape Loft::last_shape() const {
 // History queries are non-const in OCCT because they fill the maker's result
 // lists.
 ShapeList modified(const BRepBuilderAPI_MakeShape *maker, const Shape &sub) {
-  if (!maker) {
+  if (!maker || !maker->IsDone()) {
     return {};
   }
   return list_of(
@@ -721,7 +721,7 @@ ShapeList modified(const BRepBuilderAPI_MakeShape *maker, const Shape &sub) {
 }
 
 ShapeList generated(const BRepBuilderAPI_MakeShape *maker, const Shape &sub) {
-  if (!maker) {
+  if (!maker || !maker->IsDone()) {
     return {};
   }
   return list_of(
@@ -729,7 +729,7 @@ ShapeList generated(const BRepBuilderAPI_MakeShape *maker, const Shape &sub) {
 }
 
 bool is_deleted(const BRepBuilderAPI_MakeShape *maker, const Shape &sub) {
-  return maker &&
+  return maker && maker->IsDone() &&
          const_cast<BRepBuilderAPI_MakeShape *>(maker)->IsDeleted(sub.shape);
 }
 

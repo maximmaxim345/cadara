@@ -287,7 +287,7 @@ struct ShapeOperation {
   Shape last_shape() const;
 };
 
-// History of a modeling algorithm, empty for a null maker.
+// History of a modeling algorithm, empty until the maker succeeded.
 ShapeList modified(const BRepBuilderAPI_MakeShape *maker, const Shape &sub);
 ShapeList generated(const BRepBuilderAPI_MakeShape *maker, const Shape &sub);
 bool is_deleted(const BRepBuilderAPI_MakeShape *maker, const Shape &sub);

@@ -117,6 +117,17 @@ fn revolve_history_names_caps_and_sides() {
 }
 
 #[wasm_bindgen_test(unsupported = test)]
+fn fillet_history_is_empty_before_build() {
+    wasm_libc::init();
+    let body = unit_box_at(0.0, 0.0, 0.0);
+    let mut builder = body.fillet();
+    builder.add(0.1, &body.edges().next().expect("unit box has edges"));
+    assert!(body
+        .faces()
+        .all(|face| !builder.is_deleted(&Shape::from_face(&face))));
+}
+
+#[wasm_bindgen_test(unsupported = test)]
 fn shell_history_reports_offset_and_rim_faces() {
     wasm_libc::init();
     let body = unit_box_at(0.0, 0.0, 0.0);

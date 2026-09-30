@@ -581,7 +581,7 @@ pub enum StepExportError {
 #[error("The kernel operation did not produce a valid result.")]
 pub struct OperationError;
 
-/// What a modeling operation did to each input subshape.
+/// What a modeling operation did to each input subshape, nothing until it succeeded.
 pub trait ShapeHistory {
     /// Result subshapes modified from `sub`.
     fn modified(&self, sub: &Shape) -> Vec<Shape>;
