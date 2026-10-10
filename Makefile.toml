@@ -1,5 +1,7 @@
 [env]
 CARGO_MAKE_EXTEND_WORKSPACE_MAKEFILE = true
+# wasm-opt for wasm-pack, which takes one on PATH before its own older download.
+BINARYEN_VERSION = "version_133"
 
 [tasks.verify]
 description = "Run most verification tasks"
@@ -133,6 +135,59 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 '''
 
+[tasks.get-binaryen]
+script_runner = "@rust"
+workspace = false
+script = '''
+//! ```cargo
+//! [dependencies]
+//! ureq = "2"
+//! ```
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let version = std::env::var("BINARYEN_VERSION")?;
+    let target_dir = "target/binaryen";
+    if std::path::Path::new(target_dir)
+        .join(format!("binaryen-{version}"))
+        .exists()
+    {
+        return Ok(());
+    }
+
+    let platform = match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("macos", "aarch64") => "arm64-macos",
+        ("macos", "x86_64") => "x86_64-macos",
+        ("linux", "aarch64") => "aarch64-linux",
+        ("linux", "x86_64") => "x86_64-linux",
+        ("windows", "aarch64") => "arm64-windows",
+        ("windows", "x86_64") => "x86_64-windows",
+        (os, arch) => return Err(format!("No binaryen release for {os} {arch}").into()),
+    };
+    let url = format!(
+        "https://github.com/WebAssembly/binaryen/releases/download/{version}/binaryen-{version}-{platform}.tar.gz"
+    );
+
+    println!("Downloading binaryen {version}...");
+    let response = ureq::get(&url).call()?;
+    let mut content = Vec::new();
+    response.into_reader().read_to_end(&mut content)?;
+    std::fs::create_dir_all(target_dir)?;
+    let archive = format!("{target_dir}/binaryen.tar.gz");
+    std::fs::write(&archive, content)?;
+
+    println!("Extracting archive to {target_dir}...");
+    let status = std::process::Command::new("tar")
+        .args(["-xzf", &archive, "-C", target_dir])
+        .status()?;
+    std::fs::remove_file(&archive)?;
+    if !status.success() {
+        return Err("Failed to extract binaryen".into());
+    }
+
+    println!("binaryen successfully installed in {target_dir}");
+    Ok(())
+}
+'''
+
 [tasks.ensure-wasm-target]
 script_runner = "@rust"
 workspace = false
@@ -196,10 +251,11 @@ install_crate = { crate_name = "wasm-bindgen-cli", binary = "wasm-bindgen", test
 [tasks.build-wasm-release]
 description = "Build WASM target (release)"
 workspace = false
-dependencies = ["setup-wasm"]
+dependencies = ["setup-wasm", "get-binaryen"]
 script_runner = "@shell"
 script = '''
 WASM32_UNKNOWN_UNKNOWN_STDLIB_DIR="$(pwd)/target/wasm-libcxx/wasm32-unknown-unknown-libcxx" # shell2batch:
+export PATH="$(pwd)/target/binaryen/binaryen-$BINARYEN_VERSION/bin:$PATH" # shell2batch: set PATH=%CD%\target\binaryen\binaryen-%BINARYEN_VERSION%\bin;%PATH%
 . $WASM32_UNKNOWN_UNKNOWN_STDLIB_DIR/env.sh # shell2batch: call target\wasm-libcxx\wasm32-unknown-unknown-libcxx\env.bat
 if [ -z "$CC_wasm32_unknown_unknown" ]; then for cc in "$WASM_CC" /opt/homebrew/opt/llvm/bin/clang /usr/local/opt/llvm/bin/clang clang; do if [ -n "$cc" ] && command -v "$cc" >/dev/null 2>&1 && "$cc" -print-targets 2>/dev/null | grep -q wasm32; then ar_dir="$(dirname "$(command -v "$cc")")"; ar="$ar_dir/llvm-ar"; [ -x "$ar" ] || ar="llvm-ar"; export CC_wasm32_unknown_unknown="$cc" CXX_wasm32_unknown_unknown="${cc}++" AR_wasm32_unknown_unknown="$ar"; echo "Using wasm clang: $cc"; break; fi; done; fi # shell2batch:
 cd crates/cadara
