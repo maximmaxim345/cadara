@@ -291,8 +291,27 @@ impl<'a> WalkState<'a> {
         tool: &Shape,
         names: NameRegistry,
     ) -> Result<(), OperationError> {
-        let op = self.body.subtract_op(tool);
-        let result = op.shape()?;
+        let solids = self.body.solids();
+        let (op, result) = if let [_] = solids.as_slice() {
+            let op = self.body.subtract_op(tool);
+            let result = op.shape()?;
+            (op, result)
+        } else {
+            // Touching bodies make the whole model a self-interfering argument, so only reached solids go in.
+            let (reached, untouched): (Vec<Shape>, Vec<Shape>) =
+                solids.into_iter().partition(|solid| overlaps(solid, tool));
+            let mut target = Compound::builder();
+            for solid in &reached {
+                target.add(solid);
+            }
+            let op = target.build().subtract_op(tool);
+            let mut result = Compound::builder();
+            result.add(&op.shape()?);
+            for solid in &untouched {
+                result.add(solid);
+            }
+            (op, result.build())
+        };
         self.preview_cuts(step, tool);
         self.names.merge(names);
         self.names.apply_operation(&op, step, &result);
@@ -338,6 +357,14 @@ impl<'a> WalkState<'a> {
         }
         self.snapshots.push((step.id, self.body.clone()));
     }
+}
+
+/// Whether `tool` overlaps `solid`, counting a failed test as overlapping so the boolean reports it.
+fn overlaps(solid: &Shape, tool: &Shape) -> bool {
+    solid
+        .intersect_op(tool)
+        .shape()
+        .map_or(true, |common| common.mass() > 1e-9)
 }
 
 fn body_is_empty(shape: &Shape) -> bool {

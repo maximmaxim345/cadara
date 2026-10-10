@@ -3,7 +3,7 @@ use super::naming::{
     name_prism_sides_and_spines,
 };
 use super::references::choose_regions;
-use super::{body_is_empty, point3, scaled_vector, WalkState};
+use super::{body_is_empty, overlaps, point3, scaled_vector, WalkState};
 use crate::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use crate::operation::sketch::{merge_regions, PlaneFrame, ResolvedFrame, SketchRegion};
 use crate::step_error::{ExtentError, ProfileError, ProfileFeature};
@@ -193,8 +193,7 @@ impl WalkState<'_> {
             profile
                 .extrude_op(&scaled_vector(normal, depth))
                 .shape()
-                .and_then(|tool| self.body.intersect_op(&tool).shape())
-                .is_ok_and(|common| common.mass() > 1e-9)
+                .is_ok_and(|tool| self.body.solids().iter().any(|s| overlaps(s, &tool)))
         };
         if !cuts(depth) && cuts(-depth) {
             ExtentSpan::OneSided(-depth)

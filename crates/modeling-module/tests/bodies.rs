@@ -517,3 +517,88 @@ fn parts_created_concurrently_with_the_same_number_get_distinct_ones() {
     let numbers: Vec<u32> = pd.build().bodies.iter().map(|b| b.number).collect();
     assert_eq!(numbers, vec![1, 2]);
 }
+
+/// A circle of `radius` around `center` on the XY plane.
+fn circle(center: (f64, f64), radius: f64) -> Sketch {
+    let id = Uuid::new_v4();
+    Sketch {
+        plane: SketchPlane::World(Plane::XY),
+        points: vec![(
+            id,
+            SketchPoint {
+                pos: Point2D::new(center.0, center.1),
+                fixed: false,
+            },
+        )],
+        entities: vec![(Uuid::new_v4(), SketchEntity::Circle { center: id, radius })],
+        ..Sketch::default()
+    }
+}
+
+#[test]
+fn a_cut_that_only_touches_a_second_body_leaves_no_extra_body() {
+    let (pin_sketch, pin, plate_sketch, plate, cut_sketch, cut) = (
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+    );
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        pin_sketch,
+        ModelingOperation::Sketch(rectangles(&[(0.0, 0.0, 6.7, 6.7)])),
+    );
+    add(
+        &mut pd,
+        pin,
+        extrude(
+            pin_sketch,
+            ExtrudeExtent::Blind { depth: 4.0 },
+            ExtrudeMode::Add,
+        ),
+    );
+    add(
+        &mut pd,
+        plate_sketch,
+        ModelingOperation::Sketch(rectangles(&[(-3.0, -3.0, 10.0, 10.0)])),
+    );
+    add(
+        &mut pd,
+        plate,
+        extrude(
+            plate_sketch,
+            ExtrudeExtent::Blind { depth: -2.0 },
+            ExtrudeMode::NewBody,
+        ),
+    );
+    add(
+        &mut pd,
+        cut_sketch,
+        ModelingOperation::Sketch(circle((6.56, 3.2), 0.75)),
+    );
+    add(
+        &mut pd,
+        cut,
+        extrude(
+            cut_sketch,
+            ExtrudeExtent::Blind { depth: -2.0 },
+            ExtrudeMode::Subtract,
+        ),
+    );
+
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert_eq!(built.bodies.len(), 2);
+    let expected = 0.75f64.powi(2).mul_add(
+        -std::f64::consts::PI * 2.0,
+        6.7 * 6.7 * 4.0 + 13.0 * 13.0 * 2.0,
+    );
+    assert!(
+        (built.shape.mass() - expected).abs() < 1e-3,
+        "mass: {} vs {expected}",
+        built.shape.mass()
+    );
+}
