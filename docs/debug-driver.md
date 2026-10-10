@@ -90,6 +90,9 @@ selects the n-th constraint and `msg delcon` deletes it. `msg hovercon:<n>`
 hovers the glyph of the n-th constraint of the active sketch, highlighting
 its geometry like a real hover.
 
+`msg value:offset=<mm>` types into the sketch dialog's Offset from plane field
+and `msg offsetcommit` commits it, like Enter.
+
 Sketches slice the model at their plane (the dialog's Slice checkbox,
 `msg slice` / `msg slice:off`, kept for the session).
 

@@ -787,6 +787,18 @@ impl App {
                     arg["distance=".len()..].into(),
                 )
             }
+            "value"
+                if arg.starts_with("offset=")
+                    && self.draft().is_some_and(|d| {
+                        matches!(d.step.operation, ModelingOperation::Sketch(_))
+                    }) =>
+            {
+                Message::NumberText(
+                    crate::numbers::Field::SketchOffset,
+                    arg["offset=".len()..].into(),
+                )
+            }
+            "offsetcommit" => Message::CommitSketchOffset,
             "value" if self.section_shown() => {
                 let (_, text) = arg.split_once('=').unwrap_or(("", arg));
                 Message::NumberText(crate::numbers::Field::SectionOffset, text.into())
