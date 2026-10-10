@@ -67,7 +67,8 @@ and **look at the screenshot**.
 ### Protocol
 
 Launch with `CADARA_DEBUG_DRIVER=<path>` pointing at a command file. Every
-20 ms tick the app reads the file, deletes it, and executes its lines:
+20 ms tick the app reads the file, deletes it, and executes its lines in file
+order (lines after `ui*` or `key` lines wait a tick for their replay):
 
 - `move X Y` / `press` / `release` / `rpress` / `rrelease` - synthetic mouse
   events in window-logical coordinates, injected through the same pipeline as

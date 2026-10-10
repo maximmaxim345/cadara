@@ -30,8 +30,17 @@ impl App {
         let Some(mut driver) = self.debug.take() else {
             return iced::Task::none();
         };
+        if driver.pending.is_empty() {
+            driver.pending = driver.poll().into();
+        }
         let mut tasks = Vec::new();
-        for line in driver.poll() {
+        // Widget tree lines replay on the next UI event, so later lines wait for that replay.
+        while let Some(line) = driver.pending.front() {
+            let replays = line.starts_with("ui") || line.starts_with("key");
+            if !replays && !driver.ui.queue.lock().unwrap().is_empty() {
+                break;
+            }
+            let line = driver.pending.pop_front().expect("front checked above");
             tasks.push(self.run_debug_line(&mut driver, &line));
         }
         self.debug = Some(driver);

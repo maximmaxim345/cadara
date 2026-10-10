@@ -6,10 +6,13 @@
 //! lines dispatch application messages by name; `shot` writes the window
 //! as raw RGBA (`width: u32le, height: u32le, pixels`).
 
+use std::collections::VecDeque;
 use std::path::PathBuf;
 
 pub struct DebugDriver {
     command_file: PathBuf,
+    /// Lines of the last command file still waiting to run.
+    pub pending: VecDeque<String>,
     /// Last synthetic cursor position, in window coordinates.
     pub cursor: iced::Point,
     /// Queue replayed into the whole widget tree (`ui*` commands).
@@ -20,6 +23,7 @@ impl DebugDriver {
     pub fn from_env() -> Option<Self> {
         std::env::var("CADARA_DEBUG_DRIVER").ok().map(|p| Self {
             command_file: p.into(),
+            pending: VecDeque::new(),
             cursor: iced::Point::ORIGIN,
             ui: UiInjector::default(),
         })
