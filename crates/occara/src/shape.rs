@@ -994,7 +994,7 @@ impl Face {
         ShapeOperation(ffi::Face_pipe_op(&self.0, &spine.0))
     }
 
-    /// Planar face from one outer loop wire and its hole wires.
+    /// Planar face from one outer loop wire and its hole wires, each hole in either direction.
     ///
     /// # Errors
     /// Returns [`FromWiresError`] when the loops do not bound a valid planar face.

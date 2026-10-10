@@ -218,6 +218,38 @@ fn extrude_ring_cuts_hole() {
 }
 
 #[test]
+fn extrude_plate_cuts_rectangular_hole() {
+    let mut sketch = square_with_hole();
+    sketch.entities.retain(|(id, _)| *id != Uuid::from_u128(15));
+    let corners = [(0.25, 0.25), (0.75, 0.25), (0.75, 0.5), (0.25, 0.5)];
+    sketch.points.extend(
+        corners
+            .iter()
+            .enumerate()
+            .map(|(i, (x, y))| (Uuid::from_u128(21 + i as u128), pt(*x, *y))),
+    );
+    sketch.entities.extend((0..4u128).map(|i| {
+        (
+            Uuid::from_u128(31 + i),
+            SketchEntity::Line {
+                start: Uuid::from_u128(21 + i),
+                end: Uuid::from_u128(21 + (i + 1) % 4),
+            },
+        )
+    }));
+    let pd = model_with_selected_region(sketch, Point2D::new(0.1, 0.1));
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+
+    let plate_area = 1.0 - 0.5 * 0.25;
+    let mass = built.shape.mass();
+    assert!(
+        (mass - plate_area * DEPTH).abs() < 1e-6,
+        "plate solid mass: {mass}"
+    );
+}
+
+#[test]
 fn region_reference_survives_resize() {
     let mut pd = model_with_selected_region(overlapping_circles(), Point2D::new(0.3, 0.0));
     pd.apply(ModelingTransaction::Edit {

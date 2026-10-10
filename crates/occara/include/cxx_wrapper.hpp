@@ -1,6 +1,8 @@
 #pragma once
 #include "geom.hpp"
 #include "shape.hpp"
+#include <BRepTopAdaptor_FClass2d.hxx>
+#include <Precision.hxx>
 #include <Standard_Failure.hxx>
 #include <gp_Circ.hxx>
 #include <rust/cxx.h>
@@ -739,8 +741,22 @@ inline std::unique_ptr<Face> Face_from_wires(const Wire& outer, const ShapeList&
     }
     try {
         BRepBuilderAPI_MakeFace make_face(outer.wire);
+        if (!make_face.IsDone()) {
+            return nullptr;
+        }
+        const Handle(Geom_Surface) surface = BRep_Tool::Surface(make_face.Face());
         for (const Shape& hole : holes.shapes) {
-            make_face.Add(TopoDS::Wire(hole.shape.Reversed()));
+            TopoDS_Wire wire = TopoDS::Wire(hole.shape);
+            // Holes run clockwise on the surface, so reverse a wire that alone bounds a finite area.
+            BRepBuilderAPI_MakeFace alone(surface, wire, Standard_False);
+            if (!alone.IsDone()) {
+                return nullptr;
+            }
+            BRepTopAdaptor_FClass2d classifier(alone.Face(), Precision::PConfusion());
+            if (classifier.PerformInfinitePoint() == TopAbs_OUT) {
+                wire.Reverse();
+            }
+            make_face.Add(wire);
         }
         if (!make_face.IsDone()) {
             return nullptr;
