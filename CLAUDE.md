@@ -88,109 +88,8 @@ Launch with `CADARA_DEBUG_DRIVER=<path>` pointing at a command file. Every
 - `meshdump` - log the pickable faces and edges of the current document at
   ERROR level
 - `msg NAME` - dispatch an application message by name, e.g. `msg add:sketch`,
-  `msg plane:yz`, `msg tool:circle`, `msg value:0.8`, `msg extent:blind`,
-  `msg field:edges`, `msg clear:profiles`, `msg finish` (or `msg accept`),
-  `msg cancel`, `msg escape`, `msg undo`, `msg redo`, `msg save`, `msg fit`,
-  `msg lookat`, `msg view:<front|back|top|bottom|left|right|iso>`.
-  `msg cube:<region>` clicks the view cube through real viewport input,
-  naming a face, edge or corner by its faces joined with `-` (`front`,
-  `top-front`, `top-front-right`). It logs an error when the region faces
-  away. `dump` logs the cube's square, the region under the cursor and the
-  camera's yaw, pitch and projection. Cube clicks and `msg view:` animate
-  the camera for a third of a second, so wait before a `shot`.
-  `msg projection` (or key `o`) toggles orthographic and perspective
-  projection outside sketch mode.
-  `msg add:NAME` takes `sketch`, `extrude`, `fillet`, `chamfer`, `hole`,
-  `datum`, `shell`, `revolve`, `sweep`, `loft`, `pattern`, `insert`,
-  `joint` and `move`. The Move dialog starts on the picked or only body,
-  `msg field:body` then takes the body of the next face clicked, and the
-  manipulator or `msg value:x=<mm>` / `msg value:rotate_z=<deg>` place it.
-  `msg plane:face` puts the new sketch on the picked face.
-  `msg extent:<blind|symmetric|through|toface>` and
-  `msg emode:<add|subtract|newbody>` set the Extrude options.
-  Design panel (`n` counts steps from the top): `msg row:<n>` selects a row,
-  `msg select:<n>` opens its step, `msg edit:<n>` enters its sketch,
-  `msg menu:<n>` opens its context menu, `msg rename:<n>`,
-  `msg renametext:<text>` and `msg renamecommit` rename it, and
-  `msg treekey:<up|down|enter|f2|delete|h>` sends a tree key. `msg delete`
-  deletes the selected row. `msg title_menu` opens the document title menu,
-  `msg docrename`, `msg docname:<text>` and `msg doccommit` rename the
-  document. `msg part:<n>`, `msg parthide:<n>`, `msg partrename:<n>` and
-  `msg partmenu:<n>` select, hide or show, rename, or open the menu of the
-  n-th part.
-  Projects tab: `msg newproject:<collection>` (creates and shows an empty
-  project), `msg newdoc` (new design in the shown project, opened in a tab,
-  `msg newdoc:<folder>` inside that folder), `msg openproject:<n>` (n-th
-  listed project), `msg newfolder:<name>`, `msg expand:<folder>` (toggles a
-  folder row), `msg opendoc:<n>` (n-th document of the shown
-  project by name), `msg nav:<breadcrumb index>`, `msg home`, `msg tab:<n>`
-  (0 is Projects), `msg closetab:<n>`, `msg draft:<text>` and
-  `msg submitdraft` for in-place name fields (`_` types a space),
-  `msg search:<text>`, `msg searchdown` and `msg searchenter` for the header
-  search.
-  Sketch: `msg tool:<select|line|rect|circle|arc|trim|project|extend>` picks
-  a tool, `msg constraint:<name>` presses a Constrain button (e.g.
-  `constraint:parallel`), `msg dim:<n>` opens the n-th dimension's value,
-  `msg dimval:<value>` and `msg dimcommit` type and commit it,
-  `msg selcon:<n>` selects the n-th constraint and `msg delcon` deletes it.
-  Sketches slice the model at their plane (the dialog's Slice checkbox,
-  `msg slice` / `msg slice:off`, kept for the session).
-  `msg hovercon:<n>` hovers the glyph of the n-th constraint of the
-  active sketch, highlighting its geometry like a real hover.
-  `msg tool:project` (or key `p`) arms Project: clicking a model edge
-  projects it into the active sketch, a planar face all its edge loops. It
-  stays armed until Esc.
-  `msg field:NAME` and `msg clear:NAME` take the selection field names
-  `profiles`, `endface`, `edges`, `faces`, `axis`, `centers`, `base`,
-  `features`, `mirror`, `paxis`, `pdir`, `path`, `sections`, `body`, and the
-  joint snaps `moving` and `fixed`.
-  Joints: `msg add:joint` (or `msg joint`) opens the Joint dialog,
-  `msg jtype:<rigid|revolute|slider>` sets the motion, `msg flip` toggles
-  Flip, and `msg value:offset=<mm>` / `msg value:angle=<deg>` set the numbers.
-  `dump` also logs the snap under the cursor, the joint fields and which
-  inserts are grounded.
-  Section: `msg section` (or key `v`) opens or closes the Section Analysis
-  panel. Closing it keeps the cut (a chip at the top right edits or removes
-  it) until `msg section:off`,
-  `msg section:<xy|yz|xz>` opens it cut along that origin plane and
-  `msg section:pick` picks the plane in the view again. While it is open,
-  `msg value:offset=<mm>` sets the offset and `msg flip` hides the other side.
-  `msg value:X` types into the draft dialog's first number field,
-  `msg value:NAME=X` into the field labelled NAME (e.g. `value:spacing=5`,
-  `value:rotate_z=45`, `_` types a space).
-  Inserts: `msg add:insert` (or key `i`) opens the document picker,
-  `msg insert:<n>` opens it with the n-th document of the project by name
-  selected, `msg insertsrc:<n>` inserts that document right away,
-  `msg insertbody:<n>:<b>` inserts its b-th body (oldest first), and
-  `msg ground` toggles Grounded. `msg move:<n>` opens the placement of the
-  n-th insert step, `msg move` (or key `m`) that of the insert a face or edge
-  picked in the viewport belongs to. A drafted insert that is not grounded
-  shows the manipulator: drag its arrows, rings or center square with
-  `move`/`press`/`move`/`release`. `dump` logs each insert's placement and
-  world bounds, and the manipulator's handle under the cursor and drag value.
-  Value handles: a previewed Extrude (Distance or Symmetric), Revolve,
-  Fillet, Chamfer or Shell shows a drag handle on its number (an arrow, or a
-  knob on the Revolve arc). `dump` logs its number, value and `grab` point:
-  drag it with `move`/`press`/`move`/`release` split over several command
-  files. Drags snap to 1 mm or 15 degrees, Shift drags freely.
-  `msg raxis:<x|y|z>` sets a Revolve's origin axis.
-  `msg exportproject:<n>:<path>` writes a copy of the n-th listed project
-  file to `path` without the save dialog.
-  Export: `msg export` opens the Export dialog, `msg export:<step|stl|3mf>:<path>`
-  writes that file right away with the open dialog's refinement and part.
-  Measure: `msg measure` (or key `u`) opens or closes the Measure panel. Its
-  picks use `PickMode::Measure`: faces and edges, or a snap point when the
-  cursor is within 16 px of it.
-  Parameters: `msg addparam:<name>=<expression>` adds a row through the
-  panel's own editing (`_` types a space), `msg editparam:<name>` opens a row
-  for editing, `msg paramname:<text>`, `msg paramexpr:<text>` and
-  `msg paramcommit` type into and save it, `msg delparam:<name>` deletes (or
-  asks first when steps use it, `msg confirmdelparam` answers),
-  `msg showuses:<name>` highlights the using steps and
-  `msg parammenu:<name>` opens the row menu. Number fields take expressions: `msg value:depth*2`,
-  `msg dimval:width`, then `key Tab` takes the first completion shown under
-  the field. `msg units:<mm|cm|m|in|deg|rad>` sets the document units.
-  See `debug_message` in `crates/cadara/src/debug_commands.rs` for the full list
+  `msg plane:xy`, `msg tool:rect`, `msg value:10`, `msg finish`, `msg undo`.
+  Every message, by area, is listed in `docs/debug-driver.md`
 
 Write commands atomically (write to a temp file, then `mv` onto the command
 path), then poll until the file disappears plus ~0.3 s for the tick to apply.
@@ -373,6 +272,13 @@ Provides Rust access to OpenCASCADE B-Rep kernel:
 
 ### Important Build Details
 
+**Patched wgpu-hal:**
+- `[patch.crates-io]` takes `wgpu-hal`, `naga` and `wgpu-types` from a sibling
+  checkout at `../cadara-wgpu-hal` (gfx-rs/wgpu, branch
+  `fix/gl-msaa-resolve-scissor`), so builds fail without it
+- Worktrees under `.claude/worktrees/` resolve it through the
+  `.claude/worktrees/cadara-wgpu-hal` symlink
+
 **C++ Autocomplete in occara:**
 - Run `touch cpp && bear -- cargo build` in `crates/occara/`
 - Generates `compile_commands.json` for C++ language servers
@@ -398,6 +304,11 @@ Provides Rust access to OpenCASCADE B-Rep kernel:
 - **Thread safety is a load-bearing invariant**: public types are generally `Send + Sync`, and crates exposing shared/concurrent types (`computegraph`, `project`, `occara`) carry a `tests/thread_safety.rs`. Add one when introducing such a type.
 - **Dependencies** are gated by `cargo-deny` (`deny.toml`) in CI. The project is AGPLv3 and only licenses on the allowlist pass. A new dependency with an unlisted license fails CI; add it to `deny.toml` or pick another crate.
 - Common derives are `Debug`, `Clone`, `PartialEq`, `Serialize`, `Deserialize`. Prefer one file per concept in a crate.
+
+### Saved formats
+
+- No backward compatibility before 0.1: change saved project formats freely,
+  without `#[serde(default)]` fields, migrations or compat tests for old files
 
 ### Working with OpenCASCADE
 
