@@ -1,6 +1,7 @@
 //! Resolving insert steps against the other documents of a project.
 
-use modeling_module::operation::insert::{InsertError, InsertSource, Placement};
+use modeling_module::inputs::ProjectInputs;
+use modeling_module::operation::insert::{InsertError, Placement};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, PersistentData};
 use modeling_module::ModelingModule;
@@ -13,7 +14,7 @@ type Lookup<'a> = Box<dyn Fn(DocumentId) -> Option<PersistentData> + 'a>;
 
 /// Builds inserted documents of one project, refusing cycles back into the
 /// documents being built.
-pub struct ProjectInserts<'a> {
+pub struct ViewInputs<'a> {
     lookup: Lookup<'a>,
     building: RefCell<Vec<DocumentId>>,
     built: RefCell<BTreeMap<DocumentId, Arc<BuiltModel>>>,
@@ -21,7 +22,7 @@ pub struct ProjectInserts<'a> {
     cycle_from: Cell<Option<usize>>,
 }
 
-impl<'a> ProjectInserts<'a> {
+impl<'a> ViewInputs<'a> {
     pub fn new(
         root: DocumentId,
         lookup: impl Fn(DocumentId) -> Option<PersistentData> + 'a,
@@ -53,7 +54,7 @@ impl<'a> ProjectInserts<'a> {
     }
 }
 
-impl InsertSource for ProjectInserts<'_> {
+impl ProjectInputs for ViewInputs<'_> {
     fn built(&self, document: DocumentId) -> Result<Arc<BuiltModel>, InsertError> {
         let depth = self.building.borrow().len();
         if let Some(start) = self.building.borrow().iter().position(|d| *d == document) {

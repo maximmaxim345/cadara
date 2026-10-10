@@ -946,7 +946,7 @@ impl App {
                     .expect("the open document holds its modeling data");
                 data.persistent.build_session_with(
                     data.session_data,
-                    &modeling_workspace::inserts::ProjectInserts::of_view(&view, document),
+                    &modeling_workspace::inserts::ViewInputs::of_view(&view, document),
                 )
             })
         };
@@ -1065,7 +1065,7 @@ impl App {
                     .persistent
                     .build_session_with(
                         self.session(),
-                        &modeling_workspace::inserts::ProjectInserts::of_view(
+                        &modeling_workspace::inserts::ViewInputs::of_view(
                             &self.project_view,
                             self.document_id,
                         ),

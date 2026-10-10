@@ -146,22 +146,3 @@ pub enum InsertError {
     #[error("Placing the inserted document failed in the kernel.")]
     Placement,
 }
-
-/// Builds the documents insert steps bring in.
-pub trait InsertSource {
-    /// The model of `document` built to its end.
-    ///
-    /// # Errors
-    /// Returns [`InsertError`] when `document` can't be built for an insert.
-    fn built(&self, document: project::DocumentId) -> Result<Arc<BuiltModel>, InsertError>;
-}
-
-/// An [`InsertSource`] without documents, for building a model alone.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct NoInserts;
-
-impl InsertSource for NoInserts {
-    fn built(&self, _document: project::DocumentId) -> Result<Arc<BuiltModel>, InsertError> {
-        Err(InsertError::Missing)
-    }
-}

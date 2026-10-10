@@ -1,7 +1,6 @@
+use modeling_module::inputs::ProjectInputs;
 use modeling_module::occurrence::Occurrence;
-use modeling_module::operation::insert::{
-    Insert, InsertError, InsertSource, InsertTarget, Placement,
-};
+use modeling_module::operation::insert::{Insert, InsertError, InsertTarget, Placement};
 use modeling_module::operation::joint::{Joint, JointKind, PartRef, Snap, SnapGeometry};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, JointGrounding, PersistentData, StepError};
@@ -27,7 +26,7 @@ const THIRD_JOINT: u128 = 952;
 
 struct Sources(HashMap<project::DocumentId, Arc<BuiltModel>>);
 
-impl InsertSource for Sources {
+impl ProjectInputs for Sources {
     fn built(&self, document: project::DocumentId) -> Result<Arc<BuiltModel>, InsertError> {
         self.0.get(&document).cloned().ok_or(InsertError::Missing)
     }

@@ -225,10 +225,8 @@ impl App {
         let data = self
             .project_view
             .open_data_by_id::<ModelingModule>(self.data_uuid)?;
-        let inserts = modeling_workspace::inserts::ProjectInserts::of_view(
-            &self.project_view,
-            self.document_id,
-        );
+        let inserts =
+            modeling_workspace::inserts::ViewInputs::of_view(&self.project_view, self.document_id);
         let none_hidden = std::collections::BTreeSet::new();
         let hidden = if part.is_some() {
             &none_hidden

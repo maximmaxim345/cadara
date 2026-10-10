@@ -1,8 +1,9 @@
 use crate::body::PartId;
 use crate::built_model::{BuiltModel, JointGrounding, ToolPreview};
+use crate::inputs::{NoProject, ProjectInputs};
 use crate::joint_solver::JointConstraint;
 use crate::occurrence::Occurrence;
-use crate::operation::insert::{InsertError, InsertSource, NoInserts};
+use crate::operation::insert::InsertError;
 use crate::operation::joint::PartRef;
 use crate::operation::sketch::{Point2D, ResolvedFrame, Sketch, SketchRegion};
 use crate::operation::ModelingOperation;
@@ -38,19 +39,19 @@ pub use sketch::project_edge;
 impl PersistentData {
     #[must_use]
     pub fn build(&self) -> BuiltModel {
-        self.build_with(&NoInserts)
+        self.build_with(&NoProject)
     }
 
     /// Replays every step, taking inserted documents from `sources`.
     #[must_use]
-    pub fn build_with(&self, sources: &dyn InsertSource) -> BuiltModel {
+    pub fn build_with(&self, sources: &dyn ProjectInputs) -> BuiltModel {
         self.build_until_with(crate::session_data::Rollback::End, sources)
     }
 
     /// Replays steps up to the session's rollback bar.
     #[must_use]
     pub fn build_until(&self, rollback: crate::session_data::Rollback) -> BuiltModel {
-        self.build_until_with(rollback, &NoInserts)
+        self.build_until_with(rollback, &NoProject)
     }
 
     /// Replays steps up to `rollback`, taking inserted documents from `sources`.
@@ -58,7 +59,7 @@ impl PersistentData {
     pub fn build_until_with(
         &self,
         rollback: crate::session_data::Rollback,
-        sources: &dyn InsertSource,
+        sources: &dyn ProjectInputs,
     ) -> BuiltModel {
         self.build_hiding(rollback, sources, &BTreeSet::new())
     }
@@ -68,7 +69,7 @@ impl PersistentData {
     pub fn build_hiding(
         &self,
         rollback: crate::session_data::Rollback,
-        sources: &dyn InsertSource,
+        sources: &dyn ProjectInputs,
         hidden: &BTreeSet<PartId>,
     ) -> BuiltModel {
         use crate::session_data::Rollback;
@@ -87,7 +88,7 @@ impl PersistentData {
     /// Replays steps as this session sees them, up to an open draft or else the rollback bar.
     #[must_use]
     pub fn build_session(&self, session: &crate::session_data::SessionData) -> BuiltModel {
-        self.build_session_with(session, &NoInserts)
+        self.build_session_with(session, &NoProject)
     }
 
     /// Replays steps as this session sees them, taking inserted documents
@@ -96,7 +97,7 @@ impl PersistentData {
     pub fn build_session_with(
         &self,
         session: &crate::session_data::SessionData,
-        sources: &dyn InsertSource,
+        sources: &dyn ProjectInputs,
     ) -> BuiltModel {
         let Some(draft) = &session.draft else {
             return self.build_hiding(session.rollback, sources, &session.hidden_parts);
@@ -136,7 +137,7 @@ struct SketchOutput {
 }
 
 struct WalkState<'a> {
-    sources: &'a dyn InsertSource,
+    sources: &'a dyn ProjectInputs,
     body: Shape,
     /// Inserted documents placed so far, kept apart from the own body.
     occurrences: Vec<Occurrence>,
@@ -161,7 +162,7 @@ struct WalkState<'a> {
 }
 
 impl<'a> WalkState<'a> {
-    fn new(sources: &'a dyn InsertSource, steps: &[Step]) -> Self {
+    fn new(sources: &'a dyn ProjectInputs, steps: &[Step]) -> Self {
         Self {
             sources,
             body: Compound::builder().build(),

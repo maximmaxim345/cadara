@@ -11,7 +11,7 @@ use iced::futures::{stream, Stream, StreamExt};
 use iced::time::{Duration, Instant};
 use image::ImageEncoder;
 use modeling_module::ModelingModule;
-use modeling_workspace::inserts::{users_of, ProjectInserts};
+use modeling_workspace::inserts::{users_of, ViewInputs};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -155,7 +155,7 @@ fn render(view: &project::ProjectView, document: project::DocumentId) -> Rendere
     };
     let built = design
         .persistent
-        .build_with(&ProjectInserts::of_view(view, document));
+        .build_with(&ViewInputs::of_view(view, document));
     if !built.errors.is_empty() {
         return Rendered::Failed;
     }

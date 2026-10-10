@@ -160,7 +160,7 @@ impl App {
             .persistent
             .build_session_with(
                 self.session(),
-                &modeling_workspace::inserts::ProjectInserts::of_view(
+                &modeling_workspace::inserts::ViewInputs::of_view(
                     &self.project_view,
                     self.document_id,
                 ),

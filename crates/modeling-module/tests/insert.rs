@@ -1,4 +1,5 @@
-use modeling_module::operation::insert::{InsertError, InsertSource, Placement};
+use modeling_module::inputs::ProjectInputs;
+use modeling_module::operation::insert::{InsertError, Placement};
 use modeling_module::persistent_data::{BuiltModel, PersistentData};
 use modeling_module::step_error::WalkError;
 use modeling_module::topo::name::NameTag;
@@ -13,7 +14,7 @@ const INSERT: u128 = 900;
 
 struct Fixed(project::DocumentId, Result<Arc<BuiltModel>, InsertError>);
 
-impl InsertSource for Fixed {
+impl ProjectInputs for Fixed {
     fn built(&self, document: project::DocumentId) -> Result<Arc<BuiltModel>, InsertError> {
         if document == self.0 {
             self.1.clone()

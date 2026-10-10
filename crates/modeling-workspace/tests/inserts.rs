@@ -7,7 +7,7 @@ use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{Create, ModelingTransaction};
 use modeling_module::step_error::WalkError;
 use modeling_module::ModelingModule;
-use modeling_workspace::inserts::{design_of, placement_beside, users_of, ProjectInserts};
+use modeling_workspace::inserts::{design_of, placement_beside, users_of, ViewInputs};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -208,7 +208,7 @@ fn users_include_documents_inserting_through_others() {
 fn nested_inserts_add_up_their_placements() {
     let (f, [_, _, top, _]) = chain();
     let view = f.view();
-    let inserts = ProjectInserts::of_view(&view, f.id(top));
+    let inserts = ViewInputs::of_view(&view, f.id(top));
     let built = design_of(&view, f.id(top)).unwrap().build_with(&inserts);
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     assert!((min_x(&built.shape) - 5.0).abs() < 1e-6);
@@ -220,7 +220,7 @@ fn new_inserts_sit_beside_earlier_parts() {
     let empty = f.document();
     let view = f.view();
     let built = |document: usize| {
-        let inserts = ProjectInserts::of_view(&view, f.id(document));
+        let inserts = ViewInputs::of_view(&view, f.id(document));
         design_of(&view, f.id(document))
             .unwrap()
             .build_with(&inserts)
@@ -238,7 +238,7 @@ fn editing_an_inserted_document_invalidates_its_users() {
     let (mut f, [part, _, top, other]) = chain();
     let before = f.view();
     let (tracked, recorder) = project::TrackedProjectView::new(Arc::clone(&before));
-    let inserts = ProjectInserts::of_tracked(&tracked, f.id(top));
+    let inserts = ViewInputs::of_tracked(&tracked, f.id(top));
     let _ = design_of(&before, f.id(top)).unwrap().build_with(&inserts);
     let validator = recorder.freeze();
 
@@ -254,7 +254,7 @@ fn inserting_a_user_fails_as_a_cycle() {
     let (mut f, [part, _, top, _]) = chain();
     f.insert(part, 30, top, 0.0);
     let view = f.view();
-    let inserts = ProjectInserts::of_view(&view, f.id(part));
+    let inserts = ViewInputs::of_view(&view, f.id(part));
     let built = design_of(&view, f.id(part)).unwrap().build_with(&inserts);
     assert_eq!(built.errors.len(), 1);
     assert_eq!(built.errors[0].step, Uuid::from_u128(30));
@@ -278,7 +278,7 @@ fn only_selection_and_snaps_reach_inserted_faces() {
     let center = iced::Point::new(400.0, 400.0);
     let bounds = iced::Rectangle::new(iced::Point::ORIGIN, iced::Size::new(800.0, 800.0));
     let built = |document: usize| {
-        let inserts = ProjectInserts::of_view(&view, f.id(document));
+        let inserts = ViewInputs::of_view(&view, f.id(document));
         design_of(&view, f.id(document))
             .unwrap()
             .build_with(&inserts)
@@ -359,7 +359,7 @@ fn snap_hover(
     let (tracked, _recorder) = project::TrackedProjectView::new(Arc::clone(&view));
     let project_state = ProjectState::Valid(tracked, 1);
     let center = iced::Point::new(400.0, 400.0);
-    let inserts = ProjectInserts::of_view(&view, f.id(document));
+    let inserts = ViewInputs::of_view(&view, f.id(document));
     let built = design_of(&view, f.id(document))
         .unwrap()
         .build_with(&inserts);
@@ -429,7 +429,7 @@ fn straight_edges_snap_to_their_nearest_end() {
     let view = f.view();
     let built = design_of(&view, f.id(sub))
         .unwrap()
-        .build_with(&ProjectInserts::of_view(&view, f.id(sub)));
+        .build_with(&ViewInputs::of_view(&view, f.id(sub)));
     let pick = SnapPick {
         pick: modeling_workspace::viewport::state::SelectedPick {
             name: state.hovered.clone().unwrap(),

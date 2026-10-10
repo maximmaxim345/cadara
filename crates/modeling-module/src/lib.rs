@@ -7,6 +7,7 @@ pub mod body;
 mod built_model;
 mod dependencies;
 pub mod expression;
+pub mod inputs;
 mod joint_solver;
 pub mod number;
 pub mod occurrence;

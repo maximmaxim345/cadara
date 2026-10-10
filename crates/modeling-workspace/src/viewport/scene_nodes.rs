@@ -67,7 +67,7 @@ pub struct ModelNode {
 fn run(&self, project: &ProjectState) -> std::sync::Arc<BuiltModel> {
     let data_view: TrackedDataView<modeling_module::ModelingModule> =
         project.open_data_by_id(self.data_uuid).unwrap();
-    let inserts = crate::inserts::ProjectInserts::of_tracked(project, self.document);
+    let inserts = crate::inserts::ViewInputs::of_tracked(project, self.document);
     std::sync::Arc::new(
         data_view
             .persistent()

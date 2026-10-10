@@ -1,10 +1,9 @@
 use modeling_module::body::{BodyId, PartId};
+use modeling_module::inputs::ProjectInputs;
 use modeling_module::operation::extrude::{
     Extrude, ExtrudeChange, ExtrudeExtent, ExtrudeMode, RegionSelection,
 };
-use modeling_module::operation::insert::{
-    Insert, InsertError, InsertSource, InsertTarget, Placement,
-};
+use modeling_module::operation::insert::{Insert, InsertError, InsertTarget, Placement};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
 };
@@ -24,7 +23,7 @@ mod common;
 
 struct Source(project::DocumentId, Arc<BuiltModel>);
 
-impl InsertSource for Source {
+impl ProjectInputs for Source {
     fn built(&self, document: project::DocumentId) -> Result<Arc<BuiltModel>, InsertError> {
         (document == self.0)
             .then(|| self.1.clone())

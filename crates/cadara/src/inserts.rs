@@ -100,7 +100,7 @@ impl SourceBodies {
         }
         let root = design_of(view, document);
         let read = RefCell::new(vec![(document, root.cloned())]);
-        let inserts = modeling_workspace::inserts::ProjectInserts::new(document, |d| {
+        let inserts = modeling_workspace::inserts::ViewInputs::new(document, |d| {
             let design = design_of(view, d).cloned();
             read.borrow_mut().push((d, design.clone()));
             design
@@ -356,11 +356,9 @@ impl App {
         source: project::DocumentId,
         target: &InsertTarget,
     ) -> Placement {
-        use modeling_module::operation::insert::InsertSource;
-        let inserts = modeling_workspace::inserts::ProjectInserts::of_view(
-            &self.project_view,
-            self.document_id,
-        );
+        use modeling_module::inputs::ProjectInputs;
+        let inserts =
+            modeling_workspace::inserts::ViewInputs::of_view(&self.project_view, self.document_id);
         let Ok(source) = inserts.built(source).and_then(|b| target.select(b)) else {
             return Placement::default();
         };
