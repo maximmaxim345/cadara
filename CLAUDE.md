@@ -85,8 +85,8 @@ Launch with `CADARA_DEBUG_DRIVER=<path>` pointing at a command file. Every
   pixels`), taken via `iced::window::screenshot`
 - `dump` - log pick/selection state (`active_field`, `pick_mode`, selection
   count) at ERROR level
-- `meshdump` - log the pickable faces and edges of the current document at
-  ERROR level
+- `meshdump` - log the pickable faces and edges of the current document, and
+  the unnamed edges it draws but never picks, at ERROR level
 - `msg NAME` - dispatch an application message by name, e.g. `msg add:sketch`,
   `msg plane:xy`, `msg tool:rect`, `msg value:10`, `msg finish`, `msg undo`.
   Every message, by area, is listed in `docs/debug-driver.md`

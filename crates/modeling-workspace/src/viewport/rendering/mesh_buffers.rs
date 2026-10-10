@@ -7,7 +7,7 @@ use crate::viewport::rich_mesh::RichMesh;
 pub(super) struct MeshBuffers {
     pub(super) vertex: wgpu::Buffer,
     pub(super) index: wgpu::Buffer,
-    /// Line-list vertex buffer of every pickable edge polyline.
+    /// Line-list vertex buffer of every edge polyline.
     pub(super) edge_vertex: wgpu::Buffer,
     pub(super) edge_vertex_count: u32,
     /// Corresponds to [`super::MeshData::id`]
@@ -29,8 +29,9 @@ impl MeshBuffers {
 
         // Line-list buffer of every edge polyline.
         let mut edge_vertices: Vec<Vertex> = Vec::new();
-        for edge in &mesh.edges {
-            for pair in edge.polyline.windows(2) {
+        let polylines = mesh.edges.iter().map(|e| &e.polyline);
+        for polyline in polylines.chain(&mesh.unnamed_edges) {
+            for pair in polyline.windows(2) {
                 edge_vertices.push(Vertex { pos: pair[0] });
                 edge_vertices.push(Vertex { pos: pair[1] });
             }

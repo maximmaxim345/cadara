@@ -19,6 +19,8 @@ pub struct RichMesh {
     /// Triangle index spans per face.
     pub faces: Vec<PickableFace>,
     pub edges: Vec<PickableEdge>,
+    /// Polylines of edges without a semantic name, drawn but never pickable.
+    pub unnamed_edges: Vec<Vec<glam::Vec3>>,
     /// Subshapes that had no semantic name and are therefore not pickable.
     /// Zero for supported feature chains.
     pub unnamed: usize,
@@ -191,23 +193,23 @@ pub fn rich_mesh(built: &BuiltModel) -> RichMesh {
         }
     }
     let mut edges = Vec::new();
+    let mut unnamed_edges = Vec::new();
     for (polyline, edge) in mapped.edge_polylines().iter().zip(built.shape.edges()) {
         if polyline.len() < 2 {
             // Degenerate edges have no geometry and are never pickable.
             continue;
         }
         let sub = Shape::from_edge(&edge);
+        let polyline = polyline.iter().map(point).collect();
         if let Some(name) = semantic_name(&built.names, &sub) {
             edges.push(PickableEdge {
                 name,
                 fingerprint: NameRegistry::fingerprint(&sub),
-                polyline: polyline
-                    .iter()
-                    .map(|p| glam::Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32))
-                    .collect(),
+                polyline,
                 snaps: edge_snaps(&edge),
             });
         } else {
+            unnamed_edges.push(polyline);
             unnamed += 1;
         }
     }
@@ -219,6 +221,7 @@ pub fn rich_mesh(built: &BuiltModel) -> RichMesh {
         },
         faces,
         edges,
+        unnamed_edges,
         unnamed,
         errors: built.errors.clone(),
         warnings: built.warnings.clone(),

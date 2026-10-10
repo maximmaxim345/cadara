@@ -285,9 +285,10 @@ impl App {
             ));
         let mesh = modeling_workspace::viewport::scene_nodes::rich_mesh(&built);
         log::error!(
-            "meshdump: faces={} edges={} unnamed={}",
+            "meshdump: faces={} edges={} unnamed_edges={} unnamed={}",
             mesh.faces.len(),
             mesh.edges.len(),
+            mesh.unnamed_edges.len(),
             mesh.unnamed
         );
         for edge in &mesh.edges {
@@ -297,6 +298,14 @@ impl App {
                 "meshdump edge: {:?} pts={} {first:?}..{last:?}",
                 edge.name.tag,
                 edge.polyline.len()
+            );
+        }
+        for polyline in &mesh.unnamed_edges {
+            log::error!(
+                "meshdump unnamed edge: pts={} {:?}..{:?}",
+                polyline.len(),
+                polyline.first(),
+                polyline.last()
             );
         }
     }
