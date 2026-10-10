@@ -2,7 +2,9 @@ use glam::Vec3;
 use modeling_module::occurrence::isometry;
 use modeling_module::operation::insert::Placement;
 use modeling_workspace::viewport::camera::{Camera, StandardView};
-use modeling_workspace::viewport::manipulator::{Drag, Handle, Manipulator, Moved};
+use modeling_workspace::viewport::manipulator::{
+    handles, Drag, Handle, Manipulator, Moved, PlaneAxes,
+};
 use uuid::Uuid;
 
 fn bounds() -> iced::Rectangle {
@@ -35,12 +37,27 @@ fn drag(
     to: iced::Point,
     fine: bool,
 ) -> (Drag, Moved) {
-    let mut drag = Drag::new(handle, start, [0.0; 3], camera, bounds(), from);
+    let mut drag = Drag::new(handle, &on_axes(start, None), camera, bounds(), from);
     let moved = drag
         .update(camera, bounds(), to, fine, Uuid::nil(), None)
         .expect("the view answers the drag");
     (drag, moved)
 }
+
+fn on_axes(placement: Placement, plane: Option<PlaneAxes>) -> Manipulator {
+    Manipulator {
+        step: Uuid::nil(),
+        placement,
+        pivot: [0.0; 3],
+        plane,
+    }
+}
+
+/// The XZ plane, its axes along world X and Z.
+const XZ: PlaneAxes = PlaneAxes {
+    x: Vec3::X,
+    y: Vec3::Z,
+};
 
 fn at(x: f64) -> Placement {
     Placement {
@@ -144,6 +161,38 @@ fn center_drags_stay_in_the_view_plane() {
 }
 
 #[test]
+fn a_manipulator_in_a_plane_offers_only_in_plane_handles() {
+    let camera = camera(StandardView::Iso);
+    let offered: Vec<Handle> = handles(&camera, bounds(), &on_axes(at(0.0), Some(XZ)))
+        .into_iter()
+        .map(|(handle, _)| handle)
+        .collect();
+    assert_eq!(
+        offered,
+        [Handle::Arrow(0), Handle::Arrow(1), Handle::Ring(2)]
+    );
+}
+
+#[test]
+fn center_drags_in_a_plane_shift_along_its_axes() {
+    let camera = camera(StandardView::Iso);
+    let manipulator = on_axes(at(0.0), Some(XZ));
+    let origin = screen(&camera, Vec3::ZERO);
+    let to = iced::Point::new(origin.x + 30.0, origin.y - 20.0);
+    let mut drag = Drag::new(Handle::Center, &manipulator, &camera, bounds(), origin);
+    let moved = drag
+        .update(&camera, bounds(), to, true, Uuid::nil(), None)
+        .expect("the view answers the drag");
+    let [x, z, normal] = moved.placement.translation;
+    let world = Vec3::new(x as f32, 0.0, z as f32);
+    assert!(x.abs() > 1e-3 && z > 1e-3, "{x} {z}");
+    assert!(normal.abs() < 1e-12, "{normal}");
+    // The dragged point stays under the cursor.
+    let under = screen(&camera, world);
+    assert!((under.x - to.x).abs() < 0.5 && (under.y - to.y).abs() < 0.5);
+}
+
+#[test]
 fn snapped_center_drags_keep_the_depth_axis() {
     for (view, depth) in [
         (StandardView::Front, 1),
@@ -193,11 +242,7 @@ fn a_press_on_a_handle_neither_pans_nor_picks() {
     let release = along(&camera, Vec3::ZERO, Vec3::Y, 90.0);
     let mut state = ModelingViewportState {
         camera: camera.clone(),
-        manipulator: Some(Manipulator {
-            step: Uuid::nil(),
-            placement: at(0.0),
-            pivot: [0.0; 3],
-        }),
+        manipulator: Some(on_axes(at(0.0), None)),
         ..ModelingViewportState::default()
     };
     let node = UpdateStateNode { data_uuid: data };

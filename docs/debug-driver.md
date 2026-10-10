@@ -132,7 +132,9 @@ world bounds, and the manipulator's handle under the cursor and drag value.
 `msg image:<path>` opens an Image draft with the PNG or JPEG file at `path`,
 without the file picker, and offers planes: `msg plane:<xy|yz|xz>` or a click
 on a planar face picks one. `msg value:<x|y|rotation|width|opacity>=<value>`
-sets the numbers and `msg flip` toggles Flip.
+sets the numbers and `msg flip` toggles Flip. Once it has a plane, the draft
+shows the manipulator in the image's plane: its two arrows, the ring about
+the normal and the center square drag with `move`/`press`/`move`/`release`.
 
 ## Section, Measure and Export
 

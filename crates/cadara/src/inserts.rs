@@ -230,7 +230,7 @@ impl App {
         }
     }
 
-    /// Shows the manipulator on the drafted insert unless it is grounded, or on the moved body.
+    /// Shows the manipulator on the drafted insert unless it is grounded, the moved body or image.
     pub(crate) fn sync_manipulator(&self) {
         let resolved = self
             .draft()
@@ -240,20 +240,30 @@ impl App {
                 step: step.id,
                 placement: insert.placement,
                 pivot: [0.0; 3],
+                plane: None,
             }),
             ModelingOperation::Move(m) if m.body.is_some() => Some(Manipulator {
                 step: step.id,
                 placement: m.placement,
                 pivot: m.pivot,
+                plane: None,
             }),
+            ModelingOperation::ReferenceImage(image) => self.image_manipulator(step.id, &image),
             _ => None,
         });
+        let dialog = self.dialog_cover();
         self.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 if drafted.is_none() {
                     s.manipulator_drag = None;
                     s.manipulator_hover = None;
+                }
+                // An image appears once its plane is picked, so it is framed then.
+                if let Some(image) = drafted.filter(|m| {
+                    m.plane.is_some() && s.manipulator.is_none_or(|old| old.step != m.step)
+                }) {
+                    s.fit_if_covered = Some((image.step, dialog));
                 }
                 s.manipulator = drafted;
             });
@@ -283,6 +293,11 @@ impl App {
         self.edit_draft_in(Some(DraftBatch::Placement), |op| match op {
             ModelingOperation::Insert(insert) => insert.placement = moved.placement,
             ModelingOperation::Move(m) => m.placement = moved.placement,
+            ModelingOperation::ReferenceImage(image) => {
+                let [x, y, _] = moved.placement.translation;
+                image.center = [x, y];
+                image.rotation_deg = moved.placement.rotation_deg[2];
+            }
             _ => {}
         });
         // The dragged value replaces the expression of each placement number it changes.

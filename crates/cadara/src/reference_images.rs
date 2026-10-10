@@ -2,9 +2,11 @@
 
 use crate::selection::PickField;
 use crate::{App, Message};
+use modeling_module::operation::insert::Placement;
 use modeling_module::operation::reference_image::ReferenceImage;
-use modeling_module::operation::sketch::SketchPlane;
+use modeling_module::operation::sketch::{ResolvedFrame, SketchPlane};
 use modeling_module::operation::ModelingOperation;
+use modeling_workspace::viewport::manipulator::{Manipulator, PlaneAxes};
 use modeling_workspace::viewport::state::ModelingViewportState;
 
 /// Width of a new image in a document without geometry, in millimeters.
@@ -190,6 +192,40 @@ impl App {
             }
         });
         self.deactivate_field();
+    }
+
+    /// The manipulator on image `step` in its walked plane, `None` while it has none.
+    pub(crate) fn image_manipulator(
+        &self,
+        step: uuid::Uuid,
+        image: &ReferenceImage,
+    ) -> Option<Manipulator> {
+        let frame = self.image_frame(step)?;
+        #[allow(clippy::cast_possible_truncation, reason = "the viewport draws in f32")]
+        let axis = |v: [f64; 3]| glam::Vec3::new(v[0] as f32, v[1] as f32, v[2] as f32);
+        Some(Manipulator {
+            step,
+            placement: Placement {
+                translation: [image.center[0], image.center[1], 0.0],
+                rotation_deg: [0.0, 0.0, image.rotation_deg],
+            },
+            pivot: frame.origin.into(),
+            plane: Some(PlaneAxes {
+                x: axis(frame.x_axis.into()),
+                y: axis(frame.y_axis.into()),
+            }),
+        })
+    }
+
+    /// The walked plane of image `step`, `None` while it has none.
+    fn image_frame(&self, step: uuid::Uuid) -> Option<ResolvedFrame> {
+        let state = self
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()?;
+        let model = state.model.as_ref()?;
+        let (_, placed) = model.0.images.iter().find(|(id, _)| *id == step)?;
+        Some(placed.frame.clone())
     }
 
     /// The largest extent of the scene, so a new image shows at a sensible size.

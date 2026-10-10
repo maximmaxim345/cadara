@@ -1,6 +1,6 @@
 //! The placement manipulator: arrows, quarter rings and a center square on
-//! an insert's placement origin, aligned to the world axes, and how dragging
-//! them changes the placement.
+//! an insert's placement origin, aligned to the world axes or kept within a
+//! plane, and how dragging them changes the placement.
 
 use super::camera::Camera;
 use super::picking::{screen_ray, Ray};
@@ -24,13 +24,44 @@ const RING_SPAN: f32 = std::f32::consts::PI / 3.0;
 const ROTATION_STEP_DEG: f64 = 15.0;
 const TRANSLATION_STEP_MM: f64 = 1.0;
 
-/// The insert or moved body the manipulator sits on.
+/// The insert, moved body or reference image the manipulator sits on.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Manipulator {
     pub step: Uuid,
     pub placement: Placement,
     /// Where the handles sit before the placement's shift.
     pub pivot: [f64; 3],
+    /// The plane it moves and turns within, `None` for all three world axes.
+    pub plane: Option<PlaneAxes>,
+}
+
+/// The axes a manipulator kept within a plane shifts along, it turns about their cross product.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PlaneAxes {
+    pub x: Vec3,
+    pub y: Vec3,
+}
+
+impl Manipulator {
+    /// The directions its placement shifts along and turns about.
+    #[must_use]
+    pub fn axes(&self) -> [Vec3; 3] {
+        self.plane.map_or(AXES, |p| [p.x, p.y, p.x.cross(p.y)])
+    }
+
+    /// Where its handles sit.
+    #[must_use]
+    pub fn origin(&self) -> Vec3 {
+        origin(self.pivot, &self.placement, self.axes())
+    }
+
+    const fn offers(&self, handle: Handle) -> bool {
+        self.plane.is_none()
+            || matches!(
+                handle,
+                Handle::Arrow(0 | 1) | Handle::Ring(2) | Handle::Center
+            )
+    }
 }
 
 /// A grabbable part of the manipulator, with the world axis index it acts along.
@@ -47,6 +78,9 @@ pub struct Drag {
     pub handle: Handle,
     pub start: Placement,
     pivot: [f64; 3],
+    axes: [Vec3; 3],
+    /// The square drags within the manipulator's plane rather than the view plane.
+    planar: bool,
     press: Ray,
     /// Millimeters for arrows and the square, degrees for rings.
     pub value: f64,
@@ -68,10 +102,14 @@ pub struct Moved {
 
 const AXES: [Vec3; 3] = [Vec3::X, Vec3::Y, Vec3::Z];
 
-/// Where the handles of a placement shifted from `pivot` sit.
+/// Where the handles of a placement shifted from `pivot` along `axes` sit.
 #[allow(clippy::cast_possible_truncation, reason = "the viewport draws in f32")]
-pub(super) fn origin(pivot: [f64; 3], placement: &Placement) -> Vec3 {
-    let [x, y, z] = [0, 1, 2].map(|i| pivot[i] + placement.translation[i]);
+fn origin(pivot: [f64; 3], placement: &Placement, axes: [Vec3; 3]) -> Vec3 {
+    let [x, y, z] = [0, 1, 2].map(|i| {
+        (0..3).fold(pivot[i], |at, j| {
+            f64::from(axes[j][i]).mul_add(placement.translation[j], at)
+        })
+    });
     Vec3::new(x as f32, y as f32, z as f32)
 }
 
@@ -90,13 +128,14 @@ pub fn handles(
     bounds: iced::Rectangle,
     manipulator: &Manipulator,
 ) -> Vec<(Handle, Vec<Vec3>)> {
-    let at = origin(manipulator.pivot, &manipulator.placement);
+    let at = manipulator.origin();
     let unit = camera.world_per_pixel_at(at, bounds.height);
     let view = view_direction(camera, bounds, at);
+    let axes = manipulator.axes();
     let mut out = Vec::new();
-    for (i, axis) in AXES.iter().enumerate() {
+    for (i, axis) in axes.iter().enumerate() {
         // An arrow pointing at the viewer has no length to drag along.
-        if axis.dot(view).abs() < 0.97 {
+        if manipulator.offers(Handle::Arrow(i)) && axis.dot(view).abs() < 0.97 {
             out.push((
                 Handle::Arrow(i),
                 vec![
@@ -107,8 +146,8 @@ pub fn handles(
             ));
         }
         // A ring seen edge-on has no angle to drag through.
-        if axis.dot(view).abs() > 0.15 {
-            let (u, v) = (AXES[(i + 1) % 3], AXES[(i + 2) % 3]);
+        if manipulator.offers(Handle::Ring(i)) && axis.dot(view).abs() > 0.15 {
+            let (u, v) = (axes[(i + 1) % 3], axes[(i + 2) % 3]);
             let arc = (0..=12)
                 .map(|k| {
                     // The arc stops short of both arrows so their handles stay apart.
@@ -143,11 +182,7 @@ pub fn handle_at(
     cursor: iced::Point,
 ) -> Option<Handle> {
     let cursor = glam::Vec2::new(cursor.x, cursor.y);
-    let center = to_screen(
-        camera,
-        bounds,
-        origin(manipulator.pivot, &manipulator.placement),
-    )?;
+    let center = to_screen(camera, bounds, manipulator.origin())?;
     let offset = (cursor - center).abs();
     if offset.x <= CENTER_PX + 2.0 && offset.y <= CENTER_PX + 2.0 {
         return Some(Handle::Center);
@@ -173,21 +208,22 @@ impl Drag {
     #[must_use]
     pub fn new(
         handle: Handle,
-        start: Placement,
-        pivot: [f64; 3],
+        manipulator: &Manipulator,
         camera: &Camera,
         bounds: iced::Rectangle,
         cursor: iced::Point,
     ) -> Self {
         Self {
             handle,
-            start,
-            pivot,
+            start: manipulator.placement,
+            pivot: manipulator.pivot,
+            axes: manipulator.axes(),
+            planar: manipulator.plane.is_some(),
             press: screen_ray(camera, cursor, bounds),
             value: 0.0,
             moved: false,
             turned: 0.0,
-            rotation: start.rotation_deg,
+            rotation: manipulator.placement.rotation_deg,
         }
     }
 
@@ -202,31 +238,37 @@ impl Drag {
         previous: Option<Moved>,
     ) -> Option<Moved> {
         let ray = screen_ray(camera, cursor, bounds);
-        let at = origin(self.pivot, &self.start);
+        let at = origin(self.pivot, &self.start, self.axes);
         let mut placement = self.start;
         match self.handle {
             Handle::Arrow(i) => {
-                let axis = AXES[i];
+                let axis = self.axes[i];
                 let delta =
                     f64::from(along_axis(&ray, at, axis)? - along_axis(&self.press, at, axis)?);
                 placement.translation[i] = snapped(self.start.translation[i] + delta, fine);
                 self.value = placement.translation[i] - self.start.translation[i];
             }
             Handle::Center => {
-                let normal = camera.front();
+                let normal = if self.planar {
+                    self.axes[2]
+                } else {
+                    camera.front()
+                };
                 let delta = on_plane(&ray, at, normal)? - on_plane(&self.press, at, normal)?;
-                for (i, c) in delta.to_array().into_iter().enumerate() {
-                    // An axis along the view direction stays out of the view plane.
-                    if AXES[i].cross(normal).length() > 1e-4 {
-                        placement.translation[i] =
-                            snapped(self.start.translation[i] + f64::from(c), fine);
+                for (i, axis) in self.axes.iter().enumerate() {
+                    // An axis along the normal stays out of the plane.
+                    if axis.cross(normal).length() > 1e-4 {
+                        placement.translation[i] = snapped(
+                            self.start.translation[i] + f64::from(delta.dot(*axis)),
+                            fine,
+                        );
                     }
                 }
                 let moved = (0..3).map(|i| placement.translation[i] - self.start.translation[i]);
                 self.value = moved.map(|c| c * c).sum::<f64>().sqrt();
             }
             Handle::Ring(i) => {
-                let axis = AXES[i];
+                let axis = self.axes[i];
                 let from = on_plane(&self.press, at, axis)? - at;
                 let to = on_plane(&ray, at, axis)? - at;
                 let wrapped = f64::from(axis.dot(from.cross(to)).atan2(from.dot(to))).to_degrees();
@@ -324,8 +366,7 @@ pub(super) fn grab_manipulator(state: &mut ModelingViewportState, bounds: iced::
     };
     state.manipulator_drag = Some(Drag::new(
         handle,
-        manipulator.placement,
-        manipulator.pivot,
+        &manipulator,
         &state.camera,
         bounds,
         cursor,

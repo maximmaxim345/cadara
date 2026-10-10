@@ -69,7 +69,7 @@ pub(super) fn manipulator_triangles(
         .as_ref()
         .map(|d| d.handle)
         .or(state.manipulator_hover);
-    let at = crate::viewport::manipulator::origin(manipulator.pivot, &manipulator.placement);
+    let at = manipulator.origin();
     let unit = camera.world_per_pixel_at(at, bounds.height);
     let mut shapes = HandleTriangles::new(camera.front());
     for (handle, line) in handles(camera, bounds, manipulator) {
