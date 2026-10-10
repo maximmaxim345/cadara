@@ -171,6 +171,53 @@ fn circular_pattern_repeats_holes_around_datum() {
     );
 }
 
+#[test]
+fn circular_pattern_below_full_turn_ends_on_angle() {
+    let mut pd = plate_with_hole([(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]);
+    add(
+        &mut pd,
+        DATUM,
+        ModelingOperation::Datum(DatumPlane {
+            base: SketchPlane::World(Plane::XY),
+            offset: 0.0,
+        }),
+    );
+    add(
+        &mut pd,
+        PATTERN,
+        ModelingOperation::Pattern(Pattern::Circular {
+            source_steps: vec![Uuid::from_u128(HOLE)],
+            axis: AxisRef::Datum(Uuid::from_u128(DATUM)),
+            count: 3,
+            angle: PI,
+        }),
+    );
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let (min, max) = built
+        .shape
+        .faces()
+        .filter(|f| {
+            built
+                .names
+                .name_of(&Shape::from_face(f))
+                .is_some_and(|n| n.tag == NameTag::PatternInstance { index: 2 })
+        })
+        .filter_map(|f| Shape::from_face(&f).bounding_box())
+        .reduce(|(a_min, a_max), (b_min, b_max)| {
+            (
+                std::array::from_fn(|i| a_min[i].min(b_min[i])),
+                std::array::from_fn(|i| a_max[i].max(b_max[i])),
+            )
+        })
+        .expect("the last instance has faces");
+    let center = [(min[0] + max[0]) / 2.0, (min[1] + max[1]) / 2.0];
+    assert!(
+        (center[0] + 0.5).abs() < 1e-3 && (center[1] + 0.5).abs() < 1e-3,
+        "last hole center: {center:?}"
+    );
+}
+
 /// Unit plate with a bump on top near its +X edge, mirrored across x = 1.
 fn mirrored_bump() -> PersistentData {
     let mut pd = PersistentData::default();

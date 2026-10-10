@@ -62,7 +62,7 @@ pub enum Pattern {
         source_steps: Vec<Uuid>,
         axis: AxisRef,
         count: u32,
-        /// Total sweep in radians, divided evenly over `count` instances.
+        /// Total sweep in radians, divided evenly over `count` instances, the last on its end below a full turn.
         angle: f64,
     },
 }

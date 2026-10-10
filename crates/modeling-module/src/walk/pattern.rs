@@ -281,7 +281,12 @@ impl WalkState<'_> {
                         return None;
                     }
                 };
-                let per_instance = angle / f64::from(*count);
+                let gaps = if angle.abs() < std::f64::consts::TAU - 1e-9 {
+                    *count - 1
+                } else {
+                    *count
+                };
+                let per_instance = angle / f64::from(gaps);
                 Some(
                     (1..*count)
                         .map(|i| geom::Transformation::rotation(&axis, per_instance * f64::from(i)))
