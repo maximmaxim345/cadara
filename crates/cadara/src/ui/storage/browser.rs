@@ -193,13 +193,7 @@ fn persist(state: &mut State, changes: &[Change], retry: bool) {
         });
         STATE.with_borrow_mut(|state| match error {
             Some(error) => failed(state, paths, &error, retry),
-            None if retry => {
-                state.retries_in_flight -= 1;
-                if state.retries_in_flight == 0 && state.retry.is_empty() {
-                    state.recovered = true;
-                    state.retry_wait = FIRST_RETRY_WAIT;
-                }
-            }
+            None if retry => retry_succeeded(state),
             None => {}
         });
     });
@@ -222,6 +216,18 @@ fn failed(state: &mut State, paths: Vec<PathBuf>, error: &str, retry: bool) {
         return;
     }
     state.retry.extend(paths);
+    schedule_retry(state, error, retry);
+}
+
+fn retry_succeeded(state: &mut State) {
+    state.retries_in_flight -= 1;
+    if state.retries_in_flight == 0 && state.retry.is_empty() {
+        state.recovered = true;
+        state.retry_wait = FIRST_RETRY_WAIT;
+    }
+}
+
+fn schedule_retry(state: &mut State, error: &str, retry: bool) {
     state.recovered = false;
     state.failure = Some(format!(
         "Saving to browser storage failed, retrying. {error}"
