@@ -12,16 +12,17 @@ impl App {
     pub(crate) fn sketch_dialog<'a>(&'a self, sketch: &Sketch) -> iced::Element<'a, Message> {
         use iced::widget::column;
 
-        let mut body = column![].spacing(8);
-        if self.plane_pick.is_some() {
-            body = body.push(icara::prompt_line(
+        let prompt = if self.plane_pick.is_some() {
+            Some(icara::prompt_line(
                 "Pick a plane or a flat face in the view.",
                 false,
-            ));
-        } else if let Some((prompt, blink)) = self.constraint_prompt(sketch) {
-            body = body.push(icara::prompt_line(prompt, blink));
-        }
-        body = body.push(self.plane_chip(&sketch.plane));
+            ))
+        } else {
+            self.constraint_prompt(sketch)
+                .map(|(prompt, blink)| icara::prompt_line(prompt, blink))
+        };
+        let gap = if prompt.is_some() { 8.0 } else { 0.0 };
+        let mut body = column![self.plane_chip(&sketch.plane)].spacing(8);
         let offset_error = self.offset_error();
         let origin_plane = matches!(
             sketch.plane,
@@ -66,6 +67,11 @@ impl App {
             ("Cancel", Some(Message::CancelStep)),
             ("Accept", accept),
         ));
+        // An always present prompt slot keeps the offset field's widget state when the prompt comes or goes.
+        let body = column![
+            iced::widget::container(prompt).padding(iced::Padding::default().bottom(gap)),
+            body
+        ];
         icara::panel(&self.rename_draft, body)
             .style(icara::theme::panel_translucent_style)
             .width(crate::design_panel::DIALOG_WIDTH)

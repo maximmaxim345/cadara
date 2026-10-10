@@ -100,7 +100,7 @@ impl App {
         let Some(step) = self.selected_step.and_then(|id| self.step(id)) else {
             return column![].into();
         };
-        let mut panel = column![].spacing(3);
+        let mut notices = column![].spacing(3);
         let (errors, warnings) = self
             .viewport
             .state
@@ -108,7 +108,7 @@ impl App {
             .map(|s| (s.step_errors, s.step_warnings))
             .unwrap_or_default();
         for warning in warnings.iter().filter(|w| w.step == step.id) {
-            panel = panel.push(
+            notices = notices.push(
                 text(format!("! {}", warning.message))
                     .size(icara::theme::TEXT_CAPTION)
                     .color(icara::theme::WARNING_INK),
@@ -117,7 +117,7 @@ impl App {
         // Errors of the selected step, with a repair pick where possible.
         for error in errors.iter().filter(|e| e.step == step.id) {
             use modeling_module::persistent_data::RepairTransactionHint;
-            panel = panel.push(icara::error_line(error.error.to_string()));
+            notices = notices.push(icara::error_line(error.error.to_string()));
             let repair: Option<(&str, Message)> = match error.error.repair() {
                 Some(
                     RepairTransactionHint::FilletTarget | RepairTransactionHint::ChamferTarget,
@@ -148,9 +148,12 @@ impl App {
                 | None => None,
             };
             if let Some((label, message)) = repair {
-                panel = panel.push(icara::pill_button(label, None).on_press(message));
+                notices = notices.push(icara::pill_button(label, None).on_press(message));
             }
         }
+        let has_notices =
+            warnings.iter().any(|w| w.step == step.id) || errors.iter().any(|e| e.step == step.id);
+        let mut panel = column![].spacing(3);
         match &step.operation {
             ModelingOperation::Joint(joint) => {
                 use modeling_module::operation::joint::JointKind;
@@ -445,7 +448,13 @@ impl App {
                 panel = panel.push(caption("Operation", mode_row(extrude.mode)));
             }
         }
-        panel.into()
+        // An always present notices slot keeps the fields' widget state when a notice comes or goes.
+        let gap = if has_notices { 3.0 } else { 0.0 };
+        column![
+            iced::widget::container(notices).padding(iced::Padding::default().bottom(gap)),
+            panel
+        ]
+        .into()
     }
 
     /// The selection field of one pick input of the drafted operation.
