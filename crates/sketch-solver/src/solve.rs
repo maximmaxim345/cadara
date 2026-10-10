@@ -1,6 +1,6 @@
 //! Damped least-squares (Levenberg-Marquardt) solving.
 
-use crate::system::{PointHandle, ScalarHandle, System};
+use crate::system::{PointDef, PointHandle, ScalarHandle, System};
 use nalgebra::{DMatrix, DVector};
 
 /// Outcome of a [`System::solve`] run.
@@ -38,16 +38,16 @@ pub enum ConstraintState {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Determination {
     vars: Vec<bool>,
-    point_slots: Vec<usize>,
+    /// Whether each point is pinned down.
+    points: Vec<bool>,
     scalar_slots: Vec<usize>,
 }
 
 impl Determination {
-    /// Whether both coordinates of the point are pinned down.
+    /// Whether the point can no longer move.
     #[must_use]
     pub fn point(&self, h: PointHandle) -> bool {
-        let slot = self.point_slots[h.0];
-        self.vars[slot] && self.vars[slot + 1]
+        self.points[h.0]
     }
 
     /// Whether the scalar is pinned down.
@@ -153,6 +153,14 @@ impl System {
         let mut sys = self.without_drags();
         let mut vars = sys.frozen.clone();
         let free = sys.free_slots();
+        // Directions the free variables can still move in together.
+        let mut null: Vec<Vec<f64>> = (0..free.len())
+            .map(|col| {
+                (0..free.len())
+                    .map(|i| f64::from(u8::from(i == col)))
+                    .collect()
+            })
+            .collect();
         if !free.is_empty() && !sys.constraints.is_empty() {
             let residual_count = sys.residual_vector().len();
             let jacobian = sys.numeric_jacobian(&free, residual_count);
@@ -162,19 +170,69 @@ impl System {
             square.rows_mut(0, residual_count).copy_from(&jacobian);
             let svd = square.svd(false, true);
             if let Some(v_t) = &svd.v_t {
-                let null: Vec<usize> = (0..svd.singular_values.len())
+                null = (0..svd.singular_values.len())
                     .filter(|&k| svd.singular_values[k] < 1e-8)
+                    .map(|k| v_t.row(k).iter().copied().collect())
                     .collect();
-                for (col, &slot) in free.iter().enumerate() {
-                    vars[slot] = null.iter().all(|&k| v_t[(k, col)].abs() < 1e-6);
-                }
             }
         }
+        for (col, &slot) in free.iter().enumerate() {
+            vars[slot] = null.iter().all(|n| n[col].abs() < 1e-6);
+        }
+        let computed: Vec<PointHandle> = (0..sys.point_defs().len())
+            .filter(|&h| !matches!(sys.point_defs()[h], PointDef::Var(_)))
+            .map(PointHandle)
+            .collect();
+        let mut pinned = vec![true; computed.len()];
+        for direction in &null {
+            for (at, speed) in sys
+                .point_motions(&free, direction, &computed)
+                .into_iter()
+                .enumerate()
+            {
+                pinned[at] &= speed < 1e-6;
+            }
+        }
+        let mut pinned = pinned.into_iter();
+        let points = sys
+            .point_defs()
+            .iter()
+            .map(|def| match def {
+                PointDef::Var(slot) => vars[*slot] && vars[slot + 1],
+                _ => pinned.next().unwrap_or(false),
+            })
+            .collect();
         Determination {
             vars,
-            point_slots: sys.point_slots().to_vec(),
+            points,
             scalar_slots: sys.scalar_slots().to_vec(),
         }
+    }
+
+    /// How fast each of `points` moves when the free variables move along `direction`.
+    fn point_motions(
+        &mut self,
+        free: &[usize],
+        direction: &[f64],
+        points: &[PointHandle],
+    ) -> Vec<f64> {
+        const STEP: f64 = 1e-6;
+        let original: Vec<f64> = free.iter().map(|&slot| self.vars[slot]).collect();
+        let at = |sign: f64, sys: &mut Self| -> Vec<(f64, f64)> {
+            for (col, &slot) in free.iter().enumerate() {
+                sys.vars[slot] = (sign * STEP).mul_add(direction[col], original[col]);
+            }
+            points.iter().map(|h| sys.point(*h)).collect()
+        };
+        let (ahead, behind) = (at(1.0, self), at(-1.0, self));
+        for (col, &slot) in free.iter().enumerate() {
+            self.vars[slot] = original[col];
+        }
+        ahead
+            .iter()
+            .zip(&behind)
+            .map(|(a, b)| (a.0 - b.0).hypot(a.1 - b.1) / (2.0 * STEP))
+            .collect()
     }
 
     fn without_drags(&self) -> Self {

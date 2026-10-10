@@ -31,6 +31,7 @@
 mod constraint;
 mod solve;
 mod system;
+pub mod transform;
 
 pub use constraint::Constraint;
 pub use solve::{ConstraintState, Determination, SolveResult, SolveStatus};
