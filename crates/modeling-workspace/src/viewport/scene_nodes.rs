@@ -13,7 +13,7 @@ use super::{
     sketch_mode::{tessellate_entity, Snap},
     sketch_overlay::{resolved_sketch, SketchDrawData},
     sketch_picks::visible_sketches,
-    state::{ModelingViewportState, SceneBounds, SelectedPick, SharedModel},
+    state::{ModelingViewportState, PickMode, SceneBounds, SelectedPick, SharedModel},
     value_handle::{grab_value_handle, value_handle},
 };
 use modeling_module::operation::sketch::ResolvedFrame;
@@ -177,6 +177,7 @@ pub fn run(
         match m {
             iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left)
                 if !in_sketch_mode
+                    && state.pick_mode != PickMode::Calibrate
                     && (grab_manipulator(&mut state, event.bounds)
                         || grab_value_handle(&mut state, event.bounds)) =>
             {

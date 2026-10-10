@@ -28,6 +28,7 @@ pub struct DocState {
     draft_batch: Option<crate::draft::DraftBatch>,
     mode_chosen: bool,
     end_face_pending: bool,
+    calibration: Option<crate::reference_images::CalibrationInput>,
     tree_selected: Option<Uuid>,
     body_selected: Option<modeling_module::body::BodyId>,
     tree_focused: bool,
@@ -84,6 +85,7 @@ impl DocState {
             draft_batch: None,
             mode_chosen: false,
             end_face_pending: false,
+            calibration: None,
             tree_selected: None,
             body_selected: None,
             tree_focused: false,
@@ -201,6 +203,7 @@ impl App {
         swap(&mut self.draft_batch, &mut state.draft_batch);
         swap(&mut self.mode_chosen, &mut state.mode_chosen);
         swap(&mut self.end_face_pending, &mut state.end_face_pending);
+        swap(&mut self.calibration, &mut state.calibration);
         swap(&mut self.tree_selected, &mut state.tree_selected);
         swap(&mut self.body_selected, &mut state.body_selected);
         swap(&mut self.tree_focused, &mut state.tree_focused);

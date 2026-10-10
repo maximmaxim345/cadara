@@ -105,6 +105,12 @@ impl App {
             self.commit_ruler();
         } else if self.ruler().is_some() {
             return self.convert_ruler();
+        } else if self
+            .calibration
+            .as_ref()
+            .is_some_and(|c| c.distance.is_some())
+        {
+            self.apply_calibration();
         } else if self.insert_picker.is_some() {
             if let Some((source, target)) =
                 self.insert_picker.as_ref().and_then(|p| p.selected.clone())
@@ -164,6 +170,10 @@ impl App {
         }
         if self.measure.is_some() {
             self.escape_measure();
+            return;
+        }
+        if self.calibration.is_some() {
+            self.end_calibration();
             return;
         }
         if self.drop_ruler_edit() {

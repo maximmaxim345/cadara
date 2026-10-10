@@ -1,13 +1,15 @@
 //! Reference image steps: picking the image file, its plane and its dialog's controls.
 
+use crate::numbers::{Field, Input, Number, Unit};
 use crate::selection::PickField;
 use crate::{App, Message};
 use modeling_module::operation::insert::Placement;
 use modeling_module::operation::reference_image::ReferenceImage;
 use modeling_module::operation::sketch::{ResolvedFrame, SketchPlane};
 use modeling_module::operation::ModelingOperation;
+use modeling_workspace::viewport::calibration::Calibration;
 use modeling_workspace::viewport::manipulator::{Manipulator, PlaneAxes};
-use modeling_workspace::viewport::state::ModelingViewportState;
+use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
 
 /// Width of a new image in a document without geometry, in millimeters.
 const EMPTY_SCENE_WIDTH: f64 = 100.0;
@@ -18,6 +20,17 @@ pub enum ImageMessage {
     #[cfg(target_arch = "wasm32")]
     Picked(Option<(String, Vec<u8>)>),
     ToggleFlip,
+    /// Starts or stops clicking two points on the image.
+    Calibrate,
+    /// Scales the image so the clicked points are the typed distance apart.
+    ApplyCalibration,
+}
+
+/// A calibration of the drafted image in progress.
+#[derive(Debug, Clone, Default)]
+pub struct CalibrationInput {
+    /// Typed distance between the points, `None` until both are clicked.
+    pub distance: Option<String>,
 }
 
 /// Why a file can't be a reference image.
@@ -43,7 +56,152 @@ impl App {
                     image.flipped = !image.flipped;
                 }
             }),
+            ImageMessage::Calibrate if self.calibration.is_some() => self.end_calibration(),
+            ImageMessage::Calibrate => self.start_calibration(),
+            ImageMessage::ApplyCalibration => self.apply_calibration(),
         }
+    }
+
+    /// Offers the drafted image's plane for two clicks.
+    fn start_calibration(&mut self) {
+        let Some(frame) = self.draft().and_then(|d| self.image_frame(d.step.id)) else {
+            return;
+        };
+        self.deactivate_field();
+        self.calibration = Some(CalibrationInput::default());
+        self.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.pick_mode = PickMode::Calibrate;
+                s.calibration = Some(Calibration::new(frame));
+            });
+    }
+
+    pub(crate) fn end_calibration(&mut self) {
+        self.calibration = None;
+        self.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.calibration = None;
+                if s.pick_mode == PickMode::Calibrate {
+                    s.pick_mode = PickMode::Off;
+                }
+            });
+    }
+
+    /// Fills the distance with the measured one once both points are clicked.
+    pub(crate) fn sync_calibration(&mut self) {
+        let drafting_image = self
+            .draft()
+            .is_some_and(|d| matches!(d.step.operation, ModelingOperation::ReferenceImage(_)));
+        // Another tool took over the viewport picks.
+        let view_calibrates = self
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .is_some_and(|s| s.pick_mode == PickMode::Calibrate);
+        if self.calibration.is_some() && !(drafting_image && view_calibrates) {
+            self.end_calibration();
+        }
+        if self
+            .calibration
+            .as_ref()
+            .is_none_or(|c| c.distance.is_some())
+        {
+            return;
+        }
+        let measured = self
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .and_then(|s| s.calibration.as_ref()?.measured());
+        if let Some(measured) = measured {
+            let text = self.value_text(Unit::Millimeter, measured);
+            if let Some(calibration) = &mut self.calibration {
+                calibration.distance = Some(text);
+            }
+        }
+    }
+
+    /// Scales the drafted image by the typed over the measured distance, about the first point.
+    pub(crate) fn apply_calibration(&mut self) {
+        let Some(typed) = self
+            .calibration
+            .as_ref()
+            .and_then(|c| c.distance.as_deref())
+            .and_then(|text| self.parse_field(Field::Calibration, text))
+        else {
+            return;
+        };
+        let Some((first, measured)) = self
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .and_then(|s| {
+                let calibration = s.calibration.as_ref()?;
+                Some((*calibration.points.first()?, calibration.measured()?))
+            })
+            .filter(|(_, measured)| *measured > 1e-9)
+        else {
+            return;
+        };
+        let scale = typed / measured;
+        self.draft_batch = None;
+        self.edit_draft(|op| {
+            if let ModelingOperation::ReferenceImage(image) = op {
+                image.width *= scale;
+                image.center = [0, 1].map(|i| {
+                    let anchor = [first.x, first.y][i];
+                    (image.center[i] - anchor).mul_add(scale, anchor)
+                });
+            }
+        });
+        if let Some(step) = self.draft().map(|d| d.step.id) {
+            for number in [Number::Width, Number::X, Number::Y] {
+                self.set_step_expression(step, Input::Number(number), None);
+            }
+        }
+        self.load_numbers();
+        self.end_calibration();
+    }
+
+    /// The Calibrate button, with the clicked distance once both points are picked.
+    pub(crate) fn calibration_controls(&self) -> iced::Element<'_, Message> {
+        let button = icara::pill_button(
+            if self.calibration.is_some() {
+                "Stop calibrating"
+            } else {
+                "Calibrate"
+            },
+            (self.calibration.is_some()
+                || self
+                    .draft()
+                    .and_then(|d| self.image_frame(d.step.id))
+                    .is_some())
+            .then_some(Message::ReferenceImage(ImageMessage::Calibrate)),
+        );
+        let Some(calibration) = &self.calibration else {
+            return button.into();
+        };
+        let body = calibration.distance.as_ref().map_or_else(
+            || {
+                icara::prompt_line(
+                    "Click two points on the image a known distance apart.",
+                    false,
+                )
+                .into()
+            },
+            |text| {
+                self.number_field(
+                    Field::Calibration,
+                    "Distance",
+                    text.as_str(),
+                    Some(Message::ReferenceImage(ImageMessage::ApplyCalibration)),
+                    None,
+                )
+            },
+        );
+        iced::widget::column![body, button].spacing(4).into()
     }
 
     /// Asks for the image file of a new reference image.

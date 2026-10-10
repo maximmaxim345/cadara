@@ -168,6 +168,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   over a face they are not behind. The active selection field of a dialog
   sets `PickMode` (`Edges`, `Faces`, `Regions`, ...) to restrict what clicks
   toggle, and a dialog without one sets `Off`.
+- Reference images never take viewport clicks, picks pass through to the
+  faces and regions behind them. While a drafted image calibrates
+  (`PickMode::Calibrate`), clicks land on its plane and its manipulator hides.
 - Drawing tools infer constraints (`draw_snap`): points, the origin and
   line midpoints snap first, then curves and the axes, then a line's
   direction snaps horizontal, vertical, or parallel or perpendicular to a

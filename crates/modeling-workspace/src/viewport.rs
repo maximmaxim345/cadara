@@ -1,6 +1,7 @@
 use computegraph::{node, ComputeGraph};
 use viewport::{ProjectState, RenderNodePorts, SceneGraphBuilder, UpdateNodePorts};
 
+pub mod calibration;
 pub mod camera;
 pub mod constrain;
 pub mod manipulator;

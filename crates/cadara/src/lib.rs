@@ -121,6 +121,8 @@ struct App {
     mode_chosen: bool,
     /// `To face` is chosen for the extrude but no face is picked yet.
     end_face_pending: bool,
+    /// Typed distance of the drafted image's calibration, `None` while it is not calibrating.
+    calibration: Option<reference_images::CalibrationInput>,
     /// Sketch draft waiting for a plane picked in the view.
     plane_pick: Option<sketch_plane::PlanePick>,
     /// Typed text of the sketch dialog's offset field.
@@ -385,6 +387,7 @@ impl App {
             draft_batch: None,
             mode_chosen: false,
             end_face_pending: false,
+            calibration: None,
             plane_pick: None,
             offset_input: String::new(),
             construction_armed: false,

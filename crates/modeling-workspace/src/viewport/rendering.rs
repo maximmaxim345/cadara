@@ -8,7 +8,7 @@ use super::{
     reference_images::ImageDrawData,
     rich_mesh::RichMesh,
     sketch_overlay::SketchDrawData,
-    state::ModelingViewportState,
+    state::{ModelingViewportState, PickMode},
     strokes::{Segment, Stroke, StrokeBuffer, StrokeRenderer},
 };
 use modeling_module::topo::name::{NameTag, TopoName};
@@ -42,7 +42,7 @@ use mesh_buffers::MeshBuffers;
 use planes::{datum_buffers, PlanePickBuffers};
 use reference_images::ImageRenderer;
 use sketch_overlay::{build_overlay_buffers, OverlayBuffers};
-use snap_markers::snap_markers;
+use snap_markers::{calibration_marks, snap_markers};
 use value_handle_mesh::value_handle_triangles;
 use view_cube::view_cube_triangles;
 
@@ -203,6 +203,8 @@ struct RenderPipeline {
     idle_picks: Option<StrokeBuffer>,
     /// Joint snap markers, drawn over the model.
     snap_markers: Option<StrokeBuffer>,
+    /// Calibration points of a reference image, drawn over the model.
+    calibration_marks: Option<StrokeBuffer>,
     strokes: StrokeRenderer,
     images: ImageRenderer,
     /// Datum quads: triangle-list fill and line-list outline buffers.
@@ -439,6 +441,7 @@ impl RenderPipeline {
             idle_region_fills: None,
             idle_picks: None,
             snap_markers: None,
+            calibration_marks: None,
             strokes,
             images,
             datum_fill: None,
@@ -510,7 +513,10 @@ impl RenderPipeline {
         self.manipulator = primitive
             .state
             .manipulator
-            .filter(|_| primitive.sketch.sketch.is_none())
+            .filter(|_| {
+                primitive.sketch.sketch.is_none()
+                    && primitive.state.pick_mode != PickMode::Calibrate
+            })
             .and_then(|m| {
                 let triangles = manipulator_triangles(&camera, bounds, &m, &primitive.state);
                 color_buffer(device, &triangles, "manipulator")
@@ -564,6 +570,7 @@ impl RenderPipeline {
         self.idle_region_fills = idle_region_fills(device, &primitive.sketch, &primitive.state);
         self.idle_picks = idle_pick_strokes(device, &primitive.sketch, &primitive.state);
         self.snap_markers = snap_markers(device, &primitive.state, &camera, bounds);
+        self.calibration_marks = calibration_marks(device, &primitive.state, &camera, bounds);
         self.images.update(
             device,
             queue,
@@ -783,7 +790,10 @@ impl RenderPipeline {
                     &self.camera_bind_group,
                 );
             }
-            if let Some(markers) = &self.snap_markers {
+            for markers in [&self.snap_markers, &self.calibration_marks]
+                .into_iter()
+                .flatten()
+            {
                 self.strokes.draw(
                     &mut render_pass,
                     markers,

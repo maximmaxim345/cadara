@@ -379,6 +379,7 @@ impl App {
             ModelingOperation::ReferenceImage(image) => {
                 panel = panel.push(self.pick_field(PickField::ImagePlane, &step.operation));
                 panel = panel.push(self.number_fields(&step.operation));
+                panel = panel.push(self.calibration_controls());
                 panel = panel.push(icara::checkbox("Flip", image.flipped, |_| {
                     Message::ReferenceImage(crate::reference_images::ImageMessage::ToggleFlip)
                 }));

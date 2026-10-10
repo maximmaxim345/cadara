@@ -119,6 +119,8 @@ pub struct ModelingViewportState {
     /// Snap point of the face or edge under the cursor, and whether the
     /// cursor is close enough to fill its marker.
     pub hovered_snap: Option<(SnapPoint, bool)>,
+    /// The calibration of a reference image in progress.
+    pub calibration: Option<super::calibration::Calibration>,
     /// Every snap the face under the cursor offers, shown as hollow markers.
     pub snap_candidates: Vec<glam::Vec3>,
     /// Walk errors of the last build, mirrored for the application.
@@ -316,6 +318,8 @@ pub enum PickMode {
     Snaps,
     /// Faces and edges of own and inserted parts, or a snap point once the cursor is near it.
     Measure,
+    /// Points on a reference image's plane, for calibrating its scale.
+    Calibrate,
 }
 
 /// Where a face or edge offers its snap point.

@@ -150,6 +150,7 @@ impl App {
                 self.debug_dump_attachments();
                 self.debug_dump();
                 log::error!("debug dump patterns: {}", self.pattern_dump());
+                self.dump_images();
             }
             Some("msg") => {
                 let name = parts.next().unwrap_or_default();
@@ -380,6 +381,28 @@ impl App {
                 ))
             }
             _ => None,
+        }
+    }
+
+    /// Logs each reference image's corners and the calibration in progress.
+    fn dump_images(&self) {
+        let Some(s) = self.viewport.state.plugin_state::<ModelingViewportState>() else {
+            return;
+        };
+        for (step, image) in s.model.iter().flat_map(|m| &m.0.images) {
+            log::error!(
+                "debug dump image: {step} corners={:?} opacity={}",
+                image.corners.map(|c| [c.x, c.y, c.z]),
+                image.opacity,
+            );
+        }
+        if let Some(calibration) = &s.calibration {
+            log::error!(
+                "debug dump calibration: points={:?} measured={:?} typed={:?}",
+                calibration.points,
+                calibration.measured(),
+                self.calibration.as_ref().and_then(|c| c.distance.as_ref()),
+            );
         }
     }
 
@@ -722,6 +745,15 @@ impl App {
                 arg.parse::<usize>().ok()?.checked_sub(1)?,
             )),
             "edit" => Message::EnterSketch(nth_step(arg)?),
+            "calibrate" => {
+                Message::ReferenceImage(crate::reference_images::ImageMessage::Calibrate)
+            }
+            "value" if arg.starts_with("distance=") && self.calibration.is_some() => {
+                Message::NumberText(
+                    crate::numbers::Field::Calibration,
+                    arg["distance=".len()..].into(),
+                )
+            }
             "value" if self.section_shown() => {
                 let (_, text) = arg.split_once('=').unwrap_or(("", arg));
                 Message::NumberText(crate::numbers::Field::SectionOffset, text.into())

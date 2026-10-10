@@ -298,7 +298,7 @@ impl App {
                 }) => distance,
                 _ => 0.0,
             }),
-            Field::SectionOffset => None,
+            Field::SectionOffset | Field::Calibration => None,
             Field::SketchPattern(value) => self
                 .sketch_pattern
                 .as_ref()

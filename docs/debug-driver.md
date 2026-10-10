@@ -135,6 +135,10 @@ on a planar face picks one. `msg value:<x|y|rotation|width|opacity>=<value>`
 sets the numbers and `msg flip` toggles Flip. Once it has a plane, the draft
 shows the manipulator in the image's plane: its two arrows, the ring about
 the normal and the center square drag with `move`/`press`/`move`/`release`.
+`msg calibrate` starts or stops calibrating: two clicks on the image's plane,
+then `msg value:distance=<mm>` and `key Enter` scale the image about the first
+click. `dump` logs each image's corners and opacity and the calibration's
+points and measured distance.
 
 ## Section, Measure and Export
 

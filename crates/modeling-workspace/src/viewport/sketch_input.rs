@@ -112,6 +112,8 @@ pub(super) fn handle_cursor_moved(
         state.sketch_hover = None;
     } else if in_sketch_mode {
         sketch_hover(state, position, active_tool, active_sketch, bounds);
+    } else if state.pick_mode == PickMode::Calibrate {
+        super::calibration::hover(state, position, bounds);
     } else if state.pick_mode == PickMode::Plane {
         state.plane_hover = plane_pick::plane_at(state, mesh, position, bounds);
         state.hovered = match &state.plane_hover {
@@ -278,6 +280,8 @@ pub(super) fn handle_left_release(
         }
     } else if state.pick_mode == PickMode::Plane {
         state.plane_picked = plane_pick::plane_at(state, mesh, state.cursor_position, bounds);
+    } else if state.pick_mode == PickMode::Calibrate {
+        super::calibration::click(state, bounds);
     } else {
         toggle_model_pick(state, sketches, mesh, bounds);
     }

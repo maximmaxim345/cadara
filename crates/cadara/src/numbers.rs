@@ -40,6 +40,8 @@ pub enum Field {
     SectionOffset,
     /// A value of the open sketch pattern dialog.
     SketchPattern(modeling_module::operation::sketch_pattern::PatternValue),
+    /// The real distance between the calibration points of a reference image.
+    Calibration,
 }
 
 /// A completion offered under a number field while a name is typed.
@@ -76,7 +78,7 @@ impl App {
                 Some(Measure::Angle) => Unit::Degree,
                 _ => Unit::Millimeter,
             },
-            Field::SketchOffset | Field::SectionOffset => Unit::Millimeter,
+            Field::SketchOffset | Field::SectionOffset | Field::Calibration => Unit::Millimeter,
             Field::SketchPattern(value) => value.number().unit(),
         }
     }
@@ -91,7 +93,7 @@ impl App {
             })?;
         let accepted = match field {
             Field::Step(number) => number.accepts(value),
-            Field::Dimension => value > 0.0,
+            Field::Dimension | Field::Calibration => value > 0.0,
             Field::SketchOffset | Field::SectionOffset => true,
             Field::SketchPattern(pattern) => {
                 pattern.accepts(value) && self.pattern_fits(pattern, value)
@@ -114,7 +116,7 @@ impl App {
             Field::Step(number) => number.hint(),
             Field::SketchPattern(value) => value.hint(),
             _ if self.field_unit(field) == Unit::Degree => "Enter an angle above 0, like 30.",
-            Field::Dimension => "Enter a length above 0, like 5 or 5 mm.",
+            Field::Dimension | Field::Calibration => "Enter a length above 0, like 5 or 5 mm.",
             _ => "Enter a length, like 5 or 5 mm.",
         }
     }
@@ -260,7 +262,7 @@ impl App {
             .filter(|p| p.name != word && p.name.to_lowercase().starts_with(&lower))
             .map(|p| Suggestion::Use(p.name.clone()))
             .collect();
-        if field != Field::SectionOffset
+        if !matches!(field, Field::SectionOffset | Field::Calibration)
             && expression::valid_name(word)
             && !parameters.iter().any(|p| p.name == word)
         {
@@ -347,6 +349,11 @@ impl App {
             Field::SketchOffset => self.offset_input = text,
             Field::SectionOffset => self.set_section_offset(text),
             Field::SketchPattern(value) => self.pattern_number_input(value, text),
+            Field::Calibration => {
+                if let Some(calibration) = &mut self.calibration {
+                    calibration.distance = Some(text);
+                }
+            }
         }
     }
 
@@ -365,6 +372,7 @@ impl App {
             Field::SketchOffset => Some(self.offset_input.clone()),
             Field::SectionOffset => self.section.as_ref().map(|p| p.offset_input.clone()),
             Field::SketchPattern(value) => self.pattern_field_text(value),
+            Field::Calibration => self.calibration.as_ref()?.distance.clone(),
         }
     }
 

@@ -79,6 +79,7 @@ impl App {
         self.viewport.update(self.project_view.clone());
         self.sync_field();
         self.sync_preview();
+        self.sync_calibration();
         self.sync_manipulator();
         self.sync_free_frame();
         self.sync_measure();
