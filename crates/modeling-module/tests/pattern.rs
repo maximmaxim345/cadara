@@ -557,3 +557,128 @@ fn body_of_steps_is_the_body_holding_the_feature() {
         .unwrap();
     assert!((max[0] - 3.0).abs() < 1e-3, "{max:?}");
 }
+
+const PIN_SKETCH: u128 = 800;
+const PIN_EXTRUDE: u128 = 900;
+
+/// 3 x 3 x 0.2 plate around the origin with a separate 0.4 x 0.4 x 0.3 pin body standing on its center.
+fn plate_with_pin() -> PersistentData {
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        BASE_SKETCH,
+        ModelingOperation::Sketch(rectangle_sketch(
+            SketchPlane::World(Plane::XY),
+            10,
+            [(-1.5, -1.5), (1.5, -1.5), (1.5, 1.5), (-1.5, 1.5)],
+        )),
+    );
+    add(&mut pd, BASE_EXTRUDE, extrude_of(BASE_SKETCH, 0.2));
+    add(
+        &mut pd,
+        PIN_SKETCH,
+        ModelingOperation::Sketch(rectangle_sketch(
+            SketchPlane::Offset {
+                base: Plane::XY,
+                distance: 0.2,
+            },
+            80,
+            [(-0.2, -0.2), (0.2, -0.2), (0.2, 0.2), (-0.2, 0.2)],
+        )),
+    );
+    add(
+        &mut pd,
+        PIN_EXTRUDE,
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: Uuid::from_u128(PIN_SKETCH),
+            extent: ExtrudeExtent::Blind { depth: 0.3 },
+            mode: ExtrudeMode::NewBody,
+            regions: RegionSelection::All,
+            faces: Vec::new(),
+        }),
+    );
+    pd
+}
+
+const PLATE_AND_PIN_VOLUME: f64 = 3.0 * 3.0 * 0.2 + 0.4 * 0.4 * 0.3;
+
+#[test]
+fn linear_pattern_of_a_hole_leaves_a_touching_body_alone() {
+    let mut pd = plate_with_pin();
+    add(
+        &mut pd,
+        HOLE,
+        ModelingOperation::Hole(Hole {
+            plane: SketchPlane::World(Plane::XY),
+            centers: vec![Point2D::new(-1.0, 1.0)],
+            kind: HoleKind::Simple { diameter: 0.2 },
+            extent: ExtrudeExtent::ThroughAll,
+        }),
+    );
+    add(
+        &mut pd,
+        PATTERN,
+        ModelingOperation::Pattern(Pattern::Linear {
+            source_steps: vec![Uuid::from_u128(HOLE)],
+            direction: [1.0, 0.0, 0.0],
+            along: None,
+            flip: false,
+            count: 3,
+            spacing: 1.0,
+        }),
+    );
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert_eq!(built.bodies.len(), 2);
+    let expected = 3.0f64.mul_add(-hole_volume(), PLATE_AND_PIN_VOLUME);
+    assert!(
+        (built.shape.mass() - expected).abs() < 1e-6,
+        "mass: {} vs {expected}",
+        built.shape.mass()
+    );
+}
+
+#[test]
+fn circular_pattern_of_a_boss_leaves_a_touching_body_alone() {
+    let mut pd = plate_with_pin();
+    add(
+        &mut pd,
+        BUMP_SKETCH,
+        ModelingOperation::Sketch(rectangle_sketch(
+            SketchPlane::Offset {
+                base: Plane::XY,
+                distance: 0.2,
+            },
+            40,
+            [(0.6, -0.1), (0.8, -0.1), (0.8, 0.1), (0.6, 0.1)],
+        )),
+    );
+    add(&mut pd, BUMP_EXTRUDE, extrude_of(BUMP_SKETCH, 0.2));
+    add(
+        &mut pd,
+        DATUM,
+        ModelingOperation::Datum(DatumPlane {
+            base: SketchPlane::World(Plane::XY),
+            offset: 0.0,
+        }),
+    );
+    add(
+        &mut pd,
+        PATTERN,
+        ModelingOperation::Pattern(Pattern::Circular {
+            source_steps: vec![Uuid::from_u128(BUMP_SKETCH), Uuid::from_u128(BUMP_EXTRUDE)],
+            axis: AxisRef::Datum(Uuid::from_u128(DATUM)),
+            count: 4,
+            angle: TAU,
+        }),
+    );
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert_eq!(built.bodies.len(), 2);
+    let expected = 4.0f64.mul_add(0.2 * 0.2 * 0.2, PLATE_AND_PIN_VOLUME);
+    assert!(
+        (built.shape.mass() - expected).abs() < 1e-6,
+        "mass: {} vs {expected}",
+        built.shape.mass()
+    );
+}

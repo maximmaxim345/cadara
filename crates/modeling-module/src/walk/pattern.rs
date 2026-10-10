@@ -37,6 +37,18 @@ fn coincides(copy: &Shape, original: &Shape) -> bool {
     }
 }
 
+/// The solids of `shape` that `other` doesn't hold, so bodies the sources left alone stay out of the deltas.
+fn changed_solids(shape: &Shape, other: &Shape) -> Shape {
+    let kept = other.solids();
+    let mut changed = Compound::builder();
+    for solid in shape.solids() {
+        if !kept.iter().any(|k| k.is_same(&solid)) {
+            changed.add(&solid);
+        }
+    }
+    changed.build()
+}
+
 impl WalkState<'_> {
     pub(super) fn apply_pattern(&mut self, step: Uuid, p: &Pattern) {
         if p.source_steps().is_empty() {
@@ -58,6 +70,10 @@ impl WalkState<'_> {
             self.snapshots[first - 1].1.clone()
         };
         let after = self.snapshots[last].1.clone();
+        let (before, after) = (
+            changed_solids(&before, &after),
+            changed_solids(&after, &before),
+        );
         let empty = || Compound::builder().build();
         let delta_add = if body_is_empty(&before) {
             after.clone()
