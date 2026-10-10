@@ -83,6 +83,6 @@ categories = ["gui"]
 keywords = ["cad", "gui", "brep", "graphics", "iced"]
 
 [patch.crates-io]
-naga = { path = "../cadara-wgpu-hal/naga" }
-wgpu-hal = { path = "../cadara-wgpu-hal/wgpu-hal" }
-wgpu-types = { path = "../cadara-wgpu-hal/wgpu-types" }
+naga = { git = "https://github.com/maximmaxim345/wgpu", rev = "454e1552c1ba79f0a66bdf0f75d7c311aaa7dcb7" }
+wgpu-hal = { git = "https://github.com/maximmaxim345/wgpu", rev = "454e1552c1ba79f0a66bdf0f75d7c311aaa7dcb7" }
+wgpu-types = { git = "https://github.com/maximmaxim345/wgpu", rev = "454e1552c1ba79f0a66bdf0f75d7c311aaa7dcb7" }

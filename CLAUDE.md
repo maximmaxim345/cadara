@@ -282,11 +282,9 @@ Provides Rust access to OpenCASCADE B-Rep kernel:
 ### Important Build Details
 
 **Patched wgpu-hal:**
-- `[patch.crates-io]` takes `wgpu-hal`, `naga` and `wgpu-types` from a sibling
-  checkout at `../cadara-wgpu-hal` (gfx-rs/wgpu, branch
-  `fix/gl-msaa-resolve-scissor`), so builds fail without it
-- Worktrees under `.claude/worktrees/` resolve it through the
-  `.claude/worktrees/cadara-wgpu-hal` symlink
+- `[patch.crates-io]` takes `wgpu-hal`, `naga` and `wgpu-types` from the
+  `maximmaxim345/wgpu` fork (wgpu v27.0.4 plus one commit on branch
+  `fix/gl-msaa-resolve-scissor`), until upstream ships the GL MSAA resolve fix
 
 **C++ Autocomplete in occara:**
 - Run `touch cpp && bear -- cargo build` in `crates/occara/`
