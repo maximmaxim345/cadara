@@ -128,7 +128,7 @@ pub fn labeled_button<'a, Message: Clone + 'a>(
     .spacing(1);
     button(content)
         .style(move |_theme, status| button_style(status, active, 1.2, RADIUS_MD))
-        .padding([3, 8])
+        .padding([3, 5])
         .on_press_maybe(on_press)
 }
 

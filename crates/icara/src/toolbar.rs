@@ -151,7 +151,7 @@ pub fn toolbar_band<'a, Message: Clone + 'a>(
                 group.expanded()
             }
         });
-        row(cells).spacing(14).into()
+        row(cells).spacing(10).into()
     };
     let mut band = scrollable(stage(&by_size))
         .direction(scrollable::Direction::Horizontal(
