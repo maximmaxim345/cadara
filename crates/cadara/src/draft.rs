@@ -399,11 +399,15 @@ impl App {
             self.last_sizes.remember(&draft.step.operation);
         }
         let committed = self.steps().into_iter().find(|s| s.id == draft.step.id);
+        let picked_image = self.picked_image_file();
         let (transactions, mut session) = draft.accept(committed.as_ref(), self.session().rollback);
         if self.session().active_sketch == Some(draft.step.id) {
             session.push(SessionChange::LeaveSketch);
         }
         self.commit(|data, cb| {
+            if let Some(bytes) = picked_image {
+                cb.add_attachment(bytes);
+            }
             for tx in transactions {
                 data.apply_persistent(tx, cb);
             }

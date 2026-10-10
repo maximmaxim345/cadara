@@ -99,6 +99,7 @@ impl App {
                 add("Pattern", StepKind::Pattern, has_solid),
                 add("Move", StepKind::Move, has_solid),
                 add("Datum", StepKind::Datum, true),
+                add("Image", StepKind::Image, true),
             ],
         );
         let assemble = ToolGroup::new(

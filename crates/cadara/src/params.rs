@@ -294,6 +294,9 @@ impl App {
             Message::SetSketchPlane(plane) if self.plane_pick.is_some() => {
                 self.choose_sketch_plane(plane.clone());
             }
+            Message::SetSketchPlane(plane) if self.active_field == Some(PickField::ImagePlane) => {
+                self.set_image_plane(plane.clone());
+            }
             Message::SetSketchPlane(plane) => {
                 if let Some(step_id) = self.selected_step {
                     self.edit_sketch(step_id, vec![SketchChange::SetPlane(plane.clone())]);

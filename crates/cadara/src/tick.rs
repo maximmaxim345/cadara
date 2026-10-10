@@ -83,6 +83,8 @@ impl App {
         self.sync_free_frame();
         self.sync_measure();
         self.sync_pattern_highlight();
+        self.sync_picked_image();
+        self.sync_retained_images();
         iced::Task::batch([placement, self.run_debug_commands()])
     }
 

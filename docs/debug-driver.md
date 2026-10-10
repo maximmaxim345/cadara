@@ -18,8 +18,8 @@ for the full list.
 
 `msg field:NAME` and `msg clear:NAME` take the selection field names
 `profiles`, `endface`, `edges`, `faces`, `axis`, `centers`, `base`,
-`features`, `mirror`, `paxis`, `pdir`, `path`, `sections`, `body`, and the
-joint snaps `moving` and `fixed`.
+`features`, `mirror`, `paxis`, `pdir`, `path`, `sections`, `body`, the
+reference image's `plane`, and the joint snaps `moving` and `fixed`.
 
 ## Camera
 
@@ -126,6 +126,13 @@ in the viewport belongs to. A drafted insert that is not grounded shows the
 manipulator: drag its arrows, rings or center square with
 `move`/`press`/`move`/`release`. `dump` logs each insert's placement and
 world bounds, and the manipulator's handle under the cursor and drag value.
+
+## Reference images
+
+`msg image:<path>` opens an Image draft with the PNG or JPEG file at `path`,
+without the file picker, and offers planes: `msg plane:<xy|yz|xz>` or a click
+on a planar face picks one. `msg value:<x|y|rotation|width|opacity>=<value>`
+sets the numbers and `msg flip` toggles Flip.
 
 ## Section, Measure and Export
 

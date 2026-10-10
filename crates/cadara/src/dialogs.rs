@@ -376,8 +376,12 @@ impl App {
                 }
                 panel = panel.push(self.number_fields(&step.operation));
             }
-            ModelingOperation::ReferenceImage(_) => {
+            ModelingOperation::ReferenceImage(image) => {
+                panel = panel.push(self.pick_field(PickField::ImagePlane, &step.operation));
                 panel = panel.push(self.number_fields(&step.operation));
+                panel = panel.push(icara::checkbox("Flip", image.flipped, |_| {
+                    Message::ReferenceImage(crate::reference_images::ImageMessage::ToggleFlip)
+                }));
             }
             ModelingOperation::Datum(datum) => {
                 panel = panel.push(self.pick_field(PickField::BasePlane, &step.operation));

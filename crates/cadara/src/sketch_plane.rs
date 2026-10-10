@@ -75,6 +75,12 @@ impl App {
             self.update_params(&Message::SetPatternMirror(plane));
             return;
         }
+        if self.plane_pick.is_none()
+            && self.active_field == Some(crate::selection::PickField::ImagePlane)
+        {
+            self.set_image_plane(plane);
+            return;
+        }
         self.choose_sketch_plane(plane);
     }
 
@@ -180,7 +186,13 @@ impl App {
     pub(crate) fn plane_tip(&self) -> Option<iced::Element<'_, Message>> {
         if self.plane_pick.is_none()
             && !self.section.as_ref().is_some_and(|s| s.picking)
-            && self.active_field != Some(crate::selection::PickField::MirrorPlane)
+            && !matches!(
+                self.active_field,
+                Some(
+                    crate::selection::PickField::MirrorPlane
+                        | crate::selection::PickField::ImagePlane
+                )
+            )
         {
             return None;
         }

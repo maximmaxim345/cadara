@@ -40,6 +40,7 @@ pub enum PickField {
     MovingSnap,
     FixedSnap,
     MoveBody,
+    ImagePlane,
 }
 
 impl PickField {
@@ -52,7 +53,7 @@ impl PickField {
             Self::EndFace | Self::OpenFaces | Self::BasePlane | Self::Features | Self::MoveBody => {
                 PickMode::Faces
             }
-            Self::MirrorPlane => PickMode::Plane,
+            Self::MirrorPlane | Self::ImagePlane => PickMode::Plane,
             Self::PatternDirection => PickMode::Directions,
             Self::Edges => PickMode::Edges,
             Self::Axis | Self::PatternAxis | Self::Path => PickMode::Curves,
@@ -86,6 +87,7 @@ impl PickField {
             Self::MovingSnap => "Moving part snap",
             Self::FixedSnap => "Fixed to snap",
             Self::MoveBody => "Body",
+            Self::ImagePlane => "Plane",
         }
     }
 
@@ -96,7 +98,7 @@ impl PickField {
             }
             Self::Profiles => "Pick regions",
             Self::EndFace | Self::BasePlane => "Pick a flat face",
-            Self::MirrorPlane => "Pick a plane or flat face",
+            Self::MirrorPlane | Self::ImagePlane => "Pick a plane or flat face",
             Self::PatternDirection => "Pick an edge or flat face",
             Self::Features => "Pick faces of features",
             Self::Path => "Pick a sketch curve",
@@ -164,6 +166,9 @@ impl PickField {
                 count(h.centers.len(), "point", "points")
             }
             (Self::BasePlane, ModelingOperation::Datum(d)) => Some(plane_summary(&d.base)),
+            (Self::ImagePlane, ModelingOperation::ReferenceImage(i)) => {
+                Some(plane_summary(&i.plane))
+            }
             (Self::EndFace, ModelingOperation::Extrude(e)) => {
                 matches!(e.extent, ExtrudeExtent::UpToFace(_)).then(|| "1 face".into())
             }
@@ -237,6 +242,9 @@ impl PickField {
             (Self::MovingSnap, ModelingOperation::Joint(j)) => j.moving = None,
             (Self::FixedSnap, ModelingOperation::Joint(j)) => j.fixed = None,
             (Self::MoveBody, ModelingOperation::Move(m)) => m.body = None,
+            (Self::ImagePlane, ModelingOperation::ReferenceImage(i)) => {
+                i.plane = SketchPlane::default();
+            }
             _ => {}
         }
     }
@@ -326,6 +334,15 @@ impl PickField {
                     plane: SketchPlane::Face { reference, .. },
                     ..
                 }),
+            )
+            | (
+                Self::ImagePlane,
+                ModelingOperation::ReferenceImage(
+                    modeling_module::operation::reference_image::ReferenceImage {
+                        plane: SketchPlane::Face { reference, .. },
+                        ..
+                    },
+                ),
             ) => {
                 state
                     .selected
@@ -958,6 +975,7 @@ impl App {
                     | ModelingOperation::Datum(_)
                     | ModelingOperation::Insert(_)
                     | ModelingOperation::Joint(_)
+                    | ModelingOperation::ReferenceImage(_)
             )
     }
 

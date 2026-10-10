@@ -162,6 +162,8 @@ impl App {
                         Ok(bytes) => self.import_project_bytes(std::path::Path::new(file), &bytes),
                         Err(e) => log::error!("debug importproject: {e}"),
                     }
+                } else if let Some(path) = name.strip_prefix("image:") {
+                    self.add_reference_image_file(std::path::Path::new(path));
                 } else if let Some(region) = name.strip_prefix("cube:") {
                     self.debug_click_cube(driver, region);
                 } else if let Some(message) = self.debug_message(name) {
@@ -549,6 +551,13 @@ impl App {
                 _ => return None,
             }),
             "flip" if self.section_shown() => Message::Section(SectionMessage::ToggleFlip),
+            "flip"
+                if self.draft().is_some_and(|d| {
+                    matches!(d.step.operation, ModelingOperation::ReferenceImage(_))
+                }) =>
+            {
+                Message::ReferenceImage(crate::reference_images::ImageMessage::ToggleFlip)
+            }
             "flip" => Message::ToggleJointFlip,
             "section" => Message::Section(match arg {
                 "" => SectionMessage::Toggle,
@@ -748,6 +757,7 @@ impl App {
                     "base" => PickField::BasePlane,
                     "features" => PickField::Features,
                     "mirror" => PickField::MirrorPlane,
+                    "plane" => PickField::ImagePlane,
                     "paxis" => PickField::PatternAxis,
                     "pdir" => PickField::PatternDirection,
                     "path" => PickField::Path,

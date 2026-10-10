@@ -41,6 +41,7 @@ mod params;
 mod parts_panel;
 mod project_io;
 mod recent;
+mod reference_images;
 mod search;
 mod section;
 mod selection;
@@ -254,6 +255,7 @@ enum Message {
     /// A press some widget captured.
     PointerPressed,
     AddStep(StepKind),
+    ReferenceImage(reference_images::ImageMessage),
     PickInsertSource(
         project::DocumentId,
         modeling_module::operation::insert::InsertTarget,
@@ -513,6 +515,8 @@ impl App {
                 return self.update_tree(&message);
             }
             Message::PointerPressed => self.draft_batch = None,
+            Message::AddStep(StepKind::Image) => return self.pick_reference_image(),
+            Message::ReferenceImage(message) => self.update_reference_image(&message),
             Message::AddStep(_)
             | Message::ValueInput(_)
             | Message::ActivateField(_)

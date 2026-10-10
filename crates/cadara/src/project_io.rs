@@ -379,7 +379,7 @@ impl App {
             iced::Task::none()
         }
         #[cfg(target_arch = "wasm32")]
-        iced::Task::perform(ui::upload::pick(), Message::ProjectPicked)
+        iced::Task::perform(ui::upload::pick(None), Message::ProjectPicked)
     }
 
     /// Offers the archive of the project at `path`: a save dialog natively, a download in the browser.

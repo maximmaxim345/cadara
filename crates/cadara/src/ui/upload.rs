@@ -6,8 +6,8 @@
 use wasm_bindgen::{JsCast, JsValue};
 
 /// Name and bytes of the file the user picks, `None` when they cancel or reading it fails.
-pub async fn pick() -> Option<(String, Vec<u8>)> {
-    match try_pick().await {
+pub async fn pick(accept: Option<&str>) -> Option<(String, Vec<u8>)> {
+    match try_pick(accept).await {
         Ok(picked) => picked,
         Err(e) => {
             log::error!("picking a file failed: {e:?}");
@@ -16,13 +16,16 @@ pub async fn pick() -> Option<(String, Vec<u8>)> {
     }
 }
 
-async fn try_pick() -> Result<Option<(String, Vec<u8>)>, JsValue> {
+async fn try_pick(accept: Option<&str>) -> Result<Option<(String, Vec<u8>)>, JsValue> {
     let document = web_sys::window()
         .and_then(|w| w.document())
         .ok_or("no document")?;
     let body = document.body().ok_or("no body")?;
     let input: web_sys::HtmlInputElement = document.create_element("input")?.dyn_into()?;
     input.set_type("file");
+    if let Some(accept) = accept {
+        input.set_accept(accept);
+    }
     input.set_hidden(true);
     let chosen = js_sys::Promise::new(&mut |resolve, _| {
         input.set_onchange(Some(&resolve));

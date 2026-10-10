@@ -330,6 +330,7 @@ impl App {
         self.active_doc = Some(index);
         self.tab_strip.reveal(self.active_doc, self.tabs.len());
         self.viewport.update(self.project_view.clone());
+        self.sync_retained_images();
     }
 
     /// Makes the open project at `path` the one the App fields edit, `false` when it is not open.
