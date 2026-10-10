@@ -1,13 +1,18 @@
 //! Bookkeeping that maps semantic names to live subshapes during a walk.
 
 use super::name::{Fingerprint, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef};
-use occara::shape::{Shape, ShapeHistory, ShapeOperation, ShapeType};
+use occara::shape::{Shape, ShapeHistory, ShapeOperation};
+use std::collections::HashMap;
 use uuid::Uuid;
 
 /// Maps semantic [`TopoName`]s to live subshapes of the model being built.
 #[derive(Debug, Clone, Default)]
 pub struct NameRegistry {
     entries: Vec<(TopoName, Vec<LiveSubshape>)>,
+    /// Position in `entries` of each name.
+    by_name: HashMap<TopoName, usize>,
+    /// Positions in `entries` of the names holding a live subshape, by its identity hash.
+    by_shape: HashMap<u64, Vec<usize>>,
 }
 
 /// One live B-Rep subshape a semantic name currently resolves to.
@@ -20,33 +25,61 @@ pub struct LiveSubshape {
 impl NameRegistry {
     #[must_use]
     pub fn resolve(&self, name: &TopoName) -> &[LiveSubshape] {
-        self.entries
-            .iter()
-            .find(|(n, _)| n == name)
-            .map_or(&[], |(_, live)| live.as_slice())
+        self.by_name
+            .get(name)
+            .map_or(&[], |&index| self.entries[index].1.as_slice())
     }
 
+    /// The first name, in registration order, holding `sub`.
     #[must_use]
     pub fn name_of(&self, sub: &Shape) -> Option<&TopoName> {
-        self.entries
+        self.by_shape
+            .get(&sub.identity_hash())?
             .iter()
-            .find(|(_, live)| live.iter().any(|s| s.shape.is_same(sub)))
-            .map(|(n, _)| n)
+            .copied()
+            .filter(|&index| self.entries[index].1.iter().any(|s| s.shape.is_same(sub)))
+            .min()
+            .map(|index| &self.entries[index].0)
     }
 
     /// Registers a subshape created by the current step. Ignores duplicates under
     /// the same semantic name so callers can over-report safely.
     pub fn insert(&mut self, name: TopoName, sub: Shape) {
+        let hash = sub.identity_hash();
         let live = LiveSubshape {
             fingerprint: Self::fingerprint(&sub),
             shape: sub,
         };
-        if let Some((_, existing)) = self.entries.iter_mut().find(|(n, _)| *n == name) {
-            if existing.iter().all(|s| !s.shape.is_same(&live.shape)) {
-                existing.push(live);
+        let index = if let Some(&index) = self.by_name.get(&name) {
+            let existing = &mut self.entries[index].1;
+            if existing.iter().any(|s| s.shape.is_same(&live.shape)) {
+                return;
             }
+            existing.push(live);
+            index
         } else {
+            self.by_name.insert(name.clone(), self.entries.len());
             self.entries.push((name, vec![live]));
+            self.entries.len() - 1
+        };
+        let holders = self.by_shape.entry(hash).or_default();
+        if !holders.contains(&index) {
+            holders.push(index);
+        }
+    }
+
+    /// Rebuilds the lookups after `entries` changed as a whole.
+    fn reindex(&mut self) {
+        self.by_name.clear();
+        self.by_shape.clear();
+        for (index, (name, live)) in self.entries.iter().enumerate() {
+            self.by_name.entry(name.clone()).or_insert(index);
+            for sub in live {
+                let holders = self.by_shape.entry(sub.shape.identity_hash()).or_default();
+                if !holders.contains(&index) {
+                    holders.push(index);
+                }
+            }
         }
     }
 
@@ -81,6 +114,7 @@ impl NameRegistry {
     /// Remaps every tracked name through one kernel operation without naming
     /// new topology, callers claim generated subshapes and diagnostics after.
     pub fn apply_history(&mut self, history: &(impl ShapeHistory + ?Sized), result: &Shape) {
+        let in_result = ShapeMap::of([((), result.clone())]);
         let mut next: Vec<(TopoName, Vec<LiveSubshape>)> = Vec::new();
 
         for (name, live_shapes) in std::mem::take(&mut self.entries) {
@@ -100,7 +134,7 @@ impl NameRegistry {
                 }
                 let modified = history.modified(&sub);
                 if modified.is_empty() {
-                    if contains_same(result, &sub) {
+                    if in_result.get(&sub).is_some() {
                         push(&mut remapped, sub);
                     }
                 } else {
@@ -119,12 +153,14 @@ impl NameRegistry {
         }
 
         self.entries = next;
+        self.reindex();
     }
 
     /// Adds all entries of `other`, used when a feature merges freshly named
     /// topology into the model registry before a boolean remap.
     pub(crate) fn merge(&mut self, other: Self) {
         self.entries.extend(other.entries);
+        self.reindex();
     }
 
     /// Renames the subshapes of every name that lie on other solids of
@@ -136,20 +172,8 @@ impl NameRegistry {
             return;
         }
         solids.sort_by(|(a, _), (b, _)| b.total_cmp(a));
-        let contents: Vec<Vec<Shape>> = solids
-            .iter()
-            .map(|(_, solid)| {
-                [SubshapeKind::Face, SubshapeKind::Edge, SubshapeKind::Vertex]
-                    .into_iter()
-                    .flat_map(|kind| subshapes_of_kind(solid, kind))
-                    .collect()
-            })
-            .collect();
-        let solid_of = |sub: &LiveSubshape| {
-            contents
-                .iter()
-                .position(|c| c.iter().any(|s| s.is_same(&sub.shape)))
-        };
+        let contents = ShapeMap::of(solids.iter().map(|(_, solid)| solid.clone()).enumerate());
+        let solid_of = |sub: &LiveSubshape| contents.get(&sub.shape);
         let mut pieces = Vec::new();
         for (name, live) in &mut self.entries {
             if name.tag.is_diagnostic() {
@@ -176,6 +200,7 @@ impl NameRegistry {
             *live = on.into_iter().map(|(_, l)| l).collect();
         }
         self.entries.extend(pieces);
+        self.reindex();
     }
 
     /// Assigns diagnostic-only names to result subshapes no semantic entry points at.
@@ -338,20 +363,31 @@ fn touches(a: &Shape, b: &Shape) -> bool {
     })
 }
 
-fn contains_same(shape: &Shape, sub: &Shape) -> bool {
-    kind_of(sub).is_some_and(|kind| {
-        subshapes_of_kind(shape, kind)
-            .into_iter()
-            .any(|s| s.is_same(sub))
-    })
-}
+/// Faces, edges and vertices looked up by identity, each with a value.
+struct ShapeMap<T>(HashMap<u64, Vec<(Shape, T)>>);
 
-fn kind_of(sub: &Shape) -> Option<SubshapeKind> {
-    match sub.shape_type() {
-        ShapeType::Face => Some(SubshapeKind::Face),
-        ShapeType::Edge => Some(SubshapeKind::Edge),
-        ShapeType::Vertex => Some(SubshapeKind::Vertex),
-        _ => None,
+impl<T: Copy> ShapeMap<T> {
+    /// The faces, edges and vertices of every shape, valued by its own value.
+    fn of(shapes: impl IntoIterator<Item = (T, Shape)>) -> Self {
+        let mut map: HashMap<u64, Vec<(Shape, T)>> = HashMap::new();
+        for (value, shape) in shapes {
+            for kind in [SubshapeKind::Face, SubshapeKind::Edge, SubshapeKind::Vertex] {
+                for sub in subshapes_of_kind(&shape, kind) {
+                    map.entry(sub.identity_hash())
+                        .or_default()
+                        .push((sub, value));
+                }
+            }
+        }
+        Self(map)
+    }
+
+    fn get(&self, sub: &Shape) -> Option<T> {
+        self.0
+            .get(&sub.identity_hash())?
+            .iter()
+            .find(|(s, _)| s.is_same(sub))
+            .map(|(_, value)| *value)
     }
 }
 
