@@ -1,0 +1,307 @@
+# Saved format: files, versions, compression, drags, user data, recovery
+
+Scope: how projects are stored and shared, and how they stay readable after
+0.1. The file layout, the format version, the migration plan, compression,
+one stored change per drag, per-user saved state (`PersistentUserData`), the
+draft recovery file, and what merging does to sketches.
+
+Builds on: the CRDT log of the `project` crate, attachments
+(attachments-and-step-import.md), step drafts (sketch.md).
+
+## Today
+
+- A project is one `<name>.cadara` file: `serde_json` of `Project` (`user`,
+  `session`, `branch`, `lamport_clock`, `uuid`, `log: Vec<LogEntry>`). A
+  view is the log replayed through `DataSection::apply`. Only `Transaction`
+  and `UserTransaction` args carry module data, as `{"module": <uuid>,
+  "data": ...}`. No data section state is ever stored.
+- `ui::files` rewrites the whole file on every autosave (`write_atomic`
+  natively, one `IndexedDB` record in the browser). The Projects page lists
+  `.cadara` files in the root (Personal) and in each visible subfolder (a
+  collection) and reads every project fully. Attachments sit in the shared
+  `.library/attachments/<blake3>` store. Export zips `project.json` with the
+  attachments.
+- No version anywhere. `user` and `session` are runtime state but are saved.
+  `wall_clock` is a `SystemTime` struct (about 60 bytes per entry).
+- The owner's test project: 98 KB, 52 entries. UUID strings are 46% of it
+  (1185 occurrences of 143 distinct ids). One reference image drag is one
+  entry with 62 `SetPlacement` changes, 18 KB.
+
+## 1. Files
+
+- `.cadara` is always the zip users share, import and open: `project.log`
+  (stored without zip compression, it is compressed already) plus
+  `attachments/<blake3>` for the attachments the log uses. Never a
+  `draft.recovery`. Opening a `.cadara` imports it like Import does.
+- In the projects folder each project is a folder `<name>/` holding
+  `project.log` and, while a draft is open, `draft.recovery` (section 7).
+  The version lives inside the file, never in a file name. The browser
+  build uses the same paths as records.
+- Projects page: a visible folder in the root holding `project.log` is a
+  Personal project, any other visible folder in the root is a collection,
+  and a folder holding `project.log` inside a collection is one of its
+  projects. The folder name is the project name. New projects and imports
+  take `<name>`, then `<name> (2)`, ... as `free_project_path` does today.
+  Rename renames the folder. A card is reread when the modification time of
+  its `project.log` changes, and recents in `.library/state.json` key the
+  project by its folder path. Loose `.cadara` files in the projects folder
+  are not listed.
+- Attachments stay in the shared `.library/attachments/<blake3>` store,
+  since its blobs are content addressed and written once (deduplicated
+  across projects), and in the browser they live outside the file mirror,
+  so a folder rename (which moves only mirror records) would not move them.
+  Cost: deleting or hand-copying a project folder leaves its attachments
+  behind. A sweep of unused attachments can come later, sharing goes
+  through `.cadara`.
+- The store deflates each attachment with the same codec as `project.log`
+  (a zlib stream, no prefix), since STEP files are text and shrink a lot.
+  The name stays the BLAKE3 hash of the uncompressed bytes, so ids and
+  dedup do not change, and a read inflates and checks the hash. The
+  `.cadara` zip keeps deflating attachments as today.
+
+## 2. Format version
+
+- `project.log` starts with an 8 byte prefix: `CADARA` and a `u16` little
+  endian format version, followed by the compressed body. The version is
+  outside the compressed body so a reader can refuse a newer file, or a
+  later version can change the compression or encoding, without guessing.
+- The body is one JSON object: `modules` (a map of module UUID to the module
+  version the log's args are written in, for every module the log uses),
+  `uuid`, `branch`, `lamport_clock`, `log`.
+- The format version bumps for any change to the prefix, the compression, the
+  encoding, the body, `LogEntry`, `LogPayload` or `Change`. It is `1` at 0.1
+  and stays `1` until then, however often this branch changes the format.
+- A module's version is `Module::version() -> u32`, kept in the
+  `ModuleRegistry`. It bumps for any change to the serialized form of its
+  `PersistentData::Args`, `PersistentUserData::Args` or `Draft` (additions
+  too, so the sync handshake catches them) and for any change to what stored
+  args mean when applied. Session and shared args are never stored, they
+  only matter to the handshake.
+- No version per entry: after migration on open (below) a file is always
+  written at one set of versions, so the header covers every entry.
+- Opening a file whose format or module version is newer than the app's fails
+  with "This project was saved by a newer CADara. Update CADara to open it."
+- Format cleanups in this branch: `user` and `session` leave the file (the app
+  sets the user on open, the session is reset on open already), `wall_clock`
+  becomes a required `u64` of milliseconds since the epoch, the
+  `#[serde(default)]`s on `LogEntry` go.
+- Encoding and decoding move into `project` (`Project::to_bytes`,
+  `Project::from_bytes` with the registry), since the migration and a future
+  sync layer need the same code. `ui::files` keeps storage and the archive.
+- Projects from before this branch stop opening: no conversion script, no
+  compatibility code before 0.1 (owner).
+
+## 3. Migration after 0.1 (plan, nothing to build)
+
+- On open, an older file is upgraded in memory: the body is parsed into a
+  `serde_json::Value`, `project` upgrades its own structure one format version
+  at a time, then each `Transaction` and `UserTransaction` args value goes
+  through its module's `Module::migrate_args(from_version, &mut Value)` step by
+  step, then the typed deserializer runs. Files already at the current
+  versions skip the `Value` pass. A recovery file's drafts migrate the same
+  way.
+- A migration must keep replay equivalent: the migrated log replayed by the
+  new code builds the same `PersistentData` as the old log replayed by the old
+  code. Entry keys `(lamport, session)` and order never change, so replicas
+  that migrate the same entries still converge. Geometry is recomputed, so
+  identical data is guaranteed, identical shapes are not (a newer OCCT may
+  differ).
+- The full history is kept and migrated, never compacted.
+- The file is rewritten at the new versions on the next autosave, as today
+  only edits write. Before that first write the old file is copied once to
+  `backups/<date>.log` in the project folder.
+- Attachments are never migrated. Their bytes are immutable and their BLAKE3
+  ids sit in old entries of every branch. A module that reads a file format
+  differently later handles that when it decodes the bytes.
+- Peers: the sync handshake exchanges the format version and the module
+  versions of the project's modules. A live session needs them equal. The
+  older peer is refused with "Update CADara to join this session", since it
+  cannot read newer entries and nothing writes older ones. Equality is on
+  these versions, not the app version, so releases without a format change
+  keep working together. Merging an older file offline (`merge_remote`)
+  opens and migrates it first, a newer file is refused like on open.
+- Entries are never skipped when unknown: every replica must replay the same
+  log to the same view.
+
+## 4. Compression
+
+Compression applies to `project.log` itself, so to the projects folder, the
+browser records and exports alike, and to `draft.recovery`.
+
+Measured with a throwaway program on a copy of the test project (98 KB), the
+same with the drag coalesced (81 KB), and a 1.2 MB log made of 12 copies with
+fresh ids and jittered numbers. "cbor" is the same tree in CBOR with UUIDs as
+16 raw bytes, standing in for a binary encoding. Native timings, Apple M
+series. Wasm cost is the size a release cdylib grows by for one compress plus
+decompress call.
+
+| Compressor | Test 98 KB | Big 1.2 MB | Big as cbor | Compress / decompress 1.2 MB | Wasm size |
+| --- | --- | --- | --- | --- | --- |
+| deflate level 6 (`miniz_oxide`) | 10.0 KB (9.8x) | 127 KB (9.3x) | 100 KB | 5.4 / 0.8 ms | +47 KB, already linked |
+| `lz4_flex` | 15.3 KB (6.4x) | 203 KB (5.8x) | 120 KB | 0.4 / 0.1 ms | +14 KB |
+| `ruzstd` (only `Fastest` encodes) | 14.1 KB (7.0x) | 193 KB (6.1x) | 149 KB | 3.6 / 1.2 ms | +239 KB |
+| `brotli` quality 5 | 8.4 KB (11.7x) | 99 KB (11.8x) | 74 KB | 6.3 / 0.8 ms | +1.15 MB |
+
+- Chosen: deflate level 6 in a zlib stream, through the workspace's deflate
+  crate with its pure Rust `miniz_oxide` backend. `zip` already links both
+  for export, so the wasm build does not grow. Licenses MIT, Apache-2.0 and
+  Zlib, all allowed by `deny.toml`. A 1 MB log costs about 5 ms per autosave
+  natively.
+- Rejected: brotli compresses 16 to 22% better but adds 1.15 MB to the wasm
+  build. `ruzstd` only implements its fastest level and loses to deflate.
+  `lz4_flex` is fastest but 50 to 60% larger, and speed is not the
+  bottleneck.
+- The UUID share needs nothing extra: ids repeat, and deflate already removes
+  most of them.
+- Binary encoding: later. It saves 20% after compression (127 KB to 100 KB).
+  Against it today: the erased deserializers implement only maps
+  (`visit_seq` is `todo!()`), non-self-describing formats (bincode, postcard)
+  break `skip_serializing_if` and would make migrations keep old Rust types,
+  and JSON stays readable while the format still moves. Worth revisiting for
+  multi-megabyte files or the network protocol, where a self-describing
+  binary (CBOR) keeps the `Value` based migrations. The prefix version allows
+  the switch without a break.
+- Later, not now: autosave rewrites and recompresses the whole file. Once
+  files reach several MB, an append friendly body (compressed chunks of
+  entries, new entries appended as a chunk) avoids that.
+
+## 5. One stored change per drag
+
+Every drag already previews in session state and undoes as one step:
+
+| Drag | During the drag | Stored |
+| --- | --- | --- |
+| Manipulator (insert, move body, reference image) | `EditDraft` per frame | in the draft's recorded `edits` |
+| Value handles (depth, radius, every `Number`) | `EditDraft` plus `SetExpression` per frame | in the draft's recorded `edits` |
+| Typing in a dialog number field | per keystroke, same as above | in the draft's recorded `edits` |
+| Sketch point | viewport `drag_preview` | one `MovePoint` batch on release |
+| Camera, view cube, rollback bar | viewport or session state | nothing |
+| Tree reorder, explorer moves | nothing | one change on drop |
+
+The bloat comes from editing a committed step: `DraftOrigin::Edit` records
+every edit, and accepting commits all of them in one entry. Only
+`InsertChange::SetPlacement` is coalesced (`is_placement`), so a reference
+image drag stores every frame. Recorded edits are right in principle: they
+carry only the fields the user touched, so a peer's concurrent edit of
+another field survives. Committing a diff against the draft's copy of the
+step would revert it.
+
+- Chosen: generalize `is_placement`. `ModelingTransaction::supersedes(&self,
+  earlier)` is true when both set the same field of the same step (both
+  `ReferenceImage(SetPlacement)`, both `Extrude(SetExtent)`, both
+  `SetExpression` of one input, ...). Each operation's change enum says which
+  of its variants set a whole field. `Draft::edit` removes a superseded
+  earlier edit before appending the new one. Checkpoints hold copies of
+  `edits`, so draft undo is unaffected.
+- Sketch changes never supersede: drags already store once, and later sketch
+  changes can read point positions, so dropping an earlier move could change
+  the result.
+- Not in `project`: merging persistent entries there would need to know what
+  args mean, and accepting a draft is already one entry.
+- Rule for new UI: a continuous interaction previews in session state and
+  stores one change when it ends.
+- Collaboration later: a peer sees others' open drafts live through
+  `SharedData` (not saved, sent to every user), drawn as ghosts. That is
+  each user's current state, latest wins, never an operation log, so it is
+  sent at a fixed low rate (10 Hz or less) whatever the monitor refresh, and
+  receivers show the newest state, optionally smoothed. Only the accepted
+  draft is a persistent change every peer must get.
+- Measured: coalescing the test project's drag saves 17% raw but only 5%
+  compressed. It matters for replay time and for the history list more than
+  for size.
+
+## 6. PersistentUserData
+
+- Per user it already works: a `UserTransaction` is applied only when the
+  user of its entry's session is the viewer. Data is per `DataId`, so the
+  modeling module's section is per document.
+- First use, in this branch: `PersistentUserData { view: Option<SavedView> }`
+  with `SetView(SavedView)`. `SavedView` holds the orbit target, yaw, pitch,
+  distance and whether it is orthographic, nothing that depends on the
+  window. Opening a document restores it instead of the iso fit. The
+  projection the user chose is saved, not the orthographic view sketch mode
+  forces.
+- Not in undo: Ctrl+Z must never undo a camera save. A new payload
+  `LogPayload::UserState(Vec<Change>)` carries only `UserTransaction`s, the
+  resolver keeps it always active and it neither takes undo nor clears redo.
+  `Project::apply_user_state(cb)` writes it. A `UserTransaction` inside
+  `Changes` stays undoable with the changes around it.
+- Written when a document tab is left (switching tabs, closing it, closing
+  the app), only if the view changed since the last save. Never per frame:
+  each save stays in the history forever. A crash loses the last view.
+- `UserState` entries are not edits: `document_edit_times` and the future
+  history list skip them.
+- Keying: `UserId::local` stays until accounts (owner), the same on every
+  install. A shared file shows the recipient the sender's last view, which
+  is harmless. When accounts arrive, the app sets each user's id on open,
+  and `local` entries count as the owner's on the device that wrote them.
+- A `UserState` entry rides on a session and so on its branch: a view saved
+  on a branch is not seen from main. That is acceptable.
+- Next uses, with the section rework (owner): the sections of
+  `feat/section-rework`, and hidden steps and parts, which leave
+  `.library/state.json` and then travel with the file and the history.
+
+## 7. Recovery file
+
+- `draft.recovery` in the project folder next to `project.log` (a second
+  record in the browser build). Same prefix, format and module versions and
+  compression. Body: `modules` and one entry per document with an open
+  draft, holding the serialized `Draft` with `history` and `redo` each
+  capped to the newest 50 checkpoints.
+- It exists only while some document of the project has an open draft. It
+  is written on the autosave timing when a draft changes, kept on quit and
+  when a tab closes, and loses an entry on that draft's Finish or Cancel
+  (the file goes with the last one).
+- On open the draft comes back as session data, never as a log entry, and
+  its dialog reopens silently (no notice, owner). Its Cancel discards it. A
+  kept draft shows a small marker on its document in the Projects page and
+  the tab bar, which reads only the entry list of the file.
+- Never in the history, never synced, never exported.
+- When the project changed since the draft was written (another device, a
+  merge): an edit draft is rebuilt by applying its recorded edits to the
+  current step, each checkpoint the same way. A new draft whose insert
+  position vanished appends. An edit draft whose step was deleted opens as
+  a new step with a warning in its dialog status, and edits or picks that
+  no longer apply show their step errors there, never dropped silently. Live collaboration later rebases open
+  drafts onto incoming changes the same way.
+
+## 8. Sketches after a merge
+
+Today a merge never re-solves a sketch. `Sketch::apply_change` only writes
+stored positions on replay. The UI solves in `edit_sketch` and records the
+converged positions (`converged_moves`) as `MovePoint` and `SetCircleRadius`
+in the same step. The walk solves again only sketches with projected edges
+or dimension or pattern expressions (`solves_in_walk`, the `solve` flag of
+`apply_sketch`), into its output and never into the stored sketch.
+`merge_remote` only unions entries, ordered by `(lamport, session)`.
+
+So when two peers edit one sketch concurrently, each stores positions solved
+without the other's change, the later `MovePoint` per point wins, and the
+merged sketch can break a constraint the other peer added. That is silent
+for sketches the walk does not solve. For those it does, the walk fixes the
+shown result or reports `Unsolved`.
+
+Collaboration needs: the walk solves any sketch whose stored positions break
+its constraints, shows a failed solve as a conflict in the step status, and
+the next local edit commits the solved positions as today. Every replica
+must solve the same input to the same result, so the solver has to be
+deterministic across native and wasm. No format change.
+
+## Branches and history: what the format needs now
+
+- Already there: each session declares its user and branch (`NewSession`),
+  `MergeBranch` imports another branch, `create_view_at(branch, lamport)`
+  filters by both, undo is per session and so per branch. The whole log is
+  shared and a branch is a visibility filter, so a guest on its own branch
+  receives the same entries and needs no partial format.
+- Missing, without a format break: branch metadata (name, author) goes into a
+  project level module like the checkpoint note in `oplog.rs` suggests. A new
+  branch starts with a `MergeBranch` from its parent. The checked out branch
+  (`branch` in the header) is per user and moves out of the shared file when
+  branches land.
+- Time travel by date maps a date to the last lamport whose `wall_clock` is
+  not later and views at that lamport. Clocks of peers can disagree, which is
+  fine for display.
+- Change descriptions ("Extrude 1 depth 5 to 8") are computed from the
+  transaction and the views before and after, never stored. Migrated args
+  then describe themselves in the current wording. Nothing to build.
