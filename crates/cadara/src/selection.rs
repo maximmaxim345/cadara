@@ -1049,12 +1049,7 @@ impl App {
         let mut operation = draft.step.operation.clone();
         let steps = self.steps();
         let face_frame = |reference: &TopoRef, hint: &PlaneFrame| {
-            self.project_view
-                .open_data_by_id::<modeling_module::ModelingModule>(self.data_uuid)
-                .expect("the open document holds its modeling data")
-                .persistent
-                .build_session(self.session())
-                .face_frame(reference, hint)
+            self.build_session().face_frame(reference, hint)
         };
         let built = std::cell::OnceCell::new();
         let snap = |pick: &SnapPick| {
@@ -1150,7 +1145,13 @@ impl App {
                     .open_data_by_id::<modeling_module::ModelingModule>(self.data_uuid)
                     .expect("the open document holds its modeling data")
                     .persistent
-                    .build_session(&session);
+                    .build_session_with(
+                        &session,
+                        &modeling_workspace::inserts::ViewInputs::of_view(
+                            &self.project_view,
+                            self.document_id,
+                        ),
+                    );
                 let body = built.body_of_steps(source_steps).unwrap_or(&built.shape);
                 if let (Some(body), Some(feature)) =
                     (body.bounding_box(), built.steps_bounds(source_steps))

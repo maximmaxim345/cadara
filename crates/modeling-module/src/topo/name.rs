@@ -103,6 +103,9 @@ pub enum NameTag {
     /// Subshape copied by a pattern instance. The first parent is the
     /// source subshape's name.
     PatternInstance { index: u32 },
+    /// Face, edge or vertex of an imported solid. `body` is the solid's
+    /// position in the file, `index` the subshape's position in that solid.
+    Imported { body: u32, index: u32 },
     /// Subshape of an inserted document. The first parent is the name of
     /// the subshape in the source document.
     Inserted,

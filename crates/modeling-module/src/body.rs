@@ -33,7 +33,19 @@ pub struct Body {
     /// Number of its default `Part N` name, counted up from the part number
     /// of its step, else the lowest one no body or step holds.
     pub number: u32,
+    /// Name the imported file gives the body's part.
+    pub label: Option<String>,
     pub shape: Shape,
+}
+
+impl Body {
+    /// The name shown until the user names the body: its label, else `Part N`.
+    #[must_use]
+    pub fn default_name(&self) -> String {
+        self.label
+            .clone()
+            .unwrap_or_else(|| format!("Part {}", self.number))
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -60,6 +72,8 @@ pub(crate) struct BodyTracker {
     taken: BTreeSet<u32>,
     /// Part numbers stored on the steps, which bodies of steps without one skip.
     reserved: BTreeSet<u32>,
+    /// Labels for the new bodies holding these faces.
+    labels: Vec<(TopoName, String)>,
 }
 
 impl BodyTracker {
@@ -68,7 +82,13 @@ impl BodyTracker {
             bodies: Vec::new(),
             taken: BTreeSet::new(),
             reserved,
+            labels: Vec::new(),
         }
+    }
+
+    /// Labels the body that holds `face` once a step creates it.
+    pub(crate) fn label(&mut self, face: TopoName, label: String) {
+        self.labels.push((face, label));
     }
 
     /// Re-identifies the solids of `model` after `step` changed it, numbering
@@ -130,6 +150,7 @@ impl BodyTracker {
                     body: Body {
                         id: body.id.clone(),
                         number: body.number,
+                        label: body.label.clone(),
                         shape: candidate.shape,
                     },
                     faces: candidate.faces,
@@ -153,10 +174,16 @@ impl BodyTracker {
                 .expect("a walk never numbers every u32");
             self.taken.insert(number);
             wanted = number + 1;
+            let label = self
+                .labels
+                .iter()
+                .find(|(face, _)| candidate.faces.binary_search(face).is_ok())
+                .map(|(_, label)| label.clone());
             bodies.push(Tracked {
                 body: Body {
                     id,
                     number,
+                    label,
                     shape: candidate.shape,
                 },
                 faces: candidate.faces,

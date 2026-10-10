@@ -11,17 +11,26 @@ use modeling_module::session_data::SessionChange;
 use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
 
 impl App {
-    /// The part's given name, `Part N` by part number for bodies, or the insert's title.
+    /// The part's given name, the default name of bodies, or the insert's title.
     pub(crate) fn part_title(&self, part: &PartId) -> String {
         match part {
             PartId::Body(id) => {
                 if let Some(name) = self.persistent().body_name(id) {
                     return name.to_string();
                 }
-                self.parts()
-                    .into_iter()
-                    .find_map(|(p, number)| (p == *part).then_some(number))
-                    .map_or_else(String::new, |number| format!("Part {number}"))
+                self.viewport
+                    .state
+                    .plugin_state::<ModelingViewportState>()
+                    .and_then(|s| s.model)
+                    .and_then(|model| {
+                        model
+                            .0
+                            .bodies
+                            .iter()
+                            .find(|b| b.id == *id)
+                            .map(modeling_module::body::Body::default_name)
+                    })
+                    .unwrap_or_default()
             }
             PartId::Insert(step) => self
                 .step(*step)

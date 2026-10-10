@@ -58,6 +58,8 @@ pub enum WalkError {
     Joint(#[from] JointError),
     #[error(transparent)]
     Move(#[from] MoveError),
+    #[error(transparent)]
+    Import(#[from] ImportError),
 }
 
 impl WalkError {
@@ -307,4 +309,15 @@ pub enum MoveError {
     MissingBody,
     #[error("Moving the body failed in the kernel.")]
     Kernel,
+}
+
+/// Why an import step brings in no solids.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum ImportError {
+    #[error("The imported file is missing from this project.")]
+    MissingFile,
+    #[error("The imported file is not a readable STEP file.")]
+    Unreadable,
+    #[error("The imported file contains no solids.")]
+    NoSolids,
 }

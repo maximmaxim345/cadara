@@ -122,12 +122,13 @@ impl App {
                         self.add_joint();
                         return;
                     }
-                    StepKind::Image => return,
                     // An insert needs its source document before it exists.
                     StepKind::Insert => {
                         self.open_insert_picker(None);
                         return;
                     }
+                    // Images and imports start from their own file pickers.
+                    StepKind::Image | StepKind::Import => return,
                 };
                 let name = self.next_step_name(label);
                 let id = Uuid::new_v4();
@@ -450,7 +451,10 @@ impl App {
                 .open_data_by_id::<ModelingModule>(self.data_uuid)
                 .unwrap()
                 .persistent
-                .build()
+                .build_with(&modeling_workspace::inserts::ViewInputs::of_view(
+                    &self.project_view,
+                    self.document_id,
+                ))
                 .face_boundary_edges(&faces);
             for edge in boundary {
                 if refs.iter().all(|r| r.fingerprint != edge.fingerprint) {

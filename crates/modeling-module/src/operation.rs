@@ -6,6 +6,7 @@ pub mod datum;
 pub mod extrude;
 pub mod fillet;
 pub mod hole;
+pub mod import;
 pub mod insert;
 pub mod joint;
 pub mod loft;
@@ -46,6 +47,7 @@ pub enum ModelingOperation {
     Joint(joint::Joint),
     Move(move_body::MoveBody),
     ReferenceImage(reference_image::ReferenceImage),
+    Import(import::Import),
 }
 
 /// A change to the operation of one step.

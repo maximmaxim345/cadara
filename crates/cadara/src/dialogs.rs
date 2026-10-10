@@ -50,6 +50,7 @@ impl App {
                     modeling_module::operation::ModelingOperation::Joint(_) => "Joint",
                     modeling_module::operation::ModelingOperation::Move(_) => "Move",
                     modeling_module::operation::ModelingOperation::ReferenceImage(_) => "Image",
+                    modeling_module::operation::ModelingOperation::Import(_) => "Import",
                 },
                 {
                     let drafting = self.draft().is_some();
@@ -236,6 +237,16 @@ impl App {
                     )]);
             }
             ModelingOperation::Sketch(_) => {}
+            ModelingOperation::Import(import) => {
+                let size = self
+                    .project_view
+                    .attachment(import.attachment)
+                    .map_or_else(|| "missing".into(), |file| file_size(file.len()));
+                panel = panel.push(
+                    text(format!("File: {} ({size})", import.file_name))
+                        .size(icara::theme::TEXT_SMALL),
+                );
+            }
             ModelingOperation::Move(_) => {
                 panel = panel.push(self.pick_field(PickField::MoveBody, &step.operation));
                 panel = panel.push(self.number_fields(&step.operation));
@@ -583,4 +594,17 @@ pub fn mode_row<'a>(current: ExtrudeMode) -> iced::Element<'a, Message> {
         seg("New body", ExtrudeMode::NewBody),
     ]
     .into()
+}
+
+/// `bytes` in B, KB, MB or GB, whichever stays under 1000.
+fn file_size(bytes: usize) -> String {
+    #[allow(clippy::cast_precision_loss)]
+    let mut size = bytes as f64;
+    for unit in ["B", "KB", "MB"] {
+        if size.round() < 1000.0 {
+            return format!("{size:.0} {unit}");
+        }
+        size /= 1000.0;
+    }
+    format!("{size:.1} GB")
 }

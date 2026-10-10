@@ -70,6 +70,7 @@ impl App {
                     | ModelingOperation::Revolve(_)
                     | ModelingOperation::Sweep(_)
                     | ModelingOperation::Loft(_)
+                    | ModelingOperation::Import(_)
             )
         });
         let has_insert = steps

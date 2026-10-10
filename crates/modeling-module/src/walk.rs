@@ -21,6 +21,7 @@ mod assembly;
 mod edge_feature;
 mod extrude;
 mod hole;
+mod import;
 mod loft;
 mod move_body;
 mod naming;
@@ -324,6 +325,7 @@ impl<'a> WalkState<'a> {
             ModelingOperation::Joint(j) => self.apply_joint(step, j),
             ModelingOperation::Move(m) => self.apply_move(step.id, m),
             ModelingOperation::ReferenceImage(i) => self.apply_reference_image(step.id, i),
+            ModelingOperation::Import(i) => self.apply_import(step.id, i),
         }
         if self
             .snapshots

@@ -5,17 +5,19 @@ use modeling_module::operation::insert::{InsertError, Placement};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, PersistentData};
 use modeling_module::ModelingModule;
-use project::DocumentId;
+use project::{Attachment, AttachmentId, DocumentId};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 type Lookup<'a> = Box<dyn Fn(DocumentId) -> Option<PersistentData> + 'a>;
+type Attachments<'a> = Box<dyn Fn(AttachmentId) -> Option<Arc<Attachment>> + 'a>;
 
 /// Builds inserted documents of one project, refusing cycles back into the
 /// documents being built.
 pub struct ViewInputs<'a> {
     lookup: Lookup<'a>,
+    attachments: Attachments<'a>,
     building: RefCell<Vec<DocumentId>>,
     built: RefCell<BTreeMap<DocumentId, Arc<BuiltModel>>>,
     /// Stack index of the earliest document a cycle reached back to.
@@ -26,9 +28,11 @@ impl<'a> ViewInputs<'a> {
     pub fn new(
         root: DocumentId,
         lookup: impl Fn(DocumentId) -> Option<PersistentData> + 'a,
+        attachments: impl Fn(AttachmentId) -> Option<Arc<Attachment>> + 'a,
     ) -> Self {
         Self {
             lookup: Box::new(lookup),
+            attachments: Box::new(attachments),
             building: RefCell::new(vec![root]),
             built: RefCell::default(),
             cycle_from: Cell::new(None),
@@ -37,24 +41,36 @@ impl<'a> ViewInputs<'a> {
 
     #[must_use]
     pub fn of_view(view: &'a project::ProjectView, root: DocumentId) -> Self {
-        Self::new(root, move |document| design_of(view, document).cloned())
+        Self::new(
+            root,
+            move |document| design_of(view, document).cloned(),
+            move |id| view.attachment(id).cloned(),
+        )
     }
 
     /// Inserts for building `root`, recording every document read on `view`.
     #[must_use]
     pub fn of_tracked(view: &'a project::TrackedProjectView, root: DocumentId) -> Self {
-        Self::new(root, move |document| {
-            let data = project::DataId::from(
-                view.open_document(document)?
-                    .open_data_by_type::<ModelingModule>()
-                    .next()?,
-            );
-            Some((*view.open_data_by_id::<ModelingModule>(data)?.persistent()).clone())
-        })
+        Self::new(
+            root,
+            move |document| {
+                let data = project::DataId::from(
+                    view.open_document(document)?
+                        .open_data_by_type::<ModelingModule>()
+                        .next()?,
+                );
+                Some((*view.open_data_by_id::<ModelingModule>(data)?.persistent()).clone())
+            },
+            move |id| view.attachment(id).cloned(),
+        )
     }
 }
 
 impl ProjectInputs for ViewInputs<'_> {
+    fn attachment(&self, id: AttachmentId) -> Option<Arc<Attachment>> {
+        (self.attachments)(id)
+    }
+
     fn built(&self, document: DocumentId) -> Result<Arc<BuiltModel>, InsertError> {
         let depth = self.building.borrow().len();
         if let Some(start) = self.building.borrow().iter().position(|d| *d == document) {

@@ -91,7 +91,7 @@ impl ModelingOperation {
                     axis_refs(axis, &mut refs);
                 }
             },
-            Self::Insert(_) => {}
+            Self::Insert(_) | Self::Import(_) => {}
             Self::Move(m) => refs.extend(m.body.as_ref().map(|body| body.step)),
             Self::Joint(joint) => {
                 for snap in [&joint.moving, &joint.fixed].into_iter().flatten() {

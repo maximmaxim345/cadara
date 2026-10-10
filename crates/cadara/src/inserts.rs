@@ -36,7 +36,7 @@ pub fn step_title(
                             .of(view, insert.source)
                             .into_iter()
                             .find(|(b, _)| b == id)
-                            .map(|(_, number)| format!("Part {number}"))
+                            .map(|(_, name)| name)
                     })
                     .unwrap_or_else(|| "Missing part".into());
                 name = format!("{name} / {body}");
@@ -75,19 +75,19 @@ pub struct SourceBodies(RefCell<HashMap<project::DocumentId, Listing>>);
 #[derive(Debug)]
 struct Listing {
     read: Vec<(project::DocumentId, Option<PersistentData>)>,
-    bodies: Vec<(BodyId, u32)>,
+    bodies: Vec<(BodyId, String)>,
     shapes: Vec<occara::shape::Shape>,
     /// Thumbnails of the bodies rendered so far.
     thumbnails: RefCell<HashMap<BodyId, iced::widget::image::Handle>>,
 }
 
 impl SourceBodies {
-    /// The bodies of `document` in `view`, oldest first, with their part numbers.
+    /// The bodies of `document` in `view`, oldest first, with their default names.
     pub fn of(
         &self,
         view: &project::ProjectView,
         document: project::DocumentId,
-    ) -> Vec<(BodyId, u32)> {
+    ) -> Vec<(BodyId, String)> {
         use modeling_workspace::inserts::design_of;
         if let Some(listing) = self.0.borrow().get(&document) {
             if listing
@@ -100,15 +100,22 @@ impl SourceBodies {
         }
         let root = design_of(view, document);
         let read = RefCell::new(vec![(document, root.cloned())]);
-        let inserts = modeling_workspace::inserts::ViewInputs::new(document, |d| {
-            let design = design_of(view, d).cloned();
-            read.borrow_mut().push((d, design.clone()));
-            design
-        });
+        let inserts = modeling_workspace::inserts::ViewInputs::new(
+            document,
+            |d| {
+                let design = design_of(view, d).cloned();
+                read.borrow_mut().push((d, design.clone()));
+                design
+            },
+            |id| view.attachment(id).cloned(),
+        );
         let built = root.map(|design| design.build_with(&inserts).bodies);
         drop(inserts);
         let built = built.unwrap_or_default();
-        let bodies: Vec<(BodyId, u32)> = built.iter().map(|b| (b.id.clone(), b.number)).collect();
+        let bodies: Vec<(BodyId, String)> = built
+            .iter()
+            .map(|b| (b.id.clone(), b.default_name()))
+            .collect();
         self.0.borrow_mut().insert(
             document,
             Listing {
@@ -178,6 +185,7 @@ impl App {
                     matches!(
                         s.operation,
                         ModelingOperation::Insert(_)
+                            | ModelingOperation::Import(_)
                             | ModelingOperation::Extrude(_)
                             | ModelingOperation::Revolve(_)
                             | ModelingOperation::Sweep(_)
@@ -397,10 +405,8 @@ impl App {
         self.source_bodies
             .of(&self.project_view, document)
             .into_iter()
-            .map(|(id, number)| {
-                let name = design
-                    .body_name(&id)
-                    .map_or_else(|| format!("Part {number}"), str::to_string);
+            .map(|(id, default)| {
+                let name = design.body_name(&id).map_or(default, str::to_string);
                 (id, name)
             })
             .collect()
