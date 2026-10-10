@@ -98,14 +98,8 @@ impl OpenCascadeSource {
         // TODO: we split opencascade-sys and their bindings into two crates
         // The complex logic here was necessary to avoid rebuilding the library on every build, when rebuilding
         // bindings. this is not necessary anymore, so simplify this build script
-        // STEP export needs TKDESTEP (and its dependency closure), but
-        // only on native targets: WASM stays minimal for binary size.
-        let target_arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
-        let additional_toolkits = if target_arch == "wasm32" {
-            ""
-        } else {
-            "TKDESTEP"
-        };
+        // STEP import and export need TKDESTEP and its dependency closure.
+        let additional_toolkits = "TKDESTEP";
         let build_config = format!("BUILD_ADDITIONAL_TOOLKITS={additional_toolkits}\n");
 
         if is_rebuild_required(source_path, &build_marker, &build_config) {
@@ -127,9 +121,7 @@ impl OpenCascadeSource {
                 .define("USE_TBB", "OFF")
                 .define("USE_VTK", "OFF");
 
-            if !additional_toolkits.is_empty() {
-                config.define("BUILD_ADDITIONAL_TOOLKITS", additional_toolkits);
-            }
+            config.define("BUILD_ADDITIONAL_TOOLKITS", additional_toolkits);
 
             // Set the installation directories
             config
@@ -173,6 +165,8 @@ impl OpenCascadeSource {
                 // Enable the WASM build path: -fwasm-exceptions and no OCC_CONVERT_SIGNALS
                 // (setjmp/longjmp signal handling is unsupported in WASM and conflicts with EH).
                 config.define("CADARA_WASM", "ON");
+                // OCCT takes this target for an X11 platform, which has no Xlib headers.
+                config.define("USE_XLIB", "OFF");
             }
 
             config.build();
@@ -213,25 +207,18 @@ impl OpenCascadeBuild {
     pub fn link(&self) {
         println!("cargo:rustc-link-search=native={}", self.lib_dir.display());
         // I don't know why this order works, but it does, so I'm not going to mess with it for now
-        let target_arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
-        let mut lib_linking_order = if target_arch == "wasm32" {
-            vec![]
-        } else {
-            // STEP export toolkits, dependents before dependencies.
-            vec![
-                "TKDESTEP",
-                "TKXCAF",
-                "TKVCAF",
-                "TKV3d",
-                "TKService",
-                "TKCAF",
-                "TKLCAF",
-                "TKCDF",
-                "TKXSBase",
-                "TKDE",
-            ]
-        };
-        lib_linking_order.extend(vec![
+        let lib_linking_order = [
+            // STEP toolkits, dependents before dependencies.
+            "TKDESTEP",
+            "TKXCAF",
+            "TKVCAF",
+            "TKV3d",
+            "TKService",
+            "TKCAF",
+            "TKLCAF",
+            "TKCDF",
+            "TKXSBase",
+            "TKDE",
             "TKBO",
             "TKBool",
             "TKBRep",
@@ -249,7 +236,7 @@ impl OpenCascadeBuild {
             "TKShHealing",
             "TKTopAlgo",
             "TKernel",
-        ]);
+        ];
 
         let target_os = env::var("CARGO_CFG_TARGET_OS").unwrap();
 
