@@ -13,3 +13,6 @@ publish = false
 
 [dependencies]
 log.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys.workspace = true
