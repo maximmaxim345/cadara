@@ -128,7 +128,7 @@ impl App {
             (Unit::Millimeter, LengthUnit::Centimeter | LengthUnit::Inch, _) => 3,
             (Unit::Degree, _, AngleUnit::Radian) => 4,
             (Unit::Millimeter, LengthUnit::Meter, _) => 5,
-            (Unit::Count, ..) => 0,
+            (Unit::Count | Unit::Percent, ..) => 0,
         }
     }
 

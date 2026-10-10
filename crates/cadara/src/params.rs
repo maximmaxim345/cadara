@@ -122,6 +122,7 @@ impl App {
                         self.add_joint();
                         return;
                     }
+                    StepKind::Image => return,
                     // An insert needs its source document before it exists.
                     StepKind::Insert => {
                         self.open_insert_picker(None);

@@ -310,7 +310,7 @@ impl App {
             (Unit::Millimeter, _) => (units.length.suffix(), "mm"),
             (Unit::Degree, AngleUnit::Degree) => ("deg", "deg"),
             (Unit::Degree, AngleUnit::Radian) => ("rad", "deg"),
-            (Unit::Count, _) => ("", ""),
+            (Unit::Count | Unit::Percent, _) => ("", ""),
         };
         let shown = self.value_text(unit, value);
         let exact = shown.parse::<f64>().is_ok_and(|v| {

@@ -19,6 +19,7 @@ pub enum StepKind {
     Insert,
     Joint,
     Move,
+    Image,
 }
 
 /// Step kind of an operation, for glyphs and per-kind tree controls.
@@ -38,6 +39,7 @@ pub const fn step_kind(operation: &ModelingOperation) -> StepKind {
         ModelingOperation::Insert(_) => StepKind::Insert,
         ModelingOperation::Joint(_) => StepKind::Joint,
         ModelingOperation::Move(_) => StepKind::Move,
+        ModelingOperation::ReferenceImage(_) => StepKind::Image,
     }
 }
 
@@ -59,5 +61,6 @@ pub const fn step_glyph(kind: StepKind) -> &'static str {
         StepKind::Insert => "\u{2750}",
         StepKind::Joint => "\u{25ce}",
         StepKind::Move => "\u{2725}",
+        StepKind::Image => "\u{25a8}",
     }
 }

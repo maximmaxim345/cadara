@@ -6,7 +6,7 @@ use crate::step_error::{ProjectionError, StepError, StepWarning};
 use crate::topo::name::{TopoName, TopoRef};
 use crate::topo::registry::NameRegistry;
 use crate::walk::{face_frame, project_edge};
-use nalgebra::Isometry3;
+use nalgebra::{Isometry3, Point3};
 use occara::shape::Shape;
 use uuid::Uuid;
 
@@ -25,6 +25,8 @@ pub struct BuiltModel {
     pub sketches: Vec<(Uuid, Sketch)>,
     /// Resolved world frame of every datum plane step.
     pub datum_frames: Vec<(Uuid, ResolvedFrame)>,
+    /// Every walked reference image step, in step order.
+    pub images: Vec<(Uuid, PlacedImage)>,
     /// Whether each walked joint's parts were tied to ground when it was applied.
     pub joint_grounding: Vec<JointGrounding>,
     /// The connected solids of the own body with their identities, oldest
@@ -32,6 +34,17 @@ pub struct BuiltModel {
     pub bodies: Vec<crate::body::Body>,
     /// What the draft step the session previews would change.
     pub preview: Option<ToolPreview>,
+}
+
+/// A reference image placed in the world.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlacedImage {
+    pub image: project::AttachmentId,
+    pub frame: ResolvedFrame,
+    /// World corners in texture order: bottom left, bottom right, top right, top left.
+    pub corners: [Point3<f64>; 4],
+    /// From 0 to 1, opaque at 1.
+    pub opacity: f64,
 }
 
 /// A previewed draft step's material, apart from `BuiltModel::shape` so it can show translucent.

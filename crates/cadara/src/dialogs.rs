@@ -49,6 +49,7 @@ impl App {
                     modeling_module::operation::ModelingOperation::Insert(_) => "Insert",
                     modeling_module::operation::ModelingOperation::Joint(_) => "Joint",
                     modeling_module::operation::ModelingOperation::Move(_) => "Move",
+                    modeling_module::operation::ModelingOperation::ReferenceImage(_) => "Image",
                 },
                 {
                     let drafting = self.draft().is_some();
@@ -373,6 +374,9 @@ impl App {
                         ));
                     }
                 }
+                panel = panel.push(self.number_fields(&step.operation));
+            }
+            ModelingOperation::ReferenceImage(_) => {
                 panel = panel.push(self.number_fields(&step.operation));
             }
             ModelingOperation::Datum(datum) => {

@@ -29,6 +29,11 @@ pub enum Number {
     RotateZ,
     /// A joint's turn about its snap axis.
     JointAngle,
+    /// A reference image's size across.
+    Width,
+    /// A reference image's turn in its plane.
+    Rotation,
+    Opacity,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,6 +42,8 @@ pub enum Unit {
     Degree,
     /// A plain number of instances.
     Count,
+    /// A plain share from 0 to 100.
+    Percent,
 }
 
 impl Number {
@@ -58,16 +65,23 @@ impl Number {
             Self::RotateX => "Rotate X",
             Self::RotateY => "Rotate Y",
             Self::RotateZ => "Rotate Z",
+            Self::Width => "Width",
+            Self::Rotation => "Rotation",
+            Self::Opacity => "Opacity",
         }
     }
 
     #[must_use]
     pub const fn unit(self) -> Unit {
         match self {
-            Self::Angle | Self::RotateX | Self::RotateY | Self::RotateZ | Self::JointAngle => {
-                Unit::Degree
-            }
+            Self::Angle
+            | Self::RotateX
+            | Self::RotateY
+            | Self::RotateZ
+            | Self::JointAngle
+            | Self::Rotation => Unit::Degree,
             Self::Count => Unit::Count,
+            Self::Opacity => Unit::Percent,
             Self::Spacing
             | Self::Depth
             | Self::Radius
@@ -77,7 +91,8 @@ impl Number {
             | Self::Offset
             | Self::X
             | Self::Y
-            | Self::Z => Unit::Millimeter,
+            | Self::Z
+            | Self::Width => Unit::Millimeter,
         }
     }
 
@@ -109,6 +124,9 @@ impl Number {
                 Self::RotateZ,
             ],
             ModelingOperation::Joint(_) => &[Self::Offset, Self::JointAngle],
+            ModelingOperation::ReferenceImage(_) => {
+                &[Self::X, Self::Y, Self::Rotation, Self::Width, Self::Opacity]
+            }
             _ => &[],
         }
     }
@@ -149,6 +167,11 @@ impl Number {
             }
             (Self::Offset, ModelingOperation::Joint(j)) => Some(j.offset[2]),
             (Self::JointAngle, ModelingOperation::Joint(j)) => Some(j.angle_deg),
+            (Self::X, ModelingOperation::ReferenceImage(i)) => Some(i.center[0]),
+            (Self::Y, ModelingOperation::ReferenceImage(i)) => Some(i.center[1]),
+            (Self::Rotation, ModelingOperation::ReferenceImage(i)) => Some(i.rotation_deg),
+            (Self::Width, ModelingOperation::ReferenceImage(i)) => Some(i.width),
+            (Self::Opacity, ModelingOperation::ReferenceImage(i)) => Some(i.opacity),
             (
                 _,
                 ModelingOperation::Insert(Insert { placement, .. })
@@ -205,6 +228,11 @@ impl Number {
             }
             (Self::Offset, ModelingOperation::Joint(j)) => j.offset[2] = value,
             (Self::JointAngle, ModelingOperation::Joint(j)) => j.angle_deg = value,
+            (Self::X, ModelingOperation::ReferenceImage(i)) => i.center[0] = value,
+            (Self::Y, ModelingOperation::ReferenceImage(i)) => i.center[1] = value,
+            (Self::Rotation, ModelingOperation::ReferenceImage(i)) => i.rotation_deg = value,
+            (Self::Width, ModelingOperation::ReferenceImage(i)) => i.width = value,
+            (Self::Opacity, ModelingOperation::ReferenceImage(i)) => i.opacity = value,
             (
                 _,
                 ModelingOperation::Insert(Insert { placement, .. })
@@ -236,7 +264,10 @@ impl Number {
     pub fn accepts(self, value: f64) -> bool {
         match self {
             Self::Depth | Self::Spacing => value.abs() > 1e-12,
-            Self::Radius | Self::Distance | Self::Thickness | Self::Diameter => value > 1e-12,
+            Self::Radius | Self::Distance | Self::Thickness | Self::Diameter | Self::Width => {
+                value > 1e-12
+            }
+            Self::Opacity => (0.0..=100.0).contains(&value),
             Self::Angle => value.abs() > 1e-12 && value.abs() <= 360.0,
             Self::Offset
             | Self::X
@@ -245,7 +276,8 @@ impl Number {
             | Self::RotateX
             | Self::RotateY
             | Self::RotateZ
-            | Self::JointAngle => true,
+            | Self::JointAngle
+            | Self::Rotation => true,
             Self::Count => value >= 2.0 && value.fract() == 0.0,
         }
     }
@@ -255,12 +287,13 @@ impl Number {
     pub const fn hint(self) -> &'static str {
         match self {
             Self::Depth | Self::Spacing => "Enter a length other than 0, like 10 or 5 mm.",
-            Self::Radius | Self::Distance | Self::Thickness | Self::Diameter => {
+            Self::Radius | Self::Distance | Self::Thickness | Self::Diameter | Self::Width => {
                 "Enter a length above 0, like 2 or 0.5 mm."
             }
+            Self::Opacity => "Enter a share from 0 to 100, like 50.",
             Self::Angle => "Enter an angle up to 360, like 90 or 180 deg.",
             Self::Offset | Self::X | Self::Y | Self::Z => "Enter a length, like 10 or -5 mm.",
-            Self::RotateX | Self::RotateY | Self::RotateZ | Self::JointAngle => {
+            Self::RotateX | Self::RotateY | Self::RotateZ | Self::JointAngle | Self::Rotation => {
                 "Enter an angle, like 90 or -45 deg."
             }
             Self::Count => "Enter a whole number from 2 up, like 3.",

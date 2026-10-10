@@ -9,7 +9,7 @@ use uuid::Uuid;
 mod expressions;
 mod transaction;
 
-pub use crate::built_model::{BuiltModel, JointGrounding, ToolExtent, ToolPreview};
+pub use crate::built_model::{BuiltModel, JointGrounding, PlacedImage, ToolExtent, ToolPreview};
 pub use crate::step_error::{RepairTransactionHint, StepError, StepWarning};
 pub use transaction::{Create, Delete, ModelingTransaction, Rename, RenameBody, Reorder};
 

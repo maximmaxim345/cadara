@@ -109,6 +109,7 @@ impl Units {
             (Unit::Degree, AngleUnit::Degree) => "deg",
             (Unit::Degree, AngleUnit::Radian) => "rad",
             (Unit::Count, _) => "total",
+            (Unit::Percent, _) => "%",
         }
     }
 
@@ -118,7 +119,7 @@ impl Units {
         match unit {
             Unit::Millimeter => self.length.millimeters(),
             Unit::Degree => self.angle.degrees(),
-            Unit::Count => 1.0,
+            Unit::Count | Unit::Percent => 1.0,
         }
     }
 }
@@ -612,13 +613,14 @@ impl Expression {
     pub fn evaluate(&self, unit: Unit, parameters: &[Parameter]) -> Result<f64, ExpressionError> {
         let value = evaluate_text(&self.text, self.units, parameters, &mut vec![])?;
         match (unit, value.length, value.angle) {
-            (Unit::Millimeter, 1, 0) | (Unit::Degree, 0, 1) | (Unit::Count, 0, 0) => {
-                Ok(value.value)
-            }
+            (Unit::Millimeter, 1, 0)
+            | (Unit::Degree, 0, 1)
+            | (Unit::Count | Unit::Percent, 0, 0) => Ok(value.value),
             (Unit::Millimeter | Unit::Degree, 0, 0) => Ok(value.value * self.units.factor(unit)),
             (Unit::Millimeter, _, _) => Err(ExpressionError::WrongKind("a length")),
             (Unit::Degree, _, _) => Err(ExpressionError::WrongKind("an angle")),
             (Unit::Count, _, _) => Err(ExpressionError::WrongKind("a count")),
+            (Unit::Percent, _, _) => Err(ExpressionError::WrongKind("a share")),
         }
     }
 

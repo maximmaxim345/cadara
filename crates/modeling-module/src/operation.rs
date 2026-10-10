@@ -11,6 +11,7 @@ pub mod joint;
 pub mod loft;
 pub mod move_body;
 pub mod pattern;
+pub mod reference_image;
 pub mod revolve;
 pub mod shell;
 pub mod sketch;
@@ -44,6 +45,7 @@ pub enum ModelingOperation {
     Insert(insert::Insert),
     Joint(joint::Joint),
     Move(move_body::MoveBody),
+    ReferenceImage(reference_image::ReferenceImage),
 }
 
 /// A change to the operation of one step.
@@ -63,6 +65,7 @@ pub enum ModelingChange {
     Insert(insert::InsertChange),
     Joint(joint::JointChange),
     Move(move_body::MoveBodyChange),
+    ReferenceImage(reference_image::ReferenceImageChange),
 }
 
 impl ModelingChange {
@@ -83,6 +86,7 @@ impl ModelingChange {
             Self::Insert(c) => c.undo_name(),
             Self::Joint(c) => c.undo_name(),
             Self::Move(c) => c.undo_name(),
+            Self::ReferenceImage(c) => c.undo_name(),
         }
     }
 }
@@ -106,6 +110,7 @@ impl Operation for ModelingOperation {
             (Self::Insert(op), ModelingChange::Insert(c)) => op.apply_change(c),
             (Self::Joint(op), ModelingChange::Joint(c)) => op.apply_change(c),
             (Self::Move(op), ModelingChange::Move(c)) => op.apply_change(c),
+            (Self::ReferenceImage(op), ModelingChange::ReferenceImage(c)) => op.apply_change(c),
             _ => {}
         }
     }
@@ -130,6 +135,9 @@ impl Operation for ModelingOperation {
             (Self::Insert(a), Self::Insert(b)) => wrap(a.changes_to(b), ModelingChange::Insert),
             (Self::Joint(a), Self::Joint(b)) => wrap(a.changes_to(b), ModelingChange::Joint),
             (Self::Move(a), Self::Move(b)) => wrap(a.changes_to(b), ModelingChange::Move),
+            (Self::ReferenceImage(a), Self::ReferenceImage(b)) => {
+                wrap(a.changes_to(b), ModelingChange::ReferenceImage)
+            }
             _ => vec![],
         }
     }

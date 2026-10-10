@@ -48,6 +48,7 @@ impl ModelingOperation {
                 }
             }
             Self::Datum(datum) => plane_refs(&datum.base, &mut refs),
+            Self::ReferenceImage(image) => plane_refs(&image.plane, &mut refs),
             Self::Hole(hole) => {
                 plane_refs(&hole.plane, &mut refs);
                 extent_refs(&hole.extent, &mut refs);

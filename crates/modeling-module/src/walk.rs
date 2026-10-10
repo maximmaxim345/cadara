@@ -25,6 +25,7 @@ mod move_body;
 mod naming;
 mod pattern;
 mod preview;
+mod reference_image;
 mod references;
 mod revolve;
 mod shell;
@@ -150,6 +151,7 @@ struct WalkState<'a> {
     sketch_outputs: HashMap<Uuid, SketchOutput>,
     /// Resolved frames of datum plane steps walked so far.
     datum_frames: HashMap<Uuid, ResolvedFrame>,
+    images: Vec<(Uuid, crate::built_model::PlacedImage)>,
     /// Body after each step walked so far, in step order, for patterns.
     snapshots: Vec<(Uuid, Shape)>,
     bodies: crate::body::BodyTracker,
@@ -172,6 +174,7 @@ impl<'a> WalkState<'a> {
             warnings: Vec::new(),
             sketch_outputs: HashMap::new(),
             datum_frames: HashMap::new(),
+            images: Vec::new(),
             snapshots: Vec::new(),
             bodies: crate::body::BodyTracker::new(
                 steps.iter().filter_map(|s| s.part_number).collect(),
@@ -240,6 +243,7 @@ impl<'a> WalkState<'a> {
                 .iter()
                 .map(|(id, frame)| (*id, frame.clone()))
                 .collect(),
+            images: self.images,
             joint_grounding: self.joint_grounding,
             bodies,
             preview: self.preview_step.map(|_| self.preview),
@@ -318,6 +322,7 @@ impl<'a> WalkState<'a> {
             ModelingOperation::Insert(i) => self.apply_insert(step.id, i),
             ModelingOperation::Joint(j) => self.apply_joint(step, j),
             ModelingOperation::Move(m) => self.apply_move(step.id, m),
+            ModelingOperation::ReferenceImage(i) => self.apply_reference_image(step.id, i),
         }
         if self
             .snapshots
