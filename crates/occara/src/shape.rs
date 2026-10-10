@@ -224,6 +224,12 @@ impl Shape {
         ffi::Shape_is_same(&self.0, &other.0)
     }
 
+    /// A hash that is equal for shapes [`Shape::is_same`] calls the same.
+    #[must_use]
+    pub fn identity_hash(&self) -> u64 {
+        ffi::Shape_identity_hash(&self.0)
+    }
+
     #[must_use]
     pub fn vertices(&self) -> VertexIterator {
         VertexIterator(ffi::VertexIterator_create(&self.0))

@@ -436,6 +436,8 @@ pub mod ffi {
         fn Shape_write_step(shape: &Shape, path: &str) -> bool;
         #[namespace = "occara::shape"]
         fn Shape_is_same(shape: &Shape, other: &Shape) -> bool;
+        #[namespace = "occara::shape"]
+        fn Shape_identity_hash(shape: &Shape) -> u64;
 
         #[namespace = "occara::shape"]
         fn Shape_from_face(face: &Face) -> UniquePtr<Shape>;

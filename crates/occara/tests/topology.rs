@@ -175,3 +175,28 @@ fn is_same_distinguishes_subshapes() {
     assert!(f0.as_face().is_some());
     assert!(f0.as_edge().is_none());
 }
+
+#[wasm_bindgen_test(unsupported = test)]
+fn identity_hash_agrees_with_is_same() {
+    wasm_libc::init();
+    let solid = unit_box();
+    let edges: Vec<Shape> = solid.edges().map(|e| Shape::from_edge(&e)).collect();
+    let edges_of_faces: Vec<Shape> = solid
+        .faces()
+        .flat_map(|f| {
+            Shape::from_face(&f)
+                .edges()
+                .map(|e| Shape::from_edge(&e))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    for edge in &edges_of_faces {
+        let same: Vec<&Shape> = edges.iter().filter(|e| e.is_same(edge)).collect();
+        assert_eq!(same.len(), 1);
+        assert_eq!(same[0].identity_hash(), edge.identity_hash());
+    }
+    let mut hashes: Vec<u64> = edges.iter().map(Shape::identity_hash).collect();
+    hashes.sort_unstable();
+    hashes.dedup();
+    assert_eq!(hashes.len(), edges.len());
+}

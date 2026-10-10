@@ -389,6 +389,10 @@ inline bool Shape_is_same(const Shape& s, const Shape& other) {
     return s.is_same(other);
 }
 
+inline std::uint64_t Shape_identity_hash(const Shape& s) {
+    return std::hash<TopoDS_Shape>{}(s.shape);
+}
+
 inline std::unique_ptr<Shape> Shape_from_face(const Face& face) {
     return std::make_unique<Shape>(Shape::from_face(face));
 }
