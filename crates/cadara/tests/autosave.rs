@@ -143,6 +143,27 @@ fn flush_stores_new_attachments_once() {
 }
 
 #[test]
+fn flush_stores_an_attachment_added_again_after_its_bytes_went_missing() {
+    let mut f = Fixture::new();
+    std::env::set_var("CADARA_PROJECTS_DIR", &f.dir);
+    let mut cb = project::ChangeBuilder::from(&f.project);
+    let id = cb.add_attachment(b"blob".to_vec());
+    f.project.apply_changes(cb, &f.reg).unwrap();
+    let bytes = cadara_lib::ui::files::serialize_project(&f.project).unwrap();
+    f.project = deserialize_project(&bytes, &f.reg).unwrap();
+    assert!(f.project.missing_attachments().contains(&id));
+
+    let mut autosave = Autosave::new(f.path.clone(), &f.project);
+    let mut cb = project::ChangeBuilder::from(&f.project);
+    cb.add_attachment(b"blob".to_vec());
+    f.project.apply_changes(cb, &f.reg).unwrap();
+    autosave.flush(&f.project).unwrap();
+
+    let stored = cadara_lib::ui::library::attachment_path(&f.dir, id);
+    assert_eq!(std::fs::read(&stored).unwrap(), b"blob");
+}
+
+#[test]
 fn failed_attachment_write_keeps_the_saved_project() {
     let mut f = Fixture::new();
     std::env::set_var("CADARA_PROJECTS_DIR", &f.dir);

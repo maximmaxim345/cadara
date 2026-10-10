@@ -163,12 +163,12 @@ impl Autosave {
     pub const MAX_DELAY: iced::time::Duration = iced::time::Duration::from_secs(1);
     pub const MAX_RETRY_WAIT: iced::time::Duration = iced::time::Duration::from_secs(5);
 
-    /// Tracks `project`, whose current state is already on disk at `path` and attachments in the store.
+    /// Tracks `project`, whose current state is already on disk at `path` and held attachments in the store.
     #[must_use]
     pub fn new(path: std::path::PathBuf, project: &project::Project) -> Self {
         Self {
             path,
-            stored: project.attachment_ids(),
+            stored: project.attachments().map(|(id, _)| id).collect(),
             saved_len: project.log_len(),
             seen_len: project.log_len(),
             changed: None,
@@ -179,6 +179,11 @@ impl Autosave {
     #[must_use]
     pub fn path(&self) -> &std::path::Path {
         &self.path
+    }
+
+    /// Notes an attachment read back from the store, which needs no write.
+    pub fn note_stored(&mut self, id: project::AttachmentId) {
+        self.stored.insert(id);
     }
 
     /// Notes log growth and writes when due, `None` when nothing was attempted.

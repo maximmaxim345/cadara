@@ -212,17 +212,27 @@ impl App {
         if arrived.is_empty() {
             return;
         }
-        let projects = std::iter::once((&mut self.project, &mut self.project_view)).chain(
+        let projects = std::iter::once((
+            &mut self.project,
+            &mut self.project_view,
+            self.autosave.as_mut(),
+        ))
+        .chain(
             self.open_projects
                 .iter_mut()
-                .map(|open| (&mut open.project, &mut open.view)),
+                .map(|open| (&mut open.project, &mut open.view, Some(&mut open.autosave))),
         );
-        for (project, view) in projects {
+        for (project, view, mut autosave) in projects {
             let missing = project.missing_attachments();
             let mut inserted = false;
             for (id, bytes) in arrived.iter().filter(|(id, _)| missing.contains(id)) {
                 match project.insert_attachment(*id, bytes.clone()) {
-                    Ok(()) => inserted = true,
+                    Ok(()) => {
+                        inserted = true;
+                        if let Some(autosave) = autosave.as_deref_mut() {
+                            autosave.note_stored(*id);
+                        }
+                    }
                     Err(e) => log::error!("the stored attachment {id} is unusable: {e}"),
                 }
             }
