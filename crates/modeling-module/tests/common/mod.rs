@@ -54,6 +54,7 @@ pub fn square_sketch(x0: f64, id_base: u128) -> Sketch {
         constraints: vec![],
         construction: vec![],
         dimension_labels: vec![],
+        patterns: vec![],
     }
 }
 
@@ -102,6 +103,7 @@ pub fn source_cylinder() -> Arc<BuiltModel> {
             constraints: vec![],
             construction: vec![],
             dimension_labels: vec![],
+            patterns: vec![],
         }),
     );
     add(

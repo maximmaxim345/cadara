@@ -52,6 +52,7 @@ fn cube() -> PersistentData {
         constraints: vec![],
         construction: vec![],
         dimension_labels: vec![],
+        patterns: vec![],
     };
     let mut pd = PersistentData::default();
     add(&mut pd, SKETCH, ModelingOperation::Sketch(sketch));

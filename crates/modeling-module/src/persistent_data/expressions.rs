@@ -110,6 +110,26 @@ fn resolve_input(
             }
             sketch.set_dimension(*id, value);
         }
+        (
+            Input::SketchPattern {
+                pattern,
+                value: field,
+            },
+            ModelingOperation::Sketch(sketch),
+        ) => {
+            let fits = sketch.pattern(*pattern).is_some_and(|p| {
+                let mut kind = p.kind.clone();
+                field.set(&mut kind, value);
+                kind.fits()
+            });
+            if !field.accepts(value) || !fits {
+                return Err(InputError::OutOfRange {
+                    label,
+                    hint: field.hint(),
+                });
+            }
+            sketch.set_pattern_value(*pattern, *field, value);
+        }
         (Input::SketchOffset, ModelingOperation::Sketch(sketch)) => {
             if let Some(plane) = sketch.plane.with_offset(value) {
                 sketch.plane = plane;
@@ -136,9 +156,9 @@ impl Step {
             return false;
         };
         sketch.has_projections()
-            || self
-                .live_expressions()
-                .any(|(input, _)| matches!(input, Input::Dimension(_)))
+            || self.live_expressions().any(|(input, _)| {
+                matches!(input, Input::Dimension(_) | Input::SketchPattern { .. })
+            })
     }
 
     /// Stores the value of each live expression without parameter names in place of it.

@@ -43,6 +43,7 @@ fn demo_box() -> BuiltModel {
         constraints: vec![],
         construction: vec![],
         dimension_labels: vec![],
+        patterns: vec![],
     };
     let mut pd = PersistentData::default();
     pd.apply(ModelingTransaction::Create(Create {
@@ -631,6 +632,7 @@ fn rich_mesh_names_merged_touching_rectangles() {
         constraints: vec![],
         construction: vec![],
         dimension_labels: vec![],
+        patterns: vec![],
     };
     let mut pd = PersistentData::default();
     pd.apply(ModelingTransaction::Create(Create {
@@ -893,6 +895,7 @@ fn demo_steps(with_extrude: bool) -> Vec<ModelingTransaction> {
         constraints: vec![],
         construction: vec![],
         dimension_labels: vec![],
+        patterns: vec![],
     };
     let mut txs = vec![ModelingTransaction::Create(Create {
         id: Uuid::from_u128(SKETCH_STEP),

@@ -1,7 +1,8 @@
 use super::{kernel_direction, kernel_point, point3, WalkState};
 use crate::operation::extrude::RegionSelection;
 use crate::operation::pattern::AxisRef;
-use crate::operation::sketch::{PlaneFrame, ResolvedFrame, SketchPlane, SketchRegion};
+use crate::operation::sketch::{PlaneFrame, ResolvedFrame, Sketch, SketchPlane, SketchRegion};
+use crate::operation::sketch_pattern::PatternRegion;
 use crate::profile::{best_boundary_overlap, RegionRef};
 use crate::step_error::{AxisError, PlaneError};
 use crate::topo::name::TopoRef;
@@ -97,6 +98,7 @@ pub(super) fn choose_regions(
     regions: &[SketchRegion],
     selection: &RegionSelection,
     frame: &ResolvedFrame,
+    sketch: &Sketch,
 ) -> (Vec<SketchRegion>, bool) {
     let RegionSelection::Regions(refs) = selection else {
         return (regions.to_vec(), false);
@@ -104,6 +106,40 @@ pub(super) fn choose_regions(
     let mut chosen: Vec<SketchRegion> = Vec::new();
     let mut missing = false;
     for r in refs {
+        if let Some(PatternRegion { pattern, follows }) = r.pattern {
+            // A following reference picks its region in every current instance.
+            if let Some(family) = follows
+                .then(|| sketch.pattern_family(pattern, &r.key.boundary))
+                .flatten()
+            {
+                for boundary in family {
+                    match regions.iter().find(|reg| reg.key.boundary == boundary) {
+                        Some(hit) if chosen.iter().all(|c| c.key != hit.key) => {
+                            chosen.push(hit.clone());
+                        }
+                        Some(_) => {}
+                        None => missing = true,
+                    }
+                }
+                continue;
+            }
+            // A removed copy is gone, never repaired onto the region that now covers its probe.
+            let lost = r
+                .key
+                .boundary
+                .iter()
+                .any(|k| sketch.entities.iter().all(|(id, _)| *id != k.entity));
+            if lost {
+                // An instance a followed pattern no longer makes: the rest of its family covers it.
+                let dropped = follows
+                    && r.key
+                        .boundary
+                        .iter()
+                        .any(|k| sketch.removed_copy_of(k.entity) == Some(pattern));
+                missing |= !dropped;
+                continue;
+            }
+        }
         match resolve_region(regions, r, frame) {
             Some(hit) if chosen.iter().all(|c| c.key != hit.key) => chosen.push(hit.clone()),
             Some(_) => {}

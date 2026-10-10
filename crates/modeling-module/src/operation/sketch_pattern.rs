@@ -1,0 +1,782 @@
+//! Live mirror, linear and circular patterns of sketch curves, with copies the pattern owns.
+
+use super::sketch::{projected_point_ids, Point2D, Sketch, SketchEntity, SketchPoint};
+use crate::number::Number;
+use crate::profile::RegionRef;
+use crate::topo::name::CurveFragmentKey;
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
+use std::hash::{Hash, Hasher};
+use uuid::Uuid;
+
+/// The most instances one pattern makes, all directions together.
+pub const MAX_INSTANCES: u32 = 500;
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct SketchPattern {
+    /// Drawn lines, circles and arcs to copy.
+    pub sources: Vec<Uuid>,
+    pub kind: PatternKind,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum PatternKind {
+    Mirror {
+        axis: Uuid,
+    },
+    Linear {
+        first: PatternRow,
+        second: Option<PatternRow>,
+    },
+    Circular {
+        center: Uuid,
+        count: u32,
+        /// Radians, negative turns clockwise.
+        angle: f64,
+        spread: AngleSpread,
+    },
+}
+
+impl Eq for PatternKind {}
+
+impl Hash for PatternKind {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        match self {
+            Self::Mirror { axis } => {
+                0u8.hash(state);
+                axis.hash(state);
+            }
+            Self::Linear { first, second } => {
+                1u8.hash(state);
+                first.hash(state);
+                second.hash(state);
+            }
+            Self::Circular {
+                center,
+                count,
+                angle,
+                spread,
+            } => {
+                2u8.hash(state);
+                center.hash(state);
+                count.hash(state);
+                angle.to_bits().hash(state);
+                spread.hash(state);
+            }
+        }
+    }
+}
+
+/// Copies along a line from its start toward its end, the source counted as the first of `count`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct PatternRow {
+    pub direction: Uuid,
+    pub count: u32,
+    /// Negative runs backward along the line.
+    pub spacing: f64,
+}
+
+impl Eq for PatternRow {}
+
+impl Hash for PatternRow {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.direction.hash(state);
+        self.count.hash(state);
+        self.spacing.to_bits().hash(state);
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum AngleSpread {
+    /// `count` instances spread evenly over the angle. A full turn stops one step short of the source.
+    Total,
+    /// The angle between neighboring instances.
+    Step,
+}
+
+/// A number of a sketch pattern that can be typed as an expression.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum PatternValue {
+    Count,
+    Spacing,
+    SecondCount,
+    SecondSpacing,
+    Angle,
+}
+
+impl PatternValue {
+    /// The step input with the same range and unit.
+    #[must_use]
+    pub const fn number(self) -> Number {
+        match self {
+            Self::Count | Self::SecondCount => Number::Count,
+            Self::Spacing | Self::SecondSpacing => Number::Spacing,
+            Self::Angle => Number::Angle,
+        }
+    }
+
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Count => "Count",
+            Self::Spacing => "Spacing",
+            Self::SecondCount => "Count 2",
+            Self::SecondSpacing => "Spacing 2",
+            Self::Angle => "Angle",
+        }
+    }
+
+    /// Whether the value is in range, in the unit of its [`Number`].
+    #[must_use]
+    pub fn accepts(self, value: f64) -> bool {
+        self.number().accepts(value)
+            && (self.number() != Number::Count || value <= f64::from(MAX_INSTANCES))
+    }
+
+    /// One line telling what the field accepts.
+    #[must_use]
+    pub const fn hint(self) -> &'static str {
+        match self {
+            Self::Count | Self::SecondCount => {
+                "Enter a whole number from 2 up, at most 500 instances in all."
+            }
+            Self::Spacing | Self::SecondSpacing | Self::Angle => self.number().hint(),
+        }
+    }
+
+    /// The values a pattern of this kind has.
+    #[must_use]
+    pub const fn of(kind: &PatternKind) -> &'static [Self] {
+        match kind {
+            PatternKind::Mirror { .. } => &[],
+            PatternKind::Linear { second: None, .. } => &[Self::Count, Self::Spacing],
+            PatternKind::Linear {
+                second: Some(_), ..
+            } => &[
+                Self::Count,
+                Self::Spacing,
+                Self::SecondCount,
+                Self::SecondSpacing,
+            ],
+            PatternKind::Circular { .. } => &[Self::Count, Self::Angle],
+        }
+    }
+
+    /// The value as its field shows it, degrees for angles.
+    #[must_use]
+    pub fn get(self, kind: &PatternKind) -> Option<f64> {
+        match (self, kind) {
+            (Self::Count, PatternKind::Linear { first, .. }) => Some(f64::from(first.count)),
+            (Self::Spacing, PatternKind::Linear { first, .. }) => Some(first.spacing),
+            (
+                Self::SecondCount,
+                PatternKind::Linear {
+                    second: Some(row), ..
+                },
+            ) => Some(f64::from(row.count)),
+            (
+                Self::SecondSpacing,
+                PatternKind::Linear {
+                    second: Some(row), ..
+                },
+            ) => Some(row.spacing),
+            (Self::Count, PatternKind::Circular { count, .. }) => Some(f64::from(*count)),
+            (Self::Angle, PatternKind::Circular { angle, .. }) => Some(angle.to_degrees()),
+            _ => None,
+        }
+    }
+
+    /// Writes a value as its field shows it.
+    // Parsing only accepts whole counts from 2 up to `MAX_INSTANCES`.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    pub const fn set(self, kind: &mut PatternKind, value: f64) {
+        match (self, kind) {
+            (Self::Count, PatternKind::Linear { first, .. }) => first.count = value as u32,
+            (Self::Spacing, PatternKind::Linear { first, .. }) => first.spacing = value,
+            (
+                Self::SecondCount,
+                PatternKind::Linear {
+                    second: Some(row), ..
+                },
+            ) => {
+                row.count = value as u32;
+            }
+            (
+                Self::SecondSpacing,
+                PatternKind::Linear {
+                    second: Some(row), ..
+                },
+            ) => {
+                row.spacing = value;
+            }
+            (Self::Count, PatternKind::Circular { count, .. }) => *count = value as u32,
+            (Self::Angle, PatternKind::Circular { angle, .. }) => *angle = value.to_radians(),
+            _ => {}
+        }
+    }
+}
+
+/// Which pattern instance a copy belongs to and what it copies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PatternCopy {
+    pub pattern: Uuid,
+    pub source: Uuid,
+    /// The instance: `i | j << 16` for linear patterns, the turn count for circular ones, 1 for a mirror.
+    pub index: u32,
+}
+
+/// How a picked region relates to a sketch pattern, recorded at pick time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct PatternRegion {
+    pub pattern: Uuid,
+    /// Picked in every instance, so it follows the count.
+    pub follows: bool,
+}
+
+const COPY_SALT: u128 = 0x3c6e_f372_fe94_f82b_a54f_f53a_5f1d_36f1;
+
+const fn copy_base(pattern: Uuid, source: Uuid) -> u128 {
+    pattern.as_u128() ^ source.as_u128().rotate_left(64) ^ COPY_SALT
+}
+
+/// Id of the copy of point or entity `source` in instance `index` of `pattern`.
+#[must_use]
+pub fn copy_id(pattern: Uuid, source: Uuid, index: u32) -> Uuid {
+    Uuid::from_u128(copy_base(pattern, source) ^ u128::from(index))
+}
+
+/// Columns and rows of a linear pattern, rows cut so the instances stay within [`MAX_INSTANCES`].
+pub(crate) fn row_counts(first: &PatternRow, second: Option<&PatternRow>) -> (u32, u32) {
+    let columns = first.count.clamp(1, MAX_INSTANCES);
+    let rows = second.map_or(1, |row| row.count.clamp(1, MAX_INSTANCES / columns));
+    (columns, rows)
+}
+
+impl PatternKind {
+    /// Instance indices of the copies, the source's instance 0 left out.
+    #[must_use]
+    pub fn instances(&self) -> Vec<u32> {
+        match self {
+            Self::Mirror { .. } => vec![1],
+            Self::Linear { first, second } => {
+                let (columns, rows) = row_counts(first, second.as_ref());
+                (0..rows)
+                    .flat_map(|j| (0..columns).map(move |i| i | j << 16))
+                    .filter(|index| *index != 0)
+                    .collect()
+            }
+            Self::Circular { count, .. } => (1..(*count).clamp(1, MAX_INSTANCES)).collect(),
+        }
+    }
+
+    /// Whether the pattern makes instance `index`.
+    #[must_use]
+    pub fn has_instance(&self, index: u32) -> bool {
+        match self {
+            Self::Mirror { .. } => index == 1,
+            Self::Linear { first, second } => {
+                let (columns, rows) = row_counts(first, second.as_ref());
+                index != 0 && index & 0xffff < columns && index >> 16 < rows
+            }
+            Self::Circular { count, .. } => index != 0 && index < (*count).clamp(1, MAX_INSTANCES),
+        }
+    }
+
+    /// Whether the counts make at most [`MAX_INSTANCES`] instances together.
+    #[must_use]
+    pub fn fits(&self) -> bool {
+        match self {
+            Self::Mirror { .. } => true,
+            Self::Linear { first, second } => {
+                u64::from(first.count) * second.map_or(1, |row| u64::from(row.count))
+                    <= u64::from(MAX_INSTANCES)
+            }
+            Self::Circular { count, .. } => *count <= MAX_INSTANCES,
+        }
+    }
+
+    /// The turn between neighboring instances of a circular pattern.
+    #[must_use]
+    pub fn circular_step(count: u32, angle: f64, spread: AngleSpread) -> f64 {
+        match spread {
+            AngleSpread::Step => angle,
+            AngleSpread::Total if angle.abs() >= std::f64::consts::TAU - 1e-9 => {
+                angle / f64::from(count.max(1))
+            }
+            AngleSpread::Total => angle / f64::from(count.max(2) - 1),
+        }
+    }
+
+    /// The lines or center point referenced besides the sources.
+    #[must_use]
+    pub fn references(&self) -> Vec<Uuid> {
+        match self {
+            Self::Mirror { axis } => vec![*axis],
+            Self::Linear { first, second } => std::iter::once(first.direction)
+                .chain(second.map(|r| r.direction))
+                .collect(),
+            Self::Circular { center, .. } => vec![*center],
+        }
+    }
+}
+
+impl SketchPattern {
+    /// Point ids of the sources, each once.
+    #[must_use]
+    pub fn source_points(&self, sketch: &Sketch) -> Vec<Uuid> {
+        let mut points: Vec<Uuid> = Vec::new();
+        for source in &self.sources {
+            for point in sketch
+                .entity(*source)
+                .map(|e| e.points())
+                .unwrap_or_default()
+            {
+                if !points.contains(&point) {
+                    points.push(point);
+                }
+            }
+        }
+        points
+    }
+}
+
+impl Sketch {
+    /// Every point and entity the patterns generate, in generation order.
+    #[must_use]
+    pub fn pattern_copies(&self) -> Vec<(Uuid, PatternCopy)> {
+        let mut out = Vec::new();
+        for (pattern_id, pattern) in &self.patterns {
+            let points = pattern.source_points(self);
+            for index in pattern.kind.instances() {
+                for source in points.iter().chain(&pattern.sources) {
+                    out.push((
+                        copy_id(*pattern_id, *source, index),
+                        PatternCopy {
+                            pattern: *pattern_id,
+                            source: *source,
+                            index,
+                        },
+                    ));
+                }
+            }
+        }
+        out
+    }
+
+    /// The pattern copy `id` was derived as, whether or not its instance still exists.
+    fn decode_copy(&self, id: Uuid) -> Option<PatternCopy> {
+        self.patterns.iter().find_map(|(pattern_id, pattern)| {
+            pattern
+                .source_points(self)
+                .into_iter()
+                .chain(pattern.sources.iter().copied())
+                .find_map(|source| {
+                    let index = u32::try_from(id.as_u128() ^ copy_base(*pattern_id, source))
+                        .ok()
+                        .filter(|index| *index != 0)?;
+                    Some(PatternCopy {
+                        pattern: *pattern_id,
+                        source,
+                        index,
+                    })
+                })
+        })
+    }
+
+    /// What the copy `id` copies, `None` for other ids.
+    #[must_use]
+    pub fn pattern_copy(&self, id: Uuid) -> Option<PatternCopy> {
+        self.decode_copy(id).filter(|copy| {
+            self.pattern(copy.pattern)
+                .is_some_and(|p| p.kind.has_instance(copy.index))
+        })
+    }
+
+    /// The pattern a missing entity was a copy of, recognized from its derived id.
+    #[must_use]
+    pub fn removed_copy_of(&self, id: Uuid) -> Option<Uuid> {
+        if self.entities.iter().any(|(i, _)| *i == id) {
+            return None;
+        }
+        self.decode_copy(id).map(|copy| copy.pattern)
+    }
+
+    /// Whether `id` is a point of the sketch or of one of its projected edges.
+    fn has_point(&self, id: Uuid) -> bool {
+        self.point_position(id).is_some()
+            || self.entities.iter().any(|(e, entity)| {
+                matches!(entity, SketchEntity::ProjectedEdge { .. })
+                    && projected_point_ids(*e).contains(&id)
+            })
+    }
+
+    /// The end points of line `id`, `None` while it has no position.
+    fn line_ends(&self, id: Uuid) -> Option<((f64, f64), (f64, f64))> {
+        let SketchEntity::Line { start, end } = self.entity(id)? else {
+            return None;
+        };
+        let (a, b) = (self.point_position(start)?, self.point_position(end)?);
+        Some(((a.x, a.y), (b.x, b.y)))
+    }
+
+    /// Where instance `index` of a pattern of `kind` puts point `p`, `None` while a reference has no position.
+    #[must_use]
+    pub fn pattern_place(&self, kind: &PatternKind, index: u32, p: Point2D) -> Option<Point2D> {
+        use sketch_solver::transform::{mirrored, rotated, translated};
+        let p = (p.x, p.y);
+        let placed = match kind {
+            PatternKind::Linear { first, second } => {
+                let mut out = p;
+                for (row, step) in [
+                    (Some(first), index & 0xffff),
+                    (second.as_ref(), index >> 16),
+                ] {
+                    if let Some(row) = row.filter(|_| step > 0) {
+                        out = translated(
+                            out,
+                            self.line_ends(row.direction)?,
+                            f64::from(step) * row.spacing,
+                        );
+                    }
+                }
+                out
+            }
+            PatternKind::Circular {
+                center,
+                count,
+                angle,
+                spread,
+            } => {
+                let c = self.point_position(*center)?;
+                let turn = f64::from(index) * PatternKind::circular_step(*count, *angle, *spread);
+                rotated(p, (c.x, c.y), turn)
+            }
+            PatternKind::Mirror { axis } => mirrored(p, self.line_ends(*axis)?),
+        };
+        Some(Point2D::new(placed.0, placed.1))
+    }
+
+    /// Brings the stored copies in line with the patterns, given the copies stored before the last change.
+    pub(crate) fn reconcile_patterns(&mut self, before: &HashSet<Uuid>) {
+        if before.is_empty() && self.patterns.is_empty() {
+            return;
+        }
+        let mut gone: HashSet<Uuid> = HashSet::new();
+        loop {
+            self.prune_patterns(before);
+            let generated: HashSet<Uuid> = self
+                .pattern_copies()
+                .into_iter()
+                .map(|(id, _)| id)
+                .collect();
+            let mut removed: HashSet<Uuid> = before
+                .iter()
+                .filter(|id| !generated.contains(id) && !gone.contains(id))
+                .copied()
+                .collect();
+            // Drawn curves snapped onto a removed copy point go with it, as with `DeletePoint`.
+            let snapped: Vec<Uuid> = self
+                .entities
+                .iter()
+                .filter(|(id, e)| {
+                    !removed.contains(id) && e.points().iter().any(|p| removed.contains(p))
+                })
+                .map(|(i, _)| *i)
+                .collect();
+            removed.extend(snapped.iter().copied());
+            let ends: HashSet<Uuid> = self
+                .entities
+                .iter()
+                .filter(|(id, _)| snapped.contains(id))
+                .flat_map(|(_, e)| e.points())
+                .collect();
+            let kept: HashSet<Uuid> = self
+                .entities
+                .iter()
+                .filter(|(id, _)| !removed.contains(id))
+                .flat_map(|(_, e)| e.points())
+                .collect();
+            removed.extend(ends.difference(&kept).copied());
+            if !removed.is_empty() {
+                self.constraints
+                    .retain(|(_, c)| !c.refs().iter().any(|r| removed.contains(r)));
+                self.entities.retain(|(i, _)| !removed.contains(i));
+                self.points.retain(|(i, _)| !removed.contains(i));
+                self.construction.retain(|i| !removed.contains(i));
+            }
+            gone.extend(removed);
+            // A snapped curve another pattern copies takes that pattern's copies along too.
+            let feeds_pattern = snapped
+                .iter()
+                .any(|s| self.patterns.iter().any(|(_, p)| p.sources.contains(s)));
+            if !feeds_pattern {
+                break;
+            }
+        }
+        let ids: Vec<Uuid> = self.patterns.iter().map(|(id, _)| *id).collect();
+        self.place_copies(&ids);
+        let copies = self.pattern_copies();
+        let construction: Vec<Uuid> = copies
+            .iter()
+            .filter(|(id, copy)| {
+                self.construction.contains(&copy.source)
+                    && self.entities.iter().any(|(i, _)| i == id)
+            })
+            .map(|(id, _)| *id)
+            .collect();
+        let generated: HashSet<Uuid> = copies.into_iter().map(|(id, _)| id).collect();
+        self.construction
+            .retain(|id| !before.contains(id) && !generated.contains(id));
+        self.construction.extend(construction);
+    }
+
+    /// Adds the missing copies of `patterns` and places every copy from its source.
+    pub(crate) fn place_copies(&mut self, patterns: &[Uuid]) {
+        let mut entity_at: HashMap<Uuid, usize> = self
+            .entities
+            .iter()
+            .enumerate()
+            .map(|(at, (id, _))| (*id, at))
+            .collect();
+        let mut point_at: HashMap<Uuid, usize> = self
+            .points
+            .iter()
+            .enumerate()
+            .map(|(at, (id, _))| (*id, at))
+            .collect();
+        for pattern_id in patterns {
+            let Some(pattern) = self.pattern(*pattern_id).cloned() else {
+                continue;
+            };
+            let points = pattern.source_points(self);
+            for index in pattern.kind.instances() {
+                let copy = |source: Uuid| PatternCopy {
+                    pattern: *pattern_id,
+                    source,
+                    index,
+                };
+                for source in &points {
+                    let id = copy_id(*pattern_id, *source, index);
+                    let from = point_at
+                        .get(source)
+                        .map(|&at| self.points[at].1.pos)
+                        .or_else(|| self.point_position(*source));
+                    let placed = from.and_then(|p| self.pattern_place(&pattern.kind, index, p));
+                    if let Some(&at) = point_at.get(&id) {
+                        let stored = &mut self.points[at].1;
+                        if let Some(pos) = placed {
+                            stored.pos = pos;
+                        }
+                        stored.fixed = false;
+                    } else {
+                        point_at.insert(id, self.points.len());
+                        // Projected sources have no position until the walk resolves them.
+                        let pos = placed.or(from).unwrap_or_default();
+                        self.points.push((id, SketchPoint { pos, fixed: false }));
+                    }
+                }
+                for source in &pattern.sources {
+                    let Some(entity) = entity_at.get(source).map(|&at| self.entities[at].1.clone())
+                    else {
+                        continue;
+                    };
+                    let id = copy_id(*pattern_id, *source, index);
+                    let entity = copied_entity(&entity, &pattern.kind, &copy(*source));
+                    if let Some(&at) = entity_at.get(&id) {
+                        self.entities[at].1 = entity;
+                    } else {
+                        entity_at.insert(id, self.entities.len());
+                        self.entities.push((id, entity));
+                    }
+                }
+            }
+        }
+    }
+
+    /// Places the copies of the patterns that copy point or circle `id` or measure from it.
+    pub(crate) fn place_copies_from(&mut self, id: Uuid) {
+        let affected: Vec<Uuid> = self
+            .patterns
+            .iter()
+            .filter(|(_, pattern)| {
+                pattern.sources.contains(&id)
+                    || pattern.source_points(self).contains(&id)
+                    || pattern.kind.references().iter().any(|r| {
+                        *r == id || self.entity(*r).is_some_and(|e| e.points().contains(&id))
+                    })
+            })
+            .map(|(pattern_id, _)| *pattern_id)
+            .collect();
+        if !affected.is_empty() {
+            self.place_copies(&affected);
+        }
+    }
+
+    /// Drops missing or copied sources, then patterns without sources or with a missing reference.
+    fn prune_patterns(&mut self, before: &HashSet<Uuid>) {
+        let drawn: HashSet<Uuid> = self
+            .entities
+            .iter()
+            .filter(|(id, e)| {
+                !before.contains(id)
+                    && matches!(
+                        e,
+                        SketchEntity::Line { .. }
+                            | SketchEntity::Circle { .. }
+                            | SketchEntity::Arc { .. }
+                    )
+            })
+            .map(|(id, _)| *id)
+            .collect();
+        let mut patterns = std::mem::take(&mut self.patterns);
+        for (_, pattern) in &mut patterns {
+            pattern.sources.retain(|s| drawn.contains(s));
+        }
+        patterns.retain(|(_, pattern)| {
+            !pattern.sources.is_empty()
+                && match &pattern.kind {
+                    PatternKind::Circular { center, .. } => self.has_point(*center),
+                    kind => kind
+                        .references()
+                        .iter()
+                        .all(|line| self.entity(*line).is_some()),
+                }
+        });
+        self.patterns = patterns;
+    }
+
+    /// Sets a value of pattern `id` as its field shows it, adding or removing copies.
+    pub fn set_pattern_value(&mut self, id: Uuid, value: PatternValue, shown: f64) {
+        let Some(mut pattern) = self.pattern(id).cloned() else {
+            return;
+        };
+        value.set(&mut pattern.kind, shown);
+        crate::operation::Operation::apply_change(
+            self,
+            super::sketch::SketchChange::SetPattern { id, pattern },
+        );
+    }
+
+    #[must_use]
+    pub fn pattern(&self, id: Uuid) -> Option<&SketchPattern> {
+        self.patterns.iter().find(|(i, _)| *i == id).map(|(_, p)| p)
+    }
+
+    /// The instance of pattern `id` a region boundary belongs to, with the boundary of its instance 0.
+    fn region_instance(
+        &self,
+        id: Uuid,
+        boundary: &[CurveFragmentKey],
+    ) -> Option<(u32, Vec<CurveFragmentKey>)> {
+        let pattern = self.pattern(id)?;
+        let copies: HashMap<Uuid, PatternCopy> = self
+            .pattern_copies()
+            .into_iter()
+            .filter(|(_, c)| c.pattern == id)
+            .collect();
+        let mut instance = None;
+        let mut sources = Vec::new();
+        for key in boundary {
+            let (index, source) = if pattern.sources.contains(&key.entity) {
+                (0, key.entity)
+            } else {
+                let copy = copies.get(&key.entity)?;
+                (copy.index, copy.source)
+            };
+            if *instance.get_or_insert(index) != index {
+                return None;
+            }
+            sources.push(CurveFragmentKey {
+                entity: source,
+                fragment: key.fragment,
+            });
+        }
+        sources.sort_unstable();
+        Some((instance?, sources))
+    }
+
+    /// The boundaries of a region in every instance of pattern `id`, `None` when it is no instance region.
+    #[must_use]
+    pub fn pattern_family(
+        &self,
+        id: Uuid,
+        boundary: &[CurveFragmentKey],
+    ) -> Option<Vec<Vec<CurveFragmentKey>>> {
+        let (_, sources) = self.region_instance(id, boundary)?;
+        let instances = self.pattern(id)?.kind.instances();
+        Some(
+            std::iter::once(sources.clone())
+                .chain(instances.into_iter().map(|index| {
+                    let mut keys: Vec<CurveFragmentKey> = sources
+                        .iter()
+                        .map(|k| CurveFragmentKey {
+                            entity: copy_id(id, k.entity, index),
+                            fragment: k.fragment,
+                        })
+                        .collect();
+                    keys.sort_unstable();
+                    keys
+                }))
+                .collect(),
+        )
+    }
+
+    /// Records on the references of sketch `sketch_id` which pattern instance they pick and whether they follow its count.
+    pub fn mark_pattern_regions(&self, sketch_id: Uuid, refs: &mut [RegionRef]) {
+        let marks: Vec<Option<PatternRegion>> = refs
+            .iter()
+            .map(|r| {
+                if r.key.sketch != sketch_id {
+                    return r.pattern;
+                }
+                self.patterns.iter().find_map(|(id, _)| {
+                    let (index, _) = self.region_instance(*id, &r.key.boundary)?;
+                    let follows = self
+                        .pattern_family(*id, &r.key.boundary)
+                        .is_some_and(|family| {
+                            family.iter().all(|boundary| {
+                                refs.iter().any(|other| {
+                                    other.key.sketch == sketch_id && other.key.boundary == *boundary
+                                })
+                            })
+                        });
+                    (follows || index != 0).then_some(PatternRegion {
+                        pattern: *id,
+                        follows,
+                    })
+                })
+            })
+            .collect();
+        for (r, mark) in refs.iter_mut().zip(marks) {
+            r.pattern = mark;
+        }
+    }
+}
+
+/// The copy of `source` in instance `copy.index`, a mirrored arc running the other way.
+fn copied_entity(source: &SketchEntity, kind: &PatternKind, copy: &PatternCopy) -> SketchEntity {
+    let point = |id: &Uuid| copy_id(copy.pattern, *id, copy.index);
+    match source {
+        SketchEntity::Line { start, end } => SketchEntity::Line {
+            start: point(start),
+            end: point(end),
+        },
+        SketchEntity::Circle { center, radius } => SketchEntity::Circle {
+            center: point(center),
+            radius: *radius,
+        },
+        SketchEntity::Arc { center, start, end } => {
+            let (start, end) = if matches!(kind, PatternKind::Mirror { .. }) {
+                (end, start)
+            } else {
+                (start, end)
+            };
+            SketchEntity::Arc {
+                center: point(center),
+                start: point(start),
+                end: point(end),
+            }
+        }
+        SketchEntity::ProjectedEdge { .. } => source.clone(),
+    }
+}

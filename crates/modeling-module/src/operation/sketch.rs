@@ -1,9 +1,11 @@
+use crate::operation::sketch_pattern::{PatternKind, SketchPattern};
 use crate::profile::{build_profile, FragmentCurve, Profile, ProfileLoop};
 use crate::topo::name::{CurveFragmentKey, RegionKey, TopoRef};
 use nalgebra::{Point3, Vector3};
 use occara::geom::{Direction, Point};
 use occara::shape::{Edge, Face, Wire};
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::f64::consts::TAU;
 use std::hash::{Hash, Hasher};
 use uuid::Uuid;
@@ -268,6 +270,8 @@ pub struct Sketch {
     pub construction: Vec<Uuid>,
     /// Where users placed dimension values, by constraint id.
     pub dimension_labels: Vec<(Uuid, DimensionPlacement)>,
+    /// Patterns, whose copies [`Sketch::points`] and [`Sketch::entities`] hold as well.
+    pub patterns: Vec<(Uuid, SketchPattern)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -556,6 +560,15 @@ pub enum SketchChange {
         id: Uuid,
         at: DimensionPlacement,
     },
+    /// Adds pattern `id` or replaces it.
+    SetPattern {
+        id: Uuid,
+        pattern: SketchPattern,
+    },
+    /// Also deletes the pattern's copies, never its sources.
+    DeletePattern {
+        id: Uuid,
+    },
 }
 
 impl Eq for SketchChange {}
@@ -623,6 +636,15 @@ impl Hash for SketchChange {
                 12u8.hash(state);
                 id.hash(state);
                 at.hash(state);
+            }
+            Self::SetPattern { id, pattern } => {
+                13u8.hash(state);
+                id.hash(state);
+                pattern.hash(state);
+            }
+            Self::DeletePattern { id } => {
+                14u8.hash(state);
+                id.hash(state);
             }
         }
     }
@@ -770,6 +792,8 @@ impl Sketch {
             );
             *entity = resolved.clone();
         }
+        let patterns: Vec<Uuid> = out.patterns.iter().map(|(id, _)| *id).collect();
+        out.place_copies(&patterns);
         out
     }
 }
@@ -830,7 +854,43 @@ impl SketchConstraint {
 impl crate::operation::Operation for Sketch {
     type Change = SketchChange;
 
+    #[allow(clippy::too_many_lines, reason = "one arm per change kind")]
     fn apply_change(&mut self, change: SketchChange) {
+        // Copies follow their pattern and are never edited on their own.
+        if let SketchChange::DeletePoint { id }
+        | SketchChange::DeleteEntity { id }
+        | SketchChange::SetPointFixed { id, .. }
+        | SketchChange::SetConstruction { id, .. }
+        | SketchChange::MovePoint { id, .. }
+        | SketchChange::SetCircleRadius { id, .. } = &change
+        {
+            if !self.patterns.is_empty() && self.pattern_copy(*id).is_some() {
+                return;
+            }
+        }
+        let structural = matches!(
+            change,
+            SketchChange::DeletePoint { .. }
+                | SketchChange::AddEntity { .. }
+                | SketchChange::DeleteEntity { .. }
+                | SketchChange::SetConstruction { .. }
+                | SketchChange::SetPattern { .. }
+                | SketchChange::DeletePattern { .. }
+        );
+        let copies: HashSet<Uuid> = if structural {
+            self.pattern_copies()
+                .into_iter()
+                .map(|(id, _)| id)
+                .collect()
+        } else {
+            HashSet::new()
+        };
+        let moved = match &change {
+            SketchChange::MovePoint { id, .. } | SketchChange::SetCircleRadius { id, .. } => {
+                Some(*id)
+            }
+            _ => None,
+        };
         match change {
             SketchChange::SetPlane(p) => self.plane = p,
             SketchChange::AddPoint { id, point } => {
@@ -918,6 +978,18 @@ impl crate::operation::Operation for Sketch {
                     self.dimension_labels.push((id, at));
                 }
             }
+            SketchChange::SetPattern { id, pattern } => {
+                match self.patterns.iter_mut().find(|(i, _)| *i == id) {
+                    Some((_, stored)) => *stored = pattern,
+                    None => self.patterns.push((id, pattern)),
+                }
+            }
+            SketchChange::DeletePattern { id } => self.patterns.retain(|(i, _)| *i != id),
+        }
+        if structural {
+            self.reconcile_patterns(&copies);
+        } else if let Some(id) = moved.filter(|_| !self.patterns.is_empty()) {
+            self.place_copies_from(id);
         }
         let constraints = &self.constraints;
         self.dimension_labels
@@ -952,6 +1024,12 @@ impl SketchChange {
             Self::SetConstraintValue { .. } => "Set dimension",
             Self::SetConstruction { .. } => "Toggle construction",
             Self::PlaceDimension { .. } => "Move dimension",
+            Self::SetPattern { pattern, .. } => match pattern.kind {
+                PatternKind::Mirror { .. } => "Mirror",
+                PatternKind::Linear { .. } => "Linear pattern",
+                PatternKind::Circular { .. } => "Circular pattern",
+            },
+            Self::DeletePattern { .. } => "Del pattern",
         }
     }
 }

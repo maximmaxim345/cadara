@@ -1,9 +1,8 @@
 use super::{SketchOutput, WalkState};
 use crate::operation::datum::DatumPlane;
 use crate::operation::sketch::{
-    compute_regions, Point2D, ResolvedFrame, Sketch, SketchChange, SketchEntity, SketchPoint,
+    compute_regions, Point2D, ResolvedFrame, Sketch, SketchEntity, SketchPoint,
 };
-use crate::operation::Operation;
 use crate::step_error::{ProjectionError, SketchError};
 use nalgebra::{Point3, Vector3};
 use occara::geom::Point;
@@ -105,15 +104,13 @@ impl WalkState<'_> {
                 Err(e) => self.fail(step, SketchError::Projection(e)),
             }
         }
+        // Copies of projected geometry get their positions once the projections resolve.
+        let patterns: Vec<Uuid> = out.patterns.iter().map(|(id, _)| *id).collect();
+        out.place_copies(&patterns);
         if solve && !out.constraints.is_empty() {
             let solved = crate::operation::sketch_solve::solve_sketch(&out, None);
             if solved.status == sketch_solver::SolveStatus::Converged {
-                for (id, pos) in solved.positions {
-                    out.apply_change(SketchChange::MovePoint { id, pos });
-                }
-                for (id, radius) in solved.radii {
-                    out.apply_change(SketchChange::SetCircleRadius { id, radius });
-                }
+                crate::operation::sketch_solve::apply_solution(&mut out, &solved);
             } else if sketch.has_projections() {
                 self.fail(step, SketchError::ProjectionsUnsolved);
             } else {

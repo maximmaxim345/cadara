@@ -1,6 +1,7 @@
 //! Labelled numeric inputs of the steps, with their units.
 
 use crate::operation::sketch::{SketchConstraint, SketchPlane};
+use crate::operation::sketch_pattern::PatternValue;
 use crate::operation::{
     extrude::ExtrudeExtent, hole::HoleKind, insert::Insert, move_body::MoveBody, pattern::Pattern,
     ModelingOperation,
@@ -275,6 +276,11 @@ pub enum Input {
     Dimension(Uuid),
     /// How far an origin-plane sketch sits from its plane.
     SketchOffset,
+    /// A value of a sketch pattern.
+    SketchPattern {
+        pattern: Uuid,
+        value: PatternValue,
+    },
 }
 
 impl Input {
@@ -291,6 +297,7 @@ impl Input {
             {
                 Unit::Degree
             }
+            (Self::SketchPattern { value, .. }, _) => value.number().unit(),
             (Self::Dimension(_) | Self::SketchOffset, _) => Unit::Millimeter,
         }
     }
@@ -301,6 +308,7 @@ impl Input {
             Self::Number(number) => number.label(),
             Self::Dimension(_) => "Dimension",
             Self::SketchOffset => "Offset",
+            Self::SketchPattern { value, .. } => value.label(),
         }
     }
 
@@ -327,6 +335,9 @@ impl Input {
                     SketchPlane::World(_) | SketchPlane::Offset { .. }
                 )
             }
+            (Self::SketchPattern { pattern, value }, ModelingOperation::Sketch(sketch)) => sketch
+                .pattern(pattern)
+                .is_some_and(|p| PatternValue::of(&p.kind).contains(&value)),
             _ => false,
         }
     }

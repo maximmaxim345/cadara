@@ -939,17 +939,20 @@ pub fn drag_solve(sketch: &Sketch, point: Uuid, target: Point2D) -> Option<DragP
     (solved.status == SolveStatus::Converged).then_some((solved.positions, solved.radii))
 }
 
-/// `MovePoint` transactions for every previewed position that moved.
+/// `MovePoint` transactions for every previewed position that moved, pattern copies left to their sources.
 #[must_use]
 pub fn drag_release_changes(sketch: &Sketch, preview: &[(Uuid, Point2D)]) -> Vec<SketchChange> {
+    let copies: std::collections::HashSet<Uuid> = sketch
+        .pattern_copies()
+        .into_iter()
+        .map(|(id, _)| id)
+        .collect();
+    let stored: std::collections::HashMap<Uuid, Point2D> =
+        sketch.points.iter().map(|(id, p)| (*id, p.pos)).collect();
     preview
         .iter()
         .filter(|(id, pos)| {
-            sketch
-                .points
-                .iter()
-                .find(|(i, _)| i == id)
-                .is_some_and(|(_, p)| dist2d(p.pos, *pos) > 1e-12)
+            !copies.contains(id) && stored.get(id).is_some_and(|p| dist2d(*p, *pos) > 1e-12)
         })
         .map(|(id, pos)| SketchChange::MovePoint { id: *id, pos: *pos })
         .collect()

@@ -389,7 +389,8 @@ impl WalkState<'_> {
             self.fail(step, ProfileError::MissingSketch(feature));
             return;
         };
-        let (chosen, missing) = choose_regions(&sketch.regions, selection, &sketch.frame);
+        let (chosen, missing) =
+            choose_regions(&sketch.regions, selection, &sketch.frame, &sketch.sketch);
         // Adjacent picks union into one profile: no interior seams to
         // split faces and hinder later fillets/chamfers.
         let selected = merge_regions(sketch_id, &sketch.sketch, &sketch.frame, chosen);

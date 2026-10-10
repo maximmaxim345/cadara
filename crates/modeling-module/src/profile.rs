@@ -80,6 +80,8 @@ pub struct RegionRef {
     pub probe: Point2D,
     /// Bounding curve fragments at selection time (sorted), the repair fallback.
     pub boundary: Vec<CurveFragmentKey>,
+    /// The sketch pattern instance the region belongs to, when it is a copy or follows the count.
+    pub pattern: Option<crate::operation::sketch_pattern::PatternRegion>,
 }
 
 impl Eq for RegionRef {}
@@ -89,6 +91,7 @@ impl std::hash::Hash for RegionRef {
         self.key.hash(state);
         self.probe.hash(state);
         self.boundary.hash(state);
+        self.pattern.hash(state);
     }
 }
 

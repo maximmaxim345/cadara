@@ -86,6 +86,7 @@ fn constrained_square() -> Sketch {
         constraints,
         construction: vec![],
         dimension_labels: vec![],
+        patterns: vec![],
     }
 }
 
@@ -160,6 +161,7 @@ fn equal_radius_copies_the_dimensioned_circle() {
         ],
         construction: vec![],
         dimension_labels: vec![],
+        patterns: vec![],
     };
     let solved = solve_sketch(&sketch, None);
     assert_eq!(solved.status, SolveStatus::Converged);

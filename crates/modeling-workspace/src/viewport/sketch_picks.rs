@@ -106,6 +106,7 @@ pub fn region_hit(
                     key: region.key.clone(),
                     probe: point,
                     boundary: region.key.boundary.clone(),
+                    pattern: None,
                 },
             ));
         }

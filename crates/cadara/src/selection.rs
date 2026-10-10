@@ -671,6 +671,7 @@ fn first_region(steps: &[Step], sketch_id: Uuid) -> Option<RegionRef> {
         key: region.key.clone(),
         probe: modeling_module::operation::sketch::Point2D::new(0.0, 0.0),
         boundary: region.key.boundary.clone(),
+        pattern: None,
     })
 }
 

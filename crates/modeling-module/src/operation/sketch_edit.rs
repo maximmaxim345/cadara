@@ -57,7 +57,7 @@ fn point_at(
 
 /// Changes removing the fragment of line `entity` nearest to `at`, keeping
 /// the other fragments as new line entities. `None` when the entity is not
-/// a line or has no intersections to trim at.
+/// a line, is a pattern copy, or has no intersections.
 #[must_use]
 pub fn trim_changes(
     sketch: &Sketch,
@@ -68,7 +68,8 @@ pub fn trim_changes(
     if !matches!(
         sketch.entities.iter().find(|(i, _)| *i == entity),
         Some((_, SketchEntity::Line { .. }))
-    ) {
+    ) || sketch.pattern_copy(entity).is_some()
+    {
         return None;
     }
     let profile = build_profile(Uuid::nil(), sketch);
@@ -109,9 +110,12 @@ pub fn trim_changes(
 }
 
 /// Changes moving the given endpoint of line `entity` forward along the
-/// line to the first other line it hits. `None` when nothing is hit.
+/// line to the first other line it hits. `None` for a copy or when nothing is hit.
 #[must_use]
 pub fn extend_changes(sketch: &Sketch, entity: Uuid, endpoint: Uuid) -> Option<Vec<SketchChange>> {
+    if sketch.pattern_copy(entity).is_some() || sketch.pattern_copy(endpoint).is_some() {
+        return None;
+    }
     let pos = |id: &Uuid| sketch.point_position(*id);
     let (_, SketchEntity::Line { start, end }) =
         sketch.entities.iter().find(|(i, _)| *i == entity)?

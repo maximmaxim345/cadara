@@ -167,6 +167,7 @@ fn region_ref_at(sketch: &Sketch, probe: Point2D) -> RegionRef {
         key: hit.key.clone(),
         probe,
         boundary: hit.key.boundary.clone(),
+        pattern: None,
     }
 }
 

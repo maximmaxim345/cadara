@@ -201,6 +201,7 @@ fn unit_square() -> Sketch {
         constraints: vec![],
         construction: vec![],
         dimension_labels: vec![],
+        patterns: vec![],
     }
 }
 

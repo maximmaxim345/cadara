@@ -76,6 +76,7 @@ fn ring_sketch() -> Sketch {
         constraints: vec![],
         construction: vec![],
         dimension_labels: vec![],
+        patterns: vec![],
     }
 }
 
@@ -284,6 +285,7 @@ fn missing_revolve_region_names_the_revolve() {
                 key: gone,
                 probe: Point2D::new(-5.0, -5.0),
                 boundary: vec![],
+                pattern: None,
             }]),
             ..Revolve::default()
         }),

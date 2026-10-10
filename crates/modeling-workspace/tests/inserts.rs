@@ -102,6 +102,7 @@ impl Fixture {
             constraints: vec![],
             construction: vec![],
             dimension_labels: vec![],
+            patterns: vec![],
         };
         self.add(document, step, ModelingOperation::Sketch(sketch));
         self.add(
@@ -139,6 +140,7 @@ impl Fixture {
             constraints: vec![],
             construction: vec![],
             dimension_labels: vec![],
+            patterns: vec![],
         };
         self.add(document, step, ModelingOperation::Sketch(sketch));
         self.add(
