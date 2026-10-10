@@ -455,6 +455,8 @@ fn the_origin_beats_a_farther_point_in_snap_range() {
     );
 }
 
+use modeling_workspace::viewport::sketch_mode::edit_snap;
+
 /// A projected vertical line from (0, -1) to (0, 1) and a user line.
 fn projected_and_user_line(from: Point2D, to: Point2D) -> Sketch {
     let fixed = |x, y| SketchPoint {
@@ -483,7 +485,7 @@ fn trim_near_a_projected_line_trims_the_user_line() {
     let out = tool_click(
         SketchTool::Trim,
         &mut ToolState::default(),
-        free(0.5, 0.8),
+        edit_snap(&sketch, Point2D::new(0.03, 0.04), 100.0),
         &sketch,
     );
     let deleted: Vec<Uuid> = out
@@ -499,18 +501,47 @@ fn trim_near_a_projected_line_trims_the_user_line() {
 
 #[test]
 fn extend_near_a_projected_line_extends_the_user_line() {
-    let sketch = projected_and_user_line(Point2D::new(-3.0, 0.0), Point2D::new(-1.0, 0.0));
+    let sketch = projected_and_user_line(Point2D::new(-3.0, 0.0), Point2D::new(-0.05, 0.0));
     let out = tool_click(
         SketchTool::Extend,
         &mut ToolState::default(),
-        free(0.1, 0.9),
+        edit_snap(&sketch, Point2D::new(-0.02, 0.03), 100.0),
         &sketch,
     );
-    assert_eq!(
-        out.changes,
-        vec![SketchChange::MovePoint {
-            id: Uuid::from_u128(4),
-            pos: Point2D::new(0.0, 0.0),
-        }]
-    );
+    let [SketchChange::MovePoint { id, pos }] = out.changes.as_slice() else {
+        panic!("expected one point move: {:?}", out.changes);
+    };
+    assert_eq!(*id, Uuid::from_u128(4));
+    assert!(pos.x.hypot(pos.y) < 1e-9, "{pos:?}");
+}
+
+#[test]
+fn trim_and_extend_on_a_circle_leave_a_far_line_alone() {
+    let [a, b, c, d, e] = [1, 2, 3, 4, 5].map(Uuid::from_u128);
+    let sketch = Sketch {
+        points: vec![
+            (a, pt(0.0, 0.0)),
+            (b, pt(1.0, 0.0)),
+            (c, pt(1.0, 3.0)),
+            (d, pt(3.0, -1.0)),
+            (e, pt(3.0, 1.0)),
+        ],
+        entities: vec![
+            (Uuid::from_u128(11), SketchEntity::Line { start: a, end: b }),
+            (
+                Uuid::from_u128(12),
+                SketchEntity::Circle {
+                    center: c,
+                    radius: 1.0,
+                },
+            ),
+            (Uuid::from_u128(13), SketchEntity::Line { start: d, end: e }),
+        ],
+        ..Sketch::default()
+    };
+    for tool in [SketchTool::Trim, SketchTool::Extend] {
+        let on_circle = edit_snap(&sketch, Point2D::new(1.0, 2.0), 100.0);
+        let out = tool_click(tool, &mut ToolState::default(), on_circle, &sketch);
+        assert!(out.changes.is_empty(), "{tool:?}: {:?}", out.changes);
+    }
 }

@@ -11,8 +11,8 @@ use super::{
     plane_pick,
     rich_mesh::RichMesh,
     sketch_mode::{
-        cursor_on_plane, drag_draws, drag_release_changes, drag_solve, draw_snap, pick_at, snap,
-        tool_click, tool_hover, SketchPick, Snap,
+        cursor_on_plane, drag_draws, drag_release_changes, drag_solve, draw_snap, edit_snap,
+        pick_at, snap, tool_click, tool_hover, SketchPick, Snap,
     },
     sketch_picks::VisibleSketch,
     state::{ModelingViewportState, PickMode},
@@ -174,6 +174,8 @@ pub(super) fn sketch_snap_at(
             .first()
             .filter(|_| state.last_tool == SketchTool::Line);
         draw_snap(sketch, cursor, px_per_world, from)
+    } else if matches!(state.last_tool, SketchTool::Trim | SketchTool::Extend) {
+        edit_snap(sketch, cursor, px_per_world)
     } else {
         snap(sketch, cursor, px_per_world)
     };

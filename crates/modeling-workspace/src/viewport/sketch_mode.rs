@@ -251,6 +251,24 @@ pub fn snap(sketch: &Sketch, cursor: Point2D, px_per_world: f64) -> Snap {
     Snap::Free(cursor)
 }
 
+/// Snaps onto the nearest editable line within the entity snap radius, the
+/// only targets Trim and Extend act on.
+#[must_use]
+pub fn edit_snap(sketch: &Sketch, cursor: Point2D, px_per_world: f64) -> Snap {
+    let entity_radius = ENTITY_SNAP_PX / px_per_world.max(1e-9);
+    sketch
+        .entities
+        .iter()
+        .filter(|(_, e)| matches!(e, SketchEntity::Line { start, .. } if !is_fixed(sketch, *start)))
+        .filter_map(|(id, e)| {
+            let p = closest_on_entity(sketch, e, cursor)?;
+            Some((*id, p, dist2d(cursor, p)))
+        })
+        .filter(|(_, _, d)| *d <= entity_radius)
+        .min_by(|a, b| a.2.total_cmp(&b.2))
+        .map_or(Snap::Free(cursor), |(id, pos, _)| Snap::OnEntity(id, pos))
+}
+
 use modeling_module::operation::sketch::{
     SketchChange, SketchConstraint, SketchPoint, ORIGIN, X_AXIS, Y_AXIS,
 };
@@ -668,10 +686,9 @@ pub fn tool_click(
     out
 }
 
-/// Trims the fragment of the nearest line under the click.
+/// Trims the fragment of the line under the click.
 fn trim_click(snap: &Snap, sketch: &Sketch, out: &mut ToolOutput) {
-    let at = snap.pos();
-    let Some(entity) = nearest_line_entity(sketch, at) else {
+    let Snap::OnEntity(entity, at) = *snap else {
         return;
     };
     if let Some(changes) =
@@ -682,28 +699,22 @@ fn trim_click(snap: &Snap, sketch: &Sketch, out: &mut ToolOutput) {
     }
 }
 
-/// Extends the nearest line endpoint to the first line it would hit.
+/// Extends the end of the line under the click nearest to it, up to the first line it would hit.
 fn extend_click(snap: &Snap, sketch: &Sketch, out: &mut ToolOutput) {
-    let at = snap.pos();
-    let mut best: Option<(f64, Uuid, Uuid)> = None;
-    for (id, entity) in &sketch.entities {
-        let SketchEntity::Line { start, end } = entity else {
-            continue;
-        };
-        if is_fixed(sketch, *start) {
-            continue;
-        }
-        for endpoint in [start, end] {
-            let Some(pos) = point_pos(sketch, *endpoint, &[]) else {
-                continue;
-            };
-            let d = dist2d(pos, at);
-            if best.is_none_or(|(b, _, _)| d < b) {
-                best = Some((d, *id, *endpoint));
-            }
-        }
-    }
-    let Some((_, entity, endpoint)) = best else {
+    let Snap::OnEntity(entity, at) = *snap else {
+        return;
+    };
+    let Some((_, SketchEntity::Line { start, end })) =
+        sketch.entities.iter().find(|(id, _)| *id == entity)
+    else {
+        return;
+    };
+    let Some(endpoint) = [*start, *end]
+        .into_iter()
+        .filter_map(|p| Some((p, dist2d(point_pos(sketch, p, &[])?, at))))
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(p, _)| p)
+    else {
         return;
     };
     if let Some(changes) =
@@ -712,17 +723,6 @@ fn extend_click(snap: &Snap, sketch: &Sketch, out: &mut ToolOutput) {
         out.changes.extend(changes);
         out.committed = true;
     }
-}
-
-/// The editable line entity whose curve is nearest to the cursor.
-fn nearest_line_entity(sketch: &Sketch, at: Point2D) -> Option<Uuid> {
-    sketch
-        .entities
-        .iter()
-        .filter(|(_, e)| matches!(e, SketchEntity::Line { start, .. } if !is_fixed(sketch, *start)))
-        .filter_map(|(id, e)| Some((*id, dist2d(closest_on_entity(sketch, e, at)?, at))))
-        .min_by(|a, b| a.1.total_cmp(&b.1))
-        .map(|(id, _)| id)
 }
 
 fn line_click(state: &mut ToolState, snap: Snap, sketch: &Sketch, out: &mut ToolOutput) {
