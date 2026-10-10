@@ -30,4 +30,7 @@ fn test_send_sync() {
     assert_send_sync::<BranchId>();
     assert_send_sync::<SessionId>();
     assert_send_sync::<CheckpointId>();
+
+    assert_send_sync::<AttachmentId>();
+    assert_send_sync::<Attachment>();
 }

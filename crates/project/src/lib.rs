@@ -173,6 +173,7 @@
 #![warn(clippy::nursery)]
 #![warn(clippy::pedantic)]
 
+mod attachment;
 mod branch;
 mod checkpoint;
 mod data;
@@ -186,16 +187,19 @@ mod resolve;
 mod tracked;
 mod user;
 
+use attachment::AttachmentStore;
 use document::Document;
 use log::error;
 use module_data::{ErasedSessionData, ModuleId, MODULE_REGISTRY};
 use oplog::PendingChange;
 use serde::de::DeserializeSeed;
 use serde::{Deserialize, Deserializer, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::fmt::Debug;
+use std::sync::Arc;
 
 // Public reexports
+pub use attachment::{Attachment, AttachmentId, ParseAttachmentIdError};
 pub use branch::BranchId;
 pub use checkpoint::CheckpointId;
 pub use data::DataId;
@@ -352,6 +356,16 @@ impl ChangeBuilder {
         }
     }
 
+    /// Plans adding `bytes` as an attachment, stored with the changes once applied.
+    pub fn add_attachment(&mut self, bytes: Vec<u8>) -> AttachmentId {
+        let id = AttachmentId::of(&bytes);
+        self.changes.push(PendingChange::AddAttachment(
+            id,
+            Arc::new(Attachment::new(bytes)),
+        ));
+        id
+    }
+
     /// Appends all changes of `other` to be included in this [`ChangeBuilder`].
     ///
     /// Compared to applying multiple [`ChangeBuilder`]s separately, this will make
@@ -428,6 +442,9 @@ pub struct Project {
     /// [`HashMap`] with all [`module::Module::SessionData`] in this project.
     #[serde(skip)]
     session_data: HashMap<DataId, ErasedSessionData>,
+    /// Bytes of the attachments this replica holds, read back from storage by the caller.
+    #[serde(skip)]
+    attachments: AttachmentStore,
     /// Unique identifier to associate a project with its views and [`ChangeBuilder`]s
     uuid: uuid::Uuid,
 }
@@ -442,6 +459,7 @@ impl Default for Project {
             log: Vec::default(),
             shared_data: HashMap::default(),
             session_data: HashMap::default(),
+            attachments: AttachmentStore::default(),
             uuid: uuid::Uuid::new_v4(),
         }
     }
@@ -459,6 +477,15 @@ pub enum ProjectViewError {
     /// Attempted to load data for a module that isn't registered
     #[error("The module {0} is used, but not registered in the registry")]
     UnknownModule(ModuleId),
+}
+
+/// Error of [`Project::insert_attachment`].
+#[derive(thiserror::Error, Debug)]
+pub enum InsertAttachmentError {
+    #[error("The bytes do not match the attachment's hash.")]
+    HashMismatch,
+    #[error("The project does not reference this attachment.")]
+    Unreferenced,
 }
 
 /// Errors that occur
@@ -599,6 +626,7 @@ impl Project {
             data,
             documents,
             folders,
+            attachments: Arc::clone(&self.attachments),
             uuid: self.uuid,
         })
     }
@@ -630,6 +658,7 @@ impl Project {
             log: self.log.clone(),
             shared_data: HashMap::new(),
             session_data: HashMap::new(),
+            attachments: Arc::clone(&self.attachments),
             uuid: self.uuid,
         }
     }
@@ -660,6 +689,58 @@ impl Project {
     #[must_use]
     pub const fn log_len(&self) -> usize {
         self.log.len()
+    }
+
+    /// Ids of every attachment the log adds, also in undone or invisible entries.
+    #[must_use]
+    pub fn attachment_ids(&self) -> BTreeSet<AttachmentId> {
+        self.log
+            .iter()
+            .filter_map(|entry| match &entry.payload {
+                LogPayload::Changes(changes) => Some(changes),
+                _ => None,
+            })
+            .flatten()
+            .filter_map(|change| match change {
+                Change::AddAttachment(id) => Some(*id),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Ids the log adds whose bytes this replica does not hold.
+    #[must_use]
+    pub fn missing_attachments(&self) -> BTreeSet<AttachmentId> {
+        let mut ids = self.attachment_ids();
+        ids.retain(|id| !self.attachments.contains_key(id));
+        ids
+    }
+
+    /// The attachments this replica holds.
+    pub fn attachments(&self) -> impl Iterator<Item = (AttachmentId, &Arc<Attachment>)> {
+        self.attachments.iter().map(|(id, a)| (*id, a))
+    }
+
+    /// Stores the bytes of an attachment the log adds without logging anything.
+    ///
+    /// # Errors
+    /// Returns [`InsertAttachmentError`] when `bytes` do not hash to `id` or the
+    /// log never adds `id`.
+    pub fn insert_attachment(
+        &mut self,
+        id: AttachmentId,
+        bytes: Vec<u8>,
+    ) -> Result<(), InsertAttachmentError> {
+        if AttachmentId::of(&bytes) != id {
+            return Err(InsertAttachmentError::HashMismatch);
+        }
+        if !self.attachment_ids().contains(&id) {
+            return Err(InsertAttachmentError::Unreferenced);
+        }
+        Arc::make_mut(&mut self.attachments)
+            .entry(id)
+            .or_insert_with(|| Arc::new(Attachment::new(bytes)));
+        Ok(())
     }
 
     /// Wall-clock time of the latest logged change to each document of
@@ -765,7 +846,7 @@ impl Project {
                 PendingChange::Change(Change::UserTransaction { args, .. }) => Some(args.module),
                 PendingChange::SessionTransaction { args, .. } => Some(args.module),
                 PendingChange::SharedTransaction { args, .. } => Some(args.module),
-                PendingChange::Change(_) => None,
+                PendingChange::Change(_) | PendingChange::AddAttachment(..) => None,
             };
             if let Some(module) = module {
                 if !reg.0.contains_key(&module) {
@@ -780,6 +861,12 @@ impl Project {
         for pc in cb.changes {
             match pc {
                 PendingChange::Change(c) => grouped.push(c),
+                PendingChange::AddAttachment(id, attachment) => {
+                    Arc::make_mut(&mut self.attachments)
+                        .entry(id)
+                        .or_insert(attachment);
+                    grouped.push(Change::AddAttachment(id));
+                }
                 PendingChange::SessionTransaction { id, args } => {
                     let entry = reg.0.get(&args.module).expect("already checked above");
                     let data = self
@@ -991,6 +1078,7 @@ fn apply_change(
         Change::DeleteData(id) => {
             data.remove(id);
         }
+        Change::AddAttachment(_) => {}
         Change::MoveData { id, new_owner } => {
             for document in documents.values_mut() {
                 document.data.retain(|data_id| data_id != id);

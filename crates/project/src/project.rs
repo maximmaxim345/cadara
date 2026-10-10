@@ -1,4 +1,5 @@
 use crate::{
+    attachment::{Attachment, AttachmentId, AttachmentStore},
     data::{DataId, DataView},
     document::{Document, DocumentId, DocumentView, PlannedDocument},
     module_data::{ErasedData, ModuleId},
@@ -25,6 +26,8 @@ pub struct ProjectView {
     pub(crate) documents: HashMap<DocumentId, Document>,
     /// Folders created explicitly, also when empty.
     pub(crate) folders: BTreeSet<Path>,
+    #[serde(skip)]
+    pub(crate) attachments: AttachmentStore,
     /// Unique identifier to associate a project with its views and [`ChangeBuilder`]s
     #[serde(skip)]
     pub(crate) uuid: uuid::Uuid,
@@ -122,6 +125,11 @@ impl ProjectView {
             owner: None,
         }));
         id
+    }
+
+    #[must_use]
+    pub fn attachment(&self, id: AttachmentId) -> Option<&std::sync::Arc<Attachment>> {
+        self.attachments.get(&id)
     }
 
     /// Opens a read only [`DataView`].

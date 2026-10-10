@@ -1,6 +1,8 @@
 use crate::{
-    module_data::ModuleId, ChangeBuilder, DataId, DataView, DocumentId, DocumentView, Path,
-    PlannedData, PlannedDocument, ProjectSource, ProjectView,
+    attachment::{Attachment, AttachmentId},
+    module_data::ModuleId,
+    ChangeBuilder, DataId, DataView, DocumentId, DocumentView, Path, PlannedData, PlannedDocument,
+    ProjectSource, ProjectView,
 };
 use module::{DataSection, Module};
 use std::sync::{Arc, Mutex};
@@ -18,6 +20,7 @@ enum AccessEvent {
     AccessPesistentUser(DataId),
     AccessShared(DataId),
     AccessSession(DataId),
+    Attachment(AttachmentId),
 }
 
 /// A log of read accesses on a [`TrackedProjectView`] for caching purposes.
@@ -198,6 +201,13 @@ impl CacheValidator {
                         }
                     }
                 }
+                AccessEvent::Attachment(id) => {
+                    if old_view.attachments.contains_key(id)
+                        != new_view.attachments.contains_key(id)
+                    {
+                        return false;
+                    }
+                }
             }
         }
 
@@ -291,6 +301,13 @@ impl TrackedProjectView {
     /// If a [`ChangeBuilder`] of a different [`crate::Project`] was passed.
     pub fn create_data<M: Module>(&self, cb: &mut ChangeBuilder) -> DataId {
         self.0.create_data::<M>(cb)
+    }
+
+    /// Reads an attachment, recording whether this view holds it.
+    #[must_use]
+    pub fn attachment(&self, id: AttachmentId) -> Option<&Arc<Attachment>> {
+        self.1.track(AccessEvent::Attachment(id));
+        self.0.attachment(id)
     }
 
     /// Opens a read only [`TrackedDataView`].

@@ -4,6 +4,7 @@
 //! Replicas that have seen the same set of entries produce identical
 //! `Vec<LogEntry>` after sort by `(lamport, session)`.
 
+use crate::attachment::{Attachment, AttachmentId};
 use crate::branch::BranchId;
 use crate::checkpoint::CheckpointId;
 use crate::module_data::{
@@ -95,6 +96,8 @@ pub enum Change {
         id: DataId,
         args: ErasedUserDataTransactionArgs,
     },
+    /// Records that the project holds this attachment. Replay ignores it.
+    AddAttachment(AttachmentId),
 }
 
 /// Non-persistent pending change recorded in a [`ChangeBuilder`](crate::ChangeBuilder).
@@ -115,4 +118,5 @@ pub(crate) enum PendingChange {
         id: DataId,
         args: ErasedSharedDataTransactionArgs,
     },
+    AddAttachment(AttachmentId, std::sync::Arc<Attachment>),
 }
