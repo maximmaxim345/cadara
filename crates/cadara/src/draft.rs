@@ -199,14 +199,33 @@ impl App {
                 })
             })
             .or(last_sketch);
-        let regions = RegionSelection::Regions(
-            preselection
-                .regions
+        let unused = |id: Uuid| {
+            !self
+                .steps()
                 .iter()
-                .filter(|(s, _)| Some(*s) == sketch.as_ref().map(|(id, _)| *id))
-                .map(|(_, r)| r.clone())
-                .collect(),
-        );
+                .any(|s| s.operation.referenced_steps().contains(&id))
+        };
+        let seeds_region = matches!(
+            operation,
+            ModelingOperation::Extrude(_) | ModelingOperation::Revolve(_)
+        ) && preselection.regions.is_empty()
+            && preselection.faces.is_empty();
+        // Extrude and Revolve take the single region of a sketch no step builds on yet.
+        let only = sketch
+            .as_ref()
+            .filter(|(id, _)| seeds_region && unused(*id))
+            .and_then(|(id, sketch)| only_region(*id, sketch));
+        let regions = RegionSelection::Regions(only.map_or_else(
+            || {
+                preselection
+                    .regions
+                    .iter()
+                    .filter(|(s, _)| Some(*s) == sketch.as_ref().map(|(id, _)| *id))
+                    .map(|(_, r)| r.clone())
+                    .collect()
+            },
+            |region| vec![region],
+        ));
         match &mut operation {
             ModelingOperation::Extrude(extrude) => {
                 if let Some((sketch_id, sketch)) = &sketch {
@@ -555,4 +574,18 @@ pub fn round_nice(value: f64) -> f64 {
         1.0
     };
     step * magnitude
+}
+
+/// The region of a sketch that has exactly one.
+fn only_region(sketch_id: Uuid, sketch: &Sketch) -> Option<RegionRef> {
+    let profile = modeling_module::profile::build_profile(sketch_id, sketch);
+    let [region] = profile.regions.as_slice() else {
+        return None;
+    };
+    Some(RegionRef {
+        key: region.key.clone(),
+        probe: region.probe,
+        boundary: region.key.boundary.clone(),
+        pattern: None,
+    })
 }
