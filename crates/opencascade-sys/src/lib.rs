@@ -360,7 +360,7 @@ fn download_source(source_path: &Path, build_subdirs: &Path, occt_version_lock_p
             .expect("Failed to read last commit ID");
         if !is_git_repo_at_commit(source_path, &occt_version).expect("Failed to check commit ID") {
             // If the commit is different, we should fetch and checkout the commit
-            fetch_origin(source_path, BRANCH).expect("Failed to fetch latest commit");
+            fetch_origin(source_path, &occt_version).expect("Failed to fetch locked commit");
             checkout_commit(source_path, &occt_version).expect("Failed to checkout latest commit");
         }
     }
@@ -399,8 +399,8 @@ fn clone_repository(repository: &str, branch: &str, target_dir: &Path) -> Result
     .map(|_| ())
 }
 
-fn fetch_origin(source_dir: &Path, branch: &str) -> Result<(), String> {
-    execute_git_command(&["fetch", "origin", branch], source_dir).map(|_| ())
+fn fetch_origin(source_dir: &Path, refspec: &str) -> Result<(), String> {
+    execute_git_command(&["fetch", "origin", refspec], source_dir).map(|_| ())
 }
 
 fn get_remote_url(source_dir: &Path) -> Result<String, String> {
