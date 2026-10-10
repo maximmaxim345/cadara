@@ -11,6 +11,7 @@ mod ffi;
 pub mod geom;
 mod make_bottle;
 pub mod shape;
+pub mod step;
 
 #[doc(hidden)]
 pub mod internal {

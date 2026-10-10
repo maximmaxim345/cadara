@@ -436,6 +436,7 @@ pub mod ffi {
         fn Shape_write_step(shape: &Shape, path: &str) -> bool;
         #[namespace = "occara::shape"]
         fn Shape_is_same(shape: &Shape, other: &Shape) -> bool;
+
         #[namespace = "occara::shape"]
         fn Shape_from_face(face: &Face) -> UniquePtr<Shape>;
         #[namespace = "occara::shape"]
@@ -604,6 +605,17 @@ pub mod ffi {
         fn MappedMesh_edge_starts(mesh: &MappedMesh) -> &CxxVector<usize>;
         #[namespace = "occara::shape"]
         fn MappedMesh_edge_counts(mesh: &MappedMesh) -> &CxxVector<usize>;
+
+        #[namespace = "occara::step"]
+        type StepModel;
+        #[namespace = "occara::step"]
+        fn StepModel_read(bytes: &[u8]) -> UniquePtr<StepModel>;
+        #[namespace = "occara::step"]
+        fn StepModel_solids(model: &StepModel) -> &CxxVector<Shape>;
+        #[namespace = "occara::step"]
+        fn StepModel_name(model: &StepModel, index: usize) -> String;
+        #[namespace = "occara::step"]
+        fn StepModel_skipped(model: &StepModel) -> usize;
 
         // MakeBottle function (in global namespace, returns occara::shape::Shape)
         fn MakeBottle_wrapper(theWidth: f64, theHeight: f64, theThickness: f64)

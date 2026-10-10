@@ -1,6 +1,7 @@
 #pragma once
 #include "geom.hpp"
 #include "shape.hpp"
+#include "step.hpp"
 #include <BRepTopAdaptor_FClass2d.hxx>
 #include <Precision.hxx>
 #include <Standard_Failure.hxx>
@@ -951,6 +952,26 @@ inline const std::vector<size_t>& MappedMesh_edge_counts(const MappedMesh& m) {
 }
 
 } // namespace shape
+
+namespace step {
+
+inline std::unique_ptr<StepModel> StepModel_read(rust::Slice<const std::uint8_t> bytes) {
+    return read(bytes.data(), bytes.size());
+}
+
+inline const std::vector<occara::shape::Shape>& StepModel_solids(const StepModel& model) {
+    return model.solids;
+}
+
+inline rust::String StepModel_name(const StepModel& model, std::size_t index) {
+    return rust::String(model.names.at(index));
+}
+
+inline std::size_t StepModel_skipped(const StepModel& model) {
+    return model.skipped;
+}
+
+} // namespace step
 } // namespace occara
 
 // MakeBottle wrapper (in global namespace)
