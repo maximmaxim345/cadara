@@ -125,18 +125,18 @@ Known cost: an open project holds all its blobs in memory.
 // modeling-module, operation/import.rs
 pub struct Import {
     pub attachment: project::AttachmentId,
+    pub file_name: String,
 }
 ```
 
-`ModelingOperation::Import(Import)`. It has no editable inputs, so its
-change type has no variants. The step is named after the file
-(`bracket.step`). Opening it shows a read-only dialog with the file name,
-its size and the number of bodies.
+`ModelingOperation::Import(Import)`. It has no editable inputs, so it has
+no change type. The step is named after the file (`bracket.step`). Opening
+it shows a read-only dialog with the file name and its size.
 
 ### Reading STEP in occara
 
 - `occara::step::read(bytes: &[u8]) -> Result<StepModel, StepReadError>`,
-  with `StepModel { solids: Vec<StepSolid> }` and
+  with `StepModel { solids: Vec<StepSolid>, skipped: usize }` and
   `StepSolid { shape: Shape, name: Option<String> }`.
 - C++ side: `STEPCAFControl_Reader::ReadStream` over the bytes (no file
   system on wasm), transfer into an XCAF document, then walk the free shapes
@@ -148,9 +148,17 @@ its size and the number of bodies.
   `TKDESTEP` and its dependency closure (`TKXSBase`, `TKDE`, `TKXCAF`,
   `TKCAF`, `TKLCAF`, `TKCDF`, `TKVCAF`, `TKV3d`, `TKService`), so native and
   wasm run the same reader and body order and names never differ between
-  them. If these toolkits do not build for `wasm32-unknown-unknown`, or the
-  gzipped wasm grows by more than about 3 MB, that is reported with the
-  numbers before choosing anything else.
+  them. The wasm build turns off `USE_XLIB`, which OCCT would otherwise
+  assume for this target. The stripped, gzipped dev wasm grows by about
+  2 MB.
+- The toolkits need more of the C library than `wasm-libc` had: number
+  parsing (`strtol`, `strtod` and friends, `atoi`), the printf family (one
+  formatter on top of Rust's float formatting), `gettimeofday` and
+  `localtime`. File system, user, host and dynamic loading calls are stubs
+  returning C's failure values, since reading STEP from memory never uses
+  them.
+- Part names that OCCT's own writer puts on unnamed parts ("Open CASCADE
+  STEP translator …") count as no name, so our exports import numbered.
 - `BRepAlgoAPI_Defeaturing` is in `TKBO`, which both builds already link.
   Direct edits stay out of scope.
 
@@ -160,7 +168,7 @@ its size and the number of bodies.
   new body next to the existing ones, never fused (like Extrude New body).
 - Errors are a typed `ImportError` in `WalkError`: the file is missing from
   the project, it is not a readable STEP file, or it holds no solids. Free
-  shells, faces and wires are left out with a `StepWarning`.
+  shells and faces are left out with a `StepWarning`.
 - Decoding goes through `Attachment::memo`, since every rebuild of the
   document (each drag, each edit) would otherwise parse the file again. The
   walk copies the cached shapes before using them, since meshing writes into
@@ -193,8 +201,8 @@ NameTag::Imported { body: u32, index: u32 }
 
 ### UI
 
-- Project page: `Import STEP…` next to `+ New document`, and in the page and
-  folder context menus. A file picker (`.step`, `.stp`), natively through
+- Project page: `Import STEP…` in the Project card under `Export project…`,
+  and in the page and folder context menus. A file picker (`.step`, `.stp`), natively through
   `rfd`, in the browser through `ui::upload::pick`.
 - One change creates the attachment, a document named after the file stem
   (numbered when taken) in the shown folder, its Design data and the
@@ -205,8 +213,10 @@ NameTag::Imported { body: u32, index: u32 }
 
 ### Verification
 
-A small STEP file written by our own export (two separate bodies, so the
-names are numbered), plus a hand-written multi-part file with product names.
+A small STEP file written by our own export (unnamed parts, so numbered),
+plus `occara/tests/data/bracket.step`, an assembly written by OCCT's XCAF
+writer with named parts. The occara test reading it also runs on wasm
+(`cargo make test-wasm`).
 Screenshots of the imported bodies in the Parts panel, a sketch on an
 imported face with a subtracting extrude, and checks of fillet, chamfer,
 project edge, measure, section, export, insert into another document and a
