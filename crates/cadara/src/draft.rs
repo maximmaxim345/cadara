@@ -128,6 +128,17 @@ impl App {
         self.params.typing = None;
     }
 
+    /// The column of the step dialog, in fractions of the view's size.
+    pub(crate) fn dialog_cover(&self) -> iced::Rectangle {
+        let bounds = self.viewport.bounds();
+        iced::Rectangle {
+            x: crate::design_panel::DIALOG_LEFT / bounds.width,
+            y: crate::PANEL_TOP / bounds.height,
+            width: crate::design_panel::DIALOG_WIDTH / bounds.width,
+            height: 1.0 - crate::PANEL_TOP / bounds.height,
+        }
+    }
+
     pub(crate) fn open_draft(&mut self, draft: Draft) {
         self.numbers_edited = false;
         self.dialog_height = 0.0;
@@ -142,13 +153,7 @@ impl App {
             ModelingOperation::Insert(_) | ModelingOperation::Joint(_)
         ) {
             let step = draft.step.id;
-            let bounds = self.viewport.bounds();
-            let dialog = iced::Rectangle {
-                x: crate::design_panel::DIALOG_LEFT / bounds.width,
-                y: crate::PANEL_TOP / bounds.height,
-                width: crate::design_panel::DIALOG_WIDTH / bounds.width,
-                height: 1.0 - crate::PANEL_TOP / bounds.height,
-            };
+            let dialog = self.dialog_cover();
             self.viewport
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| {
