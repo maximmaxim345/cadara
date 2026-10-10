@@ -364,7 +364,7 @@ mod api {
 
     #[no_mangle]
     pub unsafe extern "C" fn isascii(c: i32) -> i32 {
-        if c >= 0 && c <= 127 {
+        if (0..=127).contains(&c) {
             1
         } else {
             0
@@ -546,7 +546,7 @@ mod api {
 
     #[no_mangle]
     pub unsafe extern "C" fn __errno() -> i32 {
-        &raw mut ERRNO as *mut i32 as i32
+        &raw mut ERRNO as i32
     }
 
     #[no_mangle]
