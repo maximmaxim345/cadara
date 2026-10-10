@@ -158,6 +158,8 @@ impl App {
                     self.debug_add_parameter(definition);
                 } else if let Some(file) = name.strip_prefix("attach:") {
                     self.debug_attach(std::path::Path::new(file));
+                } else if let Some(file) = name.strip_prefix("importstep:") {
+                    self.debug_import_step(std::path::Path::new(file));
                 } else if let Some(file) = name.strip_prefix("importproject:") {
                     match std::fs::read(file) {
                         Ok(bytes) => self.import_project_bytes(std::path::Path::new(file), &bytes),
@@ -186,6 +188,19 @@ impl App {
             ParamMessage::Commit,
         ] {
             let _ = self.update_parameters(message);
+        }
+    }
+
+    /// Imports the STEP `file` into the project and folder the Projects tab shows.
+    fn debug_import_step(&mut self, file: &std::path::Path) {
+        let crate::home::HomeView::Project { path, folder } = self.home_view.clone() else {
+            log::error!("debug importstep: no project is shown");
+            return;
+        };
+        let folder = folder.map_or(project::FolderPath::Root, project::FolderPath::Path);
+        match std::fs::read(file) {
+            Ok(bytes) => self.import_step(&path, &folder, file, bytes),
+            Err(e) => log::error!("debug importstep: {e}"),
         }
     }
 

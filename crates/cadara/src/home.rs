@@ -890,7 +890,8 @@ impl App {
                 let root = project::FolderPath::Root;
                 vec![
                     menu_item("New document", explorer(E::NewDocument(root.clone()))),
-                    menu_item("New folder", explorer(E::StartNewFolder(root))),
+                    menu_item("New folder", explorer(E::StartNewFolder(root.clone()))),
+                    menu_item("Import STEP\u{2026}", explorer(E::ImportStep(root))),
                 ]
             }
             MenuTarget::Item(Item::Folder(folder)) => {
@@ -898,7 +899,8 @@ impl App {
                 let item = Item::Folder(folder.clone());
                 vec![
                     menu_item("New document here", explorer(E::NewDocument(here.clone()))),
-                    menu_item("New folder here", explorer(E::StartNewFolder(here))),
+                    menu_item("New folder here", explorer(E::StartNewFolder(here.clone()))),
+                    menu_item("Import STEP here\u{2026}", explorer(E::ImportStep(here))),
                     menu_item("Open folder", explorer(E::OpenFolder(folder.clone()))),
                     menu_item("Rename", explorer(E::StartRename(item.clone()))).shortcut("F2"),
                     menu_item("Delete", explorer(E::AskDelete(item))).shortcut("Del"),

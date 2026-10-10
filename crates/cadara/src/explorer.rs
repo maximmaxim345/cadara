@@ -21,6 +21,7 @@ pub enum ExplorerMessage {
     Activate(Item),
     ToggleFolder(DocPath),
     NewDocument(FolderPath),
+    ImportStep(FolderPath),
     StartNewFolder(FolderPath),
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     CreateFolder(FolderPath, String),
@@ -179,6 +180,7 @@ impl App {
                 }
             }
             E::NewDocument(folder) => return self.new_document(&path, &folder),
+            E::ImportStep(folder) => return self.pick_step(&path, &folder),
             E::StartNewFolder(parent) => {
                 if let FolderPath::Path(parent) = &parent {
                     self.home.expanded.insert((path, parent.clone()));
@@ -493,6 +495,7 @@ impl App {
             .collect();
         let name = crate::home::project_name(path);
         let count = view.documents().count();
+        let root = folder.map_or(FolderPath::Root, |f| FolderPath::Path(f.clone()));
         let side = icara::panel(
             "Project",
             column![
@@ -507,11 +510,14 @@ impl App {
                     "Export project\u{2026}",
                     Some(Message::ExportProject(path.to_path_buf()))
                 ),
+                icara::pill_button(
+                    "Import STEP\u{2026}",
+                    Some(explorer(ExplorerMessage::ImportStep(root.clone())))
+                ),
             ]
             .spacing(6),
         )
         .width(280);
-        let root = folder.map_or(FolderPath::Root, |f| FolderPath::Path(f.clone()));
         let heading = folder.map_or_else(|| name.clone(), |f| f.get_name().into_owned());
         let actions = row![
             icara::display_heading(heading),

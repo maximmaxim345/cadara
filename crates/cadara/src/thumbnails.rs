@@ -235,6 +235,34 @@ impl App {
         }
     }
 
+    /// Renders the documents of the project at `path` that import one of
+    /// `attachments`, which a render before their arrival showed without them.
+    pub(crate) fn refresh_importers(
+        &mut self,
+        path: &std::path::Path,
+        attachments: &std::collections::BTreeSet<project::AttachmentId>,
+    ) {
+        use modeling_module::operation::ModelingOperation;
+        let Some(view) = self.project_view_of(path).map(Arc::clone) else {
+            return;
+        };
+        let importers: Vec<project::DocumentId> = view
+            .documents()
+            .map(|d| d.id)
+            .filter(|document| {
+                modeling_workspace::inserts::design_of(&view, *document).is_some_and(|design| {
+                    design.steps().iter().any(|step| {
+                        matches!(&step.operation, ModelingOperation::Import(import)
+                            if attachments.contains(&import.attachment))
+                    })
+                })
+            })
+            .collect();
+        for document in importers {
+            self.refresh_with_users(path, document);
+        }
+    }
+
     /// Preview of a document at the given size.
     pub(crate) fn document_preview(
         &self,

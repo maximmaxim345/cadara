@@ -49,6 +49,7 @@ mod sketch;
 mod sketch_dialog;
 mod sketch_patterns;
 mod sketch_plane;
+mod step_import;
 mod step_kind;
 mod tabs;
 mod thumbnails;
@@ -328,6 +329,13 @@ enum Message {
     /// The archive of an export to download under this name, and how many attachments it lacks.
     #[cfg(target_arch = "wasm32")]
     ProjectArchived(String, Result<Vec<u8>, String>, usize),
+    /// Name and bytes of the STEP file picked in the browser for a project folder.
+    #[cfg(target_arch = "wasm32")]
+    StepPicked(
+        std::path::PathBuf,
+        project::FolderPath,
+        Option<(String, Vec<u8>)>,
+    ),
     Thumbnails(thumbnails::Event),
     Undo,
     Redo,
@@ -561,6 +569,12 @@ impl App {
             }
             #[cfg(not(target_arch = "wasm32"))]
             Message::ExportProjectTo(path, target) => self.export_project_to(&path, &target),
+            #[cfg(target_arch = "wasm32")]
+            Message::StepPicked(path, folder, Some((name, bytes))) => {
+                self.import_step(&path, &folder, std::path::Path::new(&name), bytes);
+            }
+            #[cfg(target_arch = "wasm32")]
+            Message::StepPicked(_, _, None) => {}
             #[cfg(target_arch = "wasm32")]
             Message::ProjectPicked(picked) => {
                 if let Some((name, bytes)) = picked {

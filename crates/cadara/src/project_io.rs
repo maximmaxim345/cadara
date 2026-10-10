@@ -222,13 +222,14 @@ impl App {
                 .iter_mut()
                 .map(|open| (&mut open.project, &mut open.view, Some(&mut open.autosave))),
         );
+        let mut received = Vec::new();
         for (project, view, mut autosave) in projects {
             let missing = project.missing_attachments();
-            let mut inserted = false;
+            let mut inserted = std::collections::BTreeSet::new();
             for (id, bytes) in arrived.iter().filter(|(id, _)| missing.contains(id)) {
                 match project.insert_attachment(*id, bytes.clone()) {
                     Ok(()) => {
-                        inserted = true;
+                        inserted.insert(*id);
                         if let Some(autosave) = autosave.as_deref_mut() {
                             autosave.note_stored(*id);
                         }
@@ -236,13 +237,20 @@ impl App {
                     Err(e) => log::error!("the stored attachment {id} is unusable: {e}"),
                 }
             }
-            if inserted {
+            if !inserted.is_empty() {
                 *view = Arc::new(
                     project
                         .create_view(&self.reg)
                         .expect("modules of a loaded project are registered"),
                 );
+                received.extend(autosave.map(|a| (a.path().to_path_buf(), inserted)));
             }
+        }
+        if !received.is_empty() {
+            self.source_bodies = crate::inserts::SourceBodies::default();
+        }
+        for (path, attachments) in received {
+            self.refresh_importers(&path, &attachments);
         }
     }
 

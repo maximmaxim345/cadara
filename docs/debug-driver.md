@@ -74,7 +74,9 @@ name fields (`_` types a space), `msg search:<text>`, `msg searchdown` and
 `msg searchenter` for the header search. `msg exportproject:<n>:<path>`
 writes the archive of the n-th listed project to `path` without the save
 dialog, and `msg importproject:<path>` imports a project archive or file
-without the picker. `msg attach:<path>` adds the bytes of a file as an
+without the picker. `msg importstep:<path>` imports a STEP file as a new
+document in the shown project and folder, like `Import STEP…`, and opens it.
+`msg attach:<path>` adds the bytes of a file as an
 attachment of the shown project, logging its id, and `dump` lists the shown
 project's attachments as held or missing.
 
