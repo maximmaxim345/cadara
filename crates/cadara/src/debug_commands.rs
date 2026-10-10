@@ -149,6 +149,7 @@ impl App {
             Some("dump") => {
                 self.debug_dump_attachments();
                 self.debug_dump();
+                log::error!("debug dump patterns: {}", self.pattern_dump());
             }
             Some("msg") => {
                 let name = parts.next().unwrap_or_default();
@@ -326,6 +327,60 @@ impl App {
         }
     }
 
+    /// Sketch pattern messages, `None` for names the pattern dialog does not take.
+    fn debug_pattern_message(&self, head: &str, arg: &str) -> Option<Message> {
+        use crate::sketch_patterns::{PatternField, PatternMessage};
+        use crate::PatternKind;
+        use modeling_module::operation::sketch_pattern::{AngleSpread, PatternValue};
+        let open = self.sketch_pattern.is_some();
+        let nth_pattern = || {
+            let (_, sketch) = self.active_sketch()?;
+            Some(sketch.patterns.get(arg.parse::<usize>().ok()?)?.0)
+        };
+        let message = |m| Some(Message::SketchPattern(m));
+        match head {
+            "spattern" => message(PatternMessage::Open(match arg {
+                "mirror" => PatternKind::Mirror,
+                "linear" => PatternKind::Linear,
+                "circular" => PatternKind::Circular,
+                _ => return None,
+            })),
+            "spfield" => message(PatternMessage::Activate(match arg {
+                "curves" => PatternField::Curves,
+                "direction" => PatternField::Direction,
+                "direction2" => PatternField::SecondDirection,
+                "center" => PatternField::Center,
+                "line" => PatternField::MirrorLine,
+                _ => return None,
+            })),
+            "spsecond" => message(PatternMessage::SecondDirection(arg != "off")),
+            "spspread" => message(PatternMessage::Spread(match arg {
+                "step" => AngleSpread::Step,
+                _ => AngleSpread::Total,
+            })),
+            "selpat" => nth_pattern().map(Message::SelectConstraint),
+            "editpat" => nth_pattern().and_then(|id| message(PatternMessage::Edit(id))),
+            "flip" if open => message(PatternMessage::Flip),
+            "value" if open => {
+                let (name, text) = arg.split_once('=').unwrap_or(("count", arg));
+                let value = [
+                    PatternValue::Count,
+                    PatternValue::Spacing,
+                    PatternValue::SecondCount,
+                    PatternValue::SecondSpacing,
+                    PatternValue::Angle,
+                ]
+                .into_iter()
+                .find(|v| v.label().eq_ignore_ascii_case(&name.replace('_', " ")))?;
+                Some(Message::NumberText(
+                    crate::numbers::Field::SketchPattern(value),
+                    text.into(),
+                ))
+            }
+            _ => None,
+        }
+    }
+
     /// Logs pick and selection state, including hover and selected names.
     pub(crate) fn debug_dump(&self) {
         let state = self.viewport.state.plugin_state::<ModelingViewportState>();
@@ -434,6 +489,9 @@ impl App {
     #[allow(clippy::too_many_lines)]
     pub(crate) fn debug_message(&self, name: &str) -> Option<Message> {
         let (head, arg) = name.split_once(':').unwrap_or((name, ""));
+        if let Some(message) = self.debug_pattern_message(head, arg) {
+            return Some(message);
+        }
         let nth_step = |n: &str| {
             let steps = self.steps();
             n.parse::<usize>()

@@ -38,6 +38,8 @@ pub enum Field {
     Dimension,
     SketchOffset,
     SectionOffset,
+    /// A value of the open sketch pattern dialog.
+    SketchPattern(modeling_module::operation::sketch_pattern::PatternValue),
 }
 
 /// A completion offered under a number field while a name is typed.
@@ -75,6 +77,7 @@ impl App {
                 _ => Unit::Millimeter,
             },
             Field::SketchOffset | Field::SectionOffset => Unit::Millimeter,
+            Field::SketchPattern(value) => value.number().unit(),
         }
     }
 
@@ -90,6 +93,9 @@ impl App {
             Field::Step(number) => number.accepts(value),
             Field::Dimension => value > 0.0,
             Field::SketchOffset | Field::SectionOffset => true,
+            Field::SketchPattern(pattern) => {
+                pattern.accepts(value) && self.pattern_fits(pattern, value)
+            }
         };
         if accepted {
             Ok(value)
@@ -106,6 +112,7 @@ impl App {
     fn field_hint(&self, field: Field) -> &'static str {
         match field {
             Field::Step(number) => number.hint(),
+            Field::SketchPattern(value) => value.hint(),
             _ if self.field_unit(field) == Unit::Degree => "Enter an angle above 0, like 30.",
             Field::Dimension => "Enter a length above 0, like 5 or 5 mm.",
             _ => "Enter a length, like 5 or 5 mm.",
@@ -339,6 +346,7 @@ impl App {
             }
             Field::SketchOffset => self.offset_input = text,
             Field::SectionOffset => self.set_section_offset(text),
+            Field::SketchPattern(value) => self.pattern_number_input(value, text),
         }
     }
 
@@ -356,6 +364,7 @@ impl App {
             Field::Dimension => self.dimension_edit.as_ref().map(|e| e.input.clone()),
             Field::SketchOffset => Some(self.offset_input.clone()),
             Field::SectionOffset => self.section.as_ref().map(|p| p.offset_input.clone()),
+            Field::SketchPattern(value) => self.pattern_field_text(value),
         }
     }
 

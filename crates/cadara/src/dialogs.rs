@@ -18,6 +18,9 @@ impl App {
     pub(crate) fn param_dialog(&self) -> Option<iced::Element<'_, Message>> {
         let step = self.selected_step.and_then(|id| self.step(id))?;
         if let ModelingOperation::Sketch(sketch) = &step.operation {
+            if self.sketch_pattern.is_some() {
+                return self.pattern_dialog();
+            }
             let sketch = self.shown_sketch(step.id, sketch.clone());
             return self.drafting(step.id).then(|| self.sketch_dialog(&sketch));
         }

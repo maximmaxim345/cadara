@@ -95,6 +95,19 @@ Sketches slice the model at their plane (the dialog's Slice checkbox,
 it into the active sketch, a planar face all its edge loops. It stays armed
 until Esc.
 
+Patterns: `msg spattern:<mirror|linear|circular>` presses a Pattern button
+(opening the pattern dialog, or switching its type), `msg
+spfield:<curves|direction|direction2|center|line>` activates a pick field,
+then clicks on sketch geometry go to it. `msg value:count=5`,
+`msg value:spacing=8`, `msg value:count_2=3`, `msg value:spacing_2=6` and
+`msg value:angle=90` type into its number fields, `msg flip` presses Flip,
+`msg spsecond` / `msg spsecond:off` toggles Second direction and
+`msg spspread:<total|step>` sets Spread. `msg accept` and `msg cancel` close
+the pattern dialog first. `msg selpat:<n>` selects the glyph of the n-th
+pattern of the active sketch (then `msg delcon` deletes the pattern) and
+`msg editpat:<n>` reopens its dialog. `dump` logs every pattern with its
+copy count, and the open dialog's field and what blocks Accept.
+
 ## Joints and inserts
 
 `msg add:joint` (or `msg joint`) opens the Joint dialog,

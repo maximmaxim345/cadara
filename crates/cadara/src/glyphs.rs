@@ -1,10 +1,14 @@
 //! Constraint glyphs beside the geometry they hold, shown while that geometry is hovered or selected.
 
 use crate::constraint_tool::{constraint_label, glyph};
+use crate::sketch_patterns::{
+    pattern_name, pattern_picks, pattern_symbol, type_of, PatternMessage,
+};
 use crate::{dimension, App, Message};
 use modeling_module::operation::sketch::{
-    Point2D, Sketch, SketchConstraint, SketchEntity, ORIGIN, X_AXIS, Y_AXIS,
+    Point2D, ResolvedFrame, Sketch, SketchConstraint, SketchEntity, ORIGIN, X_AXIS, Y_AXIS,
 };
+use modeling_module::operation::sketch_pattern::PatternKind;
 use modeling_module::session_data::ConstraintKind;
 use modeling_workspace::viewport::sketch_mode::SketchPick;
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -40,7 +44,7 @@ pub fn constraint_picks(sketch: &Sketch, constraint: &SketchConstraint) -> Vec<S
 }
 
 /// "Line 3", "Circle 1", "Point 2", numbered among elements of the same kind.
-fn element_name(sketch: &Sketch, pick: SketchPick) -> String {
+pub fn element_name(sketch: &Sketch, pick: SketchPick) -> String {
     let kind = |entity: &SketchEntity| match entity {
         SketchEntity::Line { .. } => "Line",
         SketchEntity::Circle { .. } => "Circle",
@@ -198,6 +202,69 @@ impl App {
                 alert: conflicts.contains(id),
             }));
         }
+        out.extend(self.pattern_glyphs(&sketch, &state, &frame, &focus));
+        out
+    }
+
+    /// One glyph per pattern beside its first curve, shown like constraint glyphs.
+    fn pattern_glyphs(
+        &self,
+        sketch: &Sketch,
+        state: &ModelingViewportState,
+        frame: &ResolvedFrame,
+        focus: &[SketchPick],
+    ) -> Vec<Glyph> {
+        let bounds = self.viewport.bounds();
+        let mut out = Vec::new();
+        for (id, pattern) in &sketch.patterns {
+            let picks = pattern_picks(sketch, *id);
+            let Some(at) = pattern
+                .sources
+                .first()
+                .and_then(|first| anchor(sketch, SketchPick::Entity(*first)))
+                .and_then(|p| {
+                    let world = frame.lift(p);
+                    state
+                        .camera
+                        .world_to_screen([world.x(), world.y(), world.z()], bounds)
+                })
+            else {
+                continue;
+            };
+            let plate = at + PLATE_OFFSET + iced::Vector::new(8.0, 8.0);
+            let visible = self.show_constraints
+                || plate.distance(state.cursor_position) < 20.0
+                || self.hovered_glyph == Some(*id)
+                || self.selected_constraint == Some(*id)
+                || picks.iter().any(|p| focus.contains(p));
+            if !visible {
+                continue;
+            }
+            let names: Vec<String> = pattern
+                .sources
+                .iter()
+                .map(|s| element_name(sketch, SketchPick::Entity(*s)))
+                .collect();
+            let layout = match &pattern.kind {
+                PatternKind::Mirror { .. } => String::new(),
+                PatternKind::Linear { first, second } => second.as_ref().map_or_else(
+                    || format!("{} of ", first.count),
+                    |row| format!("{} x {} of ", first.count, row.count),
+                ),
+                PatternKind::Circular { count, .. } => format!("{count} of "),
+            };
+            out.push(Glyph {
+                id: *id,
+                symbol: pattern_symbol(type_of(&pattern.kind)).0,
+                at,
+                tip: format!(
+                    "{}: {layout}{}",
+                    pattern_name(sketch, *id, &pattern.kind),
+                    names.join(", ")
+                ),
+                alert: false,
+            });
+        }
         out
     }
 
@@ -215,8 +282,10 @@ impl App {
         let highlight = id
             .and_then(|id| {
                 let (_, sketch) = self.active_sketch()?;
-                let (_, constraint) = sketch.constraints.iter().find(|(i, _)| *i == id)?;
-                Some(constraint_picks(&sketch, constraint))
+                match sketch.constraints.iter().find(|(i, _)| *i == id) {
+                    Some((_, constraint)) => Some(constraint_picks(&sketch, constraint)),
+                    None => Some(pattern_picks(&sketch, id)),
+                }
             })
             .unwrap_or_default();
         self.viewport
@@ -282,6 +351,15 @@ impl App {
                             .on_exit(Message::HoverGlyph(None)),
                         glyph.tip,
                     ));
+                    let pattern = self
+                        .active_sketch()
+                        .is_some_and(|(_, sketch)| sketch.pattern(id).is_some());
+                    if selected && pattern {
+                        row = row.push(icara::pill_button(
+                            "Edit",
+                            Some(Message::SketchPattern(PatternMessage::Edit(id))),
+                        ));
+                    }
                     if selected {
                         row = row.push(icara::pill_button(
                             "\u{2715}",

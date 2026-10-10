@@ -46,6 +46,7 @@ mod section;
 mod selection;
 mod sketch;
 mod sketch_dialog;
+mod sketch_patterns;
 mod sketch_plane;
 mod step_kind;
 mod tabs;
@@ -132,6 +133,8 @@ struct App {
     prompt_blink: u32,
     /// Dimension whose value is being typed.
     dimension_edit: Option<dimension::DimensionEdit>,
+    /// The open sketch pattern dialog.
+    sketch_pattern: Option<sketch_patterns::PatternEdit>,
     /// Constraint glyph under the cursor.
     hovered_glyph: Option<Uuid>,
     /// Every constraint glyph shows, kept in the library state for all documents.
@@ -217,6 +220,7 @@ enum Message {
     ConstraintButton(modeling_module::session_data::ConstraintKind),
     SelectDimension(Uuid),
     SelectConstraint(Uuid),
+    SketchPattern(sketch_patterns::PatternMessage),
     DeleteConstraint,
     DeleteDimension,
     ToggleStepVisibility(Uuid),
@@ -386,6 +390,7 @@ impl App {
             sketch_notice: None,
             prompt_blink: 0,
             dimension_edit: None,
+            sketch_pattern: None,
             hovered_glyph: None,
             show_constraints: library_state.show_constraints,
             sketch_slice: true,
@@ -484,6 +489,7 @@ impl App {
             | Message::DeleteConstraint
             | Message::DeleteDimension => self.update_constraints(&message),
             Message::SelectDimension(id) => return self.edit_dimension(id),
+            Message::SketchPattern(message) => self.update_sketch_pattern(message),
             Message::AcceptStep
             | Message::CancelStep
             | Message::SelectRow(_)

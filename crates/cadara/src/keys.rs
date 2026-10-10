@@ -1,5 +1,6 @@
 //! Keyboard shortcuts and how Escape backs out.
 
+use crate::sketch_patterns::PatternMessage;
 use crate::{design_panel, home, parameters, section, App, Message, StepKind};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::session_data::{SessionChange, SketchTool};
@@ -10,7 +11,26 @@ impl App {
     pub(crate) fn gate(&mut self, message: &Message) -> Option<iced::Task<Message>> {
         let confirming_delete =
             self.confirm_delete_step.is_some() && self.active_tab == home::ActiveTab::Document;
+        let pattern_open =
+            self.sketch_pattern.is_some() && self.active_tab == home::ActiveTab::Document;
         match message {
+            // The pattern dialog takes the sketch dialog's keys and footer while it is open.
+            Message::Confirm | Message::AcceptStep if pattern_open => {
+                self.update_sketch_pattern(PatternMessage::Accept);
+                Some(iced::Task::none())
+            }
+            Message::CancelStep | Message::Undo if pattern_open => {
+                self.update_sketch_pattern(PatternMessage::Cancel);
+                Some(iced::Task::none())
+            }
+            Message::Escape if pattern_open => {
+                let field = self.sketch_pattern.as_ref().and_then(|e| e.field);
+                self.update_sketch_pattern(
+                    field.map_or(PatternMessage::Cancel, PatternMessage::Activate),
+                );
+                Some(iced::Task::none())
+            }
+            Message::Redo | Message::AddStep(_) if pattern_open => Some(iced::Task::none()),
             // The delete confirm is modal: Enter confirms, Esc cancels, other keys wait.
             Message::Confirm if confirming_delete => {
                 Some(self.update_tree(&Message::ConfirmDeleteStep))

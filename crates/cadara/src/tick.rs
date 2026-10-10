@@ -53,6 +53,7 @@ impl App {
         }
         self.apply_constraint_picks();
         self.apply_projections();
+        self.apply_pattern_picks();
         let clicks = self
             .viewport
             .state
@@ -81,6 +82,7 @@ impl App {
         self.sync_manipulator();
         self.sync_free_frame();
         self.sync_measure();
+        self.sync_pattern_highlight();
         iced::Task::batch([placement, self.run_debug_commands()])
     }
 

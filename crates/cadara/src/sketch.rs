@@ -33,8 +33,8 @@ impl App {
                     self.drop_ruler_edit();
                     existing
                 };
-                if let Some(id) = id {
-                    self.edit_active_sketch(SketchChange::DeleteConstraint { id });
+                if let (Some(id), Some((_, sketch))) = (id, self.active_sketch()) {
+                    self.edit_active_sketch(glyph_delete(&sketch, id));
                 }
             }
             _ => {}
@@ -78,6 +78,7 @@ impl App {
             .plugin_state::<ModelingViewportState>()
             .map(|s| s.sketch_selection)
             .unwrap_or_default();
+        self.notify_copies(&sketch, &selection);
         let changes: Vec<SketchChange> = selection
             .iter()
             .filter_map(|pick| match pick {
@@ -278,7 +279,7 @@ impl App {
                     .tip(Some("Project model edges into this sketch")),
             ],
         );
-        let mut groups = vec![draw, modify];
+        let mut groups = vec![draw, modify, self.pattern_group()];
         groups.extend(
             self.active_sketch()
                 .map(|(_, sketch)| self.constrain_group(&sketch)),
@@ -310,11 +311,12 @@ impl App {
                 std::mem::take(&mut s.sketch_selection)
             })
             .unwrap_or_default();
+        self.notify_copies(&sketch, &picks);
         let changes: Vec<SketchChange> = self
             .selected_constraint
             .take()
             .into_iter()
-            .map(|id| SketchChange::DeleteConstraint { id })
+            .map(|id| glyph_delete(&sketch, id))
             .chain(modeling_workspace::viewport::sketch_mode::delete_changes(
                 &sketch, &picks,
             ))
@@ -356,20 +358,41 @@ impl App {
     }
 }
 
-/// Changes taking the stored points, circles and dimension values of `stored` to where `walked` has them.
+/// Deletes the constraint or pattern a glyph stands for.
+fn glyph_delete(sketch: &Sketch, id: Uuid) -> SketchChange {
+    if sketch.pattern(id).is_some() {
+        SketchChange::DeletePattern { id }
+    } else {
+        SketchChange::DeleteConstraint { id }
+    }
+}
+
+/// Changes taking the stored patterns, points, circles and dimension values of `stored` to where `walked` has them.
 fn followed_changes(stored: &Sketch, walked: &Sketch) -> Vec<SketchChange> {
+    // Copies are placed from their sources, so they need no changes of their own.
+    let copies: std::collections::HashSet<Uuid> = walked
+        .pattern_copies()
+        .into_iter()
+        .map(|(id, _)| id)
+        .collect();
+    let positions: std::collections::HashMap<Uuid, modeling_module::operation::sketch::Point2D> =
+        walked.points.iter().map(|(id, p)| (*id, p.pos)).collect();
     let moves = stored.points.iter().filter_map(|(id, p)| {
-        let (_, w) = walked.points.iter().find(|(i, _)| i == id)?;
-        ((p.pos.x - w.pos.x).hypot(p.pos.y - w.pos.y) > 1e-12).then_some(SketchChange::MovePoint {
-            id: *id,
-            pos: w.pos,
-        })
+        let w = positions.get(id).filter(|_| !copies.contains(id))?;
+        ((p.pos.x - w.x).hypot(p.pos.y - w.y) > 1e-12)
+            .then_some(SketchChange::MovePoint { id: *id, pos: *w })
     });
     let radii = stored.entities.iter().filter_map(|(id, e)| {
         let (
             SketchEntity::Circle { radius: r, .. },
             Some((_, SketchEntity::Circle { radius, .. })),
-        ) = (e, walked.entities.iter().find(|(i, _)| i == id))
+        ) = (
+            e,
+            walked
+                .entities
+                .iter()
+                .find(|(i, _)| i == id && !copies.contains(id)),
+        )
         else {
             return None;
         };
@@ -389,5 +412,12 @@ fn followed_changes(stored: &Sketch, walked: &Sketch) -> Vec<SketchChange> {
         };
         (c != w).then_some(SketchChange::SetConstraintValue { id: *id, value })
     });
-    moves.chain(radii).chain(values).collect()
+    let patterns = stored.patterns.iter().filter_map(|(id, p)| {
+        let (_, w) = walked.patterns.iter().find(|(i, _)| i == id)?;
+        (p != w).then(|| SketchChange::SetPattern {
+            id: *id,
+            pattern: w.clone(),
+        })
+    });
+    patterns.chain(moves).chain(radii).chain(values).collect()
 }

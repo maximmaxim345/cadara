@@ -173,6 +173,12 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   direction snaps horizontal, vertical, or parallel or perpendicular to a
   line it starts on. Lines ending on circles and arcs leaving a line end
   tangentially get Tangent. The inferred glyphs follow the cursor.
+- Sketch patterns (`docs/specs/sketch-patterns.md`) own their copies: the
+  copies are stored geometry with derived ids, kept in line by
+  `Sketch::apply_change`, and solver points computed from their sources, so
+  they add no freedom. Deleting, trimming, extending or toggling construction
+  on a copy does nothing. While the pattern dialog is open, sketch clicks go to its
+  active field.
 - New fillets/chamfers start with an empty edge list and stay inert until
   edges are picked (a whole-body default would make every pickable edge
   self-referential).

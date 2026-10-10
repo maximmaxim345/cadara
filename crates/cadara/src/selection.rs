@@ -431,14 +431,14 @@ impl PickField {
                 }
                 if state.selected.is_empty() {
                     e.faces.clear();
-                    (e.sketch_id, e.regions) = read_profiles(state, e.sketch_id);
+                    (e.sketch_id, e.regions) = read_profiles(state, e.sketch_id, steps);
                 } else {
                     e.faces = refs(state, SubshapeKind::Face, &e.faces);
                     e.regions = RegionSelection::Regions(vec![]);
                 }
             }
             (Self::Profiles, ModelingOperation::Revolve(r)) => {
-                (r.sketch_id, r.regions) = read_profiles(state, r.sketch_id);
+                (r.sketch_id, r.regions) = read_profiles(state, r.sketch_id, steps);
             }
             (Self::Axis, ModelingOperation::Revolve(r)) => {
                 if let Some((sketch, entity)) = read_line(state, steps) {
@@ -451,7 +451,7 @@ impl PickField {
                 }
             }
             (Self::Profiles, ModelingOperation::Sweep(s)) => {
-                (s.profile_sketch, s.regions) = read_profiles(state, s.profile_sketch);
+                (s.profile_sketch, s.regions) = read_profiles(state, s.profile_sketch, steps);
             }
             (Self::Path, ModelingOperation::Sweep(s)) => {
                 if let Some(&(sketch, entity)) = state.picked_curves.last() {
@@ -707,23 +707,32 @@ fn unpick_pulled_sources(state: &mut ModelingViewportState, draft_id: Uuid) {
     }
 }
 
-/// The picked regions of the latest pick's sketch, and that sketch.
-fn read_profiles(state: &mut ModelingViewportState, sketch_id: Uuid) -> (Uuid, RegionSelection) {
+/// The picked regions of the latest pick's sketch, marked with the patterns they cover, and that sketch.
+fn read_profiles(
+    state: &mut ModelingViewportState,
+    sketch_id: Uuid,
+    steps: &[Step],
+) -> (Uuid, RegionSelection) {
     let sketch = state
         .picked_regions
         .last()
         .map_or(sketch_id, |(sketch, _)| *sketch);
     state.picked_regions.retain(|(s, _)| *s == sketch);
-    (
-        sketch,
-        RegionSelection::Regions(
-            state
-                .picked_regions
-                .iter()
-                .map(|(_, r)| r.clone())
-                .collect::<Vec<RegionRef>>(),
-        ),
-    )
+    let mut refs: Vec<RegionRef> = state
+        .picked_regions
+        .iter()
+        .map(|(_, r)| r.clone())
+        .collect();
+    // Regions are picked in the sketch the walk built, with counts its expressions resolved.
+    let walked = state
+        .walked_sketches
+        .iter()
+        .find(|(id, _, _)| *id == sketch)
+        .map(|(_, _, walked)| walked);
+    if let Some(source) = walked.or_else(|| sketch_of(steps, sketch)) {
+        source.mark_pattern_regions(sketch, &mut refs);
+    }
+    (sketch, RegionSelection::Regions(refs))
 }
 
 fn sketch_of(steps: &[Step], id: Uuid) -> Option<&modeling_module::operation::sketch::Sketch> {

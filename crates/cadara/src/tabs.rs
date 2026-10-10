@@ -42,6 +42,7 @@ pub struct DocState {
     sketch_notice: Option<crate::constraint_tool::SketchNotice>,
     prompt_blink: u32,
     dimension_edit: Option<crate::dimension::DimensionEdit>,
+    sketch_pattern: Option<crate::sketch_patterns::PatternEdit>,
     hovered_glyph: Option<Uuid>,
     seen_sketch_clicks: u32,
     reorder_notice: Option<String>,
@@ -97,6 +98,7 @@ impl DocState {
             sketch_notice: None,
             prompt_blink: 0,
             dimension_edit: None,
+            sketch_pattern: None,
             hovered_glyph: None,
             seen_sketch_clicks: 0,
             reorder_notice: None,
@@ -213,6 +215,7 @@ impl App {
         swap(&mut self.sketch_notice, &mut state.sketch_notice);
         swap(&mut self.prompt_blink, &mut state.prompt_blink);
         swap(&mut self.dimension_edit, &mut state.dimension_edit);
+        swap(&mut self.sketch_pattern, &mut state.sketch_pattern);
         swap(&mut self.hovered_glyph, &mut state.hovered_glyph);
         swap(&mut self.seen_sketch_clicks, &mut state.seen_sketch_clicks);
         swap(&mut self.reorder_notice, &mut state.reorder_notice);
