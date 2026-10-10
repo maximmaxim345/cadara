@@ -24,7 +24,6 @@ pub struct ProjectView {
     /// A map of all documents found in this project
     pub(crate) documents: HashMap<DocumentId, Document>,
     /// Folders created explicitly, also when empty.
-    #[serde(default)]
     pub(crate) folders: BTreeSet<Path>,
     /// Unique identifier to associate a project with its views and [`ChangeBuilder`]s
     #[serde(skip)]
