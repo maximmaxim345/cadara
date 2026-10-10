@@ -5,6 +5,7 @@ use viewport::ErasedPrimitive;
 use super::{
     camera::{Camera, CameraUniform},
     navigation::view_cube::{cube_camera, cube_rect},
+    reference_images::ImageDrawData,
     rich_mesh::RichMesh,
     sketch_overlay::SketchDrawData,
     state::ModelingViewportState,
@@ -20,6 +21,7 @@ mod idle_sketches;
 mod manipulator_mesh;
 mod mesh_buffers;
 mod planes;
+mod reference_images;
 mod sketch_overlay;
 mod snap_markers;
 mod stroke_font;
@@ -38,6 +40,7 @@ use idle_sketches::{idle_pick_strokes, idle_region_fills, idle_strokes, RegionFi
 use manipulator_mesh::manipulator_triangles;
 use mesh_buffers::MeshBuffers;
 use planes::{datum_buffers, PlanePickBuffers};
+use reference_images::ImageRenderer;
 use sketch_overlay::{build_overlay_buffers, OverlayBuffers};
 use snap_markers::snap_markers;
 use value_handle_mesh::value_handle_triangles;
@@ -48,6 +51,7 @@ pub struct RenderPrimitive {
     pub state: ModelingViewportState,
     pub mesh: RichMesh,
     pub sketch: SketchDrawData,
+    pub images: ImageDrawData,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
@@ -200,6 +204,7 @@ struct RenderPipeline {
     /// Joint snap markers, drawn over the model.
     snap_markers: Option<StrokeBuffer>,
     strokes: StrokeRenderer,
+    images: ImageRenderer,
     /// Datum quads: triangle-list fill and line-list outline buffers.
     datum_fill: Option<(wgpu::Buffer, u32)>,
     datum_outline: Option<(wgpu::Buffer, u32)>,
@@ -270,6 +275,7 @@ impl RenderPipeline {
             create_camera_bind_group(device, &camera_bind_group_layout, &camera, &section);
 
         let color_bind_group_layout = create_color_layout(device);
+        let images = ImageRenderer::new(device, format, &camera_bind_group_layout);
 
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
@@ -434,6 +440,7 @@ impl RenderPipeline {
             idle_picks: None,
             snap_markers: None,
             strokes,
+            images,
             datum_fill: None,
             datum_outline: None,
             plane_pick: PlanePickBuffers::default(),
@@ -557,6 +564,13 @@ impl RenderPipeline {
         self.idle_region_fills = idle_region_fills(device, &primitive.sketch, &primitive.state);
         self.idle_picks = idle_pick_strokes(device, &primitive.sketch, &primitive.state);
         self.snap_markers = snap_markers(device, &primitive.state, &camera, bounds);
+        self.images.update(
+            device,
+            queue,
+            &primitive.images,
+            primitive.state.picked_image.as_ref(),
+            &primitive.state.retained_images,
+        );
         (self.datum_fill, self.datum_outline) =
             datum_buffers(device, &primitive.sketch.datum_planes);
         self.plane_pick = PlanePickBuffers::build(device, &primitive.state, &primitive.mesh);
@@ -730,6 +744,7 @@ impl RenderPipeline {
             render_pass.draw(0..*count, 0..1);
         }
         if self.overlay.is_none() {
+            self.draw_images(&mut render_pass);
             self.draw_ghosts(&mut render_pass);
         }
 
@@ -828,6 +843,17 @@ impl RenderPipeline {
         self.draw_view_cube(encoder, target, viewport);
     }
 
+    /// Draws the reference images, and an outline for each one without a texture.
+    fn draw_images(&self, render_pass: &mut wgpu::RenderPass<'_>) {
+        self.images.draw(render_pass, &self.camera_bind_group);
+        if let Some((buffer, count)) = &self.images.outlines {
+            render_pass.set_pipeline(&self.edge_pipeline);
+            render_pass.set_vertex_buffer(0, buffer.slice(..));
+            render_pass.set_bind_group(1, &self.colors.datum_edge.bind_group, &[]);
+            render_pass.draw(0..*count, 0..1);
+        }
+    }
+
     /// Draws the previewed draft's material translucent, with its edges.
     fn draw_ghosts(&self, render_pass: &mut wgpu::RenderPass<'_>) {
         render_pass.set_bind_group(0, &self.sectioned_camera_bind_group, &[]);
@@ -879,6 +905,7 @@ impl RenderPipeline {
             render_pass.draw_indexed(0..mesh.index.size() as u32 / 4, 0, 0..1);
             render_pass.set_bind_group(0, &self.camera_bind_group, &[]);
         }
+        self.draw_images(render_pass);
         render_pass.set_pipeline(&self.translucent_pipeline);
         if overlay.region_index_count > 0 {
             render_pass.set_vertex_buffer(0, overlay.region_vertex.slice(..));

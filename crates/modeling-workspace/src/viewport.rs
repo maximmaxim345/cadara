@@ -8,6 +8,7 @@ mod model_picks;
 pub mod navigation;
 pub mod picking;
 pub mod plane_pick;
+pub mod reference_images;
 mod rendering;
 pub mod rich_mesh;
 pub mod ruler;
@@ -57,8 +58,22 @@ fn run(&self, _project: &ProjectState) -> (viewport::SceneGraph, ModelingViewpor
         )
         .unwrap();
 
+    let images_node = graph
+        .add_node(
+            reference_images::ReferenceImagesNode {
+                data_uuid: self.data_uuid,
+            },
+            "reference_images".to_string(),
+        )
+        .unwrap();
     graph
         .connect(model_node.output(), meshing_node.input_model())
+        .expect("just created the nodes");
+    graph
+        .connect(model_node.output(), images_node.input_model())
+        .expect("just created the nodes");
+    graph
+        .connect(images_node.output(), render_node.input_images())
         .expect("just created the nodes");
     graph
         .connect(meshing_node.output(), render_node.input_mesh())
@@ -89,6 +104,9 @@ fn run(&self, _project: &ProjectState) -> (viewport::SceneGraph, ModelingViewpor
         .expect("just created the nodes");
     graph
         .connect(sketch_overlay_node.output(), bounds_node.input_sketch())
+        .expect("just created the nodes");
+    graph
+        .connect(images_node.output(), bounds_node.input_images())
         .expect("just created the nodes");
     graph
         .connect(bounds_node.output(), update_node.input_scene_bounds())

@@ -25,6 +25,8 @@ nalgebra.workspace = true
 uuid.workspace = true
 sketch-solver.workspace = true
 flate2.workspace = true
+image.workspace = true
+log.workspace = true
 
 [dev-dependencies]
 module.workspace = true

@@ -138,6 +138,10 @@ pub struct ModelingViewportState {
     pub model: Option<SharedModel>,
     /// World box around the model and visible sketches, `None` when empty.
     pub scene_bounds: SceneBounds,
+    /// An image file picked for a draft, drawn until the project stores it.
+    pub picked_image: Option<(project::AttachmentId, std::sync::Arc<[u8]>)>,
+    /// Image files of every open document, kept decoded while this view doesn't draw them.
+    pub retained_images: std::collections::BTreeSet<project::AttachmentId>,
     /// Whether the model had a body on the previous update, so the first
     /// body to appear gets framed.
     pub had_body: bool,

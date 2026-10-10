@@ -7,6 +7,7 @@ use viewport::{ErasedPrimitive, ProjectState, ViewportEvent};
 use super::{
     manipulator::grab_manipulator,
     navigation::{fit_if_covered, fit_new_body, navigate, wheel_zoom},
+    reference_images::ImageDrawData,
     rendering::RenderPrimitive,
     sketch_input::{handle_cursor_moved, handle_left_release, sketch_snap_at},
     sketch_mode::{tessellate_entity, Snap},
@@ -24,8 +25,9 @@ pub use super::rich_mesh::{rich_mesh, RichMesh};
 pub struct SceneBoundsNode {}
 
 #[node(SceneBoundsNode)]
-fn run(&self, mesh: &RichMesh, sketch: &SketchDrawData) -> SceneBounds {
+fn run(&self, mesh: &RichMesh, sketch: &SketchDrawData, images: &ImageDrawData) -> SceneBounds {
     let mut points: Vec<glam::Vec3> = mesh.mesh.vertices.iter().map(|v| v.pos).collect();
+    points.extend(images.images.iter().flat_map(|image| image.corners));
     if let Some(preview) = &mesh.preview {
         for ghost in [&preview.added, &preview.removed] {
             points.extend(ghost.mesh.vertices.iter().map(|v| v.pos));
@@ -93,12 +95,14 @@ fn run(
     state: &ModelingViewportState,
     mesh: &RichMesh,
     sketch: &SketchDrawData,
+    images: &ImageDrawData,
 ) -> Box<dyn ErasedPrimitive> {
     // TODO: remove cloning to reduce overhead once computegraph allows that
     Box::new(RenderPrimitive {
         state: (*state).clone(),
         mesh: (*mesh).clone(),
         sketch: (*sketch).clone(),
+        images: (*images).clone(),
     })
 }
 
