@@ -165,6 +165,8 @@ struct App {
     /// Other loaded projects, shown on the Projects tab or by background
     /// tabs.
     open_projects: Vec<project_io::OpenProject>,
+    /// Attachments requested from storage that have not arrived yet.
+    loading_attachments: std::collections::BTreeSet<project::AttachmentId>,
     /// Open document tabs in strip order.
     tabs: Vec<tabs::Tab>,
     /// Tab whose state the App fields hold.
@@ -304,9 +306,9 @@ enum Message {
     DismissFileError,
     CloseRequested(iced::window::Id),
     ImportProject,
-    /// Saves a copy of the project file at this path, or downloads it in the browser.
+    /// Saves the archive of the project at this path, or downloads it in the browser.
     ExportProject(std::path::PathBuf),
-    /// Writes a copy of the project file at the first path to the second without asking.
+    /// Writes the archive of the project at the first path to the second without asking.
     #[cfg(not(target_arch = "wasm32"))]
     ExportProjectTo(std::path::PathBuf, std::path::PathBuf),
     Export(export::ExportMessage),
@@ -315,6 +317,9 @@ enum Message {
     /// Name and bytes of the project file picked in the browser.
     #[cfg(target_arch = "wasm32")]
     ProjectPicked(Option<(String, Vec<u8>)>),
+    /// The archive of an export to download under this name, and how many attachments it lacks.
+    #[cfg(target_arch = "wasm32")]
+    ProjectArchived(String, Result<Vec<u8>, String>, usize),
     Thumbnails(thumbnails::Event),
     Undo,
     Redo,
@@ -397,6 +402,7 @@ impl App {
             home_listing: ui::library::Listing::default(),
             autosave: None,
             open_projects: Vec::new(),
+            loading_attachments: std::collections::BTreeSet::new(),
             tabs: Vec::new(),
             active_doc: None,
             tab_strip: tabs::TabStrip::default(),
@@ -533,7 +539,13 @@ impl App {
             Message::Home(message) => return self.update_home(message),
             Message::Tab(message) => self.update_tabs(message),
             Message::ImportProject => return self.import_project(),
-            Message::ExportProject(path) => self.export_project(&path),
+            Message::ExportProject(path) => return self.export_project(&path),
+            #[cfg(target_arch = "wasm32")]
+            Message::ProjectArchived(file_name, archived, missing) => {
+                if let Some(bytes) = self.finish_export(archived, missing) {
+                    ui::download::offer(&file_name, &bytes);
+                }
+            }
             #[cfg(not(target_arch = "wasm32"))]
             Message::ExportProjectTo(path, target) => self.export_project_to(&path, &target),
             #[cfg(target_arch = "wasm32")]

@@ -30,6 +30,7 @@ project.workspace = true
 uuid.workspace = true
 image.workspace = true
 glam.workspace = true
+zip.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 tracing-subscriber.workspace = true
@@ -48,6 +49,7 @@ web-sys = { workspace = true, features = [
   "Blob",
   "Document",
   "DomException",
+  "DomStringList",
   "Element",
   "Event",
   "File",

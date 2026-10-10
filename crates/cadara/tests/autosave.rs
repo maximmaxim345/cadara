@@ -123,3 +123,52 @@ fn poll_writes_during_continuous_changes() {
     assert!(matches!(autosave.poll(&f.project, now), Some(Ok(()))));
     assert_eq!(f.steps_on_disk(&f.path), added + 1);
 }
+
+#[test]
+fn flush_stores_new_attachments_once() {
+    let mut f = Fixture::new();
+    std::env::set_var("CADARA_PROJECTS_DIR", &f.dir);
+    let mut autosave = Autosave::new(f.path.clone(), &f.project);
+    let mut cb = project::ChangeBuilder::from(&f.project);
+    let id = cb.add_attachment(b"blob".to_vec());
+    f.project.apply_changes(cb, &f.reg).unwrap();
+    autosave.flush(&f.project).unwrap();
+
+    let stored = cadara_lib::ui::library::attachment_path(&f.dir, id);
+    assert_eq!(std::fs::read(&stored).unwrap(), b"blob");
+    std::fs::remove_file(&stored).unwrap();
+    f.add_sketch();
+    autosave.flush(&f.project).unwrap();
+    assert!(!stored.exists());
+}
+
+#[test]
+fn failed_attachment_write_keeps_the_saved_project() {
+    let mut f = Fixture::new();
+    std::env::set_var("CADARA_PROJECTS_DIR", &f.dir);
+    let mut autosave = Autosave::new(f.path.clone(), &f.project);
+    let mut cb = project::ChangeBuilder::from(&f.project);
+    let id = cb.add_attachment(b"blob".to_vec());
+    f.project.apply_changes(cb, &f.reg).unwrap();
+    f.add_sketch();
+    let stored = cadara_lib::ui::library::attachment_path(&f.dir, id);
+    let store = stored.parent().unwrap();
+    std::fs::create_dir_all(store.parent().unwrap()).unwrap();
+    std::fs::write(store, b"not a folder").unwrap();
+
+    assert!(autosave.flush(&f.project).is_err());
+    assert_eq!(f.steps_on_disk(&f.path), 0);
+    std::fs::remove_file(store).unwrap();
+    autosave.flush(&f.project).unwrap();
+    assert_eq!(f.steps_on_disk(&f.path), 1);
+    assert_eq!(std::fs::read(&stored).unwrap(), b"blob");
+}
+
+#[test]
+fn writing_a_blob_replaces_a_corrupt_one() {
+    let f = Fixture::new();
+    let path = f.dir.join("blob");
+    std::fs::write(&path, b"junk").unwrap();
+    cadara_lib::ui::storage::write_blob(&path, b"blob").unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), b"blob");
+}

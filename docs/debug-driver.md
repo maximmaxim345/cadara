@@ -72,8 +72,11 @@ row), `msg opendoc:<n>` (n-th document of the shown project by name),
 `msg closetab:<n>`, `msg draft:<text>` and `msg submitdraft` for in-place
 name fields (`_` types a space), `msg search:<text>`, `msg searchdown` and
 `msg searchenter` for the header search. `msg exportproject:<n>:<path>`
-writes a copy of the n-th listed project file to `path` without the save
-dialog.
+writes the archive of the n-th listed project to `path` without the save
+dialog, and `msg importproject:<path>` imports a project archive or file
+without the picker. `msg attach:<path>` adds the bytes of a file as an
+attachment of the shown project, logging its id, and `dump` lists the shown
+project's attachments as held or missing.
 
 ## Sketch
 

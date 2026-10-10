@@ -13,6 +13,14 @@ pub enum EditProjectError<E> {
     Edit(E),
 }
 
+/// What an export archives: the project file, the attachments the open
+/// project holds, and those it lacks.
+struct ExportContents {
+    project_file: Vec<u8>,
+    loaded: Vec<(project::AttachmentId, Arc<project::Attachment>)>,
+    missing: std::collections::BTreeSet<project::AttachmentId>,
+}
+
 /// A project loaded besides the one the App fields edit: shown on the
 /// Projects tab or by a tab in the background.
 pub struct OpenProject {
@@ -85,6 +93,7 @@ impl App {
         for open in &mut self.open_projects {
             results.extend(open.autosave.poll(&open.project, now));
         }
+        self.receive_attachments();
         for result in results {
             match result {
                 Ok(()) => self.file_error = None,
@@ -162,17 +171,67 @@ impl App {
                 project.reset_session();
                 // Only later edits write back: opening alone leaves the file as is.
                 let autosave = ui::files::Autosave::new(path.to_path_buf(), &project);
+                let root = ui::library::projects_root();
+                for id in project.missing_attachments() {
+                    if self.loading_attachments.insert(id) {
+                        ui::storage::request_blob(&ui::library::attachment_path(&root, id));
+                    }
+                }
                 self.open_projects.push(OpenProject {
                     project,
                     view,
                     autosave,
                 });
+                self.receive_attachments();
                 true
             }
             Err(e) => {
                 log::error!("loading failed: {e}");
                 self.report_file_error(format!("Opening failed. {e}"));
                 false
+            }
+        }
+    }
+
+    /// Hands the attachments storage read since the last call to the open projects missing them.
+    fn receive_attachments(&mut self) {
+        let mut arrived: Vec<(project::AttachmentId, Vec<u8>)> = Vec::new();
+        for (path, read) in ui::storage::take_blobs() {
+            let Some(id) = path
+                .file_name()
+                .and_then(|name| name.to_str()?.parse::<project::AttachmentId>().ok())
+            else {
+                continue;
+            };
+            self.loading_attachments.remove(&id);
+            match read {
+                Ok(bytes) => arrived.push((id, bytes)),
+                Err(e) => log::error!("reading the attachment {id} failed: {e}"),
+            }
+        }
+        if arrived.is_empty() {
+            return;
+        }
+        let projects = std::iter::once((&mut self.project, &mut self.project_view)).chain(
+            self.open_projects
+                .iter_mut()
+                .map(|open| (&mut open.project, &mut open.view)),
+        );
+        for (project, view) in projects {
+            let missing = project.missing_attachments();
+            let mut inserted = false;
+            for (id, bytes) in arrived.iter().filter(|(id, _)| missing.contains(id)) {
+                match project.insert_attachment(*id, bytes.clone()) {
+                    Ok(()) => inserted = true,
+                    Err(e) => log::error!("the stored attachment {id} is unusable: {e}"),
+                }
+            }
+            if inserted {
+                *view = Arc::new(
+                    project
+                        .create_view(&self.reg)
+                        .expect("modules of a loaded project are registered"),
+                );
             }
         }
     }
@@ -313,30 +372,68 @@ impl App {
         iced::Task::perform(ui::upload::pick(), Message::ProjectPicked)
     }
 
-    /// Offers a copy of the project file at `path`: a save dialog natively, a download in the browser.
-    pub(crate) fn export_project(&mut self, path: &std::path::Path) {
+    /// Offers the archive of the project at `path`: a save dialog natively, a download in the browser.
+    pub(crate) fn export_project(&mut self, path: &std::path::Path) -> iced::Task<Message> {
         self.home.menu = None;
         let file_name = format!("{}.cadara", crate::home::project_name(path));
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let Some(target) = rfd::FileDialog::new()
+            if let Some(target) = rfd::FileDialog::new()
                 .add_filter("CADara project", &["cadara"])
                 .set_file_name(&file_name)
                 .save_file()
-            else {
-                return;
-            };
-            self.export_project_to(path, &target);
+            {
+                self.export_project_to(path, &target);
+            }
+            iced::Task::none()
         }
         #[cfg(target_arch = "wasm32")]
-        if let Some(bytes) = self.saved_project_bytes(path) {
-            ui::download::offer(&file_name, &bytes);
+        {
+            let Some(contents) = self.export_contents(path) else {
+                return iced::Task::none();
+            };
+            let root = ui::library::projects_root();
+            iced::Task::perform(
+                async move {
+                    let mut read = Vec::new();
+                    let mut missing = 0;
+                    for id in contents.missing {
+                        let path = ui::library::attachment_path(&root, id);
+                        match ui::storage::read_blob(&path).await {
+                            Ok(bytes) if project::AttachmentId::of(&bytes) == id => {
+                                read.push((id, bytes));
+                            }
+                            Ok(_) => missing += 1,
+                            Err(e) => {
+                                log::error!("reading the attachment {id} failed: {e}");
+                                missing += 1;
+                            }
+                        }
+                    }
+                    let attachments = contents.loaded.iter().map(|(id, a)| (*id, &a[..]));
+                    let archived = ui::files::archive_project(
+                        &contents.project_file,
+                        attachments.chain(read.iter().map(|(id, bytes)| (*id, &bytes[..]))),
+                    );
+                    (archived.map_err(|e| e.to_string()), missing)
+                },
+                move |(archived, missing)| Message::ProjectArchived(file_name, archived, missing),
+            )
         }
     }
 
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn export_project_to(&mut self, path: &std::path::Path, target: &std::path::Path) {
-        let Some(bytes) = self.saved_project_bytes(path) else {
+        let Some(contents) = self.export_contents(path) else {
+            return;
+        };
+        let archived = ui::files::archive_project(
+            &contents.project_file,
+            contents.loaded.iter().map(|(id, a)| (*id, &a[..])),
+        );
+        let Some(bytes) =
+            self.finish_export(archived.map_err(|e| e.to_string()), contents.missing.len())
+        else {
             return;
         };
         if let Err(e) = std::fs::write(target, bytes) {
@@ -344,22 +441,62 @@ impl App {
         }
     }
 
-    /// The project file at `path` with every pending change written, reporting failures.
-    fn saved_project_bytes(&mut self, path: &std::path::Path) -> Option<Vec<u8>> {
+    /// What the project at `path` exports, with every pending change written, reporting failures.
+    fn export_contents(&mut self, path: &std::path::Path) -> Option<ExportContents> {
         self.flush_autosave().ok()?;
-        match ui::storage::read(path) {
-            Ok(bytes) => Some(bytes),
+        if !self.ensure_open(path) {
+            return None;
+        }
+        let project_file = match ui::storage::read(path) {
+            Ok(bytes) => bytes,
             Err(e) => {
                 self.report_file_error(format!("Export failed. {}", ui::files::LoadError::from(e)));
+                return None;
+            }
+        };
+        let (project, _) = self.project_of(path)?;
+        Some(ExportContents {
+            project_file,
+            loaded: project
+                .attachments()
+                .map(|(id, a)| (id, a.clone()))
+                .collect(),
+            missing: project.missing_attachments(),
+        })
+    }
+
+    /// The finished archive, reporting a failure or attachments it lacks.
+    pub(crate) fn finish_export(
+        &mut self,
+        archived: Result<Vec<u8>, String>,
+        missing: usize,
+    ) -> Option<Vec<u8>> {
+        match archived {
+            Ok(bytes) => {
+                if missing > 0 {
+                    self.report_file_error(format!(
+                        "Exported without attached files missing from this project ({missing})."
+                    ));
+                }
+                Some(bytes)
+            }
+            Err(e) => {
+                self.report_file_error(format!("Export failed. {e}"));
                 None
             }
         }
     }
 
-    /// Stores the bytes of the picked project file `name` as a new project and opens it.
+    /// Stores the picked project archive or file `name` as a new project and opens it.
     pub(crate) fn import_project_bytes(&mut self, name: &std::path::Path, bytes: &[u8]) {
-        let project = match self.parse_project(bytes) {
-            Ok((project, _)) => project,
+        let parsed = ui::files::unarchive_project(bytes).and_then(|archive| {
+            Ok((
+                self.parse_project(&archive.project_file)?.0,
+                archive.attachments,
+            ))
+        });
+        let (project, attachments) = match parsed {
+            Ok(parsed) => parsed,
             Err(e) => {
                 self.report_file_error(format!("Import failed. {e}"));
                 return;
@@ -370,7 +507,11 @@ impl App {
             .map_or_else(|| "Imported".into(), |s| s.to_string_lossy().into_owned());
         let root = ui::library::projects_root();
         let target = ui::library::free_project_path(&root, &stem);
-        if let Err(e) = ui::storage::create_dir_all(&root)
+        let stored = attachments.iter().try_for_each(|(id, bytes)| {
+            ui::storage::write_blob(&ui::library::attachment_path(&root, *id), bytes)
+        });
+        if let Err(e) = stored
+            .and_then(|()| ui::storage::create_dir_all(&root))
             .map_err(ui::files::SaveError::from)
             .and_then(|()| ui::files::write_project(&target, &project))
         {

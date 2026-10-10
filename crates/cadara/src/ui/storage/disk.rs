@@ -78,3 +78,34 @@ pub fn list(dir: &Path) -> io::Result<Vec<Entry>> {
 pub const fn poll_writes() -> Option<Result<(), String>> {
     None
 }
+
+thread_local! {
+    static READ_BLOBS: std::cell::RefCell<Vec<(std::path::PathBuf, io::Result<Vec<u8>>)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Reads the blob at `path` right away, for the next [`take_blobs`].
+pub fn request_blob(path: &Path) {
+    let read = std::fs::read(path);
+    READ_BLOBS.with_borrow_mut(|blobs| blobs.push((path.to_path_buf(), read)));
+}
+
+/// The blobs read since the last call.
+#[must_use]
+pub fn take_blobs() -> Vec<(std::path::PathBuf, io::Result<Vec<u8>>)> {
+    READ_BLOBS.take()
+}
+
+/// Writes a blob that never changes once written, so an intact one is kept.
+///
+/// # Errors
+/// Returns the [`io::Error`] of the failed file operation.
+pub fn write_blob(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    if std::fs::read(path).is_ok_and(|stored| stored == bytes) {
+        return Ok(());
+    }
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    write_atomic(path, bytes)
+}

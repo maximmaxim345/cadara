@@ -67,6 +67,7 @@ dagga = "0.2.3"
 nalgebra = "0.34"
 flate2 = "1.1"
 blake3 = "1.8"
+zip = { version = "9.0", default-features = false, features = ["deflate-flate2"] }
 rfd = "0.15"
 image = { version = "0.25", default-features = false, features = ["png"] }
 icara = { path = "crates/icara" }

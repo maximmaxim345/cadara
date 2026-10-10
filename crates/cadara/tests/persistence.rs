@@ -193,3 +193,17 @@ fn small_part_round_trips_through_cadara_format() {
     assert_eq!(loaded_data.persistent.steps(), original_steps.as_slice());
     assert!((loaded_data.persistent.shape().mass() - original_built.shape.mass()).abs() < 1e-9);
 }
+
+#[test]
+fn archive_round_trips_attachments_and_skips_corrupt_ones() {
+    use cadara_lib::ui::files::{archive_project, unarchive_project};
+    let id = project::AttachmentId::of(b"blob");
+    let corrupt = project::AttachmentId::of(b"other");
+    let archive =
+        archive_project(b"{}", [(id, &b"blob"[..]), (corrupt, &b"tampered"[..])]).unwrap();
+
+    let unarchived = unarchive_project(&archive).unwrap();
+    assert_eq!(unarchived.project_file, b"{}");
+    assert_eq!(unarchived.attachments, vec![(id, b"blob".to_vec())]);
+    assert!(unarchive_project(b"{}").unwrap().attachments.is_empty());
+}

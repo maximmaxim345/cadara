@@ -1,7 +1,9 @@
-//! Project persistence: JSON serialization to `.cadara` files and
-//! autosaving them.
+//! Project persistence: JSON serialization to `.cadara` files,
+//! autosaving them, and the zip archives of exported projects.
 
 use serde::de::DeserializeSeed;
+use std::collections::BTreeSet;
+use std::io::{Read, Write};
 
 /// Error loading a project file.
 #[derive(Debug, thiserror::Error)]
@@ -12,6 +14,8 @@ pub enum LoadError {
     Format(#[from] serde_json::Error),
     #[error("The project uses a module this version does not know.")]
     UnknownModule(#[from] project::ProjectViewError),
+    #[error("The file is not a valid CADara project archive.")]
+    Archive(#[from] zip::result::ZipError),
 }
 
 /// Serializes a project to JSON bytes.
@@ -42,6 +46,8 @@ pub enum SaveError {
     Io(#[from] std::io::Error),
     #[error("The project could not be serialized: {0}.")]
     Format(#[from] serde_json::Error),
+    #[error("The project archive could not be written: {0}.")]
+    Archive(#[from] zip::result::ZipError),
 }
 
 /// Writes the project so a crash never leaves a torn file.
@@ -53,10 +59,97 @@ pub fn write_project(path: &std::path::Path, project: &project::Project) -> Resu
     Ok(())
 }
 
+const ARCHIVED_PROJECT: &str = "project.json";
+const ARCHIVED_ATTACHMENTS: &str = "attachments/";
+
+/// A zip archive of a project file and the attachments it uses.
+///
+/// # Errors
+/// Returns [`SaveError`] when writing the archive fails.
+pub fn archive_project<'a>(
+    project_file: &[u8],
+    attachments: impl IntoIterator<Item = (project::AttachmentId, &'a [u8])>,
+) -> Result<Vec<u8>, SaveError> {
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default();
+    zip.start_file(ARCHIVED_PROJECT, options)?;
+    zip.write_all(project_file)?;
+    for (id, bytes) in attachments {
+        zip.start_file(format!("{ARCHIVED_ATTACHMENTS}{id}"), options)?;
+        zip.write_all(bytes)?;
+    }
+    Ok(zip.finish()?.into_inner())
+}
+
+/// Contents of an exported project.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Unarchived {
+    pub project_file: Vec<u8>,
+    pub attachments: Vec<(project::AttachmentId, Vec<u8>)>,
+}
+
+/// Reads a zip archive or a plain project file, leaving out attachments whose bytes do not match their name.
+///
+/// # Errors
+/// Returns [`LoadError`] when the archive can not be read.
+pub fn unarchive_project(bytes: &[u8]) -> Result<Unarchived, LoadError> {
+    if !bytes.starts_with(b"PK\x03\x04") {
+        return Ok(Unarchived {
+            project_file: bytes.to_vec(),
+            attachments: Vec::new(),
+        });
+    }
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes))?;
+    let mut project_file = None;
+    let mut attachments = Vec::new();
+    for index in 0..zip.len() {
+        let mut file = zip.by_index(index)?;
+        let name = file.name()?.into_owned();
+        let mut contents = Vec::new();
+        file.read_to_end(&mut contents)?;
+        if name == ARCHIVED_PROJECT {
+            project_file = Some(contents);
+        } else if let Some(id) = name
+            .strip_prefix(ARCHIVED_ATTACHMENTS)
+            .and_then(|id| id.parse::<project::AttachmentId>().ok())
+        {
+            if project::AttachmentId::of(&contents) == id {
+                attachments.push((id, contents));
+            } else {
+                log::error!("skipping the corrupt attachment {id} of an archive");
+            }
+        }
+    }
+    Ok(Unarchived {
+        project_file: project_file.ok_or(zip::result::ZipError::FileNotFound)?,
+        attachments,
+    })
+}
+
+/// Writes the attachments of `project` not in `stored` to the projects root's store.
+fn store_attachments(
+    project: &project::Project,
+    stored: &mut BTreeSet<project::AttachmentId>,
+) -> Result<(), SaveError> {
+    let root = crate::ui::library::projects_root();
+    for (id, attachment) in project.attachments() {
+        if stored.insert(id) {
+            let path = crate::ui::library::attachment_path(&root, id);
+            if let Err(e) = crate::ui::storage::write_blob(&path, attachment) {
+                stored.remove(&id);
+                return Err(e.into());
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Writes a project back to its file shortly after its log stops growing.
 #[derive(Debug)]
 pub struct Autosave {
     path: std::path::PathBuf,
+    /// Attachments already in the store, which the project file may reference.
+    stored: BTreeSet<project::AttachmentId>,
     saved_len: usize,
     seen_len: usize,
     /// First and latest time the log was seen growing since the last write.
@@ -70,11 +163,12 @@ impl Autosave {
     pub const MAX_DELAY: iced::time::Duration = iced::time::Duration::from_secs(1);
     pub const MAX_RETRY_WAIT: iced::time::Duration = iced::time::Duration::from_secs(5);
 
-    /// Tracks `project`, whose current state is already on disk at `path`.
+    /// Tracks `project`, whose current state is already on disk at `path` and attachments in the store.
     #[must_use]
-    pub const fn new(path: std::path::PathBuf, project: &project::Project) -> Self {
+    pub fn new(path: std::path::PathBuf, project: &project::Project) -> Self {
         Self {
             path,
+            stored: project.attachment_ids(),
             saved_len: project.log_len(),
             seen_len: project.log_len(),
             changed: None,
@@ -119,6 +213,7 @@ impl Autosave {
     /// Returns [`SaveError`] when the write fails.
     pub fn flush(&mut self, project: &project::Project) -> Result<(), SaveError> {
         if project.log_len() != self.saved_len {
+            store_attachments(project, &mut self.stored)?;
             write_project(&self.path, project)?;
         }
         self.saved_len = project.log_len();

@@ -146,11 +146,21 @@ impl App {
                 }
             }
             Some("meshdump") => self.debug_meshdump(),
-            Some("dump") => self.debug_dump(),
+            Some("dump") => {
+                self.debug_dump_attachments();
+                self.debug_dump();
+            }
             Some("msg") => {
                 let name = parts.next().unwrap_or_default();
                 if let Some(definition) = name.strip_prefix("addparam:") {
                     self.debug_add_parameter(definition);
+                } else if let Some(file) = name.strip_prefix("attach:") {
+                    self.debug_attach(std::path::Path::new(file));
+                } else if let Some(file) = name.strip_prefix("importproject:") {
+                    match std::fs::read(file) {
+                        Ok(bytes) => self.import_project_bytes(std::path::Path::new(file), &bytes),
+                        Err(e) => log::error!("debug importproject: {e}"),
+                    }
                 } else if let Some(region) = name.strip_prefix("cube:") {
                     self.debug_click_cube(driver, region);
                 } else if let Some(message) = self.debug_message(name) {
@@ -172,6 +182,32 @@ impl App {
             ParamMessage::Commit,
         ] {
             let _ = self.update_parameters(message);
+        }
+    }
+
+    /// Adds the bytes of `file` as an attachment of the project the Projects tab shows.
+    fn debug_attach(&mut self, file: &std::path::Path) {
+        let Some(path) = self
+            .home_view
+            .project_path()
+            .map(std::path::Path::to_path_buf)
+        else {
+            log::error!("debug attach: no project is shown");
+            return;
+        };
+        let bytes = match std::fs::read(file) {
+            Ok(bytes) => bytes,
+            Err(e) => {
+                log::error!("debug attach: {e}");
+                return;
+            }
+        };
+        let attached = self.edit_project(&path, None, |_, cb| {
+            log::error!("debug attach: {}", cb.add_attachment(bytes));
+            Ok::<(), std::convert::Infallible>(())
+        });
+        if let Err(e) = attached {
+            log::error!("debug attach: {e}");
         }
     }
 
@@ -269,6 +305,25 @@ impl App {
             s.value_handle_hover,
             s.value_drag.as_ref().map(|d| d.value),
         );
+    }
+
+    fn debug_dump_attachments(&self) {
+        let Some((project, _)) = self
+            .home_view
+            .project_path()
+            .and_then(|p| self.project_of(p))
+        else {
+            return;
+        };
+        let missing = project.missing_attachments();
+        for id in project.attachment_ids() {
+            let held = if missing.contains(&id) {
+                "missing"
+            } else {
+                "held"
+            };
+            log::error!("debug dump attachment: {id} {held}");
+        }
     }
 
     /// Logs pick and selection state, including hover and selected names.

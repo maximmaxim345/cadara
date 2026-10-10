@@ -169,7 +169,7 @@ pub fn projects_root() -> PathBuf {
     home.join("CADara")
 }
 
-/// Hidden folder of the projects root holding app state and thumbnails.
+/// Hidden folder of the projects root holding app state, thumbnails and attachments.
 #[must_use]
 pub fn library_dir(root: &Path) -> PathBuf {
     root.join(".library")
@@ -178,6 +178,17 @@ pub fn library_dir(root: &Path) -> PathBuf {
 #[must_use]
 pub fn thumbnails_dir(root: &Path) -> PathBuf {
     library_dir(root).join("thumbnails")
+}
+
+/// Content-addressed store of the attachments of every project in the root.
+#[must_use]
+pub fn attachments_dir(root: &Path) -> PathBuf {
+    library_dir(root).join("attachments")
+}
+
+#[must_use]
+pub fn attachment_path(root: &Path, id: project::AttachmentId) -> PathBuf {
+    attachments_dir(root).join(id.to_string())
 }
 
 /// Cached thumbnail of a document.

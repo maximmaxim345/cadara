@@ -1,5 +1,8 @@
 //! File access of projects and library state: the file system natively,
 //! `IndexedDB` in the browser.
+//!
+//! Blobs are large files written once, such as attachments. In the browser
+//! they bypass the in-memory mirror and are read from `IndexedDB` on request.
 
 #[cfg(target_arch = "wasm32")]
 mod browser;
@@ -9,11 +12,13 @@ mod memory;
 
 #[cfg(target_arch = "wasm32")]
 pub use browser::{
-    create_dir_all, exists, list, load, poll_writes, read, remove_file, rename, write_atomic,
+    create_dir_all, exists, list, load, poll_writes, read, read_blob, remove_file, rename,
+    request_blob, take_blobs, write_atomic, write_blob,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use disk::{
-    create_dir_all, exists, list, poll_writes, read, remove_file, rename, write_atomic,
+    create_dir_all, exists, list, poll_writes, read, remove_file, rename, request_blob, take_blobs,
+    write_atomic, write_blob,
 };
 pub use memory::{Change, MemoryFs, Node};
 
