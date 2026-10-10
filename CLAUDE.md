@@ -352,6 +352,17 @@ Viewport plugins are ComputeGraph nodes that build scene graphs:
 
 ### UI Development
 
+Product principles every UI change is judged against:
+- Powerful and easy at once: a first-time CAD user is not overwhelmed, and a
+  user coming from Fusion, Onshape or SolidWorks understands it right away
+- A document holds whatever the user needs (Fusion style), there are no
+  separate part and assembly document types
+- Autosave only, there is no Save button
+- The selection made before a tool seeds that tool's inputs
+- No active tool means select
+- Every number in the UI has a label and a unit
+- Workflow comes before visual polish
+
 - `App::view()` (`crates/cadara/src/lib.rs`) is an `iced::widget::stack`: the
   fullscreen viewport shader sits at the bottom, floating layers above it
   (header with tab bar and toolbar groups, the `Design` tree panel, the
