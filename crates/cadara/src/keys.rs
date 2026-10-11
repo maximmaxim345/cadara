@@ -2,8 +2,7 @@
 
 use crate::sketch_patterns::PatternMessage;
 use crate::{design_panel, home, parameters, section, App, Message, StepKind};
-use modeling_module::operation::ModelingOperation;
-use modeling_module::session_data::{SessionChange, SketchTool};
+use modeling_module::session_data::{Draft, SessionChange, SketchTool};
 use modeling_workspace::viewport::state::ModelingViewportState;
 
 impl App {
@@ -24,10 +23,11 @@ impl App {
                 Some(iced::Task::none())
             }
             Message::Escape if pattern_open => {
-                let field = self.sketch_pattern.as_ref().and_then(|e| e.field);
-                self.update_sketch_pattern(
-                    field.map_or(PatternMessage::Cancel, PatternMessage::Activate),
-                );
+                if let Some(field) = self.sketch_pattern.as_ref().and_then(|e| e.field) {
+                    self.update_sketch_pattern(PatternMessage::Activate(field));
+                } else if !self.pattern_changed() {
+                    self.update_sketch_pattern(PatternMessage::Cancel);
+                }
                 Some(iced::Task::none())
             }
             Message::Redo | Message::AddStep(_) if pattern_open => Some(iced::Task::none()),
@@ -161,9 +161,9 @@ impl App {
     }
 
     /// Escape backs out one level per press: the Export dialog or Measure
-    /// panel closes (its picks first), a drawing tool ends, then an
-    /// active pick field stops, then the open draft closes, then selections
-    /// clear, then the open dialog closes.
+    /// panel closes (its picks first), a drawing tool ends, then selections
+    /// clear, then an active pick field stops, then an unchanged draft or the
+    /// open dialog closes. Only Cancel discards a changed draft.
     pub(crate) fn escape(&mut self) {
         if self.export.take().is_some() || self.insert_picker.take().is_some() {
             return;
@@ -187,34 +187,30 @@ impl App {
             return;
         }
         let session = self.session();
-        if session.active_sketch.is_some() && session.active_tool != SketchTool::Select {
+        let sketching = session.active_sketch.is_some();
+        if sketching && session.active_tool != SketchTool::Select {
             self.commit_session(SessionChange::SetTool(SketchTool::Select));
             return;
         }
-        if session.draft.is_some() {
-            // A sketch with edits in it survives Esc, only Cancel discards it.
-            let keep = session.draft.as_ref().is_some_and(|d| {
-                matches!(d.step.operation, ModelingOperation::Sketch(_)) && !d.history.is_empty()
-            });
-            if self.active_field.is_some() {
-                self.deactivate_field();
-            } else if !keep {
-                self.cancel_draft();
-            }
-            return;
-        }
+        let drafting = session.draft.is_some();
+        let changed = session.draft.as_ref().is_some_and(Draft::has_changes);
+        // The picks of an active field or a dialog are the draft's inputs, not a selection.
+        let model_picks = !drafting && self.active_field.is_none();
         let has_selection = self
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
             .is_some_and(|s| {
-                !s.sketch_selection.is_empty()
-                    || !s.selected.is_empty()
-                    || s.selected_part.is_some()
-                    || !s.picked_regions.is_empty()
+                (sketching && !s.sketch_selection.is_empty())
+                    || (model_picks
+                        && (!s.selected.is_empty()
+                            || s.selected_part.is_some()
+                            || !s.picked_regions.is_empty()))
             });
         if has_selection || self.selected_constraint.is_some() || self.body_selected.is_some() {
-            self.release_fields();
+            if model_picks {
+                self.release_fields();
+            }
             self.body_selected = None;
             self.viewport
                 .state
@@ -224,8 +220,16 @@ impl App {
             self.selected_constraint = None;
             return;
         }
-        self.pending_step = None;
-        self.selected_step = None;
+        if self.active_field.is_some() {
+            self.deactivate_field();
+        } else if drafting {
+            if !changed {
+                self.cancel_draft();
+            }
+        } else {
+            self.pending_step = None;
+            self.selected_step = None;
+        }
     }
 }
 

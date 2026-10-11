@@ -169,7 +169,7 @@ Rules:
 - Picks on the same part for both fields: rejected, prompt "Pick a snap on
   another part".
 - Clicking a filled field clears it and makes it active. Esc clears the active
-  field, a second Esc cancels the draft.
+  field, a second Esc cancels the draft unless it has changes.
 - A joint that conflicts with existing joints (cannot be satisfied): the
   preview shows the parts where they would go in `DANGER` tint, Accept disabled,
   message names the conflicting joint.

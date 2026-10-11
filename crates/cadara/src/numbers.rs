@@ -1,5 +1,6 @@
 //! Number fields: every numeric input of the app parses, shows and updates through here.
 
+use crate::draft::DraftBatch;
 use crate::{App, Message};
 use modeling_module::expression::Parameter;
 use modeling_module::expression::{
@@ -150,6 +151,33 @@ impl App {
         (!expression.is_plain()).then_some(expression)
     }
 
+    fn step_expression(&self, step_id: uuid::Uuid, input: Input) -> Option<Expression> {
+        self.step(step_id).and_then(|step| {
+            step.expressions
+                .into_iter()
+                .find(|(i, _)| *i == input)
+                .map(|(_, e)| e)
+        })
+    }
+
+    /// Types `expression` into the draft as its own undo step, or as part of `batch` while it runs.
+    pub(crate) fn type_draft_expression(
+        &mut self,
+        batch: Option<DraftBatch>,
+        step_id: uuid::Uuid,
+        input: Input,
+        expression: Option<Expression>,
+    ) {
+        if !self.drafting(step_id) || self.step_expression(step_id, input) == expression {
+            return;
+        }
+        if batch.is_none() || batch != self.draft_batch {
+            self.commit_session(SessionChange::CheckpointDraft);
+        }
+        self.draft_batch = batch;
+        self.set_step_expression(step_id, input, expression);
+    }
+
     /// Types an input of a step as `expression`, or as a plain value, unless it already is.
     pub(crate) fn set_step_expression(
         &mut self,
@@ -157,13 +185,7 @@ impl App {
         input: Input,
         expression: Option<Expression>,
     ) {
-        let current = self.step(step_id).and_then(|step| {
-            step.expressions
-                .into_iter()
-                .find(|(i, _)| *i == input)
-                .map(|(_, e)| e)
-        });
-        if current == expression {
+        if self.step_expression(step_id, input) == expression {
             return;
         }
         let to_draft = self.drafting(step_id);

@@ -99,6 +99,12 @@ impl Draft {
         }
     }
 
+    /// Whether the draft was edited since it opened, counting edits that were undone.
+    #[must_use]
+    pub const fn has_changes(&self) -> bool {
+        !self.history.is_empty() || !self.redo.is_empty()
+    }
+
     /// The persistent and session changes that accept this draft as one batch.
     #[must_use]
     pub fn accept(
@@ -180,6 +186,14 @@ impl Draft {
         if let Some(checkpoint) = self.redo.pop() {
             let current = self.checkpoint();
             self.history.push(current);
+            self.restore(checkpoint);
+        }
+    }
+
+    fn revert(&mut self, steps: usize) {
+        if let Some(checkpoint) = self.history.get(steps).cloned() {
+            self.history.truncate(steps);
+            self.redo.clear();
             self.restore(checkpoint);
         }
     }
@@ -310,6 +324,8 @@ pub enum SessionChange {
     UndoDraft,
     /// Reapplies the newest undone batch.
     RedoDraft,
+    /// Reverts the draft to its state after this many undo steps, leaving nothing to redo.
+    RevertDraft(usize),
     RenameDraft(String),
     /// Puts `to` in place of parameter `from` in the draft's expressions, undo steps and edits.
     ReplaceParameter {
@@ -365,6 +381,11 @@ impl DataSection for SessionData {
                     draft.redo();
                 }
             }
+            SessionChange::RevertDraft(steps) => {
+                if let Some(draft) = &mut self.draft {
+                    draft.revert(steps);
+                }
+            }
             SessionChange::RenameDraft(name) => {
                 if let Some(draft) = &mut self.draft {
                     draft.step.name = name;
@@ -398,6 +419,7 @@ impl DataSection for SessionData {
             SessionChange::CheckpointDraft => "Checkpoint step dialog",
             SessionChange::UndoDraft => "Undo in step dialog",
             SessionChange::RedoDraft => "Redo in step dialog",
+            SessionChange::RevertDraft(_) => "Revert step dialog",
             SessionChange::RenameDraft(_) => "Rename step dialog",
             SessionChange::ReplaceParameter { .. } => "Rename parameter in step dialog",
             SessionChange::SetDraftPreview(_) => "Toggle step preview",

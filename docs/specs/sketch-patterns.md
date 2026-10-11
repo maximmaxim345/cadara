@@ -227,7 +227,8 @@ Toolbar: a `Pattern` group between Modify and Constrain with `Mirror`,
   appear and move as real geometry while typing, and a count passed on the
   way never deletes constraints or curves on the copies it would remove.
   Accept leaves one undo step. Cancel and Undo revert
-  to the checkpoint, Esc stops the active field first and cancels next.
+  to the checkpoint, Esc stops the active field first and cancels next
+  unless the dialog has changes.
   Accept is disabled until curves (and the mirror line) are picked, while a
   number is invalid, or while the pattern contradicts constraints on its
   copies.

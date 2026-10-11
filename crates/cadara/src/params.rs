@@ -320,9 +320,13 @@ impl App {
         }
         if let Some(value) = parsed {
             self.set_step_number(number, value);
-            if let Some(draft) = self.draft() {
-                let step_id = draft.step.id;
-                self.set_step_expression(step_id, Input::Number(number), expression);
+            if let Some(step_id) = self.draft().map(|d| d.step.id) {
+                self.type_draft_expression(
+                    Some(DraftBatch::Number(number)),
+                    step_id,
+                    Input::Number(number),
+                    expression,
+                );
             }
         }
     }

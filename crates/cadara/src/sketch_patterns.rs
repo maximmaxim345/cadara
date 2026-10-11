@@ -57,6 +57,8 @@ pub struct PatternEdit {
     pub sketch: Uuid,
     pub id: Uuid,
     pub pattern: SketchPattern,
+    /// The pattern as the dialog opened with it.
+    opened: SketchPattern,
     /// Each type's layout, kept while the type changes.
     layouts: [PatternKind; 3],
     pub field: Option<PatternField>,
@@ -303,6 +305,7 @@ impl App {
         self.sketch_pattern = Some(PatternEdit {
             sketch,
             id,
+            opened: pattern.clone(),
             pattern,
             layouts,
             field,
@@ -379,14 +382,18 @@ impl App {
         self.close_pattern_dialog();
     }
 
+    /// Whether the open pattern dialog's pattern or typed values differ from what it opened with.
+    pub(crate) fn pattern_changed(&self) -> bool {
+        self.sketch_pattern
+            .as_ref()
+            .is_some_and(|edit| edit.pattern != edit.opened || !edit.texts.is_empty())
+    }
+
     fn cancel_pattern(&mut self) {
         let Some(edit) = &self.sketch_pattern else {
             return;
         };
-        let history = edit.history;
-        while self.draft().is_some_and(|d| d.history.len() > history) {
-            self.commit_session(SessionChange::UndoDraft);
-        }
+        self.commit_session(SessionChange::RevertDraft(edit.history));
         self.close_pattern_dialog();
     }
 

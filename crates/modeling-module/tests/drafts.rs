@@ -647,3 +647,36 @@ fn a_parameter_rename_reaches_the_undo_steps_of_the_draft() {
     let draft = f.draft().unwrap();
     assert_eq!(draft.step.expressions[0].1.text, "width * 2");
 }
+
+#[test]
+fn a_draft_with_every_edit_undone_still_has_changes() {
+    let mut f = Fixture::new();
+    let id = Uuid::from_u128(2);
+    f.session(SessionChange::OpenDraft(new_fillet_draft(id)));
+    assert!(!f.draft().unwrap().has_changes());
+    f.session(SessionChange::CheckpointDraft);
+    f.edit_radius(id, 2.0);
+    f.session(SessionChange::UndoDraft);
+    assert!(
+        f.draft().unwrap().has_changes(),
+        "the undone edit can still be redone"
+    );
+}
+
+#[test]
+fn reverting_a_draft_to_its_opening_leaves_no_changes() {
+    let mut f = Fixture::new();
+    let id = Uuid::from_u128(2);
+    f.session(SessionChange::OpenDraft(new_fillet_draft(id)));
+    for radius in [2.0, 3.0] {
+        f.session(SessionChange::CheckpointDraft);
+        f.edit_radius(id, radius);
+    }
+    f.session(SessionChange::RevertDraft(0));
+    let draft = f.draft().unwrap();
+    assert_eq!(
+        fillet_radius(&draft.step),
+        fillet_radius(&new_fillet_draft(id).step)
+    );
+    assert!(!draft.has_changes(), "a revert leaves nothing to redo");
+}

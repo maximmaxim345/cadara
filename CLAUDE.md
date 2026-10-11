@@ -185,6 +185,10 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   they add no freedom. Deleting, trimming, extending or toggling construction
   on a copy does nothing. While the pattern dialog is open, sketch clicks go to its
   active field.
+- Esc backs out one level per press: it ends the active tool, then clears
+  the selection, then stops the active pick field, then closes the open
+  dialog. A draft with changes (a sketch, a step dialog or the sketch pattern
+  dialog) never closes on Esc, only Cancel discards it.
 - New fillets/chamfers start with an empty edge list and stay inert until
   edges are picked (a whole-body default would make every pickable edge
   self-referential).

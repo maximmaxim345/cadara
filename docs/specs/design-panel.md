@@ -181,8 +181,8 @@ Drafts and the panel:
 - While any draft is open, the panel is in the disabled state above: no select,
   edit, drag, rename, delete, or cursor drag. The eye still works. This fixes
   "editing Extrude 1 while in Sketch 1 breaks the UI" by making it impossible.
-- Esc in the draft dialog cancels the draft and restores the cursor position
-  from before the edit.
+- Esc in the draft dialog cancels the draft unless it has changes, and
+  restores the cursor position from before the edit.
 
 ## Panel translucency
 

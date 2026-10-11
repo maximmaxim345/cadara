@@ -132,11 +132,13 @@ impl App {
         let Some(plane) = sketch.plane.with_offset(distance) else {
             return;
         };
-        if plane != sketch.plane {
-            self.edit_sketch(step.id, vec![SketchChange::SetPlane(plane)]);
-        }
         let expression = self.typed_expression(&self.offset_input);
-        self.set_step_expression(step.id, Input::SketchOffset, expression);
+        if plane == sketch.plane {
+            self.type_draft_expression(None, step.id, Input::SketchOffset, expression);
+        } else {
+            self.edit_sketch(step.id, vec![SketchChange::SetPlane(plane)]);
+            self.set_step_expression(step.id, Input::SketchOffset, expression);
+        }
         self.sync_offset_input();
     }
 }
