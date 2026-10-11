@@ -1,5 +1,3 @@
-use crate::operation::insert::InsertChange;
-use crate::operation::ModelingChange;
 use crate::persistent_data::{Create, ModelingTransaction, Rename, Step};
 use module::DataSection;
 use serde::{Deserialize, Serialize};
@@ -163,14 +161,9 @@ impl Draft {
         if edit.step_id() == Some(self.step.id) {
             self.step.apply_edit(edit.clone());
         }
-        let batch_start = self.history.last().map_or(0, |c| c.edits.len());
         if let DraftOrigin::Edit { edits } = &mut self.origin {
-            // A drag sends a placement per frame, the batch keeps the last one.
-            let in_batch = edits.len() > batch_start;
-            match edits.last_mut() {
-                Some(last) if in_batch && is_placement(last) && is_placement(&edit) => *last = edit,
-                _ => edits.push(edit),
-            }
+            edits.retain(|earlier| !edit.supersedes(earlier));
+            edits.push(edit);
         }
     }
 
@@ -427,14 +420,4 @@ impl DataSection for SessionData {
         }
         .into()
     }
-}
-
-const fn is_placement(edit: &ModelingTransaction) -> bool {
-    matches!(
-        edit,
-        ModelingTransaction::Edit {
-            change: ModelingChange::Insert(InsertChange::SetPlacement(_)),
-            ..
-        }
-    )
 }

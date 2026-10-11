@@ -88,6 +88,29 @@ impl ModelingTransaction {
         }
     }
 
+    /// Whether this transaction makes `earlier` redundant: both set the same field of the same step.
+    #[must_use]
+    pub fn supersedes(&self, earlier: &Self) -> bool {
+        match (self, earlier) {
+            (
+                Self::Edit { step_id, change },
+                Self::Edit {
+                    step_id: earlier_step,
+                    change: earlier_change,
+                },
+            ) => step_id == earlier_step && change.sets_same_field(earlier_change),
+            (
+                Self::SetExpression { step_id, input, .. },
+                Self::SetExpression {
+                    step_id: earlier_step,
+                    input: earlier_input,
+                    ..
+                },
+            ) => step_id == earlier_step && input == earlier_input,
+            _ => false,
+        }
+    }
+
     pub(super) fn undo_name(&self) -> String {
         match self {
             Self::Create(_) => "Create",

@@ -520,65 +520,47 @@ fn undo_in_draft_restores_the_name_of_the_checkpoint() {
 }
 
 #[test]
-fn a_placement_drag_records_one_edit_per_undo_batch() {
-    use modeling_module::operation::insert::{Insert, InsertChange, InsertTarget, Placement};
+fn edits_of_one_field_keep_only_the_latest_across_undo_batches() {
     let mut f = Fixture::new();
     let id = Uuid::from_u128(2);
-    let source = f
-        .project
-        .create_view(&f.reg)
-        .unwrap()
-        .documents()
-        .next()
-        .unwrap()
-        .id;
-    let insert = Step {
-        id,
-        name: String::new(),
-        operation: ModelingOperation::Insert(Insert {
-            source,
-            placement: Placement::default(),
-            grounded: false,
-            target: InsertTarget::Whole,
-        }),
-        part_number: None,
-        expressions: vec![],
-    };
+    f.session(SessionChange::OpenDraft(new_fillet_draft(id)));
+    f.accept();
+    let step = f.steps().into_iter().find(|s| s.id == id).unwrap();
     f.session(SessionChange::OpenDraft(Draft {
-        step: insert,
+        step,
         origin: DraftOrigin::Edit { edits: vec![] },
         preview: true,
         history: vec![],
         redo: vec![],
     }));
-    let place = |x: f64| {
-        SessionChange::EditDraft(ModelingTransaction::Edit {
-            step_id: id,
-            change: ModelingChange::Insert(InsertChange::SetPlacement(Placement {
-                translation: [x, 0.0, 0.0],
-                rotation_deg: [0.0; 3],
-            })),
-        })
-    };
-    f.session(SessionChange::CheckpointDraft);
-    for x in [1.0, 2.0, 3.0] {
-        f.session(place(x));
+    for (radius, text) in [(2.0, "2"), (3.0, "3"), (4.0, "4")] {
+        f.session(SessionChange::CheckpointDraft);
+        f.edit_radius(id, radius);
+        f.session(SessionChange::EditDraft(radius_expression(id, Some(text))));
     }
-    f.session(SessionChange::CheckpointDraft);
-    f.session(place(4.0));
+    let edits = |f: &Fixture| match f.draft().unwrap().origin {
+        DraftOrigin::Edit { edits } => edits,
+        DraftOrigin::New { .. } => panic!("the draft edits a step"),
+    };
+    assert_eq!(
+        edits(&f),
+        [
+            ModelingTransaction::Edit {
+                step_id: id,
+                change: ModelingChange::Fillet(FilletChange::SetRadius(4.0)),
+            },
+            radius_expression(id, Some("4")),
+        ]
+    );
+
     f.session(SessionChange::UndoDraft);
-    let DraftOrigin::Edit { edits } = f.draft().unwrap().origin else {
-        panic!("the draft edits a step");
-    };
-    assert_eq!(edits.len(), 1);
-    let ModelingTransaction::Edit {
-        change: ModelingChange::Insert(InsertChange::SetPlacement(placement)),
-        ..
-    } = &edits[0]
-    else {
-        panic!("a placement edit, got {edits:?}");
-    };
-    assert_eq!(placement.translation[0], 3.0);
+    assert_eq!(
+        edits(&f)[0],
+        ModelingTransaction::Edit {
+            step_id: id,
+            change: ModelingChange::Fillet(FilletChange::SetRadius(3.0)),
+        }
+    );
 }
 
 fn fillet_radius(step: &Step) -> Option<f64> {

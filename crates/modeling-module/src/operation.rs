@@ -91,6 +91,32 @@ impl ModelingChange {
             Self::ReferenceImage(c) => c.undo_name(),
         }
     }
+
+    /// Whether this change sets the same whole field as `earlier`, so applying both equals applying this one.
+    ///
+    /// Every variant of every change enum sets one whole field, except sketch
+    /// changes, which edit parts of the sketch and can read earlier positions.
+    #[must_use]
+    pub fn sets_same_field(&self, earlier: &Self) -> bool {
+        use std::mem::discriminant as kind;
+        match (self, earlier) {
+            (Self::Extrude(a), Self::Extrude(b)) => kind(a) == kind(b),
+            (Self::Fillet(a), Self::Fillet(b)) => kind(a) == kind(b),
+            (Self::Chamfer(a), Self::Chamfer(b)) => kind(a) == kind(b),
+            (Self::Datum(a), Self::Datum(b)) => kind(a) == kind(b),
+            (Self::Hole(a), Self::Hole(b)) => kind(a) == kind(b),
+            (Self::Shell(a), Self::Shell(b)) => kind(a) == kind(b),
+            (Self::Revolve(a), Self::Revolve(b)) => kind(a) == kind(b),
+            (Self::Sweep(a), Self::Sweep(b)) => kind(a) == kind(b),
+            (Self::Loft(a), Self::Loft(b)) => kind(a) == kind(b),
+            (Self::Pattern(a), Self::Pattern(b)) => kind(a) == kind(b),
+            (Self::Insert(a), Self::Insert(b)) => kind(a) == kind(b),
+            (Self::Joint(a), Self::Joint(b)) => kind(a) == kind(b),
+            (Self::Move(a), Self::Move(b)) => kind(a) == kind(b),
+            (Self::ReferenceImage(a), Self::ReferenceImage(b)) => kind(a) == kind(b),
+            _ => false,
+        }
+    }
 }
 
 impl Operation for ModelingOperation {
