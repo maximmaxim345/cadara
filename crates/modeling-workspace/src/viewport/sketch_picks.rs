@@ -7,7 +7,7 @@ use super::rich_mesh::RichMesh;
 use super::sketch_mode::{cursor_on_plane, tessellate_entity};
 use super::sketch_overlay::resolved_sketch;
 use modeling_module::operation::sketch::{ResolvedFrame, Sketch};
-use modeling_module::profile::RegionRef;
+use modeling_module::profile::{build_profile, Profile, RegionRef};
 use project::TrackedDataView;
 use uuid::Uuid;
 
@@ -22,18 +22,20 @@ pub struct VisibleSketch {
     pub step_id: Uuid,
     pub sketch: Sketch,
     pub frame: ResolvedFrame,
+    pub profile: Profile,
 }
 
-/// Sketches drawn in the 3D view, pickable while modeling.
+/// Sketches drawn in the 3D view, pickable while modeling, profiles reused from `profiles`.
 pub(super) fn visible_sketches(
     session: &modeling_module::session_data::SessionData,
     data_view: &TrackedDataView<modeling_module::ModelingModule>,
     mesh: &RichMesh,
+    profiles: &mut Vec<(Uuid, Sketch, Profile)>,
 ) -> Vec<VisibleSketch> {
     if session.active_sketch.is_some() {
         return Vec::new();
     }
-    data_view
+    let sketches: Vec<VisibleSketch> = data_view
         .persistent()
         .steps()
         .iter()
@@ -45,15 +47,34 @@ pub(super) fn visible_sketches(
                     .iter()
                     .find(|(id, _)| *id == s.id)
                     .map(|(_, f)| f.clone())?;
+                let sketch = resolved_sketch(mesh, s, sk);
+                let profile = profiles
+                    .iter()
+                    .find(|(id, cached, _)| *id == s.id && *cached == sketch)
+                    .map_or_else(|| build_profile(s.id, &sketch), |(_, _, p)| p.clone());
                 Some(VisibleSketch {
                     step_id: s.id,
-                    sketch: resolved_sketch(mesh, s, sk),
+                    sketch,
                     frame,
+                    profile,
                 })
             }
             _ => None,
         })
-        .collect()
+        .collect();
+    let cached = sketches
+        .iter()
+        .map(|v| (&v.step_id, &v.sketch, &v.profile))
+        .eq(profiles
+            .iter()
+            .map(|(id, sketch, profile)| (id, sketch, profile)));
+    if !cached {
+        *profiles = sketches
+            .iter()
+            .map(|v| (v.step_id, v.sketch.clone(), v.profile.clone()))
+            .collect();
+    }
+    sketches
 }
 
 /// Distance along the ray to the sketch plane, `None` when parallel or behind.
@@ -97,8 +118,7 @@ pub fn region_hit(
         if best.as_ref().is_some_and(|(b, _, _)| *b <= t) {
             continue;
         }
-        let profile = modeling_module::profile::build_profile(visible.step_id, &visible.sketch);
-        if let Some(region) = profile.region_containing(point) {
+        if let Some(region) = visible.profile.region_containing(point) {
             best = Some((
                 t,
                 visible.step_id,

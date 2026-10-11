@@ -165,7 +165,7 @@ pub fn run(
     let sketch_snap = |state: &ModelingViewportState, position: iced::Point| {
         sketch_snap_at(state, active_sketch.as_ref(), position, event.bounds)
     };
-    let sketches = visible_sketches(&session, &data_view, mesh);
+    let sketches = visible_sketches(&session, &data_view, mesh, &mut state.sketch_profiles);
     if let iced::Event::Keyboard(iced::keyboard::Event::ModifiersChanged(modifiers)) = &event.event
     {
         state.modifiers = *modifiers;

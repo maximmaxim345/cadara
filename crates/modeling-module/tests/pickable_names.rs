@@ -1086,6 +1086,55 @@ fn trimming_an_overhang_keeps_the_line_its_constraints_and_its_side_face() {
 }
 
 #[test]
+fn a_notch_in_the_middle_of_the_bottom_keeps_the_picked_region() {
+    let mut pd = PersistentData::default();
+    let xy = SketchPlane::World(Plane::XY);
+    add(
+        &mut pd,
+        1,
+        ModelingOperation::Sketch(rect_sketch(xy, 100, (0.0, 0.0), (4.0, 2.0))),
+    );
+    let extrude = picked_extrude(&pd.build(), 1, 1.0);
+    add(&mut pd, 2, extrude);
+    let edit = |change| ModelingTransaction::Edit {
+        step_id: Uuid::from_u128(1),
+        change: ModelingChange::Sketch(change),
+    };
+    // Replace the bottom edge with a notch one unit wide and deep in its middle.
+    pd.apply(edit(SketchChange::DeleteEntity {
+        id: Uuid::from_u128(110),
+    }));
+    let notch = [(1.5, 0.0), (1.5, 1.0), (2.5, 1.0), (2.5, 0.0)];
+    for (id, (x, y)) in (104..).zip(notch) {
+        pd.apply(edit(SketchChange::AddPoint {
+            id: Uuid::from_u128(id),
+            point: SketchPoint {
+                pos: Point2D::new(x, y),
+                fixed: false,
+            },
+        }));
+    }
+    for (id, (start, end)) in
+        (120..).zip([(100, 104), (104, 105), (105, 106), (106, 107), (107, 101)])
+    {
+        pd.apply(edit(SketchChange::AddEntity {
+            id: Uuid::from_u128(id),
+            entity: SketchEntity::Line {
+                start: Uuid::from_u128(start),
+                end: Uuid::from_u128(end),
+            },
+        }));
+    }
+    let notched = pd.build();
+    assert!(notched.errors.is_empty(), "{:?}", notched.errors);
+    assert_eq!(
+        notched.shape.faces().count(),
+        10,
+        "the notched outline is extruded"
+    );
+}
+
+#[test]
 fn a_sketch_on_a_removed_riser_stays_off_the_outer_face() {
     let id = Uuid::from_u128;
     let point = |x, y| SketchPoint {

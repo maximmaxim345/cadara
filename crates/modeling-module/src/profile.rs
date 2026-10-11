@@ -1097,17 +1097,26 @@ fn sample_outside(fragments: &[CurveFragment], hole: &LoopData) -> Option<Point2
     ))
 }
 
-/// Deterministic interior point of a region given its polygonized boundary.
+/// Deterministic interior point of a region given its polygonized boundary,
+/// the scanline midpoint farthest from the boundary.
 fn representative_point(outer: &[Point2D], holes: &[Vec<Point2D>]) -> Option<Point2D> {
+    let polygons = || std::iter::once(outer).chain(holes.iter().map(Vec::as_slice));
+    let clearance = |p: Point2D| {
+        polygons()
+            .flat_map(polygon_edges)
+            .map(|(a, b)| segment_distance(p, a, b))
+            .fold(f64::INFINITY, f64::min)
+    };
     let (min_y, max_y) = outer
         .iter()
         .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| {
             (lo.min(p.y), hi.max(p.y))
         });
+    let mut best: Option<(f64, Point2D)> = None;
     for k in 1..64u32 {
         let y = (max_y - min_y).mul_add(f64::from(k) / 64.0, min_y);
         let mut crossings: Vec<f64> = Vec::new();
-        for polygon in std::iter::once(outer).chain(holes.iter().map(Vec::as_slice)) {
+        for polygon in polygons() {
             for (a, b) in polygon_edges(polygon) {
                 if (a.y > y) != (b.y > y) {
                     crossings.push((b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x);
@@ -1115,16 +1124,27 @@ fn representative_point(outer: &[Point2D], holes: &[Vec<Point2D>]) -> Option<Poi
             }
         }
         crossings.sort_by(f64::total_cmp);
-        let mut best: Option<(f64, Point2D)> = None;
         for pair in crossings.as_chunks::<2>().0 {
-            let width = pair[1] - pair[0];
-            if width > 1e-9 && best.is_none_or(|(w, _)| width > w) {
-                best = Some((width, Point2D::new(f64::midpoint(pair[0], pair[1]), y)));
+            if pair[1] - pair[0] <= 1e-9 {
+                continue;
+            }
+            let p = Point2D::new(f64::midpoint(pair[0], pair[1]), y);
+            let room = clearance(p);
+            if best.is_none_or(|(r, _)| room > r) {
+                best = Some((room, p));
             }
         }
-        if let Some((_, p)) = best {
-            return Some(p);
-        }
     }
-    None
+    best.map(|(_, p)| p)
+}
+
+fn segment_distance(p: Point2D, a: Point2D, b: Point2D) -> f64 {
+    let (dx, dy) = (b.x - a.x, b.y - a.y);
+    let length_sq = dx.mul_add(dx, dy * dy);
+    let t = if length_sq <= 0.0 {
+        0.0
+    } else {
+        ((p.x - a.x).mul_add(dx, (p.y - a.y) * dy) / length_sq).clamp(0.0, 1.0)
+    };
+    p.distance(Point2D::new(dx.mul_add(t, a.x), dy.mul_add(t, a.y)))
 }

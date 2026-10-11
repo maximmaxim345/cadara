@@ -149,6 +149,8 @@ pub struct ModelingViewportState {
     /// Sketches the walk solves as stored and as the last build walked them,
     /// mirrored for the application.
     pub walked_sketches: Vec<(Uuid, Sketch, Sketch)>,
+    /// Profiles of the sketches shown in the 3D view, kept until their sketch changes.
+    pub sketch_profiles: Vec<(Uuid, Sketch, modeling_module::profile::Profile)>,
     /// Parts of the last build with the part number of bodies, for the Parts panel.
     pub parts: Vec<(modeling_module::body::PartId, u32)>,
     /// The last build, for queries on its exact geometry.
