@@ -15,7 +15,15 @@ impl ModelingOperation {
     /// Steps this operation references directly, possibly with repeats.
     #[must_use]
     pub fn referenced_steps(&self) -> Vec<Uuid> {
-        let mut refs = Vec::new();
+        let refs = self.references();
+        refs.steps
+            .into_iter()
+            .chain(refs.topo.iter().map(|r| r.name.step))
+            .collect()
+    }
+
+    fn references(&self) -> Refs<'_> {
+        let mut refs = Refs::default();
         match self {
             Self::Sketch(sketch) => {
                 plane_refs(&sketch.plane, &mut refs);
@@ -26,7 +34,7 @@ impl ModelingOperation {
                 }
             }
             Self::Extrude(extrude) => {
-                refs.push(extrude.sketch_id);
+                refs.steps.push(extrude.sketch_id);
                 extent_refs(&extrude.extent, &mut refs);
                 for face in &extrude.faces {
                     topo_refs(face, &mut refs);
@@ -59,19 +67,19 @@ impl ModelingOperation {
                 }
             }
             Self::Revolve(revolve) => {
-                refs.push(revolve.sketch_id);
+                refs.steps.push(revolve.sketch_id);
                 if let Some(axis) = &revolve.axis {
                     axis_refs(axis, &mut refs);
                 }
             }
-            Self::Sweep(sweep) => refs.extend([sweep.profile_sketch, sweep.path_sketch]),
-            Self::Loft(loft) => refs.extend(&loft.sections),
+            Self::Sweep(sweep) => refs.steps.extend([sweep.profile_sketch, sweep.path_sketch]),
+            Self::Loft(loft) => refs.steps.extend(&loft.sections),
             Self::Pattern(pattern) => match pattern {
                 Pattern::Mirror {
                     source_steps,
                     plane,
                 } => {
-                    refs.extend(source_steps);
+                    refs.steps.extend(source_steps);
                     plane_refs(plane, &mut refs);
                 }
                 Pattern::Linear {
@@ -79,7 +87,7 @@ impl ModelingOperation {
                     along,
                     ..
                 } => {
-                    refs.extend(source_steps);
+                    refs.steps.extend(source_steps);
                     if let Some(along) = along {
                         axis_refs(along, &mut refs);
                     }
@@ -87,12 +95,12 @@ impl ModelingOperation {
                 Pattern::Circular {
                     source_steps, axis, ..
                 } => {
-                    refs.extend(source_steps);
+                    refs.steps.extend(source_steps);
                     axis_refs(axis, &mut refs);
                 }
             },
             Self::Insert(_) | Self::Import(_) => {}
-            Self::Move(m) => refs.extend(m.body.as_ref().map(|body| body.step)),
+            Self::Move(m) => refs.steps.extend(m.body.as_ref().map(|body| body.step)),
             Self::Joint(joint) => {
                 for snap in [&joint.moving, &joint.fixed].into_iter().flatten() {
                     snap_refs(snap, &mut refs);
@@ -207,11 +215,11 @@ impl PersistentData {
     }
 }
 
-fn axis_refs(axis: &AxisRef, refs: &mut Vec<Uuid>) {
+fn axis_refs<'a>(axis: &'a AxisRef, refs: &mut Refs<'a>) {
     match axis {
         AxisRef::World(_) => {}
-        AxisRef::Datum(id) => refs.push(*id),
-        AxisRef::SketchLine { sketch, .. } => refs.push(*sketch),
+        AxisRef::Datum(id) => refs.steps.push(*id),
+        AxisRef::SketchLine { sketch, .. } => refs.steps.push(*sketch),
         AxisRef::Edge(edge) => topo_refs(edge, refs),
         AxisRef::PlaneNormal(plane) => plane_refs(plane, refs),
     }
@@ -219,9 +227,9 @@ fn axis_refs(axis: &AxisRef, refs: &mut Vec<Uuid>) {
 
 /// Snaps on an inserted part name the source document's topology, so only
 /// the insert step counts.
-fn snap_refs(snap: &Snap, refs: &mut Vec<Uuid>) {
+fn snap_refs<'a>(snap: &'a Snap, refs: &mut Refs<'a>) {
     match snap.part {
-        PartRef::Insert(step) => refs.push(step),
+        PartRef::Insert(step) => refs.steps.push(step),
         PartRef::Own => match &snap.at {
             SnapGeometry::FaceCenter(r)
             | SnapGeometry::CircleCenter(r)
@@ -235,20 +243,27 @@ fn snap_refs(snap: &Snap, refs: &mut Vec<Uuid>) {
     }
 }
 
-fn plane_refs(plane: &SketchPlane, refs: &mut Vec<Uuid>) {
+fn plane_refs<'a>(plane: &'a SketchPlane, refs: &mut Refs<'a>) {
     match plane {
         SketchPlane::World(_) | SketchPlane::Offset { .. } => {}
-        SketchPlane::Datum(id) => refs.push(*id),
+        SketchPlane::Datum(id) => refs.steps.push(*id),
         SketchPlane::Face { reference, .. } => topo_refs(reference, refs),
     }
 }
 
-fn extent_refs(extent: &ExtrudeExtent, refs: &mut Vec<Uuid>) {
+fn extent_refs<'a>(extent: &'a ExtrudeExtent, refs: &mut Refs<'a>) {
     if let ExtrudeExtent::UpToFace(face) = extent {
         topo_refs(face, refs);
     }
 }
 
-fn topo_refs(reference: &TopoRef, refs: &mut Vec<Uuid>) {
-    refs.push(reference.name.step);
+fn topo_refs<'a>(reference: &'a TopoRef, refs: &mut Refs<'a>) {
+    refs.topo.push(reference);
+}
+
+/// The steps an operation references besides its references to topology.
+#[derive(Default)]
+struct Refs<'a> {
+    steps: Vec<Uuid>,
+    topo: Vec<&'a TopoRef>,
 }
