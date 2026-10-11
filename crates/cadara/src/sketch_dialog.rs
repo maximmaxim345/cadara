@@ -6,10 +6,15 @@ use crate::{App, Message};
 use modeling_module::operation::sketch::{Sketch, SketchChange, SketchPlane};
 use modeling_module::operation::sketch_solve::solve_sketch;
 use modeling_module::operation::ModelingOperation;
+use modeling_workspace::viewport::state::ModelingViewportState;
 use sketch_solver::{ConstraintState, SolveStatus};
 
 impl App {
-    pub(crate) fn sketch_dialog<'a>(&'a self, sketch: &Sketch) -> iced::Element<'a, Message> {
+    pub(crate) fn sketch_dialog<'a>(
+        &'a self,
+        step: uuid::Uuid,
+        sketch: &Sketch,
+    ) -> iced::Element<'a, Message> {
         use iced::widget::column;
 
         let prompt = if self.plane_pick.is_some() {
@@ -25,6 +30,15 @@ impl App {
         let mut body = column![self.plane_chip(&sketch.plane)].spacing(8);
         if let Some(notice) = self.draft_notice() {
             body = body.push(crate::dialogs::notice_line(&notice));
+        }
+        let warnings = self
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .map(|s| s.step_warnings)
+            .unwrap_or_default();
+        for warning in warnings.iter().filter(|w| w.step == step) {
+            body = body.push(crate::dialogs::notice_line(&warning.message));
         }
         let offset_error = self.offset_error();
         let origin_plane = matches!(

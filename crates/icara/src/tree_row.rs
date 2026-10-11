@@ -2,7 +2,7 @@
 
 use crate::theme::{
     ACTIVE_FILL, DANGER, DIMMED_INK, DISABLED_INK, HOVER_FILL, INK, INVERSE_INK, RADIUS_SM,
-    SELECTED_HOVER_FILL, SEPARATOR, TEXT_ROW, TEXT_SMALL, TEXT_TINY,
+    SELECTED_HOVER_FILL, SEPARATOR, TEXT_ROW, TEXT_SMALL, TEXT_TINY, WARNING,
 };
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Operation, Tree};
@@ -42,9 +42,14 @@ impl RowState {
 /// The white-on-red "!" disc that marks a failed step.
 #[must_use]
 pub(crate) fn error_badge<'a, Message: 'a>() -> Element<'a, Message> {
+    badge(DANGER)
+}
+
+/// A white "!" disc on `fill`.
+fn badge<'a, Message: 'a>(fill: Color) -> Element<'a, Message> {
     container(text("!").size(TEXT_TINY).color(INVERSE_INK))
-        .style(|_| container::Style {
-            background: Some(Background::Color(DANGER)),
+        .style(move |_| container::Style {
+            background: Some(Background::Color(fill)),
             border: Border {
                 radius: RADIUS_SM.into(),
                 ..Border::default()
@@ -68,6 +73,7 @@ pub fn tree_row<'a, Message>(
         trailing: None,
         state: RowState::Normal,
         error: false,
+        warning: false,
         selected: false,
         on_press: None,
         on_double_click: None,
@@ -80,7 +86,7 @@ fn row_content<'a, Message: Clone + 'a>(
     name: NameCell<'a, Message>,
     trailing: Option<Element<'a, Message>>,
     state: RowState,
-    error: bool,
+    badge_fill: Option<Color>,
 ) -> Element<'a, Message> {
     let ink = state.ink();
     let icon: Element<'a, Message> = match glyph {
@@ -99,14 +105,13 @@ fn row_content<'a, Message: Clone + 'a>(
             .into()
         }
     };
-    let icon: Element<'a, Message> = if error {
-        stack![
+    let icon: Element<'a, Message> = match badge_fill {
+        Some(fill) => stack![
             container(icon).center_y(22).width(22),
-            container(error_badge()).align_right(24).align_bottom(26),
+            container(badge(fill)).align_right(24).align_bottom(26),
         ]
-        .into()
-    } else {
-        container(icon).width(22).into()
+        .into(),
+        None => container(icon).width(22).into(),
     };
     let name: Element<'a, Message> = match name {
         NameCell::Label(label) => {
@@ -185,6 +190,7 @@ pub struct TreeRow<'a, Message> {
     trailing: Option<Element<'a, Message>>,
     state: RowState,
     error: bool,
+    warning: bool,
     selected: bool,
     on_press: Option<Message>,
     on_double_click: Option<Message>,
@@ -209,6 +215,13 @@ impl<'a, Message> TreeRow<'a, Message> {
     #[must_use]
     pub const fn error(mut self, error: bool) -> Self {
         self.error = error;
+        self
+    }
+
+    /// Marks the icon with a warning badge, which an error badge replaces.
+    #[must_use]
+    pub const fn warning(mut self, warning: bool) -> Self {
+        self.warning = warning;
         self
     }
 
@@ -465,7 +478,13 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Row<'_, Me
 impl<'a, Message: Clone + 'a> From<TreeRow<'a, Message>> for Element<'a, Message> {
     fn from(row: TreeRow<'a, Message>) -> Self {
         Self::new(Row {
-            content: row_content(row.glyph, row.name, row.trailing, row.state, row.error),
+            content: row_content(
+                row.glyph,
+                row.name,
+                row.trailing,
+                row.state,
+                (row.error || row.warning).then_some(if row.error { DANGER } else { WARNING }),
+            ),
             selected: row.selected,
             on_press: row.on_press,
             on_double_click: row.on_double_click,

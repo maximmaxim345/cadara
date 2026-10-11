@@ -949,3 +949,151 @@ fn faces_merged_from_two_named_faces_repair_by_fingerprint() {
     );
     assert_every_face_repairs(&built);
 }
+
+#[test]
+fn a_face_pick_with_a_dead_name_follows_its_neighbors_far() {
+    let mut pd = unit_cube();
+    let built = pd.build();
+    let top = built
+        .shape
+        .faces()
+        .map(|f| Shape::from_face(&f))
+        .find(|f| NameRegistry::fingerprint(f).centroid[2] > 0.99)
+        .expect("the cube has a top");
+    let mut pick = built.names.reference(&top, &built.shape).unwrap();
+    assert_eq!(pick.adjacency.len(), 4, "the sides touch the top");
+    // The name of a recreated step is gone, only the neighbors and the fingerprint are left.
+    pick.name.step = Uuid::from_u128(999);
+    let mut on_top = rect_sketch(SketchPlane::World(Plane::XY), 300, (0.2, 0.2), (0.4, 0.4));
+    on_top.plane = SketchPlane::Face {
+        reference: Box::new(pick),
+        frame_hint: modeling_module::operation::sketch::PlaneFrame {
+            origin_hint: [0.0, 0.0, 1.0],
+            x_hint: [1.0, 0.0, 0.0],
+        },
+    };
+    add(&mut pd, 3, ModelingOperation::Sketch(on_top));
+    // Three times as tall: the top moves far beyond what fingerprint repair accepts.
+    pd.apply(ModelingTransaction::Edit {
+        step_id: Uuid::from_u128(2),
+        change: ModelingChange::Extrude(
+            modeling_module::operation::extrude::ExtrudeChange::SetExtent(ExtrudeExtent::Blind {
+                depth: 3.0,
+            }),
+        ),
+    });
+    let tall = pd.build();
+    assert!(tall.errors.is_empty(), "{:?}", tall.errors);
+    let (_, frame) = tall
+        .sketch_frames
+        .iter()
+        .find(|(id, _)| *id == Uuid::from_u128(3))
+        .unwrap();
+    assert!(
+        (frame.origin.z - 3.0).abs() < 1e-9,
+        "on the moved top: {:?}",
+        frame.origin
+    );
+    assert!(
+        tall.warnings.iter().any(|w| w.step == Uuid::from_u128(3)),
+        "the repair shows a warning"
+    );
+}
+
+#[test]
+fn a_sketch_on_a_removed_riser_stays_off_the_outer_face() {
+    let id = Uuid::from_u128;
+    let point = |x, y| SketchPoint {
+        pos: Point2D::new(x, y),
+        fixed: false,
+    };
+    let line = |start, end| SketchEntity::Line {
+        start: id(start),
+        end: id(end),
+    };
+    // An L whose riser line 113 at x 1 faces +x like the outer line 111 at x 3.
+    let l_profile = Sketch {
+        plane: SketchPlane::World(Plane::XY),
+        points: [
+            (100, (0.0, 0.0)),
+            (101, (3.0, 0.0)),
+            (102, (3.0, 1.0)),
+            (103, (1.0, 1.0)),
+            (104, (1.0, 3.0)),
+            (105, (0.0, 3.0)),
+        ]
+        .into_iter()
+        .map(|(i, (x, y))| (id(i), point(x, y)))
+        .collect(),
+        entities: vec![
+            (id(110), line(100, 101)),
+            (id(111), line(101, 102)),
+            (id(112), line(102, 103)),
+            (id(113), line(103, 104)),
+            (id(114), line(104, 105)),
+            (id(115), line(105, 100)),
+        ],
+        ..Sketch::default()
+    };
+    let mut pd = PersistentData::default();
+    add(&mut pd, 1, ModelingOperation::Sketch(l_profile));
+    let extrude = picked_extrude(&pd.build(), 1, 1.0);
+    add(&mut pd, 2, extrude);
+    let built = pd.build();
+    let riser = built
+        .shape
+        .faces()
+        .map(|f| Shape::from_face(&f))
+        .find(|f| {
+            let c = NameRegistry::fingerprint(f).centroid;
+            (c[0] - 1.0).abs() < 1e-9 && (c[1] - 2.0).abs() < 1e-9
+        })
+        .expect("the L has a riser");
+    let pick = built.names.reference(&riser, &built.shape).unwrap();
+    let mut on_riser = rect_sketch(SketchPlane::World(Plane::YZ), 300, (1.5, 0.2), (2.5, 0.8));
+    on_riser.plane = SketchPlane::Face {
+        reference: Box::new(pick),
+        frame_hint: modeling_module::operation::sketch::PlaneFrame {
+            origin_hint: [1.0, 2.0, 0.5],
+            x_hint: [0.0, 1.0, 0.0],
+        },
+    };
+    add(&mut pd, 3, ModelingOperation::Sketch(on_riser));
+    assert!(pd.build().errors.is_empty());
+    let edit = |change| ModelingTransaction::Edit {
+        step_id: id(1),
+        change: ModelingChange::Sketch(change),
+    };
+    // Square off the L: the riser and the step go, a corner at (3, 3) joins the rest.
+    for change in [
+        SketchChange::DeleteEntity { id: id(112) },
+        SketchChange::DeleteEntity { id: id(113) },
+        SketchChange::DeletePoint { id: id(103) },
+        SketchChange::AddPoint {
+            id: id(106),
+            point: point(3.0, 3.0),
+        },
+        SketchChange::AddEntity {
+            id: id(116),
+            entity: line(102, 106),
+        },
+        SketchChange::AddEntity {
+            id: id(117),
+            entity: line(106, 104),
+        },
+    ] {
+        pd.apply(edit(change));
+    }
+    let square = pd.build();
+    let moved = square
+        .sketch_frames
+        .iter()
+        .find(|(step, _)| *step == id(3))
+        .is_some_and(|(_, frame)| (frame.origin.x - 3.0).abs() < 1e-9);
+    assert!(!moved, "the sketch does not jump to the outer face");
+    assert!(
+        square.errors.iter().any(|e| e.step == id(3)),
+        "the lost face shows as an error: {:?}",
+        square.errors
+    );
+}

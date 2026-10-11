@@ -22,6 +22,11 @@ impl ModelingOperation {
             .collect()
     }
 
+    /// The references to this document's topology, inserted parts' snaps left out.
+    pub(crate) fn topo_references(&self) -> Vec<&TopoRef> {
+        self.references().topo
+    }
+
     fn references(&self) -> Refs<'_> {
         let mut refs = Refs::default();
         match self {

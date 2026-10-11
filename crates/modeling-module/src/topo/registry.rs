@@ -408,7 +408,7 @@ impl NameRegistry {
     pub fn resolve_all(&self, r: &TopoRef) -> Vec<&Shape> {
         let live = self.resolve(&r.name);
         if live.is_empty() {
-            return self.fingerprint_repair(r).into_iter().collect();
+            return self.repair(r).into_iter().collect();
         }
         match r.selector {
             RefSelector::All => live.iter().map(|l| &l.shape).collect(),
@@ -482,11 +482,31 @@ impl NameRegistry {
             .count()
     }
 
-    fn fingerprint_repair(&self, r: &TopoRef) -> Option<&Shape> {
+    /// Whether `r`'s name is gone and its neighbors alone pick the subshape it resolves to.
+    #[must_use]
+    pub fn repaired_by_neighbors(&self, r: &TopoRef) -> bool {
+        self.resolve(&r.name).is_empty()
+            && matches!(
+                self.by_neighbors(&self.repair_candidates(r), r).as_slice(),
+                [_]
+            )
+    }
+
+    /// Repairs a reference whose name is gone, by its neighbors first, then by its fingerprint.
+    fn repair(&self, r: &TopoRef) -> Option<&Shape> {
+        let candidates = self.repair_candidates(r);
+        match self.by_neighbors(&candidates, r).as_slice() {
+            [only] => Some(&only.shape),
+            [] => pick_by_fingerprint(&candidates, &r.fingerprint),
+            several => pick_by_fingerprint(several, &r.fingerprint),
+        }
+    }
+
+    /// The live subshapes of `r`'s kind, each once.
+    fn repair_candidates(&self, r: &TopoRef) -> Vec<&LiveSubshape> {
         // A face merged from two named faces holds both names but is one candidate.
         let mut seen: HashMap<u64, Vec<&Shape>> = HashMap::new();
-        let candidates: Vec<&LiveSubshape> = self
-            .entries
+        self.entries
             .iter()
             .filter(|(n, _)| n.kind == r.name.kind)
             .flat_map(|(_, live)| live)
@@ -498,8 +518,51 @@ impl NameRegistry {
                 }
                 fresh
             })
+            .collect()
+    }
+
+    /// The same-facing candidates touching the most of `r`'s stored neighbors, if more than half.
+    fn by_neighbors<'a>(
+        &self,
+        candidates: &[&'a LiveSubshape],
+        r: &TopoRef,
+    ) -> Vec<&'a LiveSubshape> {
+        if r.adjacency.is_empty() || r.fingerprint.geometry == GeometryKey::Unknown {
+            return Vec::new();
+        }
+        let neighbor_vertices: Vec<Indexed> = r
+            .adjacency
+            .iter()
+            .map(|n| {
+                let mut vertices = Indexed::default();
+                for live in self.resolve(n) {
+                    vertices.extend(subshapes_of_kind(&live.shape, SubshapeKind::Vertex));
+                }
+                vertices
+            })
             .collect();
-        pick_by_fingerprint(&candidates, &r.fingerprint)
+        let scored: Vec<(usize, &'a LiveSubshape)> = candidates
+            .iter()
+            .filter(|c| facing_alike(&c.fingerprint.geometry, &r.fingerprint.geometry))
+            .map(|c| {
+                let corners: Vec<Shape> = subshapes_of_kind(&c.shape, SubshapeKind::Vertex);
+                let touching = neighbor_vertices
+                    .iter()
+                    .filter(|vertices| corners.iter().any(|v| vertices.find(v).is_some()))
+                    .count();
+                (touching, *c)
+            })
+            .collect();
+        let needed = r.adjacency.len() / 2 + 1;
+        let top = scored.iter().map(|(score, _)| *score).max().unwrap_or(0);
+        if top < needed {
+            return Vec::new();
+        }
+        scored
+            .into_iter()
+            .filter(|(score, _)| *score == top)
+            .map(|(_, c)| c)
+            .collect()
     }
 }
 
@@ -614,6 +677,25 @@ fn same_geometry(candidate: &GeometryKey, target: &GeometryKey) -> bool {
             },
         ) => parallel(a, b) && close(*ma, *mb) && close(*na, *nb),
         (GeometryKey::Line { direction: a }, GeometryKey::Line { direction: b }) => parallel(a, b),
+        (GeometryKey::Unknown, _) | (_, GeometryKey::Unknown) => false,
+        (a, b) => std::mem::discriminant(a) == std::mem::discriminant(b),
+    }
+}
+
+/// Whether a candidate lies on the same kind of geometry facing the same way, whatever its size.
+fn facing_alike(candidate: &GeometryKey, target: &GeometryKey) -> bool {
+    let dot = |a: &[f64; 3], b: &[f64; 3]| a.iter().zip(b).map(|(x, y)| x * y).sum::<f64>();
+    match (candidate, target) {
+        (GeometryKey::Plane { normal: a }, GeometryKey::Plane { normal: b }) => {
+            dot(a, b) >= REPAIR_COS_ANGLE
+        }
+        (GeometryKey::Cylinder { axis: a, .. }, GeometryKey::Cylinder { axis: b, .. })
+        | (GeometryKey::Cone { axis: a, .. }, GeometryKey::Cone { axis: b, .. })
+        | (GeometryKey::Torus { axis: a, .. }, GeometryKey::Torus { axis: b, .. })
+        | (GeometryKey::Circle { axis: a, .. }, GeometryKey::Circle { axis: b, .. })
+        | (GeometryKey::Line { direction: a }, GeometryKey::Line { direction: b }) => {
+            dot(a, b).abs() >= REPAIR_COS_ANGLE
+        }
         (GeometryKey::Unknown, _) | (_, GeometryKey::Unknown) => false,
         (a, b) => std::mem::discriminant(a) == std::mem::discriminant(b),
     }

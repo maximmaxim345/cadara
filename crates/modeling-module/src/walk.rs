@@ -328,6 +328,17 @@ impl<'a> WalkState<'a> {
                 return;
             }
         }
+        let repaired = step
+            .operation
+            .topo_references()
+            .into_iter()
+            .any(|r| self.names.repaired_by_neighbors(r));
+        if repaired {
+            self.warnings.push(StepWarning {
+                step: step.id,
+                message: "A pick was repaired from its neighbors, check it.".into(),
+            });
+        }
         match &step.operation {
             ModelingOperation::Sketch(s) => self.apply_sketch(step.id, s, step.solves_in_walk()),
             ModelingOperation::Extrude(e) => self.apply_extrude(step.id, e),

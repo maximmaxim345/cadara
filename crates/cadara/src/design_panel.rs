@@ -576,11 +576,11 @@ impl App {
 
         let session = self.session();
         let draft = session.draft.clone();
-        let step_errors = self
+        let (step_errors, step_warnings) = self
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .map(|s| s.step_errors)
+            .map(|s| (s.step_errors, s.step_warnings))
             .unwrap_or_default();
         let mut steps = self.steps();
         if let Some(draft) = &draft {
@@ -628,7 +628,14 @@ impl App {
                 .iter()
                 .find(|e| e.step == step.id)
                 .map(|e| e.error.to_string());
-            rows.push((self.step_row(step, mark, draft.is_some(), error), mark));
+            let warning = step_warnings
+                .iter()
+                .find(|w| w.step == step.id)
+                .map(|w| w.message.clone());
+            rows.push((
+                self.step_row(step, mark, draft.is_some(), error, warning),
+                mark,
+            ));
         }
         if steps.is_empty() {
             rows.push(cursor_row());
@@ -672,6 +679,7 @@ impl App {
         mark: RailMark,
         drafting: bool,
         error: Option<String>,
+        warning: Option<String>,
     ) -> iced::Element<'_, Message> {
         let kind = step_kind(&step.operation);
         let feature_pick = mark == RailMark::Active && self.picks_feature_row(step);
@@ -708,6 +716,7 @@ impl App {
             .trailing(eye)
             .state(state)
             .error(error.is_some())
+            .warning(warning.is_some())
             .selected(if feature_pick {
                 self.draft().is_some_and(|d| match &d.step.operation {
                     ModelingOperation::Pattern(p) => p.source_steps().contains(&step.id),
@@ -727,8 +736,8 @@ impl App {
                 .on_double_click(Message::EditStep(id))
                 .on_right_press(move |at| Message::OpenMenu(MenuTarget::Step(id), at));
         }
-        match error {
-            Some(error) => icara::tooltip(row, error),
+        match error.or(warning) {
+            Some(notice) => icara::tooltip(row, notice),
             None => row.into(),
         }
     }

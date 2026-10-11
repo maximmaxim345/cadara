@@ -36,7 +36,9 @@ impl App {
                 return self.pattern_dialog();
             }
             let sketch = self.shown_sketch(step.id, sketch.clone());
-            return self.drafting(step.id).then(|| self.sketch_dialog(&sketch));
+            return self
+                .drafting(step.id)
+                .then(|| self.sketch_dialog(step.id, &sketch));
         }
         Some(
             icara::panel(
