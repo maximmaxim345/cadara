@@ -219,3 +219,29 @@ fn degenerate_faces_report_no_centroid() {
     .unwrap();
     assert!(flat.faces().any(|f| f.centroid().is_none()));
 }
+
+#[wasm_bindgen_test(unsupported = test)]
+fn faces_and_edges_report_their_geometry() {
+    use occara::shape::{CurveType, SurfaceType};
+    wasm_libc::init();
+    let b = unit_box();
+    let top = b
+        .faces()
+        .find(|f| f.centroid().is_some_and(|c| (c.z() - 1.0).abs() < 1e-9))
+        .unwrap();
+    let Some(SurfaceType::Plane { normal }) = top.surface_type() else {
+        panic!("the top face is planar");
+    };
+    assert!((normal[2] - 1.0).abs() < 1e-9, "outward normal: {normal:?}");
+    let bottom = b
+        .faces()
+        .find(|f| f.centroid().is_some_and(|c| c.z().abs() < 1e-9))
+        .unwrap();
+    let Some(SurfaceType::Plane { normal }) = bottom.surface_type() else {
+        panic!("the bottom face is planar");
+    };
+    assert!((normal[2] + 1.0).abs() < 1e-9, "outward normal: {normal:?}");
+    assert!(b
+        .edges()
+        .all(|e| matches!(e.curve_type(), Some(CurveType::Line { .. }))));
+}

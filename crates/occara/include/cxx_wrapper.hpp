@@ -701,6 +701,17 @@ inline std::unique_ptr<geom::Axis> Edge_circle_axis(const Edge& e) {
     return std::make_unique<geom::Axis>(axis);
 }
 
+inline int32_t Edge_curve_type(const Edge& e, rust::Slice<double> out) {
+    if (out.size() != 4) {
+        return -1;
+    }
+    try {
+        return e.curve_type(out.data());
+    } catch (const Standard_Failure&) {
+        return -1;
+    }
+}
+
 inline bool Edge_circle_radius(const Edge& e, Standard_Real& radius) {
     return e.circle_radius(radius);
 }
@@ -783,6 +794,17 @@ inline bool Face_area(const Face& f, Standard_Real& area) {
 
 inline bool Face_is_reversed(const Face& f) {
     return f.is_reversed();
+}
+
+inline int32_t Face_surface_type(const Face& f, rust::Slice<double> out) {
+    if (out.size() != 5) {
+        return -1;
+    }
+    try {
+        return f.surface_type(out.data());
+    } catch (const Standard_Failure&) {
+        return -1;
+    }
 }
 
 inline bool Face_cylinder_radius(const Face& f, Standard_Real& radius) {

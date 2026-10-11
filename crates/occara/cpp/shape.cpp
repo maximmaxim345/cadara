@@ -587,6 +587,61 @@ bool Face::is_reversed() const {
   return face.Orientation() == TopAbs_REVERSED;
 }
 
+namespace {
+void put_direction(double *out, const gp_Dir &direction) {
+  out[0] = direction.X();
+  out[1] = direction.Y();
+  out[2] = direction.Z();
+}
+} // namespace
+
+int32_t Edge::curve_type(double *out) const {
+  const BRepAdaptor_Curve curve(edge);
+  switch (curve.GetType()) {
+  case GeomAbs_Line:
+    put_direction(out, curve.Line().Direction());
+    return 1;
+  case GeomAbs_Circle:
+    put_direction(out, curve.Circle().Axis().Direction());
+    out[3] = curve.Circle().Radius();
+    return 2;
+  default:
+    return 0;
+  }
+}
+
+int32_t Face::surface_type(double *out) const {
+  const BRepAdaptor_Surface surface(face);
+  switch (surface.GetType()) {
+  case GeomAbs_Plane: {
+    gp_Dir normal = surface.Plane().Axis().Direction();
+    if (face.Orientation() == TopAbs_REVERSED) {
+      normal.Reverse();
+    }
+    put_direction(out, normal);
+    return 1;
+  }
+  case GeomAbs_Cylinder:
+    put_direction(out, surface.Cylinder().Axis().Direction());
+    out[3] = surface.Cylinder().Radius();
+    return 2;
+  case GeomAbs_Cone:
+    put_direction(out, surface.Cone().Axis().Direction());
+    out[3] = surface.Cone().SemiAngle();
+    return 3;
+  case GeomAbs_Sphere:
+    out[3] = surface.Sphere().Radius();
+    return 4;
+  case GeomAbs_Torus:
+    put_direction(out, surface.Torus().Axis().Direction());
+    out[3] = surface.Torus().MajorRadius();
+    out[4] = surface.Torus().MinorRadius();
+    return 5;
+  default:
+    return 0;
+  }
+}
+
 bool Face::cylinder_radius(Standard_Real &radius) const {
   const BRepAdaptor_Surface surface(face);
   if (surface.GetType() != GeomAbs_Cylinder) {

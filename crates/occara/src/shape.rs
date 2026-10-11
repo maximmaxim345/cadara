@@ -969,6 +969,24 @@ impl Edge {
         ffi::Edge_circle_radius(&self.0, &mut radius).then_some(radius)
     }
 
+    /// The kind of curve the edge lies on, `None` when the kernel can't tell.
+    #[must_use]
+    pub fn curve_type(&self) -> Option<CurveType> {
+        let mut out = [0.0; 4];
+        let direction = |o: &[f64; 4]| [o[0], o[1], o[2]];
+        match ffi::Edge_curve_type(&self.0, &mut out) {
+            0 => Some(CurveType::Other),
+            1 => Some(CurveType::Line {
+                direction: direction(&out),
+            }),
+            2 => Some(CurveType::Circle {
+                axis: direction(&out),
+                radius: out[3],
+            }),
+            _ => None,
+        }
+    }
+
     #[must_use]
     pub fn endpoints(&self) -> (Vertex, Vertex) {
         (
@@ -1085,6 +1103,67 @@ impl Face {
         let mut radius = 0.0;
         ffi::Face_cylinder_radius(&self.0, &mut radius).then_some(radius)
     }
+
+    /// The kind of surface the face lies on, `None` when the kernel can't tell.
+    #[must_use]
+    pub fn surface_type(&self) -> Option<SurfaceType> {
+        let mut out = [0.0; 5];
+        let code = ffi::Face_surface_type(&self.0, &mut out);
+        let axis = [out[0], out[1], out[2]];
+        match code {
+            0 => Some(SurfaceType::Other),
+            1 => Some(SurfaceType::Plane { normal: axis }),
+            2 => Some(SurfaceType::Cylinder {
+                axis,
+                radius: out[3],
+            }),
+            3 => Some(SurfaceType::Cone {
+                axis,
+                half_angle: out[3],
+            }),
+            4 => Some(SurfaceType::Sphere { radius: out[3] }),
+            5 => Some(SurfaceType::Torus {
+                axis,
+                major: out[3],
+                minor: out[4],
+            }),
+            _ => None,
+        }
+    }
+}
+
+/// The kind of curve an edge lies on, with its direction or axis as unit vectors.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum CurveType {
+    Line { direction: [f64; 3] },
+    Circle { axis: [f64; 3], radius: f64 },
+    Other,
+}
+
+/// The kind of surface a face lies on. A plane's normal points out of the
+/// face's material side, axes have no meaningful sign.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum SurfaceType {
+    Plane {
+        normal: [f64; 3],
+    },
+    Cylinder {
+        axis: [f64; 3],
+        radius: f64,
+    },
+    Cone {
+        axis: [f64; 3],
+        half_angle: f64,
+    },
+    Sphere {
+        radius: f64,
+    },
+    Torus {
+        axis: [f64; 3],
+        major: f64,
+        minor: f64,
+    },
+    Other,
 }
 
 /// Error returned when loops cannot be turned into a planar face.

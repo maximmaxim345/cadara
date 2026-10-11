@@ -155,6 +155,8 @@ struct Edge {
   bool is_line() const;
   bool circle_axis(geom::Axis &axis) const;
   bool circle_radius(Standard_Real &radius) const;
+  // Curve kind (0 other, 1 line, 2 circle) with its direction or axis and radius in `out`.
+  int32_t curve_type(double *out) const;
 };
 
 // Iterators deduplicate with a seen-set: TopExp_Explorer visits shared
@@ -184,6 +186,9 @@ struct Face {
   bool contains_point(const geom::Point &point) const;
   bool is_reversed() const;
   bool cylinder_radius(Standard_Real &radius) const;
+  // Surface kind (0 other, 1 plane, 2 cylinder, 3 cone, 4 sphere, 5 torus) with
+  // its outward normal or axis and radii or half angle in `out`.
+  int32_t surface_type(double *out) const;
 };
 
 struct FaceIterator {
