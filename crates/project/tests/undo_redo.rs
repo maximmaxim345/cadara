@@ -241,3 +241,42 @@ fn undo_at_project_level_skips_newer_document_edits() {
     assert_eq!(view.open_document(a.0).unwrap().name(), "a");
     assert_eq!(num(&project, &reg, a.1), 1);
 }
+
+#[test]
+fn user_state_neither_takes_undo_nor_clears_redo() {
+    let mut reg = ModuleRegistry::new();
+    reg.register::<MinimalTestModule>();
+    let mut project = Project::new();
+    let mut cb = ChangeBuilder::from(&project);
+    let view = project.create_view(&reg).unwrap();
+    let data_id = *view
+        .create_document(&mut cb, "/d".try_into().unwrap())
+        .create_data::<MinimalTestModule>();
+    project.apply_changes(cb, &reg).unwrap();
+    project.reset_session();
+    let apply = |project: &mut Project, user: bool, value: i32| {
+        let mut cb = ChangeBuilder::from(&*project);
+        let view = project.create_view(&reg).unwrap();
+        let data = view.open_data_by_id::<MinimalTestModule>(data_id).unwrap();
+        if user {
+            data.apply_persistent_user(value, &mut cb);
+            project.apply_user_state(cb, &reg).unwrap();
+        } else {
+            data.apply_persistent(value, &mut cb);
+            project.apply_changes(cb, &reg).unwrap();
+        }
+    };
+    let nums = |project: &Project| {
+        let view = project.create_view(&reg).unwrap();
+        let data = view.open_data_by_id::<MinimalTestModule>(data_id).unwrap();
+        (data.persistent.num, data.persistent_user.num)
+    };
+
+    apply(&mut project, false, 7);
+    project.undo();
+    apply(&mut project, true, 5);
+    project.redo();
+    assert_eq!(nums(&project), (7, 5));
+    project.undo();
+    assert_eq!(nums(&project), (0, 5));
+}

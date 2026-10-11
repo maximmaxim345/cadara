@@ -57,7 +57,7 @@ impl Project {
 }
 
 fn check_entry_modules(entry: &LogEntry, reg: &ModuleRegistry) -> Result<(), MergeError> {
-    if let LogPayload::Changes(changes) = &entry.payload {
+    if let LogPayload::Changes(changes) | LogPayload::UserState(changes) = &entry.payload {
         for c in changes {
             match c {
                 Change::CreateData { module, .. } if !reg.0.contains_key(module) => {

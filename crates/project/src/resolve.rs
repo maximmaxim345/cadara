@@ -17,7 +17,7 @@ use std::collections::{BTreeSet, HashMap, VecDeque};
 ///
 /// Only `Changes` and `MergeBranch` payloads occupy the active/redo
 /// bookkeeping. `Undo` and `Redo` mutate that bookkeeping. Other payloads
-/// (`NewSession`, `Checkpoint`) are ignored at this layer.
+/// (`NewSession`, `Checkpoint`, `UserState`) are ignored at this layer.
 ///
 /// `Undo` and `Redo` only reach entries with the same `document` as themselves.
 /// A new entry clears the redo buffer of its `document`.
@@ -46,7 +46,9 @@ pub fn per_session_active_set(entries: &[&LogEntry]) -> BTreeSet<usize> {
                     active.insert(j);
                 }
             }
-            LogPayload::NewSession { .. } | LogPayload::Checkpoint(_) => {}
+            LogPayload::NewSession { .. }
+            | LogPayload::Checkpoint(_)
+            | LogPayload::UserState(_) => {}
         }
     }
 

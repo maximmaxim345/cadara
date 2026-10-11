@@ -103,7 +103,7 @@ fn with_registry<T>(reg: &ModuleRegistry, f: impl FnOnce() -> T) -> T {
 
 fn entry_modules(entry: &LogEntry) -> impl Iterator<Item = ModuleId> + '_ {
     let changes = match &entry.payload {
-        LogPayload::Changes(changes) => changes.as_slice(),
+        LogPayload::Changes(changes) | LogPayload::UserState(changes) => changes.as_slice(),
         _ => &[],
     };
     changes.iter().filter_map(|change| match change {

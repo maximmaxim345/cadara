@@ -448,6 +448,8 @@ pub enum InsertAttachmentError {
 /// Errors that occur
 #[derive(thiserror::Error, Debug)]
 pub enum ApplyError {
+    #[error("User state can only hold user transactions.")]
+    NotUserState,
     #[error("The module {0} is used, but not registered in the registry")]
     UnknownModule(ModuleId),
     #[error("ModuleMismatch")]
@@ -513,11 +515,11 @@ impl Project {
             .collect();
         let merges_idx = resolve::live_merges_index(&live_merges);
 
-        // Third pass: walk in global order, apply active+visible Changes only.
+        // Third pass: walk in global order, apply active+visible Changes and all visible UserState.
         for entry in &ordered {
             let active = active_key.contains(&(entry.lamport, entry.session));
-            if let LogPayload::Changes(changes) = &entry.payload {
-                if !active {
+            if let LogPayload::Changes(changes) | LogPayload::UserState(changes) = &entry.payload {
+                if !active && matches!(entry.payload, LogPayload::Changes(_)) {
                     continue;
                 }
                 let op_branch = match session_branch.get(&entry.session) {
@@ -761,7 +763,7 @@ impl Project {
         cb: ChangeBuilder,
         reg: &ModuleRegistry,
     ) -> Result<(), ApplyError> {
-        self.apply_scoped(cb, None, reg)
+        self.apply_scoped(cb, None, false, reg)
     }
 
     /// Like [`Project::apply_changes`], but into the undo history of `document`.
@@ -774,13 +776,38 @@ impl Project {
         document: DocumentId,
         reg: &ModuleRegistry,
     ) -> Result<(), ApplyError> {
-        self.apply_scoped(cb, Some(document), reg)
+        self.apply_scoped(cb, Some(document), false, reg)
+    }
+
+    /// Like [`Project::apply_changes`], for changes holding only user transactions,
+    /// which neither take undo nor clear redo.
+    ///
+    /// # Errors
+    /// Returns the same errors as [`Project::apply_changes`], and
+    /// [`ApplyError::NotUserState`] when `cb` holds other persistent changes.
+    pub fn apply_user_state(
+        &mut self,
+        cb: ChangeBuilder,
+        reg: &ModuleRegistry,
+    ) -> Result<(), ApplyError> {
+        let only_user = cb.changes.iter().all(|change| match change {
+            PendingChange::Change(change) => matches!(change, Change::UserTransaction { .. }),
+            PendingChange::AddAttachment(..) => false,
+            PendingChange::SessionTransaction { .. } | PendingChange::SharedTransaction { .. } => {
+                true
+            }
+        });
+        if !only_user {
+            return Err(ApplyError::NotUserState);
+        }
+        self.apply_scoped(cb, None, true, reg)
     }
 
     fn apply_scoped(
         &mut self,
         cb: ChangeBuilder,
         document: Option<DocumentId>,
+        user_state: bool,
         reg: &ModuleRegistry,
     ) -> Result<(), ApplyError> {
         if cb.uuid != self.uuid {
@@ -848,7 +875,12 @@ impl Project {
         }
 
         if !grouped.is_empty() {
-            let head = self.new_entry(session, document, LogPayload::Changes(grouped));
+            let payload = if user_state {
+                LogPayload::UserState(grouped)
+            } else {
+                LogPayload::Changes(grouped)
+            };
+            let head = self.new_entry(session, document, payload);
             self.log.push(head);
         }
 

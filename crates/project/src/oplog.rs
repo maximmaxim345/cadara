@@ -37,6 +37,8 @@ pub enum LogPayload {
     /// Atomic group of changes recorded by one [`ChangeBuilder`](crate::ChangeBuilder)
     /// application. Undoable as one unit.
     Changes(Vec<Change>),
+    /// Per-user state of `UserTransaction`s only: always active, never taking undo or clearing redo.
+    UserState(Vec<Change>),
     /// Cancel the most recent live `Changes` or `MergeBranch` from this session.
     Undo,
     /// Reinstate the most recently cancelled entry from this session (LIFO).
