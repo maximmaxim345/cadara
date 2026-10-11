@@ -176,8 +176,20 @@ impl WalkState<'_> {
                 continue;
             }
             let mut names = NameRegistry::default();
-            for face in delta.faces() {
-                let sub = Shape::from_face(&face);
+            let subshapes = delta
+                .faces()
+                .map(|f| (SubshapeKind::Face, Shape::from_face(&f)))
+                .chain(
+                    delta
+                        .edges()
+                        .map(|e| (SubshapeKind::Edge, Shape::from_edge(&e))),
+                )
+                .chain(
+                    delta
+                        .vertices()
+                        .map(|v| (SubshapeKind::Vertex, Shape::from_vertex(&v))),
+                );
+            for (kind, sub) in subshapes {
                 let Some(source) = self.names.name_of(&sub).cloned() else {
                     continue;
                 };
@@ -185,7 +197,7 @@ impl WalkState<'_> {
                     names.insert(
                         TopoName {
                             step,
-                            kind: SubshapeKind::Face,
+                            kind,
                             tag: NameTag::PatternInstance { index },
                             parents: vec![source.clone()],
                         },

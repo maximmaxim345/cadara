@@ -148,6 +148,24 @@ fn cube_with_through_cut() -> PersistentData {
     pd
 }
 
+/// The through cut repeated twice more along X.
+fn cube_with_patterned_cut() -> PersistentData {
+    let mut pd = cube_with_through_cut();
+    add(
+        &mut pd,
+        5,
+        ModelingOperation::Pattern(Pattern::Linear {
+            source_steps: vec![Uuid::from_u128(3), Uuid::from_u128(4)],
+            direction: [1.0, 0.0, 0.0],
+            along: None,
+            flip: false,
+            count: 3,
+            spacing: 0.25,
+        }),
+    );
+    pd
+}
+
 #[test]
 fn fillet_keeps_the_names_of_untouched_edges() {
     let built = filleted_cube().build();
@@ -222,20 +240,7 @@ fn everything_named_after_through_all_cut() {
 
 #[test]
 fn everything_named_after_linear_pattern_of_a_cut() {
-    let mut pd = cube_with_through_cut();
-    add(
-        &mut pd,
-        5,
-        ModelingOperation::Pattern(Pattern::Linear {
-            source_steps: vec![Uuid::from_u128(3), Uuid::from_u128(4)],
-            direction: [1.0, 0.0, 0.0],
-            along: None,
-            flip: false,
-            count: 3,
-            spacing: 0.25,
-        }),
-    );
-    assert_all_named(&pd.build());
+    assert_all_named(&cube_with_patterned_cut().build());
 }
 
 #[test]
@@ -304,4 +309,20 @@ fn everything_named_after_two_sided_extrude() {
         }),
     );
     assert_all_named(&pd.build());
+}
+
+#[test]
+fn pattern_copy_edges_are_named_after_their_source() {
+    let built = cube_with_patterned_cut().build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let copies: Vec<TopoName> = built
+        .shape
+        .edges()
+        .filter_map(|e| built.names.name_of(&Shape::from_edge(&e)).cloned())
+        .filter(|n| matches!(n.tag, NameTag::PatternInstance { .. }))
+        .collect();
+    assert_eq!(copies.len(), 6, "two rims and a seam per copy: {copies:?}");
+    assert!(copies
+        .iter()
+        .all(|n| n.parents[0].kind == SubshapeKind::Edge));
 }
