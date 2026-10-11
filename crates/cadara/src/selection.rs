@@ -267,7 +267,7 @@ impl PickField {
                     .selected
                     .extend(e.faces.iter().map(|r| to_pick(r, SubshapeKind::Face)));
                 if let RegionSelection::Regions(list) = &e.regions {
-                    state.picked_regions = list.iter().map(|r| (e.sketch_id, r.clone())).collect();
+                    state.picked_regions = seed_regions(state, e.sketch_id, list, steps);
                 }
             }
             (Self::EndFace, ModelingOperation::Extrude(e)) => {
@@ -295,7 +295,7 @@ impl PickField {
             }
             (Self::Profiles, ModelingOperation::Revolve(r)) => {
                 if let RegionSelection::Regions(list) = &r.regions {
-                    state.picked_regions = list.iter().map(|x| (r.sketch_id, x.clone())).collect();
+                    state.picked_regions = seed_regions(state, r.sketch_id, list, steps);
                 }
             }
             (Self::Axis, ModelingOperation::Revolve(r)) => {
@@ -312,8 +312,7 @@ impl PickField {
             }
             (Self::Profiles, ModelingOperation::Sweep(s)) => {
                 if let RegionSelection::Regions(list) = &s.regions {
-                    state.picked_regions =
-                        list.iter().map(|x| (s.profile_sketch, x.clone())).collect();
+                    state.picked_regions = seed_regions(state, s.profile_sketch, list, steps);
                 }
             }
             (Self::Path, ModelingOperation::Sweep(s)) => {
@@ -750,6 +749,46 @@ fn read_profiles(
         source.mark_pattern_regions(sketch, &mut refs);
     }
     (sketch, RegionSelection::Regions(refs))
+}
+
+/// Every region the stored references cover now, so both pieces of a split region show picked.
+fn seed_regions(
+    state: &ModelingViewportState,
+    sketch_id: Uuid,
+    list: &[RegionRef],
+    steps: &[Step],
+) -> Vec<(Uuid, RegionRef)> {
+    let walked = state
+        .walked_sketches
+        .iter()
+        .find(|(id, _, _)| *id == sketch_id)
+        .map(|(_, _, walked)| walked);
+    let Some(sketch) = walked.or_else(|| sketch_of(steps, sketch_id)) else {
+        return list.iter().map(|r| (sketch_id, r.clone())).collect();
+    };
+    let profile = modeling_module::profile::build_profile(sketch_id, sketch);
+    let mut seeded: Vec<(Uuid, RegionRef)> = Vec::new();
+    for r in list {
+        let covered = profile.covered_by(r);
+        if covered.is_empty() || covered.iter().any(|region| region.key == r.key) {
+            seeded.push((sketch_id, r.clone()));
+            continue;
+        }
+        for region in covered {
+            if seeded.iter().all(|(_, s)| s.key != region.key) {
+                seeded.push((
+                    sketch_id,
+                    RegionRef {
+                        key: region.key.clone(),
+                        probe: region.probe,
+                        boundary: region.key.boundary.clone(),
+                        pattern: r.pattern,
+                    },
+                ));
+            }
+        }
+    }
+    seeded
 }
 
 fn sketch_of(steps: &[Step], id: Uuid) -> Option<&modeling_module::operation::sketch::Sketch> {

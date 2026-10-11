@@ -3,13 +3,14 @@ use crate::operation::extrude::RegionSelection;
 use crate::operation::pattern::AxisRef;
 use crate::operation::sketch::{PlaneFrame, ResolvedFrame, Sketch, SketchPlane, SketchRegion};
 use crate::operation::sketch_pattern::PatternRegion;
-use crate::profile::{best_boundary_overlap, RegionRef};
+use crate::profile::{build_profile, Profile};
 use crate::step_error::{AxisError, PlaneError};
 use crate::topo::name::{RegionKey, TopoRef};
 use crate::topo::registry::NameRegistry;
 use nalgebra::Point3;
 use occara::geom::{self, Point};
 use occara::shape::Shape;
+use uuid::Uuid;
 
 impl WalkState<'_> {
     /// Resolves a sketch plane against the model walked so far.
@@ -96,9 +97,9 @@ impl WalkState<'_> {
 /// The regions `selection` picks, deduplicated, each with the key its caps are
 /// named by, and whether some picked region is gone.
 pub(super) fn choose_regions(
+    sketch_id: Uuid,
     regions: &[SketchRegion],
     selection: &RegionSelection,
-    frame: &ResolvedFrame,
     sketch: &Sketch,
 ) -> (Vec<(SketchRegion, RegionKey)>, bool) {
     let RegionSelection::Regions(refs) = selection else {
@@ -106,6 +107,7 @@ pub(super) fn choose_regions(
         return (all, false);
     };
     let mut chosen: Vec<(SketchRegion, RegionKey)> = Vec::new();
+    let mut profile: Option<Profile> = None;
     let mut missing = false;
     for r in refs {
         if let Some(PatternRegion { pattern, follows }) = r.pattern {
@@ -142,35 +144,30 @@ pub(super) fn choose_regions(
                 continue;
             }
         }
-        match resolve_region(regions, r, frame) {
-            Some(hit) if chosen.iter().all(|(c, _)| c.key != hit.key) => {
+        let covered: Vec<RegionKey> = if regions.iter().any(|reg| reg.key == r.key) {
+            vec![r.key.clone()]
+        } else {
+            profile
+                .get_or_insert_with(|| build_profile(sketch_id, sketch))
+                .covered_by(r)
+                .into_iter()
+                .map(|c| c.key.clone())
+                .collect()
+        };
+        if covered.is_empty() {
+            missing = true;
+        }
+        for key in covered {
+            let Some(hit) = regions.iter().find(|reg| reg.key == key) else {
+                missing = true;
+                continue;
+            };
+            if chosen.iter().all(|(c, _)| c.key != hit.key) {
                 chosen.push((hit.clone(), r.key.clone()));
             }
-            Some(_) => {}
-            None => missing = true,
         }
     }
     (chosen, missing)
-}
-
-/// Resolves a stored region reference: exact key, then probe containment,
-/// then unique best boundary overlap.
-fn resolve_region<'a>(
-    regions: &'a [SketchRegion],
-    r: &RegionRef,
-    frame: &ResolvedFrame,
-) -> Option<&'a SketchRegion> {
-    if let Some(hit) = regions.iter().find(|reg| reg.key == r.key) {
-        return Some(hit);
-    }
-    let probe = frame.lift(r.probe);
-    if let Some(hit) = regions.iter().find(|reg| reg.face.contains_point(&probe)) {
-        return Some(hit);
-    }
-    best_boundary_overlap(
-        regions.iter().map(|reg| (&reg.key.boundary, reg)),
-        &r.boundary,
-    )
 }
 
 pub fn face_frame(

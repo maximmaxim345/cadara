@@ -678,6 +678,50 @@ fn coincident_curves(a: &FragmentCurve, b: &FragmentCurve) -> bool {
 }
 
 impl Profile {
+    /// The current regions a stored region pick covers, all pieces when a curve split it.
+    #[must_use]
+    pub fn covered_by(&self, r: &RegionRef) -> Vec<&ProfileRegion> {
+        if let Some(exact) = self.regions.iter().find(|reg| reg.key == r.key) {
+            return vec![exact];
+        }
+        let start = self.region_containing(r.probe).or_else(|| {
+            best_boundary_overlap(
+                self.regions.iter().map(|reg| (&reg.key.boundary, reg)),
+                &r.boundary,
+            )
+        });
+        let Some(start) = start else {
+            return Vec::new();
+        };
+        let walls: Vec<Uuid> = r.boundary.iter().map(|k| k.entity).collect();
+        let mut covered = vec![start];
+        let mut next = 0;
+        while let Some(region) = covered.get(next).copied() {
+            next += 1;
+            for other in &self.regions {
+                let across = region
+                    .key
+                    .boundary
+                    .iter()
+                    .any(|k| !walls.contains(&k.entity) && other.key.boundary.contains(k));
+                if across && covered.iter().all(|c| c.key != other.key) {
+                    covered.push(other);
+                }
+            }
+        }
+        // A wall gone means the start region absorbed a neighbor, whose other walls must hold.
+        let split = walls.iter().all(|wall| {
+            covered
+                .iter()
+                .any(|c| c.key.boundary.iter().any(|k| k.entity == *wall))
+        });
+        if split {
+            covered
+        } else {
+            vec![start]
+        }
+    }
+
     /// Smallest region containing the point, `None` when the point lies in
     /// no enclosed area.
     #[must_use]
@@ -696,38 +740,21 @@ impl Profile {
     }
 }
 
-/// Unique best Jaccard overlap above 0.5, `None` on ties or weak overlap.
+/// The candidate keeping the most of `target`'s fragments, at least half of
+/// them, the first one on ties. `None` when none keeps half.
 pub(crate) fn best_boundary_overlap<'a, T>(
     candidates: impl Iterator<Item = (&'a Vec<CurveFragmentKey>, T)>,
     target: &[CurveFragmentKey],
 ) -> Option<T> {
-    let mut best: Option<(f64, T)> = None;
-    let mut tied = false;
+    let mut best: Option<(usize, T)> = None;
     for (boundary, value) in candidates {
-        let intersection = boundary.iter().filter(|k| target.contains(k)).count();
-        let union = boundary.len() + target.len() - intersection;
-        if union == 0 {
-            continue;
-        }
-        #[allow(clippy::cast_precision_loss)]
-        let jaccard = intersection as f64 / union as f64;
-        match &best {
-            Some((b, _)) if (jaccard - b).abs() < 1e-12 => tied = true,
-            Some((b, _)) if jaccard > *b => {
-                best = Some((jaccard, value));
-                tied = false;
-            }
-            None => {
-                best = Some((jaccard, value));
-                tied = false;
-            }
-            _ => {}
+        let kept = boundary.iter().filter(|k| target.contains(k)).count();
+        if best.as_ref().is_none_or(|(b, _)| kept > *b) {
+            best = Some((kept, value));
         }
     }
-    match best {
-        Some((score, value)) if score > 0.5 && !tied => Some(value),
-        _ => None,
-    }
+    best.filter(|(kept, _)| *kept > 0 && 2 * kept >= target.len())
+        .map(|(_, value)| value)
 }
 
 /// Union of the selected regions: fragments bounding two selected regions

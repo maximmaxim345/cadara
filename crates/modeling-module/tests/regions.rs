@@ -3,7 +3,7 @@ use modeling_module::operation::sketch::SketchChange;
 use modeling_module::operation::sketch::{
     compute_regions, Plane, Point2D, ResolvedFrame, Sketch, SketchEntity, SketchPoint,
 };
-use modeling_module::operation::{ModelingChange, ModelingOperation};
+use modeling_module::operation::{sketch_edit, ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
 use modeling_module::profile::build_profile;
 use modeling_module::profile::RegionRef;
@@ -326,8 +326,163 @@ fn region_reference_survives_added_intersection() {
     });
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);
-    // The probe fallback picks the strip below the new line.
+    // Both pieces of the split ring stay picked, the hole stays out.
+    let ring = (1.0 - std::f64::consts::PI * 0.25 * 0.25) * DEPTH;
     let mass = built.shape.mass();
-    assert!(mass > 0.0);
-    assert!(mass < 0.1 * DEPTH * 1.5, "strip mass: {mass}");
+    assert!((mass - ring).abs() < 1e-6, "ring mass: {mass} vs {ring}");
+}
+
+/// The unit square of `square_with_hole` without the circle.
+fn square() -> Sketch {
+    let mut sketch = square_with_hole();
+    sketch.entities.retain(|(id, _)| *id != Uuid::from_u128(15));
+    sketch.points.retain(|(id, _)| *id != Uuid::from_u128(5));
+    sketch
+}
+
+fn edit_sketch(pd: &mut PersistentData, change: SketchChange) {
+    pd.apply(ModelingTransaction::Edit {
+        step_id: Uuid::from_u128(SKETCH_STEP),
+        change: ModelingChange::Sketch(change),
+    });
+}
+
+#[test]
+fn a_circle_drawn_inside_a_picked_region_keeps_it_whole() {
+    let mut pd = model_with_selected_region(square(), Point2D::new(0.5, 0.05));
+    edit_sketch(
+        &mut pd,
+        SketchChange::AddPoint {
+            id: Uuid::from_u128(6),
+            point: pt(0.5, 0.5),
+        },
+    );
+    edit_sketch(
+        &mut pd,
+        SketchChange::AddEntity {
+            id: Uuid::from_u128(16),
+            entity: SketchEntity::Circle {
+                center: Uuid::from_u128(6),
+                radius: 0.25,
+            },
+        },
+    );
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let mass = built.shape.mass();
+    assert!(
+        (mass - DEPTH).abs() < 1e-6,
+        "no hole until re-picked: {mass}"
+    );
+}
+
+#[test]
+fn both_pieces_of_a_split_region_stay_after_the_line_moves() {
+    let mut pd = model_with_selected_region(square(), Point2D::new(0.5, 0.05));
+    for (id, point) in [(6, pt(-0.5, 0.1)), (7, pt(1.5, 0.1))] {
+        edit_sketch(
+            &mut pd,
+            SketchChange::AddPoint {
+                id: Uuid::from_u128(id),
+                point,
+            },
+        );
+    }
+    edit_sketch(
+        &mut pd,
+        SketchChange::AddEntity {
+            id: Uuid::from_u128(16),
+            entity: SketchEntity::Line {
+                start: Uuid::from_u128(6),
+                end: Uuid::from_u128(7),
+            },
+        },
+    );
+    assert!(
+        (pd.build().shape.mass() - DEPTH).abs() < 1e-6,
+        "both pieces"
+    );
+    // Move the line past the old probe, as a dimension change would.
+    for (id, pos) in [(6, Point2D::new(-0.5, 0.7)), (7, Point2D::new(1.5, 0.7))] {
+        edit_sketch(
+            &mut pd,
+            SketchChange::MovePoint {
+                id: Uuid::from_u128(id),
+                pos,
+            },
+        );
+    }
+    let moved = pd.build();
+    assert!(moved.errors.is_empty(), "{:?}", moved.errors);
+    assert!(
+        (moved.shape.mass() - DEPTH).abs() < 1e-6,
+        "both pieces after the move"
+    );
+}
+
+/// A 3 x 1 rectangle split by lines 15 at x 1 and 16 at x 2 into cells A, B and C.
+fn three_cells() -> Sketch {
+    let points = [
+        (0.0, 0.0),
+        (3.0, 0.0),
+        (3.0, 1.0),
+        (0.0, 1.0),
+        (1.0, 0.0),
+        (1.0, 1.0),
+        (2.0, 0.0),
+        (2.0, 1.0),
+    ];
+    let line = |start: u128, end: u128| SketchEntity::Line {
+        start: Uuid::from_u128(start),
+        end: Uuid::from_u128(end),
+    };
+    Sketch {
+        points: points
+            .iter()
+            .enumerate()
+            .map(|(i, (x, y))| (Uuid::from_u128(1 + i as u128), pt(*x, *y)))
+            .collect(),
+        entities: [
+            (11, line(1, 2)),
+            (12, line(2, 3)),
+            (13, line(3, 4)),
+            (14, line(4, 1)),
+            (15, line(5, 6)),
+            (16, line(7, 8)),
+        ]
+        .into_iter()
+        .map(|(id, entity)| (Uuid::from_u128(id), entity))
+        .collect(),
+        ..Sketch::default()
+    }
+}
+
+#[test]
+fn a_removed_wall_merges_the_pick_with_that_neighbor_only() {
+    let divider = Uuid::from_u128(15);
+    let trim = sketch_edit::trim_changes(&three_cells(), divider, Point2D::new(1.0, 0.5), || {
+        Uuid::new_v4()
+    })
+    .expect("the divider is trimmable");
+    let removals = [
+        vec![SketchChange::DeleteEntity { id: divider }],
+        vec![SketchChange::SetConstruction {
+            id: divider,
+            construction: true,
+        }],
+        trim,
+    ];
+    for changes in removals {
+        let mut pd = model_with_selected_region(three_cells(), Point2D::new(0.5, 0.5));
+        for change in changes.clone() {
+            edit_sketch(&mut pd, change);
+        }
+        let built = pd.build();
+        assert!(built.errors.is_empty(), "{:?}", built.errors);
+        let mass = built.shape.mass();
+        assert!(
+            (mass - 2.0 * DEPTH).abs() < 1e-6,
+            "A and B only after {changes:?}: {mass}"
+        );
+    }
 }
