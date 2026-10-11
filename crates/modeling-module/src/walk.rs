@@ -276,12 +276,13 @@ impl<'a> WalkState<'a> {
         }
         let op = self.body.fuse_op(&tool);
         let result = op.shape()?;
-        if !self.preview_adds(step, &tool) {
-            self.names.merge(names);
-            self.names.apply_history(&op, &result);
-            self.body = result.clone();
+        if self.preview_adds(step, &tool) {
+            return Ok(result);
         }
-        Ok(result)
+        self.names.merge(names);
+        self.names.apply_history(&op, &result);
+        self.body = unify_same_domain(&mut self.names, result, &self.body);
+        Ok(self.body.clone())
     }
 
     fn subtract_from_body(
@@ -314,7 +315,7 @@ impl<'a> WalkState<'a> {
         self.preview_cuts(step, tool);
         self.names.merge(names);
         self.names.apply_history(&op, &result);
-        self.body = result;
+        self.body = unify_same_domain(&mut self.names, result, &self.body);
         Ok(())
     }
 
@@ -357,6 +358,42 @@ impl<'a> WalkState<'a> {
         }
         self.snapshots.push((step.id, self.body.clone()));
     }
+}
+
+/// `result` with neighboring faces and edges on one surface or curve merged in
+/// the solids `before` didn't hold, and `names` remapped. Keeps `result` when the merge fails.
+fn unify_same_domain(names: &mut NameRegistry, result: Shape, before: &Shape) -> Shape {
+    let kept = before.solids();
+    let (untouched, changed): (Vec<Shape>, Vec<Shape>) = result
+        .solids()
+        .into_iter()
+        .partition(|solid| kept.iter().any(|k| k.is_same(solid)));
+    if changed.is_empty() {
+        return result;
+    }
+    let merged = if untouched.is_empty() {
+        result.clone()
+    } else {
+        let mut merged = Compound::builder();
+        for solid in &changed {
+            merged.add(solid);
+        }
+        merged.build()
+    };
+    let union = merged.unify_same_domain();
+    let Ok(mut unified) = union.shape() else {
+        return result;
+    };
+    if !untouched.is_empty() {
+        let mut body = Compound::builder();
+        body.add(&unified);
+        for solid in &untouched {
+            body.add(solid);
+        }
+        unified = body.build();
+    }
+    names.apply_history(&union, &unified);
+    unified
 }
 
 /// Whether `tool` overlaps `solid`, counting a failed test as overlapping so the boolean reports it.

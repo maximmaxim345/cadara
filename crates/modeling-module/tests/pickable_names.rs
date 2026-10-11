@@ -326,3 +326,40 @@ fn pattern_copy_edges_are_named_after_their_source() {
         .iter()
         .all(|n| n.parents[0].kind == SubshapeKind::Edge));
 }
+
+#[test]
+fn face_extrude_of_a_whole_face_merges_the_sides() {
+    let mut pd = unit_cube();
+    let top = top_cap(&pd.build());
+    add(
+        &mut pd,
+        3,
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: Uuid::nil(),
+            extent: ExtrudeExtent::Blind { depth: 0.5 },
+            mode: ExtrudeMode::Add,
+            regions: RegionSelection::Regions(vec![]),
+            faces: vec![top],
+        }),
+    );
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert_eq!(built.shape.faces().count(), 6, "no seam around the sides");
+    let side = TopoName {
+        step: Uuid::from_u128(2),
+        kind: SubshapeKind::Face,
+        tag: NameTag::ExtrudeSide {
+            boundary: CurveFragmentKey {
+                entity: Uuid::from_u128(110),
+                fragment: 0,
+            },
+        },
+        parents: vec![],
+    };
+    let live = built.names.resolve(&side);
+    assert_eq!(live.len(), 1);
+    assert!(
+        (live[0].fingerprint.size - 1.5).abs() < 1e-9,
+        "the side spans both heights"
+    );
+}

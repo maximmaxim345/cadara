@@ -70,6 +70,7 @@ impl WalkState<'_> {
         self.preview_cuts(step, &tool);
         self.names.merge(names);
         self.names.apply_history(&op, &result);
+        let result = super::unify_same_domain(&mut self.names, result, &self.body);
         self.name_hole_rims(step, &result);
         self.body = result;
     }
