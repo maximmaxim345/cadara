@@ -1,13 +1,40 @@
+use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
+use modeling_module::operation::loft::Loft;
+use modeling_module::operation::pattern::Pattern;
+use modeling_module::operation::shell::Shell;
+use modeling_module::operation::sketch::{
+    Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
+};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, PersistentData};
 use modeling_module::topo::name::{
-    CurveFragmentKey, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
+    CapSide, CurveFragmentKey, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
 };
+use modeling_module::topo::registry::NameRegistry;
+use occara::shape::Shape;
 use uuid::Uuid;
 
 mod common;
-use common::{add, cube};
+use common::{add, cube, rect_sketch};
+
+/// Every face, edge and vertex of the built model has a name.
+fn assert_all_named(built: &BuiltModel) {
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let subshapes = built
+        .shape
+        .faces()
+        .map(|f| Shape::from_face(&f))
+        .chain(built.shape.edges().map(|e| Shape::from_edge(&e)))
+        .chain(built.shape.vertices().map(|v| Shape::from_vertex(&v)));
+    for sub in subshapes {
+        assert!(
+            built.names.name_of(&sub).is_some(),
+            "unnamed subshape at {:?}",
+            NameRegistry::fingerprint(&sub).centroid
+        );
+    }
+}
 
 /// The vertical edge of `cube(_, _, 1)` where lines `a` and `b` of its sketch meet.
 fn spine(a: u128, b: u128) -> TopoName {
@@ -25,7 +52,7 @@ fn spine(a: u128, b: u128) -> TopoName {
     }
 }
 
-fn edge_ref(built: &BuiltModel, name: TopoName) -> TopoRef {
+fn reference(built: &BuiltModel, name: TopoName) -> TopoRef {
     TopoRef {
         fingerprint: built.names.resolve(&name)[0].fingerprint,
         name,
@@ -34,17 +61,88 @@ fn edge_ref(built: &BuiltModel, name: TopoName) -> TopoRef {
     }
 }
 
-/// A unit cube with its vertical edge at (1, 0) filleted.
-fn filleted_cube() -> PersistentData {
+fn unit_cube() -> PersistentData {
     let mut pd = PersistentData::default();
     cube(&mut pd, 0.0, 1);
-    let target = edge_ref(&pd.build(), spine(110, 111));
+    pd
+}
+
+/// A unit cube with its vertical edge at (1, 0) filleted.
+fn filleted_cube() -> PersistentData {
+    let mut pd = unit_cube();
+    let target = reference(&pd.build(), spine(110, 111));
     add(
         &mut pd,
         3,
         ModelingOperation::Fillet(Fillet {
             radius: 0.2,
             target: FilletTarget::Edges(vec![target]),
+        }),
+    );
+    pd
+}
+
+fn top_cap(built: &BuiltModel) -> TopoRef {
+    let face = built
+        .shape
+        .faces()
+        .map(|f| Shape::from_face(&f))
+        .find(|f| {
+            built.names.name_of(f).is_some_and(|n| {
+                matches!(
+                    n.tag,
+                    NameTag::ExtrudeCap {
+                        side: CapSide::End,
+                        ..
+                    }
+                )
+            })
+        })
+        .expect("the cube has a top cap");
+    reference(built, built.names.name_of(&face).cloned().unwrap())
+}
+
+fn circle_sketch(center: (f64, f64), radius: f64, id_base: u128) -> Sketch {
+    Sketch {
+        plane: SketchPlane::World(Plane::XY),
+        points: vec![(
+            Uuid::from_u128(id_base),
+            SketchPoint {
+                pos: Point2D::new(center.0, center.1),
+                fixed: false,
+            },
+        )],
+        entities: vec![(
+            Uuid::from_u128(id_base + 10),
+            SketchEntity::Circle {
+                center: Uuid::from_u128(id_base),
+                radius,
+            },
+        )],
+        constraints: vec![],
+        construction: vec![],
+        dimension_labels: vec![],
+        patterns: vec![],
+    }
+}
+
+/// A unit cube with a round through-all cut at (0.3, 0.5).
+fn cube_with_through_cut() -> PersistentData {
+    let mut pd = unit_cube();
+    add(
+        &mut pd,
+        3,
+        ModelingOperation::Sketch(circle_sketch((0.3, 0.5), 0.1, 300)),
+    );
+    add(
+        &mut pd,
+        4,
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: Uuid::from_u128(3),
+            extent: ExtrudeExtent::ThroughAll,
+            mode: ExtrudeMode::Subtract,
+            regions: RegionSelection::All,
+            faces: Vec::new(),
         }),
     );
     pd
@@ -58,4 +156,152 @@ fn fillet_keeps_the_names_of_untouched_edges() {
     assert_eq!(far.len(), 1, "the far spine edge keeps its extrude name");
     let c = far[0].fingerprint.centroid;
     assert!(c[0].abs() < 1e-9 && (c[1] - 1.0).abs() < 1e-9, "{c:?}");
+}
+
+#[test]
+fn everything_named_after_fillet() {
+    assert_all_named(&filleted_cube().build());
+}
+
+#[test]
+fn everything_named_after_shell() {
+    let mut pd = unit_cube();
+    let top = top_cap(&pd.build());
+    add(
+        &mut pd,
+        3,
+        ModelingOperation::Shell(Shell {
+            thickness: -0.1,
+            faces: vec![top],
+        }),
+    );
+    assert_all_named(&pd.build());
+}
+
+#[test]
+fn everything_named_after_loft() {
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        1,
+        ModelingOperation::Sketch(rect_sketch(
+            SketchPlane::World(Plane::XY),
+            100,
+            (-0.5, -0.5),
+            (0.5, 0.5),
+        )),
+    );
+    add(
+        &mut pd,
+        2,
+        ModelingOperation::Sketch(rect_sketch(
+            SketchPlane::Offset {
+                base: Plane::XY,
+                distance: 1.0,
+            },
+            200,
+            (-0.25, -0.25),
+            (0.25, 0.25),
+        )),
+    );
+    add(
+        &mut pd,
+        3,
+        ModelingOperation::Loft(Loft {
+            sections: vec![Uuid::from_u128(1), Uuid::from_u128(2)],
+            mode: ExtrudeMode::Add,
+        }),
+    );
+    assert_all_named(&pd.build());
+}
+
+#[test]
+fn everything_named_after_through_all_cut() {
+    assert_all_named(&cube_with_through_cut().build());
+}
+
+#[test]
+fn everything_named_after_linear_pattern_of_a_cut() {
+    let mut pd = cube_with_through_cut();
+    add(
+        &mut pd,
+        5,
+        ModelingOperation::Pattern(Pattern::Linear {
+            source_steps: vec![Uuid::from_u128(3), Uuid::from_u128(4)],
+            direction: [1.0, 0.0, 0.0],
+            along: None,
+            flip: false,
+            count: 3,
+            spacing: 0.25,
+        }),
+    );
+    assert_all_named(&pd.build());
+}
+
+#[test]
+fn everything_named_after_body_mirror() {
+    let mut pd = unit_cube();
+    add(
+        &mut pd,
+        3,
+        ModelingOperation::Sketch(rect_sketch(
+            SketchPlane::Offset {
+                base: Plane::XY,
+                distance: 1.0,
+            },
+            300,
+            (0.5, 0.25),
+            (1.0, 0.75),
+        )),
+    );
+    add(
+        &mut pd,
+        4,
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: Uuid::from_u128(3),
+            extent: ExtrudeExtent::Blind { depth: 0.3 },
+            mode: ExtrudeMode::Add,
+            regions: RegionSelection::All,
+            faces: Vec::new(),
+        }),
+    );
+    add(
+        &mut pd,
+        5,
+        ModelingOperation::Pattern(Pattern::Mirror {
+            source_steps: vec![Uuid::from_u128(3), Uuid::from_u128(4)],
+            plane: SketchPlane::Offset {
+                base: Plane::YZ,
+                distance: 1.0,
+            },
+        }),
+    );
+    assert_all_named(&pd.build());
+}
+
+#[test]
+fn everything_named_after_two_sided_extrude() {
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        1,
+        ModelingOperation::Sketch(rect_sketch(
+            SketchPlane::World(Plane::XY),
+            100,
+            (0.0, 0.0),
+            (1.0, 1.0),
+        )),
+    );
+    add(
+        &mut pd,
+        2,
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: Uuid::from_u128(1),
+            extent: ExtrudeExtent::Symmetric { depth: 1.0 },
+            mode: ExtrudeMode::Add,
+            regions: RegionSelection::All,
+            faces: Vec::new(),
+        }),
+    );
+    assert_all_named(&pd.build());
 }

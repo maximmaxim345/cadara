@@ -90,8 +90,7 @@ pub(super) fn name_prism_sides_and_spines(
 }
 
 /// Cap edges derived by adjacency: the edge shared by the cap face and the
-/// side face swept from `boundary`. Cap edges must not fall back to
-/// diagnostic names, everything pickable is semantically named.
+/// side face swept from `boundary`.
 pub(super) fn name_cap_edges(
     names: &mut NameRegistry,
     op: &ShapeOperation,

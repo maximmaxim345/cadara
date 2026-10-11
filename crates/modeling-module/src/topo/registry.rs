@@ -1,7 +1,7 @@
 //! Bookkeeping that maps semantic names to live subshapes during a walk.
 
 use super::name::{Fingerprint, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef};
-use occara::shape::{Shape, ShapeHistory, ShapeOperation};
+use occara::shape::{Shape, ShapeHistory};
 use std::collections::HashMap;
 use uuid::Uuid;
 
@@ -104,15 +104,8 @@ impl NameRegistry {
         }
     }
 
-    /// Remaps every tracked name through one kernel operation and assigns
-    /// diagnostic-only names to unattributed new subshapes owned by `step`.
-    pub fn apply_operation(&mut self, op: &ShapeOperation, step: Uuid, result: &Shape) {
-        self.apply_history(op, result);
-        self.name_unclaimed_diagnostics(step, result);
-    }
-
     /// Remaps every tracked name through one kernel operation without naming
-    /// new topology, callers claim generated subshapes and diagnostics after.
+    /// new topology, callers claim generated subshapes after.
     pub fn apply_history(&mut self, history: &(impl ShapeHistory + ?Sized), result: &Shape) {
         let in_result = ShapeMap::of([((), result.clone())]);
         let mut next: Vec<(TopoName, Vec<LiveSubshape>)> = Vec::new();
@@ -174,9 +167,6 @@ impl NameRegistry {
         let solid_of = |sub: &LiveSubshape| contents.get(&sub.shape);
         let mut pieces = Vec::new();
         for (name, live) in &mut self.entries {
-            if name.tag.is_diagnostic() {
-                continue;
-            }
             let mut on: Vec<(Option<usize>, LiveSubshape)> =
                 live.drain(..).map(|l| (solid_of(&l), l)).collect();
             let mut on_solids: Vec<usize> = on.iter().filter_map(|(s, _)| *s).collect();
@@ -201,25 +191,113 @@ impl NameRegistry {
         self.reindex();
     }
 
-    /// Assigns diagnostic-only names to result subshapes no semantic entry points at.
-    pub fn name_unclaimed_diagnostics(&mut self, step: Uuid, result: &Shape) {
-        for kind in [SubshapeKind::Face, SubshapeKind::Edge, SubshapeKind::Vertex] {
-            let unclaimed: Vec<Shape> = subshapes_of_kind(result, kind)
-                .into_iter()
-                .filter(|s| self.name_of(s).is_none())
-                .collect();
-            let first = self.diagnostic_count(step, kind);
-            for (index, sub) in (first..).zip(sorted_deterministic(unclaimed)) {
-                self.insert(
-                    TopoName {
-                        step,
-                        kind,
-                        tag: NameTag::UnnamedDiagnostic { index },
-                        parents: vec![],
-                    },
-                    sub,
-                );
+    /// Names every face, then edge, then vertex of `model` no step named, after their neighbors.
+    pub fn name_unnamed(&mut self, step: Uuid, model: &Shape) {
+        let faces = Indexed::of(model, SubshapeKind::Face);
+        let edges = Indexed::of(model, SubshapeKind::Edge);
+        let mut edge_faces: Vec<Vec<usize>> = vec![Vec::new(); edges.shapes.len()];
+        let mut face_edges: Vec<Vec<usize>> = vec![Vec::new(); faces.shapes.len()];
+        for (face, shape) in faces.shapes.iter().enumerate() {
+            for edge in shape.edges() {
+                if let Some(e) = edges.find(&Shape::from_edge(&edge)) {
+                    edge_faces[e].push(face);
+                    face_edges[face].push(e);
+                }
             }
+        }
+        let face_names: Vec<Option<TopoName>> = faces
+            .shapes
+            .iter()
+            .map(|f| self.name_of(f).cloned())
+            .collect();
+        let mut unnamed_faces = Vec::new();
+        for (face, shape) in faces.shapes.iter().enumerate() {
+            if face_names[face].is_some() {
+                continue;
+            }
+            let mut parents: Vec<TopoName> = face_edges[face]
+                .iter()
+                .flat_map(|&e| &edge_faces[e])
+                .filter(|&&other| other != face)
+                .filter_map(|&other| face_names[other].clone())
+                .collect();
+            parents.sort_unstable();
+            parents.dedup();
+            unnamed_faces.push((shape.clone(), parents));
+        }
+        self.insert_fallbacks(step, SubshapeKind::Face, unnamed_faces, |index| {
+            NameTag::FaceAmong { index }
+        });
+
+        let mut unnamed_edges = Vec::new();
+        for (edge, shape) in edges.shapes.iter().enumerate() {
+            if self.name_of(shape).is_some() {
+                continue;
+            }
+            let mut around = edge_faces[edge].clone();
+            around.dedup();
+            if let [face] = around.as_slice() {
+                around.push(*face);
+            }
+            let mut parents: Vec<TopoName> = around
+                .iter()
+                .filter_map(|&face| self.name_of(&faces.shapes[face]).cloned())
+                .collect();
+            parents.sort_unstable();
+            unnamed_edges.push((shape.clone(), parents));
+        }
+        self.insert_fallbacks(step, SubshapeKind::Edge, unnamed_edges, |index| {
+            NameTag::EdgeBetween { index }
+        });
+
+        let vertices = Indexed::of(model, SubshapeKind::Vertex);
+        let mut vertex_edges: Vec<Vec<TopoName>> = vec![Vec::new(); vertices.shapes.len()];
+        for edge in &edges.shapes {
+            let Some(name) = self.name_of(edge).cloned() else {
+                continue;
+            };
+            for vertex in edge.vertices() {
+                if let Some(v) = vertices.find(&Shape::from_vertex(&vertex)) {
+                    vertex_edges[v].push(name.clone());
+                }
+            }
+        }
+        let mut unnamed_vertices = Vec::new();
+        for (shape, mut parents) in vertices.shapes.into_iter().zip(vertex_edges) {
+            if self.name_of(&shape).is_some() {
+                continue;
+            }
+            parents.sort_unstable();
+            parents.dedup();
+            unnamed_vertices.push((shape, parents));
+        }
+        self.insert_fallbacks(step, SubshapeKind::Vertex, unnamed_vertices, |index| {
+            NameTag::VertexOf { index }
+        });
+    }
+
+    /// Names each subshape after its parents, numbering those with equal parents in fingerprint order.
+    fn insert_fallbacks(
+        &mut self,
+        step: Uuid,
+        kind: SubshapeKind,
+        mut unnamed: Vec<(Shape, Vec<TopoName>)>,
+        tag: impl Fn(u32) -> NameTag,
+    ) {
+        unnamed.sort_by_key(|(shape, _)| Self::fingerprint(shape));
+        let mut seen: HashMap<Vec<TopoName>, u32> = HashMap::new();
+        for (shape, parents) in unnamed {
+            let index = seen.entry(parents.clone()).or_default();
+            self.insert(
+                TopoName {
+                    step,
+                    kind,
+                    tag: tag(*index),
+                    parents,
+                },
+                shape,
+            );
+            *index += 1;
         }
     }
 
@@ -299,16 +377,6 @@ impl NameRegistry {
         (live, unresolved)
     }
 
-    fn diagnostic_count(&self, step: Uuid, kind: SubshapeKind) -> u32 {
-        u32::try_from(
-            self.entries
-                .iter()
-                .filter(|(n, _)| n.step == step && n.kind == kind && n.tag.is_diagnostic())
-                .count(),
-        )
-        .expect("diagnostic name count fits u32")
-    }
-
     fn adjacency_score(&self, candidate: &Shape, adjacency: &[TopoName]) -> usize {
         adjacency
             .iter()
@@ -359,6 +427,35 @@ fn touches(a: &Shape, b: &Shape) -> bool {
         let va = Shape::from_vertex(&va);
         b.vertices().any(|vb| va.is_same(&Shape::from_vertex(&vb)))
     })
+}
+
+/// The subshapes of one kind of a shape, found by identity.
+struct Indexed {
+    shapes: Vec<Shape>,
+    by_hash: HashMap<u64, Vec<usize>>,
+}
+
+impl Indexed {
+    fn of(shape: &Shape, kind: SubshapeKind) -> Self {
+        let mut shapes: Vec<Shape> = Vec::new();
+        let mut by_hash: HashMap<u64, Vec<usize>> = HashMap::new();
+        for sub in subshapes_of_kind(shape, kind) {
+            let slots = by_hash.entry(sub.identity_hash()).or_default();
+            if slots.iter().all(|&i| !shapes[i].is_same(&sub)) {
+                slots.push(shapes.len());
+                shapes.push(sub);
+            }
+        }
+        Self { shapes, by_hash }
+    }
+
+    fn find(&self, sub: &Shape) -> Option<usize> {
+        self.by_hash
+            .get(&sub.identity_hash())?
+            .iter()
+            .copied()
+            .find(|&i| self.shapes[i].is_same(sub))
+    }
 }
 
 /// Faces, edges and vertices looked up by identity, each with a value.

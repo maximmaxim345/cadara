@@ -341,7 +341,7 @@ fn changes_to_reproduce_every_changed_field() {
                     name: TopoName {
                         step: Uuid::from_u128(8),
                         kind: SubshapeKind::Face,
-                        tag: NameTag::UnnamedDiagnostic { index: 0 },
+                        tag: NameTag::FaceAmong { index: 0 },
                         parents: vec![],
                     },
                     selector: RefSelector::Single,

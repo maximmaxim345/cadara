@@ -24,9 +24,20 @@ pub fn add(pd: &mut PersistentData, id: u128, operation: ModelingOperation) {
 }
 
 pub fn square_sketch(x0: f64, id_base: u128) -> Sketch {
-    let corners = [(x0, 0.0), (x0 + 1.0, 0.0), (x0 + 1.0, 1.0), (x0, 1.0)];
+    rect_sketch(
+        SketchPlane::World(Plane::XY),
+        id_base,
+        (x0, 0.0),
+        (x0 + 1.0, 1.0),
+    )
+}
+
+/// An axis-aligned rectangle from `min` to `max` on `plane`, point ids from
+/// `id_base`, line ids from `id_base + 10`, counterclockwise from `min`.
+pub fn rect_sketch(plane: SketchPlane, id_base: u128, min: (f64, f64), max: (f64, f64)) -> Sketch {
+    let corners = [min, (max.0, min.1), max, (min.0, max.1)];
     Sketch {
-        plane: SketchPlane::World(Plane::XY),
+        plane,
         points: corners
             .iter()
             .enumerate()

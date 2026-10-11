@@ -1,11 +1,10 @@
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
-use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{BuiltModel, Create, ModelingTransaction, PersistentData};
-use modeling_module::topo::name::{CapSide, NameTag, RefSelector, TopoRef};
+use modeling_module::topo::name::{CapSide, NameTag};
 use modeling_workspace::viewport::scene_nodes::rich_mesh;
 use module::DataSection;
 use uuid::Uuid;
@@ -84,17 +83,6 @@ fn rich_mesh_names_faces() {
     assert_eq!(mesh.faces.len(), 6);
     assert_eq!(mesh.edges.len(), 12);
     assert_eq!(mesh.unnamed, 0, "everything pickable must be named");
-    for name in mesh
-        .faces
-        .iter()
-        .map(|f| &f.name)
-        .chain(mesh.edges.iter().map(|e| &e.name))
-    {
-        assert!(
-            !matches!(name.tag, NameTag::UnnamedDiagnostic { .. }),
-            "diagnostic name reached the pickable list: {name:?}"
-        );
-    }
 
     for side in [CapSide::Start, CapSide::End] {
         assert_eq!(
@@ -121,36 +109,7 @@ fn rich_mesh_names_faces() {
     assert_eq!((spines, cap_edges), (4, 8));
 }
 
-/// A fillet leaves edges unnamed, which must still draw.
-#[test]
-fn rich_mesh_draws_unnamed_edges() {
-    let mut pd = demo_box_data();
-    let corner = rich_mesh(&pd.build())
-        .edges
-        .into_iter()
-        .find(|e| e.polyline.iter().all(|p| p.x > 0.99 && p.y > 0.99))
-        .expect("the box has a vertical edge at (1, 1)");
-    pd.apply(ModelingTransaction::Create(Create {
-        id: Uuid::from_u128(300),
-        before: None,
-        name: "fillet".into(),
-        operation: ModelingOperation::Fillet(Fillet {
-            radius: 0.1,
-            target: FilletTarget::Edges(vec![TopoRef {
-                name: corner.name,
-                selector: RefSelector::Single,
-                fingerprint: corner.fingerprint,
-                adjacency: vec![],
-            }]),
-        }),
-        part_number: None,
-    }));
-    let built = pd.build();
-    assert!(built.errors.is_empty(), "{:?}", built.errors);
-    let mesh = rich_mesh(&built);
-    assert_eq!(mesh.edges.len() + mesh.unnamed_edges.len(), 15);
-}
-
+/// Every edge of a filleted box stays pickable.
 use glam::Vec3;
 use modeling_module::topo::name::SubshapeKind;
 use modeling_workspace::viewport::camera::Camera;

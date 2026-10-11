@@ -69,7 +69,6 @@ impl WalkState<'_> {
                 }
             }
         }
-        self.names.name_unclaimed_diagnostics(step, &result);
         self.body = result;
     }
 }

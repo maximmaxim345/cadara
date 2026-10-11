@@ -147,10 +147,7 @@ fn edge_snaps(edge: &occara::shape::Edge) -> Vec<SnapPoint> {
 }
 
 fn semantic_name(names: &NameRegistry, sub: &Shape) -> Option<TopoName> {
-    names
-        .name_of(sub)
-        .filter(|n| !n.tag.is_diagnostic())
-        .cloned()
+    names.name_of(sub).cloned()
 }
 
 /// Meshes a built model and attributes every triangle span and polyline to

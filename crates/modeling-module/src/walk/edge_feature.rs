@@ -164,7 +164,6 @@ impl WalkState<'_> {
         for (face, parents) in &created_faces {
             self.name_feature_boundary_edges(step, face, parents, &result, feature);
         }
-        self.names.name_unclaimed_diagnostics(step, &result);
         self.body = result;
     }
 

@@ -112,16 +112,15 @@ pub enum NameTag {
     /// Fragment of the first parent's subshapes that a split left on another
     /// solid than the largest one. `index` orders those solids from larger to smaller.
     SplitPiece { index: u32 },
-    /// Internal diagnostic only. UI-persisted picks must never use this.
-    UnnamedDiagnostic { index: u32 },
-}
-
-impl NameTag {
-    /// Whether the name is diagnostic only, which picks must never hold.
-    #[must_use]
-    pub const fn is_diagnostic(&self) -> bool {
-        matches!(self, Self::UnnamedDiagnostic { .. })
-    }
+    /// Face no step names on purpose. The parents are the names of its
+    /// named neighbor faces, `index` orders faces with the same parents.
+    FaceAmong { index: u32 },
+    /// Edge no step names on purpose. The parents are the two faces it lies
+    /// between (the same face twice for a seam), `index` orders edges with the same parents.
+    EdgeBetween { index: u32 },
+    /// Vertex. The parents are the edges meeting at it, `index` orders
+    /// vertices with the same parents.
+    VertexOf { index: u32 },
 }
 
 /// Geometric snapshot used to repair references when a name no longer resolves.

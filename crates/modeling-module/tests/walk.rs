@@ -272,7 +272,7 @@ fn fillet_with_dead_reference_is_noop() {
                 name: TopoName {
                     step: Uuid::from_u128(777),
                     kind: SubshapeKind::Edge,
-                    tag: NameTag::UnnamedDiagnostic { index: 0 },
+                    tag: NameTag::EdgeBetween { index: 0 },
                     parents: vec![],
                 },
                 selector: RefSelector::Single,

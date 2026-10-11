@@ -112,10 +112,7 @@ impl BuiltModel {
         face.edges()
             .filter_map(|edge| {
                 let sub = Shape::from_edge(&edge);
-                let name = self
-                    .names
-                    .name_of(&sub)
-                    .filter(|n| !n.tag.is_diagnostic())?;
+                let name = self.names.name_of(&sub)?;
                 Some(TopoRef {
                     name: name.clone(),
                     selector: crate::topo::name::RefSelector::Single,
@@ -151,8 +148,7 @@ impl BuiltModel {
             }
             for edge in sub.edges() {
                 let esub = Shape::from_edge(&edge);
-                let Some(name) = self.names.name_of(&esub).filter(|n| !n.tag.is_diagnostic())
-                else {
+                let Some(name) = self.names.name_of(&esub) else {
                     continue;
                 };
                 let fingerprint = NameRegistry::fingerprint(&esub);
@@ -174,10 +170,7 @@ impl BuiltModel {
     pub fn face_of_step(&self, step: Uuid) -> Option<TopoRef> {
         self.shape.faces().into_iter().find_map(|face| {
             let sub = Shape::from_face(&face);
-            let name = self
-                .names
-                .name_of(&sub)
-                .filter(|n| n.step == step && !n.tag.is_diagnostic())?;
+            let name = self.names.name_of(&sub).filter(|n| n.step == step)?;
             Some(TopoRef {
                 name: name.clone(),
                 selector: crate::topo::name::RefSelector::Single,

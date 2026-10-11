@@ -270,7 +270,6 @@ impl<'a> WalkState<'a> {
         if body_is_empty(&self.body) {
             if !self.preview_adds(step, &tool) {
                 self.names.merge(names);
-                self.names.name_unclaimed_diagnostics(step, &tool);
                 self.body = tool.clone();
             }
             return Ok(tool);
@@ -279,7 +278,7 @@ impl<'a> WalkState<'a> {
         let result = op.shape()?;
         if !self.preview_adds(step, &tool) {
             self.names.merge(names);
-            self.names.apply_operation(&op, step, &result);
+            self.names.apply_history(&op, &result);
             self.body = result.clone();
         }
         Ok(result)
@@ -314,7 +313,7 @@ impl<'a> WalkState<'a> {
         };
         self.preview_cuts(step, tool);
         self.names.merge(names);
-        self.names.apply_operation(&op, step, &result);
+        self.names.apply_history(&op, &result);
         self.body = result;
         Ok(())
     }
@@ -352,6 +351,7 @@ impl<'a> WalkState<'a> {
             .is_none_or(|(_, before)| !before.is_same(&self.body))
         {
             self.names.separate_solids(step.id, &self.body);
+            self.names.name_unnamed(step.id, &self.body);
             self.bodies
                 .update(step.id, step.part_number, &self.body, &self.names);
         }

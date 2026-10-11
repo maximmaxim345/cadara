@@ -73,7 +73,7 @@ fn registry_survives_a_boolean() {
     let b = square_face(0.5, 0.5, 0.5).extrude(&Vector::new(0.0, 0.0, 1.0));
     let bool_op = a.fuse_op(&b);
     let result = bool_op.shape().unwrap();
-    registry.apply_operation(&bool_op, Uuid::from_u128(11), &result);
+    registry.apply_history(&bool_op, &result);
 
     for name in &names {
         let live = registry.resolve(name);
@@ -98,18 +98,15 @@ fn unclaimed_naming_is_deterministic() {
         let op = a.fuse_op(&b);
         let result = op.shape().unwrap();
         let mut registry = NameRegistry::default();
-        registry.apply_operation(&op, step, &result);
+        registry.name_unnamed(step, &result);
 
-        // Every subshape is unclaimed, so all names are diagnostics. Collect
-        // the diagnostic name of each face, keyed by its centroid fingerprint.
+        // Every subshape is unclaimed, so all names are fallbacks. Collect
+        // the fallback name of each face, keyed by its centroid fingerprint.
         let mut mapping: Vec<(TopoName, [f64; 3])> = result
             .faces()
             .map(|f| {
                 let sub = Shape::from_face(&f);
-                let name = registry
-                    .name_of(&sub)
-                    .expect("diagnostics cover all")
-                    .clone();
+                let name = registry.name_of(&sub).expect("fallbacks cover all").clone();
                 (name, NameRegistry::fingerprint(&sub).centroid)
             })
             .collect();
@@ -162,91 +159,6 @@ fn resolve_all_returns_empty_on_hopeless_reference() {
         adjacency: vec![],
     };
     assert!(registry.resolve_all(&reference).is_empty());
-}
-
-#[test]
-fn ui_pickables_are_never_diagnostic_names() {
-    let mut pd = PersistentData::default();
-    let add = |pd: &mut PersistentData, id: Uuid, operation: ModelingOperation| {
-        pd.apply(ModelingTransaction::Create(Create {
-            id,
-            before: None,
-            name: "x".into(),
-            operation,
-            part_number: None,
-        }));
-    };
-    let s1 = Uuid::from_u128(100);
-    add(
-        &mut pd,
-        s1,
-        ModelingOperation::Sketch(square_sketch(0.0, 0.0, 1.0, 910, 10)),
-    );
-    add(
-        &mut pd,
-        Uuid::from_u128(200),
-        ModelingOperation::Extrude(Extrude {
-            sketch_id: s1,
-            extent: ExtrudeExtent::Blind { depth: 1.0 },
-            mode: ExtrudeMode::Add,
-            regions: RegionSelection::All,
-            faces: Vec::new(),
-        }),
-    );
-    let s2 = Uuid::from_u128(300);
-    add(
-        &mut pd,
-        s2,
-        ModelingOperation::Sketch(square_sketch(0.25, 0.25, 0.5, 920, 20)),
-    );
-    add(
-        &mut pd,
-        Uuid::from_u128(400),
-        ModelingOperation::Extrude(Extrude {
-            sketch_id: s2,
-            extent: ExtrudeExtent::Blind { depth: 1.0 },
-            mode: ExtrudeMode::Subtract,
-            regions: RegionSelection::All,
-            faces: Vec::new(),
-        }),
-    );
-    add(
-        &mut pd,
-        Uuid::from_u128(500),
-        ModelingOperation::Fillet(Fillet {
-            radius: 0.05,
-            target: FilletTarget::WholeBody,
-        }),
-    );
-
-    let built = pd.build();
-    assert!(built.errors.is_empty(), "{:?}", built.errors);
-
-    // Degenerate edges are never pickable: mesh_mapped gives them an empty
-    // polyline, so the UI cannot hit them.
-    let pickables: Vec<Shape> = built
-        .shape
-        .faces()
-        .map(|f| Shape::from_face(&f))
-        .chain(
-            built
-                .shape
-                .edges()
-                .filter(|e| e.length() > 1e-9)
-                .map(|e| Shape::from_edge(&e)),
-        )
-        .collect();
-    assert!(!pickables.is_empty());
-    for sub in &pickables {
-        let name = built
-            .names
-            .name_of(sub)
-            .unwrap_or_else(|| panic!("pickable without any name: {sub:?}"));
-        assert!(
-            !matches!(name.tag, NameTag::UnnamedDiagnostic { .. }),
-            "pickable holds a diagnostic-only name: {name:?}"
-        );
-    }
 }
 
 /// Unit square in the new data model: 4 shared points, 4 lines. Point ids

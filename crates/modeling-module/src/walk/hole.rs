@@ -71,7 +71,6 @@ impl WalkState<'_> {
         self.names.merge(names);
         self.names.apply_history(&op, &result);
         self.name_hole_rims(step, &result);
-        self.names.name_unclaimed_diagnostics(step, &result);
         self.body = result;
     }
 

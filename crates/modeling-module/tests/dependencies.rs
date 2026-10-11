@@ -52,7 +52,7 @@ fn dependents_follow_references_through_later_steps() {
         name: TopoName {
             step: extrude,
             kind: SubshapeKind::Edge,
-            tag: NameTag::UnnamedDiagnostic { index: 0 },
+            tag: NameTag::EdgeBetween { index: 0 },
             parents: vec![],
         },
         selector: RefSelector::Single,
