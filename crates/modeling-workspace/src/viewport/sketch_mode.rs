@@ -446,12 +446,14 @@ fn on_axis(sketch: &Sketch, snap: &Snap, axis: Uuid) -> bool {
     match snap {
         Snap::Point(id, _) => {
             *id == ORIGIN
-                || sketch.constraints.iter().any(|(_, c)| {
-                    matches!(
-                        c,
-                        SketchConstraint::PointOnEntity { point, entity }
-                            if point == id && *entity == axis
-                    )
+                || sketch.constraints.iter().any(|(_, c)| match c {
+                    SketchConstraint::PointOnEntity { point, entity } => {
+                        point == id && *entity == axis
+                    }
+                    SketchConstraint::Coincident { a, b } => {
+                        (a == id && *b == ORIGIN) || (b == id && *a == ORIGIN)
+                    }
+                    _ => false,
                 })
         }
         Snap::OnEntity(id, _) => *id == axis,

@@ -1,5 +1,6 @@
 use modeling_module::operation::sketch::{
     Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPoint, ORIGIN, X_AXIS,
+    Y_AXIS,
 };
 use modeling_module::operation::Operation;
 use modeling_module::session_data::SketchTool;
@@ -177,6 +178,38 @@ fn a_line_continuing_along_the_x_axis_is_not_also_horizontal() {
         !added
             .iter()
             .any(|c| matches!(c, SketchConstraint::Horizontal { .. })),
+        "{added:?}"
+    );
+}
+
+#[test]
+fn a_line_from_a_point_on_the_origin_down_the_y_axis_is_not_also_vertical() {
+    let mut sketch = Sketch::default();
+    let start = draw_snap(&sketch, Point2D::new(2.0, 0.0), PX_PER_WORLD, None);
+    for change in draw_line(&sketch, start, Point2D::default()) {
+        sketch.apply_change(change);
+    }
+    let (corner, pos) = sketch
+        .points
+        .iter()
+        .find(|(_, p)| p.pos.x.abs() < 1e-9 && p.pos.y.abs() < 1e-9)
+        .map(|(id, p)| (*id, p.pos))
+        .expect("the first line ends on the origin");
+    let added = constraints(&draw_line(
+        &sketch,
+        Snap::Point(corner, pos),
+        Point2D::new(0.03, -3.0),
+    ));
+    assert!(
+        added.iter().any(
+            |c| matches!(c, SketchConstraint::PointOnEntity { entity, .. } if *entity == Y_AXIS)
+        ),
+        "{added:?}"
+    );
+    assert!(
+        !added
+            .iter()
+            .any(|c| matches!(c, SketchConstraint::Vertical { .. })),
         "{added:?}"
     );
 }
