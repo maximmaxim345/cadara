@@ -13,7 +13,7 @@ pub mod number;
 pub mod occurrence;
 pub mod operation;
 pub mod persistent_data;
-mod persistent_user_data;
+pub mod persistent_user_data;
 pub mod profile;
 pub mod session_data;
 mod shared_data;

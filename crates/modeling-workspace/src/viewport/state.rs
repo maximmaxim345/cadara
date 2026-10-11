@@ -5,6 +5,7 @@ use super::sketch_mode::{SketchPick, ToolState};
 use modeling_module::operation::joint::{PartRef, Snap, SnapGeometry};
 use modeling_module::operation::sketch::{Point2D, Sketch, SketchChange, SketchConstraint};
 use modeling_module::persistent_data::{BuiltModel, JointGrounding, StepError, StepWarning};
+use modeling_module::persistent_user_data::SavedView;
 use modeling_module::profile::RegionRef;
 use modeling_module::session_data::SketchTool;
 use modeling_module::topo::name::{
@@ -198,14 +199,17 @@ impl ModelingViewportState {
 
     fn fit_camera_to_scene(&mut self) {
         if let Some((min, max)) = self.scene_bounds {
-            let frame = self.free_frame.unwrap_or(iced::Rectangle {
-                x: 0.0,
-                y: 0.0,
-                width: 1.0,
-                height: 1.0,
-            });
-            self.camera.fit(min, max, frame);
+            self.camera.fit(min, max, self.fit_frame());
         }
+    }
+
+    fn fit_frame(&self) -> iced::Rectangle {
+        self.free_frame.unwrap_or(iced::Rectangle {
+            x: 0.0,
+            y: 0.0,
+            width: 1.0,
+            height: 1.0,
+        })
     }
 
     /// Starts turning the camera to look along `yaw` and `pitch`, ending with the scene framed.
@@ -257,6 +261,40 @@ impl ModelingViewportState {
         self.fit_all();
     }
 
+    /// The camera to save for the user, with the projection chosen outside sketch mode.
+    #[must_use]
+    pub fn saved_view(&self) -> SavedView {
+        view_of(&self.camera, self.orthographic)
+    }
+
+    /// The view a document without a saved view opens with: the scene framed from the default direction.
+    #[must_use]
+    pub fn default_view(&self) -> SavedView {
+        let mut camera = self.camera.clone();
+        camera.default_perspective();
+        camera.set_orthographic(self.orthographic);
+        if let Some((min, max)) = self.scene_bounds {
+            camera.fit(min, max, self.fit_frame());
+        }
+        view_of(&camera, self.orthographic)
+    }
+
+    /// Shows `view` in place of framing the first body. Sketch mode keeps its view of the plane.
+    pub fn restore_view(&mut self, view: &SavedView) {
+        self.orthographic = view.orthographic;
+        self.had_body = true;
+        if self.last_active_sketch.is_some() {
+            return;
+        }
+        self.view_animation = None;
+        self.camera.set_orthographic(false);
+        self.camera.target = glam::Vec3::from_array(view.target);
+        (self.camera.yaw, self.camera.pitch) = (view.yaw, view.pitch);
+        self.camera.set_distance(view.distance);
+        self.camera.set_orthographic(view.orthographic);
+        self.camera.clip_to(self.scene_bounds);
+    }
+
     /// Switches between orthographic and perspective projection. Sketch mode keeps its orthographic view.
     pub fn toggle_projection(&mut self) {
         if self.last_active_sketch.is_some() {
@@ -288,6 +326,18 @@ impl ModelingViewportState {
             self.camera.align_to(frame, self.scene_bounds);
             self.fit_all();
         }
+    }
+}
+
+fn view_of(camera: &Camera, orthographic: bool) -> SavedView {
+    let mut camera = camera.clone();
+    camera.set_orthographic(false);
+    SavedView {
+        target: camera.target.to_array(),
+        yaw: camera.yaw,
+        pitch: camera.pitch,
+        distance: camera.distance(),
+        orthographic,
     }
 }
 

@@ -49,6 +49,7 @@ pub struct DocState {
     reorder_notice: Option<String>,
     confirm_delete_step: Option<Uuid>,
     params: crate::parameters::ParamsUi,
+    view_pending: bool,
 }
 
 impl DocState {
@@ -106,6 +107,7 @@ impl DocState {
             reorder_notice: None,
             confirm_delete_step: None,
             params: crate::parameters::ParamsUi::default(),
+            view_pending: true,
         })
     }
 }
@@ -223,6 +225,7 @@ impl App {
         swap(&mut self.seen_sketch_clicks, &mut state.seen_sketch_clicks);
         swap(&mut self.reorder_notice, &mut state.reorder_notice);
         swap(&mut self.params, &mut state.params);
+        swap(&mut self.view_pending, &mut state.view_pending);
         swap(
             &mut self.confirm_delete_step,
             &mut state.confirm_delete_step,
@@ -310,6 +313,7 @@ impl App {
         let Some(mut state) = self.tabs[index].parked.take() else {
             return;
         };
+        self.save_view();
         self.refresh_shown_thumbnail();
         if !self.activate_project(&path) {
             self.tabs[index].parked = Some(state);
@@ -428,6 +432,7 @@ impl App {
         let (closing_path, closing_document) = (closing.path.clone(), closing.document_id);
         self.refresh_with_users(&closing_path, closing_document);
         if self.active_doc == Some(index) {
+            self.save_view();
             let next = if index + 1 < self.tabs.len() {
                 Some(index + 1)
             } else {

@@ -158,6 +158,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   perspective and orthographic, remembered per document tab for the
   session. Sketch mode always views its plane orthographically and restores
   the choice when it ends.
+- Leaving a document tab (switching, closing it, quitting) saves its camera
+  and chosen projection for the user, outside undo. Opening the document
+  again shows that view instead of framing the first body.
 - `F` or the Fit button under the view cube frame the scene inside the area
   the floating panels leave free. Leaving a sketch, or closing the dialog of the first
   body, frames the scene automatically.

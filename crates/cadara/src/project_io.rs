@@ -73,6 +73,7 @@ impl App {
     /// Writes pending changes, then closes the window. A failed write keeps
     /// it open with the error showing, and closing again closes anyway.
     pub(crate) fn close_window(&mut self, window: iced::window::Id) -> iced::Task<Message> {
+        self.save_view();
         let error_showing = matches!(self.file_error, Some((_, false)));
         if self.flush_autosave().is_err() && !error_showing {
             if let Some((_, dismissed)) = &mut self.file_error {

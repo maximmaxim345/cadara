@@ -188,6 +188,8 @@ struct App {
     export: Option<export::ExportDialog>,
     /// The open Measure panel and what it measured.
     measure: Option<measure::MeasureTool>,
+    /// The saved camera of the document still waits to be shown.
+    view_pending: bool,
     /// File-driven UI automation, `None` outside debug sessions.
     #[cfg(not(target_arch = "wasm32"))]
     debug: Option<debug_driver::DebugDriver>,
@@ -428,6 +430,7 @@ impl App {
             file_error: None,
             export: None,
             measure: None,
+            view_pending: false,
             #[cfg(not(target_arch = "wasm32"))]
             debug: debug_driver::DebugDriver::from_env(),
         };

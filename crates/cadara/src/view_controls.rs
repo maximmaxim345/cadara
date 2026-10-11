@@ -1,6 +1,8 @@
 //! Viewport navigation controls under the view cube: home view, fit and projection.
 
 use crate::{App, Message};
+use modeling_module::persistent_user_data::UserChange;
+use modeling_module::ModelingModule;
 use modeling_workspace::viewport::camera::StandardView;
 use modeling_workspace::viewport::navigation::view_cube::{VIEW_CUBE_MARGIN, VIEW_CUBE_SIZE};
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -63,6 +65,61 @@ impl App {
                 s.free_frame = frame;
                 s.top_inset = crate::PANEL_TOP;
             });
+    }
+
+    /// Saves the camera of the document on screen for this user when it moved since it opened.
+    pub(crate) fn save_view(&mut self) {
+        if self.active_doc.is_none() {
+            return;
+        }
+        let Some((view, default)) =
+            self.viewport
+                .state
+                .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                    (s.saved_view(), s.default_view())
+                })
+        else {
+            return;
+        };
+        let Some(data) = self
+            .project_view
+            .open_data_by_id::<ModelingModule>(self.data_uuid)
+        else {
+            return;
+        };
+        if data.persistent_user.view.unwrap_or(default).same_as(&view) {
+            return;
+        }
+        let mut cb = project::ChangeBuilder::from(&data);
+        data.apply_persistent_user(UserChange::SetView(view), &mut cb);
+        self.project
+            .apply_user_state(cb, &self.reg)
+            .expect("a view change is user state of a registered module");
+        self.project_view = std::sync::Arc::new(
+            self.project
+                .create_view(&self.reg)
+                .expect("modules of an applied change are registered"),
+        );
+    }
+
+    /// Shows the saved camera of a newly shown document once its view exists.
+    pub(crate) fn restore_saved_view(&mut self) {
+        if !self.view_pending {
+            return;
+        }
+        let saved = self
+            .project_view
+            .open_data_by_id::<ModelingModule>(self.data_uuid)
+            .and_then(|data| data.persistent_user.view);
+        let Some(saved) = saved else {
+            self.view_pending = false;
+            return;
+        };
+        let restored = self
+            .viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.restore_view(&saved));
+        self.view_pending = restored.is_none();
     }
 
     pub(crate) fn fit_view(&self) {
