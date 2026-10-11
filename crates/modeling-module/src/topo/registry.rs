@@ -129,15 +129,13 @@ impl NameRegistry {
             };
             for live in live_shapes {
                 let sub = live.shape;
-                if history.is_deleted(&sub) {
-                    continue;
-                }
                 let modified = history.modified(&sub);
                 if modified.is_empty() {
+                    // Fillet and chamfer builders call untouched edges and vertices deleted.
                     if in_result.get(&sub).is_some() {
                         push(&mut remapped, sub);
                     }
-                } else {
+                } else if !history.is_deleted(&sub) {
                     // `RefSelector::Fragment` indexes into the deterministic order.
                     for frag in sorted_deterministic(modified) {
                         push(&mut remapped, frag);
