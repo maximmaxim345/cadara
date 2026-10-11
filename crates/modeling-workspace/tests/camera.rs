@@ -183,6 +183,58 @@ fn sketch_camera_stays_above_tall_geometry() {
     assert_near(top, bottom);
 }
 
+fn assert_opens_like(
+    frame: &modeling_module::operation::sketch::ResolvedFrame,
+    view: StandardView,
+) {
+    #[allow(clippy::cast_possible_truncation)]
+    let vec = |v: nalgebra::Vector3<f64>| Vec3::new(v.x as f32, v.y as f32, v.z as f32);
+    let mut sketch = camera();
+    sketch.align_to(frame, None);
+    let mut standard = camera();
+    standard.set_view(view);
+    assert!(
+        sketch.front().dot(standard.front()) > 0.999,
+        "{view:?}: looks along {}",
+        sketch.front()
+    );
+    assert!(
+        sketch.right().dot(vec(frame.x_axis)) > 0.999 && sketch.up().dot(vec(frame.y_axis)) > 0.999,
+        "{view:?}: sketch axes {:?} {:?} against screen {} {}",
+        frame.x_axis,
+        frame.y_axis,
+        sketch.right(),
+        sketch.up()
+    );
+    assert!(
+        standard.right().dot(vec(frame.x_axis)) > 0.999,
+        "{view:?}: sketch X {:?} against the view's right {}",
+        frame.x_axis,
+        standard.right()
+    );
+}
+
+#[test]
+fn face_sketches_open_like_the_standard_view_of_their_side() {
+    use modeling_module::operation::sketch::{PlaneFrame, ResolvedFrame};
+    use nalgebra::{Point3, Vector3};
+    let hint = PlaneFrame {
+        origin_hint: [0.0; 3],
+        x_hint: [1.0, 0.0, 0.0],
+    };
+    for (normal, view) in [
+        (Vector3::x(), StandardView::Right),
+        (-Vector3::x(), StandardView::Left),
+        (Vector3::y(), StandardView::Back),
+        (-Vector3::y(), StandardView::Front),
+        (Vector3::z(), StandardView::Top),
+        (-Vector3::z(), StandardView::Bottom),
+    ] {
+        let frame = ResolvedFrame::on_plane(Point3::from(normal), normal, &hint);
+        assert_opens_like(&frame, view);
+    }
+}
+
 #[test]
 fn projection_toggle_keeps_the_target_size_and_round_trips() {
     let mut state = ModelingViewportState::default();

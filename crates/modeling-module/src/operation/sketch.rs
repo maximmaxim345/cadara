@@ -138,7 +138,7 @@ impl Hash for SketchPlane {
 pub struct PlaneFrame {
     /// Projected onto the face to give the frame origin.
     pub origin_hint: [f64; 3],
-    /// Preferred sketch X direction. Repaired by projection when possible.
+    /// Sketch X direction on faces facing straight up or down, repaired by projection.
     pub x_hint: [f64; 3],
 }
 
@@ -186,14 +186,17 @@ impl ResolvedFrame {
         }
     }
 
-    /// A frame on a planar face with the hint's origin and X direction projected onto it.
+    /// A frame on a planar face, oriented like the standard view facing it.
     #[must_use]
     pub fn on_plane(origin_on_plane: Point3<f64>, normal: Vector3<f64>, hint: &PlaneFrame) -> Self {
         let normal = normal / normal.norm().max(1e-12);
         let origin_hint = Point3::from(hint.origin_hint);
         let origin = origin_hint - normal * normal.dot(&(origin_hint - origin_on_plane));
         let x_hint = Vector3::from(hint.x_hint);
-        let mut x_axis = x_hint - normal * normal.dot(&x_hint);
+        let mut x_axis = Vector3::z().cross(&normal);
+        if x_axis.norm() < 1e-6 {
+            x_axis = x_hint - normal * normal.dot(&x_hint);
+        }
         if x_axis.norm() < 1e-9 {
             let seed = if normal.x.abs() < 0.9 {
                 Vector3::x()

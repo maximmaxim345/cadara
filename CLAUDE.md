@@ -175,6 +175,11 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   body, frames the scene automatically.
 - Entering a sketch aligns the camera orthographically onto the plane; the
   camera realigns whenever the active sketch's resolved frame changes.
+- Sketch frames follow the standard views: X is the screen right and Y the
+  screen up of the view facing the sketch (a +X face sketch opens as RIGHT).
+  Faces facing straight up or down keep world X as the sketch X.
+  Only exactly horizontal faces keep world X, nearly horizontal ones follow
+  the side face rule and jump like the camera does (accepted for 0.1).
 - A sketch on a model face has its origin at the world origin projected onto
   the face. Datums and images on a face center on the face, holes on the
   first click.
