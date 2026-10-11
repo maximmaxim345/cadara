@@ -551,3 +551,76 @@ fn a_cut_through_an_existing_crossing_keeps_the_later_fragment_key() {
     ));
     assert_eq!(last_fragment(&sketch), before);
 }
+
+#[test]
+fn halves_of_a_circle_keep_their_keys_when_the_cut_passes_angle_zero() {
+    let id = Uuid::from_u128;
+    // A circle at the origin cut by a horizontal line at height `y`.
+    let upper_key = |y: f64| {
+        let sketch = Sketch {
+            points: vec![
+                (id(10), pt(0.0, 0.0)),
+                (id(11), pt(-2.0, y)),
+                (id(12), pt(2.0, y)),
+            ],
+            entities: vec![
+                (
+                    id(300),
+                    SketchEntity::Circle {
+                        center: id(10),
+                        radius: 1.0,
+                    },
+                ),
+                (
+                    id(200),
+                    SketchEntity::Line {
+                        start: id(11),
+                        end: id(12),
+                    },
+                ),
+            ],
+            ..Sketch::default()
+        };
+        build_profile(sketch_id(), &sketch)
+            .regions
+            .into_iter()
+            .find(|r| r.probe.y > y)
+            .expect("the circle has an upper half")
+            .key
+    };
+    assert_eq!(upper_key(0.1), upper_key(-0.1));
+}
+
+#[test]
+fn a_crescent_keeps_its_key_when_a_crossing_passes_angle_zero() {
+    let id = Uuid::from_u128;
+    // Circle 300 at the origin, overlapped by circle 400 at `other`.
+    let keys = |other: Point2D| {
+        let sketch = Sketch {
+            points: vec![(id(10), pt(0.0, 0.0)), (id(11), pt(other.x, other.y))],
+            entities: vec![
+                (
+                    id(300),
+                    SketchEntity::Circle {
+                        center: id(10),
+                        radius: 1.0,
+                    },
+                ),
+                (
+                    id(400),
+                    SketchEntity::Circle {
+                        center: id(11),
+                        radius: 1.0,
+                    },
+                ),
+            ],
+            ..Sketch::default()
+        };
+        let profile = build_profile(sketch_id(), &sketch);
+        let key_at = |p: Point2D| profile.region_containing(p).unwrap().key.clone();
+        let lens = Point2D::new(other.x / 2.0, other.y / 2.0);
+        (key_at(Point2D::new(-0.5, 0.0)), key_at(lens))
+    };
+    // Moving 400 down carries a crossing on 300 across its angle 0.
+    assert_eq!(keys(Point2D::new(1.0, 0.0)), keys(Point2D::new(1.0, -1.2)));
+}
