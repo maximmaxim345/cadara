@@ -208,3 +208,53 @@ fn a_joint_depends_on_the_inserts_it_snaps_to() {
     assert_eq!(pd.dependents(insert), vec![joint]);
     assert!(pd.dependents(other).is_empty());
 }
+
+#[test]
+fn neighbor_names_of_a_pick_are_no_dependency() {
+    let (sketch, other, extrude, fillet) = (
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+    );
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        sketch,
+        ModelingOperation::Sketch(Sketch::default()),
+    );
+    add(&mut pd, other, ModelingOperation::Sketch(Sketch::default()));
+    add(
+        &mut pd,
+        extrude,
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: sketch,
+            ..Extrude::default()
+        }),
+    );
+    let name = |step| TopoName {
+        step,
+        kind: SubshapeKind::Edge,
+        tag: NameTag::EdgeBetween { index: 0 },
+        parents: vec![],
+    };
+    let edge = TopoRef {
+        name: name(extrude),
+        selector: RefSelector::Single,
+        fingerprint: Fingerprint {
+            centroid: [0.0; 3],
+            size: 1.0,
+            geometry: GeometryKey::Unknown,
+        },
+        adjacency: vec![name(other)],
+    };
+    add(
+        &mut pd,
+        fillet,
+        ModelingOperation::Fillet(Fillet {
+            target: FilletTarget::Edges(vec![edge]),
+            ..Fillet::default()
+        }),
+    );
+    assert!(pd.dependents(other).is_empty());
+}

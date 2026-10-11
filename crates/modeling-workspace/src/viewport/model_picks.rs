@@ -59,6 +59,7 @@ fn model_hit(
                                 kind: SubshapeKind::Face,
                                 fingerprint: face.fingerprint,
                                 planar: false,
+                                adjacency: face.adjacency.clone(),
                                 t: edge.t,
                             })
                     })
@@ -209,6 +210,7 @@ fn face_snaps(mesh: &RichMesh, face: &PickableFace) -> Vec<SnapPick> {
         kind: SubshapeKind::Face,
         fingerprint: face.fingerprint,
         planar: face.planar,
+        adjacency: face.adjacency.clone(),
     };
     let on = face.planar.then(|| pick.clone());
     face.snap
@@ -238,6 +240,7 @@ fn edge_snaps_of(edge: &PickableEdge, on: Option<&SelectedPick>) -> Vec<SnapPick
                 kind: SubshapeKind::Edge,
                 fingerprint: edge.fingerprint,
                 planar: true,
+                adjacency: edge.adjacency.clone(),
             },
             point,
             on: on.cloned(),
@@ -262,6 +265,7 @@ pub(super) fn selected_pick(hit: super::picking::PickHit) -> SelectedPick {
         kind: hit.kind,
         fingerprint: hit.fingerprint,
         planar: hit.planar,
+        adjacency: hit.adjacency,
     }
 }
 

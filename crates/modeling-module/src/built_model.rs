@@ -109,17 +109,9 @@ impl BuiltModel {
         else {
             return Vec::new();
         };
+        let around = self.names.neighbors(&self.shape);
         face.edges()
-            .filter_map(|edge| {
-                let sub = Shape::from_edge(&edge);
-                let name = self.names.name_of(&sub)?;
-                Some(TopoRef {
-                    name: name.clone(),
-                    selector: crate::topo::name::RefSelector::Single,
-                    fingerprint: NameRegistry::fingerprint(&sub),
-                    adjacency: vec![],
-                })
-            })
+            .filter_map(|edge| around.reference(&Shape::from_edge(&edge)))
             .collect()
     }
 
@@ -140,6 +132,7 @@ impl BuiltModel {
     /// Semantic references to the boundary edges of the given faces.
     #[must_use]
     pub fn face_boundary_edges(&self, faces: &[crate::topo::name::Fingerprint]) -> Vec<TopoRef> {
+        let around = self.names.neighbors(&self.shape);
         let mut refs: Vec<TopoRef> = Vec::new();
         for face in self.shape.faces() {
             let sub = Shape::from_face(&face);
@@ -147,18 +140,11 @@ impl BuiltModel {
                 continue;
             }
             for edge in sub.edges() {
-                let esub = Shape::from_edge(&edge);
-                let Some(name) = self.names.name_of(&esub) else {
+                let Some(reference) = around.reference(&Shape::from_edge(&edge)) else {
                     continue;
                 };
-                let fingerprint = NameRegistry::fingerprint(&esub);
-                if refs.iter().all(|r| r.fingerprint != fingerprint) {
-                    refs.push(TopoRef {
-                        name: name.clone(),
-                        selector: crate::topo::name::RefSelector::Single,
-                        fingerprint,
-                        adjacency: vec![],
-                    });
+                if refs.iter().all(|r| r.fingerprint != reference.fingerprint) {
+                    refs.push(reference);
                 }
             }
         }
@@ -168,16 +154,12 @@ impl BuiltModel {
     /// A semantic reference to one face made by `step`, `None` when none is left.
     #[must_use]
     pub fn face_of_step(&self, step: Uuid) -> Option<TopoRef> {
-        self.shape.faces().into_iter().find_map(|face| {
-            let sub = Shape::from_face(&face);
-            let name = self.names.name_of(&sub).filter(|n| n.step == step)?;
-            Some(TopoRef {
-                name: name.clone(),
-                selector: crate::topo::name::RefSelector::Single,
-                fingerprint: NameRegistry::fingerprint(&sub),
-                adjacency: vec![],
-            })
-        })
+        let sub = self
+            .shape
+            .faces()
+            .map(|f| Shape::from_face(&f))
+            .find(|sub| self.names.name_of(sub).is_some_and(|n| n.step == step))?;
+        self.names.reference(&sub, &self.shape)
     }
 
     /// The own body holding faces `steps` named.

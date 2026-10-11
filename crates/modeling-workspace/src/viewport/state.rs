@@ -23,6 +23,20 @@ pub struct SelectedPick {
     pub fingerprint: Fingerprint,
     /// For faces: whether the surface is planar (sketchable).
     pub planar: bool,
+    /// Names of the faces around it, see [`TopoRef::adjacency`].
+    pub adjacency: Vec<TopoName>,
+}
+
+impl SelectedPick {
+    #[must_use]
+    pub fn reference(&self) -> TopoRef {
+        TopoRef {
+            name: self.name.clone(),
+            selector: RefSelector::Single,
+            fingerprint: self.fingerprint,
+            adjacency: self.adjacency.clone(),
+        }
+    }
 }
 
 /// A built model compared by identity, so states holding it stay cheap to compare.
@@ -401,24 +415,21 @@ pub struct SnapPick {
 /// The part `pick` lies on and its reference in that part's own document.
 fn part_reference(pick: &SelectedPick, built: &BuiltModel) -> Option<(PartRef, TopoRef)> {
     let name = &pick.name;
-    let (part, name, fingerprint) = if name.tag == NameTag::Inserted {
-        let occurrence = built.occurrences.iter().find(|o| o.step == name.step)?;
-        (
-            PartRef::Insert(name.step),
-            name.parents.first()?.clone(),
-            pick.fingerprint
-                .transformed(&occurrence.placement.inverse()),
-        )
-    } else {
-        (PartRef::Own, name.clone(), pick.fingerprint)
-    };
+    if name.tag != NameTag::Inserted {
+        return Some((PartRef::Own, pick.reference()));
+    }
+    let occurrence = built.occurrences.iter().find(|o| o.step == name.step)?;
+    // An inserted part's references name the source document's topology.
+    let source = |n: &TopoName| n.parents.first().cloned();
     Some((
-        part,
+        PartRef::Insert(name.step),
         TopoRef {
-            name,
+            name: source(name)?,
             selector: RefSelector::Single,
-            fingerprint,
-            adjacency: vec![],
+            fingerprint: pick
+                .fingerprint
+                .transformed(&occurrence.placement.inverse()),
+            adjacency: pick.adjacency.iter().filter_map(source).collect(),
         },
     ))
 }
@@ -433,21 +444,26 @@ fn stored_pick(part: PartRef, reference: &TopoRef, built: &BuiltModel) -> Option
         }
     };
     Some(SelectedPick {
-        name: document_name(part, reference),
+        name: document_name(part, &reference.name),
         kind: reference.name.kind,
         fingerprint,
         planar: true,
+        adjacency: reference
+            .adjacency
+            .iter()
+            .map(|n| document_name(part, n))
+            .collect(),
     })
 }
 
-fn document_name(part: PartRef, reference: &TopoRef) -> TopoName {
+fn document_name(part: PartRef, name: &TopoName) -> TopoName {
     match part {
-        PartRef::Own => reference.name.clone(),
+        PartRef::Own => name.clone(),
         PartRef::Insert(step) => TopoName {
             step,
-            kind: reference.name.kind,
+            kind: name.kind,
             tag: NameTag::Inserted,
-            parents: vec![reference.name.clone()],
+            parents: vec![name.clone()],
         },
     }
 }
@@ -509,7 +525,7 @@ impl SnapPick {
             | SnapGeometry::EdgeEnd { edge: r, .. } => r,
             SnapGeometry::Origin { .. } => return None,
         };
-        Some(document_name(snap.part, reference))
+        Some(document_name(snap.part, &reference.name))
     }
 }
 

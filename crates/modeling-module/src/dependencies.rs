@@ -251,5 +251,4 @@ fn extent_refs(extent: &ExtrudeExtent, refs: &mut Vec<Uuid>) {
 
 fn topo_refs(reference: &TopoRef, refs: &mut Vec<Uuid>) {
     refs.push(reference.name.step);
-    refs.extend(reference.adjacency.iter().map(|n| n.step));
 }

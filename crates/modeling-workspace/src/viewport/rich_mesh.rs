@@ -91,6 +91,8 @@ impl GhostMesh {
 pub struct PickableFace {
     pub name: TopoName,
     pub fingerprint: Fingerprint,
+    /// Names of the faces around it, stored with picks for repair.
+    pub adjacency: Vec<TopoName>,
     /// Planar faces can host sketch planes.
     pub planar: bool,
     pub snap: Option<SnapPoint>,
@@ -105,6 +107,8 @@ pub struct PickableFace {
 pub struct PickableEdge {
     pub name: TopoName,
     pub fingerprint: Fingerprint,
+    /// Names of the faces around it, stored with picks for repair.
+    pub adjacency: Vec<TopoName>,
     pub polyline: Vec<glam::Vec3>,
     pub snaps: Vec<SnapPoint>,
 }
@@ -164,6 +168,7 @@ pub fn rich_mesh(built: &BuiltModel) -> RichMesh {
         .collect();
     let indices: Vec<u32> = mapped.indices().iter().map(|i| *i as u32).collect();
 
+    let around = built.names.neighbors(&built.shape);
     let mut unnamed = 0;
     let mut faces = Vec::new();
     for (span, face) in mapped.face_spans().iter().zip(built.shape.faces()) {
@@ -173,6 +178,7 @@ pub fn rich_mesh(built: &BuiltModel) -> RichMesh {
             faces.push(PickableFace {
                 name,
                 fingerprint: NameRegistry::fingerprint(&sub),
+                adjacency: around.of(&sub),
                 planar,
                 snap: face.centroid().filter(|_| planar).map(|center| SnapPoint {
                     kind: SnapKind::FaceCenter,
@@ -202,6 +208,7 @@ pub fn rich_mesh(built: &BuiltModel) -> RichMesh {
             edges.push(PickableEdge {
                 name,
                 fingerprint: NameRegistry::fingerprint(&sub),
+                adjacency: around.of(&sub),
                 polyline,
                 snaps: edge_snaps(&edge),
             });

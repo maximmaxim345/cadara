@@ -233,6 +233,33 @@ impl NameRegistry {
         self.reindex();
     }
 
+    /// The named faces around each subshape of `model`.
+    #[must_use]
+    pub fn neighbors(&self, model: &Shape) -> Neighbors<'_> {
+        let faces = Indexed::of(model, SubshapeKind::Face);
+        let vertices = Indexed::of(model, SubshapeKind::Vertex);
+        let mut vertex_faces: Vec<Vec<usize>> = vec![Vec::new(); vertices.shapes.len()];
+        for (face, shape) in faces.shapes.iter().enumerate() {
+            for vertex in shape.vertices() {
+                if let Some(v) = vertices.find(&Shape::from_vertex(&vertex)) {
+                    vertex_faces[v].push(face);
+                }
+            }
+        }
+        Neighbors {
+            names: self,
+            faces,
+            vertices,
+            vertex_faces,
+        }
+    }
+
+    /// A reference to `sub` of `model` with its name, fingerprint and neighbors, if it has a name.
+    #[must_use]
+    pub fn reference(&self, sub: &Shape, model: &Shape) -> Option<TopoRef> {
+        self.neighbors(model).reference(sub)
+    }
+
     /// Gives every named face the orientation it has in `model`, so plane
     /// normals point out of the solid as they do for faces picked in the viewport.
     pub(crate) fn orient_faces(&mut self, model: &Shape) {
@@ -617,6 +644,50 @@ fn touches(a: &Shape, b: &Shape) -> bool {
         let va = Shape::from_vertex(&va);
         b.vertices().any(|vb| va.is_same(&Shape::from_vertex(&vb)))
     })
+}
+
+/// The named faces around the subshapes of one model, see [`NameRegistry::neighbors`].
+pub struct Neighbors<'a> {
+    names: &'a NameRegistry,
+    faces: Indexed,
+    vertices: Indexed,
+    /// The faces of `faces` at each vertex of `vertices`.
+    vertex_faces: Vec<Vec<usize>>,
+}
+
+impl Neighbors<'_> {
+    /// The sorted names of the faces sharing a vertex with `sub`, `sub` itself left out.
+    #[must_use]
+    pub fn of(&self, sub: &Shape) -> Vec<TopoName> {
+        let mut names: Vec<TopoName> = sub
+            .vertices()
+            .filter_map(|v| self.vertices.find(&Shape::from_vertex(&v)))
+            .flat_map(|v| &self.vertex_faces[v])
+            .map(|&f| &self.faces.shapes[f])
+            .filter(|face| !face.is_same(sub))
+            .filter_map(|face| self.names.name_of(face).cloned())
+            .collect();
+        names.sort_unstable();
+        names.dedup();
+        names
+    }
+
+    /// A reference to `sub`, see [`NameRegistry::reference`].
+    #[must_use]
+    pub fn reference(&self, sub: &Shape) -> Option<TopoRef> {
+        Some(TopoRef {
+            name: self.names.name_of(sub)?.clone(),
+            selector: RefSelector::Single,
+            fingerprint: NameRegistry::fingerprint(sub),
+            adjacency: self.of(sub),
+        })
+    }
+}
+
+impl std::fmt::Debug for Neighbors<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Neighbors").finish_non_exhaustive()
+    }
 }
 
 /// The subshapes of one kind of a shape, found by identity.

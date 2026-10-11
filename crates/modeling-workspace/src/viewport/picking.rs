@@ -67,6 +67,7 @@ pub struct PickHit {
     pub fingerprint: Fingerprint,
     /// For faces: whether the surface is planar. Edges are always true.
     pub planar: bool,
+    pub adjacency: Vec<TopoName>,
     /// Ray parameter of the hit (world distance).
     pub t: f32,
 }
@@ -125,6 +126,7 @@ pub fn pick(
                         kind: SubshapeKind::Edge,
                         fingerprint: edge.fingerprint,
                         planar: true,
+                        adjacency: edge.adjacency.clone(),
                         t,
                     },
                     distance,
@@ -161,6 +163,7 @@ pub fn face_hit(mesh: &RichMesh, ray: &Ray, clip: Option<ClipPlane>) -> Option<P
                         kind: SubshapeKind::Face,
                         fingerprint: face.fingerprint,
                         planar: face.planar,
+                        adjacency: face.adjacency.clone(),
                         t,
                     });
                 }

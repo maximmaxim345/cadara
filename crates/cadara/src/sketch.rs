@@ -10,7 +10,7 @@ use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::persistent_data::ModelingTransaction;
 use modeling_module::session_data::{SessionChange, SketchTool};
-use modeling_module::topo::name::{RefSelector, SubshapeKind, TopoName, TopoRef};
+use modeling_module::topo::name::{SubshapeKind, TopoName};
 use modeling_workspace::viewport::ruler::Ruler;
 use modeling_workspace::viewport::sketch_mode::SketchPick;
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -119,12 +119,7 @@ impl App {
             .collect();
         let mut changes = Vec::new();
         for pick in picks {
-            let reference = TopoRef {
-                name: pick.name,
-                selector: RefSelector::Single,
-                fingerprint: pick.fingerprint,
-                adjacency: vec![],
-            };
+            let reference = pick.reference();
             let edges = match pick.kind {
                 SubshapeKind::Face => built.face_edge_refs(&reference),
                 _ => vec![reference],

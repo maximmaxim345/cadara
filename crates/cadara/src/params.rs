@@ -15,9 +15,9 @@ use modeling_module::operation::{
 };
 use modeling_module::persistent_data::{Create, ModelingTransaction};
 use modeling_module::session_data::{Rollback, SessionChange};
-use modeling_module::topo::name::{NameTag, RefSelector, SubshapeKind, TopoRef};
+use modeling_module::topo::name::{NameTag, SubshapeKind, TopoRef};
 use modeling_module::ModelingModule;
-use modeling_workspace::viewport::state::ModelingViewportState;
+use modeling_workspace::viewport::state::{ModelingViewportState, SelectedPick};
 use uuid::Uuid;
 
 /// Extent kinds the extrude dialog can switch to.
@@ -394,12 +394,7 @@ impl App {
         if !pick.planar {
             return None;
         }
-        Some(TopoRef {
-            name: pick.name,
-            selector: RefSelector::Single,
-            fingerprint: pick.fingerprint,
-            adjacency: vec![],
-        })
+        Some(pick.reference())
     }
 
     /// References to the selected faces, only planar ones when `flat_only`.
@@ -413,12 +408,7 @@ impl App {
                     .filter(|p| p.kind == modeling_module::topo::name::SubshapeKind::Face)
                     .filter(|p| p.name.tag != NameTag::Inserted)
                     .filter(|p| p.planar || !flat_only)
-                    .map(|p| TopoRef {
-                        name: p.name.clone(),
-                        selector: RefSelector::Single,
-                        fingerprint: p.fingerprint,
-                        adjacency: vec![],
-                    })
+                    .map(SelectedPick::reference)
                     .collect()
             })
             .unwrap_or_default()
@@ -437,12 +427,7 @@ impl App {
         let mut refs: Vec<TopoRef> = selected
             .iter()
             .filter(|p| p.kind == SubshapeKind::Edge)
-            .map(|p| TopoRef {
-                name: p.name.clone(),
-                selector: RefSelector::Single,
-                fingerprint: p.fingerprint,
-                adjacency: vec![],
-            })
+            .map(SelectedPick::reference)
             .collect();
         let faces: Vec<modeling_module::topo::name::Fingerprint> = selected
             .iter()

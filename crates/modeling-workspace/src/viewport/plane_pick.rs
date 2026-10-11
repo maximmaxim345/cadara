@@ -82,6 +82,7 @@ pub fn plane_at(
                     kind: face.kind,
                     fingerprint: face.fingerprint,
                     planar: true,
+                    adjacency: face.adjacency,
                 }))
             })
         }

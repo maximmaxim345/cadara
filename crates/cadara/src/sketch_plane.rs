@@ -5,7 +5,7 @@ use modeling_module::operation::sketch::{PlaneFrame, SketchChange, SketchPlane};
 use modeling_module::operation::ModelingChange;
 use modeling_module::persistent_data::ModelingTransaction;
 use modeling_module::session_data::SessionChange;
-use modeling_module::topo::name::{RefSelector, TopoRef};
+use modeling_module::topo::name::TopoRef;
 use modeling_workspace::viewport::plane_pick::PlaneCandidate;
 use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
 
@@ -79,12 +79,7 @@ impl App {
         let plane = match candidate {
             PlaneCandidate::World(plane) => SketchPlane::World(plane),
             PlaneCandidate::Datum(id) => SketchPlane::Datum(id),
-            PlaneCandidate::Face(face) => face_plane(TopoRef {
-                name: face.name,
-                selector: RefSelector::Single,
-                fingerprint: face.fingerprint,
-                adjacency: vec![],
-            }),
+            PlaneCandidate::Face(face) => face_plane(face.reference()),
         };
         if self.plane_pick.is_none()
             && self.active_field == Some(crate::selection::PickField::MirrorPlane)

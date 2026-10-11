@@ -15,7 +15,7 @@ use modeling_module::operation::{
 use modeling_module::persistent_data::{BuiltModel, Step};
 use modeling_module::profile::RegionRef;
 use modeling_module::session_data::{DraftOrigin, SessionChange};
-use modeling_module::topo::name::{NameTag, RefSelector, SubshapeKind, TopoName, TopoRef};
+use modeling_module::topo::name::{NameTag, SubshapeKind, TopoName, TopoRef};
 use modeling_workspace::viewport::state::{
     ModelingViewportState, PickMode, PointPick, SelectedPick, SnapPick,
 };
@@ -422,7 +422,7 @@ impl PickField {
                 .selected
                 .iter()
                 .filter(|p| p.kind == kind)
-                .map(to_ref)
+                .map(SelectedPick::reference)
                 .collect();
             refs.sort_by_key(|r| {
                 current
@@ -526,9 +526,9 @@ impl PickField {
                 }
                 if let Some(pick) = state.selected.first() {
                     *along = Some(match pick.kind {
-                        SubshapeKind::Edge => AxisRef::Edge(Box::new(to_ref(pick))),
+                        SubshapeKind::Edge => AxisRef::Edge(Box::new(pick.reference())),
                         _ => AxisRef::PlaneNormal(Box::new(crate::sketch_plane::face_plane(
-                            to_ref(pick),
+                            pick.reference(),
                         ))),
                     });
                 }
@@ -672,7 +672,7 @@ fn read_face_plane(
     }
     let pick = state.selected.first()?;
     Some(SketchPlane::Face {
-        reference: Box::new(to_ref(pick)),
+        reference: Box::new(pick.reference()),
         frame_hint: PlaneFrame {
             origin_hint: pick.fingerprint.centroid,
             x_hint: [1.0, 0.0, 0.0],
@@ -798,7 +798,7 @@ fn read_centers(
             let Some(PointPick::Face { at, .. }) = state.picked_points.first().cloned() else {
                 return;
             };
-            let reference = to_ref(&face);
+            let reference = face.reference();
             let frame_hint = PlaneFrame {
                 origin_hint: at,
                 x_hint: [1.0, 0.0, 0.0],
@@ -876,21 +876,13 @@ fn seed_centers<'a>(
         .unwrap_or_default()
 }
 
-fn to_ref(pick: &SelectedPick) -> TopoRef {
-    TopoRef {
-        name: pick.name.clone(),
-        selector: RefSelector::Single,
-        fingerprint: pick.fingerprint,
-        adjacency: vec![],
-    }
-}
-
 fn to_pick(reference: &TopoRef, kind: SubshapeKind) -> SelectedPick {
     SelectedPick {
         name: reference.name.clone(),
         kind,
         fingerprint: reference.fingerprint,
         planar: true,
+        adjacency: reference.adjacency.clone(),
     }
 }
 

@@ -109,7 +109,29 @@ fn rich_mesh_names_faces() {
     assert_eq!((spines, cap_edges), (4, 8));
 }
 
-/// Every edge of a filleted box stays pickable.
+#[test]
+fn rich_mesh_picks_carry_the_names_of_the_faces_around_them() {
+    let mesh = rich_mesh(&demo_box());
+    let top = mesh
+        .faces
+        .iter()
+        .find(|f| {
+            matches!(
+                f.name.tag,
+                NameTag::ExtrudeCap {
+                    side: CapSide::End,
+                    ..
+                }
+            )
+        })
+        .expect("the box has a top");
+    assert_eq!(top.adjacency.len(), 4, "the four sides touch the top");
+    assert!(top
+        .adjacency
+        .iter()
+        .all(|n| matches!(n.tag, NameTag::ExtrudeSide { .. })));
+}
+
 use glam::Vec3;
 use modeling_module::topo::name::SubshapeKind;
 use modeling_workspace::viewport::camera::Camera;
@@ -1098,6 +1120,7 @@ fn section_on_a_face_offsets_into_the_body() {
             kind: SubshapeKind::Face,
             fingerprint: end.fingerprint,
             planar: true,
+            adjacency: vec![],
         })),
         offset: 0.1,
         eye: test_camera().pos,
@@ -1133,6 +1156,7 @@ fn section_on_a_face_follows_it_when_its_fingerprint_changes() {
             kind: SubshapeKind::Face,
             fingerprint,
             planar: true,
+            adjacency: vec![],
         })),
         offset: 0.0,
         eye: test_camera().pos,

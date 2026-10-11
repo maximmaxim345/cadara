@@ -436,6 +436,7 @@ fn straight_edges_snap_to_their_nearest_end() {
             kind: modeling_module::topo::name::SubshapeKind::Edge,
             fingerprint: rich_fingerprint(&built, state.hovered.as_ref().unwrap()),
             planar: true,
+            adjacency: vec![],
         },
         point: SnapPoint { kind, at },
         on: None,
