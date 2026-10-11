@@ -486,3 +486,50 @@ fn a_removed_wall_merges_the_pick_with_that_neighbor_only() {
         );
     }
 }
+
+#[test]
+fn a_ring_cut_once_keeps_its_hole() {
+    let id = Uuid::from_u128;
+    // A line from the inner circle out past the outer one cuts the ring once without splitting it.
+    let sketch = Sketch {
+        points: vec![
+            (id(1), pt(0.0, 0.0)),
+            (id(2), pt(1.0, 0.0)),
+            (id(3), pt(3.0, 0.0)),
+        ],
+        entities: vec![
+            (
+                id(11),
+                SketchEntity::Circle {
+                    center: id(1),
+                    radius: 1.0,
+                },
+            ),
+            (
+                id(12),
+                SketchEntity::Circle {
+                    center: id(1),
+                    radius: 2.0,
+                },
+            ),
+            (
+                id(13),
+                SketchEntity::Line {
+                    start: id(2),
+                    end: id(3),
+                },
+            ),
+        ],
+        ..Sketch::default()
+    };
+    let regions = compute_regions(sketch_id(), &sketch, &ResolvedFrame::world(Plane::XY))
+        .expect("every region builds");
+    let mut areas: Vec<f64> = regions
+        .iter()
+        .map(|r| r.face.area().expect("planar faces have an area"))
+        .collect();
+    areas.sort_by(f64::total_cmp);
+    assert_eq!(areas.len(), 2);
+    assert!((areas[0] - PI).abs() < 1e-3, "{areas:?}");
+    assert!((areas[1] - 3.0 * PI).abs() < 1e-3, "{areas:?}");
+}

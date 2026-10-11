@@ -996,12 +996,11 @@ pub(crate) fn region_contains(profile: &Profile, region: &ProfileRegion, p: Poin
         .all(|hole| !point_in_polygon(&region_loop_polygon(profile, hole), p))
 }
 
-/// Iteratively drops dangling fragments (an endpoint used only once).
-fn prune_dangles(fragments: &[CurveFragment]) -> Vec<bool> {
-    let mut alive: Vec<bool> = fragments
-        .iter()
-        .map(|f| f.start != f.end || matches!(f.curve, FragmentCurve::Arc { .. }))
-        .collect();
+/// Iteratively drops dangling fragments (an endpoint used only once) from the `alive` ones.
+fn prune_dangles(fragments: &[CurveFragment], mut alive: Vec<bool>) -> Vec<bool> {
+    for (alive, f) in alive.iter_mut().zip(fragments) {
+        *alive &= f.start != f.end || matches!(f.curve, FragmentCurve::Arc { .. });
+    }
     loop {
         let mut degree: std::collections::HashMap<ProfileVertex, usize> =
             std::collections::HashMap::new();
@@ -1110,8 +1109,31 @@ fn traverse_loops(fragments: &[CurveFragment], alive: &[bool]) -> Vec<LoopData> 
 
 /// Assembles loops via half-edge traversal, then groups them into regions.
 fn assemble_regions(sketch_id: Uuid, fragments: &[CurveFragment]) -> Vec<ProfileRegion> {
-    let alive = prune_dangles(fragments);
-    let loops = traverse_loops(fragments, &alive);
+    let mut alive = prune_dangles(fragments, vec![true; fragments.len()]);
+    // A fragment one loop runs along both ways only bridges two loops, like a ring cut once.
+    let loops = loop {
+        let loops = traverse_loops(fragments, &alive);
+        let bridges: Vec<usize> = loops
+            .iter()
+            .flat_map(|l| {
+                l.half_edges.iter().filter(|h| {
+                    h.forward
+                        && l.half_edges.contains(&HalfEdge {
+                            fragment: h.fragment,
+                            forward: false,
+                        })
+                })
+            })
+            .map(|h| h.fragment)
+            .collect();
+        if bridges.is_empty() {
+            break loops;
+        }
+        for fragment in bridges {
+            alive[fragment] = false;
+        }
+        alive = prune_dangles(fragments, alive);
+    };
 
     let ccw: Vec<&LoopData> = loops.iter().filter(|l| l.area > AREA_EPS).collect();
     let cw: Vec<&LoopData> = loops.iter().filter(|l| l.area < -AREA_EPS).collect();
