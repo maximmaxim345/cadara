@@ -179,6 +179,9 @@ impl App {
                     self.add_reference_image_file(std::path::Path::new(path));
                 } else if let Some(region) = name.strip_prefix("cube:") {
                     self.debug_click_cube(driver, region);
+                } else if name == "quit" {
+                    return iced::window::latest()
+                        .and_then(|id| iced::Task::done(Message::CloseRequested(id)));
                 } else if let Some(message) = self.debug_message(name) {
                     return self.update(message);
                 }

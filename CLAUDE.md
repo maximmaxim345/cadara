@@ -158,6 +158,10 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   perspective and orthographic, remembered per document tab for the
   session. Sketch mode always views its plane orthographically and restores
   the choice when it ends.
+- An open step dialog survives closing its tab and quitting: its draft is
+  kept in the project's `draft.recovery` and reopens silently with its
+  dialog, and the document shows a pencil mark in the tab bar and on the
+  Projects page. Only Finish or Cancel end a draft.
 - Leaving a document tab (switching, closing it, quitting) saves its camera
   and chosen projection for the user, outside undo. Opening the document
   again shows that view instead of framing the first body.

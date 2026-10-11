@@ -155,6 +155,45 @@ impl Draft {
         (transactions, session)
     }
 
+    /// The draft on top of `steps` as they are now, and whether its step still fits them.
+    ///
+    /// An edit draft replays its recorded edits, and those of every undo
+    /// step, onto the committed step. Without that step it becomes a new
+    /// step at the end. A new step whose insert position vanished appends.
+    #[must_use]
+    pub fn rebased(mut self, steps: &[Step]) -> (Self, bool) {
+        match &self.origin {
+            DraftOrigin::New { before } => {
+                if before.is_some_and(|b| steps.iter().all(|s| s.id != b)) {
+                    self.origin = DraftOrigin::New { before: None };
+                }
+                (self, true)
+            }
+            DraftOrigin::Edit { edits } => {
+                let Some(committed) = steps.iter().find(|s| s.id == self.step.id) else {
+                    self.origin = DraftOrigin::New { before: None };
+                    return (self, false);
+                };
+                let replay = |edits: &[ModelingTransaction]| {
+                    let mut step = committed.clone();
+                    for edit in edits {
+                        step.apply_edit(edit.clone());
+                    }
+                    step
+                };
+                let step = replay(edits);
+                self.step.operation = step.operation;
+                self.step.expressions = step.expressions;
+                for checkpoint in self.history.iter_mut().chain(&mut self.redo) {
+                    let step = replay(&checkpoint.edits);
+                    checkpoint.operation = step.operation;
+                    checkpoint.expressions = step.expressions;
+                }
+                (self, true)
+            }
+        }
+    }
+
     /// Applies `edit` to the step, recording it when the draft edits a committed step.
     fn edit(&mut self, edit: ModelingTransaction) {
         self.redo.clear();
@@ -258,6 +297,8 @@ pub struct SessionData {
     pub removed_rolled_back: BTreeSet<Uuid>,
     /// Step open in its dialog, `None` when no dialog is open.
     pub draft: Option<Draft>,
+    /// Why the open draft may not show what was drafted, shown in its dialog.
+    pub draft_notice: Option<String>,
 }
 
 impl SessionData {
@@ -326,6 +367,8 @@ pub enum SessionChange {
         to: String,
     },
     SetDraftPreview(bool),
+    /// Shows a notice in the open draft's dialog until the draft closes.
+    NoteDraft(String),
     CloseDraft,
 }
 
@@ -352,7 +395,10 @@ impl DataSection for SessionData {
             }
             SessionChange::SetRollback(rollback) => self.rollback = rollback,
             SessionChange::SetRemovedRolledBack(ids) => self.removed_rolled_back = ids,
-            SessionChange::OpenDraft(draft) => self.draft = Some(draft),
+            SessionChange::OpenDraft(draft) => {
+                self.draft = Some(draft);
+                self.draft_notice = None;
+            }
             SessionChange::EditDraft(edit) => {
                 if let Some(draft) = &mut self.draft {
                     draft.edit(edit);
@@ -394,7 +440,11 @@ impl DataSection for SessionData {
                     draft.preview = preview;
                 }
             }
-            SessionChange::CloseDraft => self.draft = None,
+            SessionChange::NoteDraft(notice) => self.draft_notice = Some(notice),
+            SessionChange::CloseDraft => {
+                self.draft = None;
+                self.draft_notice = None;
+            }
         }
     }
 
@@ -416,6 +466,7 @@ impl DataSection for SessionData {
             SessionChange::RenameDraft(_) => "Rename step dialog",
             SessionChange::ReplaceParameter { .. } => "Rename parameter in step dialog",
             SessionChange::SetDraftPreview(_) => "Toggle step preview",
+            SessionChange::NoteDraft(_) => "Note in step dialog",
             SessionChange::CloseDraft => "Close step dialog",
         }
         .into()

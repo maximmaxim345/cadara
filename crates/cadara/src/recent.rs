@@ -45,8 +45,13 @@ impl App {
             .recent_documents
             .iter()
             .filter_map(|(path, document)| {
+                let name = self.recent_name(path, *document)?;
                 Some(icara::SearchResult {
-                    name: self.recent_name(path, *document)?,
+                    name: if self.keeps_draft(path, *document) {
+                        format!("{}{name}", crate::ui::library::KEPT_MARK)
+                    } else {
+                        name
+                    },
                     preview: self.document_preview(*document, 40.0, 26.0),
                     location: format!("in {}", project_name(path)),
                     highlighted: false,

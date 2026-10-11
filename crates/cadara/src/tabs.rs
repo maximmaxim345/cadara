@@ -49,7 +49,8 @@ pub struct DocState {
     reorder_notice: Option<String>,
     confirm_delete_step: Option<Uuid>,
     params: crate::parameters::ParamsUi,
-    view_pending: bool,
+    restore_pending: bool,
+    reframe_pending: bool,
 }
 
 impl DocState {
@@ -107,7 +108,8 @@ impl DocState {
             reorder_notice: None,
             confirm_delete_step: None,
             params: crate::parameters::ParamsUi::default(),
-            view_pending: true,
+            restore_pending: true,
+            reframe_pending: false,
         })
     }
 }
@@ -225,19 +227,17 @@ impl App {
         swap(&mut self.seen_sketch_clicks, &mut state.seen_sketch_clicks);
         swap(&mut self.reorder_notice, &mut state.reorder_notice);
         swap(&mut self.params, &mut state.params);
-        swap(&mut self.view_pending, &mut state.view_pending);
+        swap(&mut self.restore_pending, &mut state.restore_pending);
+        swap(&mut self.reframe_pending, &mut state.reframe_pending);
         swap(
             &mut self.confirm_delete_step,
             &mut state.confirm_delete_step,
         );
     }
 
-    /// Whether the document on screen has an open draft or a new step awaiting Accept.
-    pub(crate) fn has_unfinished_step(&self) -> bool {
-        self.draft().is_some() || self.pending_step.is_some()
-    }
-
-    /// Name of the step waiting for Accept or Cancel in the tab at `index`.
+    /// Name of the committed new step waiting for Accept or Cancel in the tab at `index`.
+    ///
+    /// An open draft does not count, closing its tab keeps it.
     fn unfinished_step(&self, index: usize) -> Option<String> {
         let tab = self.tabs.get(index)?;
         let (data_uuid, pending) = tab
@@ -248,21 +248,12 @@ impl App {
             });
         let view = self.project_view_of(&tab.path)?;
         let data = view.open_data_by_id::<ModelingModule>(data_uuid)?;
-        let mut steps = data.persistent.steps().to_vec();
-        if let Some(draft) = &data.session_data.draft {
-            draft.splice_into(&mut steps);
-            return Some(crate::inserts::step_title(
-                view,
-                &self.source_bodies,
-                &steps,
-                &draft.step,
-            ));
-        }
+        let steps = data.persistent.steps();
         let pending = pending?;
         steps
             .iter()
             .find(|s| s.id == pending)
-            .map(|s| crate::inserts::step_title(view, &self.source_bodies, &steps, s))
+            .map(|s| crate::inserts::step_title(view, &self.source_bodies, steps, s))
     }
 
     /// Drops the step waiting for Accept or Cancel, like Cancel does.
@@ -391,11 +382,7 @@ impl App {
             return;
         };
         let closing = (tab.path.clone(), tab.document_id);
-        let unfinished = if self.active_doc == Some(index) {
-            self.has_unfinished_step()
-        } else {
-            self.unfinished_step(index).is_some()
-        };
+        let unfinished = self.unfinished_step(index).is_some();
         if unfinished && !discard {
             self.tab_strip.confirm_close = Some(closing);
             return;
@@ -589,6 +576,16 @@ impl App {
             .unwrap_or_default()
     }
 
+    /// Tab label: the document name, marked while it keeps an open draft.
+    fn tab_label(&self, tab: &Tab) -> String {
+        let name = self.tab_name(tab);
+        if self.keeps_draft(&tab.path, tab.document_id) {
+            format!("{}{name}", crate::ui::library::KEPT_MARK)
+        } else {
+            name
+        }
+    }
+
     /// `Project / Folder` path of a tab, for its tooltip.
     fn tab_location(&self, tab: &Tab) -> String {
         let project = crate::home::project_name(&tab.path);
@@ -612,7 +609,7 @@ impl App {
             .enumerate()
             .map(|(index, tab)| {
                 (
-                    self.tab_name(tab),
+                    self.tab_label(tab),
                     format!("{}\n{}", self.tab_name(tab), self.tab_location(tab)),
                     !on_projects && self.active_doc == Some(index),
                     self.thumbnails.handle(tab.document_id),

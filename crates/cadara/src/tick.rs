@@ -81,7 +81,8 @@ impl App {
         self.sync_preview();
         self.sync_calibration();
         self.sync_manipulator();
-        self.restore_saved_view();
+        self.restore_document();
+        self.reframe_reopened_sketch();
         self.sync_free_frame();
         self.sync_measure();
         self.sync_pattern_highlight();

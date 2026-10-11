@@ -4,6 +4,7 @@
 pub mod download;
 pub mod files;
 pub mod library;
+pub mod recovery;
 pub mod storage;
 pub mod thumbnail;
 #[cfg(target_arch = "wasm32")]

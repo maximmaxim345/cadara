@@ -89,10 +89,13 @@ impl App {
         let now = iced::time::Instant::now();
         let mut results: Vec<Result<(), ui::files::SaveError>> = Vec::new();
         if let Some(autosave) = &mut self.autosave {
-            results.extend(autosave.poll(&self.project, &self.reg, now));
+            results.extend(autosave.poll(&self.project, &self.project_view, &self.reg, now));
         }
         for open in &mut self.open_projects {
-            results.extend(open.autosave.poll(&open.project, &self.reg, now));
+            results.extend(
+                open.autosave
+                    .poll(&open.project, &open.view, &self.reg, now),
+            );
         }
         self.receive_attachments();
         for result in results {
@@ -113,12 +116,11 @@ impl App {
 
     /// Writes pending changes of every open project right away.
     pub(crate) fn flush_autosave(&mut self) -> Result<(), ui::files::SaveError> {
-        let mut result = self
-            .autosave
-            .as_mut()
-            .map_or(Ok(()), |a| a.flush(&self.project, &self.reg));
+        let mut result = self.autosave.as_mut().map_or(Ok(()), |a| {
+            a.flush(&self.project, &self.project_view, &self.reg)
+        });
         for open in &mut self.open_projects {
-            let flushed = open.autosave.flush(&open.project, &self.reg);
+            let flushed = open.autosave.flush(&open.project, &open.view, &self.reg);
             if result.is_ok() {
                 result = flushed;
             }
@@ -160,6 +162,23 @@ impl App {
             .map(|p| (&p.project, &p.view))
     }
 
+    /// Whether `document` of the project at `path` keeps an open draft, live when the project is open.
+    pub(crate) fn keeps_draft(
+        &self,
+        path: &std::path::Path,
+        document: project::DocumentId,
+    ) -> bool {
+        if let Some(view) = self.project_view_of(path) {
+            return view.open_document(document).is_some_and(|d| {
+                d.open_data_by_type::<modeling_module::ModelingModule>()
+                    .any(|data| data.session_data.draft.is_some())
+            });
+        }
+        self.home_listing
+            .project(path)
+            .is_some_and(|p| p.kept.contains(&document))
+    }
+
     /// Loads the project at `path` unless it is open already. Shows the
     /// error and returns `false` when it can not be read.
     pub(crate) fn ensure_open(&mut self, path: &std::path::Path) -> bool {
@@ -167,11 +186,31 @@ impl App {
             return true;
         }
         match self.read_project(path) {
-            Ok((mut project, view)) => {
+            Ok((mut project, mut view)) => {
                 // Undo must not unwind the load itself.
                 project.reset_session();
+                let mut kept = Vec::new();
+                match ui::recovery::read(path, &self.reg) {
+                    Ok(read) if !read.is_empty() => {
+                        kept.clone_from(&read);
+                        if let Err(e) = ui::recovery::restore(&mut project, &self.reg, read) {
+                            self.report_file_error(e.to_string());
+                        }
+                        view = Arc::new(
+                            project
+                                .create_view(&self.reg)
+                                .expect("modules of a loaded project are registered"),
+                        );
+                    }
+                    Ok(_) => {}
+                    Err(e) => {
+                        log::error!("reading the kept drafts failed: {e}");
+                        self.report_file_error(format!("Reopening a step dialog failed. {e}"));
+                    }
+                }
                 // Only later edits write back: opening alone leaves the file as is.
-                let autosave = ui::files::Autosave::new(path.to_path_buf(), &project);
+                let mut autosave = ui::files::Autosave::new(path.to_path_buf(), &project);
+                autosave.note_kept(kept);
                 let root = ui::library::projects_root();
                 for id in project.missing_attachments() {
                     if self.loading_attachments.insert(id) {
@@ -333,7 +372,7 @@ impl App {
                 continue;
             }
             let open = &mut self.open_projects[index];
-            if let Err(e) = open.autosave.flush(&open.project, &self.reg) {
+            if let Err(e) = open.autosave.flush(&open.project, &open.view, &self.reg) {
                 self.report_file_error(format!("Autosave failed. {e}"));
                 index += 1;
                 continue;

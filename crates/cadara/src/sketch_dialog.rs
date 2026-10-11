@@ -23,6 +23,9 @@ impl App {
         };
         let gap = if prompt.is_some() { 8.0 } else { 0.0 };
         let mut body = column![self.plane_chip(&sketch.plane)].spacing(8);
+        if let Some(notice) = self.draft_notice() {
+            body = body.push(crate::dialogs::notice_line(&notice));
+        }
         let offset_error = self.offset_error();
         let origin_plane = matches!(
             sketch.plane,

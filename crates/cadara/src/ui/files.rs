@@ -48,6 +48,8 @@ pub enum SaveError {
     Format(#[from] project::ToBytesError),
     #[error("The project archive could not be written: {0}.")]
     Archive(#[from] zip::result::ZipError),
+    #[error("The open step dialogs could not be kept: {0}.")]
+    Recovery(#[from] serde_json::Error),
 }
 
 /// Writes the project so a crash never leaves a torn file.
@@ -161,7 +163,7 @@ fn store_attachments(
     Ok(())
 }
 
-/// Writes a project back to its file shortly after its log stops growing.
+/// Writes a project's log and kept drafts back to its folder shortly after they stop changing.
 #[derive(Debug)]
 pub struct Autosave {
     path: std::path::PathBuf,
@@ -169,7 +171,11 @@ pub struct Autosave {
     stored: BTreeSet<project::AttachmentId>,
     saved_len: usize,
     seen_len: usize,
-    /// First and latest time the log was seen growing since the last write.
+    /// Drafts in the recovery file.
+    kept: Vec<crate::ui::recovery::KeptDraft>,
+    /// The last view seen, whose replacement may hold changed drafts.
+    seen_view: std::sync::Weak<project::ProjectView>,
+    /// First and latest time the log or view was seen changing since the last write.
     changed: Option<(iced::time::Instant, iced::time::Instant)>,
     /// Earliest next attempt after a failed write, and the wait that led to it.
     retry: Option<(iced::time::Instant, iced::time::Duration)>,
@@ -188,6 +194,8 @@ impl Autosave {
             stored: project.attachments().map(|(id, _)| id).collect(),
             saved_len: project.log_len(),
             seen_len: project.log_len(),
+            kept: Vec::new(),
+            seen_view: std::sync::Weak::new(),
             changed: None,
             retry: None,
         }
@@ -203,15 +211,23 @@ impl Autosave {
         self.stored.insert(id);
     }
 
-    /// Notes log growth and writes when due, `None` when nothing was attempted.
+    /// Notes the drafts read back from the recovery file, which need no write.
+    pub fn note_kept(&mut self, kept: Vec<crate::ui::recovery::KeptDraft>) {
+        self.kept = kept;
+    }
+
+    /// Notes log growth and new views and writes when due, `None` when nothing was written.
     pub fn poll(
         &mut self,
         project: &project::Project,
+        view: &std::sync::Arc<project::ProjectView>,
         registry: &project::ModuleRegistry,
         now: iced::time::Instant,
     ) -> Option<Result<(), SaveError>> {
-        if project.log_len() != self.seen_len {
+        let view_changed = !std::ptr::eq(self.seen_view.as_ptr(), std::sync::Arc::as_ptr(view));
+        if project.log_len() != self.seen_len || view_changed {
             self.seen_len = project.log_len();
+            self.seen_view = std::sync::Arc::downgrade(view);
             self.changed = Some((self.changed.map_or(now, |(first, _)| first), now));
         }
         let (first, last) = self.changed?;
@@ -220,14 +236,16 @@ impl Autosave {
             None if now - last < Self::QUIET && now - first < Self::MAX_DELAY => return None,
             _ => {}
         }
-        let result = self.flush(project, registry);
-        if result.is_err() {
-            let wait = self.retry.map_or(Self::QUIET, |(_, wait)| {
-                (wait * 2).min(Self::MAX_RETRY_WAIT)
-            });
-            self.retry = Some((now + wait, wait));
+        match self.write_changes(project, view, registry) {
+            Ok(wrote) => wrote.then_some(Ok(())),
+            Err(e) => {
+                let wait = self.retry.map_or(Self::QUIET, |(_, wait)| {
+                    (wait * 2).min(Self::MAX_RETRY_WAIT)
+                });
+                self.retry = Some((now + wait, wait));
+                Some(Err(e))
+            }
         }
-        Some(result)
     }
 
     /// Writes every change not yet on disk, right away.
@@ -237,16 +255,35 @@ impl Autosave {
     pub fn flush(
         &mut self,
         project: &project::Project,
+        view: &std::sync::Arc<project::ProjectView>,
         registry: &project::ModuleRegistry,
     ) -> Result<(), SaveError> {
-        if project.log_len() != self.saved_len {
+        self.write_changes(project, view, registry).map(|_| ())
+    }
+
+    /// Writes every change not yet on disk, `true` when anything was written.
+    fn write_changes(
+        &mut self,
+        project: &project::Project,
+        view: &std::sync::Arc<project::ProjectView>,
+        registry: &project::ModuleRegistry,
+    ) -> Result<bool, SaveError> {
+        let log_changed = project.log_len() != self.saved_len;
+        if log_changed {
             store_attachments(project, &mut self.stored)?;
             write_project(&crate::ui::library::log_path(&self.path), project, registry)?;
         }
         self.saved_len = project.log_len();
+        let kept = crate::ui::recovery::kept_drafts(view);
+        let kept_changed = kept != self.kept;
+        if kept_changed {
+            crate::ui::recovery::write(&self.path, &kept, registry)?;
+            self.kept = kept;
+        }
         self.seen_len = self.saved_len;
+        self.seen_view = std::sync::Arc::downgrade(view);
         self.changed = None;
         self.retry = None;
-        Ok(())
+        Ok(log_changed || kept_changed)
     }
 }

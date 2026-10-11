@@ -188,8 +188,10 @@ struct App {
     export: Option<export::ExportDialog>,
     /// The open Measure panel and what it measured.
     measure: Option<measure::MeasureTool>,
-    /// The saved camera of the document still waits to be shown.
-    view_pending: bool,
+    /// The saved camera and open draft of a newly shown document still wait to be shown.
+    restore_pending: bool,
+    /// A reopened sketch waits for its dialog's size to frame the view.
+    reframe_pending: bool,
     /// File-driven UI automation, `None` outside debug sessions.
     #[cfg(not(target_arch = "wasm32"))]
     debug: Option<debug_driver::DebugDriver>,
@@ -430,7 +432,8 @@ impl App {
             file_error: None,
             export: None,
             measure: None,
-            view_pending: false,
+            restore_pending: false,
+            reframe_pending: false,
             #[cfg(not(target_arch = "wasm32"))]
             debug: debug_driver::DebugDriver::from_env(),
         };

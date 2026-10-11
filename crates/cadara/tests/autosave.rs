@@ -60,6 +60,10 @@ impl Fixture {
         self.project.apply_changes(cb, &self.reg).unwrap();
     }
 
+    fn view(&self) -> std::sync::Arc<project::ProjectView> {
+        std::sync::Arc::new(self.project.create_view(&self.reg).unwrap())
+    }
+
     fn steps_on_disk(&self, path: &Path) -> usize {
         let bytes = std::fs::read(log_path(path)).unwrap();
         let project = deserialize_project(&bytes, &self.reg).unwrap();
@@ -85,10 +89,10 @@ fn flush_writes_committed_changes() {
     let mut f = Fixture::new();
     let mut autosave = Autosave::new(f.path.clone(), &f.project);
     f.add_sketch();
-    autosave.flush(&f.project, &f.reg).unwrap();
+    autosave.flush(&f.project, &f.view(), &f.reg).unwrap();
     assert_eq!(f.steps_on_disk(&f.path), 1);
     f.project.undo();
-    autosave.flush(&f.project, &f.reg).unwrap();
+    autosave.flush(&f.project, &f.view(), &f.reg).unwrap();
     assert_eq!(f.steps_on_disk(&f.path), 0);
 }
 
@@ -98,10 +102,11 @@ fn poll_writes_once_changes_settle() {
     let mut autosave = Autosave::new(f.path.clone(), &f.project);
     let start = Instant::now();
     f.add_sketch();
-    assert!(autosave.poll(&f.project, &f.reg, start).is_none());
+    let view = f.view();
+    assert!(autosave.poll(&f.project, &view, &f.reg, start).is_none());
     assert_eq!(f.steps_on_disk(&f.path), 0);
     assert!(matches!(
-        autosave.poll(&f.project, &f.reg, start + Autosave::QUIET),
+        autosave.poll(&f.project, &view, &f.reg, start + Autosave::QUIET),
         Some(Ok(()))
     ));
     assert_eq!(f.steps_on_disk(&f.path), 1);
@@ -118,12 +123,12 @@ fn poll_writes_during_continuous_changes() {
     while now - start < Autosave::MAX_DELAY {
         f.add_sketch();
         added += 1;
-        assert!(autosave.poll(&f.project, &f.reg, now).is_none());
+        assert!(autosave.poll(&f.project, &f.view(), &f.reg, now).is_none());
         now += step;
     }
     f.add_sketch();
     assert!(matches!(
-        autosave.poll(&f.project, &f.reg, now),
+        autosave.poll(&f.project, &f.view(), &f.reg, now),
         Some(Ok(()))
     ));
     assert_eq!(f.steps_on_disk(&f.path), added + 1);
@@ -137,7 +142,7 @@ fn flush_stores_new_attachments_once() {
     let mut cb = project::ChangeBuilder::from(&f.project);
     let id = cb.add_attachment(b"blob".to_vec());
     f.project.apply_changes(cb, &f.reg).unwrap();
-    autosave.flush(&f.project, &f.reg).unwrap();
+    autosave.flush(&f.project, &f.view(), &f.reg).unwrap();
 
     let stored = cadara_lib::ui::library::attachment_path(&f.dir, id);
     assert_eq!(
@@ -146,7 +151,7 @@ fn flush_stores_new_attachments_once() {
     );
     std::fs::remove_file(&stored).unwrap();
     f.add_sketch();
-    autosave.flush(&f.project, &f.reg).unwrap();
+    autosave.flush(&f.project, &f.view(), &f.reg).unwrap();
     assert!(!stored.exists());
 }
 
@@ -165,7 +170,7 @@ fn flush_stores_an_attachment_added_again_after_its_bytes_went_missing() {
     let mut cb = project::ChangeBuilder::from(&f.project);
     cb.add_attachment(b"blob".to_vec());
     f.project.apply_changes(cb, &f.reg).unwrap();
-    autosave.flush(&f.project, &f.reg).unwrap();
+    autosave.flush(&f.project, &f.view(), &f.reg).unwrap();
 
     let stored = cadara_lib::ui::library::attachment_path(&f.dir, id);
     assert_eq!(
@@ -188,10 +193,10 @@ fn failed_attachment_write_keeps_the_saved_project() {
     std::fs::create_dir_all(store.parent().unwrap()).unwrap();
     std::fs::write(store, b"not a folder").unwrap();
 
-    assert!(autosave.flush(&f.project, &f.reg).is_err());
+    assert!(autosave.flush(&f.project, &f.view(), &f.reg).is_err());
     assert_eq!(f.steps_on_disk(&f.path), 0);
     std::fs::remove_file(store).unwrap();
-    autosave.flush(&f.project, &f.reg).unwrap();
+    autosave.flush(&f.project, &f.view(), &f.reg).unwrap();
     assert_eq!(f.steps_on_disk(&f.path), 1);
     assert_eq!(
         stored_attachment(&std::fs::read(&stored).unwrap()).unwrap(),

@@ -1,7 +1,9 @@
 //! Viewport navigation controls under the view cube: home view, fit and projection.
 
 use crate::{App, Message};
+use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_user_data::UserChange;
+use modeling_module::session_data::DraftOrigin;
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::camera::StandardView;
 use modeling_workspace::viewport::navigation::view_cube::{VIEW_CUBE_MARGIN, VIEW_CUBE_SIZE};
@@ -102,24 +104,48 @@ impl App {
         );
     }
 
-    /// Shows the saved camera of a newly shown document once its view exists.
-    pub(crate) fn restore_saved_view(&mut self) {
-        if !self.view_pending {
+    /// Shows the saved camera and the open draft of a newly shown document once its view exists.
+    pub(crate) fn restore_document(&mut self) {
+        if !self.restore_pending
+            || self
+                .viewport
+                .state
+                .with_plugin_state_mut(|_: &mut ModelingViewportState| ())
+                .is_none()
+        {
             return;
         }
-        let saved = self
+        self.restore_pending = false;
+        let data = self
             .project_view
-            .open_data_by_id::<ModelingModule>(self.data_uuid)
-            .and_then(|data| data.persistent_user.view);
-        let Some(saved) = saved else {
-            self.view_pending = false;
+            .open_data_by_id::<ModelingModule>(self.data_uuid);
+        if let Some(saved) = data.as_ref().and_then(|d| d.persistent_user.view) {
+            self.viewport
+                .state
+                .with_plugin_state_mut(|s: &mut ModelingViewportState| s.restore_view(&saved));
+        }
+        let Some(draft) = data.and_then(|d| d.session_data.draft.clone()) else {
             return;
         };
-        let restored = self
-            .viewport
-            .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.restore_view(&saved));
-        self.view_pending = restored.is_none();
+        self.show_draft_dialog();
+        let sketching = self.session().active_sketch == Some(draft.step.id);
+        if sketching {
+            self.reframe_pending = true;
+        } else if matches!(draft.step.operation, ModelingOperation::Sketch(_)) {
+            self.start_plane_pick(match draft.origin {
+                DraftOrigin::New { .. } => crate::sketch_plane::PlanePick::First,
+                DraftOrigin::Edit { .. } => crate::sketch_plane::PlanePick::Change,
+            });
+        }
+    }
+
+    /// Looks onto a reopened sketch again once its dialog has a size, since the first build framed it without the dialog.
+    pub(crate) fn reframe_reopened_sketch(&mut self) {
+        if self.reframe_pending && self.dialog_height > 0.0 {
+            self.reframe_pending = false;
+            self.sync_free_frame();
+            self.look_at();
+        }
     }
 
     pub(crate) fn fit_view(&self) {

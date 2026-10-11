@@ -765,7 +765,14 @@ impl Tree<'_> {
         icara::file_row(icara::FileRow {
             depth,
             lead: icara::RowLead::Document(self.app.document_preview(id, 64.0, 40.0)),
-            name: self.name_or_editor(&item, name.to_string()),
+            name: self.name_or_editor(
+                &item,
+                if self.app.keeps_draft(self.path, id) {
+                    format!("{}{name}", crate::ui::library::KEPT_MARK)
+                } else {
+                    name.to_string()
+                },
+            ),
             meta,
             selected: self.app.home.selected.as_ref() == Some(&item),
             highlighted: false,

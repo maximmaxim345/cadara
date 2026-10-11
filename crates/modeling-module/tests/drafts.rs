@@ -563,6 +563,70 @@ fn edits_of_one_field_keep_only_the_latest_across_undo_batches() {
     );
 }
 
+/// An edit draft of a committed fillet with its radius set to 5.
+fn kept_radius_draft(f: &mut Fixture, id: Uuid) -> Draft {
+    f.session(SessionChange::OpenDraft(new_fillet_draft(id)));
+    f.accept();
+    let step = f.steps().into_iter().find(|s| s.id == id).unwrap();
+    f.session(SessionChange::OpenDraft(Draft {
+        step,
+        origin: DraftOrigin::Edit { edits: vec![] },
+        preview: true,
+        history: vec![],
+        redo: vec![],
+    }));
+    f.session(SessionChange::CheckpointDraft);
+    f.edit_radius(id, 5.0);
+    let draft = f.draft().unwrap();
+    f.session(SessionChange::CloseDraft);
+    draft
+}
+
+#[test]
+fn a_kept_edit_draft_rebases_onto_a_changed_step() {
+    use modeling_module::operation::fillet::FilletTarget;
+    let mut f = Fixture::new();
+    let id = Uuid::from_u128(2);
+    let kept = kept_radius_draft(&mut f, id);
+    f.commit(|data, cb| {
+        data.apply_persistent(
+            ModelingTransaction::Edit {
+                step_id: id,
+                change: ModelingChange::Fillet(FilletChange::SetTarget(FilletTarget::WholeBody)),
+            },
+            cb,
+        );
+    });
+
+    let (rebased, fits) = kept.rebased(&f.steps());
+
+    assert!(fits);
+    let ModelingOperation::Fillet(fillet) = &rebased.step.operation else {
+        panic!("a fillet draft");
+    };
+    assert_eq!(fillet.radius, 5.0);
+    assert_eq!(fillet.target, FilletTarget::WholeBody);
+    let ModelingOperation::Fillet(undone) = &rebased.history[0].operation else {
+        panic!("a fillet checkpoint");
+    };
+    assert_eq!(undone.target, FilletTarget::WholeBody);
+}
+
+#[test]
+fn a_kept_edit_draft_of_a_deleted_step_becomes_a_new_step() {
+    use modeling_module::persistent_data::Delete;
+    let mut f = Fixture::new();
+    let id = Uuid::from_u128(2);
+    let kept = kept_radius_draft(&mut f, id);
+    f.commit(|data, cb| data.apply_persistent(ModelingTransaction::Delete(Delete { id }), cb));
+
+    let (rebased, fits) = kept.rebased(&f.steps());
+
+    assert!(!fits);
+    assert_eq!(rebased.origin, DraftOrigin::New { before: None });
+    assert_eq!(fillet_radius(&rebased.step), Some(5.0));
+}
+
 fn fillet_radius(step: &Step) -> Option<f64> {
     match &step.operation {
         ModelingOperation::Fillet(f) => Some(f.radius),

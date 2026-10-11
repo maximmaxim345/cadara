@@ -12,6 +12,12 @@ pub const PERSONAL: &str = "Personal";
 /// Name of the file holding a project's log inside its folder.
 pub const PROJECT_LOG: &str = "project.log";
 
+/// Mark before the name of a document that keeps an open draft.
+pub const KEPT_MARK: &str = "\u{270e} ";
+
+/// Name of the file holding a project's open drafts inside its folder.
+pub const RECOVERY: &str = "draft.recovery";
+
 /// Line icon drawn on a collection card.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum CollectionIcon {
@@ -38,12 +44,14 @@ pub struct ProjectCard {
     pub name: String,
     pub path: PathBuf,
     pub collection: String,
-    /// Seconds since the epoch of the last write of its log.
+    /// Seconds since the epoch of the last write of its log or recovery file.
     pub modified: u64,
     /// Seconds since the epoch of the last time the project was opened.
     pub opened: Option<u64>,
     pub documents: Vec<DocumentEntry>,
     pub folders: Vec<project::Path>,
+    /// Documents with a draft kept in the recovery file.
+    pub kept: BTreeSet<project::DocumentId>,
     /// Why the log can't be read, `None` when it can.
     pub error: Option<String>,
 }
@@ -470,6 +478,11 @@ pub fn log_path(project: &Path) -> PathBuf {
     project.join(PROJECT_LOG)
 }
 
+#[must_use]
+pub fn recovery_path(project: &Path) -> PathBuf {
+    project.join(RECOVERY)
+}
+
 /// Documents and folders of the project folder at `path`.
 fn read_contents(
     path: &Path,
@@ -492,6 +505,11 @@ fn read_card(
         Ok(contents) => (contents, None),
         Err(e) => (Default::default(), Some(e.to_string())),
     };
+    let kept = crate::ui::recovery::read(&path, reg)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|k| k.document)
+        .collect();
     ProjectCard {
         name: path
             .file_name()
@@ -502,6 +520,7 @@ fn read_card(
         opened: None,
         documents: contents.0,
         folders: contents.1,
+        kept,
         error,
     }
 }
@@ -576,7 +595,7 @@ pub fn scan(root: &Path, reg: &project::ModuleRegistry, previous: &Listing) -> L
     }
 }
 
-/// Visible folders inside `dir`, each with the write time of its `project.log` when it holds one.
+/// Visible folders inside `dir`, each with the latest write of its `project.log` or recovery file when it holds a log.
 fn visible_folders(dir: &Path) -> Vec<(PathBuf, Option<u64>)> {
     let Ok(entries) = storage::list(dir) else {
         return Vec::new();
@@ -585,13 +604,15 @@ fn visible_folders(dir: &Path) -> Vec<(PathBuf, Option<u64>)> {
         .into_iter()
         .filter(|e| e.is_dir && !is_hidden(&e.path))
         .map(|e| {
-            let log = storage::list(&e.path).ok().and_then(|inner| {
+            let inner = storage::list(&e.path).unwrap_or_default();
+            let modified = |name: &str| {
                 inner
-                    .into_iter()
-                    .find(|f| !f.is_dir && f.path.file_name() == Some(PROJECT_LOG.as_ref()))
+                    .iter()
+                    .find(|f| !f.is_dir && f.path.file_name() == Some(name.as_ref()))
                     .map(|f| f.modified)
-            });
-            (e.path, log)
+            };
+            let written = modified(PROJECT_LOG).map(|log| log.max(modified(RECOVERY).unwrap_or(0)));
+            (e.path, written)
         })
         .collect()
 }

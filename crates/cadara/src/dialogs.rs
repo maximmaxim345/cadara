@@ -13,7 +13,21 @@ use modeling_module::operation::{
 use modeling_module::session_data::DraftOrigin;
 use modeling_workspace::viewport::state::ModelingViewportState;
 
+/// A warning line of a step dialog.
+pub fn notice_line(message: &str) -> iced::Element<'static, Message> {
+    iced::widget::text(format!("! {message}"))
+        .size(icara::theme::TEXT_CAPTION)
+        .color(icara::theme::WARNING_INK)
+        .into()
+}
+
 impl App {
+    /// Why the open draft may not show what was drafted.
+    pub(crate) fn draft_notice(&self) -> Option<String> {
+        self.draft()?;
+        self.session().draft_notice.clone()
+    }
+
     /// Floating dialog beside the left column with the selected step's parameters.
     pub(crate) fn param_dialog(&self) -> Option<iced::Element<'_, Message>> {
         let step = self.selected_step.and_then(|id| self.step(id))?;
@@ -108,11 +122,7 @@ impl App {
             .map(|s| (s.step_errors, s.step_warnings))
             .unwrap_or_default();
         for warning in warnings.iter().filter(|w| w.step == step.id) {
-            notices = notices.push(
-                text(format!("! {}", warning.message))
-                    .size(icara::theme::TEXT_CAPTION)
-                    .color(icara::theme::WARNING_INK),
-            );
+            notices = notices.push(notice_line(&warning.message));
         }
         // Errors of the selected step, with a repair pick where possible.
         for error in errors.iter().filter(|e| e.step == step.id) {
@@ -151,8 +161,13 @@ impl App {
                 notices = notices.push(icara::pill_button(label, None).on_press(message));
             }
         }
-        let has_notices =
-            warnings.iter().any(|w| w.step == step.id) || errors.iter().any(|e| e.step == step.id);
+        let draft_notice = self.draft_notice();
+        if let Some(notice) = &draft_notice {
+            notices = notices.push(notice_line(notice));
+        }
+        let has_notices = draft_notice.is_some()
+            || warnings.iter().any(|w| w.step == step.id)
+            || errors.iter().any(|e| e.step == step.id);
         let mut panel = column![].spacing(3);
         match &step.operation {
             ModelingOperation::Joint(joint) => {
