@@ -3,7 +3,7 @@ use super::WalkState;
 use crate::operation::loft::Loft;
 use crate::operation::sketch::SketchRegion;
 use crate::step_error::{ProfileError, ProfileFeature};
-use crate::topo::name::{CapSide, NameTag, SubshapeKind, TopoName};
+use crate::topo::name::{CapSide, NameTag, RegionKey, SubshapeKind, TopoName};
 use crate::topo::registry::NameRegistry;
 use occara::shape::Shape;
 use uuid::Uuid;
@@ -24,7 +24,16 @@ impl WalkState<'_> {
                 self.fail(step, ProfileError::LoftSection);
                 return;
             };
-            sections.push(region.clone());
+            // The caps are named by the sketch's only region, whatever its outline.
+            let key = RegionKey {
+                sketch: region.key.sketch,
+                boundary: Vec::new(),
+                ordinal: 0,
+            };
+            sections.push(SketchRegion {
+                key,
+                ..region.clone()
+            });
         }
         let mut loft = occara::shape::Loft::new_solid();
         let wires: Vec<&occara::shape::Wire> = sections.iter().map(|r| &r.outer).collect();

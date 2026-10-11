@@ -542,7 +542,8 @@ fn fillet_boundary_edge_pick_stays_on_its_neighbor_after_reordering() {
     assert!(resolved.is_same(&along_110(&moved)));
 }
 
-/// A 4 x 1 x 1 bar cut in two by a slot from x 1 to 1.5 (sketch 3, cut 4).
+/// A 4 x 1 x 1 bar extruded from its picked region and cut in two by a slot
+/// from x 1 to 1.5 (sketch 3, cut 4).
 fn slotted_bar() -> PersistentData {
     let mut pd = PersistentData::default();
     let xy = SketchPlane::World(Plane::XY);
@@ -551,17 +552,8 @@ fn slotted_bar() -> PersistentData {
         1,
         ModelingOperation::Sketch(rect_sketch(xy.clone(), 100, (0.0, 0.0), (4.0, 1.0))),
     );
-    add(
-        &mut pd,
-        2,
-        ModelingOperation::Extrude(Extrude {
-            sketch_id: Uuid::from_u128(1),
-            extent: ExtrudeExtent::Blind { depth: 1.0 },
-            mode: ExtrudeMode::Add,
-            regions: RegionSelection::All,
-            faces: Vec::new(),
-        }),
-    );
+    let extrude = picked_extrude(&pd.build(), 1, 1.0);
+    add(&mut pd, 2, extrude);
     add(
         &mut pd,
         3,
@@ -684,6 +676,64 @@ fn a_hole_in_one_piece_keeps_names_and_bodies_on_their_pieces() {
     assert_eq!(sides(&holed, &name, &body), (name_left, body_left));
 }
 
+#[test]
+fn a_notch_on_one_piece_keeps_names_and_bodies_on_their_pieces() {
+    let mut pd = slotted_bar();
+    let first = pd.build();
+    let name = first
+        .shape
+        .faces()
+        .filter_map(|f| first.names.name_of(&Shape::from_face(&f)).cloned())
+        .find(|n| {
+            n.tag
+                == NameTag::ExtrudeSide {
+                    boundary: CurveFragmentKey {
+                        entity: Uuid::from_u128(110),
+                        start: FragmentStart::Own,
+                    },
+                }
+        })
+        .expect("one piece keeps the name of the front side");
+    let body = first
+        .bodies
+        .iter()
+        .find(|b| b.id.step == Uuid::from_u128(2))
+        .expect("one piece keeps the extrude's body")
+        .id
+        .clone();
+    let before = sides(&first, &name, &body);
+    // Replace the left end with a notch whose line ids sort before every other line.
+    let edit = |change| ModelingTransaction::Edit {
+        step_id: Uuid::from_u128(1),
+        change: ModelingChange::Sketch(change),
+    };
+    pd.apply(edit(SketchChange::DeleteEntity {
+        id: Uuid::from_u128(113),
+    }));
+    let notch = [(0.0, 0.7), (0.3, 0.7), (0.3, 0.3), (0.0, 0.3)];
+    for (id, (x, y)) in (60..).zip(notch) {
+        pd.apply(edit(SketchChange::AddPoint {
+            id: Uuid::from_u128(id),
+            point: SketchPoint {
+                pos: Point2D::new(x, y),
+                fixed: false,
+            },
+        }));
+    }
+    for (id, (start, end)) in (50..).zip([(103, 60), (60, 61), (61, 62), (62, 63), (63, 100)]) {
+        pd.apply(edit(SketchChange::AddEntity {
+            id: Uuid::from_u128(id),
+            entity: SketchEntity::Line {
+                start: Uuid::from_u128(start),
+                end: Uuid::from_u128(end),
+            },
+        }));
+    }
+    let notched = pd.build();
+    assert!(notched.errors.is_empty(), "{:?}", notched.errors);
+    assert_eq!(sides(&notched, &name, &body), before);
+}
+
 /// A line across sketch `sketch` from (`x`, -1) to (`x`, 2), point ids from `id`, line id `id + 10`.
 fn add_crossing(pd: &mut PersistentData, sketch: u128, id: u128, x: f64) {
     let edit = |change| ModelingTransaction::Edit {
@@ -763,4 +813,97 @@ fn a_crossing_added_before_another_keeps_the_later_side_names() {
     let live = crossed.names.resolve(&name);
     assert_eq!(live.len(), 1, "the front face keeps its name");
     assert!(live[0].shape.is_same(&front(&crossed)));
+}
+
+/// The extrude of the one region of sketch `sketch`, picked by its stored key.
+fn picked_extrude(built: &BuiltModel, sketch: u128, depth: f64) -> ModelingOperation {
+    let (_, solved) = built
+        .sketches
+        .iter()
+        .find(|(id, _)| *id == Uuid::from_u128(sketch))
+        .unwrap();
+    let [region] = modeling_module::profile::build_profile(Uuid::from_u128(sketch), solved)
+        .regions
+        .try_into()
+        .expect("the sketch has one region");
+    ModelingOperation::Extrude(Extrude {
+        sketch_id: Uuid::from_u128(sketch),
+        extent: ExtrudeExtent::Blind { depth },
+        mode: ExtrudeMode::Add,
+        regions: RegionSelection::Regions(vec![modeling_module::profile::RegionRef {
+            boundary: region.key.boundary.clone(),
+            key: region.key,
+            probe: region.probe,
+            pattern: None,
+        }]),
+        faces: Vec::new(),
+    })
+}
+
+#[test]
+fn a_notch_in_the_base_sketch_keeps_a_sketch_on_the_cap() {
+    let mut pd = PersistentData::default();
+    let xy = SketchPlane::World(Plane::XY);
+    add(
+        &mut pd,
+        1,
+        ModelingOperation::Sketch(rect_sketch(xy, 100, (0.0, 0.0), (4.0, 2.0))),
+    );
+    let extrude = picked_extrude(&pd.build(), 1, 1.0);
+    add(&mut pd, 2, extrude);
+    let built = pd.build();
+    let cap = top_cap(&built);
+    let cap_name = cap.name.clone();
+    let mut on_cap = rect_sketch(SketchPlane::World(Plane::XY), 200, (0.5, 0.5), (1.0, 1.0));
+    on_cap.plane = SketchPlane::Face {
+        reference: Box::new(cap),
+        frame_hint: modeling_module::operation::sketch::PlaneFrame {
+            origin_hint: [0.0, 0.0, 1.0],
+            x_hint: [1.0, 0.0, 0.0],
+        },
+    };
+    add(&mut pd, 3, ModelingOperation::Sketch(on_cap));
+    assert!(pd.build().errors.is_empty());
+
+    // Replace the top edge with a notch one unit wide and deep.
+    let edit = |change| ModelingTransaction::Edit {
+        step_id: Uuid::from_u128(1),
+        change: ModelingChange::Sketch(change),
+    };
+    pd.apply(edit(SketchChange::DeleteEntity {
+        id: Uuid::from_u128(112),
+    }));
+    let notch = [(2.5, 2.0), (2.5, 1.0), (1.5, 1.0), (1.5, 2.0)];
+    for (id, (x, y)) in (104..).zip(notch) {
+        pd.apply(edit(SketchChange::AddPoint {
+            id: Uuid::from_u128(id),
+            point: SketchPoint {
+                pos: Point2D::new(x, y),
+                fixed: false,
+            },
+        }));
+    }
+    for (id, (start, end)) in
+        (120..).zip([(102, 104), (104, 105), (105, 106), (106, 107), (107, 103)])
+    {
+        pd.apply(edit(SketchChange::AddEntity {
+            id: Uuid::from_u128(id),
+            entity: SketchEntity::Line {
+                start: Uuid::from_u128(start),
+                end: Uuid::from_u128(end),
+            },
+        }));
+    }
+    let notched = pd.build();
+    assert!(notched.errors.is_empty(), "{:?}", notched.errors);
+    assert_eq!(
+        notched.shape.faces().count(),
+        10,
+        "the notch reaches the body"
+    );
+    assert_eq!(
+        notched.names.resolve(&cap_name).len(),
+        1,
+        "the cap keeps its name"
+    );
 }

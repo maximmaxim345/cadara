@@ -859,7 +859,7 @@ fn region_loop_polygon(profile: &Profile, l: &ProfileLoop) -> Vec<Point2D> {
     points
 }
 
-fn region_contains(profile: &Profile, region: &ProfileRegion, p: Point2D) -> bool {
+pub(crate) fn region_contains(profile: &Profile, region: &ProfileRegion, p: Point2D) -> bool {
     if !point_in_polygon(&region_loop_polygon(profile, &region.outer), p) {
         return false;
     }

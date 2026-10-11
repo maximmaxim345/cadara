@@ -5,7 +5,7 @@ use crate::operation::sketch::{PlaneFrame, ResolvedFrame, Sketch, SketchPlane, S
 use crate::operation::sketch_pattern::PatternRegion;
 use crate::profile::{best_boundary_overlap, RegionRef};
 use crate::step_error::{AxisError, PlaneError};
-use crate::topo::name::TopoRef;
+use crate::topo::name::{RegionKey, TopoRef};
 use crate::topo::registry::NameRegistry;
 use nalgebra::{Point3, Vector3};
 use occara::geom::{self, Point};
@@ -93,17 +93,19 @@ impl WalkState<'_> {
     }
 }
 
-/// The regions `selection` picks, deduplicated, and whether some picked region is gone.
+/// The regions `selection` picks, deduplicated, each with the key its caps are
+/// named by, and whether some picked region is gone.
 pub(super) fn choose_regions(
     regions: &[SketchRegion],
     selection: &RegionSelection,
     frame: &ResolvedFrame,
     sketch: &Sketch,
-) -> (Vec<SketchRegion>, bool) {
+) -> (Vec<(SketchRegion, RegionKey)>, bool) {
     let RegionSelection::Regions(refs) = selection else {
-        return (regions.to_vec(), false);
+        let all = regions.iter().map(|r| (r.clone(), r.key.clone())).collect();
+        return (all, false);
     };
-    let mut chosen: Vec<SketchRegion> = Vec::new();
+    let mut chosen: Vec<(SketchRegion, RegionKey)> = Vec::new();
     let mut missing = false;
     for r in refs {
         if let Some(PatternRegion { pattern, follows }) = r.pattern {
@@ -114,8 +116,8 @@ pub(super) fn choose_regions(
             {
                 for boundary in family {
                     match regions.iter().find(|reg| reg.key.boundary == boundary) {
-                        Some(hit) if chosen.iter().all(|c| c.key != hit.key) => {
-                            chosen.push(hit.clone());
+                        Some(hit) if chosen.iter().all(|(c, _)| c.key != hit.key) => {
+                            chosen.push((hit.clone(), hit.key.clone()));
                         }
                         Some(_) => {}
                         None => missing = true,
@@ -141,7 +143,9 @@ pub(super) fn choose_regions(
             }
         }
         match resolve_region(regions, r, frame) {
-            Some(hit) if chosen.iter().all(|c| c.key != hit.key) => chosen.push(hit.clone()),
+            Some(hit) if chosen.iter().all(|(c, _)| c.key != hit.key) => {
+                chosen.push((hit.clone(), r.key.clone()));
+            }
             Some(_) => {}
             None => missing = true,
         }

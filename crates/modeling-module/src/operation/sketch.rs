@@ -1275,6 +1275,8 @@ pub fn compute_regions(
 /// Replaces adjacent selected regions with their union, so a multi-region
 /// feature extrudes one clean profile instead of seamed pieces.
 ///
+/// Each result takes the cap key paired with the first selected region it covers.
+///
 /// Falls back to the untouched selection when nothing is adjacent or the
 /// union cannot be rebuilt.
 #[must_use]
@@ -1282,28 +1284,42 @@ pub fn merge_regions(
     sketch_id: Uuid,
     sketch: &Sketch,
     frame: &ResolvedFrame,
-    selected: Vec<SketchRegion>,
+    selected: Vec<(SketchRegion, RegionKey)>,
 ) -> Vec<SketchRegion> {
+    let unmerged = |selected: Vec<(SketchRegion, RegionKey)>| {
+        selected
+            .into_iter()
+            .map(|(region, key)| SketchRegion { key, ..region })
+            .collect()
+    };
     if selected.len() < 2 {
-        return selected;
+        return unmerged(selected);
     }
     let profile = build_profile(sketch_id, sketch);
     let chosen: Option<Vec<&crate::profile::ProfileRegion>> = selected
         .iter()
-        .map(|s| profile.regions.iter().find(|r| r.key == s.key))
+        .map(|(s, _)| profile.regions.iter().find(|r| r.key == s.key))
         .collect();
     let Some(chosen) = chosen else {
-        return selected;
+        return unmerged(selected);
     };
     let merged = crate::profile::merge_profile_regions(sketch_id, &profile, &chosen);
     if merged.len() == chosen.len() || merged.is_empty() {
-        return selected;
+        return unmerged(selected);
     }
-    merged
+    let regions: Result<Vec<SketchRegion>, _> = merged
         .iter()
-        .map(|region| build_sketch_region(sketch, &profile, region, frame))
-        .collect::<Result<Vec<_>, _>>()
-        .unwrap_or(selected)
+        .map(|region| {
+            let built = build_sketch_region(sketch, &profile, region, frame)?;
+            let key = chosen
+                .iter()
+                .zip(&selected)
+                .find(|(c, _)| crate::profile::region_contains(&profile, region, c.probe))
+                .map_or_else(|| built.key.clone(), |(_, (_, key))| key.clone());
+            Ok(SketchRegion { key, ..built })
+        })
+        .collect();
+    regions.unwrap_or_else(|_: ComputeRegionsError| unmerged(selected))
 }
 
 /// Builds the B-Rep face of one profile region with its boundary edges
