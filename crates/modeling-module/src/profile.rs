@@ -421,18 +421,12 @@ fn parameter_spans(geom: &EntityGeom, unique: &[f64]) -> Vec<(f64, f64)> {
     }
 }
 
-/// Builds deterministic curve fragments and regions, coincident curve spans collapsing into one fragment.
-#[must_use]
-pub fn build_profile(sketch_id: Uuid, sketch: &Sketch) -> Profile {
-    let geoms: Vec<(Uuid, EntityGeom)> = sketch
-        .entities
-        .iter()
-        .filter(|(id, _)| !sketch.construction.contains(id))
-        .filter_map(|(id, e)| entity_geom(sketch, e).map(|g| (*id, g)))
-        .collect();
+/// A split parameter on a curve and the entity cutting there, `None` for the curve's own ends.
+type Cut = (f64, Option<Uuid>);
 
-    // Each split parameter with the entity cutting there, `None` for the entity's own ends.
-    let mut split_params: Vec<Vec<(f64, Option<Uuid>)>> = geoms
+/// Where each curve splits, plus the split positions no sketch point holds.
+fn split_parameters(geoms: &[(Uuid, EntityGeom)]) -> (Vec<Vec<Cut>>, Vec<Point2D>) {
+    let mut split_params: Vec<Vec<Cut>> = geoms
         .iter()
         .map(|(_, g)| {
             if g.is_full_circle() {
@@ -463,6 +457,20 @@ pub fn build_profile(sketch_id: Uuid, sketch: &Sketch) -> Profile {
             crossing_points.push(g.point_at(0.0));
         }
     }
+    (split_params, crossing_points)
+}
+
+/// Builds deterministic curve fragments and regions, coincident curve spans collapsing into one fragment.
+#[must_use]
+pub fn build_profile(sketch_id: Uuid, sketch: &Sketch) -> Profile {
+    let geoms: Vec<(Uuid, EntityGeom)> = sketch
+        .entities
+        .iter()
+        .filter(|(id, _)| !sketch.construction.contains(id))
+        .filter_map(|(id, e)| entity_geom(sketch, e).map(|g| (*id, g)))
+        .collect();
+
+    let (mut split_params, crossing_points) = split_parameters(&geoms);
     let interner = VertexInterner::new(sketch, crossing_points);
 
     let mut fragments = Vec::new();
