@@ -76,17 +76,11 @@ pub enum NameTag {
     FaceExtrudeSpineEdge { index: u32 },
     /// Face created by filleting the first parent edge.
     FilletFace,
-    /// Boundary edge of a fillet face against the second parent face.
-    FilletBoundaryEdge { side: u8 },
     /// Face created by chamfering the first parent edge.
     ChamferFace,
-    /// Boundary edge of a chamfer face against the second parent face.
-    ChamferBoundaryEdge { side: u8 },
     /// Cylindrical or conical wall of one drilled hole. `section` orders the
     /// counterbore/countersink segments from the surface inward.
     HoleWall { center: u32, section: u8 },
-    /// Rim edge of a hole against the face it pierces.
-    HoleRim { center: u32, side: u8 },
     /// Inner face of a shell, offset from the first parent face.
     ShellInnerFace,
     /// Side face of a sweep: one profile fragment swept along one path fragment.

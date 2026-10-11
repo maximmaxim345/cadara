@@ -1,4 +1,4 @@
-use super::naming::{edge_touches_vertex, named_boundary};
+use super::naming::edge_touches_vertex;
 use super::WalkState;
 use crate::operation::chamfer::{Chamfer, ChamferTarget};
 use crate::operation::fillet::{Fillet, FilletTarget};
@@ -19,13 +19,6 @@ impl EdgeFeature {
         match self {
             Self::Fillet { .. } => NameTag::FilletFace,
             Self::Chamfer { .. } => NameTag::ChamferFace,
-        }
-    }
-
-    const fn boundary_edge_tag(self, side: u8) -> NameTag {
-        match self {
-            Self::Fillet { .. } => NameTag::FilletBoundaryEdge { side },
-            Self::Chamfer { .. } => NameTag::ChamferBoundaryEdge { side },
         }
     }
 
@@ -159,36 +152,6 @@ impl WalkState<'_> {
                 face.clone(),
             );
         }
-        // Boundary edges only after every created face carries its name, an
-        // edge between two created faces needs both to be named.
-        for (face, parents) in &created_faces {
-            self.name_feature_boundary_edges(step, face, parents, &result, feature);
-        }
         self.body = result;
-    }
-
-    /// Names each boundary edge of a created face after the adjacent named
-    /// face it runs along.
-    fn name_feature_boundary_edges(
-        &mut self,
-        step: Uuid,
-        created_face: &Shape,
-        target_parents: &[TopoName],
-        result: &Shape,
-        feature: EdgeFeature,
-    ) {
-        for (side, edge, neighbor) in named_boundary(&self.names, created_face, result) {
-            let mut parents = target_parents.to_vec();
-            parents.push(neighbor);
-            self.names.insert(
-                TopoName {
-                    step,
-                    kind: SubshapeKind::Edge,
-                    tag: feature.boundary_edge_tag(side),
-                    parents,
-                },
-                edge,
-            );
-        }
     }
 }

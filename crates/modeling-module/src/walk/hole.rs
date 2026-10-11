@@ -1,5 +1,4 @@
 use super::extrude::ExtentSpan;
-use super::naming::named_boundary;
 use super::{body_is_empty, kernel_direction, kernel_point, point3, WalkState};
 use crate::operation::hole::{Hole, HoleKind};
 use crate::operation::sketch::{Point2D, ResolvedFrame};
@@ -70,46 +69,7 @@ impl WalkState<'_> {
         self.preview_cuts(step, &tool);
         self.names.merge(names);
         self.names.apply_history(&op, &result);
-        let result = super::unify_same_domain(&mut self.names, result, &self.body);
-        self.name_hole_rims(step, &result);
-        self.body = result;
-    }
-
-    /// Names the edges of the step's hole walls shared with another named face.
-    fn name_hole_rims(&mut self, step: Uuid, result: &Shape) {
-        let walls: Vec<(u32, Shape)> = result
-            .faces()
-            .filter_map(|f| {
-                let sub = Shape::from_face(&f);
-                match self.names.name_of(&sub) {
-                    Some(TopoName {
-                        step: s,
-                        tag: NameTag::HoleWall { center, .. },
-                        ..
-                    }) if *s == step => Some((*center, sub)),
-                    _ => None,
-                }
-            })
-            .collect();
-        for (center, wall) in &walls {
-            for (side, edge, _) in named_boundary(&self.names, wall, result) {
-                if self.names.name_of(&edge).is_some() {
-                    continue;
-                }
-                self.names.insert(
-                    TopoName {
-                        step,
-                        kind: SubshapeKind::Edge,
-                        tag: NameTag::HoleRim {
-                            center: *center,
-                            side,
-                        },
-                        parents: vec![],
-                    },
-                    edge,
-                );
-            }
-        }
+        self.body = super::unify_same_domain(&mut self.names, result, &self.body);
     }
 }
 

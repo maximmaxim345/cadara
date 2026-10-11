@@ -5,14 +5,15 @@ use modeling_module::operation::pattern::{AxisRef, Pattern, WorldAxis};
 use modeling_module::operation::revolve::Revolve;
 use modeling_module::operation::shell::Shell;
 use modeling_module::operation::sketch::{
-    Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
+    Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
 };
-use modeling_module::operation::ModelingOperation;
-use modeling_module::persistent_data::{BuiltModel, PersistentData};
+use modeling_module::operation::{ModelingChange, ModelingOperation};
+use modeling_module::persistent_data::{BuiltModel, ModelingTransaction, PersistentData};
 use modeling_module::topo::name::{
     CapSide, CurveFragmentKey, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
 };
 use modeling_module::topo::registry::NameRegistry;
+use module::DataSection;
 use occara::shape::Shape;
 use std::f64::consts::TAU;
 use uuid::Uuid;
@@ -436,4 +437,107 @@ fn full_revolve_names_its_flat_rings_after_their_profile_edges() {
         .filter(|n| matches!(n.tag, NameTag::ExtrudeSide { .. }))
         .count();
     assert_eq!(sides, 4, "both rings and both walls");
+}
+
+/// A closed polygon on XY, point ids from 100 and line ids from 110 (point `i` to `i + 1`).
+fn polygon_sketch(corners: &[(f64, f64)]) -> Sketch {
+    let n = corners.len() as u128;
+    Sketch {
+        plane: SketchPlane::World(Plane::XY),
+        points: (0..n)
+            .zip(corners)
+            .map(|(i, (x, y))| {
+                (
+                    Uuid::from_u128(100 + i),
+                    SketchPoint {
+                        pos: Point2D::new(*x, *y),
+                        fixed: false,
+                    },
+                )
+            })
+            .collect(),
+        entities: (0..n)
+            .map(|i| {
+                (
+                    Uuid::from_u128(110 + i),
+                    SketchEntity::Line {
+                        start: Uuid::from_u128(100 + i),
+                        end: Uuid::from_u128(100 + (i + 1) % n),
+                    },
+                )
+            })
+            .collect(),
+        constraints: vec![],
+        construction: vec![],
+        dimension_labels: vec![],
+        patterns: vec![],
+    }
+}
+
+#[test]
+fn fillet_boundary_edge_pick_stays_on_its_neighbor_after_reordering() {
+    // Moving the first corner turns line 110, so the fillet's edge along it
+    // passes the edge along line 111 in fingerprint order.
+    let mut pd = PersistentData::default();
+    let corners = [(-0.2, -1.0), (1.0, 0.0), (0.0, 1.0), (-1.0, 0.0)];
+    add(
+        &mut pd,
+        1,
+        ModelingOperation::Sketch(polygon_sketch(&corners)),
+    );
+    add(
+        &mut pd,
+        2,
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: Uuid::from_u128(1),
+            extent: ExtrudeExtent::Blind { depth: 1.0 },
+            mode: ExtrudeMode::Add,
+            regions: RegionSelection::All,
+            faces: Vec::new(),
+        }),
+    );
+    let target = reference(&pd.build(), spine(110, 111));
+    add(
+        &mut pd,
+        3,
+        ModelingOperation::Fillet(Fillet {
+            radius: 0.4,
+            target: FilletTarget::Edges(vec![target]),
+        }),
+    );
+    let first = pd.build();
+    assert!(first.errors.is_empty(), "{:?}", first.errors);
+    // The straight boundary edge of the fillet face below the X axis runs along line 110.
+    let along_110 = |built: &BuiltModel| {
+        built
+            .shape
+            .edges()
+            .find(|e| {
+                let fp = NameRegistry::fingerprint(&Shape::from_edge(e));
+                (fp.size - 1.0).abs() < 1e-9 && fp.centroid[1] < -0.05 && fp.centroid[0] > 0.5
+            })
+            .map(|e| Shape::from_edge(&e))
+            .expect("the fillet face has a straight edge along line 110")
+    };
+    let edge = along_110(&first);
+    let pick = TopoRef {
+        name: first.names.name_of(&edge).cloned().unwrap(),
+        selector: RefSelector::Single,
+        fingerprint: NameRegistry::fingerprint(&edge),
+        adjacency: vec![],
+    };
+    pd.apply(ModelingTransaction::Edit {
+        step_id: Uuid::from_u128(1),
+        change: ModelingChange::Sketch(SketchChange::MovePoint {
+            id: Uuid::from_u128(100),
+            pos: Point2D::new(0.4, -1.0),
+        }),
+    });
+    let moved = pd.build();
+    assert!(moved.errors.is_empty(), "{:?}", moved.errors);
+    let resolved = moved
+        .names
+        .resolve_single(&pick)
+        .expect("the pick resolves");
+    assert!(resolved.is_same(&along_110(&moved)));
 }
