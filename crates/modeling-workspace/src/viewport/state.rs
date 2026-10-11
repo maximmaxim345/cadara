@@ -308,6 +308,7 @@ impl ModelingViewportState {
         (self.camera.yaw, self.camera.pitch) = (view.yaw, view.pitch);
         self.camera.set_distance(view.distance);
         self.camera.set_orthographic(view.orthographic);
+        self.camera.center_in(self.fit_frame());
         self.camera.clip_to(self.scene_bounds);
     }
 

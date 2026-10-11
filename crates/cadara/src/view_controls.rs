@@ -120,6 +120,7 @@ impl App {
             .project_view
             .open_data_by_id::<ModelingModule>(self.data_uuid);
         if let Some(saved) = data.as_ref().and_then(|d| d.persistent_user.view) {
+            self.sync_free_frame();
             self.viewport
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| s.restore_view(&saved));

@@ -248,6 +248,26 @@ fn origin_plane_sketches_open_like_the_standard_views() {
 }
 
 #[test]
+fn restored_view_shows_the_scene_where_it_was_saved() {
+    let new_state = || {
+        let mut state = ModelingViewportState::default();
+        state.camera.set_aspect(bounds().width, bounds().height);
+        state.free_frame = Some(free_frame());
+        state.scene_bounds = Some((Vec3::new(10.0, -3.0, 0.0), Vec3::new(14.0, 1.0, 3.0)));
+        state
+    };
+    let mut saved = new_state();
+    saved.fit_all();
+    let corner = Vec3::new(14.0, 1.0, 3.0);
+    let mut reopened = new_state();
+    reopened.restore_view(&saved.saved_view());
+    assert_near(
+        world_to_screen(&reopened.camera, corner),
+        world_to_screen(&saved.camera, corner),
+    );
+}
+
+#[test]
 fn projection_toggle_keeps_the_target_size_and_round_trips() {
     let mut state = ModelingViewportState::default();
     state.camera.set_aspect(bounds().width, bounds().height);
