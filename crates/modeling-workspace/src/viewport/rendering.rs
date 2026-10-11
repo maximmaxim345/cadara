@@ -907,7 +907,8 @@ impl RenderPipeline {
         mesh_drawable: bool,
     ) {
         if let Some(mesh) = self.mesh.as_ref().filter(|_| mesh_drawable) {
-            render_pass.set_pipeline(&self.translucent_pipeline);
+            // Depth-tested so only the visible surface darkens, hidden faces never stack.
+            render_pass.set_pipeline(&self.highlight_pipeline);
             render_pass.set_bind_group(0, &self.sectioned_camera_bind_group, &[]);
             render_pass.set_vertex_buffer(0, mesh.vertex.slice(..));
             render_pass.set_index_buffer(mesh.index.slice(..), wgpu::IndexFormat::Uint32);
