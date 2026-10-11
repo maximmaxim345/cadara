@@ -471,7 +471,9 @@ impl App {
 
     /// The sketch plane on the selected face, when exactly one is selected.
     pub(crate) fn picked_face_sketch_plane(&self) -> Option<SketchPlane> {
-        Some(crate::sketch_plane::face_plane(self.picked_face_ref()?))
+        Some(crate::sketch_plane::for_sketch(
+            crate::sketch_plane::face_plane(self.picked_face_ref()?),
+        ))
     }
 
     /// A `SetSketchPlane(Face)` message when exactly one face is selected.

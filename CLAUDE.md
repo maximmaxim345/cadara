@@ -170,6 +170,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   body, frames the scene automatically.
 - Entering a sketch aligns the camera orthographically onto the plane; the
   camera realigns whenever the active sketch's resolved frame changes.
+- A sketch on a model face has its origin at the world origin projected onto
+  the face. Datums and images on a face center on the face, holes on the
+  first click.
 - Picking: faces by ray-triangle, edges win within 12 px of their polyline.
   In a sketch the origin and the X and Y axes (`X_AXIS`, `Y_AXIS`, never
   stored) pick like a point and lines for constraints and dimensions.

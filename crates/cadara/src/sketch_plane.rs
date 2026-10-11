@@ -30,6 +30,23 @@ pub fn face_plane(reference: TopoRef) -> SketchPlane {
     }
 }
 
+/// `plane` as a sketch takes it: on a face, its origin is the world origin projected onto the face.
+pub fn for_sketch(plane: SketchPlane) -> SketchPlane {
+    match plane {
+        SketchPlane::Face {
+            reference,
+            frame_hint,
+        } => SketchPlane::Face {
+            reference,
+            frame_hint: PlaneFrame {
+                origin_hint: [0.0; 3],
+                ..frame_hint
+            },
+        },
+        other => other,
+    }
+}
+
 impl App {
     /// Offers origin planes, datums, and planar faces for the drafted sketch.
     pub(crate) fn start_plane_pick(&mut self, pick: PlanePick) {
@@ -90,6 +107,7 @@ impl App {
             return;
         };
         let step_id = draft.step.id;
+        let plane = for_sketch(plane);
         self.commit(|data, cb| {
             if pick == PlanePick::Change {
                 data.apply_session(SessionChange::CheckpointDraft, cb);

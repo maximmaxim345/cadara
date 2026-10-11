@@ -136,7 +136,7 @@ impl Hash for SketchPlane {
 /// the resolved face plane on every rebuild.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PlaneFrame {
-    /// Sketch origin, recorded at pick time.
+    /// Projected onto the face to give the frame origin.
     pub origin_hint: [f64; 3],
     /// Preferred sketch X direction. Repaired by projection when possible.
     pub x_hint: [f64; 3],
