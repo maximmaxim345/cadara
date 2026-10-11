@@ -189,12 +189,19 @@ the `nth` crossing by `by` counted from the entity's start. Several entities
 crossing at one point: `by` is the smallest id. A cut full circle has only
 `Cut` fragments. Sketch pattern families map `by` through the pattern like
 `entity` (a copy's cut by a copied entity maps to the source's cut).
+Fragments a region joins into one edge (collinear lines, arcs on one circle)
+key it by the fragment it starts with along its entity, `Own` when it is a
+whole circle, and by the smallest of those keys when it spans several
+entities. So a cut inside the edge (merged halves, a line ending on it)
+never renames it or the names built from it.
 
 - Saved format: `CurveFragmentKey` changes shape, so `RegionRef`, `RegionKey`
   and every tag holding fragment keys change.
 - User sees: adding a crossing line splits only the fragment it crosses. The
   side faces of the other fragments of that entity keep their names (today
-  every later fragment shifts its index and its picks move or break).
+  every later fragment shifts its index and its picks move or break). A line
+  splitting an outline edge of an extruded region keeps every name of the
+  body, a fillet on the corner next to the split included.
 - Branch: `feat/naming-format`.
 
 ## 8. Fingerprint v2
