@@ -9,7 +9,8 @@ use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{Delete, ModelingTransaction, PersistentData};
 use modeling_module::step_error::{PlaneError, SketchError, WalkError};
 use modeling_module::topo::name::{
-    CapSide, CurveFragmentKey, NameTag, RefSelector, RegionKey, SubshapeKind, TopoName, TopoRef,
+    CapSide, CurveFragmentKey, FragmentStart, NameTag, RefSelector, RegionKey, SubshapeKind,
+    TopoName, TopoRef,
 };
 use module::DataSection;
 use uuid::Uuid;
@@ -142,7 +143,7 @@ fn top_cap_ref() -> TopoRef {
     let mut boundary: Vec<CurveFragmentKey> = (0..4u128)
         .map(|i| CurveFragmentKey {
             entity: Uuid::from_u128(10 + 10 + i),
-            fragment: 0,
+            start: FragmentStart::Own,
         })
         .collect();
     boundary.sort_unstable();

@@ -22,7 +22,16 @@ pub enum CapSide {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct CurveFragmentKey {
     pub entity: Uuid,
-    pub fragment: u32,
+    pub start: FragmentStart,
+}
+
+/// Where a fragment starts along its entity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum FragmentStart {
+    /// At the entity's own start point, or anywhere on an uncut full circle.
+    Own,
+    /// At the `nth` crossing by entity `by`, counted from the entity's start.
+    Cut { by: Uuid, nth: u32 },
 }
 
 /// Stable identity of one sketch region computed by the profile module.

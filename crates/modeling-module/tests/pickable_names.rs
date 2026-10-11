@@ -10,7 +10,7 @@ use modeling_module::operation::sketch::{
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{BuiltModel, ModelingTransaction, PersistentData};
 use modeling_module::topo::name::{
-    CapSide, CurveFragmentKey, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
+    CapSide, CurveFragmentKey, FragmentStart, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
 };
 use modeling_module::topo::registry::NameRegistry;
 use module::DataSection;
@@ -43,7 +43,7 @@ fn assert_all_named(built: &BuiltModel) {
 fn spine(a: u128, b: u128) -> TopoName {
     let key = |entity| CurveFragmentKey {
         entity: Uuid::from_u128(entity),
-        fragment: 0,
+        start: FragmentStart::Own,
     };
     TopoName {
         step: Uuid::from_u128(2),
@@ -391,7 +391,7 @@ fn face_extrude_of_a_whole_face_merges_the_sides() {
         tag: NameTag::ExtrudeSide {
             boundary: CurveFragmentKey {
                 entity: Uuid::from_u128(110),
-                fragment: 0,
+                start: FragmentStart::Own,
             },
         },
         parents: vec![],
@@ -682,4 +682,85 @@ fn a_hole_in_one_piece_keeps_names_and_bodies_on_their_pieces() {
     let holed = pd.build();
     assert!(holed.errors.is_empty(), "{:?}", holed.errors);
     assert_eq!(sides(&holed, &name, &body), (name_left, body_left));
+}
+
+/// A line across sketch `sketch` from (`x`, -1) to (`x`, 2), point ids from `id`, line id `id + 10`.
+fn add_crossing(pd: &mut PersistentData, sketch: u128, id: u128, x: f64) {
+    let edit = |change| ModelingTransaction::Edit {
+        step_id: Uuid::from_u128(sketch),
+        change: ModelingChange::Sketch(change),
+    };
+    for (i, y) in [(0, -1.0), (1, 2.0)] {
+        pd.apply(edit(SketchChange::AddPoint {
+            id: Uuid::from_u128(id + i),
+            point: SketchPoint {
+                pos: Point2D::new(x, y),
+                fixed: false,
+            },
+        }));
+    }
+    pd.apply(edit(SketchChange::AddEntity {
+        id: Uuid::from_u128(id + 10),
+        entity: SketchEntity::Line {
+            start: Uuid::from_u128(id),
+            end: Uuid::from_u128(id + 1),
+        },
+    }));
+}
+
+#[test]
+fn a_crossing_added_before_another_keeps_the_later_side_names() {
+    let mut pd = PersistentData::default();
+    let sketch = rect_sketch(SketchPlane::World(Plane::XY), 100, (0.0, 0.0), (4.0, 1.0));
+    add(&mut pd, 1, ModelingOperation::Sketch(sketch));
+    add_crossing(&mut pd, 1, 200, 3.0);
+    let built = pd.build();
+    let (_, sketch) = built
+        .sketches
+        .iter()
+        .find(|(id, _)| *id == Uuid::from_u128(1))
+        .unwrap();
+    let right = modeling_module::profile::build_profile(Uuid::from_u128(1), sketch)
+        .regions
+        .into_iter()
+        .find(|r| {
+            r.key
+                .boundary
+                .iter()
+                .any(|k| k.entity == Uuid::from_u128(111))
+        })
+        .expect("the region right of the crossing");
+    add(
+        &mut pd,
+        2,
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: Uuid::from_u128(1),
+            extent: ExtrudeExtent::Blind { depth: 1.0 },
+            mode: ExtrudeMode::Add,
+            regions: RegionSelection::Regions(vec![modeling_module::profile::RegionRef {
+                boundary: right.key.boundary.clone(),
+                key: right.key,
+                probe: right.probe,
+                pattern: None,
+            }]),
+            faces: Vec::new(),
+        }),
+    );
+    let front = |built: &BuiltModel| {
+        built
+            .shape
+            .faces()
+            .map(|f| Shape::from_face(&f))
+            .find(|f| NameRegistry::fingerprint(f).centroid[1].abs() < 1e-9)
+            .expect("the extrude has a front face")
+    };
+    let first = pd.build();
+    assert!(first.errors.is_empty(), "{:?}", first.errors);
+    let name = first.names.name_of(&front(&first)).cloned().unwrap();
+    add_crossing(&mut pd, 1, 300, 1.0);
+    let crossed = pd.build();
+    assert!(crossed.errors.is_empty(), "{:?}", crossed.errors);
+    let live = crossed.names.resolve(&name);
+    assert_eq!(live.len(), 1, "the front face keeps its name");
+    assert!(live[0].shape.is_same(&front(&crossed)));
 }

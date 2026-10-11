@@ -8,7 +8,7 @@ use modeling_module::operation::sketch_solve::solve_sketch;
 use modeling_module::operation::{ModelingChange, ModelingOperation, Operation};
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
 use modeling_module::topo::name::{
-    CapSide, CurveFragmentKey, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
+    CapSide, CurveFragmentKey, FragmentStart, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
 };
 use module::DataSection;
 use sketch_solver::SolveStatus;
@@ -129,7 +129,7 @@ fn projected_slab_model() -> PersistentData {
                 tag: NameTag::ExtrudeCapEdge {
                     boundary: CurveFragmentKey {
                         entity: Uuid::from_u128(20 + i),
-                        fragment: 0,
+                        start: FragmentStart::Own,
                     },
                     side: CapSide::Start,
                 },

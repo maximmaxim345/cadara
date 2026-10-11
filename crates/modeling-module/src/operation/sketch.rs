@@ -1,6 +1,6 @@
 use crate::operation::sketch_pattern::{PatternKind, SketchPattern};
 use crate::profile::{build_profile, FragmentCurve, Profile, ProfileLoop};
-use crate::topo::name::{CurveFragmentKey, RegionKey, TopoRef};
+use crate::topo::name::{CurveFragmentKey, FragmentStart, RegionKey, TopoRef};
 use nalgebra::{Point3, Vector3};
 use occara::geom::{Direction, Point};
 use occara::shape::{Edge, Face, Wire};
@@ -1352,8 +1352,11 @@ fn build_sketch_region(
                 .map_or_else(
                     || CurveFragmentKey {
                         entity: Uuid::nil(),
-                        fragment: u32::try_from(index)
-                            .expect("a face has fewer than u32::MAX edges"),
+                        start: FragmentStart::Cut {
+                            by: Uuid::nil(),
+                            nth: u32::try_from(index)
+                                .expect("a face has fewer than u32::MAX edges"),
+                        },
                     },
                     |(k, _)| *k,
                 );

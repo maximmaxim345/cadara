@@ -8,7 +8,7 @@ use modeling_module::persistent_data::{
     ModelingTransaction, PersistentData, RepairTransactionHint,
 };
 use modeling_module::topo::name::{
-    CurveFragmentKey, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
+    CurveFragmentKey, FragmentStart, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
 };
 use module::DataSection;
 use uuid::Uuid;
@@ -24,11 +24,11 @@ fn spine_ref(pd: &PersistentData, incident: [u128; 2]) -> TopoRef {
     let mut keys = [
         CurveFragmentKey {
             entity: Uuid::from_u128(incident[0]),
-            fragment: 0,
+            start: FragmentStart::Own,
         },
         CurveFragmentKey {
             entity: Uuid::from_u128(incident[1]),
-            fragment: 0,
+            start: FragmentStart::Own,
         },
     ];
     keys.sort_unstable();

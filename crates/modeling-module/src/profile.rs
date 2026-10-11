@@ -1,7 +1,7 @@
 //! Sketch curves split at their intersections into fragments, assembled into regions with stable identity.
 
 use crate::operation::sketch::{Point2D, Sketch, SketchEntity};
-use crate::topo::name::{CurveFragmentKey, RegionKey};
+use crate::topo::name::{CurveFragmentKey, FragmentStart, RegionKey};
 use serde::{Deserialize, Serialize};
 use std::f64::consts::TAU;
 use uuid::Uuid;
@@ -382,6 +382,27 @@ fn entity_geom(sketch: &Sketch, entity: &SketchEntity) -> Option<EntityGeom> {
     }
 }
 
+/// The start of the fragment beginning at each split point, given every
+/// entity cutting there (`None` for the entity's own end). The own end wins,
+/// then the smallest id, counting all earlier points that entity cuts at.
+fn fragment_starts(splits: &[(f64, Vec<Option<Uuid>>)]) -> Vec<FragmentStart> {
+    splits
+        .iter()
+        .enumerate()
+        .map(|(i, (_, cutters))| {
+            let winner = cutters.iter().min().copied().flatten();
+            winner.map_or(FragmentStart::Own, |by| {
+                let earlier = splits[..i]
+                    .iter()
+                    .filter(|(_, c)| c.contains(&Some(by)))
+                    .count();
+                let nth = u32::try_from(earlier).expect("an entity has fewer than u32::MAX cuts");
+                FragmentStart::Cut { by, nth }
+            })
+        })
+        .collect()
+}
+
 /// Parameter intervals between consecutive split parameters. Full circles
 /// wrap around, an unsplit circle is one full-sweep span.
 fn parameter_spans(geom: &EntityGeom, unique: &[f64]) -> Vec<(f64, f64)> {
@@ -410,13 +431,14 @@ pub fn build_profile(sketch_id: Uuid, sketch: &Sketch) -> Profile {
         .filter_map(|(id, e)| entity_geom(sketch, e).map(|g| (*id, g)))
         .collect();
 
-    let mut split_params: Vec<Vec<f64>> = geoms
+    // Each split parameter with the entity cutting there, `None` for the entity's own ends.
+    let mut split_params: Vec<Vec<(f64, Option<Uuid>)>> = geoms
         .iter()
         .map(|(_, g)| {
             if g.is_full_circle() {
                 vec![]
             } else {
-                vec![0.0, g.param_end()]
+                vec![(0.0, None), (g.param_end(), None)]
             }
         })
         .collect();
@@ -429,8 +451,8 @@ pub fn build_profile(sketch_id: Uuid, sketch: &Sketch) -> Profile {
                 else {
                     continue;
                 };
-                split_params[i].push(pi);
-                split_params[j].push(pj);
+                split_params[i].push((pi, Some(geoms[j].0)));
+                split_params[j].push((pj, Some(geoms[i].0)));
                 crossing_points.push(p);
             }
         }
@@ -446,18 +468,25 @@ pub fn build_profile(sketch_id: Uuid, sketch: &Sketch) -> Profile {
     let mut fragments = Vec::new();
     for (idx, (entity_id, geom)) in geoms.iter().enumerate() {
         let params = &mut split_params[idx];
-        params.sort_by(f64::total_cmp);
-        let mut unique: Vec<f64> = Vec::new();
-        for &p in params.iter() {
-            if unique
-                .iter()
-                .all(|&q| geom.point_at(p).distance(geom.point_at(q)) >= POINT_TOLERANCE)
-            {
-                unique.push(p);
+        params.sort_by(|(a, _), (b, _)| a.total_cmp(b));
+        let mut unique: Vec<(f64, Vec<Option<Uuid>>)> = Vec::new();
+        for &(p, by) in params.iter() {
+            let same = unique
+                .iter_mut()
+                .find(|(q, _)| geom.point_at(p).distance(geom.point_at(*q)) < POINT_TOLERANCE);
+            match same {
+                Some((_, cutters)) => cutters.push(by),
+                None => unique.push((p, vec![by])),
             }
         }
+        let starts = if unique.is_empty() {
+            vec![FragmentStart::Own]
+        } else {
+            fragment_starts(&unique)
+        };
+        let unique: Vec<f64> = unique.iter().map(|(p, _)| *p).collect();
         let spans = parameter_spans(geom, &unique);
-        for (fragment_index, (p0, p1)) in (0..).zip(&spans) {
+        for ((p0, p1), start) in spans.iter().zip(starts) {
             if p1 - p0 <= 1e-12 {
                 continue;
             }
@@ -482,7 +511,7 @@ pub fn build_profile(sketch_id: Uuid, sketch: &Sketch) -> Profile {
             fragments.push(CurveFragment {
                 key: CurveFragmentKey {
                     entity: *entity_id,
-                    fragment: fragment_index,
+                    start,
                 },
                 start: interner.vertex(start_point),
                 end: interner.vertex(end_point),

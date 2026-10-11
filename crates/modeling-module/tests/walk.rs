@@ -6,7 +6,7 @@ use modeling_module::operation::sketch::{
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
 use modeling_module::topo::name::{
-    CapSide, CurveFragmentKey, NameTag, RegionKey, SubshapeKind, TopoName,
+    CapSide, CurveFragmentKey, FragmentStart, NameTag, RegionKey, SubshapeKind, TopoName,
 };
 use modeling_module::topo::name::{Fingerprint, RefSelector, TopoRef};
 use module::DataSection;
@@ -392,7 +392,7 @@ fn cap_name(step: Uuid, sketch_id: Uuid, prims: &[Uuid], side: CapSide) -> TopoN
         .iter()
         .map(|id| CurveFragmentKey {
             entity: *id,
-            fragment: 0,
+            start: FragmentStart::Own,
         })
         .collect();
     boundary.sort_unstable();
@@ -451,7 +451,7 @@ fn extrude_names_caps_and_sides() {
             tag: NameTag::ExtrudeSide {
                 boundary: CurveFragmentKey {
                     entity: *id,
-                    fragment: 0,
+                    start: FragmentStart::Own,
                 },
             },
             parents: vec![],

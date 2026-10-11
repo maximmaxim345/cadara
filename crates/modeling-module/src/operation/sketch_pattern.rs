@@ -3,7 +3,7 @@
 use super::sketch::{projected_point_ids, Point2D, Sketch, SketchEntity, SketchPoint};
 use crate::number::Number;
 use crate::profile::RegionRef;
-use crate::topo::name::CurveFragmentKey;
+use crate::topo::name::{CurveFragmentKey, FragmentStart};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
@@ -686,9 +686,16 @@ impl Sketch {
             if *instance.get_or_insert(index) != index {
                 return None;
             }
+            let start = match key.start {
+                FragmentStart::Cut { by, nth } => FragmentStart::Cut {
+                    by: copies.get(&by).map_or(by, |copy| copy.source),
+                    nth,
+                },
+                FragmentStart::Own => FragmentStart::Own,
+            };
             sources.push(CurveFragmentKey {
                 entity: source,
-                fragment: key.fragment,
+                start,
             });
         }
         sources.sort_unstable();
@@ -703,7 +710,9 @@ impl Sketch {
         boundary: &[CurveFragmentKey],
     ) -> Option<Vec<Vec<CurveFragmentKey>>> {
         let (_, sources) = self.region_instance(id, boundary)?;
-        let instances = self.pattern(id)?.kind.instances();
+        let pattern = self.pattern(id)?;
+        let sources_of = &pattern.sources;
+        let instances = pattern.kind.instances();
         Some(
             std::iter::once(sources.clone())
                 .chain(instances.into_iter().map(|index| {
@@ -711,7 +720,17 @@ impl Sketch {
                         .iter()
                         .map(|k| CurveFragmentKey {
                             entity: copy_id(id, k.entity, index),
-                            fragment: k.fragment,
+                            start: match k.start {
+                                FragmentStart::Cut { by, nth } => FragmentStart::Cut {
+                                    by: if sources_of.contains(&by) {
+                                        copy_id(id, by, index)
+                                    } else {
+                                        by
+                                    },
+                                    nth,
+                                },
+                                FragmentStart::Own => FragmentStart::Own,
+                            },
                         })
                         .collect();
                     keys.sort_unstable();

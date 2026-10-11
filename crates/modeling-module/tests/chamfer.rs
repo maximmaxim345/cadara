@@ -7,7 +7,7 @@ use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{ModelingTransaction, PersistentData};
 use modeling_module::step_error::{ChamferError, WalkError};
 use modeling_module::topo::name::{
-    CurveFragmentKey, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
+    CurveFragmentKey, FragmentStart, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
 };
 use module::DataSection;
 use uuid::Uuid;
@@ -79,11 +79,11 @@ fn spine_name() -> TopoName {
             incident: [
                 CurveFragmentKey {
                     entity: Uuid::from_u128(LINE_IDS[0]),
-                    fragment: 0,
+                    start: FragmentStart::Own,
                 },
                 CurveFragmentKey {
                     entity: Uuid::from_u128(LINE_IDS[1]),
-                    fragment: 0,
+                    start: FragmentStart::Own,
                 },
             ],
         },

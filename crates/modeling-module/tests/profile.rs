@@ -487,3 +487,67 @@ fn region_containment_is_independent_of_entity_id_order() {
         );
     }
 }
+
+#[test]
+fn a_cut_through_an_existing_crossing_keeps_the_later_fragment_key() {
+    use modeling_module::profile::FragmentCurve;
+    use modeling_module::topo::name::FragmentStart;
+    let id = Uuid::from_u128;
+    // Line 200 crossed twice by circle 300, at x 1 and x 3.
+    let mut sketch = Sketch {
+        points: vec![
+            (id(10), pt(0.0, 0.0)),
+            (id(11), pt(5.0, 0.0)),
+            (id(12), pt(2.0, 0.0)),
+        ],
+        entities: vec![
+            (
+                id(200),
+                SketchEntity::Line {
+                    start: id(10),
+                    end: id(11),
+                },
+            ),
+            (
+                id(300),
+                SketchEntity::Circle {
+                    center: id(12),
+                    radius: 1.0,
+                },
+            ),
+        ],
+        ..Sketch::default()
+    };
+    let last_fragment = |sketch: &Sketch| {
+        build_profile(sketch_id(), sketch)
+            .fragments
+            .into_iter()
+            .find(|f| {
+                f.key.entity == id(200)
+                    && matches!(f.curve, FragmentCurve::Line { from, .. } if (from.x - 3.0).abs() < 1e-9)
+            })
+            .expect("the line has a fragment from x 3")
+            .key
+            .start
+    };
+    let before = last_fragment(&sketch);
+    assert_eq!(
+        before,
+        FragmentStart::Cut {
+            by: id(300),
+            nth: 1
+        }
+    );
+    // Line 100, with a smaller id, passes through the first crossing.
+    sketch
+        .points
+        .extend([(id(13), pt(1.0, -1.0)), (id(14), pt(1.0, 1.0))]);
+    sketch.entities.push((
+        id(100),
+        SketchEntity::Line {
+            start: id(13),
+            end: id(14),
+        },
+    ));
+    assert_eq!(last_fragment(&sketch), before);
+}

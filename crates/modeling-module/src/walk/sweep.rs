@@ -4,7 +4,9 @@ use crate::operation::extrude::RegionSelection;
 use crate::operation::sketch::SketchRegion;
 use crate::operation::sweep::Sweep;
 use crate::step_error::{ProfileError, ProfileFeature};
-use crate::topo::name::{CapSide, CurveFragmentKey, NameTag, SubshapeKind, TopoName};
+use crate::topo::name::{
+    CapSide, CurveFragmentKey, FragmentStart, NameTag, SubshapeKind, TopoName,
+};
 use crate::topo::registry::NameRegistry;
 use occara::shape::{Edge, OperationError, Shape};
 use uuid::Uuid;
@@ -32,7 +34,7 @@ impl WalkState<'_> {
         };
         let path_key = CurveFragmentKey {
             entity: path_entity,
-            fragment: 0,
+            start: FragmentStart::Own,
         };
         self.apply_region_feature(
             step,

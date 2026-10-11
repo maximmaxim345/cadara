@@ -9,7 +9,7 @@ use modeling_module::persistent_data::{
 };
 use modeling_module::step_error::{SketchError, WalkError};
 use modeling_module::topo::name::{
-    CapSide, CurveFragmentKey, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
+    CapSide, CurveFragmentKey, FragmentStart, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
 };
 use module::DataSection;
 use std::f64::consts::PI;
@@ -83,7 +83,7 @@ fn projected(pd: &PersistentData, n: u128, entity: u128) -> (Uuid, SketchEntity)
         tag: NameTag::ExtrudeCapEdge {
             boundary: CurveFragmentKey {
                 entity: id(entity),
-                fragment: 0,
+                start: FragmentStart::Own,
             },
             side: CapSide::Start,
         },

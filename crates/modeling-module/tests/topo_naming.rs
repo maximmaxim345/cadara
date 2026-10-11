@@ -7,7 +7,8 @@ use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
 use modeling_module::step_error::{FilletError, WalkError};
 use modeling_module::topo::name::{
-    CurveFragmentKey, Fingerprint, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
+    CurveFragmentKey, Fingerprint, FragmentStart, NameTag, RefSelector, SubshapeKind, TopoName,
+    TopoRef,
 };
 use modeling_module::topo::registry::NameRegistry;
 use module::DataSection;
@@ -38,7 +39,7 @@ fn side_name(step: Uuid, entity: Uuid) -> TopoName {
         tag: NameTag::ExtrudeSide {
             boundary: CurveFragmentKey {
                 entity,
-                fragment: 0,
+                start: FragmentStart::Own,
             },
         },
         parents: vec![],
@@ -252,11 +253,11 @@ fn corner_spine_name() -> TopoName {
             incident: [
                 CurveFragmentKey {
                     entity: Uuid::from_u128(LINE_IDS[0]),
-                    fragment: 0,
+                    start: FragmentStart::Own,
                 },
                 CurveFragmentKey {
                     entity: Uuid::from_u128(LINE_IDS[1]),
-                    fragment: 0,
+                    start: FragmentStart::Own,
                 },
             ],
         },

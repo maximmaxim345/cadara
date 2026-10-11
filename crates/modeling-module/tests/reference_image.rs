@@ -4,8 +4,8 @@ use modeling_module::operation::sketch::{Plane, PlaneFrame, SketchPlane};
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{ModelingTransaction, PersistentData};
 use modeling_module::topo::name::{
-    CapSide, CurveFragmentKey, Fingerprint, NameTag, RefSelector, RegionKey, SubshapeKind,
-    TopoName, TopoRef,
+    CapSide, CurveFragmentKey, Fingerprint, FragmentStart, NameTag, RefSelector, RegionKey,
+    SubshapeKind, TopoName, TopoRef,
 };
 use module::DataSection;
 use nalgebra::Point3;
@@ -75,7 +75,7 @@ fn image_on_a_face_follows_the_face() {
     let mut boundary: Vec<CurveFragmentKey> = (0..4u128)
         .map(|i| CurveFragmentKey {
             entity: Uuid::from_u128(110 + i),
-            fragment: 0,
+            start: FragmentStart::Own,
         })
         .collect();
     boundary.sort_unstable();
