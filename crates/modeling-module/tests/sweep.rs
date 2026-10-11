@@ -273,3 +273,63 @@ fn sweep_without_path_builds_nothing_quietly() {
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     assert!(built.shape.mass().abs() < 1e-9);
 }
+
+/// Mug handle: a circle on the YZ plane moved to x = -23.5, swept along an
+/// arc on XZ whose ends both sit at `path_x` and whose middle passes `through_x`.
+fn mug_handle(path_x: f64, through_x: f64) -> PersistentData {
+    let (s, e, m) = ((path_x, -12.1), (path_x, -38.1), (through_x, -25.1));
+    let center_x = m.0 + (13.0f64.powi(2) + (s.0 - m.0).powi(2)) / (2.0 * (s.0 - m.0));
+    let mut profile = Sketch {
+        plane: SketchPlane::Offset {
+            base: Plane::YZ,
+            distance: -23.5,
+        },
+        points: vec![(
+            Uuid::from_u128(10),
+            SketchPoint {
+                pos: Point2D::new(0.0, -12.14),
+                fixed: false,
+            },
+        )],
+        ..profile_sketch()
+    };
+    profile.entities = vec![(
+        Uuid::from_u128(20),
+        SketchEntity::Circle {
+            center: Uuid::from_u128(10),
+            radius: 3.78,
+        },
+    )];
+    let mut pd = PersistentData::default();
+    add(&mut pd, PROFILE, ModelingOperation::Sketch(profile));
+    add(
+        &mut pd,
+        PATH,
+        ModelingOperation::Sketch(path_sketch(
+            vec![(40, (center_x, -25.1)), (41, s), (42, e)],
+            SketchEntity::Arc {
+                center: Uuid::from_u128(40),
+                start: Uuid::from_u128(41),
+                end: Uuid::from_u128(42),
+            },
+        )),
+    );
+    add(&mut pd, SWEEP, sweep_step());
+    pd
+}
+
+#[test]
+fn sweep_starts_at_the_profile_when_the_path_misses_its_plane() {
+    // Path ends a few tenths off the profile plane, as clicked ends land.
+    for (i, semicircle) in (0..40).flat_map(|i| [(i, false), (i, true)]) {
+        let path_x = -23.6 - f64::from(i) * 0.005;
+        let through_x = if semicircle { path_x - 13.0 } else { -33.0 };
+        let built = mug_handle(path_x, through_x).build();
+        assert!(built.errors.is_empty(), "{:?}", built.errors);
+        let (min, max) = built.shape.bounding_box().expect("the handle is not empty");
+        assert!(
+            min[0] < -34.0 && max[0] < -15.0,
+            "the handle through x {through_x} leaves the arc: {min:?} {max:?}"
+        );
+    }
+}
