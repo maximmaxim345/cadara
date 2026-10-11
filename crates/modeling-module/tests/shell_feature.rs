@@ -8,7 +8,7 @@ use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{BuiltModel, ModelingTransaction, PersistentData};
 use modeling_module::step_error::{ShellError, WalkError};
 use modeling_module::topo::name::{
-    CapSide, Fingerprint, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
+    CapSide, Fingerprint, GeometryKey, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
 };
 use module::DataSection;
 use occara::shape::Shape;
@@ -191,6 +191,7 @@ fn shell_with_dead_reference_reports_error() {
                 fingerprint: Fingerprint {
                     centroid: [99.0, 99.0, 99.0],
                     size: 1.0,
+                    geometry: GeometryKey::Unknown,
                 },
                 adjacency: vec![],
             }],

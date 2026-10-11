@@ -1,7 +1,9 @@
 //! Bookkeeping that maps semantic names to live subshapes during a walk.
 
-use super::name::{Fingerprint, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef};
-use occara::shape::{Shape, ShapeHistory};
+use super::name::{
+    Fingerprint, GeometryKey, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
+};
+use occara::shape::{CurveType, Shape, ShapeHistory, SurfaceType};
 use std::collections::HashMap;
 use uuid::Uuid;
 
@@ -87,25 +89,38 @@ impl NameRegistry {
         }
     }
 
-    /// Geometric snapshot of a subshape: centroid plus area/length/0.0, the
-    /// bounding box center and 0.0 when the kernel can't measure it.
+    /// Geometric snapshot of a subshape: centroid, area/length/0.0 and the
+    /// geometry it lies on. The bounding box center, 0.0 and
+    /// [`GeometryKey::Unknown`] when the kernel can't measure it.
     #[must_use]
     pub fn fingerprint(sub: &Shape) -> Fingerprint {
         let measured = match (sub.as_face(), sub.as_edge()) {
-            (Some(face), _) => face.centroid().zip(face.area()),
-            (_, Some(edge)) => edge.centroid().zip(edge.length()),
-            _ => sub.as_vertex().map(|vertex| (vertex.point(), 0.0)),
+            (Some(face), _) => face
+                .centroid()
+                .zip(face.area())
+                .zip(face.surface_type().map(surface_key)),
+            (_, Some(edge)) => edge
+                .centroid()
+                .zip(edge.length())
+                .zip(edge.curve_type().map(curve_key)),
+            _ => sub
+                .as_vertex()
+                .map(|vertex| ((vertex.point(), 0.0), GeometryKey::Point)),
         };
-        let (centroid, size) = measured.map_or_else(
-            || {
-                let center = sub.bounding_box().map_or([0.0; 3], |(min, max)| {
+        measured.map_or_else(
+            || Fingerprint {
+                centroid: sub.bounding_box().map_or([0.0; 3], |(min, max)| {
                     std::array::from_fn(|i| f64::midpoint(min[i], max[i]))
-                });
-                (center, 0.0)
+                }),
+                size: 0.0,
+                geometry: GeometryKey::Unknown,
             },
-            |(c, size)| ([c.x(), c.y(), c.z()], size),
-        );
-        Fingerprint { centroid, size }
+            |((c, size), geometry)| Fingerprint {
+                centroid: [c.x(), c.y(), c.z()],
+                size,
+                geometry,
+            },
+        )
     }
 
     /// Remaps every tracked name through one kernel operation without naming
@@ -216,6 +231,25 @@ impl NameRegistry {
         }
         self.entries.extend(pieces);
         self.reindex();
+    }
+
+    /// Gives every named face the orientation it has in `model`, so plane
+    /// normals point out of the solid as they do for faces picked in the viewport.
+    pub(crate) fn orient_faces(&mut self, model: &Shape) {
+        let faces = Indexed::of(model, SubshapeKind::Face);
+        let reversed = |s: &Shape| s.as_face().is_some_and(|f| f.is_reversed());
+        for live in self.entries.iter_mut().flat_map(|(_, live)| live) {
+            let Some(index) = faces.find(&live.shape) else {
+                continue;
+            };
+            let in_model = &faces.shapes[index];
+            if reversed(in_model) != reversed(&live.shape) {
+                live.shape = in_model.clone();
+                if let GeometryKey::Plane { normal } = &mut live.fingerprint.geometry {
+                    *normal = normal.map(|c| -c);
+                }
+            }
+        }
     }
 
     /// Names every face, then edge, then vertex of `model` no step named, after their neighbors.
@@ -422,40 +456,159 @@ impl NameRegistry {
     }
 
     fn fingerprint_repair(&self, r: &TopoRef) -> Option<&Shape> {
+        // A face merged from two named faces holds both names but is one candidate.
+        let mut seen: HashMap<u64, Vec<&Shape>> = HashMap::new();
         let candidates: Vec<&LiveSubshape> = self
             .entries
             .iter()
             .filter(|(n, _)| n.kind == r.name.kind)
             .flat_map(|(_, live)| live)
+            .filter(|l| {
+                let same = seen.entry(l.shape.identity_hash()).or_default();
+                let fresh = same.iter().all(|s| !s.is_same(&l.shape));
+                if fresh {
+                    same.push(&l.shape);
+                }
+                fresh
+            })
             .collect();
         pick_by_fingerprint(&candidates, &r.fingerprint)
     }
 }
 
-/// Centroid distance within which fingerprint repair accepts a candidate.
-const REPAIR_TOLERANCE: f64 = 0.1;
+/// Score under which fingerprint repair accepts a candidate.
+const REPAIR_SCORE: f64 = 0.25;
 
-/// Nearest candidate by centroid, accepted only within [`REPAIR_TOLERANCE`] and 10% size.
+/// How much better than the second best candidate the best must score.
+const REPAIR_MARGIN: f64 = 0.1;
+
+/// Largest angle, as its cosine, between a target's and a candidate's direction.
+const REPAIR_COS_ANGLE: f64 = 0.984_807_753_012_208; // cos(10 degrees)
+
+/// Largest relative change of a radius or angle.
+const REPAIR_RATIO: f64 = 0.1;
+
+/// The best candidate on the same kind of geometry, accepted when its score is
+/// under [`REPAIR_SCORE`] and beats the second best by [`REPAIR_MARGIN`].
 fn pick_by_fingerprint<'a>(
     candidates: &[&'a LiveSubshape],
     target: &Fingerprint,
 ) -> Option<&'a Shape> {
-    let winner = candidates.iter().min_by(|a, b| {
-        centroid_distance(&a.fingerprint, target)
-            .total_cmp(&centroid_distance(&b.fingerprint, target))
-    })?;
-    let distance = centroid_distance(&winner.fingerprint, target);
-    let size_ok = (winner.fingerprint.size - target.size).abs() <= 0.1 * target.size.max(1e-9);
-    (distance < REPAIR_TOLERANCE && size_ok).then_some(&winner.shape)
+    let mut scored: Vec<(f64, &LiveSubshape)> = candidates
+        .iter()
+        .filter(|c| same_geometry(&c.fingerprint.geometry, &target.geometry))
+        .map(|c| (repair_score(&c.fingerprint, target), *c))
+        .collect();
+    scored.sort_by(|(a, _), (b, _)| a.total_cmp(b));
+    match scored.as_slice() {
+        [(best, winner), rest @ ..]
+            if *best < REPAIR_SCORE
+                && rest
+                    .first()
+                    .is_none_or(|(next, _)| next - best >= REPAIR_MARGIN) =>
+        {
+            Some(&winner.shape)
+        }
+        _ => None,
+    }
 }
 
-fn centroid_distance(a: &Fingerprint, b: &Fingerprint) -> f64 {
-    a.centroid
+/// Centroid distance over the target's own scale plus the relative size change.
+fn repair_score(candidate: &Fingerprint, target: &Fingerprint) -> f64 {
+    let scale = match target.geometry {
+        GeometryKey::Point => 1.0,
+        GeometryKey::Line { .. } | GeometryKey::Circle { .. } | GeometryKey::OtherCurve => {
+            target.size
+        }
+        _ => target.size.sqrt(),
+    }
+    .max(1e-9);
+    let distance = candidate
+        .centroid
         .iter()
-        .zip(&b.centroid)
+        .zip(&target.centroid)
         .map(|(x, y)| (x - y).powi(2))
         .sum::<f64>()
-        .sqrt()
+        .sqrt();
+    let resized = (candidate.size - target.size).abs() / target.size.max(1e-9);
+    distance / scale + if target.size > 0.0 { resized } else { 0.0 }
+}
+
+/// Whether a candidate lies on the same kind of geometry, oriented and sized alike.
+fn same_geometry(candidate: &GeometryKey, target: &GeometryKey) -> bool {
+    let dot = |a: &[f64; 3], b: &[f64; 3]| a.iter().zip(b).map(|(x, y)| x * y).sum::<f64>();
+    let parallel = |a: &[f64; 3], b: &[f64; 3]| dot(a, b).abs() >= REPAIR_COS_ANGLE;
+    let close = |a: f64, b: f64| (a - b).abs() <= REPAIR_RATIO * b.abs().max(1e-9);
+    match (candidate, target) {
+        (GeometryKey::Plane { normal: a }, GeometryKey::Plane { normal: b }) => {
+            dot(a, b) >= REPAIR_COS_ANGLE
+        }
+        (
+            GeometryKey::Cylinder {
+                axis: a,
+                radius: ra,
+            },
+            GeometryKey::Cylinder {
+                axis: b,
+                radius: rb,
+            },
+        )
+        | (
+            GeometryKey::Circle {
+                axis: a,
+                radius: ra,
+            },
+            GeometryKey::Circle {
+                axis: b,
+                radius: rb,
+            },
+        ) => parallel(a, b) && close(*ra, *rb),
+        (
+            GeometryKey::Cone {
+                axis: a,
+                half_angle: ha,
+            },
+            GeometryKey::Cone {
+                axis: b,
+                half_angle: hb,
+            },
+        ) => parallel(a, b) && close(*ha, *hb),
+        (GeometryKey::Sphere { radius: a }, GeometryKey::Sphere { radius: b }) => close(*a, *b),
+        (
+            GeometryKey::Torus {
+                axis: a,
+                major: ma,
+                minor: na,
+            },
+            GeometryKey::Torus {
+                axis: b,
+                major: mb,
+                minor: nb,
+            },
+        ) => parallel(a, b) && close(*ma, *mb) && close(*na, *nb),
+        (GeometryKey::Line { direction: a }, GeometryKey::Line { direction: b }) => parallel(a, b),
+        (GeometryKey::Unknown, _) | (_, GeometryKey::Unknown) => false,
+        (a, b) => std::mem::discriminant(a) == std::mem::discriminant(b),
+    }
+}
+
+const fn surface_key(surface: SurfaceType) -> GeometryKey {
+    match surface {
+        SurfaceType::Plane { normal } => GeometryKey::Plane { normal },
+        SurfaceType::Cylinder { axis, radius } => GeometryKey::Cylinder { axis, radius },
+        SurfaceType::Cone { axis, half_angle } => GeometryKey::Cone { axis, half_angle },
+        SurfaceType::Sphere { radius } => GeometryKey::Sphere { radius },
+        SurfaceType::Torus { axis, major, minor } => GeometryKey::Torus { axis, major, minor },
+        SurfaceType::Other => GeometryKey::OtherSurface,
+    }
+}
+
+const fn curve_key(curve: CurveType) -> GeometryKey {
+    match curve {
+        CurveType::Line { direction } => GeometryKey::Line { direction },
+        CurveType::Circle { axis, radius } => GeometryKey::Circle { axis, radius },
+        CurveType::Other => GeometryKey::OtherCurve,
+    }
 }
 
 /// Whether two subshapes share at least one vertex.

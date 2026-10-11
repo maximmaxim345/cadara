@@ -353,6 +353,7 @@ impl<'a> WalkState<'a> {
         {
             self.names.separate_solids(step.id, &self.body);
             self.names.name_unnamed(step.id, &self.body);
+            self.names.orient_faces(&self.body);
             self.bodies
                 .update(step.id, step.part_number, &self.body, &self.names);
         }

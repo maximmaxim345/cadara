@@ -43,7 +43,7 @@ fn extrude_set_mode_changes_only_mode() {
 
 use modeling_module::operation::fillet::{Fillet, FilletChange, FilletTarget};
 use modeling_module::topo::name::{
-    Fingerprint, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
+    Fingerprint, GeometryKey, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
 };
 
 fn test_ref(kind: SubshapeKind, marker: u128) -> TopoRef {
@@ -58,6 +58,7 @@ fn test_ref(kind: SubshapeKind, marker: u128) -> TopoRef {
         fingerprint: Fingerprint {
             centroid: [0.0; 3],
             size: 0.0,
+            geometry: GeometryKey::Unknown,
         },
         adjacency: vec![],
     }

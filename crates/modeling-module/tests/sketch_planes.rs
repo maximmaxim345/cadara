@@ -8,6 +8,7 @@ use modeling_module::operation::sketch::{
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{Delete, ModelingTransaction, PersistentData};
 use modeling_module::step_error::{PlaneError, SketchError, WalkError};
+use modeling_module::topo::name::GeometryKey;
 use modeling_module::topo::name::{
     CapSide, CurveFragmentKey, FragmentStart, NameTag, RefSelector, RegionKey, SubshapeKind,
     TopoName, TopoRef,
@@ -165,6 +166,7 @@ fn top_cap_ref() -> TopoRef {
         fingerprint: modeling_module::topo::name::Fingerprint {
             centroid: [0.5, 0.5, 0.5],
             size: 1.0,
+            geometry: GeometryKey::Unknown,
         },
         adjacency: vec![],
     }

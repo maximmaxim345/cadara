@@ -8,7 +8,7 @@ use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentDa
 use modeling_module::topo::name::{
     CapSide, CurveFragmentKey, FragmentStart, NameTag, RegionKey, SubshapeKind, TopoName,
 };
-use modeling_module::topo::name::{Fingerprint, RefSelector, TopoRef};
+use modeling_module::topo::name::{Fingerprint, GeometryKey, RefSelector, TopoRef};
 use module::DataSection;
 use uuid::Uuid;
 
@@ -279,6 +279,7 @@ fn fillet_with_dead_reference_is_noop() {
                 fingerprint: Fingerprint {
                     centroid: [50.0, 50.0, 50.0],
                     size: 1.0,
+                    geometry: GeometryKey::Unknown,
                 },
                 adjacency: vec![],
             }]),

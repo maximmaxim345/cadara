@@ -907,3 +907,45 @@ fn a_notch_in_the_base_sketch_keeps_a_sketch_on_the_cap() {
         "the cap keeps its name"
     );
 }
+
+/// Every face of `built`, picked from the solid the way the viewport picks it,
+/// repairs onto itself once its name is gone.
+fn assert_every_face_repairs(built: &BuiltModel) {
+    for face in built.shape.faces().map(|f| Shape::from_face(&f)) {
+        let dead = TopoRef {
+            name: TopoName {
+                step: Uuid::from_u128(999),
+                kind: SubshapeKind::Face,
+                tag: NameTag::FaceAmong { index: 0 },
+                parents: vec![],
+            },
+            selector: RefSelector::Single,
+            fingerprint: NameRegistry::fingerprint(&face),
+            adjacency: vec![],
+        };
+        let repaired = built.names.resolve_single(&dead);
+        assert!(
+            repaired.is_some_and(|r| r.is_same(&face)),
+            "face at {:?} does not repair onto itself",
+            NameRegistry::fingerprint(&face).centroid
+        );
+    }
+}
+
+#[test]
+fn faces_picked_from_the_solid_repair_by_fingerprint() {
+    assert_every_face_repairs(&unit_cube().build());
+}
+
+#[test]
+fn faces_merged_from_two_named_faces_repair_by_fingerprint() {
+    let mut pd = unit_cube();
+    cube(&mut pd, 1.0, 3);
+    let built = pd.build();
+    assert_eq!(
+        built.shape.faces().count(),
+        6,
+        "the cubes merge into one box"
+    );
+    assert_every_face_repairs(&built);
+}

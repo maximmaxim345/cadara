@@ -222,6 +222,7 @@ fn hole_on_dead_face_plane_reports_error() {
                 fingerprint: modeling_module::topo::name::Fingerprint {
                     centroid: [99.0, 99.0, 99.0],
                     size: 1.0,
+                    geometry: modeling_module::topo::name::GeometryKey::Unknown,
                 },
                 adjacency: vec![],
             }),

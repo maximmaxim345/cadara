@@ -403,16 +403,11 @@ fn part_reference(pick: &SelectedPick, built: &BuiltModel) -> Option<(PartRef, T
     let name = &pick.name;
     let (part, name, fingerprint) = if name.tag == NameTag::Inserted {
         let occurrence = built.occurrences.iter().find(|o| o.step == name.step)?;
-        let local = occurrence
-            .placement
-            .inverse_transform_point(&pick.fingerprint.centroid.into());
         (
             PartRef::Insert(name.step),
             name.parents.first()?.clone(),
-            Fingerprint {
-                centroid: local.coords.into(),
-                size: pick.fingerprint.size,
-            },
+            pick.fingerprint
+                .transformed(&occurrence.placement.inverse()),
         )
     } else {
         (PartRef::Own, name.clone(), pick.fingerprint)
@@ -434,13 +429,7 @@ fn stored_pick(part: PartRef, reference: &TopoRef, built: &BuiltModel) -> Option
         PartRef::Own => reference.fingerprint,
         PartRef::Insert(step) => {
             let occurrence = built.occurrences.iter().find(|o| o.step == step)?;
-            let centroid = occurrence
-                .placement
-                .transform_point(&reference.fingerprint.centroid.into());
-            Fingerprint {
-                centroid: centroid.coords.into(),
-                size: reference.fingerprint.size,
-            }
+            reference.fingerprint.transformed(&occurrence.placement)
         }
     };
     Some(SelectedPick {

@@ -4,8 +4,8 @@ use modeling_module::operation::sketch::{Plane, PlaneFrame, SketchPlane};
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{ModelingTransaction, PersistentData};
 use modeling_module::topo::name::{
-    CapSide, CurveFragmentKey, Fingerprint, FragmentStart, NameTag, RefSelector, RegionKey,
-    SubshapeKind, TopoName, TopoRef,
+    CapSide, CurveFragmentKey, Fingerprint, FragmentStart, GeometryKey, NameTag, RefSelector,
+    RegionKey, SubshapeKind, TopoName, TopoRef,
 };
 use module::DataSection;
 use nalgebra::Point3;
@@ -97,6 +97,7 @@ fn image_on_a_face_follows_the_face() {
         fingerprint: Fingerprint {
             centroid: [0.5, 0.5, 1.0],
             size: 1.0,
+            geometry: GeometryKey::Unknown,
         },
         adjacency: vec![],
     };

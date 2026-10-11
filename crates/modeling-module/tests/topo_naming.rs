@@ -7,8 +7,8 @@ use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
 use modeling_module::step_error::{FilletError, WalkError};
 use modeling_module::topo::name::{
-    CurveFragmentKey, Fingerprint, FragmentStart, NameTag, RefSelector, SubshapeKind, TopoName,
-    TopoRef,
+    CurveFragmentKey, Fingerprint, FragmentStart, GeometryKey, NameTag, RefSelector, SubshapeKind,
+    TopoName, TopoRef,
 };
 use modeling_module::topo::registry::NameRegistry;
 use module::DataSection;
@@ -153,9 +153,10 @@ fn resolve_all_returns_empty_on_hopeless_reference() {
             ..names[0].clone()
         },
         selector: RefSelector::Single,
+        // The fingerprint of a real side face, moved far away.
         fingerprint: Fingerprint {
             centroid: [100.0, 100.0, 100.0],
-            size: 1.0,
+            ..registry.resolve(&names[0])[0].fingerprint
         },
         adjacency: vec![],
     };
@@ -384,4 +385,49 @@ fn fillet_reports_error_when_reference_dies() {
     );
     // The walk continued: the body is the un-filleted triangular prism.
     assert_eq!(rebuilt.shape.faces().count(), 5);
+}
+
+/// A registry holding the unit square at height `z` under its own name.
+fn insert_square(registry: &mut NameRegistry, z: f64, id: u128) {
+    registry.insert(
+        side_name(Uuid::from_u128(id), Uuid::from_u128(id)),
+        Shape::from_face(&square_face(0.0, 0.0, z)),
+    );
+}
+
+fn dead_reference(fingerprint: Fingerprint) -> TopoRef {
+    TopoRef {
+        name: side_name(Uuid::from_u128(999), Uuid::from_u128(999)),
+        selector: RefSelector::Single,
+        fingerprint,
+        adjacency: vec![],
+    }
+}
+
+#[test]
+fn fingerprint_repair_refuses_two_equally_close_faces() {
+    let mut registry = NameRegistry::default();
+    insert_square(&mut registry, 0.0, 1);
+    insert_square(&mut registry, 0.1, 2);
+    let between = Fingerprint {
+        centroid: [0.5, 0.5, 0.05],
+        ..NameRegistry::fingerprint(&Shape::from_face(&square_face(0.0, 0.0, 0.0)))
+    };
+    assert!(registry.resolve_all(&dead_reference(between)).is_empty());
+}
+
+#[test]
+fn fingerprint_repair_needs_the_same_kind_of_surface() {
+    let mut registry = NameRegistry::default();
+    insert_square(&mut registry, 0.0, 1);
+    let square = NameRegistry::fingerprint(&Shape::from_face(&square_face(0.0, 0.0, 0.0)));
+    assert_eq!(registry.resolve_all(&dead_reference(square)).len(), 1);
+    let cylinder = Fingerprint {
+        geometry: GeometryKey::Cylinder {
+            axis: [0.0, 0.0, 1.0],
+            radius: 0.5,
+        },
+        ..square
+    };
+    assert!(registry.resolve_all(&dead_reference(cylinder)).is_empty());
 }

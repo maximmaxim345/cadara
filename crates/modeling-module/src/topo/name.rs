@@ -132,27 +132,157 @@ pub struct Fingerprint {
     pub centroid: [f64; 3],
     /// Area for faces, length for edges, 0.0 for vertices.
     pub size: f64,
+    pub geometry: GeometryKey,
+}
+
+/// The kind of surface or curve a subshape lies on, with its orientation and size.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub enum GeometryKey {
+    /// `normal` points out of the face's material side.
+    Plane {
+        normal: [f64; 3],
+    },
+    Cylinder {
+        axis: [f64; 3],
+        radius: f64,
+    },
+    Cone {
+        axis: [f64; 3],
+        half_angle: f64,
+    },
+    Sphere {
+        radius: f64,
+    },
+    Torus {
+        axis: [f64; 3],
+        major: f64,
+        minor: f64,
+    },
+    OtherSurface,
+    Line {
+        direction: [f64; 3],
+    },
+    Circle {
+        axis: [f64; 3],
+        radius: f64,
+    },
+    OtherCurve,
+    Point,
+    /// A subshape the kernel can't measure, never repaired by fingerprint.
+    Unknown,
+}
+
+impl GeometryKey {
+    /// The variant and its numbers, for a total order and hashing.
+    const fn parts(&self) -> (u8, [f64; 5]) {
+        match *self {
+            Self::Plane { normal: [x, y, z] } => (0, [x, y, z, 0.0, 0.0]),
+            Self::Cylinder {
+                axis: [x, y, z],
+                radius,
+            } => (1, [x, y, z, radius, 0.0]),
+            Self::Cone {
+                axis: [x, y, z],
+                half_angle,
+            } => (2, [x, y, z, half_angle, 0.0]),
+            Self::Sphere { radius } => (3, [radius, 0.0, 0.0, 0.0, 0.0]),
+            Self::Torus {
+                axis: [x, y, z],
+                major,
+                minor,
+            } => (4, [x, y, z, major, minor]),
+            Self::OtherSurface => (5, [0.0; 5]),
+            Self::Line {
+                direction: [x, y, z],
+            } => (6, [x, y, z, 0.0, 0.0]),
+            Self::Circle {
+                axis: [x, y, z],
+                radius,
+            } => (7, [x, y, z, radius, 0.0]),
+            Self::OtherCurve => (8, [0.0; 5]),
+            Self::Point => (9, [0.0; 5]),
+            Self::Unknown => (10, [0.0; 5]),
+        }
+    }
+
+    /// This key with its direction mapped by `rotate`.
+    #[must_use]
+    pub fn rotated(self, rotate: impl Fn([f64; 3]) -> [f64; 3]) -> Self {
+        match self {
+            Self::Plane { normal } => Self::Plane {
+                normal: rotate(normal),
+            },
+            Self::Cylinder { axis, radius } => Self::Cylinder {
+                axis: rotate(axis),
+                radius,
+            },
+            Self::Cone { axis, half_angle } => Self::Cone {
+                axis: rotate(axis),
+                half_angle,
+            },
+            Self::Torus { axis, major, minor } => Self::Torus {
+                axis: rotate(axis),
+                major,
+                minor,
+            },
+            Self::Line { direction } => Self::Line {
+                direction: rotate(direction),
+            },
+            Self::Circle { axis, radius } => Self::Circle {
+                axis: rotate(axis),
+                radius,
+            },
+            other => other,
+        }
+    }
+}
+
+impl Fingerprint {
+    /// This fingerprint seen through `placement`.
+    #[must_use]
+    pub fn transformed(&self, placement: &nalgebra::Isometry3<f64>) -> Self {
+        let centroid = placement.transform_point(&self.centroid.into());
+        Self {
+            centroid: centroid.coords.into(),
+            size: self.size,
+            geometry: self.geometry.rotated(|v| {
+                placement
+                    .transform_vector(&nalgebra::Vector3::from(v))
+                    .into()
+            }),
+        }
+    }
 }
 
 impl Eq for Fingerprint {}
 
 impl Hash for Fingerprint {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        for c in &self.centroid {
-            c.to_bits().hash(state);
+        let (variant, numbers) = self.geometry.parts();
+        variant.hash(state);
+        for x in self.centroid.iter().chain([&self.size]).chain(&numbers) {
+            x.to_bits().hash(state);
         }
-        self.size.to_bits().hash(state);
     }
 }
 
 impl Ord for Fingerprint {
     fn cmp(&self, other: &Self) -> Ordering {
+        let (a, a_numbers) = self.geometry.parts();
+        let (b, b_numbers) = other.geometry.parts();
         self.centroid
             .iter()
             .zip(&other.centroid)
-            .map(|(a, b)| a.total_cmp(b))
+            .map(|(x, y)| x.total_cmp(y))
+            .chain([self.size.total_cmp(&other.size), a.cmp(&b)])
+            .chain(
+                a_numbers
+                    .iter()
+                    .zip(&b_numbers)
+                    .map(|(x, y)| x.total_cmp(y)),
+            )
             .find(|o| o.is_ne())
-            .unwrap_or_else(|| self.size.total_cmp(&other.size))
+            .unwrap_or(Ordering::Equal)
     }
 }
 

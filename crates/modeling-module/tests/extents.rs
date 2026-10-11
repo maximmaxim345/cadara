@@ -6,8 +6,8 @@ use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{Delete, ModelingTransaction, PersistentData};
 use modeling_module::step_error::{ExtentError, ProfileError, WalkError};
 use modeling_module::topo::name::{
-    CapSide, CurveFragmentKey, Fingerprint, FragmentStart, NameTag, RefSelector, RegionKey,
-    SubshapeKind, TopoName, TopoRef,
+    CapSide, CurveFragmentKey, Fingerprint, FragmentStart, GeometryKey, NameTag, RefSelector,
+    RegionKey, SubshapeKind, TopoName, TopoRef,
 };
 use module::DataSection;
 use uuid::Uuid;
@@ -95,6 +95,7 @@ fn top_cap_ref(centroid_z: f64) -> TopoRef {
         fingerprint: Fingerprint {
             centroid: [0.5, 0.5, centroid_z],
             size: 1.0,
+            geometry: GeometryKey::Unknown,
         },
         adjacency: vec![],
     }

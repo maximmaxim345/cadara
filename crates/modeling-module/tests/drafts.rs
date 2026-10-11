@@ -9,7 +9,7 @@ use modeling_module::operation::{ModelingChange, ModelingOperation, Operation};
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData, Step};
 use modeling_module::session_data::{Draft, DraftOrigin, Rollback, SessionChange, SessionData};
 use modeling_module::topo::name::{
-    Fingerprint, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
+    Fingerprint, GeometryKey, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
 };
 use modeling_module::ModelingModule;
 use module::DataSection;
@@ -348,6 +348,7 @@ fn changes_to_reproduce_every_changed_field() {
                     fingerprint: Fingerprint {
                         centroid: [0.0; 3],
                         size: 1.0,
+                        geometry: GeometryKey::Unknown,
                     },
                     adjacency: vec![],
                 }],

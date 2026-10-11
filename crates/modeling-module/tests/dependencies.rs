@@ -8,7 +8,7 @@ use modeling_module::operation::sketch::Sketch;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
 use modeling_module::topo::name::{
-    Fingerprint, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
+    Fingerprint, GeometryKey, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
 };
 use module::DataSection;
 use uuid::Uuid;
@@ -59,6 +59,7 @@ fn dependents_follow_references_through_later_steps() {
         fingerprint: Fingerprint {
             centroid: [0.0; 3],
             size: 1.0,
+            geometry: GeometryKey::Unknown,
         },
         adjacency: vec![],
     };
