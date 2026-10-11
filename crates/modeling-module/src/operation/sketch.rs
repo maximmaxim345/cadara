@@ -167,7 +167,7 @@ impl ResolvedFrame {
         let (x_axis, y_axis, normal) = match plane {
             Plane::XY => (Vector3::x(), Vector3::y(), Vector3::z()),
             Plane::YZ => (Vector3::y(), Vector3::z(), Vector3::x()),
-            Plane::XZ => (Vector3::x(), Vector3::z(), Vector3::y()),
+            Plane::XZ => (Vector3::x(), Vector3::z(), -Vector3::y()),
         };
         Self {
             origin: Point3::origin(),

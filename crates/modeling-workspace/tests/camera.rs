@@ -236,6 +236,18 @@ fn face_sketches_open_like_the_standard_view_of_their_side() {
 }
 
 #[test]
+fn origin_plane_sketches_open_like_the_standard_views() {
+    use modeling_module::operation::sketch::{Plane, ResolvedFrame};
+    for (plane, view) in [
+        (Plane::XY, StandardView::Top),
+        (Plane::XZ, StandardView::Front),
+        (Plane::YZ, StandardView::Right),
+    ] {
+        assert_opens_like(&ResolvedFrame::world(plane), view);
+    }
+}
+
+#[test]
 fn projection_toggle_keeps_the_target_size_and_round_trips() {
     let mut state = ModelingViewportState::default();
     state.camera.set_aspect(bounds().width, bounds().height);

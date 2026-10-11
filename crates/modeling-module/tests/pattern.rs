@@ -447,7 +447,7 @@ fn fitted_linear_keeps_copies_on_the_placement_plane() {
 
 #[test]
 fn linear_pattern_follows_a_plane_normal() {
-    let mut pd = plate_with_hole([(0.0, 0.0), (1.0, 0.0), (1.0, 3.0), (0.0, 3.0)]);
+    let mut pd = plate_with_hole([(0.0, -2.0), (1.0, -2.0), (1.0, 1.0), (0.0, 1.0)]);
     add(
         &mut pd,
         PATTERN,
@@ -472,7 +472,7 @@ fn linear_pattern_follows_a_plane_normal() {
 
 #[test]
 fn linear_pattern_flips_a_picked_direction() {
-    let mut pd = plate_with_hole([(0.0, -2.0), (1.0, -2.0), (1.0, 1.0), (0.0, 1.0)]);
+    let mut pd = plate_with_hole([(0.0, 0.0), (1.0, 0.0), (1.0, 3.0), (0.0, 3.0)]);
     add(
         &mut pd,
         PATTERN,
