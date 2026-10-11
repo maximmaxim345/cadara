@@ -146,9 +146,11 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
 
 ### Viewport interaction semantics
 
-- Camera orbits `camera.target`: shift-drag or right-drag rotates, plain drag
-  pans, scroll zooms toward the point under the cursor. Sketch mode rotates
-  too, and `Look at` (`msg lookat`) looks straight onto the sketch plane again.
+- Camera orbits `camera.target`: shift-drag or right-drag rotates as if
+  grabbing the model (dragging down shows more of the top, like the view
+  cube), plain drag pans, scroll zooms toward the point under the cursor.
+  Sketch mode rotates too, and `Look at` (`msg lookat`) looks straight onto
+  the sketch plane again.
 - The view cube sits in the top-right corner below the header. Hovering
   highlights a face, edge or corner, clicking one animates the camera to it
   and frames the scene, dragging it orbits, in sketch mode too. The Home

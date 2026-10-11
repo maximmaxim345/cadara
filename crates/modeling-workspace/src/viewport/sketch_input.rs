@@ -96,7 +96,7 @@ pub(super) fn handle_cursor_moved(
     } else if state.l_button_pressed && state.modifiers.shift() {
         // Shift-drag orbits, the touchpad-friendly rotate.
         let c = position - state.cursor_position;
-        state.camera.rotate(-c.x * 0.003, c.y * 0.003);
+        state.camera.rotate(-c.x * 0.003, -c.y * 0.003);
         state.dragging = true;
     } else if state.l_button_pressed {
         state
@@ -105,7 +105,7 @@ pub(super) fn handle_cursor_moved(
         state.dragging = true;
     } else if state.r_button_pressed {
         let c = position - state.cursor_position;
-        state.camera.rotate(-c.x * 0.003, c.y * 0.003);
+        state.camera.rotate(-c.x * 0.003, -c.y * 0.003);
         state.dragging = true;
     } else if in_sketch_mode && active_tool == SketchTool::Project {
         state.hovered = project_hit(state, mesh, position, bounds).map(|hit| hit.name);

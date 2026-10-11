@@ -190,7 +190,6 @@ fn view_cube_input(
             if let Some(press) = state.view_cube_press {
                 if state.dragging || press.distance(*position) >= 4.0 {
                     let c = *position - state.cursor_position;
-                    // The cube turns with the cursor like a grabbed object.
                     state
                         .camera
                         .rotate(-c.x * CUBE_ORBIT_RATE, -c.y * CUBE_ORBIT_RATE);
