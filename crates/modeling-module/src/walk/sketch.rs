@@ -7,6 +7,7 @@ use crate::step_error::{ProjectionError, SketchError};
 use nalgebra::{Point3, Vector3};
 use occara::geom::Point;
 use occara::shape::{Edge, Shape};
+use std::f64::consts::TAU;
 use uuid::Uuid;
 
 impl WalkState<'_> {
@@ -187,7 +188,6 @@ pub fn project_edge(
 
 /// World-space B-Rep edge of one raw sketch entity, `None` when degenerate.
 fn entity_edge(entity: &SketchEntity, sketch: &Sketch, frame: &ResolvedFrame) -> Option<Edge> {
-    use std::f64::consts::TAU;
     let pos = |id: &Uuid| sketch.point_position(*id);
     match entity {
         SketchEntity::Line { start, end } => {
@@ -199,28 +199,51 @@ fn entity_edge(entity: &SketchEntity, sketch: &Sketch, frame: &ResolvedFrame) ->
             (*radius > 1e-12).then(|| Edge::circle(&frame.lift(c), &frame.normal_dir(), *radius))
         }
         SketchEntity::ProjectedEdge { .. } => None,
-        SketchEntity::Arc { center, start, end } => {
-            let (c, s, e) = (pos(center)?, pos(start)?, pos(end)?);
-            let radius = s.distance(c);
-            if radius <= 1e-12 {
-                return None;
-            }
-            let a0 = (s.y - c.y).atan2(s.x - c.x);
-            let a1 = (e.y - c.y).atan2(e.x - c.x);
-            let sweep = (a1 - a0).rem_euclid(TAU);
-            if sweep <= 1e-9 || sweep >= TAU - 1e-9 {
-                return None;
-            }
-            let mid_angle = sweep.mul_add(0.5, a0);
-            let m = Point2D::new(
-                radius.mul_add(mid_angle.cos(), c.x),
-                radius.mul_add(mid_angle.sin(), c.y),
-            );
+        SketchEntity::Arc { start, end, .. } => {
+            let (s, e) = (pos(start)?, pos(end)?);
+            let arc = ArcSpan::of(entity, sketch)?;
+            let m = arc.at(arc.sweep.mul_add(0.5, arc.start_angle));
             Some(Edge::arc_of_circle(
                 &frame.lift(s),
                 &frame.lift(m),
                 &frame.lift(e),
             ))
         }
+    }
+}
+
+/// An arc's circle and its counterclockwise span from the start point.
+pub(super) struct ArcSpan {
+    pub center: Point2D,
+    pub radius: f64,
+    pub start_angle: f64,
+    pub sweep: f64,
+}
+
+impl ArcSpan {
+    /// The span of an arc entity, `None` for other entities and degenerate arcs.
+    pub(super) fn of(entity: &SketchEntity, sketch: &Sketch) -> Option<Self> {
+        let SketchEntity::Arc { center, start, end } = entity else {
+            return None;
+        };
+        let pos = |id: &Uuid| sketch.point_position(*id);
+        let (center, start, end) = (pos(center)?, pos(start)?, pos(end)?);
+        let radius = start.distance(center);
+        let start_angle = (start.y - center.y).atan2(start.x - center.x);
+        let end_angle = (end.y - center.y).atan2(end.x - center.x);
+        let sweep = (end_angle - start_angle).rem_euclid(TAU);
+        (radius > 1e-12 && sweep > 1e-9 && sweep < TAU - 1e-9).then_some(Self {
+            center,
+            radius,
+            start_angle,
+            sweep,
+        })
+    }
+
+    pub(super) fn at(&self, angle: f64) -> Point2D {
+        Point2D::new(
+            self.radius.mul_add(angle.cos(), self.center.x),
+            self.radius.mul_add(angle.sin(), self.center.y),
+        )
     }
 }
