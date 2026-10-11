@@ -1,11 +1,12 @@
-use super::naming::{name_prism_caps, name_prism_sides_and_spines};
+use super::naming::{face_has_edge, name_prism_caps, name_prism_sides_and_spines};
 use super::WalkState;
 use crate::operation::revolve::Revolve;
 use crate::operation::sketch::SketchRegion;
 use crate::step_error::{ProfileError, ProfileFeature};
+use crate::topo::name::{NameTag, SubshapeKind, TopoName};
 use crate::topo::registry::NameRegistry;
 use occara::geom;
-use occara::shape::{OperationError, Shape};
+use occara::shape::{OperationError, Shape, ShapeHistory, ShapeOperation, Vertex};
 use uuid::Uuid;
 
 impl WalkState<'_> {
@@ -53,9 +54,55 @@ fn revolve_region(
     let op = region.face.revolve_op(axis, angle);
     let solid = op.shape()?;
     let mut names = NameRegistry::default();
-    if angle.abs() < std::f64::consts::TAU - 1e-9 {
+    let full_turn = angle.abs() >= std::f64::consts::TAU - 1e-9;
+    if !full_turn {
         name_prism_caps(&mut names, &op, step, region);
     }
     name_prism_sides_and_spines(&mut names, &op, step, region);
+    if full_turn {
+        name_full_turn_rings(&mut names, &op, step, region, &solid);
+    }
     Ok((solid, names))
+}
+
+/// Names the flat rings a full turn sweeps from profile edges square to the axis,
+/// which have no kernel history, by the circles their ends sweep.
+fn name_full_turn_rings(
+    names: &mut NameRegistry,
+    op: &ShapeOperation,
+    step: Uuid,
+    region: &SketchRegion,
+    solid: &Shape,
+) {
+    for (boundary, edge) in &region.boundary_edges {
+        if !op.generated(&Shape::from_edge(edge)).is_empty() {
+            continue;
+        }
+        let ends: [Vertex; 2] = edge.endpoints().into();
+        let circles: Vec<Shape> = ends
+            .iter()
+            .flat_map(|end| op.generated(&Shape::from_vertex(end)))
+            .filter(|swept| swept.as_edge().is_some_and(|e| e.length() > 1e-9))
+            .collect();
+        if circles.is_empty() {
+            continue;
+        }
+        for face in solid.faces() {
+            let bounded = circles.iter().all(|circle| face_has_edge(&face, circle));
+            let face = Shape::from_face(&face);
+            if bounded && names.name_of(&face).is_none() {
+                names.insert(
+                    TopoName {
+                        step,
+                        kind: SubshapeKind::Face,
+                        tag: NameTag::ExtrudeSide {
+                            boundary: *boundary,
+                        },
+                        parents: vec![],
+                    },
+                    face,
+                );
+            }
+        }
+    }
 }

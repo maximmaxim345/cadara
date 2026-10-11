@@ -1,7 +1,8 @@
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::loft::Loft;
-use modeling_module::operation::pattern::Pattern;
+use modeling_module::operation::pattern::{AxisRef, Pattern, WorldAxis};
+use modeling_module::operation::revolve::Revolve;
 use modeling_module::operation::shell::Shell;
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
@@ -13,6 +14,7 @@ use modeling_module::topo::name::{
 };
 use modeling_module::topo::registry::NameRegistry;
 use occara::shape::Shape;
+use std::f64::consts::TAU;
 use uuid::Uuid;
 
 mod common;
@@ -399,4 +401,39 @@ fn face_extrude_of_a_whole_face_merges_the_sides() {
         (live[0].fingerprint.size - 1.5).abs() < 1e-9,
         "the side spans both heights"
     );
+}
+
+#[test]
+fn full_revolve_names_its_flat_rings_after_their_profile_edges() {
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        1,
+        ModelingOperation::Sketch(rect_sketch(
+            SketchPlane::World(Plane::XY),
+            100,
+            (1.0, 0.0),
+            (2.0, 1.0),
+        )),
+    );
+    add(
+        &mut pd,
+        2,
+        ModelingOperation::Revolve(Revolve {
+            sketch_id: Uuid::from_u128(1),
+            axis: Some(AxisRef::World(WorldAxis::Y)),
+            angle: TAU,
+            mode: ExtrudeMode::Add,
+            regions: RegionSelection::All,
+        }),
+    );
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let sides = built
+        .shape
+        .faces()
+        .filter_map(|f| built.names.name_of(&Shape::from_face(&f)).cloned())
+        .filter(|n| matches!(n.tag, NameTag::ExtrudeSide { .. }))
+        .count();
+    assert_eq!(sides, 4, "both rings and both walls");
 }
