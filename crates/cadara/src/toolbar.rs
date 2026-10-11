@@ -1,6 +1,7 @@
 //! The header: tab bar, Document group and the step-creation toolbar.
 
 use crate::design_panel::MenuTarget;
+use crate::history::SKETCH_UNDO_TIP;
 use crate::{export, section, step_glyph, App, Message, StepKind};
 use icara::{Tool, ToolGroup};
 use modeling_module::operation::ModelingOperation;
@@ -27,32 +28,52 @@ impl App {
     /// The toolbar groups of the current mode: sketch tools while a sketch is active.
     pub(crate) fn toolbar_groups(&self) -> Vec<ToolGroup<Message>> {
         let session = self.session();
-        if session.active_sketch.is_some() {
-            return self.sketch_toolbar(session.active_tool);
-        }
+        let sketching = session.active_sketch.is_some();
         // A step dialog undoes and redoes only its own checkpoints.
-        let history = |glyph, label, message, enabled: bool| {
-            Tool::new(glyph, label, false, enabled.then_some(message))
-                .tip((!enabled).then_some(OPEN_STEP_TIP))
+        let history = |glyph, label, message, enabled: bool, tip: Option<&str>| {
+            Tool::new(glyph, label, false, enabled.then_some(message)).tip(tip.filter(|_| !enabled))
         };
         let undo = session.draft.as_ref().is_none_or(|d| !d.history.is_empty());
         let redo = session.draft.as_ref().is_none_or(|d| !d.redo.is_empty());
-        let document = ToolGroup::new(
-            "Document",
-            vec![
-                history("\u{21b6}", "Undo", Message::Undo, undo),
-                history("\u{21b7}", "Redo", Message::Redo, redo),
-                Tool::new(
-                    "\u{21d7}",
-                    "Export",
-                    false,
-                    Some(Message::Export(export::ExportMessage::Open(None))),
-                ),
-            ],
-        )
-        .pinned();
-        let mut groups = vec![document];
-        groups.extend(self.create_toolbar());
+        let mut tools = vec![
+            history(
+                "\u{21b6}",
+                "Undo",
+                Message::Undo,
+                undo,
+                Some(if sketching {
+                    SKETCH_UNDO_TIP
+                } else {
+                    OPEN_STEP_TIP
+                }),
+            ),
+            history(
+                "\u{21b7}",
+                "Redo",
+                Message::Redo,
+                redo,
+                (!sketching).then_some(OPEN_STEP_TIP),
+            ),
+        ];
+        if !sketching {
+            tools.push(Tool::new(
+                "\u{21d7}",
+                "Export",
+                false,
+                Some(Message::Export(export::ExportMessage::Open(None))),
+            ));
+        }
+        let document = ToolGroup::new("Document", tools).pinned();
+        let mut groups = vec![if sketching {
+            document.icons_only()
+        } else {
+            document
+        }];
+        if sketching {
+            groups.extend(self.sketch_toolbar(session.active_tool));
+        } else {
+            groups.extend(self.create_toolbar());
+        }
         groups
     }
 

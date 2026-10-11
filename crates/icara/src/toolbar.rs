@@ -67,6 +67,8 @@ pub struct ToolGroup<Message> {
     pub tools: Vec<Tool<Message>>,
     /// Stays expanded however narrow the toolbar gets.
     pub pinned: bool,
+    /// Shows only the glyphs, with the labels as hover tips.
+    pub icons_only: bool,
 }
 
 impl<Message: Clone> ToolGroup<Message> {
@@ -75,6 +77,7 @@ impl<Message: Clone> ToolGroup<Message> {
             caption: caption.into(),
             tools,
             pinned: false,
+            icons_only: false,
         }
     }
 
@@ -84,10 +87,26 @@ impl<Message: Clone> ToolGroup<Message> {
         self
     }
 
+    #[must_use]
+    pub const fn icons_only(mut self) -> Self {
+        self.icons_only = true;
+        self
+    }
+
     fn expanded<'a>(&self) -> Element<'a, Message>
     where
         Message: 'a,
     {
+        if self.icons_only {
+            let buttons = self.tools.iter().map(|tool| {
+                let tip = tool.tip.clone().unwrap_or_else(|| tool.label.clone());
+                crate::tooltip(
+                    crate::icon_button(tool.glyph.clone(), tool.on_press.clone()),
+                    tip,
+                )
+            });
+            return captioned_group(self.caption.clone(), row(buttons).spacing(3));
+        }
         let buttons = self.tools.iter().map(|tool| {
             let button = crate::labeled_button(
                 tool.glyph.clone(),

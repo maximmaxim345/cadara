@@ -4,6 +4,10 @@ use crate::{home, App};
 use modeling_module::session_data::{SessionChange, SketchTool};
 use std::sync::Arc;
 
+/// Why Undo does nothing in a sketch without edits of its own.
+pub const SKETCH_UNDO_TIP: &str =
+    "Nothing to undo in this sketch. Finish it to undo earlier changes";
+
 impl App {
     /// Undo or Redo of the project the Projects tab shows, else of the document on screen.
     pub(crate) fn route_undo_redo(&mut self, undo: bool) {
@@ -26,6 +30,10 @@ impl App {
     /// Steps the change log one entry back or forward.
     pub(crate) fn undo_redo(&mut self, undo: bool) {
         if self.draft().is_some() {
+            if undo && self.sketch_undo_empty() {
+                self.notify(SKETCH_UNDO_TIP.into());
+                return;
+            }
             self.drop_ruler_edit();
             if self.armed_constraint().is_some() {
                 self.commit_session(SessionChange::SetTool(SketchTool::Select));
@@ -69,6 +77,14 @@ impl App {
                 self.pending_step = None;
             }
         }
+    }
+
+    /// Whether the sketch being edited has no edits of its own to undo.
+    pub(crate) fn sketch_undo_empty(&self) -> bool {
+        self.session()
+            .active_sketch
+            .is_some_and(|id| self.drafting(id))
+            && self.draft().is_some_and(|d| d.history.is_empty())
     }
 
     /// Keeps the steps the bar rolled back rolled back after the steps changed from `before`.

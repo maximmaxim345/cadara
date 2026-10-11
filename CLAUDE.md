@@ -189,6 +189,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   the selection, then stops the active pick field, then closes the open
   dialog. A draft with changes (a sketch, a step dialog or the sketch pattern
   dialog) never closes on Esc, only Cancel discards it.
+- Undo inside a draft steps the draft's own history, Finish makes the whole
+  draft one undo step. A sketch with nothing of its own to undo greys out
+  Undo and Ctrl+Z only shows a notice.
 - New fillets/chamfers start with an empty edge list and stay inert until
   edges are picked (a whole-body default would make every pickable edge
   self-referential).
