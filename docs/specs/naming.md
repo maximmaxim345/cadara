@@ -254,16 +254,16 @@ One constructor builds every stored reference:
 `NameRegistry::reference(&self, sub, model) -> Option<TopoRef>` fills the
 name, the fingerprint and `adjacency`: the sorted names of the faces that
 touch the subshape (share a vertex), itself excluded. `PickableFace` and
-`PickableEdge` carry the adjacency from `rich_mesh`, so `SelectedPick` and
-`to_ref` pass it on. Sites today with `adjacency: vec![]`: `built_model.rs`
-(three), `viewport/state.rs`, and in `cadara` `selection.rs`,
-`sketch_plane.rs`, `sketch.rs`, `params.rs` (three). Inserted parts store
+`PickableEdge` carry the adjacency from `rich_mesh`, and
+`SelectedPick::reference` builds the stored reference on the pick side,
+so no site stores `adjacency: vec![]`. Inserted parts store
 the source document's names, like the name itself.
 
 When the name resolves to nothing, `resolve_all` repairs in this order:
-1. Candidates of the same kind and `GeometryKey` variant, scored by how many
-   stored neighbors touch them. Keep the top score if it reaches half the
-   stored neighbors (rounded up, at least 1).
+1. Candidates of the same kind and `GeometryKey` variant, facing the same
+   way (plane normals within the repair angle, axes parallel), scored by how
+   many stored neighbors touch them. Keep the top score if it is more than
+   half the stored neighbors, so the two caps alone never pick a side face.
 2. One candidate left: accept it without a distance limit, the neighbors
    confirm it even after a large move.
 3. Several left, or no adjacency stored: fingerprint v2 among them, with the
@@ -284,8 +284,9 @@ New `SketchChange::SetEntity { id, entity }` replaces an entity's definition
 and keeps its id and constraints. Trim gives the line's id to the piece that
 still starts at the line's start point (or, when that part is trimmed away,
 to the piece ending at its end point) through `SetEntity`. The other pieces
-are new lines as today. Constraints on the line stay with the kept piece. An
-endpoint no curve uses anymore is deleted with its constraints.
+are new lines as today. Direction and incidence constraints on the line stay
+with the kept piece, `Midpoint`, `EqualLength` and its length dimension are
+deleted. An endpoint no curve uses anymore is deleted with its constraints.
 
 Decision, the start piece and not the longest: its fragments keep their
 `Own` and `Cut` keys, so the side faces built from them keep their names.
@@ -299,14 +300,16 @@ Decision, the start piece and not the longest: its fragments keep their
 
 ## 12. Region split keeps both halves (owner decision)
 
-When the exact key is gone, `resolve_region` starts from the region holding
-the probe and adds neighboring regions across fragments of entities that
-did not bound the picked region, never across one that did. All of them are
-chosen, `merge_regions` unions them, and the cap keeps the stored key
+When the exact key is gone, `Profile::covered_by` starts from the region
+holding the probe (else the region keeping at least half of the stored
+boundary fragments) and adds neighboring regions across fragments of entities that
+did not bound the picked region, never across one that did. When a stored
+wall bounds none of them, the start region absorbed a neighbor and is chosen
+alone. All of them are chosen, `merge_regions` unions them, and the cap keeps the stored key
 (section 6), so the body does not change. The stored reference stays as it
-is until the user re-picks. In the dialog both halves show selected.
-Clicking one replaces the stored reference by references to the halves that
-stay selected, so that click removes only the clicked half.
+is until the user re-picks. The dialog seeds each stored reference as the
+regions it covers, so both halves show selected and clicking one keeps the
+other as its own reference.
 
 - Saved format: none.
 - User sees: a line drawn across an extruded region no longer shrinks the
@@ -314,6 +317,13 @@ stay selected, so that click removes only the clicked half.
   `region_reference_survives_added_intersection` changes to assert the full
   region.
 - Branch: `feat/naming-repair`.
+
+`feat/naming-repair` also fixes three region bugs on the way: the probe is
+the scanline midpoint farthest from the boundary, circle pieces are keyed by
+the order along the cutter (two full circles by the side of the line through
+both centers) instead of where angle 0 lies, and tangent touches within the
+point tolerance close regions, curves splitting at endpoints of other curves
+lying on them.
 
 ## Branches and order
 
@@ -380,8 +390,8 @@ unnamed):
    extruded plate) keeps both pieces, like a split, so no hole appears until
    the user re-picks (`feat/naming-repair`).
 2. A pick repaired through its neighbors shows a light warning in the step
-   status ("a pick was repaired, check it"). It needs the status block of
-   `feat/dialog-status`, so it lands with or after that branch.
+   status ("a pick was repaired, check it"), as a step warning through the
+   existing warnings path (`feat/naming-repair`).
 3. `SplitPiece { index }` orders the pieces of a split name by their names,
    not by size, so a dimension change that swaps sizes keeps the names on
    their bodies (`feat/naming-format`). Rule: compare the pieces by the
