@@ -152,8 +152,7 @@ fn store_attachments(
     let root = crate::ui::library::projects_root();
     for (id, attachment) in project.attachments() {
         if stored.insert(id) {
-            let path = crate::ui::library::attachment_path(&root, id);
-            if let Err(e) = crate::ui::storage::write_blob(&path, attachment) {
+            if let Err(e) = crate::ui::library::store_attachment(&root, id, attachment) {
                 stored.remove(&id);
                 return Err(e.into());
             }

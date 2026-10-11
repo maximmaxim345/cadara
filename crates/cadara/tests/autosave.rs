@@ -1,5 +1,5 @@
 use cadara_lib::ui::files::{deserialize_project, write_project, Autosave};
-use cadara_lib::ui::library::log_path;
+use cadara_lib::ui::library::{log_path, stored_attachment};
 use modeling_module::operation::sketch::Sketch;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{Create, ModelingTransaction};
@@ -140,7 +140,10 @@ fn flush_stores_new_attachments_once() {
     autosave.flush(&f.project, &f.reg).unwrap();
 
     let stored = cadara_lib::ui::library::attachment_path(&f.dir, id);
-    assert_eq!(std::fs::read(&stored).unwrap(), b"blob");
+    assert_eq!(
+        stored_attachment(&std::fs::read(&stored).unwrap()).unwrap(),
+        b"blob"
+    );
     std::fs::remove_file(&stored).unwrap();
     f.add_sketch();
     autosave.flush(&f.project, &f.reg).unwrap();
@@ -165,7 +168,10 @@ fn flush_stores_an_attachment_added_again_after_its_bytes_went_missing() {
     autosave.flush(&f.project, &f.reg).unwrap();
 
     let stored = cadara_lib::ui::library::attachment_path(&f.dir, id);
-    assert_eq!(std::fs::read(&stored).unwrap(), b"blob");
+    assert_eq!(
+        stored_attachment(&std::fs::read(&stored).unwrap()).unwrap(),
+        b"blob"
+    );
 }
 
 #[test]
@@ -187,7 +193,10 @@ fn failed_attachment_write_keeps_the_saved_project() {
     std::fs::remove_file(store).unwrap();
     autosave.flush(&f.project, &f.reg).unwrap();
     assert_eq!(f.steps_on_disk(&f.path), 1);
-    assert_eq!(std::fs::read(&stored).unwrap(), b"blob");
+    assert_eq!(
+        stored_attachment(&std::fs::read(&stored).unwrap()).unwrap(),
+        b"blob"
+    );
 }
 
 #[test]

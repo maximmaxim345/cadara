@@ -204,7 +204,7 @@ impl App {
                 continue;
             };
             self.loading_attachments.remove(&id);
-            match read {
+            match read.and_then(|stored| ui::library::stored_attachment(&stored)) {
                 Ok(bytes) => arrived.push((id, bytes)),
                 Err(e) => log::error!("reading the attachment {id} failed: {e}"),
             }
@@ -417,7 +417,8 @@ impl App {
                     let mut missing = 0;
                     for id in contents.missing {
                         let path = ui::library::attachment_path(&root, id);
-                        match ui::storage::read_blob(&path).await {
+                        let blob = ui::storage::read_blob(&path).await;
+                        match blob.and_then(|stored| ui::library::stored_attachment(&stored)) {
                             Ok(bytes) if project::AttachmentId::of(&bytes) == id => {
                                 read.push((id, bytes));
                             }
@@ -525,9 +526,9 @@ impl App {
             .map_or_else(|| "Imported".into(), |s| s.to_string_lossy().into_owned());
         let root = ui::library::projects_root();
         let target = ui::library::free_project_path(&root, &stem);
-        let stored = attachments.iter().try_for_each(|(id, bytes)| {
-            ui::storage::write_blob(&ui::library::attachment_path(&root, *id), bytes)
-        });
+        let stored = attachments
+            .iter()
+            .try_for_each(|(id, bytes)| ui::library::store_attachment(&root, *id, bytes));
         if let Err(e) = stored
             .map_err(ui::files::SaveError::from)
             .and_then(|()| ui::files::create_project_folder(&target, &project, &self.reg))

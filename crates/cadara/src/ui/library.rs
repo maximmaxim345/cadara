@@ -183,7 +183,7 @@ pub fn thumbnails_dir(root: &Path) -> PathBuf {
     library_dir(root).join("thumbnails")
 }
 
-/// Content-addressed store of the attachments of every project in the root.
+/// Store of the attachments of every project in the root, named by the hash of their bytes.
 #[must_use]
 pub fn attachments_dir(root: &Path) -> PathBuf {
     library_dir(root).join("attachments")
@@ -192,6 +192,26 @@ pub fn attachments_dir(root: &Path) -> PathBuf {
 #[must_use]
 pub fn attachment_path(root: &Path, id: project::AttachmentId) -> PathBuf {
     attachments_dir(root).join(id.to_string())
+}
+
+/// Writes the bytes of an attachment to the store, deflated.
+///
+/// # Errors
+/// Returns the [`std::io::Error`] of the failed write.
+pub fn store_attachment(
+    root: &Path,
+    id: project::AttachmentId,
+    bytes: &[u8],
+) -> std::io::Result<()> {
+    storage::write_blob(&attachment_path(root, id), &project::format::deflate(bytes))
+}
+
+/// The bytes of an attachment from its deflated form in the store.
+///
+/// # Errors
+/// Returns the [`std::io::Error`] of a damaged stored attachment.
+pub fn stored_attachment(stored: &[u8]) -> std::io::Result<Vec<u8>> {
+    project::format::inflate(stored)
 }
 
 /// Cached thumbnail of a document.
