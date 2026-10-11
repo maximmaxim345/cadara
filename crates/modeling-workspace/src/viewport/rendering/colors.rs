@@ -19,7 +19,7 @@ const PROJECTED_LINE_COLOR: [f32; 4] = [0.66, 0.22, 0.72, 1.0];
 const RULER_LINE_COLOR: [f32; 4] = [0.58, 0.58, 0.56, 1.0];
 /// Sketch curves of contradicting constraints, `DANGER`.
 const CONFLICT_LINE_COLOR: [f32; 4] = [0.80, 0.20, 0.20, 1.0];
-const DIM_COLOR: [f32; 4] = [0.08, 0.08, 0.1, 0.55];
+const DIM_COLOR: [f32; 4] = [0.08, 0.08, 0.1, 0.35];
 const PICKED_REGION_COLOR: [f32; 4] = [0.95, 0.60, 0.15, 0.45];
 /// Pending-step preview tints (mockups: green adds, red subtracts).
 const PREVIEW_ADD_COLOR: [f32; 4] = [0.30, 0.70, 0.35, 0.55];
