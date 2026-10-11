@@ -106,7 +106,8 @@ fn geometry_frame(
     match at {
         SnapGeometry::FaceCenter(reference) => {
             let (face, normal) = face_normal(names, shape, reference)?;
-            Ok(frame(point(&face.centroid()), normal))
+            let center = face.centroid().ok_or(SnapError::FaceGone)?;
+            Ok(frame(point(&center), normal))
         }
         SnapGeometry::CircleCenter(reference) => {
             let edge = names.resolve_single(reference).ok_or(SnapError::EdgeGone)?;

@@ -32,10 +32,10 @@ fn box_has_expected_subshape_counts() {
 fn face_area_and_centroid_match_unit_box() {
     wasm_libc::init();
     let b = unit_box();
-    let total_area: f64 = b.faces().map(|f| f.area()).sum();
+    let total_area: f64 = b.faces().map(|f| f.area().unwrap()).sum();
     assert!((total_area - 6.0).abs() < 1e-9, "total area: {total_area}");
     for face in b.faces() {
-        let c = face.centroid();
+        let c = face.centroid().unwrap();
         let coords = [c.x(), c.y(), c.z()];
         // Every box face centroid has one coordinate on the surface (0 or 1)
         // and the other two at the face center (0.5).
@@ -53,14 +53,14 @@ fn edge_length_and_endpoints_match_unit_box() {
     wasm_libc::init();
     let b = unit_box();
     for edge in b.edges() {
-        assert!((edge.length() - 1.0).abs() < 1e-9);
+        assert!((edge.length().unwrap() - 1.0).abs() < 1e-9);
         let (first, last) = edge.endpoints();
         let dist = ((first.x() - last.x()).powi(2)
             + (first.y() - last.y()).powi(2)
             + (first.z() - last.z()).powi(2))
         .sqrt();
         assert!((dist - 1.0).abs() < 1e-9, "endpoint distance: {dist}");
-        let c = edge.centroid();
+        let c = edge.centroid().unwrap();
         let mid = [
             f64::midpoint(first.x(), last.x()),
             f64::midpoint(first.y(), last.y()),
@@ -105,7 +105,7 @@ fn mapped_mesh_triangles_lie_on_their_faces() {
 
     for (span, face) in mesh.face_spans().iter().zip(b.faces()) {
         // A box face is planar with one constant coordinate, read off its centroid.
-        let c = face.centroid();
+        let c = face.centroid().unwrap();
         let centroid = [c.x(), c.y(), c.z()];
         let axis = centroid
             .iter()
@@ -199,4 +199,23 @@ fn identity_hash_agrees_with_is_same() {
     hashes.sort_unstable();
     hashes.dedup();
     assert_eq!(hashes.len(), edges.len());
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn degenerate_faces_report_no_centroid() {
+    wasm_libc::init();
+    let p = |x, y| Point::new(x, y, 0.0);
+    let (a, b, c) = (p(0.0, 0.0), p(1.0, 0.0), p(1.0, 1.0));
+    let flat = Wire::new(&[
+        &Edge::line(&a, &b),
+        &Edge::line(&b, &c),
+        &Edge::line(&c, &a),
+    ])
+    .unwrap()
+    .face()
+    .unwrap()
+    .extrude_op(&Vector::new(0.0, 0.0, 0.0))
+    .shape()
+    .unwrap();
+    assert!(flat.faces().any(|f| f.centroid().is_none()));
 }

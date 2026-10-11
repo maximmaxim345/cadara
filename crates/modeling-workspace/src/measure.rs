@@ -46,14 +46,16 @@ impl Target {
     fn quantities(&self) -> Vec<Quantity> {
         match self {
             Self::Face(face) => {
-                let mut quantities = vec![Quantity::Area(face.area())];
+                let mut quantities: Vec<Quantity> =
+                    face.area().map(Quantity::Area).into_iter().collect();
                 if let Some(radius) = face.cylinder_radius() {
                     quantities.extend([Quantity::Radius(radius), Quantity::Diameter(2.0 * radius)]);
                 }
                 quantities
             }
             Self::Edge(edge) => {
-                let mut quantities = vec![Quantity::Length(edge.length())];
+                let mut quantities: Vec<Quantity> =
+                    edge.length().map(Quantity::Length).into_iter().collect();
                 if let Some(radius) = edge.circle_radius() {
                     quantities.extend([Quantity::Radius(radius), Quantity::Diameter(2.0 * radius)]);
                 }

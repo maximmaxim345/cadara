@@ -166,7 +166,7 @@ pub fn project_edge(
     }
     // An arc's centroid lies on the bisector of its sweep, so it tells the
     // counterclockwise order of the endpoints.
-    let mid = frame.project(world(&edge.centroid()));
+    let mid = frame.project(world(&edge.centroid().ok_or(ProjectionError::Unsupported)?));
     let a0 = (a.y - center.y).atan2(a.x - center.x);
     let a1 = (b.y - center.y).atan2(b.x - center.x);
     let bisector = (a1 - a0).rem_euclid(std::f64::consts::TAU).mul_add(0.5, a0);

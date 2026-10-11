@@ -174,9 +174,9 @@ pub fn rich_mesh(built: &BuiltModel) -> RichMesh {
                 name,
                 fingerprint: NameRegistry::fingerprint(&sub),
                 planar,
-                snap: planar.then(|| SnapPoint {
+                snap: face.centroid().filter(|_| planar).map(|center| SnapPoint {
                     kind: SnapKind::FaceCenter,
-                    at: vec3(&face.centroid()),
+                    at: vec3(&center),
                 }),
                 edges: face
                     .edges()

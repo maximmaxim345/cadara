@@ -89,7 +89,7 @@ fn face_at(source: &BuiltModel, center: [f64; 3]) -> TopoRef {
         .faces()
         .map(|f| Shape::from_face(&f))
         .find(|f| {
-            let c = f.as_face().unwrap().centroid();
+            let c = f.as_face().unwrap().centroid().unwrap();
             (Point3::new(c.x(), c.y(), c.z()) - Point3::from(center)).norm() < 1e-9
         })
         .expect("the source has a face there");
@@ -103,7 +103,7 @@ fn edge_at(source: &BuiltModel, center: [f64; 3]) -> TopoRef {
         .edges()
         .map(|e| Shape::from_edge(&e))
         .find(|e| {
-            let c = e.as_edge().unwrap().centroid();
+            let c = e.as_edge().unwrap().centroid().unwrap();
             (Point3::new(c.x(), c.y(), c.z()) - Point3::from(center)).norm() < 1e-9
         })
         .expect("the source has an edge there");

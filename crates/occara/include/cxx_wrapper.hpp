@@ -673,11 +673,20 @@ inline std::unique_ptr<Edge> Edge_from_2d_curve(const geom::Curve2D& curve, cons
 }
 
 inline std::unique_ptr<geom::Point> Edge_centroid(const Edge& e) {
-    return std::make_unique<geom::Point>(e.centroid());
+    try {
+        return std::make_unique<geom::Point>(e.centroid());
+    } catch (const Standard_Failure&) {
+        return nullptr;
+    }
 }
 
-inline Standard_Real Edge_length(const Edge& e) {
-    return e.length();
+inline bool Edge_length(const Edge& e, Standard_Real& length) {
+    try {
+        length = e.length();
+        return true;
+    } catch (const Standard_Failure&) {
+        return false;
+    }
 }
 
 inline bool Edge_is_line(const Edge& e) {
@@ -756,11 +765,20 @@ inline std::unique_ptr<geom::Surface> Face_surface(const Face& f) {
 }
 
 inline std::unique_ptr<geom::Point> Face_centroid(const Face& f) {
-    return std::make_unique<geom::Point>(f.centroid());
+    try {
+        return std::make_unique<geom::Point>(f.centroid());
+    } catch (const Standard_Failure&) {
+        return nullptr;
+    }
 }
 
-inline Standard_Real Face_area(const Face& f) {
-    return f.area();
+inline bool Face_area(const Face& f, Standard_Real& area) {
+    try {
+        area = f.area();
+        return true;
+    } catch (const Standard_Failure&) {
+        return false;
+    }
 }
 
 inline bool Face_is_reversed(const Face& f) {

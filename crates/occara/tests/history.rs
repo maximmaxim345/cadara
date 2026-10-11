@@ -37,8 +37,8 @@ fn extrude_history_names_caps_and_sides() {
     let last = op.last_shape().unwrap();
     assert_eq!(first.shape_type(), ShapeType::Face);
     assert_eq!(last.shape_type(), ShapeType::Face);
-    assert!(first.as_face().unwrap().centroid().z().abs() < 1e-9);
-    assert!((last.as_face().unwrap().centroid().z() - 1.0).abs() < 1e-9);
+    assert!(first.as_face().unwrap().centroid().unwrap().z().abs() < 1e-9);
+    assert!((last.as_face().unwrap().centroid().unwrap().z() - 1.0).abs() < 1e-9);
 
     for edge in face.edges() {
         let generated = op.generated(&Shape::from_edge(&edge));
@@ -62,7 +62,7 @@ fn fuse_history_reports_modified_faces() {
     let x_cap = a
         .faces()
         .find(|f| {
-            let c = f.centroid();
+            let c = f.centroid().unwrap();
             (c.x() - 1.0).abs() < 1e-9 && (c.y() - 0.5).abs() < 1e-9 && (c.z() - 0.5).abs() < 1e-9
         })
         .expect("unit box has a +X cap face");
@@ -133,7 +133,7 @@ fn shell_history_reports_offset_and_rim_faces() {
     let body = unit_box_at(0.0, 0.0, 0.0);
     let top = body
         .faces()
-        .find(|f| (f.centroid().z() - 1.0).abs() < 1e-9)
+        .find(|f| (f.centroid().unwrap().z() - 1.0).abs() < 1e-9)
         .expect("unit box has a top face");
     let mut builder = body.shell();
     builder.faces_to_remove(&[&top]).offset(-0.1);
@@ -179,8 +179,8 @@ fn loft_reports_caps_and_builds_fallibly() {
     let last = loft.last_shape().expect("closed loft has an end cap");
     assert_eq!(first.shape_type(), ShapeType::Face);
     assert_eq!(last.shape_type(), ShapeType::Face);
-    assert!(first.as_face().unwrap().centroid().z().abs() < 1e-9);
-    assert!((last.as_face().unwrap().centroid().z() - 1.0).abs() < 1e-9);
+    assert!(first.as_face().unwrap().centroid().unwrap().z().abs() < 1e-9);
+    assert!((last.as_face().unwrap().centroid().unwrap().z() - 1.0).abs() < 1e-9);
 }
 
 #[wasm_bindgen_test(unsupported = test)]
@@ -241,7 +241,7 @@ fn unify_merges_coplanar_faces_with_history() {
     let tops: Vec<Shape> = fused
         .faces()
         .map(|f| Shape::from_face(&f))
-        .filter(|f| (f.as_face().unwrap().centroid().z() - 1.0).abs() < 1e-9)
+        .filter(|f| (f.as_face().unwrap().centroid().unwrap().z() - 1.0).abs() < 1e-9)
         .collect();
     assert_eq!(tops.len(), 2);
     let merged: Vec<Vec<Shape>> = tops.iter().map(|t| union.modified(t)).collect();
@@ -254,7 +254,7 @@ fn unify_merges_coplanar_faces_with_history() {
         .edges()
         .map(|e| Shape::from_edge(&e))
         .find(|e| {
-            let c = e.as_edge().unwrap().centroid();
+            let c = e.as_edge().unwrap().centroid().unwrap();
             (c.x() - 1.0).abs() < 1e-9 && (c.z() - 1.0).abs() < 1e-9
         })
         .unwrap();

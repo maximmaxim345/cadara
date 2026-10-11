@@ -33,7 +33,9 @@ impl WalkState<'_> {
             &r.regions,
             r.mode,
             |state, _, selected| {
-                state.preview_angle(step, &axis, &selected[0].face.centroid());
+                if let Some(center) = selected[0].face.centroid() {
+                    state.preview_angle(step, &axis, &center);
+                }
                 selected
                     .iter()
                     .map(|region| revolve_region(region, step, &axis, r.angle))
@@ -82,7 +84,12 @@ fn name_full_turn_rings(
         let circles: Vec<Shape> = ends
             .iter()
             .flat_map(|end| op.generated(&Shape::from_vertex(end)))
-            .filter(|swept| swept.as_edge().is_some_and(|e| e.length() > 1e-9))
+            .filter(|swept| {
+                swept
+                    .as_edge()
+                    .and_then(|e| e.length())
+                    .is_some_and(|l| l > 1e-9)
+            })
             .collect();
         if circles.is_empty() {
             continue;

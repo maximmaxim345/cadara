@@ -33,7 +33,9 @@ impl WalkState<'_> {
             let span = state.resolve_extent(&e.extent, frame, selected)?;
             let normal = frame.normal_dir();
             let span = state.subtract_span_into_body(e.mode, span, &normal, &selected[0].face);
-            state.preview_depth(step, &e.extent, span, &selected[0].face.centroid(), &normal);
+            if let Some(center) = selected[0].face.centroid() {
+                state.preview_depth(step, &e.extent, span, &center, &normal);
+            }
             selected
                 .iter()
                 .map(|region| match span {
@@ -88,7 +90,9 @@ impl WalkState<'_> {
             };
             let normal = profile.frame.normal_dir();
             let span = self.subtract_span_into_body(e.mode, span, &normal, &profile.face);
-            self.preview_depth(step, &e.extent, span, &profile.face.centroid(), &normal);
+            if let Some(center) = profile.face.centroid() {
+                self.preview_depth(step, &e.extent, span, &center, &normal);
+            }
             let Ok(part) = extrude_face_profile(profile, step, &normal, span) else {
                 self.fail(step, ProfileError::Kernel(ProfileFeature::Extrude));
                 return;
@@ -108,7 +112,7 @@ impl WalkState<'_> {
             .find(|f| Shape::from_face(f).is_same(single))?
             .clone();
         let normal = crate::snap::outward_normal(&face)?;
-        let centroid = face.centroid();
+        let centroid = face.centroid()?;
         let centroid = [centroid.x(), centroid.y(), centroid.z()];
         let frame = ResolvedFrame::on_plane(
             centroid.into(),
@@ -340,7 +344,7 @@ impl WalkState<'_> {
     /// Distance from a region's centroid to the first body triangle along
     /// the sketch normal (backward hits count negative).
     fn first_hit_along_normal(&self, frame: &ResolvedFrame, region: &SketchRegion) -> Option<f64> {
-        let origin = point3(&region.face.centroid());
+        let origin = point3(&region.face.centroid()?);
         let mesh = self.body.mesh();
         let vertices = mesh.vertices();
         let indices = mesh.indices();

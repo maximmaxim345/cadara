@@ -87,25 +87,25 @@ impl NameRegistry {
         }
     }
 
-    /// Geometric snapshot of a subshape: centroid plus area/length/0.0.
+    /// Geometric snapshot of a subshape: centroid plus area/length/0.0, the
+    /// bounding box center and 0.0 when the kernel can't measure it.
     #[must_use]
     pub fn fingerprint(sub: &Shape) -> Fingerprint {
-        let (c, size) = if let Some(face) = sub.as_face() {
-            (face.centroid(), face.area())
-        } else if let Some(edge) = sub.as_edge() {
-            (edge.centroid(), edge.length())
-        } else if let Some(vertex) = sub.as_vertex() {
-            (vertex.point(), 0.0)
-        } else {
-            return Fingerprint {
-                centroid: [0.0; 3],
-                size: 0.0,
-            };
+        let measured = match (sub.as_face(), sub.as_edge()) {
+            (Some(face), _) => face.centroid().zip(face.area()),
+            (_, Some(edge)) => edge.centroid().zip(edge.length()),
+            _ => sub.as_vertex().map(|vertex| (vertex.point(), 0.0)),
         };
-        Fingerprint {
-            centroid: [c.x(), c.y(), c.z()],
-            size,
-        }
+        let (centroid, size) = measured.map_or_else(
+            || {
+                let center = sub.bounding_box().map_or([0.0; 3], |(min, max)| {
+                    std::array::from_fn(|i| f64::midpoint(min[i], max[i]))
+                });
+                (center, 0.0)
+            },
+            |(c, size)| ([c.x(), c.y(), c.z()], size),
+        );
+        Fingerprint { centroid, size }
     }
 
     /// Remaps every tracked name through one kernel operation without naming

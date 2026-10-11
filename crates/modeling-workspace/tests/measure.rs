@@ -7,7 +7,10 @@ use occara::shape::Shape;
 fn face_at_height(shape: &Shape, z: f64) -> Target {
     shape
         .faces()
-        .find(|f| f.surface().as_plane().is_some() && (f.centroid().z() - z).abs() < 1e-9)
+        .find(|f| {
+            f.surface().as_plane().is_some()
+                && f.centroid().is_some_and(|c| (c.z() - z).abs() < 1e-9)
+        })
         .map(Target::Face)
         .unwrap()
 }

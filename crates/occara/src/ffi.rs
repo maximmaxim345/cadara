@@ -480,7 +480,7 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Edge_centroid(edge: &Edge) -> UniquePtr<Point>;
         #[namespace = "occara::shape"]
-        fn Edge_length(edge: &Edge) -> f64;
+        fn Edge_length(edge: &Edge, length: &mut f64) -> bool;
         #[namespace = "occara::shape"]
         fn Edge_is_line(edge: &Edge) -> bool;
         #[namespace = "occara::shape"]
@@ -514,7 +514,7 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Face_centroid(face: &Face) -> UniquePtr<Point>;
         #[namespace = "occara::shape"]
-        fn Face_area(face: &Face) -> f64;
+        fn Face_area(face: &Face, area: &mut f64) -> bool;
         #[namespace = "occara::shape"]
         fn Face_contains_point(face: &Face, point: &Point) -> bool;
         #[namespace = "occara::shape"]

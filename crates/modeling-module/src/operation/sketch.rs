@@ -1340,11 +1340,13 @@ fn build_sketch_region(
             let c = edge.centroid();
             let key = built
                 .iter()
-                .find(|(_, b)| {
-                    let bc = b.centroid();
-                    (bc.x() - c.x()).abs() < 1e-9
-                        && (bc.y() - c.y()).abs() < 1e-9
-                        && (bc.z() - c.z()).abs() < 1e-9
+                .find(|(_, b)| match (&c, b.centroid()) {
+                    (Some(c), Some(bc)) => {
+                        (bc.x() - c.x()).abs() < 1e-9
+                            && (bc.y() - c.y()).abs() < 1e-9
+                            && (bc.z() - c.z()).abs() < 1e-9
+                    }
+                    _ => false,
                 })
                 .map_or_else(
                     || CurveFragmentKey {

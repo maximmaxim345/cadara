@@ -936,14 +936,18 @@ impl Edge {
         Self(ffi::Edge_from_2d_curve(&curve.0, &surface.0))
     }
 
+    /// The center of mass, `None` when the kernel can't compute it (a degenerate edge).
     #[must_use]
-    pub fn centroid(&self) -> geom::Point {
-        geom::Point(ffi::Edge_centroid(&self.0))
+    pub fn centroid(&self) -> Option<geom::Point> {
+        let point = ffi::Edge_centroid(&self.0);
+        (!point.is_null()).then(|| geom::Point(point))
     }
 
+    /// `None` when the kernel can't compute it.
     #[must_use]
-    pub fn length(&self) -> f64 {
-        ffi::Edge_length(&self.0)
+    pub fn length(&self) -> Option<f64> {
+        let mut length = 0.0;
+        ffi::Edge_length(&self.0, &mut length).then_some(length)
     }
 
     #[must_use]
@@ -1019,14 +1023,18 @@ impl Face {
         geom::Surface(ffi::Face_surface(&self.0))
     }
 
+    /// The center of mass, `None` when the kernel can't compute it (a degenerate face).
     #[must_use]
-    pub fn centroid(&self) -> geom::Point {
-        geom::Point(ffi::Face_centroid(&self.0))
+    pub fn centroid(&self) -> Option<geom::Point> {
+        let point = ffi::Face_centroid(&self.0);
+        (!point.is_null()).then(|| geom::Point(point))
     }
 
+    /// `None` when the kernel can't compute it.
     #[must_use]
-    pub fn area(&self) -> f64 {
-        ffi::Face_area(&self.0)
+    pub fn area(&self) -> Option<f64> {
+        let mut area = 0.0;
+        ffi::Face_area(&self.0, &mut area).then_some(area)
     }
 
     #[must_use]

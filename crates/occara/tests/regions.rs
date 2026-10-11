@@ -29,13 +29,13 @@ fn square_with_circle_hole_has_ring_area() {
     let face = Face::from_wires(&square_wire(1.0), &[&circle_wire(0.5, 0.5, r)]).unwrap();
     let expected = PI.mul_add(-(r * r), 1.0);
     assert!(
-        (face.area() - expected).abs() < 1e-9,
+        (face.area().unwrap() - expected).abs() < 1e-9,
         "ring area: {}",
-        face.area()
+        face.area().unwrap()
     );
 
     let disk = Face::from_wires(&circle_wire(0.5, 0.5, r), &[]).unwrap();
-    assert!((disk.area() - PI * r * r).abs() < 1e-9);
+    assert!((disk.area().unwrap() - PI * r * r).abs() < 1e-9);
 }
 
 #[wasm_bindgen_test(unsupported = test)]
@@ -54,9 +54,9 @@ fn lens_face_matches_analytic_area() {
 
     let lens = 2.0f64.mul_add(0.3f64.acos(), -(0.3 * (4.0f64 - 0.36).sqrt()));
     assert!(
-        (face.area() - lens).abs() < 1e-6,
+        (face.area().unwrap() - lens).abs() < 1e-6,
         "lens area: {} vs {lens}",
-        face.area()
+        face.area().unwrap()
     );
 }
 
