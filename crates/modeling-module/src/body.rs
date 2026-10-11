@@ -61,7 +61,8 @@ struct Candidate {
     index: usize,
     shape: Shape,
     faces: Vec<TopoName>,
-    volume: f64,
+    /// Orders the pieces of a split like their names, see [`NameRegistry::rank`].
+    rank: Vec<usize>,
 }
 
 /// The bodies of the model while walking the steps, in creation order.
@@ -111,12 +112,12 @@ impl BodyTracker {
             faces.dedup();
             let candidate = Candidate {
                 index,
-                volume: shape.mass(),
+                rank: names.rank(&shape),
                 shape,
                 faces,
             };
             // Each solid claims the oldest earlier body it shares a face with,
-            // which only the largest claimant keeps.
+            // which only the claimant with the oldest names keeps.
             let claim = self.bodies.iter().position(|b| {
                 candidate
                     .faces
@@ -128,7 +129,7 @@ impl BodyTracker {
                 continue;
             };
             match kept.iter_mut().find(|(o, _)| *o == owner) {
-                Some((_, holder)) if holder.volume.total_cmp(&candidate.volume).is_lt() => {
+                Some((_, holder)) if candidate.rank < holder.rank => {
                     fresh.push(std::mem::replace(holder, candidate));
                 }
                 Some(_) => fresh.push(candidate),
@@ -139,7 +140,7 @@ impl BodyTracker {
         fresh.sort_by(|a, b| {
             a.faces
                 .cmp(&b.faces)
-                .then(a.volume.total_cmp(&b.volume))
+                .then(a.rank.cmp(&b.rank))
                 .then(a.index.cmp(&b.index))
         });
         let mut bodies: Vec<Tracked> = kept

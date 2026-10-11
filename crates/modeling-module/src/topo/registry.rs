@@ -154,15 +154,42 @@ impl NameRegistry {
         self.reindex();
     }
 
+    /// Registration positions of the names on the faces of `solid`, sorted.
+    /// Names register in timeline order, so comparing these orders solids by
+    /// their oldest names, which later features on one solid leave alone.
+    pub(crate) fn rank(&self, solid: &Shape) -> Vec<usize> {
+        let mut rank: Vec<usize> = solid
+            .faces()
+            .flat_map(|f| {
+                let face = Shape::from_face(&f);
+                self.by_shape
+                    .get(&face.identity_hash())
+                    .into_iter()
+                    .flatten()
+                    .copied()
+                    .filter(move |&index| {
+                        self.entries[index].1.iter().any(|s| s.shape.is_same(&face))
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        rank.sort_unstable();
+        rank.dedup();
+        rank
+    }
+
     /// Renames the subshapes of every name that lie on other solids of
-    /// `model` than its largest one, so no name spans two solids.
+    /// `model` than its first one by [`Self::rank`], so no name spans two solids.
     pub(crate) fn separate_solids(&mut self, step: Uuid, model: &Shape) {
-        let mut solids: Vec<(f64, Shape)> =
-            model.solids().into_iter().map(|s| (s.mass(), s)).collect();
+        let mut solids: Vec<(Vec<usize>, Shape)> = model
+            .solids()
+            .into_iter()
+            .map(|solid| (self.rank(&solid), solid))
+            .collect();
         if solids.len() < 2 {
             return;
         }
-        solids.sort_by(|(a, _), (b, _)| b.total_cmp(a));
+        solids.sort_by(|(a, _), (b, _)| a.cmp(b));
         let contents = ShapeMap::of(solids.iter().map(|(_, solid)| solid.clone()).enumerate());
         let solid_of = |sub: &LiveSubshape| contents.get(&sub.shape);
         let mut pieces = Vec::new();

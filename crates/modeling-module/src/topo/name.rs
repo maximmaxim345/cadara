@@ -104,7 +104,7 @@ pub enum NameTag {
     /// the subshape in the source document.
     Inserted,
     /// Fragment of the first parent's subshapes that a split left on another
-    /// solid than the largest one. `index` orders those solids from larger to smaller.
+    /// solid than the first one. `index` orders the solids by their oldest face names.
     SplitPiece { index: u32 },
     /// Face no step names on purpose. The parents are the names of its
     /// named neighbor faces, `index` orders faces with the same parents.

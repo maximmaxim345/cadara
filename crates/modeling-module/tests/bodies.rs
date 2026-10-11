@@ -188,7 +188,7 @@ fn a_join_keeps_the_oldest_body() {
 }
 
 #[test]
-fn a_split_gives_the_larger_piece_the_old_identity_and_both_stay_stable() {
+fn a_split_keeps_the_old_identity_on_one_piece_and_both_stay_stable() {
     let (sketch, boss, cut_sketch, cut) = (
         Uuid::new_v4(),
         Uuid::new_v4(),
@@ -224,8 +224,8 @@ fn a_split_gives_the_larger_piece_the_old_identity_and_both_stay_stable() {
 
     let split = bodies_by_x(&pd);
     assert_eq!(split.len(), 2);
-    assert_eq!(split[0].0.step, cut);
-    assert_eq!(split[1].0, original);
+    assert!(split.iter().any(|(id, _)| *id == original));
+    assert!(split.iter().any(|(id, _)| id.step == cut));
 
     set_depth(&mut pd, boss, 2.0);
     let ids = |bodies: Vec<(BodyId, f64)>| bodies.into_iter().map(|(id, _)| id).collect::<Vec<_>>();
@@ -233,7 +233,7 @@ fn a_split_gives_the_larger_piece_the_old_identity_and_both_stay_stable() {
 }
 
 #[test]
-fn split_pieces_share_no_names_and_the_larger_keeps_them() {
+fn split_pieces_share_no_names() {
     let (sketch, boss, cut_sketch, cut) = (
         Uuid::new_v4(),
         Uuid::new_v4(),
@@ -284,14 +284,9 @@ fn split_pieces_share_no_names_and_the_larger_keeps_them() {
             .filter_map(|sub| built.names.name_of(&sub).cloned())
             .collect()
     };
-    let [large, small] = [0, 1].map(|i| names_of(&built.bodies[i].shape));
-    assert!(small.iter().all(|name| !large.contains(name)));
-    let top_now = built.names.resolve(&top_name);
-    assert_eq!(top_now.len(), 1);
-    assert!(built.bodies[0]
-        .shape
-        .faces()
-        .any(|f| Shape::from_face(&f).is_same(&top_now[0].shape)));
+    let [first, second] = [0, 1].map(|i| names_of(&built.bodies[i].shape));
+    assert!(second.iter().all(|name| !first.contains(name)));
+    assert_eq!(built.names.resolve(&top_name).len(), 1);
 }
 
 #[test]

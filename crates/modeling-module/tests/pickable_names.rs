@@ -541,3 +541,145 @@ fn fillet_boundary_edge_pick_stays_on_its_neighbor_after_reordering() {
         .expect("the pick resolves");
     assert!(resolved.is_same(&along_110(&moved)));
 }
+
+/// A 4 x 1 x 1 bar cut in two by a slot from x 1 to 1.5 (sketch 3, cut 4).
+fn slotted_bar() -> PersistentData {
+    let mut pd = PersistentData::default();
+    let xy = SketchPlane::World(Plane::XY);
+    add(
+        &mut pd,
+        1,
+        ModelingOperation::Sketch(rect_sketch(xy.clone(), 100, (0.0, 0.0), (4.0, 1.0))),
+    );
+    add(
+        &mut pd,
+        2,
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: Uuid::from_u128(1),
+            extent: ExtrudeExtent::Blind { depth: 1.0 },
+            mode: ExtrudeMode::Add,
+            regions: RegionSelection::All,
+            faces: Vec::new(),
+        }),
+    );
+    add(
+        &mut pd,
+        3,
+        ModelingOperation::Sketch(rect_sketch(xy, 300, (1.0, -1.0), (1.5, 2.0))),
+    );
+    add(
+        &mut pd,
+        4,
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: Uuid::from_u128(3),
+            extent: ExtrudeExtent::ThroughAll,
+            mode: ExtrudeMode::Subtract,
+            regions: RegionSelection::All,
+            faces: Vec::new(),
+        }),
+    );
+    pd
+}
+
+#[test]
+fn split_pieces_keep_their_names_when_their_sizes_swap() {
+    // The slot moves so the smaller piece becomes the larger.
+    let mut pd = slotted_bar();
+    let first = pd.build();
+    assert!(first.errors.is_empty(), "{:?}", first.errors);
+    let bottom_left = first
+        .shape
+        .faces()
+        .map(|f| Shape::from_face(&f))
+        .find(|f| {
+            let c = NameRegistry::fingerprint(f).centroid;
+            c[2].abs() < 1e-9 && c[0] < 1.0
+        })
+        .expect("the left piece has a bottom face");
+    let name = first.names.name_of(&bottom_left).cloned().unwrap();
+    for (id, (x, y)) in (300..).zip([(2.5, -1.0), (3.0, -1.0), (3.0, 2.0), (2.5, 2.0)]) {
+        pd.apply(ModelingTransaction::Edit {
+            step_id: Uuid::from_u128(3),
+            change: ModelingChange::Sketch(SketchChange::MovePoint {
+                id: Uuid::from_u128(id),
+                pos: Point2D::new(x, y),
+            }),
+        });
+    }
+    let moved = pd.build();
+    assert!(moved.errors.is_empty(), "{:?}", moved.errors);
+    let live = moved.names.resolve(&name);
+    assert_eq!(live.len(), 1);
+    assert!(
+        live[0].fingerprint.centroid[0] < 2.5,
+        "the name stays on the left piece"
+    );
+}
+
+/// The piece side, left of the slot or not, of `name`'s face and of `body`.
+fn sides(
+    built: &BuiltModel,
+    name: &TopoName,
+    body: &modeling_module::body::BodyId,
+) -> (bool, bool) {
+    let live = built.names.resolve(name);
+    assert_eq!(live.len(), 1);
+    let body = built
+        .bodies
+        .iter()
+        .find(|b| b.id == *body)
+        .expect("the body survives");
+    let left = |shape: &Shape| shape.bounding_box().is_some_and(|(_, max)| max[0] < 1.2);
+    (left(&live[0].shape), left(&body.shape))
+}
+
+#[test]
+fn a_hole_in_one_piece_keeps_names_and_bodies_on_their_pieces() {
+    let mut pd = slotted_bar();
+    let first = pd.build();
+    // The bottom cap name and the body the extrude made, wherever the split left them.
+    let name = first
+        .shape
+        .faces()
+        .filter_map(|f| first.names.name_of(&Shape::from_face(&f)).cloned())
+        .find(|n| {
+            matches!(
+                n.tag,
+                NameTag::ExtrudeCap {
+                    side: CapSide::Start,
+                    ..
+                }
+            )
+        })
+        .expect("one piece keeps the bottom cap name");
+    let body = first
+        .bodies
+        .iter()
+        .find(|b| b.id.step == Uuid::from_u128(2))
+        .expect("one piece keeps the extrude's body")
+        .id
+        .clone();
+    let (name_left, body_left) = sides(&first, &name, &body);
+    assert_eq!(
+        name_left, body_left,
+        "the names and the body follow each other"
+    );
+    pd.apply(ModelingTransaction::Create(
+        modeling_module::persistent_data::Create {
+            // Sorts before every other step id, so names ordered by id would move.
+            id: Uuid::nil(),
+            before: Some(Uuid::from_u128(3)),
+            name: "Hole".into(),
+            operation: ModelingOperation::Hole(modeling_module::operation::hole::Hole {
+                plane: SketchPlane::World(Plane::XY),
+                centers: vec![Point2D::new(0.5, 0.5)],
+                kind: modeling_module::operation::hole::HoleKind::Simple { diameter: 0.2 },
+                extent: ExtrudeExtent::ThroughAll,
+            }),
+            part_number: None,
+        },
+    ));
+    let holed = pd.build();
+    assert!(holed.errors.is_empty(), "{:?}", holed.errors);
+    assert_eq!(sides(&holed, &name, &body), (name_left, body_left));
+}

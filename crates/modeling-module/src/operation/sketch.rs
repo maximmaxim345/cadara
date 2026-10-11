@@ -1042,7 +1042,7 @@ pub struct SketchRegion {
     /// Outer loop wire of `face`, the loft section boundary.
     pub outer: Wire,
     /// Boundary edges of `face` attributed to their profile fragments, the
-    /// source of extrude side-face naming.
+    /// source of extrude side-face naming, in the sketch's entity creation order.
     pub boundary_edges: Vec<(CurveFragmentKey, Edge)>,
 }
 
@@ -1268,7 +1268,7 @@ pub fn compute_regions(
     profile
         .regions
         .iter()
-        .map(|region| build_sketch_region(&profile, region, frame))
+        .map(|region| build_sketch_region(sketch, &profile, region, frame))
         .collect()
 }
 
@@ -1301,7 +1301,7 @@ pub fn merge_regions(
     }
     merged
         .iter()
-        .map(|region| build_sketch_region(&profile, region, frame))
+        .map(|region| build_sketch_region(sketch, &profile, region, frame))
         .collect::<Result<Vec<_>, _>>()
         .unwrap_or(selected)
 }
@@ -1309,6 +1309,7 @@ pub fn merge_regions(
 /// Builds the B-Rep face of one profile region with its boundary edges
 /// attributed to their source fragments.
 fn build_sketch_region(
+    sketch: &Sketch,
     profile: &Profile,
     region: &crate::profile::ProfileRegion,
     frame: &ResolvedFrame,
@@ -1333,7 +1334,7 @@ fn build_sketch_region(
         .into_iter()
         .chain(hole_edges.into_iter().flatten())
         .collect();
-    let boundary_edges = face
+    let mut boundary_edges: Vec<(CurveFragmentKey, Edge)> = face
         .edges()
         .enumerate()
         .map(|(index, edge)| {
@@ -1359,6 +1360,8 @@ fn build_sketch_region(
             (key, edge)
         })
         .collect();
+    let created = |entity: Uuid| sketch.entities.iter().position(|(id, _)| *id == entity);
+    boundary_edges.sort_by_key(|(key, _)| (created(key.entity).unwrap_or(usize::MAX), *key));
     Ok(SketchRegion {
         key: region.key.clone(),
         face,
