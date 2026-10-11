@@ -244,6 +244,11 @@ impl Camera {
         }
         // The box center sits on the view axis, so it also stays in place
         // while orbiting. The lens shift moves it to the frame center.
+        self.center_in(frame);
+    }
+
+    /// Shows the target at the center of `frame`, in fractions of the view size.
+    pub fn center_in(&mut self, frame: iced::Rectangle) {
         self.lens_shift = Vec2::new(
             2.0f32.mul_add(frame.center_x(), -1.0),
             2.0f32.mul_add(-frame.center_y(), 1.0),
