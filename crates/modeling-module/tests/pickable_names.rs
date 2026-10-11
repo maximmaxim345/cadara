@@ -1001,6 +1001,91 @@ fn a_face_pick_with_a_dead_name_follows_its_neighbors_far() {
 }
 
 #[test]
+fn trimming_an_overhang_keeps_the_line_its_constraints_and_its_side_face() {
+    use modeling_module::operation::sketch::SketchConstraint;
+    use modeling_module::operation::sketch_edit::trim_changes;
+    let id = Uuid::from_u128;
+    let point = |x, y| SketchPoint {
+        pos: Point2D::new(x, y),
+        fixed: false,
+    };
+    let line = |start, end| SketchEntity::Line {
+        start: id(start),
+        end: id(end),
+    };
+    // A 4 x 1 rectangle whose bottom line 110 runs on past the right side to x 5.
+    let sketch = Sketch {
+        plane: SketchPlane::World(Plane::XY),
+        points: vec![
+            (id(100), point(0.0, 0.0)),
+            (id(101), point(5.0, 0.0)),
+            (id(102), point(4.0, -0.5)),
+            (id(103), point(4.0, 1.0)),
+            (id(104), point(0.0, 1.0)),
+        ],
+        entities: vec![
+            (id(110), line(100, 101)),
+            (id(111), line(102, 103)),
+            (id(112), line(103, 104)),
+            (id(113), line(104, 100)),
+        ],
+        constraints: vec![(id(120), SketchConstraint::Horizontal { line: id(110) })],
+        ..Sketch::default()
+    };
+    let mut pd = PersistentData::default();
+    add(&mut pd, 1, ModelingOperation::Sketch(sketch.clone()));
+    let extrude = picked_extrude(&pd.build(), 1, 1.0);
+    add(&mut pd, 2, extrude);
+    let first = pd.build();
+    assert!(first.errors.is_empty(), "{:?}", first.errors);
+    let front = |built: &BuiltModel| {
+        built
+            .shape
+            .faces()
+            .map(|f| Shape::from_face(&f))
+            .find(|f| NameRegistry::fingerprint(f).centroid[1].abs() < 1e-9)
+            .expect("the extrude has a front face")
+    };
+    let name = first.names.name_of(&front(&first)).cloned().unwrap();
+    let mut fresh = 200;
+    let changes = trim_changes(&sketch, id(110), Point2D::new(4.5, 0.0), || {
+        fresh += 1;
+        id(fresh)
+    })
+    .expect("the overhang is trimmable");
+    for change in changes {
+        pd.apply(ModelingTransaction::Edit {
+            step_id: id(1),
+            change: ModelingChange::Sketch(change),
+        });
+    }
+    let trimmed = pd.build();
+    assert!(trimmed.errors.is_empty(), "{:?}", trimmed.errors);
+    let (_, solved) = trimmed.sketches.iter().find(|(s, _)| *s == id(1)).unwrap();
+    let Some((_, SketchEntity::Line { start, end })) =
+        solved.entities.iter().find(|(e, _)| *e == id(110))
+    else {
+        panic!("the line keeps its id");
+    };
+    assert_eq!(*start, id(100));
+    let end = solved.point_position(*end).unwrap();
+    assert!((end.x - 4.0).abs() < 1e-9 && end.y.abs() < 1e-9, "{end:?}");
+    assert!(
+        solved.points.iter().all(|(p, _)| *p != id(101)),
+        "the loose end is gone"
+    );
+    assert!(
+        solved.constraints.iter().any(|(c, _)| *c == id(120)),
+        "the line keeps its constraint"
+    );
+    assert_eq!(
+        trimmed.names.resolve(&name).len(),
+        1,
+        "the front face keeps its name"
+    );
+}
+
+#[test]
 fn a_sketch_on_a_removed_riser_stays_off_the_outer_face() {
     let id = Uuid::from_u128;
     let point = |x, y| SketchPoint {

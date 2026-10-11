@@ -535,6 +535,11 @@ pub enum SketchChange {
     DeleteEntity {
         id: Uuid,
     },
+    /// Replaces the definition of entity `id`, keeping its id and constraints.
+    SetEntity {
+        id: Uuid,
+        entity: SketchEntity,
+    },
     SetCircleRadius {
         id: Uuid,
         radius: f64,
@@ -645,6 +650,11 @@ impl Hash for SketchChange {
             Self::DeletePattern { id } => {
                 14u8.hash(state);
                 id.hash(state);
+            }
+            Self::SetEntity { id, entity } => {
+                15u8.hash(state);
+                id.hash(state);
+                entity.hash(state);
             }
         }
     }
@@ -859,6 +869,7 @@ impl crate::operation::Operation for Sketch {
         // Copies follow their pattern and are never edited on their own.
         if let SketchChange::DeletePoint { id }
         | SketchChange::DeleteEntity { id }
+        | SketchChange::SetEntity { id, .. }
         | SketchChange::SetPointFixed { id, .. }
         | SketchChange::SetConstruction { id, .. }
         | SketchChange::MovePoint { id, .. }
@@ -873,6 +884,7 @@ impl crate::operation::Operation for Sketch {
             SketchChange::DeletePoint { .. }
                 | SketchChange::AddEntity { .. }
                 | SketchChange::DeleteEntity { .. }
+                | SketchChange::SetEntity { .. }
                 | SketchChange::SetConstruction { .. }
                 | SketchChange::SetPattern { .. }
                 | SketchChange::DeletePattern { .. }
@@ -925,6 +937,11 @@ impl crate::operation::Operation for Sketch {
             SketchChange::AddEntity { id, entity } => {
                 if self.entities.iter().all(|(i, _)| *i != id) {
                     self.entities.push((id, entity));
+                }
+            }
+            SketchChange::SetEntity { id, entity } => {
+                if let Some((_, stored)) = self.entities.iter_mut().find(|(i, _)| *i == id) {
+                    *stored = entity;
                 }
             }
             SketchChange::DeleteEntity { id } => {
@@ -1018,6 +1035,7 @@ impl SketchChange {
                 SketchEntity::ProjectedEdge { .. } => "Project edge",
             },
             Self::DeleteEntity { .. } => "Del entity",
+            Self::SetEntity { .. } => "Change entity",
             Self::SetCircleRadius { .. } => "Set radius",
             Self::AddConstraint { .. } => "Add constraint",
             Self::DeleteConstraint { .. } => "Del constraint",

@@ -347,3 +347,60 @@ fn extend_moves_endpoint_to_first_hit() {
         "moved to {pos:?}"
     );
 }
+
+#[test]
+fn trimming_keeps_direction_constraints_and_drops_the_midpoint() {
+    let id = Uuid::from_u128;
+    // Line 10 runs past the crossing line 12, and line 11 branches off its midpoint.
+    let mut sketch = Sketch {
+        points: [
+            (1, (0.0, 0.0)),
+            (2, (4.0, 0.0)),
+            (3, (2.0, 0.0)),
+            (4, (2.0, 1.0)),
+            (5, (3.0, -1.0)),
+            (6, (3.0, 1.0)),
+        ]
+        .into_iter()
+        .map(|(i, (x, y))| (id(i), point(x, y)))
+        .collect(),
+        entities: vec![
+            (id(10), line(1, 2)),
+            (id(11), line(3, 4)),
+            (id(12), line(5, 6)),
+        ],
+        constraints: vec![
+            (id(20), SketchConstraint::Horizontal { line: id(10) }),
+            (
+                id(21),
+                SketchConstraint::Midpoint {
+                    point: id(3),
+                    line: id(10),
+                },
+            ),
+            (id(22), SketchConstraint::Vertical { line: id(11) }),
+            (id(23), SketchConstraint::Vertical { line: id(12) }),
+        ],
+        ..Sketch::default()
+    };
+    let mut counter = 100u128;
+    let changes = trim_changes(&sketch, id(10), Point2D::new(3.5, 0.0), || {
+        counter += 1;
+        id(counter)
+    })
+    .expect("the overhang is trimmable");
+    for change in changes {
+        sketch.apply_change(change);
+    }
+    let kept: Vec<Uuid> = sketch.constraints.iter().map(|(c, _)| *c).collect();
+    assert_eq!(kept, vec![id(20), id(22), id(23)]);
+    let solved = solve_sketch(&sketch, None);
+    assert_eq!(solved.status, SolveStatus::Converged);
+    for (p, expected) in [(1, (0.0, 0.0)), (3, (2.0, 0.0)), (4, (2.0, 1.0))] {
+        let (_, at) = solved.positions.iter().find(|(i, _)| *i == id(p)).unwrap();
+        assert!(
+            at.distance(Point2D::new(expected.0, expected.1)) < 1e-9,
+            "point {p} stays: {at:?}"
+        );
+    }
+}

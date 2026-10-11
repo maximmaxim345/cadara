@@ -488,15 +488,15 @@ fn trim_near_a_projected_line_trims_the_user_line() {
         edit_snap(&sketch, Point2D::new(0.03, 0.04), 100.0),
         &sketch,
     );
-    let deleted: Vec<Uuid> = out
+    let trimmed: Vec<Uuid> = out
         .changes
         .iter()
         .filter_map(|c| match c {
-            SketchChange::DeleteEntity { id } => Some(*id),
+            SketchChange::DeleteEntity { id } | SketchChange::SetEntity { id, .. } => Some(*id),
             _ => None,
         })
         .collect();
-    assert_eq!(deleted, vec![Uuid::from_u128(22)]);
+    assert_eq!(trimmed, vec![Uuid::from_u128(22)]);
 }
 
 #[test]
