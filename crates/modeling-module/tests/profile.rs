@@ -624,3 +624,105 @@ fn a_crescent_keeps_its_key_when_a_crossing_passes_angle_zero() {
     // Moving 400 down carries a crossing on 300 across its angle 0.
     assert_eq!(keys(Point2D::new(1.0, 0.0)), keys(Point2D::new(1.0, -1.2)));
 }
+
+#[test]
+fn an_arc_ending_tangent_on_a_line_mid_span_closes_a_region() {
+    let id = Uuid::from_u128;
+    // The arc starts on the line where it touches it, a few nanometers off as
+    // a solved sketch leaves it, and the loop closes over the line's right part.
+    let sketch = Sketch {
+        points: vec![
+            (id(10), pt(0.0, 0.0)),
+            (id(11), pt(10.0, 0.0)),
+            (id(12), pt(10.0, 2.0)),
+            (id(13), pt(7.0, 2.0)),
+            (id(14), pt(5.0, 2.0)),
+            (id(15), pt(5.0 + 2e-9, 3e-9)),
+        ],
+        entities: vec![
+            (
+                id(100),
+                SketchEntity::Line {
+                    start: id(10),
+                    end: id(11),
+                },
+            ),
+            (
+                id(101),
+                SketchEntity::Line {
+                    start: id(11),
+                    end: id(12),
+                },
+            ),
+            (
+                id(102),
+                SketchEntity::Line {
+                    start: id(12),
+                    end: id(13),
+                },
+            ),
+            (
+                id(103),
+                SketchEntity::Arc {
+                    center: id(14),
+                    start: id(15),
+                    end: id(13),
+                },
+            ),
+        ],
+        ..Sketch::default()
+    };
+    assert_eq!(build_profile(sketch_id(), &sketch).regions.len(), 1);
+}
+
+#[test]
+fn an_arc_ending_tangent_inside_another_arc_closes_a_region() {
+    let id = Uuid::from_u128;
+    // A half disc of radius 3, split by an arc of radius 1 starting where it
+    // touches the big arc from inside and a line down to the base.
+    let sketch = Sketch {
+        points: vec![
+            (id(10), pt(0.0, 0.0)),
+            (id(11), pt(3.0, 0.0)),
+            (id(12), pt(-3.0, 0.0)),
+            (id(13), pt(0.0, 2.0 - 3e-9)),
+            (id(14), pt(0.0, 3.0)),
+            (id(15), pt(1.0, 2.0)),
+            (id(16), pt(1.0, 0.0)),
+        ],
+        entities: vec![
+            (
+                id(100),
+                SketchEntity::Arc {
+                    center: id(10),
+                    start: id(11),
+                    end: id(12),
+                },
+            ),
+            (
+                id(101),
+                SketchEntity::Line {
+                    start: id(12),
+                    end: id(11),
+                },
+            ),
+            (
+                id(102),
+                SketchEntity::Arc {
+                    center: id(13),
+                    start: id(15),
+                    end: id(14),
+                },
+            ),
+            (
+                id(103),
+                SketchEntity::Line {
+                    start: id(15),
+                    end: id(16),
+                },
+            ),
+        ],
+        ..Sketch::default()
+    };
+    assert_eq!(build_profile(sketch_id(), &sketch).regions.len(), 2);
+}

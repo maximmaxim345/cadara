@@ -132,6 +132,23 @@ impl EntityGeom {
         }
     }
 
+    /// The two ends with their parameters, none for a full circle.
+    fn ends(&self) -> Vec<(Point2D, f64)> {
+        if self.is_full_circle() {
+            return Vec::new();
+        }
+        vec![
+            (self.point_at(0.0), 0.0),
+            (self.point_at(self.param_end()), self.param_end()),
+        ]
+    }
+
+    /// The parameter of `p` when it lies on the curve within [`POINT_TOLERANCE`].
+    fn touch_param(&self, p: Point2D) -> Option<f64> {
+        let param = self.param_of(p, POINT_TOLERANCE)?;
+        (self.point_at(param).distance(p) <= POINT_TOLERANCE).then_some(param)
+    }
+
     const fn param_end(&self) -> f64 {
         match *self {
             Self::Line { .. } => 1.0,
@@ -153,20 +170,22 @@ impl EntityGeom {
                     return None;
                 }
                 let t = (p.x - a.x).mul_add(b.x - a.x, (p.y - a.y) * (b.y - a.y)) / len.powi(2);
-                (-tolerance..=1.0 + tolerance)
+                let slack = tolerance / len;
+                (-slack..=1.0 + slack)
                     .contains(&t)
                     .then(|| t.clamp(0.0, 1.0))
             }
             Self::Arc {
-                c, start, sweep, ..
+                c, r, start, sweep, ..
             } => {
                 let angle = (p.y - c.y).atan2(p.x - c.x);
                 let mut offset = (angle - start).rem_euclid(TAU);
+                let slack = tolerance / r;
                 // Map points at the seam of a full sweep onto both ends.
                 if offset > sweep {
-                    if (offset - TAU).abs() < tolerance {
+                    if (offset - TAU).abs() < slack {
                         offset = 0.0;
-                    } else if (offset - sweep).abs() < tolerance {
+                    } else if (offset - sweep).abs() < slack {
                         offset = sweep;
                     } else {
                         return None;
@@ -230,30 +249,34 @@ fn line_line(a1: Point2D, b1: Point2D, a2: Point2D, b2: Point2D) -> Vec<Point2D>
 
 fn line_circle(line_a: Point2D, line_b: Point2D, center: Point2D, radius: f64) -> Vec<Point2D> {
     let dir = sub(line_b, line_a);
-    let offset = sub(line_a, center);
-    let qa = dir.0.mul_add(dir.0, dir.1 * dir.1);
-    if qa < 1e-24 {
+    let len = dir.0.hypot(dir.1);
+    if len < POINT_TOLERANCE {
         return vec![];
     }
-    let qb = 2.0 * dir.0.mul_add(offset.0, dir.1 * offset.1);
-    let qc = radius.mul_add(-radius, offset.0.mul_add(offset.0, offset.1 * offset.1));
-    let disc = qb.mul_add(qb, -4.0 * qa * qc);
-    let tol = 1e-9;
-    let mut out = Vec::new();
-    if disc < -tol * qa {
-        return out;
+    let unit = (dir.0 / len, dir.1 / len);
+    let offset = sub(center, line_a);
+    // Foot of the perpendicular from the center, and the center's distance to the line.
+    let along = offset.0.mul_add(unit.0, offset.1 * unit.1);
+    let off_line = cross(unit, offset).abs();
+    if off_line > radius + POINT_TOLERANCE {
+        return vec![];
     }
-    let ts = if disc.abs() <= tol * qa {
-        vec![-qb / (2.0 * qa)]
+    // A touch within the tolerance counts as one point, solved tangencies are never exact.
+    let half_chord = if (off_line - radius).abs() <= POINT_TOLERANCE {
+        0.0
     } else {
-        let root = disc.sqrt();
-        vec![(-qb - root) / (2.0 * qa), (-qb + root) / (2.0 * qa)]
+        radius.mul_add(radius, -(off_line * off_line)).sqrt()
     };
-    for t in ts {
-        if (-tol..=1.0 + tol).contains(&t) {
+    let mut out = Vec::new();
+    for s in if half_chord == 0.0 {
+        vec![along]
+    } else {
+        vec![along - half_chord, along + half_chord]
+    } {
+        if (-POINT_TOLERANCE..=len + POINT_TOLERANCE).contains(&s) {
             out.push(Point2D::new(
-                dir.0.mul_add(t, line_a.x),
-                dir.1.mul_add(t, line_a.y),
+                unit.0.mul_add(s, line_a.x),
+                unit.1.mul_add(s, line_a.y),
             ));
         }
     }
@@ -267,20 +290,29 @@ fn circle_circle(c1: Point2D, r1: f64, c2: Point2D, r2: f64) -> Vec<Point2D> {
     if d < POINT_TOLERANCE {
         return vec![];
     }
-    let tol = 1e-9;
-    if d > r1 + r2 + tol || d < (r1 - r2).abs() - tol {
+    let (outer, inner) = (r1 + r2, (r1 - r2).abs());
+    if d > outer + POINT_TOLERANCE || d < inner - POINT_TOLERANCE {
         return vec![];
+    }
+    let ux = (c2.x - c1.x) / d;
+    let uy = (c2.y - c1.y) / d;
+    // A touch within the tolerance counts as one point, on the line through
+    // both centers at `r1` from `c1`, away from `c2` when `c1`'s circle holds `c2`'s.
+    if (d - outer).abs() <= POINT_TOLERANCE || (d - inner).abs() <= POINT_TOLERANCE {
+        let side = if (d - inner).abs() <= POINT_TOLERANCE && r2 > r1 {
+            -1.0
+        } else {
+            1.0
+        };
+        return vec![Point2D::new(
+            (ux * side).mul_add(r1, c1.x),
+            (uy * side).mul_add(r1, c1.y),
+        )];
     }
     // Distance from c1 to the chord line along the center axis.
     let along = (d.mul_add(d, r1.mul_add(r1, -(r2 * r2)))) / (2.0 * d);
-    let h_sq = r1.mul_add(r1, -(along * along));
-    let ux = (c2.x - c1.x) / d;
-    let uy = (c2.y - c1.y) / d;
+    let h = r1.mul_add(r1, -(along * along)).max(0.0).sqrt();
     let base = Point2D::new(ux.mul_add(along, c1.x), uy.mul_add(along, c1.y));
-    if h_sq <= tol {
-        return vec![base];
-    }
-    let h = h_sq.sqrt();
     vec![
         Point2D::new((-uy).mul_add(h, base.x), ux.mul_add(h, base.y)),
         Point2D::new(uy.mul_add(h, base.x), (-ux).mul_add(h, base.y)),
@@ -454,9 +486,10 @@ fn split_parameters(geoms: &[(Uuid, EntityGeom)]) -> (Vec<Vec<Cut>>, Vec<Point2D
     for i in 0..geoms.len() {
         for j in (i + 1)..geoms.len() {
             for p in intersections(&geoms[i].1, &geoms[j].1) {
-                let (Some(pi), Some(pj)) =
-                    (geoms[i].1.param_of(p, 1e-7), geoms[j].1.param_of(p, 1e-7))
-                else {
+                let (Some(pi), Some(pj)) = (
+                    geoms[i].1.param_of(p, POINT_TOLERANCE),
+                    geoms[j].1.param_of(p, POINT_TOLERANCE),
+                ) else {
                     continue;
                 };
                 let (order_i, order_j) = match (&geoms[i].1, &geoms[j].1) {
@@ -475,11 +508,35 @@ fn split_parameters(geoms: &[(Uuid, EntityGeom)]) -> (Vec<Vec<Cut>>, Vec<Point2D
             }
         }
     }
-    // Sketch points cover the endpoints shared between entities, full-circle anchors need a virtual position.
+    // Endpoints lying on another curve split it, whether or not the
+    // intersection math found the touch (tangent ends, T-junctions).
+    for i in 0..geoms.len() {
+        for j in 0..geoms.len() {
+            if i == j {
+                continue;
+            }
+            for (end, along_j) in geoms[j].1.ends() {
+                let Some(pi) = geoms[i].1.touch_param(end) else {
+                    continue;
+                };
+                let order = if geoms[j].1.is_full_circle() {
+                    pi
+                } else {
+                    along_j
+                };
+                split_params[i].push((pi, Some(geoms[j].0), order));
+                crossing_points.push(end);
+            }
+        }
+    }
+    // Sketch points cover the endpoints shared between entities, full-circle
+    // anchors need a virtual position, and so does an arc end its radius puts
+    // off its end point.
     for (idx, (_, g)) in geoms.iter().enumerate() {
         if g.is_full_circle() && split_params[idx].is_empty() {
             crossing_points.push(g.point_at(0.0));
         }
+        crossing_points.extend(g.ends().into_iter().map(|(end, _)| end));
     }
     (split_params, crossing_points)
 }
@@ -504,6 +561,7 @@ pub fn build_profile(sketch_id: Uuid, sketch: &Sketch) -> Profile {
         .filter_map(|(id, e)| entity_geom(sketch, e).map(|g| (*id, g)))
         .collect();
 
+    // Each split parameter with the entity cutting there, `None` for the entity's own ends.
     let (mut split_params, crossing_points) = split_parameters(&geoms);
     let interner = VertexInterner::new(sketch, crossing_points);
 
