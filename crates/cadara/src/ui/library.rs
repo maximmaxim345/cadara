@@ -1,13 +1,16 @@
-//! The projects root on disk: collections as folders, projects as
-//! `.cadara` files, and app state in a hidden `.library` folder.
+//! The projects root on disk: collections as folders, projects as folders
+//! holding a `project.log`, and app state in a hidden `.library` folder.
 
 use crate::ui::storage;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-/// Collection holding the `.cadara` files directly in the projects root.
+/// Collection holding the project folders directly in the projects root.
 pub const PERSONAL: &str = "Personal";
+
+/// Name of the file holding a project's log inside its folder.
+pub const PROJECT_LOG: &str = "project.log";
 
 /// Line icon drawn on a collection card.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -29,19 +32,19 @@ pub struct DocumentEntry {
     pub edited: Option<u64>,
 }
 
-/// One project file found on disk.
+/// One project folder found on disk.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProjectCard {
     pub name: String,
     pub path: PathBuf,
     pub collection: String,
-    /// Seconds since the epoch of the last file write.
+    /// Seconds since the epoch of the last write of its log.
     pub modified: u64,
     /// Seconds since the epoch of the last time the project was opened.
     pub opened: Option<u64>,
     pub documents: Vec<DocumentEntry>,
     pub folders: Vec<project::Path>,
-    /// Why the file can't be read, `None` when it can.
+    /// Why the log can't be read, `None` when it can.
     pub error: Option<String>,
 }
 
@@ -442,18 +445,23 @@ pub fn folder_names(folder: &project::FolderPath) -> Vec<String> {
     }
 }
 
-/// Documents and folders of the project file at `path`.
+#[must_use]
+pub fn log_path(project: &Path) -> PathBuf {
+    project.join(PROJECT_LOG)
+}
+
+/// Documents and folders of the project folder at `path`.
 fn read_contents(
     path: &Path,
     reg: &project::ModuleRegistry,
 ) -> Result<(Vec<DocumentEntry>, Vec<project::Path>), crate::ui::files::LoadError> {
-    let bytes = storage::read(path)?;
+    let bytes = storage::read(&log_path(path))?;
     let project = crate::ui::files::deserialize_project(&bytes, reg)?;
     let view = project.create_view(reg)?;
     Ok(summarize(&project, &view))
 }
 
-/// Reads one project file into a card, noting why when it can't be read.
+/// Reads one project folder into a card, noting why when it can't be read.
 fn read_card(
     path: PathBuf,
     collection: &str,
@@ -466,7 +474,7 @@ fn read_card(
     };
     ProjectCard {
         name: path
-            .file_stem()
+            .file_name()
             .map_or_else(String::new, |s| s.to_string_lossy().into_owned()),
         path,
         collection: collection.to_string(),
@@ -478,9 +486,12 @@ fn read_card(
     }
 }
 
-/// Scans the projects root: `.cadara` files in the root belong to the
-/// Personal collection, each visible subfolder is its own collection.
-/// Files unchanged since `previous` are not read again.
+/// Scans the projects root for project folders and collections.
+///
+/// Folders holding a `project.log` in the root belong to the Personal
+/// collection, every other visible folder is a collection of the project
+/// folders inside it. Projects whose log is unchanged since `previous` are
+/// not read again.
 #[must_use]
 pub fn scan(root: &Path, reg: &project::ModuleRegistry, previous: &Listing) -> Listing {
     let state = load_state(root);
@@ -490,39 +501,32 @@ pub fn scan(root: &Path, reg: &project::ModuleRegistry, previous: &Listing) -> L
         icon: CollectionIcon::Person,
         description: "Your private project space.".to_string(),
     }];
-    let mut visit = |dir: &Path, collection: &str| {
-        let Ok(entries) = storage::list(dir) else {
-            return;
-        };
-        for storage::Entry { path, modified, .. } in entries {
-            if path.extension().is_none_or(|e| e != "cadara") || is_hidden(&path) {
-                continue;
-            }
-            let card = previous
-                .project(&path)
-                .filter(|p| p.modified == modified && p.collection == collection)
-                .cloned()
-                .unwrap_or_else(|| read_card(path, collection, modified, reg));
-            projects.push(card);
-        }
+    let card = |path: PathBuf, modified: u64, collection: &str| {
+        previous
+            .project(&path)
+            .filter(|p| p.modified == modified && p.collection == collection)
+            .cloned()
+            .unwrap_or_else(|| read_card(path, collection, modified, reg))
     };
-    visit(root, PERSONAL);
-    if let Ok(entries) = storage::list(root) {
-        for storage::Entry { path, is_dir, .. } in entries {
-            if !is_dir || is_hidden(&path) {
-                continue;
-            }
-            let name = path
-                .file_name()
-                .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
-            let meta = state.collections.get(&name).cloned().unwrap_or_default();
-            collections.push(Collection {
-                name: name.clone(),
-                icon: meta.icon,
-                description: meta.description,
-            });
-            visit(&path, &name);
+    for (path, log) in visible_folders(root) {
+        if let Some(modified) = log {
+            projects.push(card(path, modified, PERSONAL));
+            continue;
         }
+        let name = path
+            .file_name()
+            .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
+        for (project, log) in visible_folders(&path) {
+            if let Some(modified) = log {
+                projects.push(card(project, modified, &name));
+            }
+        }
+        let meta = state.collections.get(&name).cloned().unwrap_or_default();
+        collections.push(Collection {
+            name,
+            icon: meta.icon,
+            description: meta.description,
+        });
     }
     for project in &mut projects {
         let key = relative(root, &project.path);
@@ -552,6 +556,26 @@ pub fn scan(root: &Path, reg: &project::ModuleRegistry, previous: &Listing) -> L
     }
 }
 
+/// Visible folders inside `dir`, each with the write time of its `project.log` when it holds one.
+fn visible_folders(dir: &Path) -> Vec<(PathBuf, Option<u64>)> {
+    let Ok(entries) = storage::list(dir) else {
+        return Vec::new();
+    };
+    entries
+        .into_iter()
+        .filter(|e| e.is_dir && !is_hidden(&e.path))
+        .map(|e| {
+            let log = storage::list(&e.path).ok().and_then(|inner| {
+                inner
+                    .into_iter()
+                    .find(|f| !f.is_dir && f.path.file_name() == Some(PROJECT_LOG.as_ref()))
+                    .map(|f| f.modified)
+            });
+            (e.path, log)
+        })
+        .collect()
+}
+
 fn is_hidden(path: &Path) -> bool {
     path.file_name()
         .is_some_and(|n| n.to_string_lossy().starts_with('.'))
@@ -567,13 +591,13 @@ pub fn collection_dir(root: &Path, collection: &str) -> PathBuf {
     }
 }
 
-/// `<dir>/<stem>.cadara`, with a numeric suffix when taken.
+/// `<dir>/<name>`, with a numeric suffix when taken.
 #[must_use]
-pub fn free_project_path(dir: &Path, stem: &str) -> PathBuf {
-    let mut candidate = dir.join(format!("{stem}.cadara"));
+pub fn free_project_path(dir: &Path, name: &str) -> PathBuf {
+    let mut candidate = dir.join(name);
     let mut n = 2;
     while storage::exists(&candidate) {
-        candidate = dir.join(format!("{stem} ({n}).cadara"));
+        candidate = dir.join(format!("{name} ({n})"));
         n += 1;
     }
     candidate

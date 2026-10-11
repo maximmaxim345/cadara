@@ -924,6 +924,13 @@ impl App {
                     .get(index.parse::<usize>().ok()?)?;
                 Message::ExportProjectTo(path.path.clone(), target.into())
             }
+            "renameproject" => Message::Home(HomeMessage::StartRenameProject(
+                self.home_listing
+                    .projects
+                    .get(arg.parse::<usize>().ok()?)?
+                    .path
+                    .clone(),
+            )),
             "openproject" => Message::Home(HomeMessage::OpenProject(
                 self.home_listing
                     .projects

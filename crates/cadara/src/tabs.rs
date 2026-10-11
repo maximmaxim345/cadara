@@ -112,7 +112,7 @@ impl DocState {
 
 /// One open document tab.
 pub struct Tab {
-    /// Project file holding the document.
+    /// Project folder holding the document.
     pub path: PathBuf,
     pub document_id: project::DocumentId,
     /// State of a tab in the background, `None` while it shows.
@@ -151,7 +151,7 @@ pub enum TabMessage {
 pub struct TabStrip {
     /// Tab being dragged, and the order before the drag for Esc.
     pub drag: Option<(usize, Vec<project::DocumentId>)>,
-    /// Project file and document of the tab waiting for the discard dialog.
+    /// Project folder and document of the tab waiting for the discard dialog.
     pub confirm_close: Option<(PathBuf, project::DocumentId)>,
     /// First tab shown when they do not all fit.
     pub first: usize,
@@ -586,10 +586,7 @@ impl App {
 
     /// `Project / Folder` path of a tab, for its tooltip.
     fn tab_location(&self, tab: &Tab) -> String {
-        let project = tab
-            .path
-            .file_stem()
-            .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
+        let project = crate::home::project_name(&tab.path);
         let folder = self.project_view_of(&tab.path).and_then(|v| {
             v.open_document(tab.document_id)?
                 .path()

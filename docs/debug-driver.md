@@ -66,14 +66,15 @@ open the menu of the n-th part.
 `msg newproject:<collection>` (creates and shows an empty project),
 `msg newdoc` (new design in the shown project, opened in a tab,
 `msg newdoc:<folder>` inside that folder), `msg openproject:<n>` (n-th listed
-project), `msg newfolder:<name>`, `msg expand:<folder>` (toggles a folder
+project), `msg renameproject:<n>` (starts renaming the n-th listed project,
+then `msg draft:<name>` and `msg submitdraft`), `msg newfolder:<name>`, `msg expand:<folder>` (toggles a folder
 row), `msg opendoc:<n>` (n-th document of the shown project by name),
 `msg nav:<breadcrumb index>`, `msg home`, `msg tab:<n>` (0 is Projects),
 `msg closetab:<n>`, `msg draft:<text>` and `msg submitdraft` for in-place
 name fields (`_` types a space), `msg search:<text>`, `msg searchdown` and
 `msg searchenter` for the header search. `msg exportproject:<n>:<path>`
-writes the archive of the n-th listed project to `path` without the save
-dialog, and `msg importproject:<path>` imports a project archive or file
+writes the `.cadara` archive of the n-th listed project to `path` without
+the save dialog, and `msg importproject:<path>` imports a `.cadara` archive
 without the picker. `msg importstep:<path>` imports a STEP file as a new
 document in the shown project and folder, like `Import STEP…`, and opens it.
 `msg attach:<path>` adds the bytes of a file as an

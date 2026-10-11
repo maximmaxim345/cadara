@@ -1,6 +1,6 @@
 use cadara_lib::ui::files::write_project;
 use cadara_lib::ui::library::{
-    record_document_opened, record_opened, scan, Listing, RECENT_DOCUMENTS,
+    log_path, record_document_opened, record_opened, scan, Listing, RECENT_DOCUMENTS,
 };
 use modeling_module::ModelingModule;
 use std::path::{Path, PathBuf};
@@ -17,7 +17,7 @@ fn fresh_root() -> PathBuf {
     root
 }
 
-/// Writes a project holding one part document at `document`.
+/// Writes a project folder holding one part document at `document`.
 fn write_part(reg: &project::ModuleRegistry, path: &Path, document: &str) {
     let mut project = project::Project::new();
     let view = project.create_view(reg).unwrap();
@@ -25,17 +25,18 @@ fn write_part(reg: &project::ModuleRegistry, path: &Path, document: &str) {
     let mut doc = view.create_document(&mut cb, document.try_into().unwrap());
     let _ = doc.create_data::<ModelingModule>();
     project.apply_changes(cb, reg).unwrap();
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    write_project(path, &project, reg).unwrap();
+    std::fs::create_dir_all(path).unwrap();
+    write_project(&log_path(path), &project, reg).unwrap();
 }
 
 #[test]
-fn scan_lists_collections_and_documents_but_not_app_state() {
+fn scan_lists_project_folders_and_collections_but_not_app_state() {
     let reg = registry();
     let root = fresh_root();
-    write_part(&reg, &root.join("Engine.cadara"), "/Parts/Crankshaft");
-    write_part(&reg, &root.join("Work/Drone.cadara"), "/Frame");
-    write_part(&reg, &root.join(".library/Hidden.cadara"), "/Ghost");
+    write_part(&reg, &root.join("Engine"), "/Parts/Crankshaft");
+    write_part(&reg, &root.join("Work/Drone"), "/Frame");
+    write_part(&reg, &root.join(".library/Hidden"), "/Ghost");
+    std::fs::write(root.join("Loose.cadara"), b"an archive").unwrap();
 
     let listing = scan(&root, &reg, &Listing::default());
 
@@ -45,7 +46,7 @@ fn scan_lists_collections_and_documents_but_not_app_state() {
         .map(|c| c.name.as_str())
         .collect();
     assert_eq!(collections, ["Personal", "Work"]);
-    let engine = listing.project(&root.join("Engine.cadara")).unwrap();
+    let engine = listing.project(&root.join("Engine")).unwrap();
     assert_eq!(engine.collection, "Personal");
     assert_eq!(engine.documents[0].name, "Crankshaft");
     assert_eq!(
@@ -54,7 +55,7 @@ fn scan_lists_collections_and_documents_but_not_app_state() {
     );
     assert_eq!(
         listing
-            .project(&root.join("Work/Drone.cadara"))
+            .project(&root.join("Work/Drone"))
             .unwrap()
             .collection,
         "Work"
@@ -67,11 +68,11 @@ fn scan_lists_collections_and_documents_but_not_app_state() {
 fn recently_opened_projects_come_first() {
     let reg = registry();
     let root = fresh_root();
-    write_part(&reg, &root.join("Old.cadara"), "/A");
-    write_part(&reg, &root.join("New.cadara"), "/B");
-    record_opened(&root, &root.join("Old.cadara"), 100).unwrap();
-    record_opened(&root, &root.join("New.cadara"), 200).unwrap();
-    record_opened(&root, &root.join("Old.cadara"), 300).unwrap();
+    write_part(&reg, &root.join("Old"), "/A");
+    write_part(&reg, &root.join("New"), "/B");
+    record_opened(&root, &root.join("Old"), 100).unwrap();
+    record_opened(&root, &root.join("New"), 200).unwrap();
+    record_opened(&root, &root.join("Old"), 300).unwrap();
 
     let listing = scan(&root, &reg, &Listing::default());
 
@@ -84,7 +85,7 @@ fn recently_opened_projects_come_first() {
 fn recent_documents_keep_the_latest_opening_of_each() {
     let reg = registry();
     let root = fresh_root();
-    let path = root.join("Engine.cadara");
+    let path = root.join("Engine");
     write_part(&reg, &path, "/A");
     let ids: Vec<project::DocumentId> = (0..=RECENT_DOCUMENTS)
         .map(|_| serde_json::from_value(uuid::Uuid::new_v4().to_string().into()).unwrap())
@@ -108,11 +109,12 @@ fn recent_documents_keep_the_latest_opening_of_each() {
 fn unreadable_projects_stay_listed_with_their_error() {
     let reg = registry();
     let root = fresh_root();
-    std::fs::write(root.join("Broken.cadara"), b"not a project").unwrap();
+    std::fs::create_dir_all(root.join("Broken")).unwrap();
+    std::fs::write(log_path(&root.join("Broken")), b"not a project").unwrap();
 
     let listing = scan(&root, &reg, &Listing::default());
 
-    let broken = listing.project(&root.join("Broken.cadara")).unwrap();
+    let broken = listing.project(&root.join("Broken")).unwrap();
     assert!(broken.error.is_some());
     assert!(broken.documents.is_empty());
     std::fs::remove_dir_all(&root).unwrap();

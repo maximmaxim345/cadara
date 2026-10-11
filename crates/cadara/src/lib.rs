@@ -323,7 +323,7 @@ enum Message {
     Export(export::ExportMessage),
     /// Opens or closes the Measure panel.
     ToggleMeasure,
-    /// Name and bytes of the project file picked in the browser.
+    /// Name and bytes of the `.cadara` archive picked in the browser.
     #[cfg(target_arch = "wasm32")]
     ProjectPicked(Option<(String, Vec<u8>)>),
     /// The archive of an export to download under this name, and how many attachments it lacks.

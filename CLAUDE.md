@@ -98,8 +98,9 @@ path), then poll until the file disappears plus ~0.3 s for the tick to apply.
 ### Typical session
 
 The app starts on the Projects page and autosaves every opened project into
-the projects root. Always point `CADARA_PROJECTS_DIR` at a scratch folder so
-debug sessions never write into the user's `~/CADara`. `msg save` forces
+its folder in the projects root (`<name>/project.log`). Always point
+`CADARA_PROJECTS_DIR` at a scratch folder so debug sessions never write
+into the user's `~/CADara`. `msg save` forces
 pending changes to disk. Set `CADARA_BACKGROUND=1` alongside the driver to
 keep the window hidden, so the app never takes focus from the user. It still
 renders, `shot` still captures real pixels, and all driver input still works.

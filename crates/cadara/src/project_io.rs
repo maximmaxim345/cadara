@@ -354,7 +354,7 @@ impl App {
         self.file_error = Some((message, false));
     }
 
-    /// Shows the project page of a project file.
+    /// Shows the project page of a project folder.
     pub(crate) fn open_project_file(&mut self, path: &std::path::Path) {
         if self.ensure_open(path) {
             self.note_opened(path);
@@ -365,7 +365,7 @@ impl App {
         }
     }
 
-    /// Copies a picked project file into the projects root and opens it.
+    /// Unpacks a picked `.cadara` archive into the projects root and opens it.
     pub(crate) fn import_project(&mut self) -> iced::Task<Message> {
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -465,7 +465,7 @@ impl App {
         if !self.ensure_open(path) {
             return None;
         }
-        let project_file = match ui::storage::read(path) {
+        let project_file = match ui::storage::read(&ui::library::log_path(path)) {
             Ok(bytes) => bytes,
             Err(e) => {
                 self.report_file_error(format!("Export failed. {}", ui::files::LoadError::from(e)));
@@ -505,7 +505,7 @@ impl App {
         }
     }
 
-    /// Stores the picked project archive or file `name` as a new project and opens it.
+    /// Stores the picked `.cadara` archive `name` as a new project and opens it.
     pub(crate) fn import_project_bytes(&mut self, name: &std::path::Path, bytes: &[u8]) {
         let parsed = ui::files::unarchive_project(bytes).and_then(|archive| {
             Ok((
@@ -529,9 +529,8 @@ impl App {
             ui::storage::write_blob(&ui::library::attachment_path(&root, *id), bytes)
         });
         if let Err(e) = stored
-            .and_then(|()| ui::storage::create_dir_all(&root))
             .map_err(ui::files::SaveError::from)
-            .and_then(|()| ui::files::write_project(&target, &project, &self.reg))
+            .and_then(|()| ui::files::create_project_folder(&target, &project, &self.reg))
         {
             self.report_file_error(format!("Import failed. {e}"));
             return;
@@ -540,12 +539,12 @@ impl App {
         self.open_project_file(&target);
     }
 
-    /// Reads a project file and its view.
+    /// Reads the log of a project folder and its view.
     fn read_project(
         &self,
         path: &std::path::Path,
     ) -> Result<(project::Project, Arc<project::ProjectView>), ui::files::LoadError> {
-        self.parse_project(&ui::storage::read(path)?)
+        self.parse_project(&ui::storage::read(&ui::library::log_path(path))?)
     }
 
     fn parse_project(

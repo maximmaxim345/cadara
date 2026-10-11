@@ -206,5 +206,5 @@ fn archive_round_trips_attachments_and_skips_corrupt_ones() {
     let unarchived = unarchive_project(&archive).unwrap();
     assert_eq!(unarchived.project_file, b"{}");
     assert_eq!(unarchived.attachments, vec![(id, b"blob".to_vec())]);
-    assert!(unarchive_project(b"{}").unwrap().attachments.is_empty());
+    assert!(unarchive_project(b"{}").is_err());
 }

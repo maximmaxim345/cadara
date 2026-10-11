@@ -33,7 +33,7 @@ pub enum HomeView {
 }
 
 impl HomeView {
-    /// Project file this page shows.
+    /// Project folder this page shows.
     pub fn project_path(&self) -> Option<&Path> {
         match self {
             Self::Project { path, .. } => Some(path),
@@ -112,7 +112,7 @@ pub struct HomeState {
     /// Item waiting for its delete confirmation.
     pub confirm_delete: Option<Item>,
     pub selected: Option<Item>,
-    /// Expanded folders per project file.
+    /// Expanded folders per project.
     pub expanded: std::collections::BTreeSet<(PathBuf, project::Path)>,
     /// Cursor position over the Projects tab, where context menus open.
     pub cursor: iced::Point,
@@ -438,9 +438,7 @@ impl App {
         let root = library::projects_root();
         let dir = library::collection_dir(&root, collection);
         let path = library::free_project_path(&dir, name);
-        let written = ui::storage::create_dir_all(&dir)
-            .map_err(ui::files::SaveError::from)
-            .and_then(|()| ui::files::write_project(&path, &project::Project::new(), &self.reg));
+        let written = ui::files::create_project_folder(&path, &project::Project::new(), &self.reg);
         if let Err(e) = written {
             log::error!("saving new project failed: {e}");
             self.report_file_error(format!("Creating the project failed. {e}"));
@@ -449,7 +447,7 @@ impl App {
         self.open_project_file(&path);
     }
 
-    /// Renames a project file, moving open tabs and recents along.
+    /// Renames a project folder, moving open tabs and recents along.
     fn rename_project(&mut self, from: &Path, name: &str) {
         if !library::valid_name(name) {
             self.report_file_error(format!("{name} can not name a project."));
@@ -458,14 +456,16 @@ impl App {
         let Some(dir) = from.parent() else {
             return;
         };
-        let to = dir.join(format!("{name}.cadara"));
+        let to = dir.join(name);
         if to == from {
             return;
         }
-        // A case-only rename finds the project itself on case-insensitive file systems.
+        // A case-only rename finds the project itself on case-insensitive file systems, listed in its old spelling.
         let case_only =
             to.to_string_lossy().to_lowercase() == from.to_string_lossy().to_lowercase();
-        if ui::storage::exists(&to) && !case_only {
+        let spelled_exactly = ui::storage::list(dir)
+            .is_ok_and(|entries| entries.iter().any(|entry| entry.path == to));
+        if ui::storage::exists(&to) && (!case_only || spelled_exactly) {
             self.report_file_error(format!("A project named {name} already exists here."));
             return;
         }
@@ -946,9 +946,9 @@ const fn draft_input(text: String) -> Message {
     Message::Home(HomeMessage::DraftInput(text))
 }
 
-/// File stem of a project path.
+/// Folder name of a project path.
 pub fn project_name(path: &Path) -> String {
-    path.file_stem()
+    path.file_name()
         .map_or_else(String::new, |s| s.to_string_lossy().into_owned())
 }
 

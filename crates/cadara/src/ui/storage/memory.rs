@@ -105,6 +105,21 @@ impl MemoryFs {
         Ok(vec![Change::Delete(path.to_path_buf())])
     }
 
+    /// Removes a folder and everything inside it.
+    ///
+    /// # Errors
+    /// Returns [`io::ErrorKind::NotFound`] when `path` is no folder.
+    pub fn remove_dir_all(&mut self, path: &Path) -> io::Result<Vec<Change>> {
+        if !matches!(self.nodes.get(path), Some(Node::Dir)) {
+            return Err(not_found());
+        }
+        let (removed, kept): (BTreeMap<_, _>, BTreeMap<_, _>) = std::mem::take(&mut self.nodes)
+            .into_iter()
+            .partition(|(p, _)| p.starts_with(path));
+        self.nodes = kept;
+        Ok(removed.into_keys().map(Change::Delete).collect())
+    }
+
     /// # Errors
     /// Returns [`io::ErrorKind::AlreadyExists`] when a file is in the way.
     pub fn create_dir_all(&mut self, path: &Path) -> io::Result<Vec<Change>> {

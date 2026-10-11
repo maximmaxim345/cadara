@@ -63,10 +63,28 @@ pub fn write_project(
     Ok(())
 }
 
-const ARCHIVED_PROJECT: &str = "project.json";
+/// Creates the project folder `path` holding `project`, leaving no folder behind when that fails.
+///
+/// # Errors
+/// Returns [`SaveError`] when creating the folder or writing its log fails.
+pub fn create_project_folder(
+    path: &std::path::Path,
+    project: &project::Project,
+    registry: &project::ModuleRegistry,
+) -> Result<(), SaveError> {
+    crate::ui::storage::create_dir_all(path)?;
+    let written = write_project(&crate::ui::library::log_path(path), project, registry);
+    if written.is_err() {
+        // A folder without a log would list as a collection.
+        let _ = crate::ui::storage::remove_dir_all(path);
+    }
+    written
+}
+
+const ARCHIVED_PROJECT: &str = crate::ui::library::PROJECT_LOG;
 const ARCHIVED_ATTACHMENTS: &str = "attachments/";
 
-/// A zip archive of a project file and the attachments it uses.
+/// A `.cadara` archive of a project log and the attachments it uses.
 ///
 /// # Errors
 /// Returns [`SaveError`] when writing the archive fails.
@@ -76,7 +94,9 @@ pub fn archive_project<'a>(
 ) -> Result<Vec<u8>, SaveError> {
     let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
     let options = zip::write::SimpleFileOptions::default();
-    zip.start_file(ARCHIVED_PROJECT, options)?;
+    // The log is deflated already.
+    let stored = options.compression_method(zip::CompressionMethod::Stored);
+    zip.start_file(ARCHIVED_PROJECT, stored)?;
     zip.write_all(project_file)?;
     for (id, bytes) in attachments {
         zip.start_file(format!("{ARCHIVED_ATTACHMENTS}{id}"), options)?;
@@ -85,24 +105,18 @@ pub fn archive_project<'a>(
     Ok(zip.finish()?.into_inner())
 }
 
-/// Contents of an exported project.
+/// Contents of a `.cadara` archive.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Unarchived {
     pub project_file: Vec<u8>,
     pub attachments: Vec<(project::AttachmentId, Vec<u8>)>,
 }
 
-/// Reads a zip archive or a plain project file, leaving out attachments whose bytes do not match their name.
+/// Reads a `.cadara` archive, leaving out attachments whose bytes do not match their name.
 ///
 /// # Errors
 /// Returns [`LoadError`] when the archive can not be read.
 pub fn unarchive_project(bytes: &[u8]) -> Result<Unarchived, LoadError> {
-    if !bytes.starts_with(b"PK\x03\x04") {
-        return Ok(Unarchived {
-            project_file: bytes.to_vec(),
-            attachments: Vec::new(),
-        });
-    }
     let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes))?;
     let mut project_file = None;
     let mut attachments = Vec::new();
@@ -167,7 +181,7 @@ impl Autosave {
     pub const MAX_DELAY: iced::time::Duration = iced::time::Duration::from_secs(1);
     pub const MAX_RETRY_WAIT: iced::time::Duration = iced::time::Duration::from_secs(5);
 
-    /// Tracks `project`, whose current state is already on disk at `path` and held attachments in the store.
+    /// Tracks `project`, whose current state is already in the project folder `path` and held attachments in the store.
     #[must_use]
     pub fn new(path: std::path::PathBuf, project: &project::Project) -> Self {
         Self {
@@ -228,7 +242,7 @@ impl Autosave {
     ) -> Result<(), SaveError> {
         if project.log_len() != self.saved_len {
             store_attachments(project, &mut self.stored)?;
-            write_project(&self.path, project, registry)?;
+            write_project(&crate::ui::library::log_path(&self.path), project, registry)?;
         }
         self.saved_len = project.log_len();
         self.seen_len = self.saved_len;

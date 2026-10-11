@@ -1,4 +1,5 @@
 use cadara_lib::ui::files::{deserialize_project, write_project, Autosave};
+use cadara_lib::ui::library::log_path;
 use modeling_module::operation::sketch::Sketch;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{Create, ModelingTransaction};
@@ -28,8 +29,9 @@ impl Fixture {
         project.apply_changes(cb, &reg).unwrap();
         let dir = std::env::temp_dir().join(format!("cadara-autosave-{}", Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("Project.cadara");
-        write_project(&path, &project, &reg).unwrap();
+        let path = dir.join("Project");
+        std::fs::create_dir_all(&path).unwrap();
+        write_project(&log_path(&path), &project, &reg).unwrap();
         Self {
             reg,
             project,
@@ -59,7 +61,7 @@ impl Fixture {
     }
 
     fn steps_on_disk(&self, path: &Path) -> usize {
-        let bytes = std::fs::read(path).unwrap();
+        let bytes = std::fs::read(log_path(path)).unwrap();
         let project = deserialize_project(&bytes, &self.reg).unwrap();
         let view = project.create_view(&self.reg).unwrap();
         let steps = view
