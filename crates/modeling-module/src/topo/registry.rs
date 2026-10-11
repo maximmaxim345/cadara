@@ -45,11 +45,15 @@ impl NameRegistry {
     /// Registers a subshape created by the current step. Ignores duplicates under
     /// the same semantic name so callers can over-report safely.
     pub fn insert(&mut self, name: TopoName, sub: Shape) {
-        let hash = sub.identity_hash();
         let live = LiveSubshape {
             fingerprint: Self::fingerprint(&sub),
             shape: sub,
         };
+        self.insert_live(name, live);
+    }
+
+    fn insert_live(&mut self, name: TopoName, live: LiveSubshape) {
+        let hash = live.shape.identity_hash();
         let index = if let Some(&index) = self.by_name.get(&name) {
             let existing = &mut self.entries[index].1;
             if existing.iter().any(|s| s.shape.is_same(&live.shape)) {
@@ -112,23 +116,19 @@ impl NameRegistry {
 
         for (name, live_shapes) in std::mem::take(&mut self.entries) {
             let mut remapped: Vec<LiveSubshape> = Vec::new();
-            let push = |remapped: &mut Vec<LiveSubshape>, shape: Shape| {
-                if remapped.iter().all(|x| !x.shape.is_same(&shape)) {
-                    remapped.push(LiveSubshape {
-                        fingerprint: Self::fingerprint(&shape),
-                        shape,
-                    });
+            let push = |remapped: &mut Vec<LiveSubshape>, live: LiveSubshape| {
+                if remapped.iter().all(|x| !x.shape.is_same(&live.shape)) {
+                    remapped.push(live);
                 }
             };
             for live in live_shapes {
-                let sub = live.shape;
-                let modified = history.modified(&sub);
+                let modified = history.modified(&live.shape);
                 if modified.is_empty() {
                     // Fillet and chamfer builders call untouched edges and vertices deleted.
-                    if in_result.get(&sub).is_some() {
-                        push(&mut remapped, sub);
+                    if in_result.get(&live.shape).is_some() {
+                        push(&mut remapped, live);
                     }
-                } else if !history.is_deleted(&sub) {
+                } else if !history.is_deleted(&live.shape) {
                     // `RefSelector::Fragment` indexes into the deterministic order.
                     for frag in sorted_deterministic(modified) {
                         push(&mut remapped, frag);
@@ -281,21 +281,31 @@ impl NameRegistry {
         &mut self,
         step: Uuid,
         kind: SubshapeKind,
-        mut unnamed: Vec<(Shape, Vec<TopoName>)>,
+        unnamed: Vec<(Shape, Vec<TopoName>)>,
         tag: impl Fn(u32) -> NameTag,
     ) {
-        unnamed.sort_by_key(|(shape, _)| Self::fingerprint(shape));
+        let mut unnamed: Vec<(LiveSubshape, Vec<TopoName>)> = unnamed
+            .into_iter()
+            .map(|(shape, parents)| {
+                let live = LiveSubshape {
+                    fingerprint: Self::fingerprint(&shape),
+                    shape,
+                };
+                (live, parents)
+            })
+            .collect();
+        unnamed.sort_by_key(|(live, _)| live.fingerprint);
         let mut seen: HashMap<Vec<TopoName>, u32> = HashMap::new();
-        for (shape, parents) in unnamed {
+        for (live, parents) in unnamed {
             let index = seen.entry(parents.clone()).or_default();
-            self.insert(
+            self.insert_live(
                 TopoName {
                     step,
                     kind,
                     tag: tag(*index),
                     parents,
                 },
-                shape,
+                live,
             );
             *index += 1;
         }
@@ -494,12 +504,15 @@ fn subshapes_of_kind(shape: &Shape, kind: SubshapeKind) -> Vec<Shape> {
     }
 }
 
-/// Total order on shapes by centroid then size, `f64::total_cmp` per component.
-fn sorted_deterministic(shapes: Vec<Shape>) -> Vec<Shape> {
-    let mut keyed: Vec<(Fingerprint, Shape)> = shapes
+/// Shapes with their fingerprints, ordered by centroid then size.
+fn sorted_deterministic(shapes: Vec<Shape>) -> Vec<LiveSubshape> {
+    let mut live: Vec<LiveSubshape> = shapes
         .into_iter()
-        .map(|s| (NameRegistry::fingerprint(&s), s))
+        .map(|shape| LiveSubshape {
+            fingerprint: NameRegistry::fingerprint(&shape),
+            shape,
+        })
         .collect();
-    keyed.sort_by_key(|(a, _)| *a);
-    keyed.into_iter().map(|(_, s)| s).collect()
+    live.sort_by_key(|l| l.fingerprint);
+    live
 }
