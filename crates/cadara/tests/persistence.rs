@@ -47,7 +47,7 @@ fn square_sketch() -> Sketch {
 }
 
 #[test]
-fn project_round_trips_through_json() {
+fn project_round_trips_through_saving() {
     let mut reg = project::ModuleRegistry::new();
     reg.register::<ModelingModule>();
     let mut project = project::Project::new();
@@ -96,7 +96,7 @@ fn project_round_trips_through_json() {
     let original_steps: Vec<_> = original.persistent.steps().to_vec();
     let original_mass = original.persistent.shape().mass();
 
-    let bytes = serialize_project(&project).unwrap();
+    let bytes = serialize_project(&project, &reg).unwrap();
     let loaded = deserialize_project(&bytes, &reg).unwrap();
     let loaded_view = loaded.create_view(&reg).unwrap();
     let loaded_data = loaded_view
@@ -183,7 +183,7 @@ fn small_part_round_trips_through_cadara_format() {
         original_built.errors
     );
 
-    let bytes = serialize_project(&project).unwrap();
+    let bytes = serialize_project(&project, &reg).unwrap();
     let loaded = deserialize_project(&bytes, &reg).unwrap();
     let loaded_view = loaded.create_view(&reg).unwrap();
     let loaded_data = loaded_view

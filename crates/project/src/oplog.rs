@@ -14,7 +14,6 @@ use crate::module_data::{
 use crate::user::{SessionId, UserId};
 use crate::{DataId, DocumentId, FolderPath, Path};
 use serde::{Deserialize, Serialize};
-use std::time::SystemTime;
 
 /// Single entry in the project's log.
 ///
@@ -24,10 +23,10 @@ use std::time::SystemTime;
 pub struct LogEntry {
     pub(crate) lamport: u64,
     pub(crate) session: SessionId,
-    #[serde(default)]
-    pub(crate) wall_clock: Option<SystemTime>,
+    /// Milliseconds since the Unix epoch when the entry was made.
+    pub(crate) wall_clock: u64,
     /// Document whose undo history holds this entry, `None` for the project's own.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) document: Option<DocumentId>,
     pub(crate) payload: LogPayload,
 }

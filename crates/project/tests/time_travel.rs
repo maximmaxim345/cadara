@@ -32,7 +32,7 @@ fn create_view_at_returns_historical_state() {
             .unwrap()
             .apply_persistent(v, &mut cb);
         project.apply_changes(cb, &reg).unwrap();
-        let t = project_max_lamport(&project);
+        let t = *saved_lamports(&project, &reg).iter().max().unwrap();
         points.push((v, t));
     }
 
@@ -61,15 +61,4 @@ fn create_view_at_returns_historical_state() {
         0,
         "view before any edits should see default"
     );
-}
-
-fn project_max_lamport(p: &Project) -> u64 {
-    let json = serde_json::to_value(p).unwrap();
-    json.get("log")
-        .and_then(|v| v.as_array())
-        .unwrap()
-        .iter()
-        .map(|e| e.get("lamport").and_then(|x| x.as_u64()).unwrap())
-        .max()
-        .unwrap()
 }

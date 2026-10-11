@@ -91,4 +91,9 @@ pub trait Module: Clone + Default + Debug + Send + Sync + 'static {
     /// The [`Uuid`] associated with the module.
     /// Must be unique for each module.
     fn uuid() -> Uuid;
+    /// Version of the saved form of this module's persistent args and drafts.
+    ///
+    /// Bump it for any change to how they serialize or what stored args mean
+    /// when applied, so older `CADara` versions refuse files they can not read.
+    fn version() -> u32;
 }

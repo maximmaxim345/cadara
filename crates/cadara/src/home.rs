@@ -440,7 +440,7 @@ impl App {
         let path = library::free_project_path(&dir, name);
         let written = ui::storage::create_dir_all(&dir)
             .map_err(ui::files::SaveError::from)
-            .and_then(|()| ui::files::write_project(&path, &project::Project::new()));
+            .and_then(|()| ui::files::write_project(&path, &project::Project::new(), &self.reg));
         if let Err(e) = written {
             log::error!("saving new project failed: {e}");
             self.report_file_error(format!("Creating the project failed. {e}"));

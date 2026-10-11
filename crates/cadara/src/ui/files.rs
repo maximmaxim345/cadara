@@ -1,7 +1,6 @@
-//! Project persistence: JSON serialization to `.cadara` files,
-//! autosaving them, and the zip archives of exported projects.
+//! Project persistence: project logs in the saved format, autosaving
+//! them, and the zip archives of exported projects.
 
-use serde::de::DeserializeSeed;
 use std::collections::BTreeSet;
 use std::io::{Read, Write};
 
@@ -10,33 +9,34 @@ use std::io::{Read, Write};
 pub enum LoadError {
     #[error("The file could not be read.")]
     Io(#[from] std::io::Error),
-    #[error("The file is not a valid CADara project.")]
-    Format(#[from] serde_json::Error),
+    #[error(transparent)]
+    Format(#[from] project::FromBytesError),
     #[error("The project uses a module this version does not know.")]
     UnknownModule(#[from] project::ProjectViewError),
     #[error("The file is not a valid CADara project archive.")]
     Archive(#[from] zip::result::ZipError),
 }
 
-/// Serializes a project to JSON bytes.
+/// Serializes a project in the saved format.
 ///
 /// # Errors
-/// Returns a [`serde_json::Error`] when serialization fails.
-pub fn serialize_project(project: &project::Project) -> Result<Vec<u8>, serde_json::Error> {
-    serde_json::to_vec(project)
+/// Returns a [`project::ToBytesError`] when serialization fails.
+pub fn serialize_project(
+    project: &project::Project,
+    registry: &project::ModuleRegistry,
+) -> Result<Vec<u8>, project::ToBytesError> {
+    project.to_bytes(registry)
 }
 
-/// Deserializes a project from JSON bytes using the module registry.
+/// Deserializes a project saved by [`serialize_project`].
 ///
 /// # Errors
-/// Returns [`LoadError`] on unreadable or malformed input.
+/// Returns [`LoadError`] on unreadable, newer or malformed input.
 pub fn deserialize_project(
     bytes: &[u8],
     registry: &project::ModuleRegistry,
 ) -> Result<project::Project, LoadError> {
-    let seed = project::ProjectDeserializer { registry };
-    let mut deserializer = serde_json::Deserializer::from_slice(bytes);
-    Ok(seed.deserialize(&mut deserializer)?)
+    Ok(project::Project::from_bytes(bytes, registry)?)
 }
 
 /// Error writing a project file.
@@ -44,8 +44,8 @@ pub fn deserialize_project(
 pub enum SaveError {
     #[error("The project could not be written to disk: {0}.")]
     Io(#[from] std::io::Error),
-    #[error("The project could not be serialized: {0}.")]
-    Format(#[from] serde_json::Error),
+    #[error(transparent)]
+    Format(#[from] project::ToBytesError),
     #[error("The project archive could not be written: {0}.")]
     Archive(#[from] zip::result::ZipError),
 }
@@ -54,8 +54,12 @@ pub enum SaveError {
 ///
 /// # Errors
 /// Returns [`SaveError`] when serializing or writing fails.
-pub fn write_project(path: &std::path::Path, project: &project::Project) -> Result<(), SaveError> {
-    crate::ui::storage::write_atomic(path, &serialize_project(project)?)?;
+pub fn write_project(
+    path: &std::path::Path,
+    project: &project::Project,
+    registry: &project::ModuleRegistry,
+) -> Result<(), SaveError> {
+    crate::ui::storage::write_atomic(path, &serialize_project(project, registry)?)?;
     Ok(())
 }
 
@@ -190,6 +194,7 @@ impl Autosave {
     pub fn poll(
         &mut self,
         project: &project::Project,
+        registry: &project::ModuleRegistry,
         now: iced::time::Instant,
     ) -> Option<Result<(), SaveError>> {
         if project.log_len() != self.seen_len {
@@ -202,7 +207,7 @@ impl Autosave {
             None if now - last < Self::QUIET && now - first < Self::MAX_DELAY => return None,
             _ => {}
         }
-        let result = self.flush(project);
+        let result = self.flush(project, registry);
         if result.is_err() {
             let wait = self.retry.map_or(Self::QUIET, |(_, wait)| {
                 (wait * 2).min(Self::MAX_RETRY_WAIT)
@@ -216,10 +221,14 @@ impl Autosave {
     ///
     /// # Errors
     /// Returns [`SaveError`] when the write fails.
-    pub fn flush(&mut self, project: &project::Project) -> Result<(), SaveError> {
+    pub fn flush(
+        &mut self,
+        project: &project::Project,
+        registry: &project::ModuleRegistry,
+    ) -> Result<(), SaveError> {
         if project.log_len() != self.saved_len {
             store_attachments(project, &mut self.stored)?;
-            write_project(&self.path, project)?;
+            write_project(&self.path, project, registry)?;
         }
         self.saved_len = project.log_len();
         self.seen_len = self.saved_len;

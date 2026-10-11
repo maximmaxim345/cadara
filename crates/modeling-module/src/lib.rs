@@ -38,4 +38,8 @@ impl module::Module for ModelingModule {
     fn uuid() -> uuid::Uuid {
         uuid::Uuid::parse_str("04d338d9-b7a9-4f5a-b04d-724466f4058f").expect("static UUID")
     }
+
+    fn version() -> u32 {
+        1
+    }
 }

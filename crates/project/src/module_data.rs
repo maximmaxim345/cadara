@@ -13,7 +13,7 @@ use serde::de::{DeserializeSeed, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
 use std::any::Any;
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt::Debug;
 use std::marker::PhantomData;
 use thiserror::Error;
@@ -28,6 +28,7 @@ pub struct ModuleId(Uuid);
 
 impl ModuleId {
     /// Create a [`ModuleId`] from a [`Module`].
+    #[must_use]
     pub fn from_module<M: Module>() -> Self {
         Self(M::uuid())
     }
@@ -46,7 +47,7 @@ impl fmt::Display for ModuleId {
 /// - Dynamic wrapper types with safe downcasting capabilities
 /// - Clone functionality for dynamic types
 ///
-/// Using [`serde::Deserialize`] only works when inside a [`crate::Project`] and using [`crate::ProjectDeserializer`]
+/// Using [`serde::Deserialize`] only works inside [`crate::Project::from_bytes`]
 /// since [`MODULE_REGISTRY`] is accessed.
 ///
 /// # Arguments
@@ -425,6 +426,7 @@ pub enum ModuleRegistryError {
 /// This is effectively a v-table for runtime polymorphism.
 #[derive(Clone, Debug)]
 pub struct ModuleRegistryEntry {
+    pub(crate) version: u32,
     pub(crate) deserialize_data: ErasedDeserializeFn<Box<dyn DataTrait>>,
     pub(crate) deserialize_transaction_args: ErasedDeserializeFn<Box<dyn DataTransactionArgsTrait>>,
     pub(crate) deserialize_user_transaction_args:
@@ -487,7 +489,39 @@ thread_local! {
 #[derive(Clone, Debug, Default)]
 pub struct ModuleRegistry(pub(crate) HashMap<ModuleId, ModuleRegistryEntry>);
 
+/// Version of each module a saved body uses.
+pub type ModuleVersions = BTreeMap<ModuleId, u32>;
+
+/// Error of [`ModuleRegistry::check_versions`].
+#[derive(Debug, Error)]
+pub enum VersionError {
+    #[error("This project was saved by a newer CADara. Update CADara to open it.")]
+    Newer(ModuleId),
+    #[error("The project uses a module this version does not know.")]
+    Unknown(ModuleId),
+}
+
 impl ModuleRegistry {
+    #[must_use]
+    pub fn version(&self, module: ModuleId) -> Option<u32> {
+        self.0.get(&module).map(|entry| entry.version)
+    }
+
+    /// Checks that every module of a saved body is registered at its version or a newer one.
+    ///
+    /// # Errors
+    /// Returns [`VersionError`] for the first module that is unknown or newer than the registered one.
+    pub fn check_versions(&self, modules: &ModuleVersions) -> Result<(), VersionError> {
+        for (&module, &saved) in modules {
+            match self.version(module) {
+                None => return Err(VersionError::Unknown(module)),
+                Some(known) if saved > known => return Err(VersionError::Newer(module)),
+                Some(_) => {}
+            }
+        }
+        Ok(())
+    }
+
     /// Create a new, empty [`ModuleRegistry`].
     ///
     /// Use [`ModuleRegistry::register`] to add [`Module`]s to it.
@@ -508,6 +542,7 @@ impl ModuleRegistry {
         self.0.insert(
             ModuleId::from_module::<M>(),
             ModuleRegistryEntry {
+                version: M::version(),
                 deserialize_data: |d| Ok(Box::new(erased_serde::deserialize::<Data<M>>(d)?)),
                 deserialize_transaction_args: |d| {
                     Ok(Box::new(

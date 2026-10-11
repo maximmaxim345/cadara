@@ -1,6 +1,5 @@
 mod common;
-use common::{minimal_test_module::MinimalTestModule, setup_project};
-use serde::de::DeserializeSeed;
+use common::{minimal_test_module::MinimalTestModule, reload, setup_project};
 
 use project::*;
 
@@ -58,11 +57,7 @@ fn empty_folders_survive_saving() {
         view.create_folder(cb, path("/Empty")).unwrap();
     });
 
-    let json = serde_json::to_string(&p.project).unwrap();
-    let seed = ProjectDeserializer { registry: &p.reg };
-    let loaded = seed
-        .deserialize(&mut serde_json::Deserializer::from_str(&json))
-        .unwrap();
+    let loaded = reload(&p.project, &p.reg);
     assert!(loaded
         .create_view(&p.reg)
         .unwrap()

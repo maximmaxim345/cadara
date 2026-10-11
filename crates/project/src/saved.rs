@@ -1,0 +1,115 @@
+//! Saving and loading a [`Project`] in the saved [format](mod@crate::format).
+
+use crate::branch::BranchId;
+use crate::format::{self, DecodeError};
+use crate::module_data::{ModuleId, ModuleVersions, VersionError, MODULE_REGISTRY};
+use crate::oplog::{Change, LogEntry, LogPayload};
+use crate::{ModuleRegistry, Project};
+use serde::{Deserialize, Serialize};
+
+#[derive(Serialize)]
+struct BodyRef<'a> {
+    modules: ModuleVersions,
+    uuid: uuid::Uuid,
+    branch: BranchId,
+    lamport_clock: u64,
+    log: &'a [LogEntry],
+}
+
+#[derive(Deserialize)]
+struct Header {
+    modules: ModuleVersions,
+}
+
+#[derive(Deserialize)]
+struct Body {
+    uuid: uuid::Uuid,
+    branch: BranchId,
+    lamport_clock: u64,
+    log: Vec<LogEntry>,
+}
+
+/// Error of [`Project::to_bytes`].
+#[derive(thiserror::Error, Debug)]
+pub enum ToBytesError {
+    #[error("The project uses a module that is not registered.")]
+    UnknownModule(ModuleId),
+    #[error("The project could not be serialized: {0}.")]
+    Json(#[from] serde_json::Error),
+}
+
+/// Error of [`Project::from_bytes`].
+#[derive(thiserror::Error, Debug)]
+pub enum FromBytesError {
+    #[error(transparent)]
+    Decode(#[from] DecodeError),
+    #[error(transparent)]
+    Version(#[from] VersionError),
+    #[error("The file is not a valid CADara project: {0}.")]
+    Json(#[from] serde_json::Error),
+}
+
+impl Project {
+    /// The project's log in the saved format, without session, shared or attachment data.
+    ///
+    /// # Errors
+    /// Returns [`ToBytesError`] when the log uses an unregistered module or fails to serialize.
+    pub fn to_bytes(&self, reg: &ModuleRegistry) -> Result<Vec<u8>, ToBytesError> {
+        let mut modules = ModuleVersions::new();
+        for module in self.log.iter().flat_map(entry_modules) {
+            let version = reg
+                .version(module)
+                .ok_or(ToBytesError::UnknownModule(module))?;
+            modules.insert(module, version);
+        }
+        let json = serde_json::to_vec(&BodyRef {
+            modules,
+            uuid: self.uuid,
+            branch: self.branch,
+            lamport_clock: self.lamport_clock,
+            log: &self.log,
+        })?;
+        Ok(format::encode(&json))
+    }
+
+    /// Loads a project saved by [`Project::to_bytes`], for the local user and without a session.
+    ///
+    /// # Errors
+    /// Returns [`FromBytesError`] for files of a newer format or module version, unknown modules
+    /// and damaged files.
+    pub fn from_bytes(bytes: &[u8], reg: &ModuleRegistry) -> Result<Self, FromBytesError> {
+        let json = format::decode(bytes)?;
+        let header: Header = serde_json::from_slice(&json)?;
+        reg.check_versions(&header.modules)?;
+        let body: Body = with_registry(reg, || serde_json::from_slice(&json))?;
+        Ok(Self {
+            branch: body.branch,
+            lamport_clock: body.lamport_clock,
+            log: body.log,
+            uuid: body.uuid,
+            ..Self::default()
+        })
+    }
+}
+
+/// Runs `f` with `reg` reachable by the deserializers of type-erased module data.
+fn with_registry<T>(reg: &ModuleRegistry, f: impl FnOnce() -> T) -> T {
+    MODULE_REGISTRY.with(|r| *r.borrow_mut() = Some(reg));
+    let out = f();
+    // Clear the pointer so it never outlives `reg`.
+    MODULE_REGISTRY.with(|r| *r.borrow_mut() = None);
+    out
+}
+
+fn entry_modules(entry: &LogEntry) -> impl Iterator<Item = ModuleId> + '_ {
+    let changes = match &entry.payload {
+        LogPayload::Changes(changes) => changes.as_slice(),
+        _ => &[],
+    };
+    changes.iter().filter_map(|change| match change {
+        Change::CreateData { module, .. } => Some(*module),
+        Change::Transaction { args, .. } => Some(args.module),
+        Change::UserTransaction { args, .. } => Some(args.module),
+        _ => None,
+    })
+}

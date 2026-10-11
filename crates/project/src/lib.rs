@@ -82,6 +82,7 @@
 //!    #     type SharedData = Data;
 //!    #     fn name() -> String { String::new() }
 //!    #     fn uuid() -> uuid::Uuid { uuid::uuid!("6ea6d750-47b9-4959-bba3-3cecc0481573") }
+//!    #     fn version() -> u32 { 1 }
 //!    # }
 //!    let mut registry = ModuleRegistry::new();
 //!    registry.register::<MyModule>();
@@ -114,6 +115,7 @@
 //!    #     type SharedData = Data;
 //!    #     fn name() -> String { String::new() }
 //!    #     fn uuid() -> uuid::Uuid { uuid::uuid!("6ea6d750-47b9-4959-bba3-3cecc0481573") }
+//!    #     fn version() -> u32 { 1 }
 //!    # }
 //!    #
 //!    # use project::{Project, ModuleRegistry, ProjectView, ChangeBuilder, Path, PlannedData, PlannedDocument, DataId, DocumentId};
@@ -156,18 +158,13 @@
 //!    # assert_eq!(d.session_data.0, 31);
 //!    ```
 //!
-//! 5. **Serialize and Deserialize a `Project`:**
+//! 5. **Save and load a `Project`:**
 //!    ```rust
-//!    # use project::{Project, ModuleRegistry, ProjectDeserializer};
-//!    # use serde_json;
+//!    # use project::{Project, ModuleRegistry};
 //!    # let project = Project::new();
 //!    # let registry = ModuleRegistry::new();
-//!    // Serialize the project
-//!    let serialized_project = serde_json::to_string(&project).unwrap();
-//!
-//!    // Deserialize the project using ProjectDeserializer
-//!    let deserializer = ProjectDeserializer { registry: &registry };
-//!    let deserialized_project: Project = serde_json::from_str(&serialized_project).unwrap();
+//!    let bytes = project.to_bytes(&registry).unwrap();
+//!    let loaded = Project::from_bytes(&bytes, &registry).unwrap();
 //!    ```
 
 #![warn(clippy::nursery)]
@@ -179,21 +176,22 @@ mod checkpoint;
 mod data;
 mod document;
 mod folder;
+pub mod format;
 mod merge;
 mod module_data;
 mod oplog;
 mod project;
 mod resolve;
+mod saved;
 mod tracked;
 mod user;
 
 use attachment::AttachmentStore;
 use document::Document;
 use log::error;
-use module_data::{ErasedSessionData, ModuleId, MODULE_REGISTRY};
+use module_data::ErasedSessionData;
 use oplog::PendingChange;
-use serde::de::DeserializeSeed;
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap};
 use std::fmt::Debug;
 use std::sync::Arc;
@@ -212,9 +210,10 @@ pub use document::PathCreationError;
 pub use document::PlannedDocument;
 pub use folder::{CreateFolderError, MoveDocumentError, MoveFolderError};
 pub use merge::MergeError;
-pub use module_data::ModuleRegistry;
+pub use module_data::{ModuleId, ModuleRegistry, ModuleVersions, VersionError};
 pub use oplog::{Change, LogEntry, LogPayload};
 pub use project::ProjectView;
+pub use saved::{FromBytesError, ToBytesError};
 pub use tracked::AccessRecorder;
 pub use tracked::CacheValidator;
 pub use tracked::TrackedDataView;
@@ -222,42 +221,6 @@ pub use tracked::TrackedDocumentView;
 pub use tracked::TrackedProjectView;
 pub use user::SessionId;
 pub use user::UserId;
-
-/// Facilitates the deserialization of a [`Project`] from a serialized format.
-///
-/// [`ProjectDeserializer`] is used to reconstruct a [`Project`] instance from a serialized representation, such as JSON.
-/// It leverages a [`ModuleRegistry`] to properly deserialize module-specific data types based on their uuids.
-pub struct ProjectDeserializer<'a> {
-    pub registry: &'a ModuleRegistry,
-}
-
-impl<'a, 'de> DeserializeSeed<'de> for ProjectDeserializer<'a>
-where
-    'a: 'de,
-{
-    type Value = Project;
-
-    fn deserialize<D>(self, deserializer: D) -> Result<Self::Value, D::Error>
-    where
-        D: Deserializer<'de>,
-    {
-        // Put the registry in thread local storage so
-        // runtime polymorphic types can be deserialized using
-        // functions contained in the registry
-        MODULE_REGISTRY.with(|r| {
-            *r.borrow_mut() = Some(self.registry);
-        });
-
-        let project = Project::deserialize(deserializer);
-
-        // SAFETY: Delete the registry from thread local storage to avoid
-        // use after free
-        MODULE_REGISTRY.with(|r| {
-            *r.borrow_mut() = None;
-        });
-        project
-    }
-}
 
 /// Like [`Path`], but also allowing the Root folder
 #[derive(PartialEq, PartialOrd, Eq, Ord, Clone, Debug, Deserialize, Serialize)]
@@ -409,14 +372,11 @@ impl ChangeBuilder {
 /// To make and save changes to a [`Project`], use a [`ChangeBuilder`] to record changes, then apply
 /// them using [`Project::apply_changes`].
 ///
-/// # Serialization and Deserialization
+/// # Saving and Loading
 ///
-/// Serialize a [`Project`] like any other type implementing [`serde::Deserialize`],
-/// this will not save any shared and session data.
-///
-/// To deserialize, you must use [`ProjectDeserializer`] with a [`ModuleRegistry`] with all containing [`module::Module`]s registered.
-/// While [`Project`] implements [`serde::Serialize`], it will error on any non-trivial project
-#[derive(Serialize, Deserialize, Debug)]
+/// [`Project::to_bytes`] saves the log without shared and session data,
+/// [`Project::from_bytes`] loads it with every used [`module::Module`] registered.
+#[derive(Debug)]
 pub struct Project {
     /// The user owning this [`Project`] struct.
     ///
@@ -437,13 +397,10 @@ pub struct Project {
     /// shared and session data
     log: Vec<LogEntry>,
     /// [`HashMap`] with all [`module::Module::SharedData`] (of this user) in this project.
-    #[serde(skip)]
     shared_data: HashMap<DataId, module_data::ErasedSharedData>,
     /// [`HashMap`] with all [`module::Module::SessionData`] in this project.
-    #[serde(skip)]
     session_data: HashMap<DataId, ErasedSessionData>,
     /// Bytes of the attachments this replica holds, read back from storage by the caller.
-    #[serde(skip)]
     attachments: AttachmentStore,
     /// Unique identifier to associate a project with its views and [`ChangeBuilder`]s
     uuid: uuid::Uuid,
@@ -757,10 +714,10 @@ impl Project {
             .collect();
         let mut times: HashMap<DocumentId, std::time::SystemTime> = HashMap::new();
         for entry in &self.log {
-            let (LogPayload::Changes(changes), Some(time)) = (&entry.payload, entry.wall_clock)
-            else {
+            let LogPayload::Changes(changes) = &entry.payload else {
                 continue;
             };
+            let time = std::time::UNIX_EPOCH + std::time::Duration::from_millis(entry.wall_clock);
             for change in changes {
                 let document = match change {
                     Change::CreateDocument { id, .. }
@@ -970,24 +927,31 @@ impl Project {
         LogEntry {
             lamport,
             session,
-            wall_clock: Some(now_wall_clock()),
+            wall_clock: now_wall_clock(),
             document,
             payload,
         }
     }
 }
 
+/// Milliseconds since the Unix epoch.
 #[cfg(not(target_arch = "wasm32"))]
-fn now_wall_clock() -> std::time::SystemTime {
+fn now_wall_clock() -> u64 {
     std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
 }
 
 // wasm32-unknown-unknown has no wall clock, so SystemTime::now() panics. Read
 // the browser clock instead.
 #[cfg(target_arch = "wasm32")]
-fn now_wall_clock() -> std::time::SystemTime {
-    let millis = js_sys::Date::now().max(0.0) as u64;
-    std::time::UNIX_EPOCH + std::time::Duration::from_millis(millis)
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "the browser clock is a non-negative whole number of milliseconds"
+)]
+fn now_wall_clock() -> u64 {
+    js_sys::Date::now().max(0.0) as u64
 }
 
 /// Group entries by session and union their per-session active sets into a

@@ -1,19 +1,13 @@
 mod common;
-use common::{minimal_test_module::MinimalTestModule, setup_project};
-use serde::de::DeserializeSeed;
+use common::{minimal_test_module::MinimalTestModule, reload, setup_project};
 
 use project::*;
 
 #[test]
-fn test_serialize_deserialize_json() {
+fn saved_project_keeps_persistent_data_only() {
     let p = setup_project();
 
-    let json = serde_json::to_string_pretty(&p.project).unwrap();
-
-    let seed = ProjectDeserializer { registry: &p.reg };
-
-    let deserializer = &mut serde_json::Deserializer::from_str(&json);
-    let loaded_project = seed.deserialize(deserializer).unwrap();
+    let loaded_project = reload(&p.project, &p.reg);
 
     let view = p.view();
     let loaded_view = loaded_project.create_view(&p.reg).unwrap();
@@ -47,18 +41,15 @@ fn test_serialize_deserialize_json() {
 }
 
 #[test]
-fn test_deserialize_unknown_module_json() {
+fn loading_refuses_unknown_modules() {
     let p = setup_project();
 
-    let json = serde_json::to_string_pretty(&p.project).unwrap();
+    let bytes = p.project.to_bytes(&p.reg).unwrap();
 
-    let empty_reg = ModuleRegistry::new();
-    let seed = ProjectDeserializer {
-        registry: &empty_reg,
-    };
-
-    let deserializer = &mut serde_json::Deserializer::from_str(&json);
-    assert!(seed.deserialize(deserializer).is_err());
+    assert!(matches!(
+        Project::from_bytes(&bytes, &ModuleRegistry::new()),
+        Err(FromBytesError::Version(VersionError::Unknown(_)))
+    ));
 }
 
 #[test]
@@ -90,10 +81,7 @@ fn project_with_undo_redo_mergebranch_round_trips() {
     project.redo();
     project.merge_branch(BranchId::new(), project.current_branch());
 
-    let json = serde_json::to_string(&project).unwrap();
-    let seed = ProjectDeserializer { registry: &reg };
-    let deserializer = &mut serde_json::Deserializer::from_str(&json);
-    let round_tripped = seed.deserialize(deserializer).unwrap();
+    let round_tripped = reload(&project, &reg);
 
     let a = project.create_view(&reg).unwrap();
     let b = round_tripped.create_view(&reg).unwrap();
@@ -110,7 +98,7 @@ fn project_with_undo_redo_mergebranch_round_trips() {
 }
 
 #[test]
-fn project_uuid_round_trips_through_serde() {
+fn project_uuid_round_trips_through_saving() {
     // The real observable property: a deserialized replica can be merged back
     // into the original. merge_remote returns DifferentProject if the uuid
     // didn't survive the round-trip.
@@ -123,10 +111,7 @@ fn project_uuid_round_trips_through_serde() {
     let _ = view.create_document(&mut cb, "/d".try_into().unwrap());
     project.apply_changes(cb, &reg).unwrap();
 
-    let json = serde_json::to_string(&project).unwrap();
-    let seed = ProjectDeserializer { registry: &reg };
-    let deserializer = &mut serde_json::Deserializer::from_str(&json);
-    let round_tripped = seed.deserialize(deserializer).unwrap();
+    let round_tripped = reload(&project, &reg);
 
     let mut a = project;
     let b = round_tripped;
@@ -159,12 +144,84 @@ fn document_undo_round_trips() {
     project.apply_changes(cb, &reg).unwrap();
     project.undo_in(doc);
 
-    let json = serde_json::to_string(&project).unwrap();
-    let seed = ProjectDeserializer { registry: &reg };
-    let deserializer = &mut serde_json::Deserializer::from_str(&json);
-    let round_tripped = seed.deserialize(deserializer).unwrap();
+    let round_tripped = reload(&project, &reg);
 
     let view = round_tripped.create_view(&reg).unwrap();
     let data = view.open_data_by_id::<MinimalTestModule>(data_id).unwrap();
     assert_eq!(data.persistent.num, 0);
+}
+
+/// Same id as [`MinimalTestModule`], saved by a newer CADara.
+#[derive(Clone, Default, Debug)]
+struct NewerMinimalTestModule;
+
+impl module::Module for NewerMinimalTestModule {
+    type PersistentData = common::minimal_test_module::MinimalTestDataSection;
+    type PersistentUserData = common::minimal_test_module::MinimalTestDataSection;
+    type SessionData = common::minimal_test_module::MinimalTestDataSection;
+    type SharedData = common::minimal_test_module::MinimalTestDataSection;
+
+    fn name() -> String {
+        String::new()
+    }
+    fn uuid() -> uuid::Uuid {
+        <MinimalTestModule as module::Module>::uuid()
+    }
+    fn version() -> u32 {
+        2
+    }
+}
+
+fn project_with_data(reg: &ModuleRegistry) -> Project {
+    let mut project = Project::new();
+    let view = project.create_view(reg).unwrap();
+    let mut cb = ChangeBuilder::from(&project);
+    let _ = view
+        .create_document(&mut cb, "/d".try_into().unwrap())
+        .create_data::<MinimalTestModule>();
+    project.apply_changes(cb, reg).unwrap();
+    project
+}
+
+#[test]
+fn saved_bytes_carry_the_format_and_module_versions() {
+    let mut reg = ModuleRegistry::new();
+    reg.register::<MinimalTestModule>();
+    let bytes = project_with_data(&reg).to_bytes(&reg).unwrap();
+
+    assert_eq!(&bytes[..6], b"CADARA");
+    assert_eq!(
+        u16::from_le_bytes([bytes[6], bytes[7]]),
+        format::FORMAT_VERSION
+    );
+    let body: serde_json::Value = serde_json::from_slice(&format::decode(&bytes).unwrap()).unwrap();
+    let id = <MinimalTestModule as module::Module>::uuid().to_string();
+    assert_eq!(body["modules"][id], 1);
+}
+
+#[test]
+fn loading_refuses_a_newer_format() {
+    let mut reg = ModuleRegistry::new();
+    reg.register::<MinimalTestModule>();
+    let mut bytes = project_with_data(&reg).to_bytes(&reg).unwrap();
+    bytes[6..8].copy_from_slice(&(format::FORMAT_VERSION + 1).to_le_bytes());
+
+    assert!(matches!(
+        Project::from_bytes(&bytes, &reg),
+        Err(FromBytesError::Decode(format::DecodeError::NewerFormat))
+    ));
+}
+
+#[test]
+fn loading_refuses_a_newer_module_version() {
+    let mut newer = ModuleRegistry::new();
+    newer.register::<NewerMinimalTestModule>();
+    let mut reg = ModuleRegistry::new();
+    reg.register::<MinimalTestModule>();
+    let bytes = project_with_data(&reg).to_bytes(&newer).unwrap();
+
+    assert!(matches!(
+        Project::from_bytes(&bytes, &reg),
+        Err(FromBytesError::Version(VersionError::Newer(_)))
+    ));
 }

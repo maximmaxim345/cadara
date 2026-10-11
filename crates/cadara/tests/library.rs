@@ -26,7 +26,7 @@ fn write_part(reg: &project::ModuleRegistry, path: &Path, document: &str) {
     let _ = doc.create_data::<ModelingModule>();
     project.apply_changes(cb, reg).unwrap();
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    write_project(path, &project).unwrap();
+    write_project(path, &project, reg).unwrap();
 }
 
 #[test]

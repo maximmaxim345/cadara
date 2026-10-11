@@ -7,6 +7,25 @@ pub mod test_module;
 pub use minimal_test_module::MinimalTestModule;
 pub use test_module::TestModule;
 
+/// Lamport clocks of the saved log entries, in log order.
+#[allow(dead_code)]
+pub fn saved_lamports(project: &Project, reg: &ModuleRegistry) -> Vec<u64> {
+    let json = project::format::decode(&project.to_bytes(reg).unwrap()).unwrap();
+    let body: serde_json::Value = serde_json::from_slice(&json).unwrap();
+    body["log"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["lamport"].as_u64().unwrap())
+        .collect()
+}
+
+/// `project` saved and loaded again.
+#[allow(dead_code)]
+pub fn reload(project: &Project, reg: &ModuleRegistry) -> Project {
+    Project::from_bytes(&project.to_bytes(reg).unwrap(), reg).unwrap()
+}
+
 /// [`Project`] setup using [`setup_project`].
 #[allow(dead_code)]
 #[derive(Debug)]

@@ -88,10 +88,10 @@ impl App {
         let now = iced::time::Instant::now();
         let mut results: Vec<Result<(), ui::files::SaveError>> = Vec::new();
         if let Some(autosave) = &mut self.autosave {
-            results.extend(autosave.poll(&self.project, now));
+            results.extend(autosave.poll(&self.project, &self.reg, now));
         }
         for open in &mut self.open_projects {
-            results.extend(open.autosave.poll(&open.project, now));
+            results.extend(open.autosave.poll(&open.project, &self.reg, now));
         }
         self.receive_attachments();
         for result in results {
@@ -115,9 +115,9 @@ impl App {
         let mut result = self
             .autosave
             .as_mut()
-            .map_or(Ok(()), |a| a.flush(&self.project));
+            .map_or(Ok(()), |a| a.flush(&self.project, &self.reg));
         for open in &mut self.open_projects {
-            let flushed = open.autosave.flush(&open.project);
+            let flushed = open.autosave.flush(&open.project, &self.reg);
             if result.is_ok() {
                 result = flushed;
             }
@@ -332,7 +332,7 @@ impl App {
                 continue;
             }
             let open = &mut self.open_projects[index];
-            if let Err(e) = open.autosave.flush(&open.project) {
+            if let Err(e) = open.autosave.flush(&open.project, &self.reg) {
                 self.report_file_error(format!("Autosave failed. {e}"));
                 index += 1;
                 continue;
@@ -531,7 +531,7 @@ impl App {
         if let Err(e) = stored
             .and_then(|()| ui::storage::create_dir_all(&root))
             .map_err(ui::files::SaveError::from)
-            .and_then(|()| ui::files::write_project(&target, &project))
+            .and_then(|()| ui::files::write_project(&target, &project, &self.reg))
         {
             self.report_file_error(format!("Import failed. {e}"));
             return;

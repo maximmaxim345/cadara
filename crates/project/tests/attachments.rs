@@ -1,7 +1,6 @@
 mod common;
-use common::minimal_test_module::MinimalTestModule;
+use common::{minimal_test_module::MinimalTestModule, reload};
 use project::*;
-use serde::de::DeserializeSeed;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
@@ -19,20 +18,13 @@ fn with_attachment(bytes: &[u8], reg: &ModuleRegistry) -> (Project, AttachmentId
     (project, id)
 }
 
-fn reload(project: &Project, reg: &ModuleRegistry) -> Project {
-    let json = serde_json::to_string(project).unwrap();
-    ProjectDeserializer { registry: reg }
-        .deserialize(&mut serde_json::Deserializer::from_str(&json))
-        .unwrap()
-}
-
 #[test]
 fn saved_log_holds_only_the_hash() {
     let reg = registry();
     let bytes = vec![7; 1 << 20];
     let (project, id) = with_attachment(&bytes, &reg);
 
-    assert!(serde_json::to_vec(&project).unwrap().len() < 1024);
+    assert!(project.to_bytes(&reg).unwrap().len() < 1024);
     let mut reloaded = reload(&project, &reg);
     assert_eq!(reloaded.missing_attachments(), [id].into());
 

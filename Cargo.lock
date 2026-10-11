@@ -3523,6 +3523,7 @@ dependencies = [
  "blake3",
  "dyn-clone",
  "erased-serde",
+ "flate2",
  "js-sys",
  "lazy_static",
  "log",
