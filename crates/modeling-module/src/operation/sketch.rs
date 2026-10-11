@@ -1229,37 +1229,61 @@ fn directed_edge(c: &DirectedCurve, frame: &ResolvedFrame) -> Option<Edge> {
 }
 
 /// Fragment-attributed edges of one loop, in loop order. Runs of collinear
-/// segments or same-circle arcs become one edge, credited to the run's
-/// first fragment.
+/// segments or same-circle arcs become one edge, keyed by [`run_key`].
 fn loop_edges(
     profile: &Profile,
     l: &ProfileLoop,
     frame: &ResolvedFrame,
 ) -> Vec<(CurveFragmentKey, Edge)> {
-    let mut runs: Vec<(CurveFragmentKey, DirectedCurve)> = Vec::new();
-    for (key, forward) in &l.fragments {
-        let Some(f) = profile.fragments.iter().find(|f| f.key == *key) else {
+    let mut runs: Vec<(Vec<(CurveFragmentKey, bool)>, DirectedCurve)> = Vec::new();
+    for &(key, forward) in &l.fragments {
+        let Some(f) = profile.fragments.iter().find(|f| f.key == key) else {
             continue;
         };
-        let curve = directed_curve(&f.curve, *forward);
-        if let Some((_, last)) = runs.last_mut() {
+        let curve = directed_curve(&f.curve, forward);
+        if let Some((pieces, last)) = runs.last_mut() {
             if let Some(joined) = join_curves(last, &curve) {
                 *last = joined;
+                pieces.push((key, forward));
                 continue;
             }
         }
-        runs.push((*key, curve));
+        runs.push((vec![(key, forward)], curve));
     }
     // The loop is cyclic: the last run may continue into the first.
     if runs.len() >= 2 {
         if let Some(joined) = join_curves(&runs[runs.len() - 1].1, &runs[0].1) {
-            runs[0].1 = joined;
-            runs.pop();
+            let (mut pieces, _) = runs.pop().expect("the loop has at least two runs");
+            pieces.append(&mut runs[0].0);
+            runs[0] = (pieces, joined);
         }
     }
     runs.into_iter()
-        .filter_map(|(key, c)| directed_edge(&c, frame).map(|e| (key, e)))
+        .filter_map(|(pieces, c)| directed_edge(&c, frame).map(|e| (run_key(&pieces, &c), e)))
         .collect()
+}
+
+/// The key of the fragment a run starts with along its entity, so cuts
+/// inside the run never rename it. `Own` for a whole circle, and the
+/// smallest of those keys for a run over several entities.
+fn run_key(pieces: &[(CurveFragmentKey, bool)], curve: &DirectedCurve) -> CurveFragmentKey {
+    if matches!(curve, DirectedCurve::Arc { sweep, .. } if sweep.abs() >= TAU - 1e-9) {
+        return CurveFragmentKey {
+            entity: pieces[0].0.entity,
+            start: FragmentStart::Own,
+        };
+    }
+    pieces
+        .iter()
+        .map(|(key, _)| key.entity)
+        .filter_map(|entity| {
+            let mut along = pieces.iter().filter(|(k, _)| k.entity == entity);
+            let first = along.next()?;
+            let last = along.next_back().unwrap_or(first);
+            Some(if first.1 { first.0 } else { last.0 })
+        })
+        .min()
+        .expect("a run has a fragment")
 }
 
 fn wire_from_edges(edges: &[(CurveFragmentKey, Edge)]) -> Option<Wire> {

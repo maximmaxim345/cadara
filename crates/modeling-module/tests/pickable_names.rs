@@ -1234,36 +1234,29 @@ fn a_sketch_on_a_removed_riser_stays_off_the_outer_face() {
         step_id: id(1),
         change: ModelingChange::Sketch(change),
     };
-    // Square off the L: the riser and the step go, a corner at (3, 3) joins the rest.
+    // Cut the inner corner off diagonally: the riser and the step go, only the caps among the
+    // riser's old neighbors touch the outer face.
     for change in [
         SketchChange::DeleteEntity { id: id(112) },
         SketchChange::DeleteEntity { id: id(113) },
         SketchChange::DeletePoint { id: id(103) },
-        SketchChange::AddPoint {
-            id: id(106),
-            point: point(3.0, 3.0),
-        },
         SketchChange::AddEntity {
             id: id(116),
-            entity: line(102, 106),
-        },
-        SketchChange::AddEntity {
-            id: id(117),
-            entity: line(106, 104),
+            entity: line(102, 104),
         },
     ] {
         pd.apply(edit(change));
     }
-    let square = pd.build();
-    let moved = square
+    let cut = pd.build();
+    let moved = cut
         .sketch_frames
         .iter()
         .find(|(step, _)| *step == id(3))
         .is_some_and(|(_, frame)| (frame.origin.x - 3.0).abs() < 1e-9);
     assert!(!moved, "the sketch does not jump to the outer face");
     assert!(
-        square.errors.iter().any(|e| e.step == id(3)),
+        cut.errors.iter().any(|e| e.step == id(3)),
         "the lost face shows as an error: {:?}",
-        square.errors
+        cut.errors
     );
 }
