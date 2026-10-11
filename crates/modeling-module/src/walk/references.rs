@@ -7,7 +7,7 @@ use crate::profile::{best_boundary_overlap, RegionRef};
 use crate::step_error::{AxisError, PlaneError};
 use crate::topo::name::{RegionKey, TopoRef};
 use crate::topo::registry::NameRegistry;
-use nalgebra::{Point3, Vector3};
+use nalgebra::Point3;
 use occara::geom::{self, Point};
 use occara::shape::Shape;
 
@@ -178,16 +178,11 @@ pub fn face_frame(
     reference: &TopoRef,
     hint: &PlaneFrame,
 ) -> Option<ResolvedFrame> {
-    let plane = names
-        .resolve_single(reference)?
-        .as_face()?
-        .surface()
-        .as_plane()?;
-    let location = plane.location();
-    let (x, y, z) = plane.normal().get_components();
+    let face = names.resolve_single(reference)?.as_face()?;
+    let location = face.surface().as_plane()?.location();
     Some(ResolvedFrame::on_plane(
         Point3::new(location.x(), location.y(), location.z()),
-        Vector3::new(x, y, z),
+        crate::snap::outward_normal(&face)?,
         hint,
     ))
 }

@@ -13,7 +13,9 @@ use modeling_module::topo::name::{
     CapSide, CurveFragmentKey, FragmentStart, NameTag, RefSelector, RegionKey, SubshapeKind,
     TopoName, TopoRef,
 };
+use modeling_module::topo::registry::NameRegistry;
 use module::DataSection;
+use occara::shape::Shape;
 use uuid::Uuid;
 
 mod common;
@@ -223,6 +225,50 @@ fn face_sketch_follows_the_moved_face() {
         (hi - 1.0).abs() < 1e-6,
         "boss follows the face to z = 0.8 + 0.2: top {hi}"
     );
+}
+
+#[test]
+fn face_frames_point_out_of_the_solid() {
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        SKETCH1,
+        ModelingOperation::Sketch(square(SketchPlane::World(Plane::XY), 1.0, 1.0, 1.0, 10)),
+    );
+    add(&mut pd, EXTRUDE1, extrude(SKETCH1, 0.5));
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let center = nalgebra::Point3::new(1.5, 1.5, 0.25);
+    let hint = PlaneFrame {
+        origin_hint: [0.0; 3],
+        x_hint: [1.0, 0.0, 0.0],
+    };
+    let mut faces = 0;
+    for face in built.shape.faces() {
+        let sub = Shape::from_face(&face);
+        let reference = TopoRef {
+            name: built
+                .names
+                .name_of(&sub)
+                .expect("every face is named")
+                .clone(),
+            selector: RefSelector::Single,
+            fingerprint: NameRegistry::fingerprint(&sub),
+            adjacency: vec![],
+        };
+        let frame = built
+            .face_frame(&reference, &hint)
+            .expect("box faces are planar");
+        let out = nalgebra::Point3::from(reference.fingerprint.centroid) - center;
+        assert!(
+            frame.normal.dot(&out) > 0.0,
+            "{:?} has normal {:?}",
+            reference.name.tag,
+            frame.normal
+        );
+        faces += 1;
+    }
+    assert_eq!(faces, 6);
 }
 
 #[test]
