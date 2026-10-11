@@ -373,9 +373,10 @@ Product principles every UI change is judged against:
 
 - `App::view()` (`crates/cadara/src/lib.rs`) is an `iced::widget::stack`: the
   fullscreen viewport shader sits at the bottom, floating layers above it
-  (header with tab bar and toolbar groups, the `Design` tree panel, the
-  per-step parameter dialog). The stack delivers events topmost-first and
-  stops on capture, so buttons never leak clicks into the viewport.
+  (header with tab bar, Undo and Redo at its right end, and toolbar groups,
+  the `Design` tree panel, the per-step parameter dialog). The stack delivers
+  events topmost-first and stops on capture, so buttons never leak clicks
+  into the viewport.
 - Build controls from `icara` (`pill_button`, `segment_button`,
   `labeled_button`, `tab`, `panel`, `dialog_footer`, `toolbar_group`); palette
   constants and container styles live in `icara::theme`. Match `docs/mockups/*.png` before inventing

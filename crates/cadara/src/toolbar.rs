@@ -1,4 +1,4 @@
-//! The header: tab bar, Document group and the step-creation toolbar.
+//! The header: tab bar with Undo and Redo, Document group and the step-creation toolbar.
 
 use crate::design_panel::MenuTarget;
 use crate::history::SKETCH_UNDO_TIP;
@@ -10,14 +10,14 @@ use modeling_module::operation::ModelingOperation;
 const OPEN_STEP_TIP: &str = "Finish or cancel the open step first";
 
 impl App {
-    /// Tab bar plus the toolbar groups floating along the top edge.
+    /// Tab bar with Undo and Redo, plus the toolbar groups floating along the top edge.
     pub(crate) fn header(&self) -> iced::Element<'_, Message> {
         let groups = self.toolbar_groups();
         let band = icara::toolbar_band(&groups, |group, at| {
             Message::OpenMenu(MenuTarget::Toolbar(group), at)
         });
         icara::tab_strip(
-            self.tab_bar(),
+            iced::widget::row![self.tab_bar(), self.history_buttons()].spacing(8),
             iced::widget::container(band)
                 .width(iced::Length::Fill)
                 .padding(8)
@@ -25,20 +25,22 @@ impl App {
         )
     }
 
-    /// The toolbar groups of the current mode: sketch tools while a sketch is active.
-    pub(crate) fn toolbar_groups(&self) -> Vec<ToolGroup<Message>> {
+    /// Undo and Redo, which a step dialog limits to its own checkpoints.
+    fn history_buttons(&self) -> iced::Element<'_, Message> {
         let session = self.session();
         let sketching = session.active_sketch.is_some();
-        // A step dialog undoes and redoes only its own checkpoints.
-        let history = |glyph, label, message, enabled: bool, tip: Option<&str>| {
-            Tool::new(glyph, label, false, enabled.then_some(message)).tip(tip.filter(|_| !enabled))
+        let button = |glyph, label, message, enabled: bool, tip: Option<&'static str>| {
+            icara::tooltip(
+                icara::icon_button(glyph, enabled.then_some(message)),
+                tip.filter(|_| !enabled).unwrap_or(label),
+            )
         };
         let undo = session.draft.as_ref().is_none_or(|d| !d.history.is_empty());
         let redo = session.draft.as_ref().is_none_or(|d| !d.redo.is_empty());
-        let mut tools = vec![
-            history(
+        let buttons = iced::widget::row![
+            button(
                 "\u{21b6}",
-                "Undo",
+                "Undo (Ctrl+Z)",
                 Message::Undo,
                 undo,
                 Some(if sketching {
@@ -47,33 +49,38 @@ impl App {
                     OPEN_STEP_TIP
                 }),
             ),
-            history(
+            button(
                 "\u{21b7}",
-                "Redo",
+                "Redo (Ctrl+Y)",
                 Message::Redo,
                 redo,
                 (!sketching).then_some(OPEN_STEP_TIP),
             ),
-        ];
-        if !sketching {
-            tools.push(Tool::new(
+        ]
+        .spacing(3);
+        iced::widget::container(buttons)
+            .center_y(icara::tab::TAB_HEIGHT)
+            .into()
+    }
+
+    /// The toolbar groups of the current mode: sketch tools while a sketch is active.
+    pub(crate) fn toolbar_groups(&self) -> Vec<ToolGroup<Message>> {
+        let session = self.session();
+        if session.active_sketch.is_some() {
+            return self.sketch_toolbar(session.active_tool);
+        }
+        let document = ToolGroup::new(
+            "Document",
+            vec![Tool::new(
                 "\u{21d7}",
                 "Export",
                 false,
                 Some(Message::Export(export::ExportMessage::Open(None))),
-            ));
-        }
-        let document = ToolGroup::new("Document", tools).pinned();
-        let mut groups = vec![if sketching {
-            document.icons_only()
-        } else {
-            document
-        }];
-        if sketching {
-            groups.extend(self.sketch_toolbar(session.active_tool));
-        } else {
-            groups.extend(self.create_toolbar());
-        }
+            )],
+        )
+        .pinned();
+        let mut groups = vec![document];
+        groups.extend(self.create_toolbar());
         groups
     }
 
