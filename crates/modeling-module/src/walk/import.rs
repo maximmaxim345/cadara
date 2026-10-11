@@ -29,6 +29,7 @@ impl WalkState<'_> {
                     "Shells or faces outside of solids were left out: {}.",
                     model.skipped
                 ),
+                accept: None,
             });
         }
         let mut compound = Compound::builder();

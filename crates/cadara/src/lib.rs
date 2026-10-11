@@ -305,6 +305,8 @@ enum Message {
     TabKey,
     SetUnits(modeling_module::expression::Units),
     DismissJointIntro,
+    /// Keeps the repaired picks of the selected step as they resolve now.
+    AcceptRepair,
     SetJointKind(modeling_module::operation::joint::JointKind),
     ToggleJointFlip,
     StartDocRename,
@@ -558,6 +560,7 @@ impl App {
             Message::SetJointKind(_) | Message::ToggleJointFlip | Message::DismissJointIntro => {
                 self.update_joints(&message);
             }
+            Message::AcceptRepair => self.accept_repair(),
             Message::StartDocRename
             | Message::DocRenameDraft(_)
             | Message::CommitDocRename

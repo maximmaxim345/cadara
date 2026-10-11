@@ -38,6 +38,11 @@ impl Step {
     pub(crate) fn apply_edit(&mut self, edit: ModelingTransaction) {
         match edit {
             ModelingTransaction::Edit { change, .. } => self.operation.apply_change(change),
+            ModelingTransaction::ReplaceReferences { replacements, .. } => {
+                for (from, to) in &replacements {
+                    self.operation.replace_reference(from, to);
+                }
+            }
             ModelingTransaction::SetExpression {
                 input, expression, ..
             } => {

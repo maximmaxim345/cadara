@@ -950,8 +950,8 @@ fn faces_merged_from_two_named_faces_repair_by_fingerprint() {
     assert_every_face_repairs(&built);
 }
 
-#[test]
-fn a_face_pick_with_a_dead_name_follows_its_neighbors_far() {
+/// A sketch on a cube's top through a dead-named pick, then the cube made three times as tall.
+fn sketch_on_a_moved_top() -> PersistentData {
     let mut pd = unit_cube();
     let built = pd.build();
     let top = built
@@ -982,6 +982,12 @@ fn a_face_pick_with_a_dead_name_follows_its_neighbors_far() {
             }),
         ),
     });
+    pd
+}
+
+#[test]
+fn a_face_pick_with_a_dead_name_follows_its_neighbors_far() {
+    let pd = sketch_on_a_moved_top();
     let tall = pd.build();
     assert!(tall.errors.is_empty(), "{:?}", tall.errors);
     let (_, frame) = tall
@@ -997,6 +1003,36 @@ fn a_face_pick_with_a_dead_name_follows_its_neighbors_far() {
     assert!(
         tall.warnings.iter().any(|w| w.step == Uuid::from_u128(3)),
         "the repair shows a warning"
+    );
+}
+
+#[test]
+fn accepting_a_neighbor_repair_makes_the_pick_resolve_by_name() {
+    let mut pd = sketch_on_a_moved_top();
+    let accept = pd
+        .build()
+        .warnings
+        .into_iter()
+        .find(|w| w.step == Uuid::from_u128(3))
+        .and_then(|w| w.accept)
+        .expect("the repair can be accepted");
+    pd.apply(accept);
+    let accepted = pd.build();
+    assert!(accepted.errors.is_empty(), "{:?}", accepted.errors);
+    assert!(
+        accepted.warnings.is_empty(),
+        "no repair left: {:?}",
+        accepted.warnings
+    );
+    let (_, frame) = accepted
+        .sketch_frames
+        .iter()
+        .find(|(id, _)| *id == Uuid::from_u128(3))
+        .unwrap();
+    assert!(
+        (frame.origin.z - 3.0).abs() < 1e-9,
+        "still on the moved top: {:?}",
+        frame.origin
     );
 }
 

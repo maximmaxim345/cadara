@@ -642,6 +642,7 @@ impl App {
                 "xz" => SectionMessage::OnPlane(Plane::XZ),
                 _ => return None,
             }),
+            "looksright" => Message::AcceptRepair,
             "ground" => Message::ToggleInsertGrounded,
             "move" if arg.is_empty() => Message::MoveInsert,
             "move" => {

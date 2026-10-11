@@ -391,7 +391,9 @@ unnamed):
    the user re-picks (`feat/naming-repair`).
 2. A pick repaired through its neighbors shows a light warning in the step
    status ("a pick was repaired, check it"), as a step warning through the
-   existing warnings path (`feat/naming-repair`).
+   existing warnings path (`feat/naming-repair`). Looks right beside it
+   stores the repaired subshape's current reference as one undo step, which
+   clears the warning (`fix/phase2-feedback`).
 3. `SplitPiece { index }` orders the pieces of a split name by their names,
    not by size, so a dimension change that swaps sizes keeps the names on
    their bodies (`feat/naming-format`). Rule: compare the pieces by the

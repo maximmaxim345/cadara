@@ -42,6 +42,8 @@ manipulator or `msg value:x=<mm>` / `msg value:rotate_z=<deg>` place it.
 `msg extent:<blind|symmetric|through|toface>` and
 `msg emode:<add|subtract|newbody>` set the Extrude options.
 `msg raxis:<x|y|z>` sets a Revolve's origin axis.
+`msg looksright` presses Looks right beside the selected step's
+"A pick was repaired from its neighbors" warning, keeping the repaired picks.
 
 Value handles: a previewed Extrude (Distance or Symmetric), Revolve, Fillet,
 Chamfer or Shell shows a drag handle on its number (an arrow, or a knob on

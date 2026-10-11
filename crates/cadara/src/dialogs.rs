@@ -10,7 +10,8 @@ use modeling_module::operation::{
     sketch::{Plane, SketchPlane},
     ModelingOperation,
 };
-use modeling_module::session_data::DraftOrigin;
+use modeling_module::persistent_data::StepWarning;
+use modeling_module::session_data::{DraftOrigin, SessionChange};
 use modeling_workspace::viewport::state::ModelingViewportState;
 
 /// A warning line of a step dialog.
@@ -21,7 +22,49 @@ pub fn notice_line(message: &str) -> iced::Element<'static, Message> {
         .into()
 }
 
+/// A step warning, with Looks right beside it when the warning can be accepted.
+pub fn warning_line(warning: &StepWarning) -> iced::Element<'static, Message> {
+    if warning.accept.is_none() {
+        return notice_line(&warning.message);
+    }
+    iced::widget::row![
+        iced::widget::container(notice_line(&warning.message)).width(iced::Length::Fill),
+        icara::pill_button("Looks right", Some(Message::AcceptRepair)),
+    ]
+    .spacing(6)
+    .align_y(iced::Alignment::Center)
+    .into()
+}
+
 impl App {
+    /// Rewrites the selected step's repaired picks to what they resolve to now, as one undo step.
+    pub(crate) fn accept_repair(&mut self) {
+        let Some(step_id) = self.selected_step else {
+            return;
+        };
+        let Some(tx) = self
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .and_then(|s| {
+                s.step_warnings
+                    .into_iter()
+                    .find(|w| w.step == step_id && w.accept.is_some())
+            })
+            .and_then(|w| w.accept)
+        else {
+            return;
+        };
+        if self.drafting(step_id) {
+            self.commit(|data, cb| {
+                data.apply_session(SessionChange::CheckpointDraft, cb);
+                data.apply_session(SessionChange::EditDraft(tx), cb);
+            });
+        } else if self.draft().is_none() {
+            self.commit_tx(tx);
+        }
+    }
+
     /// Why the open draft may not show what was drafted.
     pub(crate) fn draft_notice(&self) -> Option<String> {
         self.draft()?;
@@ -124,7 +167,7 @@ impl App {
             .map(|s| (s.step_errors, s.step_warnings))
             .unwrap_or_default();
         for warning in warnings.iter().filter(|w| w.step == step.id) {
-            notices = notices.push(notice_line(&warning.message));
+            notices = notices.push(warning_line(warning));
         }
         // Errors of the selected step, with a repair pick where possible.
         for error in errors.iter().filter(|e| e.step == step.id) {

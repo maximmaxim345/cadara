@@ -117,6 +117,84 @@ impl ModelingOperation {
 }
 
 impl ModelingOperation {
+    /// Puts `to` in place of every reference equal to `from`.
+    pub(crate) fn replace_reference(&mut self, from: &TopoRef, to: &TopoRef) {
+        for reference in self.topo_references_mut() {
+            if reference == from {
+                reference.clone_from(to);
+            }
+        }
+    }
+
+    /// The same references as [`ModelingOperation::topo_references`], mutable.
+    fn topo_references_mut(&mut self) -> Vec<&mut TopoRef> {
+        let mut refs = Vec::new();
+        match self {
+            Self::Sketch(sketch) => {
+                plane_refs_mut(&mut sketch.plane, &mut refs);
+                for (_, entity) in &mut sketch.entities {
+                    if let SketchEntity::ProjectedEdge { reference } = entity {
+                        refs.push(reference);
+                    }
+                }
+            }
+            Self::Extrude(extrude) => {
+                if let ExtrudeExtent::UpToFace(face) = &mut extrude.extent {
+                    refs.push(face);
+                }
+                refs.extend(&mut extrude.faces);
+            }
+            Self::Fillet(fillet) => match &mut fillet.target {
+                FilletTarget::WholeBody => {}
+                FilletTarget::Face(face) => refs.push(face),
+                FilletTarget::Edges(edges) => refs.extend(edges),
+            },
+            Self::Chamfer(chamfer) => {
+                let ChamferTarget::Edges(edges) = &mut chamfer.target;
+                refs.extend(edges);
+            }
+            Self::Datum(datum) => plane_refs_mut(&mut datum.base, &mut refs),
+            Self::ReferenceImage(image) => plane_refs_mut(&mut image.plane, &mut refs),
+            Self::Hole(hole) => {
+                plane_refs_mut(&mut hole.plane, &mut refs);
+                if let ExtrudeExtent::UpToFace(face) = &mut hole.extent {
+                    refs.push(face);
+                }
+            }
+            Self::Shell(shell) => refs.extend(&mut shell.faces),
+            Self::Revolve(revolve) => {
+                if let Some(axis) = &mut revolve.axis {
+                    axis_refs_mut(axis, &mut refs);
+                }
+            }
+            Self::Pattern(pattern) => match pattern {
+                Pattern::Mirror { plane, .. } => plane_refs_mut(plane, &mut refs),
+                Pattern::Linear { along, .. } => {
+                    if let Some(along) = along {
+                        axis_refs_mut(along, &mut refs);
+                    }
+                }
+                Pattern::Circular { axis, .. } => axis_refs_mut(axis, &mut refs),
+            },
+            Self::Joint(joint) => {
+                for snap in [&mut joint.moving, &mut joint.fixed].into_iter().flatten() {
+                    if snap.part == PartRef::Own {
+                        match &mut snap.at {
+                            SnapGeometry::FaceCenter(r)
+                            | SnapGeometry::CircleCenter(r)
+                            | SnapGeometry::EdgeMidpoint(r)
+                            | SnapGeometry::EdgeEnd { edge: r, .. } => refs.push(r),
+                            SnapGeometry::Origin { .. } => {}
+                        }
+                        refs.extend(&mut snap.on);
+                    }
+                }
+            }
+            Self::Sweep(_) | Self::Loft(_) | Self::Insert(_) | Self::Import(_) | Self::Move(_) => {}
+        }
+        refs
+    }
+
     /// Whether this operation changes the body built so far without referencing it.
     fn acts_on_body(&self) -> bool {
         match self {
@@ -259,6 +337,20 @@ fn plane_refs<'a>(plane: &'a SketchPlane, refs: &mut Refs<'a>) {
 fn extent_refs<'a>(extent: &'a ExtrudeExtent, refs: &mut Refs<'a>) {
     if let ExtrudeExtent::UpToFace(face) = extent {
         topo_refs(face, refs);
+    }
+}
+
+fn axis_refs_mut<'a>(axis: &'a mut AxisRef, refs: &mut Vec<&'a mut TopoRef>) {
+    match axis {
+        AxisRef::Edge(edge) => refs.push(edge),
+        AxisRef::PlaneNormal(plane) => plane_refs_mut(plane, refs),
+        AxisRef::World(_) | AxisRef::Datum(_) | AxisRef::SketchLine { .. } => {}
+    }
+}
+
+fn plane_refs_mut<'a>(plane: &'a mut SketchPlane, refs: &mut Vec<&'a mut TopoRef>) {
+    if let SketchPlane::Face { reference, .. } = plane {
+        refs.push(reference);
     }
 }
 

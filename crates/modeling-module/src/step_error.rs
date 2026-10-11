@@ -1,6 +1,7 @@
 use crate::expression::ExpressionError;
 use crate::operation::insert::InsertError;
 use crate::operation::sketch::ComputeRegionsError;
+use crate::persistent_data::ModelingTransaction;
 use crate::snap::SnapError;
 use uuid::Uuid;
 
@@ -16,6 +17,8 @@ pub struct StepError {
 pub struct StepWarning {
     pub step: Uuid,
     pub message: String,
+    /// Keeps what the walk did so it no longer warns, when that is possible.
+    pub accept: Option<ModelingTransaction>,
 }
 
 /// Which reselect flow repairs a broken reference.

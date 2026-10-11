@@ -2,6 +2,7 @@ use crate::body::BodyId;
 use crate::expression::{Expression, Parameter, Units};
 use crate::number::Input;
 use crate::operation::{ModelingChange, ModelingOperation};
+use crate::topo::name::TopoRef;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -36,6 +37,11 @@ pub enum ModelingTransaction {
         value: Option<String>,
     },
     SetUnits(Units),
+    /// Puts each second reference in place of the first wherever the step holds it.
+    ReplaceReferences {
+        step_id: Uuid,
+        replacements: Vec<(TopoRef, TopoRef)>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -75,7 +81,9 @@ impl ModelingTransaction {
     #[must_use]
     pub(crate) const fn step_id(&self) -> Option<Uuid> {
         match self {
-            Self::Edit { step_id, .. } | Self::SetExpression { step_id, .. } => Some(*step_id),
+            Self::Edit { step_id, .. }
+            | Self::SetExpression { step_id, .. }
+            | Self::ReplaceReferences { step_id, .. } => Some(*step_id),
             Self::Create(_)
             | Self::Delete(_)
             | Self::Rename(_)
@@ -124,6 +132,7 @@ impl ModelingTransaction {
             Self::RenameParameter { .. } => "Rename parameter",
             Self::DeleteParameter { .. } => "Delete parameter",
             Self::SetUnits(_) => "Set units",
+            Self::ReplaceReferences { .. } => "Accept repair",
         }
         .into()
     }

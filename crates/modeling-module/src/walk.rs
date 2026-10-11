@@ -7,8 +7,9 @@ use crate::operation::insert::InsertError;
 use crate::operation::joint::PartRef;
 use crate::operation::sketch::{Point2D, ResolvedFrame, Sketch, SketchRegion};
 use crate::operation::ModelingOperation;
-use crate::persistent_data::{PersistentData, Step};
+use crate::persistent_data::{ModelingTransaction, PersistentData, Step};
 use crate::step_error::{InputError, StepError, StepWarning, WalkError};
+use crate::topo::name::TopoRef;
 use crate::topo::registry::NameRegistry;
 use nalgebra::{Point3, Vector3};
 use occara::geom::{Direction, Point, Vector};
@@ -328,15 +329,29 @@ impl<'a> WalkState<'a> {
                 return;
             }
         }
-        let repaired = step
+        let repaired: Vec<&TopoRef> = step
             .operation
             .topo_references()
             .into_iter()
-            .any(|r| self.names.repaired_by_neighbors(r));
-        if repaired {
+            .filter(|r| self.names.repaired_by_neighbors(r))
+            .collect();
+        if !repaired.is_empty() {
+            let replacements: Vec<(TopoRef, TopoRef)> = repaired
+                .into_iter()
+                .filter_map(|r| {
+                    let live = self.names.resolve_single(r)?;
+                    Some((r.clone(), self.names.reference(live, &self.body)?))
+                })
+                .collect();
             self.warnings.push(StepWarning {
                 step: step.id,
                 message: "A pick was repaired from its neighbors, check it.".into(),
+                accept: (!replacements.is_empty()).then(|| {
+                    ModelingTransaction::ReplaceReferences {
+                        step_id: step.id,
+                        replacements,
+                    }
+                }),
             });
         }
         match &step.operation {

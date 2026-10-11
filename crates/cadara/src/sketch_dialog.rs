@@ -38,7 +38,7 @@ impl App {
             .map(|s| s.step_warnings)
             .unwrap_or_default();
         for warning in warnings.iter().filter(|w| w.step == step) {
-            body = body.push(crate::dialogs::notice_line(&warning.message));
+            body = body.push(crate::dialogs::warning_line(warning));
         }
         let offset_error = self.offset_error();
         let origin_plane = matches!(
