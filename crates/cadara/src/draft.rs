@@ -140,19 +140,33 @@ impl App {
     }
 
     pub(crate) fn open_draft(&mut self, draft: Draft) {
+        self.commit_session(SessionChange::OpenDraft(draft));
+        self.show_draft_dialog();
+    }
+
+    /// Fills the dialog of the open draft from it.
+    pub(crate) fn show_draft_dialog(&mut self) {
+        let Some(draft) = self.draft() else {
+            return;
+        };
+        let (step, edits_step) = (
+            draft.step.id,
+            !matches!(draft.origin, DraftOrigin::New { .. }),
+        );
+        let name = draft.step.name.clone();
+        let fits_dialog = matches!(
+            draft.step.operation,
+            ModelingOperation::Insert(_) | ModelingOperation::Joint(_)
+        );
         self.numbers_edited = false;
         self.dialog_height = 0.0;
         self.draft_batch = None;
-        self.mode_chosen = !matches!(draft.origin, DraftOrigin::New { .. });
+        self.mode_chosen = edits_step;
         self.end_face_pending = false;
-        self.rename_draft.clone_from(&draft.step.name);
-        self.selected_step = Some(draft.step.id);
+        self.rename_draft = name;
+        self.selected_step = Some(step);
         self.pending_step = None;
-        if matches!(
-            draft.step.operation,
-            ModelingOperation::Insert(_) | ModelingOperation::Joint(_)
-        ) {
-            let step = draft.step.id;
+        if fits_dialog {
             let dialog = self.dialog_cover();
             self.viewport
                 .state
@@ -160,7 +174,6 @@ impl App {
                     s.fit_if_covered = Some((step, dialog));
                 });
         }
-        self.commit_session(SessionChange::OpenDraft(draft));
         self.load_numbers();
         self.deactivate_field();
         self.sync_offset_input();
