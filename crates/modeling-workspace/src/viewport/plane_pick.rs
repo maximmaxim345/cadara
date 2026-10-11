@@ -17,7 +17,8 @@ const ORIGIN_HALF_MIN: f64 = 30.0;
 pub enum PlaneCandidate {
     World(Plane),
     Datum(Uuid),
-    Face(SelectedPick),
+    /// Boxed: a face pick dwarfs the other variants.
+    Face(Box<SelectedPick>),
 }
 
 /// Corners of a square of half side `half` centered on the frame origin.
@@ -75,12 +76,14 @@ pub fn plane_at(
     let clip = state.clip(mesh);
     match (face_hit(mesh, &ray, clip), quad_hit) {
         (Some(face), quad) if quad.as_ref().is_none_or(|(t, _)| face.t <= *t) => {
-            face.planar.then_some(PlaneCandidate::Face(SelectedPick {
-                name: face.name,
-                kind: face.kind,
-                fingerprint: face.fingerprint,
-                planar: true,
-            }))
+            face.planar.then(|| {
+                PlaneCandidate::Face(Box::new(SelectedPick {
+                    name: face.name,
+                    kind: face.kind,
+                    fingerprint: face.fingerprint,
+                    planar: true,
+                }))
+            })
         }
         (_, quad) => quad.map(|(_, candidate)| candidate),
     }

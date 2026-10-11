@@ -1093,12 +1093,12 @@ fn section_on_a_face_offsets_into_the_body() {
         })
         .expect("the box has an end cap");
     let clip = Section {
-        plane: PlaneCandidate::Face(SelectedPick {
+        plane: PlaneCandidate::Face(Box::new(SelectedPick {
             name: end.name.clone(),
             kind: SubshapeKind::Face,
             fingerprint: end.fingerprint,
             planar: true,
-        }),
+        })),
         offset: 0.1,
         eye: test_camera().pos,
         flip: false,
@@ -1128,12 +1128,12 @@ fn section_on_a_face_follows_it_when_its_fingerprint_changes() {
     let mut fingerprint = end.fingerprint;
     fingerprint.centroid[2] += 1.0;
     let section = Section {
-        plane: PlaneCandidate::Face(SelectedPick {
+        plane: PlaneCandidate::Face(Box::new(SelectedPick {
             name: end.name.clone(),
             kind: SubshapeKind::Face,
             fingerprint,
             planar: true,
-        }),
+        })),
         offset: 0.0,
         eye: test_camera().pos,
         flip: false,

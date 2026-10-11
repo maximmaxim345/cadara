@@ -847,7 +847,7 @@ fn seed_centers<'a>(
             .map(|c| {
                 let at = frame.lift(*c);
                 PointPick::Face {
-                    face: face.clone(),
+                    face: Box::new(face.clone()),
                     at: [at.x(), at.y(), at.z()],
                 }
             })

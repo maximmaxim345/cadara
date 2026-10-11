@@ -527,6 +527,13 @@ impl SnapPick {
 /// A picked point: a sketch point, or a spot on a planar model face.
 #[derive(Debug, Clone, PartialEq)]
 pub enum PointPick {
-    Sketch { sketch: Uuid, point: Uuid },
-    Face { face: SelectedPick, at: [f64; 3] },
+    Sketch {
+        sketch: Uuid,
+        point: Uuid,
+    },
+    /// Boxed: a face pick dwarfs the other variant.
+    Face {
+        face: Box<SelectedPick>,
+        at: [f64; 3],
+    },
 }

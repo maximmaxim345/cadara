@@ -87,13 +87,12 @@ fn fillet_set_target_replaces_target_leaves_radius() {
         radius: 0.5,
         target: FilletTarget::WholeBody,
     };
-    f.apply_change(FilletChange::SetTarget(FilletTarget::Face(test_ref(
-        SubshapeKind::Face,
-        3,
+    f.apply_change(FilletChange::SetTarget(FilletTarget::Face(Box::new(
+        test_ref(SubshapeKind::Face, 3),
     ))));
     assert_eq!(
         f.target,
-        FilletTarget::Face(test_ref(SubshapeKind::Face, 3))
+        FilletTarget::Face(Box::new(test_ref(SubshapeKind::Face, 3)))
     );
     assert_eq!(f.radius, 0.5);
 }

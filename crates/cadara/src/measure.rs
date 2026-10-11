@@ -16,8 +16,9 @@ use occara::shape::Shape;
 /// One pick of the Measure tool, in the order they were made.
 #[derive(Debug, Clone, PartialEq)]
 enum Pick {
-    Entity(SelectedPick),
-    Point(SnapPick),
+    /// Boxed like `Point`, both are large.
+    Entity(Box<SelectedPick>),
+    Point(Box<SnapPick>),
 }
 
 /// The open Measure panel.
@@ -89,8 +90,14 @@ impl App {
             .selected
             .iter()
             .cloned()
-            .map(Pick::Entity)
-            .chain(state.picked_snaps.iter().cloned().map(Pick::Point))
+            .map(|entity| Pick::Entity(Box::new(entity)))
+            .chain(
+                state
+                    .picked_snaps
+                    .iter()
+                    .cloned()
+                    .map(|snap| Pick::Point(Box::new(snap))),
+            )
             .collect();
         let mut picks: Vec<Pick> = tool
             .picks
@@ -126,7 +133,7 @@ impl App {
                             Pick::Entity(entity) => {
                                 s.selected.remove(entity);
                             }
-                            Pick::Point(point) => s.picked_snaps.retain(|p| p != point),
+                            Pick::Point(point) => s.picked_snaps.retain(|p| p != point.as_ref()),
                         }
                     }
                 });

@@ -18,7 +18,7 @@ enum ModelHit {
     Region(Uuid, modeling_module::profile::RegionRef),
     Curve(Uuid, Uuid),
     Point(PointPick),
-    Snap(SnapPick),
+    Snap(Box<SnapPick>),
 }
 
 #[allow(clippy::too_many_lines)]
@@ -83,7 +83,7 @@ fn model_hit(
             let at = ray.origin + ray.dir * hit.t;
             Some(ModelHit::Point(PointPick::Face {
                 at: [f64::from(at.x), f64::from(at.y), f64::from(at.z)],
-                face: selected_pick(hit),
+                face: Box::new(selected_pick(hit)),
             }))
         }
         PickMode::Snaps => {
@@ -93,7 +93,8 @@ fn model_hit(
                     p.distance(glam::Vec2::new(position.x, position.y))
                 })
             };
-            return snap_at(mesh, camera, position, bounds, clip, near).map(ModelHit::Snap);
+            return snap_at(mesh, camera, position, bounds, clip, near)
+                .map(|snap| ModelHit::Snap(Box::new(snap)));
         }
         PickMode::Measure => {
             let hit = topo()?;
@@ -105,7 +106,7 @@ fn model_hit(
             return Some(
                 snap_of(mesh, &hit, near)
                     .filter(|snap| near(snap.point.at) <= SNAP_MARKER_PX)
-                    .map_or(ModelHit::Pick(hit), ModelHit::Snap),
+                    .map_or(ModelHit::Pick(hit), |snap| ModelHit::Snap(Box::new(snap))),
             );
         }
         PickMode::Normal | PickMode::Profiles => {
@@ -296,7 +297,8 @@ pub(super) fn model_hover(
         }
         Some(ModelHit::Curve(sketch, entity)) => state.hovered_curve = Some((sketch, entity)),
         Some(ModelHit::Point(PointPick::Face { face, .. })) => state.hovered = Some(face.name),
-        Some(ModelHit::Snap(SnapPick { pick, point, .. })) => {
+        Some(ModelHit::Snap(snap)) => {
+            let SnapPick { pick, point, .. } = *snap;
             let near = to_screen(&state.camera, bounds, point.at).is_some_and(|p| {
                 p.distance(glam::Vec2::new(position.x, position.y)) <= SNAP_MARKER_PX
             });
@@ -366,7 +368,7 @@ pub(super) fn toggle_model_pick(
             {
                 state.picked_snaps.remove(index);
             } else {
-                state.picked_snaps.push(snap);
+                state.picked_snaps.push(*snap);
             }
         }
         Some(ModelHit::Point(point)) => {

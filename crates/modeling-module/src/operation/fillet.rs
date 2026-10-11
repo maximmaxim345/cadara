@@ -31,8 +31,8 @@ impl Default for Fillet {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum FilletTarget {
     WholeBody,
-    /// All edges of the referenced face.
-    Face(TopoRef),
+    /// All edges of the referenced face. Boxed: a face reference dwarfs the other variants.
+    Face(Box<TopoRef>),
     Edges(Vec<TopoRef>),
 }
 
