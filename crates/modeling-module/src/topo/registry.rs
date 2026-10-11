@@ -691,6 +691,7 @@ impl std::fmt::Debug for Neighbors<'_> {
 }
 
 /// The subshapes of one kind of a shape, found by identity.
+#[derive(Default)]
 struct Indexed {
     shapes: Vec<Shape>,
     by_hash: HashMap<u64, Vec<usize>>,
@@ -698,16 +699,19 @@ struct Indexed {
 
 impl Indexed {
     fn of(shape: &Shape, kind: SubshapeKind) -> Self {
-        let mut shapes: Vec<Shape> = Vec::new();
-        let mut by_hash: HashMap<u64, Vec<usize>> = HashMap::new();
-        for sub in subshapes_of_kind(shape, kind) {
-            let slots = by_hash.entry(sub.identity_hash()).or_default();
-            if slots.iter().all(|&i| !shapes[i].is_same(&sub)) {
-                slots.push(shapes.len());
-                shapes.push(sub);
+        let mut indexed = Self::default();
+        indexed.extend(subshapes_of_kind(shape, kind));
+        indexed
+    }
+
+    fn extend(&mut self, subs: impl IntoIterator<Item = Shape>) {
+        for sub in subs {
+            let slots = self.by_hash.entry(sub.identity_hash()).or_default();
+            if slots.iter().all(|&i| !self.shapes[i].is_same(&sub)) {
+                slots.push(self.shapes.len());
+                self.shapes.push(sub);
             }
         }
-        Self { shapes, by_hash }
     }
 
     fn find(&self, sub: &Shape) -> Option<usize> {
