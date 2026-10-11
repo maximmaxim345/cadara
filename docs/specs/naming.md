@@ -169,9 +169,10 @@ at the back, End at the front), side faces and spine edges come out whole.
 `ExtrudeCap { region, side }` takes `region` from the stored `RegionRef.key`
 of the pick, not from the region the sketch computes now. A region merged
 from several picks takes the key of the earliest pick it covers (list
-order). `RegionSelection::All` and loft sections (a loft section sketch has
-exactly one region) use `RegionKey { sketch, boundary: [], ordinal }` with
-the region's position in the sorted region list. The UI never stores `All`.
+order). Loft sections (a loft section sketch has exactly one region) use
+`RegionKey { sketch, boundary: [], ordinal: 0 }`. `RegionSelection::All`
+keeps the current region key, since by position deleting a sibling region
+renamed the caps and the body ids. The UI never stores `All`.
 Applies to extrude, partial revolve, sweep and loft caps.
 
 - Saved format: same type, different meaning (no compatibility needed).
@@ -383,4 +384,8 @@ unnamed):
    `feat/dialog-status`, so it lands with or after that branch.
 3. `SplitPiece { index }` orders the pieces of a split name by their names,
    not by size, so a dimension change that swaps sizes keeps the names on
-   their bodies (`feat/naming-format`).
+   their bodies (`feat/naming-format`). Rule: compare the pieces by the
+   timeline positions of the names on their faces (the step that
+   registered each name, then its order within that step, which follows
+   the sketch's entity creation order), oldest first.
+   The first piece keeps the names and the body identity.
