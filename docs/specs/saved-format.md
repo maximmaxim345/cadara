@@ -256,6 +256,15 @@ step would revert it.
   its dialog reopens silently (no notice, owner). Its Cancel discards it. A
   kept draft shows a small marker on its document in the Projects page and
   the tab bar, which reads only the entry list of the file.
+- `draft.opening` next to it (a record in the browser build) holds a JSON
+  array of the data ids whose draft preview is guarded. Showing a draft
+  adds it, and the first frame that drew a build with its preview removes
+  it, so building or meshing that crashes the app leaves it named. Opening
+  the project never builds drafts: it reopens the named ones with the
+  preview off and a note in the dialog status. A changed value, a pick,
+  undo, redo or Finish turns the preview back on and removes the note, and
+  the id stays named until a build after that is drawn. Cancel and deleting
+  the document drop it, renaming the project keeps it.
 - Never in the history, never synced, never exported.
 - When the project changed since the draft was written (another device, a
   merge): an edit draft is rebuilt by applying its recorded edits to the

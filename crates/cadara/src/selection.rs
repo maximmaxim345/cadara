@@ -963,7 +963,8 @@ impl App {
         self.draft_batch = None;
         let steps = self.steps();
         // Features are whole steps, so the pattern's copies can show while picking them.
-        let preview = field == PickField::Features || !field.picks_model();
+        let preview =
+            (field == PickField::Features || !field.picks_model()) && !self.preview_held();
         if draft.preview != preview {
             self.commit_session(SessionChange::SetDraftPreview(preview));
         }
@@ -1029,7 +1030,7 @@ impl App {
         self.active_field = None;
         self.draft_batch = None;
         self.read_picks = None;
-        if self.draft().is_some_and(|d| !d.preview) {
+        if !self.preview_held() && self.draft().is_some_and(|d| !d.preview) {
             self.commit_session(SessionChange::SetDraftPreview(true));
         }
         self.viewport
@@ -1038,6 +1039,77 @@ impl App {
                 s.pick_mode = PickMode::Off;
                 clear_picks(s);
             });
+    }
+
+    pub(crate) fn preview_held(&self) -> bool {
+        self.project_path()
+            .is_some_and(|folder| self.preview_guards.is_held(folder, self.data_uuid))
+    }
+
+    /// The model the viewport drew last.
+    pub(crate) fn shown_model(
+        &self,
+    ) -> Option<std::sync::Arc<modeling_module::persistent_data::BuiltModel>> {
+        self.viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .and_then(|s| s.model.as_ref().map(|m| std::sync::Arc::clone(&m.0)))
+    }
+
+    /// Ends the preview hold of the open draft and drops its notice, `true` when it had one.
+    pub(crate) fn end_preview_hold(&mut self) -> bool {
+        let Some(folder) = self.project_path().map(std::path::Path::to_path_buf) else {
+            return false;
+        };
+        let shown = self.shown_model();
+        if !self
+            .preview_guards
+            .release(&folder, self.data_uuid, shown.as_ref())
+        {
+            return false;
+        }
+        let notice = self.session().draft_notice.clone();
+        let kept = crate::ui::recovery::notice_without_hold(notice.as_deref());
+        if kept != notice {
+            self.commit_session(SessionChange::NoteDraft(kept));
+        }
+        true
+    }
+
+    /// Guards the preview of the shown draft until a build of it is drawn.
+    pub(crate) fn arm_preview_guard(&mut self) {
+        let Some(folder) = self.project_path().map(std::path::Path::to_path_buf) else {
+            return;
+        };
+        let shown = self.shown_model();
+        // A parked tab's draft cannot change, so its cached preview build stays safe.
+        if shown.as_ref().is_some_and(|m| m.preview.is_some()) {
+            return;
+        }
+        self.preview_guards
+            .arm(&folder, self.data_uuid, shown.as_ref());
+    }
+
+    /// Drops the guard of the shown draft as it leaves the screen, keeping a hold.
+    pub(crate) fn disarm_preview_guard(&mut self) {
+        if let Some(folder) = self.project_path().map(std::path::Path::to_path_buf) {
+            self.preview_guards.disarm(&folder, self.data_uuid);
+        }
+    }
+
+    /// Ends the guard of the shown draft once the viewport drew a build of it.
+    pub(crate) fn sync_preview_guard(&mut self) {
+        // A build missing attachments still to arrive did not run the draft on its real input.
+        if !self.loading_attachments.is_empty() {
+            return;
+        }
+        let Some(folder) = self.project_path().map(std::path::Path::to_path_buf) else {
+            return;
+        };
+        let shown = self.shown_model();
+        let draft_open = self.draft().is_some();
+        self.preview_guards
+            .drawn(&folder, self.data_uuid, shown.as_ref(), draft_open);
     }
 
     /// Returns the viewport to plain model selection after a dialog closes.

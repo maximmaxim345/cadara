@@ -1,5 +1,6 @@
 //! Undo and redo of the document on screen.
 
+use crate::selection::PickField;
 use crate::{home, App};
 use modeling_module::session_data::{SessionChange, SketchTool};
 use std::sync::Arc;
@@ -38,12 +39,20 @@ impl App {
             if self.armed_constraint().is_some() {
                 self.commit_session(SessionChange::SetTool(SketchTool::Select));
             }
+            let before = self.draft().map(|d| d.step.clone());
             self.commit_session(if undo {
                 SessionChange::UndoDraft
             } else {
                 SessionChange::RedoDraft
             });
             self.draft_batch = None;
+            let changed = self.draft().map(|d| &d.step) != before.as_ref();
+            if changed
+                && self.end_preview_hold()
+                && !self.active_field.is_some_and(PickField::picks_model)
+            {
+                self.commit_session(SessionChange::SetDraftPreview(true));
+            }
             if let Some(name) = self.draft().map(|d| d.step.name.clone()) {
                 self.rename_draft = name;
             }

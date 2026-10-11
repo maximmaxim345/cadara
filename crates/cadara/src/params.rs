@@ -312,14 +312,20 @@ impl App {
         let expression = self.typed_expression(&text);
         self.numbers.insert(number, text);
         self.numbers_edited = true;
+        let held = self.preview_held();
         // Preview the typed value while the field keeps picking.
-        if self.active_field.is_some_and(PickField::picks_model)
-            && self.draft().is_some_and(|d| !d.preview)
-        {
+        let preview_typed = |app: &Self| {
+            app.active_field.is_some_and(PickField::picks_model)
+                && app.draft().is_some_and(|d| !d.preview)
+        };
+        if !held && preview_typed(self) {
             self.commit_session(SessionChange::SetDraftPreview(true));
         }
         if let Some(value) = parsed {
             self.set_step_number(number, value);
+            if held && !self.preview_held() && preview_typed(self) {
+                self.commit_session(SessionChange::SetDraftPreview(true));
+            }
             if let Some(step_id) = self.draft().map(|d| d.step.id) {
                 self.type_draft_expression(
                     Some(DraftBatch::Number(number)),

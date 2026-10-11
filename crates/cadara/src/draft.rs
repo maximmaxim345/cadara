@@ -109,9 +109,14 @@ impl App {
         }
         let checkpoint = batch.is_none() || batch != self.draft_batch;
         self.draft_batch = batch;
+        let resume_preview =
+            self.end_preview_hold() && !self.active_field.is_some_and(PickField::picks_model);
         self.commit(|data, cb| {
             if checkpoint {
                 data.apply_session(SessionChange::CheckpointDraft, cb);
+            }
+            if resume_preview {
+                data.apply_session(SessionChange::SetDraftPreview(true), cb);
             }
             for change in changes {
                 data.apply_session(
@@ -427,6 +432,7 @@ impl App {
             return;
         }
         self.release_fields();
+        self.end_preview_hold();
         let failed = self
             .viewport
             .state
@@ -458,6 +464,9 @@ impl App {
     /// Drops the draft without touching the model or its history.
     pub(crate) fn cancel_draft(&mut self) {
         self.release_fields();
+        if let Some(folder) = self.project_path().map(std::path::Path::to_path_buf) {
+            self.preview_guards.forget(&folder, self.data_uuid);
+        }
         self.drop_plane_pick();
         self.construction_armed = false;
         self.drop_ruler_edit();

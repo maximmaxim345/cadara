@@ -490,6 +490,7 @@ impl App {
                 tab.path.clone_from(&to);
             }
         }
+        self.preview_guards.rename(from, &to);
         self.home.expanded = std::mem::take(&mut self.home.expanded)
             .into_iter()
             .map(|(path, folder)| (if path == from { to.clone() } else { path }, folder))

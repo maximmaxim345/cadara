@@ -146,6 +146,7 @@ impl App {
             return;
         };
         self.drop_plane_pick();
+        self.end_preview_hold();
         self.commit(|data, cb| {
             data.apply_session(SessionChange::SetDraftPreview(true), cb);
             data.apply_session(SessionChange::EnterSketch(step_id), cb);

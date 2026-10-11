@@ -18,6 +18,9 @@ pub const KEPT_MARK: &str = "\u{270e} ";
 /// Name of the file holding a project's open drafts inside its folder.
 pub const RECOVERY: &str = "draft.recovery";
 
+/// Name of the file inside a project folder naming the drafts whose preview is guarded.
+pub const OPENING: &str = "draft.opening";
+
 /// Line icon drawn on a collection card.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum CollectionIcon {
@@ -481,6 +484,11 @@ pub fn log_path(project: &Path) -> PathBuf {
 #[must_use]
 pub fn recovery_path(project: &Path) -> PathBuf {
     project.join(RECOVERY)
+}
+
+#[must_use]
+pub fn opening_path(project: &Path) -> PathBuf {
+    project.join(OPENING)
 }
 
 /// Documents and folders of the project folder at `path`.

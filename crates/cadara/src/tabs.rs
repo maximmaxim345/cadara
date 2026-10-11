@@ -304,6 +304,9 @@ impl App {
         let Some(mut state) = self.tabs[index].parked.take() else {
             return;
         };
+        if self.active_doc.is_some() {
+            self.disarm_preview_guard();
+        }
         self.save_view();
         self.refresh_shown_thumbnail();
         if !self.activate_project(&path) {
@@ -327,6 +330,9 @@ impl App {
         }
         self.active_doc = Some(index);
         self.tab_strip.reveal(self.active_doc, self.tabs.len());
+        if self.draft().is_some_and(|d| d.preview) {
+            self.arm_preview_guard();
+        }
         self.viewport.update(self.project_view.clone());
         self.sync_retained_images();
     }
@@ -419,6 +425,7 @@ impl App {
         let (closing_path, closing_document) = (closing.path.clone(), closing.document_id);
         self.refresh_with_users(&closing_path, closing_document);
         if self.active_doc == Some(index) {
+            self.disarm_preview_guard();
             self.save_view();
             let next = if index + 1 < self.tabs.len() {
                 Some(index + 1)

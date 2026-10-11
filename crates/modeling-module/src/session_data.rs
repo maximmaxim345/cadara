@@ -367,8 +367,8 @@ pub enum SessionChange {
         to: String,
     },
     SetDraftPreview(bool),
-    /// Shows a notice in the open draft's dialog until the draft closes.
-    NoteDraft(String),
+    /// Shows a notice in the open draft's dialog until the draft closes, `None` removes it.
+    NoteDraft(Option<String>),
     CloseDraft,
 }
 
@@ -440,7 +440,7 @@ impl DataSection for SessionData {
                     draft.preview = preview;
                 }
             }
-            SessionChange::NoteDraft(notice) => self.draft_notice = Some(notice),
+            SessionChange::NoteDraft(notice) => self.draft_notice = notice,
             SessionChange::CloseDraft => {
                 self.draft = None;
                 self.draft_notice = None;

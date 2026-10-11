@@ -190,6 +190,8 @@ struct App {
     measure: Option<measure::MeasureTool>,
     /// The saved camera and open draft of a newly shown document still wait to be shown.
     restore_pending: bool,
+    /// Drafts whose preview crashed the app or still waits for its first drawn build.
+    preview_guards: ui::recovery::PreviewGuards,
     /// A reopened sketch waits for its dialog's size to frame the view.
     reframe_pending: bool,
     /// File-driven UI automation, `None` outside debug sessions.
@@ -435,6 +437,7 @@ impl App {
             export: None,
             measure: None,
             restore_pending: false,
+            preview_guards: ui::recovery::PreviewGuards::default(),
             reframe_pending: false,
             #[cfg(not(target_arch = "wasm32"))]
             debug: debug_driver::DebugDriver::from_env(),

@@ -191,9 +191,16 @@ impl App {
                 project.reset_session();
                 let mut kept = Vec::new();
                 match ui::recovery::read(path, &self.reg) {
-                    Ok(read) if !read.is_empty() => {
+                    Ok(read) => {
                         kept.clone_from(&read);
-                        if let Err(e) = ui::recovery::restore(&mut project, &self.reg, read) {
+                        let reopened = ui::recovery::reopen(
+                            path,
+                            &mut project,
+                            &self.reg,
+                            read,
+                            &mut self.preview_guards,
+                        );
+                        if let Err(e) = reopened {
                             self.report_file_error(e.to_string());
                         }
                         view = Arc::new(
@@ -202,7 +209,6 @@ impl App {
                                 .expect("modules of a loaded project are registered"),
                         );
                     }
-                    Ok(_) => {}
                     Err(e) => {
                         log::error!("reading the kept drafts failed: {e}");
                         self.report_file_error(format!("Reopening a step dialog failed. {e}"));

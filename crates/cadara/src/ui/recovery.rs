@@ -14,6 +14,10 @@ pub const KEPT_CHECKPOINTS: usize = 50;
 const STEP_GONE: &str =
     "The step this dialog edited was deleted since. Finish adds it again as a new step.";
 
+/// Notice in the dialog of a kept draft whose preview was being built when the app last quit unexpectedly.
+const PREVIEW_HELD: &str =
+    "The preview stopped CADara last time, so it started off. Changing a value turns it back on.";
+
 /// A draft open in one document.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KeptDraft {
@@ -151,45 +155,247 @@ pub fn read(
 #[error("A kept step dialog could not be reopened, its document was deleted.")]
 pub struct DocumentGone;
 
-/// Reopens `drafts` in the session of `project`, rebased onto its steps as they are now.
+/// Reopens `drafts` of the project folder `folder`, holding back the
+/// previews of those its marker names, without building any of them.
 ///
 /// # Errors
 /// Returns [`DocumentGone`] when the data of a draft is gone, after reopening the others.
 ///
 /// # Panics
 /// Panics when `project` uses a module missing from `registry`.
-pub fn restore(
+pub fn reopen(
+    folder: &Path,
     project: &mut project::Project,
     registry: &project::ModuleRegistry,
     drafts: Vec<KeptDraft>,
+    guards: &mut PreviewGuards,
 ) -> Result<(), DocumentGone> {
+    let crashed = read_marker(folder);
+    guards.forget_folder(folder);
+    if drafts.is_empty() {
+        guards.write(folder);
+        return Ok(());
+    }
+    let (held, restored) = restore(project, registry, drafts, &crashed);
+    for data in held {
+        guards
+            .guards
+            .insert((folder.to_path_buf(), data), Guard::Held);
+    }
+    guards.write(folder);
+    restored
+}
+
+fn read_marker(folder: &Path) -> Vec<project::DataId> {
+    let path = crate::ui::library::opening_path(folder);
+    if !crate::ui::storage::exists(&path) {
+        return Vec::new();
+    }
+    crate::ui::storage::read(&path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+/// The dialog notice of a draft once its hold ended, `notice` without the hold's part.
+#[must_use]
+pub fn notice_without_hold(notice: Option<&str>) -> Option<String> {
+    let notice = notice?;
+    match notice.strip_suffix(PREVIEW_HELD) {
+        Some(rest) if rest.trim().is_empty() => None,
+        Some(rest) => Some(rest.trim_end().to_string()),
+        None => Some(notice.to_string()),
+    }
+}
+
+#[derive(Debug, Clone)]
+enum Guard {
+    /// Its preview crashed the app and stays off until the draft changes.
+    Held,
+    /// Its preview is safe once a model newer than this one is drawn.
+    Armed(Option<std::sync::Arc<modeling_module::persistent_data::BuiltModel>>),
+}
+
+/// Drafts named in the `draft.opening` markers of their project folders,
+/// so a crash while previewing them holds that preview back on the next open.
+#[derive(Debug, Default)]
+pub struct PreviewGuards {
+    guards: std::collections::BTreeMap<(std::path::PathBuf, project::DataId), Guard>,
+}
+
+impl PreviewGuards {
+    #[must_use]
+    pub fn is_held(&self, folder: &Path, data: project::DataId) -> bool {
+        matches!(
+            self.guards.get(&(folder.to_path_buf(), data)),
+            Some(Guard::Held)
+        )
+    }
+
+    #[must_use]
+    pub fn is_guarded(&self, folder: &Path, data: project::DataId) -> bool {
+        self.guards.contains_key(&(folder.to_path_buf(), data))
+    }
+
+    /// Guards the preview of `data` until a model newer than `shown` is drawn, unless it is guarded already.
+    pub fn arm(
+        &mut self,
+        folder: &Path,
+        data: project::DataId,
+        shown: Option<&std::sync::Arc<modeling_module::persistent_data::BuiltModel>>,
+    ) {
+        let key = (folder.to_path_buf(), data);
+        if let std::collections::btree_map::Entry::Vacant(entry) = self.guards.entry(key) {
+            entry.insert(Guard::Armed(shown.cloned()));
+            self.write(folder);
+        }
+    }
+
+    /// Ends the hold of `data`, guarding it until a model newer than `shown` is drawn, `true` when it was held.
+    pub fn release(
+        &mut self,
+        folder: &Path,
+        data: project::DataId,
+        shown: Option<&std::sync::Arc<modeling_module::persistent_data::BuiltModel>>,
+    ) -> bool {
+        match self.guards.get_mut(&(folder.to_path_buf(), data)) {
+            Some(guard @ Guard::Held) => {
+                *guard = Guard::Armed(shown.cloned());
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Ends the guard of `data` once `shown` is newer than when it was armed
+    /// and was built with the draft's preview, or without any draft.
+    pub fn drawn(
+        &mut self,
+        folder: &Path,
+        data: project::DataId,
+        shown: Option<&std::sync::Arc<modeling_module::persistent_data::BuiltModel>>,
+        draft_open: bool,
+    ) {
+        let key = (folder.to_path_buf(), data);
+        let Some(Guard::Armed(armed)) = self.guards.get(&key) else {
+            return;
+        };
+        let Some(shown) = shown else {
+            return;
+        };
+        let newer = armed
+            .as_ref()
+            .is_none_or(|armed| !std::sync::Arc::ptr_eq(armed, shown));
+        if newer && (shown.preview.is_some() || !draft_open) {
+            self.guards.remove(&key);
+            self.write(folder);
+        }
+    }
+
+    /// Drops the guard of `data` unless it is held, since a draft no longer shown is not being built.
+    pub fn disarm(&mut self, folder: &Path, data: project::DataId) {
+        let key = (folder.to_path_buf(), data);
+        if matches!(self.guards.get(&key), Some(Guard::Armed(_))) {
+            self.guards.remove(&key);
+            self.write(folder);
+        }
+    }
+
+    /// Drops the guard of `data`, whose draft or document is gone.
+    pub fn forget(&mut self, folder: &Path, data: project::DataId) {
+        if self.guards.remove(&(folder.to_path_buf(), data)).is_some() {
+            self.write(folder);
+        }
+    }
+
+    /// Drops every guard of the project folder `folder`, leaving its marker as is.
+    pub fn forget_folder(&mut self, folder: &Path) {
+        self.guards.retain(|(f, _), _| f != folder);
+    }
+
+    /// Follows the project folder `from` that moved to `to` with its marker.
+    pub fn rename(&mut self, from: &Path, to: &Path) {
+        self.guards = std::mem::take(&mut self.guards)
+            .into_iter()
+            .map(|((folder, data), guard)| {
+                let folder = if folder == from {
+                    to.to_path_buf()
+                } else {
+                    folder
+                };
+                ((folder, data), guard)
+            })
+            .collect();
+    }
+
+    /// Writes the marker of `folder` naming its guarded drafts, removing it when there is none.
+    fn write(&self, folder: &Path) {
+        let path = crate::ui::library::opening_path(folder);
+        let named: Vec<project::DataId> = self
+            .guards
+            .keys()
+            .filter(|(f, _)| f == folder)
+            .map(|(_, data)| *data)
+            .collect();
+        let written = if named.is_empty() {
+            if crate::ui::storage::exists(&path) {
+                crate::ui::storage::remove_file(&path)
+            } else {
+                Ok(())
+            }
+        } else {
+            serde_json::to_vec(&named)
+                .map_err(std::io::Error::other)
+                .and_then(|bytes| crate::ui::storage::write_atomic(&path, &bytes))
+        };
+        if let Err(e) = written {
+            log::error!("writing the draft opening marker failed: {e}");
+        }
+    }
+}
+
+/// Reopens `drafts` in the session of `project` rebased onto its steps, with the previews of `crashed` off, returning those.
+fn restore(
+    project: &mut project::Project,
+    registry: &project::ModuleRegistry,
+    drafts: Vec<KeptDraft>,
+    crashed: &[project::DataId],
+) -> (Vec<project::DataId>, Result<(), DocumentGone>) {
     let view = project
         .create_view(registry)
         .expect("modules of a loaded project are registered");
     let mut cb = project::ChangeBuilder::from(&view);
     let mut gone = false;
+    let mut held = Vec::new();
     for kept in drafts {
         let Some(data) = view.open_data_by_id::<ModelingModule>(kept.data) else {
             gone = true;
             continue;
         };
-        let (draft, fits) = kept.draft.rebased(data.persistent.steps());
+        let was_crashed = crashed.contains(&kept.data);
+        if was_crashed {
+            held.push(kept.data);
+        }
+        let (mut draft, fits) = kept.draft.rebased(data.persistent.steps());
+        draft.preview = !was_crashed;
         let sketch =
             matches!(draft.step.operation, ModelingOperation::Sketch(_)).then_some(draft.step.id);
         data.apply_session(SessionChange::OpenDraft(draft), &mut cb);
-        if !fits {
-            data.apply_session(SessionChange::NoteDraft(STEP_GONE.into()), &mut cb);
+        let notice = match (fits, was_crashed) {
+            (true, false) => None,
+            (false, false) => Some(STEP_GONE.to_string()),
+            (true, true) => Some(PREVIEW_HELD.to_string()),
+            (false, true) => Some(format!("{STEP_GONE} {PREVIEW_HELD}")),
+        };
+        if notice.is_some() {
+            data.apply_session(SessionChange::NoteDraft(notice), &mut cb);
         }
-        if let Some(id) = sketch.filter(|_| kept.sketching) {
+        if let Some(id) = sketch.filter(|_| kept.sketching && !was_crashed) {
             data.apply_session(SessionChange::EnterSketch(id), &mut cb);
         }
     }
     project
         .apply_changes(cb, registry)
         .expect("session changes planned against the current view apply");
-    if gone {
-        Err(DocumentGone)
-    } else {
-        Ok(())
-    }
+    (held, if gone { Err(DocumentGone) } else { Ok(()) })
 }

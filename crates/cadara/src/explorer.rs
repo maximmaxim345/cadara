@@ -395,6 +395,14 @@ impl App {
         {
             self.close_tab(index, true);
         }
+        for id in &doomed {
+            let Some(document) = view.open_document(*id) else {
+                continue;
+            };
+            for data in document.open_data_by_type::<modeling_module::ModelingModule>() {
+                self.preview_guards.forget(path, data.id);
+            }
+        }
         let _ = self.edit_project(path, None, |view, cb| {
             match item {
                 Item::Document(id) => {
