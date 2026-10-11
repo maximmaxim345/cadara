@@ -2,7 +2,7 @@ use std::{sync::Arc, thread};
 
 use occara::{
     geom::{Direction, Point},
-    shape::{Shape, ShapeOperation},
+    shape::{SameDomainUnion, Shape, ShapeOperation},
 };
 
 fn assert_send<T: Send>() {}
@@ -10,6 +10,7 @@ fn assert_send<T: Send>() {}
 #[test]
 fn shape_history_types_are_send() {
     assert_send::<ShapeOperation>();
+    assert_send::<SameDomainUnion>();
 }
 
 #[test]

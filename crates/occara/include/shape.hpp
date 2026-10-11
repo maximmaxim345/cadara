@@ -13,9 +13,11 @@
 #include "BRepPrimAPI_MakePrism.hxx"
 #include "BRepOffsetAPI_MakePipe.hxx"
 #include "BRepPrimAPI_MakeRevol.hxx"
+#include "BRepTools_History.hxx"
 #include "BRep_Tool.hxx"
 #include "IMeshData_Status.hxx"
 #include "IMeshTools_Parameters.hxx"
+#include "ShapeUpgrade_UnifySameDomain.hxx"
 #include "TopExp_Explorer.hxx"
 #include "TopTools_MapOfShape.hxx"
 #include "TopoDS.hxx"
@@ -285,6 +287,19 @@ struct ShapeOperation {
   // Caps of a prism, revolution or pipe, null Shape for other makers.
   Shape first_shape() const;
   Shape last_shape() const;
+};
+
+// A shape with neighboring faces and edges on one surface or curve merged.
+// A null result represents a failed merge.
+struct SameDomainUnion {
+  TopoDS_Shape result;
+  Handle(BRepTools_History) history;
+
+  static SameDomainUnion create(const Shape &shape);
+
+  ShapeList modified(const Shape &sub) const;
+  ShapeList generated(const Shape &sub) const;
+  bool is_deleted(const Shape &sub) const;
 };
 
 // History of a modeling algorithm, empty until the maker succeeded.

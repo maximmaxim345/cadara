@@ -226,3 +226,37 @@ fn transform_history_is_empty_for_a_subshape_it_never_saw() {
     assert!(op.generated(&foreign).is_empty());
     assert!(!op.is_deleted(&foreign));
 }
+
+#[wasm_bindgen_test(unsupported = test)]
+fn unify_merges_coplanar_faces_with_history() {
+    wasm_libc::init();
+    let a = unit_box_at(0.0, 0.0, 0.0);
+    let b = unit_box_at(1.0, 0.0, 0.0);
+    let fused = a.fuse_op(&b).shape().unwrap();
+    assert_eq!(fused.faces().count(), 10);
+
+    let union = fused.unify_same_domain();
+    let unified = union.shape().unwrap();
+    assert_eq!(unified.faces().count(), 6);
+    let tops: Vec<Shape> = fused
+        .faces()
+        .map(|f| Shape::from_face(&f))
+        .filter(|f| (f.as_face().unwrap().centroid().z() - 1.0).abs() < 1e-9)
+        .collect();
+    assert_eq!(tops.len(), 2);
+    let merged: Vec<Vec<Shape>> = tops.iter().map(|t| union.modified(t)).collect();
+    assert_eq!(merged[0].len(), 1);
+    assert!(
+        merged[0][0].is_same(&merged[1][0]),
+        "both tops merge into one face"
+    );
+    let seam = fused
+        .edges()
+        .map(|e| Shape::from_edge(&e))
+        .find(|e| {
+            let c = e.as_edge().unwrap().centroid();
+            (c.x() - 1.0).abs() < 1e-9 && (c.z() - 1.0).abs() < 1e-9
+        })
+        .unwrap();
+    assert!(union.is_deleted(&seam));
+}

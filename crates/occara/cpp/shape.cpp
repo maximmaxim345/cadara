@@ -708,6 +708,33 @@ Shape Loft::last_shape() const {
   return Shape{const_cast<BRepOffsetAPI_ThruSections &>(loft).LastShape()};
 }
 
+// SameDomainUnion
+
+SameDomainUnion SameDomainUnion::create(const Shape &shape) {
+  ShapeUpgrade_UnifySameDomain unify(shape.shape, Standard_True, Standard_True,
+                                     Standard_False);
+  unify.Build();
+  return SameDomainUnion{unify.Shape(), unify.History()};
+}
+
+ShapeList SameDomainUnion::modified(const Shape &sub) const {
+  if (history.IsNull()) {
+    return {};
+  }
+  return list_of(history->Modified(sub.shape));
+}
+
+ShapeList SameDomainUnion::generated(const Shape &sub) const {
+  if (history.IsNull()) {
+    return {};
+  }
+  return list_of(history->Generated(sub.shape));
+}
+
+bool SameDomainUnion::is_deleted(const Shape &sub) const {
+  return !history.IsNull() && history->IsRemoved(sub.shape);
+}
+
 // History
 
 // History queries are non-const in OCCT because they fill the maker's result

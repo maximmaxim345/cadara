@@ -258,6 +258,8 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         type ShapeOperation;
         #[namespace = "occara::shape"]
+        type SameDomainUnion;
+        #[namespace = "occara::shape"]
         type MappedMesh;
 
         // Vertex functions
@@ -324,6 +326,20 @@ pub mod ffi {
             spine_sub: &Shape,
             profile_sub: &Shape,
         ) -> UniquePtr<ShapeList>;
+        #[namespace = "occara::shape"]
+        fn Shape_unify_same_domain(shape: &Shape) -> UniquePtr<SameDomainUnion>;
+        #[namespace = "occara::shape"]
+        fn SameDomainUnion_shape(unified: &SameDomainUnion) -> UniquePtr<Shape>;
+        #[namespace = "occara::shape"]
+        fn SameDomainUnion_modified(unified: &SameDomainUnion, sub: &Shape)
+            -> UniquePtr<ShapeList>;
+        #[namespace = "occara::shape"]
+        fn SameDomainUnion_generated(
+            unified: &SameDomainUnion,
+            sub: &Shape,
+        ) -> UniquePtr<ShapeList>;
+        #[namespace = "occara::shape"]
+        fn SameDomainUnion_is_deleted(unified: &SameDomainUnion, sub: &Shape) -> bool;
         #[namespace = "occara::shape"]
         fn ShapeOperation_shape(operation: &ShapeOperation) -> UniquePtr<Shape>;
         #[namespace = "occara::shape"]

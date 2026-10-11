@@ -282,6 +282,12 @@ impl Shape {
         }
     }
 
+    /// This shape with neighboring faces and edges on one surface or curve merged.
+    #[must_use]
+    pub fn unify_same_domain(&self) -> SameDomainUnion {
+        SameDomainUnion(ffi::Shape_unify_same_domain(&self.0))
+    }
+
     #[must_use]
     pub fn fuse_op(&self, other: &Self) -> ShapeOperation {
         ShapeOperation(ffi::Shape_fuse_op(&self.0, &other.0))
@@ -677,6 +683,46 @@ impl fmt::Debug for ShapeOperation {
 // and all internal data is properly encapsulated.
 // Not `Sync`: the `&self` history queries mutate the OCCT algorithm's result lists.
 unsafe impl Send for ShapeOperation {}
+
+/// A shape with same-domain faces and edges merged, with its [`ShapeHistory`].
+pub struct SameDomainUnion(cxx::UniquePtr<ffi::SameDomainUnion>);
+
+impl SameDomainUnion {
+    /// # Errors
+    /// Returns [`OperationError`] when the merge failed.
+    pub fn shape(&self) -> Result<Shape, OperationError> {
+        let shape = ffi::SameDomainUnion_shape(&self.0);
+        if shape.is_null() {
+            Err(OperationError)
+        } else {
+            Ok(Shape(shape))
+        }
+    }
+}
+
+impl ShapeHistory for SameDomainUnion {
+    fn modified(&self, sub: &Shape) -> Vec<Shape> {
+        to_shapes(&ffi::SameDomainUnion_modified(&self.0, &sub.0))
+    }
+
+    fn generated(&self, sub: &Shape) -> Vec<Shape> {
+        to_shapes(&ffi::SameDomainUnion_generated(&self.0, &sub.0))
+    }
+
+    fn is_deleted(&self, sub: &Shape) -> bool {
+        ffi::SameDomainUnion_is_deleted(&self.0, &sub.0)
+    }
+}
+
+impl fmt::Debug for SameDomainUnion {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SameDomainUnion").finish()
+    }
+}
+
+// SAFETY: Safe because the underlying C++ type contains no thread-local state
+// and all internal data is properly encapsulated.
+unsafe impl Send for SameDomainUnion {}
 
 pub struct VertexIterator(pub(crate) cxx::UniquePtr<ffi::VertexIterator>);
 

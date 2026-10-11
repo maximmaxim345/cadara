@@ -459,6 +459,43 @@ inline const std::vector<Shape>& ShapeList_shapes(const ShapeList& list) {
     return list.shapes;
 }
 
+// SameDomainUnion wrappers
+inline std::unique_ptr<SameDomainUnion> Shape_unify_same_domain(const Shape& s) {
+    try {
+        return std::make_unique<SameDomainUnion>(SameDomainUnion::create(s));
+    } catch (const Standard_Failure&) {
+        return std::make_unique<SameDomainUnion>();
+    }
+}
+
+inline std::unique_ptr<Shape> SameDomainUnion_shape(const SameDomainUnion& u) {
+    return shape_or_null(Shape{u.result});
+}
+
+inline std::unique_ptr<ShapeList> SameDomainUnion_modified(const SameDomainUnion& u, const Shape& sub) {
+    try {
+        return std::make_unique<ShapeList>(u.modified(sub));
+    } catch (const Standard_Failure&) {
+        return std::make_unique<ShapeList>();
+    }
+}
+
+inline std::unique_ptr<ShapeList> SameDomainUnion_generated(const SameDomainUnion& u, const Shape& sub) {
+    try {
+        return std::make_unique<ShapeList>(u.generated(sub));
+    } catch (const Standard_Failure&) {
+        return std::make_unique<ShapeList>();
+    }
+}
+
+inline bool SameDomainUnion_is_deleted(const SameDomainUnion& u, const Shape& sub) {
+    try {
+        return u.is_deleted(sub);
+    } catch (const Standard_Failure&) {
+        return false;
+    }
+}
+
 // ShapeOperation wrappers
 inline std::unique_ptr<ShapeOperation> Shape_fuse_op(const Shape& a, const Shape& b) {
     try {
