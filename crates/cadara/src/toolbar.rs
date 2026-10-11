@@ -1,4 +1,4 @@
-//! The header: tab bar with Undo and Redo, Document group and the step-creation toolbar.
+//! The header: tab bar, Document group and the step-creation toolbar.
 
 use crate::design_panel::MenuTarget;
 use crate::history::SKETCH_UNDO_TIP;
@@ -10,14 +10,14 @@ use modeling_module::operation::ModelingOperation;
 const OPEN_STEP_TIP: &str = "Finish or cancel the open step first";
 
 impl App {
-    /// Tab bar with Undo and Redo, plus the toolbar groups floating along the top edge.
+    /// Tab bar plus the toolbar groups floating along the top edge.
     pub(crate) fn header(&self) -> iced::Element<'_, Message> {
         let groups = self.toolbar_groups();
         let band = icara::toolbar_band(&groups, |group, at| {
             Message::OpenMenu(MenuTarget::Toolbar(group), at)
         });
         icara::tab_strip(
-            iced::widget::row![self.tab_bar(), self.history_buttons()].spacing(8),
+            self.tab_bar(),
             iced::widget::container(band)
                 .width(iced::Length::Fill)
                 .padding(8)
@@ -26,20 +26,19 @@ impl App {
     }
 
     /// Undo and Redo, which a step dialog limits to its own checkpoints.
-    fn history_buttons(&self) -> iced::Element<'_, Message> {
+    fn history_tools(&self) -> Vec<Tool<Message>> {
         let session = self.session();
         let sketching = session.active_sketch.is_some();
-        let button = |glyph, label, message, enabled: bool, tip: Option<&'static str>| {
-            icara::tooltip(
-                icara::icon_button(glyph, enabled.then_some(message)),
-                tip.filter(|_| !enabled).unwrap_or(label),
-            )
+        let history = |glyph, label, shortcut, message, enabled: bool, tip: Option<&str>| {
+            Tool::new(glyph, label, false, enabled.then_some(message))
+                .tip(Some(tip.filter(|_| !enabled).unwrap_or(shortcut)))
         };
         let undo = session.draft.as_ref().is_none_or(|d| !d.history.is_empty());
         let redo = session.draft.as_ref().is_none_or(|d| !d.redo.is_empty());
-        let buttons = iced::widget::row![
-            button(
+        vec![
+            history(
                 "\u{21b6}",
+                "Undo",
                 "Undo (Ctrl+Z)",
                 Message::Undo,
                 undo,
@@ -49,37 +48,33 @@ impl App {
                     OPEN_STEP_TIP
                 }),
             ),
-            button(
+            history(
                 "\u{21b7}",
+                "Redo",
                 "Redo (Ctrl+Y)",
                 Message::Redo,
                 redo,
                 (!sketching).then_some(OPEN_STEP_TIP),
             ),
         ]
-        .spacing(3);
-        iced::widget::container(buttons)
-            .center_y(icara::tab::TAB_HEIGHT)
-            .into()
     }
 
     /// The toolbar groups of the current mode: sketch tools while a sketch is active.
     pub(crate) fn toolbar_groups(&self) -> Vec<ToolGroup<Message>> {
         let session = self.session();
+        let mut tools = self.history_tools();
         if session.active_sketch.is_some() {
-            return self.sketch_toolbar(session.active_tool);
+            let mut groups = vec![ToolGroup::new("Sketch", tools).pinned()];
+            groups.extend(self.sketch_toolbar(session.active_tool));
+            return groups;
         }
-        let document = ToolGroup::new(
-            "Document",
-            vec![Tool::new(
-                "\u{21d7}",
-                "Export",
-                false,
-                Some(Message::Export(export::ExportMessage::Open(None))),
-            )],
-        )
-        .pinned();
-        let mut groups = vec![document];
+        tools.push(Tool::new(
+            "\u{21d7}",
+            "Export",
+            false,
+            Some(Message::Export(export::ExportMessage::Open(None))),
+        ));
+        let mut groups = vec![ToolGroup::new("Document", tools).pinned()];
         groups.extend(self.create_toolbar());
         groups
     }
