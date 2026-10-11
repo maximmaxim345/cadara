@@ -284,8 +284,8 @@ fn everything_named_after_body_mirror() {
     assert_all_named(&pd.build());
 }
 
-#[test]
-fn everything_named_after_two_sided_extrude() {
+/// A unit square extruded half a unit to each side of the XY plane.
+fn symmetric_extrude() -> PersistentData {
     let mut pd = PersistentData::default();
     add(
         &mut pd,
@@ -308,7 +308,44 @@ fn everything_named_after_two_sided_extrude() {
             faces: Vec::new(),
         }),
     );
-    assert_all_named(&pd.build());
+    pd
+}
+
+#[test]
+fn two_sided_extrude_is_one_prism_with_extrude_names() {
+    let built = symmetric_extrude().build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let tag = |sub: Shape| built.names.name_of(&sub).expect("named").tag.clone();
+    let faces: Vec<NameTag> = built
+        .shape
+        .faces()
+        .map(|f| tag(Shape::from_face(&f)))
+        .collect();
+    let edges: Vec<NameTag> = built
+        .shape
+        .edges()
+        .map(|e| tag(Shape::from_edge(&e)))
+        .collect();
+    let count =
+        |tags: &[NameTag], hit: fn(&NameTag) -> bool| tags.iter().filter(|t| hit(t)).count();
+    assert_eq!(faces.len(), 6);
+    assert_eq!(
+        count(&faces, |t| matches!(t, NameTag::ExtrudeSide { .. })),
+        4
+    );
+    assert_eq!(
+        count(&faces, |t| matches!(t, NameTag::ExtrudeCap { .. })),
+        2
+    );
+    assert_eq!(edges.len(), 12);
+    assert_eq!(
+        count(&edges, |t| matches!(t, NameTag::ExtrudeSpineEdge { .. })),
+        4
+    );
+    assert_eq!(
+        count(&edges, |t| matches!(t, NameTag::ExtrudeCapEdge { .. })),
+        8
+    );
 }
 
 #[test]

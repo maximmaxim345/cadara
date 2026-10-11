@@ -137,6 +137,33 @@ fn two_sided_extent_spans_both_directions() {
 }
 
 #[test]
+fn two_sides_spanning_no_length_report_a_zero_extent() {
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        SKETCH1,
+        ModelingOperation::Sketch(square(0.0, 0.0, 1.0, 10)),
+    );
+    add(
+        &mut pd,
+        EXTRUDE1,
+        extrude_with(
+            SKETCH1,
+            ExtrudeExtent::TwoSides {
+                start: -0.5,
+                end: 0.5,
+            },
+            ExtrudeMode::Add,
+        ),
+    );
+    let built = pd.build();
+    assert_eq!(
+        built.errors.iter().map(|e| &e.error).collect::<Vec<_>>(),
+        [&WalkError::Profile(ProfileError::Extent(ExtentError::Zero))]
+    );
+}
+
+#[test]
 fn symmetric_extent_names_both_caps() {
     let mut pd = PersistentData::default();
     add(

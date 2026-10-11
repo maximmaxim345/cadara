@@ -1,5 +1,5 @@
 use super::naming::{
-    cap_edges_along, cap_name, edge_touches_vertex, face_has_edge, name_cap_edges, name_prism_caps,
+    cap_edges_along, edge_touches_vertex, face_has_edge, name_prism_caps,
     name_prism_sides_and_spines,
 };
 use super::references::choose_regions;
@@ -10,7 +10,7 @@ use crate::step_error::{ExtentError, ProfileError, ProfileFeature};
 use crate::topo::name::{CapSide, NameTag, SubshapeKind, TopoName, TopoRef};
 use crate::topo::registry::NameRegistry;
 use nalgebra::{Point3, Vector3};
-use occara::geom::{Direction, Vector};
+use occara::geom::{Direction, Transformable, Transformation, Vector};
 use occara::shape::{Compound, Edge, Face, OperationError, Shape, ShapeHistory, ShapeOperation};
 use uuid::Uuid;
 
@@ -19,7 +19,7 @@ use uuid::Uuid;
 pub(super) enum ExtentSpan {
     /// One prism along the normal (negative goes backward).
     OneSided(f64),
-    /// Prisms behind (`start`) and in front (`end`) of the sketch plane.
+    /// One prism from `start` behind to `end` in front of the sketch plane.
     TwoSided { start: f64, end: f64 },
 }
 
@@ -278,7 +278,7 @@ impl WalkState<'_> {
                 })
             }
             ExtrudeExtent::TwoSides { start, end } => {
-                if start.abs() <= 1e-12 && end.abs() <= 1e-12 {
+                if (start + end).abs() <= 1e-12 {
                     return Err(ExtentError::Zero);
                 }
                 Ok(ExtentSpan::TwoSided {
@@ -434,6 +434,38 @@ struct FaceProfile {
     vertices: Vec<(Vec<TopoName>, u32, Shape)>,
 }
 
+impl FaceProfile {
+    /// This profile moved `distance` against `normal`, its edges and vertices mapped through the move.
+    fn moved_back(&self, normal: &Direction, distance: f64) -> Result<Self, OperationError> {
+        let op = Shape::from_face(&self.face).transform_op(&Transformation::translation(
+            &scaled_vector(normal, -distance),
+        ));
+        let image = |sub: &Shape| op.modified(sub).into_iter().next().ok_or(OperationError);
+        let edges = self
+            .edges
+            .iter()
+            .map(|(parents, index, edge)| {
+                let moved = image(&Shape::from_edge(edge))?
+                    .as_edge()
+                    .ok_or(OperationError)?;
+                Ok((parents.clone(), *index, moved))
+            })
+            .collect::<Result<_, OperationError>>()?;
+        let vertices = self
+            .vertices
+            .iter()
+            .map(|(parents, index, vertex)| Ok((parents.clone(), *index, image(vertex)?)))
+            .collect::<Result<_, OperationError>>()?;
+        Ok(Self {
+            source: self.source.clone(),
+            face: op.shape()?.as_face().ok_or(OperationError)?,
+            frame: self.frame.offset(-distance),
+            edges,
+            vertices,
+        })
+    }
+}
+
 /// Pairs each item with its parents and its index among items with the same parents, keeping order.
 fn with_indices<T>(
     items: Vec<T>,
@@ -460,29 +492,25 @@ fn extrude_face_profile(
         ExtentSpan::OneSided(depth) => (0.0, depth),
         ExtentSpan::TwoSided { start, end } => (start, end),
     };
+    let moved;
+    let profile = if start.abs() <= 1e-12 {
+        profile
+    } else {
+        moved = profile.moved_back(normal, start)?;
+        &moved
+    };
+    let op = profile.face.extrude_op(&scaled_vector(normal, start + end));
+    let solid = op.shape()?;
     let mut names = NameRegistry::default();
-    let mut solid: Option<Shape> = None;
-    for (depth, side) in [(end, CapSide::End), (-start, CapSide::Start)] {
-        if depth.abs() <= 1e-12 {
-            continue;
-        }
-        let op = profile.face.extrude_op(&scaled_vector(normal, depth));
-        let prism = op.shape()?;
-        if let Some(cap) = op.last_shape() {
+    for (cap, side, depth) in [
+        (op.first_shape(), CapSide::Start, start),
+        (op.last_shape(), CapSide::End, end),
+    ] {
+        if let Some(cap) = cap.filter(|_| depth.abs() > 1e-12) {
             name_face_cap(&mut names, &op, step, profile, &cap, side);
         }
-        name_face_sides_and_spines(&mut names, &op, step, profile);
-        solid = Some(match solid {
-            None => prism,
-            Some(up) => {
-                let fuse = up.fuse_op(&prism);
-                let fused = fuse.shape()?;
-                names.apply_history(&fuse, &fused);
-                fused
-            }
-        });
     }
-    let solid = solid.expect("a resolved extent spans a nonzero depth");
+    name_face_sides_and_spines(&mut names, &op, step, profile);
     Ok((solid, names))
 }
 
@@ -562,8 +590,8 @@ fn name_face_sides_and_spines(
     }
 }
 
-/// Two prisms fused, `start` behind and `end` in front of the sketch plane.
-/// The outer caps carry the cap names, the fuse consumes the inner ones.
+/// One prism from `start` behind to `end` in front of the sketch plane, its
+/// region moved back to where the prism starts.
 fn extrude_region_two_sided(
     region: &SketchRegion,
     step: Uuid,
@@ -571,33 +599,31 @@ fn extrude_region_two_sided(
     start: f64,
     end: f64,
 ) -> Result<(Shape, NameRegistry), OperationError> {
+    let extent = scaled_vector(normal, start + end);
     if start.abs() <= 1e-12 {
-        return extrude_region(region, step, &scaled_vector(normal, end));
+        return extrude_region(region, step, &extent);
     }
-    if end.abs() <= 1e-12 {
-        return extrude_region(region, step, &scaled_vector(normal, -start));
-    }
-    let up_op = region.face.extrude_op(&scaled_vector(normal, end));
-    let down_op = region.face.extrude_op(&scaled_vector(normal, -start));
-    let up = up_op.shape()?;
-    let down = down_op.shape()?;
-
-    let mut names = NameRegistry::default();
-    if let Some(cap) = down_op.last_shape() {
-        names.insert(cap_name(step, region, CapSide::Start), cap.clone());
-        name_cap_edges(&mut names, &down_op, step, region, &cap, CapSide::Start);
-    }
-    if let Some(cap) = up_op.last_shape() {
-        names.insert(cap_name(step, region, CapSide::End), cap.clone());
-        name_cap_edges(&mut names, &up_op, step, region, &cap, CapSide::End);
-    }
-    name_prism_sides_and_spines(&mut names, &up_op, step, region);
-    name_prism_sides_and_spines(&mut names, &down_op, step, region);
-
-    let fuse = up.fuse_op(&down);
-    let solid = fuse.shape()?;
-    names.apply_history(&fuse, &solid);
-    Ok((solid, names))
+    let shift = Transformation::translation(&scaled_vector(normal, -start));
+    let op = Shape::from_face(&region.face).transform_op(&shift);
+    let boundary_edges = region
+        .boundary_edges
+        .iter()
+        .map(|(key, edge)| {
+            let moved = op.modified(&Shape::from_edge(edge));
+            moved
+                .first()
+                .and_then(Shape::as_edge)
+                .map(|edge| (*key, edge))
+                .ok_or(OperationError)
+        })
+        .collect::<Result<_, _>>()?;
+    let moved = SketchRegion {
+        key: region.key.clone(),
+        face: op.shape()?.as_face().ok_or(OperationError)?,
+        outer: region.outer.transform(&shift),
+        boundary_edges,
+    };
+    extrude_region(&moved, step, &extent)
 }
 
 /// Möller-Trumbore in f64, `None` on miss or grazing hits.
