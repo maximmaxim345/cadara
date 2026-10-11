@@ -158,6 +158,7 @@ impl App {
             Some("dump") => {
                 self.debug_dump_attachments();
                 self.debug_dump();
+                self.dump_draft();
                 log::error!("debug dump patterns: {}", self.pattern_dump());
                 self.dump_images();
             }
@@ -437,6 +438,20 @@ impl App {
                 self.calibration.as_ref().and_then(|c| c.distance.as_ref()),
             );
         }
+    }
+
+    /// Logs the open draft's name and undo and redo depth, and the sketch tool.
+    fn dump_draft(&self) {
+        let session = self.session();
+        log::error!(
+            "debug dump draft: {:?} tool={:?} sketch={:?}",
+            session
+                .draft
+                .as_ref()
+                .map(|d| (d.step.name.clone(), d.history.len(), d.redo.len())),
+            session.active_tool,
+            session.active_sketch,
+        );
     }
 
     /// Logs pick and selection state, including hover and selected names.

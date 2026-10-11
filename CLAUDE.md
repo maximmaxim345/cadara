@@ -85,7 +85,7 @@ order (lines after `ui*` or `key` lines wait a tick for their replay):
 - `shot PATH` - write a screenshot as raw RGBA (`u32le width, u32le height,
   pixels`), taken via `iced::window::screenshot`
 - `dump` - log pick/selection state (`active_field`, `pick_mode`, selection
-  count) at ERROR level
+  count) and the open draft's undo and redo depth at ERROR level
 - `meshdump` - log the pickable faces and edges of the current document, and
   the unnamed edges it draws but never picks, at ERROR level
 - `msg NAME` - dispatch an application message by name, e.g. `msg add:sketch`,
