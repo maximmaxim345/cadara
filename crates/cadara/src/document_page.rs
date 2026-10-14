@@ -10,7 +10,7 @@ impl App {
         use iced::widget::{container, stack};
         use iced::Length::Fill;
 
-        let viewport_shader = iced::widget::shader(&self.viewport)
+        let viewport_shader = iced::widget::shader(self.viewport.program(Message::ViewportChanged))
             .width(Fill)
             .height(Fill);
 

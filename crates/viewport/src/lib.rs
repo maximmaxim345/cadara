@@ -181,9 +181,25 @@ impl Viewport {
             )
             .unwrap();
     }
+
+    /// The shader program drawing this viewport, publishing `on_change`
+    /// whenever an event changes the plugin state.
+    #[must_use]
+    pub const fn program<Message>(&self, on_change: Message) -> ViewportProgram<'_, Message> {
+        ViewportProgram {
+            viewport: self,
+            on_change,
+        }
+    }
 }
 
-impl<Message> shader::Program<Message> for Viewport {
+/// The [`shader::Program`] of a [`Viewport`], see [`Viewport::program`].
+pub struct ViewportProgram<'a, Message> {
+    viewport: &'a Viewport,
+    on_change: Message,
+}
+
+impl<Message: Clone> shader::Program<Message> for ViewportProgram<'_, Message> {
     type State = ();
 
     type Primitive = ShaderPrimitive;
@@ -195,21 +211,23 @@ impl<Message> shader::Program<Message> for Viewport {
         bounds: iced::Rectangle,
         cursor: iced::advanced::mouse::Cursor,
     ) -> Option<shader::Action<Message>> {
-        *self.state.bounds.lock().unwrap() = bounds;
+        let viewport = self.viewport;
+        *viewport.state.bounds.lock().unwrap() = bounds;
         let event = ViewportEvent {
             event: event.clone(),
             bounds,
             cursor,
         };
-        self.pipeline
+        let changed = viewport
+            .pipeline
             .update(
-                &mut self.state.state.lock().unwrap(),
+                &mut viewport.state.state.lock().unwrap(),
                 event,
-                self.project_view.clone(),
-                self.project_view_version,
+                viewport.project_view.clone(),
+                viewport.project_view_version,
             )
             .unwrap();
-        None
+        changed.then(|| shader::Action::publish(self.on_change.clone()))
     }
 
     fn draw(
@@ -218,22 +236,14 @@ impl<Message> shader::Program<Message> for Viewport {
         _cursor: iced::advanced::mouse::Cursor,
         _bounds: iced::Rectangle,
     ) -> Self::Primitive {
+        let viewport = self.viewport;
         ShaderPrimitive {
-            pipeline: self.pipeline.clone(),
-            state: self.state.clone(),
-            project_view: self.project_view.clone(),
-            prev_project_view: self.prev_project_view.clone(),
-            project_view_version: self.project_view_version,
+            pipeline: viewport.pipeline.clone(),
+            state: viewport.state.clone(),
+            project_view: viewport.project_view.clone(),
+            prev_project_view: viewport.prev_project_view.clone(),
+            project_view_version: viewport.project_view_version,
         }
-    }
-
-    fn mouse_interaction(
-        &self,
-        _state: &Self::State,
-        _bounds: iced::Rectangle,
-        _cursor: iced::advanced::mouse::Cursor,
-    ) -> iced::advanced::mouse::Interaction {
-        iced::advanced::mouse::Interaction::default()
     }
 }
 

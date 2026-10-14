@@ -208,6 +208,8 @@ impl Default for App {
 #[derive(Debug, Clone)]
 enum Message {
     Tick,
+    /// An event changed the viewport's plugin state.
+    ViewportChanged,
     EnterSketch(Uuid),
     SetTool(SketchTool),
     /// A tool's keyboard shortcut, ignored unless the sketch tools show.
@@ -473,6 +475,7 @@ impl App {
         }
         match message {
             Message::Tick => return self.tick(),
+            Message::ViewportChanged => {}
             Message::CloseRequested(window) => return self.close_window(window),
             Message::HoverMenu(submenu) => self.menu_submenu = submenu,
             Message::ToolbarPick(message) => {

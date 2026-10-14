@@ -98,6 +98,7 @@ pub struct SceneGraph {
     update_event_in: InputPort<ViewportEvent>,
     update_state_in: InputPortUntyped,
     update_state_out: OutputPortUntyped,
+    state_eq: fn(&dyn computegraph::SendSyncAny, &dyn computegraph::SendSyncAny) -> bool,
 }
 
 /// Node to allow caching of the last node.
@@ -112,7 +113,17 @@ fn run(&self, scene: &SceneGraph) -> SceneGraph {
     scene.clone()
 }
 
-impl<T> From<SceneGraphBuilder<T>> for SceneGraph {
+fn state_eq<T: PartialEq + 'static>(
+    a: &dyn computegraph::SendSyncAny,
+    b: &dyn computegraph::SendSyncAny,
+) -> bool {
+    a.as_any()
+        .downcast_ref::<T>()
+        .zip(b.as_any().downcast_ref::<T>())
+        .is_some_and(|(a, b)| a == b)
+}
+
+impl<T: PartialEq + 'static> From<SceneGraphBuilder<T>> for SceneGraph {
     fn from(scene_graph: SceneGraphBuilder<T>) -> Self {
         Self {
             graph: scene_graph.graph,
@@ -122,6 +133,7 @@ impl<T> From<SceneGraphBuilder<T>> for SceneGraph {
             update_event_in: scene_graph.update_node.event_in,
             update_state_in: scene_graph.update_node.state_in.into(),
             update_state_out: scene_graph.update_node.state_out.into(),
+            state_eq: state_eq::<T>,
         }
     }
 }
@@ -771,13 +783,14 @@ impl ViewportPipeline {
         Ok(scene)
     }
 
+    /// Applies `events` to the plugin state, returning whether the state changed.
     pub(crate) fn update(
         &self,
         state: &mut ViewportPipelineState,
         events: ViewportEvent,
         project_view: Arc<ProjectView>,
         project_view_version: u64,
-    ) -> Result<(), ExecuteError> {
+    ) -> Result<bool, ExecuteError> {
         let mut cache_metadata = state.scenegraph_cache.metadata.take().unwrap_or_default();
         if let Some(prev_project_view) = &state.prev_project_view {
             if state.scenegraph_cache.version != project_view_version {
@@ -798,10 +811,9 @@ impl ViewportPipeline {
             &mut state.pipeline_cache,
         )?;
 
-        let s = state
-            .state
-            .take()
-            .map_or_else(|| scene.graph.compute_untyped(scene.init_state), Ok)?;
+        let previous = state.state.take();
+        let created = previous.is_none();
+        let s = previous.map_or_else(|| scene.graph.compute_untyped(scene.init_state), Ok)?;
 
         // setup the computation context
         let mut ctx = ComputationContext::default();
@@ -827,6 +839,7 @@ impl ViewportPipeline {
             )
             .map_err(ExecuteError::ComputeError)?;
 
+        let previous = ctx.remove_override_untyped(&scene.update_state_in);
         drop(ctx);
 
         let mut cache_metadata =
@@ -836,8 +849,9 @@ impl ViewportPipeline {
 
         state.scenegraph_cache.metadata = Some(cache_metadata);
 
+        let changed = created || previous.is_none_or(|p| !(scene.state_eq)(&*p, &*result));
         state.state = Some(result);
-        Ok(())
+        Ok(changed)
     }
 
     pub(crate) fn compute_primitive(
