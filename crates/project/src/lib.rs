@@ -202,6 +202,7 @@ pub use branch::BranchId;
 pub use checkpoint::CheckpointId;
 pub use data::DataId;
 pub use data::DataView;
+pub use data::MoveDataError;
 pub use data::PlannedData;
 pub use document::DocumentId;
 pub use document::DocumentView;
