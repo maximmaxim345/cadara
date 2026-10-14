@@ -180,6 +180,7 @@ mod merge;
 mod module_data;
 mod oplog;
 mod project;
+mod references;
 mod resolve;
 mod saved;
 mod tracked;
@@ -212,6 +213,7 @@ pub use merge::MergeError;
 pub use module_data::{ModuleId, ModuleRegistry, ModuleVersions, VersionError};
 pub use oplog::{Change, LogEntry, LogPayload};
 pub use project::ProjectView;
+pub use references::DataReferences;
 pub use saved::{FromBytesError, ToBytesError};
 pub use tracked::AccessRecorder;
 pub use tracked::CacheValidator;
@@ -585,6 +587,7 @@ impl Project {
             documents,
             folders,
             attachments: Arc::clone(&self.attachments),
+            references: reg.reference_fns(),
             uuid: self.uuid,
         })
     }

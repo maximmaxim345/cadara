@@ -28,6 +28,9 @@ pub struct ProjectView {
     pub(crate) folders: BTreeSet<Path>,
     #[serde(skip)]
     pub(crate) attachments: AttachmentStore,
+    /// Reference functions of the registry this view was created with.
+    #[serde(skip)]
+    pub(crate) references: crate::references::ReferenceFns,
     /// Unique identifier to associate a project with its views and [`ChangeBuilder`]s
     #[serde(skip)]
     pub(crate) uuid: uuid::Uuid,

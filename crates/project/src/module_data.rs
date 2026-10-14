@@ -465,6 +465,8 @@ pub struct ModuleRegistryEntry {
         &mut ErasedSharedData,
         &ErasedSharedDataTransactionArgs,
     ) -> Result<(), ModuleRegistryError>,
+    /// The data the persistent data reads, `None` for modules registered without references.
+    pub(crate) references: Option<crate::references::ReferencesFn>,
 }
 
 thread_local! {
@@ -539,6 +541,10 @@ impl ModuleRegistry {
     {
         // TODO: these are a lot of functions, replace_session_data and replace_shared_data should
         // probably be replaced with a better system
+        let references = self
+            .0
+            .get(&ModuleId::from_module::<M>())
+            .and_then(|entry| entry.references);
         self.0.insert(
             ModuleId::from_module::<M>(),
             ModuleRegistryEntry {
@@ -642,6 +648,7 @@ impl ModuleRegistry {
                     DataSection::apply(&mut data.0, args.0.clone());
                     Ok(())
                 },
+                references,
             },
         );
     }

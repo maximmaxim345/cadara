@@ -309,6 +309,19 @@ impl TrackedProjectView {
         self.0.owner_of(data)
     }
 
+    /// The data `data` reads directly, recording the access to its persistent data.
+    #[must_use]
+    pub fn references(&self, data: DataId) -> Vec<DataId> {
+        self.1.track(AccessEvent::AccessPesistent(data));
+        self.0.references(data)
+    }
+
+    /// Like [`ProjectView::reaches`], recording the persistent data of every data it reads.
+    #[must_use]
+    pub fn reaches(&self, from: DataId, to: DataId) -> bool {
+        crate::references::reaches(from, to, |data| self.references(data))
+    }
+
     /// Plans the creation of a new empty data section with type `M`.
     ///
     /// This will not modify the [`crate::Project`], just record this change to `cb`.
