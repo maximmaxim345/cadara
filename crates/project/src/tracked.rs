@@ -262,6 +262,12 @@ impl TrackedProjectView {
         (Self(pv, accesses.clone()), accesses)
     }
 
+    /// The wrapped view. Reads through it are not recorded.
+    #[must_use]
+    pub const fn untracked(&self) -> &Arc<ProjectView> {
+        &self.0
+    }
+
     /// Opens a read only [`TrackedDocumentView`].
     ///
     /// # Arguments
