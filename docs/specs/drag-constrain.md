@@ -1,0 +1,404 @@
+# Drag to constrain: automatic constraints and driven dimensions
+
+Status: accepted by the manager on 2026-10-15 on the owner's behalf (the
+owner may still adjust it), with the open questions decided as recommended.
+
+Scope: constraints a point drag adds when it snaps, automatic constraints
+that break when a drag pulls past 15 px, how they differ from user
+constraints in the saved sketch, the drag solve, and driven dimensions for
+dimensions that would over define the sketch.
+
+Builds on: `sketch.md` (constraint state machine, rule 16 and 17, glyphs,
+rulers and dimensions), `sketch-patterns.md` (copies are dependent solver
+points), the draft checkpoints of `saved-format.md` (one change per drag),
+and `refactor/sketch-tools` (phase 4, see section 9).
+
+Owner input (2026-10-10): "dragging into a snap should add the inferred
+constraint, and dragging away again should remove it without feeling
+clunky". Accepted the same day: automatic constraints that break past about
+15 px, user constraints never break. Decided for the dimension repro (5 x 5
+square, two side dimensions, a 10 mm diagonal): an over defining dimension
+is stored as a driven dimension in one change, showing the measured value.
+Merged conflicts keep the red marking.
+
+## Today
+
+- Drawing tools infer constraints in `sketch_mode.rs`: `draw_snap` snaps a
+  click to a stored point, the origin or a line midpoint (10 px), then a
+  curve or a sketch axis (6 px), then for a line a direction within 3
+  degrees (Horizontal, Vertical, Parallel or Perpendicular to a line it
+  starts on). `materialize` turns the snap into `Coincident`,
+  `PointOnEntity` or `Midpoint`, `drawn_direction`, `line_tangent` and
+  `arc_tangent` add `Inferred` constraints. They are plain `AddConstraint`
+  changes in the shape's batch. Nothing marks them as inferred.
+- `tool_hover` shows the kinds the next click would add (`ToolState::hints`)
+  as glyphs beside the cursor. The hint and the click run the inference
+  separately.
+- A point drag (Select tool, press on a point, past 4 px) calls
+  `drag_solve` every move with the cursor snapped by `snap()`: the target
+  lands exactly on a nearby point or curve, but no constraint is added, so
+  the point sits on another point without being tied to it.
+- `solve_sketch` pulls the dragged point with a soft `Drag` residual (weight
+  0.05). Any gap between cursor and point leaves that residual above the
+  tolerance, so the solve reports `Inconsistent` and `drag_solve` keeps the
+  last converged preview: pulling against a constraint freezes the geometry
+  instead of sliding it along its freedom.
+- Release commits `drag_release_changes` (one `MovePoint` per moved point,
+  copies left out) through `edit_sketch`, one `CheckpointDraft`, so one drag
+  is already one undo step inside the draft.
+- `add_constraints_placed` refuses an addition that `classify_addition`
+  calls `Conflicts`, `Implied` or `Inconsistent`, so the owner's diagonal
+  dimension shows "conflict" and is gone.
+
+## 1. What a drag can add
+
+A drag runs the same inference as drawing, with the dragged point P as the
+point being placed. Every snap the drag shows is a constraint it adds.
+There is no snap without a constraint any more.
+
+| Snap (in priority order) | Constraint |
+|---|---|
+| A stored point, the origin, a fixed or projected point (10 px) | `Coincident { P, target }` |
+| A line midpoint (10 px) | `Midpoint { P, line }` |
+| A curve or a sketch axis (6 px) | `PointOnEntity { P, curve }` |
+| Each line L from A to P within 3 degrees of horizontal or vertical | `Horizontal { L }` or `Vertical { L }` |
+| Each line L from A to P parallel or perpendicular to another line at A (3 degrees) | `Parallel` or `Perpendicular { L, other }` |
+| A line L ending at P on a circle or arc, touching it (8 degrees) | `Tangent { circle, L }` |
+| An arc with P as start, leaving a line at P (8 degrees) | `Tangent { line, arc }` |
+
+- At most one point snap (the first three rows) and one direction or
+  tangent constraint per line or arc at P, the same limits drawing has.
+- Excluded targets: P itself, entities that use P, and P's pattern source
+  or copies. A copy point can be dragged and snapped (its constraints drive
+  the source, `sketch-patterns.md`), but never onto its own source.
+- Only candidates that `classify_addition` calls `Constrains` against the
+  sketch plus the constraints this drag already holds are offered. An
+  implied one (Horizontal on a line that already is) or a conflicting one
+  (Coincident with a point off the line of a Horizontal user line) shows no
+  snap and no glyph, the point just follows the cursor. The result is
+  cached per candidate, so the trial solves run when the candidate changes,
+  not every move.
+- Only point drags exist today (a press on a curve pans). Dragging whole
+  lines or circle rims is out of scope.
+
+## 2. Automatic and user constraints
+
+Automatic constraints are the ones inference added, while drawing or
+dragging: everything `materialize` adds for a snap, every `Inferred`
+constraint, and the constraints of section 1. User constraints are
+everything else: the Constrain tools, dimensions, and the shape constraints
+a tool draws by definition (the four Horizontal and Vertical of a
+Rectangle). The rectangle's sides are its shape, not a guess.
+
+Stored in the sketch, next to `construction`:
+
+```rust
+pub struct Sketch {
+    // ...
+    /// Constraints inference added. A drag pulling 15 px against one breaks it.
+    pub automatic: Vec<Uuid>,
+    /// Dimensions that only show their measured value (section 6).
+    pub driven: Vec<Uuid>,
+}
+
+pub enum SketchChange {
+    // ...
+    SetAutomatic { id: Uuid, automatic: bool },
+    SetDriven { id: Uuid, driven: bool },
+}
+```
+
+- `apply_change` prunes both lists of deleted constraints, as it does for
+  `dimension_labels`. The saved format changes without compatibility code
+  (before 0.1).
+- The flag survives reload and Finish, so editing the sketch next week
+  behaves like editing it now. A constraint stays automatic until the user
+  keeps it (section 4) or a drag breaks it.
+- Glyphs of automatic constraints draw their symbol in `DISABLED_INK`
+  instead of `INK`, with the same visibility rules (`sketch.md` section 5).
+  The tooltip adds a line: "Automatic: a drag can pull it off. Apply
+  Horizontal to keep it."
+- The DOF line and the curve colors count automatic constraints like any
+  other. A sketch held only by automatic constraints is fully defined.
+
+## 3. Breaking
+
+The gap is the screen distance between the cursor and where the solve put
+P. It is measured in logical pixels, so it means the same at every zoom.
+
+- Snapping in (tentative): when the cursor enters a candidate's snap zone
+  (section 1 radii and angles), the drag holds its constraint tentatively.
+  The preview solves with it, P lands on the target, and the inferred glyph
+  rides beside the cursor as it does while drawing.
+- While a tentative snap holds, every point and radius its constraint
+  references other than P is frozen in the drag solve. P stays on a point
+  it snapped to instead of pulling that point along, and a line snapped
+  Horizontal keeps its other end where it was.
+- Breaking: when the gap passes 15 px, the drag breaks the automatic
+  constraint that holds P back. Candidates are the tentative constraints,
+  then the stored automatic ones on P or on an entity using P, at most
+  eight. Each gets a trial solve without it, and the one whose removal
+  shrinks the gap most breaks, if its removal at least halves the gap. One
+  break per move keeps the motion smooth.
+- Hysteresis: snap zones are 10 px (points) and 6 px (curves) while
+  breaking takes 15 px, so a point never flickers between snapped and free.
+  A candidate that broke or was left in this drag snaps again only after
+  the cursor has been outside its snap zone once. This matters for
+  directions: 15 px off a long line can still be within 3 degrees.
+- User constraints never break. Pulling against them, P slides along what
+  they leave free (section 5) and the gap just grows.
+- Stored automatic constraints resist only when the geometry they tie P to
+  is held by something else (a dimension, a fixed or projected point, the
+  origin). A line end auto coincident with the origin breaks free when
+  pulled. A line end on a free circle drags the circle along, as in Fusion.
+
+While near (gap above 2 px): a dashed tether in `DISABLED_INK` from P to
+the cursor. When an automatic constraint is the one holding P, its glyph
+shows beside P in `ACCENT` with the tether, so the user sees what will let
+go. At the break the glyph disappears and P jumps to the cursor. Against
+user constraints the tether stays thin and nothing is highlighted.
+
+Esc during a drag cancels it: the preview drops and nothing commits.
+
+## 4. Keeping an automatic constraint
+
+Applying the same constraint with the Constrain tools keeps it: today's
+rule 17 path ("Already horizontal") finds the automatic equivalent through
+`has_equivalent` and commits `SetAutomatic { automatic: false }` instead,
+with the notice "Horizontal kept". Geometry first and constraint first both
+work, so no new button or menu is needed. Selecting a glyph and pressing
+Delete removes an automatic constraint like any other.
+
+Dimensions are never automatic. Editing a geometry's dimension does not
+touch the automatic constraints on it.
+
+## 5. The drag solve (`sketch_solve`)
+
+```rust
+/// A live drag: the solved preview and how far the cursor is from the dragged point.
+pub struct DragSolve {
+    pub positions: Vec<(Uuid, Point2D)>,
+    pub radii: Vec<(Uuid, f64)>,
+    pub gap: f64,
+}
+
+pub fn solve_drag(
+    sketch: &Sketch,
+    point: Uuid,
+    target: Point2D,
+    held: &[(Uuid, SketchConstraint)],
+    frozen: &[Uuid],
+) -> Option<DragSolve>;
+```
+
+- Two passes. Pass 1 solves with the soft `Drag` pull, as today. Pass 2
+  solves again from pass 1's result without the pull, so every constraint
+  holds exactly and P sits at the nearest reachable position. The status
+  comes from pass 2: `None` only when the constraints contradict each other,
+  never because the cursor is out of reach. This replaces the freeze of
+  today's `drag_solve`.
+- `held` are the tentative constraints, `frozen` the points (and circles,
+  for their radius) section 3 freezes. Points outside P's connected
+  geometry at press time (shared points, constraints and pattern links) are
+  frozen too. They don't move today either, freezing them makes a tentative
+  snap onto them hold.
+- Each move solves from the stored sketch, not the last preview, as today,
+  so nothing drifts over a long drag.
+- No change in `sketch-solver`: `Drag` and fixed points exist, and
+  `analyze` and `determined` already ignore drags.
+
+Driven dimensions are left out of `translate` (section 6), so they never
+hold a drag.
+
+## 6. Driven dimensions
+
+A driven dimension measures and never constrains (SolidWorks and Fusion
+call it driven, Onshape shows it as a reference).
+
+Created:
+- When the ruler converts (`sketch.md` section 4) the dimension is tried
+  with its measured value. If `classify_addition` calls it `Implied` (it
+  takes no freedom, the owner's diagonal), it is added as driven right away:
+  `AddConstraint` plus `SetDriven { driven: true }` plus its placement in one
+  `edit_sketch` batch, one undo step. No value field opens, the notice says
+  "Driven dimension: the sketch already defines this".
+- A dimension that takes freedom opens the value field as today. If the
+  typed value can't be reached (`Conflicts`), it is refused with today's
+  notice, since a driven dimension would not show what the user typed.
+- Constraints other than dimensions keep rule 16 and 17: refused with the
+  conflict flash, or "Already ...".
+
+Shown: the value in parentheses, "(7.07 mm)", in `DISABLED_INK`, with the
+same extension lines and placement as a driving dimension. The tooltip says
+"Driven dimension: shows the measured value". It updates whenever the
+geometry moves, during drags too, because its value is measured from the
+current or previewed positions, never read from the stored `value`.
+
+Stored: the constraint keeps its kind (`Distance`, `PointLineDistance`,
+`Radius`, `Angle`) and the id goes into `Sketch::driven`. `translate`,
+`classify_addition`, `sketch_definition` and the DOF count skip driven ids.
+The stored `value` is written at creation and otherwise ignored. A driven
+dimension can't hold an expression.
+
+Making it driving: double-click (or `msg dim:<n>`) opens its value field.
+Committing a value tries the dimension as driving: if it now takes freedom
+(the user deleted what defined it) and the value is reachable, it commits
+`SetConstraintValue` plus `SetDriven { driven: false }` in one batch.
+Otherwise the field closes with "Still defined by other constraints" and it
+stays driven. It never turns driving on its own.
+
+Collaboration: the choice is made once, in the user's own edit, and stored
+as a change, so replays and merges are deterministic. A merge that over
+defines a sketch keeps today's red marking and converts nothing.
+
+## 7. Undo
+
+- One drag is one `edit_sketch` batch, one `CheckpointDraft`, one undo step:
+  the `MovePoint`s, `AddConstraint` plus `SetAutomatic` for each snap held at
+  release, and `DeleteConstraint` for each stored automatic constraint the
+  drag broke. A constraint snapped and broken within the same drag never
+  reaches the batch.
+- `supersedes` needs no change: sketch changes never supersede each other
+  (`ModelingChange::sets_same_field` has no sketch arm), and a drag commits
+  once on release, so an edit draft records each drag's batch as it is.
+- Undo inside the draft restores positions and broken constraints
+  together. Finish keeps the whole draft one undo step, as today.
+
+## 8. Patterns and projected geometry
+
+- Dragging a copy point moves its source through the solver (as today) and
+  can snap. The added constraint references the copy, like a constraint the
+  user puts on a copy. Snapping onto a copy works like onto drawn geometry.
+- Patterns are not constraints and never break. A pattern's copies never
+  hold `automatic` constraints they didn't get by a snap.
+- Projected points and edges are fixed: they are snap targets
+  (`Coincident` with a projected point, `PointOnEntity` on a projected edge)
+  and frozen targets by definition. A drag on a projected or fixed point
+  moves nothing, as today.
+- In-plane model edges that snap with automatic projection (accepted
+  2026-10-11, after `refactor/sketch-tools`) become targets through the
+  shared inference without work here.
+
+## 9. What this needs from `refactor/sketch-tools`
+
+That branch makes tools return the changes they would commit, makes hover
+draw exactly those, and lets drags reuse the inference. Drag-constrain
+needs, from it or added here if it lands without them:
+
+1. One inference function for drawing and dragging that returns the snapped
+   position and the full `SketchConstraint`s, not only `ConstraintKind`
+   hints, against a subject that is either a point the tool will
+   materialize or an existing point (P).
+2. Excluded geometry as an input (P, its entities, its pattern relatives).
+3. The `classify_addition` filter inside the inference, so hover never
+   shows a constraint the click or release won't add. Drawing needs it too:
+   today a drawn line can pick up an inferred constraint that over defines
+   the sketch.
+4. Tool output that tells inferred constraints from shape constraints, so
+   `SetAutomatic` is added in one place for drawing and dragging.
+
+## 10. Debug driver
+
+Drags already work with `move`/`press`/`move`/`release` in separate command
+files (`CLAUDE.md`: batching hides timing bugs). Add:
+
+- `dump` lists each constraint of the active sketch with its kind and
+  `auto`, `user` or `driven`, and during a drag the drag state: the dragged
+  point, `gap_px`, the tentative constraints and the constraints broken so
+  far.
+- `key Escape` during a drag cancels it (no new message).
+- Keeping goes through the existing Constrain path (`uipress` on geometry,
+  `msg constraint:<name>`), driven dimensions through `msg dim:<n>`,
+  `msg dimval:<v>` and `msg dimcommit`. No other new messages.
+- `CLAUDE.md` gains the drag semantics under "Drawing tools infer
+  constraints", `docs/debug-driver.md` the `dump` fields.
+
+## Acceptance criteria
+
+Each step in its own command file with a short sleep, coordinates from a
+`shot` of a fresh XY sketch. "Auto" and "user" are read from `dump`.
+
+1. Draw a free slanted line and a free point Q 100 px away. Drag the line's
+   end to 5 px from Q: `dump` shows a tentative `Coincident` and P at Q.
+   Release: one new constraint, `auto`. `msg undo` removes the move and the
+   constraint in one step.
+2. Same setup, drag to Q, then on to 12 px from Q: P stays on Q, gap about
+   12. On to 18 px: the constraint is broken, P is at the cursor. Release:
+   no new constraint.
+3. After the break in 2, move back to 12 px from Q: no snap. Then to 5 px:
+   it snaps again.
+4. Drag the end of a slanted line to within 2 degrees of horizontal: a
+   tentative `Horizontal`, the line exactly horizontal, its other end
+   unmoved. Release, then drag the same end 30 px up: the `Horizontal`
+   breaks, `dump` shows it gone after release.
+5. A `Coincident` made with the Coincident tool: drag one of its points
+   60 px away. It never breaks, the constraint count is unchanged after
+   release.
+6. A line with a user `Horizontal`: drag its end to 5 px from a point 40 px
+   above it. No tentative constraint, no glyph, release adds nothing.
+7. A line drawn from the origin (auto `Coincident` with the origin): drag
+   its origin end 20 px away. The constraint breaks, the end follows.
+8. A line end on a circle (user `PointOnEntity`) whose center sits on the
+   origin and whose radius is dimensioned: drag the end outward and around.
+   The end keeps sliding along the circle toward the cursor's angle instead
+   of freezing.
+9. Select a line with an automatic `Horizontal`, press Horizontal: notice
+   "Horizontal kept", `dump` shows it `user`, the constraint count is
+   unchanged.
+10. Rectangle from two clicks: its four `Horizontal` and `Vertical` are
+    `user`.
+11. The owner's repro: 5 x 5 rectangle, two side dimensions, then the
+    diagonal between two opposite corners: `dump` shows a `driven`
+    `Distance`, the DOF count is unchanged, `shot` shows "(7.07 mm)". Change
+    a side dimension to 6: it shows "(8.49 mm)".
+12. Delete one side dimension, `msg dim:<n>` on the driven diagonal, type 8,
+    commit: it is driving, the sketch solves to an 8 mm diagonal.
+13. A mirror pattern of a line: drag a copy endpoint onto a free point. The
+    constraint references the copy, the source moved.
+14. `msg save`, quit, reopen: the automatic and driven flags are unchanged.
+15. Press on a point, drag 50 px onto another point, `key Escape`: nothing
+    committed, the draft's undo depth is unchanged.
+
+## Branch cut
+
+- `feat/driven-dimensions` (S, `modeling-module`, `cadara`), needs nothing
+  new and can start right away: `Sketch::driven` and `SetDriven`, `translate`
+  and the classifiers skipping driven ids, creation on ruler conversion,
+  the parenthesized display, making one driving again, `dump`, tests in
+  `modeling-module/tests/` (a driven dimension takes no freedom, follows the
+  geometry, never conflicts).
+- `refactor/sketch-tools` (phase 4, planned) with section 9.
+- `feat/drag-constrain` (M, after both), commits in order:
+  1. `feat(modeling-module)`: `Sketch::automatic` and `SetAutomatic`, pruned
+     on delete.
+  2. `feat(modeling-module)`: `solve_drag`, two passes with held and frozen
+     geometry, with tests (out of reach slides, a held snap stays on a
+     frozen target, contradictions still fail).
+  3. `feat(modeling-workspace)`: inferred constraints marked automatic
+     when drawing.
+  4. `feat(modeling-workspace,cadara)`: drag inference, tentative snaps,
+     breaking and hysteresis, the tether, Esc cancel.
+  5. `feat(cadara)`: keeping an automatic constraint, automatic glyphs.
+  6. `docs`: `CLAUDE.md`, `debug-driver.md`, `dump` fields.
+
+## Decided questions
+
+Decided on 2026-10-15 as recommended below.
+
+
+1. Should automatic constraints stay breakable after reload and Finish, or
+   become user constraints when the draft is accepted? Recommendation:
+   stay breakable (section 2), so a sketch reopened later reacts to drags
+   the same way. Fusion and Onshape have no such class, so either is new to
+   users, and keeping it is the one that matches the owner's "automatic
+   constraints break, user constraints never do".
+2. Should the Rectangle's sides be automatic, so a corner can be pulled into
+   a trapezoid? Recommendation: no, they are the tool's shape (section 2).
+   A user who wants a free quadrilateral draws lines.
+3. Keeping an automatic constraint only by applying it again, or also a
+   `Keep` action on its glyph? Recommendation: only applying it again in
+   0.1. Glyphs have no menu yet, and the tooltip names the way.
+4. A dimension whose typed value can't be reached: refuse (as specified) or
+   store it as driven? Recommendation: refuse. The owner's case (a dimension
+   the sketch already defines) becomes driven before any value is typed,
+   and storing a value the geometry can't show would be confusing.
