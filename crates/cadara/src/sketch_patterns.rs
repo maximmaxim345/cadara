@@ -431,7 +431,7 @@ impl App {
                 .as_ref()
                 .is_some_and(|edit| accepts_pick(&sketch, &edit.pattern, field, pick));
             if !accepted {
-                self.prompt_blink = 20;
+                self.blink_prompt();
                 continue;
             }
             self.change_pattern(|pattern, _| match (field, pick) {
@@ -569,7 +569,7 @@ impl App {
             )
         };
         let body = column![
-            icara::prompt_line(prompt, self.prompt_blink > 0),
+            icara::prompt_line(prompt, self.prompt_blink.is_some()),
             caption(
                 "Type",
                 row![

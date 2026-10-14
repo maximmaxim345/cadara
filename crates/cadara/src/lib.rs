@@ -133,8 +133,8 @@ struct App {
     last_sizes: draft::LastSizes,
     /// Constraint message the sketch dialog shows for a while.
     sketch_notice: Option<constraint_tool::SketchNotice>,
-    /// Ticks left of the prompt highlight after a rejected pick.
-    prompt_blink: u32,
+    /// When the prompt highlight after a rejected pick ends.
+    prompt_blink: Option<iced::time::Instant>,
     /// Dimension whose value is being typed.
     dimension_edit: Option<dimension::DimensionEdit>,
     /// The open sketch pattern dialog.
@@ -411,7 +411,7 @@ impl App {
             construction_armed: false,
             last_sizes: draft::LastSizes::default(),
             sketch_notice: None,
-            prompt_blink: 0,
+            prompt_blink: None,
             dimension_edit: None,
             sketch_pattern: None,
             hovered_glyph: None,

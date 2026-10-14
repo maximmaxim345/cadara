@@ -1,6 +1,7 @@
 //! The Constrain toolbar group and adding constraints from either direction.
 
 use crate::{App, Message};
+use iced::time::{Duration, Instant};
 use modeling_module::operation::sketch::{Point2D, Sketch, SketchChange, SketchConstraint};
 use modeling_module::operation::sketch_solve::{classify_addition, Addition};
 use modeling_module::session_data::{ConstraintKind, SessionChange, SketchTool};
@@ -24,17 +25,17 @@ pub const KINDS: [ConstraintKind; 10] = [
     ConstraintKind::Symmetric,
 ];
 
-/// Ticks a notice stays in the sketch dialog, 1.5 s at the 20 ms tick.
-const NOTICE_TICKS: u32 = 75;
-/// Ticks the prompt stays highlighted after a rejected pick.
-const BLINK_TICKS: u32 = 20;
+/// How long a notice stays in the sketch dialog.
+const NOTICE_TIME: Duration = Duration::from_millis(1500);
+/// How long the prompt stays highlighted after a rejected pick.
+const BLINK_TIME: Duration = Duration::from_millis(400);
 
 /// A message the sketch dialog shows for a while, with the constraints it flashes.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct SketchNotice {
     pub text: String,
     pub conflicts: Vec<Uuid>,
-    pub ticks: u32,
+    pub until: Instant,
 }
 
 pub const fn glyph(kind: ConstraintKind) -> &'static str {
@@ -236,11 +237,27 @@ impl App {
         self.sketch_notice = Some(SketchNotice {
             text,
             conflicts,
-            ticks: NOTICE_TICKS,
+            until: Instant::now() + NOTICE_TIME,
         });
     }
 
-    /// Applies constraints completed by picking and ages notices. Runs every tick.
+    /// Highlights the prompt for a while, after a rejected pick.
+    pub(crate) fn blink_prompt(&mut self) {
+        self.prompt_blink = Some(Instant::now() + BLINK_TIME);
+    }
+
+    /// Drops the notice and prompt highlight whose time ran out.
+    pub(crate) fn expire_notices(&mut self) {
+        let now = Instant::now();
+        if self.prompt_blink.is_some_and(|until| now >= until) {
+            self.prompt_blink = None;
+        }
+        if self.sketch_notice.as_ref().is_some_and(|n| now >= n.until) {
+            self.sketch_notice = None;
+        }
+    }
+
+    /// Applies constraints completed by picking. Runs every tick.
     pub(crate) fn apply_constraint_picks(&mut self) {
         let (constraints, rejected) = self
             .viewport
@@ -253,17 +270,10 @@ impl App {
             })
             .unwrap_or_default();
         if rejected {
-            self.prompt_blink = BLINK_TICKS;
+            self.blink_prompt();
         }
         if let (false, Some(kind)) = (constraints.is_empty(), self.armed_constraint()) {
             self.add_constraints(kind, constraints);
-        }
-        self.prompt_blink = self.prompt_blink.saturating_sub(1);
-        if let Some(notice) = &mut self.sketch_notice {
-            notice.ticks = notice.ticks.saturating_sub(1);
-            if notice.ticks == 0 {
-                self.sketch_notice = None;
-            }
         }
     }
 
@@ -276,7 +286,7 @@ impl App {
         let (_, picks) = self.sketch_picks();
         Some((
             constrain::prompt(kind, sketch, &picks),
-            self.prompt_blink > 0,
+            self.prompt_blink.is_some(),
         ))
     }
 

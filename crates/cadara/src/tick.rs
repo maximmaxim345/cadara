@@ -52,6 +52,7 @@ impl App {
             self.edit_sketch(sketch_id, changes);
         }
         self.apply_constraint_picks();
+        self.expire_notices();
         self.apply_projections();
         self.apply_pattern_picks();
         let clicks = self
