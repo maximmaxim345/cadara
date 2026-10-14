@@ -56,6 +56,20 @@ impl DebugDriver {
     }
 }
 
+/// Opts out of App Nap and timer coalescing, which delay the command file polls
+/// and screenshots of an idle app whose window is hidden.
+#[cfg(target_os = "macos")]
+pub fn keep_awake() {
+    use objc2_foundation::{NSActivityOptions, NSProcessInfo, NSString};
+    let activity = NSProcessInfo::processInfo().beginActivityWithOptions_reason(
+        NSActivityOptions::UserInitiatedAllowingIdleSystemSleep
+            | NSActivityOptions::LatencyCritical,
+        &NSString::from_str("CADARA_DEBUG_DRIVER automation"),
+    );
+    // The activity ends when its token is released, so it is kept for the process lifetime.
+    std::mem::forget(activity);
+}
+
 /// Writes a screenshot as raw RGBA with a tiny dimensions header.
 pub fn write_raw_screenshot(shot: &iced::window::Screenshot, path: &str) {
     let mut out = Vec::with_capacity(shot.rgba.len() + 8);

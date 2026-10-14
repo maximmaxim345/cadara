@@ -516,6 +516,7 @@ dependencies = [
  "log",
  "modeling-module",
  "modeling-workspace",
+ "objc2-foundation 0.3.2",
  "occara",
  "project",
  "rfd",

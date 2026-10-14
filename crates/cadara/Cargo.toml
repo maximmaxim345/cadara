@@ -36,6 +36,9 @@ zip.workspace = true
 tracing-subscriber.workspace = true
 rfd.workspace = true
 
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-foundation.workspace = true
+
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 iced = { workspace = true, features = ["fira-sans"] } # Browsers expose no system fonts
 wasm-libc.workspace = true

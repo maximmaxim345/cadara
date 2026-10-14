@@ -448,6 +448,10 @@ impl App {
             #[cfg(not(target_arch = "wasm32"))]
             debug: debug_driver::DebugDriver::from_env(),
         };
+        #[cfg(target_os = "macos")]
+        if app.debug.is_some() {
+            debug_driver::keep_awake();
+        }
         app.rescan();
         app
     }
