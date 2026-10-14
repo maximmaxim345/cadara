@@ -12,11 +12,8 @@ use super::sketch_picks::to_screen;
 use super::state::ModelingViewportState;
 use glam::{Quat, Vec3};
 use modeling_module::number::Number;
-use modeling_module::operation::chamfer::{Chamfer, ChamferTarget};
-use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::ModelingOperation;
-use modeling_module::persistent_data::ToolExtent;
-use modeling_module::topo::name::{NameTag, TopoName, TopoRef};
+use modeling_module::persistent_data::HandleAnchor;
 use uuid::Uuid;
 
 /// Half the side of the knob on an arc handle, in logical pixels.
@@ -56,65 +53,25 @@ pub struct ValueDragged {
     pub first: bool,
 }
 
-/// The handle of the drafted `step` running `operation` on the model `mesh` previews.
+/// The handle of the drafted `step` running `operation`, where the walk that built `mesh` anchored it.
 #[must_use]
 pub fn value_handle(
     step: Uuid,
     operation: &ModelingOperation,
     mesh: &RichMesh,
 ) -> Option<ValueHandle> {
-    let extent = mesh.preview.as_ref().and_then(|p| p.extent);
     let number = *Number::of(operation).first()?;
     let value = number.get(operation)?;
-    // A rounded or cut edge's face moves in from the edge in proportion to its size.
-    let on_edge = |tag: NameTag, edges: &[TopoRef]| {
-        let (triangles, parent) = largest_face(mesh, step, &tag)?;
-        let edge = edges.iter().find(|e| Some(&e.name) == parent)?;
-        let corner = point(&edge.fingerprint.centroid);
-        let at = nearest_point(&triangles, corner)?;
-        (value > 0.0).then(|| HandleShape::Arrow {
-            zero: corner,
-            direction: (at - corner) / value as f32,
-        })
-    };
-    let shape = match (operation, extent) {
-        (ModelingOperation::Extrude(_), Some(ToolExtent::Depth { origin, direction })) => {
-            HandleShape::Arrow {
-                zero: point(&origin),
-                direction: point(&direction),
-            }
-        }
-        (ModelingOperation::Revolve(_), Some(ToolExtent::Angle { origin, axis, from })) => {
-            HandleShape::Arc {
-                center: point(&origin),
-                axis: point(&axis),
-                from: point(&from),
-            }
-        }
-        (
-            ModelingOperation::Fillet(Fillet {
-                target: FilletTarget::Edges(edges),
-                ..
-            }),
-            _,
-        ) => on_edge(NameTag::FilletFace, edges)?,
-        (
-            ModelingOperation::Chamfer(Chamfer {
-                target: ChamferTarget::Edges(edges),
-                ..
-            }),
-            _,
-        ) => on_edge(NameTag::ChamferFace, edges)?,
-        // An offset wall moves along its normal by the thickness.
-        (ModelingOperation::Shell(_), _) => {
-            let (triangles, _) = largest_face(mesh, step, &NameTag::ShellInnerFace)?;
-            let (at, normal) = middle(&triangles)?;
-            HandleShape::Arrow {
-                zero: at - normal * value as f32,
-                direction: normal,
-            }
-        }
-        _ => return None,
+    let shape = match mesh.preview.as_ref()?.handle? {
+        HandleAnchor::Arrow { origin, direction } => HandleShape::Arrow {
+            zero: point(&origin),
+            direction: point(&direction),
+        },
+        HandleAnchor::Arc { origin, axis, from } => HandleShape::Arc {
+            center: point(&origin),
+            axis: point(&axis),
+            from: point(&from),
+        },
     };
     Some(ValueHandle {
         step,
@@ -122,76 +79,6 @@ pub fn value_handle(
         value,
         shape,
     })
-}
-
-/// The triangles of the largest face `step` made with `tag`, and the face's first parent.
-fn largest_face<'a>(
-    mesh: &'a RichMesh,
-    step: Uuid,
-    tag: &NameTag,
-) -> Option<(Vec<[Vec3; 3]>, Option<&'a TopoName>)> {
-    let area = |t: &[Vec3; 3]| (t[1] - t[0]).cross(t[2] - t[0]).length();
-    mesh.faces
-        .iter()
-        .filter(|f| f.name.step == step && f.name.tag == *tag)
-        .map(|f| {
-            let triangles: Vec<[Vec3; 3]> = mesh.mesh.indices[f.start..f.start + f.count]
-                .as_chunks::<3>()
-                .0
-                .iter()
-                .map(|t| t.map(|i| mesh.mesh.vertices[i as usize].pos))
-                .collect();
-            (triangles, f.name.parents.first())
-        })
-        .max_by(|(a, _), (b, _)| {
-            let total = |ts: &[[Vec3; 3]]| ts.iter().map(area).sum::<f32>();
-            total(a).total_cmp(&total(b))
-        })
-}
-
-fn center(t: &[Vec3; 3]) -> Vec3 {
-    (t[0] + t[1] + t[2]) / 3.0
-}
-
-fn normal(t: &[Vec3; 3]) -> Option<Vec3> {
-    (t[1] - t[0]).cross(t[2] - t[0]).try_normalize()
-}
-
-/// The triangle center nearest the middle of `triangles`, and the outward normal there.
-fn middle(triangles: &[[Vec3; 3]]) -> Option<(Vec3, Vec3)> {
-    #[allow(clippy::cast_precision_loss, reason = "a face has few triangles")]
-    let mean = triangles.iter().map(center).sum::<Vec3>() / triangles.len().max(1) as f32;
-    let nearest = triangles.iter().min_by(|a, b| {
-        center(a)
-            .distance(mean)
-            .total_cmp(&center(b).distance(mean))
-    })?;
-    Some((center(nearest), normal(nearest)?))
-}
-
-/// The point of `triangles` nearest `p`.
-fn nearest_point(triangles: &[[Vec3; 3]], p: Vec3) -> Option<Vec3> {
-    let on_segment = |a: Vec3, b: Vec3| {
-        let along = (p - a).dot(b - a) / (b - a).length_squared().max(f32::EPSILON);
-        a + (b - a) * along.clamp(0.0, 1.0)
-    };
-    triangles
-        .iter()
-        .filter_map(|t| {
-            let n = normal(t)?;
-            let foot = p - n * n.dot(p - t[0]);
-            let inside = (0..3).all(|i| {
-                let (a, b) = (t[i], t[(i + 1) % 3]);
-                (b - a).cross(foot - a).dot(n) >= 0.0
-            });
-            if inside {
-                return Some(foot);
-            }
-            (0..3)
-                .map(|i| on_segment(t[i], t[(i + 1) % 3]))
-                .min_by(|a, b| a.distance(p).total_cmp(&b.distance(p)))
-        })
-        .min_by(|a, b| a.distance(p).total_cmp(&b.distance(p)))
 }
 
 impl ValueHandle {

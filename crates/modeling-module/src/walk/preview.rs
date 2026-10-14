@@ -1,12 +1,39 @@
 use super::WalkState;
-use crate::built_model::ToolExtent;
+use crate::built_model::HandleAnchor;
 use crate::operation::extrude::ExtrudeExtent;
 use occara::geom::{self, Direction, Point};
-use occara::shape::Shape;
+use occara::shape::{Edge, Face, Shape, Vertex};
 use uuid::Uuid;
 
 fn coordinates(point: &Point) -> [f64; 3] {
     [point.x(), point.y(), point.z()]
+}
+
+/// The point of `face` nearest `point`.
+fn nearest_on(face: &Face, point: [f64; 3]) -> Option<[f64; 3]> {
+    let vertex = Vertex::from_point(&Point::new(point[0], point[1], point[2]));
+    Some(
+        Shape::from_face(face)
+            .distance(&Shape::from_vertex(&vertex))?
+            .on_self,
+    )
+}
+
+/// The face of `faces` with the largest area, with what it came with.
+fn largest<T>(faces: &[(Face, T)]) -> Option<&(Face, T)> {
+    faces
+        .iter()
+        .filter_map(|entry| Some((entry.0.area()?, entry)))
+        .max_by(|(a, _), (b, _)| a.total_cmp(b))
+        .map(|(_, entry)| entry)
+}
+
+/// An arrow from `from` that reaches `to` at `length`.
+fn arrow_to(from: [f64; 3], to: [f64; 3], length: f64) -> HandleAnchor {
+    HandleAnchor::Arrow {
+        origin: from,
+        direction: std::array::from_fn(|i| (to[i] - from[i]) / length),
+    }
 }
 
 impl WalkState<'_> {
@@ -37,7 +64,7 @@ impl WalkState<'_> {
         origin: &Point,
         normal: &Direction,
     ) {
-        if self.preview_step != Some(step) || self.preview.extent.is_some() {
+        if self.preview_step != Some(step) || self.preview.handle.is_some() {
             return;
         }
         let per_depth = match extent {
@@ -46,7 +73,7 @@ impl WalkState<'_> {
             _ => return,
         };
         let (x, y, z) = normal.get_components();
-        self.preview.extent = Some(ToolExtent::Depth {
+        self.preview.handle = Some(HandleAnchor::Arrow {
             origin: coordinates(origin),
             direction: [x * per_depth, y * per_depth, z * per_depth],
         });
@@ -57,10 +84,47 @@ impl WalkState<'_> {
         if self.preview_step != Some(step) {
             return;
         }
-        self.preview.extent = Some(ToolExtent::Angle {
+        self.preview.handle = Some(HandleAnchor::Arc {
             origin: coordinates(&axis.location()),
             axis: axis.direction().get_components().into(),
             from: coordinates(from),
         });
+    }
+
+    /// Records the previewed fillet or chamfer's handle, which moves from the
+    /// middle of the edge under its largest face onto that face in proportion to `size`.
+    pub(super) fn preview_edge_feature(&mut self, step: Uuid, faces: &[(Face, Edge)], size: f64) {
+        if self.preview_step != Some(step) || size <= 0.0 {
+            return;
+        }
+        let Some((face, edge)) = largest(faces) else {
+            return;
+        };
+        let Some(corner) = edge.centroid().map(|c| coordinates(&c)) else {
+            return;
+        };
+        if let Some(at) = nearest_on(face, corner) {
+            self.preview.handle = Some(arrow_to(corner, at, size));
+        }
+    }
+
+    /// Records the previewed shell's handle, which moves from the kept face
+    /// behind its largest inner face onto that face in proportion to `thickness`.
+    pub(super) fn preview_offset(&mut self, step: Uuid, faces: &[(Face, Face)], thickness: f64) {
+        if self.preview_step != Some(step) || thickness <= 0.0 {
+            return;
+        }
+        let Some((inner, kept)) = largest(faces) else {
+            return;
+        };
+        let Some(at) = inner
+            .centroid()
+            .and_then(|c| nearest_on(inner, coordinates(&c)))
+        else {
+            return;
+        };
+        if let Some(zero) = nearest_on(kept, at) {
+            self.preview.handle = Some(arrow_to(zero, at, thickness));
+        }
     }
 }

@@ -1,7 +1,7 @@
 use modeling_module::body::PartId;
 use modeling_module::operation::sketch::{ResolvedFrame, Sketch};
 use modeling_module::persistent_data::{
-    BuiltModel, JointGrounding, StepError, StepWarning, ToolExtent,
+    BuiltModel, HandleAnchor, JointGrounding, StepError, StepWarning,
 };
 use modeling_module::topo::name::{Fingerprint, TopoName};
 use modeling_module::topo::registry::NameRegistry;
@@ -48,7 +48,7 @@ pub struct RichMesh {
 pub struct PreviewMesh {
     pub added: GhostMesh,
     pub removed: GhostMesh,
-    pub extent: Option<ToolExtent>,
+    pub handle: Option<HandleAnchor>,
 }
 
 /// Triangles and edge polylines of preview solids, never pickable.
@@ -248,7 +248,7 @@ pub fn rich_mesh(built: &BuiltModel) -> RichMesh {
         preview: built.preview.as_ref().map(|preview| PreviewMesh {
             added: GhostMesh::of(&preview.added),
             removed: GhostMesh::of(&preview.removed),
-            extent: preview.extent,
+            handle: preview.handle,
         }),
     }
 }

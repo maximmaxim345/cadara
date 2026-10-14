@@ -53,10 +53,12 @@ impl WalkState<'_> {
         // the history remap carries their names onto the rim faces.
         self.names.apply_history(&builder, &result);
         // Kept faces generate their inner offset counterpart.
+        let mut offsets: Vec<(Face, Face)> = Vec::new();
         for (face, name) in &sources {
             let parents: Vec<TopoName> = name.clone().into_iter().collect();
             for generated in builder.generated(face) {
-                if generated.as_face().is_some() {
+                if let (Some(inner), Some(kept)) = (generated.as_face(), face.as_face()) {
+                    offsets.push((inner, kept));
                     self.names.insert(
                         TopoName {
                             step,
@@ -69,6 +71,7 @@ impl WalkState<'_> {
                 }
             }
         }
+        self.preview_offset(step, &offsets, shell.thickness.abs());
         self.body = result;
     }
 }

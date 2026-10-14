@@ -2,6 +2,7 @@ use glam::Vec3;
 use modeling_module::number::Number;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
+use modeling_module::operation::shell::Shell;
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
@@ -174,6 +175,32 @@ fn a_fillet_arrow_moves_with_the_rounded_face() {
         );
         assert!((at.z - 0.5).abs() < 1e-3, "{at}");
     }
+}
+
+#[test]
+fn a_shell_arrow_moves_an_inner_wall_with_the_thickness() {
+    let pd = model(true);
+    let top = rich_mesh(&pd.build())
+        .faces
+        .into_iter()
+        .find(|f| (f.fingerprint.centroid[2] - 1.0).abs() < 1e-6)
+        .expect("the cube has a top face");
+    let operation = ModelingOperation::Shell(Shell {
+        thickness: -0.1,
+        faces: vec![TopoRef {
+            name: top.name,
+            selector: RefSelector::Single,
+            fingerprint: top.fingerprint,
+            adjacency: vec![],
+        }],
+    });
+    let handle = handle_of(&pd, &operation);
+    // The arrow starts on an outer wall of the unit cube and moves straight inward.
+    let (outer, inner) = (handle.at(0.0), handle.at(0.1));
+    let depth = |p: Vec3| p.min(Vec3::ONE - p).min_element();
+    assert!(depth(outer).abs() < 1e-3, "{outer}");
+    assert!((depth(inner) - 0.1).abs() < 1e-3, "{inner}");
+    assert!((outer.distance(inner) - 0.1).abs() < 1e-3);
 }
 
 fn bounds() -> iced::Rectangle {

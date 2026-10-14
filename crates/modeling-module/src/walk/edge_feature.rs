@@ -4,7 +4,7 @@ use crate::operation::chamfer::{Chamfer, ChamferTarget};
 use crate::operation::fillet::{Fillet, FilletTarget};
 use crate::step_error::{ChamferError, FilletError, WalkError};
 use crate::topo::name::{NameTag, SubshapeKind, TopoName};
-use occara::shape::{Edge, Shape};
+use occara::shape::{Edge, Face, Shape};
 use uuid::Uuid;
 
 /// A fillet or chamfer with its size.
@@ -19,6 +19,13 @@ impl EdgeFeature {
         match self {
             Self::Fillet { .. } => NameTag::FilletFace,
             Self::Chamfer { .. } => NameTag::ChamferFace,
+        }
+    }
+
+    const fn size(self) -> f64 {
+        match self {
+            Self::Fillet { radius } => radius,
+            Self::Chamfer { distance } => distance,
         }
     }
 
@@ -120,14 +127,17 @@ impl WalkState<'_> {
         // Created faces: rolled/flattened faces from each target edge, plus
         // corner patches generated from vertices where target edges meet.
         let mut created_faces: Vec<(Shape, Vec<TopoName>)> = Vec::new();
+        let mut edge_faces: Vec<(Face, Edge)> = Vec::new();
         for (edge, target_name) in &targets {
             let parents: Vec<TopoName> = target_name.clone().into_iter().collect();
             for generated in history.generated(&Shape::from_edge(edge)) {
-                if generated.as_face().is_some() {
+                if let Some(face) = generated.as_face() {
+                    edge_faces.push((face, edge.clone()));
                     created_faces.push((generated, parents.clone()));
                 }
             }
         }
+        self.preview_edge_feature(step, &edge_faces, feature.size());
         for vertex in &old_vertices {
             let mut parents: Vec<TopoName> = targets
                 .iter()
