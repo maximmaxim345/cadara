@@ -195,12 +195,12 @@ fn edit_extrude_dispatches_to_extrude() {
     }));
     pd.apply(ModelingTransaction::Edit {
         step_id: id,
-        change: ModelingChange::Extrude(ExtrudeChange::SetMode(ExtrudeMode::Subtract)),
+        change: ModelingChange::Extrude(ExtrudeChange::SetMode(Some(ExtrudeMode::Subtract))),
     });
     let ModelingOperation::Extrude(ref e) = pd.steps()[0].operation else {
         panic!()
     };
-    assert_eq!(e.mode, ExtrudeMode::Subtract);
+    assert_eq!(e.mode(), ExtrudeMode::Subtract);
 }
 
 #[test]

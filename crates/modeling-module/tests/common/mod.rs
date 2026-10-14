@@ -82,7 +82,7 @@ pub fn cube(pd: &mut PersistentData, x0: f64, base: u128) {
         ModelingOperation::Extrude(Extrude {
             sketch_id: Uuid::from_u128(base),
             extent: ExtrudeExtent::Blind { depth: 1.0 },
-            mode: ExtrudeMode::Add,
+            picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
         }),
@@ -123,7 +123,7 @@ pub fn source_cylinder() -> Arc<BuiltModel> {
         ModelingOperation::Extrude(Extrude {
             sketch_id: Uuid::from_u128(1),
             extent: ExtrudeExtent::Blind { depth: 1.0 },
-            mode: ExtrudeMode::Add,
+            picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
         }),

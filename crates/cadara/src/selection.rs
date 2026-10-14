@@ -204,7 +204,7 @@ impl PickField {
             }
             (Self::EndFace, ModelingOperation::Extrude(e)) => {
                 if matches!(e.extent, ExtrudeExtent::UpToFace(_)) {
-                    e.extent = ExtrudeExtent::ThroughAll;
+                    e.set_extent(ExtrudeExtent::ThroughAll);
                 }
             }
             (Self::Edges, ModelingOperation::Fillet(f)) => f.target = FilletTarget::Edges(vec![]),
@@ -551,7 +551,7 @@ impl PickField {
                 };
                 if let Some(SketchPlane::Face { reference, .. }) = read_face_plane(state, &current)
                 {
-                    e.extent = ExtrudeExtent::UpToFace(reference);
+                    e.set_extent(ExtrudeExtent::UpToFace(reference));
                 }
             }
             (Self::Edges, ModelingOperation::Fillet(f)) => {

@@ -115,7 +115,7 @@ fn projected_slab_model() -> PersistentData {
         ModelingOperation::Extrude(Extrude {
             sketch_id: Uuid::from_u128(SKETCH_A),
             extent: ExtrudeExtent::Blind { depth: 1.0 },
-            mode: ExtrudeMode::Add,
+            picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
         }),
@@ -168,7 +168,7 @@ fn projected_slab_model() -> PersistentData {
         ModelingOperation::Extrude(Extrude {
             sketch_id: Uuid::from_u128(SKETCH_B),
             extent: ExtrudeExtent::Blind { depth: -0.5 },
-            mode: ExtrudeMode::Add,
+            picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
         }),

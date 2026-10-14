@@ -70,7 +70,7 @@ fn project_round_trips_through_saving() {
         operation: ModelingOperation::Extrude(Extrude {
             sketch_id,
             extent: ExtrudeExtent::Blind { depth: 0.5 },
-            mode: ExtrudeMode::Add,
+            picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
         }),
@@ -132,7 +132,7 @@ fn small_part_round_trips_through_cadara_format() {
         operation: ModelingOperation::Extrude(Extrude {
             sketch_id,
             extent: ExtrudeExtent::Blind { depth: 0.2 },
-            mode: ExtrudeMode::Add,
+            picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
         }),

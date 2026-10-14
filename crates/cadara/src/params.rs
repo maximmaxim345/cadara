@@ -213,9 +213,8 @@ impl App {
             }
             Message::SetExtrudeExtent(kind) => self.set_extrude_extent(*kind),
             Message::SetExtrudeMode(mode) => {
-                self.mode_chosen = true;
                 self.edit_draft(|op| match op {
-                    ModelingOperation::Extrude(e) => e.mode = *mode,
+                    ModelingOperation::Extrude(e) => e.picked_mode = Some(*mode),
                     ModelingOperation::Revolve(r) => r.mode = *mode,
                     ModelingOperation::Sweep(s) => s.mode = *mode,
                     ModelingOperation::Loft(l) => l.mode = *mode,
@@ -339,21 +338,13 @@ impl App {
 
     /// Writes `value` into the draft's `number`, one undo step while it keeps changing.
     fn set_step_number(&mut self, number: Number, value: f64) {
-        let mode_chosen = self.mode_chosen;
+        let body_before = self
+            .draft()
+            .is_some_and(|draft| draft.body_before(&self.steps()));
         self.edit_draft_in(Some(DraftBatch::Number(number)), |op| {
             number.set(op, value);
-            let ModelingOperation::Extrude(e) = op else {
-                return;
-            };
-            if mode_chosen || e.faces.is_empty() {
-                return;
-            }
-            if let ExtrudeExtent::Blind { depth } = e.extent {
-                e.mode = if depth < 0.0 {
-                    ExtrudeMode::Subtract
-                } else {
-                    ExtrudeMode::Add
-                };
+            if let ModelingOperation::Extrude(e) = op {
+                e.settle_mode(body_before);
             }
         });
     }
@@ -635,7 +626,7 @@ impl App {
         }
         self.edit_draft(|op| {
             if let ModelingOperation::Extrude(e) = op {
-                e.extent = extent;
+                e.set_extent(extent);
             }
         });
         self.load_numbers();

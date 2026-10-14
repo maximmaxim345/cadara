@@ -1,4 +1,3 @@
-use super::extrude::ExtentSpan;
 use super::WalkState;
 use crate::built_model::ToolExtent;
 use crate::operation::extrude::ExtrudeExtent;
@@ -35,17 +34,15 @@ impl WalkState<'_> {
         &mut self,
         step: Uuid,
         extent: &ExtrudeExtent,
-        span: ExtentSpan,
         origin: &Point,
         normal: &Direction,
     ) {
         if self.preview_step != Some(step) || self.preview.extent.is_some() {
             return;
         }
-        // A blind subtract may cut backward, so the reach can differ from the depth in sign.
-        let per_depth = match (extent, span) {
-            (ExtrudeExtent::Blind { depth }, ExtentSpan::OneSided(reach)) => reach / depth,
-            (ExtrudeExtent::Symmetric { depth }, ExtentSpan::TwoSided { end, .. }) => end / depth,
+        let per_depth = match extent {
+            ExtrudeExtent::Blind { .. } => 1.0,
+            ExtrudeExtent::Symmetric { .. } => 0.5,
             _ => return,
         };
         let (x, y, z) = normal.get_components();

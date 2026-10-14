@@ -62,7 +62,7 @@ fn extrude_with(sketch_id: u128, extent: ExtrudeExtent, mode: ExtrudeMode) -> Mo
     ModelingOperation::Extrude(Extrude {
         sketch_id: Uuid::from_u128(sketch_id),
         extent,
-        mode,
+        picked_mode: Some(mode),
         regions: RegionSelection::All,
         faces: Vec::new(),
     })

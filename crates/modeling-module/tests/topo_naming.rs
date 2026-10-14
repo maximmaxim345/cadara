@@ -237,7 +237,7 @@ fn box_model() -> PersistentData {
         ModelingOperation::Extrude(Extrude {
             sketch_id: Uuid::from_u128(SKETCH_ID),
             extent: ExtrudeExtent::Blind { depth: 1.0 },
-            mode: ExtrudeMode::Add,
+            picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
         }),

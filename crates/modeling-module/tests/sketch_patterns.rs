@@ -272,7 +272,7 @@ fn slot_model(sketch: Sketch, refs: Vec<RegionRef>) -> PersistentData {
             ModelingOperation::Extrude(Extrude {
                 sketch_id: id(SKETCH),
                 extent: ExtrudeExtent::Blind { depth: DEPTH },
-                mode: ExtrudeMode::Add,
+                picked_mode: Some(ExtrudeMode::Add),
                 regions: RegionSelection::Regions(refs),
                 faces: Vec::new(),
             }),

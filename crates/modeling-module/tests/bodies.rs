@@ -79,7 +79,7 @@ fn extrude(sketch_id: Uuid, extent: ExtrudeExtent, mode: ExtrudeMode) -> Modelin
     ModelingOperation::Extrude(Extrude {
         sketch_id,
         extent,
-        mode,
+        picked_mode: Some(mode),
         regions: RegionSelection::All,
         faces: Vec::new(),
     })

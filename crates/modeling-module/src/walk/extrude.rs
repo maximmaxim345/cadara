@@ -6,7 +6,7 @@ use super::references::choose_regions;
 use super::{body_is_empty, overlaps, point3, scaled_vector, WalkState};
 use crate::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use crate::operation::sketch::{merge_regions, PlaneFrame, ResolvedFrame, SketchRegion};
-use crate::step_error::{ExtentError, ProfileError, ProfileFeature};
+use crate::step_error::{ExtentError, ProfileError, ProfileFeature, StepWarning};
 use crate::topo::name::{CapSide, NameTag, SubshapeKind, TopoName, TopoRef};
 use crate::topo::registry::NameRegistry;
 use nalgebra::{Point3, Vector3};
@@ -32,9 +32,8 @@ impl WalkState<'_> {
         let extrude = |state: &mut Self, frame: &ResolvedFrame, selected: &[SketchRegion]| {
             let span = state.resolve_extent(&e.extent, frame, selected)?;
             let normal = frame.normal_dir();
-            let span = state.subtract_span_into_body(e.mode, span, &normal, &selected[0].face);
             if let Some(center) = selected[0].face.centroid() {
-                state.preview_depth(step, &e.extent, span, &center, &normal);
+                state.preview_depth(step, &e.extent, &center, &normal);
             }
             selected
                 .iter()
@@ -54,7 +53,7 @@ impl WalkState<'_> {
             ProfileFeature::Extrude,
             e.sketch_id,
             &e.regions,
-            e.mode,
+            e.mode(),
             extrude,
         );
     }
@@ -89,9 +88,8 @@ impl WalkState<'_> {
                 }
             };
             let normal = profile.frame.normal_dir();
-            let span = self.subtract_span_into_body(e.mode, span, &normal, &profile.face);
             if let Some(center) = profile.face.centroid() {
-                self.preview_depth(step, &e.extent, span, &center, &normal);
+                self.preview_depth(step, &e.extent, &center, &normal);
             }
             let Ok(part) = extrude_face_profile(profile, step, &normal, span) else {
                 self.fail(step, ProfileError::Kernel(ProfileFeature::Extrude));
@@ -99,7 +97,7 @@ impl WalkState<'_> {
             };
             parts.push(part);
         }
-        self.merge_feature_tool(step, parts, e.mode, ProfileFeature::Extrude);
+        self.merge_feature_tool(step, parts, e.mode(), ProfileFeature::Extrude);
     }
 
     /// Resolves a planar body face and names its edges and vertices by their neighbor faces.
@@ -177,35 +175,6 @@ impl WalkState<'_> {
         })
     }
 
-    /// Flips a blind subtract whose tool would miss the body entirely, so
-    /// a positive depth cuts into the material regardless of which way the
-    /// sketch plane faces.
-    fn subtract_span_into_body(
-        &self,
-        mode: ExtrudeMode,
-        span: ExtentSpan,
-        normal: &Direction,
-        profile: &Face,
-    ) -> ExtentSpan {
-        let (ExtrudeMode::Subtract, ExtentSpan::OneSided(depth)) = (mode, span) else {
-            return span;
-        };
-        if body_is_empty(&self.body) {
-            return span;
-        }
-        let cuts = |depth: f64| {
-            profile
-                .extrude_op(&scaled_vector(normal, depth))
-                .shape()
-                .is_ok_and(|tool| self.body.solids().iter().any(|s| overlaps(s, &tool)))
-        };
-        if !cuts(depth) && cuts(-depth) {
-            ExtentSpan::OneSided(-depth)
-        } else {
-            span
-        }
-    }
-
     /// Fuses per-region solids and applies the add/subtract mode to the
     /// body, remapping names through every boolean.
     pub(super) fn merge_feature_tool(
@@ -240,7 +209,22 @@ impl WalkState<'_> {
                 self.fail(step, ProfileError::NoBody(feature));
                 return;
             }
-            ExtrudeMode::Subtract => self.subtract_from_body(step, &tool, new_names),
+            ExtrudeMode::Subtract => {
+                if !self
+                    .body
+                    .solids()
+                    .iter()
+                    .any(|solid| overlaps(solid, &tool))
+                {
+                    self.warnings.push(StepWarning {
+                        step,
+                        message: "This cut removes nothing. Flip the depth or the direction."
+                            .into(),
+                        accept: None,
+                    });
+                }
+                self.subtract_from_body(step, &tool, new_names)
+            }
             ExtrudeMode::NewBody if body_is_empty(&self.body) => {
                 self.fuse_into_body(step, tool, new_names).map(drop)
             }

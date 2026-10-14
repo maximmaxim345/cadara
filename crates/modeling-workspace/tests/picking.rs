@@ -60,7 +60,7 @@ fn demo_box_data() -> PersistentData {
         operation: ModelingOperation::Extrude(Extrude {
             sketch_id: Uuid::from_u128(SKETCH_STEP),
             extent: ExtrudeExtent::Blind { depth: 0.3 },
-            mode: ExtrudeMode::Add,
+            picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
         }),
@@ -354,7 +354,7 @@ fn rich_mesh_carries_walk_errors() {
         operation: ModelingOperation::Extrude(Extrude {
             sketch_id: Uuid::from_u128(12345),
             extent: ExtrudeExtent::Blind { depth: 1.0 },
-            mode: ExtrudeMode::Add,
+            picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
         }),
@@ -663,7 +663,7 @@ fn rich_mesh_names_merged_touching_rectangles() {
         operation: ModelingOperation::Extrude(Extrude {
             sketch_id: Uuid::from_u128(SKETCH_STEP),
             extent: ExtrudeExtent::Blind { depth: 0.5 },
-            mode: ExtrudeMode::Add,
+            picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
         }),
@@ -929,7 +929,7 @@ fn demo_steps(with_extrude: bool) -> Vec<ModelingTransaction> {
             operation: ModelingOperation::Extrude(Extrude {
                 sketch_id: Uuid::from_u128(SKETCH_STEP),
                 extent: ExtrudeExtent::Blind { depth: 0.3 },
-                mode: ExtrudeMode::Add,
+                picked_mode: Some(ExtrudeMode::Add),
                 regions: RegionSelection::All,
                 faces: Vec::new(),
             }),

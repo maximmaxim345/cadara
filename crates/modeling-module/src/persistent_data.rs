@@ -1,6 +1,6 @@
 use crate::body::BodyId;
 use crate::expression::{Expression, Parameter, Units};
-use crate::number::Input;
+use crate::number::{Input, Number};
 use crate::operation::{ModelingOperation, Operation};
 use module::DataSection;
 use serde::{Deserialize, Serialize};
@@ -47,6 +47,17 @@ impl Step {
                 input, expression, ..
             } => {
                 self.expressions.retain(|(i, _)| *i != input);
+                // Parameter changes never switch the mode, so a depth reading them keeps today's.
+                if let (
+                    Input::Number(Number::Depth),
+                    ModelingOperation::Extrude(extrude),
+                    Some(typed),
+                ) = (input, &mut self.operation, &expression)
+                {
+                    if !typed.is_plain() {
+                        extrude.pin_mode();
+                    }
+                }
                 if let Some(expression) = expression {
                     self.expressions.push((input, expression));
                     self.settle_plain_expressions();

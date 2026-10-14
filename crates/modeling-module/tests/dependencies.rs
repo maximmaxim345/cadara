@@ -94,7 +94,7 @@ fn features_acting_on_the_body_depend_on_the_step_that_created_it() {
     let extrude = |mode| {
         ModelingOperation::Extrude(Extrude {
             sketch_id: sketch,
-            mode,
+            picked_mode: Some(mode),
             ..Extrude::default()
         })
     };
@@ -117,7 +117,7 @@ fn features_acting_on_the_body_depend_on_the_step_that_created_it() {
 fn extrude(sketch_id: Uuid, mode: ExtrudeMode) -> ModelingOperation {
     ModelingOperation::Extrude(Extrude {
         sketch_id,
-        mode,
+        picked_mode: Some(mode),
         ..Extrude::default()
     })
 }

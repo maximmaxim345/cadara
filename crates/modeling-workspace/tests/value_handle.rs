@@ -55,11 +55,11 @@ fn unit_square() -> Sketch {
     }
 }
 
-fn extrude(extent: ExtrudeExtent, mode: ExtrudeMode) -> ModelingOperation {
+fn extrude(extent: ExtrudeExtent, mode: Option<ExtrudeMode>) -> ModelingOperation {
     ModelingOperation::Extrude(Extrude {
         sketch_id: Uuid::from_u128(SKETCH),
         extent,
-        mode,
+        picked_mode: mode,
         ..Extrude::default()
     })
 }
@@ -71,7 +71,7 @@ fn model(cube: bool) -> PersistentData {
     if cube {
         steps.push((
             2,
-            extrude(ExtrudeExtent::Blind { depth: 1.0 }, ExtrudeMode::Add),
+            extrude(ExtrudeExtent::Blind { depth: 1.0 }, Some(ExtrudeMode::Add)),
         ));
     }
     for (id, operation) in steps {
@@ -122,7 +122,7 @@ fn close(a: Vec3, b: Vec3) -> bool {
 
 #[test]
 fn an_extrude_arrow_sits_on_its_end_face_and_moves_with_the_depth() {
-    let operation = extrude(ExtrudeExtent::Blind { depth: 3.0 }, ExtrudeMode::Add);
+    let operation = extrude(ExtrudeExtent::Blind { depth: 3.0 }, Some(ExtrudeMode::Add));
     let handle = handle_of(&model(false), &operation);
     assert_eq!(handle.number, Number::Depth);
     assert!(close(handle.at(3.0), Vec3::new(0.5, 0.5, 3.0)));
@@ -131,17 +131,19 @@ fn an_extrude_arrow_sits_on_its_end_face_and_moves_with_the_depth() {
 
 #[test]
 fn a_symmetric_extrude_arrow_moves_half_the_depth() {
-    let operation = extrude(ExtrudeExtent::Symmetric { depth: 2.0 }, ExtrudeMode::Add);
+    let operation = extrude(
+        ExtrudeExtent::Symmetric { depth: 2.0 },
+        Some(ExtrudeMode::Add),
+    );
     let handle = handle_of(&model(false), &operation);
     assert!(close(handle.at(2.0), Vec3::new(0.5, 0.5, 1.0)));
 }
 
 #[test]
-fn a_cut_turned_into_the_body_puts_the_arrow_on_its_floor() {
-    // A backward cut misses the cube above the sketch, so the walk cuts upward instead.
-    let operation = extrude(ExtrudeExtent::Blind { depth: -0.5 }, ExtrudeMode::Subtract);
+fn a_negative_depth_puts_the_arrow_behind_the_sketch_plane() {
+    let operation = extrude(ExtrudeExtent::Blind { depth: -0.5 }, None);
     let handle = handle_of(&model(true), &operation);
-    assert!(close(handle.at(-0.5), Vec3::new(0.5, 0.5, 0.5)));
+    assert!(close(handle.at(-0.5), Vec3::new(0.5, 0.5, -0.5)));
 }
 
 #[test]

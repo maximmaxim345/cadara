@@ -63,7 +63,7 @@ fn extrude_of(sketch: u128, depth: f64) -> ModelingOperation {
     ModelingOperation::Extrude(Extrude {
         sketch_id: Uuid::from_u128(sketch),
         extent: ExtrudeExtent::Blind { depth },
-        mode: ExtrudeMode::Add,
+        picked_mode: Some(ExtrudeMode::Add),
         regions: RegionSelection::All,
         faces: Vec::new(),
     })
@@ -592,7 +592,7 @@ fn plate_with_pin() -> PersistentData {
         ModelingOperation::Extrude(Extrude {
             sketch_id: Uuid::from_u128(PIN_SKETCH),
             extent: ExtrudeExtent::Blind { depth: 0.3 },
-            mode: ExtrudeMode::NewBody,
+            picked_mode: Some(ExtrudeMode::NewBody),
             regions: RegionSelection::All,
             faces: Vec::new(),
         }),

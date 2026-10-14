@@ -505,7 +505,7 @@ impl App {
                 } else {
                     panel = panel.push(self.number_fields(&step.operation));
                 }
-                panel = panel.push(caption("Operation", mode_row(extrude.mode)));
+                panel = panel.push(caption("Operation", mode_row(extrude.mode())));
             }
         }
         // An always present notices slot keeps the fields' widget state when a notice comes or goes.

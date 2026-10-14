@@ -206,13 +206,24 @@ impl ModelingOperation {
 
     const fn material_mode(&self) -> Option<ExtrudeMode> {
         match self {
-            Self::Extrude(extrude) => Some(extrude.mode),
+            Self::Extrude(extrude) => Some(extrude.mode()),
             Self::Revolve(revolve) => Some(revolve.mode),
             Self::Sweep(sweep) => Some(sweep.mode),
             Self::Loft(loft) => Some(loft.mode),
             _ => None,
         }
     }
+}
+
+/// Whether a step before `step` in `steps` puts material into the own body.
+pub fn body_before(steps: &[Step], step: Uuid) -> bool {
+    steps.iter().take_while(|s| s.id != step).any(|s| {
+        matches!(s.operation, ModelingOperation::Import(_))
+            || matches!(
+                s.operation.material_mode(),
+                Some(ExtrudeMode::Add | ExtrudeMode::NewBody)
+            )
+    })
 }
 
 /// Whether the step at `index` creates a body: the first one adding material,

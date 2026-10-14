@@ -154,10 +154,7 @@ impl App {
         let Some(draft) = self.draft() else {
             return;
         };
-        let (step, edits_step) = (
-            draft.step.id,
-            !matches!(draft.origin, DraftOrigin::New { .. }),
-        );
+        let step = draft.step.id;
         let name = draft.step.name.clone();
         let fits_dialog = matches!(
             draft.step.operation,
@@ -166,7 +163,6 @@ impl App {
         self.numbers_edited = false;
         self.dialog_height = 0.0;
         self.draft_batch = None;
-        self.mode_chosen = edits_step;
         self.end_face_pending = false;
         self.rename_draft = name;
         self.selected_step = Some(step);

@@ -97,6 +97,14 @@ impl Draft {
         }
     }
 
+    /// Whether a step before the draft in `steps` puts material into the own body.
+    #[must_use]
+    pub fn body_before(&self, steps: &[Step]) -> bool {
+        let mut steps = steps.to_vec();
+        self.splice_into(&mut steps);
+        crate::dependencies::body_before(&steps, self.step.id)
+    }
+
     /// Whether the draft was edited since it opened, counting edits that were undone.
     #[must_use]
     pub const fn has_changes(&self) -> bool {

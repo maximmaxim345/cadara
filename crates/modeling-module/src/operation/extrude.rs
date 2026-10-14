@@ -68,7 +68,8 @@ pub enum RegionSelection {
 pub struct Extrude {
     pub sketch_id: Uuid,
     pub extent: ExtrudeExtent,
-    pub mode: ExtrudeMode,
+    /// The mode the user picked, `None` while the depth's sign decides it.
+    pub picked_mode: Option<ExtrudeMode>,
     pub regions: RegionSelection,
     /// Planar body faces extruded along their outward normals instead of sketch regions.
     pub faces: Vec<TopoRef>,
@@ -79,9 +80,51 @@ impl Default for Extrude {
         Self {
             sketch_id: Uuid::nil(),
             extent: ExtrudeExtent::default(),
-            mode: ExtrudeMode::Add,
+            picked_mode: None,
             regions: RegionSelection::All,
             faces: Vec::new(),
+        }
+    }
+}
+
+impl Extrude {
+    /// How the extrude combines with the part: the picked mode, else
+    /// Subtract for a negative depth and Add otherwise.
+    #[must_use]
+    pub const fn mode(&self) -> ExtrudeMode {
+        if let Some(mode) = self.picked_mode {
+            return mode;
+        }
+        match self.extent {
+            ExtrudeExtent::Blind { depth } | ExtrudeExtent::Symmetric { depth } if depth < 0.0 => {
+                ExtrudeMode::Subtract
+            }
+            _ => ExtrudeMode::Add,
+        }
+    }
+
+    /// Keeps the mode the depth gives now, whatever the depth becomes later.
+    pub fn pin_mode(&mut self) {
+        let mode = self.mode();
+        self.picked_mode.get_or_insert(mode);
+    }
+
+    /// Changes the extent, keeping a cut the depth's sign made when the new extent has no sign.
+    pub fn set_extent(&mut self, extent: ExtrudeExtent) {
+        let signed = matches!(
+            extent,
+            ExtrudeExtent::Blind { .. } | ExtrudeExtent::Symmetric { .. }
+        );
+        if !signed && self.mode() == ExtrudeMode::Subtract {
+            self.pin_mode();
+        }
+        self.extent = extent;
+    }
+
+    /// Keeps a negative depth adding while the part has no body to cut, `body_before` telling whether it has one.
+    pub fn settle_mode(&mut self, body_before: bool) {
+        if !body_before && matches!(self.mode(), ExtrudeMode::Subtract) {
+            self.picked_mode.get_or_insert(ExtrudeMode::Add);
         }
     }
 }
@@ -99,7 +142,7 @@ pub enum ExtrudeMode {
 pub enum ExtrudeChange {
     SetSketchId(Uuid),
     SetExtent(ExtrudeExtent),
-    SetMode(ExtrudeMode),
+    SetMode(Option<ExtrudeMode>),
     SetRegions(RegionSelection),
     SetFaces(Vec<TopoRef>),
 }
@@ -111,7 +154,7 @@ impl crate::operation::Operation for Extrude {
         match change {
             ExtrudeChange::SetSketchId(id) => self.sketch_id = id,
             ExtrudeChange::SetExtent(extent) => self.extent = extent,
-            ExtrudeChange::SetMode(m) => self.mode = m,
+            ExtrudeChange::SetMode(m) => self.picked_mode = m,
             ExtrudeChange::SetRegions(r) => self.regions = r,
             ExtrudeChange::SetFaces(faces) => self.faces = faces,
         }
@@ -125,8 +168,8 @@ impl crate::operation::Operation for Extrude {
         if self.extent != target.extent {
             changes.push(ExtrudeChange::SetExtent(target.extent.clone()));
         }
-        if self.mode != target.mode {
-            changes.push(ExtrudeChange::SetMode(target.mode));
+        if self.picked_mode != target.picked_mode {
+            changes.push(ExtrudeChange::SetMode(target.picked_mode));
         }
         if self.regions != target.regions {
             changes.push(ExtrudeChange::SetRegions(target.regions.clone()));

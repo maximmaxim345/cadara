@@ -143,7 +143,7 @@ fn cube_with_through_cut() -> PersistentData {
         ModelingOperation::Extrude(Extrude {
             sketch_id: Uuid::from_u128(3),
             extent: ExtrudeExtent::ThroughAll,
-            mode: ExtrudeMode::Subtract,
+            picked_mode: Some(ExtrudeMode::Subtract),
             regions: RegionSelection::All,
             faces: Vec::new(),
         }),
@@ -268,7 +268,7 @@ fn everything_named_after_body_mirror() {
         ModelingOperation::Extrude(Extrude {
             sketch_id: Uuid::from_u128(3),
             extent: ExtrudeExtent::Blind { depth: 0.3 },
-            mode: ExtrudeMode::Add,
+            picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
         }),
@@ -306,7 +306,7 @@ fn symmetric_extrude() -> PersistentData {
         ModelingOperation::Extrude(Extrude {
             sketch_id: Uuid::from_u128(1),
             extent: ExtrudeExtent::Symmetric { depth: 1.0 },
-            mode: ExtrudeMode::Add,
+            picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
         }),
@@ -377,7 +377,7 @@ fn face_extrude_of_a_whole_face_merges_the_sides() {
         ModelingOperation::Extrude(Extrude {
             sketch_id: Uuid::nil(),
             extent: ExtrudeExtent::Blind { depth: 0.5 },
-            mode: ExtrudeMode::Add,
+            picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::Regions(vec![]),
             faces: vec![top],
         }),
@@ -491,7 +491,7 @@ fn fillet_boundary_edge_pick_stays_on_its_neighbor_after_reordering() {
         ModelingOperation::Extrude(Extrude {
             sketch_id: Uuid::from_u128(1),
             extent: ExtrudeExtent::Blind { depth: 1.0 },
-            mode: ExtrudeMode::Add,
+            picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
         }),
@@ -565,7 +565,7 @@ fn slotted_bar() -> PersistentData {
         ModelingOperation::Extrude(Extrude {
             sketch_id: Uuid::from_u128(3),
             extent: ExtrudeExtent::ThroughAll,
-            mode: ExtrudeMode::Subtract,
+            picked_mode: Some(ExtrudeMode::Subtract),
             regions: RegionSelection::All,
             faces: Vec::new(),
         }),
@@ -786,7 +786,7 @@ fn a_crossing_added_before_another_keeps_the_later_side_names() {
         ModelingOperation::Extrude(Extrude {
             sketch_id: Uuid::from_u128(1),
             extent: ExtrudeExtent::Blind { depth: 1.0 },
-            mode: ExtrudeMode::Add,
+            picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::Regions(vec![modeling_module::profile::RegionRef {
                 boundary: right.key.boundary.clone(),
                 key: right.key,
@@ -829,7 +829,7 @@ fn picked_extrude(built: &BuiltModel, sketch: u128, depth: f64) -> ModelingOpera
     ModelingOperation::Extrude(Extrude {
         sketch_id: Uuid::from_u128(sketch),
         extent: ExtrudeExtent::Blind { depth },
-        mode: ExtrudeMode::Add,
+        picked_mode: Some(ExtrudeMode::Add),
         regions: RegionSelection::Regions(vec![modeling_module::profile::RegionRef {
             boundary: region.key.boundary.clone(),
             key: region.key,

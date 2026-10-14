@@ -214,6 +214,13 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
 - Undo inside a draft steps the draft's own history, Finish makes the whole
   draft one undo step. A sketch with nothing of its own to undo greys out
   Undo and Ctrl+Z only shows a notice.
+- An extrude's depth is signed along the profile normal: outward for faces,
+  the sketch plane's normal for sketches. Until the user picks Add, Subtract
+  or New body, a negative depth subtracts and a positive one adds
+  (`Extrude::mode`). A picked mode stays. A negative depth adds while the
+  part has no body yet, and a depth that leaves Distance or Symmetric or
+  reads a parameter keeps the mode it has then. A cut that removes nothing
+  warns in its dialog.
 - New fillets/chamfers start with an empty edge list and stay inert until
   edges are picked (a whole-body default would make every pickable edge
   self-referential).

@@ -294,7 +294,7 @@ fn a_previewed_cut_shows_the_material_it_removes() {
                 operation: ModelingOperation::Extrude(Extrude {
                     sketch_id: Uuid::from_u128(1),
                     extent: ExtrudeExtent::Symmetric { depth: 1.0 },
-                    mode: ExtrudeMode::Subtract,
+                    picked_mode: Some(ExtrudeMode::Subtract),
                     ..Extrude::default()
                 }),
                 part_number: None,
@@ -336,7 +336,7 @@ fn changes_to_reproduce_every_changed_field() {
             ModelingOperation::Extrude(Extrude {
                 sketch_id: Uuid::from_u128(7),
                 extent: ExtrudeExtent::ThroughAll,
-                mode: ExtrudeMode::Subtract,
+                picked_mode: Some(ExtrudeMode::Subtract),
                 regions: RegionSelection::Regions(vec![]),
                 faces: vec![TopoRef {
                     name: TopoName {

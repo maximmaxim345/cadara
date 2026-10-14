@@ -1,0 +1,228 @@
+use modeling_module::expression::{Expression, Parameter, Units};
+use modeling_module::number::{Input, Number};
+use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
+use modeling_module::operation::sketch::{Plane, PlaneFrame, SketchPlane};
+use modeling_module::operation::ModelingOperation;
+use modeling_module::persistent_data::{ModelingTransaction, PersistentData, Step};
+use modeling_module::session_data::{Draft, DraftOrigin};
+use modeling_module::topo::name::{RefSelector, TopoRef};
+use modeling_module::topo::registry::NameRegistry;
+use module::DataSection;
+use occara::shape::Shape;
+use uuid::Uuid;
+
+mod common;
+use common::{add, rect_sketch};
+
+const BOX_SKETCH: u128 = 1;
+const PROFILE: u128 = 3;
+const EXTRUDE: u128 = 4;
+
+/// A 2 x 2 x 2 box standing on the XY plane, volume 8.
+fn cube() -> PersistentData {
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        BOX_SKETCH,
+        ModelingOperation::Sketch(rect_sketch(
+            SketchPlane::World(Plane::XY),
+            100,
+            (0.0, 0.0),
+            (2.0, 2.0),
+        )),
+    );
+    add(
+        &mut pd,
+        2,
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: Uuid::from_u128(BOX_SKETCH),
+            extent: ExtrudeExtent::Blind { depth: 2.0 },
+            ..Extrude::default()
+        }),
+    );
+    pd
+}
+
+/// A reference to the built face whose centroid lies at `at`.
+fn face_at(pd: &PersistentData, at: [f64; 3]) -> TopoRef {
+    let built = pd.build();
+    let sub = built
+        .shape
+        .faces()
+        .map(|f| Shape::from_face(&f))
+        .find(|s| {
+            let c = NameRegistry::fingerprint(s).centroid;
+            (0..3).all(|i| (c[i] - at[i]).abs() < 1e-6)
+        })
+        .expect("the box has a face there");
+    TopoRef {
+        name: built
+            .names
+            .name_of(&sub)
+            .expect("every face is named")
+            .clone(),
+        selector: RefSelector::Single,
+        fingerprint: NameRegistry::fingerprint(&sub),
+        adjacency: vec![],
+    }
+}
+
+fn blind(depth: f64, picked_mode: Option<ExtrudeMode>) -> Extrude {
+    Extrude {
+        extent: ExtrudeExtent::Blind { depth },
+        picked_mode,
+        ..Extrude::default()
+    }
+}
+
+/// The volume of `pd` with `extrude` added as its last step.
+fn volume_after(mut pd: PersistentData, extrude: Extrude) -> f64 {
+    add(&mut pd, EXTRUDE, ModelingOperation::Extrude(extrude));
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    built.shape.mass()
+}
+
+#[test]
+fn a_negative_depth_subtracts_until_a_mode_is_picked() {
+    assert_eq!(blind(1.0, None).mode(), ExtrudeMode::Add);
+    assert_eq!(blind(-1.0, None).mode(), ExtrudeMode::Subtract);
+    let symmetric = Extrude {
+        extent: ExtrudeExtent::Symmetric { depth: -1.0 },
+        ..Extrude::default()
+    };
+    assert_eq!(symmetric.mode(), ExtrudeMode::Subtract);
+    for picked in [ExtrudeMode::Add, ExtrudeMode::NewBody] {
+        assert_eq!(blind(-1.0, Some(picked)).mode(), picked);
+    }
+    assert_eq!(
+        blind(1.0, Some(ExtrudeMode::Subtract)).mode(),
+        ExtrudeMode::Subtract
+    );
+}
+
+#[test]
+fn face_extrudes_follow_the_outward_normal_on_every_side() {
+    let centers = [
+        [1.0, 1.0, 0.0],
+        [1.0, 1.0, 2.0],
+        [1.0, 0.0, 1.0],
+        [1.0, 2.0, 1.0],
+        [0.0, 1.0, 1.0],
+        [2.0, 1.0, 1.0],
+    ];
+    for center in centers {
+        for (depth, volume) in [(0.5, 10.0), (-0.5, 6.0)] {
+            let pd = cube();
+            let extrude = Extrude {
+                faces: vec![face_at(&pd, center)],
+                regions: RegionSelection::Regions(vec![]),
+                ..blind(depth, None)
+            };
+            let got = volume_after(pd, extrude);
+            assert!((got - volume).abs() < 1e-6, "{center:?} {depth}: {got}");
+        }
+    }
+}
+
+#[test]
+fn sketch_extrudes_go_along_the_plane_normal_without_flipping() {
+    let top = |pd: &PersistentData| SketchPlane::Face {
+        reference: Box::new(face_at(pd, [1.0, 1.0, 2.0])),
+        frame_hint: PlaneFrame {
+            origin_hint: [0.0, 0.0, 2.0],
+            x_hint: [1.0, 0.0, 0.0],
+        },
+    };
+    // XZ faces -Y, so a negative depth goes into the box behind it.
+    let planes: [&dyn Fn(&PersistentData) -> SketchPlane; 2] =
+        [&|_| SketchPlane::World(Plane::XZ), &top];
+    for plane in planes {
+        let mut pd = cube();
+        let plane = plane(&pd);
+        add(
+            &mut pd,
+            PROFILE,
+            ModelingOperation::Sketch(rect_sketch(plane, 300, (0.5, 0.5), (1.5, 1.5))),
+        );
+        let profile = |depth, mode| Extrude {
+            sketch_id: Uuid::from_u128(PROFILE),
+            ..blind(depth, mode)
+        };
+        let pocket = volume_after(pd.clone(), profile(-0.5, None));
+        assert!((pocket - 7.5).abs() < 1e-6, "{pocket}");
+        let boss = volume_after(pd.clone(), profile(0.5, None));
+        assert!((boss - 8.5).abs() < 1e-6, "{boss}");
+        let mut away = pd;
+        add(
+            &mut away,
+            EXTRUDE,
+            ModelingOperation::Extrude(profile(0.5, Some(ExtrudeMode::Subtract))),
+        );
+        let built = away.build();
+        assert!(
+            (built.shape.mass() - 8.0).abs() < 1e-6,
+            "a cut away from the box"
+        );
+        assert_eq!(built.warnings.len(), 1, "a cut removing nothing warns");
+    }
+}
+
+#[test]
+fn leaving_a_signed_extent_keeps_a_cut_the_sign_made() {
+    for (depth, mode) in [(-1.0, ExtrudeMode::Subtract), (1.0, ExtrudeMode::Add)] {
+        let mut extrude = blind(depth, None);
+        extrude.set_extent(ExtrudeExtent::ThroughAll);
+        assert_eq!(extrude.mode(), mode);
+        extrude.set_extent(ExtrudeExtent::Blind { depth: 1.0 });
+        assert_eq!(extrude.mode(), mode);
+    }
+}
+
+#[test]
+fn a_negative_depth_adds_while_there_is_no_body() {
+    let draft = |extrude: Extrude| Draft {
+        step: Step {
+            id: Uuid::from_u128(EXTRUDE),
+            name: String::new(),
+            operation: ModelingOperation::Extrude(extrude),
+            part_number: None,
+            expressions: vec![],
+        },
+        origin: DraftOrigin::New { before: None },
+        preview: true,
+        history: vec![],
+        redo: vec![],
+    };
+    let sketch_only = {
+        let mut steps = cube().steps().to_vec();
+        steps.truncate(1);
+        steps
+    };
+    for (steps, mode) in [
+        (sketch_only, ExtrudeMode::Add),
+        (cube().steps().to_vec(), ExtrudeMode::Subtract),
+    ] {
+        let mut extrude = blind(-1.0, None);
+        extrude.settle_mode(draft(extrude.clone()).body_before(&steps));
+        assert_eq!(extrude.mode(), mode);
+    }
+}
+
+#[test]
+fn a_parameter_crossing_zero_keeps_the_mode() {
+    let mut pd = cube();
+    pd.apply(ModelingTransaction::SetParameter(Parameter::new("h", "2")));
+    pd.apply(ModelingTransaction::SetExpression {
+        step_id: Uuid::from_u128(2),
+        input: Input::Number(Number::Depth),
+        expression: Some(Expression::new("h", Units::default())),
+    });
+    pd.apply(ModelingTransaction::SetParameter(Parameter::new("h", "-2")));
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert!(
+        (built.shape.mass() - 8.0).abs() < 1e-6,
+        "the box grows downward"
+    );
+}

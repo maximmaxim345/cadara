@@ -62,7 +62,7 @@ fn cube() -> PersistentData {
         ModelingOperation::Extrude(Extrude {
             sketch_id: Uuid::from_u128(SKETCH),
             extent: ExtrudeExtent::Blind { depth: 2.0 },
-            mode: ExtrudeMode::Add,
+            picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
         }),
@@ -104,7 +104,7 @@ fn pull(pd: &mut PersistentData, face: TopoRef, depth: f64, mode: ExtrudeMode) {
         ModelingOperation::Extrude(Extrude {
             sketch_id: Uuid::nil(),
             extent: ExtrudeExtent::Blind { depth },
-            mode,
+            picked_mode: Some(mode),
             regions: RegionSelection::Regions(vec![]),
             faces: vec![face],
         }),

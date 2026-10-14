@@ -120,7 +120,7 @@ fn add_extrude_on_empty_seeds_body() {
         ModelingOperation::Extrude(Extrude {
             sketch_id,
             extent: ExtrudeExtent::Blind { depth: 2.0 },
-            mode: ExtrudeMode::Add,
+            picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
         }),
@@ -158,7 +158,7 @@ fn subtract_on_empty_is_noop() {
         ModelingOperation::Extrude(Extrude {
             sketch_id,
             extent: ExtrudeExtent::Blind { depth: 2.0 },
-            mode: ExtrudeMode::Subtract,
+            picked_mode: Some(ExtrudeMode::Subtract),
             regions: RegionSelection::All,
             faces: Vec::new(),
         }),
@@ -175,7 +175,7 @@ fn extrude_with_unknown_sketch_id_is_skipped() {
         ModelingOperation::Extrude(Extrude {
             sketch_id: Uuid::new_v4(),
             extent: ExtrudeExtent::Blind { depth: 1.0 },
-            mode: ExtrudeMode::Add,
+            picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
         }),
@@ -198,7 +198,7 @@ fn extrude_referencing_non_sketch_step_is_skipped() {
         ModelingOperation::Extrude(Extrude {
             sketch_id: fillet_id,
             extent: ExtrudeExtent::Blind { depth: 1.0 },
-            mode: ExtrudeMode::Add,
+            picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
         }),
@@ -221,7 +221,7 @@ fn fillet_whole_body_shrinks_bounding_box_or_equal() {
         ModelingOperation::Extrude(Extrude {
             sketch_id,
             extent: ExtrudeExtent::Blind { depth: 1.0 },
-            mode: ExtrudeMode::Add,
+            picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
         }),
@@ -257,7 +257,7 @@ fn fillet_with_dead_reference_is_noop() {
         ModelingOperation::Extrude(Extrude {
             sketch_id,
             extent: ExtrudeExtent::Blind { depth: 1.0 },
-            mode: ExtrudeMode::Add,
+            picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
         }),
@@ -302,7 +302,7 @@ fn yz_sketch_extrudes_along_x() {
         ModelingOperation::Extrude(Extrude {
             sketch_id,
             extent: ExtrudeExtent::Blind { depth: 2.0 },
-            mode: ExtrudeMode::Add,
+            picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
         }),
@@ -379,7 +379,7 @@ fn disconnected_sketch_walks_without_aborting() {
         ModelingOperation::Extrude(Extrude {
             sketch_id,
             extent: ExtrudeExtent::Blind { depth: 1.0 },
-            mode: ExtrudeMode::Add,
+            picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
         }),
@@ -429,7 +429,7 @@ fn extrude_names_caps_and_sides() {
         ModelingOperation::Extrude(Extrude {
             sketch_id,
             extent: ExtrudeExtent::Blind { depth: 1.0 },
-            mode: ExtrudeMode::Add,
+            picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
         }),
@@ -478,7 +478,7 @@ fn subtract_keeps_first_end_cap_resolvable() {
         ModelingOperation::Extrude(Extrude {
             sketch_id,
             extent: ExtrudeExtent::Blind { depth: 1.0 },
-            mode: ExtrudeMode::Add,
+            picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
         }),
@@ -496,7 +496,7 @@ fn subtract_keeps_first_end_cap_resolvable() {
         ModelingOperation::Extrude(Extrude {
             sketch_id: hole_sketch_id,
             extent: ExtrudeExtent::Blind { depth: 1.0 },
-            mode: ExtrudeMode::Subtract,
+            picked_mode: Some(ExtrudeMode::Subtract),
             regions: RegionSelection::All,
             faces: Vec::new(),
         }),
@@ -525,7 +525,7 @@ fn extrude_with_missing_sketch_reports_error() {
         ModelingOperation::Extrude(Extrude {
             sketch_id: Uuid::from_u128(12345),
             extent: ExtrudeExtent::Blind { depth: 1.0 },
-            mode: ExtrudeMode::Add,
+            picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
         }),
@@ -533,55 +533,6 @@ fn extrude_with_missing_sketch_reports_error() {
     let built = pd.build();
     assert_eq!(built.errors.len(), 1);
     assert_eq!(built.errors[0].step, Uuid::from_u128(200));
-}
-
-#[test]
-fn blind_subtract_cuts_into_the_body_from_either_side() {
-    let mut pd = PersistentData::default();
-    let base_sketch = Uuid::from_u128(100);
-    add(
-        &mut pd,
-        base_sketch,
-        ModelingOperation::Sketch(square_sketch(0.0, 0.0, 1.0, 900, 1)),
-    );
-    add(
-        &mut pd,
-        Uuid::from_u128(200),
-        ModelingOperation::Extrude(Extrude {
-            sketch_id: base_sketch,
-            extent: ExtrudeExtent::Blind { depth: 1.0 },
-            mode: ExtrudeMode::Add,
-            regions: RegionSelection::All,
-            faces: Vec::new(),
-        }),
-    );
-    // A sketch on top of the body whose normal points away from it: a
-    // positive blind subtract must still cut into the material.
-    let mut top = square_sketch(0.25, 0.25, 0.5, 950, 11);
-    top.plane = SketchPlane::Offset {
-        base: Plane::XY,
-        distance: 1.0,
-    };
-    let top_sketch = Uuid::from_u128(300);
-    add(&mut pd, top_sketch, ModelingOperation::Sketch(top));
-    add(
-        &mut pd,
-        Uuid::from_u128(400),
-        ModelingOperation::Extrude(Extrude {
-            sketch_id: top_sketch,
-            extent: ExtrudeExtent::Blind { depth: 0.5 },
-            mode: ExtrudeMode::Subtract,
-            regions: RegionSelection::All,
-            faces: Vec::new(),
-        }),
-    );
-    let built = pd.build();
-    assert!(built.errors.is_empty(), "{:?}", built.errors);
-    let mass = built.shape.mass();
-    assert!(
-        (mass - 0.875).abs() < 1e-6,
-        "expected a 0.125 pocket cut from the unit cube, got mass {mass}"
-    );
 }
 
 #[test]
@@ -599,7 +550,7 @@ fn new_body_places_a_disjoint_solid() {
         ModelingOperation::Extrude(Extrude {
             sketch_id: sketch_a,
             extent: ExtrudeExtent::Blind { depth: 1.0 },
-            mode: ExtrudeMode::Add,
+            picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
         }),
@@ -617,7 +568,7 @@ fn new_body_places_a_disjoint_solid() {
         ModelingOperation::Extrude(Extrude {
             sketch_id: sketch_b,
             extent: ExtrudeExtent::Blind { depth: 2.0 },
-            mode: ExtrudeMode::NewBody,
+            picked_mode: Some(ExtrudeMode::NewBody),
             regions: RegionSelection::All,
             faces: Vec::new(),
         }),
@@ -648,7 +599,7 @@ fn rollback_bar_stops_the_walk_after_its_step() {
         ModelingOperation::Extrude(Extrude {
             sketch_id,
             extent: ExtrudeExtent::Blind { depth: 2.0 },
-            mode: ExtrudeMode::Add,
+            picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
         }),
@@ -706,7 +657,7 @@ fn adjacent_region_extrude_produces_a_seamless_solid() {
         ModelingOperation::Extrude(Extrude {
             sketch_id,
             extent: ExtrudeExtent::Blind { depth: 1.0 },
-            mode: ExtrudeMode::Add,
+            picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
         }),
@@ -743,7 +694,7 @@ fn touching_rectangles_extrude_produces_a_seamless_solid() {
         ModelingOperation::Extrude(Extrude {
             sketch_id,
             extent: ExtrudeExtent::Blind { depth: 0.5 },
-            mode: ExtrudeMode::Add,
+            picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::All,
             faces: Vec::new(),
         }),

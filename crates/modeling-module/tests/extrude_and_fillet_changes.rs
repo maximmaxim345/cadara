@@ -8,7 +8,7 @@ fn ex() -> Extrude {
     Extrude {
         sketch_id: Uuid::nil(),
         extent: ExtrudeExtent::Blind { depth: 1.0 },
-        mode: ExtrudeMode::Add,
+        picked_mode: Some(ExtrudeMode::Add),
         regions: RegionSelection::All,
         faces: Vec::new(),
     }
@@ -21,7 +21,7 @@ fn extrude_set_extent_changes_only_extent() {
         depth: 7.5,
     }));
     assert_eq!(e.extent, ExtrudeExtent::Symmetric { depth: 7.5 });
-    assert_eq!(e.mode, ExtrudeMode::Add);
+    assert_eq!(e.mode(), ExtrudeMode::Add);
 }
 
 #[test]
@@ -36,8 +36,8 @@ fn extrude_set_sketch_id_changes_only_sketch_id() {
 #[test]
 fn extrude_set_mode_changes_only_mode() {
     let mut e = ex();
-    e.apply_change(ExtrudeChange::SetMode(ExtrudeMode::Subtract));
-    assert_eq!(e.mode, ExtrudeMode::Subtract);
+    e.apply_change(ExtrudeChange::SetMode(Some(ExtrudeMode::Subtract)));
+    assert_eq!(e.mode(), ExtrudeMode::Subtract);
     assert_eq!(e.extent, ExtrudeExtent::Blind { depth: 1.0 });
 }
 

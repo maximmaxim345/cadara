@@ -176,7 +176,7 @@ impl ModelingOperation {
     #[must_use]
     pub const fn mode(&self) -> Option<extrude::ExtrudeMode> {
         match self {
-            Self::Extrude(e) => Some(e.mode),
+            Self::Extrude(e) => Some(e.mode()),
             Self::Revolve(r) => Some(r.mode),
             Self::Sweep(s) => Some(s.mode),
             Self::Loft(l) => Some(l.mode),

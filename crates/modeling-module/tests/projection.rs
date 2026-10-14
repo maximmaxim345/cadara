@@ -38,7 +38,7 @@ fn extrude(sketch: u128, depth: f64) -> ModelingOperation {
     ModelingOperation::Extrude(Extrude {
         sketch_id: id(sketch),
         extent: ExtrudeExtent::Blind { depth },
-        mode: ExtrudeMode::Add,
+        picked_mode: Some(ExtrudeMode::Add),
         regions: RegionSelection::All,
         faces: Vec::new(),
     })

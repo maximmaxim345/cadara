@@ -97,7 +97,7 @@ fn filleted(
         ModelingOperation::Extrude(Extrude {
             sketch_id: id(SKETCH),
             extent: ExtrudeExtent::Blind { depth: 10.0 },
-            mode: ExtrudeMode::Add,
+            picked_mode: Some(ExtrudeMode::Add),
             regions: RegionSelection::Regions(vec![RegionRef {
                 boundary: region.key.boundary.clone(),
                 key: region.key,

@@ -118,8 +118,6 @@ struct App {
     numbers_edited: bool,
     /// What the newest draft undo step groups, extended while it continues.
     draft_batch: Option<draft::DraftBatch>,
-    /// The draft's operation mode is the user's, not derived from the depth sign.
-    mode_chosen: bool,
     /// `To face` is chosen for the extrude but no face is picked yet.
     end_face_pending: bool,
     /// Typed distance of the drafted image's calibration, `None` while it is not calibrating.
@@ -407,7 +405,6 @@ impl App {
             numbers: std::collections::BTreeMap::new(),
             numbers_edited: false,
             draft_batch: None,
-            mode_chosen: false,
             end_face_pending: false,
             calibration: None,
             plane_pick: None,
