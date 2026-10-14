@@ -25,9 +25,9 @@ pub struct LogEntry {
     pub(crate) session: SessionId,
     /// Milliseconds since the Unix epoch when the entry was made.
     pub(crate) wall_clock: u64,
-    /// Document whose undo history holds this entry, `None` for the project's own.
+    /// Data whose undo history holds this entry, `None` for the project's own.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) document: Option<DocumentId>,
+    pub(crate) scope: Option<DataId>,
     pub(crate) payload: LogPayload,
 }
 

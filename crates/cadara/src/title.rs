@@ -26,7 +26,7 @@ impl App {
                     return iced::Task::none();
                 }
                 if let Some(path) = self.project_path().map(std::path::Path::to_path_buf) {
-                    self.rename_document(&path, self.document_id, trimmed, Some(self.document_id));
+                    self.rename_document(&path, self.document_id, trimmed, Some(self.data_uuid));
                 }
             }
             Message::TitleResized(size) => self.title_height = size.height,

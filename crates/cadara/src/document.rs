@@ -28,7 +28,7 @@ impl App {
         let mut cb = project::ChangeBuilder::from(&data);
         record(&data, &mut cb);
         self.project
-            .apply_changes_in(cb, self.document_id, &self.reg)
+            .apply_changes_in(cb, self.data_uuid, &self.reg)
             .unwrap();
         self.project_view = Arc::new(self.project.create_view(&self.reg).unwrap());
     }

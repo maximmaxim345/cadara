@@ -766,17 +766,17 @@ impl Project {
         self.apply_scoped(cb, None, false, reg)
     }
 
-    /// Like [`Project::apply_changes`], but into the undo history of `document`.
+    /// Like [`Project::apply_changes`], but into the undo history of the data `scope`.
     ///
     /// # Errors
     /// Returns the same errors as [`Project::apply_changes`].
     pub fn apply_changes_in(
         &mut self,
         cb: ChangeBuilder,
-        document: DocumentId,
+        scope: DataId,
         reg: &ModuleRegistry,
     ) -> Result<(), ApplyError> {
-        self.apply_scoped(cb, Some(document), false, reg)
+        self.apply_scoped(cb, Some(scope), false, reg)
     }
 
     /// Like [`Project::apply_changes`], for changes holding only user transactions,
@@ -806,7 +806,7 @@ impl Project {
     fn apply_scoped(
         &mut self,
         cb: ChangeBuilder,
-        document: Option<DocumentId>,
+        scope: Option<DataId>,
         user_state: bool,
         reg: &ModuleRegistry,
     ) -> Result<(), ApplyError> {
@@ -880,7 +880,7 @@ impl Project {
             } else {
                 LogPayload::Changes(grouped)
             };
-            let head = self.new_entry(session, document, payload);
+            let head = self.new_entry(session, scope, payload);
             self.log.push(head);
         }
 
@@ -904,19 +904,19 @@ impl Project {
         self.push_scoped(None, LogPayload::Redo);
     }
 
-    /// Like [`Project::undo`], but for the entries applied with [`Project::apply_changes_in`] to `document`.
-    pub fn undo_in(&mut self, document: DocumentId) {
-        self.push_scoped(Some(document), LogPayload::Undo);
+    /// Like [`Project::undo`], but for the entries applied with [`Project::apply_changes_in`] to `scope`.
+    pub fn undo_in(&mut self, scope: DataId) {
+        self.push_scoped(Some(scope), LogPayload::Undo);
     }
 
-    /// Like [`Project::redo`], but for the entries undone with [`Project::undo_in`] on `document`.
-    pub fn redo_in(&mut self, document: DocumentId) {
-        self.push_scoped(Some(document), LogPayload::Redo);
+    /// Like [`Project::redo`], but for the entries undone with [`Project::undo_in`] on `scope`.
+    pub fn redo_in(&mut self, scope: DataId) {
+        self.push_scoped(Some(scope), LogPayload::Redo);
     }
 
-    fn push_scoped(&mut self, document: Option<DocumentId>, payload: LogPayload) {
+    fn push_scoped(&mut self, scope: Option<DataId>, payload: LogPayload) {
         let session = self.ensure_session();
-        let entry = self.new_entry(session, document, payload);
+        let entry = self.new_entry(session, scope, payload);
         self.log.push(entry);
     }
 
@@ -951,7 +951,7 @@ impl Project {
     fn new_entry(
         &mut self,
         session: SessionId,
-        document: Option<DocumentId>,
+        scope: Option<DataId>,
         payload: LogPayload,
     ) -> LogEntry {
         let lamport = self.lamport_clock;
@@ -960,7 +960,7 @@ impl Project {
             lamport,
             session,
             wall_clock: now_wall_clock(),
-            document,
+            scope,
             payload,
         }
     }

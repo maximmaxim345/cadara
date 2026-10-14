@@ -120,7 +120,7 @@ fn project_uuid_round_trips_through_saving() {
 }
 
 #[test]
-fn document_undo_round_trips() {
+fn scoped_undo_round_trips() {
     let mut reg = ModuleRegistry::new();
     reg.register::<MinimalTestModule>();
     let mut project = Project::new();
@@ -137,12 +137,12 @@ fn document_undo_round_trips() {
     view.open_data_by_id::<MinimalTestModule>(data_id)
         .unwrap()
         .apply_persistent(7, &mut cb);
-    project.apply_changes_in(cb, doc, &reg).unwrap();
+    project.apply_changes_in(cb, data_id, &reg).unwrap();
     let mut cb = ChangeBuilder::from(&project);
     let view = project.create_view(&reg).unwrap();
     view.open_document(doc).unwrap().rename(&mut cb, "renamed");
     project.apply_changes(cb, &reg).unwrap();
-    project.undo_in(doc);
+    project.undo_in(data_id);
 
     let round_tripped = reload(&project, &reg);
 

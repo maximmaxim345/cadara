@@ -292,7 +292,7 @@ impl App {
         path: &Path,
         document: project::DocumentId,
         name: &str,
-        scope: Option<project::DocumentId>,
+        scope: Option<project::DataId>,
     ) {
         let result = self.edit_project(path, scope, |view, cb| {
             let doc = view

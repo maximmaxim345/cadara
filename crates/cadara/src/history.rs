@@ -65,9 +65,9 @@ impl App {
         }
         let before = self.steps();
         if undo {
-            self.project.undo_in(self.document_id);
+            self.project.undo_in(self.data_uuid);
         } else {
-            self.project.redo_in(self.document_id);
+            self.project.redo_in(self.data_uuid);
         }
         self.project_view = Arc::new(self.project.create_view(&self.reg).unwrap());
         self.close_vanished_tabs();
