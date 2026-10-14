@@ -75,6 +75,7 @@ impl App {
         self.apply_manipulator_moves();
         self.apply_value_drags();
         self.viewport.update(self.project_view.clone());
+        self.model_cache.retain(&self.project_view);
         self.sync_field();
         self.sync_preview();
         self.sync_calibration();

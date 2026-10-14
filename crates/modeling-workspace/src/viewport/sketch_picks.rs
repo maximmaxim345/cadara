@@ -8,7 +8,6 @@ use super::sketch_mode::{cursor_on_plane, tessellate_entity};
 use super::sketch_overlay::resolved_sketch;
 use modeling_module::operation::sketch::{ResolvedFrame, Sketch};
 use modeling_module::profile::{build_profile, Profile, RegionRef};
-use project::TrackedDataView;
 use uuid::Uuid;
 
 /// Cursor-to-curve pick radius in logical pixels.
@@ -28,16 +27,14 @@ pub struct VisibleSketch {
 /// Sketches drawn in the 3D view, pickable while modeling, profiles reused from `profiles`.
 pub(super) fn visible_sketches(
     session: &modeling_module::session_data::SessionData,
-    data_view: &TrackedDataView<modeling_module::ModelingModule>,
+    steps: &[modeling_module::persistent_data::Step],
     mesh: &RichMesh,
     profiles: &mut Vec<(Uuid, Sketch, Profile)>,
 ) -> Vec<VisibleSketch> {
     if session.active_sketch.is_some() {
         return Vec::new();
     }
-    let sketches: Vec<VisibleSketch> = data_view
-        .persistent()
-        .steps()
+    let sketches: Vec<VisibleSketch> = steps
         .iter()
         .filter(|s| !session.hidden_steps.contains(&s.id))
         .filter_map(|s| match &s.operation {

@@ -26,10 +26,24 @@ pub mod value_handle;
 #[derive(Clone, Debug)]
 pub struct ModelingViewportPluginOutput {}
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// The model cache of the plugin's project, equal only to itself.
+#[derive(Clone, Debug)]
+pub struct SharedCache(pub std::sync::Arc<model_cache::ModelCache>);
+
+impl PartialEq for SharedCache {
+    fn eq(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for SharedCache {}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct ModelingViewportPlugin {
     pub data_uuid: project::DataId,
-    pub document: project::DocumentId,
+    pub cache: SharedCache,
+    /// Ignored until a host draws this plugin's model inside its own.
+    pub embedding: workspace::Embedding,
 }
 
 #[node(ModelingViewportPlugin -> (scene, output))]
@@ -39,7 +53,7 @@ fn run(&self, _project: &ProjectState) -> (viewport::SceneGraph, ModelingViewpor
         .add_node(
             scene_nodes::ModelNode {
                 data_uuid: self.data_uuid,
-                document: self.document,
+                cache: self.cache.clone(),
             },
             "model".to_string(),
         )

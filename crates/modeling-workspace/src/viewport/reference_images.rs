@@ -1,8 +1,8 @@
 //! The reference images the view draws, with their image files.
 
+use super::state::SharedModel;
 use computegraph::node;
-use modeling_module::persistent_data::BuiltModel;
-use project::{Attachment, AttachmentId, TrackedDataView};
+use project::{Attachment, AttachmentId};
 use std::sync::Arc;
 use viewport::ProjectState;
 
@@ -38,12 +38,16 @@ pub struct ReferenceImagesNode {
 }
 
 #[node(ReferenceImagesNode)]
-fn run(&self, project: &ProjectState, model: &Arc<BuiltModel>) -> ImageDrawData {
-    let data_view: TrackedDataView<modeling_module::ModelingModule> =
-        project.open_data_by_id(self.data_uuid).unwrap();
+fn run(&self, project: &ProjectState, model: &SharedModel) -> ImageDrawData {
+    let Some(data_view) =
+        project.open_data_by_id::<modeling_module::ModelingModule>(self.data_uuid)
+    else {
+        return ImageDrawData::default();
+    };
     let hidden = &data_view.session_data().hidden_steps;
     #[allow(clippy::cast_possible_truncation, reason = "the viewport draws in f32")]
     let images = model
+        .0
         .images
         .iter()
         .filter(|(step, _)| !hidden.contains(step))

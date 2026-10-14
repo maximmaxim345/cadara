@@ -1,7 +1,7 @@
 use computegraph::node;
-use modeling_module::persistent_data::BuiltModel;
+use modeling_module::persistent_data::PersistentData;
 use modeling_module::topo::name::SubshapeKind;
-use project::TrackedDataView;
+use modeling_module::ModelingModule;
 use viewport::{ErasedPrimitive, ProjectState, ViewportEvent};
 
 use super::{
@@ -60,18 +60,19 @@ fn run(&self, mesh: &RichMesh, sketch: &SketchDrawData, images: &ImageDrawData) 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ModelNode {
     pub data_uuid: project::DataId,
-    pub document: project::DocumentId,
+    pub cache: super::SharedCache,
 }
 
-#[node(ModelNode -> !)]
-fn run(&self, project: &ProjectState) -> std::sync::Arc<BuiltModel> {
-    let data_view: TrackedDataView<modeling_module::ModelingModule> =
-        project.open_data_by_id(self.data_uuid).unwrap();
-    let inserts = crate::inserts::ViewInputs::of_tracked(project, self.document);
-    std::sync::Arc::new(
-        data_view
-            .persistent()
-            .build_session_with(data_view.session_data(), &inserts),
+#[node(ModelNode)]
+fn run(&self, project: &ProjectState) -> SharedModel {
+    SharedModel(
+        self.cache
+            .0
+            .shown_tracked(project, self.data_uuid)
+            .map_or_else(
+                || std::sync::Arc::new(PersistentData::default().build()),
+                |shown| std::sync::Arc::clone(shown.model()),
+            ),
     )
 }
 
@@ -79,10 +80,10 @@ fn run(&self, project: &ProjectState) -> std::sync::Arc<BuiltModel> {
 pub struct MeshingNode {}
 
 #[node(MeshingNode)]
-fn run(&self, model: &std::sync::Arc<BuiltModel>) -> RichMesh {
+fn run(&self, model: &SharedModel) -> RichMesh {
     RichMesh {
-        model: Some(SharedModel(std::sync::Arc::clone(model))),
-        ..rich_mesh(model)
+        model: Some(model.clone()),
+        ..rich_mesh(&model.0)
     }
 }
 
@@ -112,10 +113,8 @@ pub struct UpdateStateNode {
 }
 
 #[node(UpdateStateNode)]
-/// Applies one viewport event to the plugin state.
-///
-/// # Panics
-/// Panics when the project no longer contains the plugin's data id.
+/// Applies one viewport event to the plugin state. Data of other modules
+/// than parts shows no sketches, drafts or tools.
 #[must_use]
 #[expect(
     clippy::too_many_lines,
@@ -134,18 +133,22 @@ pub fn run(
     state
         .camera
         .set_aspect(event.bounds.width, event.bounds.height);
-    let data_view: TrackedDataView<modeling_module::ModelingModule> =
-        project.open_data_by_id(self.data_uuid).unwrap();
-    let session = (*data_view.session_data()).clone();
+    let part = project.open_data_by_id::<ModelingModule>(self.data_uuid);
+    let empty = PersistentData::default();
+    let persistent = part.as_ref().map_or(&empty, |part| *part.persistent());
+    let session = part
+        .as_ref()
+        .map(|part| (*part.session_data()).clone())
+        .unwrap_or_default();
     state.scene_bounds = *scene_bounds;
     state.section_lost = state
         .section
         .as_ref()
         .is_some_and(|s| s.clip(mesh).is_none());
     apply_session_transitions(&mut state, &session, mesh, event.bounds);
-    mirror_walked_sketches(&mut state, &session, data_view.persistent().steps(), mesh);
+    mirror_walked_sketches(&mut state, &session, persistent.steps(), mesh);
     let in_sketch_mode = session.active_sketch.is_some();
-    sync_value_handle(&mut state, &session, data_view.persistent(), mesh);
+    sync_value_handle(&mut state, &session, persistent, mesh);
     // The sketch being edited plus its resolved frame, for tool gestures.
     let active_sketch = session.active_sketch.and_then(|step_id| {
         let frame = mesh
@@ -154,7 +157,7 @@ pub fn run(
             .find(|(id, _)| *id == step_id)
             .map(|(_, f)| f.clone())?;
         session
-            .step(data_view.persistent().steps(), step_id)
+            .step(persistent.steps(), step_id)
             .and_then(|s| match &s.operation {
                 modeling_module::operation::ModelingOperation::Sketch(sk) => {
                     Some((step_id, resolved_sketch(mesh, s, sk), frame))
@@ -165,7 +168,12 @@ pub fn run(
     let sketch_snap = |state: &ModelingViewportState, position: iced::Point| {
         sketch_snap_at(state, active_sketch.as_ref(), position, event.bounds)
     };
-    let sketches = visible_sketches(&session, &data_view, mesh, &mut state.sketch_profiles);
+    let sketches = visible_sketches(
+        &session,
+        persistent.steps(),
+        mesh,
+        &mut state.sketch_profiles,
+    );
     if let iced::Event::Keyboard(iced::keyboard::Event::ModifiersChanged(modifiers)) = &event.event
     {
         state.modifiers = *modifiers;

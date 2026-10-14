@@ -4,7 +4,6 @@ use modeling_module::operation::sketch::{
 };
 use modeling_module::operation::sketch_solve::{sketch_definition, SketchDefinition};
 use modeling_module::topo::name::CurveFragmentKey;
-use project::TrackedDataView;
 use uuid::Uuid;
 use viewport::ProjectState;
 
@@ -56,8 +55,11 @@ pub struct SketchOverlayNode {
 
 #[node(SketchOverlayNode)]
 fn run(&self, project: &ProjectState, mesh: &RichMesh) -> SketchDrawData {
-    let data_view: TrackedDataView<modeling_module::ModelingModule> =
-        project.open_data_by_id(self.data_uuid).unwrap();
+    let Some(data_view) =
+        project.open_data_by_id::<modeling_module::ModelingModule>(self.data_uuid)
+    else {
+        return SketchDrawData::default();
+    };
     let session = data_view.session_data();
     let active_id = session.active_sketch;
     let hidden = session.hidden_steps.clone();

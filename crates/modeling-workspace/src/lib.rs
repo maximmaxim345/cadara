@@ -14,7 +14,7 @@ use ::viewport::DynamicViewportPlugin;
 #[derive(Debug)]
 pub struct ModelingWorkspace {
     pub data_uuid: project::DataId,
-    pub document: project::DocumentId,
+    pub cache: std::sync::Arc<model_cache::ModelCache>,
 }
 
 impl workspace::Workspace for ModelingWorkspace {
@@ -33,7 +33,8 @@ impl workspace::Workspace for ModelingWorkspace {
         vec![DynamicViewportPlugin::new(
             viewport::ModelingViewportPlugin {
                 data_uuid: self.data_uuid,
-                document: self.document,
+                cache: viewport::SharedCache(std::sync::Arc::clone(&self.cache)),
+                embedding: workspace::Embedding::default(),
             }
             .into(),
         )

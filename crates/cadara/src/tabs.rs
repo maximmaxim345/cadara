@@ -54,7 +54,11 @@ pub struct DocState {
 
 impl DocState {
     /// Fresh state showing the primary data of `document_id`, `None` when it is not a design.
-    pub fn new(view: &Arc<project::ProjectView>, document_id: project::DocumentId) -> Option<Self> {
+    pub fn new(
+        view: &Arc<project::ProjectView>,
+        cache: &Arc<model_cache::ModelCache>,
+        document_id: project::DocumentId,
+    ) -> Option<Self> {
         let document = view.open_document(document_id)?;
         let data_uuid = document
             .open_data_by_id::<ModelingModule>(document.primary())?
@@ -62,7 +66,7 @@ impl DocState {
         let mut viewport = viewport::Viewport::new(view.clone());
         let workspace = modeling_workspace::ModelingWorkspace {
             data_uuid,
-            document: document_id,
+            cache: Arc::clone(cache),
         };
         viewport
             .pipeline
@@ -270,10 +274,13 @@ impl App {
         if !self.ensure_open(path) {
             return;
         }
-        let Some(view) = self.project_view_of(path).cloned() else {
+        let (Some(view), Some(cache)) = (
+            self.project_view_of(path).cloned(),
+            self.model_cache_of(path).cloned(),
+        ) else {
             return;
         };
-        let Some(state) = DocState::new(&view, document_id) else {
+        let Some(state) = DocState::new(&view, &cache, document_id) else {
             self.report_file_error("This document holds no design to open.".into());
             return;
         };
@@ -348,10 +355,12 @@ impl App {
         let incoming = self.open_projects.swap_remove(index);
         let project = std::mem::replace(&mut self.project, incoming.project);
         let view = std::mem::replace(&mut self.project_view, incoming.view);
+        let cache = std::mem::replace(&mut self.model_cache, incoming.cache);
         if let Some(autosave) = self.autosave.replace(incoming.autosave) {
             self.open_projects.push(crate::project_io::OpenProject {
                 project,
                 view,
+                cache,
                 autosave,
             });
         }
@@ -361,14 +370,17 @@ impl App {
     /// Replaces the App fields with an empty project that no tab shows.
     fn show_no_document(&mut self) {
         let (project, view, _, document_id) = Self::blank_project(&self.reg);
-        let mut state =
-            DocState::new(&view, document_id).expect("a blank project holds one part document");
+        let cache = Arc::new(model_cache::ModelCache::new());
+        let mut state = DocState::new(&view, &cache, document_id)
+            .expect("a blank project holds one part document");
         let project = std::mem::replace(&mut self.project, project);
         let old_view = std::mem::replace(&mut self.project_view, view);
+        let old_cache = std::mem::replace(&mut self.model_cache, cache);
         if let Some(autosave) = self.autosave.take() {
             self.open_projects.push(crate::project_io::OpenProject {
                 project,
                 view: old_view,
+                cache: old_cache,
                 autosave,
             });
         }

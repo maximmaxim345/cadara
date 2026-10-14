@@ -505,6 +505,7 @@ checksum = "1e748733b7cbc798e1434b6ac524f0c1ff2ab456fe201501e6497c8417a4fc33"
 name = "cadara"
 version = "0.1.0"
 dependencies = [
+ "assembly-module",
  "console_error_panic_hook",
  "console_log",
  "getrandom 0.4.2",
@@ -514,6 +515,7 @@ dependencies = [
  "image",
  "js-sys",
  "log",
+ "model-cache",
  "modeling-module",
  "modeling-workspace",
  "objc2-foundation 0.3.2",
@@ -2604,6 +2606,7 @@ dependencies = [
  "iced",
  "image",
  "log",
+ "model-cache",
  "modeling-module",
  "module",
  "nalgebra",

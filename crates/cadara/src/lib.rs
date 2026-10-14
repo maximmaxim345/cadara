@@ -69,6 +69,8 @@ struct App {
     viewport: viewport::Viewport,
     project: project::Project,
     project_view: Arc<project::ProjectView>,
+    /// The built parts and assemblies of the project the App fields edit.
+    model_cache: Arc<model_cache::ModelCache>,
     reg: project::ModuleRegistry,
     data_uuid: project::DataId,
     /// Document holding the edited data, for the title box and tab.
@@ -364,12 +366,14 @@ impl App {
     fn new() -> Self {
         let mut reg = project::ModuleRegistry::new();
         reg.register::<ModelingModule>();
+        reg.register_references::<assembly_module::AssemblyModule>();
         let (project, project_view, data_uuid, document_id) = Self::blank_project(&reg);
 
         let mut viewport = viewport::Viewport::new(project_view.clone());
+        let model_cache = Arc::new(model_cache::ModelCache::new());
         let workspace = modeling_workspace::ModelingWorkspace {
             data_uuid,
-            document: document_id,
+            cache: Arc::clone(&model_cache),
         };
         // TODO: this should dynamically select the first fitting plugin
         let plugin = workspace.viewport_plugins()[0].clone();
@@ -379,6 +383,7 @@ impl App {
             viewport,
             project,
             project_view,
+            model_cache,
             reg,
             data_uuid,
             document_id,

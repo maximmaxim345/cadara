@@ -26,6 +26,7 @@ struct ExportContents {
 pub struct OpenProject {
     pub project: project::Project,
     pub view: Arc<project::ProjectView>,
+    pub cache: Arc<model_cache::ModelCache>,
     pub autosave: ui::files::Autosave,
 }
 
@@ -148,6 +149,20 @@ impl App {
             .map(|p| &p.view)
     }
 
+    /// The model cache of the open project at `path`.
+    pub(crate) fn model_cache_of(
+        &self,
+        path: &std::path::Path,
+    ) -> Option<&Arc<model_cache::ModelCache>> {
+        if self.project_path() == Some(path) {
+            return Some(&self.model_cache);
+        }
+        self.open_projects
+            .iter()
+            .find(|p| p.autosave.path() == path)
+            .map(|p| &p.cache)
+    }
+
     /// The open project at `path` with its view.
     pub(crate) fn project_of(
         &self,
@@ -226,6 +241,7 @@ impl App {
                 self.open_projects.push(OpenProject {
                     project,
                     view,
+                    cache: Arc::new(model_cache::ModelCache::new()),
                     autosave,
                 });
                 self.receive_attachments();
