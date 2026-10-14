@@ -1,0 +1,373 @@
+//! Building an assembly: its instances placed and its joints solved.
+
+use crate::assembly::{Assembly, Instance, InstanceTarget};
+use crate::joint::{Joint, Snap};
+use crate::joint_solver::{self, JointConstraint};
+use crate::session::AssemblySession;
+use modeling_module::occurrence::{isometry, Occurrence};
+use modeling_module::operation::insert::Placement;
+use modeling_module::persistent_data::{BuiltModel, JointGrounding};
+use modeling_module::snap::{frame_at, SnapError};
+use modeling_module::topo::registry::NameRegistry;
+use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
+use occara::shape::{Compound, Shape};
+use project::DataId;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::Arc;
+use uuid::Uuid;
+
+/// Builds the sources of an assembly's instances.
+pub trait Sources {
+    /// The model of `data` built to its end, ignoring its session.
+    ///
+    /// # Errors
+    /// Returns [`SourceError`] when `data` can't be placed in the assembly being built.
+    fn built(&self, data: DataId) -> Result<Arc<BuiltModel>, SourceError>;
+}
+
+/// Why an instance places nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum SourceError {
+    #[error("The placed part no longer exists.")]
+    Missing,
+    #[error("Only parts, assemblies and this assembly's own parts can be placed here.")]
+    NotInsertable,
+    #[error("The placed assembly contains this assembly, so it can't be placed here.")]
+    Loop,
+    #[error("The placed part has no design.")]
+    Empty,
+    #[error("The placed body no longer exists in its part.")]
+    MissingBody,
+    #[error("Placing the part failed in the kernel.")]
+    Placement,
+}
+
+/// Why a joint holds nothing.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum JointError {
+    #[error("Both snaps of this joint are on the same part.")]
+    SamePart,
+    #[error("A part this joint uses is gone or could not be placed.")]
+    MissingPart,
+    #[error(transparent)]
+    Snap(#[from] SnapError),
+    #[error("Both parts are grounded, so the joint can't move either.")]
+    BothGrounded,
+    #[error("This joint conflicts with {0}.")]
+    Conflict(String),
+}
+
+#[derive(Debug, Clone)]
+pub struct BuiltAssembly {
+    /// The placed instances as one compound, `occurrences` holding each instance.
+    pub model: Arc<BuiltModel>,
+    pub instance_errors: Vec<(Uuid, SourceError)>,
+    pub joint_errors: Vec<(Uuid, JointError)>,
+    /// Whether each applied joint's instances were grounded when it applied, by joint id.
+    pub joint_grounding: Vec<JointGrounding>,
+}
+
+impl Assembly {
+    /// Places the instances and applies the joints in creation order. With a
+    /// session, its draft is spliced in and its hidden instances are left out of the shape.
+    #[must_use]
+    pub fn build(&self, session: Option<&AssemblySession>, sources: &dyn Sources) -> BuiltAssembly {
+        let mut instances = self.instances().to_vec();
+        let mut joints = self.joints().to_vec();
+        if let Some(draft) = session.and_then(|s| s.draft.as_ref()) {
+            draft.splice_into(&mut instances, &mut joints);
+        }
+        let mut state = BuildState::default();
+        for instance in &instances {
+            state.place(instance, sources);
+        }
+        for joint in &joints {
+            state.join(joint);
+        }
+        state.into_built(session.map(|s| &s.hidden))
+    }
+}
+
+/// Gap between a new instance and the parts already in the assembly.
+const INSERT_GAP: f64 = 10.0;
+
+/// Where a new instance of `source` goes: the origin, or beside the parts of `scene` on +X.
+#[must_use]
+pub fn placement_beside(scene: &BuiltModel, source: &BuiltModel) -> Placement {
+    let (Some((_, scene_max)), Some((source_min, _))) =
+        (scene.shape.bounding_box(), source.shape.bounding_box())
+    else {
+        return Placement::default();
+    };
+    Placement {
+        translation: [scene_max[0] + INSERT_GAP - source_min[0], 0.0, 0.0],
+        rotation_deg: [0.0; 3],
+    }
+}
+
+/// The part of `built` that `target` places.
+fn select(target: &InstanceTarget, built: Arc<BuiltModel>) -> Result<Arc<BuiltModel>, SourceError> {
+    let InstanceTarget::Body(id) = target else {
+        return Ok(built);
+    };
+    let body = built
+        .bodies
+        .iter()
+        .find(|b| b.id == *id)
+        .ok_or(SourceError::MissingBody)?
+        .clone();
+    let mut names = NameRegistry::default();
+    let subshapes = body
+        .shape
+        .faces()
+        .map(|face| Shape::from_face(&face))
+        .chain(body.shape.edges().map(|edge| Shape::from_edge(&edge)))
+        .chain(body.shape.vertices().map(|v| Shape::from_vertex(&v)));
+    for sub in subshapes {
+        if let Some(name) = built.names.name_of(&sub) {
+            names.insert(name.clone(), sub);
+        }
+    }
+    Ok(Arc::new(BuiltModel {
+        shape: body.shape.clone(),
+        occurrences: Vec::new(),
+        names,
+        bodies: vec![body],
+        ..(*built).clone()
+    }))
+}
+
+#[derive(Default)]
+struct BuildState {
+    /// Placed instances in list order, `step` holding the instance id.
+    occurrences: Vec<Occurrence>,
+    /// Instances joined so far, each pointing towards its rigid group's root.
+    joined: HashMap<Uuid, Uuid>,
+    /// Name and constraint of every joint applied so far.
+    joints: Vec<(String, JointConstraint)>,
+    joint_grounding: Vec<JointGrounding>,
+    instance_errors: Vec<(Uuid, SourceError)>,
+    joint_errors: Vec<(Uuid, JointError)>,
+}
+
+impl BuildState {
+    fn place(&mut self, instance: &Instance, sources: &dyn Sources) {
+        let source = sources
+            .built(instance.source)
+            .and_then(|built| select(&instance.target, built));
+        match source {
+            Ok(source) if source.shape.faces().next().is_none() => {
+                self.instance_errors.push((instance.id, SourceError::Empty));
+            }
+            Ok(source) => self.occurrences.push(Occurrence {
+                step: instance.id,
+                source,
+                placement: isometry(&instance.placement),
+                grounded: instance.grounded,
+            }),
+            Err(e) => self.instance_errors.push((instance.id, e)),
+        }
+    }
+
+    fn occurrence(&self, instance: Uuid) -> Option<&Occurrence> {
+        self.occurrences.iter().find(|o| o.step == instance)
+    }
+
+    fn group_of(&self, mut instance: Uuid) -> Uuid {
+        while let Some(parent) = self.joined.get(&instance) {
+            instance = *parent;
+        }
+        instance
+    }
+
+    fn group_grounded(&self, group: Uuid) -> bool {
+        self.occurrences
+            .iter()
+            .any(|o| o.grounded && self.group_of(o.step) == group)
+    }
+
+    fn snap_world_frame(&self, snap: &Snap) -> Result<Isometry3<f64>, JointError> {
+        let occurrence = self
+            .occurrence(snap.instance)
+            .ok_or(JointError::MissingPart)?;
+        let source = &occurrence.source;
+        Ok(occurrence.placement
+            * frame_at(&source.names, &source.shape, &snap.at, snap.on.as_ref())?)
+    }
+
+    fn join(&mut self, joint: &Joint) {
+        let (Some(moving), Some(fixed)) = (&joint.moving, &joint.fixed) else {
+            return;
+        };
+        if moving.instance == fixed.instance {
+            self.joint_errors.push((joint.id, JointError::SamePart));
+            return;
+        }
+        let frames = self
+            .snap_world_frame(moving)
+            .and_then(|m| Ok((m, self.snap_world_frame(fixed)?)));
+        let (moving_frame, fixed_frame) = match frames {
+            Ok(frames) => frames,
+            Err(e) => {
+                self.joint_errors.push((joint.id, e));
+                return;
+            }
+        };
+        let facing = if joint.flip {
+            UnitQuaternion::identity()
+        } else {
+            UnitQuaternion::from_axis_angle(&Vector3::x_axis(), std::f64::consts::PI)
+        };
+        let rest = Isometry3::from_parts(
+            Translation3::from(Vector3::from(joint.offset)),
+            UnitQuaternion::from_axis_angle(&Vector3::z_axis(), joint.angle_deg.to_radians()),
+        );
+        let parts = [moving.instance, fixed.instance];
+        let constraint = JointConstraint {
+            kind: joint.kind,
+            parts,
+            frames: [
+                self.pose(moving.instance).inverse() * moving_frame,
+                self.pose(fixed.instance).inverse() * fixed_frame,
+            ],
+            rest,
+            facing,
+        };
+        let (mut moving_group, mut fixed_group) = (
+            self.group_of(moving.instance),
+            self.group_of(fixed.instance),
+        );
+        let grounded = [
+            self.group_grounded(moving_group),
+            self.group_grounded(fixed_group),
+        ];
+        self.joint_grounding.push(JointGrounding {
+            step: joint.id,
+            moving: grounded[0],
+            fixed: grounded[1],
+        });
+        if moving_group != fixed_group && !(grounded[0] && grounded[1]) {
+            let mut delta = fixed_frame * rest * facing * moving_frame.inverse();
+            if grounded[0] {
+                std::mem::swap(&mut moving_group, &mut fixed_group);
+                delta = delta.inverse();
+            }
+            for index in 0..self.occurrences.len() {
+                if self.group_of(self.occurrences[index].step) == moving_group {
+                    let occurrence = &mut self.occurrences[index];
+                    occurrence.placement = delta * occurrence.placement;
+                }
+            }
+        } else if !constraint.holds(&self.poses()) {
+            if parts.iter().all(|p| self.part_grounded(*p)) {
+                self.joint_errors.push((joint.id, JointError::BothGrounded));
+                return;
+            }
+            let groups = [moving_group, fixed_group];
+            if !self.solve_joints(&constraint, groups) {
+                let (holding, _) = self
+                    .joints
+                    .iter()
+                    .rev()
+                    .find(|(_, held)| {
+                        groups.contains(&self.group_of(held.parts[0]))
+                            && held
+                                .parts
+                                .iter()
+                                .any(|p| parts.contains(p) && !self.part_grounded(*p))
+                    })
+                    .expect(
+                        "a part of the pair that is not grounded was joined by an earlier joint",
+                    );
+                self.joint_errors
+                    .push((joint.id, JointError::Conflict(holding.clone())));
+                return;
+            }
+        }
+        if moving_group != fixed_group {
+            self.joined.insert(moving_group, fixed_group);
+        }
+        self.joints.push((joint.name.clone(), constraint));
+    }
+
+    fn part_grounded(&self, instance: Uuid) -> bool {
+        self.occurrence(instance).is_some_and(|o| o.grounded)
+    }
+
+    fn pose(&self, instance: Uuid) -> Isometry3<f64> {
+        self.occurrence(instance)
+            .map_or_else(Isometry3::identity, |o| o.placement)
+    }
+
+    fn poses(&self) -> BTreeMap<Uuid, Isometry3<f64>> {
+        self.occurrences
+            .iter()
+            .map(|o| (o.step, o.placement))
+            .collect()
+    }
+
+    /// Solves `added` with every joint already holding the instances of
+    /// `groups`, moving those that are not grounded. Leaves the placements
+    /// as they were when the joints can't all hold.
+    fn solve_joints(&mut self, added: &JointConstraint, groups: [Uuid; 2]) -> bool {
+        let joints: Vec<&JointConstraint> = self
+            .joints
+            .iter()
+            .map(|(_, j)| j)
+            .filter(|j| groups.contains(&self.group_of(j.parts[0])))
+            .chain([added])
+            .collect();
+        let free: Vec<Uuid> = self
+            .occurrences
+            .iter()
+            .map(|o| o.step)
+            .filter(|p| groups.contains(&self.group_of(*p)) && !self.part_grounded(*p))
+            .collect();
+        let mut poses = self.poses();
+        if !joint_solver::solve(&joints, &mut poses, &free) {
+            return false;
+        }
+        for occurrence in &mut self.occurrences {
+            occurrence.placement = poses[&occurrence.step];
+        }
+        true
+    }
+
+    fn into_built(mut self, hidden: Option<&BTreeSet<Uuid>>) -> BuiltAssembly {
+        let mut shape = Compound::builder();
+        let mut names = NameRegistry::default();
+        for occurrence in &self.occurrences {
+            if hidden.is_some_and(|h| h.contains(&occurrence.step)) {
+                continue;
+            }
+            match occurrence.placed() {
+                Some((placed, placed_names)) => {
+                    shape.add(&placed);
+                    names.merge(placed_names);
+                }
+                None => self
+                    .instance_errors
+                    .push((occurrence.step, SourceError::Placement)),
+            }
+        }
+        BuiltAssembly {
+            model: Arc::new(BuiltModel {
+                shape: shape.build(),
+                occurrences: self.occurrences,
+                names,
+                errors: Vec::new(),
+                warnings: Vec::new(),
+                sketch_frames: Vec::new(),
+                sketches: Vec::new(),
+                datum_frames: Vec::new(),
+                images: Vec::new(),
+                joint_grounding: Vec::new(),
+                bodies: Vec::new(),
+                preview: None,
+            }),
+            instance_errors: self.instance_errors,
+            joint_errors: self.joint_errors,
+            joint_grounding: self.joint_grounding,
+        }
+    }
+}

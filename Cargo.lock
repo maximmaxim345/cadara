@@ -189,8 +189,11 @@ version = "0.1.0"
 dependencies = [
  "modeling-module",
  "module",
+ "nalgebra",
+ "occara",
  "project",
  "serde",
+ "thiserror 2.0.18",
  "uuid",
 ]
 

@@ -1,9 +1,19 @@
 #![allow(dead_code)]
 
 use assembly_module::assembly::{Assembly, AssemblyTransaction, Instance, InstanceTarget};
+use assembly_module::build::{SourceError, Sources};
+use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::insert::Placement;
+use modeling_module::operation::sketch::{
+    Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
+};
+use modeling_module::operation::ModelingOperation;
+use modeling_module::persistent_data::{BuiltModel, Create, ModelingTransaction, PersistentData};
 use modeling_module::ModelingModule;
 use module::DataSection;
+use occara::shape::Shape;
+use std::collections::HashMap;
+use std::sync::Arc;
 use uuid::Uuid;
 
 /// A fresh data id of a project nobody keeps.
@@ -43,4 +53,134 @@ pub fn assembly_of(source: project::DataId, instances: &[(u128, f64, bool)]) -> 
         )));
     }
     assembly
+}
+
+/// Sources answering from a fixed table, `Missing` for everything else.
+#[derive(Clone)]
+pub struct Fixed(pub HashMap<project::DataId, Result<Arc<BuiltModel>, SourceError>>);
+
+impl Fixed {
+    pub fn of(sources: &[(project::DataId, Arc<BuiltModel>)]) -> Self {
+        Self(
+            sources
+                .iter()
+                .map(|(data, built)| (*data, Ok(Arc::clone(built))))
+                .collect(),
+        )
+    }
+}
+
+impl Sources for Fixed {
+    fn built(&self, data: project::DataId) -> Result<Arc<BuiltModel>, SourceError> {
+        self.0
+            .get(&data)
+            .cloned()
+            .unwrap_or(Err(SourceError::Missing))
+    }
+}
+
+pub fn add(pd: &mut PersistentData, id: u128, operation: ModelingOperation) {
+    pd.apply(ModelingTransaction::Create(Create {
+        id: Uuid::from_u128(id),
+        before: None,
+        name: format!("Step {id}"),
+        operation,
+        part_number: None,
+    }));
+}
+
+fn sketch(points: Vec<(u128, f64, f64)>, entities: Vec<(u128, SketchEntity)>) -> Sketch {
+    Sketch {
+        plane: SketchPlane::World(Plane::XY),
+        points: points
+            .into_iter()
+            .map(|(id, x, y)| {
+                (
+                    Uuid::from_u128(id),
+                    SketchPoint {
+                        pos: Point2D::new(x, y),
+                        fixed: false,
+                    },
+                )
+            })
+            .collect(),
+        entities: entities
+            .into_iter()
+            .map(|(id, entity)| (Uuid::from_u128(id), entity))
+            .collect(),
+        ..Sketch::default()
+    }
+}
+
+fn extrude(sketch: u128) -> ModelingOperation {
+    ModelingOperation::Extrude(Extrude {
+        sketch_id: Uuid::from_u128(sketch),
+        extent: ExtrudeExtent::Blind { depth: 1.0 },
+        mode: ExtrudeMode::Add,
+        regions: RegionSelection::All,
+        faces: Vec::new(),
+    })
+}
+
+/// A unit cube with its corner at (`x0`, 0, 0), built from steps `base` and `base + 1`.
+pub fn cube(pd: &mut PersistentData, x0: f64, base: u128) {
+    let ids = base * 100;
+    let corners = [(x0, 0.0), (x0 + 1.0, 0.0), (x0 + 1.0, 1.0), (x0, 1.0)];
+    let points = (0..4u128)
+        .map(|i| (ids + i, corners[i as usize].0, corners[i as usize].1))
+        .collect();
+    let lines = (0..4u128)
+        .map(|i| {
+            (
+                ids + 10 + i,
+                SketchEntity::Line {
+                    start: Uuid::from_u128(ids + i),
+                    end: Uuid::from_u128(ids + (i + 1) % 4),
+                },
+            )
+        })
+        .collect();
+    add(pd, base, ModelingOperation::Sketch(sketch(points, lines)));
+    add(pd, base + 1, extrude(base));
+}
+
+pub fn source_cube() -> Arc<BuiltModel> {
+    let mut source = PersistentData::default();
+    cube(&mut source, 0.0, 1);
+    Arc::new(source.build())
+}
+
+/// A cylinder of radius 0.5 and height 1 standing on the XY plane at (0.5, 0.5).
+pub fn source_cylinder() -> Arc<BuiltModel> {
+    let mut source = PersistentData::default();
+    let circle = SketchEntity::Circle {
+        center: Uuid::from_u128(100),
+        radius: 0.5,
+    };
+    add(
+        &mut source,
+        1,
+        ModelingOperation::Sketch(sketch(vec![(100, 0.5, 0.5)], vec![(110, circle)])),
+    );
+    add(&mut source, 2, extrude(1));
+    Arc::new(source.build())
+}
+
+pub fn bounds(shape: &Shape) -> ([f64; 3], [f64; 3]) {
+    shape.mesh().vertices().iter().fold(
+        ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]),
+        |(lo, hi), v| {
+            let p = [v.x(), v.y(), v.z()];
+            (
+                std::array::from_fn(|i| lo[i].min(p[i])),
+                std::array::from_fn(|i| hi[i].max(p[i])),
+            )
+        },
+    )
+}
+
+pub fn assert_near(actual: [f64; 3], expected: [f64; 3]) {
+    for (a, e) in actual.iter().zip(expected) {
+        assert!((a - e).abs() < 1e-6, "{actual:?} != {expected:?}");
+    }
 }

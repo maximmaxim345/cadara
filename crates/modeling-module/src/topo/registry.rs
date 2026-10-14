@@ -164,7 +164,7 @@ impl NameRegistry {
 
     /// Adds all entries of `other`, used when a feature merges freshly named
     /// topology into the model registry before a boolean remap.
-    pub(crate) fn merge(&mut self, other: Self) {
+    pub fn merge(&mut self, other: Self) {
         self.entries.extend(other.entries);
         self.reindex();
     }

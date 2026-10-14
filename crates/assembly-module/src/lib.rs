@@ -7,7 +7,9 @@
 //! and held together by joints.
 
 pub mod assembly;
+pub mod build;
 pub mod joint;
+mod joint_solver;
 pub mod session;
 pub mod user_data;
 
