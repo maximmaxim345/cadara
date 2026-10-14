@@ -155,8 +155,7 @@ enum Message {
     DialogResized(iced::Size),
     Home(home::HomeMessage),
     Tab(tabs::TabMessage),
-    FlushProject,
-    DismissFileError,
+    File(project_io::FileMessage),
     CloseRequested(iced::window::Id),
     ImportProject,
     /// Saves the archive of the project at this path, or downloads it in the browser.
@@ -341,7 +340,7 @@ impl App {
                     self.import_project_bytes(std::path::Path::new(&name), &bytes);
                 }
             }
-            Message::FlushProject | Message::DismissFileError => self.update_files(&message),
+            Message::File(message) => self.update_files(&message),
             Message::Export(message) => self.update_export(message),
             Message::ToggleMeasure => self.toggle_measure(),
             Message::Thumbnails(event) => self.update_thumbnails(event),

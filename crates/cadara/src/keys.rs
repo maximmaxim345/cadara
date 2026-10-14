@@ -4,6 +4,7 @@ use crate::design_panel::StepMessage;
 use crate::inserts::InsertMessage;
 use crate::numbers::NumberMessage;
 use crate::params::DraftMessage;
+use crate::project_io::FileMessage;
 use crate::sketch::SketchMessage;
 use crate::sketch_patterns::PatternMessage;
 use crate::{design_panel, home, parameters, section, App, Message, StepKind};
@@ -286,7 +287,7 @@ fn shortcut(event: &iced::Event, status: iced::event::Status) -> Option<Message>
         Key::Character("z") if primary && modifiers.shift() => Some(Message::Redo),
         Key::Character("z") if primary => Some(Message::Undo),
         Key::Character("y") if primary => Some(Message::Redo),
-        Key::Character("s") if primary => Some(Message::FlushProject),
+        Key::Character("s") if primary => Some(Message::File(FileMessage::FlushProject)),
         Key::Named(Named::Escape) => Some(Message::Escape),
         Key::Named(Named::Enter) => Some(Message::Confirm),
         Key::Named(Named::Tab) if !modifiers.shift() => {

@@ -30,6 +30,13 @@ pub struct OpenProject {
     pub autosave: ui::files::Autosave,
 }
 
+/// File messages, see `App::update_files`.
+#[derive(Debug, Clone)]
+pub enum FileMessage {
+    FlushProject,
+    DismissFileError,
+}
+
 impl App {
     pub(crate) fn project_path(&self) -> Option<&std::path::Path> {
         self.autosave.as_ref().map(ui::files::Autosave::path)
@@ -620,17 +627,16 @@ impl App {
     }
 
     /// File actions and Projects-tab navigation.
-    pub(crate) fn update_files(&mut self, message: &Message) {
+    pub(crate) fn update_files(&mut self, message: &FileMessage) {
         match message {
-            Message::FlushProject => {
+            FileMessage::FlushProject => {
                 let _ = self.flush_autosave();
             }
-            Message::DismissFileError => {
+            FileMessage::DismissFileError => {
                 if let Some((_, dismissed)) = &mut self.file_error {
                     *dismissed = true;
                 }
             }
-            _ => {}
         }
     }
 
@@ -641,7 +647,10 @@ impl App {
         };
         let banner = iced::widget::row![
             icara::error_banner(error.as_str()),
-            icara::pill_button("\u{2715}", Some(Message::DismissFileError)),
+            icara::pill_button(
+                "\u{2715}",
+                Some(Message::File(FileMessage::DismissFileError))
+            ),
         ]
         .spacing(6)
         .align_y(iced::Alignment::Center);

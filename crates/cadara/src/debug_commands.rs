@@ -11,6 +11,7 @@ use crate::numbers::NumberMessage;
 use crate::parameters::ParamMessage;
 use crate::params::DraftMessage;
 use crate::parts_panel::PanelMessage;
+use crate::project_io::FileMessage;
 use crate::search::SearchMessage;
 use crate::section::SectionMessage;
 use crate::sketch::SketchMessage;
@@ -971,7 +972,7 @@ impl App {
                 crate::numbers::Field::Dimension,
                 arg.into(),
             )),
-            "save" => Message::FlushProject,
+            "save" => Message::File(FileMessage::FlushProject),
             "docname" => Message::Title(TitleMessage::DocRenameDraft(arg.into())),
             "doccommit" => Message::Title(TitleMessage::CommitDocRename),
             "home" => Message::Home(HomeMessage::Show),
