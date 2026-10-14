@@ -59,7 +59,7 @@ impl App {
                     name: String::new(),
                     expression: String::new(),
                 });
-                self.params_collapsed = false;
+                self.part_session.params_collapsed = false;
                 return iced::widget::operation::focus(NAME_FIELD);
             }
             ParamMessage::Edit(name) => {
@@ -434,7 +434,7 @@ impl App {
         }
         icara::collapsible_panel(
             "Parameters",
-            self.params_collapsed,
+            self.part_session.params_collapsed,
             Message::ToggleParamsPanel,
             Some(("+ Parameter", Message::Params(ParamMessage::Add))),
             container(rows).padding(iced::Padding {

@@ -340,10 +340,10 @@ impl App {
             Message::ConvertRuler => return self.convert_ruler(),
             Message::HoverGlyph(id) => self.hover_glyph(*id),
             Message::ShowConstraints(show) => self.set_show_constraints(*show),
-            Message::SketchSlice(slice) => self.sketch_slice = *slice,
+            Message::SketchSlice(slice) => self.part_session.sketch_slice = *slice,
             Message::ToggleShowConstraints => {
                 if self.session().active_sketch.is_some() {
-                    self.set_show_constraints(!self.show_constraints);
+                    self.set_show_constraints(!self.part_session.show_constraints);
                 }
             }
             Message::CommitRuler => self.commit_ruler(),

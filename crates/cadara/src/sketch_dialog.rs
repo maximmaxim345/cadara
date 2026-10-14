@@ -70,12 +70,12 @@ impl App {
         if self.doc.part.plane_pick.is_none() {
             body = body.push(icara::checkbox(
                 "Show all constraints",
-                self.show_constraints,
+                self.part_session.show_constraints,
                 Message::ShowConstraints,
             ));
             body = body.push(icara::checkbox(
                 "Slice the model at the sketch plane",
-                self.sketch_slice,
+                self.part_session.sketch_slice,
                 Message::SketchSlice,
             ));
         }

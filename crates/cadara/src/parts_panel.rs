@@ -183,7 +183,7 @@ impl App {
         }));
         icara::collapsible_panel(
             "Parts",
-            self.parts_collapsed,
+            self.part_session.parts_collapsed,
             Message::TogglePartsPanel,
             None,
             body,
@@ -233,9 +233,15 @@ impl App {
     /// Side panel messages: collapsing the panels, and hiding or selecting parts and steps.
     pub(crate) fn update_panels(&mut self, message: Message) {
         match message {
-            Message::ToggleDesignPanel => self.design_collapsed = !self.design_collapsed,
-            Message::TogglePartsPanel => self.parts_collapsed = !self.parts_collapsed,
-            Message::ToggleParamsPanel => self.params_collapsed = !self.params_collapsed,
+            Message::ToggleDesignPanel => {
+                self.part_session.design_collapsed = !self.part_session.design_collapsed;
+            }
+            Message::TogglePartsPanel => {
+                self.part_session.parts_collapsed = !self.part_session.parts_collapsed;
+            }
+            Message::ToggleParamsPanel => {
+                self.part_session.params_collapsed = !self.part_session.params_collapsed;
+            }
             Message::TogglePartVisibility(part) => {
                 self.doc.menu = None;
                 self.commit_session(SessionChange::TogglePartVisibility(part));

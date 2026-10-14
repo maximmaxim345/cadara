@@ -560,7 +560,7 @@ impl App {
         }
         icara::collapsible_panel(
             "Design",
-            self.design_collapsed,
+            self.part_session.design_collapsed,
             Message::ToggleDesignPanel,
             None,
             container(body.spacing(4)).max_height(self.design_max_height()),

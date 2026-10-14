@@ -220,7 +220,7 @@ impl App {
         match &step.operation {
             ModelingOperation::Joint(joint) => {
                 use modeling_module::operation::joint::JointKind;
-                if !self.joint_intro_dismissed {
+                if !self.part_session.joint_intro_dismissed {
                     panel = panel.push(
                         row![
                             text("A joint snaps two parts together and sets how they can move.")

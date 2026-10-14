@@ -1,5 +1,5 @@
-//! The part workspace's editing state of one document: dialogs, drafts,
-//! sketch tools, the Design tree and its panels.
+//! The part workspace's state, per document tab and shared by all its tabs:
+//! dialogs, drafts, sketch tools, the Design tree and its panels.
 
 use uuid::Uuid;
 
@@ -73,4 +73,26 @@ pub struct PartState {
     pub restore_pending: bool,
     /// A reopened sketch waits for its dialog's size to frame the view.
     pub reframe_pending: bool,
+}
+
+/// The part workspace's state shared by all its tabs.
+// Panel flags are independent of each other.
+#[allow(clippy::struct_excessive_bools)]
+pub struct PartSession {
+    /// Design tree collapsed to its heading.
+    pub design_collapsed: bool,
+    /// Parts panel collapsed to its heading.
+    pub parts_collapsed: bool,
+    /// Parameters panel collapsed to its heading.
+    pub params_collapsed: bool,
+    /// Height of the open parameter dialog, for the free part of the view.
+    pub dialog_height: f32,
+    pub last_sizes: crate::draft::LastSizes,
+    /// Every constraint glyph shows, kept in the library state for all documents.
+    pub show_constraints: bool,
+    /// Sketches cut away the model in front of their plane, for this session.
+    pub sketch_slice: bool,
+    /// The Joint dialog's first-use explanation was dismissed on this machine.
+    pub joint_intro_dismissed: bool,
+    pub source_bodies: crate::inserts::SourceBodies,
 }

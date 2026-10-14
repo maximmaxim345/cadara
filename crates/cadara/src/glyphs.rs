@@ -190,7 +190,7 @@ impl App {
                 let plate = *at + PLATE_OFFSET + iced::Vector::new(8.0, 8.0);
                 plate.distance(state.cursor_position) < 20.0
             });
-            let visible = self.show_constraints
+            let visible = self.part_session.show_constraints
                 || conflicts.contains(id)
                 || under_cursor
                 || self.doc.part.hovered_glyph == Some(*id)
@@ -239,7 +239,7 @@ impl App {
                 continue;
             };
             let plate = at + PLATE_OFFSET + iced::Vector::new(8.0, 8.0);
-            let visible = self.show_constraints
+            let visible = self.part_session.show_constraints
                 || plate.distance(state.cursor_position) < 20.0
                 || self.doc.part.hovered_glyph == Some(*id)
                 || self.doc.part.selected_constraint == Some(*id)
@@ -276,7 +276,7 @@ impl App {
     }
 
     pub(crate) fn set_show_constraints(&mut self, show: bool) {
-        self.show_constraints = show;
+        self.part_session.show_constraints = show;
         let root = crate::ui::library::projects_root();
         if let Err(e) = crate::ui::library::set_show_constraints(&root, show) {
             self.report_file_error(format!("Saving the constraint setting failed. {e}"));

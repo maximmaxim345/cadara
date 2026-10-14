@@ -165,7 +165,12 @@ impl App {
                 draft.splice_into(&mut steps);
             }
         }
-        step_title(&self.project_view, &self.source_bodies, &steps, step)
+        step_title(
+            &self.project_view,
+            &self.part_session.source_bodies,
+            &steps,
+            step,
+        )
     }
 
     pub(crate) fn insert_source_name(&self, insert: &Insert) -> String {
@@ -408,7 +413,8 @@ impl App {
         else {
             return Vec::new();
         };
-        self.source_bodies
+        self.part_session
+            .source_bodies
             .of(&self.project_view, document)
             .into_iter()
             .map(|(id, default)| {
@@ -523,7 +529,10 @@ impl App {
                     {
                         name = format!("{name} / {body_name}");
                     }
-                    let thumbnail = self.source_bodies.thumbnail(&self.project_view, id, &body);
+                    let thumbnail =
+                        self.part_session
+                            .source_bodies
+                            .thumbnail(&self.project_view, id, &body);
                     icara::thumbnail(thumbnail.as_ref(), 220.0, 150.0)
                 } else {
                     self.document_preview(id, 220.0, 150.0)
@@ -671,7 +680,8 @@ impl App {
             rows.push(icara::file_row(icara::FileRow {
                 depth: depth + 1,
                 lead: icara::RowLead::Document(icara::thumbnail(
-                    self.source_bodies
+                    self.part_session
+                        .source_bodies
                         .thumbnail(&self.project_view, id, &body)
                         .as_ref(),
                     64.0,

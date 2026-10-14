@@ -155,7 +155,7 @@ impl App {
         steps
             .iter()
             .find(|s| s.id == pending)
-            .map(|s| crate::inserts::step_title(view, &self.source_bodies, steps, s))
+            .map(|s| crate::inserts::step_title(view, &self.part_session.source_bodies, steps, s))
     }
 
     /// Drops the step waiting for Accept or Cancel, like Cancel does.

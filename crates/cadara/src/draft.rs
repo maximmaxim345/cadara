@@ -165,7 +165,7 @@ impl App {
             ModelingOperation::Insert(_) | ModelingOperation::Joint(_)
         );
         self.doc.part.numbers_edited = false;
-        self.dialog_height = 0.0;
+        self.part_session.dialog_height = 0.0;
         self.doc.part.draft_batch = None;
         self.doc.part.end_face_pending = false;
         self.doc.part.rename_draft = name;
@@ -289,7 +289,7 @@ impl App {
             }
             ModelingOperation::Fillet(fillet) => {
                 let edges = &preselection.edges;
-                fillet.radius = self.last_sizes.fillet.unwrap_or_else(|| {
+                fillet.radius = self.part_session.last_sizes.fillet.unwrap_or_else(|| {
                     if edges.is_empty() {
                         self.body_fraction(0.1).unwrap_or(DEFAULT_RADIUS)
                     } else {
@@ -302,7 +302,7 @@ impl App {
             }
             ModelingOperation::Chamfer(chamfer) => {
                 let edges = &preselection.edges;
-                chamfer.distance = self.last_sizes.chamfer.unwrap_or_else(|| {
+                chamfer.distance = self.part_session.last_sizes.chamfer.unwrap_or_else(|| {
                     if edges.is_empty() {
                         self.body_fraction(0.1).unwrap_or(DEFAULT_RADIUS)
                     } else {
@@ -315,7 +315,7 @@ impl App {
             }
             ModelingOperation::Shell(shell) => {
                 let fallback = shell.thickness;
-                shell.thickness = self.last_sizes.shell.unwrap_or_else(|| {
+                shell.thickness = self.part_session.last_sizes.shell.unwrap_or_else(|| {
                     self.body_fraction(0.05)
                         .map_or(fallback, |thickness| -thickness)
                 });
@@ -323,7 +323,12 @@ impl App {
             }
             ModelingOperation::Hole(hole) => {
                 if let HoleKind::Simple { diameter } = &mut hole.kind {
-                    if let Some(size) = self.last_sizes.hole.or_else(|| self.body_fraction(0.1)) {
+                    if let Some(size) = self
+                        .part_session
+                        .last_sizes
+                        .hole
+                        .or_else(|| self.body_fraction(0.1))
+                    {
                         *diameter = size;
                     }
                 }
@@ -442,7 +447,7 @@ impl App {
             .plugin_state::<ModelingViewportState>()
             .is_some_and(|s| s.step_errors.iter().any(|e| e.step == draft.step.id));
         if !failed {
-            self.last_sizes.remember(&draft.step.operation);
+            self.part_session.last_sizes.remember(&draft.step.operation);
         }
         let committed = self.steps().into_iter().find(|s| s.id == draft.step.id);
         let picked_image = self.picked_image_file();

@@ -33,7 +33,7 @@ impl App {
             ..column
         };
         let below = iced::Padding {
-            top: crate::PANEL_TOP + self.dialog_height + MARGIN,
+            top: crate::PANEL_TOP + self.part_session.dialog_height + MARGIN,
             ..column
         };
         let bounds = self.doc.viewport.bounds();
@@ -146,7 +146,7 @@ impl App {
 
     /// Looks onto a reopened sketch again once its dialog has a size, since the first build framed it without the dialog.
     pub(crate) fn reframe_reopened_sketch(&mut self) {
-        if self.doc.part.reframe_pending && self.dialog_height > 0.0 {
+        if self.doc.part.reframe_pending && self.part_session.dialog_height > 0.0 {
             self.doc.part.reframe_pending = false;
             self.sync_free_frame();
             self.look_at();

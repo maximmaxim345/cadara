@@ -181,7 +181,7 @@ impl App {
     /// Passes on the sketch slice, takes a plane clicked in the view and
     /// shows the cut, closing the panel when a step dialog or sketch takes over.
     pub(crate) fn sync_section(&mut self) {
-        let slice = self.sketch_slice;
+        let slice = self.part_session.sketch_slice;
         self.doc
             .viewport
             .state

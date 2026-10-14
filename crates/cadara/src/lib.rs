@@ -63,8 +63,6 @@ use keys::app_event;
 use params::{ExtentKind, PatternKind};
 use step_kind::{step_glyph, step_kind, StepKind};
 
-// Dialog and panel flags are independent of each other.
-#[allow(clippy::struct_excessive_bools)]
 struct App {
     /// The document on screen: its viewport, data and editing state.
     doc: tabs::DocState,
@@ -73,26 +71,12 @@ struct App {
     /// The built parts and assemblies of the project the App fields edit.
     model_cache: Arc<model_cache::ModelCache>,
     reg: project::ModuleRegistry,
-    /// Design tree collapsed to its heading.
-    design_collapsed: bool,
-    /// Parts panel collapsed to its heading.
-    parts_collapsed: bool,
-    /// Parameters panel collapsed to its heading.
-    params_collapsed: bool,
+    /// The part workspace's state shared by all its tabs.
+    part_session: part::PartSession,
     /// Entry of the open menu whose submenu shows.
     menu_submenu: Option<usize>,
     /// Measured height of the title box, to open its menu below it.
     title_height: f32,
-    /// Height of the open parameter dialog, for the free part of the view.
-    dialog_height: f32,
-    last_sizes: draft::LastSizes,
-    /// Every constraint glyph shows, kept in the library state for all documents.
-    show_constraints: bool,
-    /// Sketches cut away the model in front of their plane, for this session.
-    sketch_slice: bool,
-    /// The Joint dialog's first-use explanation was dismissed on this machine.
-    joint_intro_dismissed: bool,
-    source_bodies: inserts::SourceBodies,
     /// Which top-level tab is showing.
     active_tab: home::ActiveTab,
     /// Page inside the Projects tab.
@@ -309,17 +293,19 @@ impl App {
             project_view,
             model_cache,
             reg,
+            part_session: part::PartSession {
+                design_collapsed: false,
+                parts_collapsed: false,
+                params_collapsed: false,
+                dialog_height: 0.0,
+                last_sizes: crate::draft::LastSizes::default(),
+                show_constraints: library_state.show_constraints,
+                sketch_slice: true,
+                joint_intro_dismissed: library_state.joint_intro_dismissed,
+                source_bodies: crate::inserts::SourceBodies::default(),
+            },
             menu_submenu: None,
             title_height: 40.0,
-            dialog_height: 0.0,
-            design_collapsed: false,
-            parts_collapsed: false,
-            params_collapsed: false,
-            last_sizes: draft::LastSizes::default(),
-            show_constraints: library_state.show_constraints,
-            sketch_slice: true,
-            joint_intro_dismissed: library_state.joint_intro_dismissed,
-            source_bodies: inserts::SourceBodies::default(),
             active_tab: home::ActiveTab::Projects,
             home_view: home::HomeView::default(),
             home: home::HomeState::default(),
@@ -506,7 +492,7 @@ impl App {
             Message::Undo | Message::Redo => self.route_undo_redo(matches!(message, Message::Undo)),
             Message::FitView => self.fit_view(),
             Message::LookAt => self.look_at(),
-            Message::DialogResized(size) => self.dialog_height = size.height,
+            Message::DialogResized(size) => self.part_session.dialog_height = size.height,
             Message::SetView(view) => self.set_view(view),
             Message::ToggleProjection => self.toggle_projection(),
             #[cfg(not(target_arch = "wasm32"))]

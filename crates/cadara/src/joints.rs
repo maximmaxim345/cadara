@@ -139,7 +139,7 @@ impl App {
                 }
             }),
             Message::DismissJointIntro => {
-                self.joint_intro_dismissed = true;
+                self.part_session.joint_intro_dismissed = true;
                 let root = crate::ui::library::projects_root();
                 if let Err(e) = crate::ui::library::dismiss_joint_intro(&root) {
                     self.report_file_error(format!("Saving the dismissed hint failed. {e}"));
