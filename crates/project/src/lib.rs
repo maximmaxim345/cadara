@@ -1067,24 +1067,26 @@ fn apply_change(
                     .ok_or(ProjectViewError::UnknownModule(*module))?
                     .init_data)(),
             );
-            if let Some(owner) = owner {
-                documents.entry(*owner).or_default().data.push(*id);
+            if let Some(document) = owner.and_then(|owner| documents.get_mut(&owner)) {
+                document.data.push(*id);
             }
         }
         Change::DeleteData(id) => {
             data.remove(id);
-        }
-        Change::AddAttachment(_) => {}
-        Change::MoveData { id, new_owner } => {
             for document in documents.values_mut() {
                 document.data.retain(|data_id| data_id != id);
             }
-            if let Some(new_owner) = new_owner {
-                if let Some(doc) = documents.get_mut(new_owner) {
-                    doc.data.push(*id);
-                } else {
-                    error!("Can not move data to non existent document");
-                }
+        }
+        Change::AddAttachment(_) => {}
+        Change::MoveData { id, new_owner } => {
+            if !data.contains_key(id) {
+                return Ok(());
+            }
+            for document in documents.values_mut() {
+                document.data.retain(|data_id| data_id != id);
+            }
+            if let Some(document) = new_owner.and_then(|owner| documents.get_mut(&owner)) {
+                document.data.push(*id);
             }
         }
         Change::Transaction { id, args } => {
