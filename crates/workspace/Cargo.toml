@@ -13,3 +13,4 @@ publish = false
 
 [dependencies]
 viewport.workspace = true
+nalgebra.workspace = true

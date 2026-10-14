@@ -3,6 +3,9 @@
 #![allow(clippy::module_name_repetitions)]
 #![allow(clippy::cognitive_complexity)]
 
+mod embedding;
+
+pub use embedding::{DrawMode, Embedding};
 use viewport::DynamicViewportPlugin;
 
 pub struct Action();
