@@ -5,6 +5,7 @@ use crate::debug_driver;
 use crate::design_panel::StepMessage;
 use crate::explorer::ExplorerMessage;
 use crate::home::HomeMessage;
+use crate::numbers::NumberMessage;
 use crate::parameters::ParamMessage;
 use crate::params::DraftMessage;
 use crate::search::SearchMessage;
@@ -427,10 +428,10 @@ impl App {
                 ]
                 .into_iter()
                 .find(|v| v.label().eq_ignore_ascii_case(&name.replace('_', " ")))?;
-                Some(Message::NumberText(
+                Some(Message::Number(NumberMessage::NumberText(
                     crate::numbers::Field::SketchPattern(value),
                     text.into(),
-                ))
+                )))
             }
             _ => None,
         }
@@ -735,7 +736,7 @@ impl App {
             "delparam" => Message::Params(ParamMessage::AskDelete(arg.into())),
             "confirmdelparam" => Message::Params(ParamMessage::ConfirmDelete),
             "showuses" => Message::Params(ParamMessage::ShowUses(arg.into())),
-            "tabkey" => Message::TabKey,
+            "tabkey" => Message::Number(NumberMessage::TabKey),
             "units" => {
                 let units = self.units();
                 let length = modeling_module::expression::LengthUnit::ALL
@@ -750,10 +751,12 @@ impl App {
                                 | (modeling_module::expression::AngleUnit::Radian, "rad")
                         )
                     });
-                Message::SetUnits(modeling_module::expression::Units {
-                    length: length.unwrap_or(units.length),
-                    angle: angle.unwrap_or(units.angle),
-                })
+                Message::Number(NumberMessage::SetUnits(
+                    modeling_module::expression::Units {
+                        length: length.unwrap_or(units.length),
+                        angle: angle.unwrap_or(units.angle),
+                    },
+                ))
             }
             "title_menu" => Message::OpenMenu(
                 crate::design_panel::MenuTarget::Title,
@@ -835,10 +838,10 @@ impl App {
                 Message::ReferenceImage(crate::reference_images::ImageMessage::Calibrate)
             }
             "value" if arg.starts_with("distance=") && self.doc.part.calibration.is_some() => {
-                Message::NumberText(
+                Message::Number(NumberMessage::NumberText(
                     crate::numbers::Field::Calibration,
                     arg["distance=".len()..].into(),
-                )
+                ))
             }
             "value"
                 if arg.starts_with("offset=")
@@ -846,15 +849,18 @@ impl App {
                         matches!(d.step.operation, ModelingOperation::Sketch(_))
                     }) =>
             {
-                Message::NumberText(
+                Message::Number(NumberMessage::NumberText(
                     crate::numbers::Field::SketchOffset,
                     arg["offset=".len()..].into(),
-                )
+                ))
             }
             "offsetcommit" => Message::Sketch(SketchMessage::CommitSketchOffset),
             "value" if self.section_shown() => {
                 let (_, text) = arg.split_once('=').unwrap_or(("", arg));
-                Message::NumberText(crate::numbers::Field::SectionOffset, text.into())
+                Message::Number(NumberMessage::NumberText(
+                    crate::numbers::Field::SectionOffset,
+                    text.into(),
+                ))
             }
             "value" => {
                 let (name, text) = arg.split_once('=').unwrap_or(("", arg));
@@ -871,7 +877,10 @@ impl App {
                     .map_or_else(
                         || Message::Draft(DraftMessage::ValueInput(text.into())),
                         |number| {
-                            Message::NumberText(crate::numbers::Field::Step(number), text.into())
+                            Message::Number(NumberMessage::NumberText(
+                                crate::numbers::Field::Step(number),
+                                text.into(),
+                            ))
                         },
                     )
             }
@@ -954,7 +963,10 @@ impl App {
                     sketch.constraints.get(arg.parse::<usize>().ok()?)?.0,
                 )))
             }
-            "dimval" => Message::NumberText(crate::numbers::Field::Dimension, arg.into()),
+            "dimval" => Message::Number(NumberMessage::NumberText(
+                crate::numbers::Field::Dimension,
+                arg.into(),
+            )),
             "save" => Message::FlushProject,
             "docname" => Message::DocRenameDraft(arg.into()),
             "doccommit" => Message::CommitDocRename,

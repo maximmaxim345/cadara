@@ -2,6 +2,7 @@
 
 use crate::design_panel::{MenuTarget, COLUMN_MARGIN};
 use crate::explorer::{Item, DOC_TITLE_ID};
+use crate::numbers::NumberMessage;
 use crate::{App, Message};
 use icara::{menu_item, menu_separator};
 use modeling_module::expression::{AngleUnit, LengthUnit, Units};
@@ -105,7 +106,10 @@ impl App {
             .map(|length| {
                 menu_item(
                     check(length == units.length, length.name()),
-                    Some(Message::SetUnits(Units { length, ..units })),
+                    Some(Message::Number(NumberMessage::SetUnits(Units {
+                        length,
+                        ..units
+                    }))),
                 )
             })
             .collect();
@@ -114,7 +118,10 @@ impl App {
             .map(|angle| {
                 menu_item(
                     check(angle == units.angle, angle.name()),
-                    Some(Message::SetUnits(Units { angle, ..units })),
+                    Some(Message::Number(NumberMessage::SetUnits(Units {
+                        angle,
+                        ..units
+                    }))),
                 )
             })
             .collect();

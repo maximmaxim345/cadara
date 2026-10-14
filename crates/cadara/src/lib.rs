@@ -157,16 +157,10 @@ enum Message {
     MoveInsert,
     ToggleInsertGrounded,
     Section(section::SectionMessage),
-    NumberText(numbers::Field, String),
-    NumberFocused(numbers::Field),
+    Number(numbers::NumberMessage),
     Escape,
     Params(parameters::ParamMessage),
     ToggleParamsPanel,
-    /// Takes a completion offered under a number field.
-    Suggest(numbers::Field, numbers::Suggestion),
-    /// Tab outside widgets that take it.
-    TabKey,
-    SetUnits(modeling_module::expression::Units),
     DismissJointIntro,
     /// Keeps the repaired picks of the selected step as they resolve now.
     AcceptRepair,
@@ -321,11 +315,7 @@ impl App {
             | Message::SelectPart(_)
             | Message::ToggleStepVisibility(_) => self.update_panels(message),
             Message::Params(message) => return self.update_parameters(message),
-            Message::Suggest(..)
-            | Message::TabKey
-            | Message::SetUnits(_)
-            | Message::NumberText(..)
-            | Message::NumberFocused(_) => return self.update_numbers(message),
+            Message::Number(message) => return self.update_numbers(message),
             Message::Confirm => return self.confirm(),
             Message::DimensionKey => return self.dimension_key(),
             Message::Escape => return self.escape_key(),

@@ -67,6 +67,18 @@ fn typed_name(text: &str) -> &str {
     }
 }
 
+/// Number messages, see `App::update_numbers`.
+#[derive(Debug, Clone)]
+pub enum NumberMessage {
+    NumberText(Field, String),
+    NumberFocused(Field),
+    /// Takes a completion offered under a number field.
+    Suggest(Field, Suggestion),
+    /// Tab outside widgets that take it.
+    TabKey,
+    SetUnits(Units),
+}
+
 impl App {
     pub(crate) fn units(&self) -> Units {
         self.persistent().units()
@@ -336,8 +348,8 @@ impl App {
             vec![]
         };
         let mut input = icara::value_field(label, text, self.units().suffix(unit))
-            .on_input(move |text| Message::NumberText(field, text))
-            .on_focus(Message::NumberFocused(field))
+            .on_input(move |text| Message::Number(NumberMessage::NumberText(field, text)))
+            .on_focus(Message::Number(NumberMessage::NumberFocused(field)))
             .error(evaluated.err().filter(|_| checked))
             .note(note);
         if let Some(message) = on_submit {
@@ -356,8 +368,11 @@ impl App {
                     Suggestion::Create(name) => format!("Create parameter \u{201c}{name}\u{201d}"),
                 };
                 list = list.push(
-                    icara::link_button(label, Some(Message::Suggest(field, suggestion)))
-                        .width(iced::Length::Fill),
+                    icara::link_button(
+                        label,
+                        Some(Message::Number(NumberMessage::Suggest(field, suggestion))),
+                    )
+                    .width(iced::Length::Fill),
                 );
             }
             column = column.push(
@@ -474,26 +489,26 @@ impl App {
     }
 
     /// Number field messages: typing, completions and the document units.
-    pub(crate) fn update_numbers(&mut self, message: Message) -> iced::Task<Message> {
+    pub(crate) fn update_numbers(&mut self, message: NumberMessage) -> iced::Task<Message> {
         match message {
-            Message::Suggest(field, suggestion) => self.accept_suggestion(field, suggestion),
-            Message::TabKey => {
+            NumberMessage::Suggest(field, suggestion) => self.accept_suggestion(field, suggestion),
+            NumberMessage::TabKey => {
                 if let Some(task) = self.tab_in_parameter() {
                     return task;
                 }
                 self.complete_typing();
             }
-            Message::SetUnits(units) => {
+            NumberMessage::SetUnits(units) => {
                 self.doc.menu = None;
                 if units != self.units() {
                     self.set_units(units);
                 }
             }
-            Message::NumberText(field, text) => self.update_number_text(field, text),
-            Message::NumberFocused(field) if self.doc.part.params.typing != Some(field) => {
+            NumberMessage::NumberText(field, text) => self.update_number_text(field, text),
+            NumberMessage::NumberFocused(field) if self.doc.part.params.typing != Some(field) => {
                 self.doc.part.params.typing = None;
             }
-            _ => {}
+            NumberMessage::NumberFocused(_) => {}
         }
         iced::Task::none()
     }

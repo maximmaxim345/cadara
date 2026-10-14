@@ -1,6 +1,7 @@
 //! Keyboard shortcuts and how Escape backs out.
 
 use crate::design_panel::StepMessage;
+use crate::numbers::NumberMessage;
 use crate::params::DraftMessage;
 use crate::sketch::SketchMessage;
 use crate::sketch_patterns::PatternMessage;
@@ -287,7 +288,9 @@ fn shortcut(event: &iced::Event, status: iced::event::Status) -> Option<Message>
         Key::Character("s") if primary => Some(Message::FlushProject),
         Key::Named(Named::Escape) => Some(Message::Escape),
         Key::Named(Named::Enter) => Some(Message::Confirm),
-        Key::Named(Named::Tab) if !modifiers.shift() => Some(Message::TabKey),
+        Key::Named(Named::Tab) if !modifiers.shift() => {
+            Some(Message::Number(NumberMessage::TabKey))
+        }
         Key::Character(c) if modifiers.shift() && !primary && c.eq_ignore_ascii_case("c") => {
             Some(Message::Sketch(SketchMessage::ToggleShowConstraints))
         }
