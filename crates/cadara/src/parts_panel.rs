@@ -10,6 +10,18 @@ use modeling_module::body::PartId;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::session_data::SessionChange;
 use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
+use uuid::Uuid;
+
+/// Panel messages, see `App::update_panels`.
+#[derive(Debug, Clone)]
+pub enum PanelMessage {
+    ToggleStepVisibility(Uuid),
+    ToggleDesignPanel,
+    TogglePartsPanel,
+    TogglePartVisibility(modeling_module::body::PartId),
+    SelectPart(modeling_module::body::PartId),
+    ToggleParamsPanel,
+}
 
 impl App {
     /// The part's given name, the default name of bodies, or the insert's title.
@@ -145,7 +157,9 @@ impl App {
             };
             let eye = icara::eye_toggle(
                 hidden.contains(&part),
-                Some(Message::TogglePartVisibility(part.clone())),
+                Some(Message::Panel(PanelMessage::TogglePartVisibility(
+                    part.clone(),
+                ))),
             );
             let trailing: iced::Element<'_, Message> =
                 if insert.as_ref().is_some_and(|i| i.grounded) {
@@ -167,7 +181,7 @@ impl App {
                 )
                 .trailing(trailing)
                 .selected(self.part_row_selected(&part))
-                .on_press(Message::SelectPart(part.clone()))
+                .on_press(Message::Panel(PanelMessage::SelectPart(part.clone())))
                 .on_double_click(Message::Step(StepMessage::StartRename(RenameTarget::Part(
                     part.clone(),
                 ))))
@@ -189,7 +203,7 @@ impl App {
         icara::collapsible_panel(
             "Parts",
             self.part_session.parts_collapsed,
-            Message::TogglePartsPanel,
+            Message::Panel(PanelMessage::TogglePartsPanel),
             None,
             body,
         )
@@ -226,7 +240,9 @@ impl App {
             ),
             menu_item(
                 if hidden { "Show" } else { "Hide" },
-                Some(Message::TogglePartVisibility(part.clone())),
+                Some(Message::Panel(PanelMessage::TogglePartVisibility(
+                    part.clone(),
+                ))),
             ),
             menu_item(
                 "Export\u{2026}",
@@ -238,23 +254,23 @@ impl App {
     }
 
     /// Side panel messages: collapsing the panels, and hiding or selecting parts and steps.
-    pub(crate) fn update_panels(&mut self, message: Message) {
+    pub(crate) fn update_panels(&mut self, message: PanelMessage) {
         match message {
-            Message::ToggleDesignPanel => {
+            PanelMessage::ToggleDesignPanel => {
                 self.part_session.design_collapsed = !self.part_session.design_collapsed;
             }
-            Message::TogglePartsPanel => {
+            PanelMessage::TogglePartsPanel => {
                 self.part_session.parts_collapsed = !self.part_session.parts_collapsed;
             }
-            Message::ToggleParamsPanel => {
+            PanelMessage::ToggleParamsPanel => {
                 self.part_session.params_collapsed = !self.part_session.params_collapsed;
             }
-            Message::TogglePartVisibility(part) => {
+            PanelMessage::TogglePartVisibility(part) => {
                 self.doc.menu = None;
                 self.commit_session(SessionChange::TogglePartVisibility(part));
                 self.remember_hidden();
             }
-            Message::SelectPart(part) => {
+            PanelMessage::SelectPart(part) => {
                 self.clear_parameter_selection();
                 self.doc.part.body_selected = match &part {
                     modeling_module::body::PartId::Body(body) => Some(body.clone()),
@@ -276,11 +292,10 @@ impl App {
                         };
                     });
             }
-            Message::ToggleStepVisibility(step_id) => {
+            PanelMessage::ToggleStepVisibility(step_id) => {
                 self.commit_session(SessionChange::ToggleStepVisibility(step_id));
                 self.remember_hidden();
             }
-            _ => {}
         }
     }
 }

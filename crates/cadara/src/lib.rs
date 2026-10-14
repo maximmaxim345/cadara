@@ -7,7 +7,6 @@ use iced::{time, Subscription};
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::camera::StandardView;
 use std::sync::Arc;
-use uuid::Uuid;
 
 mod constraint_tool;
 #[cfg(not(target_arch = "wasm32"))]
@@ -129,11 +128,7 @@ enum Message {
     DimensionKey,
     Constraint(constraint_tool::ConstraintMessage),
     SketchPattern(sketch_patterns::PatternMessage),
-    ToggleStepVisibility(Uuid),
-    ToggleDesignPanel,
-    TogglePartsPanel,
-    TogglePartVisibility(modeling_module::body::PartId),
-    SelectPart(modeling_module::body::PartId),
+    Panel(parts_panel::PanelMessage),
     Step(design_panel::StepMessage),
     OpenMenu(design_panel::MenuTarget, iced::Point),
     CloseMenu,
@@ -160,7 +155,6 @@ enum Message {
     Number(numbers::NumberMessage),
     Escape,
     Params(parameters::ParamMessage),
-    ToggleParamsPanel,
     DismissJointIntro,
     /// Keeps the repaired picks of the selected step as they resolve now.
     AcceptRepair,
@@ -308,12 +302,7 @@ impl App {
                 return self.handle(*message);
             }
             Message::Sketch(message) => return self.update_sketch(&message),
-            Message::ToggleDesignPanel
-            | Message::TogglePartsPanel
-            | Message::ToggleParamsPanel
-            | Message::TogglePartVisibility(_)
-            | Message::SelectPart(_)
-            | Message::ToggleStepVisibility(_) => self.update_panels(message),
+            Message::Panel(message) => self.update_panels(message),
             Message::Params(message) => return self.update_parameters(message),
             Message::Number(message) => return self.update_numbers(message),
             Message::Confirm => return self.confirm(),

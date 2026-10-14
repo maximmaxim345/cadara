@@ -2,6 +2,7 @@
 
 use crate::design_panel::MenuTarget;
 use crate::numbers::{format_value, Field, Input, Unit};
+use crate::parts_panel::PanelMessage;
 use crate::{App, Message};
 use icara::menu_item;
 use modeling_module::expression::{self, AngleUnit, Expression, Parameter};
@@ -435,7 +436,7 @@ impl App {
         icara::collapsible_panel(
             "Parameters",
             self.part_session.params_collapsed,
-            Message::ToggleParamsPanel,
+            Message::Panel(PanelMessage::ToggleParamsPanel),
             Some(("+ Parameter", Message::Params(ParamMessage::Add))),
             container(rows).padding(iced::Padding {
                 left: icara::timeline::GUTTER,

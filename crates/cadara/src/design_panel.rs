@@ -1,6 +1,7 @@
 //! The Design panel: the step timeline with its cursor, row menu, and
 //! inline rename.
 
+use crate::parts_panel::PanelMessage;
 use crate::{step_glyph, step_kind};
 use crate::{App, Message, StepKind};
 use icara::{menu_item, menu_separator, RailMark, RowState};
@@ -533,7 +534,7 @@ impl App {
             items.push(
                 menu_item(
                     if hidden { "Show" } else { "Hide" },
-                    Some(Message::ToggleStepVisibility(id)),
+                    Some(Message::Panel(PanelMessage::ToggleStepVisibility(id))),
                 )
                 .shortcut("H"),
             );
@@ -599,7 +600,7 @@ impl App {
         icara::collapsible_panel(
             "Design",
             self.part_session.design_collapsed,
-            Message::ToggleDesignPanel,
+            Message::Panel(PanelMessage::ToggleDesignPanel),
             None,
             container(body.spacing(4)).max_height(self.design_max_height()),
         )
@@ -745,7 +746,8 @@ impl App {
             let hidden = self.session().hidden_steps.contains(&step.id);
             icara::eye_toggle(
                 hidden,
-                (mark == RailMark::Active).then_some(Message::ToggleStepVisibility(step.id)),
+                (mark == RailMark::Active)
+                    .then_some(Message::Panel(PanelMessage::ToggleStepVisibility(step.id))),
             )
             .into()
         });

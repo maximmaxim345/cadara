@@ -8,6 +8,7 @@ use crate::home::HomeMessage;
 use crate::numbers::NumberMessage;
 use crate::parameters::ParamMessage;
 use crate::params::DraftMessage;
+use crate::parts_panel::PanelMessage;
 use crate::search::SearchMessage;
 use crate::section::SectionMessage;
 use crate::sketch::SketchMessage;
@@ -776,7 +777,7 @@ impl App {
                     .unwrap_or_default();
                 let part = parts.get(arg.parse::<usize>().ok()?)?.0.clone();
                 match head {
-                    "part" => Message::SelectPart(part),
+                    "part" => Message::Panel(PanelMessage::SelectPart(part)),
                     "partrename" => Message::Step(StepMessage::StartRename(
                         crate::design_panel::RenameTarget::Part(part),
                     )),
@@ -784,7 +785,7 @@ impl App {
                         crate::design_panel::MenuTarget::Part(part),
                         iced::Point::new(120.0, 500.0),
                     ),
-                    _ => Message::TogglePartVisibility(part),
+                    _ => Message::Panel(PanelMessage::TogglePartVisibility(part)),
                 }
             }
             "treekey" => Message::Step(StepMessage::TreeKey(match arg {
