@@ -1,6 +1,7 @@
 //! The per-step parameter dialog.
 
 use crate::design_panel::StepMessage;
+use crate::inserts::InsertMessage;
 use crate::joints::JointMessage;
 use crate::numbers::{Field, Number};
 use crate::params::DraftMessage;
@@ -306,7 +307,7 @@ impl App {
                     .push(row![icara::segment_button(
                         "Grounded",
                         insert.grounded,
-                        Some(Message::ToggleInsertGrounded)
+                        Some(Message::Insert(InsertMessage::ToggleInsertGrounded))
                     )]);
             }
             ModelingOperation::Sketch(_) => {}

@@ -5,6 +5,7 @@ use crate::debug_driver;
 use crate::design_panel::StepMessage;
 use crate::explorer::ExplorerMessage;
 use crate::home::HomeMessage;
+use crate::inserts::InsertMessage;
 use crate::joints::JointMessage;
 use crate::numbers::NumberMessage;
 use crate::parameters::ParamMessage;
@@ -675,8 +676,8 @@ impl App {
                 _ => return None,
             }),
             "looksright" => Message::AcceptRepair,
-            "ground" => Message::ToggleInsertGrounded,
-            "move" if arg.is_empty() => Message::MoveInsert,
+            "ground" => Message::Insert(InsertMessage::ToggleInsertGrounded),
+            "move" if arg.is_empty() => Message::Insert(InsertMessage::MoveInsert),
             "move" => {
                 let inserts: Vec<Uuid> = self
                     .steps()
@@ -814,10 +815,10 @@ impl App {
             "insert" => {
                 Message::InsertPicker(crate::inserts::PickerMessage::Open(nth_document(arg)))
             }
-            "insertsrc" => Message::PickInsertSource(
+            "insertsrc" => Message::Insert(InsertMessage::PickInsertSource(
                 nth_document(arg)?,
                 modeling_module::operation::insert::InsertTarget::Whole,
-            ),
+            )),
             "insertbody" => {
                 let (doc, body) = arg.split_once(':')?;
                 let doc = nth_document(doc)?;
@@ -826,10 +827,10 @@ impl App {
                     .get(body.parse::<usize>().ok()?)?
                     .0
                     .clone();
-                Message::PickInsertSource(
+                Message::Insert(InsertMessage::PickInsertSource(
                     doc,
                     modeling_module::operation::insert::InsertTarget::Body(body),
-                )
+                ))
             }
             "tab" => Message::Tab(TabMessage::Jump(arg.parse().ok()?)),
             "closetab" => Message::Tab(TabMessage::Close(

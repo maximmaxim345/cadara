@@ -156,6 +156,19 @@ impl SourceBodies {
     }
 }
 
+/// Insert messages, see `App::update_inserts`.
+#[derive(Debug, Clone)]
+pub enum InsertMessage {
+    PickInsertSource(
+        project::DocumentId,
+        modeling_module::operation::insert::InsertTarget,
+    ),
+    CloseInsertPicker,
+    /// Opens the placement of the picked insert in its dialog.
+    MoveInsert,
+    ToggleInsertGrounded,
+}
+
 impl App {
     pub(crate) fn step_title(&self, step: &Step) -> String {
         let mut steps = Vec::new();
@@ -177,9 +190,9 @@ impl App {
         source_name(&self.project_view, insert)
     }
 
-    pub(crate) fn update_inserts(&mut self, message: &Message) {
+    pub(crate) fn update_inserts(&mut self, message: &InsertMessage) {
         match message {
-            Message::PickInsertSource(source, target) => {
+            InsertMessage::PickInsertSource(source, target) => {
                 if self.draft().is_some() || self.insertable(*source).is_err() {
                     return;
                 }
@@ -211,13 +224,13 @@ impl App {
                     &crate::draft::Preselection::default(),
                 );
             }
-            Message::CloseInsertPicker => self.doc.part.insert_picker = None,
-            Message::ToggleInsertGrounded => self.edit_draft(|op| {
+            InsertMessage::CloseInsertPicker => self.doc.part.insert_picker = None,
+            InsertMessage::ToggleInsertGrounded => self.edit_draft(|op| {
                 if let ModelingOperation::Insert(insert) = op {
                     insert.grounded = !insert.grounded;
                 }
             }),
-            _ => {}
+            InsertMessage::MoveInsert => self.move_picked_insert(),
         }
     }
 
@@ -483,6 +496,7 @@ impl App {
     }
 
     /// Wide dialog showing the project's tree of documents to insert, with a preview.
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn insert_picker(&self) -> Option<iced::Element<'_, Message>> {
         use iced::widget::{column, container, row, scrollable, space, text};
         let picker = self.doc.part.insert_picker.as_ref()?;
@@ -549,7 +563,7 @@ impl App {
                 .on_input(|t| Message::InsertPicker(PickerMessage::Filter(t)))
                 .on_submit(picker.selected.clone().map_or_else(
                     || Message::InsertPicker(PickerMessage::Filter(picker.filter.clone())),
-                    |(d, t)| Message::PickInsertSource(d, t),
+                    |(d, t)| Message::Insert(InsertMessage::PickInsertSource(d, t)),
                 )),
         )
         .width(220);
@@ -568,13 +582,16 @@ impl App {
             ]
             .spacing(12),
             icara::dialog_footer(
-                ("Cancel", Some(Message::CloseInsertPicker)),
+                (
+                    "Cancel",
+                    Some(Message::Insert(InsertMessage::CloseInsertPicker))
+                ),
                 (
                     "Insert",
                     picker
                         .selected
                         .clone()
-                        .map(|(d, t)| Message::PickInsertSource(d, t)),
+                        .map(|(d, t)| Message::Insert(InsertMessage::PickInsertSource(d, t))),
                 ),
             ),
         ]
@@ -657,7 +674,10 @@ impl App {
             selected: picker.selected == Some((id, InsertTarget::Whole)),
             highlighted: false,
             on_press: Message::InsertPicker(PickerMessage::Select(Some((id, InsertTarget::Whole)))),
-            on_double_click: Message::PickInsertSource(id, InsertTarget::Whole),
+            on_double_click: Message::Insert(InsertMessage::PickInsertSource(
+                id,
+                InsertTarget::Whole,
+            )),
             on_right_press: Message::InsertPicker(PickerMessage::Select(Some((
                 id,
                 InsertTarget::Whole,
@@ -694,7 +714,7 @@ impl App {
                 selected: picker.selected == Some((id, target.clone())),
                 highlighted: false,
                 on_press: select.clone(),
-                on_double_click: Message::PickInsertSource(id, target),
+                on_double_click: Message::Insert(InsertMessage::PickInsertSource(id, target)),
                 on_right_press: select,
             }));
         }

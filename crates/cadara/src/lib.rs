@@ -142,15 +142,8 @@ enum Message {
     PointerPressed,
     Draft(params::DraftMessage),
     ReferenceImage(reference_images::ImageMessage),
-    PickInsertSource(
-        project::DocumentId,
-        modeling_module::operation::insert::InsertTarget,
-    ),
-    CloseInsertPicker,
+    Insert(inserts::InsertMessage),
     InsertPicker(inserts::PickerMessage),
-    /// Opens the placement of the picked insert in its dialog.
-    MoveInsert,
-    ToggleInsertGrounded,
     Section(section::SectionMessage),
     Number(numbers::NumberMessage),
     Escape,
@@ -324,12 +317,7 @@ impl App {
             Message::ReferenceImage(message) => self.update_reference_image(&message),
             Message::Draft(message) => self.update_params(&message),
             Message::InsertPicker(message) => self.update_insert_picker(message),
-            Message::MoveInsert => self.move_picked_insert(),
-            Message::PickInsertSource(..)
-            | Message::CloseInsertPicker
-            | Message::ToggleInsertGrounded => {
-                self.update_inserts(&message);
-            }
+            Message::Insert(message) => self.update_inserts(&message),
             Message::Joint(message) => self.update_joints(&message),
             Message::AcceptRepair => self.accept_repair(),
             Message::StartDocRename

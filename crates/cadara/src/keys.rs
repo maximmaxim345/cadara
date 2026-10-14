@@ -1,6 +1,7 @@
 //! Keyboard shortcuts and how Escape backs out.
 
 use crate::design_panel::StepMessage;
+use crate::inserts::InsertMessage;
 use crate::numbers::NumberMessage;
 use crate::params::DraftMessage;
 use crate::sketch::SketchMessage;
@@ -45,7 +46,7 @@ impl App {
                 Some(self.update_tree(&StepMessage::CancelDeleteStep))
             }
             Message::Draft(DraftMessage::AddStep(_))
-            | Message::MoveInsert
+            | Message::Insert(InsertMessage::MoveInsert)
             | Message::ToggleMeasure
             | Message::Sketch(
                 SketchMessage::ToolKey(_)
@@ -65,7 +66,7 @@ impl App {
             // Sketch and step keys act on the document on screen only.
             Message::Draft(DraftMessage::AddStep(_))
             | Message::Section(_)
-            | Message::MoveInsert
+            | Message::Insert(InsertMessage::MoveInsert)
             | Message::ToggleMeasure
             | Message::Sketch(
                 SketchMessage::ToolKey(_)
@@ -133,7 +134,7 @@ impl App {
                 .as_ref()
                 .and_then(|p| p.selected.clone())
             {
-                self.update_inserts(&Message::PickInsertSource(source, target));
+                self.update_inserts(&InsertMessage::PickInsertSource(source, target));
             }
         } else {
             let sketching = self
@@ -307,7 +308,7 @@ fn shortcut(event: &iced::Event, status: iced::event::Status) -> Option<Message>
         Key::Character("i") if plain => {
             Some(Message::Draft(DraftMessage::AddStep(StepKind::Insert)))
         }
-        Key::Character("m") if plain => Some(Message::MoveInsert),
+        Key::Character("m") if plain => Some(Message::Insert(InsertMessage::MoveInsert)),
         Key::Character("v") if plain => Some(Message::Section(section::SectionMessage::Toggle)),
         Key::Character("u") if plain => Some(Message::ToggleMeasure),
         Key::Character("o") if plain => Some(Message::ToggleProjection),
