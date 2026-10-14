@@ -322,20 +322,24 @@ bool Shape::bounding_box(double *out) const {
 }
 
 bool Shape::distance(const Shape &other, double *out) const {
-  BRepExtrema_DistShapeShape extrema(shape, other.shape);
-  if (!extrema.IsDone() || extrema.NbSolution() < 1) {
+  try {
+    BRepExtrema_DistShapeShape extrema(shape, other.shape);
+    if (!extrema.IsDone() || extrema.NbSolution() < 1) {
+      return false;
+    }
+    const gp_Pnt a = extrema.PointOnShape1(1);
+    const gp_Pnt b = extrema.PointOnShape2(1);
+    out[0] = extrema.Value();
+    out[1] = a.X();
+    out[2] = a.Y();
+    out[3] = a.Z();
+    out[4] = b.X();
+    out[5] = b.Y();
+    out[6] = b.Z();
+    return true;
+  } catch (const Standard_Failure &) {
     return false;
   }
-  const gp_Pnt a = extrema.PointOnShape1(1);
-  const gp_Pnt b = extrema.PointOnShape2(1);
-  out[0] = extrema.Value();
-  out[1] = a.X();
-  out[2] = a.Y();
-  out[3] = a.Z();
-  out[4] = b.X();
-  out[5] = b.Y();
-  out[6] = b.Z();
-  return true;
 }
 
 ShapeList Shape::solids() const {
