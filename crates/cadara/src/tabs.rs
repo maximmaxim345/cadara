@@ -63,17 +63,8 @@ impl DocState {
         let data_uuid = document
             .open_data_by_id::<ModelingModule>(document.primary())?
             .id;
-        let mut viewport = viewport::Viewport::new(view.clone());
-        let workspace = modeling_workspace::ModelingWorkspace {
-            data_uuid,
-            cache: Arc::clone(cache),
-        };
-        viewport
-            .pipeline
-            .add_dynamic_plugin(workspace.viewport_plugins()[0].clone())
-            .expect("a fresh pipeline accepts its first plugin");
         Some(Self {
-            viewport,
+            viewport: document_viewport(view, cache, data_uuid),
             data_uuid,
             document_id,
             doc_rename: None,
@@ -113,6 +104,25 @@ impl DocState {
             reframe_pending: false,
         })
     }
+}
+
+/// The viewport of the design `data_uuid`, showing models from `cache`.
+pub fn document_viewport(
+    view: &Arc<project::ProjectView>,
+    cache: &Arc<model_cache::ModelCache>,
+    data_uuid: project::DataId,
+) -> viewport::Viewport {
+    let mut viewport = viewport::Viewport::new(view.clone());
+    let workspace = modeling_workspace::ModelingWorkspace {
+        data_uuid,
+        cache: Arc::clone(cache),
+    };
+    // TODO: this should dynamically select the first fitting plugin
+    viewport
+        .pipeline
+        .add_dynamic_plugin(workspace.viewport_plugins()[0].clone())
+        .expect("a fresh pipeline accepts its first plugin");
+    viewport
 }
 
 /// One open document tab.

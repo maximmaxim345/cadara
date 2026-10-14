@@ -13,7 +13,6 @@ use modeling_module::ModelingModule;
 use modeling_workspace::viewport::camera::StandardView;
 use std::sync::Arc;
 use uuid::Uuid;
-use workspace::Workspace;
 
 mod constraint_tool;
 #[cfg(not(target_arch = "wasm32"))]
@@ -369,15 +368,8 @@ impl App {
         reg.register_references::<assembly_module::AssemblyModule>();
         let (project, project_view, data_uuid, document_id) = Self::blank_project(&reg);
 
-        let mut viewport = viewport::Viewport::new(project_view.clone());
         let model_cache = Arc::new(model_cache::ModelCache::new());
-        let workspace = modeling_workspace::ModelingWorkspace {
-            data_uuid,
-            cache: Arc::clone(&model_cache),
-        };
-        // TODO: this should dynamically select the first fitting plugin
-        let plugin = workspace.viewport_plugins()[0].clone();
-        viewport.pipeline.add_dynamic_plugin(plugin).unwrap();
+        let viewport = tabs::document_viewport(&project_view, &model_cache, data_uuid);
         let library_state = ui::library::load_state(&ui::library::projects_root());
         let mut app = Self {
             viewport,
