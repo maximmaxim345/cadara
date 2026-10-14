@@ -134,7 +134,7 @@ impl ModelCache {
             return (value, false);
         }
         let (tracked, recorder) = TrackedProjectView::new(Arc::clone(view));
-        let inputs = Inputs::new(self, view, &tracked, chain);
+        let inputs = Inputs::new(self, data, view, &tracked, chain);
         let value = build_data(&tracked, data, build, &inputs);
         let sources = inputs.into_sources();
         let looped = chain.leave();

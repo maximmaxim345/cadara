@@ -153,6 +153,24 @@ fn old_insert_steps_build_their_source_through_the_cache() {
 }
 
 #[test]
+fn a_part_inside_another_assembly_is_not_insertable() {
+    let mut f = Fixture::new();
+    let (table_document, table) = f.document::<AssemblyModule>();
+    let leg = f.inline_part(table_document);
+    let chair = f.assembly();
+    f.place(table, 10, leg, 0.0);
+    f.place(chair, 20, leg, 0.0);
+    let (cache, view) = (ModelCache::new(), f.view());
+    assert!(assembly(cache.shown(&view, table))
+        .instance_errors
+        .is_empty());
+    assert_eq!(
+        assembly(cache.shown(&view, chair)).instance_errors,
+        [(Uuid::from_u128(20), SourceError::NotInsertable)]
+    );
+}
+
+#[test]
 fn old_insert_steps_inserting_each_other_fail_as_a_cycle() {
     let mut f = Fixture::new();
     let (first_document, first) = f.part(0.0);

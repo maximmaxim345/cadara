@@ -24,7 +24,7 @@ impl Fixture {
     pub fn new() -> Self {
         let mut reg = ModuleRegistry::new();
         reg.register::<ModelingModule>();
-        reg.register::<AssemblyModule>();
+        reg.register_references::<AssemblyModule>();
         Self {
             reg,
             project: Project::new(),
@@ -36,7 +36,7 @@ impl Fixture {
         Arc::new(self.project.create_view(&self.reg).unwrap())
     }
 
-    fn document<M: module::Module>(&mut self) -> (DocumentId, DataId) {
+    pub fn document<M: module::Module>(&mut self) -> (DocumentId, DataId) {
         let view = self.view();
         let mut cb = ChangeBuilder::from(&*view);
         self.documents += 1;
@@ -52,6 +52,20 @@ impl Fixture {
         let part = self.document::<ModelingModule>();
         self.cube(part.1, x0, 1);
         part
+    }
+
+    /// A new part inside `document`, beside its primary data.
+    pub fn inline_part(&mut self, document: DocumentId) -> DataId {
+        let view = self.view();
+        let mut cb = ChangeBuilder::from(&*view);
+        let data = view
+            .open_document(document)
+            .unwrap()
+            .create_data::<ModelingModule>(&mut cb)
+            .id;
+        self.project.apply_changes(cb, &self.reg).unwrap();
+        self.cube(data, 0.0, 1);
+        data
     }
 
     pub fn assembly(&mut self) -> DataId {

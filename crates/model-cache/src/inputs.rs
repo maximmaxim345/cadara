@@ -2,6 +2,7 @@
 
 use crate::{Build, Built, ModelCache};
 use assembly_module::build::{SourceError, Sources};
+use assembly_module::references::insertable;
 use modeling_module::inputs::ProjectInputs;
 use modeling_module::operation::insert::InsertError;
 use modeling_module::persistent_data::BuiltModel;
@@ -10,7 +11,8 @@ use project::{Attachment, AttachmentId, DataId, DocumentId, ProjectView, Tracked
 use std::cell::RefCell;
 use std::sync::Arc;
 
-/// The data a build is building right now, outermost first, to refuse placing one inside itself.
+/// The data a build is building right now, outermost first, to refuse
+/// placing one inside itself where [`insertable`] can't see the loop.
 #[derive(Debug, Default)]
 pub struct Chain {
     building: RefCell<Vec<DataId>>,
@@ -48,6 +50,8 @@ impl Chain {
 /// The sources and attachments of one build, recording the source entries it used.
 pub struct Inputs<'a> {
     cache: &'a ModelCache,
+    /// The data being built.
+    host: DataId,
     view: &'a Arc<ProjectView>,
     tracked: &'a TrackedProjectView,
     chain: &'a Chain,
@@ -57,12 +61,14 @@ pub struct Inputs<'a> {
 impl<'a> Inputs<'a> {
     pub const fn new(
         cache: &'a ModelCache,
+        host: DataId,
         view: &'a Arc<ProjectView>,
         tracked: &'a TrackedProjectView,
         chain: &'a Chain,
     ) -> Self {
         Self {
             cache,
+            host,
             view,
             tracked,
             chain,
@@ -91,6 +97,7 @@ impl<'a> Inputs<'a> {
 
 impl Sources for Inputs<'_> {
     fn built(&self, data: DataId) -> Result<Arc<BuiltModel>, SourceError> {
+        insertable(self.tracked, self.host, data)?;
         self.source(data).map(|shown| Arc::clone(shown.model()))
     }
 }
