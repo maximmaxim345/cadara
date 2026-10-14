@@ -11,6 +11,7 @@
 //! sources it placed still hold what it used.
 
 mod inputs;
+mod reads;
 
 use assembly_module::build::{BuiltAssembly, SourceError};
 use assembly_module::AssemblyModule;
@@ -19,6 +20,7 @@ use modeling_module::persistent_data::BuiltModel;
 use modeling_module::session_data::Rollback;
 use modeling_module::ModelingModule;
 use project::{CacheValidator, DataId, ProjectView, TrackedProjectView};
+use reads::Read;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
@@ -71,7 +73,18 @@ struct Entry {
     validator: CacheValidator,
     /// The built entries of the sources this build placed, with what each held then.
     sources: Vec<(DataId, Built)>,
+    /// What the build and the builds of its sources read.
+    reads: Arc<[Read]>,
+    /// Built while placing one of the data being built, which never holds again.
+    looped: bool,
     value: Built,
+}
+
+/// An entry's value, whether its build ran into a loop above its data, and every read it depends on.
+struct Found {
+    value: Built,
+    looped: bool,
+    reads: Arc<[Read]>,
 }
 
 #[derive(Debug, Default)]
@@ -95,7 +108,7 @@ impl ModelCache {
         data: DataId,
     ) -> Result<Arc<BuiltModel>, SourceError> {
         self.entry(view, data, Build::Built, &Chain::default())
-            .0
+            .value
             .map(|shown| Arc::clone(shown.model()))
     }
 
@@ -103,9 +116,22 @@ impl ModelCache {
     /// when `data` is neither a part nor an assembly of `view`.
     #[must_use]
     pub fn shown(&self, view: &Arc<ProjectView>, data: DataId) -> Option<Shown> {
-        let plain = plain_session(view, data)?;
-        let build = if plain { Build::Built } else { Build::Shown };
-        self.entry(view, data, build, &Chain::default()).0.ok()
+        let build = shown_build(view, data)?;
+        self.entry(view, data, build, &Chain::default()).value.ok()
+    }
+
+    /// Like [`Self::shown`], also making every read the result depends on
+    /// through `view`, so a cache keyed on its recorder sees when it changes.
+    #[must_use]
+    pub fn shown_tracked(&self, view: &TrackedProjectView, data: DataId) -> Option<Shown> {
+        Read::Data(data).repeat(view);
+        Read::Session(data).repeat(view);
+        let build = shown_build(view.untracked(), data)?;
+        let found = self.entry(view.untracked(), data, build, &Chain::default());
+        for read in found.reads.iter() {
+            read.repeat(view);
+        }
+        found.value.ok()
     }
 
     /// Drops the entries of data `view` no longer holds, and those of the
@@ -116,40 +142,51 @@ impl ModelCache {
         });
     }
 
-    /// The valid entry of `data`, else a new build stored unless it ran into
-    /// a loop. Also returns whether the build ran into a loop above `data`.
-    fn entry(
-        &self,
-        view: &Arc<ProjectView>,
-        data: DataId,
-        build: Build,
-        chain: &Chain,
-    ) -> (Built, bool) {
+    /// The valid entry of `data`, else a new build.
+    fn entry(&self, view: &Arc<ProjectView>, data: DataId, build: Build, chain: &Chain) -> Found {
         let Some(depth) = chain.enter(data) else {
-            return (Err(SourceError::Loop), true);
+            return Found {
+                value: Err(SourceError::Loop),
+                looped: true,
+                reads: Arc::from([]),
+            };
         };
-        let cached = valid(&self.lock(), (data, build), view, &mut HashMap::new());
-        if let Some(value) = cached {
+        let key = (data, build);
+        let cached = {
+            let entries = self.lock();
+            valid(&entries, key, view, &mut HashMap::new())
+                .map(|value| (value, Arc::clone(&entries[&key].reads)))
+        };
+        if let Some((value, reads)) = cached {
             chain.leave();
-            return (value, false);
+            return Found {
+                value,
+                looped: false,
+                reads,
+            };
         }
         let (tracked, recorder) = TrackedProjectView::new(Arc::clone(view));
         let inputs = Inputs::new(self, data, view, &tracked, chain);
         let value = build_data(&tracked, data, build, &inputs);
-        let sources = inputs.into_sources();
+        let (sources, reads) = inputs.into_parts();
+        let reads: Arc<[Read]> = reads.into();
         let looped = chain.leave();
-        if looped.is_none() {
-            self.lock().insert(
-                (data, build),
-                Entry {
-                    view: Arc::clone(view),
-                    validator: recorder.freeze(),
-                    sources,
-                    value: value.clone(),
-                },
-            );
+        self.lock().insert(
+            key,
+            Entry {
+                view: Arc::clone(view),
+                validator: recorder.freeze(),
+                sources,
+                reads: Arc::clone(&reads),
+                looped: looped.is_some(),
+                value: value.clone(),
+            },
+        );
+        Found {
+            value,
+            looped: looped.is_some_and(|start| start < depth),
+            reads,
         }
-        (value, looped.is_some_and(|start| start < depth))
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<(DataId, Build), Entry>> {
@@ -160,6 +197,10 @@ impl ModelCache {
 }
 
 fn build_data(tracked: &TrackedProjectView, data: DataId, build: Build, inputs: &Inputs) -> Built {
+    inputs.note(Read::Data(data));
+    if build == Build::Shown {
+        inputs.note(Read::Session(data));
+    }
     if let Some(part) = tracked.open_data_by_id::<ModelingModule>(data) {
         let model = match build {
             Build::Built => part.persistent().build_with(inputs),
@@ -187,7 +228,7 @@ fn valid(
     checked: &mut HashMap<DataId, Option<Built>>,
 ) -> Option<Built> {
     let entry = entries.get(&key)?;
-    if !entry.validator.is_cache_valid(&entry.view, view) {
+    if entry.looped || !entry.validator.is_cache_valid(&entry.view, view) {
         return None;
     }
     for (source, used) in &entry.sources {
@@ -202,6 +243,14 @@ fn valid(
         }
     }
     Some(entry.value.clone())
+}
+
+fn shown_build(view: &ProjectView, data: DataId) -> Option<Build> {
+    Some(if plain_session(view, data)? {
+        Build::Built
+    } else {
+        Build::Shown
+    })
 }
 
 /// Whether the session of `data` shows it as built, `None` when `data` is

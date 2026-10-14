@@ -193,3 +193,18 @@ fn old_insert_steps_inserting_each_other_fail_as_a_cycle() {
         .iter()
         .any(|e| e.error == WalkError::Insert(InsertError::Cycle)));
 }
+
+#[test]
+fn a_tracked_view_of_a_cached_model_records_the_parts_it_places() {
+    let (mut f, [leg, other, table]) = table();
+    let (cache, before) = (ModelCache::new(), f.view());
+    let _ = cache.shown(&before, table);
+    let (tracked, recorder) = project::TrackedProjectView::new(Arc::clone(&before));
+    let _ = cache.shown_tracked(&tracked, table);
+    let validator = recorder.freeze();
+    f.cube(other, 4.0, 3);
+    let unrelated = f.view();
+    assert!(validator.is_cache_valid(&before, &unrelated));
+    f.cube(leg, -4.0, 3);
+    assert!(!validator.is_cache_valid(&unrelated, &f.view()));
+}

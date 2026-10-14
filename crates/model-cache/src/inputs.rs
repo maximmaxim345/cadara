@@ -1,5 +1,6 @@
 //! What a build reads from the rest of its project, built through the cache.
 
+use crate::reads::Read;
 use crate::{Build, Built, ModelCache};
 use assembly_module::build::{SourceError, Sources};
 use assembly_module::references::insertable;
@@ -56,6 +57,7 @@ pub struct Inputs<'a> {
     tracked: &'a TrackedProjectView,
     chain: &'a Chain,
     sources: RefCell<Vec<(DataId, Built)>>,
+    reads: RefCell<Vec<Read>>,
 }
 
 impl<'a> Inputs<'a> {
@@ -73,30 +75,46 @@ impl<'a> Inputs<'a> {
             tracked,
             chain,
             sources: RefCell::new(Vec::new()),
+            reads: RefCell::new(Vec::new()),
         }
     }
 
-    pub fn into_sources(self) -> Vec<(DataId, Built)> {
-        self.sources.into_inner()
+    /// The source entries, and the reads of this build and of its sources.
+    pub fn into_parts(self) -> (Vec<(DataId, Built)>, Vec<Read>) {
+        (self.sources.into_inner(), self.reads.into_inner())
+    }
+
+    pub fn note(&self, read: Read) {
+        let mut reads = self.reads.borrow_mut();
+        if !reads.contains(&read) {
+            reads.push(read);
+        }
     }
 
     fn source(&self, data: DataId) -> Built {
-        let (value, looped) = self.cache.entry(self.view, data, Build::Built, self.chain);
+        let found = self.cache.entry(self.view, data, Build::Built, self.chain);
+        for read in found.reads.iter() {
+            self.note(*read);
+        }
         let mut sources = self.sources.borrow_mut();
         if sources.iter().all(|(recorded, _)| *recorded != data) {
-            sources.push((data, value.clone()));
+            sources.push((data, found.value.clone()));
         }
         drop(sources);
-        if looped {
+        if found.looped {
             Err(SourceError::Loop)
         } else {
-            value
+            found.value
         }
     }
 }
 
 impl Sources for Inputs<'_> {
     fn built(&self, data: DataId) -> Result<Arc<BuiltModel>, SourceError> {
+        self.note(Read::Placeable {
+            host: self.host,
+            source: data,
+        });
         insertable(self.tracked, self.host, data)?;
         self.source(data).map(|shown| Arc::clone(shown.model()))
     }
@@ -104,6 +122,7 @@ impl Sources for Inputs<'_> {
 
 impl ProjectInputs for Inputs<'_> {
     fn built(&self, document: DocumentId) -> Result<Arc<BuiltModel>, InsertError> {
+        self.note(Read::Document(document));
         let document = self
             .tracked
             .open_document(document)
@@ -121,6 +140,7 @@ impl ProjectInputs for Inputs<'_> {
     }
 
     fn attachment(&self, id: AttachmentId) -> Option<Arc<Attachment>> {
+        self.note(Read::Attachment(id));
         self.tracked.attachment(id).cloned()
     }
 }
