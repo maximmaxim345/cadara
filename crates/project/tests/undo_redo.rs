@@ -14,7 +14,7 @@ fn run_sequence(seq: &[i32]) -> i32 {
 
     let mut cb = ChangeBuilder::from(&project);
     let view = project.create_view(&reg).unwrap();
-    let doc = *view.create_document(&mut cb, "/d".try_into().unwrap());
+    let doc = *view.create_document::<MinimalTestModule>(&mut cb, "/d".try_into().unwrap());
     project.apply_changes(cb, &reg).unwrap();
 
     let mut cb = ChangeBuilder::from(&project);
@@ -96,7 +96,7 @@ fn appended_builders_undo_as_one_unit() {
 
     let mut cb = ChangeBuilder::from(&project);
     let view = project.create_view(&reg).unwrap();
-    let doc = *view.create_document(&mut cb, "/d".try_into().unwrap());
+    let doc = *view.create_document::<MinimalTestModule>(&mut cb, "/d".try_into().unwrap());
     project.apply_changes(cb, &reg).unwrap();
 
     let mut cb = ChangeBuilder::from(&project);
@@ -149,11 +149,8 @@ fn two_data(reg: &ModuleRegistry) -> (Project, DocumentId, [DataId; 2]) {
     let mut project = Project::new();
     let mut cb = ChangeBuilder::from(&project);
     let view = project.create_view(reg).unwrap();
-    let mut doc = view.create_document(&mut cb, "/d".try_into().unwrap());
-    let data = [
-        *doc.create_data::<MinimalTestModule>(),
-        *doc.create_data::<MinimalTestModule>(),
-    ];
+    let mut doc = view.create_document::<MinimalTestModule>(&mut cb, "/d".try_into().unwrap());
+    let data = [doc.primary, *doc.create_data::<MinimalTestModule>()];
     let doc = doc.id;
     project.apply_changes(cb, reg).unwrap();
     (project, doc, data)
@@ -250,8 +247,8 @@ fn user_state_neither_takes_undo_nor_clears_redo() {
     let mut cb = ChangeBuilder::from(&project);
     let view = project.create_view(&reg).unwrap();
     let data_id = *view
-        .create_document(&mut cb, "/d".try_into().unwrap())
-        .create_data::<MinimalTestModule>();
+        .create_document::<MinimalTestModule>(&mut cb, "/d".try_into().unwrap())
+        .primary_data::<MinimalTestModule>();
     project.apply_changes(cb, &reg).unwrap();
     project.reset_session();
     let apply = |project: &mut Project, user: bool, value: i32| {

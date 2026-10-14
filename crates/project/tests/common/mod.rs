@@ -64,24 +64,11 @@ pub fn setup_project() -> ProjectSetup {
     let mut cb = ChangeBuilder::from(&project);
     let view = project.create_view(&reg).unwrap();
 
-    // Create Documents
-    let doc1 = *view.create_document(&mut cb, "/doc1".try_into().unwrap());
-    let doc2 = *view.create_document(&mut cb, "/doc2".try_into().unwrap());
-
-    // Apply
-    project.apply_changes(cb, &reg).unwrap();
-    let mut cb = ChangeBuilder::from(&project);
-    let view = project.create_view(&reg).unwrap();
-
-    // Create Data
-    let doc1_minimal_data = *view
-        .open_document(doc1)
-        .unwrap()
-        .create_data::<MinimalTestModule>(&mut cb);
-    let doc2_test_data = *view
-        .open_document(doc2)
-        .unwrap()
-        .create_data::<TestModule>(&mut cb);
+    // Create Documents with their primary data
+    let doc1 = view.create_document::<MinimalTestModule>(&mut cb, "/doc1".try_into().unwrap());
+    let (doc1, doc1_minimal_data) = (doc1.id, doc1.primary);
+    let doc2 = view.create_document::<TestModule>(&mut cb, "/doc2".try_into().unwrap());
+    let (doc2, doc2_test_data) = (doc2.id, doc2.primary);
     let orphan_minimal_data = view.create_data::<MinimalTestModule>(&mut cb);
 
     // Apply

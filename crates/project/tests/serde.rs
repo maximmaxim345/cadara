@@ -60,7 +60,7 @@ fn project_with_undo_redo_mergebranch_round_trips() {
 
     let mut cb = ChangeBuilder::from(&project);
     let view = project.create_view(&reg).unwrap();
-    let doc = *view.create_document(&mut cb, "/d".try_into().unwrap());
+    let doc = *view.create_document::<MinimalTestModule>(&mut cb, "/d".try_into().unwrap());
     project.apply_changes(cb, &reg).unwrap();
 
     let mut cb = ChangeBuilder::from(&project);
@@ -108,7 +108,7 @@ fn project_uuid_round_trips_through_saving() {
 
     let mut cb = ChangeBuilder::from(&project);
     let view = project.create_view(&reg).unwrap();
-    let _ = view.create_document(&mut cb, "/d".try_into().unwrap());
+    let _ = view.create_document::<MinimalTestModule>(&mut cb, "/d".try_into().unwrap());
     project.apply_changes(cb, &reg).unwrap();
 
     let round_tripped = reload(&project, &reg);
@@ -127,8 +127,8 @@ fn scoped_undo_round_trips() {
 
     let mut cb = ChangeBuilder::from(&project);
     let view = project.create_view(&reg).unwrap();
-    let mut doc = view.create_document(&mut cb, "/d".try_into().unwrap());
-    let data_id = *doc.create_data::<MinimalTestModule>();
+    let mut doc = view.create_document::<MinimalTestModule>(&mut cb, "/d".try_into().unwrap());
+    let data_id = *doc.primary_data::<MinimalTestModule>();
     let doc = doc.id;
     project.apply_changes(cb, &reg).unwrap();
 
@@ -177,8 +177,8 @@ fn project_with_data(reg: &ModuleRegistry) -> Project {
     let view = project.create_view(reg).unwrap();
     let mut cb = ChangeBuilder::from(&project);
     let _ = view
-        .create_document(&mut cb, "/d".try_into().unwrap())
-        .create_data::<MinimalTestModule>();
+        .create_document::<MinimalTestModule>(&mut cb, "/d".try_into().unwrap())
+        .primary_data::<MinimalTestModule>();
     project.apply_changes(cb, reg).unwrap();
     project
 }

@@ -226,9 +226,9 @@ impl App {
                 .map(|n| format!("Untitled {n}"))
                 .find(|n| !taken.contains(n))
                 .expect("one more name than documents leaves one free");
-            let mut doc = view.create_document(cb, DocPath::in_folder(folder, &name)?);
+            let doc =
+                view.create_document::<ModelingModule>(cb, DocPath::in_folder(folder, &name)?);
             created = Some(doc.id);
-            let _ = doc.create_data::<ModelingModule>();
             Ok::<(), project::PathCreationError>(())
         });
         if let Err(e) = result {

@@ -29,8 +29,9 @@ impl Fixture {
         let mut project = project::Project::new();
         let view = project.create_view(&reg).unwrap();
         let mut cb = project::ChangeBuilder::from(&view);
-        let mut doc = view.create_document(&mut cb, "/doc".try_into().unwrap());
-        let data = doc.create_data::<ModelingModule>().id;
+        let data = view
+            .create_document::<ModelingModule>(&mut cb, "/doc".try_into().unwrap())
+            .primary;
         project.apply_changes(cb, &reg).unwrap();
         let mut fixture = Self { reg, project, data };
         fixture.commit(|data, cb| {

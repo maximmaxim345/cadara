@@ -118,7 +118,7 @@
 //!    #     fn version() -> u32 { 1 }
 //!    # }
 //!    #
-//!    # use project::{Project, ModuleRegistry, ProjectView, ChangeBuilder, Path, PlannedData, PlannedDocument, DataId, DocumentId};
+//!    # use project::{Project, ModuleRegistry, ProjectView, ChangeBuilder, Path, PlannedDocument, DataId, DocumentId};
 //!    # let mut registry = ModuleRegistry::new();
 //!    # registry.register::<MyModule>();
 //!    # let mut project = Project::new();
@@ -128,12 +128,11 @@
 //!    // It can be crated from a Project or any View created from it.
 //!    let mut change_builder = ChangeBuilder::from(&project_view);
 //!
-//!    // Add a new document
-//!    let mut planned_document: PlannedDocument = project_view.create_document(&mut change_builder, Path::try_from("/new_document".to_string()).unwrap());
-//!    let planned_data: PlannedData<MyModule> = planned_document.create_data::<MyModule>();
+//!    // Add a new document, its primary data of `MyModule` sets its kind
+//!    let planned_document: PlannedDocument = project_view.create_document::<MyModule>(&mut change_builder, Path::try_from("/new_document".to_string()).unwrap());
 //!
 //!    // Get the ids of new documents and data to retrieve them later
-//!    let data_id: DataId = *planned_data;
+//!    let data_id: DataId = planned_document.primary;
 //!    let document_id: DocumentId = *planned_document;
 //!
 //!    // Apply the changes to the project
@@ -1028,10 +1027,11 @@ fn apply_change(
     reg: &ModuleRegistry,
 ) -> Result<(), ProjectViewError> {
     match change {
-        Change::CreateDocument { id, path } => {
+        Change::CreateDocument { id, path, primary } => {
             documents.insert(
                 *id,
                 Document {
+                    primary: *primary,
                     data: Vec::new(),
                     path: Some(path.clone()),
                 },

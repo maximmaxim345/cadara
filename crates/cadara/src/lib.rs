@@ -458,9 +458,9 @@ impl App {
         let mut project = project::Project::new();
         let project_view = project.create_view(reg).unwrap();
         let mut cb = project::ChangeBuilder::from(&project_view);
-        let mut doc = project_view.create_document(&mut cb, "/Part 1".try_into().unwrap());
-        let document_id = doc.id;
-        let data_uuid = *doc.create_data::<ModelingModule>();
+        let doc =
+            project_view.create_document::<ModelingModule>(&mut cb, "/Part 1".try_into().unwrap());
+        let (document_id, data_uuid) = (doc.id, doc.primary);
         project.apply_changes(cb, reg).unwrap();
         let project_view = Arc::new(project.create_view(reg).unwrap());
         (project, project_view, data_uuid, document_id)

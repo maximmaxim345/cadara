@@ -53,8 +53,8 @@ fn project_round_trips_through_saving() {
     let mut project = project::Project::new();
     let view = project.create_view(&reg).unwrap();
     let mut cb = project::ChangeBuilder::from(&view);
-    let mut doc = view.create_document(&mut cb, "/doc".try_into().unwrap());
-    let mut data = doc.create_data::<ModelingModule>();
+    let mut doc = view.create_document::<ModelingModule>(&mut cb, "/doc".try_into().unwrap());
+    let mut data = doc.primary_data::<ModelingModule>();
     let sketch_id = Uuid::from_u128(100);
     data.apply_persistent(ModelingTransaction::Create(Create {
         id: sketch_id,
@@ -115,8 +115,8 @@ fn small_part_round_trips_through_cadara_format() {
     let mut project = project::Project::new();
     let view = project.create_view(&reg).unwrap();
     let mut cb = project::ChangeBuilder::from(&view);
-    let mut doc = view.create_document(&mut cb, "/doc".try_into().unwrap());
-    let mut data = doc.create_data::<ModelingModule>();
+    let mut doc = view.create_document::<ModelingModule>(&mut cb, "/doc".try_into().unwrap());
+    let mut data = doc.primary_data::<ModelingModule>();
     let sketch_id = Uuid::from_u128(100);
     data.apply_persistent(ModelingTransaction::Create(Create {
         id: sketch_id,

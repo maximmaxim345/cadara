@@ -291,14 +291,9 @@ fn click_toggles_selection() {
     let mut proj = project::Project::new();
     let view = proj.create_view(&reg).unwrap();
     let mut cb = project::ChangeBuilder::from(&view);
-    let doc = *view.create_document(&mut cb, "/doc".try_into().unwrap());
-    proj.apply_changes(cb, &reg).unwrap();
-    let mut cb = project::ChangeBuilder::from(&proj);
-    let view = proj.create_view(&reg).unwrap();
-    let data_uuid = *view
-        .open_document(doc)
-        .unwrap()
-        .create_data::<modeling_module::ModelingModule>(&mut cb);
+    let data_uuid = view
+        .create_document::<modeling_module::ModelingModule>(&mut cb, "/doc".try_into().unwrap())
+        .primary;
     proj.apply_changes(cb, &reg).unwrap();
     let view = std::sync::Arc::new(proj.create_view(&reg).unwrap());
     let (tracked, _recorder) = project::TrackedProjectView::new(view);
@@ -392,8 +387,9 @@ fn first_line_lands_in_a_fresh_empty_sketch() {
     let mut proj = project::Project::new();
     let view = proj.create_view(&reg).unwrap();
     let mut cb = project::ChangeBuilder::from(&view);
-    let mut doc = view.create_document(&mut cb, "/doc".try_into().unwrap());
-    let mut data = doc.create_data::<modeling_module::ModelingModule>();
+    let mut doc = view
+        .create_document::<modeling_module::ModelingModule>(&mut cb, "/doc".try_into().unwrap());
+    let mut data = doc.primary_data::<modeling_module::ModelingModule>();
     let data_uuid = *data;
     data.apply_persistent(create.clone());
     data.apply_session(SessionChange::EnterSketch(sketch_id));
@@ -470,8 +466,9 @@ fn camera_realigns_when_active_sketch_plane_changes() {
     let mut proj = project::Project::new();
     let view = proj.create_view(&reg).unwrap();
     let mut cb = project::ChangeBuilder::from(&view);
-    let mut doc = view.create_document(&mut cb, "/doc".try_into().unwrap());
-    let mut data = doc.create_data::<modeling_module::ModelingModule>();
+    let mut doc = view
+        .create_document::<modeling_module::ModelingModule>(&mut cb, "/doc".try_into().unwrap());
+    let mut data = doc.primary_data::<modeling_module::ModelingModule>();
     let data_uuid = *data;
     data.apply_persistent(ModelingTransaction::Create(Create {
         id: sketch_id,
@@ -554,8 +551,9 @@ fn jittery_touchpad_click_still_draws() {
     let mut proj = project::Project::new();
     let view = proj.create_view(&reg).unwrap();
     let mut cb = project::ChangeBuilder::from(&view);
-    let mut doc = view.create_document(&mut cb, "/doc".try_into().unwrap());
-    let mut data = doc.create_data::<modeling_module::ModelingModule>();
+    let mut doc = view
+        .create_document::<modeling_module::ModelingModule>(&mut cb, "/doc".try_into().unwrap());
+    let mut data = doc.primary_data::<modeling_module::ModelingModule>();
     let data_uuid = *data;
     data.apply_persistent(create.clone());
     data.apply_session(SessionChange::EnterSketch(sketch_id));
@@ -736,8 +734,11 @@ impl RectangleSketch {
         let mut proj = project::Project::new();
         let view = proj.create_view(&reg).unwrap();
         let mut cb = project::ChangeBuilder::from(&view);
-        let mut doc = view.create_document(&mut cb, "/doc".try_into().unwrap());
-        let mut data = doc.create_data::<modeling_module::ModelingModule>();
+        let mut doc = view.create_document::<modeling_module::ModelingModule>(
+            &mut cb,
+            "/doc".try_into().unwrap(),
+        );
+        let mut data = doc.primary_data::<modeling_module::ModelingModule>();
         let data_uuid = *data;
         data.apply_persistent(create.clone());
         data.apply_session(SessionChange::EnterSketch(sketch_id));
@@ -949,8 +950,9 @@ fn click_center(
     let mut proj = project::Project::new();
     let view = proj.create_view(&reg).unwrap();
     let mut cb = project::ChangeBuilder::from(&view);
-    let mut doc = view.create_document(&mut cb, "/doc".try_into().unwrap());
-    let mut data = doc.create_data::<modeling_module::ModelingModule>();
+    let mut doc = view
+        .create_document::<modeling_module::ModelingModule>(&mut cb, "/doc".try_into().unwrap());
+    let mut data = doc.primary_data::<modeling_module::ModelingModule>();
     let data_uuid = *data;
     let mut pd = PersistentData::default();
     for tx in txs {

@@ -59,9 +59,11 @@ pub enum LogPayload {
 /// One change to the persistent state of a [`Project`](crate::Project).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Change {
+    /// The primary data enters the document by a `CreateData` or `MoveData` in the same entry.
     CreateDocument {
         id: DocumentId,
         path: Path,
+        primary: DataId,
     },
     DeleteDocument(DocumentId),
     RenameDocument {

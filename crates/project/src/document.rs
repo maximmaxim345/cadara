@@ -35,8 +35,10 @@ impl fmt::Display for DocumentId {
 /// Document in a [`crate::Project`]
 ///
 /// Defines the metadata and the identifiers of containing data sections.
-#[derive(Debug, Serialize, Deserialize, Default, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Document {
+    /// The data whose module is the document's kind.
+    pub primary: DataId,
     pub data: Vec<DataId>,
     /// Location and name of the document, `None` for documents created
     /// before paths were recorded.
@@ -85,6 +87,22 @@ impl DocumentView<'_> {
     #[must_use]
     pub const fn path(&self) -> Option<&Path> {
         self.document.path.as_ref()
+    }
+
+    /// The data whose module is this document's kind.
+    #[must_use]
+    pub const fn primary(&self) -> DataId {
+        self.document.primary
+    }
+
+    /// The module of the primary data, `None` while this document does not hold it.
+    #[must_use]
+    pub fn kind(&self) -> Option<crate::ModuleId> {
+        self.document
+            .data
+            .contains(&self.document.primary)
+            .then(|| self.project.module_of(self.document.primary))
+            .flatten()
     }
 
     /// Plans moving this document into `folder`, keeping its name.
@@ -225,6 +243,9 @@ impl DocumentView<'_> {
 #[derive(Debug)]
 pub struct PlannedDocument<'a, 'b> {
     pub id: DocumentId,
+    /// The data created with the document, whose module is its kind.
+    pub primary: DataId,
+    pub(crate) primary_module: crate::ModuleId,
     pub project: &'a ProjectView,
     pub(crate) cb: &'b mut ChangeBuilder,
 }
@@ -244,6 +265,25 @@ impl Deref for PlannedDocument<'_, '_> {
 }
 
 impl PlannedDocument<'_, '_> {
+    /// The primary data, to plan transactions on it with the same [`ChangeBuilder`].
+    ///
+    /// # Panics
+    /// If `M` is not the module the document was created with.
+    #[must_use]
+    pub fn primary_data<M: Module>(&mut self) -> PlannedData<'_, '_, M> {
+        assert_eq!(
+            self.primary_module,
+            crate::ModuleId::from_module::<M>(),
+            "the primary data is of the module the document was created with"
+        );
+        PlannedData {
+            id: self.primary,
+            project: self.project,
+            phantomdata: PhantomData::<M>,
+            cb: self.cb,
+        }
+    }
+
     /// Plans the creation of a new empty data section with type `M`
     ///
     /// The new data section will be contained in this document

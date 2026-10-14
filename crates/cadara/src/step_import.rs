@@ -57,9 +57,10 @@ impl App {
                 .find(|n| !taken.contains(n))
                 .expect("one more name than documents leaves one free");
             let attachment = cb.add_attachment(bytes);
-            let mut doc = view.create_document(cb, DocPath::in_folder(folder, &name)?);
+            let mut doc =
+                view.create_document::<ModelingModule>(cb, DocPath::in_folder(folder, &name)?);
             created = Some(doc.id);
-            doc.create_data::<ModelingModule>()
+            doc.primary_data::<ModelingModule>()
                 .apply_persistent(ModelingTransaction::Create(Create {
                     id: uuid::Uuid::new_v4(),
                     before: None,

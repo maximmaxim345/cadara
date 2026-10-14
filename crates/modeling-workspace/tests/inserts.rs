@@ -38,9 +38,9 @@ impl Fixture {
         let view = self.view();
         let mut cb = project::ChangeBuilder::from(&*view);
         let path = format!("/doc{}", self.documents.len());
-        let mut doc = view.create_document(&mut cb, path.as_str().try_into().unwrap());
-        let data = doc.create_data::<ModelingModule>().id;
-        let id = *doc;
+        let doc =
+            view.create_document::<ModelingModule>(&mut cb, path.as_str().try_into().unwrap());
+        let (id, data) = (doc.id, doc.primary);
         self.project.apply_changes(cb, &self.reg).unwrap();
         self.documents.push((id, data));
         self.documents.len() - 1

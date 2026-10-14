@@ -137,7 +137,7 @@ pub fn document_id() -> project::DocumentId {
     let project = project::Project::new();
     let view = project.create_view(&reg).unwrap();
     let mut cb = project::ChangeBuilder::from(&view);
-    *view.create_document(&mut cb, "/source".try_into().unwrap())
+    *view.create_document::<ModelingModule>(&mut cb, "/source".try_into().unwrap())
 }
 
 pub fn insert_of(source: project::DocumentId, placement: Placement) -> ModelingOperation {

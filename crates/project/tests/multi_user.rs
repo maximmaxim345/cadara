@@ -10,7 +10,7 @@ fn setup() -> (Project, project::DataId, ModuleRegistry) {
 
     let mut cb = ChangeBuilder::from(&project);
     let view = project.create_view(&reg).unwrap();
-    let doc = *view.create_document(&mut cb, "/d".try_into().unwrap());
+    let doc = *view.create_document::<MinimalTestModule>(&mut cb, "/d".try_into().unwrap());
     project.apply_changes(cb, &reg).unwrap();
 
     let mut cb = ChangeBuilder::from(&project);

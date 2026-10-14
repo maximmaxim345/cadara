@@ -57,8 +57,8 @@ fn test_document_operations() {
 
     // Test document creation
     let mut cb = ChangeBuilder::from(&p.project);
-    let _new_doc =
-        tracked_view.create_document(&mut cb, Path::new("/new_doc".to_string()).unwrap());
+    let _new_doc = tracked_view
+        .create_document::<MinimalTestModule>(&mut cb, Path::new("/new_doc".to_string()).unwrap());
 
     // Test document access and data operations within document
     let doc = tracked_view.open_document(p.doc1).unwrap();
@@ -156,8 +156,8 @@ fn test_cache_validation_document_data_by_id() {
 
     // Move data to different document
     let mut cb = ChangeBuilder::from(&view);
-    let mut new_doc =
-        tracked_view.create_document(&mut cb, Path::new("/new_doc".to_string()).unwrap());
+    let mut new_doc = tracked_view
+        .create_document::<MinimalTestModule>(&mut cb, Path::new("/new_doc".to_string()).unwrap());
     data.move_to_planned_document(&mut new_doc);
     p.project.apply_changes(cb, &p.reg).unwrap();
     let new_view = p.view();
@@ -223,8 +223,8 @@ fn test_cache_validation_complex_scenario() {
     let _new_data_id = tracked_view.create_data::<MinimalTestModule>(&mut cb);
 
     // Move existing data
-    let mut new_doc =
-        tracked_view.create_document(&mut cb, Path::new("/new_doc".to_string()).unwrap());
+    let mut new_doc = tracked_view
+        .create_document::<MinimalTestModule>(&mut cb, Path::new("/new_doc".to_string()).unwrap());
     data.move_to_planned_document(&mut new_doc);
 
     // Modify data content

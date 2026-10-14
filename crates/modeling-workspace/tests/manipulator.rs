@@ -227,8 +227,9 @@ fn a_press_on_a_handle_neither_pans_nor_picks() {
     let mut project = project::Project::new();
     let view = project.create_view(&registry).unwrap();
     let mut cb = project::ChangeBuilder::from(&view);
-    let mut doc = view.create_document(&mut cb, "/doc".try_into().unwrap());
-    let data = doc.create_data::<ModelingModule>().id;
+    let data = view
+        .create_document::<ModelingModule>(&mut cb, "/doc".try_into().unwrap())
+        .primary;
     project.apply_changes(cb, &registry).unwrap();
     let view = std::sync::Arc::new(project.create_view(&registry).unwrap());
     let (tracked, _recorder) = project::TrackedProjectView::new(view);

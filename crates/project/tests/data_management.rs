@@ -187,8 +187,9 @@ fn test_pending_document_data() {
     let v = p.view();
     let mut cb = ChangeBuilder::from(&v);
 
-    let mut doc = v.create_document(&mut cb, "/new document".try_into().unwrap());
-    let mut data = doc.create_data::<MinimalTestModule>();
+    let mut doc =
+        v.create_document::<MinimalTestModule>(&mut cb, "/new document".try_into().unwrap());
+    let mut data = doc.primary_data::<MinimalTestModule>();
     data.apply_persistent(11);
     data.apply_persistent_user(12);
     data.apply_session(13);

@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 CADara is an early-stage parametric CAD application built with Rust, OpenCASCADE, iced, and wgpu. The project uses a modular architecture with:
 
 - **Projects**: Containers for documents with version control
-- **Documents**: Collections of data
+- **Documents**: Collections of data, with a primary data whose module sets the document's kind (Part, Assembly)
 - **Data**: Described by modules, defining their structure and operations
 - **Modules**: Define data structures and operations (see `module` trait)
 - **Workspaces**: Used to "open" and work with data, providing associated tools (for modifying data) and viewport plugins (for UI/visualization)
@@ -294,7 +294,7 @@ The `project` crate provides comprehensive project management with version contr
 - **Project**: Root container storing complete change history in a chronological log
 - **ProjectView**: Read-only snapshot created by replaying the log
 - **ChangeBuilder**: Records atomic change sets to be applied to the project
-- **Documents**: Contain data sections organized hierarchically
+- **Documents**: Contain data sections organized hierarchically, one of them the primary data whose module is the document's kind
 - **Data**: Individual module instances within documents
 - **Change Tracking**: Every change to persistent data is logged with:
   - User and session information
@@ -385,8 +385,9 @@ Viewport plugins are ComputeGraph nodes that build scene graphs:
 Product principles every UI change is judged against:
 - Powerful and easy at once: a first-time CAD user is not overwhelmed, and a
   user coming from Fusion, Onshape or SolidWorks understands it right away
-- A document holds whatever the user needs (Fusion style), there are no
-  separate part and assembly document types
+- Documents have a kind, set by the module of their primary data: a Part
+  models one design (several bodies allowed), an Assembly places and joins
+  parts and can model its own parts inline (`docs/specs/document-kinds.md`)
 - Autosave only, there is no Save button
 - The selection made before a tool seeds that tool's inputs
 - No active tool means select

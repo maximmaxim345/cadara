@@ -54,12 +54,11 @@ pub struct DocState {
 }
 
 impl DocState {
-    /// Fresh state showing `document_id`, `None` when it holds no design data.
+    /// Fresh state showing the primary data of `document_id`, `None` when it is not a design.
     pub fn new(view: &Arc<project::ProjectView>, document_id: project::DocumentId) -> Option<Self> {
-        let data_uuid = view
-            .open_document(document_id)?
-            .open_data_by_type::<ModelingModule>()
-            .next()?
+        let document = view.open_document(document_id)?;
+        let data_uuid = document
+            .open_data_by_id::<ModelingModule>(document.primary())?
             .id;
         let mut viewport = viewport::Viewport::new(view.clone());
         let workspace = modeling_workspace::ModelingWorkspace {

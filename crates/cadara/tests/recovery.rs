@@ -31,9 +31,9 @@ fn an_open_draft_is_kept_reopened_and_dropped_on_close() {
     let mut project = project::Project::new();
     let view = project.create_view(&reg).unwrap();
     let mut cb = project::ChangeBuilder::from(&view);
-    let data = *view
-        .create_document(&mut cb, "/Part".try_into().unwrap())
-        .create_data::<ModelingModule>();
+    let data = view
+        .create_document::<ModelingModule>(&mut cb, "/Part".try_into().unwrap())
+        .primary;
     project.apply_changes(cb, &reg).unwrap();
     let dir = std::env::temp_dir().join(format!("cadara-recovery-{}", Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -101,9 +101,8 @@ fn two_parts() -> (Parts, Vec<recovery::KeptDraft>) {
     let mut cb = project::ChangeBuilder::from(&view);
     let mut parts = Vec::new();
     for name in ["/Part 1", "/Part 2"] {
-        let mut doc = view.create_document(&mut cb, name.try_into().unwrap());
-        let document = *doc;
-        parts.push((document, *doc.create_data::<ModelingModule>()));
+        let doc = view.create_document::<ModelingModule>(&mut cb, name.try_into().unwrap());
+        parts.push((doc.id, doc.primary));
     }
     project.apply_changes(cb, &reg).unwrap();
     let dir = std::env::temp_dir().join(format!("cadara-recovery-{}", Uuid::new_v4()));

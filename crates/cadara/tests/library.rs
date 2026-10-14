@@ -22,8 +22,7 @@ fn write_part(reg: &project::ModuleRegistry, path: &Path, document: &str) {
     let mut project = project::Project::new();
     let view = project.create_view(reg).unwrap();
     let mut cb = project::ChangeBuilder::from(&view);
-    let mut doc = view.create_document(&mut cb, document.try_into().unwrap());
-    let _ = doc.create_data::<ModelingModule>();
+    let _ = view.create_document::<ModelingModule>(&mut cb, document.try_into().unwrap());
     project.apply_changes(cb, reg).unwrap();
     std::fs::create_dir_all(path).unwrap();
     write_project(&log_path(path), &project, reg).unwrap();

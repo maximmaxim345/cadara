@@ -21,6 +21,7 @@ enum AccessEvent {
     AccessShared(DataId),
     AccessSession(DataId),
     Attachment(AttachmentId),
+    Owner(DataId),
 }
 
 /// A log of read accesses on a [`TrackedProjectView`] for caching purposes.
@@ -208,6 +209,11 @@ impl CacheValidator {
                         return false;
                     }
                 }
+                AccessEvent::Owner(id) => {
+                    if old_view.owner_of(*id) != new_view.owner_of(*id) {
+                        return false;
+                    }
+                }
             }
         }
 
@@ -271,22 +277,36 @@ impl TrackedProjectView {
             .map(|d| TrackedDocumentView(d, self.1.clone()))
     }
 
-    /// Plans the creation of a new empty document.
+    /// Plans the creation of a new document with an empty primary data of module `M`.
     ///
     /// This will not modify the [`crate::Project`], just record this change to `cb`.
     ///
     /// # Returns
-    /// The unique identifier of the document recorded to `cb`.
+    /// The planned document, holding the ids of the document and its primary data.
     ///
     /// # Panics
     /// If a [`ChangeBuilder`] of a different [`crate::Project`] was passed.
     #[must_use]
-    pub fn create_document<'b, 'c>(
+    pub fn create_document<'b, 'c, M: Module>(
         &'b self,
         cb: &'c mut ChangeBuilder,
         path: Path,
     ) -> PlannedDocument<'b, 'c> {
-        self.0.create_document(cb, path)
+        self.0.create_document::<M>(cb, path)
+    }
+
+    /// The module of the data `data`, recording the access.
+    #[must_use]
+    pub fn module_of(&self, data: DataId) -> Option<ModuleId> {
+        self.1.track(AccessEvent::OpenDataById(data));
+        self.0.module_of(data)
+    }
+
+    /// The document holding the data `data`, recording the access.
+    #[must_use]
+    pub fn owner_of(&self, data: DataId) -> Option<DocumentId> {
+        self.1.track(AccessEvent::Owner(data));
+        self.0.owner_of(data)
     }
 
     /// Plans the creation of a new empty data section with type `M`.
@@ -363,6 +383,19 @@ impl From<TrackedDocumentView<'_>> for DocumentId {
 }
 
 impl TrackedDocumentView<'_> {
+    /// The data whose module is this document's kind.
+    #[must_use]
+    pub const fn primary(&self) -> DataId {
+        self.0.primary()
+    }
+
+    /// The module of the primary data, recording the access to that data.
+    #[must_use]
+    pub fn kind(&self) -> Option<ModuleId> {
+        self.1.track(AccessEvent::OpenDataById(self.0.primary()));
+        self.0.kind()
+    }
+
     /// Opens a read only [`TrackedDataView`] to data contained in this document.
     ///
     /// # Arguments

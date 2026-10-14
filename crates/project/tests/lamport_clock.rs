@@ -12,12 +12,12 @@ fn lamport_advances_on_local_apply() {
     let view = project.create_view(&reg).unwrap();
 
     let mut cb = ChangeBuilder::from(&project);
-    let _ = view.create_document(&mut cb, "/a".try_into().unwrap());
+    let _ = view.create_document::<MinimalTestModule>(&mut cb, "/a".try_into().unwrap());
     project.apply_changes(cb, &reg).unwrap();
 
     let mut cb = ChangeBuilder::from(&project);
     let view = project.create_view(&reg).unwrap();
-    let _ = view.create_document(&mut cb, "/b".try_into().unwrap());
+    let _ = view.create_document::<MinimalTestModule>(&mut cb, "/b".try_into().unwrap());
     project.apply_changes(cb, &reg).unwrap();
 
     let lamports = saved_lamports(&project, &reg);
@@ -36,7 +36,7 @@ fn merge_remote_advances_clock_past_max_remote_lamport() {
 
     let mut cb = ChangeBuilder::from(&a);
     let view = a.create_view(&reg).unwrap();
-    let _doc = *view.create_document(&mut cb, "/d".try_into().unwrap());
+    let _doc = *view.create_document::<MinimalTestModule>(&mut cb, "/d".try_into().unwrap());
     a.apply_changes(cb, &reg).unwrap();
 
     // Fork.
@@ -46,7 +46,10 @@ fn merge_remote_advances_clock_past_max_remote_lamport() {
     for i in 0..10 {
         let mut cb = ChangeBuilder::from(&b);
         let view = b.create_view(&reg).unwrap();
-        let _ = view.create_document(&mut cb, format!("/x{i}").as_str().try_into().unwrap());
+        let _ = view.create_document::<MinimalTestModule>(
+            &mut cb,
+            format!("/x{i}").as_str().try_into().unwrap(),
+        );
         b.apply_changes(cb, &reg).unwrap();
     }
 
@@ -58,7 +61,7 @@ fn merge_remote_advances_clock_past_max_remote_lamport() {
     // A's next local op must have lamport > b_max.
     let mut cb = ChangeBuilder::from(&a);
     let view = a.create_view(&reg).unwrap();
-    let _ = view.create_document(&mut cb, "/post-merge".try_into().unwrap());
+    let _ = view.create_document::<MinimalTestModule>(&mut cb, "/post-merge".try_into().unwrap());
     a.apply_changes(cb, &reg).unwrap();
 
     let a_max = saved_lamports(&a, &reg).into_iter().max().unwrap();

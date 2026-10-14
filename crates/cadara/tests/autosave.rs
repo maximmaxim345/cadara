@@ -24,8 +24,9 @@ impl Fixture {
         let mut project = project::Project::new();
         let view = project.create_view(&reg).unwrap();
         let mut cb = project::ChangeBuilder::from(&view);
-        let mut doc = view.create_document(&mut cb, "/Part 1".try_into().unwrap());
-        let data_id = *doc.create_data::<ModelingModule>();
+        let data_id = view
+            .create_document::<ModelingModule>(&mut cb, "/Part 1".try_into().unwrap())
+            .primary;
         project.apply_changes(cb, &reg).unwrap();
         let dir = std::env::temp_dir().join(format!("cadara-autosave-{}", Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
