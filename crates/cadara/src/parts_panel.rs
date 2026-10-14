@@ -2,6 +2,7 @@
 //! per inserted document.
 
 use crate::design_panel::{MenuTarget, RenameTarget, StepMessage, RENAME_FIELD};
+use crate::params::DraftMessage;
 use crate::ui::library::Hidden;
 use crate::{App, Message};
 use icara::menu_item;
@@ -177,7 +178,9 @@ impl App {
             "+ Insert",
             self.draft()
                 .is_none()
-                .then_some(Message::AddStep(crate::StepKind::Insert)),
+                .then_some(Message::Draft(DraftMessage::AddStep(
+                    crate::StepKind::Insert,
+                ))),
         ));
         let body = scrollable(container(rows).padding(iced::Padding {
             left: icara::timeline::GUTTER,

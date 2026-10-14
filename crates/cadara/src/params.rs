@@ -10,7 +10,7 @@ use modeling_module::operation::{
     fillet::Fillet,
     insert::Placement,
     move_body::{default_pivot, MoveBody},
-    sketch::{Sketch, SketchChange, SketchPlane},
+    sketch::{Plane, Sketch, SketchChange, SketchPlane},
     ModelingChange, ModelingOperation,
 };
 use modeling_module::persistent_data::{Create, ModelingTransaction};
@@ -37,6 +37,27 @@ pub enum PatternKind {
     Circular,
 }
 
+/// Draft messages, see `App::update_params`.
+#[derive(Debug, Clone)]
+pub enum DraftMessage {
+    AddStep(StepKind),
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    ValueInput(String),
+    /// Makes the field the pick target, or stops picking when it already is.
+    ActivateField(PickField),
+    ClearField(PickField),
+    SetExtrudeExtent(ExtentKind),
+    SetExtrudeMode(ExtrudeMode),
+    SetRevolveAxis(modeling_module::operation::pattern::WorldAxis),
+    SetDatumPlane(Plane),
+    SetPatternKind(PatternKind),
+    SetPatternMirror(SketchPlane),
+    FlipPatternDirection,
+    SetPatternDirection(modeling_module::operation::pattern::WorldAxis),
+    SetPatternAxis(modeling_module::operation::pattern::WorldAxis),
+    SetSketchPlane(SketchPlane),
+}
+
 impl App {
     /// The step a new step goes before: a rolled-back tree inserts new steps
     /// at the bar, and the bar advances to include them.
@@ -55,17 +76,17 @@ impl App {
 
     /// Parameter-panel message handling: add steps, edit values, pick flows.
     #[allow(clippy::too_many_lines)]
-    pub(crate) fn update_params(&mut self, message: &Message) {
+    pub(crate) fn update_params(&mut self, message: &DraftMessage) {
         match message {
             // The toolbar disables adding while a dialog is open.
-            Message::AddStep(_) if self.draft().is_some() => {}
-            Message::AddStep(StepKind::Joint)
+            DraftMessage::AddStep(_) if self.draft().is_some() => {}
+            DraftMessage::AddStep(StepKind::Joint)
                 if self.session().active_sketch.is_some()
                     || !self
                         .steps()
                         .iter()
                         .any(|s| matches!(s.operation, ModelingOperation::Insert(_))) => {}
-            Message::AddStep(kind) => {
+            DraftMessage::AddStep(kind) => {
                 self.doc.part.insert_picker = None;
                 // The value draft belongs to the previous step's panel.
                 self.doc.part.value_input.clear();
@@ -195,25 +216,25 @@ impl App {
                 self.doc.part.selected_step = Some(id);
                 self.doc.part.rename_draft = name;
             }
-            Message::ValueInput(text) => {
+            DraftMessage::ValueInput(text) => {
                 self.doc.part.params.typing = None;
                 self.doc.part.value_input.clone_from(text);
             }
-            Message::ActivateField(field) => {
+            DraftMessage::ActivateField(field) => {
                 if self.doc.part.active_field == Some(*field) {
                     self.deactivate_field();
                 } else {
                     self.activate_field(*field);
                 }
             }
-            Message::ClearField(field) => {
+            DraftMessage::ClearField(field) => {
                 if *field == PickField::EndFace {
                     self.doc.part.end_face_pending = true;
                 }
                 self.clear_field(*field);
             }
-            Message::SetExtrudeExtent(kind) => self.set_extrude_extent(*kind),
-            Message::SetExtrudeMode(mode) => {
+            DraftMessage::SetExtrudeExtent(kind) => self.set_extrude_extent(*kind),
+            DraftMessage::SetExtrudeMode(mode) => {
                 self.edit_draft(|op| match op {
                     ModelingOperation::Extrude(e) => e.picked_mode = Some(*mode),
                     ModelingOperation::Revolve(r) => r.mode = *mode,
@@ -222,7 +243,7 @@ impl App {
                     _ => {}
                 });
             }
-            Message::SetRevolveAxis(axis) => {
+            DraftMessage::SetRevolveAxis(axis) => {
                 self.edit_draft(|op| {
                     if let ModelingOperation::Revolve(r) = op {
                         r.axis = Some(modeling_module::operation::pattern::AxisRef::World(*axis));
@@ -232,7 +253,7 @@ impl App {
                     self.activate_field(PickField::Axis);
                 }
             }
-            Message::SetDatumPlane(plane) => {
+            DraftMessage::SetDatumPlane(plane) => {
                 self.edit_draft(|op| {
                     if let ModelingOperation::Datum(d) = op {
                         d.base = SketchPlane::World(*plane);
@@ -242,8 +263,8 @@ impl App {
                     self.activate_field(PickField::BasePlane);
                 }
             }
-            Message::SetPatternKind(kind) => self.set_pattern_kind(*kind),
-            Message::SetPatternMirror(plane) => {
+            DraftMessage::SetPatternKind(kind) => self.set_pattern_kind(*kind),
+            DraftMessage::SetPatternMirror(plane) => {
                 self.edit_draft(|op| {
                     if let ModelingOperation::Pattern(Pattern::Mirror { plane: p, .. }) = op {
                         p.clone_from(plane);
@@ -253,7 +274,7 @@ impl App {
                     self.activate_field(PickField::MirrorPlane);
                 }
             }
-            Message::FlipPatternDirection => self.edit_draft(|op| {
+            DraftMessage::FlipPatternDirection => self.edit_draft(|op| {
                 if let ModelingOperation::Pattern(Pattern::Linear {
                     direction,
                     along,
@@ -268,7 +289,7 @@ impl App {
                     }
                 }
             }),
-            Message::SetPatternDirection(axis) => {
+            DraftMessage::SetPatternDirection(axis) => {
                 self.edit_draft(|op| {
                     if let ModelingOperation::Pattern(Pattern::Linear {
                         direction, along, ..
@@ -282,7 +303,7 @@ impl App {
                     self.activate_field(PickField::PatternDirection);
                 }
             }
-            Message::SetPatternAxis(world) => {
+            DraftMessage::SetPatternAxis(world) => {
                 self.edit_draft(|op| {
                     if let ModelingOperation::Pattern(Pattern::Circular { axis, .. }) = op {
                         *axis = AxisRef::World(*world);
@@ -292,20 +313,19 @@ impl App {
                     self.activate_field(PickField::PatternAxis);
                 }
             }
-            Message::SetSketchPlane(plane) if self.doc.part.plane_pick.is_some() => {
+            DraftMessage::SetSketchPlane(plane) if self.doc.part.plane_pick.is_some() => {
                 self.choose_sketch_plane(plane.clone());
             }
-            Message::SetSketchPlane(plane)
+            DraftMessage::SetSketchPlane(plane)
                 if self.doc.part.active_field == Some(PickField::ImagePlane) =>
             {
                 self.set_image_plane(plane.clone());
             }
-            Message::SetSketchPlane(plane) => {
+            DraftMessage::SetSketchPlane(plane) => {
                 if let Some(step_id) = self.doc.part.selected_step {
                     self.edit_sketch(step_id, vec![SketchChange::SetPlane(plane.clone())]);
                 }
             }
-            _ => {}
         }
     }
     /// Typing into a number of the step dialog: previews and applies the value once it parses.
@@ -479,7 +499,9 @@ impl App {
 
     /// A `SetSketchPlane(Face)` message when exactly one face is selected.
     pub(crate) fn picked_face_plane(&self) -> Option<Message> {
-        Some(Message::SetSketchPlane(self.picked_face_sketch_plane()?))
+        Some(Message::Draft(DraftMessage::SetSketchPlane(
+            self.picked_face_sketch_plane()?,
+        )))
     }
 
     /// A linear pattern of `source_steps` before its features size it.

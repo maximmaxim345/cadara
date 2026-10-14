@@ -1,5 +1,6 @@
 //! Choosing the plane of a sketch draft by picking in the view.
 
+use crate::params::DraftMessage;
 use crate::sketch::SketchMessage;
 use crate::{App, Message};
 use modeling_module::operation::sketch::{PlaneFrame, SketchChange, SketchPlane};
@@ -87,7 +88,7 @@ impl App {
         if self.doc.part.plane_pick.is_none()
             && self.doc.part.active_field == Some(crate::selection::PickField::MirrorPlane)
         {
-            self.update_params(&Message::SetPatternMirror(plane));
+            self.update_params(&DraftMessage::SetPatternMirror(plane));
             return;
         }
         if self.doc.part.plane_pick.is_none()

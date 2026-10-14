@@ -2,6 +2,7 @@
 
 use crate::design_panel::StepMessage;
 use crate::numbers::{Field, Number};
+use crate::params::DraftMessage;
 use crate::selection::PickField;
 use crate::{App, ExtentKind, Message, PatternKind};
 use modeling_module::operation::{
@@ -183,15 +184,15 @@ impl App {
                     RepairTransactionHint::FilletTarget | RepairTransactionHint::ChamferTarget,
                 ) => Some((
                     "Repair: pick edges",
-                    Message::ActivateField(PickField::Edges),
+                    Message::Draft(DraftMessage::ActivateField(PickField::Edges)),
                 )),
                 Some(RepairTransactionHint::ShellFaces) => Some((
                     "Repair: pick faces",
-                    Message::ActivateField(PickField::OpenFaces),
+                    Message::Draft(DraftMessage::ActivateField(PickField::OpenFaces)),
                 )),
                 Some(RepairTransactionHint::ExtrudeUpToFace) => Some((
                     "Repair: pick the end face",
-                    Message::ActivateField(PickField::EndFace),
+                    Message::Draft(DraftMessage::ActivateField(PickField::EndFace)),
                 )),
                 Some(RepairTransactionHint::ExtrudeRegions) => Some((
                     if matches!(step.operation, ModelingOperation::Extrude(_)) {
@@ -199,7 +200,7 @@ impl App {
                     } else {
                         "Repair: pick regions"
                     },
-                    Message::ActivateField(PickField::Profiles),
+                    Message::Draft(DraftMessage::ActivateField(PickField::Profiles)),
                 )),
                 Some(RepairTransactionHint::SketchPlaneFace) => self
                     .picked_face_plane()
@@ -252,8 +253,8 @@ impl App {
                             field.placeholder(&step.operation),
                         )
                         .active(self.doc.part.active_field == Some(field))
-                        .on_activate(Message::ActivateField(field))
-                        .on_clear(Message::ClearField(field)),
+                        .on_activate(Message::Draft(DraftMessage::ActivateField(field)))
+                        .on_clear(Message::Draft(DraftMessage::ClearField(field))),
                     );
                 }
                 let kind = |label, kind| {
@@ -339,7 +340,7 @@ impl App {
                     icara::segment_button(
                         label,
                         revolve.axis == Some(AxisRef::World(world)),
-                        Some(Message::SetRevolveAxis(world)),
+                        Some(Message::Draft(DraftMessage::SetRevolveAxis(world))),
                     )
                 };
                 panel = panel.push(caption(
@@ -365,7 +366,11 @@ impl App {
             ModelingOperation::Pattern(pattern) => {
                 use modeling_module::operation::pattern::{AxisRef, Pattern, WorldAxis};
                 let kind = |label, kind, active| {
-                    icara::segment_button(label, active, Some(Message::SetPatternKind(kind)))
+                    icara::segment_button(
+                        label,
+                        active,
+                        Some(Message::Draft(DraftMessage::SetPatternKind(kind))),
+                    )
                 };
                 panel = panel.push(caption(
                     "Type",
@@ -409,7 +414,7 @@ impl App {
                                         .iter()
                                         .zip(unit)
                                         .all(|(a, b)| (a.abs() - b).abs() < 1e-9),
-                                Some(Message::SetPatternDirection(world)),
+                                Some(Message::Draft(DraftMessage::SetPatternDirection(world))),
                             )
                         };
                         panel = panel.push(caption(
@@ -427,7 +432,7 @@ impl App {
                                     } else {
                                         direction.iter().sum::<f64>() < 0.0
                                     },
-                                    Some(Message::FlipPatternDirection),
+                                    Some(Message::Draft(DraftMessage::FlipPatternDirection)),
                                 ),
                             ]
                             .spacing(8),
@@ -440,7 +445,7 @@ impl App {
                             icara::segment_button(
                                 label,
                                 *axis == AxisRef::World(world),
-                                Some(Message::SetPatternAxis(world)),
+                                Some(Message::Draft(DraftMessage::SetPatternAxis(world))),
                             )
                         };
                         panel = panel.push(caption(
@@ -469,7 +474,7 @@ impl App {
                     icara::segment_button(
                         label,
                         datum.base == SketchPlane::World(world),
-                        Some(Message::SetDatumPlane(world)),
+                        Some(Message::Draft(DraftMessage::SetDatumPlane(world))),
                     )
                 };
                 panel = panel.push(caption(
@@ -493,7 +498,7 @@ impl App {
                     icara::segment_button(
                         label,
                         current == Some(kind),
-                        Some(Message::SetExtrudeExtent(kind)),
+                        Some(Message::Draft(DraftMessage::SetExtrudeExtent(kind))),
                     )
                 };
                 panel = panel.push(caption(
@@ -534,8 +539,8 @@ impl App {
             field.placeholder(operation),
         )
         .active(self.doc.part.active_field == Some(field))
-        .on_activate(Message::ActivateField(field))
-        .on_clear(Message::ClearField(field))
+        .on_activate(Message::Draft(DraftMessage::ActivateField(field)))
+        .on_clear(Message::Draft(DraftMessage::ClearField(field)))
         .into()
     }
 
@@ -670,7 +675,11 @@ const fn extent_kind(extent: &ExtrudeExtent) -> Option<ExtentKind> {
 /// Add / Subtract / New body segment row highlighting the active mode.
 pub fn mode_row<'a>(current: ExtrudeMode) -> iced::Element<'a, Message> {
     let seg = |label, mode| {
-        icara::segment_button(label, current == mode, Some(Message::SetExtrudeMode(mode)))
+        icara::segment_button(
+            label,
+            current == mode,
+            Some(Message::Draft(DraftMessage::SetExtrudeMode(mode))),
+        )
     };
     iced::widget::row![
         seg("Add", ExtrudeMode::Add),

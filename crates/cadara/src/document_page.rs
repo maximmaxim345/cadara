@@ -1,5 +1,6 @@
 //! The document tab: the viewport with the panels and dialogs floating above it.
 
+use crate::params::DraftMessage;
 use crate::{design_panel, App, Message, StepKind, PANEL_TOP};
 
 impl App {
@@ -37,8 +38,14 @@ impl App {
                 container(icara::empty_state(
                     "Start with a sketch, or insert a part from this project",
                     [
-                        ("Sketch", Message::AddStep(StepKind::Sketch)),
-                        ("Insert", Message::AddStep(StepKind::Insert)),
+                        (
+                            "Sketch",
+                            Message::Draft(DraftMessage::AddStep(StepKind::Sketch)),
+                        ),
+                        (
+                            "Insert",
+                            Message::Draft(DraftMessage::AddStep(StepKind::Insert)),
+                        ),
                     ],
                 ))
                 .center(Fill)

@@ -1,6 +1,7 @@
 //! Keyboard shortcuts and how Escape backs out.
 
 use crate::design_panel::StepMessage;
+use crate::params::DraftMessage;
 use crate::sketch::SketchMessage;
 use crate::sketch_patterns::PatternMessage;
 use crate::{design_panel, home, parameters, section, App, Message, StepKind};
@@ -32,7 +33,9 @@ impl App {
                 }
                 Some(iced::Task::none())
             }
-            Message::Redo | Message::AddStep(_) if pattern_open => Some(iced::Task::none()),
+            Message::Redo | Message::Draft(DraftMessage::AddStep(_)) if pattern_open => {
+                Some(iced::Task::none())
+            }
             // The delete confirm is modal: Enter confirms, Esc cancels, other keys wait.
             Message::Confirm if confirming_delete => {
                 Some(self.update_tree(&StepMessage::ConfirmDeleteStep))
@@ -40,7 +43,7 @@ impl App {
             Message::Escape if confirming_delete => {
                 Some(self.update_tree(&StepMessage::CancelDeleteStep))
             }
-            Message::AddStep(_)
+            Message::Draft(DraftMessage::AddStep(_))
             | Message::MoveInsert
             | Message::ToggleMeasure
             | Message::Sketch(
@@ -59,7 +62,7 @@ impl App {
                 Some(iced::Task::none())
             }
             // Sketch and step keys act on the document on screen only.
-            Message::AddStep(_)
+            Message::Draft(DraftMessage::AddStep(_))
             | Message::Section(_)
             | Message::MoveInsert
             | Message::ToggleMeasure
@@ -295,8 +298,12 @@ fn shortcut(event: &iced::Event, status: iced::event::Status) -> Option<Message>
             design_panel::tree_key(key, *modifiers)
                 .map(|key| Message::Step(StepMessage::TreeKey(key)))
         }
-        Key::Character("j") if plain => Some(Message::AddStep(StepKind::Joint)),
-        Key::Character("i") if plain => Some(Message::AddStep(StepKind::Insert)),
+        Key::Character("j") if plain => {
+            Some(Message::Draft(DraftMessage::AddStep(StepKind::Joint)))
+        }
+        Key::Character("i") if plain => {
+            Some(Message::Draft(DraftMessage::AddStep(StepKind::Insert)))
+        }
         Key::Character("m") if plain => Some(Message::MoveInsert),
         Key::Character("v") if plain => Some(Message::Section(section::SectionMessage::Toggle)),
         Key::Character("u") if plain => Some(Message::ToggleMeasure),

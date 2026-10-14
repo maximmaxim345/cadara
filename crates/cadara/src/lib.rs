@@ -4,10 +4,6 @@
 #![allow(clippy::cognitive_complexity)]
 
 use iced::{time, Subscription};
-use modeling_module::operation::{
-    extrude::ExtrudeMode,
-    sketch::{Plane, SketchPlane},
-};
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::camera::StandardView;
 use std::sync::Arc;
@@ -149,7 +145,7 @@ enum Message {
     Blur,
     /// A press some widget captured.
     PointerPressed,
-    AddStep(StepKind),
+    Draft(params::DraftMessage),
     ReferenceImage(reference_images::ImageMessage),
     PickInsertSource(
         project::DocumentId,
@@ -161,24 +157,9 @@ enum Message {
     MoveInsert,
     ToggleInsertGrounded,
     Section(section::SectionMessage),
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-    ValueInput(String),
     NumberText(numbers::Field, String),
     NumberFocused(numbers::Field),
-    /// Makes the field the pick target, or stops picking when it already is.
-    ActivateField(selection::PickField),
-    ClearField(selection::PickField),
-    SetExtrudeExtent(ExtentKind),
-    SetExtrudeMode(ExtrudeMode),
     Escape,
-    SetRevolveAxis(modeling_module::operation::pattern::WorldAxis),
-    SetDatumPlane(Plane),
-    SetPatternKind(PatternKind),
-    SetPatternMirror(SketchPlane),
-    FlipPatternDirection,
-    SetPatternDirection(modeling_module::operation::pattern::WorldAxis),
-    SetPatternAxis(modeling_module::operation::pattern::WorldAxis),
-    SetSketchPlane(SketchPlane),
     Params(parameters::ParamMessage),
     ToggleParamsPanel,
     /// Takes a completion offered under a number field.
@@ -360,22 +341,11 @@ impl App {
                 self.blur_tree();
             }
             Message::PointerPressed => self.doc.part.draft_batch = None,
-            Message::AddStep(StepKind::Image) => return self.pick_reference_image(),
+            Message::Draft(params::DraftMessage::AddStep(StepKind::Image)) => {
+                return self.pick_reference_image();
+            }
             Message::ReferenceImage(message) => self.update_reference_image(&message),
-            Message::AddStep(_)
-            | Message::ValueInput(_)
-            | Message::ActivateField(_)
-            | Message::ClearField(_)
-            | Message::SetExtrudeExtent(_)
-            | Message::SetExtrudeMode(_)
-            | Message::SetRevolveAxis(_)
-            | Message::SetDatumPlane(_)
-            | Message::SetPatternKind(_)
-            | Message::SetPatternMirror(_)
-            | Message::FlipPatternDirection
-            | Message::SetPatternDirection(_)
-            | Message::SetPatternAxis(_)
-            | Message::SetSketchPlane(_) => self.update_params(&message),
+            Message::Draft(message) => self.update_params(&message),
             Message::InsertPicker(message) => self.update_insert_picker(message),
             Message::MoveInsert => self.move_picked_insert(),
             Message::PickInsertSource(..)

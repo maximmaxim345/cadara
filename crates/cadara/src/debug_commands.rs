@@ -6,6 +6,7 @@ use crate::design_panel::StepMessage;
 use crate::explorer::ExplorerMessage;
 use crate::home::HomeMessage;
 use crate::parameters::ParamMessage;
+use crate::params::DraftMessage;
 use crate::search::SearchMessage;
 use crate::section::SectionMessage;
 use crate::sketch::SketchMessage;
@@ -614,7 +615,7 @@ impl App {
                 .and_then(|i| docs.get(i).map(|d| d.1))
         };
         Some(match head {
-            "add" => Message::AddStep(match arg {
+            "add" => Message::Draft(DraftMessage::AddStep(match arg {
                 "sketch" => StepKind::Sketch,
                 "extrude" => StepKind::Extrude,
                 "fillet" => StepKind::Fillet,
@@ -630,8 +631,8 @@ impl App {
                 "joint" => StepKind::Joint,
                 "move" => StepKind::Move,
                 _ => return None,
-            }),
-            "joint" => Message::AddStep(StepKind::Joint),
+            })),
+            "joint" => Message::Draft(DraftMessage::AddStep(StepKind::Joint)),
             "measure" => Message::ToggleMeasure,
             "export" => Message::Export(match arg.split_once(':') {
                 None => crate::export::ExportMessage::Open(None),
@@ -646,12 +647,12 @@ impl App {
                 "slider" => JointKind::Slider,
                 _ => return None,
             }),
-            "raxis" => Message::SetRevolveAxis(match arg {
+            "raxis" => Message::Draft(DraftMessage::SetRevolveAxis(match arg {
                 "x" => WorldAxis::X,
                 "y" => WorldAxis::Y,
                 "z" => WorldAxis::Z,
                 _ => return None,
-            }),
+            })),
             "flip" if self.section_shown() => Message::Section(SectionMessage::ToggleFlip),
             "flip"
                 if self.draft().is_some_and(|d| {
@@ -686,12 +687,14 @@ impl App {
             }
             "plane" => match arg {
                 "face" => return self.picked_face_plane(),
-                _ => Message::SetSketchPlane(SketchPlane::World(match arg {
-                    "xy" => Plane::XY,
-                    "yz" => Plane::YZ,
-                    "xz" => Plane::XZ,
-                    _ => return None,
-                })),
+                _ => Message::Draft(DraftMessage::SetSketchPlane(SketchPlane::World(
+                    match arg {
+                        "xy" => Plane::XY,
+                        "yz" => Plane::YZ,
+                        "xz" => Plane::XZ,
+                        _ => return None,
+                    },
+                ))),
             },
             "tool" => Message::Sketch(SketchMessage::SetTool(match arg {
                 "select" => SketchTool::Select,
@@ -866,7 +869,7 @@ impl App {
                             .copied()
                     })
                     .map_or_else(
-                        || Message::ValueInput(text.into()),
+                        || Message::Draft(DraftMessage::ValueInput(text.into())),
                         |number| {
                             Message::NumberText(crate::numbers::Field::Step(number), text.into())
                         },
@@ -895,24 +898,24 @@ impl App {
                     _ => return None,
                 };
                 if head == "field" {
-                    Message::ActivateField(field)
+                    Message::Draft(DraftMessage::ActivateField(field))
                 } else {
-                    Message::ClearField(field)
+                    Message::Draft(DraftMessage::ClearField(field))
                 }
             }
-            "extent" => Message::SetExtrudeExtent(match arg {
+            "extent" => Message::Draft(DraftMessage::SetExtrudeExtent(match arg {
                 "blind" => ExtentKind::Blind,
                 "symmetric" => ExtentKind::Symmetric,
                 "through" => ExtentKind::ThroughAll,
                 "toface" => ExtentKind::UpToFace,
                 _ => return None,
-            }),
-            "emode" => Message::SetExtrudeMode(match arg {
+            })),
+            "emode" => Message::Draft(DraftMessage::SetExtrudeMode(match arg {
                 "add" => ExtrudeMode::Add,
                 "subtract" => ExtrudeMode::Subtract,
                 "newbody" => ExtrudeMode::NewBody,
                 _ => return None,
-            }),
+            })),
             "constraint" => Message::Constraint(ConstraintMessage::ConstraintButton(
                 crate::constraint_tool::KINDS
                     .into_iter()

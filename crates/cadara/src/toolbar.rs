@@ -2,6 +2,7 @@
 
 use crate::design_panel::MenuTarget;
 use crate::history::SKETCH_UNDO_TIP;
+use crate::params::DraftMessage;
 use crate::{export, section, step_glyph, App, Message, StepKind};
 use icara::{Tool, ToolGroup};
 use modeling_module::operation::ModelingOperation;
@@ -105,7 +106,7 @@ impl App {
                 step_glyph(kind),
                 label,
                 false,
-                (enabled && no_draft).then_some(Message::AddStep(kind)),
+                (enabled && no_draft).then_some(Message::Draft(DraftMessage::AddStep(kind))),
             )
             .tip((!no_draft).then_some(OPEN_STEP_TIP))
         };
