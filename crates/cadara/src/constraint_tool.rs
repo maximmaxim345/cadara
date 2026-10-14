@@ -257,7 +257,7 @@ impl App {
         }
     }
 
-    /// Applies constraints completed by picking. Runs every tick.
+    /// Applies constraints completed by picking. Runs after every message.
     pub(crate) fn apply_constraint_picks(&mut self) {
         let (constraints, rejected) = self
             .viewport

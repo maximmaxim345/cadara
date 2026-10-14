@@ -42,6 +42,7 @@ mod parts_panel;
 mod project_io;
 mod recent;
 mod reference_images;
+mod refresh;
 mod search;
 mod section;
 mod selection;
@@ -53,7 +54,6 @@ mod step_import;
 mod step_kind;
 mod tabs;
 mod thumbnails;
-mod tick;
 mod title;
 mod toolbar;
 pub mod ui;
@@ -468,19 +468,24 @@ impl App {
         (project, project_view, data_uuid, document_id)
     }
 
-    #[allow(clippy::too_many_lines)]
     fn update(&mut self, message: Message) -> iced::Task<Message> {
+        let task = self.handle(message);
+        iced::Task::batch([task, self.refresh()])
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn handle(&mut self, message: Message) -> iced::Task<Message> {
         if let Some(task) = self.gate(&message) {
             return task;
         }
         match message {
-            Message::Tick => return self.tick(),
+            Message::Tick => return self.run_debug_commands(),
             Message::ViewportChanged => {}
             Message::CloseRequested(window) => return self.close_window(window),
             Message::HoverMenu(submenu) => self.menu_submenu = submenu,
             Message::ToolbarPick(message) => {
                 self.menu = None;
-                return self.update(*message);
+                return self.handle(*message);
             }
             Message::EnterSketch(_)
             | Message::ToggleConstruction

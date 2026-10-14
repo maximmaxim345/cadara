@@ -96,7 +96,7 @@ impl App {
         self.edit_sketch(step_id, changes);
     }
 
-    /// Projects the model edges and faces clicked with the Project tool. Runs every tick.
+    /// Projects the model edges and faces clicked with the Project tool. Runs after every message.
     pub(crate) fn apply_projections(&mut self) {
         let picks = self
             .viewport

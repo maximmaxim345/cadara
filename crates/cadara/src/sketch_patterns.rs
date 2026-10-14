@@ -404,7 +404,7 @@ impl App {
             .with_plugin_state_mut(|s: &mut ModelingViewportState| s.highlighted.clear());
     }
 
-    /// Routes clicked sketch geometry to the active field. Runs every tick.
+    /// Routes clicked sketch geometry to the active field. Runs after every message.
     pub(crate) fn apply_pattern_picks(&mut self) {
         if let Some(edit) = &self.sketch_pattern {
             if self.session().active_sketch != Some(edit.sketch) || !self.drafting(edit.sketch) {
@@ -449,7 +449,7 @@ impl App {
         }
     }
 
-    /// Shows the dialog's curves and references in the view. Runs every tick.
+    /// Shows the dialog's curves and references in the view. Runs after every message.
     pub(crate) fn sync_pattern_highlight(&self) {
         let Some(edit) = &self.sketch_pattern else {
             return;

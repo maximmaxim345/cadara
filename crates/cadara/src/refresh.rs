@@ -1,4 +1,4 @@
-//! The 20 ms tick: drains viewport gestures, polls background work and redraws.
+//! Work after every message: drains viewport gestures, polls background work and syncs the viewport.
 
 use crate::{App, Message};
 use modeling_module::operation::sketch::SketchChange;
@@ -8,15 +8,15 @@ use uuid::Uuid;
 
 impl App {
     /// Drains pending viewport gestures into one committed batch, then
-    /// requests a redraw.
-    pub(crate) fn tick(&mut self) -> iced::Task<Message> {
+    /// hands the App state to the viewport.
+    pub(crate) fn refresh(&mut self) -> iced::Task<Message> {
         self.poll_autosave();
         self.poll_thumbnails();
         self.close_stale_submenu();
         self.expand_hovered_folder();
         // Drain sketch transactions produced by viewport gestures and commit
-        // them through the normal change pipeline (one tick of latency,
-        // imperceptible). One batch = one ChangeBuilder = one undo step.
+        // them through the normal change pipeline. One batch = one
+        // ChangeBuilder = one undo step.
         let (drained, tool_done) = self
             .viewport
             .state
@@ -74,9 +74,6 @@ impl App {
         self.apply_plane_pick();
         self.apply_manipulator_moves();
         self.apply_value_drags();
-        // Ticks also drive redraws: Program::update mutates camera state
-        // through a Mutex but does not request a redraw on its own, so
-        // without them rotation, panning and resize never reach the screen.
         self.viewport.update(self.project_view.clone());
         self.sync_field();
         self.sync_preview();
@@ -90,7 +87,7 @@ impl App {
         self.sync_pattern_highlight();
         self.sync_picked_image();
         self.sync_retained_images();
-        iced::Task::batch([placement, self.run_debug_commands()])
+        placement
     }
 
     #[cfg(target_arch = "wasm32")]

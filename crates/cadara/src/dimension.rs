@@ -231,7 +231,7 @@ impl App {
         self.dimension_edit.take().is_some()
     }
 
-    /// Clicking away from the value field commits it. Runs every tick.
+    /// Clicking away from the value field commits it. Runs after every message.
     pub(crate) fn sync_ruler_edit(&mut self, clicked: bool) {
         if clicked
             && self

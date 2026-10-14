@@ -183,7 +183,7 @@ impl App {
                     return iced::window::latest()
                         .and_then(|id| iced::Task::done(Message::CloseRequested(id)));
                 } else if let Some(message) = self.debug_message(name) {
-                    return self.update(message);
+                    return self.handle(message);
                 }
             }
             _ => {}
