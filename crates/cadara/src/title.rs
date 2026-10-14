@@ -7,18 +7,28 @@ use crate::{App, Message};
 use icara::{menu_item, menu_separator};
 use modeling_module::expression::{AngleUnit, LengthUnit, Units};
 
+/// Title messages, see `App::update_title`.
+#[derive(Debug, Clone)]
+pub enum TitleMessage {
+    StartDocRename,
+    TitleResized(iced::Size),
+    ShowInProject,
+    DocRenameDraft(String),
+    CommitDocRename,
+}
+
 impl App {
     /// Document title rename and menu: open the rename field, edit the draft, commit.
-    pub(crate) fn update_title(&mut self, message: Message) -> iced::Task<Message> {
+    pub(crate) fn update_title(&mut self, message: TitleMessage) -> iced::Task<Message> {
         match message {
-            Message::StartDocRename => {
+            TitleMessage::StartDocRename => {
                 self.doc.menu = None;
                 self.doc.doc_rename = Some(self.document_name());
                 return iced::widget::operation::focus(DOC_TITLE_ID)
                     .chain(iced::widget::operation::select_all(DOC_TITLE_ID));
             }
-            Message::DocRenameDraft(draft) => self.doc.doc_rename = Some(draft),
-            Message::CommitDocRename => {
+            TitleMessage::DocRenameDraft(draft) => self.doc.doc_rename = Some(draft),
+            TitleMessage::CommitDocRename => {
                 let Some(name) = self.doc.doc_rename.take() else {
                     return iced::Task::none();
                 };
@@ -35,8 +45,8 @@ impl App {
                     );
                 }
             }
-            Message::TitleResized(size) => self.title_height = size.height,
-            Message::ShowInProject => {
+            TitleMessage::TitleResized(size) => self.title_height = size.height,
+            TitleMessage::ShowInProject => {
                 self.doc.menu = None;
                 let Some(path) = self.project_path().map(std::path::Path::to_path_buf) else {
                     return iced::Task::none();
@@ -53,7 +63,6 @@ impl App {
                 self.navigate(crate::home::HomeView::Project { path, folder });
                 self.home.selected = Some(Item::Document(document));
             }
-            _ => {}
         }
         iced::Task::none()
     }
@@ -68,11 +77,11 @@ impl App {
                         icara::inline_text(
                             DOC_TITLE_ID,
                             draft,
-                            Message::DocRenameDraft,
-                            Message::CommitDocRename,
+                            |text| Message::Title(TitleMessage::DocRenameDraft(text)),
+                            Message::Title(TitleMessage::CommitDocRename),
                         )
                         .size(icara::theme::TEXT_TITLE),
-                        Message::CommitDocRename,
+                        Message::Title(TitleMessage::CommitDocRename),
                         Message::Escape,
                     ),
                     iced::widget::text("Enter renames it, Esc cancels.")
@@ -91,8 +100,8 @@ impl App {
             self.document_name(),
             Message::OpenMenu(MenuTarget::Title, below),
         ))
-        .on_show(Message::TitleResized)
-        .on_resize(Message::TitleResized)
+        .on_show(|size| Message::Title(TitleMessage::TitleResized(size)))
+        .on_resize(|size| Message::Title(TitleMessage::TitleResized(size)))
         .into()
     }
 
@@ -126,11 +135,14 @@ impl App {
             })
             .collect();
         vec![
-            menu_item("Rename", Some(Message::StartDocRename)),
+            menu_item("Rename", Some(Message::Title(TitleMessage::StartDocRename))),
             menu_item(format!("Length: {}", units.length.name()), None).submenu(lengths),
             menu_item(format!("Angle: {}", units.angle.name()), None).submenu(angles),
             menu_separator(),
-            menu_item("Show in project", Some(Message::ShowInProject)),
+            menu_item(
+                "Show in project",
+                Some(Message::Title(TitleMessage::ShowInProject)),
+            ),
         ]
     }
 }

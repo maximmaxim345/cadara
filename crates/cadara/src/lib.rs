@@ -151,12 +151,8 @@ enum Message {
     Joint(joints::JointMessage),
     /// Keeps the repaired picks of the selected step as they resolve now.
     AcceptRepair,
-    StartDocRename,
-    TitleResized(iced::Size),
+    Title(title::TitleMessage),
     DialogResized(iced::Size),
-    ShowInProject,
-    DocRenameDraft(String),
-    CommitDocRename,
     Home(home::HomeMessage),
     Tab(tabs::TabMessage),
     FlushProject,
@@ -320,11 +316,7 @@ impl App {
             Message::Insert(message) => self.update_inserts(&message),
             Message::Joint(message) => self.update_joints(&message),
             Message::AcceptRepair => self.accept_repair(),
-            Message::StartDocRename
-            | Message::DocRenameDraft(_)
-            | Message::CommitDocRename
-            | Message::TitleResized(_)
-            | Message::ShowInProject => return self.update_title(message),
+            Message::Title(message) => return self.update_title(message),
             Message::Home(message) => return self.update_home(message),
             Message::Tab(message) => self.update_tabs(message),
             Message::ImportProject => return self.import_project(),

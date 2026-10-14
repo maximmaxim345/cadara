@@ -15,6 +15,7 @@ use crate::search::SearchMessage;
 use crate::section::SectionMessage;
 use crate::sketch::SketchMessage;
 use crate::tabs::TabMessage;
+use crate::title::TitleMessage;
 use crate::{App, ExtentKind, Message, StepKind};
 use modeling_module::operation::{
     extrude::ExtrudeMode,
@@ -768,7 +769,7 @@ impl App {
                     crate::PANEL_TOP + self.title_height + 4.0,
                 ),
             ),
-            "docrename" => Message::StartDocRename,
+            "docrename" => Message::Title(TitleMessage::StartDocRename),
             "part" | "partrename" | "parthide" | "partmenu" => {
                 let parts = self
                     .doc
@@ -971,8 +972,8 @@ impl App {
                 arg.into(),
             )),
             "save" => Message::FlushProject,
-            "docname" => Message::DocRenameDraft(arg.into()),
-            "doccommit" => Message::CommitDocRename,
+            "docname" => Message::Title(TitleMessage::DocRenameDraft(arg.into())),
+            "doccommit" => Message::Title(TitleMessage::CommitDocRename),
             "home" => Message::Home(HomeMessage::Show),
             "newproject" => Message::Home(HomeMessage::CreateProject(arg.into())),
             "exportproject" => {
