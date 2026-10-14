@@ -1,6 +1,7 @@
 //! The ruler on a dimensionable selection and turning it into a dimension.
 
 use crate::numbers::{Field, Input, Unit};
+use crate::sketch::SketchMessage;
 use crate::{App, Message};
 use modeling_module::expression::Expression;
 use modeling_module::operation::sketch::{Point2D, SketchChange, SketchConstraint};
@@ -305,7 +306,7 @@ impl App {
                     Field::Dimension,
                     "",
                     &edit.input,
-                    Some(Message::CommitRuler),
+                    Some(Message::Sketch(SketchMessage::CommitRuler)),
                     Some(ruler_input_id()),
                 ),)
                 .width(130)]
@@ -323,7 +324,7 @@ impl App {
             (
                 icara::pill_button(
                     format!("{}  +", self.measure_label(ruler.measure, ruler.value)),
-                    Some(Message::ConvertRuler),
+                    Some(Message::Sketch(SketchMessage::ConvertRuler)),
                 )
                 .into(),
                 self.dimension_anchor(&ruler, None)?,

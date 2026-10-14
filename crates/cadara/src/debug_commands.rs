@@ -6,6 +6,7 @@ use crate::home::HomeMessage;
 use crate::parameters::ParamMessage;
 use crate::search::SearchMessage;
 use crate::section::SectionMessage;
+use crate::sketch::SketchMessage;
 use crate::tabs::TabMessage;
 use crate::{App, ExtentKind, Message, StepKind};
 use modeling_module::operation::{
@@ -686,7 +687,7 @@ impl App {
                     _ => return None,
                 })),
             },
-            "tool" => Message::SetTool(match arg {
+            "tool" => Message::Sketch(SketchMessage::SetTool(match arg {
                 "select" => SketchTool::Select,
                 "line" => SketchTool::Line,
                 "rect" => SketchTool::Rectangle,
@@ -696,7 +697,7 @@ impl App {
                 "project" => SketchTool::Project,
                 "extend" => SketchTool::Extend,
                 _ => return None,
-            }),
+            })),
             "select" => Message::EditStep(nth_step(arg)?),
             "row" => Message::SelectRow(nth_step(arg)?),
             "rename" => {
@@ -820,7 +821,7 @@ impl App {
             "closetab" => Message::Tab(TabMessage::Close(
                 arg.parse::<usize>().ok()?.checked_sub(1)?,
             )),
-            "edit" => Message::EnterSketch(nth_step(arg)?),
+            "edit" => Message::Sketch(SketchMessage::EnterSketch(nth_step(arg)?)),
             "calibrate" => {
                 Message::ReferenceImage(crate::reference_images::ImageMessage::Calibrate)
             }
@@ -841,7 +842,7 @@ impl App {
                     arg["offset=".len()..].into(),
                 )
             }
-            "offsetcommit" => Message::CommitSketchOffset,
+            "offsetcommit" => Message::Sketch(SketchMessage::CommitSketchOffset),
             "value" if self.section_shown() => {
                 let (_, text) = arg.split_once('=').unwrap_or(("", arg));
                 Message::NumberText(crate::numbers::Field::SectionOffset, text.into())
@@ -936,7 +937,9 @@ impl App {
             "delcon" => Message::DeleteConstraint,
             "hovercon" => {
                 let (_, sketch) = self.active_sketch()?;
-                Message::HoverGlyph(Some(sketch.constraints.get(arg.parse::<usize>().ok()?)?.0))
+                Message::Sketch(SketchMessage::HoverGlyph(Some(
+                    sketch.constraints.get(arg.parse::<usize>().ok()?)?.0,
+                )))
             }
             "dimval" => Message::NumberText(crate::numbers::Field::Dimension, arg.into()),
             "save" => Message::FlushProject,
@@ -987,7 +990,7 @@ impl App {
             "searchdown" => Message::Home(HomeMessage::Search(SearchMessage::Move(1))),
             "searchenter" => Message::Home(HomeMessage::Search(SearchMessage::Submit)),
             "nav" => self.breadcrumb().get(arg.parse::<usize>().ok()?)?.1.clone(),
-            "dimcommit" => Message::CommitRuler,
+            "dimcommit" => Message::Sketch(SketchMessage::CommitRuler),
             "escape" => Message::Escape,
             "accept" | "finish" => Message::AcceptStep,
             "cancel" => Message::CancelStep,
@@ -995,7 +998,7 @@ impl App {
             "fit" => Message::FitView,
             "projection" => Message::ToggleProjection,
             "lookat" => Message::LookAt,
-            "slice" => Message::SketchSlice(arg != "off"),
+            "slice" => Message::Sketch(SketchMessage::SketchSlice(arg != "off")),
             "view" => Message::SetView(match arg {
                 "front" => StandardView::Front,
                 "back" => StandardView::Back,

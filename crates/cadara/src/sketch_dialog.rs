@@ -1,6 +1,7 @@
 //! The Sketch dialog: plane, offset, how defined the sketch is, and Cancel or Accept.
 
 use crate::numbers::{Field, Input, Unit};
+use crate::sketch::SketchMessage;
 use crate::sketch_plane::PlanePick;
 use crate::{App, Message};
 use modeling_module::operation::sketch::{Sketch, SketchChange, SketchPlane};
@@ -51,7 +52,7 @@ impl App {
                 Field::SketchOffset,
                 "Offset from plane",
                 &self.doc.part.offset_input,
-                Some(Message::CommitSketchOffset),
+                Some(Message::Sketch(SketchMessage::CommitSketchOffset)),
                 None,
             ));
         } else {
@@ -71,12 +72,12 @@ impl App {
             body = body.push(icara::checkbox(
                 "Show all constraints",
                 self.part_session.show_constraints,
-                Message::ShowConstraints,
+                |show| Message::Sketch(SketchMessage::ShowConstraints(show)),
             ));
             body = body.push(icara::checkbox(
                 "Slice the model at the sketch plane",
                 self.part_session.sketch_slice,
-                Message::SketchSlice,
+                |slice| Message::Sketch(SketchMessage::SketchSlice(slice)),
             ));
         }
         let accept = (self.doc.part.plane_pick != Some(PlanePick::First) && offset_error.is_none())

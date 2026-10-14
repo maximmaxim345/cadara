@@ -1,6 +1,7 @@
 //! Constraint glyphs beside the geometry they hold, shown while that geometry is hovered or selected.
 
 use crate::constraint_tool::{constraint_label, glyph};
+use crate::sketch::SketchMessage;
 use crate::sketch_patterns::{
     pattern_name, pattern_picks, pattern_symbol, type_of, PatternMessage,
 };
@@ -361,8 +362,8 @@ impl App {
                             .alert(glyph.alert);
                     row = row.push(icara::tooltip(
                         iced::widget::mouse_area(plate)
-                            .on_enter(Message::HoverGlyph(Some(id)))
-                            .on_exit(Message::HoverGlyph(None)),
+                            .on_enter(Message::Sketch(SketchMessage::HoverGlyph(Some(id))))
+                            .on_exit(Message::Sketch(SketchMessage::HoverGlyph(None))),
                         glyph.tip,
                     ));
                     let pattern = self

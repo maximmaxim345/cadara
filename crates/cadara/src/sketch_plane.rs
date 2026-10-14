@@ -1,5 +1,6 @@
 //! Choosing the plane of a sketch draft by picking in the view.
 
+use crate::sketch::SketchMessage;
 use crate::{App, Message};
 use modeling_module::operation::sketch::{PlaneFrame, SketchChange, SketchPlane};
 use modeling_module::operation::ModelingChange;
@@ -194,8 +195,8 @@ impl App {
         };
         icara::selection_field("Plane", summary, "Pick a plane or flat face")
             .active(self.doc.part.plane_pick.is_some())
-            .on_activate(Message::ChangeSketchPlane)
-            .on_clear(Message::ChangeSketchPlane)
+            .on_activate(Message::Sketch(SketchMessage::ChangeSketchPlane))
+            .on_clear(Message::Sketch(SketchMessage::ChangeSketchPlane))
             .into()
     }
 

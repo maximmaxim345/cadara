@@ -16,6 +16,29 @@ use modeling_workspace::viewport::sketch_mode::SketchPick;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
 
+/// Sketch messages, see `App::update_sketch`.
+#[derive(Debug, Clone)]
+pub enum SketchMessage {
+    EnterSketch(Uuid),
+    SetTool(SketchTool),
+    /// A tool's keyboard shortcut, ignored unless the sketch tools show.
+    ToolKey(SketchTool),
+    /// Opens the value field of the selection's ruler.
+    ConvertRuler,
+    HoverGlyph(Option<Uuid>),
+    ShowConstraints(bool),
+    SketchSlice(bool),
+    /// Shift+C.
+    ToggleShowConstraints,
+    CommitRuler,
+    /// Deletes the sketch selection while sketching.
+    DeleteSelection,
+    ToggleConstruction,
+    /// Offers the planes in the view again for the drafted sketch.
+    ChangeSketchPlane,
+    CommitSketchOffset,
+}
+
 impl App {
     /// Constraint and dimension editing messages.
     pub(crate) fn update_constraints(&mut self, message: &Message) {
@@ -256,7 +279,7 @@ impl App {
                 glyph,
                 label,
                 active_tool == tool,
-                Some(Message::SetTool(next)),
+                Some(Message::Sketch(SketchMessage::SetTool(next))),
             )
         };
         let draw = ToolGroup::new(
@@ -277,7 +300,7 @@ impl App {
                     "\u{254d}",
                     "Construction",
                     self.doc.part.construction_armed,
-                    Some(Message::ToggleConstruction),
+                    Some(Message::Sketch(SketchMessage::ToggleConstruction)),
                 ),
                 tool("\u{21e9}", "Project", SketchTool::Project)
                     .tip(Some("Project model edges into this sketch")),
@@ -332,34 +355,33 @@ impl App {
     }
 
     /// Sketch mode messages: entering a sketch, its tools, the ruler and the constraint glyphs.
-    pub(crate) fn update_sketch(&mut self, message: &Message) -> iced::Task<Message> {
+    pub(crate) fn update_sketch(&mut self, message: &SketchMessage) -> iced::Task<Message> {
         match message {
-            Message::EnterSketch(step_id) => self.enter_sketch(*step_id),
-            Message::ToggleConstruction => self.toggle_construction(),
-            Message::CommitSketchOffset => self.commit_sketch_offset(),
-            Message::ConvertRuler => return self.convert_ruler(),
-            Message::HoverGlyph(id) => self.hover_glyph(*id),
-            Message::ShowConstraints(show) => self.set_show_constraints(*show),
-            Message::SketchSlice(slice) => self.part_session.sketch_slice = *slice,
-            Message::ToggleShowConstraints => {
+            SketchMessage::EnterSketch(step_id) => self.enter_sketch(*step_id),
+            SketchMessage::ToggleConstruction => self.toggle_construction(),
+            SketchMessage::CommitSketchOffset => self.commit_sketch_offset(),
+            SketchMessage::ConvertRuler => return self.convert_ruler(),
+            SketchMessage::HoverGlyph(id) => self.hover_glyph(*id),
+            SketchMessage::ShowConstraints(show) => self.set_show_constraints(*show),
+            SketchMessage::SketchSlice(slice) => self.part_session.sketch_slice = *slice,
+            SketchMessage::ToggleShowConstraints => {
                 if self.session().active_sketch.is_some() {
                     self.set_show_constraints(!self.part_session.show_constraints);
                 }
             }
-            Message::CommitRuler => self.commit_ruler(),
-            Message::ChangeSketchPlane => {
+            SketchMessage::CommitRuler => self.commit_ruler(),
+            SketchMessage::ChangeSketchPlane => {
                 if self.doc.part.plane_pick.is_none() {
                     self.start_plane_pick(sketch_plane::PlanePick::Change);
                 }
             }
-            Message::SetTool(tool) => self.commit_session(SessionChange::SetTool(*tool)),
-            Message::ToolKey(tool) => {
+            SketchMessage::SetTool(tool) => self.commit_session(SessionChange::SetTool(*tool)),
+            SketchMessage::ToolKey(tool) => {
                 if self.session().active_sketch.is_some() {
                     self.commit_session(SessionChange::SetTool(*tool));
                 }
             }
-            Message::DeleteSelection => self.delete_selection(),
-            _ => {}
+            SketchMessage::DeleteSelection => self.delete_selection(),
         }
         iced::Task::none()
     }

@@ -8,7 +8,7 @@ use modeling_module::operation::{
     extrude::ExtrudeMode,
     sketch::{Plane, SketchPlane},
 };
-use modeling_module::session_data::{Rollback, SketchTool};
+use modeling_module::session_data::Rollback;
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::camera::StandardView;
 use std::sync::Arc;
@@ -127,24 +127,11 @@ enum Message {
     Poll,
     /// An event changed the viewport's plugin state.
     ViewportChanged,
-    EnterSketch(Uuid),
-    SetTool(SketchTool),
-    /// A tool's keyboard shortcut, ignored unless the sketch tools show.
-    ToolKey(SketchTool),
+    Sketch(sketch::SketchMessage),
     /// Enter outside text fields: converts the ruler, else accepts the sketch.
     Confirm,
     /// D: converts the ruler, else arms the Dimension constraint.
     DimensionKey,
-    /// Opens the value field of the selection's ruler.
-    ConvertRuler,
-    HoverGlyph(Option<Uuid>),
-    ShowConstraints(bool),
-    SketchSlice(bool),
-    /// Shift+C.
-    ToggleShowConstraints,
-    CommitRuler,
-    /// Deletes the sketch selection while sketching.
-    DeleteSelection,
     /// A Constrain toolbar button.
     ConstraintButton(modeling_module::session_data::ConstraintKind),
     SelectDimension(Uuid),
@@ -208,16 +195,12 @@ enum Message {
     Escape,
     SetRevolveAxis(modeling_module::operation::pattern::WorldAxis),
     SetDatumPlane(Plane),
-    ToggleConstruction,
     SetPatternKind(PatternKind),
     SetPatternMirror(SketchPlane),
     FlipPatternDirection,
     SetPatternDirection(modeling_module::operation::pattern::WorldAxis),
     SetPatternAxis(modeling_module::operation::pattern::WorldAxis),
     SetSketchPlane(SketchPlane),
-    /// Offers the planes in the view again for the drafted sketch.
-    ChangeSketchPlane,
-    CommitSketchOffset,
     Params(parameters::ParamMessage),
     ToggleParamsPanel,
     /// Takes a completion offered under a number field.
@@ -371,19 +354,7 @@ impl App {
                 self.doc.menu = None;
                 return self.handle(*message);
             }
-            Message::EnterSketch(_)
-            | Message::ToggleConstruction
-            | Message::CommitSketchOffset
-            | Message::ConvertRuler
-            | Message::HoverGlyph(_)
-            | Message::ShowConstraints(_)
-            | Message::SketchSlice(_)
-            | Message::ToggleShowConstraints
-            | Message::CommitRuler
-            | Message::ChangeSketchPlane
-            | Message::SetTool(_)
-            | Message::ToolKey(_)
-            | Message::DeleteSelection => return self.update_sketch(&message),
+            Message::Sketch(message) => return self.update_sketch(&message),
             Message::ToggleDesignPanel
             | Message::TogglePartsPanel
             | Message::ToggleParamsPanel

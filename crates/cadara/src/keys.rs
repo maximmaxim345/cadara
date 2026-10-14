@@ -1,5 +1,6 @@
 //! Keyboard shortcuts and how Escape backs out.
 
+use crate::sketch::SketchMessage;
 use crate::sketch_patterns::PatternMessage;
 use crate::{design_panel, home, parameters, section, App, Message, StepKind};
 use modeling_module::session_data::{Draft, SessionChange, SketchTool};
@@ -41,11 +42,13 @@ impl App {
             Message::AddStep(_)
             | Message::MoveInsert
             | Message::ToggleMeasure
-            | Message::ToolKey(_)
-            | Message::DeleteSelection
-            | Message::ToggleConstruction
+            | Message::Sketch(
+                SketchMessage::ToolKey(_)
+                | SketchMessage::DeleteSelection
+                | SketchMessage::ToggleConstruction
+                | SketchMessage::ToggleShowConstraints,
+            )
             | Message::DimensionKey
-            | Message::ToggleShowConstraints
             | Message::TreeKey(_)
             | Message::Undo
             | Message::Redo
@@ -59,12 +62,14 @@ impl App {
             | Message::Section(_)
             | Message::MoveInsert
             | Message::ToggleMeasure
-            | Message::ToolKey(_)
-            | Message::DeleteSelection
-            | Message::ToggleConstruction
+            | Message::Sketch(
+                SketchMessage::ToolKey(_)
+                | SketchMessage::DeleteSelection
+                | SketchMessage::ToggleConstruction
+                | SketchMessage::ToggleShowConstraints,
+            )
             | Message::Confirm
             | Message::DimensionKey
-            | Message::ToggleShowConstraints
                 if self.active_tab != home::ActiveTab::Document =>
             {
                 Some(iced::Task::none())
@@ -77,7 +82,7 @@ impl App {
             {
                 Some(iced::Task::none())
             }
-            Message::Confirm | Message::DeleteSelection
+            Message::Confirm | Message::Sketch(SketchMessage::DeleteSelection)
                 if self.doc.part.tree_focused
                     && self.doc.part.tree_selected.is_some()
                     && self.doc.part.insert_picker.is_none()
@@ -280,9 +285,11 @@ fn shortcut(event: &iced::Event, status: iced::event::Status) -> Option<Message>
         Key::Named(Named::Enter) => Some(Message::Confirm),
         Key::Named(Named::Tab) if !modifiers.shift() => Some(Message::TabKey),
         Key::Character(c) if modifiers.shift() && !primary && c.eq_ignore_ascii_case("c") => {
-            Some(Message::ToggleShowConstraints)
+            Some(Message::Sketch(SketchMessage::ToggleShowConstraints))
         }
-        Key::Named(Named::Delete | Named::Backspace) if plain => Some(Message::DeleteSelection),
+        Key::Named(Named::Delete | Named::Backspace) if plain => {
+            Some(Message::Sketch(SketchMessage::DeleteSelection))
+        }
         _ if design_panel::tree_key(key, *modifiers).is_some() => {
             design_panel::tree_key(key, *modifiers).map(Message::TreeKey)
         }
@@ -301,11 +308,11 @@ fn shortcut(event: &iced::Event, status: iced::event::Status) -> Option<Message>
                 "t" => SketchTool::Trim,
                 "e" => SketchTool::Extend,
                 "p" => SketchTool::Project,
-                "x" => return Some(Message::ToggleConstruction),
+                "x" => return Some(Message::Sketch(SketchMessage::ToggleConstruction)),
                 "d" => return Some(Message::DimensionKey),
                 _ => return None,
             };
-            Some(Message::ToolKey(tool))
+            Some(Message::Sketch(SketchMessage::ToolKey(tool)))
         }
         _ => None,
     }
