@@ -1,0 +1,19 @@
+[package]
+name = "assembly-module"
+description = "CADara module for assemblies of placed and jointed parts."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+categories.workspace = true
+keywords.workspace = true
+publish = false
+
+[dependencies]
+module.workspace = true
+project.workspace = true
+modeling-module.workspace = true
+uuid.workspace = true
+serde.workspace = true

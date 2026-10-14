@@ -184,6 +184,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "assembly-module"
+version = "0.1.0"
+dependencies = [
+ "modeling-module",
+ "module",
+ "project",
+ "serde",
+ "uuid",
+]
+
+[[package]]
 name = "async-broadcast"
 version = "0.7.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

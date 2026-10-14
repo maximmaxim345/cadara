@@ -1,0 +1,50 @@
+#![warn(clippy::nursery)]
+#![warn(clippy::pedantic)]
+#![allow(clippy::module_name_repetitions)]
+#![allow(clippy::cognitive_complexity)]
+
+//! Assemblies: parts and other assemblies of a project placed as instances
+//! and held together by joints.
+
+pub mod assembly;
+pub mod joint;
+pub mod session;
+pub mod user_data;
+
+use module::DataSection;
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Default)]
+pub struct AssemblyModule {}
+
+impl module::Module for AssemblyModule {
+    type PersistentData = assembly::Assembly;
+    type PersistentUserData = user_data::AssemblyUserData;
+    type SessionData = session::AssemblySession;
+    type SharedData = AssemblyShared;
+
+    fn name() -> String {
+        "Assembly".to_string()
+    }
+
+    fn uuid() -> uuid::Uuid {
+        uuid::uuid!("bcff03ea-ea75-4f8f-9c7b-8f4129968a03")
+    }
+
+    fn version() -> u32 {
+        1
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AssemblyShared {}
+
+impl DataSection for AssemblyShared {
+    type Args = ();
+
+    fn apply(&mut self, _args: Self::Args) {}
+
+    fn undo_history_name(_args: &Self::Args) -> String {
+        String::new()
+    }
+}
