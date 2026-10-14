@@ -86,8 +86,22 @@ pub fn snap_frame(
     shape: &Shape,
     snap: &Snap,
 ) -> Result<Isometry3<f64>, SnapError> {
-    let frame = geometry_frame(names, shape, &snap.at)?;
-    match (&snap.on, &snap.at) {
+    frame_at(names, shape, &snap.at, snap.on.as_ref())
+}
+
+/// The frame at `at` on the part `shape`, named by `names`, in the part's
+/// frame. An edge or circle picked `on` a planar face takes its normal as Z.
+///
+/// # Errors
+/// Returns [`SnapError`] when the geometry is gone or has the wrong shape.
+pub fn frame_at(
+    names: &NameRegistry,
+    shape: &Shape,
+    at: &SnapGeometry,
+    on: Option<&TopoRef>,
+) -> Result<Isometry3<f64>, SnapError> {
+    let frame = geometry_frame(names, shape, at)?;
+    match (on, at) {
         (None, _) | (Some(_), SnapGeometry::FaceCenter(_) | SnapGeometry::Origin { .. }) => {
             Ok(frame)
         }
