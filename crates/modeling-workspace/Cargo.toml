@@ -31,3 +31,4 @@ log.workspace = true
 
 [dev-dependencies]
 module.workspace = true
+assembly-module.workspace = true

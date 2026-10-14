@@ -1,0 +1,359 @@
+use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceTarget};
+use assembly_module::AssemblyModule;
+use model_cache::ModelCache;
+use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
+use modeling_module::operation::insert::Placement;
+use modeling_module::operation::sketch::{
+    Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
+};
+use modeling_module::operation::ModelingOperation;
+use modeling_module::persistent_data::{BuiltModel, Create, ModelingTransaction};
+use modeling_module::ModelingModule;
+use modeling_workspace::viewport::camera::Camera;
+use modeling_workspace::viewport::scene_nodes::{rich_mesh, UpdateStateNode};
+use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
+use project::{ChangeBuilder, DataId, ModuleRegistry, Project, ProjectView};
+use std::sync::Arc;
+use uuid::Uuid;
+use viewport::{ProjectState, ViewportEvent};
+
+const PLACED: u128 = 10;
+
+struct Fixture {
+    reg: ModuleRegistry,
+    project: Project,
+    documents: usize,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let mut reg = ModuleRegistry::new();
+        reg.register::<ModelingModule>();
+        reg.register_references::<AssemblyModule>();
+        Self {
+            reg,
+            project: Project::new(),
+            documents: 0,
+        }
+    }
+
+    fn view(&self) -> Arc<ProjectView> {
+        Arc::new(self.project.create_view(&self.reg).unwrap())
+    }
+
+    fn document<M: module::Module>(&mut self) -> DataId {
+        let view = self.view();
+        let mut cb = ChangeBuilder::from(&*view);
+        self.documents += 1;
+        let path = format!("/doc{}", self.documents);
+        let data = view
+            .create_document::<M>(&mut cb, path.as_str().try_into().unwrap())
+            .primary;
+        self.project.apply_changes(cb, &self.reg).unwrap();
+        data
+    }
+
+    fn add(&mut self, part: DataId, step: u128, operation: ModelingOperation) {
+        let view = self.view();
+        let data = view.open_data_by_id::<ModelingModule>(part).unwrap();
+        let mut cb = ChangeBuilder::from(&data);
+        data.apply_persistent(
+            ModelingTransaction::Create(Create {
+                id: Uuid::from_u128(step),
+                before: None,
+                name: format!("Step {step}"),
+                operation,
+                part_number: None,
+            }),
+            &mut cb,
+        );
+        self.project.apply_changes(cb, &self.reg).unwrap();
+    }
+
+    /// Sketches `entities` on `points` as step `step` and extrudes it 1 mm as `step + 1`.
+    fn extruded(
+        &mut self,
+        part: DataId,
+        step: u128,
+        points: &[(f64, f64)],
+        entities: Vec<SketchEntity>,
+    ) {
+        let base = step * 100;
+        let sketch = Sketch {
+            plane: SketchPlane::World(Plane::XY),
+            points: points
+                .iter()
+                .enumerate()
+                .map(|(i, (x, y))| {
+                    (
+                        Uuid::from_u128(base + i as u128),
+                        SketchPoint {
+                            pos: Point2D::new(*x, *y),
+                            fixed: false,
+                        },
+                    )
+                })
+                .collect(),
+            entities: entities
+                .into_iter()
+                .enumerate()
+                .map(|(i, entity)| (Uuid::from_u128(base + 10 + i as u128), entity))
+                .collect(),
+            ..Sketch::default()
+        };
+        self.add(part, step, ModelingOperation::Sketch(sketch));
+        self.add(
+            part,
+            step + 1,
+            ModelingOperation::Extrude(Extrude {
+                sketch_id: Uuid::from_u128(step),
+                extent: ExtrudeExtent::Blind { depth: 1.0 },
+                picked_mode: Some(ExtrudeMode::Add),
+                regions: RegionSelection::All,
+                faces: Vec::new(),
+            }),
+        );
+    }
+
+    /// A part holding a unit cube with its corner at the origin.
+    fn cube(&mut self) -> DataId {
+        let part = self.document::<ModelingModule>();
+        let lines = (0..4u128)
+            .map(|i| SketchEntity::Line {
+                start: Uuid::from_u128(100 + i),
+                end: Uuid::from_u128(100 + (i + 1) % 4),
+            })
+            .collect();
+        self.extruded(
+            part,
+            1,
+            &[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)],
+            lines,
+        );
+        part
+    }
+
+    /// An assembly placing `source` as instance [`PLACED`] at `dx` along X.
+    fn assembly_of(&mut self, source: DataId, dx: f64) -> DataId {
+        let assembly = self.document::<AssemblyModule>();
+        let view = self.view();
+        let data = view.open_data_by_id::<AssemblyModule>(assembly).unwrap();
+        let mut cb = ChangeBuilder::from(&data);
+        data.apply_persistent(
+            AssemblyTransaction::AddInstance(Instance {
+                id: Uuid::from_u128(PLACED),
+                source,
+                target: InstanceTarget::Whole,
+                name: String::new(),
+                placement: Placement {
+                    translation: [dx, 0.0, 0.0],
+                    rotation_deg: [0.0; 3],
+                },
+                grounded: true,
+            }),
+            &mut cb,
+        );
+        self.project.apply_changes(cb, &self.reg).unwrap();
+        assembly
+    }
+
+    fn built(&self, data: DataId) -> Arc<BuiltModel> {
+        let shown = ModelCache::new().shown(&self.view(), data).unwrap();
+        Arc::clone(shown.model())
+    }
+
+    /// Runs `events` at the center of an 800 px view on `data` from `state`.
+    fn run(
+        &self,
+        data: DataId,
+        mut state: ModelingViewportState,
+        events: &[iced::mouse::Event],
+    ) -> ModelingViewportState {
+        let (tracked, _recorder) = project::TrackedProjectView::new(self.view());
+        let project_state = ProjectState::Valid(tracked, 1);
+        let center = iced::Point::new(400.0, 400.0);
+        let mesh = rich_mesh(&self.built(data));
+        state.cursor_position = center;
+        for event in events {
+            let event = ViewportEvent {
+                event: iced::Event::Mouse(*event),
+                bounds: iced::Rectangle::new(iced::Point::ORIGIN, iced::Size::new(800.0, 800.0)),
+                cursor: iced::advanced::mouse::Cursor::Available(center),
+            };
+            state = UpdateStateNode { data_uuid: data }.run(
+                &event,
+                &state,
+                &project_state,
+                &mesh,
+                &None,
+            );
+        }
+        state
+    }
+}
+
+/// A cube part and an assembly placing it 2 mm along X.
+fn table() -> (Fixture, DataId, DataId) {
+    let mut f = Fixture::new();
+    let part = f.cube();
+    let assembly = f.assembly_of(part, 2.0);
+    (f, part, assembly)
+}
+
+fn camera(pos: glam::Vec3, (yaw, pitch): (f32, f32)) -> Camera {
+    Camera {
+        pos,
+        yaw,
+        pitch,
+        aspect: 1.0,
+        ..Camera::default()
+    }
+}
+
+const CLICK: [iced::mouse::Event; 2] = [
+    iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left),
+    iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left),
+];
+
+/// Hovers the center of the view from a camera at `pos` looking along `yaw` and `pitch`.
+fn snap_hover(
+    f: &Fixture,
+    data: DataId,
+    pos: glam::Vec3,
+    angles: (f32, f32),
+) -> ModelingViewportState {
+    let state = ModelingViewportState {
+        camera: camera(pos, angles),
+        pick_mode: PickMode::Snaps,
+        ..ModelingViewportState::default()
+    };
+    let moved = iced::mouse::Event::CursorMoved {
+        position: iced::Point::new(400.0, 400.0),
+    };
+    f.run(data, state, &[moved])
+}
+
+#[test]
+fn only_selection_and_snaps_reach_placed_faces() {
+    use modeling_module::operation::joint::{PartRef, SnapGeometry};
+    use modeling_workspace::viewport::state::{SnapKind, SnapPick};
+
+    let (f, part, assembly) = table();
+    let click_in = |data: DataId, x: f32, pick_mode: PickMode, selected_part| {
+        let state = ModelingViewportState {
+            camera: camera(
+                glam::Vec3::new(x, 0.5, 5.0),
+                (-std::f32::consts::FRAC_PI_2, -std::f32::consts::FRAC_PI_2),
+            ),
+            pick_mode,
+            selected_part,
+            ..ModelingViewportState::default()
+        };
+        f.run(data, state, &CLICK)
+    };
+    let click = |data: DataId, x: f32, pick_mode: PickMode| click_in(data, x, pick_mode, None);
+    assert_eq!(click(part, 0.5, PickMode::Normal).selected.len(), 1);
+    let placed = Uuid::from_u128(PLACED);
+    let first = click(assembly, 2.5, PickMode::Normal);
+    assert!(first.selected.is_empty());
+    assert_eq!(first.selected_part, Some(placed));
+    let second = click_in(assembly, 2.5, PickMode::Normal, Some(placed));
+    assert_eq!(second.selected.len(), 1);
+    assert_eq!(second.selected_part, None);
+    assert!(click(assembly, 2.5, PickMode::Faces).selected.is_empty());
+
+    let snaps = click(assembly, 2.5, PickMode::Snaps).picked_snaps;
+    let [snap] = snaps.as_slice() else {
+        panic!("one snap picked, got {snaps:?}");
+    };
+    assert_eq!(snap.point.kind, SnapKind::FaceCenter);
+    assert!(snap.point.at.distance(glam::Vec3::new(2.5, 0.5, 1.0)) < 1e-4);
+    let built = f.built(assembly);
+    let joint_snap = snap.snap(&built).unwrap();
+    assert_eq!(joint_snap.part, PartRef::Insert(placed));
+    let seeded = SnapPick::of(&joint_snap, &built).unwrap();
+    assert_eq!(seeded.pick.name, snap.pick.name);
+    assert!(seeded.point.at.distance(snap.point.at) < 1e-4);
+    let SnapGeometry::FaceCenter(reference) = joint_snap.at else {
+        panic!("a face snaps to its center");
+    };
+    let [x, y, z] = reference.fingerprint.centroid;
+    assert!((x - 0.5).abs() + (y - 0.5).abs() + (z - 1.0).abs() < 1e-9);
+}
+
+/// A view tilted down onto the front of the model, so hidden edges don't project onto the top ones.
+fn tilted(at: glam::Vec3) -> (glam::Vec3, (f32, f32)) {
+    let front = glam::Vec3::new(0.0, -1.2f32.cos(), -1.2f32.sin());
+    (at - front * 4.0, (-std::f32::consts::FRAC_PI_2, -1.2))
+}
+
+#[test]
+fn a_face_near_an_edge_snaps_to_its_center() {
+    use modeling_workspace::viewport::state::{SnapKind, SnapPoint};
+    let (f, _, assembly) = table();
+    let (pos, angles) = tilted(glam::Vec3::new(2.25, 0.97, 1.0));
+    let state = snap_hover(&f, assembly, pos, angles);
+    let Some((SnapPoint { kind, at }, false)) = state.hovered_snap else {
+        panic!("a hollow snap marker, got {:?}", state.hovered_snap);
+    };
+    assert_eq!(kind, SnapKind::FaceCenter);
+    assert!(at.distance(glam::Vec3::new(2.5, 0.5, 1.0)) < 1e-4);
+}
+
+#[test]
+fn straight_edges_snap_to_their_nearest_end() {
+    use modeling_workspace::viewport::state::{SelectedPick, SnapKind, SnapPick, SnapPoint};
+    let (f, _, assembly) = table();
+    let (pos, angles) = tilted(glam::Vec3::new(2.98, 0.97, 1.0));
+    let state = snap_hover(&f, assembly, pos, angles);
+    let Some((SnapPoint { kind, at }, true)) = state.hovered_snap else {
+        panic!(
+            "a filled snap under the cursor, got {:?}",
+            state.hovered_snap
+        );
+    };
+    assert!(matches!(kind, SnapKind::EdgeEnd(_)), "{kind:?}");
+    assert!(at.distance(glam::Vec3::new(3.0, 1.0, 1.0)) < 1e-4);
+
+    let built = f.built(assembly);
+    let name = state.hovered.clone().unwrap();
+    let fingerprint = rich_mesh(&built)
+        .edges
+        .into_iter()
+        .find(|e| e.name == name)
+        .unwrap()
+        .fingerprint;
+    let pick = SnapPick {
+        pick: SelectedPick {
+            name,
+            kind: modeling_module::topo::name::SubshapeKind::Edge,
+            fingerprint,
+            planar: true,
+            adjacency: vec![],
+        },
+        point: SnapPoint { kind, at },
+        on: None,
+    };
+    let frame = built.snap_frame(&pick.snap(&built).unwrap()).unwrap();
+    let origin = frame.translation.vector;
+    assert!((origin - nalgebra::Vector3::new(3.0, 1.0, 1.0)).norm() < 1e-6);
+}
+
+#[test]
+fn curved_faces_snap_to_the_nearest_circle_center() {
+    use modeling_workspace::viewport::state::{SnapKind, SnapPoint};
+    let mut f = Fixture::new();
+    let part = f.document::<ModelingModule>();
+    let circle = SketchEntity::Circle {
+        center: Uuid::from_u128(100),
+        radius: 0.5,
+    };
+    f.extruded(part, 1, &[(0.0, 0.0)], vec![circle]);
+    let front = (std::f32::consts::FRAC_PI_2, 0.0);
+    let state = snap_hover(&f, part, glam::Vec3::new(0.2, -5.0, 0.3), front);
+    let Some((SnapPoint { kind, at }, _)) = state.hovered_snap else {
+        panic!("a snap under the cursor, got {:?}", state.hovered_snap);
+    };
+    assert_eq!(kind, SnapKind::CircleCenter);
+    assert!(at.distance(glam::Vec3::ZERO) < 1e-4, "{at}");
+}

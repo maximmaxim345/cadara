@@ -2599,6 +2599,7 @@ dependencies = [
 name = "modeling-workspace"
 version = "0.1.0"
 dependencies = [
+ "assembly-module",
  "bytemuck",
  "computegraph",
  "flate2",
