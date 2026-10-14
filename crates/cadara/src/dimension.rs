@@ -1,5 +1,6 @@
 //! The ruler on a dimensionable selection and turning it into a dimension.
 
+use crate::constraint_tool::ConstraintMessage;
 use crate::numbers::{Field, Input, Unit};
 use crate::sketch::SketchMessage;
 use crate::{App, Message};
@@ -298,38 +299,39 @@ impl App {
 
     /// The value field while typing a dimension, else the selection ruler's value.
     pub(crate) fn ruler_overlay(&self) -> Option<iced::Element<'_, Message>> {
-        let (content, at): (iced::Element<'_, Message>, _) = if let Some(edit) =
-            &self.doc.part.dimension_edit
-        {
-            (
-                iced::widget::row![iced::widget::container(self.number_field(
-                    Field::Dimension,
-                    "",
-                    &edit.input,
-                    Some(Message::Sketch(SketchMessage::CommitRuler)),
-                    Some(ruler_input_id()),
-                ),)
-                .width(130)]
-                .push(
-                    edit.existing
-                        .map(|_| icara::pill_button("\u{2715}", Some(Message::DeleteDimension))),
+        let (content, at): (iced::Element<'_, Message>, _) =
+            if let Some(edit) = &self.doc.part.dimension_edit {
+                (
+                    iced::widget::row![iced::widget::container(self.number_field(
+                        Field::Dimension,
+                        "",
+                        &edit.input,
+                        Some(Message::Sketch(SketchMessage::CommitRuler)),
+                        Some(ruler_input_id()),
+                    ),)
+                    .width(130)]
+                    .push(edit.existing.map(|_| {
+                        icara::pill_button(
+                            "\u{2715}",
+                            Some(Message::Constraint(ConstraintMessage::DeleteDimension)),
+                        )
+                    }))
+                    .spacing(2)
+                    .into(),
+                    self.dimension_anchor(&edit.ruler, edit.placed)?
+                        - iced::Vector::new(FIELD_INSET, 0.0),
                 )
-                .spacing(2)
-                .into(),
-                self.dimension_anchor(&edit.ruler, edit.placed)?
-                    - iced::Vector::new(FIELD_INSET, 0.0),
-            )
-        } else {
-            let ruler = self.ruler()?;
-            (
-                icara::pill_button(
-                    format!("{}  +", self.measure_label(ruler.measure, ruler.value)),
-                    Some(Message::Sketch(SketchMessage::ConvertRuler)),
+            } else {
+                let ruler = self.ruler()?;
+                (
+                    icara::pill_button(
+                        format!("{}  +", self.measure_label(ruler.measure, ruler.value)),
+                        Some(Message::Sketch(SketchMessage::ConvertRuler)),
+                    )
+                    .into(),
+                    self.dimension_anchor(&ruler, None)?,
                 )
-                .into(),
-                self.dimension_anchor(&ruler, None)?,
-            )
-        };
+            };
         Some(
             iced::widget::container(icara::shield(content))
                 .padding(iced::Padding {

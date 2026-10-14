@@ -1,6 +1,6 @@
 //! Constraint glyphs beside the geometry they hold, shown while that geometry is hovered or selected.
 
-use crate::constraint_tool::{constraint_label, glyph};
+use crate::constraint_tool::{constraint_label, glyph, ConstraintMessage};
 use crate::sketch::SketchMessage;
 use crate::sketch_patterns::{
     pattern_name, pattern_picks, pattern_symbol, type_of, PatternMessage,
@@ -351,15 +351,17 @@ impl App {
                     offset = dimension::VALUE_OFFSET;
                     row = row.push(icara::pill_button(
                         label,
-                        Some(Message::SelectDimension(id)),
+                        Some(Message::Constraint(ConstraintMessage::SelectDimension(id))),
                     ));
                 }
                 Plate::Glyph(glyph) => {
                     let selected = self.doc.part.selected_constraint == Some(id);
-                    let plate =
-                        icara::glyph_button(glyph.symbol, Some(Message::SelectConstraint(id)))
-                            .selected(selected || self.doc.part.hovered_glyph == Some(id))
-                            .alert(glyph.alert);
+                    let plate = icara::glyph_button(
+                        glyph.symbol,
+                        Some(Message::Constraint(ConstraintMessage::SelectConstraint(id))),
+                    )
+                    .selected(selected || self.doc.part.hovered_glyph == Some(id))
+                    .alert(glyph.alert);
                     row = row.push(icara::tooltip(
                         iced::widget::mouse_area(plate)
                             .on_enter(Message::Sketch(SketchMessage::HoverGlyph(Some(id))))
@@ -378,7 +380,7 @@ impl App {
                     if selected {
                         row = row.push(icara::pill_button(
                             "\u{2715}",
-                            Some(Message::DeleteConstraint),
+                            Some(Message::Constraint(ConstraintMessage::DeleteConstraint)),
                         ));
                     }
                 }

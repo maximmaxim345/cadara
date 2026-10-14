@@ -1,5 +1,6 @@
 //! Debug driver command handling.
 
+use crate::constraint_tool::ConstraintMessage;
 use crate::debug_driver;
 use crate::explorer::ExplorerMessage;
 use crate::home::HomeMessage;
@@ -408,7 +409,9 @@ impl App {
                 "step" => AngleSpread::Step,
                 _ => AngleSpread::Total,
             })),
-            "selpat" => nth_pattern().map(Message::SelectConstraint),
+            "selpat" => {
+                nth_pattern().map(|id| Message::Constraint(ConstraintMessage::SelectConstraint(id)))
+            }
             "editpat" => nth_pattern().and_then(|id| message(PatternMessage::Edit(id))),
             "flip" if open => message(PatternMessage::Flip),
             "value" if open => {
@@ -907,11 +910,11 @@ impl App {
                 "newbody" => ExtrudeMode::NewBody,
                 _ => return None,
             }),
-            "constraint" => Message::ConstraintButton(
+            "constraint" => Message::Constraint(ConstraintMessage::ConstraintButton(
                 crate::constraint_tool::KINDS
                     .into_iter()
                     .find(|kind| constrain::name(*kind).eq_ignore_ascii_case(arg))?,
-            ),
+            )),
             "dim" => {
                 let (_, sketch) = self.active_sketch()?;
                 let dims: Vec<Uuid> = sketch
@@ -928,13 +931,17 @@ impl App {
                     })
                     .map(|(i, _)| *i)
                     .collect();
-                Message::SelectDimension(*dims.get(arg.parse::<usize>().ok()?)?)
+                Message::Constraint(ConstraintMessage::SelectDimension(
+                    *dims.get(arg.parse::<usize>().ok()?)?,
+                ))
             }
             "selcon" => {
                 let (_, sketch) = self.active_sketch()?;
-                Message::SelectConstraint(sketch.constraints.get(arg.parse::<usize>().ok()?)?.0)
+                Message::Constraint(ConstraintMessage::SelectConstraint(
+                    sketch.constraints.get(arg.parse::<usize>().ok()?)?.0,
+                ))
             }
-            "delcon" => Message::DeleteConstraint,
+            "delcon" => Message::Constraint(ConstraintMessage::DeleteConstraint),
             "hovercon" => {
                 let (_, sketch) = self.active_sketch()?;
                 Message::Sketch(SketchMessage::HoverGlyph(Some(

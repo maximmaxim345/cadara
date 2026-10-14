@@ -1,5 +1,6 @@
 //! Sketch editing: constraints, dimensions, and the sketch toolbar and panel.
 
+use crate::constraint_tool::ConstraintMessage;
 use crate::{sketch_plane, App, Message};
 use modeling_module::operation::sketch::{
     axis_line, Sketch, SketchChange, SketchConstraint, SketchEntity,
@@ -41,16 +42,19 @@ pub enum SketchMessage {
 
 impl App {
     /// Constraint and dimension editing messages.
-    pub(crate) fn update_constraints(&mut self, message: &Message) {
+    pub(crate) fn update_constraints(
+        &mut self,
+        message: &ConstraintMessage,
+    ) -> iced::Task<Message> {
         match message {
-            Message::ConstraintButton(kind) => self.press_constraint(*kind),
-            Message::SelectConstraint(id) => {
+            ConstraintMessage::ConstraintButton(kind) => self.press_constraint(*kind),
+            ConstraintMessage::SelectConstraint(id) => {
                 self.doc.part.selected_constraint =
                     (self.doc.part.selected_constraint != Some(*id)).then_some(*id);
             }
-            Message::DeleteConstraint | Message::DeleteDimension => {
+            ConstraintMessage::DeleteConstraint | ConstraintMessage::DeleteDimension => {
                 self.hover_glyph(None);
-                let id = if matches!(message, Message::DeleteConstraint) {
+                let id = if matches!(message, ConstraintMessage::DeleteConstraint) {
                     self.doc.part.selected_constraint.take()
                 } else {
                     let existing = self
@@ -66,8 +70,9 @@ impl App {
                     self.edit_active_sketch(glyph_delete(&sketch, id));
                 }
             }
-            _ => {}
+            ConstraintMessage::SelectDimension(id) => return self.edit_dimension(*id),
         }
+        iced::Task::none()
     }
 
     /// Screen-anchored dimension values of the active sketch: id, text with unit, and position.

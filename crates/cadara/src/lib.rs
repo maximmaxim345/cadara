@@ -132,13 +132,8 @@ enum Message {
     Confirm,
     /// D: converts the ruler, else arms the Dimension constraint.
     DimensionKey,
-    /// A Constrain toolbar button.
-    ConstraintButton(modeling_module::session_data::ConstraintKind),
-    SelectDimension(Uuid),
-    SelectConstraint(Uuid),
+    Constraint(constraint_tool::ConstraintMessage),
     SketchPattern(sketch_patterns::PatternMessage),
-    DeleteConstraint,
-    DeleteDimension,
     ToggleStepVisibility(Uuid),
     ToggleDesignPanel,
     TogglePartsPanel,
@@ -371,11 +366,7 @@ impl App {
             Message::DimensionKey => return self.dimension_key(),
             Message::Escape => return self.escape_key(),
             Message::Section(message) => self.update_section(message),
-            Message::ConstraintButton(_)
-            | Message::SelectConstraint(_)
-            | Message::DeleteConstraint
-            | Message::DeleteDimension => self.update_constraints(&message),
-            Message::SelectDimension(id) => return self.edit_dimension(id),
+            Message::Constraint(message) => return self.update_constraints(&message),
             Message::SketchPattern(message) => self.update_sketch_pattern(message),
             Message::AcceptStep
             | Message::CancelStep

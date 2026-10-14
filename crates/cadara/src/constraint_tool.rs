@@ -99,6 +99,17 @@ fn constraint_name(sketch: &Sketch, id: Uuid) -> String {
     format!("{name} {number}")
 }
 
+/// Constraint messages, see `App::update_constraints`.
+#[derive(Debug, Clone)]
+pub enum ConstraintMessage {
+    /// A Constrain toolbar button.
+    ConstraintButton(modeling_module::session_data::ConstraintKind),
+    SelectDimension(Uuid),
+    SelectConstraint(Uuid),
+    DeleteConstraint,
+    DeleteDimension,
+}
+
 impl App {
     pub(crate) fn armed_constraint(&self) -> Option<ConstraintKind> {
         match self.session().active_tool {
@@ -325,8 +336,9 @@ impl App {
                     Fit::Complete(_) => format!("{}\u{2022}", glyph(kind)),
                     Fit::Prefix | Fit::Invalid(_) => glyph(kind).to_string(),
                 };
-                let on_press =
-                    (!matches!(fit, Fit::Invalid(_))).then_some(Message::ConstraintButton(kind));
+                let on_press = (!matches!(fit, Fit::Invalid(_))).then_some(Message::Constraint(
+                    ConstraintMessage::ConstraintButton(kind),
+                ));
                 let tip = match fit {
                     Fit::Invalid(needs) => Some(needs),
                     Fit::Complete(_) | Fit::Prefix => None,
