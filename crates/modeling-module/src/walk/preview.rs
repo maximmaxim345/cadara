@@ -1,4 +1,4 @@
-use super::WalkState;
+use super::{body_is_empty, WalkState};
 use crate::built_model::HandleAnchor;
 use crate::operation::extrude::ExtrudeExtent;
 use occara::geom::{self, Direction, Point};
@@ -53,6 +53,40 @@ impl WalkState<'_> {
         }
         if let Ok(cut) = self.body.intersect_op(tool).shape() {
             self.preview.removed.push(cut);
+        }
+    }
+
+    /// Records what the previewed `step` added to and removed from `before`
+    /// when it recorded neither itself. Records nothing when the volumes don't
+    /// add up, so the view tints the step's faces instead.
+    pub(super) fn preview_diff(&mut self, step: Uuid, before: &Shape) {
+        if self.preview_step != Some(step)
+            || !self.diff_preview
+            || !self.preview.added.is_empty()
+            || !self.preview.removed.is_empty()
+            || body_is_empty(before)
+            || before.is_same(&self.body)
+        {
+            return;
+        }
+        let (Ok(removed), Ok(added)) = (
+            before.subtract_op(&self.body).shape(),
+            self.body.subtract_op(before).shape(),
+        ) else {
+            return;
+        };
+        let (gone, new) = (removed.mass(), added.mass());
+        let mismatch = (before.mass() - gone + new - self.body.mass()).abs();
+        if mismatch > 1e-3f64.mul_add(gone + new, 1e-9) {
+            return;
+        }
+        for (shape, volume, into) in [
+            (removed, gone, &mut self.preview.removed),
+            (added, new, &mut self.preview.added),
+        ] {
+            if volume > 1e-9 {
+                into.push(shape);
+            }
         }
     }
 

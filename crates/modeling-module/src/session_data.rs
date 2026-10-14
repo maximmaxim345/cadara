@@ -307,6 +307,8 @@ pub struct SessionData {
     pub draft: Option<Draft>,
     /// Why the open draft may not show what was drafted, shown in its dialog.
     pub draft_notice: Option<String>,
+    /// Whether a handle is being dragged, which leaves the slow body difference out of the draft's preview.
+    pub handle_drag: bool,
 }
 
 impl SessionData {
@@ -375,6 +377,7 @@ pub enum SessionChange {
         to: String,
     },
     SetDraftPreview(bool),
+    SetHandleDrag(bool),
     /// Shows a notice in the open draft's dialog until the draft closes, `None` removes it.
     NoteDraft(Option<String>),
     CloseDraft,
@@ -448,6 +451,7 @@ impl DataSection for SessionData {
                     draft.preview = preview;
                 }
             }
+            SessionChange::SetHandleDrag(dragging) => self.handle_drag = dragging,
             SessionChange::NoteDraft(notice) => self.draft_notice = notice,
             SessionChange::CloseDraft => {
                 self.draft = None;
@@ -474,6 +478,7 @@ impl DataSection for SessionData {
             SessionChange::RenameDraft(_) => "Rename step dialog",
             SessionChange::ReplaceParameter { .. } => "Rename parameter in step dialog",
             SessionChange::SetDraftPreview(_) => "Toggle step preview",
+            SessionChange::SetHandleDrag(_) => "Drag handle",
             SessionChange::NoteDraft(_) => "Note in step dialog",
             SessionChange::CloseDraft => "Close step dialog",
         }

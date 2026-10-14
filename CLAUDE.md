@@ -221,6 +221,13 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   part has no body yet, and a depth that leaves Distance or Symmetric or
   reads a parameter keeps the mode it has then. A cut that removes nothing
   warns in its dialog.
+- A previewed draft draws what it adds green and what it removes red, both
+  translucent. Extrude, Revolve, Sweep, Loft, Pattern and Hole record their
+  tool, every other step (Fillet, Chamfer, Shell, Move) records the
+  difference of the body before and after it, and when those volumes don't
+  add up its faces are tinted instead. While a handle drags, the faces are
+  tinted and the difference shows on release. The walk also records where the drag
+  handle on the step's first number sits (`ToolPreview::handle`).
 - New fillets/chamfers start with an empty edge list and stay inert until
   edges are picked (a whole-body default would make every pickable edge
   self-referential).

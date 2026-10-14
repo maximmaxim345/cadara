@@ -351,6 +351,14 @@ impl App {
 
     /// Writes the value a handle was dragged to into the draft, one draft undo step per drag.
     pub(crate) fn apply_value_drags(&mut self) {
+        let dragging = self
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .is_some_and(|s| s.value_drag.is_some());
+        if self.session().handle_drag != dragging {
+            self.commit_session(SessionChange::SetHandleDrag(dragging));
+        }
         let Some(dragged) = self
             .viewport
             .state

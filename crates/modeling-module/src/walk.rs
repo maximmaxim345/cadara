@@ -108,6 +108,7 @@ impl PersistentData {
         draft.splice_into(&mut steps);
         let mut state = WalkState::new(sources, &steps);
         state.preview_step = draft.preview.then_some(draft.step.id);
+        state.diff_preview = !session.handle_drag;
         for step in &steps {
             if step.id == draft.step.id && !draft.preview {
                 break;
@@ -160,6 +161,8 @@ struct WalkState<'a> {
     bodies: crate::body::BodyTracker,
     /// The draft step shown as a preview, whose additions stay out of the body.
     preview_step: Option<Uuid>,
+    /// Whether the preview shows the body difference of a step that records no material itself.
+    diff_preview: bool,
     preview: ToolPreview,
 }
 
@@ -183,6 +186,7 @@ impl<'a> WalkState<'a> {
                 steps.iter().filter_map(|s| s.part_number).collect(),
             ),
             preview_step: None,
+            diff_preview: true,
             preview: ToolPreview::default(),
         }
     }
@@ -354,6 +358,7 @@ impl<'a> WalkState<'a> {
                 }),
             });
         }
+        let before = self.body.clone();
         match &step.operation {
             ModelingOperation::Sketch(s) => self.apply_sketch(step.id, s, step.solves_in_walk()),
             ModelingOperation::Extrude(e) => self.apply_extrude(step.id, e),
@@ -372,6 +377,7 @@ impl<'a> WalkState<'a> {
             ModelingOperation::ReferenceImage(i) => self.apply_reference_image(step.id, i),
             ModelingOperation::Import(i) => self.apply_import(step.id, i),
         }
+        self.preview_diff(step.id, &before);
         if self
             .snapshots
             .last()
