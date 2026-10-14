@@ -10,9 +10,12 @@ pub mod assembly;
 pub mod build;
 pub mod joint;
 mod joint_solver;
+mod own_document;
 pub mod references;
 pub mod session;
 pub mod user_data;
+
+pub use own_document::{move_to_own_document, OwnDocumentError};
 
 use module::DataSection;
 use serde::{Deserialize, Serialize};

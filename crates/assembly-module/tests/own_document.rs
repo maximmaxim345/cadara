@@ -1,0 +1,115 @@
+use assembly_module::assembly::{AssemblyTransaction, InlinePart};
+use assembly_module::references::insertable;
+use assembly_module::{move_to_own_document, AssemblyModule};
+use modeling_module::ModelingModule;
+use project::{ChangeBuilder, DataId, DocumentId, ModuleId, ModuleRegistry, Project, ProjectView};
+
+mod common;
+use common::instance;
+
+struct Fixture {
+    reg: ModuleRegistry,
+    project: Project,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let mut reg = ModuleRegistry::new();
+        reg.register::<ModelingModule>();
+        reg.register_references::<AssemblyModule>();
+        Self {
+            reg,
+            project: Project::new(),
+        }
+    }
+
+    fn view(&self) -> ProjectView {
+        self.project.create_view(&self.reg).unwrap()
+    }
+
+    fn document<M: module::Module>(&mut self, path: &str) -> (DocumentId, DataId) {
+        let view = self.view();
+        let mut cb = ChangeBuilder::from(&view);
+        let document = view.create_document::<M>(&mut cb, path.try_into().unwrap());
+        let ids = (document.id, document.primary);
+        self.project.apply_changes(cb, &self.reg).unwrap();
+        ids
+    }
+
+    /// A table assembly in `/Furniture` with an inline part "Leg" placed once.
+    fn table(&mut self) -> (DataId, DataId) {
+        let (document, table) = self.document::<AssemblyModule>("/Furniture/Table");
+        let view = self.view();
+        let mut cb = ChangeBuilder::from(&view);
+        let leg = view
+            .open_document(document)
+            .unwrap()
+            .create_data::<ModelingModule>(&mut cb)
+            .id;
+        let assembly = view.open_data_by_id::<AssemblyModule>(table).unwrap();
+        for change in [
+            AssemblyTransaction::AddInlinePart(InlinePart {
+                data: leg,
+                name: "Leg".into(),
+            }),
+            AssemblyTransaction::AddInstance(instance(1, leg, 0.0, true)),
+        ] {
+            assembly.apply_persistent(change, &mut cb);
+        }
+        self.project.apply_changes(cb, &self.reg).unwrap();
+        (table, leg)
+    }
+
+    fn own_document(&mut self, table: DataId, leg: DataId) -> DocumentId {
+        let view = self.view();
+        let mut cb = ChangeBuilder::from(&view);
+        let document = move_to_own_document(&view, &mut cb, table, leg).unwrap();
+        self.project.apply_changes(cb, &self.reg).unwrap();
+        document
+    }
+}
+
+#[test]
+fn an_inline_part_becomes_a_part_its_instances_still_place() {
+    let mut f = Fixture::new();
+    let (table, leg) = f.table();
+    let document = f.own_document(table, leg);
+    let view = f.view();
+    let moved = view.open_document(document).unwrap();
+    assert_eq!(moved.path().unwrap().as_str(), "/Furniture/Leg");
+    assert_eq!(moved.primary(), leg);
+    assert_eq!(
+        moved.kind(),
+        Some(ModuleId::from_module::<ModelingModule>())
+    );
+    let assembly = view.open_data_by_id::<AssemblyModule>(table).unwrap();
+    assert!(assembly.persistent.parts().is_empty());
+    assert_eq!(assembly.persistent.instances()[0].source, leg);
+    assert_eq!(insertable(&view, table, leg), Ok(()));
+}
+
+#[test]
+fn a_taken_name_gets_a_number() {
+    let mut f = Fixture::new();
+    f.document::<ModelingModule>("/Furniture/Leg");
+    let (table, leg) = f.table();
+    let document = f.own_document(table, leg);
+    let view = f.view();
+    let path = view.open_document(document).unwrap().path().cloned();
+    assert_eq!(path.unwrap().as_str(), "/Furniture/Leg (2)");
+}
+
+#[test]
+fn one_undo_puts_the_part_back_into_its_assembly() {
+    let mut f = Fixture::new();
+    let (table, leg) = f.table();
+    let host = f.view().owner_of(table);
+    let document = f.own_document(table, leg);
+    f.project.undo();
+    let view = f.view();
+    assert!(view.open_document(document).is_none());
+    assert_eq!(view.owner_of(leg), host);
+    let assembly = view.open_data_by_id::<AssemblyModule>(table).unwrap();
+    let parts: Vec<DataId> = assembly.persistent.parts().iter().map(|p| p.data).collect();
+    assert_eq!(parts, [leg]);
+}
