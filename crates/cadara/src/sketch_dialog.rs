@@ -1,5 +1,6 @@
 //! The Sketch dialog: plane, offset, how defined the sketch is, and Cancel or Accept.
 
+use crate::design_panel::StepMessage;
 use crate::numbers::{Field, Input, Unit};
 use crate::sketch::SketchMessage;
 use crate::sketch_plane::PlanePick;
@@ -81,9 +82,9 @@ impl App {
             ));
         }
         let accept = (self.doc.part.plane_pick != Some(PlanePick::First) && offset_error.is_none())
-            .then_some(Message::AcceptStep);
+            .then_some(Message::Step(StepMessage::AcceptStep));
         body = body.push(icara::dialog_footer(
-            ("Cancel", Some(Message::CancelStep)),
+            ("Cancel", Some(Message::Step(StepMessage::CancelStep))),
             ("Accept", accept),
         ));
         // An always present prompt slot keeps the offset field's widget state when the prompt comes or goes.

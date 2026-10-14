@@ -78,6 +78,28 @@ const fn row_glyph(operation: &ModelingOperation) -> &'static str {
     }
 }
 
+/// Step messages, see `App::update_tree`.
+#[derive(Debug, Clone)]
+pub enum StepMessage {
+    SelectRow(Uuid),
+    ClearRowSelection,
+    EditStep(Uuid),
+    /// The timeline cursor was dragged to the gap after this many steps.
+    CursorDrag(usize),
+    /// A timeline row dragged from one gap to another, counted in steps.
+    ReorderStep(usize, usize),
+    DeleteStep,
+    ConfirmDeleteStep,
+    CancelDeleteStep,
+    StartRename(RenameTarget),
+    RenameInput(String),
+    CommitRename,
+    SetRollback(Rollback),
+    TreeKey(TreeKey),
+    AcceptStep,
+    CancelStep,
+}
+
 impl App {
     /// Opens a row, title or toolbar menu, except a step's while a dialog keeps the tree fixed.
     pub(crate) fn open_menu(&mut self, target: &MenuTarget, position: iced::Point) {
@@ -102,10 +124,10 @@ impl App {
     }
 
     #[allow(clippy::too_many_lines)]
-    pub(crate) fn update_tree(&mut self, message: &Message) -> iced::Task<Message> {
+    pub(crate) fn update_tree(&mut self, message: &StepMessage) -> iced::Task<Message> {
         let confirmed = match message {
-            Message::ConfirmDeleteStep => self.doc.part.confirm_delete_step.take(),
-            Message::CancelDeleteStep => {
+            StepMessage::ConfirmDeleteStep => self.doc.part.confirm_delete_step.take(),
+            StepMessage::CancelDeleteStep => {
                 self.doc.part.confirm_delete_step = None;
                 return iced::Task::none();
             }
@@ -113,11 +135,11 @@ impl App {
         };
         let message = if let Some(id) = confirmed {
             self.doc.part.tree_selected = Some(id);
-            &Message::DeleteStep
+            &StepMessage::DeleteStep
         } else {
             message
         };
-        if let Message::SelectRow(id) = message {
+        if let StepMessage::SelectRow(id) = message {
             if let Some(step) = self.steps().iter().find(|s| s.id == *id) {
                 if self.picks_feature_row(step) {
                     self.pick_feature_row(*id);
@@ -126,19 +148,22 @@ impl App {
             }
         }
         let drafting = self.draft().is_some();
-        let restructure = matches!(message, Message::ReorderStep(..) | Message::DeleteStep);
+        let restructure = matches!(
+            message,
+            StepMessage::ReorderStep(..) | StepMessage::DeleteStep
+        );
         // The open dialog keeps the tree fixed until accepted or cancelled.
         if drafting
             && (restructure
                 || matches!(
                     message,
-                    Message::SelectRow(_)
-                        | Message::ClearRowSelection
-                        | Message::EditStep(_)
-                        | Message::CursorDrag(_)
-                        | Message::SetRollback(_)
-                        | Message::StartRename(_)
-                        | Message::TreeKey(_)
+                    StepMessage::SelectRow(_)
+                        | StepMessage::ClearRowSelection
+                        | StepMessage::EditStep(_)
+                        | StepMessage::CursorDrag(_)
+                        | StepMessage::SetRollback(_)
+                        | StepMessage::StartRename(_)
+                        | StepMessage::TreeKey(_)
                 ))
         {
             return iced::Task::none();
@@ -147,37 +172,37 @@ impl App {
             return iced::Task::none();
         }
         match message {
-            Message::SelectRow(id) => {
+            StepMessage::SelectRow(id) => {
                 self.doc.part.insert_picker = None;
                 self.doc.part.reorder_notice = None;
                 self.doc.part.tree_selected = Some(*id);
                 self.doc.part.tree_focused = true;
                 self.clear_parameter_selection();
             }
-            Message::ClearRowSelection => {
+            StepMessage::ClearRowSelection => {
                 self.doc.part.reorder_notice = None;
                 self.doc.part.tree_selected = None;
                 self.doc.part.tree_focused = true;
                 self.clear_parameter_selection();
             }
-            Message::StartRename(target) => {
+            StepMessage::StartRename(target) => {
                 self.doc.menu = None;
                 return self.start_rename(target.clone());
             }
-            Message::RenameInput(text) => {
+            StepMessage::RenameInput(text) => {
                 self.doc.part.params.typing = None;
                 if let Some(renaming) = &mut self.doc.part.renaming {
                     renaming.text.clone_from(text);
                 }
             }
-            Message::CommitRename => self.commit_rename(),
-            Message::SetRollback(rollback) => {
+            StepMessage::CommitRename => self.commit_rename(),
+            StepMessage::SetRollback(rollback) => {
                 self.doc.menu = None;
                 self.commit_session(SessionChange::SetRollback(*rollback));
             }
-            Message::TreeKey(key) => return self.tree_key(*key),
-            Message::EditStep(id) => self.edit_step_from_tree(*id),
-            Message::CursorDrag(gap) => {
+            StepMessage::TreeKey(key) => return self.tree_key(*key),
+            StepMessage::EditStep(id) => self.edit_step_from_tree(*id),
+            StepMessage::CursorDrag(gap) => {
                 let steps = self.steps();
                 let rollback = match *gap {
                     0 => Rollback::Start,
@@ -188,7 +213,7 @@ impl App {
                     self.commit_session(SessionChange::SetRollback(rollback));
                 }
             }
-            Message::ReorderStep(from, to) => {
+            StepMessage::ReorderStep(from, to) => {
                 let steps = self.steps();
                 let Some(id) = steps.get(*from).map(|s| s.id) else {
                     return iced::Task::none();
@@ -212,7 +237,7 @@ impl App {
                     });
                 }
             }
-            Message::DeleteStep => {
+            StepMessage::DeleteStep => {
                 self.doc.menu = None;
                 if let Some(id) = self.doc.part.tree_selected.take() {
                     // Deleting the sketch being edited also leaves sketch mode.
@@ -236,15 +261,15 @@ impl App {
                     self.carry_rollback_over(&before);
                 }
             }
-            Message::AcceptStep if drafting => self.accept_draft(),
-            Message::CancelStep if drafting => self.cancel_draft(),
+            StepMessage::AcceptStep if drafting => self.accept_draft(),
+            StepMessage::CancelStep if drafting => self.cancel_draft(),
             // Without a draft, Accept keeps the step and closes its dialog. Cancel deletes a
             // still-pending step, otherwise it just closes.
-            Message::AcceptStep => {
+            StepMessage::AcceptStep => {
                 self.doc.part.pending_step = None;
                 self.doc.part.selected_step = None;
             }
-            Message::CancelStep => {
+            StepMessage::CancelStep => {
                 if self.doc.part.pending_step.take() == self.doc.part.selected_step {
                     if let Some(id) = self.doc.part.selected_step.take() {
                         self.commit_tx(ModelingTransaction::Delete(
@@ -276,9 +301,9 @@ impl App {
     }
 
     /// Refuses a reorder that breaks a reference and asks before deleting a step others use.
-    fn refuses_restructure(&mut self, message: &Message) -> bool {
+    fn refuses_restructure(&mut self, message: &StepMessage) -> bool {
         let steps = self.steps();
-        if let Message::ReorderStep(from, to) = message {
+        if let StepMessage::ReorderStep(from, to) = message {
             let blocker = self.persistent().order_blocker(*from, *to);
             self.doc.part.reorder_notice = blocker.map(|(later, earlier)| {
                 let (later, earlier) = (&steps[later], &steps[earlier]);
@@ -299,7 +324,9 @@ impl App {
             return false;
         };
         match message {
-            Message::DeleteStep if !self.persistent().dependents(steps[index].id).is_empty() => {
+            StepMessage::DeleteStep
+                if !self.persistent().dependents(steps[index].id).is_empty() =>
+            {
                 self.doc.part.confirm_delete_step = Some(steps[index].id);
                 true
             }
@@ -396,7 +423,7 @@ impl App {
             }
             TreeKey::Delete => {
                 if selected.is_some() {
-                    return self.update_tree(&Message::DeleteStep);
+                    return self.update_tree(&StepMessage::DeleteStep);
                 }
             }
             TreeKey::ToggleVisibility => {
@@ -446,8 +473,11 @@ impl App {
         let body = iced::widget::column![
             iced::widget::text(question.join(" ")).size(icara::theme::TEXT_BODY),
             icara::dialog_footer(
-                ("Cancel", Some(Message::CancelDeleteStep)),
-                ("Delete", Some(Message::ConfirmDeleteStep)),
+                ("Cancel", Some(Message::Step(StepMessage::CancelDeleteStep))),
+                (
+                    "Delete",
+                    Some(Message::Step(StepMessage::ConfirmDeleteStep))
+                ),
             ),
         ]
         .spacing(12);
@@ -489,8 +519,14 @@ impl App {
         let cursor_below = rollback == Rollback::After(id)
             || (rollback == Rollback::End && steps.last().is_some_and(|s| s.id == id));
         let mut items = vec![
-            menu_item("Edit", Some(Message::EditStep(id))).shortcut("Enter"),
-            menu_item("Rename", Some(Message::StartRename(RenameTarget::Step(id)))).shortcut("F2"),
+            menu_item("Edit", Some(Message::Step(StepMessage::EditStep(id)))).shortcut("Enter"),
+            menu_item(
+                "Rename",
+                Some(Message::Step(StepMessage::StartRename(RenameTarget::Step(
+                    id,
+                )))),
+            )
+            .shortcut("F2"),
         ];
         if has_eye(step_kind(&step.operation)) {
             let hidden = self.session().hidden_steps.contains(&id);
@@ -504,16 +540,18 @@ impl App {
         }
         items.push(menu_item(
             "Roll back to here",
-            (!cursor_below).then_some(Message::SetRollback(Rollback::After(id))),
+            (!cursor_below).then_some(Message::Step(StepMessage::SetRollback(Rollback::After(id)))),
         ));
         if rollback != Rollback::End {
             items.push(menu_item(
                 "Roll to end",
-                Some(Message::SetRollback(Rollback::End)),
+                Some(Message::Step(StepMessage::SetRollback(Rollback::End))),
             ));
         }
         items.push(menu_separator());
-        items.push(menu_item("Delete", Some(Message::DeleteStep)).shortcut("Del"));
+        items.push(
+            menu_item("Delete", Some(Message::Step(StepMessage::DeleteStep))).shortcut("Del"),
+        );
         Some(self.context_menu(position, &items))
     }
 
@@ -578,6 +616,7 @@ impl App {
 
     /// The steps on the rail, with the cursor between them or the open
     /// draft in its place.
+    #[allow(clippy::too_many_lines)]
     fn timeline(&self) -> iced::Element<'_, Message> {
         use iced::widget::{row, space, text};
 
@@ -663,12 +702,15 @@ impl App {
         let mut timeline = icara::timeline(rows).on_press_outside(Message::Blur);
         if draft.is_none() && !steps.is_empty() {
             let design = self.persistent().clone();
-            timeline = timeline.on_cursor_drag(Message::CursorDrag).on_reorder(
-                move |from, to| design.order_blocker(from, to).is_none(),
-                Message::ReorderStep,
-            );
+            timeline = timeline
+                .on_cursor_drag(|gap| Message::Step(StepMessage::CursorDrag(gap)))
+                .on_reorder(
+                    move |from, to| design.order_blocker(from, to).is_none(),
+                    |from, to| Message::Step(StepMessage::ReorderStep(from, to)),
+                );
         }
-        let body = iced::widget::mouse_area(timeline).on_press(Message::ClearRowSelection);
+        let body = iced::widget::mouse_area(timeline)
+            .on_press(Message::Step(StepMessage::ClearRowSelection));
         match draft {
             Some(draft)
                 if self.doc.part.active_field != Some(crate::selection::PickField::Features) =>
@@ -713,10 +755,10 @@ impl App {
                     icara::inline_text(
                         RENAME_FIELD,
                         &renaming.text,
-                        Message::RenameInput,
-                        Message::CommitRename,
+                        |text| Message::Step(StepMessage::RenameInput(text)),
+                        Message::Step(StepMessage::CommitRename),
                     ),
-                    Message::CommitRename,
+                    Message::Step(StepMessage::CommitRename),
                     Message::Escape,
                 ))
             }
@@ -738,12 +780,12 @@ impl App {
                         || self.doc.part.params.shown_uses.contains(&step.id))
             });
         if feature_pick {
-            row = row.on_press(Message::SelectRow(step.id));
+            row = row.on_press(Message::Step(StepMessage::SelectRow(step.id)));
         } else if !drafting {
             let id = step.id;
             row = row
-                .on_press(Message::SelectRow(id))
-                .on_double_click(Message::EditStep(id))
+                .on_press(Message::Step(StepMessage::SelectRow(id)))
+                .on_double_click(Message::Step(StepMessage::EditStep(id)))
                 .on_right_press(move |at| Message::OpenMenu(MenuTarget::Step(id), at));
         }
         match error.or(warning) {

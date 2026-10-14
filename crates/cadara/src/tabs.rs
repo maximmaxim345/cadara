@@ -1,6 +1,7 @@
 //! Document tabs: several documents open at once, each keeping its own
 //! viewport and editing state while another tab shows.
 
+use crate::design_panel::StepMessage;
 use crate::part::PartState;
 use crate::{home, App, Message};
 use modeling_module::ModelingModule;
@@ -160,7 +161,7 @@ impl App {
 
     /// Drops the step waiting for Accept or Cancel, like Cancel does.
     fn discard_unfinished_step(&mut self) {
-        let _ = self.update_tree(&Message::CancelStep);
+        let _ = self.update_tree(&StepMessage::CancelStep);
     }
 
     /// Opens a document in a tab, or shows its tab when already open.

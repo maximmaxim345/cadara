@@ -1,7 +1,7 @@
 //! The Parts panel: one row per connected solid of the own body, then one
 //! per inserted document.
 
-use crate::design_panel::{MenuTarget, RenameTarget, RENAME_FIELD};
+use crate::design_panel::{MenuTarget, RenameTarget, StepMessage, RENAME_FIELD};
 use crate::ui::library::Hidden;
 use crate::{App, Message};
 use icara::menu_item;
@@ -125,10 +125,10 @@ impl App {
                         icara::inline_text(
                             RENAME_FIELD,
                             &renaming.text,
-                            Message::RenameInput,
-                            Message::CommitRename,
+                            |text| Message::Step(StepMessage::RenameInput(text)),
+                            Message::Step(StepMessage::CommitRename),
                         ),
-                        Message::CommitRename,
+                        Message::Step(StepMessage::CommitRename),
                         Message::Escape,
                     ))
                 }
@@ -167,7 +167,9 @@ impl App {
                 .trailing(trailing)
                 .selected(self.part_row_selected(&part))
                 .on_press(Message::SelectPart(part.clone()))
-                .on_double_click(Message::StartRename(RenameTarget::Part(part.clone())))
+                .on_double_click(Message::Step(StepMessage::StartRename(RenameTarget::Part(
+                    part.clone(),
+                ))))
                 .on_right_press(move |at| Message::OpenMenu(MenuTarget::Part(part.clone()), at)),
             );
         }
@@ -215,7 +217,9 @@ impl App {
         vec![
             menu_item(
                 "Rename",
-                Some(Message::StartRename(RenameTarget::Part(part.clone()))),
+                Some(Message::Step(StepMessage::StartRename(RenameTarget::Part(
+                    part.clone(),
+                )))),
             ),
             menu_item(
                 if hidden { "Show" } else { "Hide" },

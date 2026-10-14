@@ -1,5 +1,6 @@
 //! Keyboard shortcuts and how Escape backs out.
 
+use crate::design_panel::StepMessage;
 use crate::sketch::SketchMessage;
 use crate::sketch_patterns::PatternMessage;
 use crate::{design_panel, home, parameters, section, App, Message, StepKind};
@@ -15,11 +16,11 @@ impl App {
             self.doc.part.sketch_pattern.is_some() && self.active_tab == home::ActiveTab::Document;
         match message {
             // The pattern dialog takes the sketch dialog's keys and footer while it is open.
-            Message::Confirm | Message::AcceptStep if pattern_open => {
+            Message::Confirm | Message::Step(StepMessage::AcceptStep) if pattern_open => {
                 self.update_sketch_pattern(PatternMessage::Accept);
                 Some(iced::Task::none())
             }
-            Message::CancelStep | Message::Undo if pattern_open => {
+            Message::Step(StepMessage::CancelStep) | Message::Undo if pattern_open => {
                 self.update_sketch_pattern(PatternMessage::Cancel);
                 Some(iced::Task::none())
             }
@@ -34,10 +35,10 @@ impl App {
             Message::Redo | Message::AddStep(_) if pattern_open => Some(iced::Task::none()),
             // The delete confirm is modal: Enter confirms, Esc cancels, other keys wait.
             Message::Confirm if confirming_delete => {
-                Some(self.update_tree(&Message::ConfirmDeleteStep))
+                Some(self.update_tree(&StepMessage::ConfirmDeleteStep))
             }
             Message::Escape if confirming_delete => {
-                Some(self.update_tree(&Message::CancelDeleteStep))
+                Some(self.update_tree(&StepMessage::CancelDeleteStep))
             }
             Message::AddStep(_)
             | Message::MoveInsert
@@ -49,7 +50,7 @@ impl App {
                 | SketchMessage::ToggleShowConstraints,
             )
             | Message::DimensionKey
-            | Message::TreeKey(_)
+            | Message::Step(StepMessage::TreeKey(_))
             | Message::Undo
             | Message::Redo
             | Message::Section(_)
@@ -74,7 +75,7 @@ impl App {
             {
                 Some(iced::Task::none())
             }
-            Message::TreeKey(_)
+            Message::Step(StepMessage::TreeKey(_))
                 if !self.doc.part.tree_focused
                     || self.doc.part.renaming.is_some()
                     || self.doc.doc_rename.is_some()
@@ -94,9 +95,9 @@ impl App {
                 } else {
                     design_panel::TreeKey::Delete
                 };
-                Some(self.update_tree(&Message::TreeKey(key)))
+                Some(self.update_tree(&StepMessage::TreeKey(key)))
             }
-            Message::TreeKey(design_panel::TreeKey::Rename)
+            Message::Step(StepMessage::TreeKey(design_panel::TreeKey::Rename))
                 if self.doc.part.params.selected.is_some() =>
             {
                 let name = self.doc.part.params.selected.clone().unwrap_or_default();
@@ -291,7 +292,8 @@ fn shortcut(event: &iced::Event, status: iced::event::Status) -> Option<Message>
             Some(Message::Sketch(SketchMessage::DeleteSelection))
         }
         _ if design_panel::tree_key(key, *modifiers).is_some() => {
-            design_panel::tree_key(key, *modifiers).map(Message::TreeKey)
+            design_panel::tree_key(key, *modifiers)
+                .map(|key| Message::Step(StepMessage::TreeKey(key)))
         }
         Key::Character("j") if plain => Some(Message::AddStep(StepKind::Joint)),
         Key::Character("i") if plain => Some(Message::AddStep(StepKind::Insert)),

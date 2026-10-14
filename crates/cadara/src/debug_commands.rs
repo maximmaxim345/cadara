@@ -2,6 +2,7 @@
 
 use crate::constraint_tool::ConstraintMessage;
 use crate::debug_driver;
+use crate::design_panel::StepMessage;
 use crate::explorer::ExplorerMessage;
 use crate::home::HomeMessage;
 use crate::parameters::ParamMessage;
@@ -679,7 +680,9 @@ impl App {
                     .filter(|s| matches!(s.operation, ModelingOperation::Insert(_)))
                     .map(|s| s.id)
                     .collect();
-                Message::EditStep(*inserts.get(arg.parse::<usize>().ok()?)?)
+                Message::Step(StepMessage::EditStep(
+                    *inserts.get(arg.parse::<usize>().ok()?)?,
+                ))
             }
             "plane" => match arg {
                 "face" => return self.picked_face_plane(),
@@ -701,13 +704,13 @@ impl App {
                 "extend" => SketchTool::Extend,
                 _ => return None,
             })),
-            "select" => Message::EditStep(nth_step(arg)?),
-            "row" => Message::SelectRow(nth_step(arg)?),
-            "rename" => {
-                Message::StartRename(crate::design_panel::RenameTarget::Step(nth_step(arg)?))
-            }
-            "renametext" => Message::RenameInput(arg.replace('_', " ")),
-            "renamecommit" => Message::CommitRename,
+            "select" => Message::Step(StepMessage::EditStep(nth_step(arg)?)),
+            "row" => Message::Step(StepMessage::SelectRow(nth_step(arg)?)),
+            "rename" => Message::Step(StepMessage::StartRename(
+                crate::design_panel::RenameTarget::Step(nth_step(arg)?),
+            )),
+            "renametext" => Message::Step(StepMessage::RenameInput(arg.replace('_', " "))),
+            "renamecommit" => Message::Step(StepMessage::CommitRename),
             "menu" => {
                 let n: u16 = arg.parse().ok()?;
                 Message::OpenMenu(
@@ -768,9 +771,9 @@ impl App {
                 let part = parts.get(arg.parse::<usize>().ok()?)?.0.clone();
                 match head {
                     "part" => Message::SelectPart(part),
-                    "partrename" => {
-                        Message::StartRename(crate::design_panel::RenameTarget::Part(part))
-                    }
+                    "partrename" => Message::Step(StepMessage::StartRename(
+                        crate::design_panel::RenameTarget::Part(part),
+                    )),
                     "partmenu" => Message::OpenMenu(
                         crate::design_panel::MenuTarget::Part(part),
                         iced::Point::new(120.0, 500.0),
@@ -778,7 +781,7 @@ impl App {
                     _ => Message::TogglePartVisibility(part),
                 }
             }
-            "treekey" => Message::TreeKey(match arg {
+            "treekey" => Message::Step(StepMessage::TreeKey(match arg {
                 "up" => crate::design_panel::TreeKey::Up,
                 "down" => crate::design_panel::TreeKey::Down,
                 "enter" => crate::design_panel::TreeKey::Edit,
@@ -786,7 +789,7 @@ impl App {
                 "delete" => crate::design_panel::TreeKey::Delete,
                 "h" => crate::design_panel::TreeKey::ToggleVisibility,
                 _ => return None,
-            }),
+            })),
             "opendoc" => {
                 let path = self.home_view.project_path()?.to_path_buf();
                 let mut docs: Vec<(String, project::DocumentId)> = self
@@ -999,8 +1002,8 @@ impl App {
             "nav" => self.breadcrumb().get(arg.parse::<usize>().ok()?)?.1.clone(),
             "dimcommit" => Message::Sketch(SketchMessage::CommitRuler),
             "escape" => Message::Escape,
-            "accept" | "finish" => Message::AcceptStep,
-            "cancel" => Message::CancelStep,
+            "accept" | "finish" => Message::Step(StepMessage::AcceptStep),
+            "cancel" => Message::Step(StepMessage::CancelStep),
             "undo" => Message::Undo,
             "fit" => Message::FitView,
             "projection" => Message::ToggleProjection,
@@ -1017,7 +1020,7 @@ impl App {
                 _ => return None,
             }),
             "redo" => Message::Redo,
-            "delete" => Message::DeleteStep,
+            "delete" => Message::Step(StepMessage::DeleteStep),
             _ => return None,
         })
     }

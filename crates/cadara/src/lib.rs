@@ -8,7 +8,6 @@ use modeling_module::operation::{
     extrude::ExtrudeMode,
     sketch::{Plane, SketchPlane},
 };
-use modeling_module::session_data::Rollback;
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::camera::StandardView;
 use std::sync::Arc;
@@ -139,27 +138,13 @@ enum Message {
     TogglePartsPanel,
     TogglePartVisibility(modeling_module::body::PartId),
     SelectPart(modeling_module::body::PartId),
-    SelectRow(Uuid),
-    ClearRowSelection,
-    EditStep(Uuid),
-    /// The timeline cursor was dragged to the gap after this many steps.
-    CursorDrag(usize),
-    /// A timeline row dragged from one gap to another, counted in steps.
-    ReorderStep(usize, usize),
-    DeleteStep,
-    ConfirmDeleteStep,
-    CancelDeleteStep,
+    Step(design_panel::StepMessage),
     OpenMenu(design_panel::MenuTarget, iced::Point),
     CloseMenu,
     /// An entry of a collapsed toolbar group's dropdown was chosen.
     ToolbarPick(Box<Self>),
     /// The pointer entered a row of the open menu.
     HoverMenu(Option<usize>),
-    StartRename(design_panel::RenameTarget),
-    RenameInput(String),
-    CommitRename,
-    SetRollback(Rollback),
-    TreeKey(design_panel::TreeKey),
     /// A press outside the timeline, which takes the keys and selection from the Design panel.
     Blur,
     /// A press some widget captured.
@@ -185,8 +170,6 @@ enum Message {
     ClearField(selection::PickField),
     SetExtrudeExtent(ExtentKind),
     SetExtrudeMode(ExtrudeMode),
-    AcceptStep,
-    CancelStep,
     Escape,
     SetRevolveAxis(modeling_module::operation::pattern::WorldAxis),
     SetDatumPlane(Plane),
@@ -368,21 +351,7 @@ impl App {
             Message::Section(message) => self.update_section(message),
             Message::Constraint(message) => return self.update_constraints(&message),
             Message::SketchPattern(message) => self.update_sketch_pattern(message),
-            Message::AcceptStep
-            | Message::CancelStep
-            | Message::SelectRow(_)
-            | Message::ClearRowSelection
-            | Message::EditStep(_)
-            | Message::CursorDrag(_)
-            | Message::ReorderStep(..)
-            | Message::DeleteStep
-            | Message::ConfirmDeleteStep
-            | Message::CancelDeleteStep
-            | Message::StartRename(_)
-            | Message::RenameInput(_)
-            | Message::CommitRename
-            | Message::SetRollback(_)
-            | Message::TreeKey(_) => return self.update_tree(&message),
+            Message::Step(message) => return self.update_tree(&message),
             Message::OpenMenu(target, position) => self.open_menu(&target, position),
             Message::CloseMenu => self.doc.menu = None,
             Message::Blur => {

@@ -1,5 +1,6 @@
 //! The per-step parameter dialog.
 
+use crate::design_panel::StepMessage;
 use crate::numbers::{Field, Number};
 use crate::selection::PickField;
 use crate::{App, ExtentKind, Message, PatternKind};
@@ -122,15 +123,16 @@ impl App {
                             && self.doc.part.pending_step == self.doc.part.selected_step)
                     {
                         icara::dialog_footer(
-                            ("Cancel", Some(Message::CancelStep)),
+                            ("Cancel", Some(Message::Step(StepMessage::CancelStep))),
                             (
                                 "Accept",
                                 (blocker.is_none() && !self.has_invalid_number(&step.operation))
-                                    .then_some(Message::AcceptStep),
+                                    .then_some(Message::Step(StepMessage::AcceptStep)),
                             ),
                         )
                     } else {
-                        icara::pill_button("Close", Some(Message::AcceptStep)).into()
+                        icara::pill_button("Close", Some(Message::Step(StepMessage::AcceptStep)))
+                            .into()
                     };
                     // An always present wrapper keeps the fields' widget state when the reason clears.
                     let reason = iced::widget::container(blocker.map(|reason| {
@@ -562,7 +564,7 @@ impl App {
                 Field::Step(*number),
                 number.label(),
                 text,
-                Some(Message::AcceptStep),
+                Some(Message::Step(StepMessage::AcceptStep)),
                 None,
             ));
         }
