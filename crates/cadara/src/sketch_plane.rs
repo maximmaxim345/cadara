@@ -51,12 +51,13 @@ impl App {
     /// Offers origin planes, datums, and planar faces for the drafted sketch.
     pub(crate) fn start_plane_pick(&mut self, pick: PlanePick) {
         self.finish_dimension_edit();
-        self.plane_pick = Some(pick);
+        self.doc.part.plane_pick = Some(pick);
         self.commit(|data, cb| {
             data.apply_session(SessionChange::LeaveSketch, cb);
             data.apply_session(SessionChange::SetDraftPreview(false), cb);
         });
-        self.viewport
+        self.doc
+            .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.pick_mode = PickMode::Plane;
@@ -69,6 +70,7 @@ impl App {
     /// Applies a plane clicked in the view.
     pub(crate) fn apply_plane_pick(&mut self) {
         let Some(candidate) = self
+            .doc
             .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| s.plane_picked.take())
@@ -81,14 +83,14 @@ impl App {
             PlaneCandidate::Datum(id) => SketchPlane::Datum(id),
             PlaneCandidate::Face(face) => face_plane(face.reference()),
         };
-        if self.plane_pick.is_none()
-            && self.active_field == Some(crate::selection::PickField::MirrorPlane)
+        if self.doc.part.plane_pick.is_none()
+            && self.doc.part.active_field == Some(crate::selection::PickField::MirrorPlane)
         {
             self.update_params(&Message::SetPatternMirror(plane));
             return;
         }
-        if self.plane_pick.is_none()
-            && self.active_field == Some(crate::selection::PickField::ImagePlane)
+        if self.doc.part.plane_pick.is_none()
+            && self.doc.part.active_field == Some(crate::selection::PickField::ImagePlane)
         {
             self.set_image_plane(plane);
             return;
@@ -98,7 +100,7 @@ impl App {
 
     /// Places the drafted sketch on `plane` and continues sketching on it.
     pub(crate) fn choose_sketch_plane(&mut self, plane: SketchPlane) {
-        let (Some(pick), Some(draft)) = (self.plane_pick, self.draft()) else {
+        let (Some(pick), Some(draft)) = (self.doc.part.plane_pick, self.draft()) else {
             return;
         };
         let step_id = draft.step.id;
@@ -121,7 +123,7 @@ impl App {
 
     /// Ends plane picking, cancelling a new sketch and keeping an edited sketch's old plane.
     pub(crate) fn leave_plane_pick(&mut self) {
-        match self.plane_pick {
+        match self.doc.part.plane_pick {
             Some(PlanePick::First) => self.cancel_draft(),
             Some(PlanePick::Change) => self.resume_sketching(),
             None => {}
@@ -130,8 +132,9 @@ impl App {
 
     /// Leaves plane picking without touching the draft.
     pub(crate) fn drop_plane_pick(&mut self) {
-        if self.plane_pick.take().is_some() {
-            self.viewport
+        if self.doc.part.plane_pick.take().is_some() {
+            self.doc
+                .viewport
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                     s.pick_mode = PickMode::Normal;
@@ -185,12 +188,12 @@ impl App {
 
     /// The Plane field of the sketch dialog. Pressing it picks another plane.
     pub(crate) fn plane_chip(&self, plane: &SketchPlane) -> iced::Element<'_, Message> {
-        let summary = match self.plane_pick {
+        let summary = match self.doc.part.plane_pick {
             Some(_) => None,
             None => Some(self.sketch_plane_label(plane)),
         };
         icara::selection_field("Plane", summary, "Pick a plane or flat face")
-            .active(self.plane_pick.is_some())
+            .active(self.doc.part.plane_pick.is_some())
             .on_activate(Message::ChangeSketchPlane)
             .on_clear(Message::ChangeSketchPlane)
             .into()
@@ -198,10 +201,10 @@ impl App {
 
     /// The name of the plane under the cursor, following it while planes are offered.
     pub(crate) fn plane_tip(&self) -> Option<iced::Element<'_, Message>> {
-        if self.plane_pick.is_none()
-            && !self.section.as_ref().is_some_and(|s| s.picking)
+        if self.doc.part.plane_pick.is_none()
+            && !self.doc.part.section.as_ref().is_some_and(|s| s.picking)
             && !matches!(
-                self.active_field,
+                self.doc.part.active_field,
                 Some(
                     crate::selection::PickField::MirrorPlane
                         | crate::selection::PickField::ImagePlane
@@ -211,6 +214,7 @@ impl App {
             return None;
         }
         let state = self
+            .doc
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()?;

@@ -18,7 +18,8 @@ impl App {
                 if let Some(name) = self.persistent().body_name(id) {
                     return name.to_string();
                 }
-                self.viewport
+                self.doc
+                    .viewport
                     .state
                     .plugin_state::<ModelingViewportState>()
                     .and_then(|s| s.model)
@@ -40,7 +41,8 @@ impl App {
 
     /// Parts at the cursor with the part number of bodies, zero for inserts.
     pub(crate) fn parts(&self) -> Vec<(PartId, u32)> {
-        self.viewport
+        self.doc
+            .viewport
             .state
             .plugin_state::<ModelingViewportState>()
             .map(|s| s.parts)
@@ -67,7 +69,7 @@ impl App {
             parts: session.hidden_parts.clone(),
         });
         let root = crate::ui::library::projects_root();
-        if let Err(e) = crate::ui::library::set_hidden(&root, self.document_id, hidden) {
+        if let Err(e) = crate::ui::library::set_hidden(&root, self.doc.document_id, hidden) {
             self.report_file_error(format!("Saving what is hidden failed. {e}"));
         }
     }
@@ -77,7 +79,7 @@ impl App {
         let root = crate::ui::library::projects_root();
         let Some(stored) = crate::ui::library::load_state(&root)
             .hidden
-            .remove(&self.document_id)
+            .remove(&self.doc.document_id)
         else {
             return;
         };
@@ -117,7 +119,7 @@ impl App {
                 }),
                 PartId::Body(_) => None,
             };
-            let name: icara::NameCell<'_, Message> = match &self.renaming {
+            let name: icara::NameCell<'_, Message> = match &self.doc.part.renaming {
                 Some(renaming) if renaming.target == RenameTarget::Part(part.clone()) => {
                     icara::NameCell::Editor(icara::commit_outside(
                         icara::inline_text(
@@ -194,13 +196,16 @@ impl App {
     /// Whether `part` shows selected, a part picked in the viewport taking over from a body row.
     fn part_row_selected(&self, part: &PartId) -> bool {
         let viewport = self
+            .doc
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
             .and_then(|s| s.selected_part);
         match part {
             PartId::Insert(step) => viewport == Some(*step),
-            PartId::Body(body) => viewport.is_none() && self.body_selected.as_ref() == Some(body),
+            PartId::Body(body) => {
+                viewport.is_none() && self.doc.part.body_selected.as_ref() == Some(body)
+            }
         }
     }
 
@@ -232,17 +237,18 @@ impl App {
             Message::TogglePartsPanel => self.parts_collapsed = !self.parts_collapsed,
             Message::ToggleParamsPanel => self.params_collapsed = !self.params_collapsed,
             Message::TogglePartVisibility(part) => {
-                self.menu = None;
+                self.doc.menu = None;
                 self.commit_session(SessionChange::TogglePartVisibility(part));
                 self.remember_hidden();
             }
             Message::SelectPart(part) => {
                 self.clear_parameter_selection();
-                self.body_selected = match &part {
+                self.doc.part.body_selected = match &part {
                     modeling_module::body::PartId::Body(body) => Some(body.clone()),
                     modeling_module::body::PartId::Insert(_) => None,
                 };
-                self.viewport
+                self.doc
+                    .viewport
                     .state
                     .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                         if s.pick_mode != PickMode::Normal {

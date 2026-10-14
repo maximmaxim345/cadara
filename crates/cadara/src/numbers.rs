@@ -75,7 +75,13 @@ impl App {
     pub(crate) fn field_unit(&self, field: Field) -> Unit {
         match field {
             Field::Step(number) => number.unit(),
-            Field::Dimension => match self.dimension_edit.as_ref().map(|e| e.ruler.measure) {
+            Field::Dimension => match self
+                .doc
+                .part
+                .dimension_edit
+                .as_ref()
+                .map(|e| e.ruler.measure)
+            {
                 Some(Measure::Angle) => Unit::Degree,
                 _ => Unit::Millimeter,
             },
@@ -171,10 +177,10 @@ impl App {
         if !self.drafting(step_id) || self.step_expression(step_id, input) == expression {
             return;
         }
-        if batch.is_none() || batch != self.draft_batch {
+        if batch.is_none() || batch != self.doc.part.draft_batch {
             self.commit_session(SessionChange::CheckpointDraft);
         }
-        self.draft_batch = batch;
+        self.doc.part.draft_batch = batch;
         self.set_step_expression(step_id, input, expression);
     }
 
@@ -241,6 +247,8 @@ impl App {
             .map(|d| step_expressions(&d.step))
             .unwrap_or_default();
         let typed: Vec<(Number, String)> = self
+            .doc
+            .part
             .numbers
             .iter()
             .map(|(number, text)| {
@@ -258,15 +266,17 @@ impl App {
                 data.apply_session(SessionChange::EditDraft(tx), cb);
             }
         });
-        self.numbers.extend(typed);
+        self.doc.part.numbers.extend(typed);
         self.sync_offset_input();
         self.sync_section_offset();
         let plain = self
+            .doc
+            .part
             .dimension_edit
             .as_ref()
             .filter(|e| self.typed_expression(&e.input).is_none())
             .map(|e| self.dimension_text(&e.ruler, e.existing));
-        if let (Some(edit), Some(text)) = (&mut self.dimension_edit, plain) {
+        if let (Some(edit), Some(text)) = (&mut self.doc.part.dimension_edit, plain) {
             edit.input = text;
         }
     }
@@ -317,10 +327,10 @@ impl App {
         // A stored value shows rounded, so only typed text and expressions can be wrong.
         let checked = is_expression
             || match field {
-                Field::Step(number) => self.numbers.contains_key(&number),
+                Field::Step(number) => self.doc.part.numbers.contains_key(&number),
                 _ => true,
             };
-        let suggestions = if self.params.typing == Some(field) {
+        let suggestions = if self.doc.part.params.typing == Some(field) {
             self.suggestions(field, &text)
         } else {
             vec![]
@@ -360,19 +370,19 @@ impl App {
     }
 
     pub(crate) fn update_number_text(&mut self, field: Field, text: String) {
-        self.params.typing = Some(field);
+        self.doc.part.params.typing = Some(field);
         match field {
             Field::Step(number) => self.step_number_input(number, text),
             Field::Dimension => {
-                if let Some(edit) = &mut self.dimension_edit {
+                if let Some(edit) = &mut self.doc.part.dimension_edit {
                     edit.input = text;
                 }
             }
-            Field::SketchOffset => self.offset_input = text,
+            Field::SketchOffset => self.doc.part.offset_input = text,
             Field::SectionOffset => self.set_section_offset(text),
             Field::SketchPattern(value) => self.pattern_number_input(value, text),
             Field::Calibration => {
-                if let Some(calibration) = &mut self.calibration {
+                if let Some(calibration) = &mut self.doc.part.calibration {
                     calibration.distance = Some(text);
                 }
             }
@@ -384,17 +394,29 @@ impl App {
             Field::Step(number) => {
                 let draft = self.draft()?;
                 Some(
-                    self.numbers
+                    self.doc
+                        .part
+                        .numbers
                         .get(&number)
                         .cloned()
                         .unwrap_or_else(|| self.step_field_text(&draft.step, number)),
                 )
             }
-            Field::Dimension => self.dimension_edit.as_ref().map(|e| e.input.clone()),
-            Field::SketchOffset => Some(self.offset_input.clone()),
-            Field::SectionOffset => self.section.as_ref().map(|p| p.offset_input.clone()),
+            Field::Dimension => self
+                .doc
+                .part
+                .dimension_edit
+                .as_ref()
+                .map(|e| e.input.clone()),
+            Field::SketchOffset => Some(self.doc.part.offset_input.clone()),
+            Field::SectionOffset => self
+                .doc
+                .part
+                .section
+                .as_ref()
+                .map(|p| p.offset_input.clone()),
             Field::SketchPattern(value) => self.pattern_field_text(value),
-            Field::Calibration => self.calibration.as_ref()?.distance.clone(),
+            Field::Calibration => self.doc.part.calibration.as_ref()?.distance.clone(),
         }
     }
 
@@ -433,12 +455,12 @@ impl App {
         };
         let completed = format!("{stem}{name}");
         self.update_number_text(field, completed);
-        self.params.typing = None;
+        self.doc.part.params.typing = None;
     }
 
     /// Tab in a number field takes its first completion.
     pub(crate) fn complete_typing(&mut self) -> bool {
-        let Some(field) = self.params.typing else {
+        let Some(field) = self.doc.part.params.typing else {
             return false;
         };
         let Some(first) = self
@@ -462,14 +484,14 @@ impl App {
                 self.complete_typing();
             }
             Message::SetUnits(units) => {
-                self.menu = None;
+                self.doc.menu = None;
                 if units != self.units() {
                     self.set_units(units);
                 }
             }
             Message::NumberText(field, text) => self.update_number_text(field, text),
-            Message::NumberFocused(field) if self.params.typing != Some(field) => {
-                self.params.typing = None;
+            Message::NumberFocused(field) if self.doc.part.params.typing != Some(field) => {
+                self.doc.part.params.typing = None;
             }
             _ => {}
         }

@@ -17,7 +17,7 @@ impl App {
     ) -> iced::Element<'a, Message> {
         use iced::widget::column;
 
-        let prompt = if self.plane_pick.is_some() {
+        let prompt = if self.doc.part.plane_pick.is_some() {
             Some(icara::prompt_line(
                 "Pick a plane or a flat face in the view.",
                 false,
@@ -32,6 +32,7 @@ impl App {
             body = body.push(crate::dialogs::notice_line(&notice));
         }
         let warnings = self
+            .doc
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
@@ -45,11 +46,11 @@ impl App {
             sketch.plane,
             SketchPlane::World(_) | SketchPlane::Offset { .. }
         );
-        if origin_plane && self.plane_pick.is_none() {
+        if origin_plane && self.doc.part.plane_pick.is_none() {
             body = body.push(self.number_field(
                 Field::SketchOffset,
                 "Offset from plane",
-                &self.offset_input,
+                &self.doc.part.offset_input,
                 Some(Message::CommitSketchOffset),
                 None,
             ));
@@ -57,16 +58,16 @@ impl App {
             body = body.push(icara::tooltip(
                 icara::value_field(
                     "Offset from plane",
-                    &self.offset_input,
+                    &self.doc.part.offset_input,
                     self.units().length.suffix(),
                 ),
                 "Offsets work on origin planes. Use a Datum plane for other offsets.",
             ));
         }
-        if self.plane_pick.is_none() && !sketch.entities.is_empty() {
+        if self.doc.part.plane_pick.is_none() && !sketch.entities.is_empty() {
             body = body.push(dof_line(sketch));
         }
-        if self.plane_pick.is_none() {
+        if self.doc.part.plane_pick.is_none() {
             body = body.push(icara::checkbox(
                 "Show all constraints",
                 self.show_constraints,
@@ -78,7 +79,7 @@ impl App {
                 Message::SketchSlice,
             ));
         }
-        let accept = (self.plane_pick != Some(PlanePick::First) && offset_error.is_none())
+        let accept = (self.doc.part.plane_pick != Some(PlanePick::First) && offset_error.is_none())
             .then_some(Message::AcceptStep);
         body = body.push(icara::dialog_footer(
             ("Cancel", Some(Message::CancelStep)),
@@ -89,14 +90,14 @@ impl App {
             iced::widget::container(prompt).padding(iced::Padding::default().bottom(gap)),
             body
         ];
-        icara::panel(&self.rename_draft, body)
+        icara::panel(&self.doc.part.rename_draft, body)
             .style(icara::theme::panel_translucent_style)
             .width(crate::design_panel::DIALOG_WIDTH)
             .into()
     }
 
     pub(crate) fn offset_error(&self) -> Option<String> {
-        self.evaluate_field(Field::SketchOffset, &self.offset_input)
+        self.evaluate_field(Field::SketchOffset, &self.doc.part.offset_input)
             .err()
     }
 
@@ -128,16 +129,17 @@ impl App {
     /// Shows the drafted sketch's offset in the offset field.
     pub(crate) fn sync_offset_input(&mut self) {
         if let Some(text) = self.offset_text() {
-            self.offset_input = text;
+            self.doc.part.offset_input = text;
         }
     }
 
     /// Moves an origin-plane sketch along its normal by the typed offset.
     pub(crate) fn commit_sketch_offset(&mut self) {
-        if self.offset_text().as_ref() == Some(&self.offset_input) {
+        if self.offset_text().as_ref() == Some(&self.doc.part.offset_input) {
             return;
         }
-        let Some(distance) = self.parse_field(Field::SketchOffset, &self.offset_input) else {
+        let Some(distance) = self.parse_field(Field::SketchOffset, &self.doc.part.offset_input)
+        else {
             return;
         };
         let Some(step) = self.draft().map(|d| d.step.clone()) else {
@@ -149,7 +151,7 @@ impl App {
         let Some(plane) = sketch.plane.with_offset(distance) else {
             return;
         };
-        let expression = self.typed_expression(&self.offset_input);
+        let expression = self.typed_expression(&self.doc.part.offset_input);
         if plane == sketch.plane {
             self.type_draft_expression(None, step.id, Input::SketchOffset, expression);
         } else {

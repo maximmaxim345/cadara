@@ -11,14 +11,14 @@ impl App {
     pub(crate) fn update_title(&mut self, message: Message) -> iced::Task<Message> {
         match message {
             Message::StartDocRename => {
-                self.menu = None;
-                self.doc_rename = Some(self.document_name());
+                self.doc.menu = None;
+                self.doc.doc_rename = Some(self.document_name());
                 return iced::widget::operation::focus(DOC_TITLE_ID)
                     .chain(iced::widget::operation::select_all(DOC_TITLE_ID));
             }
-            Message::DocRenameDraft(draft) => self.doc_rename = Some(draft),
+            Message::DocRenameDraft(draft) => self.doc.doc_rename = Some(draft),
             Message::CommitDocRename => {
-                let Some(name) = self.doc_rename.take() else {
+                let Some(name) = self.doc.doc_rename.take() else {
                     return iced::Task::none();
                 };
                 let trimmed = name.trim();
@@ -26,23 +26,28 @@ impl App {
                     return iced::Task::none();
                 }
                 if let Some(path) = self.project_path().map(std::path::Path::to_path_buf) {
-                    self.rename_document(&path, self.document_id, trimmed, Some(self.data_uuid));
+                    self.rename_document(
+                        &path,
+                        self.doc.document_id,
+                        trimmed,
+                        Some(self.doc.data_uuid),
+                    );
                 }
             }
             Message::TitleResized(size) => self.title_height = size.height,
             Message::ShowInProject => {
-                self.menu = None;
+                self.doc.menu = None;
                 let Some(path) = self.project_path().map(std::path::Path::to_path_buf) else {
                     return iced::Task::none();
                 };
                 let folder = self
                     .project_view
-                    .open_document(self.document_id)
+                    .open_document(self.doc.document_id)
                     .and_then(|doc| match doc.path()?.parent() {
                         project::FolderPath::Path(folder) => Some(folder),
                         project::FolderPath::Root => None,
                     });
-                let document = self.document_id;
+                let document = self.doc.document_id;
                 self.update_tabs(crate::tabs::TabMessage::Jump(0));
                 self.navigate(crate::home::HomeView::Project { path, folder });
                 self.home.selected = Some(Item::Document(document));
@@ -55,7 +60,7 @@ impl App {
     /// The document name as plain text opening the document menu, or the
     /// inline rename field while renaming.
     pub(crate) fn doc_title(&self) -> iced::Element<'_, Message> {
-        if let Some(draft) = &self.doc_rename {
+        if let Some(draft) = &self.doc.doc_rename {
             return iced::widget::container(
                 iced::widget::column![
                     icara::commit_outside(

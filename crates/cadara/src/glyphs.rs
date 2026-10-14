@@ -145,14 +145,21 @@ impl App {
         let Some((_, sketch)) = self.active_sketch() else {
             return vec![];
         };
-        let Some(state) = self.viewport.state.plugin_state::<ModelingViewportState>() else {
+        let Some(state) = self
+            .doc
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+        else {
             return vec![];
         };
         let Some(frame) = state.last_sketch_frame.clone() else {
             return vec![];
         };
-        let bounds = self.viewport.bounds();
+        let bounds = self.doc.viewport.bounds();
         let conflicts = self
+            .doc
+            .part
             .sketch_notice
             .as_ref()
             .map(|n| n.conflicts.clone())
@@ -186,8 +193,8 @@ impl App {
             let visible = self.show_constraints
                 || conflicts.contains(id)
                 || under_cursor
-                || self.hovered_glyph == Some(*id)
-                || self.selected_constraint == Some(*id)
+                || self.doc.part.hovered_glyph == Some(*id)
+                || self.doc.part.selected_constraint == Some(*id)
                 || picks.iter().any(|p| focus.contains(p));
             if !visible {
                 continue;
@@ -214,7 +221,7 @@ impl App {
         frame: &ResolvedFrame,
         focus: &[SketchPick],
     ) -> Vec<Glyph> {
-        let bounds = self.viewport.bounds();
+        let bounds = self.doc.viewport.bounds();
         let mut out = Vec::new();
         for (id, pattern) in &sketch.patterns {
             let picks = pattern_picks(sketch, *id);
@@ -234,8 +241,8 @@ impl App {
             let plate = at + PLATE_OFFSET + iced::Vector::new(8.0, 8.0);
             let visible = self.show_constraints
                 || plate.distance(state.cursor_position) < 20.0
-                || self.hovered_glyph == Some(*id)
-                || self.selected_constraint == Some(*id)
+                || self.doc.part.hovered_glyph == Some(*id)
+                || self.doc.part.selected_constraint == Some(*id)
                 || picks.iter().any(|p| focus.contains(p));
             if !visible {
                 continue;
@@ -278,7 +285,7 @@ impl App {
 
     /// Highlights the geometry of the hovered glyph.
     pub(crate) fn hover_glyph(&mut self, id: Option<Uuid>) {
-        self.hovered_glyph = id;
+        self.doc.part.hovered_glyph = id;
         let highlight = id
             .and_then(|id| {
                 let (_, sketch) = self.active_sketch()?;
@@ -288,7 +295,8 @@ impl App {
                 }
             })
             .unwrap_or_default();
-        self.viewport
+        self.doc
+            .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| s.highlighted = highlight);
     }
@@ -328,7 +336,13 @@ impl App {
             let mut offset = PLATE_OFFSET;
             match plate {
                 Plate::Dimension(_)
-                    if self.dimension_edit.as_ref().and_then(|e| e.existing) == Some(id) =>
+                    if self
+                        .doc
+                        .part
+                        .dimension_edit
+                        .as_ref()
+                        .and_then(|e| e.existing)
+                        == Some(id) =>
                 {
                     continue;
                 }
@@ -340,10 +354,10 @@ impl App {
                     ));
                 }
                 Plate::Glyph(glyph) => {
-                    let selected = self.selected_constraint == Some(id);
+                    let selected = self.doc.part.selected_constraint == Some(id);
                     let plate =
                         icara::glyph_button(glyph.symbol, Some(Message::SelectConstraint(id)))
-                            .selected(selected || self.hovered_glyph == Some(id))
+                            .selected(selected || self.doc.part.hovered_glyph == Some(id))
                             .alert(glyph.alert);
                     row = row.push(icara::tooltip(
                         iced::widget::mouse_area(plate)

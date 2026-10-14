@@ -39,10 +39,11 @@ pub fn warning_line(warning: &StepWarning) -> iced::Element<'static, Message> {
 impl App {
     /// Rewrites the selected step's repaired picks to what they resolve to now, as one undo step.
     pub(crate) fn accept_repair(&mut self) {
-        let Some(step_id) = self.selected_step else {
+        let Some(step_id) = self.doc.part.selected_step else {
             return;
         };
         let Some(tx) = self
+            .doc
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
@@ -73,9 +74,9 @@ impl App {
 
     /// Floating dialog beside the left column with the selected step's parameters.
     pub(crate) fn param_dialog(&self) -> Option<iced::Element<'_, Message>> {
-        let step = self.selected_step.and_then(|id| self.step(id))?;
+        let step = self.doc.part.selected_step.and_then(|id| self.step(id))?;
         if let ModelingOperation::Sketch(sketch) = &step.operation {
-            if self.sketch_pattern.is_some() {
+            if self.doc.part.sketch_pattern.is_some() {
                 return self.pattern_dialog();
             }
             let sketch = self.shown_sketch(step.id, sketch.clone());
@@ -117,7 +118,8 @@ impl App {
                         .then(|| self.accept_blocker(&step.operation))
                         .flatten();
                     let actions: iced::Element<'_, Message> = if drafting
-                        || (self.pending_step.is_some() && self.pending_step == self.selected_step)
+                        || (self.doc.part.pending_step.is_some()
+                            && self.doc.part.pending_step == self.doc.part.selected_step)
                     {
                         icara::dialog_footer(
                             ("Cancel", Some(Message::CancelStep)),
@@ -156,11 +158,12 @@ impl App {
     pub(crate) fn param_panel(&self) -> iced::Element<'_, Message> {
         use iced::widget::{column, row, text};
 
-        let Some(step) = self.selected_step.and_then(|id| self.step(id)) else {
+        let Some(step) = self.doc.part.selected_step.and_then(|id| self.step(id)) else {
             return column![].into();
         };
         let mut notices = column![].spacing(3);
         let (errors, warnings) = self
+            .doc
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
@@ -246,7 +249,7 @@ impl App {
                             snap.as_ref().map(|s| self.snap_summary(s)),
                             field.placeholder(&step.operation),
                         )
-                        .active(self.active_field == Some(field))
+                        .active(self.doc.part.active_field == Some(field))
                         .on_activate(Message::ActivateField(field))
                         .on_clear(Message::ClearField(field)),
                     );
@@ -479,7 +482,7 @@ impl App {
             }
             ModelingOperation::Extrude(extrude) => {
                 panel = panel.push(self.pick_field(PickField::Profiles, &step.operation));
-                let current = if self.end_face_pending {
+                let current = if self.doc.part.end_face_pending {
                     Some(ExtentKind::UpToFace)
                 } else {
                     extent_kind(&extrude.extent)
@@ -528,7 +531,7 @@ impl App {
             field.summary(operation),
             field.placeholder(operation),
         )
-        .active(self.active_field == Some(field))
+        .active(self.doc.part.active_field == Some(field))
         .on_activate(Message::ActivateField(field))
         .on_clear(Message::ClearField(field))
         .into()
@@ -538,17 +541,23 @@ impl App {
     fn number_fields<'a>(&'a self, operation: &ModelingOperation) -> iced::Element<'a, Message> {
         let mut fields = iced::widget::column![].spacing(4);
         for number in Number::of(operation) {
-            let text = self.numbers.get(number).cloned().unwrap_or_else(|| {
-                self.draft().map_or_else(
-                    || {
-                        number
-                            .get(operation)
-                            .map(|v| self.value_text(number.unit(), v))
-                            .unwrap_or_default()
-                    },
-                    |draft| self.step_field_text(&draft.step, *number),
-                )
-            });
+            let text = self
+                .doc
+                .part
+                .numbers
+                .get(number)
+                .cloned()
+                .unwrap_or_else(|| {
+                    self.draft().map_or_else(
+                        || {
+                            number
+                                .get(operation)
+                                .map(|v| self.value_text(number.unit(), v))
+                                .unwrap_or_default()
+                        },
+                        |draft| self.step_field_text(&draft.step, *number),
+                    )
+                });
             fields = fields.push(self.number_field(
                 Field::Step(*number),
                 number.label(),
@@ -563,7 +572,9 @@ impl App {
     /// Whether a number field of the draft holds text that does not parse.
     pub(crate) fn has_invalid_number(&self, operation: &ModelingOperation) -> bool {
         Number::of(operation).iter().any(|n| {
-            self.numbers
+            self.doc
+                .part
+                .numbers
                 .get(n)
                 .is_some_and(|t| self.parse_field(Field::Step(*n), t).is_none())
         })
@@ -577,7 +588,9 @@ impl App {
                     && matches!(&e.regions, RegionSelection::Regions(list) if list.is_empty())
                 {
                     "Pick the regions or faces to extrude."
-                } else if self.end_face_pending && !matches!(e.extent, ExtrudeExtent::UpToFace(_)) {
+                } else if self.doc.part.end_face_pending
+                    && !matches!(e.extent, ExtrudeExtent::UpToFace(_))
+                {
                     "Pick the face to extrude up to."
                 } else {
                     return None;

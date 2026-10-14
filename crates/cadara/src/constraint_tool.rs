@@ -108,7 +108,8 @@ impl App {
     }
 
     fn sketch_picks(&self) -> (Vec<SketchPick>, Vec<SketchPick>) {
-        self.viewport
+        self.doc
+            .viewport
             .state
             .plugin_state::<ModelingViewportState>()
             .map(|s| (s.sketch_selection, s.constraint_picks))
@@ -116,7 +117,8 @@ impl App {
     }
 
     fn set_sketch_picks(&self, selection: Vec<SketchPick>, picks: Vec<SketchPick>) {
-        self.viewport
+        self.doc
+            .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.sketch_selection = selection;
@@ -234,7 +236,7 @@ impl App {
     }
 
     fn notify_conflicts(&mut self, text: String, conflicts: Vec<Uuid>) {
-        self.sketch_notice = Some(SketchNotice {
+        self.doc.part.sketch_notice = Some(SketchNotice {
             text,
             conflicts,
             until: Instant::now() + NOTICE_TIME,
@@ -243,23 +245,30 @@ impl App {
 
     /// Highlights the prompt for a while, after a rejected pick.
     pub(crate) fn blink_prompt(&mut self) {
-        self.prompt_blink = Some(Instant::now() + BLINK_TIME);
+        self.doc.part.prompt_blink = Some(Instant::now() + BLINK_TIME);
     }
 
     /// Drops the notice and prompt highlight whose time ran out.
     pub(crate) fn expire_notices(&mut self) {
         let now = Instant::now();
-        if self.prompt_blink.is_some_and(|until| now >= until) {
-            self.prompt_blink = None;
+        if self.doc.part.prompt_blink.is_some_and(|until| now >= until) {
+            self.doc.part.prompt_blink = None;
         }
-        if self.sketch_notice.as_ref().is_some_and(|n| now >= n.until) {
-            self.sketch_notice = None;
+        if self
+            .doc
+            .part
+            .sketch_notice
+            .as_ref()
+            .is_some_and(|n| now >= n.until)
+        {
+            self.doc.part.sketch_notice = None;
         }
     }
 
     /// Applies constraints completed by picking. Runs after every message.
     pub(crate) fn apply_constraint_picks(&mut self) {
         let (constraints, rejected) = self
+            .doc
             .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
@@ -279,14 +288,14 @@ impl App {
 
     /// The dialog prompt: a notice, or what the armed constraint needs next.
     pub(crate) fn constraint_prompt(&self, sketch: &Sketch) -> Option<(String, bool)> {
-        if let Some(notice) = &self.sketch_notice {
+        if let Some(notice) = &self.doc.part.sketch_notice {
             return Some((notice.text.clone(), true));
         }
         let kind = self.armed_constraint()?;
         let (_, picks) = self.sketch_picks();
         Some((
             constrain::prompt(kind, sketch, &picks),
-            self.prompt_blink.is_some(),
+            self.doc.part.prompt_blink.is_some(),
         ))
     }
 
@@ -333,6 +342,7 @@ impl App {
     pub(crate) fn inference_tip(&self) -> Option<iced::Element<'_, Message>> {
         self.session().active_sketch?;
         let state = self
+            .doc
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()?;

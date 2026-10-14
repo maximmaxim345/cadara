@@ -10,9 +10,10 @@ impl App {
         use iced::widget::{container, stack};
         use iced::Length::Fill;
 
-        let viewport_shader = iced::widget::shader(self.viewport.program(Message::ViewportChanged))
-            .width(Fill)
-            .height(Fill);
+        let viewport_shader =
+            iced::widget::shader(self.doc.viewport.program(Message::ViewportChanged))
+                .width(Fill)
+                .height(Fill);
 
         let dialog_padding = iced::Padding {
             top: PANEL_TOP,
@@ -29,18 +30,20 @@ impl App {
                     .height(Fill)
                     .into(),
             ),
-            (self.steps().is_empty() && self.draft().is_none() && self.insert_picker.is_none())
-                .then(|| {
-                    container(icara::empty_state(
-                        "Start with a sketch, or insert a part from this project",
-                        [
-                            ("Sketch", Message::AddStep(StepKind::Sketch)),
-                            ("Insert", Message::AddStep(StepKind::Insert)),
-                        ],
-                    ))
-                    .center(Fill)
-                    .into()
-                }),
+            (self.steps().is_empty()
+                && self.draft().is_none()
+                && self.doc.part.insert_picker.is_none())
+            .then(|| {
+                container(icara::empty_state(
+                    "Start with a sketch, or insert a part from this project",
+                    [
+                        ("Sketch", Message::AddStep(StepKind::Sketch)),
+                        ("Insert", Message::AddStep(StepKind::Insert)),
+                    ],
+                ))
+                .center(Fill)
+                .into()
+            }),
             self.measure_overlay(),
             Some(shield(self.header())),
             Some(
@@ -69,7 +72,7 @@ impl App {
             self.inference_tip(),
             self.param_dialog().map(|dialog| {
                 let dialog = iced::widget::sensor(shield(dialog))
-                    .key(self.selected_step)
+                    .key(self.doc.part.selected_step)
                     .on_show(Message::DialogResized)
                     .on_resize(Message::DialogResized);
                 container(dialog).padding(dialog_padding).into()

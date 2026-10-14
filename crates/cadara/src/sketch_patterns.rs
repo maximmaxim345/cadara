@@ -161,6 +161,8 @@ impl App {
     /// The Pattern group of the sketch toolbar.
     pub(crate) fn pattern_group(&self) -> icara::ToolGroup<Message> {
         let open = self
+            .doc
+            .part
             .sketch_pattern
             .as_ref()
             .map(|e| type_of(&e.pattern.kind));
@@ -192,7 +194,7 @@ impl App {
             PatternMessage::Accept => self.accept_pattern(),
             PatternMessage::Cancel => self.cancel_pattern(),
             PatternMessage::Activate(field) => {
-                if let Some(edit) = &mut self.sketch_pattern {
+                if let Some(edit) = &mut self.doc.part.sketch_pattern {
                     edit.field = (edit.field != Some(field)).then_some(field);
                 }
             }
@@ -201,7 +203,7 @@ impl App {
                 _ => set_reference(&mut pattern.kind, field, Uuid::nil()),
             }),
             PatternMessage::SetType(kind) => {
-                if let Some(edit) = &mut self.sketch_pattern {
+                if let Some(edit) = &mut self.doc.part.sketch_pattern {
                     let current = type_of(&edit.pattern.kind);
                     edit.layouts[slot(current)] = edit.pattern.kind.clone();
                     edit.texts.clear();
@@ -226,7 +228,7 @@ impl App {
                         });
                     }
                 });
-                if let Some(edit) = &mut self.sketch_pattern {
+                if let Some(edit) = &mut self.doc.part.sketch_pattern {
                     edit.texts.remove(&PatternValue::SecondCount);
                     edit.texts.remove(&PatternValue::SecondSpacing);
                 }
@@ -240,7 +242,7 @@ impl App {
     }
 
     fn open_pattern(&mut self, kind: PatternType) {
-        if self.sketch_pattern.is_some() {
+        if self.doc.part.sketch_pattern.is_some() {
             self.update_sketch_pattern(PatternMessage::SetType(kind));
             return;
         }
@@ -248,6 +250,7 @@ impl App {
             return;
         };
         let preselected: Vec<Uuid> = self
+            .doc
             .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
@@ -278,7 +281,7 @@ impl App {
     }
 
     fn edit_pattern(&mut self, id: Uuid) {
-        if self.sketch_pattern.is_some() {
+        if self.doc.part.sketch_pattern.is_some() {
             return;
         }
         let Some((step, sketch)) = self.active_sketch().filter(|(id, _)| self.drafting(*id)) else {
@@ -289,7 +292,7 @@ impl App {
         };
         let mut layouts = default_layouts();
         layouts[slot(type_of(&pattern.kind))] = pattern.kind.clone();
-        self.selected_constraint = None;
+        self.doc.part.selected_constraint = None;
         self.start_pattern_dialog(step, id, pattern, layouts, None);
     }
 
@@ -302,7 +305,7 @@ impl App {
         field: Option<PatternField>,
     ) {
         let history = self.draft().map_or(0, |d| d.history.len());
-        self.sketch_pattern = Some(PatternEdit {
+        self.doc.part.sketch_pattern = Some(PatternEdit {
             sketch,
             id,
             opened: pattern.clone(),
@@ -318,7 +321,7 @@ impl App {
 
     /// Changes the dialog's pattern and previews it in the sketch.
     fn change_pattern(&mut self, change: impl FnOnce(&mut SketchPattern, &[PatternKind; 3])) {
-        let Some(edit) = &mut self.sketch_pattern else {
+        let Some(edit) = &mut self.doc.part.sketch_pattern else {
             return;
         };
         let before = edit.pattern.clone();
@@ -330,14 +333,14 @@ impl App {
 
     /// Writes the dialog's pattern into the draft in place of its previous preview, so values typed on the way delete nothing.
     fn write_pattern(&mut self) {
-        let Some(edit) = &self.sketch_pattern else {
+        let Some(edit) = &self.doc.part.sketch_pattern else {
             return;
         };
         let (step, preview_from) = (edit.sketch, edit.preview_from);
         if preview_from.is_some_and(|at| self.draft().is_some_and(|d| d.history.len() == at + 1)) {
             self.commit_session(SessionChange::UndoDraft);
         }
-        let Some(edit) = &self.sketch_pattern else {
+        let Some(edit) = &self.doc.part.sketch_pattern else {
             return;
         };
         let Some((_, sketch)) = self.active_sketch() else {
@@ -357,7 +360,7 @@ impl App {
             self.edit_sketch(step, vec![change]);
             history
         });
-        if let Some(edit) = &mut self.sketch_pattern {
+        if let Some(edit) = &mut self.doc.part.sketch_pattern {
             edit.preview_from = preview_from;
         }
     }
@@ -367,7 +370,7 @@ impl App {
         if self.pattern_blocker().is_some() {
             return;
         }
-        let Some(edit) = self.sketch_pattern.clone() else {
+        let Some(edit) = self.doc.part.sketch_pattern.clone() else {
             return;
         };
         for (value, text) in &edit.texts {
@@ -384,13 +387,15 @@ impl App {
 
     /// Whether the open pattern dialog's pattern or typed values differ from what it opened with.
     pub(crate) fn pattern_changed(&self) -> bool {
-        self.sketch_pattern
+        self.doc
+            .part
+            .sketch_pattern
             .as_ref()
             .is_some_and(|edit| edit.pattern != edit.opened || !edit.texts.is_empty())
     }
 
     fn cancel_pattern(&mut self) {
-        let Some(edit) = &self.sketch_pattern else {
+        let Some(edit) = &self.doc.part.sketch_pattern else {
             return;
         };
         self.commit_session(SessionChange::RevertDraft(edit.history));
@@ -398,27 +403,29 @@ impl App {
     }
 
     fn close_pattern_dialog(&mut self) {
-        self.sketch_pattern = None;
-        self.viewport
+        self.doc.part.sketch_pattern = None;
+        self.doc
+            .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| s.highlighted.clear());
     }
 
     /// Routes clicked sketch geometry to the active field. Runs after every message.
     pub(crate) fn apply_pattern_picks(&mut self) {
-        if let Some(edit) = &self.sketch_pattern {
+        if let Some(edit) = &self.doc.part.sketch_pattern {
             if self.session().active_sketch != Some(edit.sketch) || !self.drafting(edit.sketch) {
                 self.close_pattern_dialog();
                 return;
             }
         }
-        let Some(field) = self.sketch_pattern.as_ref().and_then(|e| e.field) else {
+        let Some(field) = self.doc.part.sketch_pattern.as_ref().and_then(|e| e.field) else {
             return;
         };
         let Some((_, sketch)) = self.active_sketch() else {
             return;
         };
         let picks = self
+            .doc
             .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
@@ -427,6 +434,8 @@ impl App {
             .unwrap_or_default();
         for pick in picks {
             let accepted = self
+                .doc
+                .part
                 .sketch_pattern
                 .as_ref()
                 .is_some_and(|edit| accepts_pick(&sketch, &edit.pattern, field, pick));
@@ -451,7 +460,7 @@ impl App {
 
     /// Shows the dialog's curves and references in the view. Runs after every message.
     pub(crate) fn sync_pattern_highlight(&self) {
-        let Some(edit) = &self.sketch_pattern else {
+        let Some(edit) = &self.doc.part.sketch_pattern else {
             return;
         };
         let mut picks: Vec<SketchPick> = edit
@@ -466,14 +475,15 @@ impl App {
                 _ => SketchPick::Entity(reference),
             });
         }
-        self.viewport
+        self.doc
+            .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| s.highlighted = picks);
     }
 
     /// Why the pattern dialog cannot be accepted, `None` when it can.
     pub(crate) fn pattern_blocker(&self) -> Option<&'static str> {
-        let edit = self.sketch_pattern.as_ref()?;
+        let edit = self.doc.part.sketch_pattern.as_ref()?;
         if edit.pattern.sources.is_empty() {
             return Some("Pick the curves to copy.");
         }
@@ -499,7 +509,7 @@ impl App {
 
     /// Whether the open dialog's pattern stays within the instance cap with `value` set to `shown`.
     pub(crate) fn pattern_fits(&self, value: PatternValue, shown: f64) -> bool {
-        self.sketch_pattern.as_ref().is_none_or(|edit| {
+        self.doc.part.sketch_pattern.as_ref().is_none_or(|edit| {
             let mut kind = edit.pattern.kind.clone();
             value.set(&mut kind, shown);
             kind.fits()
@@ -508,7 +518,7 @@ impl App {
 
     /// The text a pattern number field shows: what was typed, its expression, else its value.
     pub(crate) fn pattern_field_text(&self, value: PatternValue) -> Option<String> {
-        let edit = self.sketch_pattern.as_ref()?;
+        let edit = self.doc.part.sketch_pattern.as_ref()?;
         if let Some(text) = edit.texts.get(&value) {
             return Some(text.clone());
         }
@@ -533,7 +543,7 @@ impl App {
     /// Takes typed text of a pattern number field, previewing it when it evaluates.
     pub(crate) fn pattern_number_input(&mut self, value: PatternValue, text: String) {
         let parsed = self.parse_field(Field::SketchPattern(value), &text);
-        let Some(edit) = &mut self.sketch_pattern else {
+        let Some(edit) = &mut self.doc.part.sketch_pattern else {
             return;
         };
         edit.texts.insert(value, text);
@@ -547,7 +557,7 @@ impl App {
         use crate::dialogs::caption;
         use iced::widget::{column, row};
 
-        let edit = self.sketch_pattern.as_ref()?;
+        let edit = self.doc.part.sketch_pattern.as_ref()?;
         let (_, sketch) = self.active_sketch()?;
         let kind = type_of(&edit.pattern.kind);
         let prompt = match edit.field {
@@ -569,7 +579,7 @@ impl App {
             )
         };
         let body = column![
-            icara::prompt_line(prompt, self.prompt_blink.is_some()),
+            icara::prompt_line(prompt, self.doc.part.prompt_blink.is_some()),
             caption(
                 "Type",
                 row![
@@ -711,7 +721,7 @@ impl App {
                 )
             })
             .collect();
-        let dialog = self.sketch_pattern.as_ref().map(|e| {
+        let dialog = self.doc.part.sketch_pattern.as_ref().map(|e| {
             format!(
                 "dialog={:?} field={:?} sources={} blocker={:?}",
                 type_of(&e.pattern.kind),

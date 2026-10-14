@@ -129,7 +129,11 @@ impl App {
         let assemble = ToolGroup::new(
             "Assemble",
             vec![
-                add("Insert", StepKind::Insert, self.insert_picker.is_none()),
+                add(
+                    "Insert",
+                    StepKind::Insert,
+                    self.doc.part.insert_picker.is_none(),
+                ),
                 add("Joint", StepKind::Joint, has_insert),
             ],
         );
@@ -139,13 +143,13 @@ impl App {
                 Tool::new(
                     "\u{25e9}",
                     "Section",
-                    self.section.is_some(),
+                    self.doc.part.section.is_some(),
                     no_draft.then_some(Message::Section(section::SectionMessage::Toggle)),
                 ),
                 Tool::new(
                     "\u{21a6}",
                     "Measure",
-                    self.measure.is_some(),
+                    self.doc.part.measure.is_some(),
                     no_draft.then_some(Message::ToggleMeasure),
                 ),
             ],

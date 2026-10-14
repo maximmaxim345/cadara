@@ -22,14 +22,20 @@ impl App {
         match message {
             Message::ConstraintButton(kind) => self.press_constraint(*kind),
             Message::SelectConstraint(id) => {
-                self.selected_constraint = (self.selected_constraint != Some(*id)).then_some(*id);
+                self.doc.part.selected_constraint =
+                    (self.doc.part.selected_constraint != Some(*id)).then_some(*id);
             }
             Message::DeleteConstraint | Message::DeleteDimension => {
                 self.hover_glyph(None);
                 let id = if matches!(message, Message::DeleteConstraint) {
-                    self.selected_constraint.take()
+                    self.doc.part.selected_constraint.take()
                 } else {
-                    let existing = self.dimension_edit.as_ref().and_then(|e| e.existing);
+                    let existing = self
+                        .doc
+                        .part
+                        .dimension_edit
+                        .as_ref()
+                        .and_then(|e| e.existing);
                     self.drop_ruler_edit();
                     existing
                 };
@@ -73,6 +79,7 @@ impl App {
             return;
         };
         let selection = self
+            .doc
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
@@ -91,7 +98,7 @@ impl App {
             })
             .collect();
         if changes.is_empty() {
-            self.construction_armed = !self.construction_armed;
+            self.doc.part.construction_armed = !self.doc.part.construction_armed;
         }
         self.edit_sketch(step_id, changes);
     }
@@ -99,6 +106,7 @@ impl App {
     /// Projects the model edges and faces clicked with the Project tool. Runs after every message.
     pub(crate) fn apply_projections(&mut self) {
         let picks = self
+            .doc
             .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
@@ -150,21 +158,22 @@ impl App {
     /// The model with the open draft, as the viewport shows it.
     pub(crate) fn build_session(&self) -> BuiltModel {
         self.project_view
-            .open_data_by_id::<modeling_module::ModelingModule>(self.data_uuid)
+            .open_data_by_id::<modeling_module::ModelingModule>(self.doc.data_uuid)
             .expect("the open document holds its modeling data")
             .persistent
             .build_session_with(
                 self.session(),
                 &modeling_workspace::inserts::ViewInputs::of_view(
                     &self.project_view,
-                    self.document_id,
+                    self.doc.document_id,
                 ),
             )
     }
 
     /// Sketch `step_id` as stored when the viewport last walked it, and as walked.
     fn walked_sketch(&self, step_id: Uuid) -> Option<(Sketch, Sketch)> {
-        self.viewport
+        self.doc
+            .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.walked_sketches
@@ -267,7 +276,7 @@ impl App {
                 Tool::new(
                     "\u{254d}",
                     "Construction",
-                    self.construction_armed,
+                    self.doc.part.construction_armed,
                     Some(Message::ToggleConstruction),
                 ),
                 tool("\u{21e9}", "Project", SketchTool::Project)
@@ -300,6 +309,7 @@ impl App {
             return;
         };
         let picks = self
+            .doc
             .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
@@ -308,6 +318,8 @@ impl App {
             .unwrap_or_default();
         self.notify_copies(&sketch, &picks);
         let changes: Vec<SketchChange> = self
+            .doc
+            .part
             .selected_constraint
             .take()
             .into_iter()
@@ -336,7 +348,7 @@ impl App {
             }
             Message::CommitRuler => self.commit_ruler(),
             Message::ChangeSketchPlane => {
-                if self.plane_pick.is_none() {
+                if self.doc.part.plane_pick.is_none() {
                     self.start_plane_pick(sketch_plane::PlanePick::Change);
                 }
             }

@@ -18,6 +18,7 @@ impl App {
         // them through the normal change pipeline. One batch = one
         // ChangeBuilder = one undo step.
         let (drained, tool_done) = self
+            .doc
             .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
@@ -42,8 +43,8 @@ impl App {
                     _ => None,
                 })
                 .collect();
-            if self.construction_armed && !added.is_empty() {
-                self.construction_armed = false;
+            if self.doc.part.construction_armed && !added.is_empty() {
+                self.doc.part.construction_armed = false;
                 changes.extend(added.into_iter().map(|id| SketchChange::SetConstruction {
                     id,
                     construction: true,
@@ -56,14 +57,15 @@ impl App {
         self.apply_projections();
         self.apply_pattern_picks();
         let clicks = self
+            .doc
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
             .map_or(0, |s| s.sketch_clicks);
-        let clicked = clicks != self.seen_sketch_clicks;
+        let clicked = clicks != self.doc.part.seen_sketch_clicks;
         if clicked {
-            self.seen_sketch_clicks = clicks;
-            self.selected_constraint = None;
+            self.doc.part.seen_sketch_clicks = clicks;
+            self.doc.part.selected_constraint = None;
         }
         self.sync_ruler_edit(clicked);
         let placement = self.apply_dimension_placement();
@@ -74,7 +76,7 @@ impl App {
         self.apply_plane_pick();
         self.apply_manipulator_moves();
         self.apply_value_drags();
-        self.viewport.update(self.project_view.clone());
+        self.doc.viewport.update(self.project_view.clone());
         self.model_cache.retain(&self.project_view);
         self.sync_field();
         self.sync_preview();
@@ -94,7 +96,8 @@ impl App {
     /// The camera turns to a view, which needs a frame after every drawn one
     /// while its document shows.
     pub(crate) fn animating(&self) -> bool {
-        self.viewport
+        self.doc
+            .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| s.view_animation.is_some())
             .unwrap_or_default()
@@ -112,8 +115,8 @@ impl App {
                 .any(|open| open.autosave.pending())
             || !self.loading_attachments.is_empty()
             || ui::storage::busy()
-            || self.sketch_notice.is_some()
-            || self.prompt_blink.is_some()
+            || self.doc.part.sketch_notice.is_some()
+            || self.doc.part.prompt_blink.is_some()
             || self
                 .home
                 .menu

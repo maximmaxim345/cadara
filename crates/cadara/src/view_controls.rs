@@ -25,7 +25,7 @@ impl App {
             right: VIEW_CUBE_MARGIN + VIEW_CUBE_SIZE + MARGIN,
             bottom: 0.0,
         };
-        if self.selected_step.is_none() {
+        if self.doc.part.selected_step.is_none() {
             return column;
         }
         let beside = iced::Padding {
@@ -36,7 +36,7 @@ impl App {
             top: crate::PANEL_TOP + self.dialog_height + MARGIN,
             ..column
         };
-        let bounds = self.viewport.bounds();
+        let bounds = self.doc.viewport.bounds();
         let area = |p: iced::Padding| {
             (bounds.width - p.left - p.right).max(0.0) * (bounds.height - p.top - p.bottom).max(0.0)
         };
@@ -49,7 +49,7 @@ impl App {
 
     /// Tells the viewport which part of it fits, and where the view cube goes.
     pub(crate) fn sync_free_frame(&self) {
-        let bounds = self.viewport.bounds();
+        let bounds = self.doc.viewport.bounds();
         let insets = self.viewport_insets();
         let (free_width, free_height) = (
             bounds.width - insets.left - insets.right,
@@ -61,7 +61,8 @@ impl App {
             width: free_width / bounds.width,
             height: free_height / bounds.height,
         });
-        self.viewport
+        self.doc
+            .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.free_frame = frame;
@@ -75,7 +76,8 @@ impl App {
             return;
         }
         let Some((view, default)) =
-            self.viewport
+            self.doc
+                .viewport
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                     (s.saved_view(), s.default_view())
@@ -85,7 +87,7 @@ impl App {
         };
         let Some(data) = self
             .project_view
-            .open_data_by_id::<ModelingModule>(self.data_uuid)
+            .open_data_by_id::<ModelingModule>(self.doc.data_uuid)
         else {
             return;
         };
@@ -106,8 +108,9 @@ impl App {
 
     /// Shows the saved camera and the open draft of a newly shown document once its view exists.
     pub(crate) fn restore_document(&mut self) {
-        if !self.restore_pending
+        if !self.doc.part.restore_pending
             || self
+                .doc
                 .viewport
                 .state
                 .with_plugin_state_mut(|_: &mut ModelingViewportState| ())
@@ -115,13 +118,14 @@ impl App {
         {
             return;
         }
-        self.restore_pending = false;
+        self.doc.part.restore_pending = false;
         let data = self
             .project_view
-            .open_data_by_id::<ModelingModule>(self.data_uuid);
+            .open_data_by_id::<ModelingModule>(self.doc.data_uuid);
         if let Some(saved) = data.as_ref().and_then(|d| d.persistent_user.view) {
             self.sync_free_frame();
-            self.viewport
+            self.doc
+                .viewport
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| s.restore_view(&saved));
         }
@@ -131,7 +135,7 @@ impl App {
         self.show_draft_dialog();
         let sketching = self.session().active_sketch == Some(draft.step.id);
         if sketching {
-            self.reframe_pending = true;
+            self.doc.part.reframe_pending = true;
         } else if matches!(draft.step.operation, ModelingOperation::Sketch(_)) {
             self.start_plane_pick(match draft.origin {
                 DraftOrigin::New { .. } => crate::sketch_plane::PlanePick::First,
@@ -142,27 +146,30 @@ impl App {
 
     /// Looks onto a reopened sketch again once its dialog has a size, since the first build framed it without the dialog.
     pub(crate) fn reframe_reopened_sketch(&mut self) {
-        if self.reframe_pending && self.dialog_height > 0.0 {
-            self.reframe_pending = false;
+        if self.doc.part.reframe_pending && self.dialog_height > 0.0 {
+            self.doc.part.reframe_pending = false;
             self.sync_free_frame();
             self.look_at();
         }
     }
 
     pub(crate) fn fit_view(&self) {
-        self.viewport
+        self.doc
+            .viewport
             .state
             .with_plugin_state_mut(ModelingViewportState::fit_all);
     }
 
     pub(crate) fn look_at(&self) {
-        self.viewport
+        self.doc
+            .viewport
             .state
             .with_plugin_state_mut(ModelingViewportState::look_at_sketch);
     }
 
     pub(crate) fn set_view(&self, view: StandardView) {
-        self.viewport
+        self.doc
+            .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.orient(view.yaw_pitch());
@@ -170,7 +177,8 @@ impl App {
     }
 
     pub(crate) fn toggle_projection(&self) {
-        self.viewport
+        self.doc
+            .viewport
             .state
             .with_plugin_state_mut(ModelingViewportState::toggle_projection);
     }
@@ -187,6 +195,7 @@ impl App {
             iced::widget::row![button(Icon::LookAt, "Look at", Message::LookAt), fit]
         } else {
             let orthographic = self
+                .doc
                 .viewport
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| s.orthographic)

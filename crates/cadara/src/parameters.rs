@@ -53,8 +53,8 @@ impl App {
     pub(crate) fn update_parameters(&mut self, message: ParamMessage) -> iced::Task<Message> {
         match message {
             ParamMessage::Add => {
-                self.menu = None;
-                self.params.edit = Some(ParamEdit {
+                self.doc.menu = None;
+                self.doc.part.params.edit = Some(ParamEdit {
                     original: None,
                     name: String::new(),
                     expression: String::new(),
@@ -63,7 +63,7 @@ impl App {
                 return iced::widget::operation::focus(NAME_FIELD);
             }
             ParamMessage::Edit(name) => {
-                self.menu = None;
+                self.doc.menu = None;
                 let Some(parameter) = self
                     .persistent()
                     .parameters()
@@ -72,7 +72,7 @@ impl App {
                 else {
                     return iced::Task::none();
                 };
-                self.params.edit = Some(ParamEdit {
+                self.doc.part.params.edit = Some(ParamEdit {
                     original: Some(name),
                     name: parameter.name.clone(),
                     expression: parameter.expression.text.clone(),
@@ -81,41 +81,41 @@ impl App {
                     .chain(iced::widget::operation::select_all(NAME_FIELD));
             }
             ParamMessage::Select(name) => {
-                self.params.selected = Some(name);
-                self.params.shown_uses.clear();
-                self.tree_selected = None;
+                self.doc.part.params.selected = Some(name);
+                self.doc.part.params.shown_uses.clear();
+                self.doc.part.tree_selected = None;
             }
             ParamMessage::NameInput(text) => {
-                self.params.typing = None;
-                if let Some(edit) = &mut self.params.edit {
+                self.doc.part.params.typing = None;
+                if let Some(edit) = &mut self.doc.part.params.edit {
                     edit.name = text;
                 }
             }
             ParamMessage::ExpressionInput(text) => {
-                self.params.typing = None;
-                if let Some(edit) = &mut self.params.edit {
+                self.doc.part.params.typing = None;
+                if let Some(edit) = &mut self.doc.part.params.edit {
                     edit.expression = text;
                 }
             }
             ParamMessage::Commit => self.commit_parameter(),
             ParamMessage::AskDelete(name) => {
-                self.menu = None;
+                self.doc.menu = None;
                 if self.parameter_uses(&name).is_empty() {
                     self.delete_parameter(name);
                 } else {
-                    self.params.confirm_delete = Some(name);
+                    self.doc.part.params.confirm_delete = Some(name);
                 }
             }
             ParamMessage::ConfirmDelete => {
-                if let Some(name) = self.params.confirm_delete.take() {
+                if let Some(name) = self.doc.part.params.confirm_delete.take() {
                     self.delete_parameter(name);
                 }
             }
-            ParamMessage::CancelDelete => self.params.confirm_delete = None,
+            ParamMessage::CancelDelete => self.doc.part.params.confirm_delete = None,
             ParamMessage::ShowUses(name) => {
-                self.menu = None;
-                self.params.shown_uses = self.parameter_uses(&name);
-                self.params.selected = Some(name);
+                self.doc.menu = None;
+                self.doc.part.params.shown_uses = self.parameter_uses(&name);
+                self.doc.part.params.selected = Some(name);
             }
         }
         iced::Task::none()
@@ -127,8 +127,8 @@ impl App {
     }
 
     pub(crate) fn clear_parameter_selection(&mut self) {
-        self.params.selected = None;
-        self.params.shown_uses.clear();
+        self.doc.part.params.selected = None;
+        self.doc.part.params.shown_uses.clear();
     }
 
     /// Removes parameter `name`, putting its value where it was used.
@@ -155,21 +155,22 @@ impl App {
 
     /// Puts `to` in place of parameter `from` in the text typed into number fields.
     fn replace_in_typed(&mut self, from: &str, to: &str) {
-        for text in self.numbers.values_mut() {
+        for text in self.doc.part.numbers.values_mut() {
             *text = expression::replace_name(text, from, to);
         }
-        if let Some(edit) = &mut self.dimension_edit {
+        if let Some(edit) = &mut self.doc.part.dimension_edit {
             edit.input = expression::replace_name(&edit.input, from, to);
         }
-        self.offset_input = expression::replace_name(&self.offset_input, from, to);
-        if let Some(panel) = &mut self.section {
+        self.doc.part.offset_input =
+            expression::replace_name(&self.doc.part.offset_input, from, to);
+        if let Some(panel) = &mut self.doc.part.section {
             panel.offset_input = expression::replace_name(&panel.offset_input, from, to);
         }
     }
 
     /// Tab in the name field of a parameter row moves to its expression.
     pub(crate) fn tab_in_parameter(&self) -> Option<iced::Task<Message>> {
-        self.params.edit.as_ref()?;
+        self.doc.part.params.edit.as_ref()?;
         Some(iced::widget::operation::focus(EXPRESSION_FIELD))
     }
 
@@ -225,17 +226,17 @@ impl App {
     }
 
     fn commit_parameter(&mut self) {
-        let Some(edit) = self.params.edit.clone() else {
+        let Some(edit) = self.doc.part.params.edit.clone() else {
             return;
         };
         if edit.original.is_none() && edit.name.trim().is_empty() {
-            self.params.edit = None;
+            self.doc.part.params.edit = None;
             return;
         }
         if self.edit_error(&edit).is_some() {
             return;
         }
-        self.params.edit = None;
+        self.doc.part.params.edit = None;
         let name = edit.name.trim().to_string();
         let text = edit.expression.trim().to_string();
         let old = edit.original.as_ref().and_then(|original| {
@@ -279,7 +280,7 @@ impl App {
                 });
             }
         }
-        self.params.selected = Some(name);
+        self.doc.part.params.selected = Some(name);
     }
 
     /// Adds parameter `name` holding the value `field` has now.
@@ -290,7 +291,7 @@ impl App {
             .and_then(|d| self.persistent().resolve(&d.step).ok());
         let value = match field {
             Field::Step(number) => resolved.and_then(|s| number.get(&s.operation)),
-            Field::Dimension => self.dimension_edit.as_ref().map(|e| e.ruler.value),
+            Field::Dimension => self.doc.part.dimension_edit.as_ref().map(|e| e.ruler.value),
             Field::SketchOffset => resolved.map(|s| match s.operation {
                 ModelingOperation::Sketch(Sketch {
                     plane: SketchPlane::Offset { distance, .. },
@@ -300,6 +301,8 @@ impl App {
             }),
             Field::SectionOffset | Field::Calibration => None,
             Field::SketchPattern(value) => self
+                .doc
+                .part
                 .sketch_pattern
                 .as_ref()
                 .and_then(|e| value.get(&e.pattern.kind)),
@@ -350,7 +353,7 @@ impl App {
         use iced::widget::{column, container, row, text};
 
         let mut rows = column![].spacing(2);
-        let editing = self.params.edit.as_ref();
+        let editing = self.doc.part.params.edit.as_ref();
         let parameters = self.persistent().parameters();
         let editor = |edit: &ParamEdit| -> iced::Element<'_, Message> {
             let fields = row![
@@ -408,7 +411,7 @@ impl App {
                     icara::RowIcon::Text("\u{192}x"),
                     icara::NameCell::Editor(line.into()),
                 )
-                .selected(self.params.selected.as_ref() == Some(&parameter.name))
+                .selected(self.doc.part.params.selected.as_ref() == Some(&parameter.name))
                 .on_press(Message::Params(ParamMessage::Select(name.clone())))
                 .on_double_click(Message::Params(ParamMessage::Edit(name.clone())))
                 .on_right_press(move |at| {
@@ -464,7 +467,7 @@ impl App {
 
     /// The question before deleting a parameter that steps use.
     pub(crate) fn delete_parameter_dialog(&self) -> Option<iced::Element<'_, Message>> {
-        let name = self.params.confirm_delete.as_ref()?;
+        let name = self.doc.part.params.confirm_delete.as_ref()?;
         let names: Vec<String> = self
             .parameter_uses(name)
             .into_iter()

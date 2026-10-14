@@ -23,7 +23,7 @@ impl App {
             return;
         }
         // Undo belongs to the document title while it is being typed.
-        if self.doc_rename.is_none() {
+        if self.doc.doc_rename.is_none() {
             self.undo_redo(undo);
         }
     }
@@ -45,29 +45,33 @@ impl App {
             } else {
                 SessionChange::RedoDraft
             });
-            self.draft_batch = None;
+            self.doc.part.draft_batch = None;
             let changed = self.draft().map(|d| &d.step) != before.as_ref();
             if changed
                 && self.end_preview_hold()
-                && !self.active_field.is_some_and(PickField::picks_model)
+                && !self
+                    .doc
+                    .part
+                    .active_field
+                    .is_some_and(PickField::picks_model)
             {
                 self.commit_session(SessionChange::SetDraftPreview(true));
             }
             if let Some(name) = self.draft().map(|d| d.step.name.clone()) {
-                self.rename_draft = name;
+                self.doc.part.rename_draft = name;
             }
             self.load_numbers();
             self.sync_offset_input();
-            if let Some(field) = self.active_field {
+            if let Some(field) = self.doc.part.active_field {
                 self.activate_field(field);
             }
             return;
         }
         let before = self.steps();
         if undo {
-            self.project.undo_in(self.data_uuid);
+            self.project.undo_in(self.doc.data_uuid);
         } else {
-            self.project.redo_in(self.data_uuid);
+            self.project.redo_in(self.doc.data_uuid);
         }
         self.project_view = Arc::new(self.project.create_view(&self.reg).unwrap());
         self.close_vanished_tabs();
@@ -80,10 +84,10 @@ impl App {
             }
         }
         // The selected step can vanish the same way, taking its dialog.
-        if let Some(selected) = self.selected_step {
+        if let Some(selected) = self.doc.part.selected_step {
             if !self.steps().iter().any(|s| s.id == selected) {
-                self.selected_step = None;
-                self.pending_step = None;
+                self.doc.part.selected_step = None;
+                self.doc.part.pending_step = None;
             }
         }
     }

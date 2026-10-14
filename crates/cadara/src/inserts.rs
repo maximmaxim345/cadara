@@ -178,7 +178,7 @@ impl App {
                 if self.draft().is_some() || self.insertable(*source).is_err() {
                     return;
                 }
-                self.insert_picker = None;
+                self.doc.part.insert_picker = None;
                 let before = self.new_step_position();
                 // The first part of a document without its own parts holds still.
                 let grounded = !self.steps().iter().any(|s| {
@@ -206,7 +206,7 @@ impl App {
                     &crate::draft::Preselection::default(),
                 );
             }
-            Message::CloseInsertPicker => self.insert_picker = None,
+            Message::CloseInsertPicker => self.doc.part.insert_picker = None,
             Message::ToggleInsertGrounded => self.edit_draft(|op| {
                 if let ModelingOperation::Insert(insert) = op {
                     insert.grounded = !insert.grounded;
@@ -222,6 +222,7 @@ impl App {
             return;
         }
         let picked = self
+            .doc
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
@@ -260,7 +261,8 @@ impl App {
             _ => None,
         });
         let dialog = self.dialog_cover();
-        self.viewport
+        self.doc
+            .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 if drafted.is_none() {
@@ -280,6 +282,7 @@ impl App {
     /// Moves the drafted insert where the manipulator was dragged, one draft undo step per drag.
     pub(crate) fn apply_manipulator_moves(&mut self) {
         let Some(moved) = self
+            .doc
             .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| s.manipulator_moved.take())
@@ -291,7 +294,7 @@ impl App {
             return;
         }
         if moved.first {
-            self.draft_batch = None;
+            self.doc.part.draft_batch = None;
             self.load_numbers();
         }
         let before = self
@@ -322,6 +325,7 @@ impl App {
     /// The value of the manipulator or value handle drag next to the cursor.
     pub(crate) fn drag_label(&self) -> Option<iced::Element<'_, Message>> {
         let state = self
+            .doc
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()?;
@@ -344,7 +348,7 @@ impl App {
             (Unit::Degree, AngleUnit::Radian) => format!("{sign}{value} rad"),
             _ => format!("{sign}{value} {}", units.length.suffix()),
         };
-        let bounds = self.viewport.bounds();
+        let bounds = self.doc.viewport.bounds();
         let at = state.cursor_position;
         Some(
             iced::widget::container(icara::tip(label))
@@ -365,8 +369,10 @@ impl App {
         target: &InsertTarget,
     ) -> Placement {
         use modeling_module::inputs::ProjectInputs;
-        let inserts =
-            modeling_workspace::inserts::ViewInputs::of_view(&self.project_view, self.document_id);
+        let inserts = modeling_workspace::inserts::ViewInputs::of_view(
+            &self.project_view,
+            self.doc.document_id,
+        );
         let Ok(source) = inserts.built(source).and_then(|b| target.select(b)) else {
             return Placement::default();
         };
@@ -376,7 +382,7 @@ impl App {
         };
         let scene = self
             .project_view
-            .open_data_by_id::<modeling_module::ModelingModule>(self.data_uuid)
+            .open_data_by_id::<modeling_module::ModelingModule>(self.doc.data_uuid)
             .expect("the open document holds its modeling data")
             .persistent
             .build_session_with(&session, &inserts);
@@ -385,7 +391,7 @@ impl App {
 
     /// Opens the document picker of a new insert, with `selected` as its row.
     pub(crate) fn open_insert_picker(&mut self, selected: Option<project::DocumentId>) {
-        self.insert_picker = Some(InsertPicker {
+        self.doc.part.insert_picker = Some(InsertPicker {
             selected: selected
                 .filter(|d| self.insertable(*d).is_ok())
                 .map(|d| (d, InsertTarget::Whole)),
@@ -414,10 +420,10 @@ impl App {
 
     /// Why `document` can't be inserted into the one on screen.
     fn insertable(&self, document: project::DocumentId) -> Result<(), String> {
-        if document == self.document_id {
+        if document == self.doc.document_id {
             return Err("A document can't be inserted into itself".into());
         }
-        if modeling_workspace::inserts::users_of(&self.project_view, self.document_id)
+        if modeling_workspace::inserts::users_of(&self.project_view, self.doc.document_id)
             .contains(&document)
         {
             let name = self
@@ -435,7 +441,7 @@ impl App {
             PickerMessage::Open(selected) => self.open_insert_picker(selected),
             PickerMessage::Select(Some((d, _))) if self.insertable(d).is_err() => {}
             PickerMessage::Select(selected) => {
-                if let Some(picker) = self.insert_picker.as_mut() {
+                if let Some(picker) = self.doc.part.insert_picker.as_mut() {
                     picker.selected = selected;
                 }
             }
@@ -447,11 +453,13 @@ impl App {
                         .is_some_and(|d| d.name().to_lowercase().contains(&needle))
                 };
                 let hidden = self
+                    .doc
+                    .part
                     .insert_picker
                     .as_ref()
                     .and_then(|p| p.selected.as_ref())
                     .is_some_and(|(d, _)| !shown(*d));
-                if let Some(picker) = self.insert_picker.as_mut() {
+                if let Some(picker) = self.doc.part.insert_picker.as_mut() {
                     picker.filter = filter;
                     if hidden {
                         picker.selected = None;
@@ -459,7 +467,7 @@ impl App {
                 }
             }
             PickerMessage::ToggleFolder(folder) => {
-                if let Some(picker) = self.insert_picker.as_mut() {
+                if let Some(picker) = self.doc.part.insert_picker.as_mut() {
                     if !picker.expanded.remove(&folder) {
                         picker.expanded.insert(folder);
                     }
@@ -471,7 +479,7 @@ impl App {
     /// Wide dialog showing the project's tree of documents to insert, with a preview.
     pub(crate) fn insert_picker(&self) -> Option<iced::Element<'_, Message>> {
         use iced::widget::{column, container, row, scrollable, space, text};
-        let picker = self.insert_picker.as_ref()?;
+        let picker = self.doc.part.insert_picker.as_ref()?;
         let project = self
             .project_path()
             .map(crate::home::project_name)

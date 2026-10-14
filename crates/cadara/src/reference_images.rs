@@ -56,7 +56,9 @@ impl App {
                     image.flipped = !image.flipped;
                 }
             }),
-            ImageMessage::Calibrate if self.calibration.is_some() => self.end_calibration(),
+            ImageMessage::Calibrate if self.doc.part.calibration.is_some() => {
+                self.end_calibration();
+            }
             ImageMessage::Calibrate => self.start_calibration(),
             ImageMessage::ApplyCalibration => self.apply_calibration(),
         }
@@ -68,8 +70,9 @@ impl App {
             return;
         };
         self.deactivate_field();
-        self.calibration = Some(CalibrationInput::default());
-        self.viewport
+        self.doc.part.calibration = Some(CalibrationInput::default());
+        self.doc
+            .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.pick_mode = PickMode::Calibrate;
@@ -78,8 +81,9 @@ impl App {
     }
 
     pub(crate) fn end_calibration(&mut self) {
-        self.calibration = None;
-        self.viewport
+        self.doc.part.calibration = None;
+        self.doc
+            .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.calibration = None;
@@ -96,14 +100,17 @@ impl App {
             .is_some_and(|d| matches!(d.step.operation, ModelingOperation::ReferenceImage(_)));
         // Another tool took over the viewport picks.
         let view_calibrates = self
+            .doc
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
             .is_some_and(|s| s.pick_mode == PickMode::Calibrate);
-        if self.calibration.is_some() && !(drafting_image && view_calibrates) {
+        if self.doc.part.calibration.is_some() && !(drafting_image && view_calibrates) {
             self.end_calibration();
         }
         if self
+            .doc
+            .part
             .calibration
             .as_ref()
             .is_none_or(|c| c.distance.is_some())
@@ -111,13 +118,14 @@ impl App {
             return;
         }
         let measured = self
+            .doc
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
             .and_then(|s| s.calibration.as_ref()?.measured());
         if let Some(measured) = measured {
             let text = self.value_text(Unit::Millimeter, measured);
-            if let Some(calibration) = &mut self.calibration {
+            if let Some(calibration) = &mut self.doc.part.calibration {
                 calibration.distance = Some(text);
             }
         }
@@ -126,6 +134,8 @@ impl App {
     /// Scales the drafted image by the typed over the measured distance, about the first point.
     pub(crate) fn apply_calibration(&mut self) {
         let Some(typed) = self
+            .doc
+            .part
             .calibration
             .as_ref()
             .and_then(|c| c.distance.as_deref())
@@ -134,6 +144,7 @@ impl App {
             return;
         };
         let Some((first, measured)) = self
+            .doc
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
@@ -146,7 +157,7 @@ impl App {
             return;
         };
         let scale = typed / measured;
-        self.draft_batch = None;
+        self.doc.part.draft_batch = None;
         self.edit_draft(|op| {
             if let ModelingOperation::ReferenceImage(image) = op {
                 image.width *= scale;
@@ -168,19 +179,19 @@ impl App {
     /// The Calibrate button, with the clicked distance once both points are picked.
     pub(crate) fn calibration_controls(&self) -> iced::Element<'_, Message> {
         let button = icara::pill_button(
-            if self.calibration.is_some() {
+            if self.doc.part.calibration.is_some() {
                 "Stop calibrating"
             } else {
                 "Calibrate"
             },
-            (self.calibration.is_some()
+            (self.doc.part.calibration.is_some()
                 || self
                     .draft()
                     .and_then(|d| self.image_frame(d.step.id))
                     .is_some())
             .then_some(Message::ReferenceImage(ImageMessage::Calibrate)),
         );
-        let Some(calibration) = &self.calibration else {
+        let Some(calibration) = &self.doc.part.calibration else {
             return button.into();
         };
         let body = calibration.distance.as_ref().map_or_else(
@@ -259,7 +270,8 @@ impl App {
             .unwrap_or_else(|| self.next_step_name("Image"));
         let image = project::AttachmentId::of(bytes);
         let stored = self.project_view.attachment(image).is_some();
-        self.viewport
+        self.doc
+            .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.picked_image = (!stored).then(|| (image, std::sync::Arc::from(bytes)));
@@ -274,8 +286,8 @@ impl App {
             flipped: false,
             opacity: ReferenceImage::DEFAULT_OPACITY,
         });
-        self.insert_picker = None;
-        self.value_input.clear();
+        self.doc.part.insert_picker = None;
+        self.doc.part.value_input.clear();
         let before = self.new_step_position();
         self.add_draft_step(
             operation,
@@ -293,6 +305,7 @@ impl App {
             return None;
         };
         let state = self
+            .doc
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()?;
@@ -306,7 +319,8 @@ impl App {
             ModelingOperation::ReferenceImage(image) => Some(image.image),
             _ => None,
         });
-        self.viewport
+        self.doc
+            .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 if s.picked_image
@@ -333,7 +347,8 @@ impl App {
                 _ => None,
             })
             .collect();
-        self.viewport
+        self.doc
+            .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 if s.retained_images != retained {
@@ -378,6 +393,7 @@ impl App {
     /// The walked plane of image `step`, `None` while it has none.
     fn image_frame(&self, step: uuid::Uuid) -> Option<ResolvedFrame> {
         let state = self
+            .doc
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()?;
@@ -388,7 +404,8 @@ impl App {
 
     /// The largest extent of the scene, so a new image shows at a sensible size.
     fn scene_width(&self) -> f64 {
-        self.viewport
+        self.doc
+            .viewport
             .state
             .plugin_state::<ModelingViewportState>()
             .and_then(|s| s.scene_bounds)

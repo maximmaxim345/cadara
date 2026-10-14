@@ -79,6 +79,7 @@ impl App {
             return None;
         }
         let state = self
+            .doc
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()?;
@@ -118,8 +119,8 @@ impl App {
         existing: Option<Uuid>,
     ) -> iced::Task<Message> {
         let constraint = ruler.constraint.clone();
-        self.params.typing = None;
-        self.dimension_edit = Some(DimensionEdit {
+        self.doc.part.params.typing = None;
+        self.doc.part.dimension_edit = Some(DimensionEdit {
             input: self.dimension_text(&ruler, existing),
             ruler,
             placed,
@@ -135,6 +136,7 @@ impl App {
     /// Opens the value field where the Dimension tool placed its value.
     pub(crate) fn apply_dimension_placement(&mut self) -> iced::Task<Message> {
         let placed = self
+            .doc
             .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| s.dimension_placed.take())
@@ -154,14 +156,15 @@ impl App {
     }
 
     fn set_dimension_preview(&self, preview: Option<(SketchConstraint, Option<Point2D>)>) {
-        self.viewport
+        self.doc
+            .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| s.dimension_preview = preview);
     }
 
     /// Applies the typed value to the new or existing dimension. Invalid text keeps the field open.
     pub(crate) fn commit_ruler(&mut self) {
-        let Some(edit) = &self.dimension_edit else {
+        let Some(edit) = &self.doc.part.dimension_edit else {
             return;
         };
         let Some(value) = self.parse_field(Field::Dimension, &edit.input) else {
@@ -179,7 +182,8 @@ impl App {
         }
         self.drop_ruler_edit();
         if placed.is_none() {
-            self.viewport
+            self.doc
+                .viewport
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| s.sketch_selection.clear());
         }
@@ -228,13 +232,15 @@ impl App {
     /// Closes the value field without a dimension. Returns whether one was open.
     pub(crate) fn drop_ruler_edit(&mut self) -> bool {
         self.set_dimension_preview(None);
-        self.dimension_edit.take().is_some()
+        self.doc.part.dimension_edit.take().is_some()
     }
 
     /// Clicking away from the value field commits it. Runs after every message.
     pub(crate) fn sync_ruler_edit(&mut self, clicked: bool) {
         if clicked
             && self
+                .doc
+                .part
                 .dimension_edit
                 .as_ref()
                 .is_some_and(|e| e.placed.is_some() || e.existing.is_some())
@@ -242,6 +248,8 @@ impl App {
             self.finish_dimension_edit();
         }
         let Some(edit) = self
+            .doc
+            .part
             .dimension_edit
             .as_ref()
             .filter(|e| e.placed.is_none() && e.existing.is_none())
@@ -273,11 +281,12 @@ impl App {
         placed: Option<Point2D>,
     ) -> Option<iced::Point> {
         let state = self
+            .doc
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()?;
         let frame = state.last_sketch_frame.clone()?;
-        let bounds = self.viewport.bounds();
+        let bounds = self.doc.viewport.bounds();
         let world_per_px = f64::from(state.camera.world_per_pixel(bounds.height.max(1.0)));
         let (_, label) = ruler.layout(placed, ruler::OFFSET_PX * world_per_px);
         let world = frame.lift(label);
@@ -289,7 +298,7 @@ impl App {
     /// The value field while typing a dimension, else the selection ruler's value.
     pub(crate) fn ruler_overlay(&self) -> Option<iced::Element<'_, Message>> {
         let (content, at): (iced::Element<'_, Message>, _) = if let Some(edit) =
-            &self.dimension_edit
+            &self.doc.part.dimension_edit
         {
             (
                 iced::widget::row![iced::widget::container(self.number_field(

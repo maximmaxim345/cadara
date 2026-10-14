@@ -46,7 +46,8 @@ impl App {
     /// Whether the walk found the draft joint's parts tied to ground.
     fn draft_joint_grounding(&self) -> Option<JointGrounding> {
         let step = self.draft()?.step.id;
-        self.viewport
+        self.doc
+            .viewport
             .state
             .plugin_state::<ModelingViewportState>()?
             .joint_grounding
@@ -99,7 +100,8 @@ impl App {
             return Some("Both parts are grounded.".into());
         }
         let step = self.draft()?.step.id;
-        self.viewport
+        self.doc
+            .viewport
             .state
             .plugin_state::<ModelingViewportState>()?
             .step_errors
@@ -127,7 +129,7 @@ impl App {
                     }
                 });
                 if let Some(name) = rename {
-                    self.rename_draft.clone_from(&name);
+                    self.doc.part.rename_draft.clone_from(&name);
                     self.commit_session(SessionChange::RenameDraft(name));
                 }
             }

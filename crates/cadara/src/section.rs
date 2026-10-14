@@ -41,7 +41,7 @@ pub enum SectionMessage {
 impl App {
     /// Whether the Section Analysis panel is open.
     pub(crate) fn section_shown(&self) -> bool {
-        self.section.as_ref().is_some_and(|s| s.shown)
+        self.doc.part.section.as_ref().is_some_and(|s| s.shown)
     }
 
     pub(crate) fn update_section(&mut self, message: SectionMessage) {
@@ -57,7 +57,7 @@ impl App {
                 self.set_section_plane(PlaneCandidate::World(plane));
             }
             SectionMessage::PickPlane => {
-                let Some(panel) = &mut self.section else {
+                let Some(panel) = &mut self.doc.part.section else {
                     return;
                 };
                 if panel.picking && panel.plane.is_some() {
@@ -69,7 +69,7 @@ impl App {
                 }
             }
             SectionMessage::ToggleFlip => {
-                if let Some(panel) = &mut self.section {
+                if let Some(panel) = &mut self.doc.part.section {
                     panel.flip = !panel.flip;
                 }
             }
@@ -80,18 +80,18 @@ impl App {
 
     /// Shows the section offset in the document units.
     pub(crate) fn sync_section_offset(&mut self) {
-        let Some(offset) = self.section.as_ref().map(|p| p.offset) else {
+        let Some(offset) = self.doc.part.section.as_ref().map(|p| p.offset) else {
             return;
         };
         let text = self.value_text(crate::numbers::Unit::Millimeter, offset);
-        if let Some(panel) = &mut self.section {
+        if let Some(panel) = &mut self.doc.part.section {
             panel.offset_input = text;
         }
     }
 
     pub(crate) fn set_section_offset(&mut self, text: String) {
         let offset = self.parse_field(Field::SectionOffset, &text);
-        if let Some(panel) = &mut self.section {
+        if let Some(panel) = &mut self.doc.part.section {
             if let Some(offset) = offset {
                 panel.offset = offset;
             }
@@ -104,12 +104,12 @@ impl App {
         if self.draft().is_some() {
             return;
         }
-        self.selected_step = None;
-        if let Some(panel) = &mut self.section {
+        self.doc.part.selected_step = None;
+        if let Some(panel) = &mut self.doc.part.section {
             panel.shown = true;
             return;
         }
-        self.section = Some(SectionPanel {
+        self.doc.part.section = Some(SectionPanel {
             shown: true,
             plane: None,
             picking: true,
@@ -123,7 +123,7 @@ impl App {
 
     /// Closes the panel, and the section too while it has no plane yet.
     pub(crate) fn hide_section_panel(&mut self) {
-        let Some(panel) = &mut self.section else {
+        let Some(panel) = &mut self.doc.part.section else {
             return;
         };
         if panel.plane.is_none() {
@@ -137,9 +137,10 @@ impl App {
     }
 
     pub(crate) fn close_section(&mut self) {
-        if self.section.take().is_some() {
+        if self.doc.part.section.take().is_some() {
             self.set_plane_picking(false);
-            self.viewport
+            self.doc
+                .viewport
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| s.section = None);
         }
@@ -147,10 +148,11 @@ impl App {
 
     fn set_section_plane(&mut self, plane: PlaneCandidate) {
         let eye = self
+            .doc
             .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| s.camera.pos);
-        if let (Some(panel), Some(eye)) = (&mut self.section, eye) {
+        if let (Some(panel), Some(eye)) = (&mut self.doc.part.section, eye) {
             panel.plane = Some(plane);
             panel.eye = eye;
             panel.flip = false;
@@ -160,7 +162,8 @@ impl App {
     }
 
     fn set_plane_picking(&self, picking: bool) {
-        self.viewport
+        self.doc
+            .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.pick_mode = if picking {
@@ -179,20 +182,24 @@ impl App {
     /// shows the cut, closing the panel when a step dialog or sketch takes over.
     pub(crate) fn sync_section(&mut self) {
         let slice = self.sketch_slice;
-        self.viewport
+        self.doc
+            .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| s.sketch_slice = slice);
-        let Some(panel) = &self.section else {
+        let Some(panel) = &self.doc.part.section else {
             return;
         };
-        if panel.shown && (self.selected_step.is_some() || self.session().active_sketch.is_some()) {
+        if panel.shown
+            && (self.doc.part.selected_step.is_some() || self.session().active_sketch.is_some())
+        {
             self.hide_section_panel();
         }
-        let Some(panel) = &self.section else {
+        let Some(panel) = &self.doc.part.section else {
             return;
         };
         if panel.picking {
             if let Some(picked) = self
+                .doc
                 .viewport
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| s.plane_picked.take())
@@ -201,7 +208,7 @@ impl App {
                 self.set_section_plane(picked);
             }
         }
-        let section = self.section.as_ref().and_then(|panel| {
+        let section = self.doc.part.section.as_ref().and_then(|panel| {
             Some(Section {
                 plane: panel.plane.clone()?,
                 offset: panel.offset,
@@ -209,14 +216,15 @@ impl App {
                 flip: panel.flip,
             })
         });
-        self.viewport
+        self.doc
+            .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| s.section = section);
     }
 
     pub(crate) fn section_dialog(&self) -> Option<iced::Element<'_, Message>> {
         use iced::widget::{column, row};
-        let panel = self.section.as_ref().filter(|s| s.shown)?;
+        let panel = self.doc.part.section.as_ref().filter(|s| s.shown)?;
         let mut body = column![].spacing(8);
         if panel.picking {
             body = body.push(icara::prompt_line(
@@ -239,7 +247,8 @@ impl App {
             .on_activate(pick.clone())
             .on_clear(pick)
             .error(
-                self.viewport
+                self.doc
+                    .viewport
                     .state
                     .plugin_state::<ModelingViewportState>()
                     .is_some_and(|s| s.section_lost && !panel.picking)
@@ -273,7 +282,7 @@ impl App {
     /// A chip naming the section while its panel is closed, to edit or remove it.
     pub(crate) fn section_chip(&self) -> Option<iced::Element<'_, Message>> {
         use iced::widget::{row, text};
-        self.section.as_ref().filter(|s| !s.shown)?;
+        self.doc.part.section.as_ref().filter(|s| !s.shown)?;
         Some(
             icara::toolbar_group(
                 row![

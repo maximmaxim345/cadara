@@ -107,10 +107,14 @@ impl App {
         if changes.is_empty() {
             return;
         }
-        let checkpoint = batch.is_none() || batch != self.draft_batch;
-        self.draft_batch = batch;
-        let resume_preview =
-            self.end_preview_hold() && !self.active_field.is_some_and(PickField::picks_model);
+        let checkpoint = batch.is_none() || batch != self.doc.part.draft_batch;
+        self.doc.part.draft_batch = batch;
+        let resume_preview = self.end_preview_hold()
+            && !self
+                .doc
+                .part
+                .active_field
+                .is_some_and(PickField::picks_model);
         self.commit(|data, cb| {
             if checkpoint {
                 data.apply_session(SessionChange::CheckpointDraft, cb);
@@ -129,13 +133,13 @@ impl App {
 
     /// Drops typed number text so the fields show the draft's values.
     pub(crate) fn load_numbers(&mut self) {
-        self.numbers.clear();
-        self.params.typing = None;
+        self.doc.part.numbers.clear();
+        self.doc.part.params.typing = None;
     }
 
     /// The column of the step dialog, in fractions of the view's size.
     pub(crate) fn dialog_cover(&self) -> iced::Rectangle {
-        let bounds = self.viewport.bounds();
+        let bounds = self.doc.viewport.bounds();
         iced::Rectangle {
             x: crate::design_panel::DIALOG_LEFT / bounds.width,
             y: crate::PANEL_TOP / bounds.height,
@@ -160,16 +164,17 @@ impl App {
             draft.step.operation,
             ModelingOperation::Insert(_) | ModelingOperation::Joint(_)
         );
-        self.numbers_edited = false;
+        self.doc.part.numbers_edited = false;
         self.dialog_height = 0.0;
-        self.draft_batch = None;
-        self.end_face_pending = false;
-        self.rename_draft = name;
-        self.selected_step = Some(step);
-        self.pending_step = None;
+        self.doc.part.draft_batch = None;
+        self.doc.part.end_face_pending = false;
+        self.doc.part.rename_draft = name;
+        self.doc.part.selected_step = Some(step);
+        self.doc.part.pending_step = None;
         if fits_dialog {
             let dialog = self.dialog_cover();
-            self.viewport
+            self.doc
+                .viewport
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                     s.fit_if_covered = Some((step, dialog));
@@ -385,6 +390,7 @@ impl App {
     /// `fraction` of the smallest side of the scene's bounding box, rounded.
     fn body_fraction(&self, fraction: f64) -> Option<f64> {
         let (min, max) = self
+            .doc
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()?
@@ -415,7 +421,7 @@ impl App {
     /// Commits the draft as one change batch and closes its dialog.
     pub(crate) fn accept_draft(&mut self) {
         self.commit_sketch_offset();
-        self.construction_armed = false;
+        self.doc.part.construction_armed = false;
         self.finish_dimension_edit();
         self.hover_glyph(None);
         self.drop_plane_pick();
@@ -430,6 +436,7 @@ impl App {
         self.release_fields();
         self.end_preview_hold();
         let failed = self
+            .doc
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
@@ -454,17 +461,17 @@ impl App {
                 data.apply_session(change, cb);
             }
         });
-        self.selected_step = None;
+        self.doc.part.selected_step = None;
     }
 
     /// Drops the draft without touching the model or its history.
     pub(crate) fn cancel_draft(&mut self) {
         self.release_fields();
         if let Some(folder) = self.project_path().map(std::path::Path::to_path_buf) {
-            self.preview_guards.forget(&folder, self.data_uuid);
+            self.preview_guards.forget(&folder, self.doc.data_uuid);
         }
         self.drop_plane_pick();
-        self.construction_armed = false;
+        self.doc.part.construction_armed = false;
         self.drop_ruler_edit();
         self.hover_glyph(None);
         let sketching = self
@@ -474,7 +481,7 @@ impl App {
         if sketching {
             self.commit_session(SessionChange::LeaveSketch);
         }
-        self.selected_step = None;
+        self.doc.part.selected_step = None;
     }
 }
 

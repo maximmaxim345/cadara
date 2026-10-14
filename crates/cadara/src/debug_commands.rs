@@ -58,7 +58,9 @@ impl App {
         use iced::mouse::{Button, Event as Mouse};
         let mut parts = line.split_whitespace();
         let inject = |app: &Self, event: Mouse, cursor: iced::Point| {
-            app.viewport.inject_event(iced::Event::Mouse(event), cursor);
+            app.doc
+                .viewport
+                .inject_event(iced::Event::Mouse(event), cursor);
         };
         match parts.next() {
             Some("move") => {
@@ -264,10 +266,15 @@ impl App {
             };
             region[axis] = sign;
         }
-        let Some(state) = self.viewport.state.plugin_state::<ModelingViewportState>() else {
+        let Some(state) = self
+            .doc
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+        else {
             return;
         };
-        let rect = view_cube::cube_rect(self.viewport.bounds(), state.top_inset);
+        let rect = view_cube::cube_rect(self.doc.viewport.bounds(), state.top_inset);
         let Some(point) =
             view_cube::region_point(&state.camera, rect, view_cube::CubeRegion(region))
         else {
@@ -280,7 +287,9 @@ impl App {
             Mouse::ButtonPressed(Button::Left),
             Mouse::ButtonReleased(Button::Left),
         ] {
-            self.viewport.inject_event(iced::Event::Mouse(event), point);
+            self.doc
+                .viewport
+                .inject_event(iced::Event::Mouse(event), point);
         }
     }
 
@@ -289,12 +298,12 @@ impl App {
     pub(crate) fn debug_meshdump(&self) {
         let built = self
             .project_view
-            .open_data_by_id::<ModelingModule>(self.data_uuid)
+            .open_data_by_id::<ModelingModule>(self.doc.data_uuid)
             .unwrap()
             .persistent
             .build_with(&modeling_workspace::inserts::ViewInputs::of_view(
                 &self.project_view,
-                self.document_id,
+                self.doc.document_id,
             ));
         let mesh = modeling_workspace::viewport::scene_nodes::rich_mesh(&built);
         log::error!(
@@ -328,7 +337,7 @@ impl App {
         let Some(handle) = s.value_handle else {
             return;
         };
-        let bounds = self.viewport.bounds();
+        let bounds = self.doc.viewport.bounds();
         let grab = handle
             .outline(handle.value, &s.camera, bounds)
             .and_then(|line| match handle.shape {
@@ -372,7 +381,7 @@ impl App {
         use crate::sketch_patterns::{PatternField, PatternMessage};
         use crate::PatternKind;
         use modeling_module::operation::sketch_pattern::{AngleSpread, PatternValue};
-        let open = self.sketch_pattern.is_some();
+        let open = self.doc.part.sketch_pattern.is_some();
         let nth_pattern = || {
             let (_, sketch) = self.active_sketch()?;
             Some(sketch.patterns.get(arg.parse::<usize>().ok()?)?.0)
@@ -423,7 +432,12 @@ impl App {
 
     /// Logs each reference image's corners and the calibration in progress.
     fn dump_images(&self) {
-        let Some(s) = self.viewport.state.plugin_state::<ModelingViewportState>() else {
+        let Some(s) = self
+            .doc
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+        else {
             return;
         };
         for (step, image) in s.model.iter().flat_map(|m| &m.0.images) {
@@ -438,7 +452,11 @@ impl App {
                 "debug dump calibration: points={:?} measured={:?} typed={:?}",
                 calibration.points,
                 calibration.measured(),
-                self.calibration.as_ref().and_then(|c| c.distance.as_ref()),
+                self.doc
+                    .part
+                    .calibration
+                    .as_ref()
+                    .and_then(|c| c.distance.as_ref()),
             );
         }
     }
@@ -458,11 +476,16 @@ impl App {
     }
 
     /// Logs pick and selection state, including hover and selected names.
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn debug_dump(&self) {
-        let state = self.viewport.state.plugin_state::<ModelingViewportState>();
+        let state = self
+            .doc
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>();
         log::error!(
             "debug dump: active_field={:?} state={:?}",
-            self.active_field,
+            self.doc.part.active_field,
             state.as_ref().map(|s| (
                 s.pick_mode,
                 s.selected.len(),
@@ -505,7 +528,7 @@ impl App {
             }
             log::error!(
                 "debug dump view cube: rect={:?} hover={:?} camera yaw={} pitch={} projection={:?}",
-                view_cube::cube_rect(self.viewport.bounds(), s.top_inset),
+                view_cube::cube_rect(self.doc.viewport.bounds(), s.top_inset),
                 s.view_cube_hover,
                 s.camera.yaw,
                 s.camera.pitch,
@@ -533,14 +556,14 @@ impl App {
         }
         let built = self
             .project_view
-            .open_data_by_id::<ModelingModule>(self.data_uuid)
+            .open_data_by_id::<ModelingModule>(self.doc.data_uuid)
             .unwrap()
             .persistent
             .build_session_with(
                 self.session(),
                 &modeling_workspace::inserts::ViewInputs::of_view(
                     &self.project_view,
-                    self.document_id,
+                    self.doc.document_id,
                 ),
             );
         for step in self.steps() {
@@ -732,6 +755,7 @@ impl App {
             "docrename" => Message::StartDocRename,
             "part" | "partrename" | "parthide" | "partmenu" => {
                 let parts = self
+                    .doc
                     .viewport
                     .state
                     .plugin_state::<ModelingViewportState>()
@@ -800,7 +824,7 @@ impl App {
             "calibrate" => {
                 Message::ReferenceImage(crate::reference_images::ImageMessage::Calibrate)
             }
-            "value" if arg.starts_with("distance=") && self.calibration.is_some() => {
+            "value" if arg.starts_with("distance=") && self.doc.part.calibration.is_some() => {
                 Message::NumberText(
                     crate::numbers::Field::Calibration,
                     arg["distance=".len()..].into(),

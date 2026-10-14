@@ -23,12 +23,12 @@ impl App {
     ) {
         let data = self
             .project_view
-            .open_data_by_id::<ModelingModule>(self.data_uuid)
+            .open_data_by_id::<ModelingModule>(self.doc.data_uuid)
             .unwrap();
         let mut cb = project::ChangeBuilder::from(&data);
         record(&data, &mut cb);
         self.project
-            .apply_changes_in(cb, self.data_uuid, &self.reg)
+            .apply_changes_in(cb, self.doc.data_uuid, &self.reg)
             .unwrap();
         self.project_view = Arc::new(self.project.create_view(&self.reg).unwrap());
     }
@@ -43,7 +43,7 @@ impl App {
     /// The session state as seen by the current project view.
     pub(crate) fn session(&self) -> &modeling_module::session_data::SessionData {
         self.project_view
-            .open_data_by_id::<ModelingModule>(self.data_uuid)
+            .open_data_by_id::<ModelingModule>(self.doc.data_uuid)
             .unwrap()
             .session_data
     }
@@ -51,7 +51,7 @@ impl App {
     /// Steps of the model, cloned from the project view.
     pub(crate) fn steps(&self) -> Vec<modeling_module::persistent_data::Step> {
         self.project_view
-            .open_data_by_id::<ModelingModule>(self.data_uuid)
+            .open_data_by_id::<ModelingModule>(self.doc.data_uuid)
             .unwrap()
             .persistent
             .steps()
@@ -81,7 +81,7 @@ impl App {
     pub(crate) fn active_sketch(&self) -> Option<(Uuid, Sketch)> {
         let data = self
             .project_view
-            .open_data_by_id::<ModelingModule>(self.data_uuid)
+            .open_data_by_id::<ModelingModule>(self.doc.data_uuid)
             .unwrap();
         let step_id = data.session_data.active_sketch?;
         let sketch = data
@@ -98,7 +98,7 @@ impl App {
     /// The document's name, shown on its tab and title box.
     pub(crate) fn document_name(&self) -> String {
         self.project_view
-            .open_document(self.document_id)
+            .open_document(self.doc.document_id)
             .map_or_else(|| "Untitled".into(), |d| d.name().into_owned())
     }
 }

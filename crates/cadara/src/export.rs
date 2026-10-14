@@ -95,7 +95,7 @@ impl App {
     pub(crate) fn update_export(&mut self, message: ExportMessage) {
         match message {
             ExportMessage::Open(part) => {
-                self.menu = None;
+                self.doc.menu = None;
                 self.export = Some(ExportDialog {
                     format: if Format::Step.available() {
                         Format::Step
@@ -105,12 +105,13 @@ impl App {
                     refinement: Refinement::default(),
                     part_only: part.is_some(),
                     part: part.or_else(|| {
-                        self.viewport
+                        self.doc
+                            .viewport
                             .state
                             .plugin_state::<ModelingViewportState>()
                             .and_then(|s| s.selected_part)
                             .map(PartId::Insert)
-                            .or_else(|| self.body_selected.clone().map(PartId::Body))
+                            .or_else(|| self.doc.part.body_selected.clone().map(PartId::Body))
                     }),
                 });
             }
@@ -224,9 +225,11 @@ impl App {
     fn export_solids(&self, part: Option<&PartId>) -> Option<occara::shape::Shape> {
         let data = self
             .project_view
-            .open_data_by_id::<ModelingModule>(self.data_uuid)?;
-        let inserts =
-            modeling_workspace::inserts::ViewInputs::of_view(&self.project_view, self.document_id);
+            .open_data_by_id::<ModelingModule>(self.doc.data_uuid)?;
+        let inserts = modeling_workspace::inserts::ViewInputs::of_view(
+            &self.project_view,
+            self.doc.document_id,
+        );
         let none_hidden = std::collections::BTreeSet::new();
         let hidden = if part.is_some() {
             &none_hidden

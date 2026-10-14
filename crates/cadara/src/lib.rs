@@ -37,6 +37,7 @@ mod measure;
 mod numbers;
 mod parameters;
 mod params;
+mod part;
 mod parts_panel;
 mod project_io;
 mod recent;
@@ -65,98 +66,33 @@ use step_kind::{step_glyph, step_kind, StepKind};
 // Dialog and panel flags are independent of each other.
 #[allow(clippy::struct_excessive_bools)]
 struct App {
-    viewport: viewport::Viewport,
+    /// The document on screen: its viewport, data and editing state.
+    doc: tabs::DocState,
     project: project::Project,
     project_view: Arc<project::ProjectView>,
     /// The built parts and assemblies of the project the App fields edit.
     model_cache: Arc<model_cache::ModelCache>,
     reg: project::ModuleRegistry,
-    data_uuid: project::DataId,
-    /// Document holding the edited data, for the title box and tab.
-    document_id: project::DocumentId,
-    /// Draft in the document title's rename field, `None` while idle.
-    doc_rename: Option<String>,
-    /// Constraint selected via its viewport glyph.
-    selected_constraint: Option<Uuid>,
     /// Design tree collapsed to its heading.
     design_collapsed: bool,
     /// Parts panel collapsed to its heading.
     parts_collapsed: bool,
-    /// Body row selected in the Parts panel, inserts select through the viewport.
-    body_selected: Option<modeling_module::body::BodyId>,
     /// Parameters panel collapsed to its heading.
     params_collapsed: bool,
-    params: parameters::ParamsUi,
-    /// Step whose dialog is open.
-    selected_step: Option<Uuid>,
-    /// Row selected in the Design panel.
-    tree_selected: Option<Uuid>,
-    /// The Design panel takes the tree keys, set by a press inside it.
-    tree_focused: bool,
-    /// Inline rename in progress in the timeline.
-    renaming: Option<design_panel::Renaming>,
-    /// Open row or title menu and where it opens.
-    menu: Option<(design_panel::MenuTarget, iced::Point)>,
     /// Entry of the open menu whose submenu shows.
     menu_submenu: Option<usize>,
     /// Measured height of the title box, to open its menu below it.
     title_height: f32,
     /// Height of the open parameter dialog, for the free part of the view.
     dialog_height: f32,
-    /// Name of the open draft, shown as its dialog title.
-    rename_draft: String,
-    /// Offset field contents of the sketch dialog.
-    value_input: String,
-    /// Newly created step awaiting Accept or Cancel in its dialog.
-    pending_step: Option<Uuid>,
-    /// Draft input that viewport picks go to.
-    active_field: Option<selection::PickField>,
-    /// Viewport picks the active field last read.
-    read_picks: Option<selection::PickSnapshot>,
-    /// Text typed into the draft dialog's number fields.
-    numbers: std::collections::BTreeMap<numbers::Number, String>,
-    /// A number field was typed into since the dialog opened.
-    numbers_edited: bool,
-    /// What the newest draft undo step groups, extended while it continues.
-    draft_batch: Option<draft::DraftBatch>,
-    /// `To face` is chosen for the extrude but no face is picked yet.
-    end_face_pending: bool,
-    /// Typed distance of the drafted image's calibration, `None` while it is not calibrating.
-    calibration: Option<reference_images::CalibrationInput>,
-    /// Sketch draft waiting for a plane picked in the view.
-    plane_pick: Option<sketch_plane::PlanePick>,
-    /// Typed text of the sketch dialog's offset field.
-    offset_input: String,
-    /// The next drawn shape becomes construction geometry.
-    construction_armed: bool,
     last_sizes: draft::LastSizes,
-    /// Constraint message the sketch dialog shows for a while.
-    sketch_notice: Option<constraint_tool::SketchNotice>,
-    /// When the prompt highlight after a rejected pick ends.
-    prompt_blink: Option<iced::time::Instant>,
-    /// Dimension whose value is being typed.
-    dimension_edit: Option<dimension::DimensionEdit>,
-    /// The open sketch pattern dialog.
-    sketch_pattern: Option<sketch_patterns::PatternEdit>,
-    /// Constraint glyph under the cursor.
-    hovered_glyph: Option<Uuid>,
     /// Every constraint glyph shows, kept in the library state for all documents.
     show_constraints: bool,
     /// Sketches cut away the model in front of their plane, for this session.
     sketch_slice: bool,
     /// The Joint dialog's first-use explanation was dismissed on this machine.
     joint_intro_dismissed: bool,
-    /// Sketch clicks already seen, see `ModelingViewportState::sketch_clicks`.
-    seen_sketch_clicks: u32,
-    /// The document picker of a new insert is open.
-    insert_picker: Option<inserts::InsertPicker>,
     source_bodies: inserts::SourceBodies,
-    /// The Section Analysis panel is open.
-    section: Option<section::SectionPanel>,
-    /// Why the last reorder of the selected step was refused.
-    reorder_notice: Option<String>,
-    /// Step waiting for the confirmation to delete it.
-    confirm_delete_step: Option<Uuid>,
     /// Which top-level tab is showing.
     active_tab: home::ActiveTab,
     /// Page inside the Projects tab.
@@ -175,7 +111,7 @@ struct App {
     loading_attachments: std::collections::BTreeSet<project::AttachmentId>,
     /// Open document tabs in strip order.
     tabs: Vec<tabs::Tab>,
-    /// Tab whose state the App fields hold.
+    /// Tab whose state `doc` holds.
     active_doc: Option<usize>,
     /// Tab drag and close confirmation.
     tab_strip: tabs::TabStrip,
@@ -185,14 +121,8 @@ struct App {
     file_error: Option<(String, bool)>,
     /// The open Export dialog.
     export: Option<export::ExportDialog>,
-    /// The open Measure panel and what it measured.
-    measure: Option<measure::MeasureTool>,
-    /// The saved camera and open draft of a newly shown document still wait to be shown.
-    restore_pending: bool,
     /// Drafts whose preview crashed the app or still waits for its first drawn build.
     preview_guards: ui::recovery::PreviewGuards,
-    /// A reopened sketch waits for its dialog's size to frame the view.
-    reframe_pending: bool,
     /// File-driven UI automation, `None` outside debug sessions.
     #[cfg(not(target_arch = "wasm32"))]
     debug: Option<debug_driver::DebugDriver>,
@@ -366,62 +296,30 @@ impl App {
         let mut reg = project::ModuleRegistry::new();
         reg.register::<ModelingModule>();
         reg.register_references::<assembly_module::AssemblyModule>();
-        let (project, project_view, data_uuid, document_id) = Self::blank_project(&reg);
+        let (project, project_view, _, document_id) = Self::blank_project(&reg);
 
         let model_cache = Arc::new(model_cache::ModelCache::new());
-        let viewport = tabs::document_viewport(&project_view, &model_cache, data_uuid);
+        let mut doc = tabs::DocState::new(&project_view, &model_cache, document_id)
+            .expect("a blank project holds one part document");
+        doc.part.restore_pending = false;
         let library_state = ui::library::load_state(&ui::library::projects_root());
         let mut app = Self {
-            viewport,
+            doc,
             project,
             project_view,
             model_cache,
             reg,
-            data_uuid,
-            document_id,
-            doc_rename: None,
-            selected_step: None,
-            tree_selected: None,
-            tree_focused: false,
-            renaming: None,
-            menu: None,
             menu_submenu: None,
             title_height: 40.0,
             dialog_height: 0.0,
-            rename_draft: String::new(),
-            selected_constraint: None,
             design_collapsed: false,
             parts_collapsed: false,
-            body_selected: None,
             params_collapsed: false,
-            params: parameters::ParamsUi::default(),
-            pending_step: None,
-            value_input: String::new(),
-            active_field: None,
-            read_picks: None,
-            numbers: std::collections::BTreeMap::new(),
-            numbers_edited: false,
-            draft_batch: None,
-            end_face_pending: false,
-            calibration: None,
-            plane_pick: None,
-            offset_input: String::new(),
-            construction_armed: false,
             last_sizes: draft::LastSizes::default(),
-            sketch_notice: None,
-            prompt_blink: None,
-            dimension_edit: None,
-            sketch_pattern: None,
-            hovered_glyph: None,
             show_constraints: library_state.show_constraints,
             sketch_slice: true,
             joint_intro_dismissed: library_state.joint_intro_dismissed,
-            seen_sketch_clicks: 0,
-            insert_picker: None,
             source_bodies: inserts::SourceBodies::default(),
-            section: None,
-            reorder_notice: None,
-            confirm_delete_step: None,
             active_tab: home::ActiveTab::Projects,
             home_view: home::HomeView::default(),
             home: home::HomeState::default(),
@@ -435,10 +333,7 @@ impl App {
             thumbnails: thumbnails::Thumbnails::default(),
             file_error: None,
             export: None,
-            measure: None,
-            restore_pending: false,
             preview_guards: ui::recovery::PreviewGuards::default(),
-            reframe_pending: false,
             #[cfg(not(target_arch = "wasm32"))]
             debug: debug_driver::DebugDriver::from_env(),
         };
@@ -487,7 +382,7 @@ impl App {
             Message::CloseRequested(window) => return self.close_window(window),
             Message::HoverMenu(submenu) => self.menu_submenu = submenu,
             Message::ToolbarPick(message) => {
-                self.menu = None;
+                self.doc.menu = None;
                 return self.handle(*message);
             }
             Message::EnterSketch(_)
@@ -544,10 +439,10 @@ impl App {
             | Message::TreeKey(_) => return self.update_tree(&message),
             Message::Blur => {
                 // A press anywhere can move focus off the number field being typed into.
-                self.draft_batch = None;
+                self.doc.part.draft_batch = None;
                 return self.update_tree(&message);
             }
-            Message::PointerPressed => self.draft_batch = None,
+            Message::PointerPressed => self.doc.part.draft_batch = None,
             Message::AddStep(StepKind::Image) => return self.pick_reference_image(),
             Message::ReferenceImage(message) => self.update_reference_image(&message),
             Message::AddStep(_)

@@ -33,36 +33,43 @@ pub struct MeasureTool {
 impl App {
     /// Opens the Measure panel, or closes it when it is open.
     pub(crate) fn toggle_measure(&mut self) {
-        if self.measure.is_some() {
+        if self.doc.part.measure.is_some() {
             self.close_measure();
             return;
         }
         if self.draft().is_some() || self.session().active_sketch.is_some() {
             return;
         }
-        self.selected_step = None;
-        self.pending_step = None;
+        self.doc.part.selected_step = None;
+        self.doc.part.pending_step = None;
         self.hide_section_panel();
         self.release_fields();
-        self.viewport
+        self.doc
+            .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.pick_mode = PickMode::Measure;
             });
-        self.measure = Some(MeasureTool::default());
+        self.doc.part.measure = Some(MeasureTool::default());
     }
 
     pub(crate) fn close_measure(&mut self) {
-        if self.measure.take().is_some() {
+        if self.doc.part.measure.take().is_some() {
             self.release_fields();
         }
     }
 
     /// Esc drops the picks, then closes the panel.
     pub(crate) fn escape_measure(&mut self) {
-        let has_picks = self.measure.as_ref().is_some_and(|m| !m.picks.is_empty());
+        let has_picks = self
+            .doc
+            .part
+            .measure
+            .as_ref()
+            .is_some_and(|m| !m.picks.is_empty());
         if has_picks {
-            self.viewport
+            self.doc
+                .viewport
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                     s.selected.clear();
@@ -75,15 +82,20 @@ impl App {
 
     /// Follows the viewport picks, keeping the two newest, and measures them when they change.
     pub(crate) fn sync_measure(&mut self) {
-        let Some(tool) = &self.measure else {
+        let Some(tool) = &self.doc.part.measure else {
             return;
         };
-        let Some(state) = self.viewport.state.plugin_state::<ModelingViewportState>() else {
+        let Some(state) = self
+            .doc
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+        else {
             return;
         };
         // Another tool took over the viewport picks.
         if state.pick_mode != PickMode::Measure {
-            self.measure = None;
+            self.doc.part.measure = None;
             return;
         }
         let current: Vec<Pick> = state
@@ -125,7 +137,8 @@ impl App {
             });
         }
         if !dropped.is_empty() {
-            self.viewport
+            self.doc
+                .viewport
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                     for pick in &dropped {
@@ -142,7 +155,7 @@ impl App {
             return;
         }
         let measurement = modeling_workspace::measure::measure(&targets);
-        self.measure = Some(MeasureTool {
+        self.doc.part.measure = Some(MeasureTool {
             picks,
             measurement,
             measured: model,
@@ -175,7 +188,7 @@ impl App {
     /// The Measure panel beside the left column.
     pub(crate) fn measure_panel(&self) -> Option<iced::Element<'_, Message>> {
         use iced::widget::{column, row, text};
-        let tool = self.measure.as_ref()?;
+        let tool = self.doc.part.measure.as_ref()?;
         let mut body = column![text(match tool.picks.len() {
             0 => "Pick a face, edge or point.",
             1 => "Pick a second one to measure between them.",
@@ -236,7 +249,7 @@ impl App {
 
     /// The line of the measured minimum distance, with its value at the middle, unless the picks touch.
     pub(crate) fn measure_overlay(&self) -> Option<iced::Element<'_, Message>> {
-        let tool = self.measure.as_ref()?;
+        let tool = self.doc.part.measure.as_ref()?;
         let (from, to) = tool.measurement.line?;
         let distance = tool.measurement.quantities.iter().find_map(|q| match q {
             Quantity::Distance(d) => Some(*d),
@@ -246,10 +259,11 @@ impl App {
             return None;
         }
         let state = self
+            .doc
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()?;
-        let bounds = self.viewport.bounds();
+        let bounds = self.doc.viewport.bounds();
         let from = state.camera.world_to_screen(from, bounds)?;
         let to = state.camera.world_to_screen(to, bounds)?;
         let middle = iced::Point::new(f32::midpoint(from.x, to.x), f32::midpoint(from.y, to.y));

@@ -1,55 +1,25 @@
 //! Document tabs: several documents open at once, each keeping its own
 //! viewport and editing state while another tab shows.
 
+use crate::part::PartState;
 use crate::{home, App, Message};
 use modeling_module::ModelingModule;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use uuid::Uuid;
 use workspace::Workspace;
 
 /// Everything `App` holds about the document on screen, kept here while its tab is in the background.
-// Dialog and panel flags are independent of each other.
-#[allow(clippy::struct_excessive_bools)]
 pub struct DocState {
-    viewport: viewport::Viewport,
-    data_uuid: project::DataId,
-    document_id: project::DocumentId,
-    doc_rename: Option<String>,
-    selected_constraint: Option<Uuid>,
-    selected_step: Option<Uuid>,
-    rename_draft: String,
-    value_input: String,
-    pending_step: Option<Uuid>,
-    active_field: Option<crate::selection::PickField>,
-    read_picks: Option<crate::selection::PickSnapshot>,
-    numbers: std::collections::BTreeMap<crate::numbers::Number, String>,
-    numbers_edited: bool,
-    draft_batch: Option<crate::draft::DraftBatch>,
-    end_face_pending: bool,
-    calibration: Option<crate::reference_images::CalibrationInput>,
-    tree_selected: Option<Uuid>,
-    body_selected: Option<modeling_module::body::BodyId>,
-    tree_focused: bool,
-    renaming: Option<crate::design_panel::Renaming>,
-    menu: Option<(crate::design_panel::MenuTarget, iced::Point)>,
-    insert_picker: Option<crate::inserts::InsertPicker>,
-    section: Option<crate::section::SectionPanel>,
-    measure: Option<crate::measure::MeasureTool>,
-    plane_pick: Option<crate::sketch_plane::PlanePick>,
-    offset_input: String,
-    construction_armed: bool,
-    sketch_notice: Option<crate::constraint_tool::SketchNotice>,
-    prompt_blink: Option<iced::time::Instant>,
-    dimension_edit: Option<crate::dimension::DimensionEdit>,
-    sketch_pattern: Option<crate::sketch_patterns::PatternEdit>,
-    hovered_glyph: Option<Uuid>,
-    seen_sketch_clicks: u32,
-    reorder_notice: Option<String>,
-    confirm_delete_step: Option<Uuid>,
-    params: crate::parameters::ParamsUi,
-    restore_pending: bool,
-    reframe_pending: bool,
+    pub viewport: viewport::Viewport,
+    pub data_uuid: project::DataId,
+    /// Document holding the edited data, for the title box and tab.
+    pub document_id: project::DocumentId,
+    /// Draft in the document title's rename field, `None` while idle.
+    pub doc_rename: Option<String>,
+    /// Open row or title menu and where it opens.
+    pub menu: Option<(crate::design_panel::MenuTarget, iced::Point)>,
+    /// The part workspace's editing state of this document.
+    pub part: PartState,
 }
 
 impl DocState {
@@ -68,40 +38,11 @@ impl DocState {
             data_uuid,
             document_id,
             doc_rename: None,
-            selected_constraint: None,
-            selected_step: None,
-            rename_draft: String::new(),
-            value_input: String::new(),
-            pending_step: None,
-            active_field: None,
-            read_picks: None,
-            numbers: std::collections::BTreeMap::new(),
-            numbers_edited: false,
-            draft_batch: None,
-            end_face_pending: false,
-            calibration: None,
-            tree_selected: None,
-            body_selected: None,
-            tree_focused: false,
-            renaming: None,
             menu: None,
-            insert_picker: None,
-            section: None,
-            measure: None,
-            plane_pick: None,
-            offset_input: String::new(),
-            construction_armed: false,
-            sketch_notice: None,
-            prompt_blink: None,
-            dimension_edit: None,
-            sketch_pattern: None,
-            hovered_glyph: None,
-            seen_sketch_clicks: 0,
-            reorder_notice: None,
-            confirm_delete_step: None,
-            params: crate::parameters::ParamsUi::default(),
-            restore_pending: true,
-            reframe_pending: false,
+            part: PartState {
+                restore_pending: true,
+                ..PartState::default()
+            },
         })
     }
 }
@@ -196,55 +137,6 @@ impl TabStrip {
 }
 
 impl App {
-    /// Swaps the per-document fields with `state`, the one list of what a tab keeps.
-    const fn swap_doc_state(&mut self, state: &mut DocState) {
-        use std::mem::swap;
-        swap(&mut self.viewport, &mut state.viewport);
-        swap(&mut self.data_uuid, &mut state.data_uuid);
-        swap(&mut self.document_id, &mut state.document_id);
-        swap(&mut self.doc_rename, &mut state.doc_rename);
-        swap(
-            &mut self.selected_constraint,
-            &mut state.selected_constraint,
-        );
-        swap(&mut self.selected_step, &mut state.selected_step);
-        swap(&mut self.rename_draft, &mut state.rename_draft);
-        swap(&mut self.value_input, &mut state.value_input);
-        swap(&mut self.pending_step, &mut state.pending_step);
-        swap(&mut self.active_field, &mut state.active_field);
-        swap(&mut self.read_picks, &mut state.read_picks);
-        swap(&mut self.numbers, &mut state.numbers);
-        swap(&mut self.numbers_edited, &mut state.numbers_edited);
-        swap(&mut self.draft_batch, &mut state.draft_batch);
-        swap(&mut self.end_face_pending, &mut state.end_face_pending);
-        swap(&mut self.calibration, &mut state.calibration);
-        swap(&mut self.tree_selected, &mut state.tree_selected);
-        swap(&mut self.body_selected, &mut state.body_selected);
-        swap(&mut self.tree_focused, &mut state.tree_focused);
-        swap(&mut self.renaming, &mut state.renaming);
-        swap(&mut self.menu, &mut state.menu);
-        swap(&mut self.insert_picker, &mut state.insert_picker);
-        swap(&mut self.section, &mut state.section);
-        swap(&mut self.measure, &mut state.measure);
-        swap(&mut self.plane_pick, &mut state.plane_pick);
-        swap(&mut self.offset_input, &mut state.offset_input);
-        swap(&mut self.construction_armed, &mut state.construction_armed);
-        swap(&mut self.sketch_notice, &mut state.sketch_notice);
-        swap(&mut self.prompt_blink, &mut state.prompt_blink);
-        swap(&mut self.dimension_edit, &mut state.dimension_edit);
-        swap(&mut self.sketch_pattern, &mut state.sketch_pattern);
-        swap(&mut self.hovered_glyph, &mut state.hovered_glyph);
-        swap(&mut self.seen_sketch_clicks, &mut state.seen_sketch_clicks);
-        swap(&mut self.reorder_notice, &mut state.reorder_notice);
-        swap(&mut self.params, &mut state.params);
-        swap(&mut self.restore_pending, &mut state.restore_pending);
-        swap(&mut self.reframe_pending, &mut state.reframe_pending);
-        swap(
-            &mut self.confirm_delete_step,
-            &mut state.confirm_delete_step,
-        );
-    }
-
     /// Name of the committed new step waiting for Accept or Cancel in the tab at `index`.
     ///
     /// An open draft does not count, closing its tab keeps it.
@@ -253,8 +145,8 @@ impl App {
         let (data_uuid, pending) = tab
             .parked
             .as_ref()
-            .map_or((self.data_uuid, self.pending_step), |state| {
-                (state.data_uuid, state.pending_step)
+            .map_or((self.doc.data_uuid, self.doc.part.pending_step), |state| {
+                (state.data_uuid, state.part.pending_step)
             });
         let view = self.project_view_of(&tab.path)?;
         let data = view.open_data_by_id::<ModelingModule>(data_uuid)?;
@@ -326,7 +218,7 @@ impl App {
             self.tabs[index].parked = Some(state);
             return;
         }
-        self.swap_doc_state(&mut state);
+        std::mem::swap(&mut self.doc, &mut state);
         // The parked tab misses the release of a drag in progress.
         state.viewport.state.with_plugin_state_mut(
             |s: &mut modeling_workspace::viewport::state::ModelingViewportState| {
@@ -346,7 +238,7 @@ impl App {
         if self.draft().is_some_and(|d| d.preview) {
             self.arm_preview_guard();
         }
-        self.viewport.update(self.project_view.clone());
+        self.doc.viewport.update(self.project_view.clone());
         self.sync_retained_images();
     }
 
@@ -394,7 +286,7 @@ impl App {
                 autosave,
             });
         }
-        self.swap_doc_state(&mut state);
+        std::mem::swap(&mut self.doc, &mut state);
         self.active_doc = None;
         self.active_tab = home::ActiveTab::Projects;
     }
@@ -475,7 +367,10 @@ impl App {
     pub(crate) fn close_vanished_tabs(&mut self) {
         while let Some(index) = (0..self.tabs.len()).find(|&i| {
             let tab = &self.tabs[i];
-            let data_uuid = tab.parked.as_ref().map_or(self.data_uuid, |s| s.data_uuid);
+            let data_uuid = tab
+                .parked
+                .as_ref()
+                .map_or(self.doc.data_uuid, |s| s.data_uuid);
             self.project_view_of(&tab.path).is_none_or(|view| {
                 view.open_document(tab.document_id).is_none()
                     || view.open_data_by_id::<ModelingModule>(data_uuid).is_none()
