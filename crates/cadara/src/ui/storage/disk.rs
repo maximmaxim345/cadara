@@ -85,6 +85,12 @@ pub const fn poll_writes() -> Option<Result<(), String>> {
     None
 }
 
+/// Never busy, since writes finish before returning.
+#[must_use]
+pub const fn busy() -> bool {
+    false
+}
+
 thread_local! {
     static READ_BLOBS: std::cell::RefCell<Vec<(std::path::PathBuf, io::Result<Vec<u8>>)>> =
         const { std::cell::RefCell::new(Vec::new()) };

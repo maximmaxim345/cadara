@@ -29,6 +29,18 @@ impl DebugDriver {
         })
     }
 
+    /// Ticks every 20 ms while lines wait, else only once the command file exists.
+    pub fn subscription(&self) -> iced::Subscription<crate::Message> {
+        let every = iced::time::every(iced::time::Duration::from_millis(20));
+        if self.pending.is_empty() {
+            every
+                .with(self.command_file.clone())
+                .filter_map(|(file, _)| file.exists().then_some(crate::Message::DebugTick))
+        } else {
+            every.map(|_| crate::Message::DebugTick)
+        }
+    }
+
     /// Reads and deletes the command file, returning its lines.
     pub fn poll(&self) -> Vec<String> {
         let Ok(contents) = std::fs::read_to_string(&self.command_file) else {

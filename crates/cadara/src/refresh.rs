@@ -1,6 +1,6 @@
 //! Work after every message: drains viewport gestures, polls background work and syncs the viewport.
 
-use crate::{App, Message};
+use crate::{ui, App, Message};
 use modeling_module::operation::sketch::SketchChange;
 use modeling_module::session_data::{SessionChange, SketchTool};
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -90,8 +90,38 @@ impl App {
         placement
     }
 
-    #[cfg(target_arch = "wasm32")]
-    pub(crate) fn run_debug_commands(&mut self) -> iced::Task<Message> {
-        iced::Task::none()
+    /// The camera turns to a view, which needs a frame after every drawn one
+    /// while its document shows.
+    pub(crate) fn animating(&self) -> bool {
+        self.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.view_animation.is_some())
+            .unwrap_or_default()
+    }
+
+    /// Something waits for time to pass: an autosave, a notice, a menu or
+    /// folder delay, or browser storage.
+    pub(crate) fn waits_on_time(&self) -> bool {
+        self.autosave
+            .as_ref()
+            .is_some_and(ui::files::Autosave::pending)
+            || self
+                .open_projects
+                .iter()
+                .any(|open| open.autosave.pending())
+            || !self.loading_attachments.is_empty()
+            || ui::storage::busy()
+            || self.sketch_notice.is_some()
+            || self.prompt_blink.is_some()
+            || self
+                .home
+                .menu
+                .as_ref()
+                .is_some_and(|m| m.submenu_closes.is_some())
+            || self
+                .home
+                .drag
+                .as_ref()
+                .is_some_and(|d| d.moved && d.over.is_some())
     }
 }

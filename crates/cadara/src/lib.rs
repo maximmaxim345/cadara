@@ -207,7 +207,11 @@ impl Default for App {
 
 #[derive(Debug, Clone)]
 enum Message {
-    Tick,
+    /// Reads the debug driver's command file.
+    #[cfg(not(target_arch = "wasm32"))]
+    DebugTick,
+    /// Time passed or a frame was drawn for work waiting on it.
+    Poll,
     /// An event changed the viewport's plugin state.
     ViewportChanged,
     EnterSketch(Uuid),
@@ -479,8 +483,9 @@ impl App {
             return task;
         }
         match message {
-            Message::Tick => return self.run_debug_commands(),
-            Message::ViewportChanged => {}
+            #[cfg(not(target_arch = "wasm32"))]
+            Message::DebugTick => return self.run_debug_commands(),
+            Message::Poll | Message::ViewportChanged => {}
             Message::CloseRequested(window) => return self.close_window(window),
             Message::HoverMenu(submenu) => self.menu_submenu = submenu,
             Message::ToolbarPick(message) => {
@@ -635,19 +640,36 @@ impl App {
         content
     }
 
-    #[expect(clippy::unused_self, reason = "iced subscription takes &self")]
     fn subscription(&self) -> Subscription<Message> {
-        let ticks = time::every(time::Duration::from_millis(20)).map(|_| Message::Tick);
         let keys = iced::event::listen_with(|event, status, _window| app_event(&event, status));
         let close = iced::window::close_requests().map(Message::CloseRequested);
-        Subscription::batch([
-            ticks,
+        let mut subscriptions = vec![
             keys,
             close,
             tabs::subscription(),
             home::subscription(),
             thumbnails::subscription(),
-        ])
+        ];
+        if self.waits_on_time() {
+            subscriptions.push(time::every(time::Duration::from_millis(20)).map(|_| Message::Poll));
+        }
+        if self.active_tab == home::ActiveTab::Document && self.animating() {
+            subscriptions.push(iced::window::frames().map(|_| Message::Poll));
+        }
+        // The Projects page labels edit times relative to the clock it reads in `view`.
+        if self.active_tab == home::ActiveTab::Projects {
+            subscriptions.push(time::every(time::Duration::from_secs(30)).map(|_| Message::Poll));
+        }
+        if self.thumbnail_outdated() {
+            subscriptions.push(time::every(time::Duration::from_secs(1)).map(|_| Message::Poll));
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        subscriptions.extend(
+            self.debug
+                .as_ref()
+                .map(debug_driver::DebugDriver::subscription),
+        );
+        Subscription::batch(subscriptions)
     }
 }
 

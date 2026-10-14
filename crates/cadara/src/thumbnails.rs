@@ -383,6 +383,16 @@ impl App {
         }
     }
 
+    /// The document on screen changed since its last render, which [`Self::poll_thumbnails`] catches up on natively.
+    pub(crate) fn thumbnail_outdated(&self) -> bool {
+        cfg!(not(target_arch = "wasm32"))
+            && self.active_doc.is_some()
+            && self
+                .thumbnails
+                .last_refresh
+                .is_some_and(|(_, _, seen)| seen != self.project.log_len())
+    }
+
     /// Notes the document on screen, and natively refreshes it once a minute while it changes.
     pub(crate) fn poll_thumbnails(&mut self) {
         let (Some(index), Some(path)) = (self.active_doc, self.project_path()) else {

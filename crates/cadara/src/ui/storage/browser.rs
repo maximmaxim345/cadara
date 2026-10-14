@@ -38,6 +38,7 @@ struct State {
     /// Blobs read since the last [`take_blobs`].
     arrived: Vec<(PathBuf, io::Result<Vec<u8>>)>,
     retries_in_flight: usize,
+    writes_in_flight: usize,
     next_retry: Option<Instant>,
     retry_wait: Duration,
 }
@@ -54,6 +55,7 @@ thread_local! {
         held: BTreeSet::new(),
         arrived: Vec::new(),
         retries_in_flight: 0,
+        writes_in_flight: 0,
         next_retry: None,
         retry_wait: FIRST_RETRY_WAIT,
     });
@@ -239,6 +241,7 @@ fn persist(state: &mut State, changes: &[Change], retry: bool) {
             return;
         }
     };
+    state.writes_in_flight += 1;
     let watched = transaction.clone();
     let done = wasm_bindgen::closure::Closure::once_into_js(move |event: web_sys::Event| {
         let error = (event.type_() != "complete").then(|| {
@@ -246,10 +249,13 @@ fn persist(state: &mut State, changes: &[Change], retry: bool) {
                 .error()
                 .map_or_else(|| "The write was aborted.".into(), |e| e.message())
         });
-        STATE.with_borrow_mut(|state| match error {
-            Some(error) => failed(state, paths, &error, retry),
-            None if retry => retry_succeeded(state),
-            None => {}
+        STATE.with_borrow_mut(|state| {
+            state.writes_in_flight -= 1;
+            match error {
+                Some(error) => failed(state, paths, &error, retry),
+                None if retry => retry_succeeded(state),
+                None => {}
+            }
         });
     });
     transaction.set_oncomplete(Some(done.unchecked_ref()));
@@ -311,6 +317,17 @@ fn change(apply: impl FnOnce(&mut MemoryFs) -> io::Result<Vec<Change>>) -> io::R
         let changes = apply(&mut state.fs)?;
         persist(state, &changes, false);
         Ok(())
+    })
+}
+
+/// Writes are in flight or due again, or their outcome waits for [`poll_writes`].
+#[must_use]
+pub fn busy() -> bool {
+    STATE.with_borrow(|state| {
+        state.writes_in_flight > 0
+            || state.next_retry.is_some()
+            || state.failure.is_some()
+            || state.recovered
     })
 }
 
@@ -408,6 +425,7 @@ fn put_blob(state: &mut State, path: PathBuf, value: JsValue, retry: bool) {
             return;
         }
     };
+    state.writes_in_flight += 1;
     let watched = transaction.clone();
     let done = wasm_bindgen::closure::Closure::once_into_js(move |event: web_sys::Event| {
         let error = (event.type_() != "complete").then(|| {
@@ -416,6 +434,7 @@ fn put_blob(state: &mut State, path: PathBuf, value: JsValue, retry: bool) {
                 .map_or_else(|| "The write was aborted.".into(), |e| e.message())
         });
         STATE.with_borrow_mut(|state| {
+            state.writes_in_flight -= 1;
             if let Some(error) = error {
                 blob_failed(state, path, value, &error, retry);
                 return;

@@ -216,6 +216,12 @@ impl Autosave {
         self.kept = kept;
     }
 
+    /// Changes seen by [`Self::poll`] still wait to be written.
+    #[must_use]
+    pub const fn pending(&self) -> bool {
+        self.changed.is_some()
+    }
+
     /// Notes log growth and new views and writes when due, `None` when nothing was written.
     pub fn poll(
         &mut self,
