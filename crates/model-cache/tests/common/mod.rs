@@ -1,0 +1,171 @@
+#![allow(dead_code)]
+
+use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceTarget};
+use assembly_module::AssemblyModule;
+use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
+use modeling_module::operation::insert::Placement;
+use modeling_module::operation::sketch::{
+    Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
+};
+use modeling_module::operation::ModelingOperation;
+use modeling_module::persistent_data::{Create, ModelingTransaction};
+use modeling_module::ModelingModule;
+use project::{ChangeBuilder, DataId, DocumentId, ModuleRegistry, Project, ProjectView};
+use std::sync::Arc;
+use uuid::Uuid;
+
+pub struct Fixture {
+    reg: ModuleRegistry,
+    project: Project,
+    documents: usize,
+}
+
+impl Fixture {
+    pub fn new() -> Self {
+        let mut reg = ModuleRegistry::new();
+        reg.register::<ModelingModule>();
+        reg.register::<AssemblyModule>();
+        Self {
+            reg,
+            project: Project::new(),
+            documents: 0,
+        }
+    }
+
+    pub fn view(&self) -> Arc<ProjectView> {
+        Arc::new(self.project.create_view(&self.reg).unwrap())
+    }
+
+    fn document<M: module::Module>(&mut self) -> (DocumentId, DataId) {
+        let view = self.view();
+        let mut cb = ChangeBuilder::from(&*view);
+        self.documents += 1;
+        let path = format!("/doc{}", self.documents);
+        let document = view.create_document::<M>(&mut cb, path.as_str().try_into().unwrap());
+        let (id, data) = (document.id, document.primary);
+        self.project.apply_changes(cb, &self.reg).unwrap();
+        (id, data)
+    }
+
+    /// A new part document holding a unit cube with its corner at (`x0`, 0, 0).
+    pub fn part(&mut self, x0: f64) -> (DocumentId, DataId) {
+        let part = self.document::<ModelingModule>();
+        self.cube(part.1, x0, 1);
+        part
+    }
+
+    pub fn assembly(&mut self) -> DataId {
+        self.document::<AssemblyModule>().1
+    }
+
+    pub fn step(&mut self, data: DataId, id: u128, operation: ModelingOperation) {
+        let view = self.view();
+        let part = view.open_data_by_id::<ModelingModule>(data).unwrap();
+        let mut cb = ChangeBuilder::from(&part);
+        part.apply_persistent(
+            ModelingTransaction::Create(Create {
+                id: Uuid::from_u128(id),
+                before: None,
+                name: format!("Step {id}"),
+                operation,
+                part_number: None,
+            }),
+            &mut cb,
+        );
+        self.project.apply_changes(cb, &self.reg).unwrap();
+    }
+
+    /// Adds a unit cube with its corner at (`x0`, 0, 0) as steps `step` and `step + 1`.
+    pub fn cube(&mut self, data: DataId, x0: f64, step: u128) {
+        let ids = step * 100;
+        let corners = [(x0, 0.0), (x0 + 1.0, 0.0), (x0 + 1.0, 1.0), (x0, 1.0)];
+        let sketch = Sketch {
+            plane: SketchPlane::World(Plane::XY),
+            points: (0..4)
+                .map(|i| {
+                    (
+                        Uuid::from_u128(ids + i as u128),
+                        SketchPoint {
+                            pos: Point2D::new(corners[i].0, corners[i].1),
+                            fixed: false,
+                        },
+                    )
+                })
+                .collect(),
+            entities: (0..4u128)
+                .map(|i| {
+                    (
+                        Uuid::from_u128(ids + 10 + i),
+                        SketchEntity::Line {
+                            start: Uuid::from_u128(ids + i),
+                            end: Uuid::from_u128(ids + (i + 1) % 4),
+                        },
+                    )
+                })
+                .collect(),
+            ..Sketch::default()
+        };
+        self.step(data, step, ModelingOperation::Sketch(sketch));
+        self.step(
+            data,
+            step + 1,
+            ModelingOperation::Extrude(Extrude {
+                sketch_id: Uuid::from_u128(step),
+                extent: ExtrudeExtent::Blind { depth: 1.0 },
+                mode: ExtrudeMode::Add,
+                regions: RegionSelection::All,
+                faces: Vec::new(),
+            }),
+        );
+    }
+
+    pub fn change(&mut self, assembly: DataId, change: AssemblyTransaction) {
+        let view = self.view();
+        let data = view.open_data_by_id::<AssemblyModule>(assembly).unwrap();
+        let mut cb = ChangeBuilder::from(&data);
+        data.apply_persistent(change, &mut cb);
+        self.project.apply_changes(cb, &self.reg).unwrap();
+    }
+
+    pub fn session<M: module::Module>(
+        &mut self,
+        data: DataId,
+        change: <M::SessionData as module::DataSection>::Args,
+    ) {
+        let view = self.view();
+        let data = view.open_data_by_id::<M>(data).unwrap();
+        let mut cb = ChangeBuilder::from(&data);
+        data.apply_session(change, &mut cb);
+        self.project.apply_changes(cb, &self.reg).unwrap();
+    }
+
+    /// Places `source` in `assembly` at `x` as instance `id`.
+    pub fn place(&mut self, assembly: DataId, id: u128, source: DataId, x: f64) {
+        self.change(
+            assembly,
+            AssemblyTransaction::AddInstance(instance(id, source, x)),
+        );
+    }
+}
+
+pub fn instance(id: u128, source: DataId, x: f64) -> Instance {
+    Instance {
+        id: Uuid::from_u128(id),
+        source,
+        target: InstanceTarget::Whole,
+        name: String::new(),
+        placement: Placement {
+            translation: [x, 0.0, 0.0],
+            rotation_deg: [0.0; 3],
+        },
+        grounded: false,
+    }
+}
+
+pub fn min_x(shape: &occara::shape::Shape) -> f64 {
+    shape
+        .mesh()
+        .vertices()
+        .iter()
+        .fold(f64::INFINITY, |lo, v| lo.min(v.x()))
+}

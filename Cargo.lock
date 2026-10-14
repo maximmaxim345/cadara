@@ -2567,6 +2567,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "model-cache"
+version = "0.1.0"
+dependencies = [
+ "assembly-module",
+ "modeling-module",
+ "module",
+ "occara",
+ "project",
+ "uuid",
+]
+
+[[package]]
 name = "modeling-module"
 version = "0.1.0"
 dependencies = [

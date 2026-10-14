@@ -13,6 +13,7 @@ members = [
   "crates/modeling-workspace",
   "crates/modeling-module",
   "crates/assembly-module",
+  "crates/model-cache",
   "crates/sketch-solver",
   "crates/wasm-libc",
 ]
@@ -32,6 +33,7 @@ workspace = { path = "crates/workspace" }
 modeling-workspace = { path = "crates/modeling-workspace" }
 modeling-module = { path = "crates/modeling-module" }
 assembly-module = { path = "crates/assembly-module" }
+model-cache = { path = "crates/model-cache" }
 sketch-solver = { path = "crates/sketch-solver" }
 wasm-libc = { path = "crates/wasm-libc" }
 
