@@ -5,6 +5,7 @@ use crate::debug_driver;
 use crate::design_panel::StepMessage;
 use crate::explorer::ExplorerMessage;
 use crate::home::HomeMessage;
+use crate::joints::JointMessage;
 use crate::numbers::NumberMessage;
 use crate::parameters::ParamMessage;
 use crate::params::DraftMessage;
@@ -643,12 +644,12 @@ impl App {
                     path.into(),
                 ),
             }),
-            "jtype" => Message::SetJointKind(match arg {
+            "jtype" => Message::Joint(JointMessage::SetJointKind(match arg {
                 "rigid" => JointKind::Rigid,
                 "revolute" => JointKind::Revolute,
                 "slider" => JointKind::Slider,
                 _ => return None,
-            }),
+            })),
             "raxis" => Message::Draft(DraftMessage::SetRevolveAxis(match arg {
                 "x" => WorldAxis::X,
                 "y" => WorldAxis::Y,
@@ -663,7 +664,7 @@ impl App {
             {
                 Message::ReferenceImage(crate::reference_images::ImageMessage::ToggleFlip)
             }
-            "flip" => Message::ToggleJointFlip,
+            "flip" => Message::Joint(JointMessage::ToggleJointFlip),
             "section" => Message::Section(match arg {
                 "" => SectionMessage::Toggle,
                 "pick" => SectionMessage::PickPlane,

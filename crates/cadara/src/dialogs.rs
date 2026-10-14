@@ -1,6 +1,7 @@
 //! The per-step parameter dialog.
 
 use crate::design_panel::StepMessage;
+use crate::joints::JointMessage;
 use crate::numbers::{Field, Number};
 use crate::params::DraftMessage;
 use crate::selection::PickField;
@@ -229,7 +230,10 @@ impl App {
                             text("A joint snaps two parts together and sets how they can move.")
                                 .size(icara::theme::TEXT_SMALL)
                                 .width(iced::Length::Fill),
-                            icara::pill_button("\u{2715}", Some(Message::DismissJointIntro)),
+                            icara::pill_button(
+                                "\u{2715}",
+                                Some(Message::Joint(JointMessage::DismissJointIntro))
+                            ),
                         ]
                         .spacing(6)
                         .align_y(iced::Alignment::Center),
@@ -261,7 +265,7 @@ impl App {
                     icara::segment_button(
                         label,
                         joint.kind == kind,
-                        Some(Message::SetJointKind(kind)),
+                        Some(Message::Joint(JointMessage::SetJointKind(kind))),
                     )
                 };
                 panel = panel.push(caption(
@@ -276,7 +280,7 @@ impl App {
                 panel = panel.push(row![icara::segment_button(
                     "Flip",
                     joint.flip,
-                    Some(Message::ToggleJointFlip)
+                    Some(Message::Joint(JointMessage::ToggleJointFlip))
                 )]);
             }
             ModelingOperation::Insert(insert) => {

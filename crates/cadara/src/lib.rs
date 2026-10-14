@@ -155,11 +155,9 @@ enum Message {
     Number(numbers::NumberMessage),
     Escape,
     Params(parameters::ParamMessage),
-    DismissJointIntro,
+    Joint(joints::JointMessage),
     /// Keeps the repaired picks of the selected step as they resolve now.
     AcceptRepair,
-    SetJointKind(modeling_module::operation::joint::JointKind),
-    ToggleJointFlip,
     StartDocRename,
     TitleResized(iced::Size),
     DialogResized(iced::Size),
@@ -332,9 +330,7 @@ impl App {
             | Message::ToggleInsertGrounded => {
                 self.update_inserts(&message);
             }
-            Message::SetJointKind(_) | Message::ToggleJointFlip | Message::DismissJointIntro => {
-                self.update_joints(&message);
-            }
+            Message::Joint(message) => self.update_joints(&message),
             Message::AcceptRepair => self.accept_repair(),
             Message::StartDocRename
             | Message::DocRenameDraft(_)

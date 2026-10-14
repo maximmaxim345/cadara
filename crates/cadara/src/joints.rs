@@ -2,7 +2,7 @@
 //! a joint's dialog.
 
 use crate::selection::PickField;
-use crate::{App, Message};
+use crate::App;
 use modeling_module::operation::joint::{Joint, JointKind, PartRef, Snap, SnapGeometry};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{JointGrounding, Step};
@@ -16,6 +16,14 @@ const fn kind_label(kind: JointKind) -> &'static str {
         JointKind::Revolute => "Revolute",
         JointKind::Slider => "Slider",
     }
+}
+
+/// Joint messages, see `App::update_joints`.
+#[derive(Debug, Clone)]
+pub enum JointMessage {
+    DismissJointIntro,
+    SetJointKind(modeling_module::operation::joint::JointKind),
+    ToggleJointFlip,
 }
 
 impl App {
@@ -110,9 +118,9 @@ impl App {
             .map(|e| e.error.to_string())
     }
 
-    pub(crate) fn update_joints(&mut self, message: &Message) {
+    pub(crate) fn update_joints(&mut self, message: &JointMessage) {
         match message {
-            Message::SetJointKind(kind) => {
+            JointMessage::SetJointKind(kind) => {
                 let Some(draft) = self.draft() else {
                     return;
                 };
@@ -133,19 +141,18 @@ impl App {
                     self.commit_session(SessionChange::RenameDraft(name));
                 }
             }
-            Message::ToggleJointFlip => self.edit_draft(|op| {
+            JointMessage::ToggleJointFlip => self.edit_draft(|op| {
                 if let ModelingOperation::Joint(j) = op {
                     j.flip = !j.flip;
                 }
             }),
-            Message::DismissJointIntro => {
+            JointMessage::DismissJointIntro => {
                 self.part_session.joint_intro_dismissed = true;
                 let root = crate::ui::library::projects_root();
                 if let Err(e) = crate::ui::library::dismiss_joint_intro(&root) {
                     self.report_file_error(format!("Saving the dismissed hint failed. {e}"));
                 }
             }
-            _ => {}
         }
     }
 
