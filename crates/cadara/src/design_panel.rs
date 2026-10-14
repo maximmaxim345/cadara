@@ -79,6 +79,28 @@ const fn row_glyph(operation: &ModelingOperation) -> &'static str {
 }
 
 impl App {
+    /// Opens a row, title or toolbar menu, except a step's while a dialog keeps the tree fixed.
+    pub(crate) fn open_menu(&mut self, target: &MenuTarget, position: iced::Point) {
+        if let MenuTarget::Step(id) = target {
+            if self.draft().is_some() {
+                return;
+            }
+            self.doc.part.tree_selected = Some(*id);
+            self.doc.part.tree_focused = true;
+            self.clear_parameter_selection();
+        }
+        self.doc.menu = Some((target.clone(), position));
+        self.menu_submenu = None;
+    }
+
+    /// A press outside the timeline takes the keys and selection from the Design panel.
+    pub(crate) fn blur_tree(&mut self) {
+        self.doc.part.tree_focused = false;
+        self.doc.part.tree_selected = None;
+        self.doc.part.params.typing = None;
+        self.clear_parameter_selection();
+    }
+
     #[allow(clippy::too_many_lines)]
     pub(crate) fn update_tree(&mut self, message: &Message) -> iced::Task<Message> {
         let confirmed = match message {
@@ -115,7 +137,6 @@ impl App {
                         | Message::EditStep(_)
                         | Message::CursorDrag(_)
                         | Message::SetRollback(_)
-                        | Message::OpenMenu(MenuTarget::Step(_), _)
                         | Message::StartRename(_)
                         | Message::TreeKey(_)
                 ))
@@ -139,16 +160,6 @@ impl App {
                 self.doc.part.tree_focused = true;
                 self.clear_parameter_selection();
             }
-            Message::OpenMenu(target, position) => {
-                if let MenuTarget::Step(id) = target {
-                    self.doc.part.tree_selected = Some(*id);
-                    self.doc.part.tree_focused = true;
-                    self.clear_parameter_selection();
-                }
-                self.doc.menu = Some((target.clone(), *position));
-                self.menu_submenu = None;
-            }
-            Message::CloseMenu => self.doc.menu = None,
             Message::StartRename(target) => {
                 self.doc.menu = None;
                 return self.start_rename(target.clone());
@@ -165,12 +176,6 @@ impl App {
                 self.commit_session(SessionChange::SetRollback(*rollback));
             }
             Message::TreeKey(key) => return self.tree_key(*key),
-            Message::Blur => {
-                self.doc.part.tree_focused = false;
-                self.doc.part.tree_selected = None;
-                self.doc.part.params.typing = None;
-                self.clear_parameter_selection();
-            }
             Message::EditStep(id) => self.edit_step_from_tree(*id),
             Message::CursorDrag(gap) => {
                 let steps = self.steps();
@@ -229,11 +234,6 @@ impl App {
                         }
                     });
                     self.carry_rollback_over(&before);
-                }
-            }
-            Message::Escape => {
-                if self.doc.menu.take().is_none() && self.doc.part.renaming.take().is_none() {
-                    self.escape();
                 }
             }
             Message::AcceptStep if drafting => self.accept_draft(),

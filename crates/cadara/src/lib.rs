@@ -378,17 +378,17 @@ impl App {
             | Message::DeleteStep
             | Message::ConfirmDeleteStep
             | Message::CancelDeleteStep
-            | Message::OpenMenu(..)
-            | Message::CloseMenu
             | Message::StartRename(_)
             | Message::RenameInput(_)
             | Message::CommitRename
             | Message::SetRollback(_)
             | Message::TreeKey(_) => return self.update_tree(&message),
+            Message::OpenMenu(target, position) => self.open_menu(&target, position),
+            Message::CloseMenu => self.doc.menu = None,
             Message::Blur => {
                 // A press anywhere can move focus off the number field being typed into.
                 self.doc.part.draft_batch = None;
-                return self.update_tree(&message);
+                self.blur_tree();
             }
             Message::PointerPressed => self.doc.part.draft_batch = None,
             Message::AddStep(StepKind::Image) => return self.pick_reference_image(),

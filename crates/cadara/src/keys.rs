@@ -167,8 +167,8 @@ impl App {
             self.clear_parameter_selection();
         } else if self.section_shown() {
             self.close_section();
-        } else {
-            return self.update_tree(&Message::Escape);
+        } else if self.doc.menu.take().is_none() && self.doc.part.renaming.take().is_none() {
+            self.escape();
         }
         iced::Task::none()
     }
