@@ -1,6 +1,6 @@
 # Unified documents: data model
 
-Status: accepted by the owner on 2026-09-28, with the changes noted under Decisions.
+Status: superseded by `document-kinds.md` (2026-10-14). Accepted by the owner on 2026-09-28, with the changes noted under Decisions.
 
 Goal: documents can be whatever the user needs, Fusion style, instead of
 separate part and assembly kinds. See `projects.md` and `assembly.md` for the
