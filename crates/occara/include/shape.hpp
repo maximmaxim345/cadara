@@ -186,6 +186,13 @@ struct Face {
   bool contains_point(const geom::Point &point) const;
   bool is_reversed() const;
   bool cylinder_radius(Standard_Real &radius) const;
+  // The cylinder axis through the middle of the face's extent along it.
+  bool cylinder_axis(geom::Axis &axis) const;
+  bool outer_wire(Wire &wire) const;
+  bool normal_at(const geom::Point &point, geom::Direction &normal) const;
+  // The ends of `edge` in the order the face's boundary runs through it, as
+  // start then end coordinates in `out`.
+  bool edge_ends(const Edge &edge, double *out) const;
   // Surface kind (0 other, 1 plane, 2 cylinder, 3 cone, 4 sphere, 5 torus) with
   // its outward normal or axis and radii or half angle in `out`.
   int32_t surface_type(double *out) const;

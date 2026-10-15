@@ -1116,6 +1116,37 @@ impl Face {
         ffi::Face_cylinder_radius(&self.0, &mut radius).then_some(radius)
     }
 
+    /// The axis of a cylindrical face through the middle of the face's extent along it, `None` for other surfaces.
+    #[must_use]
+    pub fn cylinder_axis(&self) -> Option<geom::Axis> {
+        let axis = ffi::Face_cylinder_axis(&self.0);
+        (!axis.is_null()).then(|| geom::Axis(axis))
+    }
+
+    /// The loop bounding the face from outside, `None` for a face without wires.
+    #[must_use]
+    pub fn outer_wire(&self) -> Option<Wire> {
+        let wire = ffi::Face_outer_wire(&self.0);
+        (!wire.is_null()).then(|| Wire(wire))
+    }
+
+    /// The outward normal at the point of the face closest to `point`, `None` where it is undefined.
+    #[must_use]
+    pub fn normal_at(&self, point: &geom::Point) -> Option<geom::Direction> {
+        let normal = ffi::Face_normal_at(&self.0, &point.0);
+        (!normal.is_null()).then(|| geom::Direction(normal))
+    }
+
+    /// The ends of `edge` in the order the face's boundary runs through it,
+    /// `None` when the edge does not bound the face. Looking at the face
+    /// from outside, its inside lies to the left of that direction.
+    #[must_use]
+    pub fn edge_ends(&self, edge: &Edge) -> Option<([f64; 3], [f64; 3])> {
+        let mut out = [0.0; 6];
+        ffi::Face_edge_ends(&self.0, &edge.0, &mut out)
+            .then(|| ([out[0], out[1], out[2]], [out[3], out[4], out[5]]))
+    }
+
     /// The kind of surface the face lies on, `None` when the kernel can't tell.
     #[must_use]
     pub fn surface_type(&self) -> Option<SurfaceType> {

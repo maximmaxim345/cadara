@@ -825,6 +825,45 @@ inline bool Face_cylinder_radius(const Face& f, Standard_Real& radius) {
     return f.cylinder_radius(radius);
 }
 
+inline std::unique_ptr<geom::Axis> Face_cylinder_axis(const Face& f) {
+    try {
+        geom::Axis axis;
+        if (!f.cylinder_axis(axis)) {
+            return nullptr;
+        }
+        return std::make_unique<geom::Axis>(axis);
+    } catch (const Standard_Failure&) {
+        return nullptr;
+    }
+}
+
+inline std::unique_ptr<Wire> Face_outer_wire(const Face& f) {
+    Wire wire;
+    if (!f.outer_wire(wire)) {
+        return nullptr;
+    }
+    return std::make_unique<Wire>(wire);
+}
+
+inline std::unique_ptr<geom::Direction> Face_normal_at(const Face& f, const geom::Point& point) {
+    try {
+        geom::Direction normal;
+        if (!f.normal_at(point, normal)) {
+            return nullptr;
+        }
+        return std::make_unique<geom::Direction>(normal);
+    } catch (const Standard_Failure&) {
+        return nullptr;
+    }
+}
+
+inline bool Face_edge_ends(const Face& f, const Edge& edge, rust::Slice<double> out) {
+    if (out.size() != 6) {
+        return false;
+    }
+    return f.edge_ends(edge, out.data());
+}
+
 inline bool Face_contains_point(const Face& f, const geom::Point& point) {
     return f.contains_point(point);
 }

@@ -7,6 +7,10 @@
 #include "BRepPrimAPI_MakeCylinder.hxx"
 #include <BRepBndLib.hxx>
 #include <BRepGProp.hxx>
+#include <BRepTools.hxx>
+#include <GeomAPI_ProjectPointOnSurf.hxx>
+#include <GeomLProp_SLProps.hxx>
+#include <Precision.hxx>
 #include <Bnd_Box.hxx>
 #include <BRepLib.hxx>
 #include <BRepAdaptor_Curve.hxx>
@@ -653,6 +657,73 @@ bool Face::cylinder_radius(Standard_Real &radius) const {
   }
   radius = surface.Cylinder().Radius();
   return true;
+}
+
+bool Face::cylinder_axis(geom::Axis &axis) const {
+  const BRepAdaptor_Surface surface(face);
+  if (surface.GetType() != GeomAbs_Cylinder) {
+    return false;
+  }
+  const gp_Ax3 position = surface.Cylinder().Position();
+  const Standard_Real middle =
+      (surface.FirstVParameter() + surface.LastVParameter()) / 2.0;
+  const gp_Pnt center =
+      position.Location().Translated(gp_Vec(position.Direction()) * middle);
+  axis = geom::Axis{gp_Ax1(center, position.Direction())};
+  return true;
+}
+
+bool Face::outer_wire(Wire &wire) const {
+  const TopoDS_Wire outer = BRepTools::OuterWire(face);
+  if (outer.IsNull()) {
+    return false;
+  }
+  wire = Wire{outer};
+  return true;
+}
+
+bool Face::normal_at(const geom::Point &point, geom::Direction &normal) const {
+  const Handle(Geom_Surface) surface = BRep_Tool::Surface(face);
+  if (surface.IsNull()) {
+    return false;
+  }
+  const GeomAPI_ProjectPointOnSurf projection(point.point, surface);
+  if (!projection.IsDone() || projection.NbPoints() == 0) {
+    return false;
+  }
+  Standard_Real u, v;
+  projection.LowerDistanceParameters(u, v);
+  GeomLProp_SLProps props(surface, u, v, 1, Precision::Confusion());
+  if (!props.IsNormalDefined()) {
+    return false;
+  }
+  gp_Dir direction = props.Normal();
+  if (face.Orientation() == TopAbs_REVERSED) {
+    direction.Reverse();
+  }
+  normal = geom::Direction{direction};
+  return true;
+}
+
+bool Face::edge_ends(const Edge &edge, double *out) const {
+  for (TopExp_Explorer it(face, TopAbs_EDGE); it.More(); it.Next()) {
+    if (!it.Current().IsSame(edge.edge)) {
+      continue;
+    }
+    TopoDS_Vertex start, end;
+    TopExp::Vertices(TopoDS::Edge(it.Current()), start, end, Standard_True);
+    if (start.IsNull() || end.IsNull()) {
+      return false;
+    }
+    const gp_Pnt points[2] = {BRep_Tool::Pnt(start), BRep_Tool::Pnt(end)};
+    for (int i = 0; i < 2; ++i) {
+      out[3 * i] = points[i].X();
+      out[3 * i + 1] = points[i].Y();
+      out[3 * i + 2] = points[i].Z();
+    }
+    return true;
+  }
+  return false;
 }
 
 bool Face::contains_point(const geom::Point &point) const {

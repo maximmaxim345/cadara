@@ -526,6 +526,14 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Face_cylinder_radius(face: &Face, radius: &mut f64) -> bool;
         #[namespace = "occara::shape"]
+        fn Face_cylinder_axis(face: &Face) -> UniquePtr<Axis>;
+        #[namespace = "occara::shape"]
+        fn Face_outer_wire(face: &Face) -> UniquePtr<Wire>;
+        #[namespace = "occara::shape"]
+        fn Face_normal_at(face: &Face, point: &Point) -> UniquePtr<Direction>;
+        #[namespace = "occara::shape"]
+        fn Face_edge_ends(face: &Face, edge: &Edge, out: &mut [f64]) -> bool;
+        #[namespace = "occara::shape"]
         fn Face_surface_type(face: &Face, out: &mut [f64]) -> i32;
         #[namespace = "occara::shape"]
         fn Face_from_wires(outer: &Wire, holes: &ShapeList) -> UniquePtr<Face>;
