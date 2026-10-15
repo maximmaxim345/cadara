@@ -298,17 +298,9 @@ impl Workspace for PartWorkspace {
     fn leave(&mut self, cx: &mut Cx<'_>) {
         Self::disarm_preview_guard(cx);
         Self::save_view(cx);
-        // A tab in the background misses the release of a drag in progress.
         cx.viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.l_button_pressed = false;
-                s.r_button_pressed = false;
-                s.dragging = false;
-                s.press_position = None;
-                s.manipulator_drag = None;
-                s.value_drag = None;
-            });
+            .with_plugin_state_mut(ModelingViewportState::release_pointer);
     }
 
     fn unfinished(&self, cx: &ViewCx<'_>) -> Option<String> {

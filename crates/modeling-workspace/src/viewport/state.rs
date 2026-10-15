@@ -211,6 +211,16 @@ pub struct ModelingViewportState {
 pub type SceneBounds = Option<(glam::Vec3, glam::Vec3)>;
 
 impl ModelingViewportState {
+    /// Ends every press and drag in progress, for a view that misses their release.
+    pub const fn release_pointer(&mut self) {
+        self.l_button_pressed = false;
+        self.r_button_pressed = false;
+        self.dragging = false;
+        self.press_position = None;
+        self.manipulator_drag = None;
+        self.value_drag = None;
+    }
+
     /// Frames the whole scene. An empty scene keeps the view.
     pub fn fit_all(&mut self) {
         self.view_animation = None;
