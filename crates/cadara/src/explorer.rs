@@ -391,7 +391,7 @@ impl App {
         while let Some(index) = self
             .tabs
             .iter()
-            .position(|t| t.path == path && doomed.contains(&t.document_id))
+            .position(|t| t.path == path && doomed.contains(&t.document))
         {
             self.close_tab(index, true);
         }

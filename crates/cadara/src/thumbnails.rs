@@ -211,7 +211,7 @@ impl App {
         let (Some(index), Some(path)) = (self.active_doc, self.project_path()) else {
             return;
         };
-        let (path, document) = (path.to_path_buf(), self.tabs[index].document_id);
+        let (path, document) = (path.to_path_buf(), self.tabs[index].document);
         let log_len = self.project.log_len();
         let unchanged = matches!(
             self.thumbnails.last_refresh,
@@ -403,7 +403,7 @@ impl App {
             return;
         };
         let path = path.to_path_buf();
-        let document = self.tabs[index].document_id;
+        let document = self.tabs[index].document;
         let log_len = self.project.log_len();
         match self.thumbnails.last_refresh {
             Some((last, at, seen)) if last == document => {

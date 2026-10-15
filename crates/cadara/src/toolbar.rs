@@ -71,7 +71,8 @@ impl App {
         &self,
         title_entries: Vec<icara::MenuItem<Message>>,
     ) -> Option<iced::Element<'_, Message>> {
-        let (target, position) = self.doc.menu?;
+        let tab = self.tab()?;
+        let (target, position) = tab.menu?;
         let items = match target {
             ShellMenu::Title => Self::title_menu_items(title_entries),
             ShellMenu::Toolbar(group) => self
@@ -79,7 +80,7 @@ impl App {
                 .get(group)?
                 .menu_items(|m| Message::MenuPick(Box::new(m))),
         };
-        let window = self.doc.viewport.bounds();
+        let window = tab.viewport.bounds();
         #[allow(clippy::cast_precision_loss, reason = "menus have a handful of rows")]
         let height = icara::menu::ROW_HEIGHT.mul_add(items.len() as f32, 8.0);
         let position = iced::Point::new(

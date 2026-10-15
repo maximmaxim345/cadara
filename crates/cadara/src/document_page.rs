@@ -11,13 +11,12 @@ impl App {
         use iced::widget::{container, stack};
         use iced::Length::Fill;
 
-        let viewport_shader =
-            iced::widget::shader(self.doc.viewport.program(Message::ViewportChanged))
-                .width(Fill)
-                .height(Fill);
-        let Some((workspace, show)) = self.shown_workspace() else {
-            return viewport_shader.into();
+        let (Some(tab), Some((workspace, show))) = (self.tab(), self.shown_workspace()) else {
+            return iced::widget::space().into();
         };
+        let viewport_shader = iced::widget::shader(tab.viewport.program(Message::ViewportChanged))
+            .width(Fill)
+            .height(Fill);
         let panels = workspace.panels(show);
         let title_entries = panels
             .title_menu

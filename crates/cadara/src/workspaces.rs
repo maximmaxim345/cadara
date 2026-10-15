@@ -293,25 +293,25 @@ impl App {
         &mut self,
         call: impl FnOnce(&mut WorkspaceState, Lend<'_>) -> R,
     ) -> Option<R> {
-        self.active_doc?;
+        let index = self.active_doc?;
         let mut requests = Vec::new();
         let result = {
-            let path = self.autosave.as_ref()?.path();
+            let tab = &mut self.tabs[index];
             let lend = Lend {
-                path,
-                document: self.doc.document_id,
-                data: self.doc.data_uuid,
+                path: &tab.path,
+                document: tab.document,
+                data: tab.data,
                 project: &mut self.project,
                 view: &mut self.project_view,
                 reg: &self.reg,
-                viewport: &mut self.doc.viewport,
+                viewport: &mut tab.viewport,
                 part: &mut self.part_session,
                 thumbnails: self.thumbnails.handles(),
                 loading: !self.loading_attachments.is_empty(),
                 shown: self.active_tab == home::ActiveTab::Document,
                 requests: &mut requests,
             };
-            call(&mut self.doc.workspace, lend)
+            call(&mut tab.workspace, lend)
         };
         for request in requests {
             self.handle_request(request);
@@ -321,21 +321,27 @@ impl App {
 
     /// The workspace of the tab on screen with what the shell lends it to draw, `None` while no tab is open.
     pub(crate) fn shown_workspace(&self) -> Option<(&WorkspaceState, Show<'_>)> {
-        self.active_doc?;
+        self.tab_workspace(self.active_doc?)
+    }
+
+    /// The workspace of the tab at `index` with what the shell lends it to draw.
+    pub(crate) fn tab_workspace(&self, index: usize) -> Option<(&WorkspaceState, Show<'_>)> {
+        let tab = self.tabs.get(index)?;
+        let (project, view) = self.project_of(&tab.path)?;
         let show = Show {
-            path: self.autosave.as_ref()?.path(),
-            document: self.doc.document_id,
-            data: self.doc.data_uuid,
-            project: &self.project,
-            view: &self.project_view,
+            path: &tab.path,
+            document: tab.document,
+            data: tab.data,
+            project,
+            view,
             reg: &self.reg,
-            viewport: &self.doc.viewport,
+            viewport: &tab.viewport,
             part: &self.part_session,
             thumbnails: self.thumbnails.handles(),
             loading: !self.loading_attachments.is_empty(),
-            shown: self.active_tab == home::ActiveTab::Document,
+            shown: self.active_doc == Some(index) && self.active_tab == home::ActiveTab::Document,
         };
-        Some((&self.doc.workspace, show))
+        Some((&tab.workspace, show))
     }
 
     /// Routes a workspace message to the workspace of the tab on screen.
@@ -346,9 +352,9 @@ impl App {
 
     fn handle_request(&mut self, request: Request) {
         match request {
-            Request::OpenTab { document, .. } => {
+            Request::OpenTab { document, data } => {
                 if let Some(path) = self.project_path().map(Path::to_path_buf) {
-                    self.open_tab(&path, document);
+                    self.open_data(&path, document, data);
                 }
             }
             Request::FileError(error) => self.report_file_error(error),

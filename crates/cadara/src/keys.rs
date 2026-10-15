@@ -12,9 +12,12 @@ impl App {
         if self.active_tab != home::ActiveTab::Document {
             return iced::Task::none();
         }
-        if self.doc.doc_rename.is_some() {
-            self.doc.doc_rename = None;
-        } else if self.doc.menu.take().is_none() {
+        let Some(tab) = self.tab_mut() else {
+            return iced::Task::none();
+        };
+        if tab.doc_rename.is_some() {
+            tab.doc_rename = None;
+        } else if tab.menu.take().is_none() {
             self.with_workspace(WorkspaceState::escape);
         }
         iced::Task::none()
@@ -22,7 +25,8 @@ impl App {
 
     /// A key no widget captured: the workspace's shortcut first, then the shell's own.
     pub(crate) fn key(&mut self, key: &Key, modifiers: Modifiers) -> iced::Task<Message> {
-        if self.active_tab == home::ActiveTab::Document && self.doc.doc_rename.is_none() {
+        let renaming = self.tab().is_some_and(|tab| tab.doc_rename.is_some());
+        if self.active_tab == home::ActiveTab::Document && !renaming {
             let message = self
                 .shown_workspace()
                 .and_then(|(workspace, show)| workspace.shortcut(show, key, modifiers));

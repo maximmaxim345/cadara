@@ -32,8 +32,6 @@ mod workspaces;
 use keys::app_event;
 
 struct App {
-    /// The document on screen: its viewport, data and editing state.
-    doc: tabs::DocState,
     project: project::Project,
     project_view: Arc<project::ProjectView>,
     /// The built parts and assemblies of the project the App fields edit.
@@ -63,7 +61,7 @@ struct App {
     loading_attachments: std::collections::BTreeSet<project::AttachmentId>,
     /// Open document tabs in strip order.
     tabs: Vec<tabs::Tab>,
-    /// Tab whose state `doc` holds.
+    /// Tab on screen, or behind the Projects page.
     active_doc: Option<usize>,
     /// Tab drag and close confirmation.
     tab_strip: tabs::TabStrip,
@@ -137,14 +135,10 @@ impl App {
         let mut reg = project::ModuleRegistry::new();
         reg.register::<ModelingModule>();
         reg.register_references::<assembly_module::AssemblyModule>();
-        let (project, project_view, _, document_id) = Self::blank_project(&reg);
-
+        let (project, project_view) = Self::blank_project(&reg);
         let model_cache = Arc::new(model_cache::ModelCache::new());
-        let doc = tabs::DocState::new(&project_view, &model_cache, document_id)
-            .expect("a blank project holds one part document");
         let library_state = ui::library::load_state(&ui::library::projects_root());
         let mut app = Self {
-            doc,
             project,
             project_view,
             model_cache,
@@ -186,24 +180,17 @@ impl App {
         app
     }
 
-    /// A fresh project holding one empty part document.
+    /// An empty project for the App fields while no tab shows one.
     fn blank_project(
         reg: &project::ModuleRegistry,
-    ) -> (
-        project::Project,
-        Arc<project::ProjectView>,
-        project::DataId,
-        project::DocumentId,
-    ) {
-        let mut project = project::Project::new();
-        let project_view = project.create_view(reg).unwrap();
-        let mut cb = project::ChangeBuilder::from(&project_view);
-        let doc =
-            project_view.create_document::<ModelingModule>(&mut cb, "/Part 1".try_into().unwrap());
-        let (document_id, data_uuid) = (doc.id, doc.primary);
-        project.apply_changes(cb, reg).unwrap();
-        let project_view = Arc::new(project.create_view(reg).unwrap());
-        (project, project_view, data_uuid, document_id)
+    ) -> (project::Project, Arc<project::ProjectView>) {
+        let project = project::Project::new();
+        let project_view = Arc::new(
+            project
+                .create_view(reg)
+                .expect("an empty project uses no modules"),
+        );
+        (project, project_view)
     }
 
     fn update(&mut self, message: Message) -> iced::Task<Message> {
@@ -219,17 +206,25 @@ impl App {
             Message::CloseRequested(window) => return self.close_window(window),
             Message::HoverMenu(submenu) => self.menu_submenu = submenu,
             Message::MenuPick(message) => {
-                self.doc.menu = None;
+                if let Some(tab) = self.tab_mut() {
+                    tab.menu = None;
+                }
                 return self.handle(*message);
             }
             Message::Workspace(message) => return self.update_workspace(message),
             Message::Key(key, modifiers) => return self.key(&key, modifiers),
             Message::Escape => return self.escape_key(),
             Message::OpenMenu(target, position) => {
-                self.doc.menu = Some((target, position));
+                if let Some(tab) = self.tab_mut() {
+                    tab.menu = Some((target, position));
+                }
                 self.menu_submenu = None;
             }
-            Message::CloseMenu => self.doc.menu = None,
+            Message::CloseMenu => {
+                if let Some(tab) = self.tab_mut() {
+                    tab.menu = None;
+                }
+            }
             Message::Title(message) => return self.update_title(message),
             Message::Home(message) => return self.update_home(message),
             Message::Tab(message) => self.update_tabs(message),

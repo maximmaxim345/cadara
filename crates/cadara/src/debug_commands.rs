@@ -45,9 +45,9 @@ impl App {
         use iced::mouse::{Button, Event as Mouse};
         let mut parts = line.split_whitespace();
         let inject = |app: &Self, event: Mouse, cursor: iced::Point| {
-            app.doc
-                .viewport
-                .inject_event(iced::Event::Mouse(event), cursor);
+            if let Some(tab) = app.tab() {
+                tab.viewport.inject_event(iced::Event::Mouse(event), cursor);
+            }
         };
         match parts.next() {
             Some("move") => {
@@ -250,15 +250,13 @@ impl App {
             };
             region[axis] = sign;
         }
-        let Some(state) = self
-            .doc
-            .viewport
-            .state
-            .plugin_state::<ModelingViewportState>()
-        else {
+        let Some(tab) = self.tab() else {
             return;
         };
-        let rect = view_cube::cube_rect(self.doc.viewport.bounds(), state.top_inset);
+        let Some(state) = tab.viewport.state.plugin_state::<ModelingViewportState>() else {
+            return;
+        };
+        let rect = view_cube::cube_rect(tab.viewport.bounds(), state.top_inset);
         let Some(point) =
             view_cube::region_point(&state.camera, rect, view_cube::CubeRegion(region))
         else {
@@ -271,9 +269,7 @@ impl App {
             Mouse::ButtonPressed(Button::Left),
             Mouse::ButtonReleased(Button::Left),
         ] {
-            self.doc
-                .viewport
-                .inject_event(iced::Event::Mouse(event), point);
+            tab.viewport.inject_event(iced::Event::Mouse(event), point);
         }
     }
 

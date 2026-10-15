@@ -16,7 +16,7 @@ impl App {
             return;
         }
         // Undo belongs to the document title while it is being typed.
-        if self.doc.doc_rename.is_some() {
+        if self.tab().is_some_and(|tab| tab.doc_rename.is_some()) {
             return;
         }
         self.with_workspace(|workspace, lend| workspace.undo(lend, !undo));

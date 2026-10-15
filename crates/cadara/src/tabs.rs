@@ -1,22 +1,34 @@
 //! Document tabs: several documents open at once, each keeping its own
 //! viewport and workspace while another tab shows.
 
-use crate::workspaces::{Show, WorkspaceState};
+use crate::workspaces::WorkspaceState;
 use crate::{home, App, Message};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-/// Everything `App` holds about the document on screen, kept here while its tab is in the background.
-pub struct DocState {
+/// One open tab: a data of a document and the workspace editing it.
+pub struct Tab {
+    /// Project folder holding the document.
+    pub path: PathBuf,
+    pub document: project::DocumentId,
+    /// The data the tab edits.
+    pub data: project::DataId,
+    pub workspace: WorkspaceState,
+    /// The assembly this data is edited inside, always `None` before editing in place.
+    #[expect(dead_code, reason = "editing in place sets it")]
+    pub host: Option<Box<Host>>,
     pub viewport: viewport::Viewport,
-    pub data_uuid: project::DataId,
-    /// Document holding the edited data, for the title box and tab.
-    pub document_id: project::DocumentId,
     /// Draft in the document title's rename field, `None` while idle.
     pub doc_rename: Option<String>,
     /// Open title or toolbar menu and where it opens.
     pub menu: Option<(ShellMenu, iced::Point)>,
-    /// The workspace editing the data.
+}
+
+/// The assembly a tab's data is edited inside, kept as it was for returning to it.
+#[expect(dead_code, reason = "editing in place builds it")]
+pub struct Host {
+    pub data: project::DataId,
+    pub instance: uuid::Uuid,
     pub workspace: WorkspaceState,
 }
 
@@ -28,15 +40,16 @@ pub enum ShellMenu {
     Toolbar(usize),
 }
 
-impl DocState {
-    /// Fresh state showing the primary data of `document_id`, `None` when no workspace edits it.
-    pub fn new(
+impl Tab {
+    /// A tab of `data` in `document`, `None` when no workspace edits it.
+    fn new(
+        path: &Path,
         view: &Arc<project::ProjectView>,
         cache: &Arc<model_cache::ModelCache>,
-        document_id: project::DocumentId,
+        document: project::DocumentId,
+        data: project::DataId,
     ) -> Option<Self> {
-        let data_uuid = view.open_document(document_id)?.primary();
-        let workspace = WorkspaceState::new(view, cache, data_uuid)?;
+        let workspace = WorkspaceState::new(view, cache, data)?;
         let mut viewport = viewport::Viewport::new(view.clone());
         for plugin in workspace.viewport_plugins(&workspace::Embedding::default()) {
             viewport
@@ -45,23 +58,16 @@ impl DocState {
                 .expect("a fresh pipeline accepts the plugins of one workspace");
         }
         Some(Self {
+            path: path.to_path_buf(),
+            document,
+            data,
+            workspace,
+            host: None,
             viewport,
-            data_uuid,
-            document_id,
             doc_rename: None,
             menu: None,
-            workspace,
         })
     }
-}
-
-/// One open document tab.
-pub struct Tab {
-    /// Project folder holding the document.
-    pub path: PathBuf,
-    pub document_id: project::DocumentId,
-    /// State of a tab in the background, `None` while it shows.
-    parked: Option<DocState>,
 }
 
 /// Width the Projects tab takes before the document tabs.
@@ -95,9 +101,9 @@ pub enum TabMessage {
 #[derive(Debug, Default)]
 pub struct TabStrip {
     /// Tab being dragged, and the order before the drag for Esc.
-    pub drag: Option<(usize, Vec<project::DocumentId>)>,
-    /// Project folder and document of the tab waiting for the discard dialog.
-    pub confirm_close: Option<(PathBuf, project::DocumentId)>,
+    pub drag: Option<(usize, Vec<project::DataId>)>,
+    /// Project folder and data of the tab waiting for the discard dialog.
+    pub confirm_close: Option<(PathBuf, project::DataId)>,
     /// First tab shown when they do not all fit.
     pub first: usize,
     /// Width of the strip, as last laid out.
@@ -126,28 +132,19 @@ impl TabStrip {
 }
 
 impl App {
+    /// The tab on screen, `None` while no tab is open.
+    pub(crate) fn tab(&self) -> Option<&Tab> {
+        self.tabs.get(self.active_doc?)
+    }
+
+    pub(crate) fn tab_mut(&mut self) -> Option<&mut Tab> {
+        self.tabs.get_mut(self.active_doc?)
+    }
+
     /// Name of the work closing the tab at `index` throws away, `None` when closing keeps everything.
     fn unfinished_step(&self, index: usize) -> Option<String> {
-        let tab = self.tabs.get(index)?;
-        let Some(state) = &tab.parked else {
-            let (workspace, show) = self.shown_workspace()?;
-            return workspace.unfinished(show);
-        };
-        let (project, view) = self.project_of(&tab.path)?;
-        let show = Show {
-            path: &tab.path,
-            document: state.document_id,
-            data: state.data_uuid,
-            project,
-            view,
-            reg: &self.reg,
-            viewport: &state.viewport,
-            part: &self.part_session,
-            thumbnails: self.thumbnails.handles(),
-            loading: !self.loading_attachments.is_empty(),
-            shown: false,
-        };
-        state.workspace.unfinished(show)
+        let (workspace, show) = self.tab_workspace(index)?;
+        workspace.unfinished(show)
     }
 
     /// Throws away what [`App::unfinished_step`] names for the tab on screen.
@@ -155,12 +152,31 @@ impl App {
         self.with_workspace(WorkspaceState::discard);
     }
 
-    /// Opens a document in a tab, or shows its tab when already open.
-    pub(crate) fn open_tab(&mut self, path: &Path, document_id: project::DocumentId) {
+    /// Opens the primary data of a document in a tab, or shows its tab when already open.
+    pub(crate) fn open_tab(&mut self, path: &Path, document: project::DocumentId) {
+        if !self.ensure_open(path) {
+            return;
+        }
+        let Some(data) = self
+            .project_view_of(path)
+            .and_then(|view| Some(view.open_document(document)?.primary()))
+        else {
+            return;
+        };
+        self.open_data(path, document, data);
+    }
+
+    /// Opens `data` of a document in a tab, or shows its tab when already open.
+    pub(crate) fn open_data(
+        &mut self,
+        path: &Path,
+        document: project::DocumentId,
+        data: project::DataId,
+    ) {
         if let Some(index) = self
             .tabs
             .iter()
-            .position(|t| t.path == path && t.document_id == document_id)
+            .position(|t| t.path == path && t.data == data)
         {
             self.switch_tab(index);
             return;
@@ -174,46 +190,35 @@ impl App {
         ) else {
             return;
         };
-        let Some(state) = DocState::new(&view, &cache, document_id) else {
+        let Some(tab) = Tab::new(path, &view, &cache, document, data) else {
             self.report_file_error("This document holds no design to open.".into());
             return;
         };
-        self.tabs.push(Tab {
-            path: path.to_path_buf(),
-            document_id,
-            parked: Some(state),
-        });
+        self.tabs.push(tab);
         self.switch_tab(self.tabs.len() - 1);
     }
 
-    /// Shows the tab at `index`, parking the one on screen.
+    /// Shows the tab at `index`, sending the one on screen to the background.
     pub(crate) fn switch_tab(&mut self, index: usize) {
         if index >= self.tabs.len() {
             return;
         }
-        let (path, document) = (self.tabs[index].path.clone(), self.tabs[index].document_id);
+        let (path, document) = (self.tabs[index].path.clone(), self.tabs[index].document);
         self.note_document_opened(&path, document);
         self.active_tab = home::ActiveTab::Document;
         if self.active_doc == Some(index) {
             return;
         }
-        let Some(mut state) = self.tabs[index].parked.take() else {
-            return;
-        };
         self.with_workspace(WorkspaceState::leave);
         self.refresh_shown_thumbnail();
         if !self.activate_project(&path) {
-            self.tabs[index].parked = Some(state);
             return;
-        }
-        std::mem::swap(&mut self.doc, &mut state);
-        if let Some(previous) = self.active_doc {
-            self.tabs[previous].parked = Some(state);
         }
         self.active_doc = Some(index);
         self.tab_strip.reveal(self.active_doc, self.tabs.len());
         self.with_workspace(WorkspaceState::enter);
-        self.doc.viewport.update(self.project_view.clone());
+        let view = self.project_view.clone();
+        self.tabs[index].viewport.update(view);
         self.sync_retained_images();
     }
 
@@ -246,10 +251,8 @@ impl App {
 
     /// Replaces the App fields with an empty project that no tab shows.
     fn show_no_document(&mut self) {
-        let (project, view, _, document_id) = Self::blank_project(&self.reg);
+        let (project, view) = Self::blank_project(&self.reg);
         let cache = Arc::new(model_cache::ModelCache::new());
-        let mut state = DocState::new(&view, &cache, document_id)
-            .expect("a blank project holds one part document");
         let project = std::mem::replace(&mut self.project, project);
         let old_view = std::mem::replace(&mut self.project_view, view);
         let old_cache = std::mem::replace(&mut self.model_cache, cache);
@@ -261,7 +264,6 @@ impl App {
                 autosave,
             });
         }
-        std::mem::swap(&mut self.doc, &mut state);
         self.active_doc = None;
         self.active_tab = home::ActiveTab::Projects;
     }
@@ -272,25 +274,18 @@ impl App {
         let Some(tab) = self.tabs.get(index) else {
             return;
         };
-        let closing = (tab.path.clone(), tab.document_id);
+        let closing = (tab.path.clone(), tab.data);
         let unfinished = self.unfinished_step(index).is_some();
         if unfinished && !discard {
             self.tab_strip.confirm_close = Some(closing);
             return;
         }
         if unfinished {
-            let shown = (
-                self.active_doc.map(|a| self.tabs[a].document_id),
-                self.active_tab,
-            );
+            let shown = (self.active_doc.map(|a| self.tabs[a].data), self.active_tab);
             self.switch_tab(index);
             self.discard_unfinished_step();
             self.remove_tab(index);
-            if let Some(back) = self
-                .tabs
-                .iter()
-                .position(|t| Some(t.document_id) == shown.0)
-            {
+            if let Some(back) = self.tabs.iter().position(|t| Some(t.data) == shown.0) {
                 self.switch_tab(back);
             }
             self.active_tab = if self.active_doc.is_some() {
@@ -307,7 +302,7 @@ impl App {
     /// one, else no document.
     fn remove_tab(&mut self, index: usize) {
         let closing = &self.tabs[index];
-        let (closing_path, closing_document) = (closing.path.clone(), closing.document_id);
+        let (closing_path, closing_document) = (closing.path.clone(), closing.document);
         self.refresh_with_users(&closing_path, closing_document);
         if self.active_doc == Some(index) {
             self.with_workspace(WorkspaceState::leave);
@@ -341,12 +336,8 @@ impl App {
     pub(crate) fn close_vanished_tabs(&mut self) {
         while let Some(index) = (0..self.tabs.len()).find(|&i| {
             let tab = &self.tabs[i];
-            let data_uuid = tab
-                .parked
-                .as_ref()
-                .map_or(self.doc.data_uuid, |s| s.data_uuid);
             self.project_view_of(&tab.path).is_none_or(|view| {
-                view.open_document(tab.document_id).is_none() || view.module_of(data_uuid).is_none()
+                view.open_document(tab.document).is_none() || view.module_of(tab.data).is_none()
             })
         }) {
             self.remove_tab(index);
@@ -425,10 +416,10 @@ impl App {
 
     /// Index of the tab waiting for the discard dialog.
     fn confirm_close_index(&self) -> Option<usize> {
-        let (path, document) = self.tab_strip.confirm_close.as_ref()?;
+        let (path, data) = self.tab_strip.confirm_close.as_ref()?;
         self.tabs
             .iter()
-            .position(|t| t.path == *path && t.document_id == *document)
+            .position(|t| t.path == *path && t.data == *data)
     }
 
     /// Shows the Projects tab for slot 0, otherwise document tab `slot - 1`.
@@ -444,8 +435,8 @@ impl App {
         }
     }
 
-    fn tab_order(&self) -> Vec<project::DocumentId> {
-        self.tabs.iter().map(|t| t.document_id).collect()
+    fn tab_order(&self) -> Vec<project::DataId> {
+        self.tabs.iter().map(|t| t.data).collect()
     }
 
     /// Esc during a tab drag puts the tabs back in their old order.
@@ -453,10 +444,10 @@ impl App {
         let Some((_, order)) = self.tab_strip.drag.take() else {
             return;
         };
-        let active = self.active_doc.map(|a| self.tabs[a].document_id);
+        let active = self.active_doc.map(|a| self.tabs[a].data);
         self.tabs
-            .sort_by_key(|t| order.iter().position(|id| *id == t.document_id));
-        self.active_doc = active.and_then(|id| self.tabs.iter().position(|t| t.document_id == id));
+            .sort_by_key(|t| order.iter().position(|id| *id == t.data));
+        self.active_doc = active.and_then(|id| self.tabs.iter().position(|t| t.data == id));
     }
 
     /// Tells the view which image files the open documents show, so switching tabs keeps them decoded.
@@ -467,7 +458,7 @@ impl App {
             .iter()
             .filter_map(|tab| {
                 let (_, view) = self.project_of(&tab.path)?;
-                modeling_workspace::inserts::design_of(view, tab.document_id)
+                modeling_workspace::inserts::design_of(view, tab.document)
             })
             .flat_map(modeling_module::persistent_data::PersistentData::steps)
             .filter_map(|step| match &step.operation {
@@ -475,7 +466,10 @@ impl App {
                 _ => None,
             })
             .collect();
-        self.doc.viewport.state.with_plugin_state_mut(
+        let Some(tab) = self.tab() else {
+            return;
+        };
+        tab.viewport.state.with_plugin_state_mut(
             |s: &mut modeling_workspace::viewport::state::ModelingViewportState| {
                 if s.retained_images != retained {
                     s.retained_images = retained;
@@ -487,17 +481,14 @@ impl App {
     /// Name of a tab's document, read from its project.
     fn tab_name(&self, tab: &Tab) -> String {
         self.project_view_of(&tab.path)
-            .and_then(|v| {
-                v.open_document(tab.document_id)
-                    .map(|d| d.name().into_owned())
-            })
+            .and_then(|v| v.open_document(tab.document).map(|d| d.name().into_owned()))
             .unwrap_or_default()
     }
 
     /// Tab label: the document name, marked while it keeps an open draft.
     fn tab_label(&self, tab: &Tab) -> String {
         let name = self.tab_name(tab);
-        if self.keeps_draft(&tab.path, tab.document_id) {
+        if self.keeps_draft(&tab.path, tab.document) {
             format!("{}{name}", crate::ui::library::KEPT_MARK)
         } else {
             name
@@ -508,7 +499,7 @@ impl App {
     fn tab_location(&self, tab: &Tab) -> String {
         let project = crate::home::project_name(&tab.path);
         let folder = self.project_view_of(&tab.path).and_then(|v| {
-            v.open_document(tab.document_id)?
+            v.open_document(tab.document)?
                 .path()
                 .map(project::Path::parent)
         });
@@ -530,7 +521,7 @@ impl App {
                     self.tab_label(tab),
                     format!("{}\n{}", self.tab_name(tab), self.tab_location(tab)),
                     !on_projects && self.active_doc == Some(index),
-                    self.thumbnails.handle(tab.document_id),
+                    self.thumbnails.handle(tab.document),
                 )
             })
             .collect();

@@ -18,45 +18,45 @@ pub enum TitleMessage {
 impl App {
     /// Document title rename and menu: open the rename field, edit the draft, commit.
     pub(crate) fn update_title(&mut self, message: TitleMessage) -> iced::Task<Message> {
+        let Some(index) = self.active_doc else {
+            return iced::Task::none();
+        };
         match message {
             TitleMessage::StartDocRename => {
-                self.doc.menu = None;
-                self.doc.doc_rename = Some(self.document_name());
+                let name = self.document_name();
+                let tab = &mut self.tabs[index];
+                tab.menu = None;
+                tab.doc_rename = Some(name);
                 return iced::widget::operation::focus(DOC_TITLE_ID)
                     .chain(iced::widget::operation::select_all(DOC_TITLE_ID));
             }
-            TitleMessage::DocRenameDraft(draft) => self.doc.doc_rename = Some(draft),
+            TitleMessage::DocRenameDraft(draft) => self.tabs[index].doc_rename = Some(draft),
             TitleMessage::CommitDocRename => {
-                let Some(name) = self.doc.doc_rename.take() else {
+                let Some(name) = self.tabs[index].doc_rename.take() else {
                     return iced::Task::none();
                 };
                 let trimmed = name.trim();
                 if trimmed.is_empty() || trimmed == self.document_name() {
                     return iced::Task::none();
                 }
+                let (document, data) = (self.tabs[index].document, self.tabs[index].data);
                 if let Some(path) = self.project_path().map(std::path::Path::to_path_buf) {
-                    self.rename_document(
-                        &path,
-                        self.doc.document_id,
-                        trimmed,
-                        Some(self.doc.data_uuid),
-                    );
+                    self.rename_document(&path, document, trimmed, Some(data));
                 }
             }
             TitleMessage::TitleResized(size) => self.title_height = size.height,
             TitleMessage::ShowInProject => {
-                self.doc.menu = None;
+                self.tabs[index].menu = None;
                 let Some(path) = self.project_path().map(std::path::Path::to_path_buf) else {
                     return iced::Task::none();
                 };
-                let folder = self
-                    .project_view
-                    .open_document(self.doc.document_id)
-                    .and_then(|doc| match doc.path()?.parent() {
+                let document = self.tabs[index].document;
+                let folder = self.project_view.open_document(document).and_then(|doc| {
+                    match doc.path()?.parent() {
                         project::FolderPath::Path(folder) => Some(folder),
                         project::FolderPath::Root => None,
-                    });
-                let document = self.doc.document_id;
+                    }
+                });
                 self.update_tabs(crate::tabs::TabMessage::Jump(0));
                 self.navigate(crate::home::HomeView::Project { path, folder });
                 self.home.selected = Some(Item::Document(document));
@@ -68,7 +68,7 @@ impl App {
     /// The document name as plain text opening the document menu, or the
     /// inline rename field while renaming.
     pub(crate) fn doc_title(&self) -> iced::Element<'_, Message> {
-        if let Some(draft) = &self.doc.doc_rename {
+        if let Some(draft) = self.tab().and_then(|tab| tab.doc_rename.as_ref()) {
             return iced::widget::container(
                 iced::widget::column![
                     icara::commit_outside(
@@ -108,8 +108,8 @@ impl App {
 
     /// The document's name, shown on its tab and title box.
     pub(crate) fn document_name(&self) -> String {
-        self.project_view
-            .open_document(self.doc.document_id)
+        self.tab()
+            .and_then(|tab| self.project_view.open_document(tab.document))
             .map_or_else(|| "Untitled".into(), |d| d.name().into_owned())
     }
 
