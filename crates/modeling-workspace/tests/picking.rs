@@ -1017,6 +1017,24 @@ fn model_click_toggles_a_sketch_region() {
     assert!(state.picked_regions.is_empty(), "second click deselects");
 }
 
+#[test]
+fn model_click_on_a_sketch_line_picks_the_line_over_its_region() {
+    let state = modeling_workspace::viewport::state::ModelingViewportState {
+        camera: Camera {
+            pos: Vec3::new(0.0, 0.5, 5.0),
+            ..test_camera()
+        },
+        ..Default::default()
+    };
+    let state = click_center(&demo_steps(false), &state);
+    assert!(state.picked_regions.is_empty());
+    assert_eq!(
+        state.picked_curves,
+        vec![(Uuid::from_u128(SKETCH_STEP), Uuid::from_u128(14))],
+        "the left line under the cursor"
+    );
+}
+
 /// Shows the demo sketch, which its extrude hides.
 fn show_sketch() -> [SessionChange; 1] {
     [SessionChange::SetStepVisibility(

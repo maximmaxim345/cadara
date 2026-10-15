@@ -4,7 +4,10 @@ use uuid::Uuid;
 use super::{
     picking::{face_hit, pick, screen_ray},
     rich_mesh::{PickableEdge, PickableFace, RichMesh},
-    sketch_picks::{curve_hit, near_cursor, point_hit, region_hit, to_screen, VisibleSketch},
+    sketch_picks::{
+        curve_hit, near_cursor, point_hit, region_hit, to_screen, VisibleSketch, CURVE_PICK_PX,
+        PLAIN_CURVE_PICK_PX,
+    },
     state::{ModelingViewportState, PickMode, PointPick, SelectedPick, SnapKind, SnapPick},
 };
 
@@ -73,8 +76,8 @@ fn model_hit(
             .map(ModelHit::Pick),
         PickMode::Regions => region_hit(sketches, camera, position, bounds)
             .map(|(_, sketch, region)| ModelHit::Region(sketch, region)),
-        PickMode::Curves => curve_hit(sketches, camera, position, bounds)
-            .map(|(sketch, entity)| ModelHit::Curve(sketch, entity)),
+        PickMode::Curves => curve_hit(sketches, camera, position, bounds, CURVE_PICK_PX)
+            .map(|(_, sketch, entity)| ModelHit::Curve(sketch, entity)),
         PickMode::Points => {
             if let Some((sketch, point)) = point_hit(sketches, camera, position, bounds) {
                 return Some(ModelHit::Point(PointPick::Sketch { sketch, point }));
@@ -122,29 +125,38 @@ fn model_hit(
             } else {
                 hit
             };
-            // The nearest region wins unless a face is in front of it, which
-            // only sketches drawn through the model ignore.
-            let wins = |(t, sketch, _): &(f32, Uuid, _)| {
+            // The nearest curve or region wins unless a face is in front of
+            // it, which only sketches drawn through the model ignore.
+            let wins = |t: f32, sketch: Uuid| {
                 hit.as_ref().is_none_or(|h| {
                     h.kind == SubshapeKind::Face
-                        && (state.sees_through(*sketch) || *t <= 1e-3f32.mul_add(h.t.max(1.0), h.t))
+                        && (state.sees_through(sketch) || t <= 1e-3f32.mul_add(h.t.max(1.0), h.t))
                 })
             };
-            let through = || {
-                region_hit(
-                    sketches.iter().filter(|s| state.sees_through(s.step_id)),
-                    camera,
-                    position,
-                    bounds,
-                )
-                .filter(&wins)
+            let through = || sketches.iter().filter(|s| state.sees_through(s.step_id));
+            // Profiles take regions only, a curve right under the cursor wins over the regions it bounds.
+            let curve = || {
+                curve_hit(sketches, camera, position, bounds, PLAIN_CURVE_PICK_PX)
+                    .filter(|(t, sketch, _)| wins(*t, *sketch))
+                    .or_else(|| {
+                        curve_hit(through(), camera, position, bounds, PLAIN_CURVE_PICK_PX)
+                            .filter(|(t, sketch, _)| wins(*t, *sketch))
+                    })
             };
-            match region_hit(sketches, camera, position, bounds)
-                .filter(&wins)
-                .or_else(through)
-            {
-                Some((_, sketch, region)) => Some(ModelHit::Region(sketch, region)),
-                None => hit.filter(|h| !profiles || h.planar).map(ModelHit::Pick),
+            let region = || {
+                region_hit(sketches, camera, position, bounds)
+                    .filter(|(t, sketch, _)| wins(*t, *sketch))
+                    .or_else(|| {
+                        region_hit(through(), camera, position, bounds)
+                            .filter(|(t, sketch, _)| wins(*t, *sketch))
+                    })
+            };
+            if let Some((_, sketch, entity)) = (!profiles).then(curve).flatten() {
+                Some(ModelHit::Curve(sketch, entity))
+            } else if let Some((_, sketch, region)) = region() {
+                Some(ModelHit::Region(sketch, region))
+            } else {
+                hit.filter(|h| !profiles || h.planar).map(ModelHit::Pick)
             }
         }
     };
@@ -461,6 +473,7 @@ pub(super) fn toggle_model_pick(
                 state.selected_part = None;
                 state.selected_sketch = None;
                 state.picked_regions.clear();
+                state.picked_curves.clear();
             } else if state.pick_mode == PickMode::Measure {
                 state.selected.clear();
                 state.picked_snaps.clear();

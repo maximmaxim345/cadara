@@ -191,7 +191,8 @@ impl PartWorkspace {
                         && (!s.selected.is_empty()
                             || s.selected_part.is_some()
                             || s.selected_sketch.is_some()
-                            || !s.picked_regions.is_empty()))
+                            || !s.picked_regions.is_empty()
+                            || !s.picked_curves.is_empty()))
             });
         if has_selection || self.selected_constraint.is_some() || self.body_selected.is_some() {
             if model_picks {

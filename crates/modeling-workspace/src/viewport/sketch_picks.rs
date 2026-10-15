@@ -10,8 +10,10 @@ use modeling_module::operation::sketch::{ResolvedFrame, Sketch};
 use modeling_module::profile::{build_profile, Profile, RegionRef};
 use uuid::Uuid;
 
-/// Cursor-to-curve pick radius in logical pixels.
-const CURVE_PICK_PX: f32 = 12.0;
+/// Cursor-to-curve pick radius in logical pixels, while a field picks curves.
+pub(super) const CURVE_PICK_PX: f32 = 12.0;
+/// Cursor-to-curve pick radius in plain selection, small so faces right behind a curve stay clickable.
+pub(super) const PLAIN_CURVE_PICK_PX: f32 = 5.0;
 /// Cursor-to-point pick radius in logical pixels.
 const POINT_PICK_PX: f32 = 10.0;
 
@@ -154,26 +156,30 @@ fn world(frame: &ResolvedFrame, p: modeling_module::operation::sketch::Point2D) 
     glam::Vec3::new(lifted.x() as f32, lifted.y() as f32, lifted.z() as f32)
 }
 
-/// The sketch curve nearest to the cursor within the pick radius.
+/// The sketch curve nearest to the cursor within `radius` logical pixels, with its distance along the cursor ray.
 #[must_use]
-pub fn curve_hit(
-    sketches: &[VisibleSketch],
+pub fn curve_hit<'a>(
+    sketches: impl IntoIterator<Item = &'a VisibleSketch>,
     camera: &Camera,
     cursor: iced::Point,
     bounds: iced::Rectangle,
-) -> Option<(Uuid, Uuid)> {
+    radius: f32,
+) -> Option<(f32, Uuid, Uuid)> {
+    let ray = screen_ray(camera, cursor, bounds);
     let cursor = glam::Vec2::new(cursor.x, cursor.y);
-    let mut best: Option<(f32, (Uuid, Uuid))> = None;
+    let mut best: Option<(f32, f32, (Uuid, Uuid))> = None;
     for visible in sketches {
         for (entity, _) in &visible.sketch.entities {
             let Some(polyline) = tessellate_entity(&visible.sketch, *entity, &[], &[]) else {
                 continue;
             };
-            let screen: Vec<Option<glam::Vec2>> = polyline
+            let points: Vec<glam::Vec3> =
+                polyline.iter().map(|p| world(&visible.frame, *p)).collect();
+            let screen: Vec<Option<glam::Vec2>> = points
                 .iter()
-                .map(|p| to_screen(camera, bounds, world(&visible.frame, *p)))
+                .map(|p| to_screen(camera, bounds, *p))
                 .collect();
-            for pair in screen.windows(2) {
+            for (pair, ends) in screen.windows(2).zip(points.windows(2)) {
                 let (Some(a), Some(b)) = (pair[0], pair[1]) else {
                     continue;
                 };
@@ -184,13 +190,14 @@ pub fn curve_hit(
                     ((cursor - a).dot(ab) / ab.length_squared()).clamp(0.0, 1.0)
                 };
                 let distance = (cursor - (a + ab * along)).length();
-                if distance <= CURVE_PICK_PX && best.is_none_or(|(d, _)| distance < d) {
-                    best = Some((distance, (visible.step_id, *entity)));
+                if distance <= radius && best.is_none_or(|(d, _, _)| distance < d) {
+                    let t = (ends[0].lerp(ends[1], along) - ray.origin).dot(ray.dir);
+                    best = Some((distance, t, (visible.step_id, *entity)));
                 }
             }
         }
     }
-    best.map(|(_, hit)| hit)
+    best.map(|(_, t, (sketch, entity))| (t, sketch, entity))
 }
 
 /// Whether a world point shows within the point pick radius of the cursor.
