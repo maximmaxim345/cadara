@@ -9,6 +9,7 @@ use modeling_module::operation::sketch::{
 };
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{BuiltModel, ModelingTransaction, PersistentData};
+use modeling_module::session_data::{Draft, DraftOrigin, SessionData};
 use modeling_module::topo::name::{
     CapSide, CurveFragmentKey, FragmentStart, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
 };
@@ -1005,6 +1006,36 @@ fn a_face_pick_with_a_dead_name_follows_its_neighbors_far() {
     assert!(
         tall.warnings.iter().any(|w| w.step == Uuid::from_u128(3)),
         "the repair shows a warning"
+    );
+}
+
+#[test]
+fn a_draft_outside_the_preview_still_warns_about_its_repaired_pick() {
+    let pd = sketch_on_a_moved_top();
+    let step = pd
+        .steps()
+        .iter()
+        .find(|s| s.id == Uuid::from_u128(3))
+        .cloned()
+        .unwrap();
+    let session = SessionData {
+        draft: Some(Draft {
+            step,
+            origin: DraftOrigin::Edit { edits: vec![] },
+            preview: false,
+            history: vec![],
+            redo: vec![],
+        }),
+        ..SessionData::default()
+    };
+    let built = pd.build_session(&session);
+    assert!(
+        built
+            .warnings
+            .iter()
+            .any(|w| w.step == Uuid::from_u128(3) && w.accept.is_some()),
+        "the repair stays acceptable while picking: {:?}",
+        built.warnings
     );
 }
 

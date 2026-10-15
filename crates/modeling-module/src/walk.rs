@@ -111,6 +111,7 @@ impl PersistentData {
         state.diff_preview = !session.handle_drag;
         for step in &steps {
             if step.id == draft.step.id && !draft.preview {
+                state.check(&self.resolved(step));
                 break;
             }
             state.apply(&self.resolved(step));
@@ -324,13 +325,13 @@ impl<'a> WalkState<'a> {
         Ok(())
     }
 
-    /// Applies `step`, failing it with `error` but still walking a failed sketch so it stays visible.
-    fn apply(&mut self, (step, error): &(Cow<'_, Step>, Option<InputError>)) {
+    /// Fails `step` with its input error and warns about picks repaired from
+    /// their neighbors, `false` when the step can't be applied.
+    fn check(&mut self, (step, error): &(Cow<'_, Step>, Option<InputError>)) -> bool {
         if let Some(error) = error {
             self.fail(step.id, error.clone());
             if !matches!(step.operation, ModelingOperation::Sketch(_)) {
-                self.snapshots.push((step.id, self.body.clone()));
-                return;
+                return false;
             }
         }
         let repaired: Vec<&TopoRef> = step
@@ -357,6 +358,16 @@ impl<'a> WalkState<'a> {
                     }
                 }),
             });
+        }
+        true
+    }
+
+    /// Applies `step`, failing it with `error` but still walking a failed sketch so it stays visible.
+    fn apply(&mut self, resolved: &(Cow<'_, Step>, Option<InputError>)) {
+        let step = &resolved.0;
+        if !self.check(resolved) {
+            self.snapshots.push((step.id, self.body.clone()));
+            return;
         }
         let before = self.body.clone();
         match &step.operation {
