@@ -31,8 +31,8 @@ pub mod tooltip;
 pub mod tree_row;
 
 pub use button::{
-    glyph_button, icon_button, labeled_button, link_button, pill_button, segment_button,
-    GlyphButton,
+    glyph_button, icon_button, labeled_button, link_button, pill_button, quiet_pill_button,
+    segment_button, GlyphButton,
 };
 pub use card::{card, card_row, card_title, display_heading};
 pub use dimension_line::dimension_line;

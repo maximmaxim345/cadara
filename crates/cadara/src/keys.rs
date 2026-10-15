@@ -116,7 +116,7 @@ impl App {
     /// Enter: commits the typed dimension, converts the ruler, inserts the picked document, else accepts the sketch.
     pub(crate) fn confirm(&mut self) -> iced::Task<Message> {
         if self.doc.part.dimension_edit.is_some() {
-            self.commit_ruler();
+            self.commit_ruler(true);
         } else if self.ruler().is_some() {
             return self.convert_ruler();
         } else if self

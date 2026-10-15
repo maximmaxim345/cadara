@@ -523,6 +523,19 @@ impl App {
                 s.sketch_hover,
                 s.sketch_cursor,
             );
+            if let Some((_, sketch)) = self.active_sketch() {
+                for (i, (id, constraint)) in sketch.constraints.iter().enumerate() {
+                    log::error!(
+                        "debug dump constraint: {i} {} {}",
+                        crate::constraint_tool::constraint_label(constraint),
+                        if sketch.is_driven(*id) {
+                            "driven"
+                        } else {
+                            "driving"
+                        },
+                    );
+                }
+            }
         }
         if let Some(s) = state {
             log::error!("debug dump hovered: {:?}", s.hovered);

@@ -7,6 +7,7 @@ use modeling_module::operation::sketch::{
     DimensionPlacement, Point2D, Sketch, SketchConstraint, SketchEntity,
 };
 use modeling_module::session_data::ConstraintKind;
+use uuid::Uuid;
 
 /// Pixels between a measured span and its dimension line.
 pub const OFFSET_PX: f64 = 18.0;
@@ -279,6 +280,38 @@ impl Ruler {
         }
         constraint
     }
+}
+
+/// The ruler of stored dimension `id`, measured from the geometry moved to
+/// `preview` points and radii when the dimension is driven.
+#[must_use]
+pub fn of_dimension(
+    sketch: &Sketch,
+    id: Uuid,
+    constraint: &SketchConstraint,
+    preview: &[(Uuid, Point2D)],
+    radii: &[(Uuid, f64)],
+) -> Option<Ruler> {
+    if !sketch.is_driven(id) {
+        return Ruler::of(sketch, constraint);
+    }
+    if preview.is_empty() && radii.is_empty() {
+        return Ruler::of(sketch, &constraint.measured(sketch)?);
+    }
+    let mut moved = sketch.clone();
+    for (id, point) in &mut moved.points {
+        if let Some((_, pos)) = preview.iter().find(|(i, _)| i == id) {
+            point.pos = *pos;
+        }
+    }
+    for (id, entity) in &mut moved.entities {
+        if let (SketchEntity::Circle { radius, .. }, Some((_, r))) =
+            (entity, radii.iter().find(|(i, _)| i == id))
+        {
+            *radius = *r;
+        }
+    }
+    Ruler::of(&moved, &constraint.measured(&moved)?)
 }
 
 /// The dimension `picks` define for the Dimension constraint, if complete.

@@ -1,8 +1,8 @@
 //! Buttons of the design language: pills, segments, toolbar and link buttons.
 
 use crate::theme::{
-    button_style, ACTIVE_FILL, DANGER, HOVER_FILL, INK, OUTLINE, RADIUS_MD, RADIUS_SM, TEXT_BODY,
-    TEXT_GLYPH, TEXT_TINY,
+    button_style, ACTIVE_FILL, DANGER, DISABLED_INK, HOVER_FILL, INK, OUTLINE, RADIUS_MD,
+    RADIUS_SM, TEXT_BODY, TEXT_GLYPH, TEXT_TINY,
 };
 use iced::widget::{button, text};
 use iced::{Background, Border, Element, Shadow};
@@ -16,6 +16,17 @@ pub fn pill_button<'a, Message: Clone + 'a>(
         .style(|_theme, status| button_style(status, false, 1.2, RADIUS_MD))
         .padding([4, 10])
         .on_press_maybe(on_press)
+}
+
+/// A [`pill_button`] whose label reads as a secondary value, in [`DISABLED_INK`].
+pub fn quiet_pill_button<'a, Message: Clone + 'a>(
+    label: impl text::IntoFragment<'a>,
+    on_press: Option<Message>,
+) -> button::Button<'a, Message> {
+    pill_button(label, on_press).style(|_theme, status| button::Style {
+        text_color: DISABLED_INK,
+        ..button_style(status, false, 1.2, RADIUS_MD)
+    })
 }
 
 /// Borderless small text button, for secondary actions at the end of a list.

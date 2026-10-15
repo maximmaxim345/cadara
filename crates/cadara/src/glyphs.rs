@@ -308,13 +308,13 @@ impl App {
         use iced::widget::container;
 
         enum Plate {
-            Dimension(String),
+            Dimension(String, bool),
             Glyph(Glyph),
         }
         let mut annotations: Vec<(Uuid, iced::Point, Plate)> = self
             .dimension_labels()
             .into_iter()
-            .map(|(id, label, pos)| (id, pos, Plate::Dimension(label)))
+            .map(|(id, label, pos, driven)| (id, pos, Plate::Dimension(label, driven)))
             .collect();
         annotations.extend(
             self.constraint_glyphs()
@@ -336,7 +336,7 @@ impl App {
             let mut row = iced::widget::row![].spacing(2);
             let mut offset = PLATE_OFFSET;
             match plate {
-                Plate::Dimension(_)
+                Plate::Dimension(..)
                     if self
                         .doc
                         .part
@@ -347,12 +347,18 @@ impl App {
                 {
                     continue;
                 }
-                Plate::Dimension(label) => {
+                Plate::Dimension(label, driven) => {
                     offset = dimension::VALUE_OFFSET;
-                    row = row.push(icara::pill_button(
-                        label,
-                        Some(Message::Constraint(ConstraintMessage::SelectDimension(id))),
-                    ));
+                    let select = Some(Message::Constraint(ConstraintMessage::SelectDimension(id)));
+                    let pill: iced::Element<'_, Message> = if driven {
+                        icara::tooltip(
+                            icara::quiet_pill_button(label, select),
+                            "Driven dimension: shows the measured value",
+                        )
+                    } else {
+                        icara::pill_button(label, select).into()
+                    };
+                    row = row.push(pill);
                 }
                 Plate::Glyph(glyph) => {
                     let selected = self.doc.part.selected_constraint == Some(id);

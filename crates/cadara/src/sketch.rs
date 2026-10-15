@@ -12,7 +12,7 @@ use modeling_module::persistent_data::BuiltModel;
 use modeling_module::persistent_data::ModelingTransaction;
 use modeling_module::session_data::{SessionChange, SketchTool};
 use modeling_module::topo::name::{SubshapeKind, TopoName};
-use modeling_workspace::viewport::ruler::Ruler;
+use modeling_workspace::viewport::ruler;
 use modeling_workspace::viewport::sketch_mode::SketchPick;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
@@ -75,27 +75,37 @@ impl App {
         iced::Task::none()
     }
 
-    /// Screen-anchored dimension values of the active sketch: id, text with unit, and position.
-    pub(crate) fn dimension_labels(&self) -> Vec<(Uuid, String, iced::Point)> {
+    /// Screen-anchored dimension values of the active sketch: id, text with
+    /// unit, position, and whether the dimension is driven.
+    pub(crate) fn dimension_labels(&self) -> Vec<(Uuid, String, iced::Point, bool)> {
         let Some((step_id, sketch)) = self.active_sketch() else {
             return vec![];
         };
         let step = self.step(step_id);
+        let (preview, radii) = self
+            .doc
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .map(|s| (s.drag_preview, s.drag_radii))
+            .unwrap_or_default();
         sketch
             .constraints
             .iter()
             .filter_map(|(id, constraint)| {
-                let ruler = Ruler::of(&sketch, constraint)?;
+                let ruler = ruler::of_dimension(&sketch, *id, constraint, &preview, &radii)?;
                 let placed = sketch.dimension_label(*id).map(|at| ruler.placed_at(at));
                 let at = self.dimension_anchor(&ruler, placed)?;
                 let label = self.measure_label(ruler.measure, ruler.value);
+                let driven = sketch.is_driven(*id);
                 let label = match step.as_ref().and_then(|step| {
                     Self::input_parameter(step, crate::numbers::Input::Dimension(*id))
                 }) {
+                    _ if driven => format!("({label})"),
                     Some(name) => format!("{name} = {label}"),
                     None => label,
                 };
-                Some((*id, label, at))
+                Some((*id, label, at, driven))
             })
             .collect()
     }
@@ -374,7 +384,7 @@ impl App {
                     self.set_show_constraints(!self.part_session.show_constraints);
                 }
             }
-            SketchMessage::CommitRuler => self.commit_ruler(),
+            SketchMessage::CommitRuler => self.commit_ruler(true),
             SketchMessage::ChangeSketchPlane => {
                 if self.doc.part.plane_pick.is_none() {
                     self.start_plane_pick(sketch_plane::PlanePick::Change);

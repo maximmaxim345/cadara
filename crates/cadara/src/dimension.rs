@@ -6,7 +6,9 @@ use crate::sketch::SketchMessage;
 use crate::{App, Message};
 use modeling_module::expression::Expression;
 use modeling_module::operation::sketch::{Point2D, SketchChange, SketchConstraint};
-use modeling_module::operation::sketch_solve::solve_sketch;
+use modeling_module::operation::sketch_solve::{
+    classify_addition, driving_changes, solve_sketch, Addition,
+};
 use modeling_module::operation::Operation;
 use modeling_module::session_data::{ConstraintKind, SketchTool};
 use modeling_workspace::viewport::ruler::{self, Measure, Ruler};
@@ -116,7 +118,7 @@ impl App {
             .constraints
             .iter()
             .find(|(i, _)| *i == id)
-            .and_then(|(_, c)| Ruler::of(&sketch, c))
+            .and_then(|(_, c)| ruler::of_dimension(&sketch, id, c, &[], &[]))
         else {
             return iced::Task::none();
         };
@@ -130,6 +132,9 @@ impl App {
         placed: Option<Point2D>,
         existing: Option<Uuid>,
     ) -> iced::Task<Message> {
+        if existing.is_none() && self.add_driven(&ruler, placed) {
+            return iced::Task::none();
+        }
         let constraint = ruler.constraint.clone();
         self.doc.part.params.typing = None;
         self.doc.part.dimension_edit = Some(DimensionEdit {
@@ -167,6 +172,39 @@ impl App {
             })
     }
 
+    /// Adds the ruler's dimension as driven when the sketch already defines it.
+    fn add_driven(&mut self, ruler: &Ruler, placed: Option<Point2D>) -> bool {
+        let Some((step_id, sketch)) = self.active_sketch().filter(|(id, _)| self.drafting(*id))
+        else {
+            return false;
+        };
+        let id = Uuid::new_v4();
+        let add = SketchChange::AddConstraint {
+            id,
+            constraint: ruler.constraint.clone(),
+        };
+        if sketch.has_equivalent(&ruler.constraint)
+            || classify_addition(&sketch, std::slice::from_ref(&add)) != Addition::Implied
+        {
+            return false;
+        }
+        let label = placed.map(|at| SketchChange::PlaceDimension {
+            id,
+            at: ruler.placement(at),
+        });
+        let changes = [add, SketchChange::SetDriven { id, driven: true }]
+            .into_iter()
+            .chain(label)
+            .collect();
+        self.edit_sketch(step_id, changes);
+        self.doc
+            .viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.sketch_selection.clear());
+        self.notify("Driven dimension: the sketch already defines this".into());
+        true
+    }
+
     fn set_dimension_preview(&self, preview: Option<(SketchConstraint, Option<Point2D>)>) {
         self.doc
             .viewport
@@ -175,7 +213,8 @@ impl App {
     }
 
     /// Applies the typed value to the new or existing dimension. Invalid text keeps the field open.
-    pub(crate) fn commit_ruler(&mut self) {
+    /// With `entered` (Enter, not a click away) a driven dimension tries to drive at an unchanged value too.
+    pub(crate) fn commit_ruler(&mut self, entered: bool) {
         let Some(edit) = &self.doc.part.dimension_edit else {
             return;
         };
@@ -187,7 +226,12 @@ impl App {
         if let Some(id) = edit.existing {
             let typed = edit.input != self.dimension_text(&edit.ruler, Some(id));
             self.drop_ruler_edit();
-            if typed && self.set_dimension_value(id, &constraint) {
+            let changed = if self.active_sketch().is_some_and(|(_, s)| s.is_driven(id)) {
+                (typed || entered) && self.make_driving(id, &constraint)
+            } else {
+                typed && self.set_dimension_value(id, &constraint)
+            };
+            if changed {
                 self.set_sketch_expression(Input::Dimension(id), expression);
             }
             return;
@@ -208,7 +252,7 @@ impl App {
 
     /// Commits the open value field, dropping it when its text is not a valid value.
     pub(crate) fn finish_dimension_edit(&mut self) {
-        self.commit_ruler();
+        self.commit_ruler(false);
         self.drop_ruler_edit();
     }
 
@@ -216,6 +260,20 @@ impl App {
         if let Some((step_id, _)) = self.active_sketch() {
             self.set_step_expression(step_id, input, expression);
         }
+    }
+
+    /// Makes driven dimension `id` drive at the constraint's value, when it takes freedom and the value is reachable.
+    fn make_driving(&mut self, id: Uuid, constraint: &SketchConstraint) -> bool {
+        let Some((step_id, sketch)) = self.active_sketch() else {
+            return false;
+        };
+        let changes = constraint_value(constraint).and_then(|v| driving_changes(&sketch, id, v));
+        let Some(changes) = changes else {
+            self.notify("Still defined by other constraints".into());
+            return false;
+        };
+        self.edit_sketch(step_id, changes);
+        true
     }
 
     /// Changes a dimension's value unless the other constraints cannot reach it.

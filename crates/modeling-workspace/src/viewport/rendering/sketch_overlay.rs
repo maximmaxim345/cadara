@@ -189,12 +189,22 @@ fn dimension_strokes(
         .constraints
         .iter()
         .filter_map(|(id, constraint)| {
-            let ruler = ruler::Ruler::of(sketch, constraint)?;
+            let ruler = ruler::of_dimension(
+                sketch,
+                *id,
+                constraint,
+                &state.drag_preview,
+                &state.drag_radii,
+            )?;
             Some(dimension_segments(
                 active,
                 &ruler,
                 sketch.dimension_label(*id).map(|at| ruler.placed_at(at)),
-                Stroke::Dimension,
+                if sketch.is_driven(*id) {
+                    Stroke::Ruler
+                } else {
+                    Stroke::Dimension
+                },
                 world_per_px,
             ))
         })

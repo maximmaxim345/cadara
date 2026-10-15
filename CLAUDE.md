@@ -199,6 +199,11 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   direction snaps horizontal, vertical, or parallel or perpendicular to a
   line it starts on. Lines ending on circles and arcs leaving a line end
   tangentially get Tangent. The inferred glyphs follow the cursor.
+- A dimension the sketch already defines (a diagonal of a dimensioned
+  rectangle) is added as driven when its ruler converts: it shows the
+  measured value in parentheses, "(7.07 mm)", in grey and never constrains.
+  Typing a value into it makes it driving only once it takes freedom and the
+  value is reachable, otherwise "Still defined by other constraints".
 - Trim and Extend act only on the editable line under the cursor (within
   the entity snap radius). Clicks on circles, arcs or empty space do nothing.
 - Sketch patterns (`docs/specs/sketch-patterns.md`) own their copies: the

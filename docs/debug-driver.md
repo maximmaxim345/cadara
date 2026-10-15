@@ -93,7 +93,8 @@ project's attachments as held or missing.
 `msg dimval:<value>` and `msg dimcommit` type and commit it, `msg selcon:<n>`
 selects the n-th constraint and `msg delcon` deletes it. `msg hovercon:<n>`
 hovers the glyph of the n-th constraint of the active sketch, highlighting
-its geometry like a real hover.
+its geometry like a real hover. `dump` lists each constraint of the active
+sketch with its number, kind and `driving` or `driven`.
 
 `msg value:offset=<mm>` types into the sketch dialog's Offset from plane field
 and `msg offsetcommit` commits it, like Enter.
