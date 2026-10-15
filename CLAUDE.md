@@ -218,6 +218,12 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   measured value in parentheses, "(7.07 mm)", in grey and never constrains.
   Typing a value into it makes it driving only once it takes freedom and the
   value is reachable, otherwise "Still defined by other constraints".
+- Coincident on two circles or arcs adds Concentric. Tangent between two
+  circles of different size touches from inside when one lies inside the
+  other (or both centers sit on the same side of a point they share), and
+  keeps that side when they move. Selecting two circles or arcs shows their
+  center distance ruler, two lines that are not parallel the angle of the
+  corner they show.
 - Trim and Extend act only on the editable line under the cursor (within
   the entity snap radius). Clicks on circles, arcs or empty space do nothing.
 - Sketch patterns (`docs/specs/sketch-patterns.md`) own their copies: the

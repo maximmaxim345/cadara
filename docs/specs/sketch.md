@@ -72,8 +72,8 @@ In sketch mode the header replaces the Document and Create groups with:
 ```
  Draw                          Modify                       Constrain
 ┌──────────────────────────┐  ┌───────────────────────┐   ┌────────────────────────────────────────┐
-│ Line Rect Circle Arc     │  │ Trim Extend Constr.   │   │ Dim Coinc Horiz Vert Para Perp Tan     │
-│  L    R     C    A       │  │  T     E    X   Proj  │   │  D   ...  Equal Mid Sym                │
+│ Line Rect Circle Arc     │  │ Trim Extend Constr.   │   │ Dim Coinc Conc Horiz Vert Para Perp    │
+│  L    R     C    A       │  │  T     E    X   Proj  │   │  D   ...  Tan Equal Mid Sym            │
 └──────────────────────────┘  └───────────────────────┘   └────────────────────────────────────────┘
 ```
 
@@ -109,14 +109,21 @@ point and origin axes), an armed constraint A (at most one), and its pick list P
 
 | Constraint | Valid complete inputs | Valid partial (prefix) inputs |
 |---|---|---|
-| Coincident | 2 points, or point + curve (becomes point on curve) | 1 point, 1 curve |
+| Coincident | 2 points, point + curve (becomes point on curve), or 2 circles/arcs (becomes Concentric) | 1 point, 1 curve |
+| Concentric | 2 circles/arcs | 1 circle/arc |
 | Horizontal / Vertical | 1..n lines (applied to each) | none |
 | Parallel / Perpendicular | 2 lines | 1 line |
 | Tangent | line + circle/arc, or 2 circles/arcs | 1 line, 1 circle/arc |
 | Equal | 2..n lines, or 2..n circles/arcs (one type per use) | 1 line, 1 circle/arc |
 | Midpoint | point + line | 1 point, 1 line |
 | Symmetric | 2 points + 1 line (axis) | 1 point, 2 points, 1 line, point + line |
-| Dimension | 1 line, 1 circle/arc, 2 points, point + line, 2 lines (section 4) | 1 point |
+| Dimension | 1 line, 1 circle/arc, 2 points, point + line, 2 lines, 2 circles/arcs (section 4) | 1 point |
+
+Tangent between two circles or arcs of different size touches from inside
+when one lies inside the other, or, when they share a point, when both
+centers lie on the same side of it. Otherwise, and always for equal circles,
+it touches from outside. The side is stored with the constraint and kept
+while the geometry moves.
 
 Horizontal and Vertical need 1 entity, Symmetric 3, all others 2. Equal and
 Horizontal/Vertical accept more than the minimum when geometry comes first
@@ -180,8 +187,9 @@ the picked entities.
 Ruler (measurement, not yet a constraint):
 - Appears whenever S in select mode is dimensionable, next to the geometry:
   1 line: length. 1 circle: diameter. 1 arc: radius. 2 points or point + line:
-  distance. 2 parallel lines: distance. 2 non-parallel lines: angle.
-  Point + circle: center distance.
+  distance. 2 parallel lines: distance. 2 non-parallel lines: the angle of
+  the corner they show, between the rays from where they meet toward each
+  line. Point + circle: center distance. 2 circles or arcs: center distance.
 - Drawn as a dimension in `DISABLED_INK`, dashed extension lines, value with
   unit ("42.50 mm", "30°", "⌀ 20.00 mm"), and a `+` affordance right of the
   value. No ruler for other selections (3+ entities, a constraint glyph).
@@ -226,10 +234,10 @@ Visibility:
 
 Placement: 16 px glyph plates near the entity midpoint, offset 10 px from the
 curve, grouped per entity in a row (`⊥ ∥ =`). Pair glyphs (Parallel,
-Perpendicular, Equal, Tangent, Symmetric) appear on each of their entities.
+Perpendicular, Equal, Tangent, Concentric, Symmetric) appear on each of their entities.
 
 Glyphs: Horizontal `⎯`, Vertical `|`, Parallel `∥`, Perpendicular `⊥`,
-Tangent `⌒`, Equal `=`, Midpoint `△` over a dot, Symmetric `⇹`, Point on curve
+Tangent `⌒`, Concentric `◎`, Equal `=`, Midpoint `△` over a dot, Symmetric `⇹`, Point on curve
 `•` on the curve. Existing `glyph_button` look (no chrome until hovered).
 
 Interaction:
