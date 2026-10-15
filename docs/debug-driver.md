@@ -108,7 +108,9 @@ its content).
 selects the n-th constraint and `msg delcon` deletes it. `msg hovercon:<n>`
 hovers the glyph of the n-th constraint of the active sketch, highlighting
 its geometry like a real hover. `dump` lists each constraint of the active
-sketch with its number, kind and `driving` or `driven`.
+sketch with its number, kind and `driving` or `driven`, and as
+`debug dump inferred:` the constraint glyphs the drawing tool's next click
+at the last `move` adds.
 
 `msg value:offset=<mm>` types into the sketch dialog's Offset from plane field
 and `msg offsetcommit` commits it, like Enter.

@@ -237,6 +237,7 @@ impl PartWorkspace {
                 s.sketch_hover,
                 s.sketch_cursor,
             ));
+            lines.push(format!("debug dump inferred: {:?}", s.tool_state.hints));
             if let Some((_, sketch)) = Self::active_sketch(cx) {
                 for (i, (id, constraint)) in sketch.constraints.iter().enumerate() {
                     lines.push(format!(
