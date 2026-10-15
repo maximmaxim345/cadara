@@ -533,3 +533,97 @@ fn a_ring_cut_once_keeps_its_hole() {
     assert!((areas[0] - PI).abs() < 1e-3, "{areas:?}");
     assert!((areas[1] - 3.0 * PI).abs() < 1e-3, "{areas:?}");
 }
+
+fn add_line(pd: &mut PersistentData, from: (f64, f64), to: (f64, f64)) {
+    for (id, (x, y)) in [(60, from), (61, to)] {
+        edit_sketch(
+            pd,
+            SketchChange::AddPoint {
+                id: Uuid::from_u128(id),
+                point: pt(x, y),
+            },
+        );
+    }
+    edit_sketch(
+        pd,
+        SketchChange::AddEntity {
+            id: Uuid::from_u128(62),
+            entity: SketchEntity::Line {
+                start: Uuid::from_u128(60),
+                end: Uuid::from_u128(61),
+            },
+        },
+    );
+}
+
+#[test]
+fn widening_then_splitting_a_picked_region_keeps_both_pieces() {
+    let mut pd = model_with_selected_region(square(), Point2D::new(0.5, 0.5));
+    for (id, pos) in [(2, Point2D::new(3.0, 0.0)), (3, Point2D::new(3.0, 1.0))] {
+        edit_sketch(
+            &mut pd,
+            SketchChange::MovePoint {
+                id: Uuid::from_u128(id),
+                pos,
+            },
+        );
+    }
+    add_line(&mut pd, (2.0, -0.5), (2.0, 1.5));
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let mass = built.shape.mass();
+    assert!((mass - 3.0 * DEPTH).abs() < 1e-6, "both pieces: {mass}");
+}
+
+#[test]
+fn moving_a_split_region_keeps_both_halves() {
+    let mut pd = model_with_selected_region(square(), Point2D::new(0.25, 0.5));
+    add_line(&mut pd, (0.5, -0.5), (0.5, 1.5));
+    let moves = [
+        (1, 10.0, 0.0),
+        (2, 11.0, 0.0),
+        (3, 11.0, 1.0),
+        (4, 10.0, 1.0),
+        (60, 10.5, -0.5),
+        (61, 10.5, 1.5),
+    ];
+    for (id, x, y) in moves {
+        edit_sketch(
+            &mut pd,
+            SketchChange::MovePoint {
+                id: Uuid::from_u128(id),
+                pos: Point2D::new(x, y),
+            },
+        );
+    }
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let mass = built.shape.mass();
+    assert!((mass - DEPTH).abs() < 1e-6, "both halves: {mass}");
+}
+
+#[test]
+fn deleting_a_hole_keeps_the_hole_nested_inside_it() {
+    let mut sketch = square_with_hole();
+    sketch.entities.push((
+        Uuid::from_u128(17),
+        SketchEntity::Circle {
+            center: Uuid::from_u128(5),
+            radius: 0.1,
+        },
+    ));
+    let mut pd = model_with_selected_region(sketch, Point2D::new(0.1, 0.1));
+    edit_sketch(
+        &mut pd,
+        SketchChange::DeleteEntity {
+            id: Uuid::from_u128(15),
+        },
+    );
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let mass = built.shape.mass();
+    assert!(
+        (mass - (1.0 - PI * 0.01) * DEPTH).abs() < 1e-3,
+        "the inner hole stays: {mass}"
+    );
+}
