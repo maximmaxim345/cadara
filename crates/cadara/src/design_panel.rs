@@ -661,6 +661,9 @@ impl App {
                 RailMark::Cursor,
             )
         };
+        // Rows drop their own tips while the timeline tips how to leave the draft.
+        let finish_first = draft.is_some()
+            && self.doc.part.active_field != Some(crate::selection::PickField::Features);
         let mut rows = Vec::with_capacity(steps.len() + 1);
         for (i, step) in steps.iter().enumerate() {
             if draft_index.is_none() && i == cursor {
@@ -681,7 +684,7 @@ impl App {
                 .find(|w| w.step == step.id)
                 .map(|w| w.message.clone());
             rows.push((
-                self.step_row(step, mark, draft.is_some(), error, warning),
+                self.step_row(step, mark, draft.is_some(), error, warning, !finish_first),
                 mark,
             ));
         }
@@ -713,14 +716,10 @@ impl App {
         let body = iced::widget::mouse_area(timeline)
             .on_press(Message::Step(StepMessage::ClearRowSelection));
         match draft {
-            Some(draft)
-                if self.doc.part.active_field != Some(crate::selection::PickField::Features) =>
-            {
-                icara::tooltip(
-                    body,
-                    format!("Finish or cancel {} first", self.step_title(&draft.step)),
-                )
-            }
+            Some(draft) if finish_first => icara::tooltip(
+                body,
+                format!("Finish or cancel {} first", self.step_title(&draft.step)),
+            ),
             _ => body.into(),
         }
     }
@@ -733,6 +732,7 @@ impl App {
         drafting: bool,
         error: Option<String>,
         warning: Option<String>,
+        tip: bool,
     ) -> iced::Element<'_, Message> {
         let kind = step_kind(&step.operation);
         let feature_pick = mark == RailMark::Active && self.picks_feature_row(step);
@@ -790,7 +790,7 @@ impl App {
                 .on_double_click(Message::Step(StepMessage::EditStep(id)))
                 .on_right_press(move |at| Message::OpenMenu(MenuTarget::Step(id), at));
         }
-        match error.or(warning) {
+        match error.or(warning).filter(|_| tip) {
             Some(notice) => icara::tooltip(row, notice),
             None => row.into(),
         }
