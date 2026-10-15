@@ -470,6 +470,7 @@ fn tangent(a: u128, b: u128) -> SketchConstraint {
     SketchConstraint::Tangent {
         a: Uuid::from_u128(a),
         b: Uuid::from_u128(b),
+        internal: false,
     }
 }
 
@@ -540,4 +541,38 @@ fn two_arcs_joined_exactly_tangent_read_fully_defined() {
         solve_sketch(&sketch, None).state,
         Some(ConstraintState::FullyConstrained)
     );
+}
+
+#[test]
+fn an_internally_tangent_circle_solves_inside() {
+    let circle = |id, center| {
+        (
+            Uuid::from_u128(id),
+            SketchEntity::Circle {
+                center: Uuid::from_u128(center),
+                radius: 1.0,
+            },
+        )
+    };
+    let sketch = Sketch {
+        points: vec![at(1, 0.0, 0.0, true), at(2, 3.0, 0.0, false)],
+        entities: vec![circle(11, 1), circle(12, 2)],
+        constraints: vec![
+            (Uuid::from_u128(21), radius(11, 10.0)),
+            (Uuid::from_u128(22), radius(12, 4.0)),
+            (
+                Uuid::from_u128(23),
+                SketchConstraint::Tangent {
+                    a: Uuid::from_u128(11),
+                    b: Uuid::from_u128(12),
+                    internal: true,
+                },
+            ),
+        ],
+        ..Sketch::default()
+    };
+    let solved = solve_sketch(&sketch, None);
+    assert_eq!(solved.status, SolveStatus::Converged);
+    let (_, center) = solved.positions[1];
+    assert!((center.x.hypot(center.y) - 6.0).abs() < 1e-8, "{center:?}");
 }

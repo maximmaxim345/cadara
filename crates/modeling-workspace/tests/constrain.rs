@@ -1,6 +1,8 @@
 use modeling_module::operation::sketch::{
-    Point2D, Sketch, SketchConstraint, SketchEntity, SketchPoint,
+    Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPoint,
 };
+use modeling_module::operation::sketch_solve::{apply_solution, solve_sketch};
+use modeling_module::operation::Operation;
 use modeling_module::session_data::ConstraintKind;
 use modeling_workspace::viewport::constrain::{click, evaluate, Click, Fit};
 use modeling_workspace::viewport::sketch_mode::SketchPick;
@@ -168,4 +170,130 @@ fn a_line_can_be_made_parallel_to_an_axis_but_an_axis_not_horizontal() {
         evaluate(ConstraintKind::Horizontal, &sketch, &[axis]),
         Fit::Invalid(_)
     ));
+}
+
+const BIG: SketchPick = SketchPick::Entity(Uuid::from_u128(31));
+const INNER: SketchPick = SketchPick::Entity(Uuid::from_u128(32));
+const OUTER: SketchPick = SketchPick::Entity(Uuid::from_u128(33));
+const TWIN: SketchPick = SketchPick::Entity(Uuid::from_u128(34));
+
+/// A big circle with one circle inside it, one beside it, and an equal one overlapping it.
+fn circles() -> Sketch {
+    let circle = |id, center: u128, x, radius| {
+        (
+            (
+                Uuid::from_u128(center),
+                SketchPoint {
+                    pos: Point2D::new(x, 0.0),
+                    fixed: false,
+                },
+            ),
+            (
+                Uuid::from_u128(id),
+                SketchEntity::Circle {
+                    center: Uuid::from_u128(center),
+                    radius,
+                },
+            ),
+        )
+    };
+    let (points, entities) = [
+        circle(31, 5, 0.0, 10.0),
+        circle(32, 6, 3.0, 4.0),
+        circle(33, 9, 20.0, 5.0),
+        circle(34, 10, 2.4, 10.0),
+    ]
+    .into_iter()
+    .unzip();
+    Sketch {
+        points,
+        entities,
+        ..Sketch::default()
+    }
+}
+
+#[test]
+fn tangent_circles_touch_from_inside_when_one_lies_in_the_other() {
+    let sketch = circles();
+    let internal = |picks: &[SketchPick]| match evaluate(ConstraintKind::Tangent, &sketch, picks) {
+        Fit::Complete(c) => match c[..] {
+            [SketchConstraint::Tangent { internal, .. }] => internal,
+            _ => panic!("{c:?}"),
+        },
+        fit => panic!("{fit:?}"),
+    };
+    assert!(internal(&[INNER, BIG]));
+    assert!(!internal(&[BIG, OUTER]));
+    assert!(
+        !internal(&[BIG, TWIN]),
+        "equal circles never touch from inside"
+    );
+}
+
+#[test]
+fn tangent_circles_keep_their_side_when_the_shared_point_goes() {
+    let point = |id, x, y| {
+        (
+            Uuid::from_u128(id),
+            SketchPoint {
+                pos: Point2D::new(x, y),
+                fixed: false,
+            },
+        )
+    };
+    let circle = |id, center, radius| {
+        (
+            Uuid::from_u128(id),
+            SketchEntity::Circle {
+                center: Uuid::from_u128(center),
+                radius,
+            },
+        )
+    };
+    let held = |id, entity| {
+        (
+            Uuid::from_u128(id),
+            SketchConstraint::PointOnEntity {
+                point: Uuid::from_u128(3),
+                entity: Uuid::from_u128(entity),
+            },
+        )
+    };
+    // The radii meet at 85 degrees on the shared point, closer to touching from outside by distance.
+    let (sin, cos) = 85f64.to_radians().sin_cos();
+    let mut sketch = Sketch {
+        points: vec![
+            point(1, 0.0, 0.0),
+            point(2, 4.0f64.mul_add(-cos, 10.0), -4.0 * sin),
+            point(3, 10.0, 0.0),
+        ],
+        entities: vec![circle(41, 1, 10.0), circle(42, 2, 4.0)],
+        constraints: vec![held(51, 41), held(52, 42)],
+        ..Sketch::default()
+    };
+    let picks = [
+        SketchPick::Entity(Uuid::from_u128(41)),
+        SketchPick::Entity(Uuid::from_u128(42)),
+    ];
+    let Fit::Complete(tangent) = evaluate(ConstraintKind::Tangent, &sketch, &picks) else {
+        panic!("two circles complete Tangent");
+    };
+    for constraint in tangent {
+        sketch.apply_change(SketchChange::AddConstraint {
+            id: Uuid::new_v4(),
+            constraint,
+        });
+    }
+    let solved = solve_sketch(&sketch, None);
+    apply_solution(&mut sketch, &solved);
+    sketch.apply_change(SketchChange::DeleteConstraint {
+        id: Uuid::from_u128(52),
+    });
+    let solved = solve_sketch(&sketch, None);
+    let (c1, c2) = (solved.positions[0].1, solved.positions[1].1);
+    let (r1, r2) = (solved.radii[0].1, solved.radii[1].1);
+    assert!(
+        (c1.distance(c2) - (r1 - r2).abs()).abs() < 1e-6,
+        "{c1:?} {c2:?} {r1} {r2}"
+    );
 }

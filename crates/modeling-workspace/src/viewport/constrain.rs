@@ -7,6 +7,7 @@
 
 use super::sketch_mode::SketchPick;
 use modeling_module::operation::sketch::{axis_line, Sketch, SketchConstraint, SketchEntity};
+use modeling_module::operation::sketch_solve::touch_point;
 use modeling_module::session_data::ConstraintKind;
 use uuid::Uuid;
 
@@ -129,6 +130,38 @@ fn radius(sketch: &Sketch, id: Uuid) -> Option<f64> {
     }
 }
 
+fn center(sketch: &Sketch, id: Uuid) -> Option<Uuid> {
+    match sketch.entity(id)? {
+        SketchEntity::Circle { center, .. } | SketchEntity::Arc { center, .. } => Some(center),
+        _ => None,
+    }
+}
+
+/// Whether two circles or arcs of different size touch from inside: at their
+/// shared point when they have one, else when one lies inside the other.
+fn touches_inside(sketch: &Sketch, a: Uuid, b: Uuid) -> bool {
+    let position = |id| center(sketch, id).and_then(|c| sketch.point_position(c));
+    let (Some(ra), Some(rb), Some(ca), Some(cb)) = (
+        radius(sketch, a),
+        radius(sketch, b),
+        position(a),
+        position(b),
+    ) else {
+        return false;
+    };
+    let gap = (ra - rb).abs();
+    let tolerance = 1e-6 * ra.max(rb);
+    if gap <= tolerance {
+        return false;
+    }
+    touch_point(sketch, a, b)
+        .and_then(|p| sketch.point_position(p))
+        .map_or_else(
+            || ca.distance(cb) <= gap + tolerance,
+            |p| (p.x - ca.x).mul_add(p.x - cb.x, (p.y - ca.y) * (p.y - cb.y)) > 0.0,
+        )
+}
+
 /// Signed angle from line `a` to line `b`, `None` for parallel lines.
 fn angle(sketch: &Sketch, a: Uuid, b: Uuid) -> Option<f64> {
     let direction = |id| {
@@ -145,6 +178,10 @@ fn angle(sketch: &Sketch, a: Uuid, b: Uuid) -> Option<f64> {
 
 /// What `picks` amount to for `kind`. Pick order never matters.
 #[must_use]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one arm per constraint and pick count"
+)]
 pub fn evaluate(kind: ConstraintKind, sketch: &Sketch, picks: &[SketchPick]) -> Fit {
     use ConstraintKind as K;
     use SketchConstraint as C;
@@ -207,10 +244,12 @@ pub fn evaluate(kind: ConstraintKind, sketch: &Sketch, picks: &[SketchPick]) -> 
         (K::Tangent, (0, 1, 1)) => Fit::Complete(vec![C::Tangent {
             a: lines[0],
             b: rounds[0],
+            internal: false,
         }]),
         (K::Tangent, (0, 0, 2)) => Fit::Complete(vec![C::Tangent {
             a: rounds[0],
             b: rounds[1],
+            internal: touches_inside(sketch, rounds[0], rounds[1]),
         }]),
         (K::Equal, (0, _, 0)) => Fit::Complete(
             lines[1..]

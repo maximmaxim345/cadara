@@ -404,6 +404,7 @@ impl Inferred {
             Self::Tangent(other) => SketchConstraint::Tangent {
                 a: other,
                 b: entity,
+                internal: false,
             },
         }
     }

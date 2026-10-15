@@ -358,7 +358,7 @@ fn translate_constraint(
                 sys.constrain(Constraint::EqualLength { a, b });
             }
         }
-        SketchConstraint::Tangent { a, b } => {
+        SketchConstraint::Tangent { a, b, internal } => {
             // The distance form loses rank exactly at a touch on a shared point.
             let touch = touch_point(sketch, a, b).and_then(|id| point(&id));
             match (line(a), round(a), line(b), round(b)) {
@@ -384,7 +384,7 @@ fn translate_constraint(
                             r1,
                             c2,
                             r2,
-                            internal: false,
+                            internal,
                         },
                         |p| Constraint::Parallel {
                             a: (c1, p),
@@ -426,7 +426,8 @@ fn translate_constraint(
 }
 
 /// A point on both curves: an end of each, a point held on one, or points made coincident.
-fn touch_point(sketch: &Sketch, a: Uuid, b: Uuid) -> Option<Uuid> {
+#[must_use]
+pub fn touch_point(sketch: &Sketch, a: Uuid, b: Uuid) -> Option<Uuid> {
     let mut parent: HashMap<Uuid, Uuid> = HashMap::new();
     let root = |parent: &HashMap<Uuid, Uuid>, mut id: Uuid| {
         while let Some(&next) = parent.get(&id) {
