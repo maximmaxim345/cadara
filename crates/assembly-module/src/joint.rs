@@ -16,6 +16,20 @@ pub enum JointKind {
     Cylindrical,
 }
 
+impl JointKind {
+    /// Whether the joint leaves the turn about its axis free.
+    #[must_use]
+    pub const fn turns(self) -> bool {
+        matches!(self, Self::Revolute | Self::Cylindrical)
+    }
+
+    /// Whether the joint leaves the shift along its axis free.
+    #[must_use]
+    pub const fn slides(self) -> bool {
+        matches!(self, Self::Slider | Self::Cylindrical)
+    }
+}
+
 /// The axis of the second snap's frame a joint moves about or along.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum JointAxis {
@@ -99,6 +113,22 @@ impl Joint {
             .into_iter()
             .flatten()
             .any(|snap| snap.instance == instance)
+    }
+
+    /// The changes a drag of `turn` radians about and `slide` mm along the joint axis makes.
+    #[must_use]
+    pub fn dragged(&self, turn: f64, slide: f64) -> Vec<JointChange> {
+        let mut changes = Vec::new();
+        if turn != 0.0 && self.kind.turns() {
+            changes.push(JointChange::SetAngle(self.angle_deg + turn.to_degrees()));
+        }
+        if slide != 0.0 && self.kind.slides() {
+            let along = self.axis.direction() * slide;
+            changes.push(JointChange::SetOffset(std::array::from_fn(|i| {
+                self.offset[i] + along[i]
+            })));
+        }
+        changes
     }
 
     pub fn apply_change(&mut self, change: JointChange) {

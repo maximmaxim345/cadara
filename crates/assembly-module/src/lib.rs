@@ -8,6 +8,7 @@
 
 pub mod assembly;
 pub mod build;
+pub mod freedom;
 pub mod joint;
 mod joint_solver;
 mod own_document;

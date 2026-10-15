@@ -1,6 +1,7 @@
 use assembly_module::assembly::{Assembly, AssemblyTransaction};
 use assembly_module::build::{BuiltAssembly, JointError};
-use assembly_module::joint::{Joint, JointAxis, JointKind, Snap};
+use assembly_module::freedom::Freedom;
+use assembly_module::joint::{Joint, JointAxis, JointChange, JointKind, Snap};
 use modeling_module::occurrence::Occurrence;
 use modeling_module::operation::extrude::ExtrudeExtent;
 use modeling_module::operation::hole::{Hole, HoleKind};
@@ -12,7 +13,7 @@ use modeling_module::snap::SnapError;
 use modeling_module::topo::name::{RefSelector, TopoRef};
 use modeling_module::topo::registry::NameRegistry;
 use module::DataSection;
-use nalgebra::{Point3, Unit, UnitQuaternion, Vector3};
+use nalgebra::{Isometry3, Point3, Unit, UnitQuaternion, Vector3};
 use occara::shape::Shape;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -666,5 +667,79 @@ fn a_pin_slides_along_the_axis_of_its_hole_out_of_the_part_top() {
         }
         let rim_height = placed(&built, B, [0.5, 0.5, 0.0]).z;
         assert!((rim_height - 0.5 - lift).abs() < 1e-9, "{rim_height}");
+    }
+}
+
+#[test]
+fn freedom_follows_the_joints_holding_a_part() {
+    let freedom = |kind, joints: &[u128]| {
+        let mut f = Fixture::cubes(&[(A, 0.0, true), (B, 5.0, false), (C, 9.0, false)]);
+        for (id, second) in joints.iter().zip([A, C]) {
+            f.join(
+                *id,
+                Joint {
+                    kind,
+                    ..stack(&f.source, B, second)
+                },
+            );
+        }
+        f.build().freedom(Uuid::from_u128(B))
+    };
+    let Freedom::Joint {
+        joint,
+        axis,
+        turns: true,
+        slides: false,
+    } = freedom(JointKind::Revolute, &[JOINT])
+    else {
+        panic!("a revolute joint leaves B the turn");
+    };
+    assert_eq!(joint, Uuid::from_u128(JOINT));
+    assert_near(Point3::from(axis.translation.vector), TOP);
+    assert!((axis * Vector3::z() - Vector3::z()).norm() < 1e-9);
+    assert_eq!(freedom(JointKind::Rigid, &[JOINT]), Freedom::Held);
+    assert_eq!(freedom(JointKind::Rigid, &[]), Freedom::Free);
+    assert_eq!(
+        freedom(JointKind::Revolute, &[JOINT, SECOND_JOINT]),
+        Freedom::Held
+    );
+}
+
+#[test]
+fn a_drag_about_the_joint_axis_turns_the_part_by_as_much() {
+    let drag = 30f64.to_radians();
+    for (first, second) in [(B, A), (A, B)] {
+        let mut f = Fixture::cubes(&[(A, 0.0, true), (B, 5.0, false)]);
+        let joint = Joint {
+            id: Uuid::from_u128(JOINT),
+            kind: JointKind::Revolute,
+            angle_deg: 10.0,
+            offset: [0.3, 0.0, 0.0],
+            ..stack(&f.source, first, second)
+        };
+        f.join(JOINT, joint.clone());
+        let before = f.build();
+        let Freedom::Joint { axis, .. } = before.freedom(Uuid::from_u128(B)) else {
+            panic!("B turns on its revolute joint");
+        };
+        let changes = joint.dragged(drag, 0.0);
+        assert_eq!(changes, [JointChange::SetAngle(40.0)]);
+        for change in changes {
+            f.assembly.apply(AssemblyTransaction::EditJoint {
+                id: Uuid::from_u128(JOINT),
+                change,
+            });
+        }
+        let turn = axis
+            * Isometry3::rotation(Vector3::z() * drag)
+            * axis.inverse()
+            * occurrence(&before, B).placement;
+        let after = occurrence(&f.build(), B).placement;
+        for corner in [[0.0, 0.0, 0.0], [1.0, 1.0, 1.0]] {
+            assert_near(
+                after * Point3::from(corner),
+                (turn * Point3::from(corner)).into(),
+            );
+        }
     }
 }

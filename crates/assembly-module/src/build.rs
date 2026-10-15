@@ -1,7 +1,7 @@
 //! Building an assembly: its instances placed and its joints solved.
 
 use crate::assembly::{Assembly, Instance, InstanceTarget};
-use crate::joint::{Joint, Snap};
+use crate::joint::{Joint, JointKind, Snap};
 use crate::joint_solver::{self, JointConstraint};
 use crate::session::AssemblySession;
 use modeling_module::occurrence::{isometry, Occurrence};
@@ -65,6 +65,21 @@ pub struct BuiltAssembly {
     pub joint_errors: Vec<(Uuid, JointError)>,
     /// Per applied joint, the instance whose group it moved, `None` when it closed a loop.
     pub joint_moves: Vec<(Uuid, Option<Uuid>)>,
+    /// Instances joined into a group, each pointing towards its group's root.
+    pub(crate) joined: HashMap<Uuid, Uuid>,
+    /// The applied joints in the order of `joint_moves`.
+    pub(crate) applied: Vec<AppliedJoint>,
+}
+
+/// A joint as it holds the built placements.
+#[derive(Debug, Clone)]
+pub(crate) struct AppliedJoint {
+    pub kind: JointKind,
+    pub parts: [Uuid; 2],
+    /// Z along the joint axis through the offset second snap, reversed when the
+    /// second snap's part moved, so a positive turn or slide about Z moves
+    /// that part as a growing angle or offset does.
+    pub axis: Isometry3<f64>,
 }
 
 impl Assembly {
@@ -334,6 +349,25 @@ impl BuildState {
     }
 
     fn into_built(mut self, hidden: Option<&BTreeSet<Uuid>>) -> BuiltAssembly {
+        let applied = self
+            .joints
+            .iter()
+            .zip(&self.joint_moves)
+            .map(|((_, joint), (_, moved))| {
+                let mut axis = self.pose(joint.parts[1])
+                    * joint.frames[1]
+                    * Isometry3::from_parts(joint.rest.translation, joint.axis);
+                if *moved == Some(joint.parts[1]) {
+                    axis *=
+                        UnitQuaternion::from_axis_angle(&Vector3::x_axis(), std::f64::consts::PI);
+                }
+                AppliedJoint {
+                    kind: joint.kind,
+                    parts: joint.parts,
+                    axis,
+                }
+            })
+            .collect();
         let mut shape = Compound::builder();
         let mut names = NameRegistry::default();
         for occurrence in &self.occurrences {
@@ -368,6 +402,8 @@ impl BuildState {
             instance_errors: self.instance_errors,
             joint_errors: self.joint_errors,
             joint_moves: self.joint_moves,
+            joined: self.joined,
+            applied,
         }
     }
 }
