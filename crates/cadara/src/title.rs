@@ -105,6 +105,13 @@ impl App {
         .into()
     }
 
+    /// The document's name, shown on its tab and title box.
+    pub(crate) fn document_name(&self) -> String {
+        self.project_view
+            .open_document(self.doc.document_id)
+            .map_or_else(|| "Untitled".into(), |d| d.name().into_owned())
+    }
+
     /// Entries of the document menu under the title box.
     pub(crate) fn title_menu_items(&self) -> Vec<icara::MenuItem<Message>> {
         let units = self.units();

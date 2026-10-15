@@ -2,6 +2,8 @@
 //! dialogs, drafts, sketch tools, the Design tree and its panels.
 
 pub mod constraint_tool;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod debug;
 pub mod design_panel;
 pub mod dialogs;
 pub mod dimension;
@@ -9,8 +11,10 @@ pub mod document;
 pub mod draft;
 pub mod export;
 pub mod glyphs;
+pub mod history;
 pub mod inserts;
 pub mod joints;
+pub mod keys;
 pub mod measure;
 pub mod numbers;
 pub mod parameters;
@@ -24,6 +28,7 @@ pub mod sketch_dialog;
 pub mod sketch_patterns;
 pub mod sketch_plane;
 pub mod step_kind;
+pub mod toolbar;
 pub mod view_controls;
 
 use uuid::Uuid;

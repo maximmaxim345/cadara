@@ -232,4 +232,13 @@ impl App {
             })
             .into()
     }
+    /// The camera turns to a view, which needs a frame after every drawn one
+    /// while its document shows.
+    pub(crate) fn animating(&self) -> bool {
+        self.doc
+            .viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.view_animation.is_some())
+            .unwrap_or_default()
+    }
 }

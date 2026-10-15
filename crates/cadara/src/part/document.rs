@@ -93,12 +93,4 @@ impl App {
             })?;
         Some((step_id, self.shown_sketch(step_id, sketch)))
     }
-
-    /// Left floating panel: the feature tree with its inline controls.
-    /// The document's name, shown on its tab and title box.
-    pub(crate) fn document_name(&self) -> String {
-        self.project_view
-            .open_document(self.doc.document_id)
-            .map_or_else(|| "Untitled".into(), |d| d.name().into_owned())
-    }
 }
