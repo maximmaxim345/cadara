@@ -129,17 +129,6 @@ impl PartWorkspace {
         self.params.typing = None;
     }
 
-    /// The column of the step dialog, in fractions of the view's size.
-    pub(crate) fn dialog_cover(cx: &ViewCx<'_>) -> iced::Rectangle {
-        let bounds = cx.viewport.bounds();
-        iced::Rectangle {
-            x: crate::DIALOG_LEFT / bounds.width,
-            y: crate::PANEL_TOP / bounds.height,
-            width: crate::DIALOG_WIDTH / bounds.width,
-            height: 1.0 - crate::PANEL_TOP / bounds.height,
-        }
-    }
-
     pub(crate) fn open_draft(&mut self, cx: &mut Cx<'_>, draft: Draft) {
         Self::commit_session(cx, SessionChange::OpenDraft(draft));
         self.show_draft_dialog(cx);
@@ -164,7 +153,7 @@ impl PartWorkspace {
         self.selected_step = Some(step);
         self.pending_step = None;
         if fits_dialog {
-            let dialog = Self::dialog_cover(&cx.read());
+            let dialog = crate::view_frame::dialog_cover(cx.viewport);
             cx.viewport
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| {

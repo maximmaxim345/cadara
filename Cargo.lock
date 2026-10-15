@@ -518,6 +518,7 @@ dependencies = [
  "model-cache",
  "modeling-module",
  "modeling-workspace",
+ "module",
  "objc2-foundation 0.3.2",
  "occara",
  "project",

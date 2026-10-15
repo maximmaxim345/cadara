@@ -18,6 +18,7 @@ getrandom.workspace = true          # Required for the wasm_js backend on wasm b
 viewport.workspace = true
 icara.workspace = true
 workspace.workspace = true
+module.workspace = true
 modeling-workspace.workspace = true
 modeling-module.workspace = true
 model-cache.workspace = true

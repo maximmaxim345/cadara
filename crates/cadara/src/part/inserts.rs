@@ -5,14 +5,13 @@ use crate::part::{Cx, Message, PartWorkspace, ViewCx};
 use workspace::Read;
 
 use crate::part::draft::DraftBatch;
-use crate::part::numbers::{Input, Number, Unit};
+use crate::part::numbers::{Input, Number};
 
 use modeling_module::body::BodyId;
-use modeling_module::expression::AngleUnit;
 use modeling_module::operation::insert::{Insert, InsertTarget};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{PersistentData, Step};
-use modeling_workspace::viewport::manipulator::{Handle, Manipulator};
+use modeling_workspace::viewport::manipulator::Manipulator;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -162,7 +161,7 @@ impl PartWorkspace {
             }
             _ => None,
         });
-        let dialog = Self::dialog_cover(cx);
+        let dialog = crate::view_frame::dialog_cover(cx.viewport);
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
@@ -223,37 +222,6 @@ impl PartWorkspace {
 
     /// The value of the manipulator or value handle drag next to the cursor.
     pub(crate) fn drag_label<'a>(cx: &ViewCx<'a>) -> Option<iced::Element<'a, Message>> {
-        let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
-        // The manipulator shows how far it moved, a value handle the value itself.
-        let (unit, value, signed) = if let Some(drag) = &state.manipulator_drag {
-            let unit = match drag.handle {
-                Handle::Ring(_) => Unit::Degree,
-                Handle::Arrow(_) | Handle::Center => Unit::Millimeter,
-            };
-            (unit, drag.value, true)
-        } else {
-            let drag = state.value_drag.as_ref()?;
-            (drag.handle.number.unit(), drag.value, false)
-        };
-        let sign = if signed && value > 0.0 { "+" } else { "" };
-        let value = Self::value_text(cx, unit, value);
-        let units = Self::units(cx);
-        let label = match (unit, units.angle) {
-            (Unit::Degree, AngleUnit::Degree) => format!("{sign}{value}\u{b0}"),
-            (Unit::Degree, AngleUnit::Radian) => format!("{sign}{value} rad"),
-            _ => format!("{sign}{value} {}", units.length.suffix()),
-        };
-        let bounds = cx.viewport.bounds();
-        let at = state.cursor_position;
-        Some(
-            iced::widget::container(icara::tip(label))
-                .padding(iced::Padding {
-                    top: bounds.y + at.y + 18.0,
-                    left: bounds.x + at.x + 14.0,
-                    right: 0.0,
-                    bottom: 0.0,
-                })
-                .into(),
-        )
+        crate::view_frame::drag_label(cx.viewport, Self::units(cx))
     }
 }

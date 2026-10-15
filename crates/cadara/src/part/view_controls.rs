@@ -4,7 +4,7 @@ use crate::part::{Cx, Message, PartWorkspace, ViewCx};
 use workspace::Read;
 
 use crate::analysis::AnalysisMessage;
-use crate::view_frame::{COLUMN_INSETS, MARGIN};
+use crate::view_frame::COLUMN_INSETS;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_user_data::UserChange;
 use modeling_module::session_data::DraftOrigin;
@@ -13,30 +13,12 @@ use modeling_workspace::viewport::state::ModelingViewportState;
 
 impl PartWorkspace {
     /// Viewport margins under the floating header, the left column, the
-    /// parameter dialog, and the view cube. An open dialog leaves either
-    /// the part beside it or the part below it free, whichever is larger.
+    /// parameter dialog, and the view cube.
     pub(crate) fn viewport_insets(&self, cx: &ViewCx<'_>) -> iced::Padding {
-        let column = COLUMN_INSETS;
         if self.selected_step.is_none() {
-            return column;
+            return COLUMN_INSETS;
         }
-        let beside = iced::Padding {
-            left: crate::DIALOG_LEFT + crate::DIALOG_WIDTH + MARGIN,
-            ..column
-        };
-        let below = iced::Padding {
-            top: crate::PANEL_TOP + cx.shared.dialog_height + MARGIN,
-            ..column
-        };
-        let bounds = cx.viewport.bounds();
-        let area = |p: iced::Padding| {
-            (bounds.width - p.left - p.right).max(0.0) * (bounds.height - p.top - p.bottom).max(0.0)
-        };
-        if area(below) > area(beside) {
-            below
-        } else {
-            beside
-        }
+        crate::view_frame::dialog_insets(cx.viewport, cx.shared.dialog_height)
     }
 
     /// Tells the viewport which part of it fits, and where the view cube goes.
@@ -46,24 +28,11 @@ impl PartWorkspace {
 
     /// Saves the camera of the document on screen for this user when it moved since it opened.
     pub(crate) fn save_view(cx: &mut Cx<'_>) {
-        let Some((view, default)) =
-            cx.viewport
-                .state
-                .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                    (s.saved_view(), s.default_view())
-                })
-        else {
-            return;
-        };
-        let Some(data) = cx.view.open_data_by_id::<ModelingModule>(cx.data) else {
-            return;
-        };
-        if data.persistent_user.view.unwrap_or(default).same_as(&view) {
-            return;
-        }
-        let mut cb = project::ChangeBuilder::from(&data);
-        data.apply_persistent_user(UserChange::SetView(view), &mut cb);
-        cx.commit_user_state(cb);
+        crate::view_frame::save_view::<ModelingModule, _>(
+            cx,
+            |user| user.view,
+            UserChange::SetView,
+        );
     }
 
     /// Shows the saved camera and the open draft of a newly shown document once its view exists.
