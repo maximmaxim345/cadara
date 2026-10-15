@@ -4,12 +4,10 @@ use crate::part::{Cx, Message, PartWorkspace};
 use workspace::Read;
 
 use crate::part::design_panel::StepMessage;
-use crate::part::inserts::InsertMessage;
 use crate::part::numbers::NumberMessage;
 use crate::part::params::DraftMessage;
 use crate::part::sketch::SketchMessage;
 use crate::part::sketch_patterns::PatternMessage;
-use crate::part::step_kind::StepKind;
 use crate::part::{design_panel, parameters};
 use modeling_module::session_data::{Draft, SessionChange, SketchTool};
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -39,7 +37,6 @@ impl PartWorkspace {
                 Some(self.update_tree(cx, &StepMessage::ConfirmDeleteStep))
             }
             Message::Draft(DraftMessage::AddStep(_))
-            | Message::Insert(InsertMessage::MoveInsert)
             | Message::Sketch(
                 SketchMessage::ToolKey(_)
                 | SketchMessage::DeleteSelection
@@ -60,7 +57,6 @@ impl PartWorkspace {
             Message::Confirm | Message::Sketch(SketchMessage::DeleteSelection)
                 if self.tree_focused
                     && self.tree_selected.is_some()
-                    && self.insert_picker.is_none()
                     && Self::session(&cx.read()).active_sketch.is_none()
                     && Self::draft(&cx.read()).is_none() =>
             {
@@ -93,12 +89,6 @@ impl PartWorkspace {
             .is_some_and(|c| c.distance.is_some())
         {
             self.apply_calibration(cx);
-        } else if self.insert_picker.is_some() {
-            if let Some((source, target)) =
-                self.insert_picker.as_ref().and_then(|p| p.selected.clone())
-            {
-                self.update_inserts(cx, &InsertMessage::PickInsertSource(source, target));
-            }
         } else {
             let sketching = Self::session(&cx.read())
                 .active_sketch
@@ -147,7 +137,7 @@ impl PartWorkspace {
     /// clear, then an active pick field stops, then an unchanged draft or the
     /// open dialog closes. Only Cancel discards a changed draft.
     pub(crate) fn back_out(&mut self, cx: &mut Cx<'_>) {
-        if self.export.take().is_some() || self.insert_picker.take().is_some() {
+        if self.export.take().is_some() {
             return;
         }
         if self.analysis.escape_measure(cx.viewport) {
@@ -242,13 +232,6 @@ pub fn shortcut(
             design_panel::tree_key(key, modifiers)
                 .map(|key| Message::Step(StepMessage::TreeKey(key)))
         }
-        Key::Character("j") if plain => {
-            Some(Message::Draft(DraftMessage::AddStep(StepKind::Joint)))
-        }
-        Key::Character("i") if plain => {
-            Some(Message::Draft(DraftMessage::AddStep(StepKind::Insert)))
-        }
-        Key::Character("m") if plain => Some(Message::Insert(InsertMessage::MoveInsert)),
         _ if crate::analysis::shortcut(key, modifiers).is_some() => {
             crate::analysis::shortcut(key, modifiers).map(Message::Analysis)
         }

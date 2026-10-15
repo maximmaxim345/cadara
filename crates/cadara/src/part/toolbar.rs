@@ -1,4 +1,4 @@
-//! The part's toolbar groups: step creation, assembly and inspection, and its history group.
+//! The part's toolbar groups: step creation and inspection, and its history group.
 
 use crate::part::{Message, PartWorkspace, ViewCx};
 
@@ -59,7 +59,7 @@ impl PartWorkspace {
 
     /// The step-creation groups shown in model mode. Tools the document lacks
     /// something for render disabled, with why as their tip.
-    fn create_toolbar(&self, cx: &ViewCx<'_>) -> [ToolGroup<Message>; 3] {
+    fn create_toolbar(&self, cx: &ViewCx<'_>) -> [ToolGroup<Message>; 2] {
         let no_draft = Self::draft(cx).is_none();
         let fits = if no_draft {
             self.tool_fits(cx)
@@ -87,17 +87,6 @@ impl PartWorkspace {
                 .map(|(label, kind)| add(label, kind))
                 .collect(),
         );
-        let assemble = ToolGroup::new(
-            "Assemble",
-            vec![
-                if self.insert_picker.is_none() {
-                    add("Insert", StepKind::Insert)
-                } else {
-                    Tool::new(step_glyph(StepKind::Insert), "Insert", false, None)
-                },
-                add("Joint", StepKind::Joint),
-            ],
-        );
         let inspect = ToolGroup::new(
             "Inspect",
             self.analysis
@@ -106,6 +95,6 @@ impl PartWorkspace {
                 .map(|tool| tool.map(Message::Analysis))
                 .collect(),
         );
-        [create, assemble, inspect]
+        [create, inspect]
     }
 }

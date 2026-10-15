@@ -285,7 +285,6 @@ impl PartWorkspace {
             flipped: false,
             opacity: ReferenceImage::DEFAULT_OPACITY,
         });
-        self.insert_picker = None;
         self.value_input.clear();
         let before = Self::new_step_position(&cx.read());
         let preselection = cx

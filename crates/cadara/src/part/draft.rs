@@ -406,9 +406,7 @@ impl PartWorkspace {
             return;
         };
         if self.has_invalid_number(&cx.read(), &draft.step.operation)
-            || self
-                .accept_blocker(&cx.read(), &draft.step.operation)
-                .is_some()
+            || self.accept_blocker(&draft.step.operation).is_some()
         {
             return;
         }

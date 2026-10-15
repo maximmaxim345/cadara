@@ -6,8 +6,8 @@ use crate::part::params::DraftMessage;
 use crate::part::sketch_patterns::PatternMessage;
 use crate::part::step_kind::StepKind;
 use crate::part::{
-    constraint_tool, design_panel, export, inserts, joints, numbers, parameters, params,
-    parts_panel, reference_images, sketch, sketch_patterns, Cx, PartSession, PartWorkspace, ViewCx,
+    constraint_tool, design_panel, export, inserts, numbers, parameters, params, parts_panel,
+    reference_images, sketch, sketch_patterns, Cx, PartSession, PartWorkspace, ViewCx,
 };
 use crate::ui::recovery::{KEPT_CHECKPOINTS, PREVIEW_HELD};
 use modeling_module::operation::ModelingOperation;
@@ -53,14 +53,11 @@ pub enum Message {
     PointerPressed,
     Draft(params::DraftMessage),
     ReferenceImage(reference_images::ImageMessage),
-    Insert(inserts::InsertMessage),
-    InsertPicker(inserts::PickerMessage),
     Analysis(crate::analysis::AnalysisMessage),
     Number(numbers::NumberMessage),
     /// Esc in one of the workspace's text fields.
     Escape,
     Params(parameters::ParamMessage),
-    Joint(joints::JointMessage),
     /// Keeps the repaired picks of the selected step as they resolve now.
     AcceptRepair,
     DialogResized(iced::Size),
@@ -115,9 +112,6 @@ impl PartWorkspace {
             }
             Message::ReferenceImage(message) => self.update_reference_image(cx, &message),
             Message::Draft(message) => self.update_params(cx, &message),
-            Message::InsertPicker(message) => self.update_insert_picker(cx, message),
-            Message::Insert(message) => self.update_inserts(cx, &message),
-            Message::Joint(message) => self.update_joints(cx, &message),
             Message::AcceptRepair => self.accept_repair(cx),
             Message::Export(message) => self.update_export(cx, message),
             Message::DialogResized(size) => cx.shared.dialog_height = size.height,
@@ -137,9 +131,8 @@ impl PartWorkspace {
             right: 0.0,
             bottom: crate::COLUMN_MARGIN,
         };
-        let empty =
-            Self::steps(cx).is_empty() && Self::draft(cx).is_none() && self.insert_picker.is_none();
-        let overlays: [Option<iced::Element<'a, Message>>; 13] = [
+        let empty = Self::steps(cx).is_empty() && Self::draft(cx).is_none();
+        let overlays: [Option<iced::Element<'a, Message>>; 12] = [
             Some(self.view_controls(cx)),
             self.ruler_overlay(cx),
             self.plane_tip(cx),
@@ -171,7 +164,6 @@ impl PartWorkspace {
                     .padding(dialog_padding)
                     .into()
             }),
-            self.insert_picker(cx),
             self.menu_layer(cx),
             self.export_dialog(cx),
             self.delete_parameter_dialog(cx),
@@ -193,17 +185,11 @@ impl PartWorkspace {
             ],
             empty_state: empty.then(|| {
                 icara::empty_state(
-                    "Start with a sketch, or insert a part from this project",
-                    [
-                        (
-                            "Sketch",
-                            Message::Draft(DraftMessage::AddStep(StepKind::Sketch)),
-                        ),
-                        (
-                            "Insert",
-                            Message::Draft(DraftMessage::AddStep(StepKind::Insert)),
-                        ),
-                    ],
+                    "Start with a sketch",
+                    [(
+                        "Sketch",
+                        Message::Draft(DraftMessage::AddStep(StepKind::Sketch)),
+                    )],
                 )
             }),
             side: vec![

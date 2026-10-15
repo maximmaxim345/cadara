@@ -96,7 +96,6 @@ impl PartWorkspace {
                 fits: CREATE_TOOLS
                     .iter()
                     .map(|(_, kind)| *kind)
-                    .chain([StepKind::Insert, StepKind::Joint])
                     .map(|kind| (kind, Self::judge(cx, kind, &preselection)))
                     .collect(),
             };
@@ -131,8 +130,6 @@ impl PartWorkspace {
                 flipped: false,
                 opacity: ReferenceImage::DEFAULT_OPACITY,
             })),
-            // Joints pick snaps, which plain selection never holds.
-            StepKind::Joint => None,
             _ => Self::new_step_operation(cx, kind).map(|(operation, _)| operation),
         };
         let Some(mut operation) = operation else {
@@ -187,9 +184,6 @@ impl PartWorkspace {
                 if !has_solid() =>
             {
                 Some("Make a body first")
-            }
-            StepKind::Joint if !has(|op| matches!(op, ModelingOperation::Insert(_))) => {
-                Some("Insert a part first")
             }
             _ => None,
         }

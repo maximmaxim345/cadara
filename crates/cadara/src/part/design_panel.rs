@@ -174,7 +174,6 @@ impl PartWorkspace {
         }
         match message {
             StepMessage::SelectRow(id) => {
-                self.insert_picker = None;
                 self.reorder_notice = None;
                 self.tree_selected = Some(*id);
                 self.tree_focused = true;
@@ -296,7 +295,6 @@ impl PartWorkspace {
         let Some(step) = Self::steps(&cx.read()).into_iter().find(|s| s.id == id) else {
             return;
         };
-        self.insert_picker = None;
         self.menu = None;
         self.tree_selected = Some(id);
         self.value_input.clear();

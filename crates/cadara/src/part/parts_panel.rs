@@ -5,7 +5,6 @@ use crate::part::{Cx, Message, PartWorkspace, ViewCx};
 use workspace::Read;
 
 use crate::part::design_panel::{MenuTarget, RenameTarget, StepMessage, RENAME_FIELD};
-use crate::part::params::DraftMessage;
 use crate::part::selection::PickField;
 use crate::ui::library::Hidden;
 
@@ -197,14 +196,6 @@ impl PartWorkspace {
                 .on_right_press(move |at| Message::OpenMenu(MenuTarget::Part(part.clone()), at)),
             );
         }
-        rows = rows.push(icara::link_button(
-            "+ Insert",
-            Self::draft(cx)
-                .is_none()
-                .then_some(Message::Draft(DraftMessage::AddStep(
-                    crate::part::step_kind::StepKind::Insert,
-                ))),
-        ));
         let body = scrollable(container(rows).padding(iced::Padding {
             left: icara::timeline::GUTTER,
             ..iced::Padding::ZERO

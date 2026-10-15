@@ -21,8 +21,8 @@ app while it idles, so commands and shots stay fast with a hidden window.
 
 `msg field:NAME` and `msg clear:NAME` take the selection field names
 `profiles`, `endface`, `edges`, `faces`, `axis`, `centers`, `base`,
-`features`, `bodies`, `mirror`, `paxis`, `pdir`, `path`, `sections`, `body`, the
-reference image's `plane`, and the joint snaps `moving` and `fixed`.
+`features`, `bodies`, `mirror`, `paxis`, `pdir`, `path`, `sections`, `body` and the
+reference image's `plane`.
 
 `dump` logs how the document and the selection fit each tool
 (`debug dump tools:`): `Complete` or `Partial` with what the tool drops of
@@ -41,8 +41,7 @@ orthographic and perspective projection outside sketch mode.
 ## Steps
 
 `msg add:NAME` takes `sketch`, `extrude`, `fillet`, `chamfer`, `hole`,
-`datum`, `shell`, `revolve`, `sweep`, `loft`, `pattern`, `insert`, `joint`
-and `move`. The Move dialog starts on the picked or only body,
+`datum`, `shell`, `revolve`, `sweep`, `loft`, `pattern` and `move`. The Move dialog starts on the picked or only body,
 `msg field:body` then takes the body of the next face clicked, and the
 manipulator or `msg value:x=<mm>` / `msg value:rotate_z=<deg>` place it.
 `msg plane:face` puts the new sketch on the picked face.
@@ -133,25 +132,6 @@ the pattern dialog first. `msg selpat:<n>` selects the glyph of the n-th
 pattern of the active sketch (then `msg delcon` deletes the pattern) and
 `msg editpat:<n>` reopens its dialog. `dump` logs every pattern with its
 copy count, and the open dialog's field and what blocks Accept.
-
-## Joints and inserts
-
-`msg add:joint` (or `msg joint`) opens the Joint dialog,
-`msg jtype:<rigid|revolute|slider>` sets the motion, `msg flip` toggles Flip,
-and `msg value:offset=<mm>` / `msg value:angle=<deg>` set the numbers. `dump`
-also logs the snap under the cursor, the joint fields and which inserts are
-grounded.
-
-`msg add:insert` (or key `i`) opens the document picker, `msg insert:<n>`
-opens it with the n-th document of the project by name selected,
-`msg insertsrc:<n>` inserts that document right away,
-`msg insertbody:<n>:<b>` inserts its b-th body (oldest first), and
-`msg ground` toggles Grounded. `msg move:<n>` opens the placement of the n-th
-insert step, `msg move` (or key `m`) that of the insert a face or edge picked
-in the viewport belongs to. A drafted insert that is not grounded shows the
-manipulator: drag its arrows, rings or center square with
-`move`/`press`/`move`/`release`. `dump` logs each insert's placement and
-world bounds, and the manipulator's handle under the cursor and drag value.
 
 ## Reference images
 

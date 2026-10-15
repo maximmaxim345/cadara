@@ -4,8 +4,6 @@ use crate::part::{Cx, Message, PartWorkspace, ViewCx};
 use workspace::Read;
 
 use crate::part::design_panel::StepMessage;
-use crate::part::inserts::InsertMessage;
-use crate::part::joints::JointMessage;
 use crate::part::numbers::{Field, Number};
 use crate::part::params::DraftMessage;
 use crate::part::params::{ExtentKind, PatternKind};
@@ -162,7 +160,7 @@ impl PartWorkspace {
                 {
                     let drafting = Self::draft(cx).is_some();
                     let blocker = drafting
-                        .then(|| self.accept_blocker(cx, &step.operation))
+                        .then(|| self.accept_blocker(&step.operation))
                         .flatten();
                     let actions: iced::Element<'_, Message> = if drafting
                         || (self.pending_step.is_some() && self.pending_step == self.selected_step)
@@ -212,96 +210,9 @@ impl PartWorkspace {
         };
         let mut panel = column![].spacing(3);
         match &step.operation {
-            ModelingOperation::Joint(joint) => {
-                use modeling_module::operation::joint::JointKind;
-                if !cx.shared.joint_intro_dismissed {
-                    panel = panel.push(
-                        row![
-                            text("A joint snaps two parts together and sets how they can move.")
-                                .size(icara::theme::TEXT_SMALL)
-                                .width(iced::Length::Fill),
-                            icara::pill_button(
-                                "\u{2715}",
-                                Some(Message::Joint(JointMessage::DismissJointIntro))
-                            ),
-                        ]
-                        .spacing(6)
-                        .align_y(iced::Alignment::Center),
-                    );
-                }
-                if let Some(note) = Self::joint_swap_note(cx, joint) {
-                    panel = panel.push(
-                        text(note)
-                            .size(icara::theme::TEXT_SMALL)
-                            .color(icara::theme::DISABLED_INK),
-                    );
-                }
-                for (field, snap) in [
-                    (PickField::MovingSnap, &joint.moving),
-                    (PickField::FixedSnap, &joint.fixed),
-                ] {
-                    panel = panel.push(
-                        icara::selection_field(
-                            field.label(),
-                            snap.as_ref().map(|s| Self::snap_summary(cx, s)),
-                            field.placeholder(&step.operation),
-                        )
-                        .active(self.active_field == Some(field))
-                        .on_activate(Message::Draft(DraftMessage::ActivateField(field)))
-                        .on_clear(Message::Draft(DraftMessage::ClearField(field))),
-                    );
-                }
-                let kind = |label, kind| {
-                    icara::segment_button(
-                        label,
-                        joint.kind == kind,
-                        Some(Message::Joint(JointMessage::SetJointKind(kind))),
-                    )
-                };
-                panel = panel.push(caption(
-                    "Motion",
-                    row![
-                        kind("Rigid", JointKind::Rigid),
-                        kind("Revolute", JointKind::Revolute),
-                        kind("Slider", JointKind::Slider),
-                    ],
-                ));
-                panel = panel.push(self.number_fields(cx, &step.operation));
-                panel = panel.push(row![icara::segment_button(
-                    "Flip",
-                    joint.flip,
-                    Some(Message::Joint(JointMessage::ToggleJointFlip))
-                )]);
-            }
-            ModelingOperation::Insert(insert) => {
-                let new =
-                    Self::draft(cx).is_some_and(|d| matches!(d.origin, DraftOrigin::New { .. }));
-                if new && insert.grounded {
-                    panel = panel.push(
-                        text(format!(
-                            "{} is grounded, it won't move.",
-                            Self::step_title(cx, &step)
-                        ))
-                        .size(icara::theme::TEXT_SMALL)
-                        .color(icara::theme::DISABLED_INK),
-                    );
-                }
-                panel = panel
-                    .push(
-                        text(format!(
-                            "Document: {}",
-                            Self::insert_source_name(cx, insert)
-                        ))
-                        .size(icara::theme::TEXT_SMALL),
-                    )
-                    .push(self.number_fields(cx, &step.operation))
-                    .push(row![icara::segment_button(
-                        "Grounded",
-                        insert.grounded,
-                        Some(Message::Insert(InsertMessage::ToggleInsertGrounded))
-                    )]);
-            }
-            ModelingOperation::Sketch(_) => {}
+            ModelingOperation::Sketch(_)
+            | ModelingOperation::Joint(_)
+            | ModelingOperation::Insert(_) => {}
             ModelingOperation::Import(import) => {
                 let size = cx
                     .view
@@ -606,11 +517,7 @@ impl PartWorkspace {
     }
 
     /// Why the draft cannot be accepted yet besides invalid numbers, `None` when nothing blocks it.
-    pub(crate) fn accept_blocker(
-        &self,
-        cx: &ViewCx<'_>,
-        operation: &ModelingOperation,
-    ) -> Option<String> {
+    pub(crate) fn accept_blocker(&self, operation: &ModelingOperation) -> Option<String> {
         let reason = match operation {
             ModelingOperation::Extrude(e) => {
                 if e.faces.is_empty()
@@ -658,11 +565,6 @@ impl PartWorkspace {
                 }
                 _ => return None,
             },
-            // An empty reason blocks Accept without a line, the status block names the error.
-            ModelingOperation::Joint(j) => {
-                return Self::joint_blocker(cx, j)
-                    .or_else(|| Self::joint_failed(cx).then(String::new));
-            }
             ModelingOperation::Revolve(r) => {
                 if matches!(&r.regions, RegionSelection::Regions(list) if list.is_empty()) {
                     "Pick the regions to revolve."

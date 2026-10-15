@@ -3,8 +3,6 @@
 use crate::analysis::{AnalysisMessage, SectionMessage};
 use crate::part::constraint_tool::ConstraintMessage;
 use crate::part::design_panel::StepMessage;
-use crate::part::inserts::InsertMessage;
-use crate::part::joints::JointMessage;
 use crate::part::numbers::NumberMessage;
 use crate::part::parameters::ParamMessage;
 use crate::part::params::{DraftMessage, ExtentKind};
@@ -14,7 +12,6 @@ use crate::part::step_kind::StepKind;
 use crate::part::{Cx, Message, PartWorkspace, ViewCx};
 use modeling_module::operation::{
     extrude::ExtrudeMode,
-    joint::{JointKind, Snap},
     pattern::WorldAxis,
     sketch::{Plane, SketchConstraint, SketchPlane},
     ModelingOperation,
@@ -289,43 +286,6 @@ impl PartWorkspace {
             ));
             Self::dump_value_handle(cx, lines, &s);
         }
-        if let Some(ModelingOperation::Joint(joint)) = Self::draft(cx).map(|d| &d.step.operation) {
-            let field = |snap: &Option<Box<Snap>>| snap.as_ref().map(|s| Self::snap_summary(cx, s));
-            lines.push(format!(
-                "debug dump joint: {:?} moving={:?} fixed={:?} offset={:?} angle={} flip={}",
-                joint.kind,
-                field(&joint.moving),
-                field(&joint.fixed),
-                joint.offset,
-                joint.angle_deg,
-                joint.flip,
-            ));
-        }
-        let built = cx
-            .view
-            .open_data_by_id::<ModelingModule>(cx.data)
-            .unwrap()
-            .persistent
-            .build_session_with(
-                Self::session(cx),
-                &modeling_workspace::inserts::ViewInputs::of_view(cx.view, cx.document),
-            );
-        for step in Self::steps(cx) {
-            if let ModelingOperation::Insert(insert) = &step.operation {
-                let bounds = built
-                    .occurrences
-                    .iter()
-                    .find(|o| o.step == step.id)
-                    .and_then(modeling_module::occurrence::Occurrence::placed)
-                    .and_then(|(shape, _)| shape.bounding_box());
-                lines.push(format!(
-                    "debug dump insert: {} grounded={} placement={:?} bounds={bounds:?}",
-                    Self::step_title(cx, &step),
-                    insert.grounded,
-                    insert.placement,
-                ));
-            }
-        }
     }
 
     /// The lines the debug driver logs for `command`.
@@ -377,17 +337,6 @@ impl PartWorkspace {
                 .ok()
                 .and_then(|i| steps.get(i).map(|s| s.id))
         };
-        let nth_document = |n: &str| {
-            let mut docs: Vec<(String, project::DocumentId)> = cx
-                .view
-                .documents()
-                .map(|d| (d.name().into_owned(), d.id))
-                .collect();
-            docs.sort();
-            n.parse::<usize>()
-                .ok()
-                .and_then(|i| docs.get(i).map(|d| d.1))
-        };
         Some(match head {
             "add" => Message::Draft(DraftMessage::AddStep(match arg {
                 "sketch" => StepKind::Sketch,
@@ -401,12 +350,9 @@ impl PartWorkspace {
                 "sweep" => StepKind::Sweep,
                 "loft" => StepKind::Loft,
                 "pattern" => StepKind::Pattern,
-                "insert" => StepKind::Insert,
-                "joint" => StepKind::Joint,
                 "move" => StepKind::Move,
                 _ => return None,
             })),
-            "joint" => Message::Draft(DraftMessage::AddStep(StepKind::Joint)),
             "export" => Message::Export(match arg.split_once(':') {
                 None => crate::part::export::ExportMessage::Open(None),
                 Some((format, path)) => crate::part::export::ExportMessage::SaveTo(
@@ -414,12 +360,6 @@ impl PartWorkspace {
                     path.into(),
                 ),
             }),
-            "jtype" => Message::Joint(JointMessage::SetJointKind(match arg {
-                "rigid" => JointKind::Rigid,
-                "revolute" => JointKind::Revolute,
-                "slider" => JointKind::Slider,
-                _ => return None,
-            })),
             "raxis" => Message::Draft(DraftMessage::SetRevolveAxis(match arg {
                 "x" => WorldAxis::X,
                 "y" => WorldAxis::Y,
@@ -448,20 +388,7 @@ impl PartWorkspace {
             {
                 Message::ReferenceImage(crate::part::reference_images::ImageMessage::ToggleFlip)
             }
-            "flip" => Message::Joint(JointMessage::ToggleJointFlip),
             "looksright" => Message::AcceptRepair,
-            "ground" => Message::Insert(InsertMessage::ToggleInsertGrounded),
-            "move" if arg.is_empty() => Message::Insert(InsertMessage::MoveInsert),
-            "move" => {
-                let inserts: Vec<Uuid> = Self::steps(cx)
-                    .iter()
-                    .filter(|s| matches!(s.operation, ModelingOperation::Insert(_)))
-                    .map(|s| s.id)
-                    .collect();
-                Message::Step(StepMessage::EditStep(
-                    *inserts.get(arg.parse::<usize>().ok()?)?,
-                ))
-            }
             "plane" => match arg {
                 "face" => return Self::picked_face_plane(cx),
                 _ => Message::Draft(DraftMessage::SetSketchPlane(SketchPlane::World(
@@ -564,25 +491,6 @@ impl PartWorkspace {
                 "h" => crate::part::design_panel::TreeKey::ToggleVisibility,
                 _ => return None,
             })),
-            "insert" => {
-                Message::InsertPicker(crate::part::inserts::PickerMessage::Open(nth_document(arg)))
-            }
-            "insertsrc" => Message::Insert(InsertMessage::PickInsertSource(
-                nth_document(arg)?,
-                modeling_module::operation::insert::InsertTarget::Whole,
-            )),
-            "insertbody" => {
-                let (doc, body) = arg.split_once(':')?;
-                let doc = nth_document(doc)?;
-                let body = Self::named_bodies(cx, doc)
-                    .get(body.parse::<usize>().ok()?)?
-                    .0
-                    .clone();
-                Message::Insert(InsertMessage::PickInsertSource(
-                    doc,
-                    modeling_module::operation::insert::InsertTarget::Body(body),
-                ))
-            }
             "calibrate" => {
                 Message::ReferenceImage(crate::part::reference_images::ImageMessage::Calibrate)
             }
@@ -651,8 +559,6 @@ impl PartWorkspace {
                     "pdir" => PickField::PatternDirection,
                     "path" => PickField::Path,
                     "sections" => PickField::Sections,
-                    "moving" => PickField::MovingSnap,
-                    "fixed" => PickField::FixedSnap,
                     "body" => PickField::MoveBody,
                     _ => return None,
                 };

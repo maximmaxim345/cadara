@@ -92,27 +92,9 @@ impl PartWorkspace {
         match message {
             // The toolbar disables adding while a dialog is open.
             DraftMessage::AddStep(_) if Self::draft(&cx.read()).is_some() => {}
-            DraftMessage::AddStep(StepKind::Joint)
-                if Self::session(&cx.read()).active_sketch.is_some()
-                    || !Self::steps(&cx.read())
-                        .iter()
-                        .any(|s| matches!(s.operation, ModelingOperation::Insert(_))) => {}
             DraftMessage::AddStep(kind) => {
-                self.insert_picker = None;
                 // The value draft belongs to the previous step's panel.
                 self.value_input.clear();
-                match kind {
-                    StepKind::Joint => {
-                        self.add_joint(cx);
-                        return;
-                    }
-                    // An insert needs its source document before it exists.
-                    StepKind::Insert => {
-                        self.open_insert_picker(cx, None);
-                        return;
-                    }
-                    _ => {}
-                }
                 let Some((operation, label)) = Self::new_step_operation(&cx.read(), *kind) else {
                     return;
                 };

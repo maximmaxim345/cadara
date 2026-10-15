@@ -89,8 +89,6 @@ pub struct PartWorkspace {
     tree_focused: bool,
     /// Inline rename in progress in the timeline.
     renaming: Option<crate::part::design_panel::Renaming>,
-    /// The document picker of a new insert is open.
-    insert_picker: Option<crate::part::inserts::InsertPicker>,
     /// The Section and Measure tools.
     analysis: crate::analysis::Analysis,
     /// Sketch draft waiting for a plane picked in the view.
@@ -149,7 +147,6 @@ impl PartWorkspace {
             body_selected: None,
             tree_focused: false,
             renaming: None,
-            insert_picker: None,
             analysis: crate::analysis::Analysis::default(),
             plane_pick: None,
             offset_input: String::new(),
@@ -187,8 +184,6 @@ pub struct PartSession {
     pub show_constraints: bool,
     /// Sketches cut away the model in front of their plane, for this session.
     pub sketch_slice: bool,
-    /// The Joint dialog's first-use explanation was dismissed on this machine.
-    pub joint_intro_dismissed: bool,
     pub source_bodies: crate::part::inserts::SourceBodies,
     /// Drafts whose preview crashed the app or still waits for its first drawn build.
     pub preview_guards: crate::ui::recovery::PreviewGuards,

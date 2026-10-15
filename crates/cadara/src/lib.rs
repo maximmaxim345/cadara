@@ -156,7 +156,6 @@ impl App {
                 last_sizes: crate::part::draft::LastSizes::default(),
                 show_constraints: library_state.show_constraints,
                 sketch_slice: true,
-                joint_intro_dismissed: library_state.joint_intro_dismissed,
                 source_bodies: crate::part::inserts::SourceBodies::default(),
                 preview_guards: ui::recovery::PreviewGuards::default(),
             },
