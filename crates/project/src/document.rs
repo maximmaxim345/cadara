@@ -95,6 +95,12 @@ impl DocumentView<'_> {
         self.document.primary
     }
 
+    /// The data this document holds, its primary data among them.
+    #[must_use]
+    pub fn data(&self) -> &[DataId] {
+        &self.document.data
+    }
+
     /// The module of the primary data, `None` while this document does not hold it.
     #[must_use]
     pub fn kind(&self) -> Option<crate::ModuleId> {
