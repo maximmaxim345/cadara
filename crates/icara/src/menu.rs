@@ -60,6 +60,17 @@ impl<Message> MenuItem<Message> {
         self.submenu = items;
         self
     }
+
+    /// The same entry sending `f` of its message.
+    pub fn map<B>(self, f: &impl Fn(Message) -> B) -> MenuItem<B> {
+        MenuItem {
+            label: self.label,
+            shortcut: self.shortcut,
+            on_press: self.on_press.map(f),
+            submenu: self.submenu.into_iter().map(|item| item.map(f)).collect(),
+            separator: self.separator,
+        }
+    }
 }
 
 fn row_style(enabled: bool) -> impl Fn(&iced::Theme, button::Status) -> button::Style {

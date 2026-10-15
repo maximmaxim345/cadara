@@ -58,6 +58,17 @@ impl<Message> Tool<Message> {
         self.tip = tip.map(Into::into);
         self
     }
+
+    /// The same tool sending `f` of its message.
+    pub fn map<B>(self, f: impl Fn(Message) -> B) -> Tool<B> {
+        Tool {
+            glyph: self.glyph,
+            label: self.label,
+            active: self.active,
+            on_press: self.on_press.map(f),
+            tip: self.tip,
+        }
+    }
 }
 
 /// A captioned group of toolbar buttons that collapses into a dropdown when space is short.
@@ -82,6 +93,15 @@ impl<Message: Clone> ToolGroup<Message> {
     pub const fn pinned(mut self) -> Self {
         self.pinned = true;
         self
+    }
+
+    /// The same group sending `f` of its tools' messages.
+    pub fn map<B>(self, f: impl Fn(Message) -> B) -> ToolGroup<B> {
+        ToolGroup {
+            caption: self.caption,
+            tools: self.tools.into_iter().map(|tool| tool.map(&f)).collect(),
+            pinned: self.pinned,
+        }
     }
 
     fn expanded<'a>(&self) -> Element<'a, Message>
