@@ -143,6 +143,19 @@ pub fn labeled_button<'a, Message: Clone + 'a>(
         .on_press_maybe(on_press)
 }
 
+/// A segment whose label is `color`, like the X, Y and Z of an axis choice.
+pub fn colored_segment_button<'a, Message: Clone + 'a>(
+    label: impl text::IntoFragment<'a>,
+    color: iced::Color,
+    active: bool,
+    on_press: Option<Message>,
+) -> button::Button<'a, Message> {
+    button(text(label).size(TEXT_BODY).color(color))
+        .style(move |_theme, status| button_style(status, active, 1.2, 0.0))
+        .padding([4, 10])
+        .on_press_maybe(on_press)
+}
+
 /// One choice of a segmented control, squared so segments visually join.
 pub fn segment_button<'a, Message: Clone + 'a>(
     label: impl text::IntoFragment<'a>,
