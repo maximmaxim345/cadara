@@ -313,6 +313,7 @@ fn an_angle_expression_keeps_the_direction_of_the_angle() {
                 a: Uuid::from_u128(10),
                 b: Uuid::from_u128(11),
                 radians: -0.5,
+                reversed: false,
             },
         )],
         ..Sketch::default()
@@ -325,6 +326,7 @@ fn an_angle_expression_keeps_the_direction_of_the_angle() {
             a: Uuid::from_u128(10),
             b: Uuid::from_u128(11),
             radians: -45f64.to_radians(),
+            reversed: false,
         }
     );
 }

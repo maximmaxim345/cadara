@@ -6,7 +6,9 @@
 //! result for the same entities.
 
 use super::sketch_mode::SketchPick;
-use modeling_module::operation::sketch::{axis_line, Sketch, SketchConstraint, SketchEntity};
+use modeling_module::operation::sketch::{
+    axis_line, Point2D, Sketch, SketchConstraint, SketchEntity,
+};
 use modeling_module::operation::sketch_solve::touch_point;
 use modeling_module::session_data::ConstraintKind;
 use uuid::Uuid;
@@ -166,18 +168,42 @@ fn touches_inside(sketch: &Sketch, a: Uuid, b: Uuid) -> bool {
         )
 }
 
-/// Signed angle from line `a` to line `b`, `None` for parallel lines.
-fn angle(sketch: &Sketch, a: Uuid, b: Uuid) -> Option<f64> {
-    let direction = |id| {
+/// Signed angle at the corner of lines `a` and `b`, from the ray along `a` to the
+/// ray along `b`, and whether the ray along `b` runs against it. `None` for parallel lines.
+fn corner_angle(sketch: &Sketch, a: Uuid, b: Uuid) -> Option<(f64, bool)> {
+    let ends = |id| {
         let (s, e) = line_ends(sketch, id)?;
-        let (s, e) = (sketch.point_position(s)?, sketch.point_position(e)?);
-        Some((e.x - s.x, e.y - s.y))
+        Some((sketch.point_position(s)?, sketch.point_position(e)?))
     };
-    let (da, db) = (direction(a)?, direction(b)?);
+    let ((a0, a1), (b0, b1)) = (ends(a)?, ends(b)?);
+    let (da, db) = ((a1.x - a0.x, a1.y - a0.y), (b1.x - b0.x, b1.y - b0.y));
     let cross = da.0.mul_add(db.1, -(da.1 * db.0));
-    let dot = da.0.mul_add(db.0, da.1 * db.1);
-    let parallel = cross.abs() <= 1e-9 * da.0.hypot(da.1) * db.0.hypot(db.1);
-    (!parallel).then(|| f64::atan2(cross, dot))
+    if cross.abs() <= 1e-9 * da.0.hypot(da.1) * db.0.hypot(db.1) {
+        return None;
+    }
+    let along = (b0.x - a0.x).mul_add(db.1, -((b0.y - a0.y) * db.0)) / cross;
+    let corner = (along.mul_add(da.0, a0.x), along.mul_add(da.1, a0.y));
+    // The ray along a line points from the corner toward the line's middle.
+    let toward = |s: Point2D, e: Point2D, d: (f64, f64)| {
+        let middle = (
+            f64::midpoint(s.x, e.x) - corner.0,
+            f64::midpoint(s.y, e.y) - corner.1,
+        );
+        if middle.0.mul_add(d.0, middle.1 * d.1) >= 0.0 {
+            d
+        } else {
+            (-d.0, -d.1)
+        }
+    };
+    let (ra, rb) = (toward(a0, a1, da), toward(b0, b1, db));
+    let reversed = (ra == da) != (rb == db);
+    Some((
+        f64::atan2(
+            ra.0.mul_add(rb.1, -(ra.1 * rb.0)),
+            ra.0.mul_add(rb.0, ra.1 * rb.1),
+        ),
+        reversed,
+    ))
 }
 
 /// What `picks` amount to for `kind`. Pick order never matters.
@@ -335,11 +361,15 @@ fn dimension(sketch: &Sketch, roles: &Roles) -> Option<SketchConstraint> {
             let value = distance(sketch, a, b)?;
             (value > 1e-9).then_some(SketchConstraint::Distance { a, b, value })
         }
-        (0, 2, 0) => Some(SketchConstraint::Angle {
-            a: roles.lines[0],
-            b: roles.lines[1],
-            radians: angle(sketch, roles.lines[0], roles.lines[1])?,
-        }),
+        (0, 2, 0) => {
+            let (radians, reversed) = corner_angle(sketch, roles.lines[0], roles.lines[1])?;
+            Some(SketchConstraint::Angle {
+                a: roles.lines[0],
+                b: roles.lines[1],
+                radians,
+                reversed,
+            })
+        }
         _ => None,
     }
 }

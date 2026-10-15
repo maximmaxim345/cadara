@@ -389,11 +389,13 @@ pub enum SketchConstraint {
         a: Uuid,
         b: Uuid,
     },
-    /// Two lines.
+    /// Two lines, the signed angle from the direction of `a` to that of `b`.
     Angle {
         a: Uuid,
         b: Uuid,
         radians: f64,
+        /// Measures to `b` running from its end to its start, so `radians` is the corner the lines show.
+        reversed: bool,
     },
     /// Two lines.
     EqualLength {
@@ -472,11 +474,17 @@ impl Hash for SketchConstraint {
                 a.hash(state);
                 b.hash(state);
             }
-            Self::Angle { a, b, radians } => {
+            Self::Angle {
+                a,
+                b,
+                radians,
+                reversed,
+            } => {
                 7u8.hash(state);
                 a.hash(state);
                 b.hash(state);
                 radians.to_bits().hash(state);
+                reversed.hash(state);
             }
             Self::EqualLength { a, b } => {
                 8u8.hash(state);
@@ -902,8 +910,14 @@ impl SketchConstraint {
                     SketchEntity::Line { .. } | SketchEntity::ProjectedEdge { .. } => return None,
                 };
             }
-            Self::Angle { a, b, radians } => {
+            Self::Angle {
+                a,
+                b,
+                radians,
+                reversed,
+            } => {
                 let ((a0, a1), (b0, b1)) = (line(*a)?, line(*b)?);
+                let (b0, b1) = if *reversed { (b1, b0) } else { (b0, b1) };
                 let (da, db) = ((a1.x - a0.x, a1.y - a0.y), (b1.x - b0.x, b1.y - b0.y));
                 let cross = da.0.mul_add(db.1, -(da.1 * db.0));
                 let dot = da.0.mul_add(db.0, da.1 * db.1);

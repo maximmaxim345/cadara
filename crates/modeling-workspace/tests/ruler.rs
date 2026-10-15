@@ -1,7 +1,7 @@
 use modeling_module::operation::sketch::{
     Point2D, Sketch, SketchConstraint, SketchEntity, SketchPoint,
 };
-use modeling_workspace::viewport::ruler::{measure, Measure};
+use modeling_workspace::viewport::ruler::{dimension_for, measure, Measure};
 use modeling_workspace::viewport::sketch_mode::SketchPick;
 use uuid::Uuid;
 
@@ -132,4 +132,50 @@ fn circles_on_one_center_have_no_center_distance() {
         SketchPick::Entity(Uuid::from_u128(13)),
     ];
     assert!(measure(&sketch, &circles).is_none());
+}
+
+#[test]
+fn two_joined_lines_show_and_take_the_corner_between_them() {
+    use modeling_module::operation::sketch::SketchChange;
+    use modeling_module::operation::sketch_solve::{apply_solution, solve_sketch};
+    use modeling_module::operation::Operation;
+    let point = |id, x, y| {
+        (
+            Uuid::from_u128(id),
+            SketchPoint {
+                pos: Point2D::new(x, y),
+                fixed: false,
+            },
+        )
+    };
+    let line = |id, start, end| {
+        (
+            Uuid::from_u128(id),
+            SketchEntity::Line {
+                start: Uuid::from_u128(start),
+                end: Uuid::from_u128(end),
+            },
+        )
+    };
+    let mut sketch = Sketch {
+        points: vec![point(1, 0.0, 0.0), point(2, 10.0, 0.0), point(3, 3.0, -7.0)],
+        entities: vec![line(11, 1, 2), line(12, 2, 3)],
+        ..Sketch::default()
+    };
+    let lines = [
+        SketchPick::Entity(Uuid::from_u128(11)),
+        SketchPick::Entity(Uuid::from_u128(12)),
+    ];
+    let ruler = dimension_for(&sketch, &lines).unwrap();
+    assert!((ruler.value - 45.0).abs() < 1e-9, "{}", ruler.value);
+
+    sketch.apply_change(SketchChange::AddConstraint {
+        id: Uuid::from_u128(21),
+        constraint: ruler.constraint_with(30.0),
+    });
+    let solved = solve_sketch(&sketch, None);
+    apply_solution(&mut sketch, &solved);
+    sketch.constraints.clear();
+    let ruler = dimension_for(&sketch, &lines).unwrap();
+    assert!((ruler.value - 30.0).abs() < 1e-6, "{}", ruler.value);
 }

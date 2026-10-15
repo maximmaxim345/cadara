@@ -348,8 +348,14 @@ fn translate_constraint(
                 sys.constrain(Constraint::Perpendicular { a, b });
             }
         }
-        SketchConstraint::Angle { a, b, radians } => {
-            if let (Some(a), Some(b)) = (line(a), line(b)) {
+        SketchConstraint::Angle {
+            a,
+            b,
+            radians,
+            reversed,
+        } => {
+            if let (Some(a), Some((b0, b1))) = (line(a), line(b)) {
+                let b = if reversed { (b1, b0) } else { (b0, b1) };
                 sys.constrain(Constraint::Angle { a, b, radians });
             }
         }

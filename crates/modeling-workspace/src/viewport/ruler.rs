@@ -113,7 +113,7 @@ impl Ruler {
                     ruler(Measure::Radius, *value, center, rim(1.0))
                 })
             }
-            SketchConstraint::Angle { a, b, radians } => {
+            SketchConstraint::Angle { a, b, radians, .. } => {
                 let (a, b) = (line_ends(sketch, *a)?, line_ends(sketch, *b)?);
                 Some(Self {
                     corner: corner(a, b),
