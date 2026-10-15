@@ -35,6 +35,16 @@ const fn ruler_input_id() -> iced::widget::Id {
     iced::widget::Id::new("ruler-input")
 }
 
+const fn constraint_value(constraint: &SketchConstraint) -> Option<f64> {
+    match constraint {
+        SketchConstraint::Distance { value, .. }
+        | SketchConstraint::PointLineDistance { value, .. }
+        | SketchConstraint::Radius { value, .. } => Some(*value),
+        SketchConstraint::Angle { radians, .. } => Some(*radians),
+        _ => None,
+    }
+}
+
 const fn measure_unit(measure: Measure) -> Unit {
     match measure {
         Measure::Angle => Unit::Degree,
@@ -213,12 +223,8 @@ impl App {
         let Some((step_id, mut sketch)) = self.active_sketch() else {
             return false;
         };
-        let value = match constraint {
-            SketchConstraint::Distance { value, .. }
-            | SketchConstraint::PointLineDistance { value, .. }
-            | SketchConstraint::Radius { value, .. } => *value,
-            SketchConstraint::Angle { radians, .. } => *radians,
-            _ => return false,
+        let Some(value) = constraint_value(constraint) else {
+            return false;
         };
         let change = SketchChange::SetConstraintValue { id, value };
         sketch.apply_change(change.clone());
