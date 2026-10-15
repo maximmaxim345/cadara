@@ -1,0 +1,424 @@
+//! The dialogs of an open draft: Insert and Move with the placement fields,
+//! and Joint with its snaps, motion and axis.
+
+use crate::assembly::boundary::{DraftMessage, Message};
+use crate::assembly::joints::SnapField;
+use crate::assembly::{AssemblyWorkspace, Cx, ViewCx};
+use workspace::Read;
+
+use assembly_module::assembly::{AssemblyTransaction, InstanceChange};
+use assembly_module::joint::{Joint, JointAxis, JointChange, JointKind};
+use assembly_module::session::{DraftItem, DraftOrigin};
+use modeling_module::expression::{Expression, ExpressionError, Units};
+use modeling_module::number::Unit;
+
+/// A number field of the open dialog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Number {
+    /// Shift of the placement along a world axis.
+    Position(usize),
+    /// Turn of the placement about a world axis.
+    Rotation(usize),
+    /// Shift along the joint axis.
+    Offset,
+    /// Turn about the joint axis.
+    Angle,
+}
+
+/// What one draft undo step groups.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Batch {
+    Typing(Number),
+    /// One drag of the manipulator.
+    Drag,
+}
+
+const PLACEMENT: [Number; 6] = [
+    Number::Position(0),
+    Number::Position(1),
+    Number::Position(2),
+    Number::Rotation(0),
+    Number::Rotation(1),
+    Number::Rotation(2),
+];
+
+/// Assembly values are plain millimeters and degrees.
+pub const UNITS: Units = Units {
+    length: modeling_module::expression::LengthUnit::Millimeter,
+    angle: modeling_module::expression::AngleUnit::Degree,
+};
+
+impl Number {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Position(0) => "X",
+            Self::Position(1) => "Y",
+            Self::Position(_) => "Z",
+            Self::Rotation(0) => "Rotate X",
+            Self::Rotation(1) => "Rotate Y",
+            Self::Rotation(_) => "Rotate Z",
+            Self::Offset => "Offset",
+            Self::Angle => "Angle",
+        }
+    }
+
+    const fn unit(self) -> Unit {
+        match self {
+            Self::Position(_) | Self::Offset => Unit::Millimeter,
+            Self::Rotation(_) | Self::Angle => Unit::Degree,
+        }
+    }
+
+    /// The numbers the dialog of `item` shows.
+    pub const fn of(item: &DraftItem) -> &'static [Self] {
+        match item {
+            DraftItem::Instance(_) => &PLACEMENT,
+            DraftItem::Joint(_) => &[Self::Offset, Self::Angle],
+        }
+    }
+
+    pub const fn get(self, item: &DraftItem) -> Option<f64> {
+        match (self, item) {
+            (Self::Position(i), DraftItem::Instance(instance)) => {
+                Some(instance.placement.translation[i])
+            }
+            (Self::Rotation(i), DraftItem::Instance(instance)) => {
+                Some(instance.placement.rotation_deg[i])
+            }
+            (Self::Offset, DraftItem::Joint(joint)) => Some(joint.offset[axis_index(joint.axis)]),
+            (Self::Angle, DraftItem::Joint(joint)) => Some(joint.angle_deg),
+            _ => None,
+        }
+    }
+
+    /// The draft edit setting this number of `item` to `value`.
+    const fn edit(self, item: &DraftItem, value: f64) -> Option<AssemblyTransaction> {
+        match (self, item) {
+            (Self::Position(i) | Self::Rotation(i), DraftItem::Instance(instance)) => {
+                let mut placement = instance.placement;
+                if matches!(self, Self::Position(_)) {
+                    placement.translation[i] = value;
+                } else {
+                    placement.rotation_deg[i] = value;
+                }
+                Some(AssemblyTransaction::EditInstance {
+                    id: instance.id,
+                    change: InstanceChange::SetPlacement(placement),
+                })
+            }
+            (Self::Offset, DraftItem::Joint(joint)) => {
+                let mut offset = joint.offset;
+                offset[axis_index(joint.axis)] = value;
+                Some(edit_joint(joint, JointChange::SetOffset(offset)))
+            }
+            (Self::Angle, DraftItem::Joint(joint)) => {
+                Some(edit_joint(joint, JointChange::SetAngle(value)))
+            }
+            _ => None,
+        }
+    }
+}
+
+pub const fn axis_index(axis: JointAxis) -> usize {
+    match axis {
+        JointAxis::X => 0,
+        JointAxis::Y => 1,
+        JointAxis::Z => 2,
+    }
+}
+
+pub const fn edit_joint(joint: &Joint, change: JointChange) -> AssemblyTransaction {
+    AssemblyTransaction::EditJoint {
+        id: joint.id,
+        change,
+    }
+}
+
+/// The value `text` stands for in `number`, in mm or degrees.
+pub fn evaluate(number: Number, text: &str) -> Result<f64, String> {
+    Expression::new(text, UNITS)
+        .evaluate(number.unit(), &[])
+        .map_err(|e| match e {
+            ExpressionError::Invalid if number.unit() == Unit::Degree => {
+                "Enter an angle, like 30.".to_string()
+            }
+            ExpressionError::Invalid => "Enter a length, like 5 or 5 mm.".to_string(),
+            e => e.to_string(),
+        })
+}
+
+/// The color of axis `index` of a triad, as the viewport draws the axes.
+pub const fn axis_color(index: usize) -> iced::Color {
+    let [r, g, b, _] = modeling_workspace::viewport::AXIS_COLORS[index];
+    iced::Color::from_rgb(r, g, b)
+}
+
+impl AssemblyWorkspace {
+    /// The text a number field shows: what was typed, else the draft's value.
+    fn number_text(&self, cx: &ViewCx<'_>, number: Number) -> String {
+        self.numbers.get(&number).cloned().unwrap_or_else(|| {
+            Self::draft(cx)
+                .and_then(|d| number.get(&d.item))
+                .map(|v| crate::ui::numbers::value_text(UNITS, number.unit(), v))
+                .unwrap_or_default()
+        })
+    }
+
+    pub(crate) fn has_invalid_number(&self, cx: &ViewCx<'_>) -> bool {
+        let Some(draft) = Self::draft(cx) else {
+            return false;
+        };
+        Number::of(&draft.item).iter().any(|n| {
+            self.numbers
+                .get(n)
+                .is_some_and(|text| evaluate(*n, text).is_err())
+        })
+    }
+
+    /// Types `text` into `number`, editing the draft when it reads as a value.
+    pub(crate) fn type_number(&mut self, cx: &mut Cx<'_>, number: Number, text: String) {
+        let value = evaluate(number, &text).ok();
+        self.numbers.insert(number, text);
+        let Some(value) = value else {
+            return;
+        };
+        let Some(edit) = Self::draft(&cx.read()).and_then(|d| number.edit(&d.item, value)) else {
+            return;
+        };
+        if Self::draft(&cx.read()).and_then(|d| number.get(&d.item)) == Some(value) {
+            return;
+        }
+        self.edit_draft(cx, Some(Batch::Typing(number)), vec![edit]);
+    }
+
+    fn number_field<'a>(&'a self, cx: &ViewCx<'a>, number: Number) -> iced::Element<'a, Message> {
+        let text = self.number_text(cx, number);
+        let error = self
+            .numbers
+            .contains_key(&number)
+            .then(|| evaluate(number, &text).err())
+            .flatten();
+        icara::value_field(number.label(), text, UNITS.suffix(number.unit()))
+            .on_input(move |text| Message::Draft(DraftMessage::Number(number, text)))
+            .on_submit(Message::Draft(DraftMessage::Accept))
+            .error(error)
+            .into()
+    }
+
+    /// The open draft's dialog beside the left column.
+    pub(crate) fn draft_dialog<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+    ) -> Option<iced::Element<'a, Message>> {
+        use iced::widget::{column, container, text};
+        let draft = Self::draft(cx)?;
+        let new = matches!(draft.origin, DraftOrigin::New);
+        let (title, body) = match &draft.item {
+            DraftItem::Instance(instance) => {
+                let name = Self::instance_name(cx, instance.id);
+                let title = if new {
+                    format!("Insert {name}")
+                } else {
+                    format!("Move {name}")
+                };
+                (title, self.placement_fields(cx, instance, new))
+            }
+            DraftItem::Joint(joint) => (joint.name.clone(), self.joint_fields(cx, joint)),
+        };
+        let blocker = self.accept_blocker(cx);
+        // An always present wrapper keeps the fields' widget state when the reason clears.
+        let reason = container(blocker.clone().filter(|r| !r.is_empty()).map(|reason| {
+            text(reason)
+                .size(icara::theme::TEXT_SMALL)
+                .color(icara::theme::DISABLED_INK)
+        }));
+        let footer = icara::dialog_footer(
+            ("Cancel", Some(Message::Draft(DraftMessage::Cancel))),
+            (
+                "Accept",
+                blocker
+                    .is_none()
+                    .then_some(Message::Draft(DraftMessage::Accept)),
+            ),
+        );
+        let panel = icara::panel(
+            title,
+            column![self.status(cx), body, reason, footer].spacing(8),
+        )
+        .style(icara::theme::panel_translucent_style)
+        .width(crate::DIALOG_WIDTH);
+        let panel = iced::widget::sensor(icara::shield(panel))
+            .key(draft.item.id())
+            .on_show(Message::DialogResized)
+            .on_resize(Message::DialogResized);
+        Some(
+            container(panel)
+                .padding(iced::Padding {
+                    top: crate::PANEL_TOP,
+                    left: crate::DIALOG_LEFT,
+                    right: 0.0,
+                    bottom: crate::COLUMN_MARGIN,
+                })
+                .into(),
+        )
+    }
+
+    /// The errors of the drafted item and the draft's notice.
+    fn status(&self, cx: &ViewCx<'_>) -> iced::Element<'static, Message> {
+        let mut lines = Vec::new();
+        if let (Some(draft), Some(built)) = (Self::draft(cx), self.built(cx)) {
+            let id = draft.item.id();
+            for (_, error) in built.instance_errors.iter().filter(|(i, _)| *i == id) {
+                lines.push(icara::StatusLine::error(error.to_string()));
+            }
+            for (_, error) in built.joint_errors.iter().filter(|(j, _)| *j == id) {
+                lines.push(icara::StatusLine::error(error.to_string()));
+            }
+        }
+        if let Some(notice) = Self::session(cx)
+            .draft_notice
+            .clone()
+            .filter(|_| Self::draft(cx).is_some())
+        {
+            lines.push(icara::StatusLine::warning(notice));
+        }
+        icara::status_block(lines)
+    }
+
+    fn placement_fields<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+        instance: &assembly_module::assembly::Instance,
+        new: bool,
+    ) -> iced::Element<'a, Message> {
+        use iced::widget::{column, row, text};
+        let small = |line: String| {
+            text(line)
+                .size(icara::theme::TEXT_SMALL)
+                .color(icara::theme::DISABLED_INK)
+        };
+        let mut fields = column![].spacing(4);
+        if new && instance.grounded {
+            fields = fields.push(small(format!(
+                "{} is grounded, it won't move.",
+                Self::instance_name(cx, instance.id)
+            )));
+        }
+        fields = fields.push(
+            text(format!("From {}", Self::source_name(cx, instance.source)))
+                .size(icara::theme::TEXT_SMALL),
+        );
+        for number in PLACEMENT {
+            fields = fields.push(self.number_field(cx, number));
+        }
+        fields
+            .push(row![icara::segment_button(
+                "Grounded",
+                instance.grounded,
+                Some(Message::Draft(DraftMessage::ToggleGrounded))
+            )])
+            .into()
+    }
+
+    fn joint_fields<'a>(&'a self, cx: &ViewCx<'a>, joint: &Joint) -> iced::Element<'a, Message> {
+        use iced::widget::{column, row, text};
+        let mut fields = column![].spacing(6);
+        if !cx.shared.joint_intro_dismissed {
+            fields = fields.push(
+                row![
+                    text("A joint snaps two parts together and sets how they can move.")
+                        .size(icara::theme::TEXT_SMALL)
+                        .width(iced::Length::Fill),
+                    icara::pill_button("\u{2715}", Some(Message::DismissJointIntro)),
+                ]
+                .spacing(6)
+                .align_y(iced::Alignment::Center),
+            );
+        }
+        if let Some(field) = self.field {
+            fields = fields.push(icara::prompt_line(field.prompt(), false));
+        }
+        for field in [SnapField::First, SnapField::Second] {
+            fields = fields.push(
+                icara::selection_field(
+                    field.label(),
+                    self.snap_summary(cx, joint, field),
+                    "Pick a face, edge or circle",
+                )
+                .active(self.field == Some(field))
+                .on_activate(Message::Draft(DraftMessage::Activate(field)))
+                .on_clear(Message::Draft(DraftMessage::Clear(field))),
+            );
+            if let Some(face) = Self::snap_face_name(cx, joint, field) {
+                fields = fields.push(
+                    row![
+                        text(format!("On {face}"))
+                            .size(icara::theme::TEXT_SMALL)
+                            .color(icara::theme::DISABLED_INK)
+                            .width(iced::Length::Fill),
+                        icara::link_button(
+                            "Use the other face",
+                            Some(Message::Draft(DraftMessage::OtherFace(field)))
+                        ),
+                    ]
+                    .align_y(iced::Alignment::Center),
+                );
+            }
+        }
+        let kind = |label, kind| {
+            icara::segment_button(
+                label,
+                joint.kind == kind,
+                Some(Message::Draft(DraftMessage::SetKind(kind))),
+            )
+        };
+        fields = fields.push(caption(
+            "Motion",
+            row![
+                kind("Rigid", JointKind::Rigid),
+                kind("Revolute", JointKind::Revolute),
+                kind("Slider", JointKind::Slider),
+                kind("Cylindrical", JointKind::Cylindrical),
+            ],
+        ));
+        let axis = |label, axis: JointAxis| {
+            icara::colored_segment_button(
+                label,
+                axis_color(axis_index(axis)),
+                joint.axis == axis,
+                Some(Message::Draft(DraftMessage::SetAxis(axis))),
+            )
+        };
+        fields = fields.push(caption(
+            "Axis",
+            row![
+                axis("X", JointAxis::X),
+                axis("Y", JointAxis::Y),
+                axis("Z", JointAxis::Z)
+            ],
+        ));
+        fields = fields
+            .push(self.number_field(cx, Number::Offset))
+            .push(self.number_field(cx, Number::Angle));
+        fields
+            .push(row![icara::segment_button(
+                "Flip",
+                joint.flip,
+                Some(Message::Draft(DraftMessage::ToggleFlip))
+            )])
+            .into()
+    }
+}
+
+/// A captioned control row of a dialog.
+fn caption<'a>(
+    label: &'a str,
+    content: impl Into<iced::Element<'a, Message>>,
+) -> iced::Element<'a, Message> {
+    iced::widget::column![
+        iced::widget::text(label).size(icara::theme::TEXT_SMALL),
+        content.into()
+    ]
+    .spacing(2)
+    .into()
+}

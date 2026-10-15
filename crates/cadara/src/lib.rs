@@ -143,6 +143,7 @@ impl App {
         let (project, project_view) = Self::blank_project(&reg);
         let model_cache = Arc::new(model_cache::ModelCache::new());
         let library_state = ui::library::load_state(&ui::library::projects_root());
+        let preview_guards = ui::recovery::PreviewGuards::default();
         let mut app = Self {
             project,
             project_view,
@@ -157,9 +158,13 @@ impl App {
                 show_constraints: library_state.show_constraints,
                 sketch_slice: true,
                 source_bodies: crate::part::inserts::SourceBodies::default(),
-                preview_guards: ui::recovery::PreviewGuards::default(),
+                preview_guards: preview_guards.clone(),
             },
-            assembly_shared: assembly::Shared,
+            assembly_shared: assembly::Shared {
+                joint_intro_dismissed: library_state.joint_intro_dismissed,
+                preview_guards,
+                ..assembly::Shared::default()
+            },
             menu_submenu: None,
             title_height: 40.0,
             active_tab: home::ActiveTab::Projects,

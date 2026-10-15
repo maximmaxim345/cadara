@@ -519,6 +519,7 @@ dependencies = [
  "modeling-module",
  "modeling-workspace",
  "module",
+ "nalgebra",
  "objc2-foundation 0.3.2",
  "occara",
  "project",

@@ -85,6 +85,61 @@ fn an_open_draft_is_kept_reopened_and_dropped_on_close() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+#[test]
+fn an_open_joint_draft_of_an_assembly_is_kept_and_reopened() {
+    use assembly_module::joint::{Joint, JointKind};
+    use assembly_module::session::{AssemblyDraft, DraftItem, DraftOrigin, SessionChange};
+    use assembly_module::AssemblyModule;
+    let mut reg = project::ModuleRegistry::new();
+    reg.register::<ModelingModule>();
+    reg.register_references::<AssemblyModule>();
+    let mut project = project::Project::new();
+    let view = project.create_view(&reg).unwrap();
+    let mut cb = project::ChangeBuilder::from(&view);
+    let data = view
+        .create_document::<AssemblyModule>(&mut cb, "/Table".try_into().unwrap())
+        .primary;
+    project.apply_changes(cb, &reg).unwrap();
+    let dir = std::env::temp_dir().join(format!("cadara-recovery-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    write_project(&log_path(&dir), &project, &reg).unwrap();
+    let mut autosave = Autosave::new(dir.clone(), &project);
+    let draft = AssemblyDraft {
+        item: DraftItem::Joint(Joint {
+            id: Uuid::new_v4(),
+            name: "Revolute 1".into(),
+            kind: JointKind::Revolute,
+            ..Joint::default()
+        }),
+        origin: DraftOrigin::New,
+        preview: true,
+        history: vec![],
+        redo: vec![],
+    };
+    let view = project.create_view(&reg).unwrap();
+    let mut cb = project::ChangeBuilder::from(&view);
+    view.open_data_by_id::<AssemblyModule>(data)
+        .unwrap()
+        .apply_session(SessionChange::OpenDraft(draft.clone()), &mut cb);
+    project.apply_changes(cb, &reg).unwrap();
+    let view = Arc::new(project.create_view(&reg).unwrap());
+    autosave.flush(&project, &view, &reg).unwrap();
+
+    let kept = recovery::read(&dir, &reg).unwrap();
+    assert_eq!(kept.len(), 1);
+    let mut reopened = deserialize_project(&std::fs::read(log_path(&dir)).unwrap(), &reg).unwrap();
+    let mut guards = recovery::PreviewGuards::default();
+    recovery::reopen(&dir, &mut reopened, &reg, kept, &mut guards).unwrap();
+    let view = reopened.create_view(&reg).unwrap();
+    let session_data = view
+        .open_data_by_id::<AssemblyModule>(data)
+        .unwrap()
+        .session_data;
+    assert_eq!(session_data.draft.as_ref(), Some(&draft));
+    assert_eq!(session_data.draft_notice, None);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 struct Parts {
     reg: project::ModuleRegistry,
     project: project::Project,
