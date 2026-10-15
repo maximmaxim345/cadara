@@ -254,7 +254,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   for its body in Pattern (which then copies Bodies) and Move, and Extrude
   takes selected regions over faces. The selection, the Parts row included,
   ends once the tool opens. The dialog then picks into its first empty
-  field.
+  field, else into its first field when picking there keeps the preview
+  (regions and sketch curves). Editing a step opens it the same way, the
+  field showing what it holds.
 - Esc backs out one level per press: it ends the active tool, then clears
   the selection, then stops the active pick field, then closes the open
   dialog. A draft with changes (a sketch, a step dialog or the sketch pattern

@@ -362,11 +362,13 @@ impl PartWorkspace {
         Some(round_nice(side * fraction))
     }
 
+    /// Opens `step` like a new one, picking into the field a new one would pick into.
     pub(crate) fn open_edit_draft(&mut self, cx: &mut Cx<'_>, step: Step) {
         // Editing a step from sketch mode walks the whole tree again.
         if Self::session(&cx.read()).active_sketch.is_some() {
             Self::commit_session(cx, SessionChange::LeaveSketch);
         }
+        let picking = PickField::opening(&step.operation);
         self.open_draft(
             cx,
             Draft {
@@ -377,6 +379,9 @@ impl PartWorkspace {
                 redo: vec![],
             },
         );
+        if let Some(field) = picking {
+            self.activate_field(cx, field);
+        }
     }
 
     /// Commits the draft as one change batch and closes its dialog.
