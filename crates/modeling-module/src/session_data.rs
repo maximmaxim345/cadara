@@ -322,17 +322,22 @@ impl SessionData {
             .or_else(|| steps.iter().find(|s| s.id == id))
     }
 
+    /// How many of `steps` the rollback bar leaves built.
+    fn built_count(&self, steps: &[Step]) -> usize {
+        match self.rollback {
+            Rollback::End => steps.len(),
+            Rollback::Start => 0,
+            Rollback::After(id) => steps
+                .iter()
+                .position(|s| s.id == id)
+                .map_or(steps.len(), |i| i + 1),
+        }
+    }
+
     /// The bar and removed rolled-back steps that keep the steps rolled back in `before` rolled back in `after`.
     #[must_use]
     pub fn carried_over(&self, before: &[Step], after: &[Step]) -> (Rollback, BTreeSet<Uuid>) {
-        let cursor = match self.rollback {
-            Rollback::End => before.len(),
-            Rollback::Start => 0,
-            Rollback::After(id) => before
-                .iter()
-                .position(|s| s.id == id)
-                .map_or(before.len(), |i| i + 1),
-        };
+        let cursor = self.built_count(before);
         let mut rolled_back: BTreeSet<Uuid> = before[cursor..].iter().map(|s| s.id).collect();
         rolled_back.extend(&self.removed_rolled_back);
         let built = after
