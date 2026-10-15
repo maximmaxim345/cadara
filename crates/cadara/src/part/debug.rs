@@ -218,8 +218,15 @@ impl PartWorkspace {
                 s.sketch_selection.clone(),
                 s.picked_regions.len(),
                 s.tool_state.pending.len(),
+                s.picked_curves.len(),
             ))
         ));
+        let fits: Vec<String> = self
+            .tool_fits(cx)
+            .into_iter()
+            .map(|(kind, fit)| format!("{kind:?}={fit:?}"))
+            .collect();
+        lines.push(format!("debug dump tools: {}", fits.join(" ")));
         if let Some(s) = &state {
             let dof = Self::active_sketch(cx).map(|(_, sketch)| {
                 let solved = modeling_module::operation::sketch_solve::solve_sketch(&sketch, None);

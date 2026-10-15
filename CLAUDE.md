@@ -257,6 +257,13 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   field, else into its first field when picking there keeps the preview
   (regions and sketch curves). Editing a step opens it the same way, the
   field showing what it holds.
+- Model tools judge their fit the same way (`tool_fit::ToolFit`):
+  `Complete` when the selection fills every field the tool needs, `Partial`
+  when the tool opens with some or none filled, `Invalid` only when the
+  document lacks what the tool needs (no body for Fillet, no sketch or body
+  for Extrude). Invalid tools are greyed with the reason as their tip. A
+  selection never greys a tool: picks no field takes are dropped, and the
+  tip says which.
 - Esc backs out one level per press: it ends the active tool, then clears
   the selection, then stops the active pick field, then closes the open
   dialog. A draft with changes (a sketch, a step dialog or the sketch pattern

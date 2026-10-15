@@ -3,7 +3,7 @@
 use crate::part::{Cx, PartWorkspace, ViewCx};
 use workspace::Read;
 
-use crate::part::selection::{PickField, Preselection};
+use crate::part::selection::{Filled, PickField, Preselection};
 use modeling_module::operation::{
     extrude::{ExtrudeExtent, RegionSelection},
     hole::HoleKind,
@@ -187,12 +187,10 @@ impl PartWorkspace {
         before: Option<Uuid>,
         preselection: &Preselection,
     ) -> bool {
-        Self::start_values(&cx.read(), &mut operation);
-        let filled = Self::preselect(&cx.read(), preselection, &mut operation, id);
+        let filled = Self::fill_new_step(&cx.read(), &mut operation, preselection, id).took;
         if filled {
             Self::size_to_first_pick(&cx.read(), &mut operation);
         }
-        Self::seed_only_region(&cx.read(), &mut operation);
         let picking = PickField::opening(&operation);
         let is_sketch = matches!(operation, ModelingOperation::Sketch(_));
         // Only a face picked before pressing Sketch gives a new sketch its plane up front.
@@ -234,6 +232,19 @@ impl PartWorkspace {
         } else if let Some(field) = picking {
             self.activate_field(cx, field);
         }
+        filled
+    }
+
+    /// Gives the new step `id` its start values and the picks of `preselection`.
+    pub(crate) fn fill_new_step(
+        cx: &ViewCx<'_>,
+        operation: &mut ModelingOperation,
+        preselection: &Preselection,
+        id: Uuid,
+    ) -> Filled {
+        Self::start_values(cx, operation);
+        let filled = Self::preselect(cx, preselection, operation, id);
+        Self::seed_only_region(cx, operation);
         filled
     }
 

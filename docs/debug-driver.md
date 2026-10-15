@@ -24,6 +24,10 @@ app while it idles, so commands and shots stay fast with a hidden window.
 `features`, `bodies`, `mirror`, `paxis`, `pdir`, `path`, `sections`, `body`, the
 reference image's `plane`, and the joint snaps `moving` and `fixed`.
 
+`dump` logs how the document and the selection fit each tool
+(`debug dump tools:`): `Complete` or `Partial` with what the tool drops of
+the selection, or `Invalid` with why its button is greyed.
+
 ## Camera
 
 `msg cube:<region>` clicks the view cube through real viewport input, naming

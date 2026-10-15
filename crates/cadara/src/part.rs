@@ -28,6 +28,7 @@ pub mod sketch_dialog;
 pub mod sketch_patterns;
 pub mod sketch_plane;
 pub mod step_kind;
+pub mod tool_fit;
 pub mod toolbar;
 pub mod view_controls;
 
@@ -123,6 +124,8 @@ pub struct PartWorkspace {
     restore_pending: bool,
     /// A reopened sketch waits for its dialog's size to frame the view.
     reframe_pending: bool,
+    /// How the shown document and selection fit each tool, see `tool_fit`.
+    tool_fits: std::cell::RefCell<crate::part::tool_fit::FitCache>,
 }
 
 impl PartWorkspace {
@@ -167,6 +170,7 @@ impl PartWorkspace {
             params: crate::part::parameters::ParamsUi::default(),
             restore_pending: true,
             reframe_pending: false,
+            tool_fits: std::cell::RefCell::default(),
         }
     }
 }

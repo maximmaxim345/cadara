@@ -877,10 +877,10 @@ impl Preselection {
         operation: &mut ModelingOperation,
         context: &ReadContext,
         boundary_edges: &dyn Fn(&[Fingerprint]) -> Vec<TopoRef>,
-    ) -> bool {
+    ) -> Filled {
         let mut left = self.picks.clone();
         let mut body = self.body.clone();
-        let mut filled = false;
+        let mut took = false;
         for field in PickField::fields(operation) {
             let mut picks = left.clone();
             field.admit(
@@ -900,7 +900,11 @@ impl Preselection {
             if *operation == before && !kept {
                 continue;
             }
-            filled = true;
+            took = true;
+            // Faces stand for their edges in an edge field.
+            if field.mode(operation) == PickMode::Edges {
+                left.selected.retain(|p| p.kind != SubshapeKind::Face);
+            }
             left.selected
                 .retain(|p| picks.selected.iter().all(|q| q.name != p.name));
             left.picked_regions.retain(|(sketch, region)| {
@@ -919,7 +923,51 @@ impl Preselection {
                 body = None;
             }
         }
-        filled
+        Filled {
+            took,
+            dropped: describe(&left, body.is_some()),
+        }
+    }
+
+    /// The picks no tool field takes when `face` alone is used, as [`Filled::dropped`] says them.
+    pub fn dropped_besides(&self, face: Option<&TopoName>) -> Option<String> {
+        let mut left = self.picks.clone();
+        left.selected.retain(|p| Some(&p.name) != face);
+        describe(&left, self.body.is_some())
+    }
+}
+
+/// What filling a new step's fields from a [`Preselection`] did.
+#[derive(Debug, Default)]
+pub struct Filled {
+    /// A field took a pick.
+    pub took: bool,
+    /// The picks no field took, as "2 edges and 1 region".
+    pub dropped: Option<String>,
+}
+
+/// The picks of `state`, and a selected body row when `body`, counted by kind.
+fn describe(state: &ModelingViewportState, body: bool) -> Option<String> {
+    let count = |n: usize, one: &str, many: &str| {
+        (n > 0).then(|| format!("{n} {}", if n == 1 { one } else { many }))
+    };
+    let of_kind = |kind| state.selected.iter().filter(|p| p.kind == kind).count();
+    let parts: Vec<String> = [
+        count(of_kind(SubshapeKind::Face), "face", "faces"),
+        count(of_kind(SubshapeKind::Edge), "edge", "edges"),
+        count(state.picked_regions.len(), "region", "regions"),
+        count(state.picked_curves.len(), "curve", "curves"),
+        count(state.picked_points.len(), "point", "points"),
+        count(state.picked_snaps.len(), "snap", "snaps"),
+        body.then(|| "1 body".into()),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    match parts.as_slice() {
+        [] => None,
+        [one] => Some(one.clone()),
+        [rest @ .., last] => Some(format!("{} and {last}", rest.join(", "))),
     }
 }
 
@@ -1276,7 +1324,7 @@ pub type PickSnapshot = (
     Vec<SnapPick>,
 );
 
-fn pick_snapshot(state: &ModelingViewportState) -> PickSnapshot {
+pub fn pick_snapshot(state: &ModelingViewportState) -> PickSnapshot {
     (
         state.selected.iter().cloned().collect(),
         state.picked_regions.clone(),
@@ -1342,15 +1390,15 @@ impl PartWorkspace {
     }
 
     /// Fills the pick fields of the new step `id` from `preselection`, reading
-    /// against the model in view. `true` when a field took a pick.
+    /// against the model in view.
     pub(crate) fn preselect(
         cx: &ViewCx<'_>,
         preselection: &Preselection,
         operation: &mut ModelingOperation,
         id: Uuid,
-    ) -> bool {
+    ) -> Filled {
         if preselection.no_picks() && preselection.body().is_none() {
-            return false;
+            return Filled::default();
         }
         let model =
             Self::shown_model(cx).unwrap_or_else(|| std::sync::Arc::new(Self::build_session(cx)));
