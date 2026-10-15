@@ -483,7 +483,7 @@ impl PartWorkspace {
                 "extend" => SketchTool::Extend,
                 _ => return None,
             })),
-            "select" => Message::Step(StepMessage::EditStep(nth_step(arg)?)),
+            "select" | "edit" => Message::Step(StepMessage::EditStep(nth_step(arg)?)),
             "row" => Message::Step(StepMessage::SelectRow(nth_step(arg)?)),
             "eye" => Message::Panel(PanelMessage::ToggleStepVisibility(nth_step(arg)?)),
             "rename" => Message::Step(StepMessage::StartRename(
@@ -582,7 +582,6 @@ impl PartWorkspace {
                     modeling_module::operation::insert::InsertTarget::Body(body),
                 ))
             }
-            "edit" => Message::Sketch(SketchMessage::EnterSketch(nth_step(arg)?)),
             "calibrate" => {
                 Message::ReferenceImage(crate::part::reference_images::ImageMessage::Calibrate)
             }

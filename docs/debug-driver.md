@@ -61,8 +61,8 @@ snap to 1 mm or 15 degrees, Shift drags freely.
 
 `n` counts steps from the top. `msg row:<n>` selects a row (a selected
 sketch draws through the model), `msg eye:<n>` clicks its eye, `msg select:<n>`
-opens its step, `msg edit:<n>` enters its sketch, `msg menu:<n>` opens its
-context menu, `msg rename:<n>`, `msg renametext:<text>` and
+or `msg edit:<n>` opens its step like Edit in its menu (a sketch in sketch
+mode), `msg menu:<n>` opens its context menu, `msg rename:<n>`, `msg renametext:<text>` and
 `msg renamecommit` rename it, and `msg treekey:<up|down|enter|f2|delete|h>`
 sends a tree key. `msg delete` deletes the selected row. `msg title_menu`
 opens the document title menu, `msg docrename`, `msg docname:<text>` and

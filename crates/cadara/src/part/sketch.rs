@@ -24,7 +24,6 @@ use uuid::Uuid;
 /// Sketch messages, see `PartWorkspace::update_sketch`.
 #[derive(Debug, Clone)]
 pub enum SketchMessage {
-    EnterSketch(Uuid),
     SetTool(SketchTool),
     /// A tool's keyboard shortcut, ignored unless the sketch tools show.
     ToolKey(SketchTool),
@@ -373,7 +372,6 @@ impl PartWorkspace {
         message: &SketchMessage,
     ) -> iced::Task<Message> {
         match message {
-            SketchMessage::EnterSketch(step_id) => self.enter_sketch(cx, *step_id),
             SketchMessage::ToggleConstruction => self.toggle_construction(cx),
             SketchMessage::CommitSketchOffset => self.commit_sketch_offset(cx),
             SketchMessage::ConvertRuler => return self.convert_ruler(cx),
