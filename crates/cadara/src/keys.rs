@@ -1,13 +1,14 @@
 //! Keyboard shortcuts and how Escape backs out.
 
-use crate::design_panel::StepMessage;
-use crate::inserts::InsertMessage;
-use crate::numbers::NumberMessage;
-use crate::params::DraftMessage;
+use crate::part::design_panel::StepMessage;
+use crate::part::inserts::InsertMessage;
+use crate::part::numbers::NumberMessage;
+use crate::part::params::DraftMessage;
+use crate::part::sketch::SketchMessage;
+use crate::part::sketch_patterns::PatternMessage;
+use crate::part::{design_panel, parameters, section};
 use crate::project_io::FileMessage;
-use crate::sketch::SketchMessage;
-use crate::sketch_patterns::PatternMessage;
-use crate::{design_panel, home, parameters, section, App, Message, StepKind};
+use crate::{home, App, Message, StepKind};
 use modeling_module::session_data::{Draft, SessionChange, SketchTool};
 use modeling_workspace::viewport::state::ModelingViewportState;
 

@@ -1,8 +1,8 @@
 //! Inserting other documents of the project: the source picker and the
 //! messages of an insert's dialog.
 
-use crate::draft::DraftBatch;
-use crate::numbers::{Input, Number, Unit};
+use crate::part::draft::DraftBatch;
+use crate::part::numbers::{Input, Number, Unit};
 use crate::{App, Message};
 use modeling_module::body::BodyId;
 use modeling_module::expression::AngleUnit;
@@ -221,7 +221,7 @@ impl App {
                     Uuid::new_v4(),
                     String::new(),
                     before,
-                    &crate::draft::Preselection::default(),
+                    &crate::part::draft::Preselection::default(),
                 );
             }
             InsertMessage::CloseInsertPicker => self.doc.part.insert_picker = None,

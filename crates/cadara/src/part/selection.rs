@@ -576,7 +576,7 @@ impl PickField {
                 if let Some(pick) = state.selected.first() {
                     *along = Some(match pick.kind {
                         SubshapeKind::Edge => AxisRef::Edge(Box::new(pick.reference())),
-                        _ => AxisRef::PlaneNormal(Box::new(crate::sketch_plane::face_plane(
+                        _ => AxisRef::PlaneNormal(Box::new(crate::part::sketch_plane::face_plane(
                             pick.reference(),
                         ))),
                     });
@@ -1280,20 +1280,20 @@ impl App {
                     &mut e.extent
                 {
                     if !e.faces.is_empty() {
-                        *depth = crate::draft::default_face_depth(&e.faces);
+                        *depth = crate::part::draft::default_face_depth(&e.faces);
                     } else if let Some(ModelingOperation::Sketch(sketch)) = sketch {
-                        *depth = crate::draft::default_depth(&sketch);
+                        *depth = crate::part::draft::default_depth(&sketch);
                     }
                 }
             }
             ModelingOperation::Fillet(f) if self.part_session.last_sizes.fillet.is_none() => {
                 if let FilletTarget::Edges(edges) = &f.target {
-                    f.radius = crate::draft::default_radius(edges);
+                    f.radius = crate::part::draft::default_radius(edges);
                 }
             }
             ModelingOperation::Chamfer(c) if self.part_session.last_sizes.chamfer.is_none() => {
                 let ChamferTarget::Edges(edges) = &c.target;
-                c.distance = crate::draft::default_radius(edges);
+                c.distance = crate::part::draft::default_radius(edges);
             }
             ModelingOperation::Pattern(Pattern::Linear {
                 source_steps,

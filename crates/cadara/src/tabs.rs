@@ -1,7 +1,7 @@
 //! Document tabs: several documents open at once, each keeping its own
 //! viewport and editing state while another tab shows.
 
-use crate::design_panel::StepMessage;
+use crate::part::design_panel::StepMessage;
 use crate::part::PartState;
 use crate::{home, App, Message};
 use modeling_module::ModelingModule;
@@ -18,7 +18,7 @@ pub struct DocState {
     /// Draft in the document title's rename field, `None` while idle.
     pub doc_rename: Option<String>,
     /// Open row or title menu and where it opens.
-    pub menu: Option<(crate::design_panel::MenuTarget, iced::Point)>,
+    pub menu: Option<(crate::part::design_panel::MenuTarget, iced::Point)>,
     /// The part workspace's editing state of this document.
     pub part: PartState,
 }
@@ -153,10 +153,9 @@ impl App {
         let data = view.open_data_by_id::<ModelingModule>(data_uuid)?;
         let steps = data.persistent.steps();
         let pending = pending?;
-        steps
-            .iter()
-            .find(|s| s.id == pending)
-            .map(|s| crate::inserts::step_title(view, &self.part_session.source_bodies, steps, s))
+        steps.iter().find(|s| s.id == pending).map(|s| {
+            crate::part::inserts::step_title(view, &self.part_session.source_bodies, steps, s)
+        })
     }
 
     /// Drops the step waiting for Accept or Cancel, like Cancel does.

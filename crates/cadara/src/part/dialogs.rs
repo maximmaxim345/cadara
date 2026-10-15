@@ -1,12 +1,12 @@
 //! The per-step parameter dialog.
 
-use crate::design_panel::StepMessage;
-use crate::inserts::InsertMessage;
-use crate::joints::JointMessage;
-use crate::numbers::{Field, Number};
-use crate::params::DraftMessage;
-use crate::selection::PickField;
-use crate::sketch::SketchMessage;
+use crate::part::design_panel::StepMessage;
+use crate::part::inserts::InsertMessage;
+use crate::part::joints::JointMessage;
+use crate::part::numbers::{Field, Number};
+use crate::part::params::DraftMessage;
+use crate::part::selection::PickField;
+use crate::part::sketch::SketchMessage;
 use crate::{App, ExtentKind, Message, PatternKind};
 use modeling_module::operation::{
     chamfer::ChamferTarget,
@@ -191,7 +191,7 @@ impl App {
                 },
             )
             .style(icara::theme::panel_translucent_style)
-            .width(crate::design_panel::DIALOG_WIDTH)
+            .width(crate::part::design_panel::DIALOG_WIDTH)
             .into(),
         )
     }
@@ -453,7 +453,7 @@ impl App {
                 panel = panel.push(self.number_fields(&step.operation));
                 panel = panel.push(self.calibration_controls());
                 panel = panel.push(icara::checkbox("Flip", image.flipped, |_| {
-                    Message::ReferenceImage(crate::reference_images::ImageMessage::ToggleFlip)
+                    Message::ReferenceImage(crate::part::reference_images::ImageMessage::ToggleFlip)
                 }));
             }
             ModelingOperation::Datum(datum) => {

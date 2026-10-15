@@ -1,9 +1,10 @@
 //! The header: tab bar, Document group and the step-creation toolbar.
 
-use crate::design_panel::MenuTarget;
 use crate::history::SKETCH_UNDO_TIP;
-use crate::params::DraftMessage;
-use crate::{export, section, step_glyph, App, Message, StepKind};
+use crate::part::design_panel::MenuTarget;
+use crate::part::params::DraftMessage;
+use crate::part::{export, section};
+use crate::{step_glyph, App, Message, StepKind};
 use icara::{Tool, ToolGroup};
 use modeling_module::operation::ModelingOperation;
 

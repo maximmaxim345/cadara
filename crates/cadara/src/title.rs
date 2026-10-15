@@ -1,8 +1,8 @@
 //! The document title box above the Design panel and its menu.
 
-use crate::design_panel::{MenuTarget, COLUMN_MARGIN};
 use crate::explorer::{Item, DOC_TITLE_ID};
-use crate::numbers::NumberMessage;
+use crate::part::design_panel::{MenuTarget, COLUMN_MARGIN};
+use crate::part::numbers::NumberMessage;
 use crate::{App, Message};
 use icara::{menu_item, menu_separator};
 use modeling_module::expression::{AngleUnit, LengthUnit, Units};

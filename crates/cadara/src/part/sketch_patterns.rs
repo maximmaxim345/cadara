@@ -1,6 +1,6 @@
 //! Sketch patterns: the Pattern toolbar group, the pattern dialog and its live preview.
 
-use crate::numbers::{Field, Input};
+use crate::part::numbers::{Field, Input};
 use crate::{App, Message, PatternKind as PatternType};
 use modeling_module::operation::sketch::{
     Sketch, SketchChange, SketchEntity, ORIGIN, X_AXIS, Y_AXIS,
@@ -554,7 +554,7 @@ impl App {
 
     /// The pattern dialog in place of the Sketch dialog.
     pub(crate) fn pattern_dialog(&self) -> Option<iced::Element<'_, Message>> {
-        use crate::dialogs::caption;
+        use crate::part::dialogs::caption;
         use iced::widget::{column, row};
 
         let edit = self.doc.part.sketch_pattern.as_ref()?;
@@ -620,14 +620,14 @@ impl App {
         Some(
             icara::panel(pattern_name(&named, edit.id, &edit.pattern.kind), body)
                 .style(icara::theme::panel_translucent_style)
-                .width(crate::design_panel::DIALOG_WIDTH)
+                .width(crate::part::design_panel::DIALOG_WIDTH)
                 .into(),
         )
     }
 
     /// The fields of the dialog's pattern type below its curves.
     fn pattern_layout(&self, sketch: &Sketch, edit: &PatternEdit) -> iced::Element<'_, Message> {
-        use crate::dialogs::caption;
+        use crate::part::dialogs::caption;
         use iced::widget::{column, row};
 
         let message = Message::SketchPattern;
@@ -752,7 +752,7 @@ fn pick_field<'a>(
     let summary = match field {
         PatternField::Curves => match edit.pattern.sources.len() {
             0 => None,
-            1 => Some(crate::glyphs::element_name(
+            1 => Some(crate::part::glyphs::element_name(
                 sketch,
                 SketchPick::Entity(edit.pattern.sources[0]),
             )),
@@ -766,7 +766,7 @@ fn pick_field<'a>(
                 } else {
                     SketchPick::Entity(id)
                 };
-                crate::glyphs::element_name(sketch, pick)
+                crate::part::glyphs::element_name(sketch, pick)
             }),
     };
     let placeholder = match field {

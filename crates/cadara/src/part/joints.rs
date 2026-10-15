@@ -1,7 +1,7 @@
 //! Joints between parts: default names, snap summaries and the messages of
 //! a joint's dialog.
 
-use crate::selection::PickField;
+use crate::part::selection::PickField;
 use crate::App;
 use modeling_module::operation::joint::{Joint, JointKind, PartRef, Snap, SnapGeometry};
 use modeling_module::operation::ModelingOperation;
@@ -38,7 +38,7 @@ impl App {
             Uuid::new_v4(),
             self.default_joint_name(JointKind::Rigid),
             before,
-            &crate::draft::Preselection::default(),
+            &crate::part::draft::Preselection::default(),
         );
     }
 

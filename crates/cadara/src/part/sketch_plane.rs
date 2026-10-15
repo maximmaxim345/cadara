@@ -1,7 +1,7 @@
 //! Choosing the plane of a sketch draft by picking in the view.
 
-use crate::params::DraftMessage;
-use crate::sketch::SketchMessage;
+use crate::part::params::DraftMessage;
+use crate::part::sketch::SketchMessage;
 use crate::{App, Message};
 use modeling_module::operation::sketch::{PlaneFrame, SketchChange, SketchPlane};
 use modeling_module::operation::ModelingChange;
@@ -86,13 +86,13 @@ impl App {
             PlaneCandidate::Face(face) => face_plane(face.reference()),
         };
         if self.doc.part.plane_pick.is_none()
-            && self.doc.part.active_field == Some(crate::selection::PickField::MirrorPlane)
+            && self.doc.part.active_field == Some(crate::part::selection::PickField::MirrorPlane)
         {
             self.update_params(&DraftMessage::SetPatternMirror(plane));
             return;
         }
         if self.doc.part.plane_pick.is_none()
-            && self.doc.part.active_field == Some(crate::selection::PickField::ImagePlane)
+            && self.doc.part.active_field == Some(crate::part::selection::PickField::ImagePlane)
         {
             self.set_image_plane(plane);
             return;
@@ -208,8 +208,8 @@ impl App {
             && !matches!(
                 self.doc.part.active_field,
                 Some(
-                    crate::selection::PickField::MirrorPlane
-                        | crate::selection::PickField::ImagePlane
+                    crate::part::selection::PickField::MirrorPlane
+                        | crate::part::selection::PickField::ImagePlane
                 )
             )
         {

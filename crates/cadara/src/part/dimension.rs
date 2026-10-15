@@ -1,8 +1,8 @@
 //! The ruler on a dimensionable selection and turning it into a dimension.
 
-use crate::constraint_tool::ConstraintMessage;
-use crate::numbers::{Field, Input, Unit};
-use crate::sketch::SketchMessage;
+use crate::part::constraint_tool::ConstraintMessage;
+use crate::part::numbers::{Field, Input, Unit};
+use crate::part::sketch::SketchMessage;
 use crate::{App, Message};
 use modeling_module::expression::Expression;
 use modeling_module::operation::sketch::{Point2D, SketchChange, SketchConstraint};

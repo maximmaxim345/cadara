@@ -1,8 +1,8 @@
 //! The Parts panel: one row per connected solid of the own body, then one
 //! per inserted document.
 
-use crate::design_panel::{MenuTarget, RenameTarget, StepMessage, RENAME_FIELD};
-use crate::params::DraftMessage;
+use crate::part::design_panel::{MenuTarget, RenameTarget, StepMessage, RENAME_FIELD};
+use crate::part::params::DraftMessage;
 use crate::ui::library::Hidden;
 use crate::{App, Message};
 use icara::menu_item;
@@ -248,9 +248,9 @@ impl App {
             ),
             menu_item(
                 "Export\u{2026}",
-                Some(Message::Export(crate::export::ExportMessage::Open(Some(
-                    part,
-                )))),
+                Some(Message::Export(crate::part::export::ExportMessage::Open(
+                    Some(part),
+                ))),
             ),
         ]
     }

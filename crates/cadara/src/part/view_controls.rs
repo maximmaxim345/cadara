@@ -19,8 +19,8 @@ impl App {
     pub(crate) fn viewport_insets(&self) -> iced::Padding {
         let column = iced::Padding {
             top: crate::PANEL_TOP,
-            left: crate::design_panel::COLUMN_MARGIN
-                + crate::design_panel::SIDE_PANEL_WIDTH
+            left: crate::part::design_panel::COLUMN_MARGIN
+                + crate::part::design_panel::SIDE_PANEL_WIDTH
                 + MARGIN,
             right: VIEW_CUBE_MARGIN + VIEW_CUBE_SIZE + MARGIN,
             bottom: 0.0,
@@ -29,7 +29,9 @@ impl App {
             return column;
         }
         let beside = iced::Padding {
-            left: crate::design_panel::DIALOG_LEFT + crate::design_panel::DIALOG_WIDTH + MARGIN,
+            left: crate::part::design_panel::DIALOG_LEFT
+                + crate::part::design_panel::DIALOG_WIDTH
+                + MARGIN,
             ..column
         };
         let below = iced::Padding {
@@ -138,8 +140,8 @@ impl App {
             self.doc.part.reframe_pending = true;
         } else if matches!(draft.step.operation, ModelingOperation::Sketch(_)) {
             self.start_plane_pick(match draft.origin {
-                DraftOrigin::New { .. } => crate::sketch_plane::PlanePick::First,
-                DraftOrigin::Edit { .. } => crate::sketch_plane::PlanePick::Change,
+                DraftOrigin::New { .. } => crate::part::sketch_plane::PlanePick::First,
+                DraftOrigin::Edit { .. } => crate::part::sketch_plane::PlanePick::Change,
             });
         }
     }

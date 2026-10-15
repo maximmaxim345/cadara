@@ -1,6 +1,6 @@
 //! The Section Analysis panel: cuts the view of the model with a plane, leaving the model unchanged.
 
-use crate::numbers::Field;
+use crate::part::numbers::Field;
 use crate::{App, Message};
 use glam::Vec3;
 use modeling_module::operation::sketch::Plane;
@@ -83,7 +83,7 @@ impl App {
         let Some(offset) = self.doc.part.section.as_ref().map(|p| p.offset) else {
             return;
         };
-        let text = self.value_text(crate::numbers::Unit::Millimeter, offset);
+        let text = self.value_text(crate::part::numbers::Unit::Millimeter, offset);
         if let Some(panel) = &mut self.doc.part.section {
             panel.offset_input = text;
         }
@@ -274,7 +274,7 @@ impl App {
         Some(
             icara::panel("Section Analysis", body)
                 .style(icara::theme::panel_translucent_style)
-                .width(crate::design_panel::DIALOG_WIDTH)
+                .width(crate::part::design_panel::DIALOG_WIDTH)
                 .into(),
         )
     }

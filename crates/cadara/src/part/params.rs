@@ -1,8 +1,8 @@
 //! Parameter edits and pick sessions of the selected step.
 
-use crate::draft::{DraftBatch, Preselection};
-use crate::numbers::{Input, Number};
-use crate::selection::PickField;
+use crate::part::draft::{DraftBatch, Preselection};
+use crate::part::numbers::{Input, Number};
+use crate::part::selection::PickField;
 use crate::{App, Message, StepKind};
 use modeling_module::operation::pattern::{AxisRef, Pattern, WorldAxis};
 use modeling_module::operation::{
@@ -165,7 +165,7 @@ impl App {
                 {
                     sketch.plane = plane.clone();
                 }
-                if crate::draft::uses_draft(&operation) {
+                if crate::part::draft::uses_draft(&operation) {
                     let preselection = self.preselection(&operation);
                     self.add_draft_step(operation, id, name, insert_before, &preselection);
                     if face_plane.is_some() {
@@ -330,7 +330,7 @@ impl App {
     }
     /// Typing into a number of the step dialog: previews and applies the value once it parses.
     pub(crate) fn step_number_input(&mut self, number: Number, text: String) {
-        let parsed = self.parse_field(crate::numbers::Field::Step(number), &text);
+        let parsed = self.parse_field(crate::part::numbers::Field::Step(number), &text);
         let expression = self.typed_expression(&text);
         self.doc.part.numbers.insert(number, text);
         self.doc.part.numbers_edited = true;
@@ -492,8 +492,8 @@ impl App {
 
     /// The sketch plane on the selected face, when exactly one is selected.
     pub(crate) fn picked_face_sketch_plane(&self) -> Option<SketchPlane> {
-        Some(crate::sketch_plane::for_sketch(
-            crate::sketch_plane::face_plane(self.picked_face_ref()?),
+        Some(crate::part::sketch_plane::for_sketch(
+            crate::part::sketch_plane::face_plane(self.picked_face_ref()?),
         ))
     }
 
@@ -512,7 +512,9 @@ impl App {
             .into_iter()
             .rev()
             .find_map(|s| match s.operation {
-                ModelingOperation::Sketch(sketch) => Some(crate::draft::default_depth(&sketch)),
+                ModelingOperation::Sketch(sketch) => {
+                    Some(crate::part::draft::default_depth(&sketch))
+                }
                 _ => None,
             })
             .map_or(1.0, |half| half * 4.0);
@@ -646,11 +648,11 @@ impl App {
             .get(&ModelingOperation::Extrude(extrude.clone()))
             .or_else(|| {
                 if !extrude.faces.is_empty() {
-                    return Some(crate::draft::default_face_depth(&extrude.faces));
+                    return Some(crate::part::draft::default_face_depth(&extrude.faces));
                 }
                 match self.step(extrude.sketch_id).map(|s| s.operation) {
                     Some(ModelingOperation::Sketch(sketch)) => {
-                        Some(crate::draft::default_depth(&sketch))
+                        Some(crate::part::draft::default_depth(&sketch))
                     }
                     _ => None,
                 }

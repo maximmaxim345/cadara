@@ -1,7 +1,7 @@
 //! The Measure tool: pick one or two faces, edges or snap points and read
 //! their sizes, distance and angle.
 
-use crate::numbers::Unit;
+use crate::part::numbers::Unit;
 use crate::{App, Message};
 use modeling_module::expression::AngleUnit;
 use modeling_module::persistent_data::BuiltModel;
@@ -242,7 +242,7 @@ impl App {
         Some(
             icara::panel("Measure", body)
                 .style(icara::theme::panel_translucent_style)
-                .width(crate::design_panel::DIALOG_WIDTH)
+                .width(crate::part::design_panel::DIALOG_WIDTH)
                 .into(),
         )
     }

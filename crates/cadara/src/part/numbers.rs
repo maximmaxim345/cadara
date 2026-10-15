@@ -1,6 +1,6 @@
 //! Number fields: every numeric input of the app parses, shows and updates through here.
 
-use crate::draft::DraftBatch;
+use crate::part::draft::DraftBatch;
 use crate::{App, Message};
 use modeling_module::expression::Parameter;
 use modeling_module::expression::{
@@ -208,7 +208,7 @@ impl App {
         }
         let to_draft = self.drafting(step_id);
         self.commit(|data, cb| {
-            crate::draft::record_edit(
+            crate::part::draft::record_edit(
                 data,
                 cb,
                 to_draft,

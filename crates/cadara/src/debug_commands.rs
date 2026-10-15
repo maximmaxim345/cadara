@@ -1,20 +1,20 @@
 //! Debug driver command handling.
 
-use crate::constraint_tool::ConstraintMessage;
 use crate::debug_driver;
-use crate::design_panel::StepMessage;
 use crate::explorer::ExplorerMessage;
 use crate::home::HomeMessage;
-use crate::inserts::InsertMessage;
-use crate::joints::JointMessage;
-use crate::numbers::NumberMessage;
-use crate::parameters::ParamMessage;
-use crate::params::DraftMessage;
-use crate::parts_panel::PanelMessage;
+use crate::part::constraint_tool::ConstraintMessage;
+use crate::part::design_panel::StepMessage;
+use crate::part::inserts::InsertMessage;
+use crate::part::joints::JointMessage;
+use crate::part::numbers::NumberMessage;
+use crate::part::parameters::ParamMessage;
+use crate::part::params::DraftMessage;
+use crate::part::parts_panel::PanelMessage;
+use crate::part::section::SectionMessage;
+use crate::part::sketch::SketchMessage;
 use crate::project_io::FileMessage;
 use crate::search::SearchMessage;
-use crate::section::SectionMessage;
-use crate::sketch::SketchMessage;
 use crate::tabs::TabMessage;
 use crate::title::TitleMessage;
 use crate::{App, ExtentKind, Message, StepKind};
@@ -388,7 +388,7 @@ impl App {
 
     /// Sketch pattern messages, `None` for names the pattern dialog does not take.
     fn debug_pattern_message(&self, head: &str, arg: &str) -> Option<Message> {
-        use crate::sketch_patterns::{PatternField, PatternMessage};
+        use crate::part::sketch_patterns::{PatternField, PatternMessage};
         use crate::PatternKind;
         use modeling_module::operation::sketch_pattern::{AngleSpread, PatternValue};
         let open = self.doc.part.sketch_pattern.is_some();
@@ -434,7 +434,7 @@ impl App {
                 .into_iter()
                 .find(|v| v.label().eq_ignore_ascii_case(&name.replace('_', " ")))?;
                 Some(Message::Number(NumberMessage::NumberText(
-                    crate::numbers::Field::SketchPattern(value),
+                    crate::part::numbers::Field::SketchPattern(value),
                     text.into(),
                 )))
             }
@@ -527,7 +527,7 @@ impl App {
                 for (i, (id, constraint)) in sketch.constraints.iter().enumerate() {
                     log::error!(
                         "debug dump constraint: {i} {} {}",
-                        crate::constraint_tool::constraint_label(constraint),
+                        crate::part::constraint_tool::constraint_label(constraint),
                         if sketch.is_driven(*id) {
                             "driven"
                         } else {
@@ -654,9 +654,9 @@ impl App {
             "joint" => Message::Draft(DraftMessage::AddStep(StepKind::Joint)),
             "measure" => Message::ToggleMeasure,
             "export" => Message::Export(match arg.split_once(':') {
-                None => crate::export::ExportMessage::Open(None),
-                Some((format, path)) => crate::export::ExportMessage::SaveTo(
-                    crate::export::Format::from_extension(format)?,
+                None => crate::part::export::ExportMessage::Open(None),
+                Some((format, path)) => crate::part::export::ExportMessage::SaveTo(
+                    crate::part::export::Format::from_extension(format)?,
                     path.into(),
                 ),
             }),
@@ -678,7 +678,7 @@ impl App {
                     matches!(d.step.operation, ModelingOperation::ReferenceImage(_))
                 }) =>
             {
-                Message::ReferenceImage(crate::reference_images::ImageMessage::ToggleFlip)
+                Message::ReferenceImage(crate::part::reference_images::ImageMessage::ToggleFlip)
             }
             "flip" => Message::Joint(JointMessage::ToggleJointFlip),
             "section" => Message::Section(match arg {
@@ -730,14 +730,14 @@ impl App {
             "row" => Message::Step(StepMessage::SelectRow(nth_step(arg)?)),
             "eye" => Message::Panel(PanelMessage::ToggleStepVisibility(nth_step(arg)?)),
             "rename" => Message::Step(StepMessage::StartRename(
-                crate::design_panel::RenameTarget::Step(nth_step(arg)?),
+                crate::part::design_panel::RenameTarget::Step(nth_step(arg)?),
             )),
             "renametext" => Message::Step(StepMessage::RenameInput(arg.replace('_', " "))),
             "renamecommit" => Message::Step(StepMessage::CommitRename),
             "menu" => {
                 let n: u16 = arg.parse().ok()?;
                 Message::OpenMenu(
-                    crate::design_panel::MenuTarget::Step(nth_step(arg)?),
+                    crate::part::design_panel::MenuTarget::Step(nth_step(arg)?),
                     iced::Point::new(
                         120.0,
                         32.0f32.mul_add(f32::from(n), crate::PANEL_TOP + 110.0),
@@ -745,7 +745,7 @@ impl App {
                 )
             }
             "parammenu" => Message::OpenMenu(
-                crate::design_panel::MenuTarget::Parameter(arg.into()),
+                crate::part::design_panel::MenuTarget::Parameter(arg.into()),
                 iced::Point::new(120.0, 600.0),
             ),
             "editparam" => Message::Params(ParamMessage::Edit(arg.into())),
@@ -778,9 +778,9 @@ impl App {
                 ))
             }
             "title_menu" => Message::OpenMenu(
-                crate::design_panel::MenuTarget::Title,
+                crate::part::design_panel::MenuTarget::Title,
                 iced::Point::new(
-                    crate::design_panel::COLUMN_MARGIN,
+                    crate::part::design_panel::COLUMN_MARGIN,
                     crate::PANEL_TOP + self.title_height + 4.0,
                 ),
             ),
@@ -797,22 +797,22 @@ impl App {
                 match head {
                     "part" => Message::Panel(PanelMessage::SelectPart(part)),
                     "partrename" => Message::Step(StepMessage::StartRename(
-                        crate::design_panel::RenameTarget::Part(part),
+                        crate::part::design_panel::RenameTarget::Part(part),
                     )),
                     "partmenu" => Message::OpenMenu(
-                        crate::design_panel::MenuTarget::Part(part),
+                        crate::part::design_panel::MenuTarget::Part(part),
                         iced::Point::new(120.0, 500.0),
                     ),
                     _ => Message::Panel(PanelMessage::TogglePartVisibility(part)),
                 }
             }
             "treekey" => Message::Step(StepMessage::TreeKey(match arg {
-                "up" => crate::design_panel::TreeKey::Up,
-                "down" => crate::design_panel::TreeKey::Down,
-                "enter" => crate::design_panel::TreeKey::Edit,
-                "f2" => crate::design_panel::TreeKey::Rename,
-                "delete" => crate::design_panel::TreeKey::Delete,
-                "h" => crate::design_panel::TreeKey::ToggleVisibility,
+                "up" => crate::part::design_panel::TreeKey::Up,
+                "down" => crate::part::design_panel::TreeKey::Down,
+                "enter" => crate::part::design_panel::TreeKey::Edit,
+                "f2" => crate::part::design_panel::TreeKey::Rename,
+                "delete" => crate::part::design_panel::TreeKey::Delete,
+                "h" => crate::part::design_panel::TreeKey::ToggleVisibility,
                 _ => return None,
             })),
             "opendoc" => {
@@ -829,7 +829,7 @@ impl App {
                 )))
             }
             "insert" => {
-                Message::InsertPicker(crate::inserts::PickerMessage::Open(nth_document(arg)))
+                Message::InsertPicker(crate::part::inserts::PickerMessage::Open(nth_document(arg)))
             }
             "insertsrc" => Message::Insert(InsertMessage::PickInsertSource(
                 nth_document(arg)?,
@@ -854,11 +854,11 @@ impl App {
             )),
             "edit" => Message::Sketch(SketchMessage::EnterSketch(nth_step(arg)?)),
             "calibrate" => {
-                Message::ReferenceImage(crate::reference_images::ImageMessage::Calibrate)
+                Message::ReferenceImage(crate::part::reference_images::ImageMessage::Calibrate)
             }
             "value" if arg.starts_with("distance=") && self.doc.part.calibration.is_some() => {
                 Message::Number(NumberMessage::NumberText(
-                    crate::numbers::Field::Calibration,
+                    crate::part::numbers::Field::Calibration,
                     arg["distance=".len()..].into(),
                 ))
             }
@@ -869,7 +869,7 @@ impl App {
                     }) =>
             {
                 Message::Number(NumberMessage::NumberText(
-                    crate::numbers::Field::SketchOffset,
+                    crate::part::numbers::Field::SketchOffset,
                     arg["offset=".len()..].into(),
                 ))
             }
@@ -877,7 +877,7 @@ impl App {
             "value" if self.section_shown() => {
                 let (_, text) = arg.split_once('=').unwrap_or(("", arg));
                 Message::Number(NumberMessage::NumberText(
-                    crate::numbers::Field::SectionOffset,
+                    crate::part::numbers::Field::SectionOffset,
                     text.into(),
                 ))
             }
@@ -885,7 +885,7 @@ impl App {
                 let (name, text) = arg.split_once('=').unwrap_or(("", arg));
                 self.draft()
                     .and_then(|d| {
-                        crate::numbers::Number::of(&d.step.operation)
+                        crate::part::numbers::Number::of(&d.step.operation)
                             .iter()
                             .find(|n| {
                                 name.is_empty()
@@ -897,14 +897,14 @@ impl App {
                         || Message::Draft(DraftMessage::ValueInput(text.into())),
                         |number| {
                             Message::Number(NumberMessage::NumberText(
-                                crate::numbers::Field::Step(number),
+                                crate::part::numbers::Field::Step(number),
                                 text.into(),
                             ))
                         },
                     )
             }
             "field" | "clear" => {
-                use crate::selection::PickField;
+                use crate::part::selection::PickField;
                 let field = match arg {
                     "profiles" => PickField::Profiles,
                     "endface" => PickField::EndFace,
@@ -945,7 +945,7 @@ impl App {
                 _ => return None,
             })),
             "constraint" => Message::Constraint(ConstraintMessage::ConstraintButton(
-                crate::constraint_tool::KINDS
+                crate::part::constraint_tool::KINDS
                     .into_iter()
                     .find(|kind| constrain::name(*kind).eq_ignore_ascii_case(arg))?,
             )),
@@ -983,7 +983,7 @@ impl App {
                 )))
             }
             "dimval" => Message::Number(NumberMessage::NumberText(
-                crate::numbers::Field::Dimension,
+                crate::part::numbers::Field::Dimension,
                 arg.into(),
             )),
             "save" => Message::File(FileMessage::FlushProject),

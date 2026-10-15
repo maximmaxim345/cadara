@@ -316,7 +316,7 @@ impl App {
             }
         }
         if !received.is_empty() {
-            self.part_session.source_bodies = crate::inserts::SourceBodies::default();
+            self.part_session.source_bodies = crate::part::inserts::SourceBodies::default();
         }
         for (path, attachments) in received {
             self.refresh_importers(&path, &attachments);

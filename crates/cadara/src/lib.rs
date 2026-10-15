@@ -8,54 +8,30 @@ use modeling_module::ModelingModule;
 use modeling_workspace::viewport::camera::StandardView;
 use std::sync::Arc;
 
-mod constraint_tool;
 #[cfg(not(target_arch = "wasm32"))]
 mod debug_commands;
 #[cfg(not(target_arch = "wasm32"))]
 mod debug_driver;
-mod design_panel;
-mod dialogs;
-mod dimension;
-mod document;
 mod document_page;
-mod draft;
 mod explorer;
-mod export;
-mod glyphs;
 mod history;
 mod home;
-mod inserts;
-mod joints;
 mod keys;
-mod measure;
-mod numbers;
-mod parameters;
-mod params;
 mod part;
-mod parts_panel;
 mod project_io;
 mod recent;
-mod reference_images;
 mod refresh;
 mod search;
-mod section;
-mod selection;
-mod sketch;
-mod sketch_dialog;
-mod sketch_patterns;
-mod sketch_plane;
 mod step_import;
-mod step_kind;
 mod tabs;
 mod thumbnails;
 mod title;
 mod toolbar;
 pub mod ui;
-mod view_controls;
 
 use keys::app_event;
-use params::{ExtentKind, PatternKind};
-use step_kind::{step_glyph, step_kind, StepKind};
+use part::params::{ExtentKind, PatternKind};
+use part::step_kind::{step_glyph, step_kind, StepKind};
 
 struct App {
     /// The document on screen: its viewport, data and editing state.
@@ -98,7 +74,7 @@ struct App {
     /// Last failed file operation and whether its banner was dismissed.
     file_error: Option<(String, bool)>,
     /// The open Export dialog.
-    export: Option<export::ExportDialog>,
+    export: Option<part::export::ExportDialog>,
     /// Drafts whose preview crashed the app or still waits for its first drawn build.
     preview_guards: ui::recovery::PreviewGuards,
     /// File-driven UI automation, `None` outside debug sessions.
@@ -121,16 +97,16 @@ enum Message {
     Poll,
     /// An event changed the viewport's plugin state.
     ViewportChanged,
-    Sketch(sketch::SketchMessage),
+    Sketch(part::sketch::SketchMessage),
     /// Enter outside text fields: converts the ruler, else accepts the sketch.
     Confirm,
     /// D: converts the ruler, else arms the Dimension constraint.
     DimensionKey,
-    Constraint(constraint_tool::ConstraintMessage),
-    SketchPattern(sketch_patterns::PatternMessage),
-    Panel(parts_panel::PanelMessage),
-    Step(design_panel::StepMessage),
-    OpenMenu(design_panel::MenuTarget, iced::Point),
+    Constraint(part::constraint_tool::ConstraintMessage),
+    SketchPattern(part::sketch_patterns::PatternMessage),
+    Panel(part::parts_panel::PanelMessage),
+    Step(part::design_panel::StepMessage),
+    OpenMenu(part::design_panel::MenuTarget, iced::Point),
     CloseMenu,
     /// An entry of a collapsed toolbar group's dropdown was chosen.
     ToolbarPick(Box<Self>),
@@ -140,15 +116,15 @@ enum Message {
     Blur,
     /// A press some widget captured.
     PointerPressed,
-    Draft(params::DraftMessage),
-    ReferenceImage(reference_images::ImageMessage),
-    Insert(inserts::InsertMessage),
-    InsertPicker(inserts::PickerMessage),
-    Section(section::SectionMessage),
-    Number(numbers::NumberMessage),
+    Draft(part::params::DraftMessage),
+    ReferenceImage(part::reference_images::ImageMessage),
+    Insert(part::inserts::InsertMessage),
+    InsertPicker(part::inserts::PickerMessage),
+    Section(part::section::SectionMessage),
+    Number(part::numbers::NumberMessage),
     Escape,
-    Params(parameters::ParamMessage),
-    Joint(joints::JointMessage),
+    Params(part::parameters::ParamMessage),
+    Joint(part::joints::JointMessage),
     /// Keeps the repaired picks of the selected step as they resolve now.
     AcceptRepair,
     Title(title::TitleMessage),
@@ -163,7 +139,7 @@ enum Message {
     /// Writes the archive of the project at the first path to the second without asking.
     #[cfg(not(target_arch = "wasm32"))]
     ExportProjectTo(std::path::PathBuf, std::path::PathBuf),
-    Export(export::ExportMessage),
+    Export(part::export::ExportMessage),
     /// Opens or closes the Measure panel.
     ToggleMeasure,
     /// Name and bytes of the `.cadara` archive picked in the browser.
@@ -214,11 +190,11 @@ impl App {
                 parts_collapsed: false,
                 params_collapsed: false,
                 dialog_height: 0.0,
-                last_sizes: crate::draft::LastSizes::default(),
+                last_sizes: crate::part::draft::LastSizes::default(),
                 show_constraints: library_state.show_constraints,
                 sketch_slice: true,
                 joint_intro_dismissed: library_state.joint_intro_dismissed,
-                source_bodies: crate::inserts::SourceBodies::default(),
+                source_bodies: crate::part::inserts::SourceBodies::default(),
             },
             menu_submenu: None,
             title_height: 40.0,
@@ -306,7 +282,7 @@ impl App {
                 self.blur_tree();
             }
             Message::PointerPressed => self.doc.part.draft_batch = None,
-            Message::Draft(params::DraftMessage::AddStep(StepKind::Image)) => {
+            Message::Draft(part::params::DraftMessage::AddStep(StepKind::Image)) => {
                 return self.pick_reference_image();
             }
             Message::ReferenceImage(message) => self.update_reference_image(&message),

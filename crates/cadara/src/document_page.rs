@@ -1,7 +1,8 @@
 //! The document tab: the viewport with the panels and dialogs floating above it.
 
-use crate::params::DraftMessage;
-use crate::{design_panel, App, Message, StepKind, PANEL_TOP};
+use crate::part::design_panel;
+use crate::part::params::DraftMessage;
+use crate::{App, Message, StepKind, PANEL_TOP};
 
 impl App {
     /// The document tab: the modeling workspace stack.
@@ -62,7 +63,7 @@ impl App {
                         self.parameters_panel()
                     ]
                     .spacing(10)
-                    .width(crate::design_panel::SIDE_PANEL_WIDTH),
+                    .width(crate::part::design_panel::SIDE_PANEL_WIDTH),
                 ))
                 .padding(iced::Padding {
                     top: PANEL_TOP,

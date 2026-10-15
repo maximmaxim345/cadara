@@ -1,6 +1,31 @@
 //! The part workspace's state, per document tab and shared by all its tabs:
 //! dialogs, drafts, sketch tools, the Design tree and its panels.
 
+pub mod constraint_tool;
+pub mod design_panel;
+pub mod dialogs;
+pub mod dimension;
+pub mod document;
+pub mod draft;
+pub mod export;
+pub mod glyphs;
+pub mod inserts;
+pub mod joints;
+pub mod measure;
+pub mod numbers;
+pub mod parameters;
+pub mod params;
+pub mod parts_panel;
+pub mod reference_images;
+pub mod section;
+pub mod selection;
+pub mod sketch;
+pub mod sketch_dialog;
+pub mod sketch_patterns;
+pub mod sketch_plane;
+pub mod step_kind;
+pub mod view_controls;
+
 use uuid::Uuid;
 
 /// What the part workspace keeps per document tab.
@@ -19,19 +44,19 @@ pub struct PartState {
     /// Newly created step awaiting Accept or Cancel in its dialog.
     pub pending_step: Option<Uuid>,
     /// Draft input that viewport picks go to.
-    pub active_field: Option<crate::selection::PickField>,
+    pub active_field: Option<crate::part::selection::PickField>,
     /// Viewport picks the active field last read.
-    pub read_picks: Option<crate::selection::PickSnapshot>,
+    pub read_picks: Option<crate::part::selection::PickSnapshot>,
     /// Text typed into the draft dialog's number fields.
-    pub numbers: std::collections::BTreeMap<crate::numbers::Number, String>,
+    pub numbers: std::collections::BTreeMap<crate::part::numbers::Number, String>,
     /// A number field was typed into since the dialog opened.
     pub numbers_edited: bool,
     /// What the newest draft undo step groups, extended while it continues.
-    pub draft_batch: Option<crate::draft::DraftBatch>,
+    pub draft_batch: Option<crate::part::draft::DraftBatch>,
     /// `To face` is chosen for the extrude but no face is picked yet.
     pub end_face_pending: bool,
     /// Typed distance of the drafted image's calibration, `None` while it is not calibrating.
-    pub calibration: Option<crate::reference_images::CalibrationInput>,
+    pub calibration: Option<crate::part::reference_images::CalibrationInput>,
     /// Row selected in the Design panel.
     pub tree_selected: Option<Uuid>,
     /// Body row selected in the Parts panel, inserts select through the viewport.
@@ -39,27 +64,27 @@ pub struct PartState {
     /// The Design panel takes the tree keys, set by a press inside it.
     pub tree_focused: bool,
     /// Inline rename in progress in the timeline.
-    pub renaming: Option<crate::design_panel::Renaming>,
+    pub renaming: Option<crate::part::design_panel::Renaming>,
     /// The document picker of a new insert is open.
-    pub insert_picker: Option<crate::inserts::InsertPicker>,
+    pub insert_picker: Option<crate::part::inserts::InsertPicker>,
     /// The Section Analysis panel is open.
-    pub section: Option<crate::section::SectionPanel>,
+    pub section: Option<crate::part::section::SectionPanel>,
     /// The open Measure panel and what it measured.
-    pub measure: Option<crate::measure::MeasureTool>,
+    pub measure: Option<crate::part::measure::MeasureTool>,
     /// Sketch draft waiting for a plane picked in the view.
-    pub plane_pick: Option<crate::sketch_plane::PlanePick>,
+    pub plane_pick: Option<crate::part::sketch_plane::PlanePick>,
     /// Typed text of the sketch dialog's offset field.
     pub offset_input: String,
     /// The next drawn shape becomes construction geometry.
     pub construction_armed: bool,
     /// Constraint message the sketch dialog shows for a while.
-    pub sketch_notice: Option<crate::constraint_tool::SketchNotice>,
+    pub sketch_notice: Option<crate::part::constraint_tool::SketchNotice>,
     /// When the prompt highlight after a rejected pick ends.
     pub prompt_blink: Option<iced::time::Instant>,
     /// Dimension whose value is being typed.
-    pub dimension_edit: Option<crate::dimension::DimensionEdit>,
+    pub dimension_edit: Option<crate::part::dimension::DimensionEdit>,
     /// The open sketch pattern dialog.
-    pub sketch_pattern: Option<crate::sketch_patterns::PatternEdit>,
+    pub sketch_pattern: Option<crate::part::sketch_patterns::PatternEdit>,
     /// Constraint glyph under the cursor.
     pub hovered_glyph: Option<Uuid>,
     /// Sketch clicks already seen, see `ModelingViewportState::sketch_clicks`.
@@ -68,7 +93,7 @@ pub struct PartState {
     pub reorder_notice: Option<String>,
     /// Step waiting for the confirmation to delete it.
     pub confirm_delete_step: Option<Uuid>,
-    pub params: crate::parameters::ParamsUi,
+    pub params: crate::part::parameters::ParamsUi,
     /// The saved camera and open draft of a newly shown document still wait to be shown.
     pub restore_pending: bool,
     /// A reopened sketch waits for its dialog's size to frame the view.
@@ -87,12 +112,12 @@ pub struct PartSession {
     pub params_collapsed: bool,
     /// Height of the open parameter dialog, for the free part of the view.
     pub dialog_height: f32,
-    pub last_sizes: crate::draft::LastSizes,
+    pub last_sizes: crate::part::draft::LastSizes,
     /// Every constraint glyph shows, kept in the library state for all documents.
     pub show_constraints: bool,
     /// Sketches cut away the model in front of their plane, for this session.
     pub sketch_slice: bool,
     /// The Joint dialog's first-use explanation was dismissed on this machine.
     pub joint_intro_dismissed: bool,
-    pub source_bodies: crate::inserts::SourceBodies,
+    pub source_bodies: crate::part::inserts::SourceBodies,
 }

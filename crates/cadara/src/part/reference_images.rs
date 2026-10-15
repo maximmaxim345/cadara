@@ -1,7 +1,7 @@
 //! Reference image steps: picking the image file, its plane and its dialog's controls.
 
-use crate::numbers::{Field, Input, Number, Unit};
-use crate::selection::PickField;
+use crate::part::numbers::{Field, Input, Number, Unit};
+use crate::part::selection::PickField;
 use crate::{App, Message};
 use modeling_module::operation::insert::Placement;
 use modeling_module::operation::reference_image::ReferenceImage;
@@ -294,7 +294,7 @@ impl App {
             uuid::Uuid::new_v4(),
             stem,
             before,
-            &crate::draft::Preselection::default(),
+            &crate::part::draft::Preselection::default(),
         );
         self.activate_field(PickField::ImagePlane);
     }

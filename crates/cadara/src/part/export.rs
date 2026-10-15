@@ -1,6 +1,6 @@
 //! The Export dialog: STEP, STL and 3MF of the document or one part.
 
-use crate::dialogs::caption;
+use crate::part::dialogs::caption;
 use crate::{App, Message};
 use modeling_module::body::PartId;
 use modeling_module::topo::name::NameTag;

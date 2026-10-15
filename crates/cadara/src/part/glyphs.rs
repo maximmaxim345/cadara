@@ -1,11 +1,12 @@
 //! Constraint glyphs beside the geometry they hold, shown while that geometry is hovered or selected.
 
-use crate::constraint_tool::{constraint_label, glyph, ConstraintMessage};
-use crate::sketch::SketchMessage;
-use crate::sketch_patterns::{
+use crate::part::constraint_tool::{constraint_label, glyph, ConstraintMessage};
+use crate::part::dimension;
+use crate::part::sketch::SketchMessage;
+use crate::part::sketch_patterns::{
     pattern_name, pattern_picks, pattern_symbol, type_of, PatternMessage,
 };
-use crate::{dimension, App, Message};
+use crate::{App, Message};
 use modeling_module::operation::sketch::{
     Point2D, ResolvedFrame, Sketch, SketchConstraint, SketchEntity, ORIGIN, X_AXIS, Y_AXIS,
 };

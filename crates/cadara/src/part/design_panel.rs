@@ -1,7 +1,7 @@
 //! The Design panel: the step timeline with its cursor, row menu, and
 //! inline rename.
 
-use crate::parts_panel::PanelMessage;
+use crate::part::parts_panel::PanelMessage;
 use crate::{step_glyph, step_kind};
 use crate::{App, Message, StepKind};
 use icara::{menu_item, menu_separator, RailMark, RowState};
@@ -682,7 +682,7 @@ impl App {
         };
         // Rows drop their own tips while the timeline tips how to leave the draft.
         let finish_first = draft.is_some()
-            && self.doc.part.active_field != Some(crate::selection::PickField::Features);
+            && self.doc.part.active_field != Some(crate::part::selection::PickField::Features);
         let mut rows = Vec::with_capacity(steps.len() + 1);
         for (i, step) in steps.iter().enumerate() {
             if draft_index.is_none() && i == cursor {

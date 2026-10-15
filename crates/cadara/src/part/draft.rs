@@ -1,6 +1,6 @@
 //! Draft lifecycle of steps edited in their dialog: open, edit, accept, cancel.
 
-use crate::selection::PickField;
+use crate::part::selection::PickField;
 use crate::App;
 use modeling_module::operation::{
     chamfer::ChamferTarget,
@@ -21,7 +21,7 @@ use uuid::Uuid;
 /// A run of draft edits that undo as one step.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DraftBatch {
-    Number(crate::numbers::Number),
+    Number(crate::part::numbers::Number),
     Placement,
 }
 
@@ -141,9 +141,9 @@ impl App {
     pub(crate) fn dialog_cover(&self) -> iced::Rectangle {
         let bounds = self.doc.viewport.bounds();
         iced::Rectangle {
-            x: crate::design_panel::DIALOG_LEFT / bounds.width,
+            x: crate::part::design_panel::DIALOG_LEFT / bounds.width,
             y: crate::PANEL_TOP / bounds.height,
-            width: crate::design_panel::DIALOG_WIDTH / bounds.width,
+            width: crate::part::design_panel::DIALOG_WIDTH / bounds.width,
             height: 1.0 - crate::PANEL_TOP / bounds.height,
         }
     }
@@ -369,7 +369,7 @@ impl App {
             if preselected_plane {
                 self.commit_session(SessionChange::EnterSketch(id));
             } else {
-                self.start_plane_pick(crate::sketch_plane::PlanePick::First);
+                self.start_plane_pick(crate::part::sketch_plane::PlanePick::First);
             }
         } else if let Some(field) = first.filter(|f| !prefilled || !f.picks_model()) {
             self.activate_field(field);

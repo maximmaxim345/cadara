@@ -1,9 +1,9 @@
 //! The Sketch dialog: plane, offset, how defined the sketch is, and Cancel or Accept.
 
-use crate::design_panel::StepMessage;
-use crate::numbers::{Field, Input, Unit};
-use crate::sketch::SketchMessage;
-use crate::sketch_plane::PlanePick;
+use crate::part::design_panel::StepMessage;
+use crate::part::numbers::{Field, Input, Unit};
+use crate::part::sketch::SketchMessage;
+use crate::part::sketch_plane::PlanePick;
 use crate::{App, Message};
 use modeling_module::operation::sketch::{Sketch, SketchChange, SketchPlane};
 use modeling_module::operation::sketch_solve::solve_sketch;
@@ -81,7 +81,7 @@ impl App {
         ];
         icara::panel(&self.doc.part.rename_draft, body)
             .style(icara::theme::panel_translucent_style)
-            .width(crate::design_panel::DIALOG_WIDTH)
+            .width(crate::part::design_panel::DIALOG_WIDTH)
             .into()
     }
 

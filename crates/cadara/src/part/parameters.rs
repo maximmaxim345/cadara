@@ -1,8 +1,8 @@
 //! The Parameters panel: named values of the document that number fields use.
 
-use crate::design_panel::MenuTarget;
-use crate::numbers::{format_value, Field, Input, Unit};
-use crate::parts_panel::PanelMessage;
+use crate::part::design_panel::MenuTarget;
+use crate::part::numbers::{format_value, Field, Input, Unit};
+use crate::part::parts_panel::PanelMessage;
 use crate::{App, Message};
 use icara::menu_item;
 use modeling_module::expression::{self, AngleUnit, Expression, Parameter};

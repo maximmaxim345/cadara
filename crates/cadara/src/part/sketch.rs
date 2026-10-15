@@ -1,7 +1,8 @@
 //! Sketch editing: constraints, dimensions, and the sketch toolbar and panel.
 
-use crate::constraint_tool::ConstraintMessage;
-use crate::{sketch_plane, App, Message};
+use crate::part::constraint_tool::ConstraintMessage;
+use crate::part::sketch_plane;
+use crate::{App, Message};
 use modeling_module::operation::sketch::{
     axis_line, Sketch, SketchChange, SketchConstraint, SketchEntity,
 };
@@ -99,7 +100,7 @@ impl App {
                 let label = self.measure_label(ruler.measure, ruler.value);
                 let driven = sketch.is_driven(*id);
                 let label = match step.as_ref().and_then(|step| {
-                    Self::input_parameter(step, crate::numbers::Input::Dimension(*id))
+                    Self::input_parameter(step, crate::part::numbers::Input::Dimension(*id))
                 }) {
                     _ if driven => format!("({label})"),
                     Some(name) => format!("{name} = {label}"),
@@ -261,7 +262,7 @@ impl App {
                 data.apply_session(SessionChange::CheckpointDraft, cb);
             }
             for change in changes.into_iter().chain(moves) {
-                crate::draft::record_edit(
+                crate::part::draft::record_edit(
                     data,
                     cb,
                     to_draft,

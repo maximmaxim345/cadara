@@ -1,6 +1,6 @@
 //! Undo and redo of the document on screen.
 
-use crate::selection::PickField;
+use crate::part::selection::PickField;
 use crate::{home, App};
 use modeling_module::session_data::{SessionChange, SketchTool};
 use std::sync::Arc;
