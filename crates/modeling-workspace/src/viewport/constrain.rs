@@ -43,7 +43,7 @@ pub const fn name(kind: ConstraintKind) -> &'static str {
 const fn needs(kind: ConstraintKind) -> &'static str {
     match kind {
         ConstraintKind::Dimension => {
-            "Dimension needs a line, a circle or arc, two points, two lines, or a point and a line"
+            "Dimension needs a line, a circle or arc, two points, two lines, two circles or arcs, or a point and a line"
         }
         ConstraintKind::Coincident => {
             "Coincident needs two points, a point and a curve, or two circles or arcs"
@@ -327,6 +327,14 @@ fn dimension(sketch: &Sketch, roles: &Roles) -> Option<SketchConstraint> {
             entity: roles.rounds[0],
             value: radius(sketch, roles.rounds[0])?,
         }),
+        (0, 0, 2) => {
+            let (a, b) = (
+                center(sketch, roles.rounds[0])?,
+                center(sketch, roles.rounds[1])?,
+            );
+            let value = distance(sketch, a, b)?;
+            (value > 1e-9).then_some(SketchConstraint::Distance { a, b, value })
+        }
         (0, 2, 0) => Some(SketchConstraint::Angle {
             a: roles.lines[0],
             b: roles.lines[1],
@@ -344,7 +352,8 @@ pub fn prompt(kind: ConstraintKind, sketch: &Sketch, picks: &[SketchPick]) -> St
     let next = match (kind, counts) {
         (K::Dimension, (0, 0, 0)) => "pick a line, circle, arc, or point",
         (K::Dimension, (0, 1, 0)) => "click to place it, or pick a point or a second line",
-        (K::Dimension, (2, 0, 0) | (1, 1, 0) | (0, 0, 1) | (0, 2, 0)) => "click to place it",
+        (K::Dimension, (0, 0, 1)) => "click to place it, or pick a second circle or arc",
+        (K::Dimension, (2, 0, 0) | (1, 1, 0) | (0, 0, 2) | (0, 2, 0)) => "click to place it",
         (K::Coincident, (1, 0, 0)) => "pick a second point or a curve",
         (K::Coincident, (0, 0, 0)) => "pick a point or a curve",
         (K::Coincident, (0, 0, 1)) => "pick a point, or a second circle or arc",

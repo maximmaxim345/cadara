@@ -85,3 +85,51 @@ fn a_placed_value_moves_with_its_line() {
     let moved = measure(&sketch, &line).unwrap().placed_at(placement);
     assert!((moved.x - 9.0).abs() < 1e-12 && (moved.y - 1.0).abs() < 1e-12);
 }
+
+#[test]
+fn two_circles_measure_the_distance_between_their_centers() {
+    let mut sketch = sketch();
+    sketch.points.push((
+        Uuid::from_u128(4),
+        SketchPoint {
+            pos: Point2D::new(9.0, 6.0),
+            fixed: false,
+        },
+    ));
+    sketch.entities.push((
+        Uuid::from_u128(13),
+        SketchEntity::Circle {
+            center: Uuid::from_u128(4),
+            radius: 1.0,
+        },
+    ));
+    let circles = [
+        SketchPick::Entity(Uuid::from_u128(12)),
+        SketchPick::Entity(Uuid::from_u128(13)),
+    ];
+    let ruler = measure(&sketch, &circles).unwrap();
+    assert_eq!(
+        ruler.constraint,
+        SketchConstraint::Distance {
+            a: Uuid::from_u128(3),
+            b: Uuid::from_u128(4),
+            value: 6.0,
+        }
+    );
+}
+#[test]
+fn circles_on_one_center_have_no_center_distance() {
+    let mut sketch = sketch();
+    sketch.entities.push((
+        Uuid::from_u128(13),
+        SketchEntity::Circle {
+            center: Uuid::from_u128(3),
+            radius: 1.0,
+        },
+    ));
+    let circles = [
+        SketchPick::Entity(Uuid::from_u128(12)),
+        SketchPick::Entity(Uuid::from_u128(13)),
+    ];
+    assert!(measure(&sketch, &circles).is_none());
+}
