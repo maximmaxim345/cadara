@@ -52,6 +52,10 @@ impl Thumbnails {
         self.handles.get(&document).cloned()
     }
 
+    pub const fn handles(&self) -> &HashMap<project::DocumentId, iced::widget::image::Handle> {
+        &self.handles
+    }
+
     fn submit(&mut self, job: Job) {
         match &self.queue {
             Some(Queue(queue)) => {

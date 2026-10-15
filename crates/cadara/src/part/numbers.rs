@@ -1,7 +1,10 @@
 //! Number fields: every numeric input of the app parses, shows and updates through here.
 
+use crate::part::{Cx, Message, PartWorkspace, ViewCx};
+use workspace::Read;
+
 use crate::part::draft::DraftBatch;
-use crate::{App, Message};
+
 use modeling_module::expression::Parameter;
 use modeling_module::expression::{
     self, AngleUnit, Expression, ExpressionError, LengthUnit, Units,
@@ -67,7 +70,7 @@ fn typed_name(text: &str) -> &str {
     }
 }
 
-/// Number messages, see `App::update_numbers`.
+/// Number messages, see `PartWorkspace::update_numbers`.
 #[derive(Debug, Clone)]
 pub enum NumberMessage {
     NumberText(Field, String),
@@ -79,21 +82,15 @@ pub enum NumberMessage {
     SetUnits(Units),
 }
 
-impl App {
-    pub(crate) fn units(&self) -> Units {
-        self.persistent().units()
+impl PartWorkspace {
+    pub(crate) fn units(cx: &ViewCx<'_>) -> Units {
+        Self::persistent(cx).units()
     }
 
     pub(crate) fn field_unit(&self, field: Field) -> Unit {
         match field {
             Field::Step(number) => number.unit(),
-            Field::Dimension => match self
-                .doc
-                .part
-                .dimension_edit
-                .as_ref()
-                .map(|e| e.ruler.measure)
-            {
+            Field::Dimension => match self.dimension_edit.as_ref().map(|e| e.ruler.measure) {
                 Some(Measure::Angle) => Unit::Degree,
                 _ => Unit::Millimeter,
             },
@@ -103,9 +100,14 @@ impl App {
     }
 
     /// The value `text` stands for in `field`, in mm or degrees, or why the field does not take it.
-    pub(crate) fn evaluate_field(&self, field: Field, text: &str) -> Result<f64, String> {
-        let value = Expression::new(text, self.units())
-            .evaluate(self.field_unit(field), self.persistent().parameters())
+    pub(crate) fn evaluate_field(
+        &self,
+        cx: &ViewCx<'_>,
+        field: Field,
+        text: &str,
+    ) -> Result<f64, String> {
+        let value = Expression::new(text, Self::units(cx))
+            .evaluate(self.field_unit(field), Self::persistent(cx).parameters())
             .map_err(|e| match e {
                 ExpressionError::Invalid => self.field_hint(field).to_string(),
                 e => e.to_string(),
@@ -125,8 +127,8 @@ impl App {
         }
     }
 
-    pub(crate) fn parse_field(&self, field: Field, text: &str) -> Option<f64> {
-        self.evaluate_field(field, text).ok()
+    pub(crate) fn parse_field(&self, cx: &ViewCx<'_>, field: Field, text: &str) -> Option<f64> {
+        self.evaluate_field(cx, field, text).ok()
     }
 
     /// The line under a field whose text it does not accept.
@@ -141,8 +143,8 @@ impl App {
     }
 
     /// Decimals a value in the document units shows, about a hundredth of a millimeter or degree.
-    fn decimals(&self, unit: Unit) -> u8 {
-        let units = self.units();
+    fn decimals(cx: &ViewCx<'_>, unit: Unit) -> u8 {
+        let units = Self::units(cx);
         match (unit, units.length, units.angle) {
             (Unit::Millimeter, LengthUnit::Millimeter, _)
             | (Unit::Degree, _, AngleUnit::Degree) => 2,
@@ -154,23 +156,23 @@ impl App {
     }
 
     /// A value already in the document units as a field shows it.
-    pub(crate) fn shown_text(&self, unit: Unit, shown: f64) -> String {
-        format_decimals(shown, self.decimals(unit))
+    pub(crate) fn shown_text(cx: &ViewCx<'_>, unit: Unit, shown: f64) -> String {
+        format_decimals(shown, Self::decimals(cx, unit))
     }
 
     /// A stored value as a field shows it, in the document units.
-    pub(crate) fn value_text(&self, unit: Unit, value: f64) -> String {
-        self.shown_text(unit, value / self.units().factor(unit))
+    pub(crate) fn value_text(cx: &ViewCx<'_>, unit: Unit, value: f64) -> String {
+        Self::shown_text(cx, unit, value / Self::units(cx).factor(unit))
     }
 
     /// The expression to store for typed text, `None` for a plain number.
-    pub(crate) fn typed_expression(&self, text: &str) -> Option<Expression> {
-        let expression = Expression::new(text.trim(), self.units());
+    pub(crate) fn typed_expression(cx: &ViewCx<'_>, text: &str) -> Option<Expression> {
+        let expression = Expression::new(text.trim(), Self::units(cx));
         (!expression.is_plain()).then_some(expression)
     }
 
-    fn step_expression(&self, step_id: uuid::Uuid, input: Input) -> Option<Expression> {
-        self.step(step_id).and_then(|step| {
+    fn step_expression(cx: &ViewCx<'_>, step_id: uuid::Uuid, input: Input) -> Option<Expression> {
+        Self::step(cx, step_id).and_then(|step| {
             step.expressions
                 .into_iter()
                 .find(|(i, _)| *i == input)
@@ -181,33 +183,36 @@ impl App {
     /// Types `expression` into the draft as its own undo step, or as part of `batch` while it runs.
     pub(crate) fn type_draft_expression(
         &mut self,
+        cx: &mut Cx<'_>,
         batch: Option<DraftBatch>,
         step_id: uuid::Uuid,
         input: Input,
         expression: Option<Expression>,
     ) {
-        if !self.drafting(step_id) || self.step_expression(step_id, input) == expression {
+        if !Self::drafting(&cx.read(), step_id)
+            || Self::step_expression(&cx.read(), step_id, input) == expression
+        {
             return;
         }
-        if batch.is_none() || batch != self.doc.part.draft_batch {
-            self.commit_session(SessionChange::CheckpointDraft);
+        if batch.is_none() || batch != self.draft_batch {
+            Self::commit_session(cx, SessionChange::CheckpointDraft);
         }
-        self.doc.part.draft_batch = batch;
-        self.set_step_expression(step_id, input, expression);
+        self.draft_batch = batch;
+        Self::set_step_expression(cx, step_id, input, expression);
     }
 
     /// Types an input of a step as `expression`, or as a plain value, unless it already is.
     pub(crate) fn set_step_expression(
-        &mut self,
+        cx: &mut Cx<'_>,
         step_id: uuid::Uuid,
         input: Input,
         expression: Option<Expression>,
     ) {
-        if self.step_expression(step_id, input) == expression {
+        if Self::step_expression(&cx.read(), step_id, input) == expression {
             return;
         }
-        let to_draft = self.drafting(step_id);
-        self.commit(|data, cb| {
+        let to_draft = Self::drafting(&cx.read(), step_id);
+        Self::commit(cx, |data, cb| {
             crate::part::draft::record_edit(
                 data,
                 cb,
@@ -222,8 +227,8 @@ impl App {
     }
 
     /// Switches the document units, keeping every value.
-    pub(crate) fn set_units(&mut self, units: Units) {
-        let data = self.persistent();
+    pub(crate) fn set_units(&mut self, cx: &mut Cx<'_>, units: Units) {
+        let data = Self::persistent(&cx.read());
         let parameters = data.parameters();
         let explicit = |expression: &Expression, unit: Option<Unit>| {
             (expression.units != units)
@@ -254,23 +259,20 @@ impl App {
         };
         persistent.extend(data.steps().iter().flat_map(step_expressions));
         persistent.push(ModelingTransaction::SetUnits(units));
-        let draft = self
-            .draft()
+        let draft = Self::draft(&cx.read())
             .map(|d| step_expressions(&d.step))
             .unwrap_or_default();
         let typed: Vec<(Number, String)> = self
-            .doc
-            .part
             .numbers
             .iter()
             .map(|(number, text)| {
-                let typed = Expression::new(text.trim(), self.units());
+                let typed = Expression::new(text.trim(), Self::units(&cx.read()));
                 let text =
                     explicit(&typed, Some(number.unit())).map_or_else(|| text.clone(), |e| e.text);
                 (*number, text)
             })
             .collect();
-        self.commit(|data, cb| {
+        Self::commit(cx, |data, cb| {
             for tx in persistent {
                 data.apply_persistent(tx, cb);
             }
@@ -278,28 +280,26 @@ impl App {
                 data.apply_session(SessionChange::EditDraft(tx), cb);
             }
         });
-        self.doc.part.numbers.extend(typed);
-        self.sync_offset_input();
-        self.sync_section_offset();
+        self.numbers.extend(typed);
+        self.sync_offset_input(&cx.read());
+        self.sync_section_offset(&cx.read());
         let plain = self
-            .doc
-            .part
             .dimension_edit
             .as_ref()
-            .filter(|e| self.typed_expression(&e.input).is_none())
-            .map(|e| self.dimension_text(&e.ruler, e.existing));
-        if let (Some(edit), Some(text)) = (&mut self.doc.part.dimension_edit, plain) {
+            .filter(|e| Self::typed_expression(&cx.read(), &e.input).is_none())
+            .map(|e| Self::dimension_text(&cx.read(), &e.ruler, e.existing));
+        if let (Some(edit), Some(text)) = (&mut self.dimension_edit, plain) {
             edit.input = text;
         }
     }
 
     /// Completions for the name typed at the end of `text`.
-    pub(crate) fn suggestions(&self, field: Field, text: &str) -> Vec<Suggestion> {
+    pub(crate) fn suggestions(cx: &ViewCx<'_>, field: Field, text: &str) -> Vec<Suggestion> {
         let word = typed_name(text);
         if word.is_empty() {
             return vec![];
         }
-        let parameters = self.persistent().parameters();
+        let parameters = Self::persistent(cx).parameters();
         let lower = word.to_lowercase();
         let mut out: Vec<Suggestion> = parameters
             .iter()
@@ -318,6 +318,7 @@ impl App {
     /// The labelled input of `field` showing `text`, with completions while a name is typed.
     pub(crate) fn number_field<'a>(
         &'a self,
+        cx: &ViewCx<'a>,
         field: Field,
         label: &'a str,
         text: impl Into<Cow<'a, str>>,
@@ -326,28 +327,28 @@ impl App {
     ) -> iced::Element<'a, Message> {
         let text = text.into();
         let unit = self.field_unit(field);
-        let evaluated = self.evaluate_field(field, &text);
-        let is_expression = self.typed_expression(&text).is_some();
+        let evaluated = self.evaluate_field(cx, field, &text);
+        let is_expression = Self::typed_expression(cx, &text).is_some();
         let note = match &evaluated {
             Ok(value) if is_expression => Some(format!(
                 "= {} {}",
-                self.value_text(unit, *value),
-                self.units().suffix(unit)
+                Self::value_text(cx, unit, *value),
+                Self::units(cx).suffix(unit)
             )),
             _ => None,
         };
         // A stored value shows rounded, so only typed text and expressions can be wrong.
         let checked = is_expression
             || match field {
-                Field::Step(number) => self.doc.part.numbers.contains_key(&number),
+                Field::Step(number) => self.numbers.contains_key(&number),
                 _ => true,
             };
-        let suggestions = if self.doc.part.params.typing == Some(field) {
-            self.suggestions(field, &text)
+        let suggestions = if self.params.typing == Some(field) {
+            Self::suggestions(cx, field, &text)
         } else {
             vec![]
         };
-        let mut input = icara::value_field(label, text, self.units().suffix(unit))
+        let mut input = icara::value_field(label, text, Self::units(cx).suffix(unit))
             .on_input(move |text| Message::Number(NumberMessage::NumberText(field, text)))
             .on_focus(Message::Number(NumberMessage::NumberFocused(field)))
             .error(evaluated.err().filter(|_| checked))
@@ -384,60 +385,48 @@ impl App {
         column.into()
     }
 
-    pub(crate) fn update_number_text(&mut self, field: Field, text: String) {
-        self.doc.part.params.typing = Some(field);
+    pub(crate) fn update_number_text(&mut self, cx: &mut Cx<'_>, field: Field, text: String) {
+        self.params.typing = Some(field);
         match field {
-            Field::Step(number) => self.step_number_input(number, text),
+            Field::Step(number) => self.step_number_input(cx, number, text),
             Field::Dimension => {
-                if let Some(edit) = &mut self.doc.part.dimension_edit {
+                if let Some(edit) = &mut self.dimension_edit {
                     edit.input = text;
                 }
             }
-            Field::SketchOffset => self.doc.part.offset_input = text,
-            Field::SectionOffset => self.set_section_offset(text),
-            Field::SketchPattern(value) => self.pattern_number_input(value, text),
+            Field::SketchOffset => self.offset_input = text,
+            Field::SectionOffset => self.set_section_offset(&cx.read(), text),
+            Field::SketchPattern(value) => self.pattern_number_input(cx, value, text),
             Field::Calibration => {
-                if let Some(calibration) = &mut self.doc.part.calibration {
+                if let Some(calibration) = &mut self.calibration {
                     calibration.distance = Some(text);
                 }
             }
         }
     }
 
-    fn field_text(&self, field: Field) -> Option<String> {
+    fn field_text(&self, cx: &ViewCx<'_>, field: Field) -> Option<String> {
         match field {
             Field::Step(number) => {
-                let draft = self.draft()?;
+                let draft = Self::draft(cx)?;
                 Some(
-                    self.doc
-                        .part
-                        .numbers
+                    self.numbers
                         .get(&number)
                         .cloned()
-                        .unwrap_or_else(|| self.step_field_text(&draft.step, number)),
+                        .unwrap_or_else(|| Self::step_field_text(cx, &draft.step, number)),
                 )
             }
-            Field::Dimension => self
-                .doc
-                .part
-                .dimension_edit
-                .as_ref()
-                .map(|e| e.input.clone()),
-            Field::SketchOffset => Some(self.doc.part.offset_input.clone()),
-            Field::SectionOffset => self
-                .doc
-                .part
-                .section
-                .as_ref()
-                .map(|p| p.offset_input.clone()),
-            Field::SketchPattern(value) => self.pattern_field_text(value),
-            Field::Calibration => self.doc.part.calibration.as_ref()?.distance.clone(),
+            Field::Dimension => self.dimension_edit.as_ref().map(|e| e.input.clone()),
+            Field::SketchOffset => Some(self.offset_input.clone()),
+            Field::SectionOffset => self.section.as_ref().map(|p| p.offset_input.clone()),
+            Field::SketchPattern(value) => self.pattern_field_text(cx, value),
+            Field::Calibration => self.calibration.as_ref()?.distance.clone(),
         }
     }
 
     /// The text a step number shows before it is typed into: its expression, else its value.
     pub(crate) fn step_field_text(
-        &self,
+        cx: &ViewCx<'_>,
         step: &modeling_module::persistent_data::Step,
         number: Number,
     ) -> String {
@@ -448,7 +437,7 @@ impl App {
                 || {
                     number
                         .get(&step.operation)
-                        .map(|value| self.value_text(number.unit(), value))
+                        .map(|value| Self::value_text(cx, number.unit(), value))
                         .unwrap_or_default()
                 },
                 |(_, expression)| expression.text.clone(),
@@ -456,60 +445,110 @@ impl App {
     }
 
     /// Completes the typed name, creating the parameter first when asked.
-    pub(crate) fn accept_suggestion(&mut self, field: Field, suggestion: Suggestion) {
-        let Some(text) = self.field_text(field) else {
+    pub(crate) fn accept_suggestion(
+        &mut self,
+        cx: &mut Cx<'_>,
+        field: Field,
+        suggestion: Suggestion,
+    ) {
+        let Some(text) = self.field_text(&cx.read(), field) else {
             return;
         };
         let stem = &text[..text.len() - typed_name(&text).len()];
         let name = match suggestion {
             Suggestion::Use(name) => name,
             Suggestion::Create(name) => {
-                self.create_parameter_for(field, &name);
+                self.create_parameter_for(cx, field, &name);
                 name
             }
         };
         let completed = format!("{stem}{name}");
-        self.update_number_text(field, completed);
-        self.doc.part.params.typing = None;
+        self.update_number_text(cx, field, completed);
+        self.params.typing = None;
     }
 
     /// Tab in a number field takes its first completion.
-    pub(crate) fn complete_typing(&mut self) -> bool {
-        let Some(field) = self.doc.part.params.typing else {
+    pub(crate) fn complete_typing(&mut self, cx: &mut Cx<'_>) -> bool {
+        let Some(field) = self.params.typing else {
             return false;
         };
-        let Some(first) = self
-            .field_text(field)
-            .and_then(|text| self.suggestions(field, &text).into_iter().next())
-        else {
+        let Some(first) = self.field_text(&cx.read(), field).and_then(|text| {
+            Self::suggestions(&cx.read(), field, &text)
+                .into_iter()
+                .next()
+        }) else {
             return false;
         };
-        self.accept_suggestion(field, first);
+        self.accept_suggestion(cx, field, first);
         true
     }
 
     /// Number field messages: typing, completions and the document units.
-    pub(crate) fn update_numbers(&mut self, message: NumberMessage) -> iced::Task<Message> {
+    pub(crate) fn update_numbers(
+        &mut self,
+        cx: &mut Cx<'_>,
+        message: NumberMessage,
+    ) -> iced::Task<Message> {
         match message {
-            NumberMessage::Suggest(field, suggestion) => self.accept_suggestion(field, suggestion),
+            NumberMessage::Suggest(field, suggestion) => {
+                self.accept_suggestion(cx, field, suggestion);
+            }
             NumberMessage::TabKey => {
                 if let Some(task) = self.tab_in_parameter() {
                     return task;
                 }
-                self.complete_typing();
+                self.complete_typing(cx);
             }
             NumberMessage::SetUnits(units) => {
-                self.doc.menu = None;
-                if units != self.units() {
-                    self.set_units(units);
+                if units != Self::units(&cx.read()) {
+                    self.set_units(cx, units);
                 }
             }
-            NumberMessage::NumberText(field, text) => self.update_number_text(field, text),
-            NumberMessage::NumberFocused(field) if self.doc.part.params.typing != Some(field) => {
-                self.doc.part.params.typing = None;
+            NumberMessage::NumberText(field, text) => self.update_number_text(cx, field, text),
+            NumberMessage::NumberFocused(field) if self.params.typing != Some(field) => {
+                self.params.typing = None;
             }
             NumberMessage::NumberFocused(_) => {}
         }
         iced::Task::none()
+    }
+}
+
+impl PartWorkspace {
+    /// The unit entries of the title box menu.
+    pub(crate) fn units_menu_items(cx: &ViewCx<'_>) -> Vec<icara::MenuItem<Message>> {
+        use icara::menu_item;
+        use modeling_module::expression::{AngleUnit, LengthUnit, Units};
+        let units = Self::units(cx);
+        let check =
+            |on: bool, name: &str| format!("{}{name}", if on { "\u{2713} " } else { "    " });
+        let lengths = LengthUnit::ALL
+            .into_iter()
+            .map(|length| {
+                menu_item(
+                    check(length == units.length, length.name()),
+                    Some(Message::Number(NumberMessage::SetUnits(Units {
+                        length,
+                        ..units
+                    }))),
+                )
+            })
+            .collect();
+        let angles = AngleUnit::ALL
+            .into_iter()
+            .map(|angle| {
+                menu_item(
+                    check(angle == units.angle, angle.name()),
+                    Some(Message::Number(NumberMessage::SetUnits(Units {
+                        angle,
+                        ..units
+                    }))),
+                )
+            })
+            .collect();
+        vec![
+            menu_item(format!("Length: {}", units.length.name()), None).submenu(lengths),
+            menu_item(format!("Angle: {}", units.angle.name()), None).submenu(angles),
+        ]
     }
 }

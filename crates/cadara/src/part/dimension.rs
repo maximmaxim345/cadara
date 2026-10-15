@@ -1,9 +1,12 @@
 //! The ruler on a dimensionable selection and turning it into a dimension.
 
+use crate::part::{Cx, Message, PartWorkspace, ViewCx};
+use workspace::Read;
+
 use crate::part::constraint_tool::ConstraintMessage;
 use crate::part::numbers::{Field, Input, Unit};
 use crate::part::sketch::SketchMessage;
-use crate::{App, Message};
+
 use modeling_module::expression::Expression;
 use modeling_module::operation::sketch::{Point2D, SketchChange, SketchConstraint};
 use modeling_module::operation::sketch_solve::{
@@ -54,12 +57,12 @@ const fn measure_unit(measure: Measure) -> Unit {
     }
 }
 
-impl App {
+impl PartWorkspace {
     /// The value with its unit, as rulers and dimensions show it.
-    pub(crate) fn measure_label(&self, measure: Measure, value: f64) -> String {
+    pub(crate) fn measure_label(cx: &ViewCx<'_>, measure: Measure, value: f64) -> String {
         let unit = measure_unit(measure);
-        let number = self.value_text(unit, value);
-        let units = self.units();
+        let number = Self::value_text(cx, unit, value);
+        let units = Self::units(cx);
         let suffix = match unit {
             Unit::Degree => units.angle.suffix(),
             _ => units.length.suffix(),
@@ -73,45 +76,43 @@ impl App {
     }
 
     /// The text a dimension's value field opens with: its expression, else its value.
-    pub(crate) fn dimension_text(&self, ruler: &Ruler, existing: Option<Uuid>) -> String {
+    pub(crate) fn dimension_text(cx: &ViewCx<'_>, ruler: &Ruler, existing: Option<Uuid>) -> String {
         existing
             .and_then(|id| {
-                let (step_id, _) = self.active_sketch()?;
-                let step = self.step(step_id)?;
+                let (step_id, _) = Self::active_sketch(cx)?;
+                let step = Self::step(cx, step_id)?;
                 step.expressions
                     .into_iter()
                     .find(|(input, _)| *input == Input::Dimension(id))
                     .map(|(_, e)| e.text)
             })
-            .unwrap_or_else(|| self.value_text(measure_unit(ruler.measure), ruler.value))
+            .unwrap_or_else(|| Self::value_text(cx, measure_unit(ruler.measure), ruler.value))
     }
 
     /// The ruler of the current selection in the drafted sketch.
-    pub(crate) fn ruler(&self) -> Option<Ruler> {
-        let (_, sketch) = self.active_sketch().filter(|(id, _)| self.drafting(*id))?;
-        if self.session().active_tool != SketchTool::Select {
+    pub(crate) fn ruler(cx: &ViewCx<'_>) -> Option<Ruler> {
+        let (_, sketch) = Self::active_sketch(cx).filter(|(id, _)| Self::drafting(cx, *id))?;
+        if Self::session(cx).active_tool != SketchTool::Select {
             return None;
         }
-        let state = self
-            .doc
-            .viewport
-            .state
-            .plugin_state::<ModelingViewportState>()?;
+        let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
         ruler::measure(&sketch, &state.sketch_selection)
     }
 
     /// Opens the value field over the selection's ruler, prefilled and selected.
-    pub(crate) fn convert_ruler(&mut self) -> iced::Task<Message> {
-        let Some(ruler) = self.ruler() else {
+    pub(crate) fn convert_ruler(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
+        let Some(ruler) = Self::ruler(&cx.read()) else {
             return iced::Task::none();
         };
-        self.open_edit(ruler, None, None)
+        self.open_edit(cx, ruler, None, None)
     }
 
     /// Opens the value field of an existing dimension over its value.
-    pub(crate) fn edit_dimension(&mut self, id: Uuid) -> iced::Task<Message> {
-        self.finish_dimension_edit();
-        let Some((_, sketch)) = self.active_sketch().filter(|(i, _)| self.drafting(*i)) else {
+    pub(crate) fn edit_dimension(&mut self, cx: &mut Cx<'_>, id: Uuid) -> iced::Task<Message> {
+        self.finish_dimension_edit(cx);
+        let Some((_, sketch)) =
+            Self::active_sketch(&cx.read()).filter(|(i, _)| Self::drafting(&cx.read(), *i))
+        else {
             return iced::Task::none();
         };
         let Some(ruler) = sketch
@@ -123,27 +124,28 @@ impl App {
             return iced::Task::none();
         };
         let placed = sketch.dimension_label(id).map(|at| ruler.placed_at(at));
-        self.open_edit(ruler, placed, Some(id))
+        self.open_edit(cx, ruler, placed, Some(id))
     }
 
     fn open_edit(
         &mut self,
+        cx: &mut Cx<'_>,
         ruler: Ruler,
         placed: Option<Point2D>,
         existing: Option<Uuid>,
     ) -> iced::Task<Message> {
-        if existing.is_none() && self.add_driven(&ruler, placed) {
+        if existing.is_none() && self.add_driven(cx, &ruler, placed) {
             return iced::Task::none();
         }
         let constraint = ruler.constraint.clone();
-        self.doc.part.params.typing = None;
-        self.doc.part.dimension_edit = Some(DimensionEdit {
-            input: self.dimension_text(&ruler, existing),
+        self.params.typing = None;
+        self.dimension_edit = Some(DimensionEdit {
+            input: Self::dimension_text(&cx.read(), &ruler, existing),
             ruler,
             placed,
             existing,
         });
-        self.set_dimension_preview(Some((constraint, placed)));
+        Self::set_dimension_preview(&cx.read(), Some((constraint, placed)));
         iced::Task::batch([
             iced::widget::operation::focus(ruler_input_id()),
             iced::widget::operation::select_all(ruler_input_id()),
@@ -151,9 +153,8 @@ impl App {
     }
 
     /// Opens the value field where the Dimension tool placed its value.
-    pub(crate) fn apply_dimension_placement(&mut self) -> iced::Task<Message> {
-        let placed = self
-            .doc
+    pub(crate) fn apply_dimension_placement(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
+        let placed = cx
             .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| s.dimension_placed.take())
@@ -161,20 +162,21 @@ impl App {
         let Some((constraints, at)) = placed else {
             return iced::Task::none();
         };
-        let Some((_, sketch)) = self.active_sketch() else {
+        let Some((_, sketch)) = Self::active_sketch(&cx.read()) else {
             return iced::Task::none();
         };
         constraints
             .first()
             .and_then(|c| Ruler::of(&sketch, c))
             .map_or_else(iced::Task::none, |ruler| {
-                self.open_edit(ruler, Some(at), None)
+                self.open_edit(cx, ruler, Some(at), None)
             })
     }
 
     /// Adds the ruler's dimension as driven when the sketch already defines it.
-    fn add_driven(&mut self, ruler: &Ruler, placed: Option<Point2D>) -> bool {
-        let Some((step_id, sketch)) = self.active_sketch().filter(|(id, _)| self.drafting(*id))
+    fn add_driven(&mut self, cx: &mut Cx<'_>, ruler: &Ruler, placed: Option<Point2D>) -> bool {
+        let Some((step_id, sketch)) =
+            Self::active_sketch(&cx.read()).filter(|(id, _)| Self::drafting(&cx.read(), *id))
         else {
             return false;
         };
@@ -196,75 +198,75 @@ impl App {
             .into_iter()
             .chain(label)
             .collect();
-        self.edit_sketch(step_id, changes);
-        self.doc
-            .viewport
+        Self::edit_sketch(cx, step_id, changes);
+        cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| s.sketch_selection.clear());
         self.notify("Driven dimension: the sketch already defines this".into());
         true
     }
 
-    fn set_dimension_preview(&self, preview: Option<(SketchConstraint, Option<Point2D>)>) {
-        self.doc
-            .viewport
+    fn set_dimension_preview(
+        cx: &ViewCx<'_>,
+        preview: Option<(SketchConstraint, Option<Point2D>)>,
+    ) {
+        cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| s.dimension_preview = preview);
     }
 
     /// Applies the typed value to the new or existing dimension. Invalid text keeps the field open.
     /// With `entered` (Enter, not a click away) a driven dimension tries to drive at an unchanged value too.
-    pub(crate) fn commit_ruler(&mut self, entered: bool) {
-        let Some(edit) = &self.doc.part.dimension_edit else {
+    pub(crate) fn commit_ruler(&mut self, cx: &mut Cx<'_>, entered: bool) {
+        let Some(edit) = &self.dimension_edit else {
             return;
         };
-        let Some(value) = self.parse_field(Field::Dimension, &edit.input) else {
+        let Some(value) = self.parse_field(&cx.read(), Field::Dimension, &edit.input) else {
             return;
         };
         let (constraint, placed) = (edit.ruler.constraint_with(value), edit.placed);
-        let expression = self.typed_expression(&edit.input);
+        let expression = Self::typed_expression(&cx.read(), &edit.input);
         if let Some(id) = edit.existing {
-            let typed = edit.input != self.dimension_text(&edit.ruler, Some(id));
-            self.drop_ruler_edit();
-            let changed = if self.active_sketch().is_some_and(|(_, s)| s.is_driven(id)) {
-                (typed || entered) && self.make_driving(id, &constraint)
+            let typed = edit.input != Self::dimension_text(&cx.read(), &edit.ruler, Some(id));
+            self.drop_ruler_edit(&cx.read());
+            let changed = if Self::active_sketch(&cx.read()).is_some_and(|(_, s)| s.is_driven(id)) {
+                (typed || entered) && self.make_driving(cx, id, &constraint)
             } else {
-                typed && self.set_dimension_value(id, &constraint)
+                typed && self.set_dimension_value(cx, id, &constraint)
             };
             if changed {
-                self.set_sketch_expression(Input::Dimension(id), expression);
+                Self::set_sketch_expression(cx, Input::Dimension(id), expression);
             }
             return;
         }
-        self.drop_ruler_edit();
+        self.drop_ruler_edit(&cx.read());
         if placed.is_none() {
-            self.doc
-                .viewport
+            cx.viewport
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| s.sketch_selection.clear());
         }
         if let Some(id) =
-            self.add_constraints_placed(ConstraintKind::Dimension, vec![constraint], placed)
+            self.add_constraints_placed(cx, ConstraintKind::Dimension, vec![constraint], placed)
         {
-            self.set_sketch_expression(Input::Dimension(id), expression);
+            Self::set_sketch_expression(cx, Input::Dimension(id), expression);
         }
     }
 
     /// Commits the open value field, dropping it when its text is not a valid value.
-    pub(crate) fn finish_dimension_edit(&mut self) {
-        self.commit_ruler(false);
-        self.drop_ruler_edit();
+    pub(crate) fn finish_dimension_edit(&mut self, cx: &mut Cx<'_>) {
+        self.commit_ruler(cx, false);
+        self.drop_ruler_edit(&cx.read());
     }
 
-    fn set_sketch_expression(&mut self, input: Input, expression: Option<Expression>) {
-        if let Some((step_id, _)) = self.active_sketch() {
-            self.set_step_expression(step_id, input, expression);
+    fn set_sketch_expression(cx: &mut Cx<'_>, input: Input, expression: Option<Expression>) {
+        if let Some((step_id, _)) = Self::active_sketch(&cx.read()) {
+            Self::set_step_expression(cx, step_id, input, expression);
         }
     }
 
     /// Makes driven dimension `id` drive at the constraint's value, when it takes freedom and the value is reachable.
-    fn make_driving(&mut self, id: Uuid, constraint: &SketchConstraint) -> bool {
-        let Some((step_id, sketch)) = self.active_sketch() else {
+    fn make_driving(&mut self, cx: &mut Cx<'_>, id: Uuid, constraint: &SketchConstraint) -> bool {
+        let Some((step_id, sketch)) = Self::active_sketch(&cx.read()) else {
             return false;
         };
         let changes = constraint_value(constraint).and_then(|v| driving_changes(&sketch, id, v));
@@ -272,13 +274,18 @@ impl App {
             self.notify("Still defined by other constraints".into());
             return false;
         };
-        self.edit_sketch(step_id, changes);
+        Self::edit_sketch(cx, step_id, changes);
         true
     }
 
     /// Changes a dimension's value unless the other constraints cannot reach it.
-    fn set_dimension_value(&mut self, id: Uuid, constraint: &SketchConstraint) -> bool {
-        let Some((step_id, mut sketch)) = self.active_sketch() else {
+    fn set_dimension_value(
+        &mut self,
+        cx: &mut Cx<'_>,
+        id: Uuid,
+        constraint: &SketchConstraint,
+    ) -> bool {
+        let Some((step_id, mut sketch)) = Self::active_sketch(&cx.read()) else {
             return false;
         };
         let Some(value) = constraint_value(constraint) else {
@@ -287,7 +294,7 @@ impl App {
         let change = SketchChange::SetConstraintValue { id, value };
         sketch.apply_change(change.clone());
         if solve_sketch(&sketch, None).status == SolveStatus::Converged {
-            self.edit_sketch(step_id, vec![change]);
+            Self::edit_sketch(cx, step_id, vec![change]);
             true
         } else {
             self.notify("The other constraints cannot reach this value".into());
@@ -296,63 +303,56 @@ impl App {
     }
 
     /// Closes the value field without a dimension. Returns whether one was open.
-    pub(crate) fn drop_ruler_edit(&mut self) -> bool {
-        self.set_dimension_preview(None);
-        self.doc.part.dimension_edit.take().is_some()
+    pub(crate) fn drop_ruler_edit(&mut self, cx: &ViewCx<'_>) -> bool {
+        Self::set_dimension_preview(cx, None);
+        self.dimension_edit.take().is_some()
     }
 
     /// Clicking away from the value field commits it. Runs after every message.
-    pub(crate) fn sync_ruler_edit(&mut self, clicked: bool) {
+    pub(crate) fn sync_ruler_edit(&mut self, cx: &mut Cx<'_>, clicked: bool) {
         if clicked
             && self
-                .doc
-                .part
                 .dimension_edit
                 .as_ref()
                 .is_some_and(|e| e.placed.is_some() || e.existing.is_some())
         {
-            self.finish_dimension_edit();
+            self.finish_dimension_edit(cx);
         }
         let Some(edit) = self
-            .doc
-            .part
             .dimension_edit
             .as_ref()
             .filter(|e| e.placed.is_none() && e.existing.is_none())
         else {
             return;
         };
-        if self.ruler().as_ref() != Some(&edit.ruler) {
+        if Self::ruler(&cx.read()).as_ref() != Some(&edit.ruler) {
             let edit = edit.clone();
-            let value = self.parse_field(Field::Dimension, &edit.input);
-            let expression = self.typed_expression(&edit.input);
-            self.drop_ruler_edit();
+            let value = self.parse_field(&cx.read(), Field::Dimension, &edit.input);
+            let expression = Self::typed_expression(&cx.read(), &edit.input);
+            self.drop_ruler_edit(&cx.read());
             let Some(value) = value else {
                 return;
             };
             if let Some(id) = self.add_constraints_placed(
+                cx,
                 ConstraintKind::Dimension,
                 vec![edit.ruler.constraint_with(value)],
                 None,
             ) {
-                self.set_sketch_expression(Input::Dimension(id), expression);
+                Self::set_sketch_expression(cx, Input::Dimension(id), expression);
             }
         }
     }
 
     /// Screen position of a dimension value placed at `placed`, or at its default spot.
     pub(crate) fn dimension_anchor(
-        &self,
+        cx: &ViewCx<'_>,
         ruler: &Ruler,
         placed: Option<Point2D>,
     ) -> Option<iced::Point> {
-        let state = self
-            .doc
-            .viewport
-            .state
-            .plugin_state::<ModelingViewportState>()?;
+        let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
         let frame = state.last_sketch_frame.clone()?;
-        let bounds = self.doc.viewport.bounds();
+        let bounds = cx.viewport.bounds();
         let world_per_px = f64::from(state.camera.world_per_pixel(bounds.height.max(1.0)));
         let (_, label) = ruler.layout(placed, ruler::OFFSET_PX * world_per_px);
         let world = frame.lift(label);
@@ -362,11 +362,15 @@ impl App {
     }
 
     /// The value field while typing a dimension, else the selection ruler's value.
-    pub(crate) fn ruler_overlay(&self) -> Option<iced::Element<'_, Message>> {
+    pub(crate) fn ruler_overlay<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+    ) -> Option<iced::Element<'a, Message>> {
         let (content, at): (iced::Element<'_, Message>, _) =
-            if let Some(edit) = &self.doc.part.dimension_edit {
+            if let Some(edit) = &self.dimension_edit {
                 (
                     iced::widget::row![iced::widget::container(self.number_field(
+                        cx,
                         Field::Dimension,
                         "",
                         &edit.input,
@@ -382,18 +386,18 @@ impl App {
                     }))
                     .spacing(2)
                     .into(),
-                    self.dimension_anchor(&edit.ruler, edit.placed)?
+                    Self::dimension_anchor(cx, &edit.ruler, edit.placed)?
                         - iced::Vector::new(FIELD_INSET, 0.0),
                 )
             } else {
-                let ruler = self.ruler()?;
+                let ruler = Self::ruler(cx)?;
                 (
                     icara::pill_button(
-                        format!("{}  +", self.measure_label(ruler.measure, ruler.value)),
+                        format!("{}  +", Self::measure_label(cx, ruler.measure, ruler.value)),
                         Some(Message::Sketch(SketchMessage::ConvertRuler)),
                     )
                     .into(),
-                    self.dimension_anchor(&ruler, None)?,
+                    Self::dimension_anchor(cx, &ruler, None)?,
                 )
             };
         Some(

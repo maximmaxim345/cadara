@@ -1,0 +1,88 @@
+//! Work after every message: drains viewport gestures and syncs the viewport with the part.
+
+use crate::part::{Cx, Message, PartWorkspace};
+use modeling_module::operation::sketch::SketchChange;
+use modeling_module::session_data::{SessionChange, SketchTool};
+use modeling_workspace::viewport::state::ModelingViewportState;
+use uuid::Uuid;
+use workspace::Read;
+
+impl PartWorkspace {
+    /// Drains pending viewport gestures into one committed batch, then hands the part's state to the viewport.
+    pub(crate) fn catch_up(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
+        // Drain sketch transactions produced by viewport gestures and commit
+        // them through the normal change pipeline. One batch = one
+        // ChangeBuilder = one undo step.
+        let (drained, tool_done) = cx
+            .viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                (
+                    std::mem::take(&mut s.pending_changes),
+                    std::mem::take(&mut s.tool_done),
+                )
+            })
+            .unwrap_or_default();
+        let mut touched: Vec<Uuid> = drained.iter().map(|(id, _)| *id).collect();
+        touched.dedup();
+        for sketch_id in touched {
+            let mut changes: Vec<SketchChange> = drained
+                .iter()
+                .filter(|(id, _)| *id == sketch_id)
+                .map(|(_, change)| change.clone())
+                .collect();
+            let added: Vec<Uuid> = changes
+                .iter()
+                .filter_map(|change| match change {
+                    SketchChange::AddEntity { id, .. } => Some(*id),
+                    _ => None,
+                })
+                .collect();
+            if self.construction_armed && !added.is_empty() {
+                self.construction_armed = false;
+                changes.extend(added.into_iter().map(|id| SketchChange::SetConstruction {
+                    id,
+                    construction: true,
+                }));
+            }
+            Self::edit_sketch(cx, sketch_id, changes);
+        }
+        self.apply_constraint_picks(cx);
+        self.expire_notices();
+        self.apply_projections(cx);
+        self.apply_pattern_picks(cx);
+        let clicks = cx
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .map_or(0, |s| s.sketch_clicks);
+        let clicked = clicks != self.seen_sketch_clicks;
+        if clicked {
+            self.seen_sketch_clicks = clicks;
+            self.selected_constraint = None;
+        }
+        self.sync_ruler_edit(cx, clicked);
+        let placement = self.apply_dimension_placement(cx);
+        if tool_done {
+            Self::commit_session(cx, SessionChange::SetTool(SketchTool::Select));
+        }
+        self.sync_section(&cx.read());
+        self.apply_plane_pick(cx);
+        self.apply_manipulator_moves(cx);
+        self.apply_value_drags(cx);
+        cx.viewport.update(cx.view.clone());
+        self.cache.retain(cx.view);
+        self.sync_field(cx);
+        self.sync_preview(&cx.read());
+        self.sync_calibration(&cx.read());
+        Self::sync_manipulator(&cx.read());
+        Self::sync_preview_guard(cx);
+        self.restore_document(cx);
+        self.reframe_reopened_sketch(&cx.read());
+        self.sync_free_frame(&cx.read());
+        self.sync_measure(&cx.read());
+        self.sync_pattern_highlight(&cx.read());
+        Self::sync_picked_image(&cx.read());
+        placement
+    }
+}

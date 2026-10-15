@@ -15,7 +15,7 @@ const STEP_GONE: &str =
     "The step this dialog edited was deleted since. Finish adds it again as a new step.";
 
 /// Notice in the dialog of a kept draft whose preview was being built when the app last quit unexpectedly.
-const PREVIEW_HELD: &str =
+pub const PREVIEW_HELD: &str =
     "The preview stopped CADara last time, so it started off. Changing a value turns it back on.";
 
 /// A draft open in one document.

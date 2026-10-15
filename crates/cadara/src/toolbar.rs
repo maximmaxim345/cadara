@@ -1,14 +1,15 @@
-//! The header: tab bar, Document group and the step-creation toolbar.
+//! The header: tab bar, the history group and the workspace's toolbar groups.
 
-use crate::part::design_panel::MenuTarget;
+use crate::tabs::ShellMenu;
 use crate::{App, Message};
+use icara::{Tool, ToolGroup};
 
 impl App {
     /// Tab bar plus the toolbar groups floating along the top edge.
     pub(crate) fn header(&self) -> iced::Element<'_, Message> {
         let groups = self.toolbar_groups();
         let band = icara::toolbar_band(&groups, |group, at| {
-            Message::OpenMenu(MenuTarget::Toolbar(group), at)
+            Message::OpenMenu(ShellMenu::Toolbar(group), at)
         });
         icara::tab_strip(
             self.tab_bar(),
@@ -17,5 +18,82 @@ impl App {
                 .padding(8)
                 .style(icara::theme::header_band_style),
         )
+    }
+
+    /// The history group with Undo, Redo and Export, then the groups of the workspace on screen.
+    pub(crate) fn toolbar_groups(&self) -> Vec<ToolGroup<Message>> {
+        let Some((workspace, show)) = self.shown_workspace() else {
+            return Vec::new();
+        };
+        let history = workspace.history(show);
+        let tool = |glyph, label, shortcut, message, enabled: bool, tip: Option<&str>| {
+            Tool::new(glyph, label, false, enabled.then_some(message))
+                .tip(Some(tip.filter(|_| !enabled).unwrap_or(shortcut)))
+        };
+        let mut tools = vec![
+            tool(
+                "\u{21b6}",
+                "Undo",
+                "Undo (Ctrl+Z)",
+                Message::Undo,
+                history.can_undo,
+                history.undo_tip,
+            ),
+            tool(
+                "\u{21b7}",
+                "Redo",
+                "Redo (Ctrl+Y)",
+                Message::Redo,
+                history.can_redo,
+                history.redo_tip,
+            ),
+        ];
+        if let Some(export) = history.export {
+            tools.push(Tool::new(
+                "\u{21d7}",
+                "Export",
+                false,
+                Some(Message::Workspace(export)),
+            ));
+        }
+        std::iter::once(ToolGroup::new(history.label, tools).pinned())
+            .chain(
+                workspace
+                    .toolbar(show)
+                    .into_iter()
+                    .map(|group| group.map(Message::Workspace)),
+            )
+            .collect()
+    }
+
+    /// The open title or toolbar menu as a full-window layer, the title menu with the workspace's `title_entries`.
+    pub(crate) fn menu_layer(
+        &self,
+        title_entries: Vec<icara::MenuItem<Message>>,
+    ) -> Option<iced::Element<'_, Message>> {
+        let (target, position) = self.doc.menu?;
+        let items = match target {
+            ShellMenu::Title => Self::title_menu_items(title_entries),
+            ShellMenu::Toolbar(group) => self
+                .toolbar_groups()
+                .get(group)?
+                .menu_items(|m| Message::MenuPick(Box::new(m))),
+        };
+        let window = self.doc.viewport.bounds();
+        #[allow(clippy::cast_precision_loss, reason = "menus have a handful of rows")]
+        let height = icara::menu::ROW_HEIGHT.mul_add(items.len() as f32, 8.0);
+        let position = iced::Point::new(
+            position
+                .x
+                .clamp(0.0, (window.width - icara::menu::MENU_WIDTH).max(0.0)),
+            position.y.clamp(0.0, (window.height - height).max(0.0)),
+        );
+        Some(icara::context_menu(
+            position,
+            &items,
+            self.menu_submenu,
+            Message::HoverMenu,
+            Message::CloseMenu,
+        ))
     }
 }

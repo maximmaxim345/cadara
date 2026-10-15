@@ -1,6 +1,8 @@
 //! Dialog inputs filled by picking in the viewport.
 
-use crate::App;
+use crate::part::{Cx, PartWorkspace, ViewCx};
+use workspace::Read;
+
 use modeling_module::body::Body;
 use modeling_module::operation::joint::Snap;
 use modeling_module::operation::move_body::default_pivot;
@@ -1004,23 +1006,23 @@ fn clear_picks(state: &mut ModelingViewportState) {
     state.picked_snaps.clear();
 }
 
-impl App {
+impl PartWorkspace {
     /// Sends viewport picks to `field` of the open draft.
-    pub(crate) fn activate_field(&mut self, field: PickField) {
-        let Some(draft) = self.draft().cloned() else {
+    pub(crate) fn activate_field(&mut self, cx: &mut Cx<'_>, field: PickField) {
+        let Some(draft) = Self::draft(&cx.read()).cloned() else {
             return;
         };
-        self.doc.part.active_field = Some(field);
-        self.doc.part.draft_batch = None;
-        let steps = self.steps();
+        self.active_field = Some(field);
+        self.draft_batch = None;
+        let steps = Self::steps(&cx.read());
         // Features are whole steps, so the pattern's copies can show while picking them.
-        let preview =
-            (field == PickField::Features || !field.picks_model()) && !self.preview_held();
+        let preview = (field == PickField::Features || !field.picks_model())
+            && !Self::preview_held(&cx.read());
         if draft.preview != preview {
-            self.commit_session(SessionChange::SetDraftPreview(preview));
+            Self::commit_session(cx, SessionChange::SetDraftPreview(preview));
         }
-        let view = std::sync::Arc::clone(&self.project_view);
-        let (data_uuid, document) = (self.doc.data_uuid, self.doc.document_id);
+        let view = std::sync::Arc::clone(cx.view);
+        let (data_uuid, document) = (cx.data, cx.document);
         let model = std::cell::OnceCell::new();
         let built = || {
             model.get_or_init(|| {
@@ -1033,8 +1035,7 @@ impl App {
                 )
             })
         };
-        self.doc
-            .viewport
+        cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.pick_mode = field.mode(&draft.step.operation);
@@ -1042,8 +1043,7 @@ impl App {
                 field.seed(&draft.step.operation, s, &steps, &built);
             });
         // Only picks made after activation change the field.
-        self.doc.part.read_picks = self
-            .doc
+        self.read_picks = cx
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
@@ -1051,9 +1051,9 @@ impl App {
     }
 
     /// Whether a timeline click on `step` picks it into the Features field.
-    pub(crate) fn picks_feature_row(&self, step: &Step) -> bool {
-        self.doc.part.active_field == Some(PickField::Features)
-            && self.draft().is_some_and(|d| d.step.id != step.id)
+    pub(crate) fn picks_feature_row(&self, cx: &ViewCx<'_>, step: &Step) -> bool {
+        self.active_field == Some(PickField::Features)
+            && Self::draft(cx).is_some_and(|d| d.step.id != step.id)
             && !matches!(
                 step.operation,
                 ModelingOperation::Sketch(_)
@@ -1065,9 +1065,8 @@ impl App {
     }
 
     /// Toggles `step` in the Features field as if one of its faces was picked.
-    pub(crate) fn pick_feature_row(&mut self, step: Uuid) {
-        self.doc
-            .viewport
+    pub(crate) fn pick_feature_row(&mut self, cx: &mut Cx<'_>, step: Uuid) {
+        cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 if s.selected.iter().any(|p| p.name.step == step) {
@@ -1076,19 +1075,18 @@ impl App {
                     s.selected.insert(face.clone());
                 }
             });
-        self.sync_field();
+        self.sync_field(cx);
     }
 
     /// Stops picking into the draft, keeping what is picked.
-    pub(crate) fn deactivate_field(&mut self) {
-        self.doc.part.active_field = None;
-        self.doc.part.draft_batch = None;
-        self.doc.part.read_picks = None;
-        if !self.preview_held() && self.draft().is_some_and(|d| !d.preview) {
-            self.commit_session(SessionChange::SetDraftPreview(true));
+    pub(crate) fn deactivate_field(&mut self, cx: &mut Cx<'_>) {
+        self.active_field = None;
+        self.draft_batch = None;
+        self.read_picks = None;
+        if !Self::preview_held(&cx.read()) && Self::draft(&cx.read()).is_some_and(|d| !d.preview) {
+            Self::commit_session(cx, SessionChange::SetDraftPreview(true));
         }
-        self.doc
-            .viewport
+        cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.pick_mode = PickMode::Off;
@@ -1096,84 +1094,76 @@ impl App {
             });
     }
 
-    pub(crate) fn preview_held(&self) -> bool {
-        self.project_path()
-            .is_some_and(|folder| self.preview_guards.is_held(folder, self.doc.data_uuid))
+    pub(crate) fn preview_held(cx: &ViewCx<'_>) -> bool {
+        cx.shared.preview_guards.is_held(cx.path, cx.data)
     }
 
     /// The model the viewport drew last.
     pub(crate) fn shown_model(
-        &self,
+        cx: &ViewCx<'_>,
     ) -> Option<std::sync::Arc<modeling_module::persistent_data::BuiltModel>> {
-        self.doc
-            .viewport
+        cx.viewport
             .state
             .plugin_state::<ModelingViewportState>()
             .and_then(|s| s.model.as_ref().map(|m| std::sync::Arc::clone(&m.0)))
     }
 
     /// Ends the preview hold of the open draft and drops its notice, `true` when it had one.
-    pub(crate) fn end_preview_hold(&mut self) -> bool {
-        let Some(folder) = self.project_path().map(std::path::Path::to_path_buf) else {
-            return false;
-        };
-        let shown = self.shown_model();
-        if !self
+    pub(crate) fn end_preview_hold(cx: &mut Cx<'_>) -> bool {
+        let folder = cx.path;
+        let shown = Self::shown_model(&cx.read());
+        if !cx
+            .shared
             .preview_guards
-            .release(&folder, self.doc.data_uuid, shown.as_ref())
+            .release(folder, cx.data, shown.as_ref())
         {
             return false;
         }
-        let notice = self.session().draft_notice.clone();
+        let notice = Self::session(&cx.read()).draft_notice.clone();
         let kept = crate::ui::recovery::notice_without_hold(notice.as_deref());
         if kept != notice {
-            self.commit_session(SessionChange::NoteDraft(kept));
+            Self::commit_session(cx, SessionChange::NoteDraft(kept));
         }
         true
     }
 
     /// Guards the preview of the shown draft until a build of it is drawn.
-    pub(crate) fn arm_preview_guard(&mut self) {
-        let Some(folder) = self.project_path().map(std::path::Path::to_path_buf) else {
-            return;
-        };
-        let shown = self.shown_model();
-        // A parked tab's draft cannot change, so its cached preview build stays safe.
+    pub(crate) fn arm_preview_guard(cx: &mut Cx<'_>) {
+        let folder = cx.path;
+        let shown = Self::shown_model(&cx.read());
+        // A background tab's draft cannot change, so its cached preview build stays safe.
         if shown.as_ref().is_some_and(|m| m.preview.is_some()) {
             return;
         }
-        self.preview_guards
-            .arm(&folder, self.doc.data_uuid, shown.as_ref());
+        cx.shared
+            .preview_guards
+            .arm(folder, cx.data, shown.as_ref());
     }
 
     /// Drops the guard of the shown draft as it leaves the screen, keeping a hold.
-    pub(crate) fn disarm_preview_guard(&mut self) {
-        if let Some(folder) = self.project_path().map(std::path::Path::to_path_buf) {
-            self.preview_guards.disarm(&folder, self.doc.data_uuid);
-        }
+    pub(crate) fn disarm_preview_guard(cx: &mut Cx<'_>) {
+        cx.shared.preview_guards.disarm(cx.path, cx.data);
     }
 
     /// Ends the guard of the shown draft once the viewport drew a build of it.
-    pub(crate) fn sync_preview_guard(&mut self) {
+    pub(crate) fn sync_preview_guard(cx: &mut Cx<'_>) {
         // A build missing attachments still to arrive did not run the draft on its real input.
-        if !self.loading_attachments.is_empty() {
+        if cx.loading {
             return;
         }
-        let Some(folder) = self.project_path().map(std::path::Path::to_path_buf) else {
-            return;
-        };
-        let shown = self.shown_model();
-        let draft_open = self.draft().is_some();
-        self.preview_guards
-            .drawn(&folder, self.doc.data_uuid, shown.as_ref(), draft_open);
+        let folder = cx.path;
+        let shown = Self::shown_model(&cx.read());
+        let draft_open = Self::draft(&cx.read()).is_some();
+        cx.shared
+            .preview_guards
+            .drawn(folder, cx.data, shown.as_ref(), draft_open);
     }
 
     /// Returns the viewport to plain model selection after a dialog closes.
-    pub(crate) fn release_fields(&mut self) {
-        self.doc.part.active_field = None;
-        self.doc.part.read_picks = None;
-        self.doc
-            .viewport
+    pub(crate) fn release_fields(&mut self, cx: &ViewCx<'_>) {
+        self.active_field = None;
+        self.read_picks = None;
+        cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.pick_mode = PickMode::Normal;
@@ -1182,58 +1172,50 @@ impl App {
     }
 
     /// Empties `field` of the draft and picks into it.
-    pub(crate) fn clear_field(&mut self, field: PickField) {
-        self.edit_draft(|op| field.clear(op));
-        self.activate_field(field);
+    pub(crate) fn clear_field(&mut self, cx: &mut Cx<'_>, field: PickField) {
+        self.edit_draft(cx, |op| field.clear(op));
+        self.activate_field(cx, field);
     }
 
     /// Copies the active field's viewport picks into the draft.
-    pub(crate) fn sync_field(&mut self) {
-        let Some(field) = self.doc.part.active_field else {
+    pub(crate) fn sync_field(&mut self, cx: &mut Cx<'_>) {
+        let Some(field) = self.active_field else {
             return;
         };
-        let Some(draft) = self.draft().cloned() else {
-            self.release_fields();
+        let Some(draft) = Self::draft(&cx.read()).cloned() else {
+            self.release_fields(&cx.read());
             return;
         };
-        let Some(state) = self
-            .doc
-            .viewport
-            .state
-            .plugin_state::<ModelingViewportState>()
-        else {
+        let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() else {
             return;
         };
         let picks = pick_snapshot(&state);
-        if self.doc.part.read_picks.as_ref() == Some(&picks) {
+        if self.read_picks.as_ref() == Some(&picks) {
             return;
         }
         let mut read = state.clone();
         // A previewed draft shows its own faces and edges, which cannot be its inputs.
         read.selected.retain(|p| p.name.step != draft.step.id);
         let mut operation = draft.step.operation.clone();
-        let steps = self.steps();
+        let steps = Self::steps(&cx.read());
         let face_frame = |reference: &TopoRef, hint: &PlaneFrame| {
-            self.build_session().face_frame(reference, hint)
+            Self::build_session(&cx.read()).face_frame(reference, hint)
         };
         let built = std::cell::OnceCell::new();
         let snap = |pick: &SnapPick| {
             pick.snap(built.get_or_init(|| {
-                self.project_view
-                    .open_data_by_id::<modeling_module::ModelingModule>(self.doc.data_uuid)
+                cx.view
+                    .open_data_by_id::<modeling_module::ModelingModule>(cx.data)
                     .expect("the open document holds its modeling data")
                     .persistent
                     .build_session_with(
-                        self.session(),
-                        &modeling_workspace::inserts::ViewInputs::of_view(
-                            &self.project_view,
-                            self.doc.document_id,
-                        ),
+                        Self::session(&cx.read()),
+                        &modeling_workspace::inserts::ViewInputs::of_view(cx.view, cx.document),
                     )
             }))
         };
         let body_of = |face: &TopoName| {
-            let built = built.get_or_init(|| self.build_session());
+            let built = built.get_or_init(|| Self::build_session(&cx.read()));
             built.body_of_face(face).cloned()
         };
         field.read(
@@ -1247,10 +1229,9 @@ impl App {
                 body_of: &body_of,
             },
         );
-        self.doc.part.read_picks = Some(pick_snapshot(&read));
+        self.read_picks = Some(pick_snapshot(&read));
         if read != state {
-            self.doc
-                .viewport
+            cx.viewport
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| *s = read);
         }
@@ -1260,22 +1241,22 @@ impl App {
         let first_pick = field != PickField::PatternDirection
             && field.summary(&draft.step.operation).is_none()
             && matches!(draft.origin, DraftOrigin::New { .. })
-            && !self.doc.part.numbers_edited;
+            && !self.numbers_edited;
         if first_pick {
-            self.size_to_first_pick(&mut operation);
+            Self::size_to_first_pick(&cx.read(), &mut operation);
         }
-        self.edit_draft(|op| *op = operation);
+        self.edit_draft(cx, |op| *op = operation);
         if first_pick {
             self.load_numbers();
         }
-        self.advance_joint_field(field);
+        self.advance_joint_field(cx, field);
     }
 
     /// Scales a new draft's default size to what was picked first.
-    fn size_to_first_pick(&self, operation: &mut ModelingOperation) {
+    fn size_to_first_pick(cx: &ViewCx<'_>, operation: &mut ModelingOperation) {
         match operation {
             ModelingOperation::Extrude(e) => {
-                let sketch = self.step(e.sketch_id).map(|s| s.operation);
+                let sketch = Self::step(cx, e.sketch_id).map(|s| s.operation);
                 if let ExtrudeExtent::Blind { depth } | ExtrudeExtent::Symmetric { depth } =
                     &mut e.extent
                 {
@@ -1286,12 +1267,12 @@ impl App {
                     }
                 }
             }
-            ModelingOperation::Fillet(f) if self.part_session.last_sizes.fillet.is_none() => {
+            ModelingOperation::Fillet(f) if cx.shared.last_sizes.fillet.is_none() => {
                 if let FilletTarget::Edges(edges) = &f.target {
                     f.radius = crate::part::draft::default_radius(edges);
                 }
             }
-            ModelingOperation::Chamfer(c) if self.part_session.last_sizes.chamfer.is_none() => {
+            ModelingOperation::Chamfer(c) if cx.shared.last_sizes.chamfer.is_none() => {
                 let ChamferTarget::Edges(edges) = &c.target;
                 c.distance = crate::part::draft::default_radius(edges);
             }
@@ -1302,21 +1283,18 @@ impl App {
                 spacing,
                 ..
             }) => {
-                let mut session = self.session().clone();
+                let mut session = Self::session(cx).clone();
                 if let Some(draft) = &mut session.draft {
                     draft.preview = false;
                 }
-                let built = self
-                    .project_view
-                    .open_data_by_id::<modeling_module::ModelingModule>(self.doc.data_uuid)
+                let built = cx
+                    .view
+                    .open_data_by_id::<modeling_module::ModelingModule>(cx.data)
                     .expect("the open document holds its modeling data")
                     .persistent
                     .build_session_with(
                         &session,
-                        &modeling_workspace::inserts::ViewInputs::of_view(
-                            &self.project_view,
-                            self.doc.document_id,
-                        ),
+                        &modeling_workspace::inserts::ViewInputs::of_view(cx.view, cx.document),
                     );
                 let body = built.body_of_steps(source_steps).unwrap_or(&built.shape);
                 if let (Some(body), Some(feature)) =
@@ -1324,7 +1302,7 @@ impl App {
                 {
                     let normal = source_steps
                         .first()
-                        .and_then(|step| self.placement_normal(&built, *step));
+                        .and_then(|step| Self::placement_normal(cx, &built, *step));
                     (*direction, *spacing) = modeling_module::operation::pattern::fitted_linear(
                         body, feature, normal, *count,
                     );
@@ -1335,14 +1313,14 @@ impl App {
     }
 
     /// Normal of the plane `step` was placed on, for steps placed on one.
-    fn placement_normal(&self, built: &BuiltModel, step: Uuid) -> Option<[f64; 3]> {
+    fn placement_normal(cx: &ViewCx<'_>, built: &BuiltModel, step: Uuid) -> Option<[f64; 3]> {
         let frame_of = |frames: &[(Uuid, ResolvedFrame)], id: Uuid| {
             frames
                 .iter()
                 .find(|(f, _)| *f == id)
                 .map(|(_, f)| f.normal.into())
         };
-        match self.step(step)?.operation {
+        match Self::step(cx, step)?.operation {
             ModelingOperation::Extrude(e) => frame_of(&built.sketch_frames, e.sketch_id),
             ModelingOperation::Hole(h) => match &h.plane {
                 SketchPlane::World(plane) | SketchPlane::Offset { base: plane, .. } => {

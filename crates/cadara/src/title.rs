@@ -1,11 +1,9 @@
 //! The document title box above the Design panel and its menu.
 
 use crate::explorer::{Item, DOC_TITLE_ID};
-use crate::part::design_panel::{MenuTarget, COLUMN_MARGIN};
-use crate::part::numbers::NumberMessage;
+use crate::tabs::ShellMenu;
 use crate::{App, Message};
 use icara::{menu_item, menu_separator};
-use modeling_module::expression::{AngleUnit, LengthUnit, Units};
 
 /// Title messages, see `App::update_title`.
 #[derive(Debug, Clone)]
@@ -95,10 +93,13 @@ impl App {
             .width(iced::Length::Fill)
             .into();
         }
-        let below = iced::Point::new(COLUMN_MARGIN, crate::PANEL_TOP + self.title_height + 4.0);
+        let below = iced::Point::new(
+            crate::COLUMN_MARGIN,
+            crate::PANEL_TOP + self.title_height + 4.0,
+        );
         iced::widget::sensor(title_box(
             self.document_name(),
-            Message::OpenMenu(MenuTarget::Title, below),
+            Message::OpenMenu(ShellMenu::Title, below),
         ))
         .on_show(|size| Message::Title(TitleMessage::TitleResized(size)))
         .on_resize(|size| Message::Title(TitleMessage::TitleResized(size)))
@@ -112,45 +113,23 @@ impl App {
             .map_or_else(|| "Untitled".into(), |d| d.name().into_owned())
     }
 
-    /// Entries of the document menu under the title box.
-    pub(crate) fn title_menu_items(&self) -> Vec<icara::MenuItem<Message>> {
-        let units = self.units();
-        let check =
-            |on: bool, name: &str| format!("{}{name}", if on { "\u{2713} " } else { "    " });
-        let lengths = LengthUnit::ALL
-            .into_iter()
-            .map(|length| {
-                menu_item(
-                    check(length == units.length, length.name()),
-                    Some(Message::Number(NumberMessage::SetUnits(Units {
-                        length,
-                        ..units
-                    }))),
-                )
-            })
-            .collect();
-        let angles = AngleUnit::ALL
-            .into_iter()
-            .map(|angle| {
-                menu_item(
-                    check(angle == units.angle, angle.name()),
-                    Some(Message::Number(NumberMessage::SetUnits(Units {
-                        angle,
-                        ..units
-                    }))),
-                )
-            })
-            .collect();
-        vec![
-            menu_item("Rename", Some(Message::Title(TitleMessage::StartDocRename))),
-            menu_item(format!("Length: {}", units.length.name()), None).submenu(lengths),
-            menu_item(format!("Angle: {}", units.angle.name()), None).submenu(angles),
+    /// Entries of the document menu under the title box, around the workspace's `entries`.
+    pub(crate) fn title_menu_items(
+        entries: Vec<icara::MenuItem<Message>>,
+    ) -> Vec<icara::MenuItem<Message>> {
+        std::iter::once(menu_item(
+            "Rename",
+            Some(Message::Title(TitleMessage::StartDocRename)),
+        ))
+        .chain(entries)
+        .chain([
             menu_separator(),
             menu_item(
                 "Show in project",
                 Some(Message::Title(TitleMessage::ShowInProject)),
             ),
-        ]
+        ])
+        .collect()
     }
 }
 

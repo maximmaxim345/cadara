@@ -400,7 +400,7 @@ impl App {
                 continue;
             };
             for data in document.open_data_by_type::<modeling_module::ModelingModule>() {
-                self.preview_guards.forget(path, data.id);
+                self.part_session.preview_guards.forget(path, data.id);
             }
         }
         let _ = self.edit_project(path, None, |view, cb| {

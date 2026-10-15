@@ -1,6 +1,8 @@
 //! Viewport navigation controls under the view cube: home view, fit and projection.
 
-use crate::{App, Message};
+use crate::part::{Cx, Message, PartWorkspace, ViewCx};
+use workspace::Read;
+
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_user_data::UserChange;
 use modeling_module::session_data::DraftOrigin;
@@ -12,20 +14,18 @@ use modeling_workspace::viewport::state::ModelingViewportState;
 /// Gap between the floating panels and the window edge.
 const MARGIN: f32 = 10.0;
 
-impl App {
+impl PartWorkspace {
     /// Viewport margins under the floating header, the left column, the
     /// parameter dialog, and the view cube. An open dialog leaves either
     /// the part beside it or the part below it free, whichever is larger.
-    pub(crate) fn viewport_insets(&self) -> iced::Padding {
+    pub(crate) fn viewport_insets(&self, cx: &ViewCx<'_>) -> iced::Padding {
         let column = iced::Padding {
             top: crate::PANEL_TOP,
-            left: crate::part::design_panel::COLUMN_MARGIN
-                + crate::part::design_panel::SIDE_PANEL_WIDTH
-                + MARGIN,
+            left: crate::COLUMN_MARGIN + crate::SIDE_PANEL_WIDTH + MARGIN,
             right: VIEW_CUBE_MARGIN + VIEW_CUBE_SIZE + MARGIN,
             bottom: 0.0,
         };
-        if self.doc.part.selected_step.is_none() {
+        if self.selected_step.is_none() {
             return column;
         }
         let beside = iced::Padding {
@@ -35,10 +35,10 @@ impl App {
             ..column
         };
         let below = iced::Padding {
-            top: crate::PANEL_TOP + self.part_session.dialog_height + MARGIN,
+            top: crate::PANEL_TOP + cx.shared.dialog_height + MARGIN,
             ..column
         };
-        let bounds = self.doc.viewport.bounds();
+        let bounds = cx.viewport.bounds();
         let area = |p: iced::Padding| {
             (bounds.width - p.left - p.right).max(0.0) * (bounds.height - p.top - p.bottom).max(0.0)
         };
@@ -50,9 +50,9 @@ impl App {
     }
 
     /// Tells the viewport which part of it fits, and where the view cube goes.
-    pub(crate) fn sync_free_frame(&self) {
-        let bounds = self.doc.viewport.bounds();
-        let insets = self.viewport_insets();
+    pub(crate) fn sync_free_frame(&self, cx: &ViewCx<'_>) {
+        let bounds = cx.viewport.bounds();
+        let insets = self.viewport_insets(cx);
         let (free_width, free_height) = (
             bounds.width - insets.left - insets.right,
             bounds.height - insets.top - insets.bottom,
@@ -63,8 +63,7 @@ impl App {
             width: free_width / bounds.width,
             height: free_height / bounds.height,
         });
-        self.doc
-            .viewport
+        cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.free_frame = frame;
@@ -73,13 +72,9 @@ impl App {
     }
 
     /// Saves the camera of the document on screen for this user when it moved since it opened.
-    pub(crate) fn save_view(&mut self) {
-        if self.active_doc.is_none() {
-            return;
-        }
+    pub(crate) fn save_view(cx: &mut Cx<'_>) {
         let Some((view, default)) =
-            self.doc
-                .viewport
+            cx.viewport
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                     (s.saved_view(), s.default_view())
@@ -87,10 +82,7 @@ impl App {
         else {
             return;
         };
-        let Some(data) = self
-            .project_view
-            .open_data_by_id::<ModelingModule>(self.doc.data_uuid)
-        else {
+        let Some(data) = cx.view.open_data_by_id::<ModelingModule>(cx.data) else {
             return;
         };
         if data.persistent_user.view.unwrap_or(default).same_as(&view) {
@@ -98,21 +90,13 @@ impl App {
         }
         let mut cb = project::ChangeBuilder::from(&data);
         data.apply_persistent_user(UserChange::SetView(view), &mut cb);
-        self.project
-            .apply_user_state(cb, &self.reg)
-            .expect("a view change is user state of a registered module");
-        self.project_view = std::sync::Arc::new(
-            self.project
-                .create_view(&self.reg)
-                .expect("modules of an applied change are registered"),
-        );
+        cx.commit_user_state(cb);
     }
 
     /// Shows the saved camera and the open draft of a newly shown document once its view exists.
-    pub(crate) fn restore_document(&mut self) {
-        if !self.doc.part.restore_pending
-            || self
-                .doc
+    pub(crate) fn restore_document(&mut self, cx: &mut Cx<'_>) {
+        if !self.restore_pending
+            || cx
                 .viewport
                 .state
                 .with_plugin_state_mut(|_: &mut ModelingViewportState| ())
@@ -120,84 +104,79 @@ impl App {
         {
             return;
         }
-        self.doc.part.restore_pending = false;
-        let data = self
-            .project_view
-            .open_data_by_id::<ModelingModule>(self.doc.data_uuid);
+        self.restore_pending = false;
+        let data = cx.view.open_data_by_id::<ModelingModule>(cx.data);
         if let Some(saved) = data.as_ref().and_then(|d| d.persistent_user.view) {
-            self.sync_free_frame();
-            self.doc
-                .viewport
+            self.sync_free_frame(&cx.read());
+            cx.viewport
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| s.restore_view(&saved));
         }
         let Some(draft) = data.and_then(|d| d.session_data.draft.clone()) else {
             return;
         };
-        self.show_draft_dialog();
-        let sketching = self.session().active_sketch == Some(draft.step.id);
+        self.show_draft_dialog(cx);
+        let sketching = Self::session(&cx.read()).active_sketch == Some(draft.step.id);
         if sketching {
-            self.doc.part.reframe_pending = true;
+            self.reframe_pending = true;
         } else if matches!(draft.step.operation, ModelingOperation::Sketch(_)) {
-            self.start_plane_pick(match draft.origin {
-                DraftOrigin::New { .. } => crate::part::sketch_plane::PlanePick::First,
-                DraftOrigin::Edit { .. } => crate::part::sketch_plane::PlanePick::Change,
-            });
+            self.start_plane_pick(
+                cx,
+                match draft.origin {
+                    DraftOrigin::New { .. } => crate::part::sketch_plane::PlanePick::First,
+                    DraftOrigin::Edit { .. } => crate::part::sketch_plane::PlanePick::Change,
+                },
+            );
         }
     }
 
     /// Looks onto a reopened sketch again once its dialog has a size, since the first build framed it without the dialog.
-    pub(crate) fn reframe_reopened_sketch(&mut self) {
-        if self.doc.part.reframe_pending && self.part_session.dialog_height > 0.0 {
-            self.doc.part.reframe_pending = false;
-            self.sync_free_frame();
-            self.look_at();
+    pub(crate) fn reframe_reopened_sketch(&mut self, cx: &ViewCx<'_>) {
+        if self.reframe_pending && cx.shared.dialog_height > 0.0 {
+            self.reframe_pending = false;
+            self.sync_free_frame(cx);
+            Self::look_at(cx);
         }
     }
 
-    pub(crate) fn fit_view(&self) {
-        self.doc
-            .viewport
+    pub(crate) fn fit_view(cx: &ViewCx<'_>) {
+        cx.viewport
             .state
             .with_plugin_state_mut(ModelingViewportState::fit_all);
     }
 
-    pub(crate) fn look_at(&self) {
-        self.doc
-            .viewport
+    pub(crate) fn look_at(cx: &ViewCx<'_>) {
+        cx.viewport
             .state
             .with_plugin_state_mut(ModelingViewportState::look_at_sketch);
     }
 
-    pub(crate) fn set_view(&self, view: StandardView) {
-        self.doc
-            .viewport
+    pub(crate) fn set_view(cx: &ViewCx<'_>, view: StandardView) {
+        cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.orient(view.yaw_pitch());
             });
     }
 
-    pub(crate) fn toggle_projection(&self) {
-        self.doc
-            .viewport
+    pub(crate) fn toggle_projection(cx: &ViewCx<'_>) {
+        cx.viewport
             .state
             .with_plugin_state_mut(ModelingViewportState::toggle_projection);
     }
 
     /// Home view, fit and projection buttons centered under the view cube, above the section chip.
     /// Sketch mode keeps its projection and offers Look at in place of home.
-    pub(crate) fn view_controls(&self) -> iced::Element<'_, Message> {
+    pub(crate) fn view_controls<'a>(&'a self, cx: &ViewCx<'a>) -> iced::Element<'a, Message> {
         use icara::Icon;
         let button = |icon, tip, message| {
             icara::tooltip(icara::icon_toggle(icon, false, Some(message)), tip)
         };
         let fit = button(Icon::Fit, "Fit (F)", Message::FitView);
-        let buttons = if self.session().active_sketch.is_some() {
+        let buttons = if Self::session(cx).active_sketch.is_some() {
             iced::widget::row![button(Icon::LookAt, "Look at", Message::LookAt), fit]
         } else {
-            let orthographic = self
-                .doc
+            let orthographic = cx
                 .viewport
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| s.orthographic)
@@ -216,7 +195,7 @@ impl App {
         .spacing(2);
         let controls = iced::widget::column![
             icara::shield(icara::toolbar_group(buttons)),
-            self.section_chip().map(icara::shield),
+            self.section_chip(cx).map(icara::shield),
         ]
         .spacing(6)
         .align_x(iced::Alignment::Center);
@@ -232,11 +211,10 @@ impl App {
             })
             .into()
     }
-    /// The camera turns to a view, which needs a frame after every drawn one
-    /// while its document shows.
-    pub(crate) fn animating(&self) -> bool {
-        self.doc
-            .viewport
+
+    /// The camera turns to a view, which needs a frame after every drawn one while its tab shows.
+    pub(crate) fn animating(cx: &ViewCx<'_>) -> bool {
+        cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| s.view_animation.is_some())
             .unwrap_or_default()

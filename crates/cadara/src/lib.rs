@@ -5,7 +5,6 @@
 
 use iced::{time, Subscription};
 use modeling_module::ModelingModule;
-use modeling_workspace::viewport::camera::StandardView;
 use std::sync::Arc;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -28,10 +27,9 @@ mod thumbnails;
 mod title;
 mod toolbar;
 pub mod ui;
+mod workspaces;
 
 use keys::app_event;
-use part::params::{ExtentKind, PatternKind};
-use part::step_kind::{step_glyph, step_kind, StepKind};
 
 struct App {
     /// The document on screen: its viewport, data and editing state.
@@ -43,7 +41,7 @@ struct App {
     reg: project::ModuleRegistry,
     /// The part workspace's state shared by all its tabs.
     part_session: part::PartSession,
-    /// Entry of the open menu whose submenu shows.
+    /// Entry of the open title or toolbar menu whose submenu shows.
     menu_submenu: Option<usize>,
     /// Measured height of the title box, to open its menu below it.
     title_height: f32,
@@ -73,10 +71,6 @@ struct App {
     thumbnails: thumbnails::Thumbnails,
     /// Last failed file operation and whether its banner was dismissed.
     file_error: Option<(String, bool)>,
-    /// The open Export dialog.
-    export: Option<part::export::ExportDialog>,
-    /// Drafts whose preview crashed the app or still waits for its first drawn build.
-    preview_guards: ui::recovery::PreviewGuards,
     /// File-driven UI automation, `None` outside debug sessions.
     #[cfg(not(target_arch = "wasm32"))]
     debug: Option<debug_driver::DebugDriver>,
@@ -97,38 +91,17 @@ enum Message {
     Poll,
     /// An event changed the viewport's plugin state.
     ViewportChanged,
-    Sketch(part::sketch::SketchMessage),
-    /// Enter outside text fields: converts the ruler, else accepts the sketch.
-    Confirm,
-    /// D: converts the ruler, else arms the Dimension constraint.
-    DimensionKey,
-    Constraint(part::constraint_tool::ConstraintMessage),
-    SketchPattern(part::sketch_patterns::PatternMessage),
-    Panel(part::parts_panel::PanelMessage),
-    Step(part::design_panel::StepMessage),
-    OpenMenu(part::design_panel::MenuTarget, iced::Point),
+    Workspace(workspaces::WorkspaceMessage),
+    /// A key press no widget captured.
+    Key(iced::keyboard::Key, iced::keyboard::Modifiers),
+    OpenMenu(tabs::ShellMenu, iced::Point),
     CloseMenu,
-    /// An entry of a collapsed toolbar group's dropdown was chosen.
-    ToolbarPick(Box<Self>),
+    /// An entry of the title menu or a collapsed toolbar group's dropdown was chosen.
+    MenuPick(Box<Self>),
     /// The pointer entered a row of the open menu.
     HoverMenu(Option<usize>),
-    /// A press outside the timeline, which takes the keys and selection from the Design panel.
-    Blur,
-    /// A press some widget captured.
-    PointerPressed,
-    Draft(part::params::DraftMessage),
-    ReferenceImage(part::reference_images::ImageMessage),
-    Insert(part::inserts::InsertMessage),
-    InsertPicker(part::inserts::PickerMessage),
-    Section(part::section::SectionMessage),
-    Number(part::numbers::NumberMessage),
     Escape,
-    Params(part::parameters::ParamMessage),
-    Joint(part::joints::JointMessage),
-    /// Keeps the repaired picks of the selected step as they resolve now.
-    AcceptRepair,
     Title(title::TitleMessage),
-    DialogResized(iced::Size),
     Home(home::HomeMessage),
     Tab(tabs::TabMessage),
     File(project_io::FileMessage),
@@ -139,9 +112,6 @@ enum Message {
     /// Writes the archive of the project at the first path to the second without asking.
     #[cfg(not(target_arch = "wasm32"))]
     ExportProjectTo(std::path::PathBuf, std::path::PathBuf),
-    Export(part::export::ExportMessage),
-    /// Opens or closes the Measure panel.
-    ToggleMeasure,
     /// Name and bytes of the `.cadara` archive picked in the browser.
     #[cfg(target_arch = "wasm32")]
     ProjectPicked(Option<(String, Vec<u8>)>),
@@ -158,11 +128,6 @@ enum Message {
     Thumbnails(thumbnails::Event),
     Undo,
     Redo,
-    FitView,
-    /// Looks straight onto the active sketch's plane.
-    LookAt,
-    SetView(StandardView),
-    ToggleProjection,
     #[cfg(not(target_arch = "wasm32"))]
     DebugWriteShot(iced::window::Screenshot, String),
 }
@@ -175,9 +140,8 @@ impl App {
         let (project, project_view, _, document_id) = Self::blank_project(&reg);
 
         let model_cache = Arc::new(model_cache::ModelCache::new());
-        let mut doc = tabs::DocState::new(&project_view, &model_cache, document_id)
+        let doc = tabs::DocState::new(&project_view, &model_cache, document_id)
             .expect("a blank project holds one part document");
-        doc.part.restore_pending = false;
         let library_state = ui::library::load_state(&ui::library::projects_root());
         let mut app = Self {
             doc,
@@ -195,6 +159,7 @@ impl App {
                 sketch_slice: true,
                 joint_intro_dismissed: library_state.joint_intro_dismissed,
                 source_bodies: crate::part::inserts::SourceBodies::default(),
+                preview_guards: ui::recovery::PreviewGuards::default(),
             },
             menu_submenu: None,
             title_height: 40.0,
@@ -210,8 +175,6 @@ impl App {
             tab_strip: tabs::TabStrip::default(),
             thumbnails: thumbnails::Thumbnails::default(),
             file_error: None,
-            export: None,
-            preview_guards: ui::recovery::PreviewGuards::default(),
             #[cfg(not(target_arch = "wasm32"))]
             debug: debug_driver::DebugDriver::from_env(),
         };
@@ -248,49 +211,25 @@ impl App {
         iced::Task::batch([task, self.refresh()])
     }
 
-    #[allow(clippy::too_many_lines)]
     fn handle(&mut self, message: Message) -> iced::Task<Message> {
-        if let Some(task) = self.gate(&message) {
-            return task;
-        }
         match message {
             #[cfg(not(target_arch = "wasm32"))]
             Message::DebugTick => return self.run_debug_commands(),
             Message::Poll | Message::ViewportChanged => {}
             Message::CloseRequested(window) => return self.close_window(window),
             Message::HoverMenu(submenu) => self.menu_submenu = submenu,
-            Message::ToolbarPick(message) => {
+            Message::MenuPick(message) => {
                 self.doc.menu = None;
                 return self.handle(*message);
             }
-            Message::Sketch(message) => return self.update_sketch(&message),
-            Message::Panel(message) => self.update_panels(message),
-            Message::Params(message) => return self.update_parameters(message),
-            Message::Number(message) => return self.update_numbers(message),
-            Message::Confirm => return self.confirm(),
-            Message::DimensionKey => return self.dimension_key(),
+            Message::Workspace(message) => return self.update_workspace(message),
+            Message::Key(key, modifiers) => return self.key(&key, modifiers),
             Message::Escape => return self.escape_key(),
-            Message::Section(message) => self.update_section(message),
-            Message::Constraint(message) => return self.update_constraints(&message),
-            Message::SketchPattern(message) => self.update_sketch_pattern(message),
-            Message::Step(message) => return self.update_tree(&message),
-            Message::OpenMenu(target, position) => self.open_menu(&target, position),
+            Message::OpenMenu(target, position) => {
+                self.doc.menu = Some((target, position));
+                self.menu_submenu = None;
+            }
             Message::CloseMenu => self.doc.menu = None,
-            Message::Blur => {
-                // A press anywhere can move focus off the number field being typed into.
-                self.doc.part.draft_batch = None;
-                self.blur_tree();
-            }
-            Message::PointerPressed => self.doc.part.draft_batch = None,
-            Message::Draft(part::params::DraftMessage::AddStep(StepKind::Image)) => {
-                return self.pick_reference_image();
-            }
-            Message::ReferenceImage(message) => self.update_reference_image(&message),
-            Message::Draft(message) => self.update_params(&message),
-            Message::InsertPicker(message) => self.update_insert_picker(message),
-            Message::Insert(message) => self.update_inserts(&message),
-            Message::Joint(message) => self.update_joints(&message),
-            Message::AcceptRepair => self.accept_repair(),
             Message::Title(message) => return self.update_title(message),
             Message::Home(message) => return self.update_home(message),
             Message::Tab(message) => self.update_tabs(message),
@@ -317,15 +256,8 @@ impl App {
                 }
             }
             Message::File(message) => self.update_files(&message),
-            Message::Export(message) => self.update_export(message),
-            Message::ToggleMeasure => self.toggle_measure(),
             Message::Thumbnails(event) => self.update_thumbnails(event),
             Message::Undo | Message::Redo => self.route_undo_redo(matches!(message, Message::Undo)),
-            Message::FitView => self.fit_view(),
-            Message::LookAt => self.look_at(),
-            Message::DialogResized(size) => self.part_session.dialog_height = size.height,
-            Message::SetView(view) => self.set_view(view),
-            Message::ToggleProjection => self.toggle_projection(),
             #[cfg(not(target_arch = "wasm32"))]
             Message::DebugWriteShot(shot, path) => {
                 debug_driver::write_raw_screenshot(&shot, &path);
@@ -344,7 +276,7 @@ impl App {
             return debug_driver::inject(
                 content,
                 debug.ui.clone(),
-                &[app_event, home::event_message],
+                &[app_event, home::event_message, workspaces::event],
             );
         }
         content
@@ -363,8 +295,8 @@ impl App {
         if self.waits_on_time() {
             subscriptions.push(time::every(time::Duration::from_millis(20)).map(|_| Message::Poll));
         }
-        if self.active_tab == home::ActiveTab::Document && self.animating() {
-            subscriptions.push(iced::window::frames().map(|_| Message::Poll));
+        if let Some((workspace, show)) = self.shown_workspace() {
+            subscriptions.push(workspace.subscription(show).map(Message::Workspace));
         }
         // The Projects page labels edit times relative to the clock it reads in `view`.
         if self.active_tab == home::ActiveTab::Projects {
@@ -385,6 +317,10 @@ impl App {
 
 /// Top edge of the floating panels below the header.
 const PANEL_TOP: f32 = 140.0;
+/// Gap between the left column and the window edge.
+const COLUMN_MARGIN: f32 = 16.0;
+/// Width of the left column: the title box and the panels under it.
+const SIDE_PANEL_WIDTH: f32 = 300.0;
 
 /// Initializes and runs `CADara`.
 ///

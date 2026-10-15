@@ -1,44 +1,49 @@
 //! The Sketch dialog: plane, offset, how defined the sketch is, and Cancel or Accept.
 
+use crate::part::{Cx, Message, PartWorkspace, ViewCx};
+use workspace::Read;
+
 use crate::part::design_panel::StepMessage;
 use crate::part::numbers::{Field, Input, Unit};
 use crate::part::sketch::SketchMessage;
 use crate::part::sketch_plane::PlanePick;
-use crate::{App, Message};
+
 use modeling_module::operation::sketch::{Sketch, SketchChange, SketchPlane};
 use modeling_module::operation::sketch_solve::solve_sketch;
 use modeling_module::operation::ModelingOperation;
 use sketch_solver::{ConstraintState, SolveStatus};
 
-impl App {
+impl PartWorkspace {
     pub(crate) fn sketch_dialog<'a>(
         &'a self,
+        cx: &ViewCx<'a>,
         step: uuid::Uuid,
         sketch: &Sketch,
     ) -> iced::Element<'a, Message> {
         use iced::widget::column;
 
-        let prompt = if self.doc.part.plane_pick.is_some() {
+        let prompt = if self.plane_pick.is_some() {
             Some(icara::prompt_line(
                 "Pick a plane or a flat face in the view.",
                 false,
             ))
         } else {
-            self.constraint_prompt(sketch)
+            self.constraint_prompt(cx, sketch)
                 .map(|(prompt, blink)| icara::prompt_line(prompt, blink))
         };
         let gap = if prompt.is_some() { 8.0 } else { 0.0 };
-        let mut body = column![self.plane_chip(&sketch.plane)].spacing(8);
-        let offset_error = self.offset_error();
+        let mut body = column![self.plane_chip(cx, &sketch.plane)].spacing(8);
+        let offset_error = self.offset_error(cx);
         let origin_plane = matches!(
             sketch.plane,
             SketchPlane::World(_) | SketchPlane::Offset { .. }
         );
-        if origin_plane && self.doc.part.plane_pick.is_none() {
+        if origin_plane && self.plane_pick.is_none() {
             body = body.push(self.number_field(
+                cx,
                 Field::SketchOffset,
                 "Offset from plane",
-                &self.doc.part.offset_input,
+                &self.offset_input,
                 Some(Message::Sketch(SketchMessage::CommitSketchOffset)),
                 None,
             ));
@@ -46,28 +51,28 @@ impl App {
             body = body.push(icara::tooltip(
                 icara::value_field(
                     "Offset from plane",
-                    &self.doc.part.offset_input,
-                    self.units().length.suffix(),
+                    &self.offset_input,
+                    Self::units(cx).length.suffix(),
                 ),
                 "Offsets work on origin planes. Use a Datum plane for other offsets.",
             ));
         }
-        if self.doc.part.plane_pick.is_none() && !sketch.entities.is_empty() {
+        if self.plane_pick.is_none() && !sketch.entities.is_empty() {
             body = body.push(dof_line(sketch));
         }
-        if self.doc.part.plane_pick.is_none() {
+        if self.plane_pick.is_none() {
             body = body.push(icara::checkbox(
                 "Show all constraints",
-                self.part_session.show_constraints,
+                cx.shared.show_constraints,
                 |show| Message::Sketch(SketchMessage::ShowConstraints(show)),
             ));
             body = body.push(icara::checkbox(
                 "Slice the model at the sketch plane",
-                self.part_session.sketch_slice,
+                cx.shared.sketch_slice,
                 |slice| Message::Sketch(SketchMessage::SketchSlice(slice)),
             ));
         }
-        let accept = (self.doc.part.plane_pick != Some(PlanePick::First) && offset_error.is_none())
+        let accept = (self.plane_pick != Some(PlanePick::First) && offset_error.is_none())
             .then_some(Message::Step(StepMessage::AcceptStep));
         body = body.push(icara::dialog_footer(
             ("Cancel", Some(Message::Step(StepMessage::CancelStep))),
@@ -76,23 +81,23 @@ impl App {
         // Always present prompt and status slots keep the offset field's widget state when they change.
         let body = column![
             iced::widget::container(prompt).padding(iced::Padding::default().bottom(gap)),
-            self.step(step).map(|step| self.step_status(&step)),
+            Self::step(cx, step).map(|step| self.step_status(cx, &step)),
             body
         ];
-        icara::panel(&self.doc.part.rename_draft, body)
+        icara::panel(&self.rename_draft, body)
             .style(icara::theme::panel_translucent_style)
             .width(crate::part::design_panel::DIALOG_WIDTH)
             .into()
     }
 
-    pub(crate) fn offset_error(&self) -> Option<String> {
-        self.evaluate_field(Field::SketchOffset, &self.doc.part.offset_input)
+    pub(crate) fn offset_error(&self, cx: &ViewCx<'_>) -> Option<String> {
+        self.evaluate_field(cx, Field::SketchOffset, &self.offset_input)
             .err()
     }
 
     /// The drafted sketch's offset as its field shows it untyped: its expression, else its value.
-    fn offset_text(&self) -> Option<String> {
-        let step = &self.draft()?.step;
+    fn offset_text(cx: &ViewCx<'_>) -> Option<String> {
+        let step = &Self::draft(cx)?.step;
         let ModelingOperation::Sketch(sketch) = &step.operation else {
             return None;
         };
@@ -102,7 +107,8 @@ impl App {
                 .find(|(input, _)| *input == Input::SketchOffset)
                 .map_or_else(
                     || {
-                        self.value_text(
+                        Self::value_text(
+                            cx,
                             Unit::Millimeter,
                             match sketch.plane {
                                 SketchPlane::Offset { distance, .. } => distance,
@@ -116,22 +122,22 @@ impl App {
     }
 
     /// Shows the drafted sketch's offset in the offset field.
-    pub(crate) fn sync_offset_input(&mut self) {
-        if let Some(text) = self.offset_text() {
-            self.doc.part.offset_input = text;
+    pub(crate) fn sync_offset_input(&mut self, cx: &ViewCx<'_>) {
+        if let Some(text) = Self::offset_text(cx) {
+            self.offset_input = text;
         }
     }
 
     /// Moves an origin-plane sketch along its normal by the typed offset.
-    pub(crate) fn commit_sketch_offset(&mut self) {
-        if self.offset_text().as_ref() == Some(&self.doc.part.offset_input) {
+    pub(crate) fn commit_sketch_offset(&mut self, cx: &mut Cx<'_>) {
+        if Self::offset_text(&cx.read()).as_ref() == Some(&self.offset_input) {
             return;
         }
-        let Some(distance) = self.parse_field(Field::SketchOffset, &self.doc.part.offset_input)
+        let Some(distance) = self.parse_field(&cx.read(), Field::SketchOffset, &self.offset_input)
         else {
             return;
         };
-        let Some(step) = self.draft().map(|d| d.step.clone()) else {
+        let Some(step) = Self::draft(&cx.read()).map(|d| d.step.clone()) else {
             return;
         };
         let ModelingOperation::Sketch(sketch) = &step.operation else {
@@ -140,14 +146,14 @@ impl App {
         let Some(plane) = sketch.plane.with_offset(distance) else {
             return;
         };
-        let expression = self.typed_expression(&self.doc.part.offset_input);
+        let expression = Self::typed_expression(&cx.read(), &self.offset_input);
         if plane == sketch.plane {
-            self.type_draft_expression(None, step.id, Input::SketchOffset, expression);
+            self.type_draft_expression(cx, None, step.id, Input::SketchOffset, expression);
         } else {
-            self.edit_sketch(step.id, vec![SketchChange::SetPlane(plane)]);
-            self.set_step_expression(step.id, Input::SketchOffset, expression);
+            Self::edit_sketch(cx, step.id, vec![SketchChange::SetPlane(plane)]);
+            Self::set_step_expression(cx, step.id, Input::SketchOffset, expression);
         }
-        self.sync_offset_input();
+        self.sync_offset_input(&cx.read());
     }
 }
 

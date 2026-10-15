@@ -1,57 +1,54 @@
 //! The edited document: its steps, session state and committing changes to it.
 
-use crate::App;
+use crate::part::{Cx, PartWorkspace, ViewCx};
+
 use modeling_module::operation::sketch::Sketch;
 use modeling_module::persistent_data::ModelingTransaction;
 use modeling_module::session_data::SessionChange;
 use modeling_module::ModelingModule;
-use std::sync::Arc;
 use uuid::Uuid;
 
-impl App {
+impl PartWorkspace {
     /// Commits one persistent transaction and refreshes the project view.
-    pub(crate) fn commit_tx(&mut self, tx: ModelingTransaction) {
-        self.commit(|data, cb| {
+    pub(crate) fn commit_tx(cx: &mut Cx<'_>, tx: ModelingTransaction) {
+        Self::commit(cx, |data, cb| {
             data.apply_persistent(tx, cb);
         });
     }
 
     /// Commits one batch of recorded changes and refreshes the project view.
     pub(crate) fn commit(
-        &mut self,
+        cx: &mut Cx<'_>,
         record: impl FnOnce(&project::DataView<ModelingModule>, &mut project::ChangeBuilder),
     ) {
-        let data = self
-            .project_view
-            .open_data_by_id::<ModelingModule>(self.doc.data_uuid)
-            .unwrap();
+        let data = cx
+            .view
+            .open_data_by_id::<ModelingModule>(cx.data)
+            .expect("the part workspace edits part data");
         let mut cb = project::ChangeBuilder::from(&data);
         record(&data, &mut cb);
-        self.project
-            .apply_changes_in(cb, self.doc.data_uuid, &self.reg)
-            .unwrap();
-        self.project_view = Arc::new(self.project.create_view(&self.reg).unwrap());
+        cx.commit(cb);
     }
 
     /// Commits one session change through the normal pipeline.
-    pub(crate) fn commit_session(&mut self, change: SessionChange) {
-        self.commit(|data, cb| {
+    pub(crate) fn commit_session(cx: &mut Cx<'_>, change: SessionChange) {
+        Self::commit(cx, |data, cb| {
             data.apply_session(change, cb);
         });
     }
 
     /// The session state as seen by the current project view.
-    pub(crate) fn session(&self) -> &modeling_module::session_data::SessionData {
-        self.project_view
-            .open_data_by_id::<ModelingModule>(self.doc.data_uuid)
+    pub(crate) fn session<'v>(cx: &ViewCx<'v>) -> &'v modeling_module::session_data::SessionData {
+        cx.view
+            .open_data_by_id::<ModelingModule>(cx.data)
             .unwrap()
             .session_data
     }
 
     /// Steps of the model, cloned from the project view.
-    pub(crate) fn steps(&self) -> Vec<modeling_module::persistent_data::Step> {
-        self.project_view
-            .open_data_by_id::<ModelingModule>(self.doc.data_uuid)
+    pub(crate) fn steps(cx: &ViewCx<'_>) -> Vec<modeling_module::persistent_data::Step> {
+        cx.view
+            .open_data_by_id::<ModelingModule>(cx.data)
             .unwrap()
             .persistent
             .steps()
@@ -60,9 +57,8 @@ impl App {
 
     /// `<label> N`, numbered past every step already named `<label> N` so a
     /// new step never repeats a live name.
-    pub(crate) fn next_step_name(&self, label: &str) -> String {
-        let last = self
-            .steps()
+    pub(crate) fn next_step_name(cx: &ViewCx<'_>, label: &str) -> String {
+        let last = Self::steps(cx)
             .iter()
             .filter_map(|s| {
                 s.name
@@ -78,11 +74,8 @@ impl App {
 
     /// The sketch currently being edited, cloned from the project view, with
     /// projected edges resolved.
-    pub(crate) fn active_sketch(&self) -> Option<(Uuid, Sketch)> {
-        let data = self
-            .project_view
-            .open_data_by_id::<ModelingModule>(self.doc.data_uuid)
-            .unwrap();
+    pub(crate) fn active_sketch(cx: &ViewCx<'_>) -> Option<(Uuid, Sketch)> {
+        let data = cx.view.open_data_by_id::<ModelingModule>(cx.data).unwrap();
         let step_id = data.session_data.active_sketch?;
         let sketch = data
             .session_data
@@ -91,6 +84,13 @@ impl App {
                 modeling_module::operation::ModelingOperation::Sketch(sk) => Some(sk.clone()),
                 _ => None,
             })?;
-        Some((step_id, self.shown_sketch(step_id, sketch)))
+        Some((step_id, Self::shown_sketch(cx, step_id, sketch)))
+    }
+
+    /// The name of the document holding the part.
+    pub(crate) fn document_name(cx: &ViewCx<'_>) -> String {
+        cx.view
+            .open_document(cx.document)
+            .map_or_else(|| "Untitled".into(), |d| d.name().into_owned())
     }
 }

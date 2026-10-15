@@ -1,13 +1,16 @@
 //! The per-step parameter dialog.
 
+use crate::part::{Cx, Message, PartWorkspace, ViewCx};
+use workspace::Read;
+
 use crate::part::design_panel::StepMessage;
 use crate::part::inserts::InsertMessage;
 use crate::part::joints::JointMessage;
 use crate::part::numbers::{Field, Number};
 use crate::part::params::DraftMessage;
+use crate::part::params::{ExtentKind, PatternKind};
 use crate::part::selection::PickField;
 use crate::part::sketch::SketchMessage;
-use crate::{App, ExtentKind, Message, PatternKind};
 use modeling_module::operation::{
     chamfer::ChamferTarget,
     extrude::{ExtrudeExtent, ExtrudeMode, RegionSelection},
@@ -20,14 +23,13 @@ use modeling_module::session_data::{DraftOrigin, SessionChange};
 use modeling_module::step_error::{SketchError, WalkError};
 use modeling_workspace::viewport::state::ModelingViewportState;
 
-impl App {
+impl PartWorkspace {
     /// Rewrites the selected step's repaired picks to what they resolve to now, as one undo step.
-    pub(crate) fn accept_repair(&mut self) {
-        let Some(step_id) = self.doc.part.selected_step else {
+    pub(crate) fn accept_repair(&self, cx: &mut Cx<'_>) {
+        let Some(step_id) = self.selected_step else {
             return;
         };
-        let Some(tx) = self
-            .doc
+        let Some(tx) = cx
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
@@ -40,26 +42,29 @@ impl App {
         else {
             return;
         };
-        if self.drafting(step_id) {
-            self.commit(|data, cb| {
+        if Self::drafting(&cx.read(), step_id) {
+            Self::commit(cx, |data, cb| {
                 data.apply_session(SessionChange::CheckpointDraft, cb);
                 data.apply_session(SessionChange::EditDraft(tx), cb);
             });
-        } else if self.draft().is_none() {
-            self.commit_tx(tx);
+        } else if Self::draft(&cx.read()).is_none() {
+            Self::commit_tx(cx, tx);
         }
     }
 
     /// Why the open draft may not show what was drafted.
-    pub(crate) fn draft_notice(&self) -> Option<String> {
-        self.draft()?;
-        self.session().draft_notice.clone()
+    pub(crate) fn draft_notice(cx: &ViewCx<'_>) -> Option<String> {
+        Self::draft(cx)?;
+        Self::session(cx).draft_notice.clone()
     }
 
     /// The status block of `step`: its errors, its warnings and the draft's notice.
-    pub(crate) fn step_status(&self, step: &Step) -> iced::Element<'static, Message> {
-        let (errors, warnings) = self
-            .doc
+    pub(crate) fn step_status(
+        &self,
+        cx: &ViewCx<'_>,
+        step: &Step,
+    ) -> iced::Element<'static, Message> {
+        let (errors, warnings) = cx
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
@@ -67,7 +72,7 @@ impl App {
             .unwrap_or_default();
         let mut lines = Vec::new();
         for error in errors.into_iter().filter(|e| e.step == step.id) {
-            let line = match self.failed_input(&error.error, step) {
+            let line = match self.failed_input(cx, &error.error, step) {
                 Some((label, repair)) => {
                     icara::StatusLine::error(format!("{label}: {}", error.error))
                         .action("Pick again", repair)
@@ -82,7 +87,7 @@ impl App {
                     .action("Looks right", warning.accept.map(|_| Message::AcceptRepair)),
             );
         }
-        if let Some(notice) = self.draft_notice() {
+        if let Some(notice) = Self::draft_notice(cx) {
             lines.push(icara::StatusLine::warning(notice));
         }
         icara::status_block(lines)
@@ -92,21 +97,20 @@ impl App {
     /// that picks it again while the step is drafted and not already picking it.
     fn failed_input(
         &self,
+        cx: &ViewCx<'_>,
         error: &WalkError,
         step: &Step,
     ) -> Option<(&'static str, Option<Message>)> {
-        let drafting = self.drafting(step.id);
+        let drafting = Self::drafting(cx, step.id);
         if matches!(error, WalkError::Sketch(SketchError::Plane(_))) {
-            let pick = drafting
-                && self.doc.part.plane_pick.is_none()
-                && self.doc.part.sketch_pattern.is_none();
+            let pick = drafting && self.plane_pick.is_none() && self.sketch_pattern.is_none();
             return Some((
                 "Plane",
                 pick.then_some(Message::Sketch(SketchMessage::ChangeSketchPlane)),
             ));
         }
         let field = PickField::failed(error, &step.operation)?;
-        let pick = drafting && self.doc.part.active_field != Some(field);
+        let pick = drafting && self.active_field != Some(field);
         Some((
             field.label(),
             pick.then_some(Message::Draft(DraftMessage::ActivateField(field))),
@@ -114,16 +118,17 @@ impl App {
     }
 
     /// Floating dialog beside the left column with the selected step's parameters.
-    pub(crate) fn param_dialog(&self) -> Option<iced::Element<'_, Message>> {
-        let step = self.doc.part.selected_step.and_then(|id| self.step(id))?;
+    pub(crate) fn param_dialog<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+    ) -> Option<iced::Element<'a, Message>> {
+        let step = self.selected_step.and_then(|id| Self::step(cx, id))?;
         if let ModelingOperation::Sketch(sketch) = &step.operation {
-            if self.doc.part.sketch_pattern.is_some() {
-                return self.pattern_dialog();
+            if self.sketch_pattern.is_some() {
+                return self.pattern_dialog(cx);
             }
-            let sketch = self.shown_sketch(step.id, sketch.clone());
-            return self
-                .drafting(step.id)
-                .then(|| self.sketch_dialog(step.id, &sketch));
+            let sketch = Self::shown_sketch(cx, step.id, sketch.clone());
+            return Self::drafting(cx, step.id).then(|| self.sketch_dialog(cx, step.id, &sketch));
         }
         Some(
             icara::panel(
@@ -141,7 +146,7 @@ impl App {
                     modeling_module::operation::ModelingOperation::Pattern(_) => "Pattern",
                     modeling_module::operation::ModelingOperation::Insert(_)
                         if matches!(
-                            self.draft().map(|d| &d.origin),
+                            Self::draft(cx).map(|d| &d.origin),
                             Some(DraftOrigin::Edit { .. })
                         ) =>
                     {
@@ -154,20 +159,20 @@ impl App {
                     modeling_module::operation::ModelingOperation::Import(_) => "Import",
                 },
                 {
-                    let drafting = self.draft().is_some();
+                    let drafting = Self::draft(cx).is_some();
                     let blocker = drafting
-                        .then(|| self.accept_blocker(&step.operation))
+                        .then(|| self.accept_blocker(cx, &step.operation))
                         .flatten();
                     let actions: iced::Element<'_, Message> = if drafting
-                        || (self.doc.part.pending_step.is_some()
-                            && self.doc.part.pending_step == self.doc.part.selected_step)
+                        || (self.pending_step.is_some() && self.pending_step == self.selected_step)
                     {
                         icara::dialog_footer(
                             ("Cancel", Some(Message::Step(StepMessage::CancelStep))),
                             (
                                 "Accept",
-                                (blocker.is_none() && !self.has_invalid_number(&step.operation))
-                                    .then_some(Message::Step(StepMessage::AcceptStep)),
+                                (blocker.is_none()
+                                    && !self.has_invalid_number(cx, &step.operation))
+                                .then_some(Message::Step(StepMessage::AcceptStep)),
                             ),
                         )
                     } else {
@@ -186,7 +191,7 @@ impl App {
                         }));
                     iced::widget::column![
                         reason,
-                        iced::widget::column![self.param_panel(), actions].spacing(8),
+                        iced::widget::column![self.param_panel(cx), actions].spacing(8),
                     ]
                 },
             )
@@ -198,17 +203,17 @@ impl App {
 
     /// Parameters of the selected step.
     #[allow(clippy::too_many_lines)]
-    pub(crate) fn param_panel(&self) -> iced::Element<'_, Message> {
+    pub(crate) fn param_panel<'a>(&'a self, cx: &ViewCx<'a>) -> iced::Element<'a, Message> {
         use iced::widget::{column, row, text};
 
-        let Some(step) = self.doc.part.selected_step.and_then(|id| self.step(id)) else {
+        let Some(step) = self.selected_step.and_then(|id| Self::step(cx, id)) else {
             return column![].into();
         };
         let mut panel = column![].spacing(3);
         match &step.operation {
             ModelingOperation::Joint(joint) => {
                 use modeling_module::operation::joint::JointKind;
-                if !self.part_session.joint_intro_dismissed {
+                if !cx.shared.joint_intro_dismissed {
                     panel = panel.push(
                         row![
                             text("A joint snaps two parts together and sets how they can move.")
@@ -223,7 +228,7 @@ impl App {
                         .align_y(iced::Alignment::Center),
                     );
                 }
-                if let Some(note) = self.joint_swap_note(joint) {
+                if let Some(note) = Self::joint_swap_note(cx, joint) {
                     panel = panel.push(
                         text(note)
                             .size(icara::theme::TEXT_SMALL)
@@ -237,10 +242,10 @@ impl App {
                     panel = panel.push(
                         icara::selection_field(
                             field.label(),
-                            snap.as_ref().map(|s| self.snap_summary(s)),
+                            snap.as_ref().map(|s| Self::snap_summary(cx, s)),
                             field.placeholder(&step.operation),
                         )
-                        .active(self.doc.part.active_field == Some(field))
+                        .active(self.active_field == Some(field))
                         .on_activate(Message::Draft(DraftMessage::ActivateField(field)))
                         .on_clear(Message::Draft(DraftMessage::ClearField(field))),
                     );
@@ -260,7 +265,7 @@ impl App {
                         kind("Slider", JointKind::Slider),
                     ],
                 ));
-                panel = panel.push(self.number_fields(&step.operation));
+                panel = panel.push(self.number_fields(cx, &step.operation));
                 panel = panel.push(row![icara::segment_button(
                     "Flip",
                     joint.flip,
@@ -268,14 +273,13 @@ impl App {
                 )]);
             }
             ModelingOperation::Insert(insert) => {
-                let new = self
-                    .draft()
-                    .is_some_and(|d| matches!(d.origin, DraftOrigin::New { .. }));
+                let new =
+                    Self::draft(cx).is_some_and(|d| matches!(d.origin, DraftOrigin::New { .. }));
                 if new && insert.grounded {
                     panel = panel.push(
                         text(format!(
                             "{} is grounded, it won't move.",
-                            self.step_title(&step)
+                            Self::step_title(cx, &step)
                         ))
                         .size(icara::theme::TEXT_SMALL)
                         .color(icara::theme::DISABLED_INK),
@@ -283,10 +287,13 @@ impl App {
                 }
                 panel = panel
                     .push(
-                        text(format!("Document: {}", self.insert_source_name(insert)))
-                            .size(icara::theme::TEXT_SMALL),
+                        text(format!(
+                            "Document: {}",
+                            Self::insert_source_name(cx, insert)
+                        ))
+                        .size(icara::theme::TEXT_SMALL),
                     )
-                    .push(self.number_fields(&step.operation))
+                    .push(self.number_fields(cx, &step.operation))
                     .push(row![icara::segment_button(
                         "Grounded",
                         insert.grounded,
@@ -295,8 +302,8 @@ impl App {
             }
             ModelingOperation::Sketch(_) => {}
             ModelingOperation::Import(import) => {
-                let size = self
-                    .project_view
+                let size = cx
+                    .view
                     .attachment(import.attachment)
                     .map_or_else(|| "missing".into(), |file| file_size(file.len()));
                 panel = panel.push(
@@ -306,19 +313,19 @@ impl App {
             }
             ModelingOperation::Move(_) => {
                 panel = panel.push(self.pick_field(PickField::MoveBody, &step.operation));
-                panel = panel.push(self.number_fields(&step.operation));
+                panel = panel.push(self.number_fields(cx, &step.operation));
             }
             ModelingOperation::Chamfer(_) | ModelingOperation::Fillet(_) => {
                 panel = panel.push(self.pick_field(PickField::Edges, &step.operation));
-                panel = panel.push(self.number_fields(&step.operation));
+                panel = panel.push(self.number_fields(cx, &step.operation));
             }
             ModelingOperation::Hole(_) => {
                 panel = panel.push(self.pick_field(PickField::Centers, &step.operation));
-                panel = panel.push(self.number_fields(&step.operation));
+                panel = panel.push(self.number_fields(cx, &step.operation));
             }
             ModelingOperation::Shell(_) => {
                 panel = panel.push(self.pick_field(PickField::OpenFaces, &step.operation));
-                panel = panel.push(self.number_fields(&step.operation));
+                panel = panel.push(self.number_fields(cx, &step.operation));
             }
             ModelingOperation::Revolve(revolve) => {
                 use modeling_module::operation::pattern::{AxisRef, WorldAxis};
@@ -339,7 +346,7 @@ impl App {
                         axis("Z", WorldAxis::Z),
                     ],
                 ));
-                panel = panel.push(self.number_fields(&step.operation));
+                panel = panel.push(self.number_fields(cx, &step.operation));
                 panel = panel.push(caption("Operation", mode_row(revolve.mode)));
             }
             ModelingOperation::Sweep(sweep) => {
@@ -446,12 +453,12 @@ impl App {
                         ));
                     }
                 }
-                panel = panel.push(self.number_fields(&step.operation));
+                panel = panel.push(self.number_fields(cx, &step.operation));
             }
             ModelingOperation::ReferenceImage(image) => {
                 panel = panel.push(self.pick_field(PickField::ImagePlane, &step.operation));
-                panel = panel.push(self.number_fields(&step.operation));
-                panel = panel.push(self.calibration_controls());
+                panel = panel.push(self.number_fields(cx, &step.operation));
+                panel = panel.push(self.calibration_controls(cx));
                 panel = panel.push(icara::checkbox("Flip", image.flipped, |_| {
                     Message::ReferenceImage(crate::part::reference_images::ImageMessage::ToggleFlip)
                 }));
@@ -473,11 +480,11 @@ impl App {
                         plane("XZ", Plane::XZ),
                     ],
                 ));
-                panel = panel.push(self.number_fields(&step.operation));
+                panel = panel.push(self.number_fields(cx, &step.operation));
             }
             ModelingOperation::Extrude(extrude) => {
                 panel = panel.push(self.pick_field(PickField::Profiles, &step.operation));
-                let current = if self.doc.part.end_face_pending {
+                let current = if self.end_face_pending {
                     Some(ExtentKind::UpToFace)
                 } else {
                     extent_kind(&extrude.extent)
@@ -501,13 +508,13 @@ impl App {
                 if current == Some(ExtentKind::UpToFace) {
                     panel = panel.push(self.pick_field(PickField::EndFace, &step.operation));
                 } else {
-                    panel = panel.push(self.number_fields(&step.operation));
+                    panel = panel.push(self.number_fields(cx, &step.operation));
                 }
                 panel = panel.push(caption("Operation", mode_row(extrude.mode())));
             }
         }
         // An always present status slot keeps the fields' widget state when a line comes or goes.
-        column![self.step_status(&step), panel].into()
+        column![self.step_status(cx, &step), panel].into()
     }
 
     /// The selection field of one pick input of the drafted operation.
@@ -521,34 +528,33 @@ impl App {
             field.summary(operation),
             field.placeholder(operation),
         )
-        .active(self.doc.part.active_field == Some(field))
+        .active(self.active_field == Some(field))
         .on_activate(Message::Draft(DraftMessage::ActivateField(field)))
         .on_clear(Message::Draft(DraftMessage::ClearField(field)))
         .into()
     }
 
     /// Labelled number fields of the drafted operation, with units and hints.
-    fn number_fields<'a>(&'a self, operation: &ModelingOperation) -> iced::Element<'a, Message> {
+    fn number_fields<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+        operation: &ModelingOperation,
+    ) -> iced::Element<'a, Message> {
         let mut fields = iced::widget::column![].spacing(4);
         for number in Number::of(operation) {
-            let text = self
-                .doc
-                .part
-                .numbers
-                .get(number)
-                .cloned()
-                .unwrap_or_else(|| {
-                    self.draft().map_or_else(
-                        || {
-                            number
-                                .get(operation)
-                                .map(|v| self.value_text(number.unit(), v))
-                                .unwrap_or_default()
-                        },
-                        |draft| self.step_field_text(&draft.step, *number),
-                    )
-                });
+            let text = self.numbers.get(number).cloned().unwrap_or_else(|| {
+                Self::draft(cx).map_or_else(
+                    || {
+                        number
+                            .get(operation)
+                            .map(|v| Self::value_text(cx, number.unit(), v))
+                            .unwrap_or_default()
+                    },
+                    |draft| Self::step_field_text(cx, &draft.step, *number),
+                )
+            });
             fields = fields.push(self.number_field(
+                cx,
                 Field::Step(*number),
                 number.label(),
                 text,
@@ -560,27 +566,31 @@ impl App {
     }
 
     /// Whether a number field of the draft holds text that does not parse.
-    pub(crate) fn has_invalid_number(&self, operation: &ModelingOperation) -> bool {
+    pub(crate) fn has_invalid_number(
+        &self,
+        cx: &ViewCx<'_>,
+        operation: &ModelingOperation,
+    ) -> bool {
         Number::of(operation).iter().any(|n| {
-            self.doc
-                .part
-                .numbers
+            self.numbers
                 .get(n)
-                .is_some_and(|t| self.parse_field(Field::Step(*n), t).is_none())
+                .is_some_and(|t| self.parse_field(cx, Field::Step(*n), t).is_none())
         })
     }
 
     /// Why the draft cannot be accepted yet besides invalid numbers, `None` when nothing blocks it.
-    pub(crate) fn accept_blocker(&self, operation: &ModelingOperation) -> Option<String> {
+    pub(crate) fn accept_blocker(
+        &self,
+        cx: &ViewCx<'_>,
+        operation: &ModelingOperation,
+    ) -> Option<String> {
         let reason = match operation {
             ModelingOperation::Extrude(e) => {
                 if e.faces.is_empty()
                     && matches!(&e.regions, RegionSelection::Regions(list) if list.is_empty())
                 {
                     "Pick the regions or faces to extrude."
-                } else if self.doc.part.end_face_pending
-                    && !matches!(e.extent, ExtrudeExtent::UpToFace(_))
-                {
+                } else if self.end_face_pending && !matches!(e.extent, ExtrudeExtent::UpToFace(_)) {
                     "Pick the face to extrude up to."
                 } else {
                     return None;
@@ -617,9 +627,8 @@ impl App {
             }
             // An empty reason blocks Accept without a line, the status block names the error.
             ModelingOperation::Joint(j) => {
-                return self
-                    .joint_blocker(j)
-                    .or_else(|| self.joint_failed().then(String::new));
+                return Self::joint_blocker(cx, j)
+                    .or_else(|| Self::joint_failed(cx).then(String::new));
             }
             ModelingOperation::Revolve(r) => {
                 if matches!(&r.regions, RegionSelection::Regions(list) if list.is_empty()) {

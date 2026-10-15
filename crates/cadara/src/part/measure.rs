@@ -1,8 +1,10 @@
 //! The Measure tool: pick one or two faces, edges or snap points and read
 //! their sizes, distance and angle.
 
+use crate::part::{Message, PartWorkspace, ViewCx};
+
 use crate::part::numbers::Unit;
-use crate::{App, Message};
+
 use modeling_module::expression::AngleUnit;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::topo::name::SubshapeKind;
@@ -30,72 +32,60 @@ pub struct MeasureTool {
     measured: Option<SharedModel>,
 }
 
-impl App {
+impl PartWorkspace {
     /// Opens the Measure panel, or closes it when it is open.
-    pub(crate) fn toggle_measure(&mut self) {
-        if self.doc.part.measure.is_some() {
-            self.close_measure();
+    pub(crate) fn toggle_measure(&mut self, cx: &ViewCx<'_>) {
+        if self.measure.is_some() {
+            self.close_measure(cx);
             return;
         }
-        if self.draft().is_some() || self.session().active_sketch.is_some() {
+        if Self::draft(cx).is_some() || Self::session(cx).active_sketch.is_some() {
             return;
         }
-        self.doc.part.selected_step = None;
-        self.doc.part.pending_step = None;
-        self.hide_section_panel();
-        self.release_fields();
-        self.doc
-            .viewport
+        self.selected_step = None;
+        self.pending_step = None;
+        self.hide_section_panel(cx);
+        self.release_fields(cx);
+        cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.pick_mode = PickMode::Measure;
             });
-        self.doc.part.measure = Some(MeasureTool::default());
+        self.measure = Some(MeasureTool::default());
     }
 
-    pub(crate) fn close_measure(&mut self) {
-        if self.doc.part.measure.take().is_some() {
-            self.release_fields();
+    pub(crate) fn close_measure(&mut self, cx: &ViewCx<'_>) {
+        if self.measure.take().is_some() {
+            self.release_fields(cx);
         }
     }
 
     /// Esc drops the picks, then closes the panel.
-    pub(crate) fn escape_measure(&mut self) {
-        let has_picks = self
-            .doc
-            .part
-            .measure
-            .as_ref()
-            .is_some_and(|m| !m.picks.is_empty());
+    pub(crate) fn escape_measure(&mut self, cx: &ViewCx<'_>) {
+        let has_picks = self.measure.as_ref().is_some_and(|m| !m.picks.is_empty());
         if has_picks {
-            self.doc
-                .viewport
+            cx.viewport
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                     s.selected.clear();
                     s.picked_snaps.clear();
                 });
         } else {
-            self.close_measure();
+            self.close_measure(cx);
         }
     }
 
     /// Follows the viewport picks, keeping the two newest, and measures them when they change.
-    pub(crate) fn sync_measure(&mut self) {
-        let Some(tool) = &self.doc.part.measure else {
+    pub(crate) fn sync_measure(&mut self, cx: &ViewCx<'_>) {
+        let Some(tool) = &self.measure else {
             return;
         };
-        let Some(state) = self
-            .doc
-            .viewport
-            .state
-            .plugin_state::<ModelingViewportState>()
-        else {
+        let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() else {
             return;
         };
         // Another tool took over the viewport picks.
         if state.pick_mode != PickMode::Measure {
-            self.doc.part.measure = None;
+            self.measure = None;
             return;
         }
         let current: Vec<Pick> = state
@@ -137,8 +127,7 @@ impl App {
             });
         }
         if !dropped.is_empty() {
-            self.doc
-                .viewport
+            cx.viewport
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                     for pick in &dropped {
@@ -155,7 +144,7 @@ impl App {
             return;
         }
         let measurement = modeling_workspace::measure::measure(&targets);
-        self.doc.part.measure = Some(MeasureTool {
+        self.measure = Some(MeasureTool {
             picks,
             measurement,
             measured: model,
@@ -184,11 +173,14 @@ fn target(built: &BuiltModel, pick: &Pick) -> Option<Target> {
     }
 }
 
-impl App {
+impl PartWorkspace {
     /// The Measure panel beside the left column.
-    pub(crate) fn measure_panel(&self) -> Option<iced::Element<'_, Message>> {
+    pub(crate) fn measure_panel<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+    ) -> Option<iced::Element<'a, Message>> {
         use iced::widget::{column, row, text};
-        let tool = self.doc.part.measure.as_ref()?;
+        let tool = self.measure.as_ref()?;
         let mut body = column![text(match tool.picks.len() {
             0 => "Pick a face, edge or point.",
             1 => "Pick a second one to measure between them.",
@@ -209,21 +201,21 @@ impl App {
                 .collect();
             body = body.push(result_row("Selection", names.join(", ")));
         }
-        let length = |v: f64| self.value_text(Unit::Millimeter, v);
-        let suffix = self.units().length.suffix();
+        let length = |v: f64| Self::value_text(cx, Unit::Millimeter, v);
+        let suffix = Self::units(cx).length.suffix();
         for quantity in &tool.measurement.quantities {
             let (label, value) = match *quantity {
                 Quantity::Distance(v) => ("Distance", format!("{} {suffix}", length(v))),
                 Quantity::Angle(v) => {
-                    let angle = self.units().angle;
+                    let angle = Self::units(cx).angle;
                     let space = if angle == AngleUnit::Degree { "" } else { " " };
-                    let value = self.value_text(Unit::Degree, v);
+                    let value = Self::value_text(cx, Unit::Degree, v);
                     ("Angle", format!("{value}{space}{}", angle.suffix()))
                 }
                 Quantity::Length(v) => ("Length", format!("{} {suffix}", length(v))),
                 Quantity::Area(v) => {
-                    let area = v / self.units().length.millimeters().powi(2);
-                    let area = self.shown_text(Unit::Millimeter, area);
+                    let area = v / Self::units(cx).length.millimeters().powi(2);
+                    let area = Self::shown_text(cx, Unit::Millimeter, area);
                     ("Area", format!("{area} {suffix}\u{b2}"))
                 }
                 Quantity::Radius(v) => ("Radius", format!("{} {suffix}", length(v))),
@@ -248,8 +240,11 @@ impl App {
     }
 
     /// The line of the measured minimum distance, with its value at the middle, unless the picks touch.
-    pub(crate) fn measure_overlay(&self) -> Option<iced::Element<'_, Message>> {
-        let tool = self.doc.part.measure.as_ref()?;
+    pub(crate) fn measure_overlay<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+    ) -> Option<iced::Element<'a, Message>> {
+        let tool = self.measure.as_ref()?;
         let (from, to) = tool.measurement.line?;
         let distance = tool.measurement.quantities.iter().find_map(|q| match q {
             Quantity::Distance(d) => Some(*d),
@@ -258,19 +253,15 @@ impl App {
         if distance < 1e-9 {
             return None;
         }
-        let state = self
-            .doc
-            .viewport
-            .state
-            .plugin_state::<ModelingViewportState>()?;
-        let bounds = self.doc.viewport.bounds();
+        let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
+        let bounds = cx.viewport.bounds();
         let from = state.camera.world_to_screen(from, bounds)?;
         let to = state.camera.world_to_screen(to, bounds)?;
         let middle = iced::Point::new(f32::midpoint(from.x, to.x), f32::midpoint(from.y, to.y));
         let label = format!(
             "{} {}",
-            self.value_text(Unit::Millimeter, distance),
-            self.units().length.suffix()
+            Self::value_text(cx, Unit::Millimeter, distance),
+            Self::units(cx).length.suffix()
         );
         let label = iced::widget::container(icara::tip(label)).padding(iced::Padding {
             top: (middle.y + 8.0).max(0.0),

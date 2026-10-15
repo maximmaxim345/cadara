@@ -1,74 +1,50 @@
-//! The part's toolbar groups: history, step creation, assembly and inspection.
+//! The part's toolbar groups: step creation, assembly and inspection, and its history group.
+
+use crate::part::{Message, PartWorkspace, ViewCx};
 
 use crate::part::history::SKETCH_UNDO_TIP;
 use crate::part::params::DraftMessage;
+use crate::part::step_kind::{step_glyph, StepKind};
 use crate::part::{export, section};
-use crate::{step_glyph, App, Message, StepKind};
 use icara::{Tool, ToolGroup};
 use modeling_module::operation::ModelingOperation;
+use workspace::History;
 
 /// Why the toolbar greys out while a step dialog is open.
 const OPEN_STEP_TIP: &str = "Finish or cancel the open step first";
 
-impl App {
-    /// Undo and Redo, which a step dialog limits to its own checkpoints.
-    fn history_tools(&self) -> Vec<Tool<Message>> {
-        let session = self.session();
+impl PartWorkspace {
+    /// The history group's label, and what Undo, Redo and Export do while a step dialog limits them to its own checkpoints.
+    pub(crate) fn history_group(cx: &ViewCx<'_>) -> History<Message> {
+        let session = Self::session(cx);
         let sketching = session.active_sketch.is_some();
-        let history = |glyph, label, shortcut, message, enabled: bool, tip: Option<&str>| {
-            Tool::new(glyph, label, false, enabled.then_some(message))
-                .tip(Some(tip.filter(|_| !enabled).unwrap_or(shortcut)))
-        };
-        let undo = session.draft.as_ref().is_none_or(|d| !d.history.is_empty());
-        let redo = session.draft.as_ref().is_none_or(|d| !d.redo.is_empty());
-        vec![
-            history(
-                "\u{21b6}",
-                "Undo",
-                "Undo (Ctrl+Z)",
-                Message::Undo,
-                undo,
-                Some(if sketching {
-                    SKETCH_UNDO_TIP
-                } else {
-                    OPEN_STEP_TIP
-                }),
-            ),
-            history(
-                "\u{21b7}",
-                "Redo",
-                "Redo (Ctrl+Y)",
-                Message::Redo,
-                redo,
-                (!sketching).then_some(OPEN_STEP_TIP),
-            ),
-        ]
+        History {
+            label: if sketching { "Sketch" } else { "Document" },
+            can_undo: session.draft.as_ref().is_none_or(|d| !d.history.is_empty()),
+            can_redo: session.draft.as_ref().is_none_or(|d| !d.redo.is_empty()),
+            undo_tip: Some(if sketching {
+                SKETCH_UNDO_TIP
+            } else {
+                OPEN_STEP_TIP
+            }),
+            redo_tip: (!sketching).then_some(OPEN_STEP_TIP),
+            export: (!sketching).then_some(Message::Export(export::ExportMessage::Open(None))),
+        }
     }
 
     /// The toolbar groups of the current mode: sketch tools while a sketch is active.
-    pub(crate) fn toolbar_groups(&self) -> Vec<ToolGroup<Message>> {
-        let session = self.session();
-        let mut tools = self.history_tools();
+    pub(crate) fn toolbar_groups(&self, cx: &ViewCx<'_>) -> Vec<ToolGroup<Message>> {
+        let session = Self::session(cx);
         if session.active_sketch.is_some() {
-            let mut groups = vec![ToolGroup::new("Sketch", tools).pinned()];
-            groups.extend(self.sketch_toolbar(session.active_tool));
-            return groups;
+            return self.sketch_toolbar(cx, session.active_tool);
         }
-        tools.push(Tool::new(
-            "\u{21d7}",
-            "Export",
-            false,
-            Some(Message::Export(export::ExportMessage::Open(None))),
-        ));
-        let mut groups = vec![ToolGroup::new("Document", tools).pinned()];
-        groups.extend(self.create_toolbar());
-        groups
+        self.create_toolbar(cx).into()
     }
 
     /// The step-creation groups shown in model mode. Steps that cannot
     /// apply yet (no sketch to extrude, no solid to fillet) render disabled.
-    fn create_toolbar(&self) -> [ToolGroup<Message>; 3] {
-        let steps = self.steps();
+    fn create_toolbar(&self, cx: &ViewCx<'_>) -> [ToolGroup<Message>; 3] {
+        let steps = Self::steps(cx);
         let has_sketch = steps
             .iter()
             .any(|s| matches!(s.operation, ModelingOperation::Sketch(_)));
@@ -85,7 +61,7 @@ impl App {
         let has_insert = steps
             .iter()
             .any(|s| matches!(s.operation, ModelingOperation::Insert(_)));
-        let no_draft = self.draft().is_none();
+        let no_draft = Self::draft(cx).is_none();
         let add = |label, kind, enabled: bool| {
             Tool::new(
                 step_glyph(kind),
@@ -115,11 +91,7 @@ impl App {
         let assemble = ToolGroup::new(
             "Assemble",
             vec![
-                add(
-                    "Insert",
-                    StepKind::Insert,
-                    self.doc.part.insert_picker.is_none(),
-                ),
+                add("Insert", StepKind::Insert, self.insert_picker.is_none()),
                 add("Joint", StepKind::Joint, has_insert),
             ],
         );
@@ -129,13 +101,13 @@ impl App {
                 Tool::new(
                     "\u{25e9}",
                     "Section",
-                    self.doc.part.section.is_some(),
+                    self.section.is_some(),
                     no_draft.then_some(Message::Section(section::SectionMessage::Toggle)),
                 ),
                 Tool::new(
                     "\u{21a6}",
                     "Measure",
-                    self.doc.part.measure.is_some(),
+                    self.measure.is_some(),
                     no_draft.then_some(Message::ToggleMeasure),
                 ),
             ],

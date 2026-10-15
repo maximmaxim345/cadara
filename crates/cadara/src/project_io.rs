@@ -1,6 +1,7 @@
 //! Autosaving, opening, and importing projects.
 
 use crate::ui;
+use crate::workspaces::WorkspaceState;
 use crate::{App, Message};
 use std::sync::Arc;
 
@@ -81,12 +82,13 @@ impl App {
     /// Writes pending changes, then closes the window. A failed write keeps
     /// it open with the error showing, and closing again closes anyway.
     pub(crate) fn close_window(&mut self, window: iced::window::Id) -> iced::Task<Message> {
-        self.save_view();
+        self.with_workspace(WorkspaceState::leave);
         let error_showing = matches!(self.file_error, Some((_, false)));
         if self.flush_autosave().is_err() && !error_showing {
             if let Some((_, dismissed)) = &mut self.file_error {
                 *dismissed = false;
             }
+            self.with_workspace(WorkspaceState::enter);
             return iced::Task::none();
         }
         iced::window::close(window)
@@ -220,7 +222,7 @@ impl App {
                             &mut project,
                             &self.reg,
                             read,
-                            &mut self.preview_guards,
+                            &mut self.part_session.preview_guards,
                         );
                         if let Err(e) = reopened {
                             self.report_file_error(e.to_string());

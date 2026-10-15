@@ -1,8 +1,11 @@
 //! Sketch editing: constraints, dimensions, and the sketch toolbar and panel.
 
+use crate::part::{Cx, Message, PartWorkspace, ViewCx};
+use workspace::Read;
+
 use crate::part::constraint_tool::ConstraintMessage;
 use crate::part::sketch_plane;
-use crate::{App, Message};
+
 use modeling_module::operation::sketch::{
     axis_line, Sketch, SketchChange, SketchConstraint, SketchEntity,
 };
@@ -18,7 +21,7 @@ use modeling_workspace::viewport::sketch_mode::SketchPick;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
 
-/// Sketch messages, see `App::update_sketch`.
+/// Sketch messages, see `PartWorkspace::update_sketch`.
 #[derive(Debug, Clone)]
 pub enum SketchMessage {
     EnterSketch(Uuid),
@@ -41,50 +44,44 @@ pub enum SketchMessage {
     CommitSketchOffset,
 }
 
-impl App {
+impl PartWorkspace {
     /// Constraint and dimension editing messages.
     pub(crate) fn update_constraints(
         &mut self,
+        cx: &mut Cx<'_>,
         message: &ConstraintMessage,
     ) -> iced::Task<Message> {
         match message {
-            ConstraintMessage::ConstraintButton(kind) => self.press_constraint(*kind),
+            ConstraintMessage::ConstraintButton(kind) => self.press_constraint(cx, *kind),
             ConstraintMessage::SelectConstraint(id) => {
-                self.doc.part.selected_constraint =
-                    (self.doc.part.selected_constraint != Some(*id)).then_some(*id);
+                self.selected_constraint = (self.selected_constraint != Some(*id)).then_some(*id);
             }
             ConstraintMessage::DeleteConstraint | ConstraintMessage::DeleteDimension => {
-                self.hover_glyph(None);
+                self.hover_glyph(&cx.read(), None);
                 let id = if matches!(message, ConstraintMessage::DeleteConstraint) {
-                    self.doc.part.selected_constraint.take()
+                    self.selected_constraint.take()
                 } else {
-                    let existing = self
-                        .doc
-                        .part
-                        .dimension_edit
-                        .as_ref()
-                        .and_then(|e| e.existing);
-                    self.drop_ruler_edit();
+                    let existing = self.dimension_edit.as_ref().and_then(|e| e.existing);
+                    self.drop_ruler_edit(&cx.read());
                     existing
                 };
-                if let (Some(id), Some((_, sketch))) = (id, self.active_sketch()) {
-                    self.edit_active_sketch(glyph_delete(&sketch, id));
+                if let (Some(id), Some((_, sketch))) = (id, Self::active_sketch(&cx.read())) {
+                    Self::edit_active_sketch(cx, glyph_delete(&sketch, id));
                 }
             }
-            ConstraintMessage::SelectDimension(id) => return self.edit_dimension(*id),
+            ConstraintMessage::SelectDimension(id) => return self.edit_dimension(cx, *id),
         }
         iced::Task::none()
     }
 
     /// Screen-anchored dimension values of the active sketch: id, text with
     /// unit, position, and whether the dimension is driven.
-    pub(crate) fn dimension_labels(&self) -> Vec<(Uuid, String, iced::Point, bool)> {
-        let Some((step_id, sketch)) = self.active_sketch() else {
+    pub(crate) fn dimension_labels(cx: &ViewCx<'_>) -> Vec<(Uuid, String, iced::Point, bool)> {
+        let Some((step_id, sketch)) = Self::active_sketch(cx) else {
             return vec![];
         };
-        let step = self.step(step_id);
-        let (preview, radii) = self
-            .doc
+        let step = Self::step(cx, step_id);
+        let (preview, radii) = cx
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
@@ -96,8 +93,8 @@ impl App {
             .filter_map(|(id, constraint)| {
                 let ruler = ruler::of_dimension(&sketch, *id, constraint, &preview, &radii)?;
                 let placed = sketch.dimension_label(*id).map(|at| ruler.placed_at(at));
-                let at = self.dimension_anchor(&ruler, placed)?;
-                let label = self.measure_label(ruler.measure, ruler.value);
+                let at = Self::dimension_anchor(cx, &ruler, placed)?;
+                let label = Self::measure_label(cx, ruler.measure, ruler.value);
                 let driven = sketch.is_driven(*id);
                 let label = match step.as_ref().and_then(|step| {
                     Self::input_parameter(step, crate::part::numbers::Input::Dimension(*id))
@@ -112,13 +109,13 @@ impl App {
     }
 
     /// Flips the construction flag of every selected sketch entity.
-    pub(crate) fn toggle_construction(&mut self) {
-        let Some((step_id, sketch)) = self.active_sketch().filter(|(id, _)| self.drafting(*id))
+    pub(crate) fn toggle_construction(&mut self, cx: &mut Cx<'_>) {
+        let Some((step_id, sketch)) =
+            Self::active_sketch(&cx.read()).filter(|(id, _)| Self::drafting(&cx.read(), *id))
         else {
             return;
         };
-        let selection = self
-            .doc
+        let selection = cx
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
@@ -137,25 +134,25 @@ impl App {
             })
             .collect();
         if changes.is_empty() {
-            self.doc.part.construction_armed = !self.doc.part.construction_armed;
+            self.construction_armed = !self.construction_armed;
         }
-        self.edit_sketch(step_id, changes);
+        Self::edit_sketch(cx, step_id, changes);
     }
 
     /// Projects the model edges and faces clicked with the Project tool. Runs after every message.
-    pub(crate) fn apply_projections(&mut self) {
-        let picks = self
-            .doc
+    pub(crate) fn apply_projections(&mut self, cx: &mut Cx<'_>) {
+        let picks = cx
             .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 std::mem::take(&mut s.pending_projections)
             })
             .unwrap_or_default();
-        let Some((step_id, sketch)) = self.active_sketch().filter(|_| !picks.is_empty()) else {
+        let Some((step_id, sketch)) = Self::active_sketch(&cx.read()).filter(|_| !picks.is_empty())
+        else {
             return;
         };
-        let built = self.build_session();
+        let built = Self::build_session(&cx.read());
         let mut names: Vec<TopoName> = sketch
             .entities
             .iter()
@@ -191,28 +188,24 @@ impl App {
                 });
             }
         }
-        self.edit_sketch(step_id, changes);
+        Self::edit_sketch(cx, step_id, changes);
     }
 
     /// The model with the open draft, as the viewport shows it.
-    pub(crate) fn build_session(&self) -> BuiltModel {
-        self.project_view
-            .open_data_by_id::<modeling_module::ModelingModule>(self.doc.data_uuid)
+    pub(crate) fn build_session(cx: &ViewCx<'_>) -> BuiltModel {
+        cx.view
+            .open_data_by_id::<modeling_module::ModelingModule>(cx.data)
             .expect("the open document holds its modeling data")
             .persistent
             .build_session_with(
-                self.session(),
-                &modeling_workspace::inserts::ViewInputs::of_view(
-                    &self.project_view,
-                    self.doc.document_id,
-                ),
+                Self::session(cx),
+                &modeling_workspace::inserts::ViewInputs::of_view(cx.view, cx.document),
             )
     }
 
     /// Sketch `step_id` as stored when the viewport last walked it, and as walked.
-    fn walked_sketch(&self, step_id: Uuid) -> Option<(Sketch, Sketch)> {
-        self.doc
-            .viewport
+    fn walked_sketch(cx: &ViewCx<'_>, step_id: Uuid) -> Option<(Sketch, Sketch)> {
+        cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.walked_sketches
@@ -224,8 +217,8 @@ impl App {
     }
 
     /// `stored` as the viewport shows it, as walked when the walk solves it.
-    pub(crate) fn shown_sketch(&self, step_id: Uuid, stored: Sketch) -> Sketch {
-        match self.walked_sketch(step_id) {
+    pub(crate) fn shown_sketch(cx: &ViewCx<'_>, step_id: Uuid, stored: Sketch) -> Sketch {
+        match Self::walked_sketch(cx, step_id) {
             Some((built_from, walked)) if built_from == stored => walked,
             Some((_, walked)) => stored.with_projections(&walked),
             None => stored,
@@ -233,15 +226,16 @@ impl App {
     }
 
     /// Applies sketch changes plus the solver's `MovePoint`s as one undo step of the draft.
-    pub(crate) fn edit_sketch(&mut self, step_id: Uuid, changes: Vec<SketchChange>) {
-        let Some(ModelingOperation::Sketch(mut sketch)) = self.step(step_id).map(|s| s.operation)
+    pub(crate) fn edit_sketch(cx: &mut Cx<'_>, step_id: Uuid, changes: Vec<SketchChange>) {
+        let Some(ModelingOperation::Sketch(mut sketch)) =
+            Self::step(&cx.read(), step_id).map(|s| s.operation)
         else {
             return;
         };
         if changes.is_empty() {
             return;
         }
-        let walked = self.walked_sketch(step_id);
+        let walked = Self::walked_sketch(&cx.read(), step_id);
         // Solve from where the walk moved the geometry to follow the model and parameters, as shown.
         let followed = walked
             .as_ref()
@@ -256,8 +250,8 @@ impl App {
             || sketch.clone(),
             |(_, walked)| sketch.with_projections(&walked),
         ));
-        let to_draft = self.drafting(step_id);
-        self.commit(|data, cb| {
+        let to_draft = Self::drafting(&cx.read(), step_id);
+        Self::commit(cx, |data, cb| {
             if to_draft {
                 data.apply_session(SessionChange::CheckpointDraft, cb);
             }
@@ -275,14 +269,18 @@ impl App {
         });
     }
 
-    fn edit_active_sketch(&mut self, change: SketchChange) {
-        if let Some((step_id, _)) = self.active_sketch() {
-            self.edit_sketch(step_id, vec![change]);
+    fn edit_active_sketch(cx: &mut Cx<'_>, change: SketchChange) {
+        if let Some((step_id, _)) = Self::active_sketch(&cx.read()) {
+            Self::edit_sketch(cx, step_id, vec![change]);
         }
     }
 
     /// The Draw, Modify, and Constrain groups shown in the header while sketching.
-    pub(crate) fn sketch_toolbar(&self, active_tool: SketchTool) -> Vec<icara::ToolGroup<Message>> {
+    pub(crate) fn sketch_toolbar(
+        &self,
+        cx: &ViewCx<'_>,
+        active_tool: SketchTool,
+    ) -> Vec<icara::ToolGroup<Message>> {
         use icara::{Tool, ToolGroup};
 
         let tool = |glyph, label, tool: SketchTool| {
@@ -315,7 +313,7 @@ impl App {
                 Tool::new(
                     "\u{254d}",
                     "Construction",
-                    self.doc.part.construction_armed,
+                    self.construction_armed,
                     Some(Message::Sketch(SketchMessage::ToggleConstruction)),
                 ),
                 tool("\u{21e9}", "Project", SketchTool::Project)
@@ -323,32 +321,32 @@ impl App {
             ],
         );
         let mut groups = vec![draw, modify, self.pattern_group()];
-        groups.extend(
-            self.active_sketch()
-                .map(|(_, sketch)| self.constrain_group(&sketch)),
-        );
+        groups
+            .extend(Self::active_sketch(cx).map(|(_, sketch)| Self::constrain_group(cx, &sketch)));
         groups
     }
 
     /// Opens a committed sketch as a draft in sketch mode, ending any pick aimed at another step.
-    pub(crate) fn enter_sketch(&mut self, step_id: Uuid) {
-        if self.draft().is_some() {
+    pub(crate) fn enter_sketch(&mut self, cx: &mut Cx<'_>, step_id: Uuid) {
+        if Self::draft(&cx.read()).is_some() {
             return;
         }
-        let Some(step) = self.steps().into_iter().find(|s| s.id == step_id) else {
+        let Some(step) = Self::steps(&cx.read())
+            .into_iter()
+            .find(|s| s.id == step_id)
+        else {
             return;
         };
-        self.open_edit_draft(step);
-        self.commit_session(SessionChange::EnterSketch(step_id));
+        self.open_edit_draft(cx, step);
+        Self::commit_session(cx, SessionChange::EnterSketch(step_id));
     }
 
-    pub(crate) fn delete_selection(&mut self) {
-        self.hover_glyph(None);
-        let Some((step_id, sketch)) = self.active_sketch() else {
+    pub(crate) fn delete_selection(&mut self, cx: &mut Cx<'_>) {
+        self.hover_glyph(&cx.read(), None);
+        let Some((step_id, sketch)) = Self::active_sketch(&cx.read()) else {
             return;
         };
-        let picks = self
-            .doc
+        let picks = cx
             .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
@@ -357,8 +355,6 @@ impl App {
             .unwrap_or_default();
         self.notify_copies(&sketch, &picks);
         let changes: Vec<SketchChange> = self
-            .doc
-            .part
             .selected_constraint
             .take()
             .into_iter()
@@ -367,37 +363,41 @@ impl App {
                 &sketch, &picks,
             ))
             .collect();
-        self.edit_sketch(step_id, changes);
+        Self::edit_sketch(cx, step_id, changes);
     }
 
     /// Sketch mode messages: entering a sketch, its tools, the ruler and the constraint glyphs.
-    pub(crate) fn update_sketch(&mut self, message: &SketchMessage) -> iced::Task<Message> {
+    pub(crate) fn update_sketch(
+        &mut self,
+        cx: &mut Cx<'_>,
+        message: &SketchMessage,
+    ) -> iced::Task<Message> {
         match message {
-            SketchMessage::EnterSketch(step_id) => self.enter_sketch(*step_id),
-            SketchMessage::ToggleConstruction => self.toggle_construction(),
-            SketchMessage::CommitSketchOffset => self.commit_sketch_offset(),
-            SketchMessage::ConvertRuler => return self.convert_ruler(),
-            SketchMessage::HoverGlyph(id) => self.hover_glyph(*id),
-            SketchMessage::ShowConstraints(show) => self.set_show_constraints(*show),
-            SketchMessage::SketchSlice(slice) => self.part_session.sketch_slice = *slice,
+            SketchMessage::EnterSketch(step_id) => self.enter_sketch(cx, *step_id),
+            SketchMessage::ToggleConstruction => self.toggle_construction(cx),
+            SketchMessage::CommitSketchOffset => self.commit_sketch_offset(cx),
+            SketchMessage::ConvertRuler => return self.convert_ruler(cx),
+            SketchMessage::HoverGlyph(id) => self.hover_glyph(&cx.read(), *id),
+            SketchMessage::ShowConstraints(show) => Self::set_show_constraints(cx, *show),
+            SketchMessage::SketchSlice(slice) => cx.shared.sketch_slice = *slice,
             SketchMessage::ToggleShowConstraints => {
-                if self.session().active_sketch.is_some() {
-                    self.set_show_constraints(!self.part_session.show_constraints);
+                if Self::session(&cx.read()).active_sketch.is_some() {
+                    Self::set_show_constraints(cx, !cx.shared.show_constraints);
                 }
             }
-            SketchMessage::CommitRuler => self.commit_ruler(true),
+            SketchMessage::CommitRuler => self.commit_ruler(cx, true),
             SketchMessage::ChangeSketchPlane => {
-                if self.doc.part.plane_pick.is_none() {
-                    self.start_plane_pick(sketch_plane::PlanePick::Change);
+                if self.plane_pick.is_none() {
+                    self.start_plane_pick(cx, sketch_plane::PlanePick::Change);
                 }
             }
-            SketchMessage::SetTool(tool) => self.commit_session(SessionChange::SetTool(*tool)),
+            SketchMessage::SetTool(tool) => Self::commit_session(cx, SessionChange::SetTool(*tool)),
             SketchMessage::ToolKey(tool) => {
-                if self.session().active_sketch.is_some() {
-                    self.commit_session(SessionChange::SetTool(*tool));
+                if Self::session(&cx.read()).active_sketch.is_some() {
+                    Self::commit_session(cx, SessionChange::SetTool(*tool));
                 }
             }
-            SketchMessage::DeleteSelection => self.delete_selection(),
+            SketchMessage::DeleteSelection => self.delete_selection(cx),
         }
         iced::Task::none()
     }

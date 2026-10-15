@@ -16,8 +16,10 @@ impl App {
             return;
         }
         // Undo belongs to the document title while it is being typed.
-        if self.doc.doc_rename.is_none() {
-            self.undo_redo(undo);
+        if self.doc.doc_rename.is_some() {
+            return;
         }
+        self.with_workspace(|workspace, lend| workspace.undo(lend, !undo));
+        self.close_vanished_tabs();
     }
 }

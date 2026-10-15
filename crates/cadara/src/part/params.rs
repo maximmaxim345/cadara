@@ -1,9 +1,12 @@
 //! Parameter edits and pick sessions of the selected step.
 
+use crate::part::{Cx, Message, PartWorkspace, ViewCx};
+use workspace::Read;
+
 use crate::part::draft::{DraftBatch, Preselection};
 use crate::part::numbers::{Input, Number};
 use crate::part::selection::PickField;
-use crate::{App, Message, StepKind};
+use crate::part::step_kind::StepKind;
 use modeling_module::operation::pattern::{AxisRef, Pattern, WorldAxis};
 use modeling_module::operation::{
     extrude::{Extrude, ExtrudeExtent, ExtrudeMode},
@@ -37,7 +40,7 @@ pub enum PatternKind {
     Circular,
 }
 
-/// Draft messages, see `App::update_params`.
+/// Draft messages, see `PartWorkspace::update_params`.
 #[derive(Debug, Clone)]
 pub enum DraftMessage {
     AddStep(StepKind),
@@ -58,12 +61,12 @@ pub enum DraftMessage {
     SetSketchPlane(SketchPlane),
 }
 
-impl App {
+impl PartWorkspace {
     /// The step a new step goes before: a rolled-back tree inserts new steps
     /// at the bar, and the bar advances to include them.
-    pub(crate) fn new_step_position(&self) -> Option<Uuid> {
-        let steps = self.steps();
-        match self.session().rollback {
+    pub(crate) fn new_step_position(cx: &ViewCx<'_>) -> Option<Uuid> {
+        let steps = Self::steps(cx);
+        match Self::session(cx).rollback {
             Rollback::End => None,
             Rollback::Start => steps.first().map(|s| s.id),
             Rollback::After(after) => {
@@ -76,20 +79,19 @@ impl App {
 
     /// Parameter-panel message handling: add steps, edit values, pick flows.
     #[allow(clippy::too_many_lines)]
-    pub(crate) fn update_params(&mut self, message: &DraftMessage) {
+    pub(crate) fn update_params(&mut self, cx: &mut Cx<'_>, message: &DraftMessage) {
         match message {
             // The toolbar disables adding while a dialog is open.
-            DraftMessage::AddStep(_) if self.draft().is_some() => {}
+            DraftMessage::AddStep(_) if Self::draft(&cx.read()).is_some() => {}
             DraftMessage::AddStep(StepKind::Joint)
-                if self.session().active_sketch.is_some()
-                    || !self
-                        .steps()
+                if Self::session(&cx.read()).active_sketch.is_some()
+                    || !Self::steps(&cx.read())
                         .iter()
                         .any(|s| matches!(s.operation, ModelingOperation::Insert(_))) => {}
             DraftMessage::AddStep(kind) => {
-                self.doc.part.insert_picker = None;
+                self.insert_picker = None;
                 // The value draft belongs to the previous step's panel.
-                self.doc.part.value_input.clear();
+                self.value_input.clear();
                 let (operation, label) = match kind {
                     StepKind::Sketch => (ModelingOperation::Sketch(Sketch::default()), "Sketch"),
                     StepKind::Extrude => {
@@ -135,29 +137,29 @@ impl App {
                         "Loft",
                     ),
                     StepKind::Pattern => (
-                        ModelingOperation::Pattern(self.default_linear(Vec::new())),
+                        ModelingOperation::Pattern(Self::default_linear(&cx.read(), Vec::new())),
                         "Pattern",
                     ),
-                    StepKind::Move => (ModelingOperation::Move(self.new_move()), "Move"),
+                    StepKind::Move => (ModelingOperation::Move(Self::new_move(&cx.read())), "Move"),
                     StepKind::Joint => {
-                        self.add_joint();
+                        self.add_joint(cx);
                         return;
                     }
                     // An insert needs its source document before it exists.
                     StepKind::Insert => {
-                        self.open_insert_picker(None);
+                        self.open_insert_picker(cx, None);
                         return;
                     }
                     // Images and imports start from their own file pickers.
                     StepKind::Image | StepKind::Import => return,
                 };
-                let name = self.next_step_name(label);
+                let name = Self::next_step_name(&cx.read(), label);
                 let id = Uuid::new_v4();
-                let rollback = self.session().rollback;
-                let insert_before = self.new_step_position();
+                let rollback = Self::session(&cx.read()).rollback;
+                let insert_before = Self::new_step_position(&cx.read());
                 // A face picked before pressing Sketch becomes its plane.
                 let face_plane = matches!(kind, StepKind::Sketch)
-                    .then(|| self.picked_face_sketch_plane())
+                    .then(|| Self::picked_face_sketch_plane(&cx.read()))
                     .flatten();
                 let mut operation = operation;
                 if let (ModelingOperation::Sketch(sketch), Some(plane)) =
@@ -166,18 +168,18 @@ impl App {
                     sketch.plane = plane.clone();
                 }
                 if crate::part::draft::uses_draft(&operation) {
-                    let preselection = self.preselection(&operation);
-                    self.add_draft_step(operation, id, name, insert_before, &preselection);
+                    let preselection = Self::preselection(&cx.read(), &operation);
+                    self.add_draft_step(cx, operation, id, name, insert_before, &preselection);
                     if face_plane.is_some() {
-                        self.doc.viewport.state.with_plugin_state_mut(
-                            |s: &mut ModelingViewportState| {
+                        cx.viewport
+                            .state
+                            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                                 s.selected.clear();
-                            },
-                        );
+                            });
                     }
                     return;
                 }
-                self.commit(|data, cb| {
+                Self::commit(cx, |data, cb| {
                     data.apply_persistent(
                         ModelingTransaction::Create(Create {
                             id,
@@ -207,35 +209,34 @@ impl App {
                     }
                 });
                 if face_plane.is_some() {
-                    self.doc
-                        .viewport
+                    cx.viewport
                         .state
                         .with_plugin_state_mut(|s: &mut ModelingViewportState| s.selected.clear());
                 }
-                self.doc.part.pending_step = (!matches!(kind, StepKind::Sketch)).then_some(id);
-                self.doc.part.selected_step = Some(id);
-                self.doc.part.rename_draft = name;
+                self.pending_step = (!matches!(kind, StepKind::Sketch)).then_some(id);
+                self.selected_step = Some(id);
+                self.rename_draft = name;
             }
             DraftMessage::ValueInput(text) => {
-                self.doc.part.params.typing = None;
-                self.doc.part.value_input.clone_from(text);
+                self.params.typing = None;
+                self.value_input.clone_from(text);
             }
             DraftMessage::ActivateField(field) => {
-                if self.doc.part.active_field == Some(*field) {
-                    self.deactivate_field();
+                if self.active_field == Some(*field) {
+                    self.deactivate_field(cx);
                 } else {
-                    self.activate_field(*field);
+                    self.activate_field(cx, *field);
                 }
             }
             DraftMessage::ClearField(field) => {
                 if *field == PickField::EndFace {
-                    self.doc.part.end_face_pending = true;
+                    self.end_face_pending = true;
                 }
-                self.clear_field(*field);
+                self.clear_field(cx, *field);
             }
-            DraftMessage::SetExtrudeExtent(kind) => self.set_extrude_extent(*kind),
+            DraftMessage::SetExtrudeExtent(kind) => self.set_extrude_extent(cx, *kind),
             DraftMessage::SetExtrudeMode(mode) => {
-                self.edit_draft(|op| match op {
+                self.edit_draft(cx, |op| match op {
                     ModelingOperation::Extrude(e) => e.picked_mode = Some(*mode),
                     ModelingOperation::Revolve(r) => r.mode = *mode,
                     ModelingOperation::Sweep(s) => s.mode = *mode,
@@ -244,37 +245,37 @@ impl App {
                 });
             }
             DraftMessage::SetRevolveAxis(axis) => {
-                self.edit_draft(|op| {
+                self.edit_draft(cx, |op| {
                     if let ModelingOperation::Revolve(r) = op {
                         r.axis = Some(modeling_module::operation::pattern::AxisRef::World(*axis));
                     }
                 });
-                if self.doc.part.active_field == Some(PickField::Axis) {
-                    self.activate_field(PickField::Axis);
+                if self.active_field == Some(PickField::Axis) {
+                    self.activate_field(cx, PickField::Axis);
                 }
             }
             DraftMessage::SetDatumPlane(plane) => {
-                self.edit_draft(|op| {
+                self.edit_draft(cx, |op| {
                     if let ModelingOperation::Datum(d) = op {
                         d.base = SketchPlane::World(*plane);
                     }
                 });
-                if self.doc.part.active_field == Some(PickField::BasePlane) {
-                    self.activate_field(PickField::BasePlane);
+                if self.active_field == Some(PickField::BasePlane) {
+                    self.activate_field(cx, PickField::BasePlane);
                 }
             }
-            DraftMessage::SetPatternKind(kind) => self.set_pattern_kind(*kind),
+            DraftMessage::SetPatternKind(kind) => self.set_pattern_kind(cx, *kind),
             DraftMessage::SetPatternMirror(plane) => {
-                self.edit_draft(|op| {
+                self.edit_draft(cx, |op| {
                     if let ModelingOperation::Pattern(Pattern::Mirror { plane: p, .. }) = op {
                         p.clone_from(plane);
                     }
                 });
-                if self.doc.part.active_field == Some(PickField::MirrorPlane) {
-                    self.activate_field(PickField::MirrorPlane);
+                if self.active_field == Some(PickField::MirrorPlane) {
+                    self.activate_field(cx, PickField::MirrorPlane);
                 }
             }
-            DraftMessage::FlipPatternDirection => self.edit_draft(|op| {
+            DraftMessage::FlipPatternDirection => self.edit_draft(cx, |op| {
                 if let ModelingOperation::Pattern(Pattern::Linear {
                     direction,
                     along,
@@ -290,7 +291,7 @@ impl App {
                 }
             }),
             DraftMessage::SetPatternDirection(axis) => {
-                self.edit_draft(|op| {
+                self.edit_draft(cx, |op| {
                     if let ModelingOperation::Pattern(Pattern::Linear {
                         direction, along, ..
                     }) = op
@@ -299,60 +300,58 @@ impl App {
                         *direction = axis.direction().into();
                     }
                 });
-                if self.doc.part.active_field == Some(PickField::PatternDirection) {
-                    self.activate_field(PickField::PatternDirection);
+                if self.active_field == Some(PickField::PatternDirection) {
+                    self.activate_field(cx, PickField::PatternDirection);
                 }
             }
             DraftMessage::SetPatternAxis(world) => {
-                self.edit_draft(|op| {
+                self.edit_draft(cx, |op| {
                     if let ModelingOperation::Pattern(Pattern::Circular { axis, .. }) = op {
                         *axis = AxisRef::World(*world);
                     }
                 });
-                if self.doc.part.active_field == Some(PickField::PatternAxis) {
-                    self.activate_field(PickField::PatternAxis);
+                if self.active_field == Some(PickField::PatternAxis) {
+                    self.activate_field(cx, PickField::PatternAxis);
                 }
             }
-            DraftMessage::SetSketchPlane(plane) if self.doc.part.plane_pick.is_some() => {
-                self.choose_sketch_plane(plane.clone());
+            DraftMessage::SetSketchPlane(plane) if self.plane_pick.is_some() => {
+                self.choose_sketch_plane(cx, plane.clone());
             }
             DraftMessage::SetSketchPlane(plane)
-                if self.doc.part.active_field == Some(PickField::ImagePlane) =>
+                if self.active_field == Some(PickField::ImagePlane) =>
             {
-                self.set_image_plane(plane.clone());
+                self.set_image_plane(cx, plane.clone());
             }
             DraftMessage::SetSketchPlane(plane) => {
-                if let Some(step_id) = self.doc.part.selected_step {
-                    self.edit_sketch(step_id, vec![SketchChange::SetPlane(plane.clone())]);
+                if let Some(step_id) = self.selected_step {
+                    Self::edit_sketch(cx, step_id, vec![SketchChange::SetPlane(plane.clone())]);
                 }
             }
         }
     }
     /// Typing into a number of the step dialog: previews and applies the value once it parses.
-    pub(crate) fn step_number_input(&mut self, number: Number, text: String) {
-        let parsed = self.parse_field(crate::part::numbers::Field::Step(number), &text);
-        let expression = self.typed_expression(&text);
-        self.doc.part.numbers.insert(number, text);
-        self.doc.part.numbers_edited = true;
-        let held = self.preview_held();
+    pub(crate) fn step_number_input(&mut self, cx: &mut Cx<'_>, number: Number, text: String) {
+        let parsed = self.parse_field(&cx.read(), crate::part::numbers::Field::Step(number), &text);
+        let expression = Self::typed_expression(&cx.read(), &text);
+        self.numbers.insert(number, text);
+        self.numbers_edited = true;
+        let held = Self::preview_held(&cx.read());
         // Preview the typed value while the field keeps picking.
-        let preview_typed = |app: &Self| {
-            app.doc
-                .part
-                .active_field
-                .is_some_and(PickField::picks_model)
-                && app.draft().is_some_and(|d| !d.preview)
+        let preview_typed = |app: &Self, cx: &ViewCx<'_>| {
+            app.active_field.is_some_and(PickField::picks_model)
+                && Self::draft(cx).is_some_and(|d| !d.preview)
         };
-        if !held && preview_typed(self) {
-            self.commit_session(SessionChange::SetDraftPreview(true));
+        if !held && preview_typed(self, &cx.read()) {
+            Self::commit_session(cx, SessionChange::SetDraftPreview(true));
         }
         if let Some(value) = parsed {
-            self.set_step_number(number, value);
-            if held && !self.preview_held() && preview_typed(self) {
-                self.commit_session(SessionChange::SetDraftPreview(true));
+            self.set_step_number(cx, number, value);
+            if held && !Self::preview_held(&cx.read()) && preview_typed(self, &cx.read()) {
+                Self::commit_session(cx, SessionChange::SetDraftPreview(true));
             }
-            if let Some(step_id) = self.draft().map(|d| d.step.id) {
+            if let Some(step_id) = Self::draft(&cx.read()).map(|d| d.step.id) {
                 self.type_draft_expression(
+                    cx,
                     Some(DraftBatch::Number(number)),
                     step_id,
                     Input::Number(number),
@@ -363,11 +362,10 @@ impl App {
     }
 
     /// Writes `value` into the draft's `number`, one undo step while it keeps changing.
-    fn set_step_number(&mut self, number: Number, value: f64) {
-        let body_before = self
-            .draft()
-            .is_some_and(|draft| draft.body_before(&self.steps()));
-        self.edit_draft_in(Some(DraftBatch::Number(number)), |op| {
+    fn set_step_number(&mut self, cx: &mut Cx<'_>, number: Number, value: f64) {
+        let body_before = Self::draft(&cx.read())
+            .is_some_and(|draft| draft.body_before(&Self::steps(&cx.read())));
+        self.edit_draft_in(cx, Some(DraftBatch::Number(number)), |op| {
             number.set(op, value);
             if let ModelingOperation::Extrude(e) = op {
                 e.settle_mode(body_before);
@@ -376,18 +374,16 @@ impl App {
     }
 
     /// Writes the value a handle was dragged to into the draft, one draft undo step per drag.
-    pub(crate) fn apply_value_drags(&mut self) {
-        let dragging = self
-            .doc
+    pub(crate) fn apply_value_drags(&mut self, cx: &mut Cx<'_>) {
+        let dragging = cx
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
             .is_some_and(|s| s.value_drag.is_some());
-        if self.session().handle_drag != dragging {
-            self.commit_session(SessionChange::SetHandleDrag(dragging));
+        if Self::session(&cx.read()).handle_drag != dragging {
+            Self::commit_session(cx, SessionChange::SetHandleDrag(dragging));
         }
-        let Some(dragged) = self
-            .doc
+        let Some(dragged) = cx
             .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| s.value_dragged.take())
@@ -395,22 +391,21 @@ impl App {
         else {
             return;
         };
-        if self.draft().map(|d| d.step.id) != Some(dragged.step) {
+        if Self::draft(&cx.read()).map(|d| d.step.id) != Some(dragged.step) {
             return;
         }
         if dragged.first {
-            self.doc.part.draft_batch = None;
+            self.draft_batch = None;
             self.load_numbers();
         }
-        self.set_step_number(dragged.number, dragged.value);
+        self.set_step_number(cx, dragged.number, dragged.value);
         // The dragged value replaces the number's expression.
-        self.set_step_expression(dragged.step, Input::Number(dragged.number), None);
+        Self::set_step_expression(cx, dragged.step, Input::Number(dragged.number), None);
     }
 
     /// A reference to the single selected face, when there is exactly one.
-    pub(crate) fn picked_face_ref(&self) -> Option<TopoRef> {
-        let picks: Vec<_> = self
-            .doc
+    pub(crate) fn picked_face_ref(cx: &ViewCx<'_>) -> Option<TopoRef> {
+        let picks: Vec<_> = cx
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
@@ -432,9 +427,8 @@ impl App {
     }
 
     /// References to the selected faces, only planar ones when `flat_only`.
-    pub(crate) fn selected_face_refs(&self, flat_only: bool) -> Vec<TopoRef> {
-        self.doc
-            .viewport
+    pub(crate) fn selected_face_refs(cx: &ViewCx<'_>, flat_only: bool) -> Vec<TopoRef> {
+        cx.viewport
             .state
             .plugin_state::<ModelingViewportState>()
             .map(|s| {
@@ -450,10 +444,9 @@ impl App {
     }
 
     /// Picked edges plus the boundary edges of picked faces, as references.
-    pub(crate) fn selected_edge_refs(&self) -> Vec<TopoRef> {
+    pub(crate) fn selected_edge_refs(cx: &ViewCx<'_>) -> Vec<TopoRef> {
         use modeling_module::topo::name::SubshapeKind;
-        let mut selected = self
-            .doc
+        let mut selected = cx
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
@@ -471,14 +464,14 @@ impl App {
             .map(|p| p.fingerprint)
             .collect();
         if !faces.is_empty() {
-            let boundary = self
-                .project_view
-                .open_data_by_id::<ModelingModule>(self.doc.data_uuid)
+            let boundary = cx
+                .view
+                .open_data_by_id::<ModelingModule>(cx.data)
                 .unwrap()
                 .persistent
                 .build_with(&modeling_workspace::inserts::ViewInputs::of_view(
-                    &self.project_view,
-                    self.doc.document_id,
+                    cx.view,
+                    cx.document,
                 ))
                 .face_boundary_edges(&faces);
             for edge in boundary {
@@ -491,24 +484,23 @@ impl App {
     }
 
     /// The sketch plane on the selected face, when exactly one is selected.
-    pub(crate) fn picked_face_sketch_plane(&self) -> Option<SketchPlane> {
+    pub(crate) fn picked_face_sketch_plane(cx: &ViewCx<'_>) -> Option<SketchPlane> {
         Some(crate::part::sketch_plane::for_sketch(
-            crate::part::sketch_plane::face_plane(self.picked_face_ref()?),
+            crate::part::sketch_plane::face_plane(Self::picked_face_ref(cx)?),
         ))
     }
 
     /// A `SetSketchPlane(Face)` message when exactly one face is selected.
-    pub(crate) fn picked_face_plane(&self) -> Option<Message> {
+    pub(crate) fn picked_face_plane(cx: &ViewCx<'_>) -> Option<Message> {
         Some(Message::Draft(DraftMessage::SetSketchPlane(
-            self.picked_face_sketch_plane()?,
+            Self::picked_face_sketch_plane(cx)?,
         )))
     }
 
     /// A linear pattern of `source_steps` before its features size it.
-    fn default_linear(&self, source_steps: Vec<Uuid>) -> Pattern {
+    fn default_linear(cx: &ViewCx<'_>, source_steps: Vec<Uuid>) -> Pattern {
         // Twice the latest sketch's size leaves a gap between copies.
-        let spacing = self
-            .steps()
+        let spacing = Self::steps(cx)
             .into_iter()
             .rev()
             .find_map(|s| match s.operation {
@@ -529,13 +521,13 @@ impl App {
     }
 
     /// Switches the drafted pattern's type, keeping its features.
-    fn set_pattern_kind(&mut self, kind: PatternKind) {
-        let source_steps = match self.draft().map(|d| &d.step.operation) {
+    fn set_pattern_kind(&mut self, cx: &mut Cx<'_>, kind: PatternKind) {
+        let source_steps = match Self::draft(&cx.read()).map(|d| &d.step.operation) {
             Some(ModelingOperation::Pattern(pattern)) => pattern.source_steps().to_vec(),
             _ => Vec::new(),
         };
-        let linear = self.default_linear(source_steps);
-        self.edit_draft(|op| {
+        let linear = Self::default_linear(&cx.read(), source_steps);
+        self.edit_draft(cx, |op| {
             let ModelingOperation::Pattern(pattern) = op else {
                 return;
             };
@@ -558,33 +550,28 @@ impl App {
             };
         });
         // The new type's preview shows once picking stops.
-        if self
-            .doc
-            .part
-            .active_field
-            .is_some_and(PickField::picks_model)
-            || self.doc.part.active_field == Some(PickField::PatternAxis)
+        if self.active_field.is_some_and(PickField::picks_model)
+            || self.active_field == Some(PickField::PatternAxis)
         {
-            self.deactivate_field();
+            self.deactivate_field(cx);
         }
         self.load_numbers();
     }
 
     /// Model picks that fill a new step of this kind.
-    fn preselection(&self, operation: &ModelingOperation) -> Preselection {
+    fn preselection(cx: &ViewCx<'_>, operation: &ModelingOperation) -> Preselection {
         match operation {
             ModelingOperation::Fillet(_) | ModelingOperation::Chamfer(_) => Preselection {
-                edges: self.selected_edge_refs(),
+                edges: Self::selected_edge_refs(cx),
                 ..Preselection::default()
             },
             ModelingOperation::Shell(_) | ModelingOperation::Pattern(_) => Preselection {
-                faces: self.selected_face_refs(false),
+                faces: Self::selected_face_refs(cx, false),
                 ..Preselection::default()
             },
             ModelingOperation::Extrude(_) => Preselection {
-                faces: self.selected_face_refs(true),
-                regions: self
-                    .doc
+                faces: Self::selected_face_refs(cx, true),
+                regions: cx
                     .viewport
                     .state
                     .plugin_state::<ModelingViewportState>()
@@ -595,8 +582,7 @@ impl App {
             ModelingOperation::Revolve(_)
             | ModelingOperation::Sweep(_)
             | ModelingOperation::Loft(_) => Preselection {
-                regions: self
-                    .doc
+                regions: cx
                     .viewport
                     .state
                     .plugin_state::<ModelingViewportState>()
@@ -609,10 +595,9 @@ impl App {
     }
 
     /// A move of the body a picked face belongs to, else of the only body.
-    fn new_move(&self) -> MoveBody {
-        let built = self.build_session();
-        let picked = self
-            .doc
+    fn new_move(cx: &ViewCx<'_>) -> MoveBody {
+        let built = Self::build_session(cx);
+        let picked = cx
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
@@ -638,9 +623,9 @@ impl App {
     }
 
     /// Switches the drafted extrude's extent. `To face` waits for a face pick.
-    fn set_extrude_extent(&mut self, kind: ExtentKind) {
+    fn set_extrude_extent(&mut self, cx: &mut Cx<'_>, kind: ExtentKind) {
         let Some(ModelingOperation::Extrude(extrude)) =
-            self.draft().map(|d| d.step.operation.clone())
+            Self::draft(&cx.read()).map(|d| d.step.operation.clone())
         else {
             return;
         };
@@ -650,7 +635,7 @@ impl App {
                 if !extrude.faces.is_empty() {
                     return Some(crate::part::draft::default_face_depth(&extrude.faces));
                 }
-                match self.step(extrude.sketch_id).map(|s| s.operation) {
+                match Self::step(&cx.read(), extrude.sketch_id).map(|s| s.operation) {
                     Some(ModelingOperation::Sketch(sketch)) => {
                         Some(crate::part::draft::default_depth(&sketch))
                     }
@@ -661,20 +646,20 @@ impl App {
         let extent = match kind {
             ExtentKind::UpToFace => {
                 if !matches!(extrude.extent, ExtrudeExtent::UpToFace(_)) {
-                    self.doc.part.end_face_pending = true;
+                    self.end_face_pending = true;
                 }
-                self.activate_field(PickField::EndFace);
+                self.activate_field(cx, PickField::EndFace);
                 return;
             }
             ExtentKind::Blind => ExtrudeExtent::Blind { depth },
             ExtentKind::Symmetric => ExtrudeExtent::Symmetric { depth },
             ExtentKind::ThroughAll => ExtrudeExtent::ThroughAll,
         };
-        self.doc.part.end_face_pending = false;
-        if self.doc.part.active_field == Some(PickField::EndFace) {
-            self.deactivate_field();
+        self.end_face_pending = false;
+        if self.active_field == Some(PickField::EndFace) {
+            self.deactivate_field(cx);
         }
-        self.edit_draft(|op| {
+        self.edit_draft(cx, |op| {
             if let ModelingOperation::Extrude(e) = op {
                 e.set_extent(extent);
             }
@@ -684,16 +669,16 @@ impl App {
 
     /// Mirrors the selected step into the viewport preview tint: red for
     /// material-removing steps, green otherwise, none for sketches/datums.
-    pub(crate) fn sync_preview(&self) {
-        let draft = self.draft();
-        let preview = self.doc.part.selected_step.and_then(|id| {
+    pub(crate) fn sync_preview(&self, cx: &ViewCx<'_>) {
+        let draft = Self::draft(cx);
+        let preview = self.selected_step.and_then(|id| {
             // An open draft previews only while the walk includes it.
             if let Some(draft) = draft.as_ref().filter(|d| d.step.id == id) {
                 if !draft.preview {
                     return None;
                 }
             }
-            let step = self.step(id)?;
+            let step = Self::step(cx, id)?;
             let subtractive = match &step.operation {
                 ModelingOperation::Hole(_) | ModelingOperation::Shell(_) => true,
                 ModelingOperation::Sketch(_) | ModelingOperation::Datum(_) => return None,
@@ -701,8 +686,7 @@ impl App {
             };
             Some((id, subtractive))
         });
-        self.doc
-            .viewport
+        cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| s.preview = preview);
     }

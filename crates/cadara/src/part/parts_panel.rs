@@ -1,10 +1,13 @@
 //! The Parts panel: one row per connected solid of the own body, then one
 //! per inserted document.
 
+use crate::part::{Cx, Message, PartWorkspace, ViewCx};
+use workspace::Read;
+
 use crate::part::design_panel::{MenuTarget, RenameTarget, StepMessage, RENAME_FIELD};
 use crate::part::params::DraftMessage;
 use crate::ui::library::Hidden;
-use crate::{App, Message};
+
 use icara::menu_item;
 use modeling_module::body::PartId;
 use modeling_module::operation::ModelingOperation;
@@ -12,7 +15,7 @@ use modeling_module::session_data::SessionChange;
 use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
 use uuid::Uuid;
 
-/// Panel messages, see `App::update_panels`.
+/// Panel messages, see `PartWorkspace::update_panels`.
 #[derive(Debug, Clone)]
 pub enum PanelMessage {
     ToggleStepVisibility(Uuid),
@@ -23,16 +26,15 @@ pub enum PanelMessage {
     ToggleParamsPanel,
 }
 
-impl App {
+impl PartWorkspace {
     /// The part's given name, the default name of bodies, or the insert's title.
-    pub(crate) fn part_title(&self, part: &PartId) -> String {
+    pub(crate) fn part_title(cx: &ViewCx<'_>, part: &PartId) -> String {
         match part {
             PartId::Body(id) => {
-                if let Some(name) = self.persistent().body_name(id) {
+                if let Some(name) = Self::persistent(cx).body_name(id) {
                     return name.to_string();
                 }
-                self.doc
-                    .viewport
+                cx.viewport
                     .state
                     .plugin_state::<ModelingViewportState>()
                     .and_then(|s| s.model)
@@ -46,16 +48,15 @@ impl App {
                     })
                     .unwrap_or_default()
             }
-            PartId::Insert(step) => self
-                .step(*step)
-                .map_or_else(String::new, |step| self.step_title(&step)),
+            PartId::Insert(step) => {
+                Self::step(cx, *step).map_or_else(String::new, |step| Self::step_title(cx, &step))
+            }
         }
     }
 
     /// Parts at the cursor with the part number of bodies, zero for inserts.
-    pub(crate) fn parts(&self) -> Vec<(PartId, u32)> {
-        self.doc
-            .viewport
+    pub(crate) fn parts(cx: &ViewCx<'_>) -> Vec<(PartId, u32)> {
+        cx.viewport
             .state
             .plugin_state::<ModelingViewportState>()
             .map(|s| s.parts)
@@ -63,8 +64,8 @@ impl App {
     }
 
     /// The steps and parts of `hidden` whose step the document still has.
-    fn existing(&self, mut hidden: Hidden) -> Hidden {
-        let steps = self.steps();
+    fn existing(cx: &ViewCx<'_>, mut hidden: Hidden) -> Hidden {
+        let steps = Self::steps(cx);
         let exists = |id: &uuid::Uuid| steps.iter().any(|s| s.id == *id);
         hidden.step_visibility.retain(|id, _| exists(id));
         hidden.parts.retain(|part| match part {
@@ -75,29 +76,34 @@ impl App {
     }
 
     /// Saves what is hidden in the document on screen to the library state.
-    pub(crate) fn remember_hidden(&mut self) {
-        let session = self.session();
-        let hidden = self.existing(Hidden {
-            step_visibility: session.step_visibility.clone(),
-            parts: session.hidden_parts.clone(),
-        });
+    pub(crate) fn remember_hidden(cx: &mut Cx<'_>) {
+        let session = Self::session(&cx.read());
+        let hidden = Self::existing(
+            &cx.read(),
+            Hidden {
+                step_visibility: session.step_visibility.clone(),
+                parts: session.hidden_parts.clone(),
+            },
+        );
         let root = crate::ui::library::projects_root();
-        if let Err(e) = crate::ui::library::set_hidden(&root, self.doc.document_id, hidden) {
-            self.report_file_error(format!("Saving what is hidden failed. {e}"));
+        if let Err(e) = crate::ui::library::set_hidden(&root, cx.document, hidden) {
+            cx.request(workspace::Request::FileError(format!(
+                "Saving what is hidden failed. {e}"
+            )));
         }
     }
 
     /// Hides what the user hid in the document on screen when last open.
-    pub(crate) fn restore_hidden(&mut self) {
+    pub(crate) fn restore_hidden(cx: &mut Cx<'_>) {
         let root = crate::ui::library::projects_root();
         let Some(stored) = crate::ui::library::load_state(&root)
             .hidden
-            .remove(&self.doc.document_id)
+            .remove(&cx.document)
         else {
             return;
         };
-        let stored = self.existing(stored);
-        self.commit(|data, cb| {
+        let stored = Self::existing(&cx.read(), stored);
+        Self::commit(cx, |data, cb| {
             let session = &data.session_data;
             for (id, shown) in &stored.step_visibility {
                 if session.step_visibility.get(id) != Some(shown) {
@@ -110,12 +116,12 @@ impl App {
         });
     }
 
-    pub(crate) fn parts_panel(&self) -> iced::Element<'_, Message> {
+    pub(crate) fn parts_panel<'a>(&'a self, cx: &ViewCx<'a>) -> iced::Element<'a, Message> {
         use iced::widget::{column, container, row, scrollable, text};
 
-        let hidden = &self.session().hidden_parts;
+        let hidden = &Self::session(cx).hidden_parts;
         let mut rows = column![];
-        let parts = self.parts();
+        let parts = Self::parts(cx);
         if parts.is_empty() {
             rows = rows.push(
                 container(
@@ -128,13 +134,13 @@ impl App {
         }
         for (part, _) in parts {
             let insert = match &part {
-                PartId::Insert(step) => self.step(*step).and_then(|s| match s.operation {
+                PartId::Insert(step) => Self::step(cx, *step).and_then(|s| match s.operation {
                     ModelingOperation::Insert(insert) => Some(insert),
                     _ => None,
                 }),
                 PartId::Body(_) => None,
             };
-            let name: icara::NameCell<'_, Message> = match &self.doc.part.renaming {
+            let name: icara::NameCell<'_, Message> = match &self.renaming {
                 Some(renaming) if renaming.target == RenameTarget::Part(part.clone()) => {
                     icara::NameCell::Editor(icara::commit_outside(
                         icara::inline_text(
@@ -148,11 +154,11 @@ impl App {
                     ))
                 }
                 _ => insert.as_ref().map_or_else(
-                    || self.part_title(&part).into(),
+                    || Self::part_title(cx, &part).into(),
                     |insert| {
                         icara::NameCell::Noted(
-                            self.part_title(&part),
-                            format!("from {}", self.insert_source_name(insert)),
+                            Self::part_title(cx, &part),
+                            format!("from {}", Self::insert_source_name(cx, insert)),
                         )
                     },
                 ),
@@ -182,7 +188,7 @@ impl App {
                     name,
                 )
                 .trailing(trailing)
-                .selected(self.part_row_selected(&part))
+                .selected(self.part_row_selected(cx, &part))
                 .on_press(Message::Panel(PanelMessage::SelectPart(part.clone())))
                 .on_double_click(Message::Step(StepMessage::StartRename(RenameTarget::Part(
                     part.clone(),
@@ -192,10 +198,10 @@ impl App {
         }
         rows = rows.push(icara::link_button(
             "+ Insert",
-            self.draft()
+            Self::draft(cx)
                 .is_none()
                 .then_some(Message::Draft(DraftMessage::AddStep(
-                    crate::StepKind::Insert,
+                    crate::part::step_kind::StepKind::Insert,
                 ))),
         ));
         let body = scrollable(container(rows).padding(iced::Padding {
@@ -204,7 +210,7 @@ impl App {
         }));
         icara::collapsible_panel(
             "Parts",
-            self.part_session.parts_collapsed,
+            cx.shared.parts_collapsed,
             Message::Panel(PanelMessage::TogglePartsPanel),
             None,
             body,
@@ -215,24 +221,21 @@ impl App {
     }
 
     /// Whether `part` shows selected, a part picked in the viewport taking over from a body row.
-    fn part_row_selected(&self, part: &PartId) -> bool {
-        let viewport = self
-            .doc
+    fn part_row_selected(&self, cx: &ViewCx<'_>, part: &PartId) -> bool {
+        let viewport = cx
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
             .and_then(|s| s.selected_part);
         match part {
             PartId::Insert(step) => viewport == Some(*step),
-            PartId::Body(body) => {
-                viewport.is_none() && self.doc.part.body_selected.as_ref() == Some(body)
-            }
+            PartId::Body(body) => viewport.is_none() && self.body_selected.as_ref() == Some(body),
         }
     }
 
     /// Entries of a part's row menu.
-    pub(crate) fn part_menu_items(&self, part: PartId) -> Vec<icara::MenuItem<Message>> {
-        let hidden = self.session().hidden_parts.contains(&part);
+    pub(crate) fn part_menu_items(cx: &ViewCx<'_>, part: PartId) -> Vec<icara::MenuItem<Message>> {
+        let hidden = Self::session(cx).hidden_parts.contains(&part);
         vec![
             menu_item(
                 "Rename",
@@ -256,30 +259,29 @@ impl App {
     }
 
     /// Side panel messages: collapsing the panels, and hiding or selecting parts and steps.
-    pub(crate) fn update_panels(&mut self, message: PanelMessage) {
+    pub(crate) fn update_panels(&mut self, cx: &mut Cx<'_>, message: PanelMessage) {
         match message {
             PanelMessage::ToggleDesignPanel => {
-                self.part_session.design_collapsed = !self.part_session.design_collapsed;
+                cx.shared.design_collapsed = !cx.shared.design_collapsed;
             }
             PanelMessage::TogglePartsPanel => {
-                self.part_session.parts_collapsed = !self.part_session.parts_collapsed;
+                cx.shared.parts_collapsed = !cx.shared.parts_collapsed;
             }
             PanelMessage::ToggleParamsPanel => {
-                self.part_session.params_collapsed = !self.part_session.params_collapsed;
+                cx.shared.params_collapsed = !cx.shared.params_collapsed;
             }
             PanelMessage::TogglePartVisibility(part) => {
-                self.doc.menu = None;
-                self.commit_session(SessionChange::TogglePartVisibility(part));
-                self.remember_hidden();
+                self.menu = None;
+                Self::commit_session(cx, SessionChange::TogglePartVisibility(part));
+                Self::remember_hidden(cx);
             }
             PanelMessage::SelectPart(part) => {
                 self.clear_parameter_selection();
-                self.doc.part.body_selected = match &part {
+                self.body_selected = match &part {
                     modeling_module::body::PartId::Body(body) => Some(body.clone()),
                     modeling_module::body::PartId::Insert(_) => None,
                 };
-                self.doc
-                    .viewport
+                cx.viewport
                     .state
                     .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                         if s.pick_mode != PickMode::Normal {
@@ -295,11 +297,10 @@ impl App {
                     });
             }
             PanelMessage::ToggleStepVisibility(step_id) => {
-                let change = self
-                    .session()
-                    .toggle_step_visibility(self.persistent().steps(), step_id);
-                self.commit_session(change);
-                self.remember_hidden();
+                let change = Self::session(&cx.read())
+                    .toggle_step_visibility(Self::persistent(&cx.read()).steps(), step_id);
+                Self::commit_session(cx, change);
+                Self::remember_hidden(cx);
             }
         }
     }

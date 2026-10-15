@@ -1,8 +1,11 @@
 //! Reference image steps: picking the image file, its plane and its dialog's controls.
 
+use crate::part::{Cx, Message, PartWorkspace, ViewCx};
+use workspace::Read;
+
 use crate::part::numbers::{Field, Input, Number, Unit};
 use crate::part::selection::PickField;
-use crate::{App, Message};
+
 use modeling_module::operation::insert::Placement;
 use modeling_module::operation::reference_image::ReferenceImage;
 use modeling_module::operation::sketch::{ResolvedFrame, SketchPlane};
@@ -42,37 +45,38 @@ enum ImageFileError {
     Read(#[from] image::ImageError),
 }
 
-impl App {
-    pub(crate) fn update_reference_image(&mut self, message: &ImageMessage) {
+impl PartWorkspace {
+    pub(crate) fn update_reference_image(&mut self, cx: &mut Cx<'_>, message: &ImageMessage) {
         match message {
             #[cfg(target_arch = "wasm32")]
             ImageMessage::Picked(picked) => {
                 if let Some((name, bytes)) = picked {
-                    self.add_reference_image(name, bytes);
+                    self.add_reference_image(cx, name, bytes);
                 }
             }
-            ImageMessage::ToggleFlip => self.edit_draft(|op| {
+            ImageMessage::ToggleFlip => self.edit_draft(cx, |op| {
                 if let ModelingOperation::ReferenceImage(image) = op {
                     image.flipped = !image.flipped;
                 }
             }),
-            ImageMessage::Calibrate if self.doc.part.calibration.is_some() => {
-                self.end_calibration();
+            ImageMessage::Calibrate if self.calibration.is_some() => {
+                self.end_calibration(&cx.read());
             }
-            ImageMessage::Calibrate => self.start_calibration(),
-            ImageMessage::ApplyCalibration => self.apply_calibration(),
+            ImageMessage::Calibrate => self.start_calibration(cx),
+            ImageMessage::ApplyCalibration => self.apply_calibration(cx),
         }
     }
 
     /// Offers the drafted image's plane for two clicks.
-    fn start_calibration(&mut self) {
-        let Some(frame) = self.draft().and_then(|d| self.image_frame(d.step.id)) else {
+    fn start_calibration(&mut self, cx: &mut Cx<'_>) {
+        let Some(frame) =
+            Self::draft(&cx.read()).and_then(|d| Self::image_frame(&cx.read(), d.step.id))
+        else {
             return;
         };
-        self.deactivate_field();
-        self.doc.part.calibration = Some(CalibrationInput::default());
-        self.doc
-            .viewport
+        self.deactivate_field(cx);
+        self.calibration = Some(CalibrationInput::default());
+        cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.pick_mode = PickMode::Calibrate;
@@ -80,10 +84,9 @@ impl App {
             });
     }
 
-    pub(crate) fn end_calibration(&mut self) {
-        self.doc.part.calibration = None;
-        self.doc
-            .viewport
+    pub(crate) fn end_calibration(&mut self, cx: &ViewCx<'_>) {
+        self.calibration = None;
+        cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.calibration = None;
@@ -94,57 +97,49 @@ impl App {
     }
 
     /// Fills the distance with the measured one once both points are clicked.
-    pub(crate) fn sync_calibration(&mut self) {
-        let drafting_image = self
-            .draft()
+    pub(crate) fn sync_calibration(&mut self, cx: &ViewCx<'_>) {
+        let drafting_image = Self::draft(cx)
             .is_some_and(|d| matches!(d.step.operation, ModelingOperation::ReferenceImage(_)));
         // Another tool took over the viewport picks.
-        let view_calibrates = self
-            .doc
+        let view_calibrates = cx
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
             .is_some_and(|s| s.pick_mode == PickMode::Calibrate);
-        if self.doc.part.calibration.is_some() && !(drafting_image && view_calibrates) {
-            self.end_calibration();
+        if self.calibration.is_some() && !(drafting_image && view_calibrates) {
+            self.end_calibration(cx);
         }
         if self
-            .doc
-            .part
             .calibration
             .as_ref()
             .is_none_or(|c| c.distance.is_some())
         {
             return;
         }
-        let measured = self
-            .doc
+        let measured = cx
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
             .and_then(|s| s.calibration.as_ref()?.measured());
         if let Some(measured) = measured {
-            let text = self.value_text(Unit::Millimeter, measured);
-            if let Some(calibration) = &mut self.doc.part.calibration {
+            let text = Self::value_text(cx, Unit::Millimeter, measured);
+            if let Some(calibration) = &mut self.calibration {
                 calibration.distance = Some(text);
             }
         }
     }
 
     /// Scales the drafted image by the typed over the measured distance, about the first point.
-    pub(crate) fn apply_calibration(&mut self) {
+    pub(crate) fn apply_calibration(&mut self, cx: &mut Cx<'_>) {
         let Some(typed) = self
-            .doc
-            .part
             .calibration
             .as_ref()
             .and_then(|c| c.distance.as_deref())
-            .and_then(|text| self.parse_field(Field::Calibration, text))
+            .and_then(|text| self.parse_field(&cx.read(), Field::Calibration, text))
         else {
             return;
         };
-        let Some((first, measured)) = self
-            .doc
+        let Some((first, measured)) = cx
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
@@ -157,8 +152,8 @@ impl App {
             return;
         };
         let scale = typed / measured;
-        self.doc.part.draft_batch = None;
-        self.edit_draft(|op| {
+        self.draft_batch = None;
+        self.edit_draft(cx, |op| {
             if let ModelingOperation::ReferenceImage(image) = op {
                 image.width *= scale;
                 image.center = [0, 1].map(|i| {
@@ -167,31 +162,33 @@ impl App {
                 });
             }
         });
-        if let Some(step) = self.draft().map(|d| d.step.id) {
+        if let Some(step) = Self::draft(&cx.read()).map(|d| d.step.id) {
             for number in [Number::Width, Number::X, Number::Y] {
-                self.set_step_expression(step, Input::Number(number), None);
+                Self::set_step_expression(cx, step, Input::Number(number), None);
             }
         }
         self.load_numbers();
-        self.end_calibration();
+        self.end_calibration(&cx.read());
     }
 
     /// The Calibrate button, with the clicked distance once both points are picked.
-    pub(crate) fn calibration_controls(&self) -> iced::Element<'_, Message> {
+    pub(crate) fn calibration_controls<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+    ) -> iced::Element<'a, Message> {
         let button = icara::pill_button(
-            if self.doc.part.calibration.is_some() {
+            if self.calibration.is_some() {
                 "Stop calibrating"
             } else {
                 "Calibrate"
             },
-            (self.doc.part.calibration.is_some()
-                || self
-                    .draft()
-                    .and_then(|d| self.image_frame(d.step.id))
+            (self.calibration.is_some()
+                || Self::draft(cx)
+                    .and_then(|d| Self::image_frame(cx, d.step.id))
                     .is_some())
             .then_some(Message::ReferenceImage(ImageMessage::Calibrate)),
         );
-        let Some(calibration) = &self.doc.part.calibration else {
+        let Some(calibration) = &self.calibration else {
             return button.into();
         };
         let body = calibration.distance.as_ref().map_or_else(
@@ -204,6 +201,7 @@ impl App {
             },
             |text| {
                 self.number_field(
+                    cx,
                     Field::Calibration,
                     "Distance",
                     text.as_str(),
@@ -216,8 +214,8 @@ impl App {
     }
 
     /// Asks for the image file of a new reference image.
-    pub(crate) fn pick_reference_image(&mut self) -> iced::Task<Message> {
-        if self.draft().is_some() {
+    pub(crate) fn pick_reference_image(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
+        if Self::draft(&cx.read()).is_some() {
             return iced::Task::none();
         }
         #[cfg(not(target_arch = "wasm32"))]
@@ -226,7 +224,7 @@ impl App {
                 .add_filter("Image", &["png", "jpg", "jpeg"])
                 .pick_file()
             {
-                self.add_reference_image_file(&path);
+                self.add_reference_image_file(cx, &path);
             }
             iced::Task::none()
         }
@@ -238,28 +236,30 @@ impl App {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn add_reference_image_file(&mut self, path: &std::path::Path) {
+    pub(crate) fn add_reference_image_file(&mut self, cx: &mut Cx<'_>, path: &std::path::Path) {
         match std::fs::read(path) {
             Ok(bytes) => {
                 let name = path
                     .file_name()
                     .map(|n| n.to_string_lossy().into_owned())
                     .unwrap_or_default();
-                self.add_reference_image(&name, &bytes);
+                self.add_reference_image(cx, &name, &bytes);
             }
-            Err(e) => self.report_file_error(format!(
+            Err(e) => cx.request(workspace::Request::FileError(format!(
                 "Opening the image failed. {}",
                 crate::ui::files::LoadError::from(e)
-            )),
+            ))),
         }
     }
 
     /// Opens an Image draft of the file `name` with `bytes`, asking for its plane.
-    pub(crate) fn add_reference_image(&mut self, name: &str, bytes: &[u8]) {
+    pub(crate) fn add_reference_image(&mut self, cx: &mut Cx<'_>, name: &str, bytes: &[u8]) {
         let pixels = match image_size(bytes) {
             Ok(pixels) => pixels,
             Err(e) => {
-                self.report_file_error(format!("Adding the image failed. {e}"));
+                cx.request(workspace::Request::FileError(format!(
+                    "Adding the image failed. {e}"
+                )));
                 return;
             }
         };
@@ -267,11 +267,10 @@ impl App {
             .file_stem()
             .map(|s| s.to_string_lossy().into_owned())
             .filter(|s| !s.trim().is_empty())
-            .unwrap_or_else(|| self.next_step_name("Image"));
+            .unwrap_or_else(|| Self::next_step_name(&cx.read(), "Image"));
         let image = project::AttachmentId::of(bytes);
-        let stored = self.project_view.attachment(image).is_some();
-        self.doc
-            .viewport
+        let stored = cx.view.attachment(image).is_some();
+        cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.picked_image = (!stored).then(|| (image, std::sync::Arc::from(bytes)));
@@ -282,45 +281,41 @@ impl App {
             plane: SketchPlane::default(),
             center: [0.0, 0.0],
             rotation_deg: 0.0,
-            width: self.scene_width(),
+            width: Self::scene_width(&cx.read()),
             flipped: false,
             opacity: ReferenceImage::DEFAULT_OPACITY,
         });
-        self.doc.part.insert_picker = None;
-        self.doc.part.value_input.clear();
-        let before = self.new_step_position();
+        self.insert_picker = None;
+        self.value_input.clear();
+        let before = Self::new_step_position(&cx.read());
         self.add_draft_step(
+            cx,
             operation,
             uuid::Uuid::new_v4(),
             stem,
             before,
             &crate::part::draft::Preselection::default(),
         );
-        self.activate_field(PickField::ImagePlane);
+        self.activate_field(cx, PickField::ImagePlane);
     }
 
     /// The picked file of the drafted image, for storing it in the project with the step.
-    pub(crate) fn picked_image_file(&self) -> Option<Vec<u8>> {
-        let ModelingOperation::ReferenceImage(image) = &self.draft()?.step.operation else {
+    pub(crate) fn picked_image_file(cx: &ViewCx<'_>) -> Option<Vec<u8>> {
+        let ModelingOperation::ReferenceImage(image) = &Self::draft(cx)?.step.operation else {
             return None;
         };
-        let state = self
-            .doc
-            .viewport
-            .state
-            .plugin_state::<ModelingViewportState>()?;
+        let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
         let (id, bytes) = state.picked_image.as_ref()?;
         (*id == image.image).then(|| bytes.to_vec())
     }
 
     /// Forgets the picked file once no draft shows it.
-    pub(crate) fn sync_picked_image(&self) {
-        let drafted = self.draft().and_then(|d| match &d.step.operation {
+    pub(crate) fn sync_picked_image(cx: &ViewCx<'_>) {
+        let drafted = Self::draft(cx).and_then(|d| match &d.step.operation {
             ModelingOperation::ReferenceImage(image) => Some(image.image),
             _ => None,
         });
-        self.doc
-            .viewport
+        cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 if s.picked_image
@@ -332,48 +327,23 @@ impl App {
             });
     }
 
-    /// Tells the view which image files the open documents show, so switching tabs keeps them decoded.
-    pub(crate) fn sync_retained_images(&self) {
-        let retained: std::collections::BTreeSet<project::AttachmentId> = self
-            .tabs
-            .iter()
-            .filter_map(|tab| {
-                let (_, view) = self.project_of(&tab.path)?;
-                modeling_workspace::inserts::design_of(view, tab.document_id)
-            })
-            .flat_map(modeling_module::persistent_data::PersistentData::steps)
-            .filter_map(|step| match &step.operation {
-                ModelingOperation::ReferenceImage(image) => Some(image.image),
-                _ => None,
-            })
-            .collect();
-        self.doc
-            .viewport
-            .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                if s.retained_images != retained {
-                    s.retained_images = retained;
-                }
-            });
-    }
-
     /// Puts the drafted image on `plane` and stops offering planes.
-    pub(crate) fn set_image_plane(&mut self, plane: SketchPlane) {
-        self.edit_draft(|op| {
+    pub(crate) fn set_image_plane(&mut self, cx: &mut Cx<'_>, plane: SketchPlane) {
+        self.edit_draft(cx, |op| {
             if let ModelingOperation::ReferenceImage(image) = op {
                 image.plane = plane;
             }
         });
-        self.deactivate_field();
+        self.deactivate_field(cx);
     }
 
     /// The manipulator on image `step` in its walked plane, `None` while it has none.
     pub(crate) fn image_manipulator(
-        &self,
+        cx: &ViewCx<'_>,
         step: uuid::Uuid,
         image: &ReferenceImage,
     ) -> Option<Manipulator> {
-        let frame = self.image_frame(step)?;
+        let frame = Self::image_frame(cx, step)?;
         #[allow(clippy::cast_possible_truncation, reason = "the viewport draws in f32")]
         let axis = |v: [f64; 3]| glam::Vec3::new(v[0] as f32, v[1] as f32, v[2] as f32);
         Some(Manipulator {
@@ -391,21 +361,16 @@ impl App {
     }
 
     /// The walked plane of image `step`, `None` while it has none.
-    fn image_frame(&self, step: uuid::Uuid) -> Option<ResolvedFrame> {
-        let state = self
-            .doc
-            .viewport
-            .state
-            .plugin_state::<ModelingViewportState>()?;
+    fn image_frame(cx: &ViewCx<'_>, step: uuid::Uuid) -> Option<ResolvedFrame> {
+        let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
         let model = state.model.as_ref()?;
         let (_, placed) = model.0.images.iter().find(|(id, _)| *id == step)?;
         Some(placed.frame.clone())
     }
 
     /// The largest extent of the scene, so a new image shows at a sensible size.
-    fn scene_width(&self) -> f64 {
-        self.doc
-            .viewport
+    fn scene_width(cx: &ViewCx<'_>) -> f64 {
+        cx.viewport
             .state
             .plugin_state::<ModelingViewportState>()
             .and_then(|s| s.scene_bounds)

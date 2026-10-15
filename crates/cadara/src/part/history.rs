@@ -1,98 +1,93 @@
 //! Undo and redo of the part on screen and of its open draft.
 
+use crate::part::{Cx, PartWorkspace, ViewCx};
+use workspace::Read;
+
 use crate::part::selection::PickField;
-use crate::App;
 use modeling_module::session_data::{SessionChange, SketchTool};
-use std::sync::Arc;
 
 /// Why Undo does nothing in a sketch without edits of its own.
 pub const SKETCH_UNDO_TIP: &str =
     "Nothing to undo in this sketch. Finish it to undo earlier changes";
 
-impl App {
+impl PartWorkspace {
     /// Steps the change log one entry back or forward.
-    pub(crate) fn undo_redo(&mut self, undo: bool) {
-        if self.draft().is_some() {
-            if undo && self.sketch_undo_empty() {
+    pub(crate) fn undo_redo(&mut self, cx: &mut Cx<'_>, undo: bool) {
+        if Self::draft(&cx.read()).is_some() {
+            if undo && Self::sketch_undo_empty(&cx.read()) {
                 self.notify(SKETCH_UNDO_TIP.into());
                 return;
             }
-            self.drop_ruler_edit();
-            if self.armed_constraint().is_some() {
-                self.commit_session(SessionChange::SetTool(SketchTool::Select));
+            self.drop_ruler_edit(&cx.read());
+            if Self::armed_constraint(&cx.read()).is_some() {
+                Self::commit_session(cx, SessionChange::SetTool(SketchTool::Select));
             }
-            let before = self.draft().map(|d| d.step.clone());
-            self.commit_session(if undo {
-                SessionChange::UndoDraft
-            } else {
-                SessionChange::RedoDraft
-            });
-            self.doc.part.draft_batch = None;
-            let changed = self.draft().map(|d| &d.step) != before.as_ref();
+            let before = Self::draft(&cx.read()).map(|d| d.step.clone());
+            Self::commit_session(
+                cx,
+                if undo {
+                    SessionChange::UndoDraft
+                } else {
+                    SessionChange::RedoDraft
+                },
+            );
+            self.draft_batch = None;
+            let changed = Self::draft(&cx.read()).map(|d| &d.step) != before.as_ref();
             if changed
-                && self.end_preview_hold()
-                && !self
-                    .doc
-                    .part
-                    .active_field
-                    .is_some_and(PickField::picks_model)
+                && Self::end_preview_hold(cx)
+                && !self.active_field.is_some_and(PickField::picks_model)
             {
-                self.commit_session(SessionChange::SetDraftPreview(true));
+                Self::commit_session(cx, SessionChange::SetDraftPreview(true));
             }
-            if let Some(name) = self.draft().map(|d| d.step.name.clone()) {
-                self.doc.part.rename_draft = name;
+            if let Some(name) = Self::draft(&cx.read()).map(|d| d.step.name.clone()) {
+                self.rename_draft = name;
             }
             self.load_numbers();
-            self.sync_offset_input();
-            if let Some(field) = self.doc.part.active_field {
-                self.activate_field(field);
+            self.sync_offset_input(&cx.read());
+            if let Some(field) = self.active_field {
+                self.activate_field(cx, field);
             }
             return;
         }
-        let before = self.steps();
-        if undo {
-            self.project.undo_in(self.doc.data_uuid);
-        } else {
-            self.project.redo_in(self.doc.data_uuid);
-        }
-        self.project_view = Arc::new(self.project.create_view(&self.reg).unwrap());
-        self.close_vanished_tabs();
-        self.carry_rollback_over(&before);
+        let before = Self::steps(&cx.read());
+        cx.step_history(!undo);
+        Self::carry_rollback_over(cx, &before);
         // Undo can remove the sketch being edited: leave sketch mode
         // instead of editing a step that no longer exists.
-        if let Some(active) = self.session().active_sketch {
-            if !self.steps().iter().any(|s| s.id == active) {
-                self.commit_session(SessionChange::LeaveSketch);
+        if let Some(active) = Self::session(&cx.read()).active_sketch {
+            if !Self::steps(&cx.read()).iter().any(|s| s.id == active) {
+                Self::commit_session(cx, SessionChange::LeaveSketch);
             }
         }
         // The selected step can vanish the same way, taking its dialog.
-        if let Some(selected) = self.doc.part.selected_step {
-            if !self.steps().iter().any(|s| s.id == selected) {
-                self.doc.part.selected_step = None;
-                self.doc.part.pending_step = None;
+        if let Some(selected) = self.selected_step {
+            if !Self::steps(&cx.read()).iter().any(|s| s.id == selected) {
+                self.selected_step = None;
+                self.pending_step = None;
             }
         }
     }
 
     /// Whether the sketch being edited has no edits of its own to undo.
-    pub(crate) fn sketch_undo_empty(&self) -> bool {
-        self.session()
+    pub(crate) fn sketch_undo_empty(cx: &ViewCx<'_>) -> bool {
+        Self::session(cx)
             .active_sketch
-            .is_some_and(|id| self.drafting(id))
-            && self.draft().is_some_and(|d| d.history.is_empty())
+            .is_some_and(|id| Self::drafting(cx, id))
+            && Self::draft(cx).is_some_and(|d| d.history.is_empty())
     }
 
     /// Keeps the steps the bar rolled back rolled back after the steps changed from `before`.
     pub(crate) fn carry_rollback_over(
-        &mut self,
+        cx: &mut Cx<'_>,
         before: &[modeling_module::persistent_data::Step],
     ) {
-        let (rollback, removed) = self.session().carried_over(before, &self.steps());
-        if rollback != self.session().rollback {
-            self.commit_session(SessionChange::SetRollback(rollback));
+        let (rollback, removed) =
+            Self::session(&cx.read()).carried_over(before, &Self::steps(&cx.read()));
+        if rollback != Self::session(&cx.read()).rollback {
+            Self::commit_session(cx, SessionChange::SetRollback(rollback));
         }
-        if removed != self.session().removed_rolled_back {
-            self.commit_session(SessionChange::SetRemovedRolledBack(removed));
+        if removed != Self::session(&cx.read()).removed_rolled_back {
+            Self::commit_session(cx, SessionChange::SetRemovedRolledBack(removed));
         }
     }
 }

@@ -1,10 +1,8 @@
 //! Document tabs: several documents open at once, each keeping its own
-//! viewport and editing state while another tab shows.
+//! viewport and workspace while another tab shows.
 
-use crate::part::design_panel::StepMessage;
-use crate::part::PartState;
+use crate::workspaces::{Show, WorkspaceState};
 use crate::{home, App, Message};
-use modeling_module::ModelingModule;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -16,58 +14,45 @@ pub struct DocState {
     pub document_id: project::DocumentId,
     /// Draft in the document title's rename field, `None` while idle.
     pub doc_rename: Option<String>,
-    /// Open row or title menu and where it opens.
-    pub menu: Option<(crate::part::design_panel::MenuTarget, iced::Point)>,
-    /// The part workspace's editing state of this document.
-    pub part: PartState,
+    /// Open title or toolbar menu and where it opens.
+    pub menu: Option<(ShellMenu, iced::Point)>,
+    /// The workspace editing the data.
+    pub workspace: WorkspaceState,
+}
+
+/// What an open menu of the shell belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShellMenu {
+    Title,
+    /// The dropdown of the toolbar group at this index.
+    Toolbar(usize),
 }
 
 impl DocState {
-    /// Fresh state showing the primary data of `document_id`, `None` when it is not a design.
+    /// Fresh state showing the primary data of `document_id`, `None` when no workspace edits it.
     pub fn new(
         view: &Arc<project::ProjectView>,
         cache: &Arc<model_cache::ModelCache>,
         document_id: project::DocumentId,
     ) -> Option<Self> {
-        let document = view.open_document(document_id)?;
-        let data_uuid = document
-            .open_data_by_id::<ModelingModule>(document.primary())?
-            .id;
+        let data_uuid = view.open_document(document_id)?.primary();
+        let workspace = WorkspaceState::new(view, cache, data_uuid)?;
+        let mut viewport = viewport::Viewport::new(view.clone());
+        for plugin in workspace.viewport_plugins(&workspace::Embedding::default()) {
+            viewport
+                .pipeline
+                .add_dynamic_plugin(plugin)
+                .expect("a fresh pipeline accepts the plugins of one workspace");
+        }
         Some(Self {
-            viewport: document_viewport(view, cache, data_uuid),
+            viewport,
             data_uuid,
             document_id,
             doc_rename: None,
             menu: None,
-            part: PartState {
-                restore_pending: true,
-                ..PartState::default()
-            },
+            workspace,
         })
     }
-}
-
-/// The viewport of the design `data_uuid`, showing models from `cache`.
-pub fn document_viewport(
-    view: &Arc<project::ProjectView>,
-    cache: &Arc<model_cache::ModelCache>,
-    data_uuid: project::DataId,
-) -> viewport::Viewport {
-    let mut viewport = viewport::Viewport::new(view.clone());
-    let plugin = viewport::DynamicViewportPlugin::new(
-        modeling_workspace::viewport::ModelingViewportPlugin {
-            data_uuid,
-            cache: modeling_workspace::viewport::SharedCache(Arc::clone(cache)),
-            embedding: workspace::Embedding::default(),
-        }
-        .into(),
-    )
-    .expect("the modeling plugin is a viewport plugin");
-    viewport
-        .pipeline
-        .add_dynamic_plugin(plugin)
-        .expect("a fresh pipeline accepts its first plugin");
-    viewport
 }
 
 /// One open document tab.
@@ -141,29 +126,33 @@ impl TabStrip {
 }
 
 impl App {
-    /// Name of the committed new step waiting for Accept or Cancel in the tab at `index`.
-    ///
-    /// An open draft does not count, closing its tab keeps it.
+    /// Name of the work closing the tab at `index` throws away, `None` when closing keeps everything.
     fn unfinished_step(&self, index: usize) -> Option<String> {
         let tab = self.tabs.get(index)?;
-        let (data_uuid, pending) = tab
-            .parked
-            .as_ref()
-            .map_or((self.doc.data_uuid, self.doc.part.pending_step), |state| {
-                (state.data_uuid, state.part.pending_step)
-            });
-        let view = self.project_view_of(&tab.path)?;
-        let data = view.open_data_by_id::<ModelingModule>(data_uuid)?;
-        let steps = data.persistent.steps();
-        let pending = pending?;
-        steps.iter().find(|s| s.id == pending).map(|s| {
-            crate::part::inserts::step_title(view, &self.part_session.source_bodies, steps, s)
-        })
+        let Some(state) = &tab.parked else {
+            let (workspace, show) = self.shown_workspace()?;
+            return workspace.unfinished(show);
+        };
+        let (project, view) = self.project_of(&tab.path)?;
+        let show = Show {
+            path: &tab.path,
+            document: state.document_id,
+            data: state.data_uuid,
+            project,
+            view,
+            reg: &self.reg,
+            viewport: &state.viewport,
+            part: &self.part_session,
+            thumbnails: self.thumbnails.handles(),
+            loading: !self.loading_attachments.is_empty(),
+            shown: false,
+        };
+        state.workspace.unfinished(show)
     }
 
-    /// Drops the step waiting for Accept or Cancel, like Cancel does.
+    /// Throws away what [`App::unfinished_step`] names for the tab on screen.
     fn discard_unfinished_step(&mut self) {
-        let _ = self.update_tree(&StepMessage::CancelStep);
+        self.with_workspace(WorkspaceState::discard);
     }
 
     /// Opens a document in a tab, or shows its tab when already open.
@@ -195,7 +184,6 @@ impl App {
             parked: Some(state),
         });
         self.switch_tab(self.tabs.len() - 1);
-        self.restore_hidden();
     }
 
     /// Shows the tab at `index`, parking the one on screen.
@@ -212,35 +200,19 @@ impl App {
         let Some(mut state) = self.tabs[index].parked.take() else {
             return;
         };
-        if self.active_doc.is_some() {
-            self.disarm_preview_guard();
-        }
-        self.save_view();
+        self.with_workspace(WorkspaceState::leave);
         self.refresh_shown_thumbnail();
         if !self.activate_project(&path) {
             self.tabs[index].parked = Some(state);
             return;
         }
         std::mem::swap(&mut self.doc, &mut state);
-        // The parked tab misses the release of a drag in progress.
-        state.viewport.state.with_plugin_state_mut(
-            |s: &mut modeling_workspace::viewport::state::ModelingViewportState| {
-                s.l_button_pressed = false;
-                s.r_button_pressed = false;
-                s.dragging = false;
-                s.press_position = None;
-                s.manipulator_drag = None;
-                s.value_drag = None;
-            },
-        );
         if let Some(previous) = self.active_doc {
             self.tabs[previous].parked = Some(state);
         }
         self.active_doc = Some(index);
         self.tab_strip.reveal(self.active_doc, self.tabs.len());
-        if self.draft().is_some_and(|d| d.preview) {
-            self.arm_preview_guard();
-        }
+        self.with_workspace(WorkspaceState::enter);
         self.doc.viewport.update(self.project_view.clone());
         self.sync_retained_images();
     }
@@ -338,8 +310,7 @@ impl App {
         let (closing_path, closing_document) = (closing.path.clone(), closing.document_id);
         self.refresh_with_users(&closing_path, closing_document);
         if self.active_doc == Some(index) {
-            self.disarm_preview_guard();
-            self.save_view();
+            self.with_workspace(WorkspaceState::leave);
             let next = if index + 1 < self.tabs.len() {
                 Some(index + 1)
             } else {
@@ -375,8 +346,7 @@ impl App {
                 .as_ref()
                 .map_or(self.doc.data_uuid, |s| s.data_uuid);
             self.project_view_of(&tab.path).is_none_or(|view| {
-                view.open_document(tab.document_id).is_none()
-                    || view.open_data_by_id::<ModelingModule>(data_uuid).is_none()
+                view.open_document(tab.document_id).is_none() || view.module_of(data_uuid).is_none()
             })
         }) {
             self.remove_tab(index);
@@ -487,6 +457,31 @@ impl App {
         self.tabs
             .sort_by_key(|t| order.iter().position(|id| *id == t.document_id));
         self.active_doc = active.and_then(|id| self.tabs.iter().position(|t| t.document_id == id));
+    }
+
+    /// Tells the view which image files the open documents show, so switching tabs keeps them decoded.
+    pub(crate) fn sync_retained_images(&self) {
+        use modeling_module::operation::ModelingOperation;
+        let retained: std::collections::BTreeSet<project::AttachmentId> = self
+            .tabs
+            .iter()
+            .filter_map(|tab| {
+                let (_, view) = self.project_of(&tab.path)?;
+                modeling_workspace::inserts::design_of(view, tab.document_id)
+            })
+            .flat_map(modeling_module::persistent_data::PersistentData::steps)
+            .filter_map(|step| match &step.operation {
+                ModelingOperation::ReferenceImage(image) => Some(image.image),
+                _ => None,
+            })
+            .collect();
+        self.doc.viewport.state.with_plugin_state_mut(
+            |s: &mut modeling_workspace::viewport::state::ModelingViewportState| {
+                if s.retained_images != retained {
+                    s.retained_images = retained;
+                }
+            },
+        );
     }
 
     /// Name of a tab's document, read from its project.

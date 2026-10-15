@@ -1,7 +1,10 @@
 //! The Export dialog: STEP, STL and 3MF of the document or one part.
 
+use crate::part::{Cx, Message, PartWorkspace, ViewCx};
+use workspace::Read;
+
 use crate::part::dialogs::caption;
-use crate::{App, Message};
+
 use modeling_module::body::PartId;
 use modeling_module::topo::name::NameTag;
 use modeling_module::ModelingModule;
@@ -91,11 +94,11 @@ pub enum ExportError {
     Write(#[from] std::io::Error),
 }
 
-impl App {
-    pub(crate) fn update_export(&mut self, message: ExportMessage) {
+impl PartWorkspace {
+    pub(crate) fn update_export(&mut self, cx: &mut Cx<'_>, message: ExportMessage) {
         match message {
             ExportMessage::Open(part) => {
-                self.doc.menu = None;
+                self.menu = None;
                 self.export = Some(ExportDialog {
                     format: if Format::Step.available() {
                         Format::Step
@@ -105,13 +108,12 @@ impl App {
                     refinement: Refinement::default(),
                     part_only: part.is_some(),
                     part: part.or_else(|| {
-                        self.doc
-                            .viewport
+                        cx.viewport
                             .state
                             .plugin_state::<ModelingViewportState>()
                             .and_then(|s| s.selected_part)
                             .map(PartId::Insert)
-                            .or_else(|| self.doc.part.body_selected.clone().map(PartId::Body))
+                            .or_else(|| self.body_selected.clone().map(PartId::Body))
                     }),
                 });
             }
@@ -132,7 +134,7 @@ impl App {
             }
             ExportMessage::Save => {
                 if let Some(dialog) = self.export.take() {
-                    self.save_export(&dialog);
+                    Self::save_export(cx, &dialog);
                 }
             }
             #[cfg(not(target_arch = "wasm32"))]
@@ -146,8 +148,8 @@ impl App {
                         part_only: false,
                     })
                 };
-                if let Err(e) = self.export_to(&dialog, &path) {
-                    self.report_file_error(format!("Export failed. {e}"));
+                if let Err(e) = Self::export_to(&cx.read(), &dialog, &path) {
+                    cx.request(workspace::Request::FileError(format!("Export failed. {e}")));
                 }
             }
             ExportMessage::Close => self.export = None,
@@ -155,10 +157,11 @@ impl App {
     }
 
     /// Asks where to save, then writes the export there (or downloads it in the browser).
-    fn save_export(&mut self, dialog: &ExportDialog) {
-        let name = dialog
-            .exported_part()
-            .map_or_else(|| self.document_name(), |part| self.part_title(part));
+    fn save_export(cx: &mut Cx<'_>, dialog: &ExportDialog) {
+        let name = dialog.exported_part().map_or_else(
+            || Self::document_name(&cx.read()),
+            |part| Self::part_title(&cx.read(), part),
+        );
         let file_name = format!("{name}.{}", dialog.format.extension());
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -174,45 +177,42 @@ impl App {
             else {
                 return;
             };
-            if let Err(e) = self.export_to(dialog, &path) {
-                self.report_file_error(format!("Export failed. {e}"));
+            if let Err(e) = Self::export_to(&cx.read(), dialog, &path) {
+                cx.request(workspace::Request::FileError(format!("Export failed. {e}")));
             }
         }
         #[cfg(target_arch = "wasm32")]
-        match self.export_bytes(dialog) {
+        match Self::export_bytes(&cx.read(), dialog) {
             Ok(bytes) => crate::ui::download::offer(&file_name, &bytes),
-            Err(e) => self.report_file_error(format!("Export failed. {e}")),
+            Err(e) => cx.request(workspace::Request::FileError(format!("Export failed. {e}"))),
         }
     }
 
     /// Writes the export of `dialog`'s choices to `path`.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn export_to(
-        &self,
+        cx: &ViewCx<'_>,
         dialog: &ExportDialog,
         path: &std::path::Path,
     ) -> Result<(), ExportError> {
         if dialog.format == Format::Step {
-            let shape = self
-                .export_solids(dialog.exported_part())
-                .ok_or(ExportError::Empty)?;
+            let shape =
+                Self::export_solids(cx, dialog.exported_part()).ok_or(ExportError::Empty)?;
             shape.write_step(path)?;
             return Ok(());
         }
-        std::fs::write(path, self.export_bytes(dialog)?)?;
+        std::fs::write(path, Self::export_bytes(cx, dialog)?)?;
         Ok(())
     }
 
     /// The STL or 3MF file of `dialog`'s choices.
-    fn export_bytes(&self, dialog: &ExportDialog) -> Result<Vec<u8>, ExportError> {
+    fn export_bytes(cx: &ViewCx<'_>, dialog: &ExportDialog) -> Result<Vec<u8>, ExportError> {
         let write: fn(&[Triangles]) -> Vec<u8> = match dialog.format {
             Format::Stl => modeling_workspace::mesh_export::stl,
             Format::ThreeMf => modeling_workspace::mesh_export::three_mf,
             Format::Step => return Err(ExportError::StepInBrowser),
         };
-        let shape = self
-            .export_solids(dialog.exported_part())
-            .ok_or(ExportError::Empty)?;
+        let shape = Self::export_solids(cx, dialog.exported_part()).ok_or(ExportError::Empty)?;
         let parts: Vec<Triangles> = shape
             .solids()
             .iter()
@@ -222,14 +222,9 @@ impl App {
     }
 
     /// The solids of the visible parts or of one part, `None` when there are none.
-    fn export_solids(&self, part: Option<&PartId>) -> Option<occara::shape::Shape> {
-        let data = self
-            .project_view
-            .open_data_by_id::<ModelingModule>(self.doc.data_uuid)?;
-        let inserts = modeling_workspace::inserts::ViewInputs::of_view(
-            &self.project_view,
-            self.doc.document_id,
-        );
+    fn export_solids(cx: &ViewCx<'_>, part: Option<&PartId>) -> Option<occara::shape::Shape> {
+        let data = cx.view.open_data_by_id::<ModelingModule>(cx.data)?;
+        let inserts = modeling_workspace::inserts::ViewInputs::of_view(cx.view, cx.document);
         let none_hidden = std::collections::BTreeSet::new();
         let hidden = if part.is_some() {
             &none_hidden
@@ -264,7 +259,10 @@ impl App {
     }
 
     /// The Export dialog, centered over the document.
-    pub(crate) fn export_dialog(&self) -> Option<iced::Element<'_, Message>> {
+    pub(crate) fn export_dialog<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+    ) -> Option<iced::Element<'a, Message>> {
         use iced::widget::{column, row, text};
         let dialog = self.export.as_ref()?;
         let send = |message| Message::Export(message);
@@ -318,7 +316,7 @@ impl App {
                         Some(send(ExportMessage::SetPartOnly(false)))
                     ),
                     icara::segment_button(
-                        self.part_title(part),
+                        Self::part_title(cx, part),
                         dialog.part_only,
                         Some(send(ExportMessage::SetPartOnly(true)))
                     ),

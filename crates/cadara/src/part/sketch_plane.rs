@@ -1,8 +1,11 @@
 //! Choosing the plane of a sketch draft by picking in the view.
 
+use crate::part::{Cx, Message, PartWorkspace, ViewCx};
+use workspace::Read;
+
 use crate::part::params::DraftMessage;
 use crate::part::sketch::SketchMessage;
-use crate::{App, Message};
+
 use modeling_module::operation::sketch::{PlaneFrame, SketchChange, SketchPlane};
 use modeling_module::operation::ModelingChange;
 use modeling_module::persistent_data::ModelingTransaction;
@@ -49,17 +52,16 @@ pub fn for_sketch(plane: SketchPlane) -> SketchPlane {
     }
 }
 
-impl App {
+impl PartWorkspace {
     /// Offers origin planes, datums, and planar faces for the drafted sketch.
-    pub(crate) fn start_plane_pick(&mut self, pick: PlanePick) {
-        self.finish_dimension_edit();
-        self.doc.part.plane_pick = Some(pick);
-        self.commit(|data, cb| {
+    pub(crate) fn start_plane_pick(&mut self, cx: &mut Cx<'_>, pick: PlanePick) {
+        self.finish_dimension_edit(cx);
+        self.plane_pick = Some(pick);
+        Self::commit(cx, |data, cb| {
             data.apply_session(SessionChange::LeaveSketch, cb);
             data.apply_session(SessionChange::SetDraftPreview(false), cb);
         });
-        self.doc
-            .viewport
+        cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.pick_mode = PickMode::Plane;
@@ -70,9 +72,8 @@ impl App {
     }
 
     /// Applies a plane clicked in the view.
-    pub(crate) fn apply_plane_pick(&mut self) {
-        let Some(candidate) = self
-            .doc
+    pub(crate) fn apply_plane_pick(&mut self, cx: &mut Cx<'_>) {
+        let Some(candidate) = cx
             .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| s.plane_picked.take())
@@ -85,29 +86,29 @@ impl App {
             PlaneCandidate::Datum(id) => SketchPlane::Datum(id),
             PlaneCandidate::Face(face) => face_plane(face.reference()),
         };
-        if self.doc.part.plane_pick.is_none()
-            && self.doc.part.active_field == Some(crate::part::selection::PickField::MirrorPlane)
+        if self.plane_pick.is_none()
+            && self.active_field == Some(crate::part::selection::PickField::MirrorPlane)
         {
-            self.update_params(&DraftMessage::SetPatternMirror(plane));
+            self.update_params(cx, &DraftMessage::SetPatternMirror(plane));
             return;
         }
-        if self.doc.part.plane_pick.is_none()
-            && self.doc.part.active_field == Some(crate::part::selection::PickField::ImagePlane)
+        if self.plane_pick.is_none()
+            && self.active_field == Some(crate::part::selection::PickField::ImagePlane)
         {
-            self.set_image_plane(plane);
+            self.set_image_plane(cx, plane);
             return;
         }
-        self.choose_sketch_plane(plane);
+        self.choose_sketch_plane(cx, plane);
     }
 
     /// Places the drafted sketch on `plane` and continues sketching on it.
-    pub(crate) fn choose_sketch_plane(&mut self, plane: SketchPlane) {
-        let (Some(pick), Some(draft)) = (self.doc.part.plane_pick, self.draft()) else {
+    pub(crate) fn choose_sketch_plane(&mut self, cx: &mut Cx<'_>, plane: SketchPlane) {
+        let (Some(pick), Some(draft)) = (self.plane_pick, Self::draft(&cx.read())) else {
             return;
         };
         let step_id = draft.step.id;
         let plane = for_sketch(plane);
-        self.commit(|data, cb| {
+        Self::commit(cx, |data, cb| {
             if pick == PlanePick::Change {
                 data.apply_session(SessionChange::CheckpointDraft, cb);
             }
@@ -119,24 +120,23 @@ impl App {
                 cb,
             );
         });
-        self.sync_offset_input();
-        self.resume_sketching();
+        self.sync_offset_input(&cx.read());
+        self.resume_sketching(cx);
     }
 
     /// Ends plane picking, cancelling a new sketch and keeping an edited sketch's old plane.
-    pub(crate) fn leave_plane_pick(&mut self) {
-        match self.doc.part.plane_pick {
-            Some(PlanePick::First) => self.cancel_draft(),
-            Some(PlanePick::Change) => self.resume_sketching(),
+    pub(crate) fn leave_plane_pick(&mut self, cx: &mut Cx<'_>) {
+        match self.plane_pick {
+            Some(PlanePick::First) => self.cancel_draft(cx),
+            Some(PlanePick::Change) => self.resume_sketching(cx),
             None => {}
         }
     }
 
     /// Leaves plane picking without touching the draft.
-    pub(crate) fn drop_plane_pick(&mut self) {
-        if self.doc.part.plane_pick.take().is_some() {
-            self.doc
-                .viewport
+    pub(crate) fn drop_plane_pick(&mut self, cx: &ViewCx<'_>) {
+        if self.plane_pick.take().is_some() {
+            cx.viewport
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                     s.pick_mode = PickMode::Normal;
@@ -146,22 +146,22 @@ impl App {
         }
     }
 
-    fn resume_sketching(&mut self) {
-        let Some(step_id) = self.draft().map(|d| d.step.id) else {
+    fn resume_sketching(&mut self, cx: &mut Cx<'_>) {
+        let Some(step_id) = Self::draft(&cx.read()).map(|d| d.step.id) else {
             return;
         };
-        self.drop_plane_pick();
-        self.end_preview_hold();
-        self.commit(|data, cb| {
+        self.drop_plane_pick(&cx.read());
+        Self::end_preview_hold(cx);
+        Self::commit(cx, |data, cb| {
             data.apply_session(SessionChange::SetDraftPreview(true), cb);
             data.apply_session(SessionChange::EnterSketch(step_id), cb);
         });
     }
 
     /// What a pickable plane is called in tips and the dialog.
-    pub(crate) fn plane_candidate_label(&self, candidate: &PlaneCandidate) -> String {
+    pub(crate) fn plane_candidate_label(cx: &ViewCx<'_>, candidate: &PlaneCandidate) -> String {
         let step_name = |id| {
-            self.steps()
+            Self::steps(cx)
                 .into_iter()
                 .find(|s| s.id == id)
                 .map_or_else(|| "a step".into(), |s| s.name)
@@ -174,14 +174,13 @@ impl App {
     }
 
     /// What the drafted sketch sits on, for the dialog chip.
-    pub(crate) fn sketch_plane_label(&self, plane: &SketchPlane) -> String {
+    pub(crate) fn sketch_plane_label(cx: &ViewCx<'_>, plane: &SketchPlane) -> String {
         match plane {
             SketchPlane::World(plane) | SketchPlane::Offset { base: plane, .. } => {
-                self.plane_candidate_label(&PlaneCandidate::World(*plane))
+                Self::plane_candidate_label(cx, &PlaneCandidate::World(*plane))
             }
-            SketchPlane::Datum(id) => self.plane_candidate_label(&PlaneCandidate::Datum(*id)),
-            SketchPlane::Face { reference, .. } => self
-                .steps()
+            SketchPlane::Datum(id) => Self::plane_candidate_label(cx, &PlaneCandidate::Datum(*id)),
+            SketchPlane::Face { reference, .. } => Self::steps(cx)
                 .into_iter()
                 .find(|s| s.id == reference.name.step)
                 .map_or_else(|| "Face".into(), |s| format!("Face of {}", s.name)),
@@ -189,24 +188,28 @@ impl App {
     }
 
     /// The Plane field of the sketch dialog. Pressing it picks another plane.
-    pub(crate) fn plane_chip(&self, plane: &SketchPlane) -> iced::Element<'_, Message> {
-        let summary = match self.doc.part.plane_pick {
+    pub(crate) fn plane_chip<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+        plane: &SketchPlane,
+    ) -> iced::Element<'a, Message> {
+        let summary = match self.plane_pick {
             Some(_) => None,
-            None => Some(self.sketch_plane_label(plane)),
+            None => Some(Self::sketch_plane_label(cx, plane)),
         };
         icara::selection_field("Plane", summary, "Pick a plane or flat face")
-            .active(self.doc.part.plane_pick.is_some())
+            .active(self.plane_pick.is_some())
             .on_activate(Message::Sketch(SketchMessage::ChangeSketchPlane))
             .on_clear(Message::Sketch(SketchMessage::ChangeSketchPlane))
             .into()
     }
 
     /// The name of the plane under the cursor, following it while planes are offered.
-    pub(crate) fn plane_tip(&self) -> Option<iced::Element<'_, Message>> {
-        if self.doc.part.plane_pick.is_none()
-            && !self.doc.part.section.as_ref().is_some_and(|s| s.picking)
+    pub(crate) fn plane_tip<'a>(&'a self, cx: &ViewCx<'a>) -> Option<iced::Element<'a, Message>> {
+        if self.plane_pick.is_none()
+            && !self.section.as_ref().is_some_and(|s| s.picking)
             && !matches!(
-                self.doc.part.active_field,
+                self.active_field,
                 Some(
                     crate::part::selection::PickField::MirrorPlane
                         | crate::part::selection::PickField::ImagePlane
@@ -215,15 +218,11 @@ impl App {
         {
             return None;
         }
-        let state = self
-            .doc
-            .viewport
-            .state
-            .plugin_state::<ModelingViewportState>()?;
+        let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
         let candidate = state.plane_hover.as_ref()?;
         let at = state.cursor_position;
         Some(
-            iced::widget::container(icara::tip(self.plane_candidate_label(candidate)))
+            iced::widget::container(icara::tip(Self::plane_candidate_label(cx, candidate)))
                 .padding(iced::Padding {
                     top: at.y + 18.0,
                     left: at.x + 14.0,

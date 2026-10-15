@@ -1,6 +1,8 @@
 //! The Constrain toolbar group and adding constraints from either direction.
 
-use crate::{App, Message};
+use crate::part::{Cx, Message, PartWorkspace, ViewCx};
+use workspace::Read;
+
 use iced::time::{Duration, Instant};
 use modeling_module::operation::sketch::{Point2D, Sketch, SketchChange, SketchConstraint};
 use modeling_module::operation::sketch_solve::{classify_addition, Addition};
@@ -102,7 +104,7 @@ fn constraint_name(sketch: &Sketch, id: Uuid) -> String {
     format!("{name} {number}")
 }
 
-/// Constraint messages, see `App::update_constraints`.
+/// Constraint messages, see `PartWorkspace::update_constraints`.
 #[derive(Debug, Clone)]
 pub enum ConstraintMessage {
     /// A Constrain toolbar button.
@@ -113,26 +115,24 @@ pub enum ConstraintMessage {
     DeleteDimension,
 }
 
-impl App {
-    pub(crate) fn armed_constraint(&self) -> Option<ConstraintKind> {
-        match self.session().active_tool {
+impl PartWorkspace {
+    pub(crate) fn armed_constraint(cx: &ViewCx<'_>) -> Option<ConstraintKind> {
+        match Self::session(cx).active_tool {
             SketchTool::Constrain(kind) => Some(kind),
             _ => None,
         }
     }
 
-    fn sketch_picks(&self) -> (Vec<SketchPick>, Vec<SketchPick>) {
-        self.doc
-            .viewport
+    fn sketch_picks(cx: &ViewCx<'_>) -> (Vec<SketchPick>, Vec<SketchPick>) {
+        cx.viewport
             .state
             .plugin_state::<ModelingViewportState>()
             .map(|s| (s.sketch_selection, s.constraint_picks))
             .unwrap_or_default()
     }
 
-    fn set_sketch_picks(&self, selection: Vec<SketchPick>, picks: Vec<SketchPick>) {
-        self.doc
-            .viewport
+    fn set_sketch_picks(cx: &ViewCx<'_>, selection: Vec<SketchPick>, picks: Vec<SketchPick>) {
+        cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.sketch_selection = selection;
@@ -141,36 +141,38 @@ impl App {
     }
 
     /// A Constrain button: applies to a complete selection, else arms the constraint with it.
-    pub(crate) fn press_constraint(&mut self, kind: ConstraintKind) {
-        let Some((_, sketch)) = self.active_sketch().filter(|(id, _)| self.drafting(*id)) else {
+    pub(crate) fn press_constraint(&mut self, cx: &mut Cx<'_>, kind: ConstraintKind) {
+        let Some((_, sketch)) =
+            Self::active_sketch(&cx.read()).filter(|(id, _)| Self::drafting(&cx.read(), *id))
+        else {
             return;
         };
-        let armed = self.armed_constraint();
+        let armed = Self::armed_constraint(&cx.read());
         if armed == Some(kind) {
-            self.commit_session(SessionChange::SetTool(SketchTool::Select));
+            Self::commit_session(cx, SessionChange::SetTool(SketchTool::Select));
             return;
         }
-        let (selection, picks) = self.sketch_picks();
+        let (selection, picks) = Self::sketch_picks(&cx.read());
         let source = if armed.is_some() { picks } else { selection };
         match constrain::evaluate(kind, &sketch, &source) {
             // A complete Dimension still waits for the user to place its value.
             Fit::Complete(_) if kind == ConstraintKind::Dimension => {
-                self.set_sketch_picks(vec![], source);
-                self.commit_session(SessionChange::SetTool(SketchTool::Constrain(kind)));
+                Self::set_sketch_picks(&cx.read(), vec![], source);
+                Self::commit_session(cx, SessionChange::SetTool(SketchTool::Constrain(kind)));
             }
             Fit::Complete(constraints) => {
-                self.set_sketch_picks(vec![], vec![]);
-                self.commit_session(SessionChange::SetTool(SketchTool::Select));
-                self.add_constraints(kind, constraints);
+                Self::set_sketch_picks(&cx.read(), vec![], vec![]);
+                Self::commit_session(cx, SessionChange::SetTool(SketchTool::Select));
+                self.add_constraints(cx, kind, constraints);
             }
             Fit::Prefix => {
-                self.set_sketch_picks(vec![], source);
-                self.commit_session(SessionChange::SetTool(SketchTool::Constrain(kind)));
+                Self::set_sketch_picks(&cx.read(), vec![], source);
+                Self::commit_session(cx, SessionChange::SetTool(SketchTool::Constrain(kind)));
             }
             Fit::Invalid(_) if armed.is_none() && !source.is_empty() => {}
             Fit::Invalid(_) => {
-                self.set_sketch_picks(vec![], vec![]);
-                self.commit_session(SessionChange::SetTool(SketchTool::Constrain(kind)));
+                Self::set_sketch_picks(&cx.read(), vec![], vec![]);
+                Self::commit_session(cx, SessionChange::SetTool(SketchTool::Constrain(kind)));
             }
         }
     }
@@ -178,20 +180,23 @@ impl App {
     /// Adds complete constraints unless they repeat or contradict the sketch.
     pub(crate) fn add_constraints(
         &mut self,
+        cx: &mut Cx<'_>,
         kind: ConstraintKind,
         constraints: Vec<SketchConstraint>,
     ) {
-        self.add_constraints_placed(kind, constraints, None);
+        self.add_constraints_placed(cx, kind, constraints, None);
     }
 
     /// Adds constraints, placing a single added dimension at `placed` and returning its id.
     pub(crate) fn add_constraints_placed(
         &mut self,
+        cx: &mut Cx<'_>,
         kind: ConstraintKind,
         constraints: Vec<SketchConstraint>,
         placed: Option<Point2D>,
     ) -> Option<Uuid> {
-        let (step_id, sketch) = self.active_sketch().filter(|(id, _)| self.drafting(*id))?;
+        let (step_id, sketch) =
+            Self::active_sketch(&cx.read()).filter(|(id, _)| Self::drafting(&cx.read(), *id))?;
         let changes: Vec<SketchChange> = constraints
             .into_iter()
             .filter(|c| !sketch.has_equivalent(c))
@@ -219,7 +224,7 @@ impl App {
                     [SketchChange::AddConstraint { id, .. }] => Some(*id),
                     _ => None,
                 };
-                self.edit_sketch(step_id, changes.into_iter().chain(label).collect());
+                Self::edit_sketch(cx, step_id, changes.into_iter().chain(label).collect());
                 return added;
             }
             Addition::Implied => self.notify(already(kind)),
@@ -250,7 +255,7 @@ impl App {
     }
 
     fn notify_conflicts(&mut self, text: String, conflicts: Vec<Uuid>) {
-        self.doc.part.sketch_notice = Some(SketchNotice {
+        self.sketch_notice = Some(SketchNotice {
             text,
             conflicts,
             until: Instant::now() + NOTICE_TIME,
@@ -259,30 +264,23 @@ impl App {
 
     /// Highlights the prompt for a while, after a rejected pick.
     pub(crate) fn blink_prompt(&mut self) {
-        self.doc.part.prompt_blink = Some(Instant::now() + BLINK_TIME);
+        self.prompt_blink = Some(Instant::now() + BLINK_TIME);
     }
 
     /// Drops the notice and prompt highlight whose time ran out.
     pub(crate) fn expire_notices(&mut self) {
         let now = Instant::now();
-        if self.doc.part.prompt_blink.is_some_and(|until| now >= until) {
-            self.doc.part.prompt_blink = None;
+        if self.prompt_blink.is_some_and(|until| now >= until) {
+            self.prompt_blink = None;
         }
-        if self
-            .doc
-            .part
-            .sketch_notice
-            .as_ref()
-            .is_some_and(|n| now >= n.until)
-        {
-            self.doc.part.sketch_notice = None;
+        if self.sketch_notice.as_ref().is_some_and(|n| now >= n.until) {
+            self.sketch_notice = None;
         }
     }
 
     /// Applies constraints completed by picking. Runs after every message.
-    pub(crate) fn apply_constraint_picks(&mut self) {
-        let (constraints, rejected) = self
-            .doc
+    pub(crate) fn apply_constraint_picks(&mut self, cx: &mut Cx<'_>) {
+        let (constraints, rejected) = cx
             .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
@@ -295,38 +293,42 @@ impl App {
         if rejected {
             self.blink_prompt();
         }
-        if let (false, Some(kind)) = (constraints.is_empty(), self.armed_constraint()) {
-            self.add_constraints(kind, constraints);
+        if let (false, Some(kind)) = (constraints.is_empty(), Self::armed_constraint(&cx.read())) {
+            self.add_constraints(cx, kind, constraints);
         }
     }
 
     /// The dialog prompt: a notice, or what the armed constraint needs next.
-    pub(crate) fn constraint_prompt(&self, sketch: &Sketch) -> Option<(String, bool)> {
-        if let Some(notice) = &self.doc.part.sketch_notice {
+    pub(crate) fn constraint_prompt(
+        &self,
+        cx: &ViewCx<'_>,
+        sketch: &Sketch,
+    ) -> Option<(String, bool)> {
+        if let Some(notice) = &self.sketch_notice {
             return Some((notice.text.clone(), true));
         }
-        let kind = self.armed_constraint()?;
-        let (_, picks) = self.sketch_picks();
+        let kind = Self::armed_constraint(cx)?;
+        let (_, picks) = Self::sketch_picks(cx);
         Some((
             constrain::prompt(kind, sketch, &picks),
-            self.doc.part.prompt_blink.is_some(),
+            self.prompt_blink.is_some(),
         ))
     }
 
     /// Esc with picks of an armed constraint clears them and keeps it armed.
-    pub(crate) fn clear_constraint_picks(&self) -> bool {
-        let (selection, picks) = self.sketch_picks();
-        if self.armed_constraint().is_none() || picks.is_empty() {
+    pub(crate) fn clear_constraint_picks(cx: &ViewCx<'_>) -> bool {
+        let (selection, picks) = Self::sketch_picks(cx);
+        if Self::armed_constraint(cx).is_none() || picks.is_empty() {
             return false;
         }
-        self.set_sketch_picks(selection, vec![]);
+        Self::set_sketch_picks(cx, selection, vec![]);
         true
     }
 
     /// The Constrain toolbar group, greying only buttons the selection cannot start.
-    pub(crate) fn constrain_group(&self, sketch: &Sketch) -> icara::ToolGroup<Message> {
-        let armed = self.armed_constraint();
-        let (selection, _) = self.sketch_picks();
+    pub(crate) fn constrain_group(cx: &ViewCx<'_>, sketch: &Sketch) -> icara::ToolGroup<Message> {
+        let armed = Self::armed_constraint(cx);
+        let (selection, _) = Self::sketch_picks(cx);
         let tools = KINDS
             .into_iter()
             .map(|kind| {
@@ -354,13 +356,9 @@ impl App {
     }
 
     /// Glyphs of the constraints the next drawing click adds, following the cursor.
-    pub(crate) fn inference_tip(&self) -> Option<iced::Element<'_, Message>> {
-        self.session().active_sketch?;
-        let state = self
-            .doc
-            .viewport
-            .state
-            .plugin_state::<ModelingViewportState>()?;
+    pub(crate) fn inference_tip<'a>(cx: &ViewCx<'a>) -> Option<iced::Element<'a, Message>> {
+        Self::session(cx).active_sketch?;
+        let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
         if state.tool_state.hints.is_empty() {
             return None;
         }

@@ -1,12 +1,14 @@
 //! Constraint glyphs beside the geometry they hold, shown while that geometry is hovered or selected.
 
+use crate::part::{Cx, Message, PartWorkspace, ViewCx};
+
 use crate::part::constraint_tool::{constraint_label, glyph, ConstraintMessage};
 use crate::part::dimension;
 use crate::part::sketch::SketchMessage;
 use crate::part::sketch_patterns::{
     pattern_name, pattern_picks, pattern_symbol, type_of, PatternMessage,
 };
-use crate::{App, Message};
+
 use modeling_module::operation::sketch::{
     Point2D, ResolvedFrame, Sketch, SketchConstraint, SketchEntity, ORIGIN, X_AXIS, Y_AXIS,
 };
@@ -142,27 +144,20 @@ fn glyph_of(
     })
 }
 
-impl App {
+impl PartWorkspace {
     /// Glyphs of the constraints on hovered or selected geometry, or all of them with Show all.
-    pub(crate) fn constraint_glyphs(&self) -> Vec<Glyph> {
-        let Some((_, sketch)) = self.active_sketch() else {
+    pub(crate) fn constraint_glyphs(&self, cx: &ViewCx<'_>) -> Vec<Glyph> {
+        let Some((_, sketch)) = Self::active_sketch(cx) else {
             return vec![];
         };
-        let Some(state) = self
-            .doc
-            .viewport
-            .state
-            .plugin_state::<ModelingViewportState>()
-        else {
+        let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() else {
             return vec![];
         };
         let Some(frame) = state.last_sketch_frame.clone() else {
             return vec![];
         };
-        let bounds = self.doc.viewport.bounds();
+        let bounds = cx.viewport.bounds();
         let conflicts = self
-            .doc
-            .part
             .sketch_notice
             .as_ref()
             .map(|n| n.conflicts.clone())
@@ -193,11 +188,11 @@ impl App {
                 let plate = *at + PLATE_OFFSET + iced::Vector::new(8.0, 8.0);
                 plate.distance(state.cursor_position) < 20.0
             });
-            let visible = self.part_session.show_constraints
+            let visible = cx.shared.show_constraints
                 || conflicts.contains(id)
                 || under_cursor
-                || self.doc.part.hovered_glyph == Some(*id)
-                || self.doc.part.selected_constraint == Some(*id)
+                || self.hovered_glyph == Some(*id)
+                || self.selected_constraint == Some(*id)
                 || picks.iter().any(|p| focus.contains(p));
             if !visible {
                 continue;
@@ -212,19 +207,20 @@ impl App {
                 alert: conflicts.contains(id),
             }));
         }
-        out.extend(self.pattern_glyphs(&sketch, &state, &frame, &focus));
+        out.extend(self.pattern_glyphs(cx, &sketch, &state, &frame, &focus));
         out
     }
 
     /// One glyph per pattern beside its first curve, shown like constraint glyphs.
     fn pattern_glyphs(
         &self,
+        cx: &ViewCx<'_>,
         sketch: &Sketch,
         state: &ModelingViewportState,
         frame: &ResolvedFrame,
         focus: &[SketchPick],
     ) -> Vec<Glyph> {
-        let bounds = self.doc.viewport.bounds();
+        let bounds = cx.viewport.bounds();
         let mut out = Vec::new();
         for (id, pattern) in &sketch.patterns {
             let picks = pattern_picks(sketch, *id);
@@ -242,10 +238,10 @@ impl App {
                 continue;
             };
             let plate = at + PLATE_OFFSET + iced::Vector::new(8.0, 8.0);
-            let visible = self.part_session.show_constraints
+            let visible = cx.shared.show_constraints
                 || plate.distance(state.cursor_position) < 20.0
-                || self.doc.part.hovered_glyph == Some(*id)
-                || self.doc.part.selected_constraint == Some(*id)
+                || self.hovered_glyph == Some(*id)
+                || self.selected_constraint == Some(*id)
                 || picks.iter().any(|p| focus.contains(p));
             if !visible {
                 continue;
@@ -278,48 +274,51 @@ impl App {
         out
     }
 
-    pub(crate) fn set_show_constraints(&mut self, show: bool) {
-        self.part_session.show_constraints = show;
+    pub(crate) fn set_show_constraints(cx: &mut Cx<'_>, show: bool) {
+        cx.shared.show_constraints = show;
         let root = crate::ui::library::projects_root();
         if let Err(e) = crate::ui::library::set_show_constraints(&root, show) {
-            self.report_file_error(format!("Saving the constraint setting failed. {e}"));
+            cx.request(workspace::Request::FileError(format!(
+                "Saving the constraint setting failed. {e}"
+            )));
         }
     }
 
     /// Highlights the geometry of the hovered glyph.
-    pub(crate) fn hover_glyph(&mut self, id: Option<Uuid>) {
-        self.doc.part.hovered_glyph = id;
+    pub(crate) fn hover_glyph(&mut self, cx: &ViewCx<'_>, id: Option<Uuid>) {
+        self.hovered_glyph = id;
         let highlight = id
             .and_then(|id| {
-                let (_, sketch) = self.active_sketch()?;
+                let (_, sketch) = Self::active_sketch(cx)?;
                 match sketch.constraints.iter().find(|(i, _)| *i == id) {
                     Some((_, constraint)) => Some(constraint_picks(&sketch, constraint)),
                     None => Some(pattern_picks(&sketch, id)),
                 }
             })
             .unwrap_or_default();
-        self.doc
-            .viewport
+        cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| s.highlighted = highlight);
     }
 
     /// Sketch annotations: dimension pills and constraint glyphs, nudged
     /// apart so overlapping anchors stay readable.
-    pub(crate) fn annotation_overlays(&self) -> Vec<iced::Element<'_, Message>> {
+    pub(crate) fn annotation_overlays<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+    ) -> Vec<iced::Element<'a, Message>> {
         use iced::widget::container;
 
         enum Plate {
             Dimension(String, bool),
             Glyph(Glyph),
         }
-        let mut annotations: Vec<(Uuid, iced::Point, Plate)> = self
-            .dimension_labels()
+        let mut annotations: Vec<(Uuid, iced::Point, Plate)> = Self::dimension_labels(cx)
             .into_iter()
             .map(|(id, label, pos, driven)| (id, pos, Plate::Dimension(label, driven)))
             .collect();
         annotations.extend(
-            self.constraint_glyphs()
+            self.constraint_glyphs(cx)
                 .into_iter()
                 .map(|g| (g.id, g.at, Plate::Glyph(g))),
         );
@@ -339,13 +338,7 @@ impl App {
             let mut offset = PLATE_OFFSET;
             match plate {
                 Plate::Dimension(..)
-                    if self
-                        .doc
-                        .part
-                        .dimension_edit
-                        .as_ref()
-                        .and_then(|e| e.existing)
-                        == Some(id) =>
+                    if self.dimension_edit.as_ref().and_then(|e| e.existing) == Some(id) =>
                 {
                     continue;
                 }
@@ -363,12 +356,12 @@ impl App {
                     row = row.push(pill);
                 }
                 Plate::Glyph(glyph) => {
-                    let selected = self.doc.part.selected_constraint == Some(id);
+                    let selected = self.selected_constraint == Some(id);
                     let plate = icara::glyph_button(
                         glyph.symbol,
                         Some(Message::Constraint(ConstraintMessage::SelectConstraint(id))),
                     )
-                    .selected(selected || self.doc.part.hovered_glyph == Some(id))
+                    .selected(selected || self.hovered_glyph == Some(id))
                     .alert(glyph.alert);
                     row = row.push(icara::tooltip(
                         iced::widget::mouse_area(plate)
@@ -376,8 +369,7 @@ impl App {
                             .on_exit(Message::Sketch(SketchMessage::HoverGlyph(None))),
                         glyph.tip,
                     ));
-                    let pattern = self
-                        .active_sketch()
+                    let pattern = Self::active_sketch(cx)
                         .is_some_and(|(_, sketch)| sketch.pattern(id).is_some());
                     if selected && pattern {
                         row = row.push(icara::pill_button(
