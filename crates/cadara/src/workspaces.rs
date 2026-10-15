@@ -3,7 +3,7 @@
 use crate::part::{self, PartSession, PartWorkspace};
 use crate::{home, App, Message};
 use modeling_module::ModelingModule;
-use project::{DataId, DocumentId, ProjectView};
+use project::{DataId, DocumentId, ModuleId, ProjectView};
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
@@ -216,6 +216,47 @@ impl WorkspaceState {
     pub fn discard(&mut self, mut lend: Lend<'_>) {
         match self {
             Self::Part(part) => Workspace::discard(part, &mut lend.part()),
+        }
+    }
+
+    /// Whether `data` has an open draft the recovery file keeps, read without an open tab.
+    pub fn has_draft(module: ModuleId, view: &ProjectView, data: DataId) -> bool {
+        module == ModuleId::from_module::<ModelingModule>() && PartWorkspace::has_draft(view, data)
+    }
+
+    /// The open draft of `data` for the recovery file, read without an open tab.
+    ///
+    /// # Errors
+    /// Returns the [`serde_json::Error`] of a draft that fails to serialize.
+    pub fn kept_draft(
+        module: ModuleId,
+        view: &ProjectView,
+        data: DataId,
+    ) -> Result<Option<serde_json::Value>, serde_json::Error> {
+        if module == ModuleId::from_module::<ModelingModule>() {
+            PartWorkspace::kept_draft(view, data)
+        } else {
+            Ok(None)
+        }
+    }
+
+    /// Reopens a draft that [`WorkspaceState::kept_draft`] kept.
+    ///
+    /// # Errors
+    /// Returns [`workspace::RestoreError`] when `data` is gone, its module has
+    /// no workspace, or `draft` does not decode.
+    pub fn restore_draft(
+        module: ModuleId,
+        view: &ProjectView,
+        data: DataId,
+        draft: serde_json::Value,
+        held: bool,
+        cb: &mut project::ChangeBuilder,
+    ) -> Result<(), workspace::RestoreError> {
+        if module == ModuleId::from_module::<ModelingModule>() {
+            PartWorkspace::restore_draft(view, data, draft, held, cb)
+        } else {
+            Err(workspace::RestoreError::Gone)
         }
     }
 

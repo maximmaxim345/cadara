@@ -1,31 +1,25 @@
 //! The recovery file of a project: the drafts still open in its documents,
 //! kept across quitting and closing tabs until Finish or Cancel ends them.
 
-use modeling_module::operation::ModelingOperation;
-use modeling_module::session_data::{Draft, SessionChange};
-use modeling_module::ModelingModule;
+use crate::workspaces::WorkspaceState;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
 /// Undo steps each draft keeps in the recovery file.
 pub const KEPT_CHECKPOINTS: usize = 50;
 
-/// Notice in the dialog of a kept draft whose edited step was deleted.
-const STEP_GONE: &str =
-    "The step this dialog edited was deleted since. Finish adds it again as a new step.";
-
 /// Notice in the dialog of a kept draft whose preview was being built when the app last quit unexpectedly.
 pub const PREVIEW_HELD: &str =
     "The preview stopped CADara last time, so it started off. Changing a value turns it back on.";
 
-/// A draft open in one document.
+/// A draft open in one data of a document.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KeptDraft {
     pub document: project::DocumentId,
     pub data: project::DataId,
-    pub draft: Draft,
-    /// The draft's sketch was being edited in sketch mode.
-    pub sketching: bool,
+    /// The module of the data, whose workspace reads `draft`.
+    pub module: project::ModuleId,
+    pub draft: serde_json::Value,
 }
 
 #[derive(Serialize)]
@@ -57,28 +51,28 @@ pub enum ReadRecoveryError {
     Json(#[from] serde_json::Error),
 }
 
-/// The drafts open in `view`, with their undo steps capped to [`KEPT_CHECKPOINTS`].
-#[must_use]
-pub fn kept_drafts(view: &project::ProjectView) -> Vec<KeptDraft> {
+/// The drafts open in `view`, as their workspaces keep them.
+///
+/// # Errors
+/// Returns the [`serde_json::Error`] of a draft that fails to serialize.
+pub fn kept_drafts(view: &project::ProjectView) -> Result<Vec<KeptDraft>, serde_json::Error> {
     let mut kept = Vec::new();
     for document in view.documents() {
-        for data in document.open_data_by_type::<ModelingModule>() {
-            let Some(draft) = &data.session_data.draft else {
+        for &data in document.data() {
+            let Some(module) = view.module_of(data) else {
                 continue;
             };
-            let mut draft = draft.clone();
-            for steps in [&mut draft.history, &mut draft.redo] {
-                steps.drain(..steps.len().saturating_sub(KEPT_CHECKPOINTS));
+            if let Some(draft) = WorkspaceState::kept_draft(module, view, data)? {
+                kept.push(KeptDraft {
+                    document: document.id,
+                    data,
+                    module,
+                    draft,
+                });
             }
-            kept.push(KeptDraft {
-                document: document.id,
-                data: data.id,
-                sketching: data.session_data.active_sketch == Some(draft.step.id),
-                draft,
-            });
         }
     }
-    kept
+    Ok(kept)
 }
 
 /// `drafts` in the saved format.
@@ -89,11 +83,9 @@ pub fn encode(
     drafts: &[KeptDraft],
     registry: &project::ModuleRegistry,
 ) -> Result<Vec<u8>, serde_json::Error> {
-    let module = project::ModuleId::from_module::<ModelingModule>();
-    let modules = registry
-        .version(module)
-        .map(|version| (module, version))
-        .into_iter()
+    let modules = drafts
+        .iter()
+        .filter_map(|kept| Some((kept.module, registry.version(kept.module)?)))
         .collect();
     Ok(project::format::encode(&serde_json::to_vec(&BodyRef {
         modules,
@@ -150,16 +142,20 @@ pub fn read(
     decode(&crate::ui::storage::read(&path)?, registry)
 }
 
-/// Error reopening a kept draft.
+/// Error reopening the kept drafts.
 #[derive(Debug, thiserror::Error)]
-#[error("A kept step dialog could not be reopened, its document was deleted.")]
-pub struct DocumentGone;
+pub enum ReopenError {
+    #[error("A kept step dialog could not be reopened, its document was deleted.")]
+    DocumentGone,
+    #[error("The kept drafts are damaged: {0}.")]
+    Damaged(serde_json::Error),
+}
 
 /// Reopens `drafts` of the project folder `folder`, holding back the
 /// previews of those its marker names, without building any of them.
 ///
 /// # Errors
-/// Returns [`DocumentGone`] when the data of a draft is gone, after reopening the others.
+/// Returns [`ReopenError`] when the data of a draft is gone or a draft is damaged, after reopening the others.
 ///
 /// # Panics
 /// Panics when `project` uses a module missing from `registry`.
@@ -169,7 +165,7 @@ pub fn reopen(
     registry: &project::ModuleRegistry,
     drafts: Vec<KeptDraft>,
     guards: &mut PreviewGuards,
-) -> Result<(), DocumentGone> {
+) -> Result<(), ReopenError> {
     let crashed = read_marker(folder);
     guards.forget_folder(folder);
     if drafts.is_empty() {
@@ -354,48 +350,46 @@ impl PreviewGuards {
     }
 }
 
-/// Reopens `drafts` in the session of `project` rebased onto its steps, with the previews of `crashed` off, returning those.
+/// Reopens `drafts` in the session of `project` through their workspaces, with the previews of `crashed` off, returning those.
 fn restore(
     project: &mut project::Project,
     registry: &project::ModuleRegistry,
     drafts: Vec<KeptDraft>,
     crashed: &[project::DataId],
-) -> (Vec<project::DataId>, Result<(), DocumentGone>) {
+) -> (Vec<project::DataId>, Result<(), ReopenError>) {
     let view = project
         .create_view(registry)
         .expect("modules of a loaded project are registered");
     let mut cb = project::ChangeBuilder::from(&view);
-    let mut gone = false;
+    let mut failed = None;
     let mut held = Vec::new();
     for kept in drafts {
-        let Some(data) = view.open_data_by_id::<ModelingModule>(kept.data) else {
-            gone = true;
+        if view.module_of(kept.data).is_none() {
+            failed.get_or_insert(ReopenError::DocumentGone);
             continue;
-        };
+        }
         let was_crashed = crashed.contains(&kept.data);
         if was_crashed {
             held.push(kept.data);
         }
-        let (mut draft, fits) = kept.draft.rebased(data.persistent.steps());
-        draft.preview = !was_crashed;
-        let sketch =
-            matches!(draft.step.operation, ModelingOperation::Sketch(_)).then_some(draft.step.id);
-        data.apply_session(SessionChange::OpenDraft(draft), &mut cb);
-        let notice = match (fits, was_crashed) {
-            (true, false) => None,
-            (false, false) => Some(STEP_GONE.to_string()),
-            (true, true) => Some(PREVIEW_HELD.to_string()),
-            (false, true) => Some(format!("{STEP_GONE} {PREVIEW_HELD}")),
-        };
-        if notice.is_some() {
-            data.apply_session(SessionChange::NoteDraft(notice), &mut cb);
-        }
-        if let Some(id) = sketch.filter(|_| kept.sketching && !was_crashed) {
-            data.apply_session(SessionChange::EnterSketch(id), &mut cb);
+        let restored = WorkspaceState::restore_draft(
+            kept.module,
+            &view,
+            kept.data,
+            kept.draft,
+            was_crashed,
+            &mut cb,
+        );
+        match restored {
+            Ok(()) => {}
+            Err(workspace::RestoreError::Gone) => {
+                failed.get_or_insert(ReopenError::DocumentGone);
+            }
+            Err(workspace::RestoreError::Damaged(e)) => failed = Some(ReopenError::Damaged(e)),
         }
     }
     project
         .apply_changes(cb, registry)
         .expect("session changes planned against the current view apply");
-    (held, if gone { Err(DocumentGone) } else { Ok(()) })
+    (held, failed.map_or(Ok(()), Err))
 }

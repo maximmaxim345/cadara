@@ -107,27 +107,26 @@ fn two_parts() -> (Parts, Vec<recovery::KeptDraft>) {
     project.apply_changes(cb, &reg).unwrap();
     let dir = std::env::temp_dir().join(format!("cadara-recovery-{}", Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
-    let kept = parts
-        .iter()
-        .map(|&(document, data)| recovery::KeptDraft {
-            document,
-            data,
-            draft: Draft {
-                step: Step {
-                    id: Uuid::new_v4(),
-                    name: "Sketch 1".into(),
-                    operation: ModelingOperation::Sketch(Sketch::default()),
-                    part_number: None,
-                    expressions: vec![],
-                },
-                origin: DraftOrigin::New { before: None },
-                preview: true,
-                history: vec![],
-                redo: vec![],
+    for &(_, data) in &parts {
+        let draft = Draft {
+            step: Step {
+                id: Uuid::new_v4(),
+                name: "Sketch 1".into(),
+                operation: ModelingOperation::Sketch(Sketch::default()),
+                part_number: None,
+                expressions: vec![],
             },
-            sketching: false,
-        })
-        .collect();
+            origin: DraftOrigin::New { before: None },
+            preview: true,
+            history: vec![],
+            redo: vec![],
+        };
+        session(&mut project, &reg, data, SessionChange::OpenDraft(draft));
+    }
+    let kept = recovery::kept_drafts(&project.create_view(&reg).unwrap()).unwrap();
+    for &(_, data) in &parts {
+        session(&mut project, &reg, data, SessionChange::CloseDraft);
+    }
     (
         Parts {
             reg,

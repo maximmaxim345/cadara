@@ -194,8 +194,10 @@ impl App {
     ) -> bool {
         if let Some(view) = self.project_view_of(path) {
             return view.open_document(document).is_some_and(|d| {
-                d.open_data_by_type::<modeling_module::ModelingModule>()
-                    .any(|data| data.session_data.draft.is_some())
+                d.data().iter().any(|&data| {
+                    view.module_of(data)
+                        .is_some_and(|module| WorkspaceState::has_draft(module, view, data))
+                })
             });
         }
         self.home_listing

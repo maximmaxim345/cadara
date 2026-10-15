@@ -280,7 +280,7 @@ impl Autosave {
             write_project(&crate::ui::library::log_path(&self.path), project, registry)?;
         }
         self.saved_len = project.log_len();
-        let kept = crate::ui::recovery::kept_drafts(view);
+        let kept = crate::ui::recovery::kept_drafts(view)?;
         let kept_changed = kept != self.kept;
         if kept_changed {
             crate::ui::recovery::write(&self.path, &kept, registry)?;
