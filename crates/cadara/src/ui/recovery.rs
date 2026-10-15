@@ -169,16 +169,16 @@ pub fn reopen(
     let crashed = read_marker(folder);
     guards.forget_folder(folder);
     if drafts.is_empty() {
-        guards.write(folder);
+        guards.change(folder, |_| true);
         return Ok(());
     }
     let (held, restored) = restore(project, registry, drafts, &crashed);
-    for data in held {
-        guards
-            .guards
-            .insert((folder.to_path_buf(), data), Guard::Held);
-    }
-    guards.write(folder);
+    guards.change(folder, |map| {
+        for data in held {
+            map.insert((folder.to_path_buf(), data), Guard::Held);
+        }
+        true
+    });
     restored
 }
 
@@ -212,25 +212,46 @@ enum Guard {
     Armed(Option<std::sync::Arc<modeling_module::persistent_data::BuiltModel>>),
 }
 
+type GuardMap = std::collections::BTreeMap<(std::path::PathBuf, project::DataId), Guard>;
+
 /// Drafts named in the `draft.opening` markers of their project folders,
 /// so a crash while previewing them holds that preview back on the next open.
-#[derive(Debug, Default)]
+///
+/// Clones share their guards, so the drafts of every workspace write one marker.
+#[derive(Debug, Default, Clone)]
 pub struct PreviewGuards {
-    guards: std::collections::BTreeMap<(std::path::PathBuf, project::DataId), Guard>,
+    guards: std::sync::Arc<std::sync::Mutex<GuardMap>>,
 }
 
 impl PreviewGuards {
+    fn lock(&self) -> std::sync::MutexGuard<'_, GuardMap> {
+        self.guards
+            .lock()
+            .expect("no guard update panics while holding the lock")
+    }
+
+    /// Applies `update`, then rewrites the marker of `folder` when `update` says it changed it.
+    fn change(&self, folder: &Path, update: impl FnOnce(&mut GuardMap) -> bool) {
+        let named = {
+            let mut guards = self.lock();
+            update(&mut guards).then(|| named_in(&guards, folder))
+        };
+        if let Some(named) = named {
+            write_marker(folder, &named);
+        }
+    }
+
     #[must_use]
     pub fn is_held(&self, folder: &Path, data: project::DataId) -> bool {
         matches!(
-            self.guards.get(&(folder.to_path_buf(), data)),
+            self.lock().get(&(folder.to_path_buf(), data)),
             Some(Guard::Held)
         )
     }
 
     #[must_use]
     pub fn is_guarded(&self, folder: &Path, data: project::DataId) -> bool {
-        self.guards.contains_key(&(folder.to_path_buf(), data))
+        self.lock().contains_key(&(folder.to_path_buf(), data))
     }
 
     /// Guards the preview of `data` until a model newer than `shown` is drawn, unless it is guarded already.
@@ -240,11 +261,14 @@ impl PreviewGuards {
         data: project::DataId,
         shown: Option<&std::sync::Arc<modeling_module::persistent_data::BuiltModel>>,
     ) {
-        let key = (folder.to_path_buf(), data);
-        if let std::collections::btree_map::Entry::Vacant(entry) = self.guards.entry(key) {
-            entry.insert(Guard::Armed(shown.cloned()));
-            self.write(folder);
-        }
+        self.change(folder, |guards| {
+            let key = (folder.to_path_buf(), data);
+            let vacant = !guards.contains_key(&key);
+            if vacant {
+                guards.insert(key, Guard::Armed(shown.cloned()));
+            }
+            vacant
+        });
     }
 
     /// Ends the hold of `data`, guarding it until a model newer than `shown` is drawn, `true` when it was held.
@@ -254,7 +278,7 @@ impl PreviewGuards {
         data: project::DataId,
         shown: Option<&std::sync::Arc<modeling_module::persistent_data::BuiltModel>>,
     ) -> bool {
-        match self.guards.get_mut(&(folder.to_path_buf(), data)) {
+        match self.lock().get_mut(&(folder.to_path_buf(), data)) {
             Some(guard @ Guard::Held) => {
                 *guard = Guard::Armed(shown.cloned());
                 true
@@ -272,46 +296,50 @@ impl PreviewGuards {
         shown: Option<&std::sync::Arc<modeling_module::persistent_data::BuiltModel>>,
         draft_open: bool,
     ) {
-        let key = (folder.to_path_buf(), data);
-        let Some(Guard::Armed(armed)) = self.guards.get(&key) else {
-            return;
-        };
-        let Some(shown) = shown else {
-            return;
-        };
-        let newer = armed
-            .as_ref()
-            .is_none_or(|armed| !std::sync::Arc::ptr_eq(armed, shown));
-        if newer && (shown.preview.is_some() || !draft_open) {
-            self.guards.remove(&key);
-            self.write(folder);
-        }
+        self.change(folder, |guards| {
+            let key = (folder.to_path_buf(), data);
+            let (Some(Guard::Armed(armed)), Some(shown)) = (guards.get(&key), shown) else {
+                return false;
+            };
+            let newer = armed
+                .as_ref()
+                .is_none_or(|armed| !std::sync::Arc::ptr_eq(armed, shown));
+            let ended = newer && (shown.preview.is_some() || !draft_open);
+            if ended {
+                guards.remove(&key);
+            }
+            ended
+        });
     }
 
     /// Drops the guard of `data` unless it is held, since a draft no longer shown is not being built.
     pub fn disarm(&mut self, folder: &Path, data: project::DataId) {
-        let key = (folder.to_path_buf(), data);
-        if matches!(self.guards.get(&key), Some(Guard::Armed(_))) {
-            self.guards.remove(&key);
-            self.write(folder);
-        }
+        self.change(folder, |guards| {
+            let key = (folder.to_path_buf(), data);
+            let armed = matches!(guards.get(&key), Some(Guard::Armed(_)));
+            if armed {
+                guards.remove(&key);
+            }
+            armed
+        });
     }
 
     /// Drops the guard of `data`, whose draft or document is gone.
     pub fn forget(&mut self, folder: &Path, data: project::DataId) {
-        if self.guards.remove(&(folder.to_path_buf(), data)).is_some() {
-            self.write(folder);
-        }
+        self.change(folder, |guards| {
+            guards.remove(&(folder.to_path_buf(), data)).is_some()
+        });
     }
 
     /// Drops every guard of the project folder `folder`, leaving its marker as is.
     pub fn forget_folder(&mut self, folder: &Path) {
-        self.guards.retain(|(f, _), _| f != folder);
+        self.lock().retain(|(f, _), _| f != folder);
     }
 
     /// Follows the project folder `from` that moved to `to` with its marker.
     pub fn rename(&mut self, from: &Path, to: &Path) {
-        self.guards = std::mem::take(&mut self.guards)
+        let mut guards = self.lock();
+        *guards = std::mem::take(&mut *guards)
             .into_iter()
             .map(|((folder, data), guard)| {
                 let folder = if folder == from {
@@ -323,30 +351,33 @@ impl PreviewGuards {
             })
             .collect();
     }
+}
 
-    /// Writes the marker of `folder` naming its guarded drafts, removing it when there is none.
-    fn write(&self, folder: &Path) {
-        let path = crate::ui::library::opening_path(folder);
-        let named: Vec<project::DataId> = self
-            .guards
-            .keys()
-            .filter(|(f, _)| f == folder)
-            .map(|(_, data)| *data)
-            .collect();
-        let written = if named.is_empty() {
-            if crate::ui::storage::exists(&path) {
-                crate::ui::storage::remove_file(&path)
-            } else {
-                Ok(())
-            }
+/// The drafts of `folder` that `guards` names.
+fn named_in(guards: &GuardMap, folder: &Path) -> Vec<project::DataId> {
+    guards
+        .keys()
+        .filter(|(f, _)| f == folder)
+        .map(|(_, data)| *data)
+        .collect()
+}
+
+/// Writes the marker of `folder` naming `named`, removing it when there is none.
+fn write_marker(folder: &Path, named: &[project::DataId]) {
+    let path = crate::ui::library::opening_path(folder);
+    let written = if named.is_empty() {
+        if crate::ui::storage::exists(&path) {
+            crate::ui::storage::remove_file(&path)
         } else {
-            serde_json::to_vec(&named)
-                .map_err(std::io::Error::other)
-                .and_then(|bytes| crate::ui::storage::write_atomic(&path, &bytes))
-        };
-        if let Err(e) = written {
-            log::error!("writing the draft opening marker failed: {e}");
+            Ok(())
         }
+    } else {
+        serde_json::to_vec(named)
+            .map_err(std::io::Error::other)
+            .and_then(|bytes| crate::ui::storage::write_atomic(&path, &bytes))
+    };
+    if let Err(e) = written {
+        log::error!("writing the draft opening marker failed: {e}");
     }
 }
 
