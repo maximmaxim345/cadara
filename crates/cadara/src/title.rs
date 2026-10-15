@@ -97,8 +97,14 @@ impl App {
             crate::COLUMN_MARGIN,
             crate::PANEL_TOP + self.title_height + 4.0,
         );
+        let assembly = self
+            .tab()
+            .and_then(|tab| self.project_view.module_of(tab.data))
+            .and_then(crate::workspaces::Kind::of)
+            == Some(crate::workspaces::Kind::Assembly);
         iced::widget::sensor(title_box(
             self.document_name(),
+            assembly.then_some(crate::workspaces::Kind::Assembly.label()),
             Message::OpenMenu(ShellMenu::Title, below),
         ))
         .on_show(|size| Message::Title(TitleMessage::TitleResized(size)))
@@ -135,13 +141,24 @@ impl App {
 
 /// The document title box: plain wrapping text in a translucent panel,
 /// with a hover fill and a chevron hinting at the menu a press opens.
-fn title_box<'a>(label: String, on_press: Message) -> iced::Element<'a, Message> {
+/// `kind` shows in small type below the name.
+fn title_box<'a>(
+    label: String,
+    kind: Option<&'static str>,
+    on_press: Message,
+) -> iced::Element<'a, Message> {
     let body = move |hovered: bool| {
-        let mut content = iced::widget::row![iced::widget::text(label.clone())
-            .size(icara::theme::TEXT_TITLE)
-            .width(iced::Length::Fill)]
-        .spacing(6)
-        .align_y(iced::Alignment::Center);
+        let name =
+            iced::widget::column![iced::widget::text(label.clone()).size(icara::theme::TEXT_TITLE)]
+                .push(kind.map(|kind| {
+                    iced::widget::text(kind)
+                        .size(icara::theme::TEXT_SMALL)
+                        .color(icara::theme::DISABLED_INK)
+                }))
+                .width(iced::Length::Fill);
+        let mut content = iced::widget::row![name]
+            .spacing(6)
+            .align_y(iced::Alignment::Center);
         if hovered {
             content = content.push(iced::widget::text("\u{2304}").size(icara::theme::TEXT_TITLE));
         }
