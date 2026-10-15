@@ -50,6 +50,7 @@ fn square_sketch(plane: SketchPlane, id_base: u128, half: f64) -> Sketch {
         constraints: vec![],
         construction: vec![],
         dimension_labels: vec![],
+        driven: vec![],
         patterns: vec![],
     }
 }

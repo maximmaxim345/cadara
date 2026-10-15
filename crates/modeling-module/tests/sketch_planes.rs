@@ -61,6 +61,7 @@ fn square(plane: SketchPlane, x0: f64, y0: f64, side: f64, base: u128) -> Sketch
         constraints: vec![],
         construction: vec![],
         dimension_labels: vec![],
+        driven: vec![],
         patterns: vec![],
     }
 }
@@ -302,6 +303,7 @@ fn empty_sketch_still_resolves_its_frame() {
             constraints: vec![],
             construction: vec![],
             dimension_labels: vec![],
+            driven: vec![],
             patterns: vec![],
         }),
     );

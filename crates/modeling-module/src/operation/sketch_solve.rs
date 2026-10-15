@@ -144,7 +144,11 @@ fn translate(sketch: &Sketch) -> Translated {
     }
 
     // Constraints referencing missing ids are skipped, data may be mid-edit.
-    for (_, constraint) in &sketch.constraints {
+    for (_, constraint) in sketch
+        .constraints
+        .iter()
+        .filter(|(id, _)| !sketch.is_driven(*id))
+    {
         translate_constraint(sketch, &points, &scalars, constraint, &mut sys);
     }
     Translated {
@@ -526,6 +530,7 @@ pub fn classify_addition(sketch: &Sketch, changes: &[SketchChange]) -> Addition 
                 .constraints
                 .iter()
                 .map(|(id, _)| *id)
+                .filter(|id| !sketch.is_driven(*id))
                 .filter(|id| {
                     let mut without = sketch.clone();
                     without.constraints.retain(|(i, _)| i != id);
@@ -534,6 +539,18 @@ pub fn classify_addition(sketch: &Sketch, changes: &[SketchChange]) -> Addition 
                 .collect(),
         ),
     }
+}
+
+/// The changes that make driven dimension `id` drive at `value`, `None` while
+/// the other constraints define it or cannot reach `value`.
+#[must_use]
+pub fn driving_changes(sketch: &Sketch, id: Uuid, value: f64) -> Option<Vec<SketchChange>> {
+    let set = SketchChange::SetConstraintValue { id, value };
+    let drive = SketchChange::SetDriven { id, driven: false };
+    let mut valued = sketch.clone();
+    valued.apply_change(set.clone());
+    (classify_addition(&valued, std::slice::from_ref(&drive)) == Addition::Constrains)
+        .then(|| vec![set, drive])
 }
 
 /// Which curves the constraints hold in place or contradict.
@@ -563,7 +580,11 @@ pub fn sketch_definition(sketch: &Sketch) -> SketchDefinition {
     }) = consistent(sketch)
     else {
         let mut conflicting = vec![];
-        for (id, constraint) in &sketch.constraints {
+        for (id, constraint) in sketch
+            .constraints
+            .iter()
+            .filter(|(id, _)| !sketch.is_driven(*id))
+        {
             let mut without = sketch.clone();
             without.constraints.retain(|(i, _)| i != id);
             if consistent(&without).is_none() {

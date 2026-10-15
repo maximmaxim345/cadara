@@ -61,6 +61,7 @@ fn construction_rectangle_constrains_but_forms_no_region() {
         )],
         construction: vec![],
         dimension_labels: vec![],
+        driven: vec![],
         patterns: vec![],
     };
     sketch.points.push((Uuid::from_u128(5), point(0.0, 0.0)));
@@ -105,6 +106,7 @@ fn projected_slab_model() -> PersistentData {
         constraints: vec![],
         construction: vec![],
         dimension_labels: vec![],
+        driven: vec![],
         patterns: vec![],
     };
     let mut pd = PersistentData::default();
@@ -159,6 +161,7 @@ fn projected_slab_model() -> PersistentData {
             constraints: vec![],
             construction: vec![],
             dimension_labels: vec![],
+            driven: vec![],
             patterns: vec![],
         }),
     );
@@ -236,6 +239,7 @@ fn grid_sketch() -> Sketch {
         constraints: vec![],
         construction: vec![],
         dimension_labels: vec![],
+        driven: vec![],
         patterns: vec![],
     }
 }
@@ -334,6 +338,7 @@ fn extend_moves_endpoint_to_first_hit() {
         constraints: vec![],
         construction: vec![],
         dimension_labels: vec![],
+        driven: vec![],
         patterns: vec![],
     };
     let changes = extend_changes(&sketch, Uuid::from_u128(11), Uuid::from_u128(2))

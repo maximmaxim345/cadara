@@ -65,6 +65,7 @@ pub fn rect_sketch(plane: SketchPlane, id_base: u128, min: (f64, f64), max: (f64
         constraints: vec![],
         construction: vec![],
         dimension_labels: vec![],
+        driven: vec![],
         patterns: vec![],
     }
 }
@@ -114,6 +115,7 @@ pub fn source_cylinder() -> Arc<BuiltModel> {
             constraints: vec![],
             construction: vec![],
             dimension_labels: vec![],
+            driven: vec![],
             patterns: vec![],
         }),
     );

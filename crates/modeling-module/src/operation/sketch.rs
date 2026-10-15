@@ -273,6 +273,8 @@ pub struct Sketch {
     pub construction: Vec<Uuid>,
     /// Where users placed dimension values, by constraint id.
     pub dimension_labels: Vec<(Uuid, DimensionPlacement)>,
+    /// Dimensions that only show their measured value and never constrain.
+    pub driven: Vec<Uuid>,
     /// Patterns, whose copies [`Sketch::points`] and [`Sketch::entities`] hold as well.
     pub patterns: Vec<(Uuid, SketchPattern)>,
 }
@@ -563,6 +565,10 @@ pub enum SketchChange {
         id: Uuid,
         construction: bool,
     },
+    SetDriven {
+        id: Uuid,
+        driven: bool,
+    },
     /// Puts the value of dimension `id` at `at`.
     PlaceDimension {
         id: Uuid,
@@ -659,6 +665,11 @@ impl Hash for SketchChange {
                 id.hash(state);
                 entity.hash(state);
             }
+            Self::SetDriven { id, driven } => {
+                16u8.hash(state);
+                id.hash(state);
+                driven.hash(state);
+            }
         }
     }
 }
@@ -688,6 +699,11 @@ impl Sketch {
                 .find(|(i, _)| *i == id)
                 .map(|(_, e)| e.clone())
         })
+    }
+
+    #[must_use]
+    pub fn is_driven(&self, id: Uuid) -> bool {
+        self.driven.contains(&id)
     }
 
     /// Where the user put the value of dimension `id`.
@@ -841,6 +857,49 @@ impl SketchEntity {
 }
 
 impl SketchConstraint {
+    /// This dimension holding the value its geometry has in `sketch`, `None` for other constraints.
+    #[must_use]
+    pub fn measured(&self, sketch: &Sketch) -> Option<Self> {
+        let pos = |id: Uuid| sketch.point_position(id);
+        let line = |id: Uuid| match sketch.entity(id)? {
+            SketchEntity::Line { start, end } => Some((pos(start)?, pos(end)?)),
+            _ => None,
+        };
+        let mut measured = self.clone();
+        match &mut measured {
+            Self::Distance { a, b, value } => *value = pos(*a)?.distance(pos(*b)?),
+            Self::PointLineDistance {
+                point,
+                line: l,
+                value,
+            } => {
+                let (p, (a, b)) = (pos(*point)?, line(*l)?);
+                let (dx, dy) = (b.x - a.x, b.y - a.y);
+                let length = dx.hypot(dy);
+                if length <= 1e-12 {
+                    return None;
+                }
+                *value = dx.mul_add(p.y - a.y, -(dy * (p.x - a.x))).abs() / length;
+            }
+            Self::Radius { entity, value } => {
+                *value = match sketch.entity(*entity)? {
+                    SketchEntity::Circle { radius, .. } => radius,
+                    SketchEntity::Arc { center, start, .. } => pos(center)?.distance(pos(start)?),
+                    SketchEntity::Line { .. } | SketchEntity::ProjectedEdge { .. } => return None,
+                };
+            }
+            Self::Angle { a, b, radians } => {
+                let ((a0, a1), (b0, b1)) = (line(*a)?, line(*b)?);
+                let (da, db) = ((a1.x - a0.x, a1.y - a0.y), (b1.x - b0.x, b1.y - b0.y));
+                let cross = da.0.mul_add(db.1, -(da.1 * db.0));
+                let dot = da.0.mul_add(db.0, da.1 * db.1);
+                *radians = cross.atan2(dot);
+            }
+            _ => return None,
+        }
+        Some(measured)
+    }
+
     /// All point and entity ids the constraint references.
     #[must_use]
     pub fn refs(&self) -> Vec<Uuid> {
@@ -992,6 +1051,12 @@ impl crate::operation::Operation for Sketch {
                     self.construction.push(id);
                 }
             }
+            SketchChange::SetDriven { id, driven } => {
+                self.driven.retain(|i| *i != id);
+                if driven && self.constraints.iter().any(|(i, _)| *i == id) {
+                    self.driven.push(id);
+                }
+            }
             SketchChange::PlaceDimension { id, at } => {
                 if self.constraints.iter().any(|(i, _)| *i == id) {
                     self.dimension_labels.retain(|(i, _)| *i != id);
@@ -1014,6 +1079,8 @@ impl crate::operation::Operation for Sketch {
         let constraints = &self.constraints;
         self.dimension_labels
             .retain(|(id, _)| constraints.iter().any(|(i, _)| i == id));
+        self.driven
+            .retain(|id| constraints.iter().any(|(i, _)| i == id));
     }
 
     /// Sketches are only edited change by change, as they're drawn.
@@ -1044,6 +1111,7 @@ impl SketchChange {
             Self::DeleteConstraint { .. } => "Del constraint",
             Self::SetConstraintValue { .. } => "Set dimension",
             Self::SetConstruction { .. } => "Toggle construction",
+            Self::SetDriven { .. } => "Set driven",
             Self::PlaceDimension { .. } => "Move dimension",
             Self::SetPattern { pattern, .. } => match pattern.kind {
                 PatternKind::Mirror { .. } => "Mirror",

@@ -3,7 +3,7 @@ use modeling_module::operation::sketch::{
     ORIGIN,
 };
 use modeling_module::operation::sketch_solve::{
-    classify_addition, sketch_definition, solve_sketch, Addition,
+    apply_solution, classify_addition, driving_changes, sketch_definition, solve_sketch, Addition,
 };
 use modeling_module::operation::Operation;
 use sketch_solver::{ConstraintState, SolveStatus};
@@ -86,6 +86,7 @@ fn constrained_square() -> Sketch {
         constraints,
         construction: vec![],
         dimension_labels: vec![],
+        driven: vec![],
         patterns: vec![],
     }
 }
@@ -161,6 +162,7 @@ fn equal_radius_copies_the_dimensioned_circle() {
         ],
         construction: vec![],
         dimension_labels: vec![],
+        driven: vec![],
         patterns: vec![],
     };
     let solved = solve_sketch(&sketch, None);
@@ -362,4 +364,83 @@ fn a_point_dimensioned_to_the_y_axis_moves_to_that_distance() {
         .unwrap();
     assert!((pos.x - 7.0).abs() < 1e-9, "{pos:?}");
     assert!((pos.y - 2.0).abs() < 1e-6, "{pos:?}");
+}
+
+/// The square with a driven diagonal from the fixed corner, stored at `value`.
+fn with_driven_diagonal(mut sketch: Sketch, value: f64) -> Sketch {
+    let id = Uuid::from_u128(30);
+    sketch.apply_change(SketchChange::AddConstraint {
+        id,
+        constraint: SketchConstraint::Distance {
+            a: Uuid::from_u128(1),
+            b: Uuid::from_u128(3),
+            value,
+        },
+    });
+    sketch.apply_change(SketchChange::SetDriven { id, driven: true });
+    sketch
+}
+
+fn diagonal(sketch: &Sketch) -> f64 {
+    let (_, constraint) = sketch
+        .constraints
+        .iter()
+        .find(|(id, _)| *id == Uuid::from_u128(30))
+        .expect("the diagonal is stored");
+    match constraint.measured(sketch) {
+        Some(SketchConstraint::Distance { value, .. }) => value,
+        other => panic!("a distance measures a distance, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_driven_dimension_takes_no_freedom() {
+    let mut sketch = constrained_square();
+    sketch.apply_change(SketchChange::DeleteConstraint {
+        id: Uuid::from_u128(26),
+    });
+    let free = solve_sketch(&sketch, None).state;
+    assert_eq!(free, Some(ConstraintState::UnderConstrained { dof: 1 }));
+    let sketch = with_driven_diagonal(sketch, 2f64.sqrt());
+    assert_eq!(solve_sketch(&sketch, None).state, free);
+}
+
+#[test]
+fn a_driven_dimension_follows_the_geometry() {
+    let mut sketch = with_driven_diagonal(constrained_square(), 2f64.sqrt());
+    sketch.apply_change(SketchChange::SetConstraintValue {
+        id: Uuid::from_u128(25),
+        value: 2.0,
+    });
+    let solved = solve_sketch(&sketch, None);
+    apply_solution(&mut sketch, &solved);
+    assert!((diagonal(&sketch) - 5f64.sqrt()).abs() < 1e-8);
+}
+
+#[test]
+fn a_driven_dimension_drives_again_once_it_takes_freedom() {
+    let sketch = with_driven_diagonal(constrained_square(), 2f64.sqrt());
+    let id = Uuid::from_u128(30);
+    assert_eq!(
+        driving_changes(&sketch, id, 1.6),
+        None,
+        "both sides define it"
+    );
+
+    let mut sketch = sketch;
+    sketch.apply_change(SketchChange::DeleteConstraint {
+        id: Uuid::from_u128(26),
+    });
+    assert_eq!(
+        driving_changes(&sketch, id, 0.5),
+        None,
+        "shorter than a side"
+    );
+    for change in driving_changes(&sketch, id, 1.6).expect("the height is free") {
+        sketch.apply_change(change);
+    }
+    assert!(!sketch.is_driven(id));
+    let solved = solve_sketch(&sketch, None);
+    apply_solution(&mut sketch, &solved);
+    assert!((diagonal(&sketch) - 1.6).abs() < 1e-8);
 }

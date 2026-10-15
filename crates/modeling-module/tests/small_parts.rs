@@ -57,6 +57,7 @@ fn rect_sketch(plane: SketchPlane, id_base: u128, corners: [(f64, f64); 4]) -> S
         constraints: vec![],
         construction: vec![],
         dimension_labels: vec![],
+        driven: vec![],
         patterns: vec![],
     }
 }
@@ -292,6 +293,7 @@ fn l_bracket() -> PersistentData {
         constraints: vec![],
         construction: vec![],
         dimension_labels: vec![],
+        driven: vec![],
         patterns: vec![],
     };
     cut.construction.clear();
@@ -638,6 +640,7 @@ fn lens_cut_plate() -> PersistentData {
         constraints: vec![],
         construction: vec![],
         dimension_labels: vec![],
+        driven: vec![],
         patterns: vec![],
     };
     let lens_region = region_ref_at(300, &lens, Point2D::new(1.15, 1.0));

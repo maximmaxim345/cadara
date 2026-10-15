@@ -42,6 +42,7 @@ fn square_sketch() -> Sketch {
         constraints: vec![],
         construction: vec![],
         dimension_labels: vec![],
+        driven: vec![],
         patterns: vec![],
     }
 }
