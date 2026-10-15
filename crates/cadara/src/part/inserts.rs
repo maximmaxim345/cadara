@@ -485,6 +485,15 @@ impl PartWorkspace {
         }
     }
 
+    /// The stored preview of the primary data of `document`.
+    fn document_thumbnail<'a>(
+        cx: &ViewCx<'a>,
+        document: project::DocumentId,
+    ) -> Option<&'a iced::widget::image::Handle> {
+        let data = cx.view.open_document(document)?.primary();
+        cx.thumbnails.get(&data)
+    }
+
     /// Wide dialog showing the project's tree of documents to insert, with a preview.
     #[allow(clippy::too_many_lines)]
     pub(crate) fn insert_picker<'a>(
@@ -537,7 +546,7 @@ impl PartWorkspace {
                     let thumbnail = cx.shared.source_bodies.thumbnail(cx.view, id, &body);
                     icara::thumbnail(thumbnail.as_ref(), 220.0, 150.0)
                 } else {
-                    icara::thumbnail(cx.thumbnails.get(&id), 220.0, 150.0)
+                    icara::thumbnail(Self::document_thumbnail(cx, id), 220.0, 150.0)
                 };
                 column![preview, text(name).size(icara::theme::TEXT_ROW)]
                     .spacing(8)
@@ -656,7 +665,11 @@ impl PartWorkspace {
                 });
         let row = icara::file_row(icara::FileRow {
             depth,
-            lead: icara::RowLead::Document(icara::thumbnail(cx.thumbnails.get(&id), 64.0, 40.0)),
+            lead: icara::RowLead::Document(icara::thumbnail(
+                Self::document_thumbnail(cx, id),
+                64.0,
+                40.0,
+            )),
             name: name.into(),
             meta,
             selected: picker.selected == Some((id, InsertTarget::Whole)),

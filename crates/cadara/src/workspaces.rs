@@ -29,7 +29,7 @@ pub struct Lend<'a> {
     pub reg: &'a project::ModuleRegistry,
     pub viewport: &'a mut viewport::Viewport,
     pub part: &'a mut PartSession,
-    pub thumbnails: &'a HashMap<DocumentId, iced::widget::image::Handle>,
+    pub thumbnails: &'a HashMap<DataId, iced::widget::image::Handle>,
     pub loading: bool,
     pub shown: bool,
     pub requests: &'a mut Vec<Request>,
@@ -65,7 +65,7 @@ pub struct Show<'a> {
     pub reg: &'a project::ModuleRegistry,
     pub viewport: &'a viewport::Viewport,
     pub part: &'a PartSession,
-    pub thumbnails: &'a HashMap<DocumentId, iced::widget::image::Handle>,
+    pub thumbnails: &'a HashMap<DataId, iced::widget::image::Handle>,
     pub loading: bool,
     pub shown: bool,
 }

@@ -27,8 +27,8 @@ pub struct Context<'a, S> {
     pub reg: &'a ModuleRegistry,
     pub viewport: &'a mut viewport::Viewport,
     pub shared: &'a mut S,
-    /// Stored previews of the documents of the project.
-    pub thumbnails: &'a HashMap<DocumentId, iced::widget::image::Handle>,
+    /// Stored previews of the data of the project.
+    pub thumbnails: &'a HashMap<DataId, iced::widget::image::Handle>,
     /// Attachments of the project are still being read, so builds may lack them.
     pub loading: bool,
     /// The tab is on screen rather than behind the Projects page.
@@ -93,8 +93,8 @@ pub struct ViewContext<'a, S> {
     pub reg: &'a ModuleRegistry,
     pub viewport: &'a viewport::Viewport,
     pub shared: &'a S,
-    /// Stored previews of the documents of the project.
-    pub thumbnails: &'a HashMap<DocumentId, iced::widget::image::Handle>,
+    /// Stored previews of the data of the project.
+    pub thumbnails: &'a HashMap<DataId, iced::widget::image::Handle>,
     /// Attachments of the project are still being read, so builds may lack them.
     pub loading: bool,
     /// The tab is on screen rather than behind the Projects page.

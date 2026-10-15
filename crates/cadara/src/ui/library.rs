@@ -34,6 +34,8 @@ pub enum CollectionIcon {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DocumentEntry {
     pub id: project::DocumentId,
+    /// The data whose module is the document's kind, shown by its thumbnail.
+    pub primary: project::DataId,
     pub name: String,
     /// Folder holding the document.
     pub folder: project::FolderPath,
@@ -226,10 +228,10 @@ pub fn stored_attachment(stored: &[u8]) -> std::io::Result<Vec<u8>> {
     project::format::inflate(stored)
 }
 
-/// Cached thumbnail of a document.
+/// Cached thumbnail of a data.
 #[must_use]
-pub fn thumbnail_path(root: &Path, document: project::DocumentId) -> PathBuf {
-    thumbnails_dir(root).join(format!("{}.png", document.uuid()))
+pub fn thumbnail_path(root: &Path, data: project::DataId) -> PathBuf {
+    thumbnails_dir(root).join(format!("{}.png", data.uuid()))
 }
 
 /// Reads the library state, defaulting when missing or unreadable.
@@ -454,6 +456,7 @@ pub fn summarize(
         .documents()
         .map(|d| DocumentEntry {
             id: d.id,
+            primary: d.primary(),
             name: d.name().into_owned(),
             folder: d
                 .path()

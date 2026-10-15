@@ -302,8 +302,8 @@ impl App {
     /// one, else no document.
     fn remove_tab(&mut self, index: usize) {
         let closing = &self.tabs[index];
-        let (closing_path, closing_document) = (closing.path.clone(), closing.document);
-        self.refresh_with_users(&closing_path, closing_document);
+        let (closing_path, closing_data) = (closing.path.clone(), closing.data);
+        self.refresh_with_users(&closing_path, closing_data);
         if self.active_doc == Some(index) {
             self.with_workspace(WorkspaceState::leave);
             let next = if index + 1 < self.tabs.len() {
@@ -521,7 +521,7 @@ impl App {
                     self.tab_label(tab),
                     format!("{}\n{}", self.tab_name(tab), self.tab_location(tab)),
                     !on_projects && self.active_doc == Some(index),
-                    self.thumbnails.handle(tab.document),
+                    self.thumbnails.handle(tab.data),
                 )
             })
             .collect();
