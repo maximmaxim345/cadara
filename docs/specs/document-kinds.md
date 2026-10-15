@@ -459,56 +459,101 @@ In `crates/workspace` (depends on `project`, `viewport`, `iced`, `icara`):
 ```rust
 pub trait Workspace {
     type Message: Clone + Debug + Send + 'static;
+    /// What the open tabs of this workspace share, owned by the shell.
+    type Shared;
 
     fn viewport_plugins(&self, embedding: &Embedding) -> Vec<DynamicViewportPlugin>;
     /// Groups after the shell's history group: Create, Sketch, Constrain, Assemble, ...
-    fn toolbar(&self, cx: &Context<'_>) -> Vec<icara::ToolGroup<Self::Message>>;
-    /// Label of the history group ("Document", "Sketch") and whether Undo and Redo work.
-    fn history(&self, cx: &Context<'_>) -> History;
-    fn panels(&self, cx: &Context<'_>) -> Panels<'_, Self::Message>;
-    fn update(&mut self, cx: &mut Context<'_>, message: Self::Message) -> iced::Task<Self::Message>;
-    fn shortcut(&self, cx: &Context<'_>, key: &Key, modifiers: Modifiers) -> Option<Self::Message>;
-    fn subscription(&self) -> iced::Subscription<Self::Message>;
-    /// Undo or redo inside the workspace (a draft), `false` leaves it to the data's history.
-    fn undo(&mut self, cx: &mut Context<'_>, redo: bool) -> bool;
-    /// One level of the Esc ladder, `false` when there was nothing to back out of.
-    fn escape(&mut self, cx: &mut Context<'_>) -> bool;
+    fn toolbar(&self, cx: &ViewContext<'_, Self::Shared>) -> Vec<icara::ToolGroup<Self::Message>>;
+    /// Label of the history group and whether Undo and Redo work.
+    fn history(&self, cx: &ViewContext<'_, Self::Shared>) -> History<Self::Message>;
+    fn panels<'a>(&'a self, cx: &ViewContext<'a, Self::Shared>) -> Panels<'a, Self::Message>;
+    fn update(&mut self, cx: &mut Context<'_, Self::Shared>, message: Self::Message) -> iced::Task<Self::Message>;
+    /// Catches up with the data and the viewport after every message the shell handled.
+    fn refresh(&mut self, cx: &mut Context<'_, Self::Shared>) -> iced::Task<Self::Message>;
+    fn shortcut(&self, cx: &ViewContext<'_, Self::Shared>, key: &Key, modifiers: Modifiers) -> Option<Self::Message>;
+    fn subscription(&self, cx: &ViewContext<'_, Self::Shared>) -> iced::Subscription<Self::Message>;
+    /// Undo or redo of the open draft, else of the data's history through `Context::step_history`.
+    fn undo(&mut self, cx: &mut Context<'_, Self::Shared>, redo: bool);
+    /// One level of the Esc ladder.
+    fn escape(&mut self, cx: &mut Context<'_, Self::Shared>);
+    /// The tab comes to the front, newly opened or from the background.
+    fn enter(&mut self, cx: &mut Context<'_, Self::Shared>);
     /// The tab goes to the background or closes: save the view.
-    fn leave(&mut self, cx: &mut Context<'_>);
+    fn leave(&mut self, cx: &mut Context<'_, Self::Shared>);
+    /// Name of the work closing the tab throws away, `None` when closing keeps everything.
+    fn unfinished(&self, cx: &ViewContext<'_, Self::Shared>) -> Option<String>;
+    fn discard(&mut self, cx: &mut Context<'_, Self::Shared>);
+    /// The data has an open draft the recovery file keeps, for the pencil mark.
+    fn has_draft(view: &ProjectView, data: DataId) -> bool;
     /// The data's open draft for the recovery file, read without an open tab.
-    fn kept_draft(view: &ProjectView, data: DataId) -> Option<serde_json::Value>;
-    fn restore_draft(&mut self, cx: &mut Context<'_>, draft: serde_json::Value) -> Result<(), RestoreError>;
-    fn debug_message(name: &str, arg: &str) -> Option<Self::Message>;
-    fn debug_dump(&self, cx: &Context<'_>) -> Vec<String>;
+    fn kept_draft(view: &ProjectView, data: DataId) -> Result<Option<serde_json::Value>, serde_json::Error>;
+    /// Reopens a kept draft while the project loads, before any tab exists.
+    fn restore_draft(view: &ProjectView, data: DataId, draft: serde_json::Value, held: bool, cb: &mut ChangeBuilder) -> Result<(), RestoreError>;
+    /// Default: none. Runs a debug driver message by name, it may need state.
+    fn debug_message(&mut self, cx: &mut Context<'_, Self::Shared>, name: &str, arg: &str) -> Option<iced::Task<Self::Message>>;
+    /// Default: none. The lines the debug driver logs for its `dump` or `meshdump` command.
+    fn debug_dump(&self, cx: &ViewContext<'_, Self::Shared>, command: &str) -> Vec<String>;
 }
 
-pub struct Context<'a> {
+/// Write access, for handling a message.
+pub struct Context<'a, S> {
+    pub path: &'a Path,
     pub document: DocumentId,
     pub data: DataId,
     pub project: &'a mut Project,
     pub view: &'a mut Arc<ProjectView>,
     pub reg: &'a ModuleRegistry,
     pub viewport: &'a mut viewport::Viewport,
-    requests: &'a mut Vec<Request>,
+    pub shared: &'a mut S,
+    pub thumbnails: &'a HashMap<DataId, image::Handle>,
+    /// Attachments are still being read.
+    pub loading: bool,
+    /// The tab is on screen rather than behind the Projects page.
+    pub shown: bool,
+    pub requests: &'a mut Vec<Request>,
 }
-impl Context<'_> {
+impl<S> Context<'_, S> {
     /// Applies `cb` into this data's undo history and refreshes `view`.
     pub fn commit(&mut self, cb: ChangeBuilder);
     pub fn commit_user_state(&mut self, cb: ChangeBuilder);
+    pub fn step_history(&mut self, redo: bool);
     pub fn request(&mut self, request: Request);
 }
-pub enum Request { OpenTab { document: DocumentId, data: DataId }, Notice(String), FileError(String) }
+/// The same fields as shared references, `Copy`, for drawing: `view(&self)`
+/// cannot lend `&mut`. Its viewport's plugin state still changes through
+/// interior mutability.
+pub struct ViewContext<'a, S> { /* ... */ }
+/// Implemented by both contexts, so helpers serve updating and drawing alike.
+pub trait Read<S> { fn read(&self) -> ViewContext<'_, S>; }
+
+pub enum Request { OpenTab { document: DocumentId, data: DataId }, FileError(String), Thumbnails }
 
 pub struct Panels<'a, M> {
+    /// On the viewport, under the header and the panels.
+    pub annotations: Vec<Element<'a, M>>,
+    pub empty_state: Option<Element<'a, M>>,
     /// Under the shell's title box in the left column.
     pub side: Vec<Element<'a, M>>,
-    pub dialog: Option<Element<'a, M>>,
+    /// Above the panels, placed by the workspace, each kept in its slot while hidden.
     pub overlays: Vec<Element<'a, M>>,
-    pub modal: Option<Element<'a, M>>,
-    pub empty_state: Option<Element<'a, M>>,
+    /// Entries of the title box menu after Rename.
+    pub title_menu: Vec<icara::MenuItem<M>>,
 }
+pub struct History<M> { pub label: &'static str, pub can_undo: bool, pub can_redo: bool, pub undo_tip: Option<&'static str>, pub redo_tip: Option<&'static str>, pub export: Option<M> }
 ```
 
+- As built in `refactor/workspace-boundary`: `ViewContext` and `Read` exist
+  because iced draws through `view(&self)`, `Shared` holds what all tabs of
+  a workspace share (panel collapse, last sizes, the preview guards for the
+  Part workspace) so the shell keeps no workspace fields of its own, and the
+  workspace's dispatch in `cadara` is `WorkspaceState` with `Lend` and
+  `Show`. The Part workspace lives in `crates/cadara/src/part.rs` and
+  `part/`.
+- The shell's Undo always goes through `undo`: the Part workspace steps its
+  draft, else the data's history, and keeps its rollback across the step.
+- Section, Measure and the view controls stay in the Part workspace until
+  A5 moves them where both workspaces reach them.
 - The workspace's state is today's `DocState` minus what the shell keeps.
   The shell owns the tab's `Viewport` (it composes plugins from the host and
   the active workspace, draws the shader as the bottom layer and feeds it
@@ -516,7 +561,8 @@ pub struct Panels<'a, M> {
   `cx.viewport`.
 - Messages nest: `Message::Workspace(WorkspaceMessage)` with one variant per
   workspace. Shortcuts first go to the workspace, then to the shell's own
-  (tabs, F, O, Ctrl+W).
+  (tabs, Ctrl+Z, Ctrl+Y, Ctrl+S, Esc, Ctrl+W). F and O stay with the camera
+  in the viewport plugin and the Part workspace.
 - Section and Measure are shared analysis tools that both workspaces offer,
   since both show a `BuiltModel`.
 
