@@ -11,8 +11,8 @@ use super::{
     plane_pick,
     rich_mesh::RichMesh,
     sketch_mode::{
-        cursor_on_plane, drag_draws, drag_release_changes, drag_solve, draw_snap, edit_snap,
-        pick_at, snap, tool_click, tool_hover, SketchPick, Snap,
+        cursor_on_plane, drag_draws, drag_release_changes, drag_solve, edit_snap, pick_at, snap,
+        tool_click, tool_hover, Cursor, SketchPick, Snap,
     },
     sketch_picks::VisibleSketch,
     state::{ModelingViewportState, PickMode},
@@ -75,11 +75,11 @@ pub(super) fn handle_cursor_moved(
             if !state.tool_drag {
                 state.tool_drag = true;
                 if state.tool_state.pending.is_empty() {
-                    let press_hit = state
+                    let press = state
                         .press_position
-                        .and_then(|press| sketch_snap_at(state, active_sketch, press, bounds));
-                    if let (Some((sid, hit)), Some((_, sketch, _))) = (press_hit, active_sketch) {
-                        let output = tool_click(active_tool, &mut state.tool_state, hit, sketch);
+                        .and_then(|press| plane_cursor(state, active_sketch, press, bounds));
+                    if let (Some((sid, cursor)), Some((_, sketch, _))) = (press, active_sketch) {
+                        let output = tool_click(active_tool, &mut state.tool_state, cursor, sketch);
                         state
                             .pending_changes
                             .extend(output.changes.into_iter().map(|c| (sid, c)));
@@ -87,11 +87,11 @@ pub(super) fn handle_cursor_moved(
                 }
             }
         }
-        if let (Some((_, hit)), Some((_, sketch, _))) = (
-            sketch_snap_at(state, active_sketch, position, bounds),
+        if let (Some((_, cursor)), Some((_, sketch, _))) = (
+            plane_cursor(state, active_sketch, position, bounds),
             active_sketch,
         ) {
-            tool_hover(active_tool, &mut state.tool_state, &hit, sketch);
+            tool_hover(active_tool, &mut state.tool_state, cursor, sketch);
         }
     } else if state.l_button_pressed && state.modifiers.shift() {
         // Shift-drag orbits, the touchpad-friendly rotate.
@@ -135,6 +135,21 @@ fn sketch_hover(
     bounds: iced::Rectangle,
 ) {
     state.hovered = None;
+    if drag_draws(active_tool) {
+        state.sketch_hover = None;
+        if let (Some((_, cursor)), Some((_, sketch, _))) = (
+            plane_cursor(state, active_sketch, position, bounds),
+            active_sketch,
+        ) {
+            state.sketch_cursor = Some(tool_hover(
+                active_tool,
+                &mut state.tool_state,
+                cursor,
+                sketch,
+            ));
+        }
+        return;
+    }
     if let (Some((_, hit)), Some((_, sketch, frame))) = (
         sketch_snap_at(state, active_sketch, position, bounds),
         active_sketch,
@@ -150,10 +165,27 @@ fn sketch_hover(
             }
             _ => None,
         };
-        tool_hover(active_tool, &mut state.tool_state, &hit, sketch);
     } else {
         state.sketch_hover = None;
     }
+}
+
+/// Cursor mapped onto the active sketch plane.
+fn plane_cursor(
+    state: &ModelingViewportState,
+    active_sketch: Option<&(Uuid, Sketch, ResolvedFrame)>,
+    position: iced::Point,
+    bounds: iced::Rectangle,
+) -> Option<(Uuid, Cursor)> {
+    let (step_id, _, frame) = active_sketch?;
+    let ray = screen_ray(&state.camera, position, bounds);
+    Some((
+        *step_id,
+        Cursor {
+            pos: cursor_on_plane(&ray, frame)?,
+            px_per_world: px_per_world(state, bounds),
+        },
+    ))
 }
 
 /// Cursor mapped onto the active sketch plane with snapping.
@@ -163,18 +195,12 @@ pub(super) fn sketch_snap_at(
     position: iced::Point,
     bounds: iced::Rectangle,
 ) -> Option<(Uuid, Snap)> {
-    let (step_id, sketch, frame) = active_sketch?;
-    let ray = screen_ray(&state.camera, position, bounds);
-    let cursor = cursor_on_plane(&ray, frame)?;
-    let px_per_world = px_per_world(state, bounds);
-    let hit = if drag_draws(state.last_tool) {
-        let from = state
-            .tool_state
-            .pending
-            .first()
-            .filter(|_| state.last_tool == SketchTool::Line);
-        draw_snap(sketch, cursor, px_per_world, from)
-    } else if matches!(state.last_tool, SketchTool::Trim | SketchTool::Extend) {
+    let (step_id, sketch, _) = active_sketch?;
+    let Cursor {
+        pos: cursor,
+        px_per_world,
+    } = plane_cursor(state, active_sketch, position, bounds)?.1;
+    let hit = if matches!(state.last_tool, SketchTool::Trim | SketchTool::Extend) {
         edit_snap(sketch, cursor, px_per_world)
     } else {
         snap(sketch, cursor, px_per_world)
@@ -218,11 +244,11 @@ pub(super) fn handle_left_release(
             // draws one segment, so a line chain ends here.
             state.tool_drag = false;
             if let Some((_, sketch, _)) = active_sketch {
-                if let Some((sid, hit)) =
-                    sketch_snap_at(state, active_sketch, state.cursor_position, bounds)
+                if let Some((sid, cursor)) =
+                    plane_cursor(state, active_sketch, state.cursor_position, bounds)
                 {
                     let output =
-                        tool_click(session.active_tool, &mut state.tool_state, hit, sketch);
+                        tool_click(session.active_tool, &mut state.tool_state, cursor, sketch);
                     state.tool_done |= output.finished
                         || (output.committed && session.active_tool == SketchTool::Line);
                     state
@@ -270,9 +296,11 @@ pub(super) fn handle_left_release(
                 } else if session.active_tool == SketchTool::Select {
                     let pick = sketch_pick_at(state, active_sketch, &hit, bounds);
                     toggle_sketch_pick(state, pick);
-                } else {
+                } else if let Some((_, cursor)) =
+                    plane_cursor(state, active_sketch, state.cursor_position, bounds)
+                {
                     let output =
-                        tool_click(session.active_tool, &mut state.tool_state, hit, sketch);
+                        tool_click(session.active_tool, &mut state.tool_state, cursor, sketch);
                     state.tool_done |= output.finished;
                     state
                         .pending_changes

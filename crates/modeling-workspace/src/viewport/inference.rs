@@ -1,0 +1,310 @@
+//! Where a drawn or dragged sketch point lands and the constraints that hold it there.
+
+use modeling_module::operation::sketch::{
+    Point2D, Sketch, SketchConstraint, SketchEntity, ORIGIN, X_AXIS, Y_AXIS,
+};
+use uuid::Uuid;
+
+use super::sketch_mode::{
+    closest_on_entity, dist2d, point_pos, Cursor, ENTITY_SNAP_PX, POINT_SNAP_PX,
+};
+
+/// Auto horizontal, vertical, parallel and perpendicular threshold.
+const AUTO_CONSTRAINT_DEGREES: f64 = 3.0;
+/// Auto tangent threshold, looser since arcs are drawn by eye.
+const TANGENT_DEGREES: f64 = 8.0;
+
+/// Where a placed or dragged point lands and the constraints that hold it there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Inference {
+    pub pos: Point2D,
+    /// The one on the point itself first, then those on the lines through it.
+    pub constraints: Vec<SketchConstraint>,
+}
+
+pub(super) fn is_fixed(sketch: &Sketch, point: Uuid) -> bool {
+    sketch.points.iter().any(|(i, p)| *i == point && p.fixed)
+}
+
+/// Unit direction of `a` to `b`, `None` for coincident points.
+fn unit(a: Point2D, b: Point2D) -> Option<(f64, f64)> {
+    let length = dist2d(a, b);
+    (length > 1e-12).then(|| ((b.x - a.x) / length, (b.y - a.y) / length))
+}
+
+/// Lines through the stored point `point` other than `except` and projected ones, pointing away from it.
+fn lines_at(
+    sketch: &Sketch,
+    point: Uuid,
+    except: Uuid,
+) -> impl Iterator<Item = (Uuid, (f64, f64))> + '_ {
+    let fixed = is_fixed(sketch, point);
+    sketch.entities.iter().filter_map(move |(id, entity)| {
+        let SketchEntity::Line { start, end } = entity else {
+            return None;
+        };
+        let other = if fixed || *id == except {
+            return None;
+        } else if *start == point {
+            end
+        } else if *end == point {
+            start
+        } else {
+            return None;
+        };
+        Some((
+            *id,
+            unit(
+                point_pos(sketch, point, &[])?,
+                point_pos(sketch, *other, &[])?,
+            )?,
+        ))
+    })
+}
+
+/// Whether `point` sits on the sketch `axis` through a stored constraint.
+fn on_axis(sketch: &Sketch, point: Uuid, axis: Uuid) -> bool {
+    point == ORIGIN
+        || sketch.constraints.iter().any(|(_, c)| match c {
+            SketchConstraint::PointOnEntity { point: p, entity } => *p == point && *entity == axis,
+            SketchConstraint::Coincident { a, b } => {
+                (*a == point && *b == ORIGIN) || (*b == point && *a == ORIGIN)
+            }
+            _ => false,
+        })
+}
+
+/// Whether the snap `target` of a point puts it on the sketch `axis`.
+fn target_on_axis(sketch: &Sketch, target: Option<&SketchConstraint>, axis: Uuid) -> bool {
+    match target {
+        Some(SketchConstraint::Coincident { b, .. }) => on_axis(sketch, *b, axis),
+        Some(SketchConstraint::PointOnEntity { entity, .. }) => *entity == axis,
+        _ => false,
+    }
+}
+
+/// The snap targets of a point at `cursor` in priority order, each kind
+/// nearest first: the constraint putting `subject` on it and where it lands.
+fn point_targets(
+    sketch: &Sketch,
+    subject: Uuid,
+    cursor: Cursor,
+    is_target: impl Fn(Uuid) -> bool,
+) -> Vec<(SketchConstraint, Point2D)> {
+    let at = cursor.pos;
+    let point_radius = POINT_SNAP_PX / cursor.px_per_world.max(1e-9);
+    let entity_radius = ENTITY_SNAP_PX / cursor.px_per_world.max(1e-9);
+    let in_range = |candidates: Vec<(SketchConstraint, Point2D)>, radius: f64| {
+        let mut near: Vec<(f64, SketchConstraint, Point2D)> = candidates
+            .into_iter()
+            .map(|(c, p)| (dist2d(at, p), c, p))
+            .filter(|(d, _, _)| *d <= radius)
+            .collect();
+        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        near.into_iter().map(|(_, c, p)| (c, p))
+    };
+    let points = sketch
+        .points
+        .iter()
+        .filter(|(id, _)| is_target(*id))
+        .map(|(id, p)| (*id, p.pos))
+        .map(|(id, pos)| (SketchConstraint::Coincident { a: subject, b: id }, pos))
+        .collect();
+    let midpoints = sketch
+        .entities
+        .iter()
+        .filter_map(|(id, entity)| {
+            let SketchEntity::Line { start, end } = entity else {
+                return None;
+            };
+            if !is_target(*id) {
+                return None;
+            }
+            let (a, b) = (
+                point_pos(sketch, *start, &[])?,
+                point_pos(sketch, *end, &[])?,
+            );
+            Some((
+                SketchConstraint::Midpoint {
+                    point: subject,
+                    line: *id,
+                },
+                Point2D::new(f64::midpoint(a.x, b.x), f64::midpoint(a.y, b.y)),
+            ))
+        })
+        .collect::<Vec<_>>();
+    let special = std::iter::once((
+        SketchConstraint::Coincident {
+            a: subject,
+            b: ORIGIN,
+        },
+        Point2D::default(),
+    ))
+    .chain(midpoints)
+    .collect();
+    let curves = sketch
+        .entities
+        .iter()
+        .filter(|(id, _)| is_target(*id))
+        .filter_map(|(id, e)| {
+            Some((
+                SketchConstraint::PointOnEntity {
+                    point: subject,
+                    entity: *id,
+                },
+                closest_on_entity(sketch, e, at)?,
+            ))
+        })
+        .collect();
+    let on = |axis| SketchConstraint::PointOnEntity {
+        point: subject,
+        entity: axis,
+    };
+    let axis = if at.y.abs() <= entity_radius && at.y.abs() <= at.x.abs() {
+        Some((on(X_AXIS), Point2D::new(at.x, 0.0)))
+    } else {
+        (at.x.abs() <= entity_radius).then(|| (on(Y_AXIS), Point2D::new(0.0, at.y)))
+    };
+    in_range(points, point_radius)
+        .chain(in_range(special, point_radius))
+        .chain(in_range(curves, entity_radius))
+        .chain(axis)
+        .collect()
+}
+
+/// The direction constraint a line from `anchor` to `to` picks up: an axis, or
+/// parallel or perpendicular to another line at `anchor`, with that direction.
+fn line_direction(
+    sketch: &Sketch,
+    line: Uuid,
+    anchor: Uuid,
+    to: Point2D,
+) -> Option<(SketchConstraint, (f64, f64))> {
+    let (dx, dy) = unit(point_pos(sketch, anchor, &[])?, to)?;
+    let tolerance = AUTO_CONSTRAINT_DEGREES.to_radians().sin();
+    if dy.abs() < tolerance {
+        return Some((SketchConstraint::Horizontal { line }, (1.0, 0.0)));
+    }
+    if dx.abs() < tolerance {
+        return Some((SketchConstraint::Vertical { line }, (0.0, 1.0)));
+    }
+    lines_at(sketch, anchor, line).find_map(|(other, (lx, ly))| {
+        let cross = dx.mul_add(ly, -(dy * lx));
+        let dot = dx.mul_add(lx, dy * ly);
+        if cross.abs() < tolerance {
+            Some((SketchConstraint::Parallel { a: line, b: other }, (lx, ly)))
+        } else if dot.abs() < tolerance {
+            Some((
+                SketchConstraint::Perpendicular { a: line, b: other },
+                (-ly, lx),
+            ))
+        } else {
+            None
+        }
+    })
+}
+
+/// Whether a line from `anchor` ending at `at` on the circle or arc `round` touches it.
+fn touches(sketch: &Sketch, round: Uuid, anchor: Uuid, at: Point2D) -> Option<bool> {
+    let center = match sketch.entity(round)? {
+        SketchEntity::Circle { center, .. } | SketchEntity::Arc { center, .. } => center,
+        SketchEntity::Line { .. } | SketchEntity::ProjectedEdge { .. } => return None,
+    };
+    let (dx, dy) = unit(point_pos(sketch, anchor, &[])?, at)?;
+    let (rx, ry) = unit(point_pos(sketch, center, &[])?, at)?;
+    Some(dx.mul_add(rx, dy * ry).abs() < TANGENT_DEGREES.to_radians().sin())
+}
+
+/// The line an arc starting at the stored `point` at `at` around `center` leaves tangentially.
+pub(super) fn arc_start_tangent(
+    sketch: &Sketch,
+    point: Uuid,
+    at: Point2D,
+    center: Point2D,
+) -> Option<Uuid> {
+    let (rx, ry) = unit(center, at)?;
+    let tolerance = TANGENT_DEGREES.to_radians().sin();
+    lines_at(sketch, point, Uuid::nil())
+        .find(|(_, (lx, ly))| lx.mul_add(rx, ly * ry).abs() < tolerance)
+        .map(|(line, _)| line)
+}
+
+/// Infers where the point `subject` of `sketch` lands near `cursor` and what holds it there.
+///
+/// A stored point wins, then the origin or a line midpoint, then a curve or
+/// a sketch axis. Without one, the point follows the direction a line
+/// through it snaps onto. Lines through it then pick up a direction and,
+/// ending on a circle or arc, Tangent.
+/// `excluded` points and entities, the subject and the entities using it
+/// are never targets.
+#[must_use]
+pub fn infer(sketch: &Sketch, subject: Uuid, cursor: Cursor, excluded: &[Uuid]) -> Inference {
+    let uses_subject = |id: Uuid| {
+        sketch
+            .entities
+            .iter()
+            .any(|(i, e)| *i == id && e.points().contains(&subject))
+    };
+    let through: Vec<(Uuid, Uuid)> = sketch
+        .entities
+        .iter()
+        .filter_map(|(id, entity)| match entity {
+            SketchEntity::Line { start, end } if *end == subject => Some((*id, *start)),
+            SketchEntity::Line { start, end } if *start == subject => Some((*id, *end)),
+            _ => None,
+        })
+        .collect();
+    let target = point_targets(sketch, subject, cursor, |id| {
+        id != subject && !excluded.contains(&id) && !uses_subject(id)
+    })
+    .into_iter()
+    .next();
+    let mut pos = target.as_ref().map_or(cursor.pos, |(_, p)| *p);
+    let mut constraints: Vec<SketchConstraint> = target.iter().map(|(c, _)| c.clone()).collect();
+    let mut follows = target.is_some();
+    let round = match &target {
+        Some((SketchConstraint::PointOnEntity { entity, .. }, _)) => Some(*entity),
+        _ => None,
+    };
+    for (line, anchor) in &through {
+        if let Some((direction, (dx, dy))) = line_direction(sketch, *line, *anchor, pos) {
+            if !follows {
+                follows = true;
+                if let Some(start) = point_pos(sketch, *anchor, &[]) {
+                    let (x, y) = (cursor.pos.x - start.x, cursor.pos.y - start.y);
+                    let t = x.mul_add(dx, y * dy);
+                    pos = Point2D::new(dx.mul_add(t, start.x), dy.mul_add(t, start.y));
+                }
+            }
+            let on_both = |axis| {
+                on_axis(sketch, *anchor, axis) && target_on_axis(sketch, constraints.first(), axis)
+            };
+            let implied = match direction {
+                SketchConstraint::Horizontal { .. } => on_both(X_AXIS),
+                SketchConstraint::Vertical { .. } => on_both(Y_AXIS),
+                _ => false,
+            };
+            if !implied {
+                constraints.push(direction);
+            }
+        }
+        if let Some(round) = round.filter(|r| touches(sketch, *r, *anchor, pos) == Some(true)) {
+            constraints.push(SketchConstraint::Tangent {
+                a: round,
+                b: *line,
+                internal: false,
+            });
+        }
+    }
+    Inference { pos, constraints }
+}
+
+/// Whether `constraint` holds the point `subject` itself rather than a line through it.
+pub(super) fn holds_point(constraint: &SketchConstraint, subject: Uuid) -> bool {
+    match constraint {
+        SketchConstraint::Coincident { a, .. } => *a == subject,
+        SketchConstraint::Midpoint { point, .. }
+        | SketchConstraint::PointOnEntity { point, .. } => *point == subject,
+        _ => false,
+    }
+}

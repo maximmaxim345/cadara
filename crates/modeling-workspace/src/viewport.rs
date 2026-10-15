@@ -4,6 +4,7 @@ use viewport::{ProjectState, RenderNodePorts, SceneGraphBuilder, UpdateNodePorts
 pub mod calibration;
 pub mod camera;
 pub mod constrain;
+pub mod inference;
 pub mod manipulator;
 mod model_picks;
 pub mod navigation;

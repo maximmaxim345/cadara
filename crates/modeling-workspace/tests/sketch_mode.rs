@@ -124,7 +124,7 @@ fn snapping_prefers_points_within_radius() {
 use modeling_module::operation::sketch::{SketchChange, SketchConstraint};
 use modeling_module::operation::Operation;
 use modeling_module::session_data::SketchTool;
-use modeling_workspace::viewport::sketch_mode::{tool_click, ToolState};
+use modeling_workspace::viewport::sketch_mode::{tool_click, Cursor, ToolState};
 
 fn apply_all(sketch: &mut Sketch, changes: &[SketchChange]) {
     for change in changes {
@@ -132,8 +132,12 @@ fn apply_all(sketch: &mut Sketch, changes: &[SketchChange]) {
     }
 }
 
-fn free(x: f64, y: f64) -> Snap {
-    Snap::Free(Point2D::new(x, y))
+/// A click at (`x`, `y`) offset off the origin and axes, zoomed in so far that only exact hits snap to points and curves.
+fn free(x: f64, y: f64) -> Cursor {
+    Cursor {
+        pos: Point2D::new(x + 0.3, y + 0.2),
+        px_per_world: 1e6,
+    }
 }
 
 #[test]
@@ -176,7 +180,6 @@ fn closing_click_reuses_snapped_point() {
     let _ = tool_click(SketchTool::Line, &mut state, free(0.0, 0.0), &sketch);
     let out = tool_click(SketchTool::Line, &mut state, free(2.0, 0.1), &sketch);
     apply_all(&mut sketch, &out.changes);
-    let first_id = sketch.points[0].0;
     let out = tool_click(SketchTool::Line, &mut state, free(1.0, 2.0), &sketch);
     assert!(!out.finished, "an open chain keeps the tool");
     apply_all(&mut sketch, &out.changes);
@@ -184,7 +187,10 @@ fn closing_click_reuses_snapped_point() {
     let close = tool_click(
         SketchTool::Line,
         &mut state,
-        Snap::Point(first_id, sketch.points[0].1.pos),
+        Cursor {
+            pos: sketch.points[0].1.pos,
+            px_per_world: 1e6,
+        },
         &sketch,
     );
     assert!(
@@ -247,7 +253,7 @@ fn near_horizontal_line_gets_constraint() {
 fn arc_center_matches_circumcenter() {
     let mut sketch = Sketch::default();
     let mut state = ToolState::default();
-    // Points on the unit circle around (3, 4).
+    // Points on the unit circle around (3.3, 4.2).
     let s = free(4.0, 4.0);
     let e = free(3.0, 5.0);
     let m = free(3.0 + 0.5f64.sqrt(), 4.0 + 0.5f64.sqrt());
@@ -272,7 +278,7 @@ fn arc_center_matches_circumcenter() {
         .1
         .pos;
     assert!(
-        (center_pos.x - 3.0).abs() < 1e-9 && (center_pos.y - 4.0).abs() < 1e-9,
+        (center_pos.x - 3.3).abs() < 1e-9 && (center_pos.y - 4.2).abs() < 1e-9,
         "center: {center_pos:?}"
     );
 }
@@ -455,8 +461,6 @@ fn the_origin_beats_a_farther_point_in_snap_range() {
     );
 }
 
-use modeling_workspace::viewport::sketch_mode::edit_snap;
-
 /// A projected vertical line from (0, -1) to (0, 1) and a user line.
 fn projected_and_user_line(from: Point2D, to: Point2D) -> Sketch {
     let fixed = |x, y| SketchPoint {
@@ -485,7 +489,10 @@ fn trim_near_a_projected_line_trims_the_user_line() {
     let out = tool_click(
         SketchTool::Trim,
         &mut ToolState::default(),
-        edit_snap(&sketch, Point2D::new(0.03, 0.04), 100.0),
+        Cursor {
+            pos: Point2D::new(0.03, 0.04),
+            px_per_world: 100.0,
+        },
         &sketch,
     );
     let trimmed: Vec<Uuid> = out
@@ -505,7 +512,10 @@ fn extend_near_a_projected_line_extends_the_user_line() {
     let out = tool_click(
         SketchTool::Extend,
         &mut ToolState::default(),
-        edit_snap(&sketch, Point2D::new(-0.02, 0.03), 100.0),
+        Cursor {
+            pos: Point2D::new(-0.02, 0.03),
+            px_per_world: 100.0,
+        },
         &sketch,
     );
     let [SketchChange::MovePoint { id, pos }] = out.changes.as_slice() else {
@@ -539,11 +549,14 @@ fn trim_and_extend_on_a_circle_leave_a_far_line_alone() {
         ],
         ..Sketch::default()
     };
-    let on_circle = edit_snap(&sketch, Point2D::new(1.0, 2.0), 100.0);
+    let on_circle = Cursor {
+        pos: Point2D::new(1.0, 2.0),
+        px_per_world: 100.0,
+    };
     let trim = tool_click(
         SketchTool::Trim,
         &mut ToolState::default(),
-        on_circle.clone(),
+        on_circle,
         &sketch,
     );
     assert_eq!(

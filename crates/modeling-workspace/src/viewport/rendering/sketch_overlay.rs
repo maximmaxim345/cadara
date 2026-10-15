@@ -127,7 +127,7 @@ fn overlay_line_list(
         }
     }
     // Rubber-band preview of the active drawing tool.
-    for pair in state.tool_state.preview.windows(2) {
+    for pair in state.tool_state.preview.iter().flat_map(|p| p.windows(2)) {
         segment(pair[0], pair[1]);
     }
     strokes.extend(dimension_strokes(active, state, world_per_px));
