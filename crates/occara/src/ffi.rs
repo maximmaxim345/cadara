@@ -478,6 +478,8 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Edge_circle(center: &Point, normal: &Direction, radius: f64) -> UniquePtr<Edge>;
         #[namespace = "occara::shape"]
+        fn Edge_circle_from(center: &Point, normal: &Direction, start: &Point) -> UniquePtr<Edge>;
+        #[namespace = "occara::shape"]
         fn Edge_centroid(edge: &Edge) -> UniquePtr<Point>;
         #[namespace = "occara::shape"]
         fn Edge_length(edge: &Edge, length: &mut f64) -> bool;

@@ -627,3 +627,39 @@ fn deleting_a_hole_keeps_the_hole_nested_inside_it() {
         "the inner hole stays: {mass}"
     );
 }
+
+#[test]
+fn internally_tangent_circles_build_the_crescent_without_the_disk() {
+    let id = Uuid::from_u128;
+    // R2 around the origin holds R1 around (0.6, 0.8), touching at (1.2, 1.6).
+    let sketch = Sketch {
+        points: vec![(id(1), pt(0.0, 0.0)), (id(2), pt(0.6, 0.8))],
+        entities: vec![
+            (
+                id(11),
+                SketchEntity::Circle {
+                    center: id(1),
+                    radius: 2.0,
+                },
+            ),
+            (
+                id(12),
+                SketchEntity::Circle {
+                    center: id(2),
+                    radius: 1.0,
+                },
+            ),
+        ],
+        ..Sketch::default()
+    };
+    let regions = compute_regions(sketch_id(), &sketch, &ResolvedFrame::world(Plane::XY))
+        .expect("every region builds");
+    let mut areas: Vec<f64> = regions
+        .iter()
+        .map(|r| r.face.area().expect("planar faces have an area"))
+        .collect();
+    areas.sort_by(f64::total_cmp);
+    assert_eq!(areas.len(), 2);
+    assert!((areas[0] - PI).abs() < 1e-3, "{areas:?}");
+    assert!((areas[1] - 3.0 * PI).abs() < 1e-3, "{areas:?}");
+}

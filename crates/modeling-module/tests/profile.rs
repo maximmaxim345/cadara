@@ -726,3 +726,46 @@ fn an_arc_ending_tangent_inside_another_arc_closes_a_region() {
     };
     assert_eq!(build_profile(sketch_id(), &sketch).regions.len(), 2);
 }
+
+#[test]
+fn a_short_arc_at_a_tangent_touch_sorts_by_curvature() {
+    let id = Uuid::from_u128;
+    // R1 inside R2 touches it at (2, 0). A line from inside R1 ends between
+    // the circles just above the touch, so R1's piece next to the touch is short.
+    let y: f64 = 0.01;
+    let big = y.mul_add(-y, 4.0).sqrt();
+    let small = 1.0 + y.mul_add(-y, 1.0).sqrt();
+    let sketch = Sketch {
+        points: vec![
+            (id(1), pt(0.0, 0.0)),
+            (id(2), pt(1.0, 0.0)),
+            (id(3), pt(small - 0.01, y)),
+            (id(4), pt(f64::midpoint(big, small), y)),
+        ],
+        entities: vec![
+            (
+                id(11),
+                SketchEntity::Circle {
+                    center: id(1),
+                    radius: 2.0,
+                },
+            ),
+            (
+                id(12),
+                SketchEntity::Circle {
+                    center: id(2),
+                    radius: 1.0,
+                },
+            ),
+            (
+                id(13),
+                SketchEntity::Line {
+                    start: id(3),
+                    end: id(4),
+                },
+            ),
+        ],
+        ..Sketch::default()
+    };
+    assert_eq!(build_profile(sketch_id(), &sketch).regions.len(), 2);
+}

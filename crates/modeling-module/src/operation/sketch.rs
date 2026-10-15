@@ -1214,6 +1214,23 @@ fn join_curves(first: &DirectedCurve, second: &DirectedCurve) -> Option<Directed
 }
 
 fn directed_edge(c: &DirectedCurve, frame: &ResolvedFrame) -> Option<Edge> {
+    // A full circle starts at the loop's vertex and runs the loop's way, so a loop pinched there stays one wire.
+    if let DirectedCurve::Arc {
+        center,
+        radius,
+        from,
+        sweep,
+    } = *c
+    {
+        if sweep.abs() >= TAU - 1e-9 {
+            let normal = frame.normal * sweep.signum();
+            return Edge::circle_from(
+                &frame.lift(center),
+                &Direction::new(normal.x, normal.y, normal.z),
+                &frame.lift(arc_point(center, radius, from)),
+            );
+        }
+    }
     let curve = match *c {
         DirectedCurve::Seg { a, b } => FragmentCurve::Line { from: a, to: b },
         DirectedCurve::Arc {

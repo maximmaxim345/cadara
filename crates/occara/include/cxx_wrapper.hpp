@@ -738,6 +738,20 @@ inline std::unique_ptr<Edge> Edge_circle(
     return std::make_unique<Edge>(Edge{builder.Edge()});
 }
 
+inline std::unique_ptr<Edge> Edge_circle_from(
+    const geom::Point& center,
+    const geom::Direction& normal,
+    const geom::Point& start) {
+    gp_Vec x(center.point, start.point);
+    if (x.CrossMagnitude(gp_Vec(normal.direction)) <= Precision::Confusion()) {
+        return nullptr;
+    }
+    gp_Ax2 ax(center.point, normal.direction, gp_Dir(x));
+    gp_Circ circ(ax, x.Magnitude());
+    BRepBuilderAPI_MakeEdge builder(circ);
+    return std::make_unique<Edge>(Edge{builder.Edge()});
+}
+
 // EdgeIterator wrappers
 inline std::unique_ptr<EdgeIterator> EdgeIterator_create(const Shape& shape) {
     // Use the static create method and move the result

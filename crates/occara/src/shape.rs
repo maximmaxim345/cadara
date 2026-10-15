@@ -926,6 +926,18 @@ impl Edge {
         Self(ffi::Edge_circle(&center.0, &normal.0, radius))
     }
 
+    /// A full circle counterclockwise around `normal` whose edge starts and ends at `start`,
+    /// `None` when `start` lies on the axis.
+    #[must_use]
+    pub fn circle_from(
+        center: &geom::Point,
+        normal: &geom::Direction,
+        start: &geom::Point,
+    ) -> Option<Self> {
+        let edge = ffi::Edge_circle_from(&center.0, &normal.0, &start.0);
+        (!edge.is_null()).then(|| Self(edge))
+    }
+
     #[must_use]
     pub fn line(p1: &geom::Point, p2: &geom::Point) -> Self {
         geom::TrimmedCurve::line(p1, p2).into()

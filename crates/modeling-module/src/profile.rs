@@ -820,8 +820,9 @@ const fn half_edge_target(fragments: &[CurveFragment], h: HalfEdge) -> ProfileVe
     }
 }
 
-/// Departure direction: angle from the origin toward a point slightly along
-/// the curve. Deterministic tie-breaking comes from the fragment order.
+/// Departure direction: angle from the origin toward the point a fixed arc
+/// length along the curve, so arcs tangent there sort by curvature.
+/// Deterministic tie-breaking comes from the fragment order.
 fn departure_angle(fragments: &[CurveFragment], h: HalfEdge) -> f64 {
     let fragment = &fragments[h.fragment];
     match &fragment.curve {
@@ -835,8 +836,7 @@ fn departure_angle(fragments: &[CurveFragment], h: HalfEdge) -> f64 {
             start,
             end,
         } => {
-            let sweep = end - start;
-            let delta = (sweep * 1e-4).min(1e-4 / radius.max(1e-9)).max(1e-9);
+            let delta = 1e-4 / radius.max(1e-3);
             let (origin_angle, sample_angle) = if h.forward {
                 (*start, start + delta)
             } else {
