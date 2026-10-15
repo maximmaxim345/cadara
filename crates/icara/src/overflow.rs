@@ -158,8 +158,8 @@ fn child(layout: Layout<'_>) -> Layout<'_> {
         .expect("overflow lays out exactly one child")
 }
 
-/// Sends `on_press` with the bottom-left corner of `content` when it is clicked,
-/// so a dropdown can open right below it.
+/// Sends `on_press` with the bottom-left corner of `content` in window
+/// coordinates when it is clicked, so a dropdown can open right below it.
 pub fn anchored<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,
     on_press: impl Fn(Point) -> Message + 'a,
@@ -175,21 +175,25 @@ struct Anchored<'a, Message> {
     on_press: Box<dyn Fn(Point) -> Message + 'a>,
 }
 
+/// How far scrolling moved the content from where it is laid out.
+#[derive(Default)]
+struct Translation(Vector);
+
 impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Anchored<'_, Message> {
     fn tag(&self) -> tree::Tag {
-        self.content.as_widget().tag()
+        tree::Tag::of::<Translation>()
     }
 
     fn state(&self) -> tree::State {
-        self.content.as_widget().state()
+        tree::State::new(Translation::default())
     }
 
     fn children(&self) -> Vec<Tree> {
-        self.content.as_widget().children()
+        vec![Tree::new(&self.content)]
     }
 
     fn diff(&self, tree: &mut Tree) {
-        self.content.as_widget().diff(tree);
+        tree.diff_children(std::slice::from_ref(&self.content));
     }
 
     fn size(&self) -> Size<Length> {
@@ -202,7 +206,9 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Anchored<'_, Mess
         renderer: &iced::Renderer,
         limits: &layout::Limits,
     ) -> layout::Node {
-        self.content.as_widget_mut().layout(tree, renderer, limits)
+        self.content
+            .as_widget_mut()
+            .layout(&mut tree.children[0], renderer, limits)
     }
 
     fn draw(
@@ -215,9 +221,15 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Anchored<'_, Mess
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
-        self.content
-            .as_widget()
-            .draw(tree, renderer, theme, style, layout, cursor, viewport);
+        self.content.as_widget().draw(
+            &tree.children[0],
+            renderer,
+            theme,
+            style,
+            layout,
+            cursor,
+            viewport,
+        );
     }
 
     fn update(
@@ -237,16 +249,42 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Anchored<'_, Mess
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
         ) && cursor.is_over(bounds)
         {
-            shell.publish((self.on_press)(Point::new(
-                bounds.x,
-                bounds.y + bounds.height,
-            )));
+            let Translation(translation) = *tree.state.downcast_ref::<Translation>();
+            shell.publish((self.on_press)(
+                Point::new(bounds.x, bounds.y + bounds.height) + translation,
+            ));
             shell.capture_event();
             return;
         }
         self.content.as_widget_mut().update(
-            tree, event, layout, cursor, renderer, clipboard, shell, viewport,
+            &mut tree.children[0],
+            event,
+            layout,
+            cursor,
+            renderer,
+            clipboard,
+            shell,
+            viewport,
         );
+    }
+
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut Tree,
+        layout: Layout<'b>,
+        renderer: &iced::Renderer,
+        viewport: &Rectangle,
+        translation: Vector,
+    ) -> Option<overlay::Element<'b, Message, iced::Theme, iced::Renderer>> {
+        // Widgets see the scroll translation only here, which runs before every update.
+        *tree.state.downcast_mut::<Translation>() = Translation(translation);
+        self.content.as_widget_mut().overlay(
+            &mut tree.children[0],
+            layout,
+            renderer,
+            viewport,
+            translation,
+        )
     }
 
     fn mouse_interaction(
@@ -257,8 +295,12 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Anchored<'_, Mess
         viewport: &Rectangle,
         renderer: &iced::Renderer,
     ) -> mouse::Interaction {
-        self.content
-            .as_widget()
-            .mouse_interaction(tree, layout, cursor, viewport, renderer)
+        self.content.as_widget().mouse_interaction(
+            &tree.children[0],
+            layout,
+            cursor,
+            viewport,
+            renderer,
+        )
     }
 }
