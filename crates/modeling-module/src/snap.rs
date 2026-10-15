@@ -68,7 +68,6 @@ fn face_normal(
     reference: &TopoRef,
 ) -> Result<(Face, Vector3<f64>), SnapError> {
     let resolved = names.resolve_single(reference).ok_or(SnapError::FaceGone)?;
-    // Named faces lose their orientation in the solid, the part's own faces keep it.
     let face = shape
         .faces()
         .find(|f| Shape::from_face(f).is_same(resolved))

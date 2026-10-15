@@ -324,8 +324,6 @@ impl RenderPipeline {
 
         // Flat-color overlay pipelines share the depth buffer but bias toward
         // the camera so highlights and edges read over the base faces.
-        // Flat-color overlay pipelines share the depth buffer but bias toward
-        // the camera so highlights and edges read over the base faces.
         let flat = |topology, depth| {
             create_flat_pipeline(
                 device,
