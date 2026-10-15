@@ -11,7 +11,7 @@ use crate::topo::name::{CapSide, NameTag, SubshapeKind, TopoName, TopoRef};
 use crate::topo::registry::NameRegistry;
 use nalgebra::{Point3, Vector3};
 use occara::geom::{Direction, Transformable, Transformation, Vector};
-use occara::shape::{Compound, Edge, Face, OperationError, Shape, ShapeHistory, ShapeOperation};
+use occara::shape::{Edge, Face, OperationError, Shape, ShapeHistory, ShapeOperation};
 use uuid::Uuid;
 
 /// Concrete distances an extent resolved to.
@@ -225,17 +225,7 @@ impl WalkState<'_> {
                 }
                 self.subtract_from_body(step, &tool, new_names)
             }
-            ExtrudeMode::NewBody if body_is_empty(&self.body) => {
-                self.fuse_into_body(step, tool, new_names).map(drop)
-            }
-            // No boolean touches the existing body, so both name sets carry over unchanged.
-            ExtrudeMode::NewBody => {
-                if !self.preview_adds(step, &tool) {
-                    self.body = Compound::builder().add(&self.body).add(&tool).build();
-                    self.names.merge(new_names);
-                }
-                Ok(())
-            }
+            ExtrudeMode::NewBody => self.add_bodies(step, tool, new_names),
         };
         if combined.is_err() {
             self.fail(step, ProfileError::Boolean(feature));

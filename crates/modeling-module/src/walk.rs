@@ -291,6 +291,24 @@ impl<'a> WalkState<'a> {
         Ok(self.body.clone())
     }
 
+    /// Adds `tool` with its `names` to the model as bodies of their own, or makes it the body when there is none.
+    fn add_bodies(
+        &mut self,
+        step: Uuid,
+        tool: Shape,
+        names: NameRegistry,
+    ) -> Result<(), OperationError> {
+        if body_is_empty(&self.body) {
+            return self.fuse_into_body(step, tool, names).map(drop);
+        }
+        // No boolean touches the existing body, so both name sets carry over unchanged.
+        if !self.preview_adds(step, &tool) {
+            self.body = Compound::builder().add(&self.body).add(&tool).build();
+            self.names.merge(names);
+        }
+        Ok(())
+    }
+
     fn subtract_from_body(
         &mut self,
         step: Uuid,
