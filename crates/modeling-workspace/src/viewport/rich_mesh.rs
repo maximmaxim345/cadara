@@ -150,6 +150,23 @@ fn edge_snaps(edge: &occara::shape::Edge) -> Vec<SnapPoint> {
     ]
 }
 
+/// A planar face's center, or a cylindrical face's axis.
+fn face_snap(face: &occara::shape::Face, planar: bool) -> Option<SnapPoint> {
+    if planar {
+        let center = modeling_module::snap::face_center(face)?;
+        #[allow(clippy::cast_possible_truncation, reason = "the viewport draws in f32")]
+        let at = glam::Vec3::new(center.x as f32, center.y as f32, center.z as f32);
+        return Some(SnapPoint {
+            kind: SnapKind::FaceCenter,
+            at,
+        });
+    }
+    face.cylinder_axis().map(|axis| SnapPoint {
+        kind: SnapKind::CylinderAxis,
+        at: vec3(&axis.location()),
+    })
+}
+
 fn semantic_name(names: &NameRegistry, sub: &Shape) -> Option<TopoName> {
     names.name_of(sub).cloned()
 }
@@ -180,10 +197,7 @@ pub fn rich_mesh(built: &BuiltModel) -> RichMesh {
                 fingerprint: NameRegistry::fingerprint(&sub),
                 adjacency: around.of(&sub),
                 planar,
-                snap: face.centroid().filter(|_| planar).map(|center| SnapPoint {
-                    kind: SnapKind::FaceCenter,
-                    at: vec3(&center),
-                }),
+                snap: face_snap(&face, planar),
                 edges: face
                     .edges()
                     .filter_map(|e| semantic_name(&built.names, &Shape::from_edge(&e)))

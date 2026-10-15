@@ -10,8 +10,8 @@ use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, Create, ModelingTransaction};
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::camera::Camera;
-use modeling_workspace::viewport::scene_nodes::{rich_mesh, UpdateStateNode};
-use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
+use modeling_workspace::viewport::scene_nodes::{rich_mesh, RichMesh, UpdateStateNode};
+use modeling_workspace::viewport::state::{ModelingViewportState, PickMode, SharedModel};
 use project::{ChangeBuilder, DataId, ModuleRegistry, Project, ProjectView};
 use std::sync::Arc;
 use uuid::Uuid;
@@ -172,7 +172,11 @@ impl Fixture {
         let (tracked, _recorder) = project::TrackedProjectView::new(self.view());
         let project_state = ProjectState::Valid(tracked, 1);
         let center = iced::Point::new(400.0, 400.0);
-        let mesh = rich_mesh(&self.built(data));
+        let built = self.built(data);
+        let mesh = RichMesh {
+            model: Some(SharedModel(Arc::clone(&built))),
+            ..rich_mesh(&built)
+        };
         state.cursor_position = center;
         for event in events {
             let event = ViewportEvent {
@@ -355,8 +359,8 @@ fn straight_edges_snap_to_their_nearest_end() {
 }
 
 #[test]
-fn curved_faces_snap_to_the_nearest_circle_center() {
-    use modeling_workspace::viewport::state::{SnapKind, SnapPoint};
+fn curved_faces_snap_to_the_nearest_rim_center_or_their_axis() {
+    use modeling_workspace::viewport::state::SnapKind;
     let mut f = Fixture::new();
     let part = f.document::<ModelingModule>();
     let circle = SketchEntity::Circle {
@@ -365,10 +369,40 @@ fn curved_faces_snap_to_the_nearest_circle_center() {
     };
     f.extruded(part, 1, &[(0.0, 0.0)], vec![circle]);
     let front = (std::f32::consts::FRAC_PI_2, 0.0);
-    let state = snap_hover(&f, part, glam::Vec3::new(0.2, -5.0, 0.3), front);
-    let Some((SnapPoint { kind, at }, _)) = state.hovered_snap else {
-        panic!("a snap under the cursor, got {:?}", state.hovered_snap);
+    for (height, kind, at) in [
+        (0.1, SnapKind::CircleCenter, glam::Vec3::ZERO),
+        (0.45, SnapKind::CylinderAxis, glam::Vec3::new(0.0, 0.0, 0.5)),
+    ] {
+        let state = snap_hover(&f, part, glam::Vec3::new(0.2, -5.0, height), front);
+        let Some((point, _)) = state.hovered_snap else {
+            panic!("a snap under the cursor, got {:?}", state.hovered_snap);
+        };
+        assert_eq!(point.kind, kind);
+        assert!(point.at.distance(at) < 1e-4, "{point:?}");
+    }
+}
+
+#[test]
+fn an_edge_picked_off_the_model_takes_the_face_facing_the_camera() {
+    use modeling_module::operation::joint::SnapGeometry;
+    let (f, _, assembly) = table();
+    let built = f.built(assembly);
+    let pick_at = |at| {
+        let (pos, angles) = tilted(at);
+        let state = ModelingViewportState {
+            camera: camera(pos, angles),
+            pick_mode: PickMode::Snaps,
+            ..ModelingViewportState::default()
+        };
+        let snaps = f.run(assembly, state, &CLICK).picked_snaps;
+        let [snap] = snaps.as_slice() else {
+            panic!("one snap picked, got {snaps:?}");
+        };
+        snap.snap(&built).unwrap()
     };
-    assert_eq!(kind, SnapKind::CircleCenter);
-    assert!(at.distance(glam::Vec3::ZERO) < 1e-4, "{at}");
+    let over_top = pick_at(glam::Vec3::new(2.5, 0.03, 1.0));
+    assert!(matches!(over_top.at, SnapGeometry::EdgeMidpoint(_)));
+    let [x, y, z] = over_top.on.as_ref().unwrap().fingerprint.centroid;
+    assert!((x - 0.5).abs() + (y - 0.5).abs() + (z - 1.0).abs() < 1e-9);
+    assert_eq!(pick_at(glam::Vec3::new(2.5, -0.03, 1.0)), over_top);
 }

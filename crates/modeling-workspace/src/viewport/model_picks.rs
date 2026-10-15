@@ -104,8 +104,10 @@ fn model_hit(
                     p.distance(glam::Vec2::new(position.x, position.y))
                 })
             };
+            let ray = screen_ray(camera, position, bounds);
+            let under = face_hit(mesh, &ray, clip);
             return Some(
-                snap_of(mesh, &hit, near)
+                snap_of(mesh, &hit, under.as_ref(), ray.dir, near)
                     .filter(|snap| near(snap.point.at) <= SNAP_MARKER_PX)
                     .map_or(ModelHit::Pick(hit), |snap| ModelHit::Snap(Box::new(snap))),
             );
@@ -154,10 +156,11 @@ fn snap_at(
     near: impl Fn(glam::Vec3) -> f32,
 ) -> Option<SnapPick> {
     use modeling_module::topo::name::SubshapeKind;
-    let Some(hit) = face_hit(mesh, &screen_ray(camera, position, bounds), clip) else {
+    let ray = screen_ray(camera, position, bounds);
+    let Some(hit) = face_hit(mesh, &ray, clip) else {
         let hit =
             pick(mesh, camera, position, bounds, clip).filter(|h| h.kind == SubshapeKind::Edge)?;
-        return snap_of(mesh, &hit, near);
+        return snap_of(mesh, &hit, None, ray.dir, near);
     };
     let face = mesh
         .faces
@@ -167,14 +170,17 @@ fn snap_at(
         .into_iter()
         .min_by(|a, b| near(a.point.at).total_cmp(&near(b.point.at)))
         .filter(|s| near(s.point.at) <= SNAP_MARKER_PX)
-        .or_else(|| snap_of(mesh, &hit, &near))
+        .or_else(|| snap_of(mesh, &hit, Some(&hit), ray.dir, &near))
 }
 
 /// The snap of the picked edge nearest the cursor, as `near` measures it,
-/// or the center of the picked face.
+/// or the center of the picked face. `under` is the face under the cursor
+/// and `view` the direction the cursor looks along.
 fn snap_of(
     mesh: &RichMesh,
     hit: &super::picking::PickHit,
+    under: Option<&super::picking::PickHit>,
+    view: glam::Vec3,
     near: impl Fn(glam::Vec3) -> f32,
 ) -> Option<SnapPick> {
     use modeling_module::topo::name::SubshapeKind;
@@ -188,7 +194,8 @@ fn snap_of(
             .edges
             .iter()
             .find(|e| e.name == hit.name && e.fingerprint == hit.fingerprint)?;
-        return nearest(edge_snaps_of(edge, None));
+        let on = edge_face(mesh, edge, under, view);
+        return nearest(edge_snaps_of(edge, on.as_ref()));
     }
     let face = mesh
         .faces
@@ -202,16 +209,52 @@ fn snap_of(
         .or_else(|| nearest(snaps))
 }
 
-/// Snaps a face offers, only its circle centers when it is curved.
-fn face_snaps(mesh: &RichMesh, face: &PickableFace) -> Vec<SnapPick> {
-    use modeling_module::topo::name::SubshapeKind;
-    let pick = SelectedPick {
+fn face_pick(face: &PickableFace) -> SelectedPick {
+    SelectedPick {
         name: face.name.clone(),
-        kind: SubshapeKind::Face,
+        kind: modeling_module::topo::name::SubshapeKind::Face,
         fingerprint: face.fingerprint,
         planar: face.planar,
         adjacency: face.adjacency.clone(),
+    }
+}
+
+/// The face an edge's snaps are picked from: the adjacent face under the
+/// cursor, else the adjacent face facing the camera most.
+fn edge_face(
+    mesh: &RichMesh,
+    edge: &PickableEdge,
+    under: Option<&super::picking::PickHit>,
+    view: glam::Vec3,
+) -> Option<SelectedPick> {
+    let adjacent = || mesh.faces.iter().filter(|f| f.edges.contains(&edge.name));
+    if let Some(face) = adjacent()
+        .find(|f| under.is_some_and(|u| u.name == f.name && u.fingerprint == f.fingerprint))
+    {
+        return Some(face_pick(face));
+    }
+    let facing = |face: &PickableFace| {
+        let on = face_pick(face);
+        let frame = mesh.model.as_ref().and_then(|model| {
+            let snap = edge_snaps_of(edge, Some(&on)).into_iter().next()?;
+            model.0.snap_frame(&snap.snap(&model.0)?)
+        });
+        frame.map_or(f64::NEG_INFINITY, |frame| {
+            -(frame * nalgebra::Vector3::z()).dot(&nalgebra::Vector3::new(
+                f64::from(view.x),
+                f64::from(view.y),
+                f64::from(view.z),
+            ))
+        })
     };
+    adjacent()
+        .max_by(|a, b| facing(a).total_cmp(&facing(b)))
+        .map(face_pick)
+}
+
+/// Snaps a face offers, only its circle centers and axis when it is curved.
+fn face_snaps(mesh: &RichMesh, face: &PickableFace) -> Vec<SnapPick> {
+    let pick = face_pick(face);
     let on = face.planar.then(|| pick.clone());
     face.snap
         .map(|point| SnapPick {
@@ -226,7 +269,13 @@ fn face_snaps(mesh: &RichMesh, face: &PickableFace) -> Vec<SnapPick> {
                 .filter(|e| face.edges.contains(&e.name))
                 .flat_map(|e| edge_snaps_of(e, on.as_ref())),
         )
-        .filter(|s| face.planar || s.point.kind == SnapKind::CircleCenter)
+        .filter(|s| {
+            face.planar
+                || matches!(
+                    s.point.kind,
+                    SnapKind::CircleCenter | SnapKind::CylinderAxis
+                )
+        })
         .collect()
 }
 

@@ -396,6 +396,7 @@ pub enum PickMode {
 pub enum SnapKind {
     FaceCenter,
     CircleCenter,
+    CylinderAxis,
     EdgeMidpoint,
     /// One end of a straight edge, 0 for its first vertex.
     EdgeEnd(u8),
@@ -413,7 +414,7 @@ pub struct SnapPoint {
 pub struct SnapPick {
     pub pick: SelectedPick,
     pub point: SnapPoint,
-    /// The planar face an edge or circle snap was picked on.
+    /// The face an edge, vertex or circle snap was picked from.
     pub on: Option<SelectedPick>,
 }
 
@@ -511,6 +512,7 @@ impl SnapPick {
             at: match self.point.kind {
                 SnapKind::FaceCenter => SnapGeometry::FaceCenter(reference),
                 SnapKind::CircleCenter => SnapGeometry::CircleCenter(reference),
+                SnapKind::CylinderAxis => SnapGeometry::CylinderAxis(reference),
                 SnapKind::EdgeMidpoint => SnapGeometry::EdgeMidpoint(reference),
                 SnapKind::EdgeEnd(end) => SnapGeometry::Vertex {
                     vertex: Box::new(edge_end(part_model(part, built)?, &reference, end)?),
@@ -527,6 +529,7 @@ impl SnapPick {
         let (kind, reference) = match &snap.at {
             SnapGeometry::FaceCenter(r) => (SnapKind::FaceCenter, r),
             SnapGeometry::CircleCenter(r) => (SnapKind::CircleCenter, r),
+            SnapGeometry::CylinderAxis(r) => (SnapKind::CylinderAxis, r),
             SnapGeometry::EdgeMidpoint(r) => (SnapKind::EdgeMidpoint, r),
             SnapGeometry::Vertex { vertex, edge } => {
                 let model = part_model(snap.part, built)?;
@@ -535,7 +538,7 @@ impl SnapPick {
                 })?;
                 (SnapKind::EdgeEnd(end), edge)
             }
-            SnapGeometry::CylinderAxis(_) | SnapGeometry::Origin { .. } => return None,
+            SnapGeometry::Origin { .. } => return None,
         };
         let at = built.snap_frame(snap)?.translation.vector;
         let at = glam::Vec3::new(at.x as f32, at.y as f32, at.z as f32);
