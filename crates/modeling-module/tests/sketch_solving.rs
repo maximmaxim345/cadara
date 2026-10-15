@@ -3,7 +3,8 @@ use modeling_module::operation::sketch::{
     ORIGIN,
 };
 use modeling_module::operation::sketch_solve::{
-    apply_solution, classify_addition, driving_changes, sketch_definition, solve_sketch, Addition,
+    apply_solution, classify_addition, driving_changes, sketch_definition, solve_sketch,
+    takes_freedom, Addition,
 };
 use modeling_module::operation::Operation;
 use sketch_solver::{ConstraintState, SolveStatus};
@@ -607,4 +608,34 @@ fn concentric_circles_share_a_center_and_take_two_freedoms() {
     );
     let (a, b) = (solved.positions[0].1, solved.positions[1].1);
     assert!(a.distance(b) < 1e-8, "{a:?} {b:?}");
+}
+
+#[test]
+fn a_contradiction_elsewhere_does_not_stop_judging_an_addition() {
+    let mut sketch = constrained_square();
+    let free = |x, y| SketchPoint {
+        pos: Point2D::new(x, y),
+        fixed: false,
+    };
+    sketch.points.push((Uuid::from_u128(31), free(5.0, 0.0)));
+    sketch.points.push((Uuid::from_u128(32), free(6.0, 0.0)));
+    for (id, value) in [(41, 1.0), (42, 2.0)] {
+        sketch.constraints.push((
+            Uuid::from_u128(id),
+            SketchConstraint::Distance {
+                a: Uuid::from_u128(31),
+                b: Uuid::from_u128(32),
+                value,
+            },
+        ));
+    }
+    let longer = SketchChange::AddConstraint {
+        id: Uuid::from_u128(50),
+        constraint: SketchConstraint::Distance {
+            a: Uuid::from_u128(1),
+            b: Uuid::from_u128(2),
+            value: 2.0,
+        },
+    };
+    assert_eq!(takes_freedom(&sketch, &longer), Some(false));
 }

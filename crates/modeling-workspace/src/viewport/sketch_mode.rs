@@ -283,7 +283,7 @@ use modeling_module::operation::sketch::{
 };
 use modeling_module::operation::Operation;
 
-use super::inference::{arc_start_tangent, holds_point, infer, is_fixed, Inference};
+use super::inference::{arc_start_tangent, holds_point, infer, is_fixed, Classified, Inference};
 use modeling_module::session_data::{ConstraintKind, SketchTool};
 
 /// Tools whose shape can be dragged out in one press-move-release.
@@ -318,6 +318,7 @@ pub struct ToolState {
     pub hints: Vec<ConstraintKind>,
     /// Ids of the next click's changes, the same on every hover until a click takes them.
     ids: Vec<Uuid>,
+    classified: Classified,
 }
 
 /// Transactions produced by one tool interaction.
@@ -354,6 +355,7 @@ fn infer_drawn(
     shape: &[SketchChange],
     subject: Uuid,
     cursor: Cursor,
+    classified: &mut Classified,
 ) -> Inference {
     let mut trial = sketch.clone();
     let mut excluded = Vec::new();
@@ -363,7 +365,7 @@ fn infer_drawn(
         }
         trial.apply_change(change.clone());
     }
-    infer(&trial, subject, cursor, &excluded)
+    infer(&trial, subject, cursor, &excluded, classified)
 }
 
 /// A free point at `pos`.
@@ -454,6 +456,7 @@ fn propose(
     tool: SketchTool,
     state: &ToolState,
     ids: &mut Ids,
+    classified: &mut Classified,
     cursor: Cursor,
     sketch: &Sketch,
 ) -> Proposal {
@@ -482,7 +485,7 @@ fn propose(
             );
         }
         SketchTool::Line | SketchTool::Rectangle | SketchTool::Circle | SketchTool::Arc => {
-            draw(tool, state, ids, cursor, sketch, &mut proposal);
+            draw(tool, state, ids, classified, cursor, sketch, &mut proposal);
         }
     }
     proposal
@@ -506,6 +509,7 @@ fn draw(
     tool: SketchTool,
     state: &ToolState,
     ids: &mut Ids,
+    classified: &mut Classified,
     cursor: Cursor,
     sketch: &Sketch,
     proposal: &mut Proposal,
@@ -529,10 +533,18 @@ fn draw(
             },
         });
     }
-    let inference = infer_drawn(sketch, &shape, subject, cursor);
+    let inference = infer_drawn(sketch, &shape, subject, cursor, classified);
     proposal.pos = inference.pos;
     if position_only {
-        complete_position_only(tool, state, ids, inference.pos, sketch, proposal);
+        complete_position_only(
+            tool,
+            state,
+            ids,
+            classified,
+            inference.pos,
+            sketch,
+            proposal,
+        );
         return;
     }
     let placed = materialize(sketch, subject, &inference, ids);
@@ -665,6 +677,7 @@ fn complete_position_only(
     tool: SketchTool,
     state: &ToolState,
     ids: &mut Ids,
+    classified: &mut Classified,
     at: Point2D,
     sketch: &Sketch,
     proposal: &mut Proposal,
@@ -721,12 +734,18 @@ fn complete_position_only(
                     end: to,
                 },
             });
-            if let Some(line) = arc_start_tangent(sketch, start.point, start.pos, center) {
-                let constraint = SketchConstraint::Tangent {
+            let mut drawn = sketch.clone();
+            for change in &changes {
+                drawn.apply_change(change.clone());
+            }
+            let tangent = arc_start_tangent(sketch, start.point, start.pos, center).map(|line| {
+                SketchConstraint::Tangent {
                     a: line,
                     b: arc,
                     internal: false,
-                };
+                }
+            });
+            if let Some(constraint) = tangent.filter(|c| classified.takes_freedom(&drawn, &[], c)) {
                 let id = ids.take();
                 changes.push(SketchChange::AddConstraint {
                     id,
@@ -755,6 +774,7 @@ pub fn tool_click(
     sketch: &Sketch,
 ) -> ToolOutput {
     let mut pool = std::mem::take(&mut state.ids);
+    let mut classified = std::mem::take(&mut state.classified);
     let proposal = propose(
         tool,
         state,
@@ -762,9 +782,11 @@ pub fn tool_click(
             pool: &mut pool,
             next: 0,
         },
+        &mut classified,
         cursor,
         sketch,
     );
+    state.classified = classified;
     state.pending = proposal.pending;
     state.chain_start = proposal.chain_start;
     let mut out = proposal.output;
@@ -847,6 +869,7 @@ pub fn tool_hover(
         return cursor.pos;
     }
     let mut pool = std::mem::take(&mut state.ids);
+    let mut classified = std::mem::take(&mut state.classified);
     let proposal = propose(
         tool,
         state,
@@ -854,9 +877,11 @@ pub fn tool_hover(
             pool: &mut pool,
             next: 0,
         },
+        &mut classified,
         cursor,
         sketch,
     );
+    state.classified = classified;
     state.ids = pool;
     state.hints = proposal.hints.iter().filter_map(hint).collect();
     state.preview = if proposal.output.committed {

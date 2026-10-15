@@ -270,3 +270,28 @@ fn hover_shows_exactly_the_constraints_the_click_infers() {
         assert_eq!(hints, committed, "{tool:?} {clicks:?}");
     }
 }
+
+#[test]
+fn a_line_between_fixed_points_slightly_off_level_is_not_horizontal() {
+    let fixed = |x, y| SketchPoint {
+        pos: Point2D::new(x, y),
+        fixed: true,
+    };
+    let sketch = Sketch {
+        points: vec![
+            (Uuid::from_u128(1), fixed(1.0, 1.0)),
+            (Uuid::from_u128(2), fixed(3.0, 1.05)),
+        ],
+        ..Sketch::default()
+    };
+    let (hints, committed) = hover_and_click(
+        SketchTool::Line,
+        &sketch,
+        &[Point2D::new(1.0, 1.0), Point2D::new(3.0, 1.05)],
+    );
+    assert_eq!(hints, vec![ConstraintKind::Coincident]);
+    assert_eq!(
+        committed,
+        vec![ConstraintKind::Coincident, ConstraintKind::Coincident]
+    );
+}

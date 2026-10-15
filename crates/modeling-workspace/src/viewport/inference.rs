@@ -1,8 +1,10 @@
 //! Where a drawn or dragged sketch point lands and the constraints that hold it there.
 
 use modeling_module::operation::sketch::{
-    Point2D, Sketch, SketchConstraint, SketchEntity, ORIGIN, X_AXIS, Y_AXIS,
+    Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, ORIGIN, X_AXIS, Y_AXIS,
 };
+use modeling_module::operation::sketch_solve::takes_freedom;
+use modeling_module::operation::Operation;
 use uuid::Uuid;
 
 use super::sketch_mode::{
@@ -60,27 +62,6 @@ fn lines_at(
             )?,
         ))
     })
-}
-
-/// Whether `point` sits on the sketch `axis` through a stored constraint.
-fn on_axis(sketch: &Sketch, point: Uuid, axis: Uuid) -> bool {
-    point == ORIGIN
-        || sketch.constraints.iter().any(|(_, c)| match c {
-            SketchConstraint::PointOnEntity { point: p, entity } => *p == point && *entity == axis,
-            SketchConstraint::Coincident { a, b } => {
-                (*a == point && *b == ORIGIN) || (*b == point && *a == ORIGIN)
-            }
-            _ => false,
-        })
-}
-
-/// Whether the snap `target` of a point puts it on the sketch `axis`.
-fn target_on_axis(sketch: &Sketch, target: Option<&SketchConstraint>, axis: Uuid) -> bool {
-    match target {
-        Some(SketchConstraint::Coincident { b, .. }) => on_axis(sketch, *b, axis),
-        Some(SketchConstraint::PointOnEntity { entity, .. }) => *entity == axis,
-        _ => false,
-    }
 }
 
 /// The snap targets of a point at `cursor` in priority order, each kind
@@ -172,6 +153,79 @@ fn point_targets(
         .collect()
 }
 
+/// Whether nothing holds `point` yet, so any one constraint on it takes freedom.
+fn is_free(sketch: &Sketch, point: Uuid) -> bool {
+    let using: Vec<Uuid> = sketch
+        .entities
+        .iter()
+        .filter(|(_, e)| e.points().contains(&point))
+        .map(|(id, _)| *id)
+        .collect();
+    !is_fixed(sketch, point)
+        && sketch
+            .constraints
+            .iter()
+            .all(|(_, c)| !c.refs().iter().any(|r| *r == point || using.contains(r)))
+        && sketch
+            .pattern_copies()
+            .iter()
+            .all(|(id, copy)| *id != point && copy.source != point && !using.contains(&copy.source))
+}
+
+/// Remembers which inferred constraints take freedom, so hover solves only when they change.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Classified {
+    /// Sketches without their positions, the constraints kept before and the candidate.
+    answers: Vec<(Sketch, Vec<SketchConstraint>, SketchConstraint, bool)>,
+}
+
+impl Classified {
+    /// Whether `candidate` takes freedom from `sketch` with `kept` added. An
+    /// answer holds for every position but singular ones, so moves reuse it.
+    pub(super) fn takes_freedom(
+        &mut self,
+        sketch: &Sketch,
+        kept: &[SketchConstraint],
+        candidate: &SketchConstraint,
+    ) -> bool {
+        let mut shape = sketch.clone();
+        for (_, point) in &mut shape.points {
+            point.pos = Point2D::default();
+        }
+        for (_, entity) in &mut shape.entities {
+            if let SketchEntity::Circle { radius, .. } = entity {
+                *radius = 0.0;
+            }
+        }
+        if let Some((.., answer)) = self
+            .answers
+            .iter()
+            .find(|(s, k, c, _)| *s == shape && k == kept && c == candidate)
+        {
+            return *answer;
+        }
+        let mut base = sketch.clone();
+        for constraint in kept {
+            base.apply_change(SketchChange::AddConstraint {
+                id: Uuid::new_v4(),
+                constraint: constraint.clone(),
+            });
+        }
+        let add = SketchChange::AddConstraint {
+            id: Uuid::new_v4(),
+            constraint: candidate.clone(),
+        };
+        // Geometry that contradicts itself can't judge an addition, so it keeps them all.
+        let answer = takes_freedom(&base, &add).unwrap_or(true);
+        if self.answers.len() >= 32 {
+            self.answers.clear();
+        }
+        self.answers
+            .push((shape, kept.to_vec(), candidate.clone(), answer));
+        answer
+    }
+}
+
 /// The direction constraint a line from `anchor` to `to` picks up: an axis, or
 /// parallel or perpendicular to another line at `anchor`, with that direction.
 fn line_direction(
@@ -235,10 +289,19 @@ pub(super) fn arc_start_tangent(
 /// a sketch axis. Without one, the point follows the direction a line
 /// through it snaps onto. Lines through it then pick up a direction and,
 /// ending on a circle or arc, Tangent.
+/// Only constraints that take freedom from the sketch with the ones before
+/// them are inferred, trying farther targets of a kind when the nearest is
+/// refused.
 /// `excluded` points and entities, the subject and the entities using it
 /// are never targets.
 #[must_use]
-pub fn infer(sketch: &Sketch, subject: Uuid, cursor: Cursor, excluded: &[Uuid]) -> Inference {
+pub fn infer(
+    sketch: &Sketch,
+    subject: Uuid,
+    cursor: Cursor,
+    excluded: &[Uuid],
+    classified: &mut Classified,
+) -> Inference {
     let uses_subject = |id: Uuid| {
         sketch
             .entities
@@ -254,13 +317,22 @@ pub fn infer(sketch: &Sketch, subject: Uuid, cursor: Cursor, excluded: &[Uuid]) 
             _ => None,
         })
         .collect();
+    let free = is_free(sketch, subject);
+    let mut constraints: Vec<SketchConstraint> = vec![];
+    let mut keep = |constraints: &mut Vec<SketchConstraint>, candidate: SketchConstraint| {
+        let kept = (free && constraints.is_empty())
+            || classified.takes_freedom(sketch, constraints, &candidate);
+        if kept {
+            constraints.push(candidate);
+        }
+        kept
+    };
     let target = point_targets(sketch, subject, cursor, |id| {
         id != subject && !excluded.contains(&id) && !uses_subject(id)
     })
     .into_iter()
-    .next();
+    .find(|(candidate, _)| keep(&mut constraints, candidate.clone()));
     let mut pos = target.as_ref().map_or(cursor.pos, |(_, p)| *p);
-    let mut constraints: Vec<SketchConstraint> = target.iter().map(|(c, _)| c.clone()).collect();
     let mut follows = target.is_some();
     let round = match &target {
         Some((SketchConstraint::PointOnEntity { entity, .. }, _)) => Some(*entity),
@@ -268,7 +340,7 @@ pub fn infer(sketch: &Sketch, subject: Uuid, cursor: Cursor, excluded: &[Uuid]) 
     };
     for (line, anchor) in &through {
         if let Some((direction, (dx, dy))) = line_direction(sketch, *line, *anchor, pos) {
-            if !follows {
+            if keep(&mut constraints, direction) && !follows {
                 follows = true;
                 if let Some(start) = point_pos(sketch, *anchor, &[]) {
                     let (x, y) = (cursor.pos.x - start.x, cursor.pos.y - start.y);
@@ -276,24 +348,16 @@ pub fn infer(sketch: &Sketch, subject: Uuid, cursor: Cursor, excluded: &[Uuid]) 
                     pos = Point2D::new(dx.mul_add(t, start.x), dy.mul_add(t, start.y));
                 }
             }
-            let on_both = |axis| {
-                on_axis(sketch, *anchor, axis) && target_on_axis(sketch, constraints.first(), axis)
-            };
-            let implied = match direction {
-                SketchConstraint::Horizontal { .. } => on_both(X_AXIS),
-                SketchConstraint::Vertical { .. } => on_both(Y_AXIS),
-                _ => false,
-            };
-            if !implied {
-                constraints.push(direction);
-            }
         }
         if let Some(round) = round.filter(|r| touches(sketch, *r, *anchor, pos) == Some(true)) {
-            constraints.push(SketchConstraint::Tangent {
-                a: round,
-                b: *line,
-                internal: false,
-            });
+            keep(
+                &mut constraints,
+                SketchConstraint::Tangent {
+                    a: round,
+                    b: *line,
+                    internal: false,
+                },
+            );
         }
     }
     Inference { pos, constraints }

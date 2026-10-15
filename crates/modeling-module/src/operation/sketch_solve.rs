@@ -616,6 +616,101 @@ pub fn classify_addition(sketch: &Sketch, changes: &[SketchChange]) -> Addition 
     }
 }
 
+/// The representative of `id`'s group in the union-find `parent`.
+fn root(parent: &mut HashMap<Uuid, Uuid>, id: Uuid) -> Uuid {
+    let mut at = id;
+    while parent[&at] != at {
+        at = parent[&at];
+    }
+    parent.insert(id, at);
+    at
+}
+
+/// The geometry of `sketch` that `seeds` connect to through entities,
+/// constraints and patterns, with every fixed point and projected edge.
+fn connected(sketch: &Sketch, seeds: &[Uuid]) -> Sketch {
+    let variable: HashSet<Uuid> = sketch
+        .points
+        .iter()
+        .filter(|(_, p)| !p.fixed)
+        .map(|(id, _)| *id)
+        .chain(
+            sketch
+                .entities
+                .iter()
+                .filter(|(_, e)| !matches!(e, SketchEntity::ProjectedEdge { .. }))
+                .map(|(id, _)| *id),
+        )
+        .collect();
+    let mut parent: HashMap<Uuid, Uuid> = variable.iter().map(|id| (*id, *id)).collect();
+    let mut join = |ids: Vec<Uuid>| {
+        let mut ids = ids.into_iter().filter(|id| variable.contains(id));
+        if let Some(first) = ids.next() {
+            let first = root(&mut parent, first);
+            for id in ids {
+                let other = root(&mut parent, id);
+                parent.insert(other, first);
+            }
+        }
+    };
+    for (id, entity) in &sketch.entities {
+        join(std::iter::once(*id).chain(entity.points()).collect());
+    }
+    for (_, constraint) in &sketch.constraints {
+        join(constraint.refs());
+    }
+    let copies = sketch.pattern_copies();
+    for (pattern_id, pattern) in &sketch.patterns {
+        let mut ids = pattern.sources.clone();
+        ids.extend(pattern.source_points(sketch));
+        ids.extend(
+            copies
+                .iter()
+                .filter(|(_, copy)| copy.pattern == *pattern_id)
+                .map(|(id, _)| *id),
+        );
+        match &pattern.kind {
+            PatternKind::Mirror { axis } => ids.push(*axis),
+            PatternKind::Linear { first, second } => {
+                ids.push(first.direction);
+                ids.extend(second.iter().map(|row| row.direction));
+            }
+            PatternKind::Circular { center, .. } => ids.push(*center),
+        }
+        join(ids);
+    }
+    let roots: HashSet<Uuid> = seeds
+        .iter()
+        .filter(|id| variable.contains(id))
+        .map(|id| root(&mut parent, *id))
+        .collect();
+    let mut inside = |id: &Uuid| variable.contains(id) && roots.contains(&root(&mut parent, *id));
+    let mut sub = sketch.clone();
+    sub.points.retain(|(id, p)| p.fixed || inside(id));
+    sub.entities
+        .retain(|(id, e)| matches!(e, SketchEntity::ProjectedEdge { .. }) || inside(id));
+    sub.constraints
+        .retain(|(_, c)| c.refs().iter().any(&mut inside));
+    sub.patterns
+        .retain(|(_, p)| p.sources.iter().any(&mut inside));
+    sub
+}
+
+/// Whether adding `change` takes freedom from `sketch`, judged on the
+/// geometry it connects to. `None` when that geometry already contradicts itself.
+#[must_use]
+pub fn takes_freedom(sketch: &Sketch, change: &SketchChange) -> Option<bool> {
+    let local = match change {
+        SketchChange::AddConstraint { constraint, .. } => connected(sketch, &constraint.refs()),
+        _ => sketch.clone(),
+    };
+    match trial(&local, std::slice::from_ref(change)) {
+        Trial::Constrains => Some(true),
+        Trial::Implied | Trial::Conflicts => Some(false),
+        Trial::Inconsistent => None,
+    }
+}
+
 /// The changes that make driven dimension `id` drive at `value`, `None` while
 /// the other constraints define it or cannot reach `value`.
 #[must_use]
