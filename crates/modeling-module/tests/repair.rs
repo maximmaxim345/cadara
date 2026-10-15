@@ -4,9 +4,8 @@ use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
 };
 use modeling_module::operation::{ModelingChange, ModelingOperation};
-use modeling_module::persistent_data::{
-    ModelingTransaction, PersistentData, RepairTransactionHint,
-};
+use modeling_module::persistent_data::{ModelingTransaction, PersistentData};
+use modeling_module::step_error::{FilletError, WalkError};
 use modeling_module::topo::name::{
     CurveFragmentKey, FragmentStart, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
 };
@@ -144,7 +143,7 @@ fn broken_fillet_reference_is_repairable_by_reselecting() {
             .errors
             .iter()
             .any(|e| e.step == Uuid::from_u128(FILLET)
-                && e.error.repair() == Some(RepairTransactionHint::FilletTarget)),
+                && e.error == WalkError::Fillet(FilletError::MissingTarget)),
         "{:?}",
         broken.errors
     );

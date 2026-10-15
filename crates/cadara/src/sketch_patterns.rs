@@ -558,7 +558,7 @@ impl App {
         use iced::widget::{column, row};
 
         let edit = self.doc.part.sketch_pattern.as_ref()?;
-        let (_, sketch) = self.active_sketch()?;
+        let (step, sketch) = self.active_sketch()?;
         let kind = type_of(&edit.pattern.kind);
         let prompt = match edit.field {
             Some(PatternField::Curves) => "Pick the curves to copy.",
@@ -579,7 +579,6 @@ impl App {
             )
         };
         let body = column![
-            icara::prompt_line(prompt, self.doc.part.prompt_blink.is_some()),
             caption(
                 "Type",
                 row![
@@ -604,6 +603,16 @@ impl App {
             ),
         ]
         .spacing(8);
+        // An always present status slot keeps the fields' widget state when a line comes or goes.
+        let body = column![
+            iced::widget::container(icara::prompt_line(
+                prompt,
+                self.doc.part.prompt_blink.is_some()
+            ))
+            .padding(iced::Padding::default().bottom(8)),
+            self.step(step).map(|step| self.step_status(&step)),
+            body
+        ];
         let mut named = sketch.clone();
         if named.pattern(edit.id).is_none() {
             named.patterns.push((edit.id, edit.pattern.clone()));

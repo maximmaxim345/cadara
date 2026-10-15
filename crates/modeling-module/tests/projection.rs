@@ -4,9 +4,7 @@ use modeling_module::operation::sketch::{
     SketchPlane, SketchPoint,
 };
 use modeling_module::operation::{ModelingChange, ModelingOperation, Operation};
-use modeling_module::persistent_data::{
-    Create, ModelingTransaction, PersistentData, RepairTransactionHint, StepError,
-};
+use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData, StepError};
 use modeling_module::step_error::{SketchError, WalkError};
 use modeling_module::topo::name::{
     CapSide, CurveFragmentKey, FragmentStart, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
@@ -330,7 +328,7 @@ fn vanished_projected_edge_is_repairable() {
     let built = pd.build();
     assert!(
         built.errors.iter().any(|e| e.step == id(SKETCH)
-            && e.error.repair() == Some(RepairTransactionHint::ProjectedEdge)),
+            && e.error == WalkError::Sketch(SketchError::MissingProjectedEdge)),
         "{:?}",
         built.errors
     );

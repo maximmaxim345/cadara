@@ -6,6 +6,7 @@ use crate::joints::JointMessage;
 use crate::numbers::{Field, Number};
 use crate::params::DraftMessage;
 use crate::selection::PickField;
+use crate::sketch::SketchMessage;
 use crate::{App, ExtentKind, Message, PatternKind};
 use modeling_module::operation::{
     chamfer::ChamferTarget,
@@ -14,31 +15,10 @@ use modeling_module::operation::{
     sketch::{Plane, SketchPlane},
     ModelingOperation,
 };
-use modeling_module::persistent_data::StepWarning;
+use modeling_module::persistent_data::Step;
 use modeling_module::session_data::{DraftOrigin, SessionChange};
+use modeling_module::step_error::{SketchError, WalkError};
 use modeling_workspace::viewport::state::ModelingViewportState;
-
-/// A warning line of a step dialog.
-pub fn notice_line(message: &str) -> iced::Element<'static, Message> {
-    iced::widget::text(format!("! {message}"))
-        .size(icara::theme::TEXT_CAPTION)
-        .color(icara::theme::WARNING_INK)
-        .into()
-}
-
-/// A step warning, with Looks right beside it when the warning can be accepted.
-pub fn warning_line(warning: &StepWarning) -> iced::Element<'static, Message> {
-    if warning.accept.is_none() {
-        return notice_line(&warning.message);
-    }
-    iced::widget::row![
-        iced::widget::container(notice_line(&warning.message)).width(iced::Length::Fill),
-        icara::pill_button("Looks right", Some(Message::AcceptRepair)),
-    ]
-    .spacing(6)
-    .align_y(iced::Alignment::Center)
-    .into()
-}
 
 impl App {
     /// Rewrites the selected step's repaired picks to what they resolve to now, as one undo step.
@@ -74,6 +54,63 @@ impl App {
     pub(crate) fn draft_notice(&self) -> Option<String> {
         self.draft()?;
         self.session().draft_notice.clone()
+    }
+
+    /// The status block of `step`: its errors, its warnings and the draft's notice.
+    pub(crate) fn step_status(&self, step: &Step) -> iced::Element<'static, Message> {
+        let (errors, warnings) = self
+            .doc
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .map(|s| (s.step_errors, s.step_warnings))
+            .unwrap_or_default();
+        let mut lines = Vec::new();
+        for error in errors.into_iter().filter(|e| e.step == step.id) {
+            let line = match self.failed_input(&error.error, step) {
+                Some((label, repair)) => {
+                    icara::StatusLine::error(format!("{label}: {}", error.error))
+                        .action("Pick again", repair)
+                }
+                None => icara::StatusLine::error(error.error.to_string()),
+            };
+            lines.push(line);
+        }
+        for warning in warnings.into_iter().filter(|w| w.step == step.id) {
+            lines.push(
+                icara::StatusLine::warning(warning.message)
+                    .action("Looks right", warning.accept.map(|_| Message::AcceptRepair)),
+            );
+        }
+        if let Some(notice) = self.draft_notice() {
+            lines.push(icara::StatusLine::warning(notice));
+        }
+        icara::status_block(lines)
+    }
+
+    /// The label of the input `error` reports as failed, with the message
+    /// that picks it again while the step is drafted and not already picking it.
+    fn failed_input(
+        &self,
+        error: &WalkError,
+        step: &Step,
+    ) -> Option<(&'static str, Option<Message>)> {
+        let drafting = self.drafting(step.id);
+        if matches!(error, WalkError::Sketch(SketchError::Plane(_))) {
+            let pick = drafting
+                && self.doc.part.plane_pick.is_none()
+                && self.doc.part.sketch_pattern.is_none();
+            return Some((
+                "Plane",
+                pick.then_some(Message::Sketch(SketchMessage::ChangeSketchPlane)),
+            ));
+        }
+        let field = PickField::failed(error, &step.operation)?;
+        let pick = drafting && self.doc.part.active_field != Some(field);
+        Some((
+            field.label(),
+            pick.then_some(Message::Draft(DraftMessage::ActivateField(field))),
+        ))
     }
 
     /// Floating dialog beside the left column with the selected step's parameters.
@@ -138,14 +175,15 @@ impl App {
                             .into()
                     };
                     // An always present wrapper keeps the fields' widget state when the reason clears.
-                    let reason = iced::widget::container(blocker.map(|reason| {
-                        iced::widget::container(
-                            iced::widget::text(reason)
-                                .size(icara::theme::TEXT_SMALL)
-                                .color(icara::theme::DISABLED_INK),
-                        )
-                        .padding(iced::Padding::default().bottom(8))
-                    }));
+                    let reason =
+                        iced::widget::container(blocker.filter(|r| !r.is_empty()).map(|reason| {
+                            iced::widget::container(
+                                iced::widget::text(reason)
+                                    .size(icara::theme::TEXT_SMALL)
+                                    .color(icara::theme::DISABLED_INK),
+                            )
+                            .padding(iced::Padding::default().bottom(8))
+                        }));
                     iced::widget::column![
                         reason,
                         iced::widget::column![self.param_panel(), actions].spacing(8),
@@ -166,61 +204,6 @@ impl App {
         let Some(step) = self.doc.part.selected_step.and_then(|id| self.step(id)) else {
             return column![].into();
         };
-        let mut notices = column![].spacing(3);
-        let (errors, warnings) = self
-            .doc
-            .viewport
-            .state
-            .plugin_state::<ModelingViewportState>()
-            .map(|s| (s.step_errors, s.step_warnings))
-            .unwrap_or_default();
-        for warning in warnings.iter().filter(|w| w.step == step.id) {
-            notices = notices.push(warning_line(warning));
-        }
-        // Errors of the selected step, with a repair pick where possible.
-        for error in errors.iter().filter(|e| e.step == step.id) {
-            use modeling_module::persistent_data::RepairTransactionHint;
-            notices = notices.push(icara::error_line(error.error.to_string()));
-            let repair: Option<(&str, Message)> = match error.error.repair() {
-                Some(
-                    RepairTransactionHint::FilletTarget | RepairTransactionHint::ChamferTarget,
-                ) => Some((
-                    "Repair: pick edges",
-                    Message::Draft(DraftMessage::ActivateField(PickField::Edges)),
-                )),
-                Some(RepairTransactionHint::ShellFaces) => Some((
-                    "Repair: pick faces",
-                    Message::Draft(DraftMessage::ActivateField(PickField::OpenFaces)),
-                )),
-                Some(RepairTransactionHint::ExtrudeUpToFace) => Some((
-                    "Repair: pick the end face",
-                    Message::Draft(DraftMessage::ActivateField(PickField::EndFace)),
-                )),
-                Some(RepairTransactionHint::ExtrudeRegions) => Some((
-                    if matches!(step.operation, ModelingOperation::Extrude(_)) {
-                        "Repair: pick profiles"
-                    } else {
-                        "Repair: pick regions"
-                    },
-                    Message::Draft(DraftMessage::ActivateField(PickField::Profiles)),
-                )),
-                Some(RepairTransactionHint::SketchPlaneFace) => self
-                    .picked_face_plane()
-                    .map(|m| ("Repair: use picked face", m)),
-                Some(RepairTransactionHint::ProjectedEdge | RepairTransactionHint::JointSnap)
-                | None => None,
-            };
-            if let Some((label, message)) = repair {
-                notices = notices.push(icara::pill_button(label, None).on_press(message));
-            }
-        }
-        let draft_notice = self.draft_notice();
-        if let Some(notice) = &draft_notice {
-            notices = notices.push(notice_line(notice));
-        }
-        let has_notices = draft_notice.is_some()
-            || warnings.iter().any(|w| w.step == step.id)
-            || errors.iter().any(|e| e.step == step.id);
         let mut panel = column![].spacing(3);
         match &step.operation {
             ModelingOperation::Joint(joint) => {
@@ -523,13 +506,8 @@ impl App {
                 panel = panel.push(caption("Operation", mode_row(extrude.mode())));
             }
         }
-        // An always present notices slot keeps the fields' widget state when a notice comes or goes.
-        let gap = if has_notices { 3.0 } else { 0.0 };
-        column![
-            iced::widget::container(notices).padding(iced::Padding::default().bottom(gap)),
-            panel
-        ]
-        .into()
+        // An always present status slot keeps the fields' widget state when a line comes or goes.
+        column![self.step_status(&step), panel].into()
     }
 
     /// The selection field of one pick input of the drafted operation.
@@ -637,7 +615,12 @@ impl App {
             ModelingOperation::Pattern(p) if p.source_steps().is_empty() => {
                 "Pick the features to pattern."
             }
-            ModelingOperation::Joint(j) => return self.joint_blocker(j),
+            // An empty reason blocks Accept without a line, the status block names the error.
+            ModelingOperation::Joint(j) => {
+                return self
+                    .joint_blocker(j)
+                    .or_else(|| self.joint_failed().then(String::new));
+            }
             ModelingOperation::Revolve(r) => {
                 if matches!(&r.regions, RegionSelection::Regions(list) if list.is_empty()) {
                     "Pick the regions to revolve."

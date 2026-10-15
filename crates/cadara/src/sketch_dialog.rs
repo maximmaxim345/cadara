@@ -8,7 +8,6 @@ use crate::{App, Message};
 use modeling_module::operation::sketch::{Sketch, SketchChange, SketchPlane};
 use modeling_module::operation::sketch_solve::solve_sketch;
 use modeling_module::operation::ModelingOperation;
-use modeling_workspace::viewport::state::ModelingViewportState;
 use sketch_solver::{ConstraintState, SolveStatus};
 
 impl App {
@@ -30,19 +29,6 @@ impl App {
         };
         let gap = if prompt.is_some() { 8.0 } else { 0.0 };
         let mut body = column![self.plane_chip(&sketch.plane)].spacing(8);
-        if let Some(notice) = self.draft_notice() {
-            body = body.push(crate::dialogs::notice_line(&notice));
-        }
-        let warnings = self
-            .doc
-            .viewport
-            .state
-            .plugin_state::<ModelingViewportState>()
-            .map(|s| s.step_warnings)
-            .unwrap_or_default();
-        for warning in warnings.iter().filter(|w| w.step == step) {
-            body = body.push(crate::dialogs::warning_line(warning));
-        }
         let offset_error = self.offset_error();
         let origin_plane = matches!(
             sketch.plane,
@@ -87,9 +73,10 @@ impl App {
             ("Cancel", Some(Message::Step(StepMessage::CancelStep))),
             ("Accept", accept),
         ));
-        // An always present prompt slot keeps the offset field's widget state when the prompt comes or goes.
+        // Always present prompt and status slots keep the offset field's widget state when they change.
         let body = column![
             iced::widget::container(prompt).padding(iced::Padding::default().bottom(gap)),
+            self.step(step).map(|step| self.step_status(&step)),
             body
         ];
         icara::panel(&self.doc.part.rename_draft, body)

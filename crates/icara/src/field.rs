@@ -163,14 +163,6 @@ pub fn prompt_line<'a>(prompt: impl text::IntoFragment<'a>, blink: bool) -> text
         .color(if blink { crate::theme::ACCENT } else { INK })
 }
 
-/// A step error inside a dialog, marked with the same badge as its timeline row.
-pub fn error_line<'a, Message: 'a>(message: impl text::IntoFragment<'a>) -> Element<'a, Message> {
-    row![crate::error_badge(), text(message).size(TEXT_CAPTION)]
-        .spacing(6)
-        .align_y(iced::Alignment::Start)
-        .into()
-}
-
 /// Side of a [`checkbox`] box.
 const CHECKBOX_SIZE: f32 = 14.0;
 

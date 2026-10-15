@@ -45,6 +45,12 @@ pub(crate) fn error_badge<'a, Message: 'a>() -> Element<'a, Message> {
     badge(DANGER)
 }
 
+/// The white-on-amber "!" disc that marks a step with a warning.
+#[must_use]
+pub(crate) fn warning_badge<'a, Message: 'a>() -> Element<'a, Message> {
+    badge(WARNING)
+}
+
 /// A white "!" disc on `fill`.
 fn badge<'a, Message: 'a>(fill: Color) -> Element<'a, Message> {
     container(text("!").size(TEXT_TINY).color(INVERSE_INK))

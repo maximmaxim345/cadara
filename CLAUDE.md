@@ -216,6 +216,11 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   the selection, then stops the active pick field, then closes the open
   dialog. A draft with changes (a sketch, a step dialog or the sketch pattern
   dialog) never closes on Esc, only Cancel discards it.
+- Every dialog, the sketch and sketch pattern dialogs included, shows the
+  step's errors, warnings and draft notice in one status block above its
+  inputs. An error that names a pick input offers Pick again, which
+  activates that field. Looks right accepts a pick repaired from its
+  neighbors, and that warning stays while a pick field turns the preview off.
 - Undo inside a draft steps the draft's own history, Finish makes the whole
   draft one undo step. A sketch with nothing of its own to undo greys out
   Undo and Ctrl+Z only shows a notice.

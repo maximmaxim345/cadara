@@ -10,7 +10,7 @@ mod expressions;
 mod transaction;
 
 pub use crate::built_model::{BuiltModel, HandleAnchor, JointGrounding, PlacedImage, ToolPreview};
-pub use crate::step_error::{RepairTransactionHint, StepError, StepWarning};
+pub use crate::step_error::{StepError, StepWarning};
 pub use transaction::{Create, Delete, ModelingTransaction, Rename, RenameBody, Reorder};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]

@@ -15,6 +15,7 @@ use modeling_module::operation::{
 use modeling_module::persistent_data::{BuiltModel, Step};
 use modeling_module::profile::RegionRef;
 use modeling_module::session_data::{DraftOrigin, SessionChange};
+use modeling_module::step_error::WalkError;
 use modeling_module::topo::name::{NameTag, SubshapeKind, TopoName, TopoRef};
 use modeling_workspace::viewport::state::{
     ModelingViewportState, PickMode, PointPick, SelectedPick, SnapPick,
@@ -60,6 +61,55 @@ impl PickField {
             Self::Centers => PickMode::Points,
             Self::MovingSnap | Self::FixedSnap => PickMode::Snaps,
         }
+    }
+
+    /// The field of the input whose failure `error` reports, if it names one.
+    pub const fn failed(error: &WalkError, operation: &ModelingOperation) -> Option<Self> {
+        use modeling_module::step_error::{
+            ChamferError, ExtentError, FilletError, HoleError, MoveError, PatternError,
+            ProfileError, ProfileFeature, ShellError,
+        };
+        Some(match error {
+            WalkError::Fillet(FilletError::MissingTarget)
+            | WalkError::Chamfer(ChamferError::MissingTarget) => Self::Edges,
+            WalkError::Shell(ShellError::MissingFace) => Self::OpenFaces,
+            WalkError::Profile(ProfileError::Extent(
+                ExtentError::MissingEndFace | ExtentError::EndFaceOnSketchPlane,
+            )) => Self::EndFace,
+            WalkError::Profile(
+                ProfileError::MissingSketch(ProfileFeature::Loft)
+                | ProfileError::MissingRegion(ProfileFeature::Loft),
+            ) => Self::Sections,
+            WalkError::Profile(
+                ProfileError::MissingSketch(_)
+                | ProfileError::MissingRegion(_)
+                | ProfileError::MissingFace,
+            ) => Self::Profiles,
+            WalkError::Profile(ProfileError::Axis(_)) => Self::Axis,
+            WalkError::Profile(ProfileError::MissingPathSketch | ProfileError::MissingPath) => {
+                Self::Path
+            }
+            WalkError::Hole(HoleError::Plane(_)) => Self::Centers,
+            WalkError::Plane(_) if matches!(operation, ModelingOperation::Datum(_)) => {
+                Self::BasePlane
+            }
+            WalkError::Plane(_) if matches!(operation, ModelingOperation::ReferenceImage(_)) => {
+                Self::ImagePlane
+            }
+            WalkError::Pattern(PatternError::MissingSource) => Self::Features,
+            WalkError::Pattern(PatternError::Plane(_)) => Self::MirrorPlane,
+            WalkError::Pattern(PatternError::Axis(_))
+                if matches!(
+                    operation,
+                    ModelingOperation::Pattern(Pattern::Circular { .. })
+                ) =>
+            {
+                Self::PatternAxis
+            }
+            WalkError::Pattern(PatternError::Axis(_)) => Self::PatternDirection,
+            WalkError::Move(MoveError::MissingBody) => Self::MoveBody,
+            _ => return None,
+        })
     }
 
     /// Picks on model topology need the model without the draft's own changes.

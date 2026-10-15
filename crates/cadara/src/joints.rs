@@ -88,7 +88,7 @@ impl App {
         })
     }
 
-    /// Why the joint draft cannot be accepted, `None` when it can.
+    /// Which pick the joint draft still needs, `None` when it has them.
     pub(crate) fn joint_blocker(&self, joint: &Joint) -> Option<String> {
         let Some(moving) = &joint.moving else {
             return Some("Click a circle, face or edge on the moving part.".into());
@@ -105,18 +105,19 @@ impl App {
                 |s| matches!(s.operation, ModelingOperation::Insert(insert) if insert.grounded),
             ),
         };
-        if grounded(moving.part) && grounded(fixed.part) {
-            return Some("Both parts are grounded.".into());
-        }
-        let step = self.draft()?.step.id;
+        (grounded(moving.part) && grounded(fixed.part)).then(|| "Both parts are grounded.".into())
+    }
+
+    /// Whether the joint draft failed to build, which its status block reports.
+    pub(crate) fn joint_failed(&self) -> bool {
+        let Some(step) = self.draft().map(|d| d.step.id) else {
+            return false;
+        };
         self.doc
             .viewport
             .state
-            .plugin_state::<ModelingViewportState>()?
-            .step_errors
-            .into_iter()
-            .find(|e| e.step == step)
-            .map(|e| e.error.to_string())
+            .plugin_state::<ModelingViewportState>()
+            .is_some_and(|s| s.step_errors.iter().any(|e| e.step == step))
     }
 
     pub(crate) fn update_joints(&mut self, message: &JointMessage) {

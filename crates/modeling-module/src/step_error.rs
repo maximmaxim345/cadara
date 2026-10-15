@@ -21,19 +21,6 @@ pub struct StepWarning {
     pub accept: Option<ModelingTransaction>,
 }
 
-/// Which reselect flow repairs a broken reference.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RepairTransactionHint {
-    FilletTarget,
-    ChamferTarget,
-    ShellFaces,
-    SketchPlaneFace,
-    ExtrudeUpToFace,
-    ExtrudeRegions,
-    ProjectedEdge,
-    JointSnap,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum WalkError {
     #[error(transparent)]
@@ -63,34 +50,6 @@ pub enum WalkError {
     Move(#[from] MoveError),
     #[error(transparent)]
     Import(#[from] ImportError),
-}
-
-impl WalkError {
-    /// The reselect flow that repairs this error, `None` when reselecting can't.
-    #[must_use]
-    pub const fn repair(&self) -> Option<RepairTransactionHint> {
-        match self {
-            Self::Sketch(SketchError::Plane(PlaneError::MissingFace)) => {
-                Some(RepairTransactionHint::SketchPlaneFace)
-            }
-            Self::Sketch(SketchError::MissingProjectedEdge) => {
-                Some(RepairTransactionHint::ProjectedEdge)
-            }
-            Self::Profile(ProfileError::MissingRegion(_) | ProfileError::MissingFace) => {
-                Some(RepairTransactionHint::ExtrudeRegions)
-            }
-            Self::Profile(ProfileError::Extent(
-                ExtentError::MissingEndFace | ExtentError::EndFaceOnSketchPlane,
-            )) => Some(RepairTransactionHint::ExtrudeUpToFace),
-            Self::Fillet(FilletError::MissingTarget) => Some(RepairTransactionHint::FilletTarget),
-            Self::Chamfer(ChamferError::MissingTarget) => {
-                Some(RepairTransactionHint::ChamferTarget)
-            }
-            Self::Shell(ShellError::MissingFace) => Some(RepairTransactionHint::ShellFaces),
-            Self::Joint(JointError::Snap(_)) => Some(RepairTransactionHint::JointSnap),
-            _ => None,
-        }
-    }
 }
 
 /// Why a typed input does not evaluate.
