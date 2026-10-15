@@ -5673,7 +5673,12 @@ dependencies = [
 name = "workspace"
 version = "0.1.0"
 dependencies = [
+ "icara",
+ "iced",
  "nalgebra",
+ "project",
+ "serde_json",
+ "thiserror 2.0.18",
  "viewport",
 ]
 

@@ -7,7 +7,6 @@ use crate::{home, App, Message};
 use modeling_module::ModelingModule;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use workspace::Workspace;
 
 /// Everything `App` holds about the document on screen, kept here while its tab is in the background.
 pub struct DocState {
@@ -55,14 +54,18 @@ pub fn document_viewport(
     data_uuid: project::DataId,
 ) -> viewport::Viewport {
     let mut viewport = viewport::Viewport::new(view.clone());
-    let workspace = modeling_workspace::ModelingWorkspace {
-        data_uuid,
-        cache: Arc::clone(cache),
-    };
-    // TODO: this should dynamically select the first fitting plugin
+    let plugin = viewport::DynamicViewportPlugin::new(
+        modeling_workspace::viewport::ModelingViewportPlugin {
+            data_uuid,
+            cache: modeling_workspace::viewport::SharedCache(Arc::clone(cache)),
+            embedding: workspace::Embedding::default(),
+        }
+        .into(),
+    )
+    .expect("the modeling plugin is a viewport plugin");
     viewport
         .pipeline
-        .add_dynamic_plugin(workspace.viewport_plugins()[0].clone())
+        .add_dynamic_plugin(plugin)
         .expect("a fresh pipeline accepts its first plugin");
     viewport
 }
