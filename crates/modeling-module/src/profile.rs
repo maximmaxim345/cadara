@@ -567,18 +567,7 @@ pub fn build_profile(sketch_id: Uuid, sketch: &Sketch) -> Profile {
 
     let mut fragments = Vec::new();
     for (idx, (entity_id, geom)) in geoms.iter().enumerate() {
-        let params = &mut split_params[idx];
-        params.sort_by(|(a, _, _), (b, _, _)| a.total_cmp(b));
-        let mut unique: Vec<SplitPoint> = Vec::new();
-        for &(p, by, order) in params.iter() {
-            let same = unique
-                .iter_mut()
-                .find(|(q, _)| geom.point_at(p).distance(geom.point_at(*q)) < POINT_TOLERANCE);
-            match same {
-                Some((_, cutters)) => cutters.push((by, order)),
-                None => unique.push((p, vec![(by, order)])),
-            }
-        }
+        let unique = group_splits(geom, &mut split_params[idx]);
         let starts = if unique.is_empty() {
             vec![FragmentStart::Own]
         } else {
@@ -596,18 +585,7 @@ pub fn build_profile(sketch_id: Uuid, sketch: &Sketch) -> Profile {
             } else {
                 f64::INFINITY
             }));
-            let curve = match *geom {
-                EntityGeom::Line { .. } => FragmentCurve::Line {
-                    from: start_point,
-                    to: end_point,
-                },
-                EntityGeom::Arc { c, r, start, .. } => FragmentCurve::Arc {
-                    center: c,
-                    radius: r,
-                    start: start + p0,
-                    end: start + p1,
-                },
-            };
+            let curve = span_curve(geom, *p0, *p1);
             fragments.push(CurveFragment {
                 key: CurveFragmentKey {
                     entity: *entity_id,
@@ -624,6 +602,38 @@ pub fn build_profile(sketch_id: Uuid, sketch: &Sketch) -> Profile {
 
     let regions = assemble_regions(sketch_id, &fragments);
     Profile { fragments, regions }
+}
+
+/// The split points of a curve sorted along it, cuts at the same position merged.
+fn group_splits(geom: &EntityGeom, params: &mut [Cut]) -> Vec<SplitPoint> {
+    params.sort_by(|(a, _, _), (b, _, _)| a.total_cmp(b));
+    let mut unique: Vec<SplitPoint> = Vec::new();
+    for &(p, by, order) in params.iter() {
+        let same = unique
+            .iter_mut()
+            .find(|(q, _)| geom.point_at(p).distance(geom.point_at(*q)) < POINT_TOLERANCE);
+        match same {
+            Some((_, cutters)) => cutters.push((by, order)),
+            None => unique.push((p, vec![(by, order)])),
+        }
+    }
+    unique
+}
+
+/// The part of a curve between two parameters.
+fn span_curve(geom: &EntityGeom, p0: f64, p1: f64) -> FragmentCurve {
+    match *geom {
+        EntityGeom::Line { .. } => FragmentCurve::Line {
+            from: geom.point_at(p0),
+            to: geom.point_at(p1),
+        },
+        EntityGeom::Arc { c, r, start, .. } => FragmentCurve::Arc {
+            center: c,
+            radius: r,
+            start: start + p0,
+            end: start + p1,
+        },
+    }
 }
 
 /// Coincident spans from different entities become one shared fragment,
