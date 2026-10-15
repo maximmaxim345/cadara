@@ -95,6 +95,8 @@ pub(super) enum OverlayDepth {
     BiasedBlended,
     /// Drawn regardless of depth with alpha blending (sketch overlay).
     Ignore,
+    /// Like `BiasedBlended`, but faded and only where the model hides it.
+    Hidden,
 }
 
 /// Overlay pipeline drawing with a flat color.
@@ -106,21 +108,32 @@ pub(super) fn create_flat_pipeline(
     topology: wgpu::PrimitiveTopology,
     depth: OverlayDepth,
 ) -> wgpu::RenderPipeline {
+    let toward_camera = wgpu::DepthBiasState {
+        constant: -2,
+        ..Default::default()
+    };
     let (depth_compare, bias, blend) = match depth {
         OverlayDepth::Biased | OverlayDepth::BiasedBlended => (
             wgpu::CompareFunction::LessEqual,
-            wgpu::DepthBiasState {
-                constant: -2,
-                ..Default::default()
-            },
+            toward_camera,
             matches!(depth, OverlayDepth::BiasedBlended)
                 .then_some(wgpu::BlendState::ALPHA_BLENDING),
+        ),
+        OverlayDepth::Hidden => (
+            wgpu::CompareFunction::Greater,
+            toward_camera,
+            Some(wgpu::BlendState::ALPHA_BLENDING),
         ),
         OverlayDepth::Ignore => (
             wgpu::CompareFunction::Always,
             wgpu::DepthBiasState::default(),
             Some(wgpu::BlendState::ALPHA_BLENDING),
         ),
+    };
+    let fragment_entry = if matches!(depth, OverlayDepth::Hidden) {
+        "fs_flat_hidden"
+    } else {
+        "fs_flat"
     };
     // WebGPU only allows a depth bias on triangles, so lines offset their depth in the shader.
     let (vertex_entry, bias) =
@@ -140,7 +153,7 @@ pub(super) fn create_flat_pipeline(
         },
         fragment: Some(wgpu::FragmentState {
             module: shader,
-            entry_point: Some("fs_flat"),
+            entry_point: Some(fragment_entry),
             compilation_options: wgpu::PipelineCompilationOptions::default(),
             targets: &[Some(wgpu::ColorTargetState {
                 format,
@@ -166,13 +179,15 @@ pub(super) fn create_flat_pipeline(
 }
 
 /// Translucent preview volume pipeline drawing the faces `cull` leaves,
-/// depth-tested like highlights so faces it shares with the model show.
+/// depth-tested like highlights so faces it shares with the model show, or
+/// faded only where the model hides them when `hidden`.
 pub(super) fn create_ghost_pipeline(
     device: &wgpu::Device,
     shader: &wgpu::ShaderModule,
     layout: &wgpu::PipelineLayout,
     format: wgpu::TextureFormat,
     cull: wgpu::Face,
+    hidden: bool,
 ) -> wgpu::RenderPipeline {
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("preview volume"),
@@ -185,7 +200,11 @@ pub(super) fn create_ghost_pipeline(
         },
         fragment: Some(wgpu::FragmentState {
             module: shader,
-            entry_point: Some("fs_ghost"),
+            entry_point: Some(if hidden {
+                "fs_ghost_hidden"
+            } else {
+                "fs_ghost"
+            }),
             compilation_options: wgpu::PipelineCompilationOptions::default(),
             targets: &[Some(wgpu::ColorTargetState {
                 format,
@@ -200,7 +219,11 @@ pub(super) fn create_ghost_pipeline(
         depth_stencil: Some(DepthStencilState {
             format: wgpu::TextureFormat::Depth32Float,
             depth_write_enabled: false,
-            depth_compare: wgpu::CompareFunction::LessEqual,
+            depth_compare: if hidden {
+                wgpu::CompareFunction::Greater
+            } else {
+                wgpu::CompareFunction::LessEqual
+            },
             stencil: wgpu::StencilState::default(),
             bias: wgpu::DepthBiasState {
                 constant: -2,

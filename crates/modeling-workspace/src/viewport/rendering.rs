@@ -169,6 +169,10 @@ struct RenderPipeline {
     overlay_line_pipeline: wgpu::RenderPipeline,
     /// Preview volumes, far faces first so the near ones blend over them.
     ghost_pipelines: [wgpu::RenderPipeline; 2],
+    /// Removed preview volume where the model hides it, in the same order.
+    hidden_ghost_pipelines: [wgpu::RenderPipeline; 2],
+    /// Removed preview volume edges where the model hides them.
+    hidden_line_pipeline: wgpu::RenderPipeline,
     /// Ground grid, depth-tested so the model hides it.
     grid_pipeline: wgpu::RenderPipeline,
     /// Colored geometry drawn over everything, the placement manipulator.
@@ -343,9 +347,12 @@ impl RenderPipeline {
         let translucent_pipeline =
             flat(wgpu::PrimitiveTopology::TriangleList, OverlayDepth::Ignore);
         let overlay_line_pipeline = flat(wgpu::PrimitiveTopology::LineList, OverlayDepth::Ignore);
-        let ghost_pipelines = [wgpu::Face::Front, wgpu::Face::Back].map(|cull| {
-            create_ghost_pipeline(device, &shader, &flat_pipeline_layout, format, cull)
-        });
+        let ghost_pipelines = |hidden| {
+            [wgpu::Face::Front, wgpu::Face::Back].map(|cull| {
+                create_ghost_pipeline(device, &shader, &flat_pipeline_layout, format, cull, hidden)
+            })
+        };
+        let hidden_line_pipeline = flat(wgpu::PrimitiveTopology::LineList, OverlayDepth::Hidden);
 
         let colors = Colors::new(device, &color_bind_group_layout);
         let strokes = StrokeRenderer::new(
@@ -410,7 +417,9 @@ impl RenderPipeline {
             edge_pipeline,
             translucent_pipeline,
             overlay_line_pipeline,
-            ghost_pipelines,
+            ghost_pipelines: ghost_pipelines(false),
+            hidden_ghost_pipelines: ghost_pipelines(true),
+            hidden_line_pipeline,
             grid_pipeline,
             on_top_pipeline,
             view_cube_pipeline,
@@ -863,35 +872,42 @@ impl RenderPipeline {
     }
 
     /// Draws the previewed draft's material translucent, with its edges.
+    /// Removed material also shows faded where the model hides it.
     fn draw_ghosts(&self, render_pass: &mut wgpu::RenderPass<'_>) {
         render_pass.set_bind_group(0, &self.sectioned_camera_bind_group, &[]);
-        for (ghost, fill, edge) in [
+        let hidden = (&self.hidden_ghost_pipelines, &self.hidden_line_pipeline);
+        let shown = (&self.ghost_pipelines, &self.edge_pipeline);
+        for (ghost, fill, edge, passes) in [
             (
                 &self.removed_ghost,
                 &self.colors.ghost_sub,
                 &self.colors.ghost_sub_edge,
+                &[hidden, shown][..],
             ),
             (
                 &self.added_ghost,
                 &self.colors.ghost_add,
                 &self.colors.ghost_add_edge,
+                &[shown][..],
             ),
         ] {
             let Some(ghost) = ghost else {
                 continue;
             };
-            render_pass.set_vertex_buffer(0, ghost.vertex.slice(..));
-            render_pass.set_index_buffer(ghost.index.slice(..), wgpu::IndexFormat::Uint32);
-            render_pass.set_bind_group(1, &fill.bind_group, &[]);
-            for pipeline in &self.ghost_pipelines {
-                render_pass.set_pipeline(pipeline);
-                render_pass.draw_indexed(0..ghost.index_count, 0, 0..1);
-            }
-            if let Some((buffer, count)) = &ghost.edge_vertex {
-                render_pass.set_pipeline(&self.edge_pipeline);
-                render_pass.set_vertex_buffer(0, buffer.slice(..));
-                render_pass.set_bind_group(1, &edge.bind_group, &[]);
-                render_pass.draw(0..*count, 0..1);
+            for (fill_pipelines, edge_pipeline) in passes {
+                render_pass.set_vertex_buffer(0, ghost.vertex.slice(..));
+                render_pass.set_index_buffer(ghost.index.slice(..), wgpu::IndexFormat::Uint32);
+                render_pass.set_bind_group(1, &fill.bind_group, &[]);
+                for pipeline in *fill_pipelines {
+                    render_pass.set_pipeline(pipeline);
+                    render_pass.draw_indexed(0..ghost.index_count, 0, 0..1);
+                }
+                if let Some((buffer, count)) = &ghost.edge_vertex {
+                    render_pass.set_pipeline(edge_pipeline);
+                    render_pass.set_vertex_buffer(0, buffer.slice(..));
+                    render_pass.set_bind_group(1, &edge.bind_group, &[]);
+                    render_pass.draw(0..*count, 0..1);
+                }
             }
         }
         render_pass.set_bind_group(0, &self.camera_bind_group, &[]);

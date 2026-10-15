@@ -96,16 +96,43 @@ fn fs_flat(in: VertexOutput) -> @location(0) vec4<f32> {
     return flat_color.color;
 }
 
-// Translucent preview volume, lit so its shape reads through the tint.
+// Opacity of geometry drawn where the model hides it.
+const HIDDEN_ALPHA: f32 = 0.45;
+
+// `fs_flat` where the model hides it.
 @fragment
-fn fs_ghost(in: VertexOutput) -> @location(0) vec4<f32> {
-    let normal = normalize(cross(dpdy(in.world_position), dpdx(in.world_position)));
+fn fs_flat_hidden(in: VertexOutput) -> @location(0) vec4<f32> {
     if sectioned(in.world_position) {
         discard;
     }
+    return vec4<f32>(flat_color.color.rgb, flat_color.color.a * HIDDEN_ALPHA);
+}
+
+// Translucent preview volume, lit so its shape reads through the tint.
+fn lit_ghost(world: vec3<f32>) -> vec4<f32> {
+    let normal = normalize(cross(dpdy(world), dpdx(world)));
     let light = normalize(vec3<f32>(0.4, 0.8, 0.45));
     let diffuse = 0.6 + 0.4 * abs(dot(normal, light));
     return vec4<f32>(flat_color.color.rgb * diffuse, flat_color.color.a);
+}
+
+@fragment
+fn fs_ghost(in: VertexOutput) -> @location(0) vec4<f32> {
+    let color = lit_ghost(in.world_position);
+    if sectioned(in.world_position) {
+        discard;
+    }
+    return color;
+}
+
+// `fs_ghost` where the model hides it.
+@fragment
+fn fs_ghost_hidden(in: VertexOutput) -> @location(0) vec4<f32> {
+    let color = lit_ghost(in.world_position);
+    if sectioned(in.world_position) {
+        discard;
+    }
+    return vec4<f32>(color.rgb, color.a * HIDDEN_ALPHA);
 }
 
 struct ColorVertex {

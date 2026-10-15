@@ -243,7 +243,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   translucent. Extrude, Revolve, Sweep, Loft, Pattern and Hole record their
   tool, every other step (Fillet, Chamfer, Shell, Move) records the
   difference of the body before and after it, and when those volumes don't
-  add up its faces are tinted instead. While a handle drags, the faces are
+  add up its faces are tinted instead. The removed volume and its edges also
+  draw faded where the model hides them, so a pocket's depth shows from
+  outside. While a handle drags, the faces are
   tinted and the difference shows on release. The walk also records where the drag
   handle on the step's first number sits (`ToolPreview::handle`).
 - New fillets/chamfers start with an empty edge list and stay inert until
