@@ -394,7 +394,8 @@ impl<M: Module> DataView<'_, M> {
 pub enum MoveDataError { Primary, NameTaken }
 
 pub fn move_to_own_document(view: &ProjectView, cb: &mut ChangeBuilder,
-    assembly: DataId, part: DataId) -> Result<DocumentId, MoveDataError>;
+    assembly: DataId, part: DataId) -> Result<DocumentId, OwnDocumentError>;
+pub enum OwnDocumentError { NotInlinePart, Name(PathCreationError), Move(MoveDataError) }
 ```
 
 - Undo of the entry moves the data back and removes the document. The undo
