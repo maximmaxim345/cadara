@@ -41,7 +41,7 @@ impl PartWorkspace {
             Uuid::new_v4(),
             Self::default_joint_name(&cx.read(), JointKind::Rigid),
             before,
-            &crate::part::draft::Preselection::default(),
+            &crate::part::selection::Preselection::default(),
         );
     }
 

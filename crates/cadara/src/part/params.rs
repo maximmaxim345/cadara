@@ -3,9 +3,10 @@
 use crate::part::{Cx, Message, PartWorkspace, ViewCx};
 use workspace::Read;
 
-use crate::part::draft::{DraftBatch, Preselection};
+use crate::part::draft::DraftBatch;
 use crate::part::numbers::{Input, Number};
 use crate::part::selection::PickField;
+use crate::part::selection::Preselection;
 use crate::part::step_kind::StepKind;
 use modeling_module::operation::pattern::{AxisRef, Pattern, PatternSource, WorldAxis};
 use modeling_module::operation::{
@@ -18,9 +19,8 @@ use modeling_module::operation::{
 };
 use modeling_module::persistent_data::{Create, ModelingTransaction};
 use modeling_module::session_data::{Rollback, SessionChange};
-use modeling_module::topo::name::{NameTag, SubshapeKind, TopoRef};
-use modeling_module::ModelingModule;
-use modeling_workspace::viewport::state::{ModelingViewportState, SelectedPick};
+use modeling_module::topo::name::{NameTag, TopoRef};
+use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
 
 /// Extent kinds the extrude dialog can switch to.
@@ -131,12 +131,9 @@ impl PartWorkspace {
                     sketch.plane = plane.clone();
                 }
                 if crate::part::draft::uses_draft(&operation) {
-                    let mut preselection = Self::preselection(&cx.read(), &operation);
-                    if matches!(operation, ModelingOperation::Pattern(_))
-                        && preselection.faces.is_empty()
-                    {
-                        preselection.body.clone_from(&self.body_selected);
-                    }
+                    let preselection = self.preselection(&cx.read());
+                    self.body_selected = None;
+                    Self::pick_bodies(&preselection, &mut operation);
                     self.add_draft_step(cx, operation, id, name, insert_before, &preselection);
                     if face_plane.is_some() {
                         cx.viewport
@@ -450,63 +447,6 @@ impl PartWorkspace {
         Some(pick.reference())
     }
 
-    /// References to the selected faces, only planar ones when `flat_only`.
-    pub(crate) fn selected_face_refs(cx: &ViewCx<'_>, flat_only: bool) -> Vec<TopoRef> {
-        cx.viewport
-            .state
-            .plugin_state::<ModelingViewportState>()
-            .map(|s| {
-                s.selected
-                    .iter()
-                    .filter(|p| p.kind == modeling_module::topo::name::SubshapeKind::Face)
-                    .filter(|p| p.name.tag != NameTag::Inserted)
-                    .filter(|p| p.planar || !flat_only)
-                    .map(SelectedPick::reference)
-                    .collect()
-            })
-            .unwrap_or_default()
-    }
-
-    /// Picked edges plus the boundary edges of picked faces, as references.
-    pub(crate) fn selected_edge_refs(cx: &ViewCx<'_>) -> Vec<TopoRef> {
-        use modeling_module::topo::name::SubshapeKind;
-        let mut selected = cx
-            .viewport
-            .state
-            .plugin_state::<ModelingViewportState>()
-            .map(|s| s.selected)
-            .unwrap_or_default();
-        selected.retain(|p| p.name.tag != NameTag::Inserted);
-        let mut refs: Vec<TopoRef> = selected
-            .iter()
-            .filter(|p| p.kind == SubshapeKind::Edge)
-            .map(SelectedPick::reference)
-            .collect();
-        let faces: Vec<modeling_module::topo::name::Fingerprint> = selected
-            .iter()
-            .filter(|p| p.kind == SubshapeKind::Face)
-            .map(|p| p.fingerprint)
-            .collect();
-        if !faces.is_empty() {
-            let boundary = cx
-                .view
-                .open_data_by_id::<ModelingModule>(cx.data)
-                .unwrap()
-                .persistent
-                .build_with(&modeling_workspace::inserts::ViewInputs::of_view(
-                    cx.view,
-                    cx.document,
-                ))
-                .face_boundary_edges(&faces);
-            for edge in boundary {
-                if refs.iter().all(|r| r.fingerprint != edge.fingerprint) {
-                    refs.push(edge);
-                }
-            }
-        }
-        refs
-    }
-
     /// The sketch plane on the selected face, when exactly one is selected.
     pub(crate) fn picked_face_sketch_plane(cx: &ViewCx<'_>) -> Option<SketchPlane> {
         Some(crate::part::sketch_plane::for_sketch(
@@ -609,57 +549,30 @@ impl PartWorkspace {
         self.activate_field(cx, field);
     }
 
-    /// Model picks that fill a new step of this kind.
-    fn preselection(cx: &ViewCx<'_>, operation: &ModelingOperation) -> Preselection {
-        match operation {
-            ModelingOperation::Fillet(_) | ModelingOperation::Chamfer(_) => Preselection {
-                edges: Self::selected_edge_refs(cx),
-                ..Preselection::default()
-            },
-            ModelingOperation::Shell(_) | ModelingOperation::Pattern(_) => Preselection {
-                faces: Self::selected_face_refs(cx, false),
-                ..Preselection::default()
-            },
-            ModelingOperation::Extrude(_) => Preselection {
-                faces: Self::selected_face_refs(cx, true),
-                regions: cx
-                    .viewport
-                    .state
-                    .plugin_state::<ModelingViewportState>()
-                    .map(|s| s.picked_regions)
-                    .unwrap_or_default(),
-                ..Preselection::default()
-            },
-            ModelingOperation::Revolve(_)
-            | ModelingOperation::Sweep(_)
-            | ModelingOperation::Loft(_) => Preselection {
-                regions: cx
-                    .viewport
-                    .state
-                    .plugin_state::<ModelingViewportState>()
-                    .map(|s| s.picked_regions)
-                    .unwrap_or_default(),
-                ..Preselection::default()
-            },
-            _ => Preselection::default(),
+    /// The selection a new step starts from.
+    pub(crate) fn preselection(&self, cx: &ViewCx<'_>) -> Preselection {
+        cx.viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .map(|s| Preselection::of(&s, self.body_selected.clone()))
+            .unwrap_or_default()
+    }
+
+    /// A pattern copies the selected body row's body while no face is picked.
+    pub(crate) fn pick_bodies(preselection: &Preselection, operation: &mut ModelingOperation) {
+        if let ModelingOperation::Pattern(pattern) = operation {
+            if preselection.body().is_some() && !preselection.has_faces() {
+                *pattern.source_mut() = PatternSource::Bodies {
+                    bodies: Vec::new(),
+                    new_body: false,
+                };
+            }
         }
     }
 
-    /// A move of the body a picked face belongs to, else of the only body.
+    /// A move of the only body, until a pick chooses another.
     fn new_move(cx: &ViewCx<'_>) -> MoveBody {
-        let built = Self::build_session(cx);
-        let picked = cx
-            .viewport
-            .state
-            .plugin_state::<ModelingViewportState>()
-            .and_then(|s| {
-                s.selected
-                    .iter()
-                    .find(|p| p.kind == SubshapeKind::Face)
-                    .and_then(|p| built.body_of_face(&p.name))
-                    .cloned()
-            });
-        let body = picked.or_else(|| match built.bodies.as_slice() {
+        let body = Self::shown_model(cx).and_then(|model| match model.bodies.as_slice() {
             [only] => Some(only.clone()),
             _ => None,
         });

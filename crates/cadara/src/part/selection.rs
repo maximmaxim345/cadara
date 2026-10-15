@@ -18,7 +18,7 @@ use modeling_module::persistent_data::{BuiltModel, Step};
 use modeling_module::profile::RegionRef;
 use modeling_module::session_data::{DraftOrigin, SessionChange};
 use modeling_module::step_error::WalkError;
-use modeling_module::topo::name::{NameTag, SubshapeKind, TopoName, TopoRef};
+use modeling_module::topo::name::{Fingerprint, NameTag, SubshapeKind, TopoName, TopoRef};
 use modeling_workspace::viewport::state::{
     ModelingViewportState, PickMode, PointPick, SelectedPick, SnapPick,
 };
@@ -190,6 +190,52 @@ impl PickField {
             ModelingOperation::Move(_) => Some(Self::MoveBody),
             _ => None,
         }
+    }
+
+    /// The pick fields the dialog of `operation` shows, in dialog order.
+    pub fn fields(operation: &ModelingOperation) -> Vec<Self> {
+        match operation {
+            ModelingOperation::Extrude(e) if matches!(e.extent, ExtrudeExtent::UpToFace(_)) => {
+                vec![Self::Profiles, Self::EndFace]
+            }
+            ModelingOperation::Extrude(_) => vec![Self::Profiles],
+            ModelingOperation::Revolve(_) => vec![Self::Profiles, Self::Axis],
+            ModelingOperation::Sweep(_) => vec![Self::Profiles, Self::Path],
+            ModelingOperation::Loft(_) => vec![Self::Sections],
+            ModelingOperation::Pattern(p) => vec![
+                match p.source() {
+                    PatternSource::Features(_) => Self::Features,
+                    PatternSource::Bodies { .. } => Self::Bodies,
+                },
+                match p {
+                    Pattern::Mirror { .. } => Self::MirrorPlane,
+                    Pattern::Linear { .. } => Self::PatternDirection,
+                    Pattern::Circular { .. } => Self::PatternAxis,
+                },
+            ],
+            ModelingOperation::Hole(_) => vec![Self::Centers],
+            ModelingOperation::Fillet(_) | ModelingOperation::Chamfer(_) => vec![Self::Edges],
+            ModelingOperation::Shell(_) => vec![Self::OpenFaces],
+            ModelingOperation::Datum(_) => vec![Self::BasePlane],
+            ModelingOperation::ReferenceImage(_) => vec![Self::ImagePlane],
+            ModelingOperation::Joint(_) => vec![Self::MovingSnap, Self::FixedSnap],
+            ModelingOperation::Move(_) => vec![Self::MoveBody],
+            _ => vec![],
+        }
+    }
+
+    /// The field a dialog opens picking into: the first empty one, else the
+    /// first when picking it keeps the preview.
+    pub fn opening(operation: &ModelingOperation) -> Option<Self> {
+        Self::fields(operation)
+            .into_iter()
+            .find(|f| !f.optional() && f.summary(operation).is_none())
+            .or_else(|| Self::first(operation).filter(|f| !f.picks_model()))
+    }
+
+    /// An empty linear pattern direction follows its origin axis instead.
+    pub const fn optional(self) -> bool {
+        matches!(self, Self::PatternDirection)
     }
 
     /// What the field holds, `None` when nothing is picked.
@@ -482,6 +528,70 @@ impl PickField {
         }
     }
 
+    /// Keeps the picks a click into the field could make. Faces stand for their
+    /// edges in an edge field, and the selected body row for its faces in a body field.
+    fn admit(
+        self,
+        operation: &ModelingOperation,
+        picks: &mut ModelingViewportState,
+        body: Option<&BodyId>,
+        context: &ReadContext,
+        boundary_edges: &dyn Fn(&[Fingerprint]) -> Vec<TopoRef>,
+    ) {
+        let mode = self.mode(operation);
+        if mode == PickMode::Edges {
+            let faces: Vec<_> = picks
+                .selected
+                .iter()
+                .filter(|p| p.kind == SubshapeKind::Face)
+                .map(|p| p.fingerprint)
+                .collect();
+            if !faces.is_empty() {
+                let edges: Vec<SelectedPick> = boundary_edges(&faces)
+                    .iter()
+                    .filter(|e| {
+                        picks
+                            .selected
+                            .iter()
+                            .all(|p| p.fingerprint != e.fingerprint)
+                    })
+                    .map(|e| to_pick(e, SubshapeKind::Edge))
+                    .collect();
+                picks.selected.extend(edges);
+            }
+        }
+        if let (Self::Bodies | Self::MoveBody, Some(body)) = (self, body) {
+            picks.selected.extend(
+                (context.body_faces)(body)
+                    .iter()
+                    .map(|face| to_pick(face, SubshapeKind::Face)),
+            );
+        }
+        picks.selected.retain(|p| match mode {
+            PickMode::Edges => p.kind == SubshapeKind::Edge,
+            PickMode::Faces => p.kind == SubshapeKind::Face,
+            PickMode::Directions => p.kind == SubshapeKind::Edge || p.planar,
+            PickMode::Profiles | PickMode::Plane => p.kind == SubshapeKind::Face && p.planar,
+            _ => false,
+        });
+        if !matches!(mode, PickMode::Regions | PickMode::Profiles) {
+            picks.picked_regions.clear();
+        }
+        // Profiles take the selected regions over the faces they lie on.
+        if mode == PickMode::Profiles && !picks.picked_regions.is_empty() {
+            picks.selected.clear();
+        }
+        if mode != PickMode::Curves {
+            picks.picked_curves.clear();
+        }
+        if mode != PickMode::Points {
+            picks.picked_points.clear();
+        }
+        if mode != PickMode::Snaps {
+            picks.picked_snaps.clear();
+        }
+    }
+
     /// Writes the viewport picks into the operation, dropping picks the
     /// field cannot hold from `state`.
     #[expect(
@@ -620,6 +730,16 @@ impl PickField {
                     d.base = face;
                 }
             }
+            (Self::MirrorPlane, ModelingOperation::Pattern(Pattern::Mirror { plane, .. })) => {
+                if let Some(face) = read_face_plane(state, plane) {
+                    *plane = face;
+                }
+            }
+            (Self::ImagePlane, ModelingOperation::ReferenceImage(i)) => {
+                if let Some(face) = read_face_plane(state, &i.plane) {
+                    i.plane = face;
+                }
+            }
             (Self::EndFace, ModelingOperation::Extrude(e)) => {
                 let current = match &e.extent {
                     ExtrudeExtent::UpToFace(face) => SketchPlane::Face {
@@ -700,6 +820,115 @@ struct ReadContext<'a> {
     snap: &'a dyn Fn(&SnapPick) -> Option<Snap>,
     body_of: &'a dyn Fn(&TopoName) -> Option<Body>,
     body_faces: &'a dyn Fn(&BodyId) -> Vec<TopoRef>,
+}
+
+/// The selection made before a tool opens, which seeds the tool's pick fields.
+#[derive(Debug, Default)]
+pub struct Preselection {
+    /// The viewport picks, with the walked sketches regions are read against.
+    picks: ModelingViewportState,
+    /// The body whose Parts row is selected.
+    body: Option<BodyId>,
+}
+
+impl Preselection {
+    /// The picks of plain selection in `state` and the selected body row.
+    pub fn of(state: &ModelingViewportState, body: Option<BodyId>) -> Self {
+        Self {
+            picks: ModelingViewportState {
+                // Features build on the own part only.
+                selected: state
+                    .selected
+                    .iter()
+                    .filter(|p| p.name.tag != NameTag::Inserted)
+                    .cloned()
+                    .collect(),
+                picked_regions: state.picked_regions.clone(),
+                picked_curves: state.picked_curves.clone(),
+                picked_points: state.picked_points.clone(),
+                picked_snaps: state.picked_snaps.clone(),
+                walked_sketches: state.walked_sketches.clone(),
+                ..ModelingViewportState::default()
+            },
+            body,
+        }
+    }
+
+    /// Whether the view holds no picks, whatever body row is selected.
+    pub fn no_picks(&self) -> bool {
+        no_picks(&self.picks)
+    }
+
+    pub fn has_faces(&self) -> bool {
+        self.picks
+            .selected
+            .iter()
+            .any(|p| p.kind == SubshapeKind::Face)
+    }
+
+    pub const fn body(&self) -> Option<&BodyId> {
+        self.body.as_ref()
+    }
+
+    /// Fills the pick fields of `operation` in dialog order, each with the picks
+    /// it holds that no earlier field took. `true` when a field took one.
+    fn fill(
+        &self,
+        operation: &mut ModelingOperation,
+        context: &ReadContext,
+        boundary_edges: &dyn Fn(&[Fingerprint]) -> Vec<TopoRef>,
+    ) -> bool {
+        let mut left = self.picks.clone();
+        let mut body = self.body.clone();
+        let mut filled = false;
+        for field in PickField::fields(operation) {
+            let mut picks = left.clone();
+            field.admit(
+                operation,
+                &mut picks,
+                body.as_ref(),
+                context,
+                boundary_edges,
+            );
+            if no_picks(&picks) {
+                continue;
+            }
+            let before = operation.clone();
+            field.read(operation, &mut picks, context);
+            // A pick of what the field already holds, like the only body for Move, counts as taken.
+            let kept = !no_picks(&picks) && field.summary(operation).is_some();
+            if *operation == before && !kept {
+                continue;
+            }
+            filled = true;
+            left.selected
+                .retain(|p| picks.selected.iter().all(|q| q.name != p.name));
+            left.picked_regions.retain(|(sketch, region)| {
+                picks
+                    .picked_regions
+                    .iter()
+                    .all(|(s, r)| s != sketch || r.key != region.key)
+            });
+            left.picked_curves
+                .retain(|c| !picks.picked_curves.contains(c));
+            left.picked_points
+                .retain(|p| !picks.picked_points.contains(p));
+            left.picked_snaps
+                .retain(|p| !picks.picked_snaps.contains(p));
+            if matches!(field, PickField::Bodies | PickField::MoveBody) {
+                body = None;
+            }
+        }
+        filled
+    }
+}
+
+fn no_picks(state: &ModelingViewportState) -> bool {
+    state.selected.is_empty()
+        && state.picked_regions.is_empty()
+        && state.picked_curves.is_empty()
+        && state.picked_points.is_empty()
+        && state.picked_snaps.is_empty()
 }
 
 /// Picks every body with a picked face and selects all its faces. A face
@@ -1110,6 +1339,38 @@ impl PartWorkspace {
             .state
             .plugin_state::<ModelingViewportState>()
             .map(|s| pick_snapshot(&s));
+    }
+
+    /// Fills the pick fields of the new step `id` from `preselection`, reading
+    /// against the model in view. `true` when a field took a pick.
+    pub(crate) fn preselect(
+        cx: &ViewCx<'_>,
+        preselection: &Preselection,
+        operation: &mut ModelingOperation,
+        id: Uuid,
+    ) -> bool {
+        if preselection.no_picks() && preselection.body().is_none() {
+            return false;
+        }
+        let model =
+            Self::shown_model(cx).unwrap_or_else(|| std::sync::Arc::new(Self::build_session(cx)));
+        let steps = Self::steps(cx);
+        let face_frame = |reference: &TopoRef, hint: &PlaneFrame| model.face_frame(reference, hint);
+        let snap = |pick: &SnapPick| pick.snap(&model);
+        let body_of = |face: &TopoName| model.body_of_face(face).cloned();
+        let body_faces = |body: &BodyId| model.body_faces(body);
+        preselection.fill(
+            operation,
+            &ReadContext {
+                steps: &steps,
+                draft_id: id,
+                face_frame: &face_frame,
+                snap: &snap,
+                body_of: &body_of,
+                body_faces: &body_faces,
+            },
+            &|faces| model.face_boundary_edges(faces),
+        )
     }
 
     /// Whether a timeline click on `step` picks it into the Features field.

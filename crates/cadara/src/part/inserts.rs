@@ -222,7 +222,7 @@ impl PartWorkspace {
                     Uuid::new_v4(),
                     String::new(),
                     before,
-                    &crate::part::draft::Preselection::default(),
+                    &crate::part::selection::Preselection::default(),
                 );
             }
             InsertMessage::CloseInsertPicker => self.insert_picker = None,

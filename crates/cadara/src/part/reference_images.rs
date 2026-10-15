@@ -288,15 +288,23 @@ impl PartWorkspace {
         self.insert_picker = None;
         self.value_input.clear();
         let before = Self::new_step_position(&cx.read());
-        self.add_draft_step(
+        let preselection = cx
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .map(|s| crate::part::selection::Preselection::of(&s, None))
+            .unwrap_or_default();
+        let filled = self.add_draft_step(
             cx,
             operation,
             uuid::Uuid::new_v4(),
             stem,
             before,
-            &crate::part::draft::Preselection::default(),
+            &preselection,
         );
-        self.activate_field(cx, PickField::ImagePlane);
+        if !filled {
+            self.activate_field(cx, PickField::ImagePlane);
+        }
     }
 
     /// The picked file of the drafted image, for storing it in the project with the step.

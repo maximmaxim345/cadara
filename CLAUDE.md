@@ -247,6 +247,14 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   cubes for an Assembly, and a document whose primary data is gone shows
   greyed and its menu offers only Delete. An Assembly tab shows only its empty state for
   now, with `New part` and `Insert` greyed.
+- Opening a tool fills its pick fields from the selection
+  (`selection::Preselection`): each field in dialog order takes the picks it
+  can hold that no earlier field took, picks no field holds are ignored.
+  Faces stand for their edges in Fillet and Chamfer, a selected Parts row
+  for its body in Pattern (which then copies Bodies) and Move, and Extrude
+  takes selected regions over faces. The selection, the Parts row included,
+  ends once the tool opens. The dialog then picks into its first empty
+  field.
 - Esc backs out one level per press: it ends the active tool, then clears
   the selection, then stops the active pick field, then closes the open
   dialog. A draft with changes (a sketch, a step dialog or the sketch pattern

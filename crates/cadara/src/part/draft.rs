@@ -3,13 +3,10 @@
 use crate::part::{Cx, PartWorkspace, ViewCx};
 use workspace::Read;
 
-use crate::part::selection::PickField;
+use crate::part::selection::{PickField, Preselection};
 use modeling_module::operation::{
-    chamfer::ChamferTarget,
     extrude::{ExtrudeExtent, RegionSelection},
-    fillet::FilletTarget,
     hole::HoleKind,
-    pattern::{Pattern, PatternSource},
     sketch::{Point2D, Sketch, SketchEntity, SketchPlane},
     ModelingOperation, Operation,
 };
@@ -46,16 +43,6 @@ pub const fn uses_draft(operation: &ModelingOperation) -> bool {
             | ModelingOperation::Sketch(_)
             | ModelingOperation::Joint(_)
     )
-}
-
-/// Model picks made before a tool was invoked, consumed as its inputs.
-#[derive(Debug, Default)]
-pub struct Preselection {
-    pub edges: Vec<TopoRef>,
-    pub faces: Vec<TopoRef>,
-    pub regions: Vec<(Uuid, RegionRef)>,
-    /// The body whose Parts row is selected while no face is.
-    pub body: Option<modeling_module::body::BodyId>,
 }
 
 pub fn record_edit(
@@ -190,11 +177,7 @@ impl PartWorkspace {
     }
 
     /// Opens a new step's dialog, filled from the preselection and picking
-    /// into its first empty input.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "one match fills every step kind from the preselection"
-    )]
+    /// into its first empty input. `true` when the preselection filled a field.
     pub(crate) fn add_draft_step(
         &mut self,
         cx: &mut Cx<'_>,
@@ -203,159 +186,14 @@ impl PartWorkspace {
         name: String,
         before: Option<Uuid>,
         preselection: &Preselection,
-    ) {
-        let last_sketch =
-            Self::steps(&cx.read())
-                .into_iter()
-                .rev()
-                .find_map(|s| match s.operation {
-                    ModelingOperation::Sketch(sketch) => Some((s.id, sketch)),
-                    _ => None,
-                });
-        // Profile steps bind the preselected regions' sketch, else the latest one.
-        let sketch = preselection
-            .regions
-            .last()
-            .and_then(|(sketch_id, _)| {
-                Self::steps(&cx.read())
-                    .into_iter()
-                    .find_map(|s| match s.operation {
-                        ModelingOperation::Sketch(sketch) if s.id == *sketch_id => {
-                            Some((s.id, sketch))
-                        }
-                        _ => None,
-                    })
-            })
-            .or(last_sketch);
-        let unused = |id: Uuid| {
-            !Self::steps(&cx.read())
-                .iter()
-                .any(|s| s.operation.referenced_steps().contains(&id))
-        };
-        let seeds_region = matches!(
-            operation,
-            ModelingOperation::Extrude(_) | ModelingOperation::Revolve(_)
-        ) && preselection.regions.is_empty()
-            && preselection.faces.is_empty();
-        // Extrude and Revolve take the single region of a sketch no step builds on yet.
-        let only = sketch
-            .as_ref()
-            .filter(|(id, _)| seeds_region && unused(*id))
-            .and_then(|(id, sketch)| only_region(*id, sketch));
-        let regions = RegionSelection::Regions(only.map_or_else(
-            || {
-                preselection
-                    .regions
-                    .iter()
-                    .filter(|(s, _)| Some(*s) == sketch.as_ref().map(|(id, _)| *id))
-                    .map(|(_, r)| r.clone())
-                    .collect()
-            },
-            |region| vec![region],
-        ));
-        match &mut operation {
-            ModelingOperation::Extrude(extrude) => {
-                if let Some((sketch_id, sketch)) = &sketch {
-                    extrude.sketch_id = *sketch_id;
-                    extrude.extent = ExtrudeExtent::Blind {
-                        depth: default_depth(sketch),
-                    };
-                }
-                extrude.regions = regions;
-                if preselection.regions.is_empty() && !preselection.faces.is_empty() {
-                    extrude.extent = ExtrudeExtent::Blind {
-                        depth: default_face_depth(&preselection.faces),
-                    };
-                    extrude.faces.clone_from(&preselection.faces);
-                }
-            }
-            ModelingOperation::Revolve(revolve) => {
-                if let Some((sketch_id, _)) = &sketch {
-                    revolve.sketch_id = *sketch_id;
-                }
-                revolve.regions = regions;
-            }
-            ModelingOperation::Sweep(sweep) => {
-                if let Some((sketch_id, _)) = &sketch {
-                    sweep.profile_sketch = *sketch_id;
-                }
-                sweep.regions = regions;
-            }
-            ModelingOperation::Loft(loft) => {
-                for (sketch_id, _) in &preselection.regions {
-                    if !loft.sections.contains(sketch_id) {
-                        loft.sections.push(*sketch_id);
-                    }
-                }
-            }
-            ModelingOperation::Pattern(pattern) if preselection.body.is_some() => {
-                *pattern.source_mut() = PatternSource::Bodies {
-                    bodies: preselection.body.iter().cloned().collect(),
-                    new_body: false,
-                };
-            }
-            ModelingOperation::Pattern(Pattern::Mirror {
-                source: PatternSource::Features(source_steps),
-                ..
-            }) => {
-                for face in &preselection.faces {
-                    if !source_steps.contains(&face.name.step) {
-                        source_steps.push(face.name.step);
-                    }
-                }
-            }
-            ModelingOperation::Fillet(fillet) => {
-                let edges = &preselection.edges;
-                fillet.radius = cx.shared.last_sizes.fillet.unwrap_or_else(|| {
-                    if edges.is_empty() {
-                        Self::body_fraction(&cx.read(), 0.1).unwrap_or(DEFAULT_RADIUS)
-                    } else {
-                        default_radius(edges)
-                    }
-                });
-                if !edges.is_empty() {
-                    fillet.target = FilletTarget::Edges(edges.clone());
-                }
-            }
-            ModelingOperation::Chamfer(chamfer) => {
-                let edges = &preselection.edges;
-                chamfer.distance = cx.shared.last_sizes.chamfer.unwrap_or_else(|| {
-                    if edges.is_empty() {
-                        Self::body_fraction(&cx.read(), 0.1).unwrap_or(DEFAULT_RADIUS)
-                    } else {
-                        default_radius(edges)
-                    }
-                });
-                if !edges.is_empty() {
-                    chamfer.target = ChamferTarget::Edges(edges.clone());
-                }
-            }
-            ModelingOperation::Shell(shell) => {
-                let fallback = shell.thickness;
-                shell.thickness = cx.shared.last_sizes.shell.unwrap_or_else(|| {
-                    Self::body_fraction(&cx.read(), 0.05).map_or(fallback, |thickness| -thickness)
-                });
-                shell.faces.clone_from(&preselection.faces);
-            }
-            ModelingOperation::Hole(hole) => {
-                if let HoleKind::Simple { diameter } = &mut hole.kind {
-                    if let Some(size) = cx
-                        .shared
-                        .last_sizes
-                        .hole
-                        .or_else(|| Self::body_fraction(&cx.read(), 0.1))
-                    {
-                        *diameter = size;
-                    }
-                }
-            }
-            _ => {}
-        }
-        if preselection.body.is_some() {
+    ) -> bool {
+        Self::start_values(&cx.read(), &mut operation);
+        let filled = Self::preselect(&cx.read(), preselection, &mut operation, id);
+        if filled {
             Self::size_to_first_pick(&cx.read(), &mut operation);
         }
-        let first = PickField::first(&operation);
-        let prefilled = first.is_some_and(|f| f.summary(&operation).is_some());
+        Self::seed_only_region(&cx.read(), &mut operation);
+        let picking = PickField::opening(&operation);
         let is_sketch = matches!(operation, ModelingOperation::Sketch(_));
         // Only a face picked before pressing Sketch gives a new sketch its plane up front.
         let preselected_plane = matches!(
@@ -393,8 +231,102 @@ impl PartWorkspace {
             } else {
                 self.start_plane_pick(cx, crate::part::sketch_plane::PlanePick::First);
             }
-        } else if let Some(field) = first.filter(|f| !prefilled || !f.picks_model()) {
+        } else if let Some(field) = picking {
             self.activate_field(cx, field);
+        }
+        filled
+    }
+
+    /// Binds a new step to the latest sketch and sizes it from the last accepted step or the scene.
+    fn start_values(cx: &ViewCx<'_>, operation: &mut ModelingOperation) {
+        let last_sketch = Self::steps(cx)
+            .into_iter()
+            .rev()
+            .find_map(|s| match s.operation {
+                ModelingOperation::Sketch(sketch) => Some((s.id, sketch)),
+                _ => None,
+            });
+        let size = |fraction| Self::body_fraction(cx, fraction);
+        match operation {
+            ModelingOperation::Extrude(extrude) => {
+                if let Some((sketch_id, sketch)) = &last_sketch {
+                    extrude.sketch_id = *sketch_id;
+                    extrude.extent = ExtrudeExtent::Blind {
+                        depth: default_depth(sketch),
+                    };
+                }
+                extrude.regions = RegionSelection::Regions(vec![]);
+            }
+            ModelingOperation::Revolve(revolve) => {
+                if let Some((sketch_id, _)) = &last_sketch {
+                    revolve.sketch_id = *sketch_id;
+                }
+                revolve.regions = RegionSelection::Regions(vec![]);
+            }
+            ModelingOperation::Sweep(sweep) => {
+                if let Some((sketch_id, _)) = &last_sketch {
+                    sweep.profile_sketch = *sketch_id;
+                }
+                sweep.regions = RegionSelection::Regions(vec![]);
+            }
+            ModelingOperation::Fillet(fillet) => {
+                fillet.radius = cx
+                    .shared
+                    .last_sizes
+                    .fillet
+                    .unwrap_or_else(|| size(0.1).unwrap_or(DEFAULT_RADIUS));
+            }
+            ModelingOperation::Chamfer(chamfer) => {
+                chamfer.distance = cx
+                    .shared
+                    .last_sizes
+                    .chamfer
+                    .unwrap_or_else(|| size(0.1).unwrap_or(DEFAULT_RADIUS));
+            }
+            ModelingOperation::Shell(shell) => {
+                let fallback = shell.thickness;
+                shell.thickness = cx
+                    .shared
+                    .last_sizes
+                    .shell
+                    .unwrap_or_else(|| size(0.05).map_or(fallback, |thickness| -thickness));
+            }
+            ModelingOperation::Hole(hole) => {
+                if let HoleKind::Simple { diameter } = &mut hole.kind {
+                    if let Some(size) = cx.shared.last_sizes.hole.or_else(|| size(0.1)) {
+                        *diameter = size;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Gives an Extrude or Revolve without profiles the single region of its sketch, while no step builds on that sketch.
+    fn seed_only_region(cx: &ViewCx<'_>, operation: &mut ModelingOperation) {
+        let (sketch_id, regions) = match operation {
+            ModelingOperation::Extrude(e) if e.faces.is_empty() => (e.sketch_id, &mut e.regions),
+            ModelingOperation::Revolve(r) => (r.sketch_id, &mut r.regions),
+            _ => return,
+        };
+        if !matches!(regions, RegionSelection::Regions(list) if list.is_empty()) {
+            return;
+        }
+        let steps = Self::steps(cx);
+        if steps
+            .iter()
+            .any(|s| s.operation.referenced_steps().contains(&sketch_id))
+        {
+            return;
+        }
+        let only = steps.iter().find_map(|s| match &s.operation {
+            ModelingOperation::Sketch(sketch) if s.id == sketch_id => {
+                only_region(sketch_id, sketch)
+            }
+            _ => None,
+        });
+        if let Some(region) = only {
+            *regions = RegionSelection::Regions(vec![region]);
         }
     }
 
