@@ -48,6 +48,8 @@ pub(super) const GRID_MAJOR_COLOR: [f32; 4] = [0.25, 0.25, 0.28, 0.25];
 pub(super) const X_AXIS_COLOR: [f32; 4] = [0.85, 0.25, 0.20, 0.9];
 pub(super) const Y_AXIS_COLOR: [f32; 4] = [0.25, 0.62, 0.28, 0.9];
 pub(super) const Z_AXIS_COLOR: [f32; 4] = [0.22, 0.42, 0.85, 0.9];
+/// The X, Y and Z axis colors, as triads and axis labels show them.
+pub const AXIS_COLORS: [[f32; 4]; 3] = [X_AXIS_COLOR, Y_AXIS_COLOR, Z_AXIS_COLOR];
 pub(super) const MANIPULATOR_ACTIVE_COLOR: [f32; 4] = [0.98, 0.78, 0.15, 1.0];
 /// Drag handles on a draft's numbers, `ACCENT`.
 pub(super) const VALUE_HANDLE_COLOR: [f32; 4] = [0.30, 0.55, 0.90, 1.0];
@@ -94,7 +96,7 @@ impl Colors {
     pub(super) const fn stroke(&self, stroke: Stroke) -> &wgpu::BindGroup {
         match stroke {
             Stroke::Sketch | Stroke::Dimension => &self.sketch_line.bind_group,
-            Stroke::Free => &self.free_line.bind_group,
+            Stroke::Free | Stroke::Outline => &self.free_line.bind_group,
             Stroke::Projected => &self.projected_line.bind_group,
             Stroke::Ruler => &self.ruler_line.bind_group,
             Stroke::Conflict => &self.conflict_line.bind_group,

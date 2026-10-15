@@ -145,7 +145,13 @@ pub fn run(
         .section
         .as_ref()
         .is_some_and(|s| s.clip(mesh).is_none());
-    apply_session_transitions(&mut state, &session, mesh, event.bounds);
+    apply_session_transitions(&mut state, &session, mesh);
+    // Data of other modules shows its drafts in its own session, which the application waits for.
+    fit_if_covered(
+        &mut state,
+        |step| part.is_none() || session.draft.as_ref().map(|d| d.step.id) == Some(step),
+        event.bounds,
+    );
     mirror_walked_sketches(&mut state, &session, persistent.steps(), mesh);
     let in_sketch_mode = session.active_sketch.is_some();
     sync_value_handle(&mut state, &session, persistent, mesh);
@@ -310,7 +316,6 @@ fn apply_session_transitions(
     state: &mut ModelingViewportState,
     session: &modeling_module::session_data::SessionData,
     mesh: &RichMesh,
-    bounds: iced::Rectangle,
 ) {
     // The camera realigns whenever the edited sketch or its resolved plane
     // changes, so plane switches mid-edit keep clicks projectable.
@@ -340,7 +345,6 @@ fn apply_session_transitions(
     }
     state.last_sketch_frame = frame;
     fit_new_body(state, mesh, session.active_sketch.is_some());
-    fit_if_covered(state, session, bounds);
     if session.active_tool != state.last_tool {
         state.tool_state = super::sketch_mode::ToolState::default();
         if !matches!(session.active_tool, SketchTool::Constrain(_)) {

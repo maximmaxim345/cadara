@@ -356,6 +356,7 @@ pub(super) fn model_hover(
     state.hovered_region = None;
     state.hovered_curve = None;
     state.hovered_snap = None;
+    state.hovered_snap_pick = None;
     state.snap_candidates = if state.pick_mode == PickMode::Snaps {
         let clip = state.clip(mesh);
         face_hit(mesh, &screen_ray(&state.camera, position, bounds), clip)
@@ -377,6 +378,7 @@ pub(super) fn model_hover(
         Some(ModelHit::Curve(sketch, entity)) => state.hovered_curve = Some((sketch, entity)),
         Some(ModelHit::Point(PointPick::Face { face, .. })) => state.hovered = Some(face.name),
         Some(ModelHit::Snap(snap)) => {
+            state.hovered_snap_pick = Some((*snap).clone());
             let SnapPick { pick, point, .. } = *snap;
             let near = to_screen(&state.camera, bounds, point.at).is_some_and(|p| {
                 p.distance(glam::Vec2::new(position.x, position.y)) <= SNAP_MARKER_PX

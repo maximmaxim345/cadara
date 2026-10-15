@@ -29,6 +29,7 @@ mod value_handle_mesh;
 mod view_cube;
 
 use colors::Colors;
+pub use colors::AXIS_COLORS;
 use ghosts::GhostBuffers;
 use gpu::{
     color_buffer, create_camera_bind_group, create_camera_layout, create_color_layout,
@@ -658,6 +659,10 @@ impl RenderPipeline {
             // A whole part shows as its outline so its shading stays readable.
             let stroke = if is_selected(&edge.name) || in_part(&edge.name, state.selected_part) {
                 Stroke::Selected
+            } else if edge.name.tag == NameTag::Inserted
+                && state.outlined_parts.contains(&edge.name.step)
+            {
+                Stroke::Outline
             } else if is_hovered(&edge.name) || in_part(&edge.name, hovered_part) {
                 Stroke::Hovered
             } else {

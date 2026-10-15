@@ -26,6 +26,8 @@ pub enum Stroke {
     Idle,
     Hovered,
     Selected,
+    /// A whole part the application marks, in `ACCENT`.
+    Outline,
     /// Snap point markers, dark on a white halo.
     Snap,
     Halo,
@@ -38,7 +40,7 @@ impl Stroke {
             Self::Ruler | Self::Dimension => 1.5,
             Self::Sketch | Self::Free | Self::Conflict | Self::Projected | Self::Idle => 2.0,
             Self::Hovered | Self::Snap => 3.0,
-            Self::Selected | Self::Halo => 4.0,
+            Self::Selected | Self::Outline | Self::Halo => 4.0,
         }
     }
 

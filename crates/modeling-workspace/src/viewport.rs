@@ -11,6 +11,7 @@ pub mod picking;
 pub mod plane_pick;
 pub mod reference_images;
 mod rendering;
+pub use rendering::AXIS_COLORS;
 pub mod rich_mesh;
 pub mod ruler;
 pub mod scene_nodes;

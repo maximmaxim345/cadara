@@ -64,6 +64,8 @@ pub struct ModelingViewportState {
     pub selected: BTreeSet<SelectedPick>,
     /// The insert step selected as a whole part.
     pub selected_part: Option<Uuid>,
+    /// Inserts drawn with their outline in the hover color, set by the application.
+    pub outlined_parts: Vec<Uuid>,
     /// The sketch selected as a whole from its Design tree row, set by the application.
     pub selected_sketch: Option<Uuid>,
     /// True while the left button moved between press and release
@@ -138,6 +140,8 @@ pub struct ModelingViewportState {
     /// Snap point of the face or edge under the cursor, and whether the
     /// cursor is close enough to fill its marker.
     pub hovered_snap: Option<(SnapPoint, bool)>,
+    /// The snap of `hovered_snap` as a click picks it, with the face it is picked from.
+    pub hovered_snap_pick: Option<SnapPick>,
     /// The calibration of a reference image in progress.
     pub calibration: Option<super::calibration::Calibration>,
     /// Every snap the face under the cursor offers, shown as hollow markers.

@@ -4,6 +4,7 @@ use super::{
     rich_mesh::RichMesh,
     state::ModelingViewportState,
 };
+use uuid::Uuid;
 use view_cube::{cube_rect, region_at};
 
 pub mod view_cube;
@@ -38,16 +39,16 @@ pub(super) fn fit_new_body(state: &mut ModelingViewportState, mesh: &RichMesh, i
     state.had_body = has_body;
 }
 
-/// Frames the scene once the dialog requesting it shows in `session`, if the scene reaches under the dialog.
+/// Frames the scene once the draft requesting it is `drafted`, if the scene reaches under its dialog.
 pub(super) fn fit_if_covered(
     state: &mut ModelingViewportState,
-    session: &modeling_module::session_data::SessionData,
+    drafted: impl Fn(Uuid) -> bool,
     bounds: iced::Rectangle,
 ) {
     let Some((step, cover)) = state.fit_if_covered else {
         return;
     };
-    if session.draft.as_ref().map(|d| d.step.id) != Some(step) {
+    if !drafted(step) {
         return;
     }
     state.fit_if_covered = None;
@@ -207,6 +208,7 @@ fn view_cube_input(
             state.hovered_region = None;
             state.hovered_curve = None;
             state.hovered_snap = None;
+            state.hovered_snap_pick = None;
             state.snap_candidates.clear();
             state.plane_hover = None;
             state.sketch_hover = None;
