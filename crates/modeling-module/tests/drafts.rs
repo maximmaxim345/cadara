@@ -2,6 +2,7 @@ use modeling_module::expression::{Expression, Parameter, Units};
 use modeling_module::number::{Input, Number};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode};
 use modeling_module::operation::fillet::{Fillet, FilletChange};
+use modeling_module::operation::pattern::WorldAxis;
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
 };
@@ -369,8 +370,8 @@ fn changes_to_reproduce_every_changed_field() {
             ModelingOperation::Revolve(Revolve::default()),
             ModelingOperation::Revolve(Revolve {
                 sketch_id: Uuid::from_u128(7),
-                axis: Some(modeling_module::operation::pattern::AxisRef::World(
-                    modeling_module::operation::pattern::WorldAxis::Z,
+                axis: Some(modeling_module::operation::pattern::Axis::world(
+                    WorldAxis::Z,
                 )),
                 angle: 1.0,
                 mode: ExtrudeMode::NewBody,

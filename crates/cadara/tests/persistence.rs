@@ -2,7 +2,7 @@ use cadara_lib::ui::files::{deserialize_project, serialize_project};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::hole::{Hole, HoleKind};
-use modeling_module::operation::pattern::{Pattern, PatternSource};
+use modeling_module::operation::pattern::{Axis, Pattern, PatternSource, WorldAxis};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
@@ -161,9 +161,7 @@ fn small_part_round_trips_through_cadara_format() {
         name: "pattern".into(),
         operation: ModelingOperation::Pattern(Pattern::Linear {
             source: PatternSource::Features(vec![Uuid::from_u128(300)]),
-            direction: [1.0, 0.0, 0.0],
-            along: None,
-            flip: false,
+            direction: Axis::world(WorldAxis::X),
             count: 2,
             spacing: 0.5,
         }),

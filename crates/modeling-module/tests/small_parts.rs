@@ -6,7 +6,7 @@ use modeling_module::operation::chamfer::{Chamfer, ChamferTarget};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::hole::{Hole, HoleKind};
-use modeling_module::operation::pattern::{AxisRef, Pattern, PatternSource};
+use modeling_module::operation::pattern::{Axis, AxisRef, Pattern, PatternSource, WorldAxis};
 use modeling_module::operation::revolve::Revolve;
 use modeling_module::operation::shell::Shell;
 use modeling_module::operation::sketch::{
@@ -163,9 +163,7 @@ fn mounting_plate() -> PersistentData {
         400,
         ModelingOperation::Pattern(Pattern::Linear {
             source: PatternSource::Features(vec![Uuid::from_u128(300)]),
-            direction: [1.0, 0.0, 0.0],
-            along: None,
-            flip: false,
+            direction: Axis::world(WorldAxis::X),
             count: 2,
             spacing: 2.0,
         }),
@@ -175,9 +173,7 @@ fn mounting_plate() -> PersistentData {
         500,
         ModelingOperation::Pattern(Pattern::Linear {
             source: PatternSource::Features(vec![Uuid::from_u128(300), Uuid::from_u128(400)]),
-            direction: [0.0, 1.0, 0.0],
-            along: None,
-            flip: false,
+            direction: Axis::world(WorldAxis::Y),
             count: 2,
             spacing: 1.0,
         }),
@@ -420,9 +416,12 @@ fn revolved_shaft() -> PersistentData {
         200,
         ModelingOperation::Revolve(Revolve {
             sketch_id: Uuid::from_u128(100),
-            axis: Some(AxisRef::SketchLine {
-                sketch: Uuid::from_u128(100),
-                entity: Uuid::from_u128(35),
+            axis: Some(Axis {
+                reference: AxisRef::SketchLine {
+                    sketch: Uuid::from_u128(100),
+                    entity: Uuid::from_u128(35),
+                },
+                flip: false,
             }),
             angle: TAU,
             mode: ExtrudeMode::Add,
@@ -435,9 +434,12 @@ fn revolved_shaft() -> PersistentData {
         400,
         ModelingOperation::Revolve(Revolve {
             sketch_id: Uuid::from_u128(300),
-            axis: Some(AxisRef::SketchLine {
-                sketch: Uuid::from_u128(300),
-                entity: Uuid::from_u128(65),
+            axis: Some(Axis {
+                reference: AxisRef::SketchLine {
+                    sketch: Uuid::from_u128(300),
+                    entity: Uuid::from_u128(65),
+                },
+                flip: false,
             }),
             angle: TAU,
             mode: ExtrudeMode::Subtract,

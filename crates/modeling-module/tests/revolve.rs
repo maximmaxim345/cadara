@@ -1,5 +1,5 @@
 use modeling_module::operation::extrude::{ExtrudeMode, RegionSelection};
-use modeling_module::operation::pattern::AxisRef;
+use modeling_module::operation::pattern::{Axis, AxisRef};
 use modeling_module::operation::revolve::Revolve;
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
@@ -89,9 +89,12 @@ fn revolved_ring(angle: f64) -> PersistentData {
         REVOLVE,
         ModelingOperation::Revolve(Revolve {
             sketch_id: Uuid::from_u128(SKETCH),
-            axis: Some(AxisRef::SketchLine {
-                sketch: Uuid::from_u128(SKETCH),
-                entity: Uuid::from_u128(AXIS_LINE),
+            axis: Some(Axis {
+                reference: AxisRef::SketchLine {
+                    sketch: Uuid::from_u128(SKETCH),
+                    entity: Uuid::from_u128(AXIS_LINE),
+                },
+                flip: false,
             }),
             angle,
             mode: ExtrudeMode::Add,
@@ -204,9 +207,12 @@ fn revolve_with_missing_axis_reports_error() {
         REVOLVE,
         ModelingOperation::Revolve(Revolve {
             sketch_id: Uuid::from_u128(SKETCH),
-            axis: Some(AxisRef::SketchLine {
-                sketch: Uuid::from_u128(SKETCH),
-                entity: Uuid::from_u128(999),
+            axis: Some(Axis {
+                reference: AxisRef::SketchLine {
+                    sketch: Uuid::from_u128(SKETCH),
+                    entity: Uuid::from_u128(999),
+                },
+                flip: false,
             }),
             angle: TAU,
             mode: ExtrudeMode::Add,
@@ -226,7 +232,7 @@ fn revolve_with_missing_axis_reports_error() {
 
 #[test]
 fn world_axis_revolves_like_the_matching_sketch_line() {
-    use modeling_module::operation::pattern::{AxisRef, WorldAxis};
+    use modeling_module::operation::pattern::WorldAxis;
     let mut pd = PersistentData::default();
     add(&mut pd, SKETCH, ModelingOperation::Sketch(ring_sketch()));
     add(
@@ -234,7 +240,7 @@ fn world_axis_revolves_like_the_matching_sketch_line() {
         REVOLVE,
         ModelingOperation::Revolve(Revolve {
             sketch_id: Uuid::from_u128(SKETCH),
-            axis: Some(AxisRef::World(WorldAxis::Y)),
+            axis: Some(Axis::world(WorldAxis::Y)),
             regions: RegionSelection::All,
             ..Revolve::default()
         }),
@@ -278,9 +284,12 @@ fn missing_revolve_region_names_the_revolve() {
         REVOLVE,
         ModelingOperation::Revolve(Revolve {
             sketch_id: Uuid::from_u128(SKETCH),
-            axis: Some(AxisRef::SketchLine {
-                sketch: Uuid::from_u128(SKETCH),
-                entity: Uuid::from_u128(AXIS_LINE),
+            axis: Some(Axis {
+                reference: AxisRef::SketchLine {
+                    sketch: Uuid::from_u128(SKETCH),
+                    entity: Uuid::from_u128(AXIS_LINE),
+                },
+                flip: false,
             }),
             regions: RegionSelection::Regions(vec![RegionRef {
                 key: gone,
@@ -302,4 +311,35 @@ fn missing_revolve_region_names_the_revolve() {
         "{:?}",
         built.errors
     );
+}
+
+#[test]
+fn flipped_axis_revolves_the_other_way() {
+    use modeling_module::operation::pattern::WorldAxis;
+    let z_range = |flip| {
+        let mut pd = PersistentData::default();
+        add(&mut pd, SKETCH, ModelingOperation::Sketch(ring_sketch()));
+        add(
+            &mut pd,
+            REVOLVE,
+            ModelingOperation::Revolve(Revolve {
+                sketch_id: Uuid::from_u128(SKETCH),
+                axis: Some(Axis {
+                    flip,
+                    ..Axis::world(WorldAxis::Y)
+                }),
+                angle: PI / 2.0,
+                regions: RegionSelection::All,
+                ..Revolve::default()
+            }),
+        );
+        let built = pd.build();
+        assert!(built.errors.is_empty(), "{:?}", built.errors);
+        let (min, max) = built.shape.bounding_box().unwrap();
+        (min[2], max[2])
+    };
+    let (min, max) = z_range(false);
+    assert!(max < 1e-3 && min < -1.9, "{min} {max}");
+    let (min, max) = z_range(true);
+    assert!(min > -1e-3 && max > 1.9, "{min} {max}");
 }

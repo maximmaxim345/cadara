@@ -79,8 +79,6 @@ pub enum PlaneError {
 /// Why a rotation or direction axis does not resolve.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum AxisError {
-    #[error(transparent)]
-    Plane(#[from] PlaneError),
     #[error("The axis references a datum plane that does not exist.")]
     MissingDatum,
     #[error("The axis references a sketch that does not exist.")]
@@ -91,6 +89,12 @@ pub enum AxisError {
     DegenerateLine,
     #[error("The axis edge could not be resolved.")]
     MissingEdge,
+    #[error("The axis edge is neither straight nor circular.")]
+    CurvedEdge,
+    #[error("The axis face could not be resolved.")]
+    MissingFace,
+    #[error("The axis face is neither flat, cylindrical nor conical.")]
+    NoFaceAxis,
 }
 
 /// Why an extent does not resolve to distances.
@@ -245,8 +249,6 @@ pub enum PatternError {
     Plane(#[from] PlaneError),
     #[error(transparent)]
     Axis(#[from] AxisError),
-    #[error("The pattern direction is degenerate.")]
-    DegenerateDirection,
     #[error("The pattern transform failed in the kernel.")]
     Transform,
     #[error("The pattern boolean failed in the kernel.")]

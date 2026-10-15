@@ -1,7 +1,7 @@
 use modeling_module::operation::datum::DatumPlane;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::hole::{Hole, HoleKind};
-use modeling_module::operation::pattern::{AxisRef, Pattern, PatternSource};
+use modeling_module::operation::pattern::{Axis, AxisRef, Pattern, PatternSource, WorldAxis};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
 };
@@ -104,9 +104,7 @@ fn linear_pattern_repeats_holes() {
         PATTERN,
         ModelingOperation::Pattern(Pattern::Linear {
             source: PatternSource::Features(vec![Uuid::from_u128(HOLE)]),
-            direction: [1.0, 0.0, 0.0],
-            along: None,
-            flip: false,
+            direction: Axis::world(WorldAxis::X),
             count: 3,
             spacing: 1.0,
         }),
@@ -158,7 +156,10 @@ fn circular_pattern_repeats_holes_around_datum() {
         PATTERN,
         ModelingOperation::Pattern(Pattern::Circular {
             source: PatternSource::Features(vec![Uuid::from_u128(HOLE)]),
-            axis: AxisRef::Datum(Uuid::from_u128(DATUM)),
+            axis: Axis {
+                reference: AxisRef::Datum(Uuid::from_u128(DATUM)),
+                flip: false,
+            },
             count: 4,
             angle: TAU,
         }),
@@ -189,7 +190,10 @@ fn circular_pattern_below_full_turn_ends_on_angle() {
         PATTERN,
         ModelingOperation::Pattern(Pattern::Circular {
             source: PatternSource::Features(vec![Uuid::from_u128(HOLE)]),
-            axis: AxisRef::Datum(Uuid::from_u128(DATUM)),
+            axis: Axis {
+                reference: AxisRef::Datum(Uuid::from_u128(DATUM)),
+                flip: false,
+            },
             count: 3,
             angle: PI,
         }),
@@ -318,9 +322,7 @@ fn pattern_with_missing_source_reports_error() {
         PATTERN,
         ModelingOperation::Pattern(Pattern::Linear {
             source: PatternSource::Features(vec![Uuid::from_u128(999)]),
-            direction: [1.0, 0.0, 0.0],
-            along: None,
-            flip: false,
+            direction: Axis::world(WorldAxis::X),
             count: 3,
             spacing: 1.0,
         }),
@@ -344,9 +346,7 @@ fn linear_pattern_warns_about_an_instance_off_the_body() {
         PATTERN,
         ModelingOperation::Pattern(Pattern::Linear {
             source: PatternSource::Features(vec![Uuid::from_u128(HOLE)]),
-            direction: [1.0, 0.0, 0.0],
-            along: None,
-            flip: false,
+            direction: Axis::world(WorldAxis::X),
             count: 3,
             spacing: 1.25,
         }),
@@ -394,9 +394,7 @@ fn linear_pattern_warns_about_a_join_off_the_body() {
         PATTERN,
         ModelingOperation::Pattern(Pattern::Linear {
             source: PatternSource::Features(vec![Uuid::from_u128(BUMP_EXTRUDE)]),
-            direction: [1.0, 0.0, 0.0],
-            along: None,
-            flip: false,
+            direction: Axis::world(WorldAxis::X),
             count: 2,
             spacing: 1.0,
         }),
@@ -435,7 +433,7 @@ fn fitted_linear_spreads_copies_to_the_far_margin() {
     let hole = built.steps_bounds(&[Uuid::from_u128(HOLE)]).unwrap();
     assert_eq!(
         modeling_module::operation::pattern::fitted_linear(body, hole, Some([0.0, 0.0, 1.0]), 3),
-        ([1.0, 0.0, 0.0], 10.0)
+        (Axis::world(WorldAxis::X), 10.0)
     );
 }
 
@@ -445,24 +443,41 @@ fn fitted_linear_keeps_copies_on_the_placement_plane() {
     let pocket = ([4.0, 4.0, 95.0], [6.0, 6.0, 100.0]);
     assert_eq!(
         modeling_module::operation::pattern::fitted_linear(body, pocket, Some([0.0, 0.0, 1.0]), 3),
-        ([1.0, 0.0, 0.0], 10.0)
+        (Axis::world(WorldAxis::X), 10.0)
     );
 }
 
+/// The plate face whose centroid sits at `y` across the plate.
+fn side_face(pd: &PersistentData, y: f64) -> TopoRef {
+    let built = pd.build();
+    let face = built
+        .shape
+        .faces()
+        .find(|f| f.centroid().is_some_and(|c| (c.y() - y).abs() < 1e-9))
+        .map(|f| Shape::from_face(&f))
+        .expect("the plate has the side face");
+    TopoRef {
+        name: built.names.name_of(&face).unwrap().clone(),
+        selector: RefSelector::Single,
+        fingerprint: NameRegistry::fingerprint(&face),
+        adjacency: vec![],
+    }
+}
+
 #[test]
-fn linear_pattern_follows_a_plane_normal() {
+fn linear_pattern_follows_a_flat_face_normal() {
     let mut pd = plate_with_hole([(0.0, -2.0), (1.0, -2.0), (1.0, 1.0), (0.0, 1.0)]);
+    let face = side_face(&pd, -2.0);
     add(
         &mut pd,
         PATTERN,
         ModelingOperation::Pattern(Pattern::Linear {
             source: PatternSource::Features(vec![Uuid::from_u128(HOLE)]),
             // Copies along X would leave the plate, so they only fit along the normal.
-            direction: [1.0, 0.0, 0.0],
-            along: Some(AxisRef::PlaneNormal(Box::new(SketchPlane::World(
-                Plane::XZ,
-            )))),
-            flip: false,
+            direction: Axis {
+                reference: AxisRef::Face(Box::new(face)),
+                flip: false,
+            },
             count: 3,
             spacing: 1.0,
         }),
@@ -477,16 +492,16 @@ fn linear_pattern_follows_a_plane_normal() {
 #[test]
 fn linear_pattern_flips_a_picked_direction() {
     let mut pd = plate_with_hole([(0.0, 0.0), (1.0, 0.0), (1.0, 3.0), (0.0, 3.0)]);
+    let face = side_face(&pd, 0.0);
     add(
         &mut pd,
         PATTERN,
         ModelingOperation::Pattern(Pattern::Linear {
             source: PatternSource::Features(vec![Uuid::from_u128(HOLE)]),
-            direction: [0.0, 1.0, 0.0],
-            along: Some(AxisRef::PlaneNormal(Box::new(SketchPlane::World(
-                Plane::XZ,
-            )))),
-            flip: true,
+            direction: Axis {
+                reference: AxisRef::Face(Box::new(face)),
+                flip: true,
+            },
             count: 3,
             spacing: 1.0,
         }),
@@ -496,6 +511,61 @@ fn linear_pattern_flips_a_picked_direction() {
     assert!(built.warnings.is_empty(), "{:?}", built.warnings);
     let expected = 3.0f64.mul_add(0.2, -(3.0 * hole_volume()));
     assert!((built.shape.mass() - expected).abs() < 1e-6);
+}
+
+#[test]
+fn circular_pattern_turns_about_a_cylindrical_face() {
+    const CENTER_HOLE: u128 = 800;
+    let mut pd = plate_with_hole([(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]);
+    add(
+        &mut pd,
+        CENTER_HOLE,
+        ModelingOperation::Hole(Hole {
+            plane: SketchPlane::World(Plane::XY),
+            centers: vec![Point2D::new(0.0, 0.0)],
+            kind: HoleKind::Simple { diameter: 0.2 },
+            extent: ExtrudeExtent::ThroughAll,
+        }),
+    );
+    let built = pd.build();
+    let wall = built
+        .shape
+        .faces()
+        .map(|f| Shape::from_face(&f))
+        .find(|f| {
+            built
+                .names
+                .name_of(f)
+                .is_some_and(|n| n.step == Uuid::from_u128(CENTER_HOLE))
+                && f.as_face().is_some_and(|f| f.revolution_axis().is_some())
+        })
+        .expect("the center hole has a wall");
+    add(
+        &mut pd,
+        PATTERN,
+        ModelingOperation::Pattern(Pattern::Circular {
+            source: PatternSource::Features(vec![Uuid::from_u128(HOLE)]),
+            axis: Axis {
+                reference: AxisRef::Face(Box::new(TopoRef {
+                    name: built.names.name_of(&wall).unwrap().clone(),
+                    selector: RefSelector::Single,
+                    fingerprint: NameRegistry::fingerprint(&wall),
+                    adjacency: vec![],
+                })),
+                flip: false,
+            },
+            count: 4,
+            angle: TAU,
+        }),
+    );
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let expected = 5.0f64.mul_add(-hole_volume(), 2.0 * 2.0 * 0.2);
+    assert!(
+        (built.shape.mass() - expected).abs() < 1e-6,
+        "mass: {} vs {expected}",
+        built.shape.mass()
+    );
 }
 
 #[test]
@@ -523,14 +593,15 @@ fn linear_pattern_follows_the_axis_of_a_circular_edge() {
         PATTERN,
         ModelingOperation::Pattern(Pattern::Linear {
             source: PatternSource::Features(vec![Uuid::from_u128(BUMP_EXTRUDE)]),
-            direction: [1.0, 0.0, 0.0],
-            along: Some(AxisRef::Edge(Box::new(TopoRef {
-                name: before.names.name_of(&rim).unwrap().clone(),
-                selector: RefSelector::Single,
-                fingerprint: NameRegistry::fingerprint(&rim),
-                adjacency: vec![],
-            }))),
-            flip: false,
+            direction: Axis {
+                reference: AxisRef::Edge(Box::new(TopoRef {
+                    name: before.names.name_of(&rim).unwrap().clone(),
+                    selector: RefSelector::Single,
+                    fingerprint: NameRegistry::fingerprint(&rim),
+                    adjacency: vec![],
+                })),
+                flip: false,
+            },
             count: 2,
             spacing: 0.2,
         }),
@@ -624,9 +695,7 @@ fn linear_pattern_of_a_hole_leaves_a_touching_body_alone() {
         PATTERN,
         ModelingOperation::Pattern(Pattern::Linear {
             source: PatternSource::Features(vec![Uuid::from_u128(HOLE)]),
-            direction: [1.0, 0.0, 0.0],
-            along: None,
-            flip: false,
+            direction: Axis::world(WorldAxis::X),
             count: 3,
             spacing: 1.0,
         }),
@@ -674,7 +743,10 @@ fn circular_pattern_of_a_boss_leaves_a_touching_body_alone() {
                 Uuid::from_u128(BUMP_SKETCH),
                 Uuid::from_u128(BUMP_EXTRUDE),
             ]),
-            axis: AxisRef::Datum(Uuid::from_u128(DATUM)),
+            axis: Axis {
+                reference: AxisRef::Datum(Uuid::from_u128(DATUM)),
+                flip: false,
+            },
             count: 4,
             angle: TAU,
         }),

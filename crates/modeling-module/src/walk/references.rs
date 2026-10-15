@@ -1,14 +1,14 @@
 use super::{kernel_direction, kernel_point, point3, WalkState};
 use crate::operation::extrude::RegionSelection;
-use crate::operation::pattern::AxisRef;
+use crate::operation::pattern::{Axis, AxisRef};
 use crate::operation::sketch::{PlaneFrame, ResolvedFrame, Sketch, SketchPlane, SketchRegion};
 use crate::operation::sketch_pattern::PatternRegion;
 use crate::profile::{build_profile, Profile};
 use crate::step_error::{AxisError, PlaneError};
 use crate::topo::name::{RegionKey, TopoRef};
 use crate::topo::registry::NameRegistry;
-use nalgebra::Point3;
-use occara::geom::{self, Point};
+use nalgebra::{Point3, Vector3};
+use occara::geom;
 use occara::shape::Shape;
 use uuid::Uuid;
 
@@ -35,65 +35,93 @@ impl WalkState<'_> {
         }
     }
 
-    /// Resolves an [`AxisRef`] against the model walked so far.
-    pub(super) fn resolve_axis(&self, r: &AxisRef) -> Result<geom::Axis, AxisError> {
-        match r {
-            AxisRef::World(axis) => Ok(geom::Axis::new(
-                &Point::new(0.0, 0.0, 0.0),
-                &kernel_direction(&axis.direction()),
-            )),
-            AxisRef::PlaneNormal(plane) => {
-                let frame = self.resolve_sketch_plane(plane)?;
-                Ok(geom::Axis::new(
-                    &kernel_point(&frame.origin),
-                    &frame.normal_dir(),
-                ))
+    /// Resolves an [`Axis`] against the model walked so far.
+    pub(super) fn resolve_axis(&self, axis: &Axis) -> Result<geom::Axis, AxisError> {
+        let sketch_line = |sketch: &Uuid, entity: &Uuid| {
+            let output = self
+                .sketch_outputs
+                .get(sketch)
+                .ok_or(AxisError::MissingSketch)?;
+            let (a, b) = output
+                .lines
+                .get(entity)
+                .copied()
+                .ok_or(AxisError::MissingLine)?;
+            Ok((point3(&output.frame.lift(a)), point3(&output.frame.lift(b))))
+        };
+        let (origin, direction) = axis_line(
+            &axis.reference,
+            &self.names,
+            |id| self.datum_frames.get(id).cloned(),
+            sketch_line,
+        )?;
+        let direction = if axis.flip { -direction } else { direction };
+        Ok(geom::Axis::new(
+            &kernel_point(&origin),
+            &kernel_direction(&direction),
+        ))
+    }
+}
+
+/// A point on the line `reference` names and the line's direction.
+///
+/// # Errors
+/// Returns [`AxisError`] when the referenced geometry is gone or gives no line.
+pub fn axis_line(
+    reference: &AxisRef,
+    names: &NameRegistry,
+    datum: impl Fn(&Uuid) -> Option<ResolvedFrame>,
+    sketch_line: impl Fn(&Uuid, &Uuid) -> Result<(Point3<f64>, Point3<f64>), AxisError>,
+) -> Result<(Point3<f64>, Vector3<f64>), AxisError> {
+    match reference {
+        AxisRef::World(axis) => Ok((Point3::origin(), axis.direction())),
+        AxisRef::Datum(id) => {
+            let frame = datum(id).ok_or(AxisError::MissingDatum)?;
+            Ok((frame.origin, frame.normal))
+        }
+        AxisRef::SketchLine { sketch, entity } => {
+            let (a, b) = sketch_line(sketch, entity)?;
+            if (b - a).norm() <= 1e-12 {
+                return Err(AxisError::DegenerateLine);
             }
-            AxisRef::Datum(id) => {
-                let frame = self.datum_frames.get(id).ok_or(AxisError::MissingDatum)?;
-                Ok(geom::Axis::new(
-                    &kernel_point(&frame.origin),
-                    &frame.normal_dir(),
-                ))
+            Ok((a, b - a))
+        }
+        AxisRef::Edge(reference) => {
+            let edge = names
+                .resolve_single(reference)
+                .and_then(Shape::as_edge)
+                .ok_or(AxisError::MissingEdge)?;
+            if let Some(axis) = edge.circle_axis() {
+                return Ok((point3(&axis.location()), upward(&axis.direction())));
             }
-            AxisRef::SketchLine { sketch, entity } => {
-                let output = self
-                    .sketch_outputs
-                    .get(sketch)
-                    .ok_or(AxisError::MissingSketch)?;
-                let (a, b) = output
-                    .lines
-                    .get(entity)
-                    .copied()
-                    .ok_or(AxisError::MissingLine)?;
-                let origin = output.frame.lift(a);
-                let direction = point3(&output.frame.lift(b)) - point3(&origin);
-                if direction.norm() <= 1e-12 {
-                    return Err(AxisError::DegenerateLine);
-                }
-                Ok(geom::Axis::new(&origin, &kernel_direction(&direction)))
+            if !edge.is_line() {
+                return Err(AxisError::CurvedEdge);
             }
-            AxisRef::Edge(reference) => edge_axis(&self.names, reference),
+            let (a, b) = edge.endpoints();
+            let (a, b) = (point3(&a.point()), point3(&b.point()));
+            if (b - a).norm() <= 1e-12 {
+                return Err(AxisError::MissingEdge);
+            }
+            Ok((a, crate::snap::upward(b - a)))
+        }
+        AxisRef::Face(reference) => {
+            let face = names
+                .resolve_single(reference)
+                .and_then(Shape::as_face)
+                .ok_or(AxisError::MissingFace)?;
+            if let Some(normal) = crate::snap::outward_normal(&face) {
+                let center = crate::snap::face_center(&face).ok_or(AxisError::MissingFace)?;
+                return Ok((center, normal));
+            }
+            let axis = face.revolution_axis().ok_or(AxisError::NoFaceAxis)?;
+            Ok((point3(&axis.location()), upward(&axis.direction())))
         }
     }
 }
 
-/// The axis of a circular edge, else the line through a straight edge's ends.
-pub fn edge_axis(names: &NameRegistry, reference: &TopoRef) -> Result<geom::Axis, AxisError> {
-    let edge = names
-        .resolve_single(reference)
-        .and_then(Shape::as_edge)
-        .ok_or(AxisError::MissingEdge)?;
-    if let Some(axis) = edge.circle_axis() {
-        return Ok(axis);
-    }
-    let (a, b) = edge.endpoints();
-    let (a, b) = (a.point(), b.point());
-    let direction = point3(&b) - point3(&a);
-    if direction.norm() <= 1e-12 {
-        return Err(AxisError::MissingEdge);
-    }
-    Ok(geom::Axis::new(&a, &kernel_direction(&direction)))
+fn upward(direction: &geom::Direction) -> Vector3<f64> {
+    let (x, y, z) = direction.get_components();
+    crate::snap::upward(Vector3::new(x, y, z))
 }
 
 /// The regions `selection` picks, deduplicated, each with the key its caps are

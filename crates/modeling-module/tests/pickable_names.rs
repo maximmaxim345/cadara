@@ -1,7 +1,7 @@
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::loft::Loft;
-use modeling_module::operation::pattern::{AxisRef, Pattern, PatternSource, WorldAxis};
+use modeling_module::operation::pattern::{Axis, Pattern, PatternSource, WorldAxis};
 use modeling_module::operation::revolve::Revolve;
 use modeling_module::operation::shell::Shell;
 use modeling_module::operation::sketch::{
@@ -161,9 +161,7 @@ fn cube_with_patterned_cut() -> PersistentData {
         5,
         ModelingOperation::Pattern(Pattern::Linear {
             source: PatternSource::Features(vec![Uuid::from_u128(3), Uuid::from_u128(4)]),
-            direction: [1.0, 0.0, 0.0],
-            along: None,
-            flip: false,
+            direction: Axis::world(WorldAxis::X),
             count: 3,
             spacing: 0.25,
         }),
@@ -424,7 +422,7 @@ fn full_revolve_names_its_flat_rings_after_their_profile_edges() {
         2,
         ModelingOperation::Revolve(Revolve {
             sketch_id: Uuid::from_u128(1),
-            axis: Some(AxisRef::World(WorldAxis::Y)),
+            axis: Some(Axis::world(WorldAxis::Y)),
             angle: TAU,
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,

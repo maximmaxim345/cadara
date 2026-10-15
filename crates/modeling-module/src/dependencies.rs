@@ -86,7 +86,7 @@ impl ModelingOperation {
             Self::Revolve(revolve) => {
                 refs.steps.push(revolve.sketch_id);
                 if let Some(axis) = &revolve.axis {
-                    axis_refs(axis, &mut refs);
+                    axis_refs(&axis.reference, &mut refs);
                 }
             }
             Self::Sweep(sweep) => refs.steps.extend([sweep.profile_sketch, sweep.path_sketch]),
@@ -100,12 +100,10 @@ impl ModelingOperation {
                 }
                 match pattern {
                     Pattern::Mirror { plane, .. } => plane_refs(plane, &mut refs),
-                    Pattern::Linear { along, .. } => {
-                        if let Some(along) = along {
-                            axis_refs(along, &mut refs);
-                        }
+                    Pattern::Linear {
+                        direction: axis, ..
                     }
-                    Pattern::Circular { axis, .. } => axis_refs(axis, &mut refs),
+                    | Pattern::Circular { axis, .. } => axis_refs(&axis.reference, &mut refs),
                 }
             }
             Self::Insert(_) | Self::Import(_) => {}
@@ -168,17 +166,15 @@ impl ModelingOperation {
             Self::Shell(shell) => refs.extend(&mut shell.faces),
             Self::Revolve(revolve) => {
                 if let Some(axis) = &mut revolve.axis {
-                    axis_refs_mut(axis, &mut refs);
+                    axis_refs_mut(&mut axis.reference, &mut refs);
                 }
             }
             Self::Pattern(pattern) => match pattern {
                 Pattern::Mirror { plane, .. } => plane_refs_mut(plane, &mut refs),
-                Pattern::Linear { along, .. } => {
-                    if let Some(along) = along {
-                        axis_refs_mut(along, &mut refs);
-                    }
+                Pattern::Linear {
+                    direction: axis, ..
                 }
-                Pattern::Circular { axis, .. } => axis_refs_mut(axis, &mut refs),
+                | Pattern::Circular { axis, .. } => axis_refs_mut(&mut axis.reference, &mut refs),
             },
             Self::Joint(joint) => {
                 for snap in [&mut joint.moving, &mut joint.fixed].into_iter().flatten() {
@@ -322,8 +318,7 @@ fn axis_refs<'a>(axis: &'a AxisRef, refs: &mut Refs<'a>) {
         AxisRef::World(_) => {}
         AxisRef::Datum(id) => refs.steps.push(*id),
         AxisRef::SketchLine { sketch, .. } => refs.steps.push(*sketch),
-        AxisRef::Edge(edge) => topo_refs(edge, refs),
-        AxisRef::PlaneNormal(plane) => plane_refs(plane, refs),
+        AxisRef::Edge(reference) | AxisRef::Face(reference) => topo_refs(reference, refs),
     }
 }
 
@@ -365,8 +360,7 @@ fn extent_refs<'a>(extent: &'a ExtrudeExtent, refs: &mut Refs<'a>) {
 
 fn axis_refs_mut<'a>(axis: &'a mut AxisRef, refs: &mut Vec<&'a mut TopoRef>) {
     match axis {
-        AxisRef::Edge(edge) => refs.push(edge),
-        AxisRef::PlaneNormal(plane) => plane_refs_mut(plane, refs),
+        AxisRef::Edge(reference) | AxisRef::Face(reference) => refs.push(reference),
         AxisRef::World(_) | AxisRef::Datum(_) | AxisRef::SketchLine { .. } => {}
     }
 }

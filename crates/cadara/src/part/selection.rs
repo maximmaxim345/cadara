@@ -10,7 +10,7 @@ use modeling_module::operation::{
     chamfer::ChamferTarget,
     extrude::{ExtrudeExtent, RegionSelection},
     fillet::FilletTarget,
-    pattern::{AxisRef, Pattern, PatternSource, WorldAxis},
+    pattern::{Axis, AxisRef, Pattern, PatternSource, WorldAxis},
     sketch::{Plane, PlaneFrame, ResolvedFrame, SketchEntity, SketchPlane},
     ModelingOperation,
 };
@@ -264,16 +264,16 @@ impl PickField {
             (Self::MirrorPlane, ModelingOperation::Pattern(Pattern::Mirror { plane, .. })) => {
                 Some(plane_summary(plane))
             }
-            (Self::PatternAxis, ModelingOperation::Pattern(Pattern::Circular { axis, .. })) => {
-                Some(axis_summary(axis))
-            }
-            (
+            (Self::PatternAxis, ModelingOperation::Pattern(Pattern::Circular { axis, .. }))
+            | (
                 Self::PatternDirection,
                 ModelingOperation::Pattern(Pattern::Linear {
-                    along: Some(along), ..
+                    direction: axis, ..
                 }),
-            ) => Some(axis_summary(along)),
-            (Self::Axis, ModelingOperation::Revolve(r)) => r.axis.as_ref().map(axis_summary),
+            ) => Some(axis_summary(&axis.reference)),
+            (Self::Axis, ModelingOperation::Revolve(r)) => {
+                r.axis.as_ref().map(|axis| axis_summary(&axis.reference))
+            }
             (Self::Centers, ModelingOperation::Hole(h)) => {
                 count(h.centers.len(), "point", "points")
             }
@@ -349,10 +349,13 @@ impl PickField {
                 *plane = SketchPlane::World(Plane::YZ);
             }
             (Self::PatternAxis, ModelingOperation::Pattern(Pattern::Circular { axis, .. })) => {
-                *axis = AxisRef::World(WorldAxis::Z);
+                *axis = Axis::world(WorldAxis::Z);
             }
-            (Self::PatternDirection, ModelingOperation::Pattern(Pattern::Linear { along, .. })) => {
-                *along = None;
+            (
+                Self::PatternDirection,
+                ModelingOperation::Pattern(Pattern::Linear { direction, .. }),
+            ) => {
+                *direction = Axis::world(WorldAxis::X);
             }
             (Self::MovingSnap, ModelingOperation::Joint(j)) => j.moving = None,
             (Self::FixedSnap, ModelingOperation::Joint(j)) => j.fixed = None,
@@ -414,7 +417,9 @@ impl PickField {
                 }
             }
             (Self::Axis, ModelingOperation::Revolve(r)) => {
-                if let Some(AxisRef::SketchLine { sketch, entity }) = &r.axis {
+                if let Some(AxisRef::SketchLine { sketch, entity }) =
+                    r.axis.as_ref().map(|axis| &axis.reference)
+                {
                     state.picked_curves = vec![(*sketch, *entity)];
                 }
             }
@@ -465,7 +470,11 @@ impl PickField {
             (
                 Self::PatternAxis,
                 ModelingOperation::Pattern(Pattern::Circular {
-                    axis: AxisRef::SketchLine { sketch, entity },
+                    axis:
+                        Axis {
+                            reference: AxisRef::SketchLine { sketch, entity },
+                            ..
+                        },
                     ..
                 }),
             ) => {
@@ -473,19 +482,13 @@ impl PickField {
             }
             (
                 Self::PatternDirection,
-                ModelingOperation::Pattern(Pattern::Linear {
-                    along: Some(along), ..
-                }),
-            ) => match along {
+                ModelingOperation::Pattern(Pattern::Linear { direction, .. }),
+            ) => match &direction.reference {
                 AxisRef::Edge(edge) => {
                     state.selected.insert(to_pick(edge, SubshapeKind::Edge));
                 }
-                AxisRef::PlaneNormal(plane) => {
-                    if let SketchPlane::Face { reference, .. } = &**plane {
-                        state
-                            .selected
-                            .insert(to_pick(reference, SubshapeKind::Face));
-                    }
+                AxisRef::Face(face) => {
+                    state.selected.insert(to_pick(face, SubshapeKind::Face));
                 }
                 _ => {}
             },
@@ -648,12 +651,15 @@ impl PickField {
             }
             (Self::Axis, ModelingOperation::Revolve(r)) => {
                 if let Some((sketch, entity)) = read_line(state, steps) {
-                    r.axis = Some(AxisRef::SketchLine { sketch, entity });
+                    r.axis = Some(Axis {
+                        reference: AxisRef::SketchLine { sketch, entity },
+                        flip: r.axis.as_ref().is_some_and(|axis| axis.flip),
+                    });
                 }
             }
             (Self::PatternAxis, ModelingOperation::Pattern(Pattern::Circular { axis, .. })) => {
                 if let Some((sketch, entity)) = read_line(state, steps) {
-                    *axis = AxisRef::SketchLine { sketch, entity };
+                    axis.reference = AxisRef::SketchLine { sketch, entity };
                 }
             }
             (Self::Profiles, ModelingOperation::Sweep(s)) => {
@@ -698,30 +704,29 @@ impl PickField {
                 };
                 read_bodies(bodies, state, context);
             }
-            (Self::PatternDirection, ModelingOperation::Pattern(Pattern::Linear { along, .. })) => {
+            (
+                Self::PatternDirection,
+                ModelingOperation::Pattern(Pattern::Linear { direction, .. }),
+            ) => {
                 state.picked_regions.clear();
                 state
                     .selected
                     .retain(|p| p.kind == SubshapeKind::Edge || p.planar);
                 // The newest pick replaces the one already in the field.
-                let current = along.as_ref().and_then(|a| match a {
-                    AxisRef::Edge(edge) => Some(edge.name.clone()),
-                    AxisRef::PlaneNormal(plane) => match &**plane {
-                        SketchPlane::Face { reference, .. } => Some(reference.name.clone()),
-                        _ => None,
-                    },
+                let current = match &direction.reference {
+                    AxisRef::Edge(reference) | AxisRef::Face(reference) => {
+                        Some(reference.name.clone())
+                    }
                     _ => None,
-                });
+                };
                 if state.selected.len() > 1 {
                     state.selected.retain(|p| Some(&p.name) != current.as_ref());
                 }
                 if let Some(pick) = state.selected.first() {
-                    *along = Some(match pick.kind {
+                    direction.reference = match pick.kind {
                         SubshapeKind::Edge => AxisRef::Edge(Box::new(pick.reference())),
-                        _ => AxisRef::PlaneNormal(Box::new(crate::part::sketch_plane::face_plane(
-                            pick.reference(),
-                        ))),
-                    });
+                        _ => AxisRef::Face(Box::new(pick.reference())),
+                    };
                 }
             }
             (Self::Centers, ModelingOperation::Hole(h)) => read_centers(h, state, context),
@@ -1025,10 +1030,7 @@ fn axis_summary(axis: &AxisRef) -> String {
         AxisRef::SketchLine { .. } => "1 line".into(),
         AxisRef::Edge(_) => "1 edge".into(),
         AxisRef::Datum(_) => "Datum normal".into(),
-        AxisRef::PlaneNormal(plane) => match **plane {
-            SketchPlane::Face { .. } => "Face normal".into(),
-            _ => format!("{} normal", plane_summary(plane)),
-        },
+        AxisRef::Face(_) => "1 face".into(),
     }
 }
 
@@ -1676,15 +1678,13 @@ impl PartWorkspace {
             ModelingOperation::Pattern(Pattern::Linear {
                 source: PatternSource::Bodies { bodies, .. },
                 direction,
-                along,
                 spacing,
                 ..
             }) => {
                 let built = Self::build_session(cx);
-                let direction = along
-                    .as_ref()
-                    .and_then(|axis| built.axis_direction(axis))
-                    .unwrap_or(*direction);
+                let Some((_, direction)) = built.axis_line(direction) else {
+                    return;
+                };
                 let bounds = bodies
                     .iter()
                     .filter_map(|id| built.bodies.iter().find(|b| b.id == *id))
@@ -1695,11 +1695,8 @@ impl PartWorkspace {
                             std::array::from_fn(|i| a_max[i].max(b_max[i])),
                         )
                     });
-                let length = direction.iter().map(|c| c * c).sum::<f64>().sqrt();
-                if let (Some((min, max)), true) = (bounds, length > 1e-12) {
-                    let size: f64 = (0..3)
-                        .map(|i| (max[i] - min[i]) * direction[i].abs() / length)
-                        .sum();
+                if let Some((min, max)) = bounds {
+                    let size: f64 = (0..3).map(|i| (max[i] - min[i]) * direction[i].abs()).sum();
                     // At least half a body's gap between copies, in whole millimetres with
                     // slack for bounding boxes padded by tolerance.
                     let gapped = size * 1.5;
@@ -1737,9 +1734,15 @@ impl PartWorkspace {
                     let normal = source_steps
                         .first()
                         .and_then(|step| Self::placement_normal(cx, &built, *step));
-                    (*direction, *spacing) = modeling_module::operation::pattern::fitted_linear(
-                        body, feature, normal, *count,
-                    );
+                    let (fitted, fitted_spacing) =
+                        modeling_module::operation::pattern::fitted_linear(
+                            body, feature, normal, *count,
+                        );
+                    // An origin axis follows the fit, an axis picked on the model stays.
+                    if matches!(direction.reference, AxisRef::World(_)) {
+                        *direction = fitted;
+                    }
+                    *spacing = fitted_spacing;
                 }
             }
             _ => {}

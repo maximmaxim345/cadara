@@ -27,7 +27,7 @@ impl WorldAxis {
     }
 }
 
-/// A rotation axis resolved against the model walked so far.
+/// An axis resolved against the model walked so far.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum AxisRef {
     World(WorldAxis),
@@ -37,9 +37,29 @@ pub enum AxisRef {
         sketch: Uuid,
         entity: Uuid,
     },
+    /// A straight edge, or the axis of a circular one.
     Edge(Box<TopoRef>),
-    /// Normal of a world plane, datum, or planar face, through its origin.
-    PlaneNormal(Box<SketchPlane>),
+    /// The outward normal of a flat face through its center, or the axis of a
+    /// cylindrical or conical face.
+    Face(Box<TopoRef>),
+}
+
+/// An axis a step turns about or moves along.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Axis {
+    pub reference: AxisRef,
+    /// Runs the axis the other way.
+    pub flip: bool,
+}
+
+impl Axis {
+    #[must_use]
+    pub const fn world(axis: WorldAxis) -> Self {
+        Self {
+            reference: AxisRef::World(axis),
+            flip: false,
+        }
+    }
 }
 
 /// What a pattern copies.
@@ -66,18 +86,13 @@ pub enum Pattern {
     },
     Linear {
         source: PatternSource,
-        /// The copies' direction while `along` is unset.
-        direction: [f64; 3],
-        /// Model geometry the copies follow.
-        along: Option<AxisRef>,
-        /// Reverses the direction `along` gives.
-        flip: bool,
+        direction: Axis,
         count: u32,
         spacing: f64,
     },
     Circular {
         source: PatternSource,
-        axis: AxisRef,
+        axis: Axis,
         count: u32,
         /// Total sweep in radians, divided evenly over `count` instances, the last on its end below a full turn.
         angle: f64,
@@ -97,18 +112,12 @@ impl Hash for Pattern {
             Self::Linear {
                 source,
                 direction,
-                along,
-                flip,
                 count,
                 spacing,
             } => {
                 1u8.hash(state);
                 source.hash(state);
-                for c in direction {
-                    c.to_bits().hash(state);
-                }
-                along.hash(state);
-                flip.hash(state);
+                direction.hash(state);
                 count.hash(state);
                 spacing.to_bits().hash(state);
             }
@@ -204,7 +213,7 @@ pub fn fitted_linear(
     feature: ([f64; 3], [f64; 3]),
     normal: Option<[f64; 3]>,
     count: u32,
-) -> ([f64; 3], f64) {
+) -> (Axis, f64) {
     let (body_min, body_max) = body;
     let (feature_min, feature_max) = feature;
     let gaps = f64::from(count.max(2) - 1);
@@ -234,7 +243,12 @@ pub fn fitted_linear(
     } else {
         spacing
     };
-    let mut direction = [0.0; 3];
-    direction[axis] = sign;
-    (direction, spacing)
+    let world = [WorldAxis::X, WorldAxis::Y, WorldAxis::Z][axis];
+    (
+        Axis {
+            reference: AxisRef::World(world),
+            flip: sign < 0.0,
+        },
+        spacing,
+    )
 }

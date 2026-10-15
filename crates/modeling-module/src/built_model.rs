@@ -1,12 +1,12 @@
 use crate::occurrence::Occurrence;
 use crate::operation::joint::{PartRef, Snap};
-use crate::operation::pattern::AxisRef;
-use crate::operation::sketch::{PlaneFrame, ResolvedFrame, Sketch, SketchEntity, SketchPlane};
+use crate::operation::pattern::Axis;
+use crate::operation::sketch::{PlaneFrame, ResolvedFrame, Sketch, SketchEntity};
 use crate::snap::snap_frame;
-use crate::step_error::{ProjectionError, StepError, StepWarning};
+use crate::step_error::{AxisError, ProjectionError, StepError, StepWarning};
 use crate::topo::name::{TopoName, TopoRef};
 use crate::topo::registry::NameRegistry;
-use crate::walk::{edge_axis, face_frame, project_edge};
+use crate::walk::{axis_line, face_frame, project_edge};
 use nalgebra::{Isometry3, Point3};
 use occara::shape::Shape;
 use uuid::Uuid;
@@ -100,61 +100,53 @@ impl BuiltModel {
         })
     }
 
-    /// The direction `axis` points along in this model, `None` when it doesn't resolve.
+    /// A point on `axis` in this model and the direction it runs, `None` when it doesn't resolve.
     #[must_use]
-    pub fn axis_direction(&self, axis: &AxisRef) -> Option<[f64; 3]> {
+    pub fn axis_line(&self, axis: &Axis) -> Option<([f64; 3], [f64; 3])> {
         let frame = |frames: &[(Uuid, ResolvedFrame)], id: &Uuid| {
             frames
                 .iter()
                 .find(|(f, _)| f == id)
                 .map(|(_, frame)| frame.clone())
         };
-        match axis {
-            AxisRef::World(world) => Some(world.direction().into()),
-            AxisRef::Datum(id) => Some(frame(&self.datum_frames, id)?.normal.into()),
-            AxisRef::PlaneNormal(plane) => Some(
-                match &**plane {
-                    SketchPlane::World(base) | SketchPlane::Offset { base, .. } => {
-                        ResolvedFrame::world(*base)
-                    }
-                    SketchPlane::Datum(id) => frame(&self.datum_frames, id)?,
-                    SketchPlane::Face {
-                        reference,
-                        frame_hint,
-                    } => self.face_frame(reference, frame_hint)?,
-                }
-                .normal
-                .into(),
-            ),
-            AxisRef::Edge(reference) => Some(
-                edge_axis(&self.names, reference)
-                    .ok()?
-                    .direction()
-                    .get_components()
-                    .into(),
-            ),
-            AxisRef::SketchLine { sketch, entity } => {
-                let (_, lines) = self.sketches.iter().find(|(id, _)| id == sketch)?;
-                let Some(SketchEntity::Line { start, end }) = lines
-                    .entities
+        let sketch_line = |sketch: &Uuid, entity: &Uuid| {
+            let (_, lines) = self
+                .sketches
+                .iter()
+                .find(|(id, _)| id == sketch)
+                .ok_or(AxisError::MissingSketch)?;
+            let Some(SketchEntity::Line { start, end }) = lines
+                .entities
+                .iter()
+                .find(|(id, _)| id == entity)
+                .map(|(_, e)| e)
+            else {
+                return Err(AxisError::MissingLine);
+            };
+            let at = |point: &Uuid| {
+                lines
+                    .points
                     .iter()
-                    .find(|(id, _)| id == entity)
-                    .map(|(_, e)| e)
-                else {
-                    return None;
-                };
-                let at = |point: &Uuid| {
-                    lines
-                        .points
-                        .iter()
-                        .find(|(id, _)| id == point)
-                        .map(|(_, p)| p.pos)
-                };
-                let (a, b) = (at(start)?, at(end)?);
-                let frame = frame(&self.sketch_frames, sketch)?;
-                Some((frame.x_axis * (b.x - a.x) + frame.y_axis * (b.y - a.y)).into())
-            }
-        }
+                    .find(|(id, _)| id == point)
+                    .map(|(_, p)| p.pos)
+                    .ok_or(AxisError::MissingLine)
+            };
+            let frame = frame(&self.sketch_frames, sketch).ok_or(AxisError::MissingSketch)?;
+            let lift = |p| {
+                let p = frame.lift(p);
+                Point3::new(p.x(), p.y(), p.z())
+            };
+            Ok((lift(at(start)?), lift(at(end)?)))
+        };
+        let (origin, direction) = axis_line(
+            &axis.reference,
+            &self.names,
+            |id| frame(&self.datum_frames, id),
+            sketch_line,
+        )
+        .ok()?;
+        let direction = direction.normalize() * if axis.flip { -1.0 } else { 1.0 };
+        Some((origin.into(), direction.into()))
     }
 
     /// References to the named faces of the body `id`.

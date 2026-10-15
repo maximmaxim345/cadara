@@ -1,7 +1,7 @@
 //! Revolve steps: sweep selected sketch regions around an axis.
 
 use super::extrude::{ExtrudeMode, RegionSelection};
-use super::pattern::AxisRef;
+use super::pattern::Axis;
 use serde::{Deserialize, Serialize};
 use std::hash::{Hash, Hasher};
 use uuid::Uuid;
@@ -10,7 +10,7 @@ use uuid::Uuid;
 pub struct Revolve {
     pub sketch_id: Uuid,
     /// `None` until picked.
-    pub axis: Option<AxisRef>,
+    pub axis: Option<Axis>,
     /// Sweep angle in radians.
     pub angle: f64,
     pub mode: ExtrudeMode,
@@ -44,7 +44,7 @@ impl Default for Revolve {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum RevolveChange {
     SetSketchId(Uuid),
-    SetAxis(Option<AxisRef>),
+    SetAxis(Option<Axis>),
     SetAngle(f64),
     SetMode(ExtrudeMode),
     SetRegions(RegionSelection),

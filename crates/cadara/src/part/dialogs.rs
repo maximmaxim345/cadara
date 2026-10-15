@@ -246,7 +246,8 @@ impl PartWorkspace {
                 let axis = |label, world| {
                     icara::segment_button(
                         label,
-                        revolve.axis == Some(AxisRef::World(world)),
+                        revolve.axis.as_ref().map(|axis| &axis.reference)
+                            == Some(&AxisRef::World(world)),
                         Some(Message::Draft(DraftMessage::SetRevolveAxis(world))),
                     )
                 };
@@ -331,22 +332,13 @@ impl PartWorkspace {
                         panel =
                             panel.push(self.pick_field(PickField::MirrorPlane, &step.operation));
                     }
-                    Pattern::Linear {
-                        direction,
-                        along,
-                        flip,
-                        ..
-                    } => {
+                    Pattern::Linear { direction, .. } => {
                         panel = panel
                             .push(self.pick_field(PickField::PatternDirection, &step.operation));
-                        let axis = |label, world, unit: [f64; 3]| {
+                        let axis = |label, world| {
                             icara::segment_button(
                                 label,
-                                along.is_none()
-                                    && direction
-                                        .iter()
-                                        .zip(unit)
-                                        .all(|(a, b)| (a.abs() - b).abs() < 1e-9),
+                                direction.reference == AxisRef::World(world),
                                 Some(Message::Draft(DraftMessage::SetPatternDirection(world))),
                             )
                         };
@@ -354,17 +346,13 @@ impl PartWorkspace {
                             "Origin axis",
                             row![
                                 row![
-                                    axis("X", WorldAxis::X, [1.0, 0.0, 0.0]),
-                                    axis("Y", WorldAxis::Y, [0.0, 1.0, 0.0]),
-                                    axis("Z", WorldAxis::Z, [0.0, 0.0, 1.0]),
+                                    axis("X", WorldAxis::X),
+                                    axis("Y", WorldAxis::Y),
+                                    axis("Z", WorldAxis::Z),
                                 ],
                                 icara::segment_button(
                                     "Flip",
-                                    if along.is_some() {
-                                        *flip
-                                    } else {
-                                        direction.iter().sum::<f64>() < 0.0
-                                    },
+                                    direction.flip,
                                     Some(Message::Draft(DraftMessage::FlipPatternDirection)),
                                 ),
                             ]
@@ -377,7 +365,7 @@ impl PartWorkspace {
                         let origin = |label, world| {
                             icara::segment_button(
                                 label,
-                                *axis == AxisRef::World(world),
+                                axis.reference == AxisRef::World(world),
                                 Some(Message::Draft(DraftMessage::SetPatternAxis(world))),
                             )
                         };

@@ -8,7 +8,7 @@ use crate::part::numbers::{Input, Number};
 use crate::part::selection::PickField;
 use crate::part::selection::Preselection;
 use crate::part::step_kind::StepKind;
-use modeling_module::operation::pattern::{AxisRef, Pattern, PatternSource, WorldAxis};
+use modeling_module::operation::pattern::{Axis, AxisRef, Pattern, PatternSource, WorldAxis};
 use modeling_module::operation::{
     extrude::{Extrude, ExtrudeExtent, ExtrudeMode},
     fillet::Fillet,
@@ -194,7 +194,10 @@ impl PartWorkspace {
             DraftMessage::SetRevolveAxis(axis) => {
                 self.edit_draft(cx, |op| {
                     if let ModelingOperation::Revolve(r) = op {
-                        r.axis = Some(modeling_module::operation::pattern::AxisRef::World(*axis));
+                        r.axis = Some(Axis {
+                            reference: AxisRef::World(*axis),
+                            flip: r.axis.as_ref().is_some_and(|axis| axis.flip),
+                        });
                     }
                 });
                 if self.active_field == Some(PickField::Axis) {
@@ -231,28 +234,14 @@ impl PartWorkspace {
                 }
             }
             DraftMessage::FlipPatternDirection => self.edit_draft(cx, |op| {
-                if let ModelingOperation::Pattern(Pattern::Linear {
-                    direction,
-                    along,
-                    flip,
-                    ..
-                }) = op
-                {
-                    if along.is_some() {
-                        *flip = !*flip;
-                    } else {
-                        *direction = direction.map(|c| -c);
-                    }
+                if let ModelingOperation::Pattern(Pattern::Linear { direction, .. }) = op {
+                    direction.flip = !direction.flip;
                 }
             }),
             DraftMessage::SetPatternDirection(axis) => {
                 self.edit_draft(cx, |op| {
-                    if let ModelingOperation::Pattern(Pattern::Linear {
-                        direction, along, ..
-                    }) = op
-                    {
-                        *along = None;
-                        *direction = axis.direction().into();
+                    if let ModelingOperation::Pattern(Pattern::Linear { direction, .. }) = op {
+                        direction.reference = AxisRef::World(*axis);
                     }
                 });
                 if self.active_field == Some(PickField::PatternDirection) {
@@ -262,7 +251,7 @@ impl PartWorkspace {
             DraftMessage::SetPatternAxis(world) => {
                 self.edit_draft(cx, |op| {
                     if let ModelingOperation::Pattern(Pattern::Circular { axis, .. }) = op {
-                        *axis = AxisRef::World(*world);
+                        axis.reference = AxisRef::World(*world);
                     }
                 });
                 if self.active_field == Some(PickField::PatternAxis) {
@@ -458,9 +447,7 @@ impl PartWorkspace {
             .map_or(1.0, |half| half * 4.0);
         Pattern::Linear {
             source,
-            direction: [1.0, 0.0, 0.0],
-            along: None,
-            flip: false,
+            direction: Axis::world(WorldAxis::X),
             count: 3,
             spacing,
         }
@@ -489,7 +476,7 @@ impl PartWorkspace {
                 (PatternKind::Linear, _) => linear,
                 (PatternKind::Circular, _) => Pattern::Circular {
                     source,
-                    axis: AxisRef::World(WorldAxis::Z),
+                    axis: Axis::world(WorldAxis::Z),
                     count: 4,
                     angle: std::f64::consts::TAU,
                 },

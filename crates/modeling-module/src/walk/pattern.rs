@@ -335,8 +335,6 @@ impl WalkState<'_> {
             },
             Pattern::Linear {
                 direction,
-                along,
-                flip,
                 count,
                 spacing,
                 ..
@@ -345,26 +343,20 @@ impl WalkState<'_> {
                     self.fail(step, PatternError::Count);
                     return None;
                 }
-                let direction = match along.as_ref().map(|a| self.resolve_axis(a)) {
-                    None => Vector3::from(*direction),
-                    Some(Ok(axis)) => {
+                let direction = match self.resolve_axis(direction) {
+                    Ok(axis) => {
                         let (x, y, z) = axis.direction().get_components();
-                        Vector3::new(x, y, z) * if *flip { -1.0 } else { 1.0 }
+                        Vector3::new(x, y, z)
                     }
-                    Some(Err(e)) => {
+                    Err(e) => {
                         self.fail(step, PatternError::Axis(e));
                         return None;
                     }
                 };
-                let length = direction.norm();
-                if length <= 1e-12 {
-                    self.fail(step, PatternError::DegenerateDirection);
-                    return None;
-                }
                 Some(
                     (1..*count)
                         .map(|i| {
-                            let d = direction * (f64::from(i) * spacing / length);
+                            let d = direction * (f64::from(i) * spacing);
                             geom::Transformation::translation(&Vector::new(d.x, d.y, d.z))
                         })
                         .collect(),

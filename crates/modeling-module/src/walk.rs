@@ -35,7 +35,7 @@ mod shell;
 mod sketch;
 mod sweep;
 
-pub use references::{edge_axis, face_frame};
+pub use references::{axis_line, face_frame};
 pub use sketch::project_edge;
 
 impl PersistentData {

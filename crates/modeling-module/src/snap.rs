@@ -61,6 +61,15 @@ fn vector(d: &occara::geom::Direction) -> Vector3<f64> {
     Vector3::new(x, y, z)
 }
 
+/// `direction` turned to the part's +Z side, else +Y, else +X, so how the kernel built a curve or surface never flips it.
+pub(crate) fn upward(direction: Vector3<f64>) -> Vector3<f64> {
+    let leading = [direction.z, direction.y, direction.x]
+        .into_iter()
+        .find(|c| c.abs() > 1e-9)
+        .unwrap_or(1.0);
+    direction * leading.signum()
+}
+
 /// The normal of a planar face pointing out of the part, `None` for curved faces.
 pub(crate) fn outward_normal(face: &Face) -> Option<Vector3<f64>> {
     let plane = face.surface().as_plane()?;
@@ -165,13 +174,10 @@ pub fn frame_at(
             let axis = face_of(names, shape, reference)?
                 .cylinder_axis()
                 .ok_or(SnapError::NotCylindrical)?;
-            let direction = vector(&axis.direction());
-            // The part's +Z side, else +Y, else +X, so how the kernel built the cylinder never flips it.
-            let leading = [direction.z, direction.y, direction.x]
-                .into_iter()
-                .find(|c| c.abs() > 1e-9)
-                .unwrap_or(1.0);
-            Ok(frame(point(&axis.location()), direction * leading.signum()))
+            Ok(frame(
+                point(&axis.location()),
+                upward(vector(&axis.direction())),
+            ))
         }
         SnapGeometry::EdgeMidpoint(edge) => {
             across_edge(names, shape, edge, on, |[a, b]| Ok(a + (b - a) / 2.0))

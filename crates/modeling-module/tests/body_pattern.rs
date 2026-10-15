@@ -1,7 +1,7 @@
 use modeling_module::body::BodyId;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
-use modeling_module::operation::pattern::{Pattern, PatternChange, PatternSource};
+use modeling_module::operation::pattern::{Axis, Pattern, PatternChange, PatternSource, WorldAxis};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
 };
@@ -23,9 +23,7 @@ const FILLET: u128 = 11;
 fn linear(bodies: Vec<BodyId>, new_body: bool, spacing: f64, count: u32) -> Pattern {
     Pattern::Linear {
         source: PatternSource::Bodies { bodies, new_body },
-        direction: [1.0, 0.0, 0.0],
-        along: None,
-        flip: false,
+        direction: Axis::world(WorldAxis::X),
         count,
         spacing,
     }
