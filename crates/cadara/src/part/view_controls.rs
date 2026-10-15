@@ -3,6 +3,7 @@
 use crate::part::{Cx, Message, PartWorkspace, ViewCx};
 use workspace::Read;
 
+use crate::view_frame::{COLUMN_INSETS, MARGIN};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_user_data::UserChange;
 use modeling_module::session_data::DraftOrigin;
@@ -11,20 +12,12 @@ use modeling_workspace::viewport::camera::StandardView;
 use modeling_workspace::viewport::navigation::view_cube::{VIEW_CUBE_MARGIN, VIEW_CUBE_SIZE};
 use modeling_workspace::viewport::state::ModelingViewportState;
 
-/// Gap between the floating panels and the window edge.
-const MARGIN: f32 = 10.0;
-
 impl PartWorkspace {
     /// Viewport margins under the floating header, the left column, the
     /// parameter dialog, and the view cube. An open dialog leaves either
     /// the part beside it or the part below it free, whichever is larger.
     pub(crate) fn viewport_insets(&self, cx: &ViewCx<'_>) -> iced::Padding {
-        let column = iced::Padding {
-            top: crate::PANEL_TOP,
-            left: crate::COLUMN_MARGIN + crate::SIDE_PANEL_WIDTH + MARGIN,
-            right: VIEW_CUBE_MARGIN + VIEW_CUBE_SIZE + MARGIN,
-            bottom: 0.0,
-        };
+        let column = COLUMN_INSETS;
         if self.selected_step.is_none() {
             return column;
         }
@@ -51,24 +44,7 @@ impl PartWorkspace {
 
     /// Tells the viewport which part of it fits, and where the view cube goes.
     pub(crate) fn sync_free_frame(&self, cx: &ViewCx<'_>) {
-        let bounds = cx.viewport.bounds();
-        let insets = self.viewport_insets(cx);
-        let (free_width, free_height) = (
-            bounds.width - insets.left - insets.right,
-            bounds.height - insets.top - insets.bottom,
-        );
-        let frame = (free_width > 0.0 && free_height > 0.0).then(|| iced::Rectangle {
-            x: insets.left / bounds.width,
-            y: insets.top / bounds.height,
-            width: free_width / bounds.width,
-            height: free_height / bounds.height,
-        });
-        cx.viewport
-            .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.free_frame = frame;
-                s.top_inset = crate::PANEL_TOP;
-            });
+        crate::view_frame::sync_free_frame(cx.viewport, self.viewport_insets(cx));
     }
 
     /// Saves the camera of the document on screen for this user when it moved since it opened.
@@ -210,13 +186,5 @@ impl PartWorkspace {
                 left: 0.0,
             })
             .into()
-    }
-
-    /// The camera turns to a view, which needs a frame after every drawn one while its tab shows.
-    pub(crate) fn animating(cx: &ViewCx<'_>) -> bool {
-        cx.viewport
-            .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.view_animation.is_some())
-            .unwrap_or_default()
     }
 }

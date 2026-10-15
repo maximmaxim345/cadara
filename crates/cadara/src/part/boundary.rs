@@ -265,7 +265,7 @@ impl Workspace for PartWorkspace {
         if self.sketch_notice.is_some() || self.prompt_blink.is_some() {
             subscriptions.push(time::every(time::Duration::from_millis(20)).map(|_| Message::Poll));
         }
-        if cx.shown && Self::animating(cx) {
+        if cx.shown && crate::view_frame::animating(cx.viewport) {
             subscriptions.push(iced::window::frames().map(|_| Message::Poll));
         }
         iced::Subscription::batch(subscriptions)

@@ -27,6 +27,7 @@ mod thumbnails;
 mod title;
 mod toolbar;
 pub mod ui;
+mod view_frame;
 mod workspaces;
 
 use keys::app_event;
