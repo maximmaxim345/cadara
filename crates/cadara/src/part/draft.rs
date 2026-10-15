@@ -9,7 +9,7 @@ use modeling_module::operation::{
     extrude::{ExtrudeExtent, RegionSelection},
     fillet::FilletTarget,
     hole::HoleKind,
-    pattern::Pattern,
+    pattern::{Pattern, PatternSource},
     sketch::{Point2D, Sketch, SketchEntity, SketchPlane},
     ModelingOperation, Operation,
 };
@@ -286,7 +286,10 @@ impl PartWorkspace {
                     }
                 }
             }
-            ModelingOperation::Pattern(Pattern::Mirror { source_steps, .. }) => {
+            ModelingOperation::Pattern(Pattern::Mirror {
+                source: PatternSource::Features(source_steps),
+                ..
+            }) => {
                 for face in &preselection.faces {
                     if !source_steps.contains(&face.name.step) {
                         source_steps.push(face.name.step);

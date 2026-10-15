@@ -10,7 +10,7 @@ use modeling_module::operation::{
     chamfer::ChamferTarget,
     extrude::{ExtrudeExtent, RegionSelection},
     fillet::FilletTarget,
-    pattern::{AxisRef, Pattern, WorldAxis},
+    pattern::{AxisRef, Pattern, PatternSource, WorldAxis},
     sketch::{Plane, PlaneFrame, ResolvedFrame, SketchEntity, SketchPlane},
     ModelingOperation,
 };
@@ -277,11 +277,9 @@ impl PickField {
             }
             (Self::Path, ModelingOperation::Sweep(s)) => s.path_entity = None,
             (Self::Sections, ModelingOperation::Loft(l)) => l.sections.clear(),
-            (Self::Features, ModelingOperation::Pattern(p)) => match p {
-                Pattern::Mirror { source_steps, .. }
-                | Pattern::Linear { source_steps, .. }
-                | Pattern::Circular { source_steps, .. } => source_steps.clear(),
-            },
+            (Self::Features, ModelingOperation::Pattern(p)) => {
+                *p.source_mut() = PatternSource::Features(Vec::new());
+            }
             (Self::MirrorPlane, ModelingOperation::Pattern(Pattern::Mirror { plane, .. })) => {
                 *plane = SketchPlane::World(Plane::YZ);
             }
@@ -552,11 +550,7 @@ impl PickField {
                 }
                 let current = p.source_steps();
                 features.sort_by_key(|f| current.iter().position(|c| c == f).unwrap_or(usize::MAX));
-                match p {
-                    Pattern::Mirror { source_steps, .. }
-                    | Pattern::Linear { source_steps, .. }
-                    | Pattern::Circular { source_steps, .. } => *source_steps = features,
-                }
+                *p.source_mut() = PatternSource::Features(features);
             }
             (Self::PatternDirection, ModelingOperation::Pattern(Pattern::Linear { along, .. })) => {
                 state.picked_regions.clear();
@@ -1277,7 +1271,7 @@ impl PartWorkspace {
                 c.distance = crate::part::draft::default_radius(edges);
             }
             ModelingOperation::Pattern(Pattern::Linear {
-                source_steps,
+                source: PatternSource::Features(source_steps),
                 direction,
                 count,
                 spacing,

@@ -1,7 +1,7 @@
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::loft::Loft;
-use modeling_module::operation::pattern::{AxisRef, Pattern, WorldAxis};
+use modeling_module::operation::pattern::{AxisRef, Pattern, PatternSource, WorldAxis};
 use modeling_module::operation::revolve::Revolve;
 use modeling_module::operation::shell::Shell;
 use modeling_module::operation::sketch::{
@@ -160,7 +160,7 @@ fn cube_with_patterned_cut() -> PersistentData {
         &mut pd,
         5,
         ModelingOperation::Pattern(Pattern::Linear {
-            source_steps: vec![Uuid::from_u128(3), Uuid::from_u128(4)],
+            source: PatternSource::Features(vec![Uuid::from_u128(3), Uuid::from_u128(4)]),
             direction: [1.0, 0.0, 0.0],
             along: None,
             flip: false,
@@ -279,7 +279,7 @@ fn everything_named_after_body_mirror() {
         &mut pd,
         5,
         ModelingOperation::Pattern(Pattern::Mirror {
-            source_steps: vec![Uuid::from_u128(3), Uuid::from_u128(4)],
+            source: PatternSource::Features(vec![Uuid::from_u128(3), Uuid::from_u128(4)]),
             plane: SketchPlane::Offset {
                 base: Plane::YZ,
                 distance: 1.0,

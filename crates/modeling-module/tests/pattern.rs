@@ -1,7 +1,7 @@
 use modeling_module::operation::datum::DatumPlane;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::hole::{Hole, HoleKind};
-use modeling_module::operation::pattern::{AxisRef, Pattern};
+use modeling_module::operation::pattern::{AxisRef, Pattern, PatternSource};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
 };
@@ -103,7 +103,7 @@ fn linear_pattern_repeats_holes() {
         &mut pd,
         PATTERN,
         ModelingOperation::Pattern(Pattern::Linear {
-            source_steps: vec![Uuid::from_u128(HOLE)],
+            source: PatternSource::Features(vec![Uuid::from_u128(HOLE)]),
             direction: [1.0, 0.0, 0.0],
             along: None,
             flip: false,
@@ -157,7 +157,7 @@ fn circular_pattern_repeats_holes_around_datum() {
         &mut pd,
         PATTERN,
         ModelingOperation::Pattern(Pattern::Circular {
-            source_steps: vec![Uuid::from_u128(HOLE)],
+            source: PatternSource::Features(vec![Uuid::from_u128(HOLE)]),
             axis: AxisRef::Datum(Uuid::from_u128(DATUM)),
             count: 4,
             angle: TAU,
@@ -188,7 +188,7 @@ fn circular_pattern_below_full_turn_ends_on_angle() {
         &mut pd,
         PATTERN,
         ModelingOperation::Pattern(Pattern::Circular {
-            source_steps: vec![Uuid::from_u128(HOLE)],
+            source: PatternSource::Features(vec![Uuid::from_u128(HOLE)]),
             axis: AxisRef::Datum(Uuid::from_u128(DATUM)),
             count: 3,
             angle: PI,
@@ -250,7 +250,10 @@ fn mirrored_bump() -> PersistentData {
         &mut pd,
         PATTERN,
         ModelingOperation::Pattern(Pattern::Mirror {
-            source_steps: vec![Uuid::from_u128(BUMP_SKETCH), Uuid::from_u128(BUMP_EXTRUDE)],
+            source: PatternSource::Features(vec![
+                Uuid::from_u128(BUMP_SKETCH),
+                Uuid::from_u128(BUMP_EXTRUDE),
+            ]),
             plane: SketchPlane::Offset {
                 base: Plane::YZ,
                 distance: 1.0,
@@ -314,7 +317,7 @@ fn pattern_with_missing_source_reports_error() {
         &mut pd,
         PATTERN,
         ModelingOperation::Pattern(Pattern::Linear {
-            source_steps: vec![Uuid::from_u128(999)],
+            source: PatternSource::Features(vec![Uuid::from_u128(999)]),
             direction: [1.0, 0.0, 0.0],
             along: None,
             flip: false,
@@ -340,7 +343,7 @@ fn linear_pattern_warns_about_an_instance_off_the_body() {
         &mut pd,
         PATTERN,
         ModelingOperation::Pattern(Pattern::Linear {
-            source_steps: vec![Uuid::from_u128(HOLE)],
+            source: PatternSource::Features(vec![Uuid::from_u128(HOLE)]),
             direction: [1.0, 0.0, 0.0],
             along: None,
             flip: false,
@@ -361,7 +364,7 @@ fn mirror_through_the_feature_does_not_warn() {
         &mut pd,
         PATTERN,
         ModelingOperation::Pattern(Pattern::Mirror {
-            source_steps: vec![Uuid::from_u128(HOLE)],
+            source: PatternSource::Features(vec![Uuid::from_u128(HOLE)]),
             plane: SketchPlane::Offset {
                 base: Plane::YZ,
                 distance: 0.5,
@@ -390,7 +393,7 @@ fn linear_pattern_warns_about_a_join_off_the_body() {
         &mut pd,
         PATTERN,
         ModelingOperation::Pattern(Pattern::Linear {
-            source_steps: vec![Uuid::from_u128(BUMP_EXTRUDE)],
+            source: PatternSource::Features(vec![Uuid::from_u128(BUMP_EXTRUDE)]),
             direction: [1.0, 0.0, 0.0],
             along: None,
             flip: false,
@@ -453,7 +456,7 @@ fn linear_pattern_follows_a_plane_normal() {
         &mut pd,
         PATTERN,
         ModelingOperation::Pattern(Pattern::Linear {
-            source_steps: vec![Uuid::from_u128(HOLE)],
+            source: PatternSource::Features(vec![Uuid::from_u128(HOLE)]),
             // Copies along X would leave the plate, so they only fit along the normal.
             direction: [1.0, 0.0, 0.0],
             along: Some(AxisRef::PlaneNormal(Box::new(SketchPlane::World(
@@ -478,7 +481,7 @@ fn linear_pattern_flips_a_picked_direction() {
         &mut pd,
         PATTERN,
         ModelingOperation::Pattern(Pattern::Linear {
-            source_steps: vec![Uuid::from_u128(HOLE)],
+            source: PatternSource::Features(vec![Uuid::from_u128(HOLE)]),
             direction: [0.0, 1.0, 0.0],
             along: Some(AxisRef::PlaneNormal(Box::new(SketchPlane::World(
                 Plane::XZ,
@@ -519,7 +522,7 @@ fn linear_pattern_follows_the_axis_of_a_circular_edge() {
         &mut pd,
         PATTERN,
         ModelingOperation::Pattern(Pattern::Linear {
-            source_steps: vec![Uuid::from_u128(BUMP_EXTRUDE)],
+            source: PatternSource::Features(vec![Uuid::from_u128(BUMP_EXTRUDE)]),
             direction: [1.0, 0.0, 0.0],
             along: Some(AxisRef::Edge(Box::new(TopoRef {
                 name: before.names.name_of(&rim).unwrap().clone(),
@@ -620,7 +623,7 @@ fn linear_pattern_of_a_hole_leaves_a_touching_body_alone() {
         &mut pd,
         PATTERN,
         ModelingOperation::Pattern(Pattern::Linear {
-            source_steps: vec![Uuid::from_u128(HOLE)],
+            source: PatternSource::Features(vec![Uuid::from_u128(HOLE)]),
             direction: [1.0, 0.0, 0.0],
             along: None,
             flip: false,
@@ -667,7 +670,10 @@ fn circular_pattern_of_a_boss_leaves_a_touching_body_alone() {
         &mut pd,
         PATTERN,
         ModelingOperation::Pattern(Pattern::Circular {
-            source_steps: vec![Uuid::from_u128(BUMP_SKETCH), Uuid::from_u128(BUMP_EXTRUDE)],
+            source: PatternSource::Features(vec![
+                Uuid::from_u128(BUMP_SKETCH),
+                Uuid::from_u128(BUMP_EXTRUDE),
+            ]),
             axis: AxisRef::Datum(Uuid::from_u128(DATUM)),
             count: 4,
             angle: TAU,

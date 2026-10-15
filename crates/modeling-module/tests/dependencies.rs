@@ -3,7 +3,7 @@ use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::hole::Hole;
 use modeling_module::operation::insert::Placement;
 use modeling_module::operation::joint::{Joint, PartRef, Snap, SnapGeometry};
-use modeling_module::operation::pattern::{Pattern, WorldAxis};
+use modeling_module::operation::pattern::{Pattern, PatternSource, WorldAxis};
 use modeling_module::operation::sketch::Sketch;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
@@ -156,7 +156,7 @@ fn a_pattern_of_added_material_counts_as_another_body() {
         &mut pd,
         pattern,
         ModelingOperation::Pattern(Pattern::Linear {
-            source_steps: vec![base],
+            source: PatternSource::Features(vec![base]),
             direction: [1.0, 0.0, 0.0],
             along: None,
             flip: false,

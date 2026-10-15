@@ -41,14 +41,27 @@ pub enum AxisRef {
     PlaneNormal(Box<SketchPlane>),
 }
 
+/// What a pattern copies.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum PatternSource {
+    /// The material these steps added and removed.
+    Features(Vec<Uuid>),
+}
+
+impl Default for PatternSource {
+    fn default() -> Self {
+        Self::Features(Vec::new())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Pattern {
     Mirror {
-        source_steps: Vec<Uuid>,
+        source: PatternSource,
         plane: SketchPlane,
     },
     Linear {
-        source_steps: Vec<Uuid>,
+        source: PatternSource,
         /// The copies' direction while `along` is unset.
         direction: [f64; 3],
         /// Model geometry the copies follow.
@@ -59,7 +72,7 @@ pub enum Pattern {
         spacing: f64,
     },
     Circular {
-        source_steps: Vec<Uuid>,
+        source: PatternSource,
         axis: AxisRef,
         count: u32,
         /// Total sweep in radians, divided evenly over `count` instances, the last on its end below a full turn.
@@ -72,16 +85,13 @@ impl Eq for Pattern {}
 impl Hash for Pattern {
     fn hash<H: Hasher>(&self, state: &mut H) {
         match self {
-            Self::Mirror {
-                source_steps,
-                plane,
-            } => {
+            Self::Mirror { source, plane } => {
                 0u8.hash(state);
-                source_steps.hash(state);
+                source.hash(state);
                 plane.hash(state);
             }
             Self::Linear {
-                source_steps,
+                source,
                 direction,
                 along,
                 flip,
@@ -89,7 +99,7 @@ impl Hash for Pattern {
                 spacing,
             } => {
                 1u8.hash(state);
-                source_steps.hash(state);
+                source.hash(state);
                 for c in direction {
                     c.to_bits().hash(state);
                 }
@@ -99,13 +109,13 @@ impl Hash for Pattern {
                 spacing.to_bits().hash(state);
             }
             Self::Circular {
-                source_steps,
+                source,
                 axis,
                 count,
                 angle,
             } => {
                 2u8.hash(state);
-                source_steps.hash(state);
+                source.hash(state);
                 axis.hash(state);
                 count.hash(state);
                 angle.to_bits().hash(state);
@@ -117,7 +127,7 @@ impl Hash for Pattern {
 impl Default for Pattern {
     fn default() -> Self {
         Self::Mirror {
-            source_steps: Vec::new(),
+            source: PatternSource::default(),
             plane: SketchPlane::default(),
         }
     }
@@ -125,11 +135,27 @@ impl Default for Pattern {
 
 impl Pattern {
     #[must_use]
-    pub fn source_steps(&self) -> &[Uuid] {
+    pub const fn source(&self) -> &PatternSource {
         match self {
-            Self::Mirror { source_steps, .. }
-            | Self::Linear { source_steps, .. }
-            | Self::Circular { source_steps, .. } => source_steps,
+            Self::Mirror { source, .. }
+            | Self::Linear { source, .. }
+            | Self::Circular { source, .. } => source,
+        }
+    }
+
+    pub const fn source_mut(&mut self) -> &mut PatternSource {
+        match self {
+            Self::Mirror { source, .. }
+            | Self::Linear { source, .. }
+            | Self::Circular { source, .. } => source,
+        }
+    }
+
+    /// The steps whose features the pattern copies.
+    #[must_use]
+    pub fn source_steps(&self) -> &[Uuid] {
+        match self.source() {
+            PatternSource::Features(steps) => steps,
         }
     }
 }

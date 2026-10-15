@@ -91,31 +91,18 @@ impl ModelingOperation {
             }
             Self::Sweep(sweep) => refs.steps.extend([sweep.profile_sketch, sweep.path_sketch]),
             Self::Loft(loft) => refs.steps.extend(&loft.sections),
-            Self::Pattern(pattern) => match pattern {
-                Pattern::Mirror {
-                    source_steps,
-                    plane,
-                } => {
-                    refs.steps.extend(source_steps);
-                    plane_refs(plane, &mut refs);
-                }
-                Pattern::Linear {
-                    source_steps,
-                    along,
-                    ..
-                } => {
-                    refs.steps.extend(source_steps);
-                    if let Some(along) = along {
-                        axis_refs(along, &mut refs);
+            Self::Pattern(pattern) => {
+                refs.steps.extend(pattern.source_steps());
+                match pattern {
+                    Pattern::Mirror { plane, .. } => plane_refs(plane, &mut refs),
+                    Pattern::Linear { along, .. } => {
+                        if let Some(along) = along {
+                            axis_refs(along, &mut refs);
+                        }
                     }
+                    Pattern::Circular { axis, .. } => axis_refs(axis, &mut refs),
                 }
-                Pattern::Circular {
-                    source_steps, axis, ..
-                } => {
-                    refs.steps.extend(source_steps);
-                    axis_refs(axis, &mut refs);
-                }
-            },
+            }
             Self::Insert(_) | Self::Import(_) => {}
             Self::Move(m) => refs.steps.extend(m.body.as_ref().map(|body| body.step)),
             Self::Joint(joint) => {

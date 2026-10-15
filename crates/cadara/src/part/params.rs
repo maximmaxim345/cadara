@@ -7,7 +7,7 @@ use crate::part::draft::{DraftBatch, Preselection};
 use crate::part::numbers::{Input, Number};
 use crate::part::selection::PickField;
 use crate::part::step_kind::StepKind;
-use modeling_module::operation::pattern::{AxisRef, Pattern, WorldAxis};
+use modeling_module::operation::pattern::{AxisRef, Pattern, PatternSource, WorldAxis};
 use modeling_module::operation::{
     extrude::{Extrude, ExtrudeExtent, ExtrudeMode},
     fillet::Fillet,
@@ -137,7 +137,10 @@ impl PartWorkspace {
                         "Loft",
                     ),
                     StepKind::Pattern => (
-                        ModelingOperation::Pattern(Self::default_linear(&cx.read(), Vec::new())),
+                        ModelingOperation::Pattern(Self::default_linear(
+                            &cx.read(),
+                            PatternSource::default(),
+                        )),
                         "Pattern",
                     ),
                     StepKind::Move => (ModelingOperation::Move(Self::new_move(&cx.read())), "Move"),
@@ -497,8 +500,8 @@ impl PartWorkspace {
         )))
     }
 
-    /// A linear pattern of `source_steps` before its features size it.
-    fn default_linear(cx: &ViewCx<'_>, source_steps: Vec<Uuid>) -> Pattern {
+    /// A linear pattern of `source` before its features size it.
+    fn default_linear(cx: &ViewCx<'_>, source: PatternSource) -> Pattern {
         // Twice the latest sketch's size leaves a gap between copies.
         let spacing = Self::steps(cx)
             .into_iter()
@@ -511,7 +514,7 @@ impl PartWorkspace {
             })
             .map_or(1.0, |half| half * 4.0);
         Pattern::Linear {
-            source_steps,
+            source,
             direction: [1.0, 0.0, 0.0],
             along: None,
             flip: false,
@@ -522,27 +525,27 @@ impl PartWorkspace {
 
     /// Switches the drafted pattern's type, keeping its features.
     fn set_pattern_kind(&mut self, cx: &mut Cx<'_>, kind: PatternKind) {
-        let source_steps = match Self::draft(&cx.read()).map(|d| &d.step.operation) {
-            Some(ModelingOperation::Pattern(pattern)) => pattern.source_steps().to_vec(),
-            _ => Vec::new(),
+        let source = match Self::draft(&cx.read()).map(|d| &d.step.operation) {
+            Some(ModelingOperation::Pattern(pattern)) => pattern.source().clone(),
+            _ => PatternSource::default(),
         };
-        let linear = Self::default_linear(&cx.read(), source_steps);
+        let linear = Self::default_linear(&cx.read(), source);
         self.edit_draft(cx, |op| {
             let ModelingOperation::Pattern(pattern) = op else {
                 return;
             };
-            let source_steps = pattern.source_steps().to_vec();
+            let source = pattern.source().clone();
             *pattern = match (kind, &*pattern) {
                 (PatternKind::Mirror, Pattern::Mirror { .. })
                 | (PatternKind::Linear, Pattern::Linear { .. })
                 | (PatternKind::Circular, Pattern::Circular { .. }) => return,
                 (PatternKind::Mirror, _) => Pattern::Mirror {
-                    source_steps,
+                    source,
                     plane: SketchPlane::World(modeling_module::operation::sketch::Plane::YZ),
                 },
                 (PatternKind::Linear, _) => linear,
                 (PatternKind::Circular, _) => Pattern::Circular {
-                    source_steps,
+                    source,
                     axis: AxisRef::World(WorldAxis::Z),
                     count: 4,
                     angle: std::f64::consts::TAU,
