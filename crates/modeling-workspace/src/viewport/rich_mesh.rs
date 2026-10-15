@@ -95,6 +95,8 @@ pub struct PickableFace {
     pub adjacency: Vec<TopoName>,
     /// Planar faces can host sketch planes.
     pub planar: bool,
+    /// Flat, cylindrical and conical faces give an axis.
+    pub axial: bool,
     pub snap: Option<SnapPoint>,
     /// Named edges bounding the face, whose snaps it offers too.
     pub edges: Vec<TopoName>,
@@ -111,6 +113,8 @@ pub struct PickableEdge {
     pub adjacency: Vec<TopoName>,
     pub polyline: Vec<glam::Vec3>,
     pub snaps: Vec<SnapPoint>,
+    /// Straight and circular edges give an axis.
+    pub axial: bool,
 }
 
 pub(super) const fn point(p: &[f64; 3]) -> glam::Vec3 {
@@ -197,6 +201,7 @@ pub fn rich_mesh(built: &BuiltModel) -> RichMesh {
                 fingerprint: NameRegistry::fingerprint(&sub),
                 adjacency: around.of(&sub),
                 planar,
+                axial: planar || face.revolution_axis().is_some(),
                 snap: face_snap(&face, planar),
                 edges: face
                     .edges()
@@ -225,6 +230,7 @@ pub fn rich_mesh(built: &BuiltModel) -> RichMesh {
                 adjacency: around.of(&sub),
                 polyline,
                 snaps: edge_snaps(&edge),
+                axial: edge.is_line() || edge.circle_axis().is_some(),
             });
         } else {
             unnamed_edges.push(polyline);

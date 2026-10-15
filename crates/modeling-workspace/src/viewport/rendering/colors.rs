@@ -42,6 +42,8 @@ const DATUM_EDGE_COLOR: [f32; 4] = [0.35, 0.45, 0.60, 0.9];
 const PLANE_FILL_COLOR: [f32; 4] = [0.30, 0.55, 0.90, 0.15];
 const PLANE_HOVER_COLOR: [f32; 4] = [0.30, 0.55, 0.90, 0.30];
 const PLANE_EDGE_COLOR: [f32; 4] = [0.30, 0.55, 0.90, 0.9];
+/// The plane a plane field holds, `SELECTED_COLOR` tint.
+const PLANE_PICKED_COLOR: [f32; 4] = [0.95, 0.60, 0.15, 0.30];
 /// Ground grid lines and the colored world axes on it.
 pub(super) const GRID_MINOR_COLOR: [f32; 4] = [0.30, 0.30, 0.33, 0.10];
 pub(super) const GRID_MAJOR_COLOR: [f32; 4] = [0.25, 0.25, 0.28, 0.25];
@@ -88,8 +90,12 @@ pub(super) struct Colors {
     pub(super) plane_fill: ColorBinding,
     pub(super) plane_hover: ColorBinding,
     pub(super) plane_edge: ColorBinding,
+    pub(super) plane_picked: ColorBinding,
     snap: ColorBinding,
     halo: ColorBinding,
+    x_axis: ColorBinding,
+    y_axis: ColorBinding,
+    z_axis: ColorBinding,
 }
 
 impl Colors {
@@ -105,6 +111,9 @@ impl Colors {
             Stroke::Selected => &self.selected.bind_group,
             Stroke::Snap => &self.snap.bind_group,
             Stroke::Halo => &self.halo.bind_group,
+            Stroke::AxisX => &self.x_axis.bind_group,
+            Stroke::AxisY => &self.y_axis.bind_group,
+            Stroke::AxisZ => &self.z_axis.bind_group,
         }
     }
 
@@ -136,8 +145,12 @@ impl Colors {
             plane_fill: color(PLANE_FILL_COLOR),
             plane_hover: color(PLANE_HOVER_COLOR),
             plane_edge: color(PLANE_EDGE_COLOR),
+            plane_picked: color(PLANE_PICKED_COLOR),
             snap: color(SNAP_COLOR),
             halo: color(HALO_COLOR),
+            x_axis: color(X_AXIS_COLOR),
+            y_axis: color(Y_AXIS_COLOR),
+            z_axis: color(Z_AXIS_COLOR),
         }
     }
 }

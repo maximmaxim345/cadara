@@ -31,26 +31,35 @@ pub fn quad(frame: &ResolvedFrame, half: f64) -> [glam::Vec3; 4] {
     })
 }
 
-/// Origin planes sized to 60% of a view fitted to the scene.
+/// Half side of the origin planes, 60% of a view fitted to the scene.
+#[must_use]
+pub fn origin_half(bounds: SceneBounds) -> f64 {
+    let extent = bounds.map_or(0.0, |(min, max)| (max - min).max_element());
+    (0.45 * f64::from(extent)).max(ORIGIN_HALF_MIN)
+}
+
 #[must_use]
 pub fn origin_quads(bounds: SceneBounds) -> Vec<(Plane, [glam::Vec3; 4])> {
-    let extent = bounds.map_or(0.0, |(min, max)| (max - min).max_element());
-    let half = (0.45 * f64::from(extent)).max(ORIGIN_HALF_MIN);
+    let half = origin_half(bounds);
     [Plane::XY, Plane::XZ, Plane::YZ]
         .into_iter()
         .map(|plane| (plane, quad(&ResolvedFrame::world(plane), half)))
         .collect()
 }
 
-/// Origin and datum plane quads with the candidate each one picks.
+/// Origin and shown datum plane quads with the candidate each one picks.
 #[must_use]
-pub fn plane_quads(bounds: SceneBounds, mesh: &RichMesh) -> Vec<(PlaneCandidate, [glam::Vec3; 4])> {
-    origin_quads(bounds)
+pub fn plane_quads(
+    state: &ModelingViewportState,
+    mesh: &RichMesh,
+) -> Vec<(PlaneCandidate, [glam::Vec3; 4])> {
+    origin_quads(state.scene_bounds)
         .into_iter()
         .map(|(plane, q)| (PlaneCandidate::World(plane), q))
         .chain(
             mesh.datum_frames
                 .iter()
+                .filter(|(id, _)| !state.hidden_datums.contains(id))
                 .map(|(id, frame)| (PlaneCandidate::Datum(*id), quad(frame, DATUM_HALF))),
         )
         .collect()
@@ -65,7 +74,7 @@ pub fn plane_at(
     bounds: iced::Rectangle,
 ) -> Option<PlaneCandidate> {
     let ray = screen_ray(&state.camera, cursor, bounds);
-    let quad_hit = plane_quads(state.scene_bounds, mesh)
+    let quad_hit = plane_quads(state, mesh)
         .into_iter()
         .filter_map(|(candidate, q)| {
             let t = ray_triangle(&ray, q[0], q[1], q[2])

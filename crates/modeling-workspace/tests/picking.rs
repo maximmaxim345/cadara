@@ -1332,3 +1332,85 @@ fn faces_click_beside_a_large_bore_picks_the_flat_face() {
     let picked: Vec<_> = state.selected.iter().map(|p| (p.kind, p.planar)).collect();
     assert_eq!(picked, [(SubshapeKind::Face, true)]);
 }
+
+#[test]
+fn axis_click_beside_a_bore_takes_its_rim() {
+    use modeling_module::operation::hole::{Hole, HoleKind};
+    use modeling_workspace::viewport::axis_pick::AxisCandidate;
+    use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
+    let mut txs = demo_steps(true);
+    txs.push(ModelingTransaction::Create(Create {
+        id: Uuid::from_u128(300),
+        before: None,
+        name: "hole".into(),
+        operation: ModelingOperation::Hole(Hole {
+            plane: SketchPlane::World(Plane::XY),
+            centers: vec![Point2D::new(0.75, 0.5)],
+            kind: HoleKind::Simple { diameter: 0.46 },
+            extent: ExtrudeExtent::ThroughAll,
+        }),
+        part_number: None,
+    }));
+    let state = ModelingViewportState {
+        camera: test_camera(),
+        pick_mode: PickMode::Axis,
+        ..Default::default()
+    };
+    let state = click_center(&txs, &state);
+    assert!(
+        matches!(&state.axis_picked, Some(AxisCandidate::Edge(edge)) if edge.name.step == Uuid::from_u128(300)),
+        "{:?}",
+        state.axis_picked
+    );
+}
+
+#[test]
+fn axis_click_on_an_origin_axis_takes_it() {
+    use modeling_module::operation::pattern::WorldAxis;
+    use modeling_workspace::viewport::axis_pick::AxisCandidate;
+    use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
+    let state = ModelingViewportState {
+        camera: Camera {
+            pos: Vec3::new(-5.0, 0.0, 5.0),
+            ..test_camera()
+        },
+        pick_mode: PickMode::Axis,
+        ..Default::default()
+    };
+    let state = click_center(&demo_steps(false), &state);
+    assert_eq!(state.axis_picked, Some(AxisCandidate::World(WorldAxis::X)));
+}
+
+#[test]
+fn hidden_datums_never_pick() {
+    use modeling_module::operation::datum::DatumPlane;
+    use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
+    const DATUM: u128 = 300;
+    let mut txs = demo_steps(false);
+    txs.push(ModelingTransaction::Create(Create {
+        id: Uuid::from_u128(DATUM),
+        before: None,
+        name: "datum".into(),
+        operation: ModelingOperation::Datum(DatumPlane {
+            base: SketchPlane::World(Plane::XY),
+            offset: 1.0,
+        }),
+        part_number: None,
+    }));
+    let state = ModelingViewportState {
+        camera: test_camera(),
+        pick_mode: PickMode::Plane,
+        ..Default::default()
+    };
+    let shown = click_center(&txs, &state);
+    assert_eq!(
+        shown.plane_picked,
+        Some(PlaneCandidate::Datum(Uuid::from_u128(DATUM)))
+    );
+    let hide = [SessionChange::SetStepVisibility(
+        Uuid::from_u128(DATUM),
+        Some(false),
+    )];
+    let hidden = click_center_in(&txs, &hide, &state);
+    assert_eq!(hidden.plane_picked, Some(PlaneCandidate::World(Plane::XY)));
+}

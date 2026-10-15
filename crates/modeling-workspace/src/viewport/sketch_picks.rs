@@ -6,7 +6,7 @@ use super::picking::{screen_ray, Ray};
 use super::rich_mesh::RichMesh;
 use super::sketch_mode::{cursor_on_plane, tessellate_entity};
 use super::sketch_overlay::resolved_sketch;
-use modeling_module::operation::sketch::{ResolvedFrame, Sketch};
+use modeling_module::operation::sketch::{ResolvedFrame, Sketch, SketchEntity};
 use modeling_module::profile::{build_profile, Profile, RegionRef};
 use uuid::Uuid;
 
@@ -165,11 +165,36 @@ pub fn curve_hit<'a>(
     bounds: iced::Rectangle,
     radius: f32,
 ) -> Option<(f32, Uuid, Uuid)> {
+    nearest_curve(sketches, camera, cursor, bounds, radius, |_| true)
+}
+
+/// The sketch line nearest to the cursor within `radius` logical pixels, construction lines included, like [`curve_hit`].
+#[must_use]
+pub fn line_hit<'a>(
+    sketches: impl IntoIterator<Item = &'a VisibleSketch>,
+    camera: &Camera,
+    cursor: iced::Point,
+    bounds: iced::Rectangle,
+    radius: f32,
+) -> Option<(f32, Uuid, Uuid)> {
+    nearest_curve(sketches, camera, cursor, bounds, radius, |entity| {
+        matches!(entity, SketchEntity::Line { .. })
+    })
+}
+
+fn nearest_curve<'a>(
+    sketches: impl IntoIterator<Item = &'a VisibleSketch>,
+    camera: &Camera,
+    cursor: iced::Point,
+    bounds: iced::Rectangle,
+    radius: f32,
+    keep: impl Fn(&SketchEntity) -> bool,
+) -> Option<(f32, Uuid, Uuid)> {
     let ray = screen_ray(camera, cursor, bounds);
     let cursor = glam::Vec2::new(cursor.x, cursor.y);
     let mut best: Option<(f32, f32, (Uuid, Uuid))> = None;
     for visible in sketches {
-        for (entity, _) in &visible.sketch.entities {
+        for (entity, _) in visible.sketch.entities.iter().filter(|(_, e)| keep(e)) {
             let Some(polyline) = tessellate_entity(&visible.sketch, *entity, &[], &[]) else {
                 continue;
             };

@@ -31,6 +31,10 @@ pub enum Stroke {
     /// Snap point markers, dark on a white halo.
     Snap,
     Halo,
+    /// The origin axes offered while an axis field picks, in the colors of the world axes.
+    AxisX,
+    AxisY,
+    AxisZ,
 }
 
 impl Stroke {
@@ -38,7 +42,14 @@ impl Stroke {
     pub const fn width(self) -> f32 {
         match self {
             Self::Ruler | Self::Dimension => 1.5,
-            Self::Sketch | Self::Free | Self::Conflict | Self::Projected | Self::Idle => 2.0,
+            Self::Sketch
+            | Self::Free
+            | Self::Conflict
+            | Self::Projected
+            | Self::Idle
+            | Self::AxisX
+            | Self::AxisY
+            | Self::AxisZ => 2.0,
             Self::Hovered | Self::Snap => 3.0,
             Self::Selected | Self::Outline | Self::Halo => 4.0,
         }

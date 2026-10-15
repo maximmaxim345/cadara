@@ -146,6 +146,13 @@ pub fn run(
         .as_ref()
         .is_some_and(|s| s.clip(mesh).is_none());
     apply_session_transitions(&mut state, &session, mesh);
+    let hidden = session.hidden_steps(persistent.steps());
+    state.hidden_datums = mesh
+        .datum_frames
+        .iter()
+        .map(|(id, _)| *id)
+        .filter(|id| hidden.contains(id))
+        .collect();
     // Data of other modules shows its drafts in its own session, which the application waits for.
     fit_if_covered(
         &mut state,

@@ -37,7 +37,7 @@ fn model_hit(
     let clip = state.clip(mesh);
     let topo = || pick(mesh, camera, position, bounds, clip);
     let hit = match state.pick_mode {
-        PickMode::Off | PickMode::Plane | PickMode::Calibrate => None,
+        PickMode::Off | PickMode::Plane | PickMode::Axis | PickMode::Calibrate => None,
         PickMode::Edges => topo()
             .filter(|h| h.kind == SubshapeKind::Edge)
             .map(ModelHit::Pick),

@@ -13,6 +13,7 @@ use super::{
 };
 use modeling_module::topo::name::{NameTag, TopoName};
 
+mod axes;
 mod colors;
 mod ghosts;
 mod gpu;
@@ -28,6 +29,7 @@ mod stroke_font;
 mod value_handle_mesh;
 mod view_cube;
 
+use axes::axis_strokes;
 use colors::Colors;
 pub use colors::AXIS_COLORS;
 use ghosts::GhostBuffers;
@@ -213,6 +215,8 @@ struct RenderPipeline {
     idle_picks: Option<StrokeBuffer>,
     /// Joint snap markers, drawn over the model.
     snap_markers: Option<StrokeBuffer>,
+    /// The shown axis and the offered origin axes.
+    axes: Option<StrokeBuffer>,
     /// Calibration points of a reference image, drawn over the model.
     calibration_marks: Option<StrokeBuffer>,
     strokes: StrokeRenderer,
@@ -458,6 +462,7 @@ impl RenderPipeline {
             idle_region_fills: None,
             idle_picks: None,
             snap_markers: None,
+            axes: None,
             calibration_marks: None,
             strokes,
             images,
@@ -588,6 +593,7 @@ impl RenderPipeline {
         self.idle_region_fills = idle_region_fills(device, &primitive.sketch, &primitive.state);
         self.idle_picks = idle_pick_strokes(device, &primitive.sketch, &primitive.state);
         self.snap_markers = snap_markers(device, &primitive.state, &camera, bounds);
+        self.axes = axis_strokes(device, &primitive.state, &camera, bounds);
         self.calibration_marks = calibration_marks(device, &primitive.state, &camera, bounds);
         self.images.update(
             device,
@@ -828,6 +834,18 @@ impl RenderPipeline {
                     &self.camera_bind_group,
                 );
             }
+            if let Some(axes) = &self.axes {
+                for depth in [StrokeDepth::Hidden, StrokeDepth::Tested] {
+                    self.strokes.draw(
+                        &mut render_pass,
+                        axes,
+                        depth,
+                        false,
+                        |s| self.colors.stroke(s),
+                        &self.camera_bind_group,
+                    );
+                }
+            }
             for markers in [&self.snap_markers, &self.calibration_marks]
                 .into_iter()
                 .flatten()
@@ -856,6 +874,7 @@ impl RenderPipeline {
             let planes = &self.plane_pick;
             for (buffer, color) in [
                 (&planes.fill, &self.colors.plane_fill),
+                (&planes.picked, &self.colors.plane_picked),
                 (&planes.hover, &self.colors.plane_hover),
             ] {
                 if let Some((buffer, count)) = buffer {

@@ -177,8 +177,18 @@ pub struct ModelingViewportState {
     pub had_body: bool,
     /// Plane or planar face under the cursor while choosing a sketch plane.
     pub plane_hover: Option<PlaneCandidate>,
+    /// Datum steps the user hid, which never pick.
+    pub hidden_datums: Vec<Uuid>,
     /// Plane clicked while choosing a sketch plane, drained by the application.
     pub plane_picked: Option<PlaneCandidate>,
+    /// The plane a plane field holds, drawn while it picks another, set by the application.
+    pub held_plane: Option<PlaneCandidate>,
+    /// Axis candidate under the cursor while an axis field picks.
+    pub axis_hover: Option<super::axis_pick::AxisCandidate>,
+    /// Axis candidate clicked while an axis field picks, drained by the application.
+    pub axis_picked: Option<super::axis_pick::AxisCandidate>,
+    /// The axis of the open step dialog, set by the application.
+    pub shown_axis: Option<ShownAxis>,
     /// Part of the view not covered by floating panels, in fractions of
     /// its size, `None` until the application reports it.
     pub free_frame: Option<iced::Rectangle>,
@@ -216,6 +226,13 @@ pub struct ModelingViewportState {
 
 /// Minimum and maximum corner of a world-space box.
 pub type SceneBounds = Option<(glam::Vec3, glam::Vec3)>;
+
+/// An axis drawn as a dashed line through the scene, its arrow showing the direction it runs.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ShownAxis {
+    pub origin: glam::Vec3,
+    pub direction: glam::Vec3,
+}
 
 impl ModelingViewportState {
     /// Ends every press and drag in progress, for a view that misses their release.
@@ -282,7 +299,7 @@ impl ModelingViewportState {
     pub fn sees_through(&self, sketch: Uuid) -> bool {
         matches!(
             self.pick_mode,
-            PickMode::Regions | PickMode::Curves | PickMode::Points
+            PickMode::Regions | PickMode::Curves | PickMode::Points | PickMode::Axis
         ) || self.selected_sketch == Some(sketch)
     }
 
@@ -412,6 +429,8 @@ pub enum PickMode {
     Points,
     /// Origin planes, datum planes, and planar faces are pickable as a sketch plane.
     Plane,
+    /// Sketch lines, straight and circular edges, faces with an axis, datum planes and the origin axes.
+    Axis,
     /// Snap points of faces and edges, on own and inserted parts.
     Snaps,
     /// Faces and edges of own and inserted parts, or a snap point once the cursor is near it.

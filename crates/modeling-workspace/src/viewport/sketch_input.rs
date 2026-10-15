@@ -5,7 +5,7 @@ use uuid::Uuid;
 use super::camera::Projection;
 use super::inference::drag_inference;
 use super::{
-    constrain,
+    axis_pick, constrain,
     manipulator::drag_manipulator,
     model_picks::{model_hover, project_hit, selected_pick, toggle_model_pick},
     picking::screen_ray,
@@ -116,6 +116,20 @@ pub(super) fn handle_cursor_moved(
         state.plane_hover = plane_pick::plane_at(state, mesh, position, bounds);
         state.hovered = match &state.plane_hover {
             Some(plane_pick::PlaneCandidate::Face(face)) => Some(face.name.clone()),
+            _ => None,
+        };
+    } else if state.pick_mode == PickMode::Axis {
+        state.axis_hover = axis_pick::axis_at(state, sketches, mesh, position, bounds);
+        state.hovered = match &state.axis_hover {
+            Some(axis_pick::AxisCandidate::Edge(pick) | axis_pick::AxisCandidate::Face(pick)) => {
+                Some(pick.name.clone())
+            }
+            _ => None,
+        };
+        state.hovered_curve = match &state.axis_hover {
+            Some(axis_pick::AxisCandidate::SketchLine { sketch, entity }) => {
+                Some((*sketch, *entity))
+            }
             _ => None,
         };
     } else {
@@ -308,6 +322,9 @@ pub(super) fn handle_left_release(
         }
     } else if state.pick_mode == PickMode::Plane {
         state.plane_picked = plane_pick::plane_at(state, mesh, state.cursor_position, bounds);
+    } else if state.pick_mode == PickMode::Axis {
+        state.axis_picked =
+            axis_pick::axis_at(state, sketches, mesh, state.cursor_position, bounds);
     } else if state.pick_mode == PickMode::Calibrate {
         super::calibration::click(state, bounds);
     } else {

@@ -211,6 +211,7 @@ fn view_cube_input(
             state.hovered_snap_pick = None;
             state.snap_candidates.clear();
             state.plane_hover = None;
+            state.axis_hover = None;
             state.sketch_hover = None;
             state.manipulator_hover = None;
             state.cursor_position = *position;

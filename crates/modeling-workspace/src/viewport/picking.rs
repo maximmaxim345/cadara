@@ -212,7 +212,8 @@ fn edge_point_occluded(
 }
 
 /// Distance from a point to a segment plus the normalized position along it.
-fn point_segment_distance(p: glam::Vec2, a: glam::Vec2, b: glam::Vec2) -> (f32, f32) {
+#[must_use]
+pub fn point_segment_distance(p: glam::Vec2, a: glam::Vec2, b: glam::Vec2) -> (f32, f32) {
     let ab = b - a;
     let len_sq = ab.length_squared();
     if len_sq < 1e-12 {
