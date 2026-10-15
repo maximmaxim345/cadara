@@ -155,12 +155,22 @@ pub fn empty_state<'a, Message: Clone + 'a>(
     message: impl text::IntoFragment<'a>,
     actions: impl IntoIterator<Item = (&'a str, Message)>,
 ) -> Element<'a, Message> {
-    let pills = actions
-        .into_iter()
-        .map(|(label, on_press)| crate::button::pill_button(label, Some(on_press)).into());
+    empty_state_with(
+        message,
+        actions
+            .into_iter()
+            .map(|(label, on_press)| crate::button::pill_button(label, Some(on_press)).into()),
+    )
+}
+
+/// Centered message over a row of `controls`, for an empty view whose actions need more than a pill.
+pub fn empty_state_with<'a, Message: 'a>(
+    message: impl text::IntoFragment<'a>,
+    controls: impl IntoIterator<Item = Element<'a, Message>>,
+) -> Element<'a, Message> {
     column![
         text(message).size(TEXT_LARGE).color(DISABLED_INK),
-        row(pills).spacing(8)
+        row(controls).spacing(8)
     ]
     .spacing(14)
     .align_x(iced::Alignment::Center)

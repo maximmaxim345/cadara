@@ -12,6 +12,8 @@ pub enum Icon {
     Graduate,
     Folder,
     Cube,
+    /// Two cubes, for assemblies.
+    Cubes,
     Search,
     History,
     Book,
@@ -138,6 +140,10 @@ fn outline(icon: Icon, s: f32) -> Path {
             b.move_to(p(0.5, 0.5));
             b.line_to(p(0.5, 0.92));
         }
+        Icon::Cubes => {
+            small_cube(b, s, (0.03, 0.38));
+            small_cube(b, s, (0.51, 0.12));
+        }
         Icon::Search => {
             b.circle(p(0.42, 0.42), 0.28 * s);
             b.move_to(p(0.62, 0.62));
@@ -239,6 +245,28 @@ fn outline(icon: Icon, s: f32) -> Path {
             b.close();
         }
     })
+}
+
+/// A cube 0.46 wide and 0.5 high with its top left corner at `corner`, in units of `s`.
+fn small_cube(b: &mut canvas::path::Builder, s: f32, corner: (f32, f32)) {
+    let p = |dx: f32, dy: f32| {
+        Point::new(
+            dx.mul_add(0.46, corner.0) * s,
+            dy.mul_add(0.5, corner.1) * s,
+        )
+    };
+    b.move_to(p(0.5, 0.0));
+    b.line_to(p(1.0, 0.25));
+    b.line_to(p(1.0, 0.75));
+    b.line_to(p(0.5, 1.0));
+    b.line_to(p(0.0, 0.75));
+    b.line_to(p(0.0, 0.25));
+    b.close();
+    b.move_to(p(0.0, 0.25));
+    b.line_to(p(0.5, 0.5));
+    b.line_to(p(1.0, 0.25));
+    b.move_to(p(0.5, 0.5));
+    b.line_to(p(0.5, 1.0));
 }
 
 fn eye(b: &mut canvas::path::Builder, s: f32, struck: bool) {
