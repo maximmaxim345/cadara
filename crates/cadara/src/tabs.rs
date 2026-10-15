@@ -540,7 +540,12 @@ impl App {
                     Message::Tab(TabMessage::Press(index)),
                     Message::Tab(TabMessage::Close(index)),
                 )
-                .lead(icara::thumbnail(handle.as_ref(), 26.0, 16.0))
+                .lead(icara::thumbnail(
+                    handle.as_ref(),
+                    icara::Icon::Cube,
+                    26.0,
+                    16.0,
+                ))
                 .active(*active)
                 .width(width)
                 .on_enter(Message::Tab(TabMessage::Enter(index))),

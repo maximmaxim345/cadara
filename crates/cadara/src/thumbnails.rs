@@ -296,7 +296,7 @@ impl App {
         let handle = self
             .primary_of(document)
             .and_then(|data| self.thumbnails.handles.get(&data));
-        icara::thumbnail(handle, width, height)
+        icara::thumbnail(handle, icara::Icon::Cube, width, height)
     }
 
     /// Loads stored thumbnails of the primary data of `documents` not looked up yet.

@@ -767,7 +767,7 @@ impl App {
             (None, n) => format!("{n} documents"),
         };
         let aside = p.last_edited().map_or_else(
-            || icara::thumbnail(None, 72.0, 48.0),
+            || icara::thumbnail(None, icara::Icon::Cube, 72.0, 48.0),
             |d| self.document_preview(d.id, 72.0, 48.0),
         );
         let footer =

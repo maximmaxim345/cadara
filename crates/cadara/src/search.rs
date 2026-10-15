@@ -227,7 +227,7 @@ impl App {
                         index += 1;
                         icara::SearchResult {
                             preview: hit.document.map_or_else(
-                                || icara::thumbnail(None, 40.0, 26.0),
+                                || icara::thumbnail(None, icara::Icon::Cube, 40.0, 26.0),
                                 |d| self.document_preview(d, 40.0, 26.0),
                             ),
                             name: hit.name,

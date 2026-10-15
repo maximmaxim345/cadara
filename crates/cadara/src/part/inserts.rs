@@ -544,9 +544,14 @@ impl PartWorkspace {
                         name = format!("{name} / {body_name}");
                     }
                     let thumbnail = cx.shared.source_bodies.thumbnail(cx.view, id, &body);
-                    icara::thumbnail(thumbnail.as_ref(), 220.0, 150.0)
+                    icara::thumbnail(thumbnail.as_ref(), icara::Icon::Cube, 220.0, 150.0)
                 } else {
-                    icara::thumbnail(Self::document_thumbnail(cx, id), 220.0, 150.0)
+                    icara::thumbnail(
+                        Self::document_thumbnail(cx, id),
+                        icara::Icon::Cube,
+                        220.0,
+                        150.0,
+                    )
                 };
                 column![preview, text(name).size(icara::theme::TEXT_ROW)]
                     .spacing(8)
@@ -667,6 +672,7 @@ impl PartWorkspace {
             depth,
             lead: icara::RowLead::Document(icara::thumbnail(
                 Self::document_thumbnail(cx, id),
+                icara::Icon::Cube,
                 64.0,
                 40.0,
             )),
@@ -705,6 +711,7 @@ impl PartWorkspace {
                         .source_bodies
                         .thumbnail(cx.view, id, &body)
                         .as_ref(),
+                    icara::Icon::Cube,
                     64.0,
                     40.0,
                 )),

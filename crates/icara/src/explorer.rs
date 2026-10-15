@@ -14,15 +14,16 @@ const CHEVRON_WIDTH: f32 = 22.0;
 /// Width of the icon or preview column of a [`file_row`], so names line up at each depth.
 const LEAD_WIDTH: f32 = 64.0;
 
-/// A fixed-size document preview, or an outline cube while there is none.
+/// A fixed-size document preview, or the outline of `placeholder` while there is none.
 #[must_use]
 pub fn thumbnail<'a, Message: 'a>(
     handle: Option<&image::Handle>,
+    placeholder: Icon,
     width: f32,
     height: f32,
 ) -> Element<'a, Message> {
     let content: Element<'a, Message> = handle.map_or_else(
-        || icon(Icon::Cube, height * 0.8, DISABLED_OUTLINE),
+        || icon(placeholder, height * 0.8, DISABLED_OUTLINE),
         |handle| {
             image(handle.clone())
                 .width(width)
