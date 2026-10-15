@@ -6,7 +6,7 @@ use crate::joint_solver::{self, JointConstraint};
 use crate::session::AssemblySession;
 use modeling_module::occurrence::{isometry, Occurrence};
 use modeling_module::operation::insert::Placement;
-use modeling_module::persistent_data::{BuiltModel, JointGrounding};
+use modeling_module::persistent_data::BuiltModel;
 use modeling_module::snap::{frame_at, SnapError};
 use modeling_module::topo::registry::NameRegistry;
 use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
@@ -63,8 +63,8 @@ pub struct BuiltAssembly {
     pub model: Arc<BuiltModel>,
     pub instance_errors: Vec<(Uuid, SourceError)>,
     pub joint_errors: Vec<(Uuid, JointError)>,
-    /// Whether each applied joint's instances were grounded when it applied, by joint id.
-    pub joint_grounding: Vec<JointGrounding>,
+    /// Per applied joint, the instance whose group it moved, `None` when it closed a loop.
+    pub joint_moves: Vec<(Uuid, Option<Uuid>)>,
 }
 
 impl Assembly {
@@ -145,7 +145,7 @@ struct BuildState {
     joined: HashMap<Uuid, Uuid>,
     /// Name and constraint of every joint applied so far.
     joints: Vec<(String, JointConstraint)>,
-    joint_grounding: Vec<JointGrounding>,
+    joint_moves: Vec<(Uuid, Option<Uuid>)>,
     instance_errors: Vec<(Uuid, SourceError)>,
     joint_errors: Vec<(Uuid, JointError)>,
 }
@@ -196,17 +196,17 @@ impl BuildState {
     }
 
     fn join(&mut self, joint: &Joint) {
-        let (Some(moving), Some(fixed)) = (&joint.moving, &joint.fixed) else {
+        let (Some(first), Some(second)) = (&joint.first, &joint.second) else {
             return;
         };
-        if moving.instance == fixed.instance {
+        if first.instance == second.instance {
             self.joint_errors.push((joint.id, JointError::SamePart));
             return;
         }
         let frames = self
-            .snap_world_frame(moving)
-            .and_then(|m| Ok((m, self.snap_world_frame(fixed)?)));
-        let (moving_frame, fixed_frame) = match frames {
+            .snap_world_frame(first)
+            .and_then(|f| Ok((f, self.snap_world_frame(second)?)));
+        let (first_frame, second_frame) = match frames {
             Ok(frames) => frames,
             Err(e) => {
                 self.joint_errors.push((joint.id, e));
@@ -220,37 +220,36 @@ impl BuildState {
         };
         let rest = Isometry3::from_parts(
             Translation3::from(Vector3::from(joint.offset)),
-            UnitQuaternion::from_axis_angle(&Vector3::z_axis(), joint.angle_deg.to_radians()),
+            UnitQuaternion::from_scaled_axis(joint.axis.direction() * joint.angle_deg.to_radians()),
         );
-        let parts = [moving.instance, fixed.instance];
+        let parts = [first.instance, second.instance];
         let constraint = JointConstraint {
             kind: joint.kind,
             parts,
             frames: [
-                self.pose(moving.instance).inverse() * moving_frame,
-                self.pose(fixed.instance).inverse() * fixed_frame,
+                self.pose(first.instance).inverse() * first_frame,
+                self.pose(second.instance).inverse() * second_frame,
             ],
             rest,
             facing,
+            axis: joint.axis.from_z(),
         };
         let (mut moving_group, mut fixed_group) = (
-            self.group_of(moving.instance),
-            self.group_of(fixed.instance),
+            self.group_of(first.instance),
+            self.group_of(second.instance),
         );
         let grounded = [
             self.group_grounded(moving_group),
             self.group_grounded(fixed_group),
         ];
-        self.joint_grounding.push(JointGrounding {
-            step: joint.id,
-            moving: grounded[0],
-            fixed: grounded[1],
-        });
+        let mut moved = None;
         if moving_group != fixed_group && !(grounded[0] && grounded[1]) {
-            let mut delta = fixed_frame * rest * facing * moving_frame.inverse();
+            let mut delta = second_frame * rest * facing * first_frame.inverse();
+            moved = Some(first.instance);
             if grounded[0] {
                 std::mem::swap(&mut moving_group, &mut fixed_group);
                 delta = delta.inverse();
+                moved = Some(second.instance);
             }
             for index in 0..self.occurrences.len() {
                 if self.group_of(self.occurrences[index].step) == moving_group {
@@ -287,6 +286,7 @@ impl BuildState {
         if moving_group != fixed_group {
             self.joined.insert(moving_group, fixed_group);
         }
+        self.joint_moves.push((joint.id, moved));
         self.joints.push((joint.name.clone(), constraint));
     }
 
@@ -367,7 +367,7 @@ impl BuildState {
             }),
             instance_errors: self.instance_errors,
             joint_errors: self.joint_errors,
-            joint_grounding: self.joint_grounding,
+            joint_moves: self.joint_moves,
         }
     }
 }

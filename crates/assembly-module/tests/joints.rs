@@ -1,20 +1,24 @@
 use assembly_module::assembly::{Assembly, AssemblyTransaction};
 use assembly_module::build::{BuiltAssembly, JointError};
-use assembly_module::joint::{Joint, JointKind, Snap};
+use assembly_module::joint::{Joint, JointAxis, JointKind, Snap};
 use modeling_module::occurrence::Occurrence;
+use modeling_module::operation::extrude::ExtrudeExtent;
+use modeling_module::operation::hole::{Hole, HoleKind};
 use modeling_module::operation::joint::SnapGeometry;
-use modeling_module::persistent_data::{BuiltModel, JointGrounding, PersistentData};
+use modeling_module::operation::sketch::{Plane, Point2D, SketchPlane};
+use modeling_module::operation::ModelingOperation;
+use modeling_module::persistent_data::{BuiltModel, PersistentData};
 use modeling_module::snap::SnapError;
 use modeling_module::topo::name::{RefSelector, TopoRef};
 use modeling_module::topo::registry::NameRegistry;
 use module::DataSection;
-use nalgebra::Point3;
+use nalgebra::{Point3, Unit, UnitQuaternion, Vector3};
 use occara::shape::Shape;
 use std::sync::Arc;
 use uuid::Uuid;
 
 mod common;
-use common::{assembly_of, cube, data_id, instance, source_cube, source_cylinder, Fixed};
+use common::{add, assembly_of, cube, data_id, instance, source_cube, source_cylinder, Fixed};
 
 const A: u128 = 900;
 const B: u128 = 901;
@@ -114,11 +118,11 @@ const BOTTOM: [f64; 3] = [0.5, 0.5, 0.0];
 const SIDE: [f64; 3] = [1.0, 0.5, 0.5];
 const FRONT: [f64; 3] = [0.5, 0.0, 0.5];
 
-/// `moving`'s bottom face onto `fixed`'s top face.
-fn stack(source: &BuiltModel, moving: u128, fixed: u128) -> Joint {
+/// `first`'s bottom face onto `second`'s top face.
+fn stack(source: &BuiltModel, first: u128, second: u128) -> Joint {
     Joint {
-        moving: snap(moving, face_at(source, BOTTOM)),
-        fixed: snap(fixed, face_at(source, TOP)),
+        first: snap(first, face_at(source, BOTTOM)),
+        second: snap(second, face_at(source, TOP)),
         ..Joint::default()
     }
 }
@@ -183,13 +187,17 @@ fn flip_points_both_faces_the_same_way() {
 }
 
 #[test]
-fn a_grounded_moving_part_stays_and_the_other_part_moves() {
+fn a_grounded_first_part_stays_and_the_second_part_moves() {
     let mut f = Fixture::cubes(&[(A, 0.0, false), (B, 5.0, true)]);
     f.join(JOINT, stack(&f.source, B, A));
     let built = f.build();
     assert!(built.joint_errors.is_empty(), "{:?}", built.joint_errors);
     assert_near(placed(&built, B, [0.0, 0.0, 0.0]), [5.0, 0.0, 0.0]);
     assert_near(placed(&built, A, [0.0, 0.0, 1.0]), [5.0, 0.0, 0.0]);
+    assert_eq!(
+        built.joint_moves,
+        [(Uuid::from_u128(JOINT), Some(Uuid::from_u128(A)))]
+    );
 }
 
 #[test]
@@ -211,18 +219,10 @@ fn a_part_joined_to_ground_counts_as_grounded_for_later_joints() {
     let built = f.build();
     assert!(built.joint_errors.is_empty(), "{:?}", built.joint_errors);
     assert_eq!(
-        built.joint_grounding,
+        built.joint_moves,
         [
-            JointGrounding {
-                step: Uuid::from_u128(JOINT),
-                moving: false,
-                fixed: true,
-            },
-            JointGrounding {
-                step: Uuid::from_u128(SECOND_JOINT),
-                moving: true,
-                fixed: false,
-            },
+            (Uuid::from_u128(JOINT), Some(Uuid::from_u128(B))),
+            (Uuid::from_u128(SECOND_JOINT), Some(Uuid::from_u128(C))),
         ]
     );
 }
@@ -244,8 +244,8 @@ fn a_joint_the_joined_parts_cannot_meet_fails() {
     let mut f = Fixture::cubes(&[(A, 0.0, true), (B, 5.0, false)]);
     f.join(JOINT, stack(&f.source, B, A));
     let sideways = Joint {
-        moving: snap(B, face_at(&f.source, SIDE)),
-        fixed: snap(A, face_at(&f.source, SIDE)),
+        first: snap(B, face_at(&f.source, SIDE)),
+        second: snap(A, face_at(&f.source, SIDE)),
         ..Joint::default()
     };
     f.join(SECOND_JOINT, sideways);
@@ -278,7 +278,7 @@ fn a_snap_whose_face_is_gone_fails() {
     gone.name.step = Uuid::from_u128(1234);
     gone.fingerprint.centroid = [99.0, 99.0, 99.0];
     let joint = Joint {
-        moving: snap(B, gone),
+        first: snap(B, gone),
         ..stack(&f.source, B, A)
     };
     f.join(JOINT, joint);
@@ -313,8 +313,8 @@ fn circle_snaps_stack_like_the_faces_they_bound() {
         SnapGeometry::CircleCenter(reference(source, &edge))
     };
     let joint = Joint {
-        moving: snap_at(B, circle(BOTTOM)),
-        fixed: snap_at(A, circle(TOP)),
+        first: snap_at(B, circle(BOTTOM)),
+        second: snap_at(A, circle(TOP)),
         ..Joint::default()
     };
     by_circles.join(JOINT, joint);
@@ -413,13 +413,13 @@ fn revolute_held_by_rigid(shift: f64) -> BuiltAssembly {
     let face = |center: [f64; 3]| face_at(&f.source, [center[0] + shift, center[1], center[2]]);
     let hinge = Joint {
         kind: JointKind::Revolute,
-        moving: snap(B, face(BOTTOM)),
-        fixed: snap(A, face(TOP)),
+        first: snap(B, face(BOTTOM)),
+        second: snap(A, face(TOP)),
         ..Joint::default()
     };
     let latch = Joint {
-        moving: snap(B, face(SIDE)),
-        fixed: snap(C, face(FRONT)),
+        first: snap(B, face(SIDE)),
+        second: snap(C, face(FRONT)),
         angle_deg: 180.0,
         ..Joint::default()
     };
@@ -445,15 +445,42 @@ fn a_loop_far_from_the_part_origins_solves() {
 }
 
 #[test]
+fn a_hinge_along_an_edge_turns_about_the_edge_to_close_a_loop() {
+    let mut f = Fixture::cubes(&[(A, 0.0, true), (B, 5.0, false)]);
+    let mut latch_part = instance(C, f.data, 0.0, true);
+    latch_part.placement.translation = [0.0, -1.0, 2.0];
+    f.assembly
+        .apply(AssemblyTransaction::AddInstance(latch_part));
+    let hinge = Joint {
+        kind: JointKind::Revolute,
+        axis: JointAxis::Y,
+        first: edge_snap(&f.source, B, [0.5, 0.0, 0.0], BOTTOM),
+        second: edge_snap(&f.source, A, [0.5, 0.0, 1.0], TOP),
+        ..Joint::default()
+    };
+    let latch = Joint {
+        first: snap(B, face_at(&f.source, [0.5, 1.0, 0.5])),
+        second: snap(C, face_at(&f.source, BOTTOM)),
+        ..Joint::default()
+    };
+    f.join(JOINT, hinge);
+    f.join(SECOND_JOINT, latch);
+    let built = f.build();
+    assert!(built.joint_errors.is_empty(), "{:?}", built.joint_errors);
+    assert_near(placed(&built, B, [1.0, 0.0, 0.0]), [1.0, 0.0, 1.0]);
+    assert_near(placed(&built, B, [0.0, 1.0, 1.0]), [0.0, -1.0, 2.0]);
+}
+
+#[test]
 fn an_edge_snap_picked_on_a_face_takes_the_face_normal() {
     let mut f = Fixture::cubes(&[(A, 0.0, true), (B, 5.0, false)]);
     let joint = Joint {
-        moving: Some(Box::new(Snap {
+        first: Some(Box::new(Snap {
             instance: Uuid::from_u128(B),
             at: SnapGeometry::EdgeMidpoint(edge_at(&f.source, [0.5, 0.0, 1.0])),
             on: Some(face_at(&f.source, TOP)),
         })),
-        fixed: snap(A, face_at(&f.source, TOP)),
+        second: snap(A, face_at(&f.source, TOP)),
         ..Joint::default()
     };
     f.join(JOINT, joint);
@@ -480,12 +507,164 @@ fn a_joint_snaps_onto_a_face_inside_a_sub_assembly() {
     f.join(
         JOINT,
         Joint {
-            moving: snap(A, face_at(&f.source, BOTTOM)),
-            fixed: snap(C, top_inside),
+            first: snap(A, face_at(&f.source, BOTTOM)),
+            second: snap(C, top_inside),
             ..Joint::default()
         },
     );
     let built = f.build();
     assert!(built.joint_errors.is_empty(), "{:?}", built.joint_errors);
     assert_near(placed(&built, A, [0.0, 0.0, 0.0]), [2.0, 0.0, 1.0]);
+}
+
+/// A snap at the middle of the cube edge centered at `edge`, picked from the face centered at `on`.
+fn edge_snap(
+    source: &BuiltModel,
+    instance: u128,
+    edge: [f64; 3],
+    on: [f64; 3],
+) -> Option<Box<Snap>> {
+    Some(Box::new(Snap {
+        instance: Uuid::from_u128(instance),
+        at: SnapGeometry::EdgeMidpoint(edge_at(source, edge)),
+        on: Some(face_at(source, on)),
+    }))
+}
+
+/// B's bottom front edge on grounded A's top front edge, as `kind` about `axis`.
+fn front_edges(kind: JointKind, axis: JointAxis, joint: Joint) -> BuiltAssembly {
+    let mut f = Fixture::cubes(&[(A, 0.0, true), (B, 5.0, false)]);
+    let joint = Joint {
+        kind,
+        axis,
+        first: edge_snap(&f.source, B, [0.5, 0.0, 0.0], BOTTOM),
+        second: edge_snap(&f.source, A, [0.5, 0.0, 1.0], TOP),
+        ..joint
+    };
+    f.join(JOINT, joint);
+    let built = f.build();
+    assert!(built.joint_errors.is_empty(), "{:?}", built.joint_errors);
+    built
+}
+
+/// Where B's corner `corner` lands once B sits on A, turned by `turn` about `axis` through `through`.
+fn turned(corner: [f64; 3], axis: Vector3<f64>, degrees: f64, through: [f64; 3]) -> [f64; 3] {
+    let on_a = Point3::from(corner) + Vector3::z();
+    let turn = UnitQuaternion::from_axis_angle(&Unit::new_normalize(axis), degrees.to_radians());
+    let through = Point3::from(through);
+    (through + turn * (on_a - through)).into()
+}
+
+#[test]
+fn edge_snaps_put_the_faces_together_with_the_edges_on_one_line() {
+    let built = front_edges(JointKind::Rigid, JointAxis::Z, Joint::default());
+    for corner in [[0.0, 0.0, 0.0], [1.0, 1.0, 1.0], [1.0, 0.0, 0.0]] {
+        assert_near(
+            placed(&built, B, corner),
+            turned(corner, Vector3::z(), 0.0, TOP),
+        );
+    }
+}
+
+#[test]
+fn the_angle_of_edge_snaps_turns_about_the_face_normal() {
+    let joint = Joint {
+        angle_deg: 90.0,
+        ..Joint::default()
+    };
+    let built = front_edges(JointKind::Rigid, JointAxis::Z, joint);
+    for corner in [[0.0, 0.0, 0.0], [1.0, 1.0, 1.0]] {
+        let expected = turned(corner, Vector3::z(), 90.0, [0.5, 0.0, 1.0]);
+        assert_near(placed(&built, B, corner), expected);
+    }
+}
+
+#[test]
+fn a_slider_on_edge_snaps_shifts_along_the_edges() {
+    let joint = Joint {
+        offset: [0.0, 0.3, 0.0],
+        ..Joint::default()
+    };
+    let built = front_edges(JointKind::Slider, JointAxis::Y, joint);
+    assert_near(placed(&built, B, [0.0, 0.0, 0.0]), [-0.3, 0.0, 1.0]);
+    assert_near(placed(&built, B, [1.0, 1.0, 1.0]), [0.7, 1.0, 2.0]);
+}
+
+#[test]
+fn a_cylindrical_joint_on_edge_snaps_turns_about_the_edges() {
+    let joint = Joint {
+        angle_deg: 30.0,
+        ..Joint::default()
+    };
+    let built = front_edges(JointKind::Cylindrical, JointAxis::Y, joint);
+    for corner in [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 1.0]] {
+        let expected = turned(corner, -Vector3::x(), 30.0, [0.5, 0.0, 1.0]);
+        assert_near(placed(&built, B, corner), expected);
+    }
+}
+
+#[test]
+fn a_pin_slides_along_the_axis_of_its_hole_out_of_the_part_top() {
+    let mut plate = PersistentData::default();
+    cube(&mut plate, 0.0, 1);
+    add(
+        &mut plate,
+        3,
+        ModelingOperation::Hole(Hole {
+            plane: SketchPlane::World(Plane::XY),
+            centers: vec![Point2D::new(0.5, 0.5)],
+            kind: HoleKind::Simple { diameter: 0.4 },
+            extent: ExtrudeExtent::ThroughAll,
+        }),
+    );
+    let plate = Arc::new(plate.build());
+    let wall = plate
+        .shape
+        .faces()
+        .find(|f| f.cylinder_radius().is_some())
+        .expect("the plate has a hole");
+    let wall = reference(&plate, &Shape::from_face(&wall));
+    let pin = source_cylinder();
+    let rim = pin
+        .shape
+        .edges()
+        .map(|e| Shape::from_edge(&e))
+        .find(|e| {
+            e.as_edge()
+                .unwrap()
+                .circle_axis()
+                .is_some_and(|axis| axis.location().z().abs() < 1e-9)
+        })
+        .expect("the pin has a bottom rim");
+    let rim = reference(&pin, &rim);
+    let (plate_data, pin_data) = (data_id(), data_id());
+    for lift in [0.0, 5.0] {
+        let mut assembly = assembly_of(plate_data, &[(A, 0.0, true)]);
+        assembly.apply(AssemblyTransaction::AddInstance(instance(
+            B, pin_data, 5.0, false,
+        )));
+        assembly.apply(AssemblyTransaction::AddJoint(Joint {
+            id: Uuid::from_u128(JOINT),
+            kind: JointKind::Cylindrical,
+            first: snap_at(B, SnapGeometry::CircleCenter(rim.clone())),
+            second: snap_at(A, SnapGeometry::CylinderAxis(wall.clone())),
+            offset: [0.0, 0.0, lift],
+            ..Joint::default()
+        }));
+        let sources = Fixed::of(&[
+            (plate_data, Arc::clone(&plate)),
+            (pin_data, Arc::clone(&pin)),
+        ]);
+        let built = assembly.build(None, &sources);
+        assert!(built.joint_errors.is_empty(), "{:?}", built.joint_errors);
+        for end in [0.0, 1.0] {
+            let on_axis = placed(&built, B, [0.5, 0.5, end]);
+            assert!(
+                (on_axis.x - 0.5).abs() + (on_axis.y - 0.5).abs() < 1e-9,
+                "{on_axis:?}"
+            );
+        }
+        let rim_height = placed(&built, B, [0.5, 0.5, 0.0]).z;
+        assert!((rim_height - 0.5 - lift).abs() < 1e-9, "{rim_height}");
+    }
 }

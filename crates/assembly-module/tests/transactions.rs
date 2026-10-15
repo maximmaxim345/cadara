@@ -34,11 +34,11 @@ fn removing_an_instance_removes_the_joints_on_it() {
         data_id(),
         &[(1, 0.0, true), (2, 0.0, false), (3, 0.0, false)],
     );
-    for (id, moving, fixed) in [(10, 2, 1), (11, 3, 1)] {
+    for (id, first, second) in [(10, 2, 1), (11, 3, 1)] {
         assembly.apply(AssemblyTransaction::AddJoint(Joint {
             id: Uuid::from_u128(id),
-            moving: origin_snap(moving),
-            fixed: origin_snap(fixed),
+            first: origin_snap(first),
+            second: origin_snap(second),
             ..Joint::default()
         }));
     }

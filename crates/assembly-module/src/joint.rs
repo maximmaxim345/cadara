@@ -2,6 +2,7 @@
 
 use modeling_module::operation::joint::SnapGeometry;
 use modeling_module::topo::name::TopoRef;
+use nalgebra::{UnitQuaternion, Vector3};
 use serde::{Deserialize, Serialize};
 use std::hash::{Hash, Hasher};
 use uuid::Uuid;
@@ -12,14 +13,46 @@ pub enum JointKind {
     Rigid,
     Revolute,
     Slider,
+    Cylindrical,
 }
 
-/// A point with a Z axis on one instance, named in the instance's source.
+/// The axis of the second snap's frame a joint moves about or along.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum JointAxis {
+    X,
+    Y,
+    #[default]
+    Z,
+}
+
+impl JointAxis {
+    #[must_use]
+    pub fn direction(self) -> Vector3<f64> {
+        match self {
+            Self::X => Vector3::x(),
+            Self::Y => Vector3::y(),
+            Self::Z => Vector3::z(),
+        }
+    }
+
+    /// The turn taking Z onto this axis.
+    #[must_use]
+    pub fn from_z(self) -> UnitQuaternion<f64> {
+        let quarter = std::f64::consts::FRAC_PI_2;
+        match self {
+            Self::X => UnitQuaternion::from_axis_angle(&Vector3::y_axis(), quarter),
+            Self::Y => UnitQuaternion::from_axis_angle(&Vector3::x_axis(), -quarter),
+            Self::Z => UnitQuaternion::identity(),
+        }
+    }
+}
+
+/// A point with a full frame on one instance, named in the instance's source.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Snap {
     pub instance: Uuid,
     pub at: SnapGeometry,
-    /// The planar face an edge or circle snap was picked on, whose normal is then its Z axis.
+    /// The face an edge, vertex or circle snap was picked from, whose normal is then its Z axis.
     pub on: Option<TopoRef>,
 }
 
@@ -28,12 +61,14 @@ pub struct Joint {
     pub id: Uuid,
     pub name: String,
     pub kind: JointKind,
-    /// The first picked snap, `None` until picked.
-    pub moving: Option<Box<Snap>>,
-    pub fixed: Option<Box<Snap>>,
-    /// Shift of the moving snap in the fixed snap's frame.
+    /// The joint holds `first`'s frame on `second`'s, turned to face it.
+    pub first: Option<Box<Snap>>,
+    pub second: Option<Box<Snap>>,
+    /// The axis of `second`'s frame the motion runs about or along, and the angle turns about.
+    pub axis: JointAxis,
+    /// Shift of the first snap in the second snap's frame.
     pub offset: [f64; 3],
-    /// Turn of the moving instance about the fixed snap's Z axis.
+    /// Turn about the joint axis.
     pub angle_deg: f64,
     /// Points both Z axes the same way instead of against each other.
     pub flip: bool,
@@ -46,8 +81,9 @@ impl Hash for Joint {
         self.id.hash(state);
         self.name.hash(state);
         self.kind.hash(state);
-        self.moving.hash(state);
-        self.fixed.hash(state);
+        self.first.hash(state);
+        self.second.hash(state);
+        self.axis.hash(state);
         for c in self.offset.iter().chain([&self.angle_deg]) {
             c.to_bits().hash(state);
         }
@@ -59,7 +95,7 @@ impl Joint {
     /// Whether a snap of the joint sits on `instance`.
     #[must_use]
     pub fn uses(&self, instance: Uuid) -> bool {
-        [&self.moving, &self.fixed]
+        [&self.first, &self.second]
             .into_iter()
             .flatten()
             .any(|snap| snap.instance == instance)
@@ -68,8 +104,9 @@ impl Joint {
     pub fn apply_change(&mut self, change: JointChange) {
         match change {
             JointChange::SetKind(kind) => self.kind = kind,
-            JointChange::SetMoving(snap) => self.moving = snap,
-            JointChange::SetFixed(snap) => self.fixed = snap,
+            JointChange::SetFirst(snap) => self.first = snap,
+            JointChange::SetSecond(snap) => self.second = snap,
+            JointChange::SetAxis(axis) => self.axis = axis,
             JointChange::SetOffset(offset) => self.offset = offset,
             JointChange::SetAngle(angle) => self.angle_deg = angle,
             JointChange::SetFlip(flip) => self.flip = flip,
@@ -81,8 +118,9 @@ impl Joint {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum JointChange {
     SetKind(JointKind),
-    SetMoving(Option<Box<Snap>>),
-    SetFixed(Option<Box<Snap>>),
+    SetFirst(Option<Box<Snap>>),
+    SetSecond(Option<Box<Snap>>),
+    SetAxis(JointAxis),
     SetOffset([f64; 3]),
     SetAngle(f64),
     SetFlip(bool),
@@ -96,7 +134,8 @@ impl Hash for JointChange {
         std::mem::discriminant(self).hash(state);
         match self {
             Self::SetKind(kind) => kind.hash(state),
-            Self::SetMoving(snap) | Self::SetFixed(snap) => snap.hash(state),
+            Self::SetFirst(snap) | Self::SetSecond(snap) => snap.hash(state),
+            Self::SetAxis(axis) => axis.hash(state),
             Self::SetOffset(offset) => offset.iter().for_each(|c| c.to_bits().hash(state)),
             Self::SetAngle(angle) => angle.to_bits().hash(state),
             Self::SetFlip(flip) => flip.hash(state),
