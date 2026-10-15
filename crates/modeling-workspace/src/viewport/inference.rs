@@ -295,6 +295,7 @@ pub(super) fn arc_start_tangent(
 /// curve or a sketch axis. Without one, the point follows the direction a
 /// line through it snaps onto. Lines through it then pick up a direction
 /// and, ending on a circle or arc, Tangent.
+/// `snaps` limits these to stored points and curves.
 /// Only constraints that take freedom from the sketch with the ones before
 /// them are inferred, trying farther targets of a kind when the nearest is
 /// refused.

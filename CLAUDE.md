@@ -211,11 +211,18 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
 - Reference images never take viewport clicks, picks pass through to the
   faces and regions behind them. While a drafted image calibrates
   (`PickMode::Calibrate`), clicks land on its plane and its manipulator hides.
-- Drawing tools infer constraints (`draw_snap`): points, the origin and
-  line midpoints snap first, then curves and the axes, then a line's
-  direction snaps horizontal, vertical, or parallel or perpendicular to a
-  line it starts on. Lines ending on circles and arcs leaving a line end
-  tangentially get Tangent. The inferred glyphs follow the cursor.
+- Drawing tools infer constraints (`viewport/inference.rs`): the nearest
+  point or the origin snaps first, then line midpoints, then curves and the
+  axes, then a line's direction snaps horizontal, vertical, or parallel or
+  perpendicular to a line it starts on. Lines ending on circles and arcs
+  leaving a line end tangentially get Tangent. Only constraints that take
+  freedom from the geometry they touch are inferred, so a direction the
+  sketch already defines or contradicts adds nothing, and a refused target
+  gives way to the next one in range. Hover computes the click's changes
+  (`ToolOutput::inferred` names the inferred ones), its glyphs follow the
+  cursor and the click commits exactly those. A point drag snaps through the
+  same inference but only onto stored points and curves, never onto its own
+  lines or pattern relatives, and adds no constraint yet.
 - A dimension the sketch already defines (a diagonal of a dimensioned
   rectangle) is added as driven when its ruler converts: it shows the
   measured value in parentheses, "(7.07 mm)", in grey and never constrains.
