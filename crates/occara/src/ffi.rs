@@ -528,6 +528,8 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Face_cylinder_axis(face: &Face) -> UniquePtr<Axis>;
         #[namespace = "occara::shape"]
+        fn Face_revolution_axis(face: &Face) -> UniquePtr<Axis>;
+        #[namespace = "occara::shape"]
         fn Face_outer_wire(face: &Face) -> UniquePtr<Wire>;
         #[namespace = "occara::shape"]
         fn Face_normal_at(face: &Face, point: &Point) -> UniquePtr<Direction>;

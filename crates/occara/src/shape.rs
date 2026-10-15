@@ -1123,6 +1123,13 @@ impl Face {
         (!axis.is_null()).then(|| geom::Axis(axis))
     }
 
+    /// The axis of a cylindrical or conical face through the middle of the face's extent along it, `None` for other surfaces.
+    #[must_use]
+    pub fn revolution_axis(&self) -> Option<geom::Axis> {
+        let axis = ffi::Face_revolution_axis(&self.0);
+        (!axis.is_null()).then(|| geom::Axis(axis))
+    }
+
     /// The loop bounding the face from outside, `None` for a face without wires.
     #[must_use]
     pub fn outer_wire(&self) -> Option<Wire> {

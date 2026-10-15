@@ -245,3 +245,33 @@ fn faces_and_edges_report_their_geometry() {
         .edges()
         .all(|e| matches!(e.curve_type(), Some(CurveType::Line { .. }))));
 }
+
+#[wasm_bindgen_test(unsupported = test)]
+fn revolution_axis_runs_through_the_middle_of_cones_and_cylinders() {
+    use occara::geom::Direction;
+    use occara::shape::SurfaceType;
+    wasm_libc::init();
+    let base = Point::new(2.0, 1.0, 0.0).plane_axis_with(&Direction::new(0.0, 0.0, 1.0));
+    for solid in [
+        Shape::cone(&base, 2.0, 1.0, 4.0),
+        Shape::cylinder(&base, 1.0, 4.0),
+    ] {
+        let side = solid
+            .faces()
+            .find(|f| {
+                matches!(
+                    f.surface_type(),
+                    Some(SurfaceType::Cone { .. } | SurfaceType::Cylinder { .. })
+                )
+            })
+            .unwrap();
+        let axis = side.revolution_axis().unwrap();
+        let (x, y, z) = axis.location().get_coordinates();
+        assert!(
+            (x - 2.0).abs() < 1e-9 && (y - 1.0).abs() < 1e-9 && (z - 2.0).abs() < 1e-9,
+            "axis: {axis}"
+        );
+        assert!((axis.direction().get_components().2.abs() - 1.0).abs() < 1e-9);
+    }
+    assert!(unit_box().faces().all(|f| f.revolution_axis().is_none()));
+}

@@ -188,6 +188,8 @@ struct Face {
   bool cylinder_radius(Standard_Real &radius) const;
   // The cylinder axis through the middle of the face's extent along it.
   bool cylinder_axis(geom::Axis &axis) const;
+  // The axis of a cylindrical or conical face through the middle of the face's extent along it.
+  bool revolution_axis(geom::Axis &axis) const;
   bool outer_wire(Wire &wire) const;
   bool normal_at(const geom::Point &point, geom::Direction &normal) const;
   // The ends of `edge` in the order the face's boundary runs through it, as

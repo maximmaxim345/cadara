@@ -837,6 +837,18 @@ inline std::unique_ptr<geom::Axis> Face_cylinder_axis(const Face& f) {
     }
 }
 
+inline std::unique_ptr<geom::Axis> Face_revolution_axis(const Face& f) {
+    try {
+        geom::Axis axis;
+        if (!f.revolution_axis(axis)) {
+            return nullptr;
+        }
+        return std::make_unique<geom::Axis>(axis);
+    } catch (const Standard_Failure&) {
+        return nullptr;
+    }
+}
+
 inline std::unique_ptr<Wire> Face_outer_wire(const Face& f) {
     Wire wire;
     if (!f.outer_wire(wire)) {
