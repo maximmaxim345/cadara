@@ -101,58 +101,7 @@ impl PartWorkspace {
                 self.insert_picker = None;
                 // The value draft belongs to the previous step's panel.
                 self.value_input.clear();
-                let (operation, label) = match kind {
-                    StepKind::Sketch => (ModelingOperation::Sketch(Sketch::default()), "Sketch"),
-                    StepKind::Extrude => {
-                        (ModelingOperation::Extrude(Extrude::default()), "Extrude")
-                    }
-                    StepKind::Fillet => (ModelingOperation::Fillet(Fillet::default()), "Fillet"),
-                    StepKind::Chamfer => (
-                        ModelingOperation::Chamfer(
-                            modeling_module::operation::chamfer::Chamfer::default(),
-                        ),
-                        "Chamfer",
-                    ),
-                    StepKind::Hole => (
-                        ModelingOperation::Hole(modeling_module::operation::hole::Hole::default()),
-                        "Hole",
-                    ),
-                    StepKind::Datum => (
-                        ModelingOperation::Datum(
-                            modeling_module::operation::datum::DatumPlane::default(),
-                        ),
-                        "Datum",
-                    ),
-                    StepKind::Shell => (
-                        ModelingOperation::Shell(
-                            modeling_module::operation::shell::Shell::default(),
-                        ),
-                        "Shell",
-                    ),
-                    StepKind::Revolve => (
-                        ModelingOperation::Revolve(
-                            modeling_module::operation::revolve::Revolve::default(),
-                        ),
-                        "Revolve",
-                    ),
-                    StepKind::Sweep => (
-                        ModelingOperation::Sweep(
-                            modeling_module::operation::sweep::Sweep::default(),
-                        ),
-                        "Sweep",
-                    ),
-                    StepKind::Loft => (
-                        ModelingOperation::Loft(modeling_module::operation::loft::Loft::default()),
-                        "Loft",
-                    ),
-                    StepKind::Pattern => (
-                        ModelingOperation::Pattern(Self::default_linear(
-                            &cx.read(),
-                            PatternSource::default(),
-                        )),
-                        "Pattern",
-                    ),
-                    StepKind::Move => (ModelingOperation::Move(Self::new_move(&cx.read())), "Move"),
+                match kind {
                     StepKind::Joint => {
                         self.add_joint(cx);
                         return;
@@ -162,8 +111,10 @@ impl PartWorkspace {
                         self.open_insert_picker(cx, None);
                         return;
                     }
-                    // Images and imports start from their own file pickers.
-                    StepKind::Image | StepKind::Import => return,
+                    _ => {}
+                }
+                let Some((operation, label)) = Self::new_step_operation(&cx.read(), *kind) else {
+                    return;
                 };
                 let name = Self::next_step_name(&cx.read(), label);
                 let id = Uuid::new_v4();
@@ -354,6 +305,54 @@ impl PartWorkspace {
             }
         }
     }
+
+    /// The operation and name of a new step of `kind`, `None` for kinds that start elsewhere.
+    pub(crate) fn new_step_operation(
+        cx: &ViewCx<'_>,
+        kind: StepKind,
+    ) -> Option<(ModelingOperation, &'static str)> {
+        Some(match kind {
+            StepKind::Sketch => (ModelingOperation::Sketch(Sketch::default()), "Sketch"),
+            StepKind::Extrude => (ModelingOperation::Extrude(Extrude::default()), "Extrude"),
+            StepKind::Fillet => (ModelingOperation::Fillet(Fillet::default()), "Fillet"),
+            StepKind::Chamfer => (
+                ModelingOperation::Chamfer(modeling_module::operation::chamfer::Chamfer::default()),
+                "Chamfer",
+            ),
+            StepKind::Hole => (
+                ModelingOperation::Hole(modeling_module::operation::hole::Hole::default()),
+                "Hole",
+            ),
+            StepKind::Datum => (
+                ModelingOperation::Datum(modeling_module::operation::datum::DatumPlane::default()),
+                "Datum",
+            ),
+            StepKind::Shell => (
+                ModelingOperation::Shell(modeling_module::operation::shell::Shell::default()),
+                "Shell",
+            ),
+            StepKind::Revolve => (
+                ModelingOperation::Revolve(modeling_module::operation::revolve::Revolve::default()),
+                "Revolve",
+            ),
+            StepKind::Sweep => (
+                ModelingOperation::Sweep(modeling_module::operation::sweep::Sweep::default()),
+                "Sweep",
+            ),
+            StepKind::Loft => (
+                ModelingOperation::Loft(modeling_module::operation::loft::Loft::default()),
+                "Loft",
+            ),
+            StepKind::Pattern => (
+                ModelingOperation::Pattern(Self::default_linear(cx, PatternSource::default())),
+                "Pattern",
+            ),
+            StepKind::Move => (ModelingOperation::Move(Self::new_move(cx)), "Move"),
+            // Joints and inserts open their own flows, images and imports their file pickers.
+            StepKind::Joint | StepKind::Insert | StepKind::Image | StepKind::Import => return None,
+        })
+    }
+
     /// Typing into a number of the step dialog: previews and applies the value once it parses.
     pub(crate) fn step_number_input(&mut self, cx: &mut Cx<'_>, number: Number, text: String) {
         let parsed = self.parse_field(&cx.read(), crate::part::numbers::Field::Step(number), &text);
