@@ -122,15 +122,29 @@ fn model_hit(
             } else {
                 hit
             };
-            match region_hit(sketches, camera, position, bounds) {
-                Some((t, sketch, region))
-                    if hit.as_ref().is_none_or(|h| {
-                        h.kind == SubshapeKind::Face && t <= 1e-3f32.mul_add(h.t.max(1.0), h.t)
-                    }) =>
-                {
-                    Some(ModelHit::Region(sketch, region))
-                }
-                _ => hit.filter(|h| !profiles || h.planar).map(ModelHit::Pick),
+            // The nearest region wins unless a face is in front of it, which
+            // only sketches drawn through the model ignore.
+            let wins = |(t, sketch, _): &(f32, Uuid, _)| {
+                hit.as_ref().is_none_or(|h| {
+                    h.kind == SubshapeKind::Face
+                        && (state.sees_through(*sketch) || *t <= 1e-3f32.mul_add(h.t.max(1.0), h.t))
+                })
+            };
+            let through = || {
+                region_hit(
+                    sketches.iter().filter(|s| state.sees_through(s.step_id)),
+                    camera,
+                    position,
+                    bounds,
+                )
+                .filter(&wins)
+            };
+            match region_hit(sketches, camera, position, bounds)
+                .filter(&wins)
+                .or_else(through)
+            {
+                Some((_, sketch, region)) => Some(ModelHit::Region(sketch, region)),
+                None => hit.filter(|h| !profiles || h.planar).map(ModelHit::Pick),
             }
         }
     };
@@ -374,9 +388,11 @@ pub(super) fn toggle_model_pick(
         Some(ModelHit::Pick(hit)) if state.part_click_target(&hit.name).is_some() => {
             state.selected.clear();
             state.selected_part = Some(hit.name.step);
+            state.selected_sketch = None;
         }
         Some(ModelHit::Pick(hit)) => {
             state.selected_part = None;
+            state.selected_sketch = None;
             // Picks seeded from stored references differ in details, the
             // name identifies them.
             let entry = selected_pick(hit);
@@ -443,6 +459,7 @@ pub(super) fn toggle_model_pick(
             if state.pick_mode == PickMode::Normal {
                 state.selected.clear();
                 state.selected_part = None;
+                state.selected_sketch = None;
                 state.picked_regions.clear();
             } else if state.pick_mode == PickMode::Measure {
                 state.selected.clear();

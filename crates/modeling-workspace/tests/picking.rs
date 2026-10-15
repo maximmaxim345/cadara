@@ -1038,6 +1038,43 @@ fn a_face_in_front_of_a_region_wins_the_click() {
 }
 
 #[test]
+fn a_selected_sketch_behind_a_face_wins_the_click() {
+    let txs = demo_steps(true);
+    let state = modeling_workspace::viewport::state::ModelingViewportState {
+        camera: test_camera(),
+        selected_sketch: Some(Uuid::from_u128(SKETCH_STEP)),
+        ..Default::default()
+    };
+    let state = click_center_in(&txs, &show_sketch(), &state);
+    assert!(state.selected.is_empty());
+    assert_eq!(
+        state.picked_regions.len(),
+        1,
+        "the region under the top cap"
+    );
+    assert_eq!(state.selected_sketch, Some(Uuid::from_u128(SKETCH_STEP)));
+}
+
+#[test]
+fn a_picked_region_behind_a_face_leaves_the_face_clickable() {
+    let txs = demo_steps(true);
+    let state = modeling_workspace::viewport::state::ModelingViewportState {
+        camera: test_camera(),
+        selected_sketch: Some(Uuid::from_u128(SKETCH_STEP)),
+        ..Default::default()
+    };
+    let mut state = click_center_in(&txs, &show_sketch(), &state);
+    state.selected_sketch = None;
+    let state = click_center_in(&txs, &show_sketch(), &state);
+    assert_eq!(state.picked_regions.len(), 1, "the region stays picked");
+    assert_eq!(
+        state.selected.len(),
+        1,
+        "the top cap in front takes the click"
+    );
+}
+
+#[test]
 fn clicking_a_picked_face_point_again_unpicks_it() {
     use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
     let txs = demo_steps(true);

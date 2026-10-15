@@ -17,10 +17,58 @@ pub(super) fn idle_strokes(
     StrokeBuffer::build(device, [(Stroke::Idle, segments)])
 }
 
-/// A triangle list buffer with per-region draw ranges, flagged when picked.
-pub(super) type RegionFills = (wgpu::Buffer, Vec<(std::ops::Range<u32>, bool)>);
+/// Strokes of the idle sketches drawn through the model, highlighted when hovered or picked.
+pub(super) fn idle_through_strokes(
+    device: &wgpu::Device,
+    sketch: &crate::viewport::sketch_overlay::SketchDrawData,
+    state: &ModelingViewportState,
+) -> Option<StrokeBuffer> {
+    let strokes = sketch
+        .idle_curve_ids
+        .iter()
+        .zip(&sketch.idle_curves)
+        .filter(|((step, _), _)| state.sees_through(*step))
+        .map(|(id, polyline)| {
+            let stroke = if state.picked_curves.contains(id) {
+                Stroke::Selected
+            } else if state.hovered_curve.as_ref() == Some(id) {
+                Stroke::Hovered
+            } else {
+                Stroke::Idle
+            };
+            (
+                stroke,
+                Segment::polyline(polyline, stroke.width()).collect(),
+            )
+        });
+    StrokeBuffer::build(device, strokes)
+}
 
-/// Triangle fills of the idle sketch regions under the cursor or picked.
+/// Why a region is filled, which sets its color.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Fill {
+    /// A region of the selected sketch.
+    Shown,
+    Hovered,
+    /// The hovered region of the selected sketch, standing out from its other regions.
+    HoveredShown,
+    Picked,
+}
+
+/// A draw range of region fills.
+#[derive(Debug)]
+pub(super) struct FillRange {
+    pub(super) range: std::ops::Range<u32>,
+    pub(super) fill: Fill,
+    /// Its sketch draws through the model.
+    pub(super) through: bool,
+}
+
+/// A triangle list buffer with per-region draw ranges.
+pub(super) type RegionFills = (wgpu::Buffer, Vec<FillRange>);
+
+/// Triangle fills of the idle sketch regions under the cursor or picked,
+/// and of every region of the selected sketch.
 #[allow(clippy::cast_possible_truncation)]
 pub(super) fn idle_region_fills(
     device: &wgpu::Device,
@@ -38,14 +86,23 @@ pub(super) fn idle_region_fills(
             .hovered_region
             .as_ref()
             .is_some_and(|(s, boundary)| s == step && *boundary == mesh.boundary);
-        if !picked && !hovered {
-            continue;
-        }
+        let selected = state.selected_sketch == Some(*step);
+        let fill = match (picked, hovered, selected) {
+            (true, _, _) => Fill::Picked,
+            (false, true, true) => Fill::HoveredShown,
+            (false, true, false) => Fill::Hovered,
+            (false, false, true) => Fill::Shown,
+            (false, false, false) => continue,
+        };
         let start = vertices.len() as u32;
         vertices.extend(mesh.indices.iter().map(|i| Vertex {
             pos: mesh.vertices[*i as usize],
         }));
-        ranges.push((start..vertices.len() as u32, picked));
+        ranges.push(FillRange {
+            range: start..vertices.len() as u32,
+            fill,
+            through: state.sees_through(*step),
+        });
     }
     (!vertices.is_empty()).then(|| {
         (

@@ -55,6 +55,17 @@ impl Stroke {
     }
 }
 
+/// How strokes meet the model in the depth buffer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StrokeDepth {
+    /// Drawn where the model does not hide them.
+    Tested,
+    /// Drawn faded where the model hides them.
+    Hidden,
+    /// Drawn over everything.
+    Overlay,
+}
+
 /// One stroked segment, drawn as a quad instance. A zero-length segment
 /// draws as a square dot.
 #[derive(Copy, Clone, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
@@ -176,6 +187,8 @@ struct StrokeUniform {
 pub struct StrokeRenderer {
     /// Depth-tested against the model, for model edges and idle sketches.
     tested: wgpu::RenderPipeline,
+    /// Only where the model hides them, for sketches seen through it.
+    hidden: wgpu::RenderPipeline,
     /// Drawn over everything, for the sketch overlay.
     overlay: wgpu::RenderPipeline,
     uniform: wgpu::Buffer,
@@ -185,6 +198,7 @@ pub struct StrokeRenderer {
 }
 
 impl StrokeRenderer {
+    #[allow(clippy::too_many_lines)]
     pub fn new(
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
@@ -248,7 +262,10 @@ impl StrokeRenderer {
             bind_group_layouts: &[&layout, color_layout],
             push_constant_ranges: &[],
         });
-        let pipeline = |depth_compare, blend| {
+        // Only strokes drawn where the model does not hide them are opaque.
+        let pipeline = |depth_compare| {
+            let blend = (depth_compare != wgpu::CompareFunction::LessEqual)
+                .then_some(wgpu::BlendState::ALPHA_BLENDING);
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("stroke"),
                 layout: Some(&pipeline_layout),
@@ -260,7 +277,11 @@ impl StrokeRenderer {
                 },
                 fragment: Some(wgpu::FragmentState {
                     module: &shader,
-                    entry_point: Some("fs_stroke"),
+                    entry_point: Some(if depth_compare == wgpu::CompareFunction::Greater {
+                        "fs_stroke_hidden"
+                    } else {
+                        "fs_stroke"
+                    }),
                     compilation_options: wgpu::PipelineCompilationOptions::default(),
                     targets: &[Some(wgpu::ColorTargetState {
                         format,
@@ -282,11 +303,9 @@ impl StrokeRenderer {
             })
         };
         Self {
-            tested: pipeline(wgpu::CompareFunction::LessEqual, None),
-            overlay: pipeline(
-                wgpu::CompareFunction::Always,
-                Some(wgpu::BlendState::ALPHA_BLENDING),
-            ),
+            tested: pipeline(wgpu::CompareFunction::LessEqual),
+            hidden: pipeline(wgpu::CompareFunction::Greater),
+            overlay: pipeline(wgpu::CompareFunction::Always),
             bind_group: bind_group(no_section),
             sectioned_bind_group: bind_group(section),
             uniform,
@@ -314,22 +333,21 @@ impl StrokeRenderer {
         queue.write_buffer(&self.uniform, 0, bytemuck::cast_slice(&[uniform]));
     }
 
-    /// Draws `strokes`, depth-tested against the model or on top of it and
-    /// optionally clipped by the section plane, then puts `camera` back into
-    /// bind group 0 for the other pipelines.
+    /// Draws `strokes` as `depth` says, optionally clipped by the section
+    /// plane, then puts `camera` back into bind group 0 for the other pipelines.
     pub fn draw<'a>(
         &self,
         render_pass: &mut wgpu::RenderPass<'_>,
         strokes: &StrokeBuffer,
-        depth_tested: bool,
+        depth: StrokeDepth,
         sectioned: bool,
         color: impl Fn(Stroke) -> &'a wgpu::BindGroup,
         camera: &wgpu::BindGroup,
     ) {
-        render_pass.set_pipeline(if depth_tested {
-            &self.tested
-        } else {
-            &self.overlay
+        render_pass.set_pipeline(match depth {
+            StrokeDepth::Tested => &self.tested,
+            StrokeDepth::Hidden => &self.hidden,
+            StrokeDepth::Overlay => &self.overlay,
         });
         render_pass.set_bind_group(
             0,

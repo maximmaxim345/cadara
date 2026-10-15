@@ -10,6 +10,10 @@ const SNAP_COLOR: [f32; 4] = [0.08, 0.08, 0.1, 1.0];
 const HALO_COLOR: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 /// Sketch overlay colors.
 const REGION_FILL_COLOR: [f32; 4] = [0.4, 0.6, 0.9, 0.25];
+/// Regions of the selected sketch that are neither hovered nor picked.
+const SHOWN_REGION_COLOR: [f32; 4] = [0.4, 0.6, 0.9, 0.2];
+/// The hovered region of the selected sketch, `ACCENT`.
+const HOVERED_SHOWN_REGION_COLOR: [f32; 4] = [0.30, 0.55, 0.90, 0.6];
 const SKETCH_LINE_COLOR: [f32; 4] = [0.10, 0.10, 0.12, 1.0];
 /// Sketch curves that can still move, `ACCENT`.
 const FREE_LINE_COLOR: [f32; 4] = [0.30, 0.55, 0.90, 1.0];
@@ -61,6 +65,8 @@ pub(super) struct Colors {
     pub(super) selected: ColorBinding,
     pub(super) edge: ColorBinding,
     pub(super) region: ColorBinding,
+    pub(super) shown_region: ColorBinding,
+    pub(super) hovered_shown_region: ColorBinding,
     pub(super) picked_region: ColorBinding,
     pub(super) sketch_line: ColorBinding,
     free_line: ColorBinding,
@@ -107,6 +113,8 @@ impl Colors {
             selected: color(SELECTED_COLOR),
             edge: color(EDGE_COLOR),
             region: color(REGION_FILL_COLOR),
+            shown_region: color(SHOWN_REGION_COLOR),
+            hovered_shown_region: color(HOVERED_SHOWN_REGION_COLOR),
             picked_region: color(PICKED_REGION_COLOR),
             sketch_line: color(SKETCH_LINE_COLOR),
             free_line: color(FREE_LINE_COLOR),

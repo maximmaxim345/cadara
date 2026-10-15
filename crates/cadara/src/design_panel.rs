@@ -179,12 +179,14 @@ impl App {
                 self.doc.part.tree_selected = Some(*id);
                 self.doc.part.tree_focused = true;
                 self.clear_parameter_selection();
+                self.select_row_sketch();
             }
             StepMessage::ClearRowSelection => {
                 self.doc.part.reorder_notice = None;
                 self.doc.part.tree_selected = None;
                 self.doc.part.tree_focused = true;
                 self.clear_parameter_selection();
+                self.select_row_sketch();
             }
             StepMessage::StartRename(target) => {
                 self.doc.menu = None;
@@ -411,6 +413,7 @@ impl App {
                     (Some(i), _) => Some((i + 1).min(steps.len() - 1)),
                 };
                 self.doc.part.tree_selected = next.map(|i| steps[i].id);
+                self.select_row_sketch();
             }
             TreeKey::Edit => {
                 if let Some(id) = selected {
@@ -438,6 +441,21 @@ impl App {
             }
         }
         iced::Task::none()
+    }
+
+    /// Selects the sketch of the selected row in the view, which draws it
+    /// through the model until the view's selection changes.
+    fn select_row_sketch(&self) {
+        let sketch = self.doc.part.tree_selected.filter(|id| {
+            self.persistent()
+                .steps()
+                .iter()
+                .any(|s| s.id == *id && matches!(s.operation, ModelingOperation::Sketch(_)))
+        });
+        self.doc
+            .viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.selected_sketch = sketch);
     }
 
     pub(crate) fn persistent(&self) -> &modeling_module::persistent_data::PersistentData {

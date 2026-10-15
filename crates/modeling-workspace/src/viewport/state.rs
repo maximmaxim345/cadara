@@ -64,6 +64,8 @@ pub struct ModelingViewportState {
     pub selected: BTreeSet<SelectedPick>,
     /// The insert step selected as a whole part.
     pub selected_part: Option<Uuid>,
+    /// The sketch selected as a whole from its Design tree row, set by the application.
+    pub selected_sketch: Option<Uuid>,
     /// True while the left button moved between press and release
     /// (drag = camera, click = pick).
     pub dragging: bool,
@@ -255,6 +257,16 @@ impl ModelingViewportState {
         if done {
             self.view_animation = None;
         }
+    }
+
+    /// Whether the sketch draws and picks through the model: while it is
+    /// selected, and while a field picks sketch geometry, which ignores the model.
+    #[must_use]
+    pub fn sees_through(&self, sketch: Uuid) -> bool {
+        matches!(
+            self.pick_mode,
+            PickMode::Regions | PickMode::Curves | PickMode::Points
+        ) || self.selected_sketch == Some(sketch)
     }
 
     /// The insert a plain click on `name` selects as a whole, before its faces and edges.

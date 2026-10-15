@@ -98,8 +98,8 @@ fn plane_distance(ray: &Ray, frame: &ResolvedFrame) -> Option<f32> {
 
 /// The nearest sketch region under the cursor, with its distance along the ray.
 #[must_use]
-pub fn region_hit(
-    sketches: &[VisibleSketch],
+pub fn region_hit<'a>(
+    sketches: impl IntoIterator<Item = &'a VisibleSketch>,
     camera: &Camera,
     cursor: iced::Point,
     bounds: iced::Rectangle,

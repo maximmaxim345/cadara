@@ -97,6 +97,7 @@ fn fs_flat(in: VertexOutput) -> @location(0) vec4<f32> {
 }
 
 // Opacity of geometry drawn where the model hides it.
+// Keep equal to `HIDDEN_ALPHA` in `stroke.wgsl`, the shaders are separate modules.
 const HIDDEN_ALPHA: f32 = 0.45;
 
 // `fs_flat` where the model hides it.

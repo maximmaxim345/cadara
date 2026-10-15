@@ -83,3 +83,15 @@ fn fs_stroke(in: StrokeOutput) -> @location(0) vec4<f32> {
     }
     return flat_color.color;
 }
+
+// Opacity of strokes drawn where the model hides them.
+// Keep equal to `HIDDEN_ALPHA` in `shader.wgsl`, the shaders are separate modules.
+const HIDDEN_ALPHA: f32 = 0.45;
+
+@fragment
+fn fs_stroke_hidden(in: StrokeOutput) -> @location(0) vec4<f32> {
+    if dot(section.plane.xyz, in.world_position) > section.plane.w {
+        discard;
+    }
+    return vec4<f32>(flat_color.color.rgb, flat_color.color.a * HIDDEN_ALPHA);
+}

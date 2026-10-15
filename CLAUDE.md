@@ -187,8 +187,14 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
 - Picking: faces by ray-triangle, edges win within 12 px of their polyline.
   In a sketch the origin and the X and Y axes (`X_AXIS`, `Y_AXIS`, never
   stored) pick like a point and lines for constraints and dimensions.
-  Outside sketch mode, regions of visible sketches are pickable too and win
-  over a face they are not behind. The active selection field of a dialog
+  Outside sketch mode, regions of visible sketches are pickable too, and
+  the nearest one under the cursor wins over a face it is not behind. A
+  sketch that sees through the model (`ModelingViewportState::sees_through`)
+  wins over every face: selecting its Design tree row selects it in the
+  view (`selected_sketch`) until a face or edge click, a click on nothing or
+  Esc, and every shown sketch does while a field picks regions, curves or
+  sketch points. Such a sketch draws its curves, and every region when
+  selected, faded where the model hides them. The active selection field of a dialog
   sets `PickMode` (`Edges`, `Faces`, `Regions`, ...) to restrict what clicks
   toggle, and a dialog without one sets `Off`.
 - A sketch hides once a built step builds from its regions or curves

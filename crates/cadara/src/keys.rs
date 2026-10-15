@@ -226,6 +226,7 @@ impl App {
                     || (model_picks
                         && (!s.selected.is_empty()
                             || s.selected_part.is_some()
+                            || s.selected_sketch.is_some()
                             || !s.picked_regions.is_empty()))
             });
         if has_selection

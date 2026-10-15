@@ -9,7 +9,7 @@ use super::{
     rich_mesh::RichMesh,
     sketch_overlay::SketchDrawData,
     state::{ModelingViewportState, PickMode},
-    strokes::{Segment, Stroke, StrokeBuffer, StrokeRenderer},
+    strokes::{Segment, Stroke, StrokeBuffer, StrokeDepth, StrokeRenderer},
 };
 use modeling_module::topo::name::{NameTag, TopoName};
 
@@ -36,7 +36,9 @@ use gpu::{
     OverlayDepth, NO_SECTION,
 };
 use grid::grid_lines;
-use idle_sketches::{idle_pick_strokes, idle_region_fills, idle_strokes, RegionFills};
+use idle_sketches::{
+    idle_pick_strokes, idle_region_fills, idle_strokes, idle_through_strokes, Fill, RegionFills,
+};
 use manipulator_mesh::manipulator_triangles;
 use mesh_buffers::MeshBuffers;
 use planes::{datum_buffers, PlanePickBuffers};
@@ -171,7 +173,8 @@ struct RenderPipeline {
     ghost_pipelines: [wgpu::RenderPipeline; 2],
     /// Removed preview volume where the model hides it, in the same order.
     hidden_ghost_pipelines: [wgpu::RenderPipeline; 2],
-    /// Removed preview volume edges where the model hides them.
+    /// Flat fills and lines drawn faded where the model hides them.
+    hidden_fill_pipeline: wgpu::RenderPipeline,
     hidden_line_pipeline: wgpu::RenderPipeline,
     /// Ground grid, depth-tested so the model hides it.
     grid_pipeline: wgpu::RenderPipeline,
@@ -201,7 +204,9 @@ struct RenderPipeline {
     added_ghost: Option<GhostBuffers>,
     removed_ghost: Option<GhostBuffers>,
     idle_lines: Option<StrokeBuffer>,
-    /// Hovered and picked regions of idle sketches, flagged when picked.
+    /// Curves of idle sketches drawn through the model.
+    idle_through: Option<StrokeBuffer>,
+    /// Hovered and picked regions of idle sketches, and those of the selected sketch.
     idle_region_fills: Option<RegionFills>,
     /// Hovered and picked curves and points of idle sketches.
     idle_picks: Option<StrokeBuffer>,
@@ -352,6 +357,8 @@ impl RenderPipeline {
                 create_ghost_pipeline(device, &shader, &flat_pipeline_layout, format, cull, hidden)
             })
         };
+        let hidden_fill_pipeline =
+            flat(wgpu::PrimitiveTopology::TriangleList, OverlayDepth::Hidden);
         let hidden_line_pipeline = flat(wgpu::PrimitiveTopology::LineList, OverlayDepth::Hidden);
 
         let colors = Colors::new(device, &color_bind_group_layout);
@@ -419,6 +426,7 @@ impl RenderPipeline {
             overlay_line_pipeline,
             ghost_pipelines: ghost_pipelines(false),
             hidden_ghost_pipelines: ghost_pipelines(true),
+            hidden_fill_pipeline,
             hidden_line_pipeline,
             grid_pipeline,
             on_top_pipeline,
@@ -445,6 +453,7 @@ impl RenderPipeline {
             selected_face_spans: Vec::new(),
             preview_face_spans: (Vec::new(), false),
             idle_lines: None,
+            idle_through: None,
             idle_region_fills: None,
             idle_picks: None,
             snap_markers: None,
@@ -574,6 +583,7 @@ impl RenderPipeline {
         // Idle sketch curves and datum quads, rebuilt per frame.
         // ponytail: cache by content if slow
         self.idle_lines = idle_strokes(device, &primitive.sketch.idle_curves);
+        self.idle_through = idle_through_strokes(device, &primitive.sketch, &primitive.state);
         self.idle_region_fills = idle_region_fills(device, &primitive.sketch, &primitive.state);
         self.idle_picks = idle_pick_strokes(device, &primitive.sketch, &primitive.state);
         self.snap_markers = snap_markers(device, &primitive.state, &camera, bounds);
@@ -743,7 +753,7 @@ impl RenderPipeline {
                 self.strokes.draw(
                     &mut render_pass,
                     highlights,
-                    true,
+                    StrokeDepth::Tested,
                     true,
                     |s| self.colors.stroke(s),
                     &self.sectioned_camera_bind_group,
@@ -764,34 +774,50 @@ impl RenderPipeline {
 
         // Finished sketches and datum planes stay visible while modeling.
         if self.overlay.is_none() {
+            if let Some(through) = &self.idle_through {
+                self.strokes.draw(
+                    &mut render_pass,
+                    through,
+                    StrokeDepth::Hidden,
+                    false,
+                    |s| self.colors.stroke(s),
+                    &self.camera_bind_group,
+                );
+            }
             if let Some(idle_lines) = &self.idle_lines {
                 self.strokes.draw(
                     &mut render_pass,
                     idle_lines,
-                    true,
+                    StrokeDepth::Tested,
                     false,
                     |s| self.colors.stroke(s),
                     &self.camera_bind_group,
                 );
             }
             if let Some((buffer, ranges)) = &self.idle_region_fills {
-                render_pass.set_pipeline(&self.highlight_pipeline);
                 render_pass.set_vertex_buffer(0, buffer.slice(..));
-                for (range, picked) in ranges {
-                    let binding = if *picked {
-                        &self.colors.picked_region.bind_group
-                    } else {
-                        &self.colors.region.bind_group
-                    };
-                    render_pass.set_bind_group(1, binding, &[]);
-                    render_pass.draw(range.clone(), 0..1);
+                for (pipeline, through_only) in [
+                    (&self.hidden_fill_pipeline, true),
+                    (&self.highlight_pipeline, false),
+                ] {
+                    render_pass.set_pipeline(pipeline);
+                    for fill in ranges.iter().filter(|f| f.through || !through_only) {
+                        let color = match fill.fill {
+                            Fill::Shown => &self.colors.shown_region,
+                            Fill::Hovered => &self.colors.region,
+                            Fill::HoveredShown => &self.colors.hovered_shown_region,
+                            Fill::Picked => &self.colors.picked_region,
+                        };
+                        render_pass.set_bind_group(1, &color.bind_group, &[]);
+                        render_pass.draw(fill.range.clone(), 0..1);
+                    }
                 }
             }
             if let Some(picks) = &self.idle_picks {
                 self.strokes.draw(
                     &mut render_pass,
                     picks,
-                    true,
+                    StrokeDepth::Tested,
                     false,
                     |s| self.colors.stroke(s),
                     &self.camera_bind_group,
@@ -804,7 +830,7 @@ impl RenderPipeline {
                 self.strokes.draw(
                     &mut render_pass,
                     markers,
-                    false,
+                    StrokeDepth::Overlay,
                     false,
                     |s| self.colors.stroke(s),
                     &self.camera_bind_group,
@@ -957,7 +983,7 @@ impl RenderPipeline {
             self.strokes.draw(
                 render_pass,
                 strokes,
-                false,
+                StrokeDepth::Overlay,
                 false,
                 |s| self.colors.stroke(s),
                 &self.camera_bind_group,
