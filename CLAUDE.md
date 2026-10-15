@@ -276,7 +276,12 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
 
 The project is organized as a Cargo workspace with the following key crates:
 
-- **`cadara`**: Main iced application, integrates all components, runs update loop
+- **`cadara`**: Main iced application, integrates all components, runs update loop.
+  The shell (window, Projects page, tabs, header and history group, title
+  box, autosave, recovery file, thumbnails, import and export, debug driver)
+  lives in `crates/cadara/src/*.rs`, the Part workspace in
+  `crates/cadara/src/part.rs` and `crates/cadara/src/part/`, and
+  `crates/cadara/src/workspaces.rs` dispatches to the workspace of a tab
 - **`opencascade-sys`**: Low-level FFI bindings to OpenCASCADE C++ library
 - **`occara`**: High-level safe Rust API wrapping OpenCASCADE for B-Rep operations
   - `geom` module: Points, Vectors, Directions, Surfaces, Curves
@@ -285,9 +290,11 @@ The project is organized as a Cargo workspace with the following key crates:
 - **`viewport`**: Rendering and scene graph system using plugins and compute graphs
 - **`module`**: Module system trait definitions for document data sections and transactions
 - **`project`**: Project, document, and data management with change tracking and undo/redo
-- **`workspace`**: Workspace trait defining tools and viewport plugins
+- **`workspace`**: The `Workspace` trait between the shell and a workspace,
+  with its `Context`, `ViewContext`, `Request`, `Panels`, `History` and `Embedding`
 - **`modeling-module`**: Concrete module implementation for parametric modeling features
-- **`modeling-workspace`**: Concrete workspace for part modeling
+- **`modeling-workspace`**: The modeling viewport plugin (rendering, picking,
+  camera, manipulators) the Part workspace draws with
 - **`icara`**: Widget library and design language of the UI (light paper theme,
   outlined floating panels, serif headings, pill/tab/segment buttons). The look
   follows `docs/mockups/*.png`; new UI goes through `icara` styles, not ad-hoc
@@ -333,12 +340,21 @@ Modules define document data and how it can be modified:
 
 #### Workspace System
 
-Workspaces define how users interact with data in the application:
-- **Purpose**: To "open" and work with specific types of data
-- **Tools**: Provide operations that modify data (e.g., sketch tools, extrusion tools)
-- **Viewport Plugins**: Define how the UI should look and how data is visualized
-- **Association**: Each workspace is associated with specific module types
-- Example: `ModelingWorkspace` provides tools for parametric modeling and viewport plugins for 3D visualization
+Workspaces define how users interact with data in the application
+(`docs/specs/document-kinds.md` section 4):
+- **Tabs**: a tab is a document, the data it edits and the workspace of that
+  data's module (`Tab` in `crates/cadara/src/tabs.rs`, `WorkspaceState` in
+  `crates/cadara/src/workspaces.rs`)
+- **Boundary**: the `Workspace` trait (`crates/workspace`) gives the shell the
+  workspace's viewport plugins, toolbar groups, history group, panels,
+  messages, shortcuts, Esc ladder, undo, drafts for the recovery file and
+  debug driver messages and dumps
+- **Context**: each call gets a `Context` (write access to the project, view
+  and viewport, plus `Shared`, the state all tabs of the workspace share) or
+  a `ViewContext` to read them while drawing. Requests to the shell (a file
+  error, missing thumbnails, opening a tab) go through `Context::request`
+- Example: `PartWorkspace` (`crates/cadara/src/part.rs`) models a part with
+  sketches, steps, the Design tree and the Parts and Parameters panels
 
 #### Project System
 
@@ -429,7 +445,7 @@ Viewport plugins are ComputeGraph nodes that build scene graphs:
    - Add model, operation, and render nodes
    - Connect nodes to build the pipeline
    - Return `SceneGraphBuilder` with initial state, render node, and update node ports
-4. Register plugin in workspace's `viewport_plugins()` method
+4. Return the plugin from the workspace's `Workspace::viewport_plugins()`
 5. See `crates/modeling-workspace/src/viewport.rs` for complete example
 
 ### UI Development
@@ -446,10 +462,12 @@ Product principles every UI change is judged against:
 - Every number in the UI has a label and a unit
 - Workflow comes before visual polish
 
-- `App::view()` (`crates/cadara/src/lib.rs`) is an `iced::widget::stack`: the
-  fullscreen viewport shader sits at the bottom, floating layers above it
-  (header with tab bar and toolbar groups, the `Design` tree panel, the
-  per-step parameter dialog). The first toolbar group holds Undo and Redo:
+- `App::document_page()` (`crates/cadara/src/document_page.rs`) is an
+  `iced::widget::stack`: the fullscreen viewport shader sits at the bottom,
+  the workspace's `Panels` and the shell's layers float above it (header with
+  tab bar and toolbar groups, the title box over the workspace's side panels,
+  the workspace's dialogs and tips). The first toolbar group is the shell's
+  history group with Undo and Redo, labeled by the workspace's `History`:
   `Document` (with Export) in model mode, `Sketch` with the sketch's own
   history in sketch mode. The stack delivers events topmost-first and stops
   on capture, so buttons never leak clicks into the viewport.

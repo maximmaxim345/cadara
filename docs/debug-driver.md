@@ -3,7 +3,9 @@
 `msg NAME` lines in a `CADARA_DEBUG_DRIVER` command file dispatch application
 messages by name. The protocol, a typical session and the lessons learned are
 in `CLAUDE.md`. See `debug_message` in `crates/cadara/src/debug_commands.rs`
-for the full list. On macOS the driver keeps the system from throttling the
+for the shell's messages and `run_debug_message` in
+`crates/cadara/src/part/debug.rs` for the Part workspace's, which the shell
+asks for every name it does not know. On macOS the driver keeps the system from throttling the
 app while it idles, so commands and shots stay fast with a hidden window.
 
 ## General
