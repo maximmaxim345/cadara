@@ -73,8 +73,11 @@ open the menu of the n-th part.
 ## Projects tab
 
 `msg newproject:<collection>` (creates and shows an empty project),
-`msg newdoc` (new design in the shown project, opened in a tab,
-`msg newdoc:<folder>` inside that folder), `msg openproject:<n>` (n-th listed
+`msg newdoc` (new Part in the shown project, opened in a tab,
+`msg newdoc:<folder>` inside that folder), `msg newassembly` and
+`msg newassembly:<folder>` (the same for a new Assembly, which shows only its
+empty state for now), `msg newdocmenu` and `msg newdocmenu:<folder>` (open the
+`+ New document` menu at the cursor, Enter then picks Part), `msg openproject:<n>` (n-th listed
 project), `msg renameproject:<n>` (starts renaming the n-th listed project,
 then `msg draft:<name>` and `msg submitdraft`), `msg newfolder:<name>`, `msg expand:<folder>` (toggles a folder
 row), `msg opendoc:<n>` (n-th document of the shown project by name),
@@ -89,7 +92,9 @@ writing pending changes and open drafts first. `msg importstep:<path>`
 imports a STEP file as a new document in the shown project and folder,
 like `Import STEP…`, and opens it. `msg attach:<path>` adds the bytes of a file as an
 attachment of the shown project, logging its id, and `dump` lists the shown
-project's attachments as held or missing.
+project's attachments as held or missing and logs the data of the tab on
+screen with its kind (`Part`, `Assembly`, or `none` for a document that lost
+its content).
 
 ## Sketch
 

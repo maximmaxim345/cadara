@@ -83,6 +83,8 @@ pub enum MenuTarget {
     /// Empty space of the project page.
     Page,
     Project(PathBuf),
+    /// The kinds `+ New document` creates in this folder.
+    NewDocument(project::FolderPath),
 }
 
 /// An open context menu.
@@ -144,6 +146,8 @@ pub enum HomeMessage {
     CursorMoved(iced::Point),
     Resized(iced::Size),
     OpenMenu(MenuTarget),
+    /// Opens the menu with its top left corner at the point.
+    OpenMenuAt(MenuTarget, iced::Point),
     HoverMenu(Option<usize>),
     DismissMenu,
     StartRenameProject(PathBuf),
@@ -277,11 +281,14 @@ impl App {
             }
             HomeMessage::Resized(size) => self.home.window = size,
             HomeMessage::OpenMenu(target) => {
+                return self.update_home(HomeMessage::OpenMenuAt(target, self.home.cursor));
+            }
+            HomeMessage::OpenMenuAt(target, position) => {
                 if let MenuTarget::Item(item) = &target {
                     self.home.selected = Some(item.clone());
                 }
                 self.home.menu = Some(Menu {
-                    position: self.home.cursor,
+                    position,
                     target,
                     submenu: None,
                     submenu_closes: None,
@@ -388,10 +395,24 @@ impl App {
     fn home_key(&mut self, key: Key) -> iced::Task<Message> {
         use crate::explorer::ExplorerMessage as E;
 
-        if self.active_tab != ActiveTab::Projects
-            || self.home.draft.is_some()
-            || self.home.menu.is_some()
+        if self.active_tab != ActiveTab::Projects {
+            return iced::Task::none();
+        }
+        if let (
+            Key::Enter,
+            Some(Menu {
+                target: MenuTarget::NewDocument(folder),
+                ..
+            }),
+        ) = (key, &self.home.menu)
         {
+            let folder = folder.clone();
+            return self.update_home(HomeMessage::Explorer(E::NewDocument(
+                folder,
+                crate::workspaces::Kind::Part,
+            )));
+        }
+        if self.home.draft.is_some() || self.home.menu.is_some() {
             return iced::Task::none();
         }
         let Some(item) = self.home.selected.clone() else {
@@ -887,25 +908,43 @@ impl App {
                     home(HomeMessage::ForgetRecent(path.clone())),
                 ),
             ],
-            MenuTarget::Page => {
-                let root = project::FolderPath::Root;
+            MenuTarget::NewDocument(folder) => {
+                let [part, assembly] = new_document_items(folder, false);
                 vec![
-                    menu_item("New document", explorer(E::NewDocument(root.clone()))),
-                    menu_item("New folder", explorer(E::StartNewFolder(root.clone()))),
-                    menu_item("Import STEP\u{2026}", explorer(E::ImportStep(root))),
+                    part.detail("One part, modeled step by step").highlighted(),
+                    assembly.detail("Parts placed and joined together"),
                 ]
+            }
+            MenuTarget::Page => {
+                let here = match &self.home_view {
+                    HomeView::Project {
+                        folder: Some(folder),
+                        ..
+                    } => project::FolderPath::Path(folder.clone()),
+                    _ => project::FolderPath::Root,
+                };
+                let mut items = new_document_items(&here, true).to_vec();
+                items.extend([
+                    menu_item("New folder here", explorer(E::StartNewFolder(here.clone()))),
+                    menu_item("Import STEP here\u{2026}", explorer(E::ImportStep(here))),
+                ]);
+                items
             }
             MenuTarget::Item(Item::Folder(folder)) => {
                 let here = project::FolderPath::Path(folder.clone());
                 let item = Item::Folder(folder.clone());
-                vec![
-                    menu_item("New document here", explorer(E::NewDocument(here.clone()))),
+                let mut items = new_document_items(&here, true).to_vec();
+                items.extend([
                     menu_item("New folder here", explorer(E::StartNewFolder(here.clone()))),
                     menu_item("Import STEP here\u{2026}", explorer(E::ImportStep(here))),
                     menu_item("Open folder", explorer(E::OpenFolder(folder.clone()))),
                     menu_item("Rename", explorer(E::StartRename(item.clone()))).shortcut("F2"),
                     menu_item("Delete", explorer(E::AskDelete(item))).shortcut("Del"),
-                ]
+                ]);
+                items
+            }
+            MenuTarget::Item(item @ Item::Document(document)) if self.lost_content(*document) => {
+                vec![menu_item("Delete", explorer(E::AskDelete(item.clone()))).shortcut("Del")]
             }
             MenuTarget::Item(item @ Item::Document(document)) => {
                 let targets = self
@@ -921,8 +960,7 @@ impl App {
                 ]
             }
         };
-        #[allow(clippy::cast_precision_loss, reason = "menus have a handful of rows")]
-        let height = icara::menu::ROW_HEIGHT.mul_add(items.len() as f32, 8.0);
+        let height = icara::menu::menu_height(&items);
         let window = self.home.window;
         let position = iced::Point::new(
             menu.position.x.clamp(
@@ -941,6 +979,24 @@ impl App {
             Message::Home(HomeMessage::DismissMenu),
         ))
     }
+}
+
+/// Entries creating a Part and an Assembly in `folder`, labelled `New part here` while `here`.
+fn new_document_items(folder: &project::FolderPath, here: bool) -> [icara::MenuItem<Message>; 2] {
+    use crate::workspaces::Kind;
+    [Kind::Part, Kind::Assembly].map(|kind| {
+        let label = if here {
+            format!("New {} here", kind.label().to_lowercase())
+        } else {
+            kind.label().to_string()
+        };
+        icara::menu_item(
+            label,
+            Some(Message::Home(HomeMessage::Explorer(
+                crate::explorer::ExplorerMessage::NewDocument(folder.clone(), kind),
+            ))),
+        )
+    })
 }
 
 const fn draft_input(text: String) -> Message {

@@ -1,7 +1,9 @@
 //! The workspaces a tab can show, and what the shell lends them for each call.
 
+use crate::assembly::{self, AssemblyWorkspace};
 use crate::part::{self, PartSession, PartWorkspace};
 use crate::{home, App, Message};
+use assembly_module::AssemblyModule;
 use modeling_module::ModelingModule;
 use project::{DataId, DocumentId, ModuleId, ProjectView};
 use std::collections::HashMap;
@@ -9,14 +11,59 @@ use std::path::Path;
 use std::sync::Arc;
 use workspace::{Context, Embedding, History, Panels, Request, ViewContext, Workspace};
 
+/// What a document is, set by the module of its primary data.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Part,
+    Assembly,
+}
+
+impl Kind {
+    /// The kind of data of `module`, `None` for modules no workspace edits.
+    pub fn of(module: ModuleId) -> Option<Self> {
+        if module == ModuleId::from_module::<ModelingModule>() {
+            Some(Self::Part)
+        } else if module == ModuleId::from_module::<AssemblyModule>() {
+            Some(Self::Assembly)
+        } else {
+            None
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Part => "Part",
+            Self::Assembly => "Assembly",
+        }
+    }
+
+    pub const fn icon(self) -> icara::Icon {
+        match self {
+            Self::Part => icara::Icon::Cube,
+            Self::Assembly => icara::Icon::Cubes,
+        }
+    }
+
+    /// What a preview of a document of `kind` shows while it has no thumbnail.
+    pub fn placeholder(kind: Option<Self>) -> icara::Icon {
+        kind.map_or(icara::Icon::Cube, Self::icon)
+    }
+}
+
 /// The workspace of one tab, chosen by the module of its data.
+#[expect(
+    clippy::large_enum_variant,
+    reason = "one per open tab, created when the tab opens"
+)]
 pub enum WorkspaceState {
     Part(PartWorkspace),
+    Assembly(AssemblyWorkspace),
 }
 
 #[derive(Debug, Clone)]
 pub enum WorkspaceMessage {
     Part(part::Message),
+    Assembly(assembly::Message),
 }
 
 /// What the shell lends the workspace of the tab on screen while it handles a message.
@@ -29,6 +76,7 @@ pub struct Lend<'a> {
     pub reg: &'a project::ModuleRegistry,
     pub viewport: &'a mut viewport::Viewport,
     pub part: &'a mut PartSession,
+    pub assembly: &'a mut assembly::Shared,
     pub thumbnails: &'a HashMap<DataId, iced::widget::image::Handle>,
     pub loading: bool,
     pub shown: bool,
@@ -52,6 +100,23 @@ impl Lend<'_> {
             requests: self.requests,
         }
     }
+
+    const fn assembly(&mut self) -> Context<'_, assembly::Shared> {
+        Context {
+            path: self.path,
+            document: self.document,
+            data: self.data,
+            project: self.project,
+            view: self.view,
+            reg: self.reg,
+            viewport: self.viewport,
+            shared: self.assembly,
+            thumbnails: self.thumbnails,
+            loading: self.loading,
+            shown: self.shown,
+            requests: self.requests,
+        }
+    }
 }
 
 /// What the shell lends the workspace of the tab on screen while it is drawn.
@@ -65,6 +130,7 @@ pub struct Show<'a> {
     pub reg: &'a project::ModuleRegistry,
     pub viewport: &'a viewport::Viewport,
     pub part: &'a PartSession,
+    pub assembly: &'a assembly::Shared,
     pub thumbnails: &'a HashMap<DataId, iced::widget::image::Handle>,
     pub loading: bool,
     pub shown: bool,
@@ -86,6 +152,22 @@ impl<'a> Show<'a> {
             shown: self.shown,
         }
     }
+
+    const fn assembly(self) -> ViewContext<'a, assembly::Shared> {
+        ViewContext {
+            path: self.path,
+            document: self.document,
+            data: self.data,
+            project: self.project,
+            view: self.view,
+            reg: self.reg,
+            viewport: self.viewport,
+            shared: self.assembly,
+            thumbnails: self.thumbnails,
+            loading: self.loading,
+            shown: self.shown,
+        }
+    }
 }
 
 impl WorkspaceState {
@@ -95,13 +177,17 @@ impl WorkspaceState {
         cache: &Arc<model_cache::ModelCache>,
         data: DataId,
     ) -> Option<Self> {
-        view.open_data_by_id::<ModelingModule>(data)?;
-        Some(Self::Part(PartWorkspace::new(data, Arc::clone(cache))))
+        let cache = Arc::clone(cache);
+        Some(match Kind::of(view.module_of(data)?)? {
+            Kind::Part => Self::Part(PartWorkspace::new(data, cache)),
+            Kind::Assembly => Self::Assembly(AssemblyWorkspace::new(data, cache)),
+        })
     }
 
     pub fn viewport_plugins(&self, embedding: &Embedding) -> Vec<viewport::DynamicViewportPlugin> {
         match self {
             Self::Part(part) => Workspace::viewport_plugins(part, embedding),
+            Self::Assembly(assembly) => Workspace::viewport_plugins(assembly, embedding),
         }
     }
 
@@ -111,33 +197,32 @@ impl WorkspaceState {
                 .into_iter()
                 .map(|group| group.map(WorkspaceMessage::Part))
                 .collect(),
+            Self::Assembly(assembly) => Workspace::toolbar(assembly, &show.assembly())
+                .into_iter()
+                .map(|group| group.map(WorkspaceMessage::Assembly))
+                .collect(),
         }
     }
 
     pub fn history(&self, show: Show<'_>) -> History<WorkspaceMessage> {
         match self {
             Self::Part(part) => Workspace::history(part, &show.part()).map(WorkspaceMessage::Part),
+            Self::Assembly(assembly) => {
+                Workspace::history(assembly, &show.assembly()).map(WorkspaceMessage::Assembly)
+            }
         }
     }
 
     pub fn panels<'a>(&'a self, show: Show<'a>) -> Panels<'a, WorkspaceMessage> {
         match self {
-            Self::Part(part) => {
-                let panels = Workspace::panels(part, &show.part());
-                let map =
-                    |element: iced::Element<'a, part::Message>| element.map(WorkspaceMessage::Part);
-                Panels {
-                    annotations: panels.annotations.into_iter().map(map).collect(),
-                    empty_state: panels.empty_state.map(map),
-                    side: panels.side.into_iter().map(map).collect(),
-                    overlays: panels.overlays.into_iter().map(map).collect(),
-                    title_menu: panels
-                        .title_menu
-                        .into_iter()
-                        .map(|item| item.map(&WorkspaceMessage::Part))
-                        .collect(),
-                }
-            }
+            Self::Part(part) => map_panels(
+                Workspace::panels(part, &show.part()),
+                WorkspaceMessage::Part,
+            ),
+            Self::Assembly(assembly) => map_panels(
+                Workspace::panels(assembly, &show.assembly()),
+                WorkspaceMessage::Assembly,
+            ),
         }
     }
 
@@ -146,11 +231,15 @@ impl WorkspaceState {
         mut lend: Lend<'_>,
         message: WorkspaceMessage,
     ) -> iced::Task<WorkspaceMessage> {
-        let WorkspaceMessage::Part(message) = message;
-        match self {
-            Self::Part(part) => {
+        match (&mut *self, message) {
+            (Self::Part(part), WorkspaceMessage::Part(message)) => {
                 Workspace::update(part, &mut lend.part(), message).map(WorkspaceMessage::Part)
             }
+            (Self::Assembly(assembly), WorkspaceMessage::Assembly(message)) => {
+                Workspace::update(assembly, &mut lend.assembly(), message)
+                    .map(WorkspaceMessage::Assembly)
+            }
+            _ => iced::Task::none(),
         }
     }
 
@@ -158,6 +247,9 @@ impl WorkspaceState {
         match self {
             Self::Part(part) => {
                 Workspace::refresh(part, &mut lend.part()).map(WorkspaceMessage::Part)
+            }
+            Self::Assembly(assembly) => {
+                Workspace::refresh(assembly, &mut lend.assembly()).map(WorkspaceMessage::Assembly)
             }
         }
     }
@@ -172,6 +264,10 @@ impl WorkspaceState {
             Self::Part(part) => {
                 Workspace::shortcut(part, &show.part(), key, modifiers).map(WorkspaceMessage::Part)
             }
+            Self::Assembly(assembly) => {
+                Workspace::shortcut(assembly, &show.assembly(), key, modifiers)
+                    .map(WorkspaceMessage::Assembly)
+            }
         }
     }
 
@@ -180,48 +276,61 @@ impl WorkspaceState {
             Self::Part(part) => {
                 Workspace::subscription(part, &show.part()).map(WorkspaceMessage::Part)
             }
+            Self::Assembly(assembly) => {
+                Workspace::subscription(assembly, &show.assembly()).map(WorkspaceMessage::Assembly)
+            }
         }
     }
 
     pub fn undo(&mut self, mut lend: Lend<'_>, redo: bool) {
         match self {
             Self::Part(part) => Workspace::undo(part, &mut lend.part(), redo),
+            Self::Assembly(assembly) => Workspace::undo(assembly, &mut lend.assembly(), redo),
         }
     }
 
     pub fn escape(&mut self, mut lend: Lend<'_>) {
         match self {
             Self::Part(part) => Workspace::escape(part, &mut lend.part()),
+            Self::Assembly(assembly) => Workspace::escape(assembly, &mut lend.assembly()),
         }
     }
 
     pub fn enter(&mut self, mut lend: Lend<'_>) {
         match self {
             Self::Part(part) => Workspace::enter(part, &mut lend.part()),
+            Self::Assembly(assembly) => Workspace::enter(assembly, &mut lend.assembly()),
         }
     }
 
     pub fn leave(&mut self, mut lend: Lend<'_>) {
         match self {
             Self::Part(part) => Workspace::leave(part, &mut lend.part()),
+            Self::Assembly(assembly) => Workspace::leave(assembly, &mut lend.assembly()),
         }
     }
 
     pub fn unfinished(&self, show: Show<'_>) -> Option<String> {
         match self {
             Self::Part(part) => Workspace::unfinished(part, &show.part()),
+            Self::Assembly(assembly) => Workspace::unfinished(assembly, &show.assembly()),
         }
     }
 
     pub fn discard(&mut self, mut lend: Lend<'_>) {
         match self {
             Self::Part(part) => Workspace::discard(part, &mut lend.part()),
+            Self::Assembly(assembly) => Workspace::discard(assembly, &mut lend.assembly()),
         }
     }
 
     /// Whether `data` has an open draft the recovery file keeps, read without an open tab.
     pub fn has_draft(module: ModuleId, view: &ProjectView, data: DataId) -> bool {
-        module == ModuleId::from_module::<ModelingModule>() && PartWorkspace::has_draft(view, data)
+        match Kind::of(module) {
+            Some(Kind::Part) => PartWorkspace::has_draft(view, data),
+            Some(Kind::Assembly) => AssemblyWorkspace::has_draft(view, data),
+            None => false,
+        }
     }
 
     /// The open draft of `data` for the recovery file, read without an open tab.
@@ -233,10 +342,10 @@ impl WorkspaceState {
         view: &ProjectView,
         data: DataId,
     ) -> Result<Option<serde_json::Value>, serde_json::Error> {
-        if module == ModuleId::from_module::<ModelingModule>() {
-            PartWorkspace::kept_draft(view, data)
-        } else {
-            Ok(None)
+        match Kind::of(module) {
+            Some(Kind::Part) => PartWorkspace::kept_draft(view, data),
+            Some(Kind::Assembly) => AssemblyWorkspace::kept_draft(view, data),
+            None => Ok(None),
         }
     }
 
@@ -253,10 +362,10 @@ impl WorkspaceState {
         held: bool,
         cb: &mut project::ChangeBuilder,
     ) -> Result<(), workspace::RestoreError> {
-        if module == ModuleId::from_module::<ModelingModule>() {
-            PartWorkspace::restore_draft(view, data, draft, held, cb)
-        } else {
-            Err(workspace::RestoreError::Gone)
+        match Kind::of(module) {
+            Some(Kind::Part) => PartWorkspace::restore_draft(view, data, draft, held, cb),
+            Some(Kind::Assembly) => AssemblyWorkspace::restore_draft(view, data, draft, held, cb),
+            None => Err(workspace::RestoreError::Gone),
         }
     }
 
@@ -270,6 +379,10 @@ impl WorkspaceState {
         match self {
             Self::Part(part) => Workspace::debug_message(part, &mut lend.part(), name, arg)
                 .map(|task| task.map(WorkspaceMessage::Part)),
+            Self::Assembly(assembly) => {
+                Workspace::debug_message(assembly, &mut lend.assembly(), name, arg)
+                    .map(|task| task.map(WorkspaceMessage::Assembly))
+            }
         }
     }
 
@@ -277,7 +390,27 @@ impl WorkspaceState {
     pub fn debug_dump(&self, show: Show<'_>, command: &str) -> Vec<String> {
         match self {
             Self::Part(part) => Workspace::debug_dump(part, &show.part(), command),
+            Self::Assembly(assembly) => Workspace::debug_dump(assembly, &show.assembly(), command),
         }
+    }
+}
+
+/// `panels` of a workspace sending `wrap` of its messages.
+fn map_panels<'a, M: 'a>(
+    panels: Panels<'a, M>,
+    wrap: fn(M) -> WorkspaceMessage,
+) -> Panels<'a, WorkspaceMessage> {
+    let map = |element: iced::Element<'a, M>| element.map(wrap);
+    Panels {
+        annotations: panels.annotations.into_iter().map(map).collect(),
+        empty_state: panels.empty_state.map(map),
+        side: panels.side.into_iter().map(map).collect(),
+        overlays: panels.overlays.into_iter().map(map).collect(),
+        title_menu: panels
+            .title_menu
+            .into_iter()
+            .map(|item| item.map(&wrap))
+            .collect(),
     }
 }
 
@@ -306,6 +439,7 @@ impl App {
                 reg: &self.reg,
                 viewport: &mut tab.viewport,
                 part: &mut self.part_session,
+                assembly: &mut self.assembly_shared,
                 thumbnails: self.thumbnails.handles(),
                 loading: !self.loading_attachments.is_empty(),
                 shown: self.active_tab == home::ActiveTab::Document,
@@ -337,6 +471,7 @@ impl App {
             reg: &self.reg,
             viewport: &tab.viewport,
             part: &self.part_session,
+            assembly: &self.assembly_shared,
             thumbnails: self.thumbnails.handles(),
             loading: !self.loading_attachments.is_empty(),
             shown: self.active_doc == Some(index) && self.active_tab == home::ActiveTab::Document,

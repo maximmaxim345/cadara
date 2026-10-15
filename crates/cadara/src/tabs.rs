@@ -1,7 +1,7 @@
 //! Document tabs: several documents open at once, each keeping its own
 //! viewport and workspace while another tab shows.
 
-use crate::workspaces::WorkspaceState;
+use crate::workspaces::{Kind, WorkspaceState};
 use crate::{home, App, Message};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -206,6 +206,7 @@ impl App {
         let (path, document) = (self.tabs[index].path.clone(), self.tabs[index].document);
         self.note_document_opened(&path, document);
         self.active_tab = home::ActiveTab::Document;
+        self.home.menu = None;
         if self.active_doc == Some(index) {
             return;
         }
@@ -478,6 +479,20 @@ impl App {
         );
     }
 
+    /// The thumbnail of a tab's data, or the glyph of its kind while it has none.
+    fn tab_preview(&self, tab: &Tab) -> iced::Element<'static, Message> {
+        let kind = self
+            .project_view_of(&tab.path)
+            .and_then(|view| view.module_of(tab.data))
+            .and_then(Kind::of);
+        icara::thumbnail(
+            self.thumbnails.handle(tab.data).as_ref(),
+            Kind::placeholder(kind),
+            26.0,
+            16.0,
+        )
+    }
+
     /// Name of a tab's document, read from its project.
     fn tab_name(&self, tab: &Tab) -> String {
         self.project_view_of(&tab.path)
@@ -512,7 +527,7 @@ impl App {
     /// The Projects tab followed by every document tab.
     pub(crate) fn tab_bar(&self) -> iced::Element<'_, Message> {
         let on_projects = self.active_tab == home::ActiveTab::Projects;
-        let entries: Vec<(String, String, bool, Option<iced::widget::image::Handle>)> = self
+        let entries: Vec<(String, String, bool, iced::Element<'_, Message>)> = self
             .tabs
             .iter()
             .enumerate()
@@ -521,7 +536,7 @@ impl App {
                     self.tab_label(tab),
                     format!("{}\n{}", self.tab_name(tab), self.tab_location(tab)),
                     !on_projects && self.active_doc == Some(index),
-                    self.thumbnails.handle(tab.data),
+                    self.tab_preview(tab),
                 )
             })
             .collect();
@@ -531,8 +546,8 @@ impl App {
             .first
             .min(entries.len().saturating_sub(fitting));
         let mut tabs = iced::widget::row![].spacing(TAB_GAP);
-        for (index, (name, tip, active, handle)) in
-            entries.iter().enumerate().skip(start).take(fitting)
+        for (index, (name, tip, active, preview)) in
+            entries.into_iter().enumerate().skip(start).take(fitting)
         {
             tabs = tabs.push(icara::tooltip(
                 icara::document_tab(
@@ -540,13 +555,8 @@ impl App {
                     Message::Tab(TabMessage::Press(index)),
                     Message::Tab(TabMessage::Close(index)),
                 )
-                .lead(icara::thumbnail(
-                    handle.as_ref(),
-                    icara::Icon::Cube,
-                    26.0,
-                    16.0,
-                ))
-                .active(*active)
+                .lead(preview)
+                .active(active)
                 .width(width)
                 .on_enter(Message::Tab(TabMessage::Enter(index))),
                 tip.clone(),

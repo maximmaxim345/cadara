@@ -36,6 +36,8 @@ pub struct DocumentEntry {
     pub id: project::DocumentId,
     /// The data whose module is the document's kind, shown by its thumbnail.
     pub primary: project::DataId,
+    /// Module of the primary data, `None` while the document does not hold it.
+    pub kind: Option<project::ModuleId>,
     pub name: String,
     /// Folder holding the document.
     pub folder: project::FolderPath,
@@ -457,6 +459,7 @@ pub fn summarize(
         .map(|d| DocumentEntry {
             id: d.id,
             primary: d.primary(),
+            kind: d.kind(),
             name: d.name().into_owned(),
             folder: d
                 .path()

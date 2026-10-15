@@ -7,6 +7,7 @@ use crate::project_io::FileMessage;
 use crate::search::SearchMessage;
 use crate::tabs::TabMessage;
 use crate::title::TitleMessage;
+use crate::workspaces::Kind;
 use crate::{App, Message};
 use modeling_workspace::viewport::navigation::view_cube;
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -146,6 +147,7 @@ impl App {
             Some("meshdump") => self.log_workspace_dump("meshdump"),
             Some("dump") => {
                 self.debug_dump_attachments();
+                self.debug_dump_data();
                 self.log_workspace_dump("dump");
             }
             Some("msg") => {
@@ -273,6 +275,19 @@ impl App {
         }
     }
 
+    /// Logs the data of the tab on screen and its kind.
+    fn debug_dump_data(&self) {
+        let Some(tab) = self.tab() else {
+            return;
+        };
+        let kind = self
+            .project_view_of(&tab.path)
+            .and_then(|view| view.module_of(tab.data))
+            .and_then(Kind::of)
+            .map_or("none", Kind::label);
+        log::error!("debug dump data: {} kind {kind}", tab.data.uuid());
+    }
+
     fn debug_dump_attachments(&self) {
         let Some((project, _)) = self
             .home_view
@@ -348,12 +363,20 @@ impl App {
                     .path
                     .clone(),
             )),
-            "newdoc" if arg.is_empty() => Message::Home(HomeMessage::Explorer(
-                ExplorerMessage::NewDocument(project::FolderPath::Root),
+            "newdocmenu" => Message::Home(HomeMessage::OpenMenu(
+                crate::home::MenuTarget::NewDocument(debug_folder(arg)?),
             )),
-            "newdoc" => Message::Home(HomeMessage::Explorer(ExplorerMessage::NewDocument(
-                project::FolderPath::Path(project::Path::try_from(format!("/{arg}")).ok()?),
-            ))),
+            "newdoc" | "newassembly" => {
+                let folder = debug_folder(arg)?;
+                let kind = if head == "newdoc" {
+                    Kind::Part
+                } else {
+                    Kind::Assembly
+                };
+                Message::Home(HomeMessage::Explorer(ExplorerMessage::NewDocument(
+                    folder, kind,
+                )))
+            }
             "expand" => Message::Home(HomeMessage::Explorer(ExplorerMessage::ToggleFolder(
                 project::Path::try_from(format!("/{arg}")).ok()?,
             ))),
@@ -374,5 +397,16 @@ impl App {
             "redo" => Message::Redo,
             _ => return None,
         })
+    }
+}
+
+/// The folder a debug message names, the project root for an empty name.
+fn debug_folder(name: &str) -> Option<project::FolderPath> {
+    if name.is_empty() {
+        Some(project::FolderPath::Root)
+    } else {
+        Some(project::FolderPath::Path(
+            project::Path::try_from(format!("/{name}")).ok()?,
+        ))
     }
 }

@@ -1,7 +1,9 @@
 //! The project page: a file explorer tree of folders and documents.
 
 use crate::home::{Draft, HomeMessage, HomeView, MenuTarget, DRAFT_ID};
+use crate::workspaces::Kind;
 use crate::{App, Message};
+use assembly_module::AssemblyModule;
 use modeling_module::ModelingModule;
 use project::{FolderPath, Path as DocPath};
 use std::path::Path;
@@ -20,7 +22,7 @@ pub enum ExplorerMessage {
     /// Opens a document or toggles a folder.
     Activate(Item),
     ToggleFolder(DocPath),
-    NewDocument(FolderPath),
+    NewDocument(FolderPath, Kind),
     ImportStep(FolderPath),
     StartNewFolder(FolderPath),
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
@@ -179,7 +181,7 @@ impl App {
                     self.home.expanded.insert(key);
                 }
             }
-            E::NewDocument(folder) => return self.new_document(&path, &folder),
+            E::NewDocument(folder, kind) => return self.new_document(&path, &folder, kind),
             E::ImportStep(folder) => return self.pick_step(&path, &folder),
             E::StartNewFolder(parent) => {
                 if let FolderPath::Path(parent) = &parent {
@@ -217,8 +219,13 @@ impl App {
         iced::Task::none()
     }
 
-    /// Creates the design `Untitled N` in `folder` and opens it.
-    fn new_document(&mut self, path: &Path, folder: &FolderPath) -> iced::Task<Message> {
+    /// Creates the document `Untitled N` of `kind` in `folder` and opens it.
+    fn new_document(
+        &mut self,
+        path: &Path,
+        folder: &FolderPath,
+        kind: Kind,
+    ) -> iced::Task<Message> {
         let mut created = None;
         let result = self.edit_project(path, None, |view, cb| {
             let taken: Vec<String> = view.documents().map(|d| d.name().into_owned()).collect();
@@ -226,9 +233,11 @@ impl App {
                 .map(|n| format!("Untitled {n}"))
                 .find(|n| !taken.contains(n))
                 .expect("one more name than documents leaves one free");
-            let doc =
-                view.create_document::<ModelingModule>(cb, DocPath::in_folder(folder, &name)?);
-            created = Some(doc.id);
+            let at = DocPath::in_folder(folder, &name)?;
+            created = Some(match kind {
+                Kind::Part => view.create_document::<ModelingModule>(cb, at).id,
+                Kind::Assembly => view.create_document::<AssemblyModule>(cb, at).id,
+            });
             Ok::<(), project::PathCreationError>(())
         });
         if let Err(e) = result {
@@ -421,6 +430,14 @@ impl App {
         self.home.selected = None;
     }
 
+    /// Whether `document` of the shown project no longer holds its primary data.
+    pub(crate) fn lost_content(&self, document: project::DocumentId) -> bool {
+        self.page_project()
+            .and_then(|p| self.project_view_of(p))
+            .and_then(|view| view.open_document(document))
+            .is_some_and(|d| d.kind().and_then(Kind::of).is_none())
+    }
+
     /// Folders a document can move to, labelled by their path.
     pub(crate) fn move_targets(&self, document: project::DocumentId) -> Vec<(String, FolderPath)> {
         let Some(view) = self.page_project().and_then(|p| self.project_view_of(p)) else {
@@ -530,10 +547,7 @@ impl App {
         let actions = row![
             icara::display_heading(heading),
             iced::widget::space().width(iced::Length::Fill),
-            icara::pill_button(
-                "+ New document",
-                Some(explorer(ExplorerMessage::NewDocument(root.clone())))
-            ),
+            new_document_button(&root),
             icara::pill_button(
                 "+ New folder",
                 Some(explorer(ExplorerMessage::StartNewFolder(root.clone())))
@@ -559,10 +573,16 @@ impl App {
             if count == 0 && view.folders().is_empty() && self.home.draft.is_none() {
                 iced::widget::container(icara::empty_state(
                     "This project has no documents yet",
-                    [(
-                        "+ New document",
-                        explorer(ExplorerMessage::NewDocument(FolderPath::Root)),
-                    )],
+                    [
+                        (
+                            "New part",
+                            explorer(ExplorerMessage::NewDocument(root.clone(), Kind::Part)),
+                        ),
+                        (
+                            "New assembly",
+                            explorer(ExplorerMessage::NewDocument(root.clone(), Kind::Assembly)),
+                        ),
+                    ],
                 ))
                 .padding([60, 0])
                 .center_x(iced::Length::Fill)
@@ -681,7 +701,12 @@ impl Tree<'_> {
         }
     }
 
-    fn name_or_editor(&self, item: &Item, name: String) -> iced::Element<'static, Message> {
+    fn name_or_editor(
+        &self,
+        item: &Item,
+        name: String,
+        color: iced::Color,
+    ) -> iced::Element<'static, Message> {
         match &self.app.home.draft {
             Some(Draft::Rename {
                 item: renaming,
@@ -694,7 +719,10 @@ impl Tree<'_> {
             )
             .width(280)
             .into(),
-            _ => iced::widget::text(name).size(icara::theme::TEXT_ROW).into(),
+            _ => iced::widget::text(name)
+                .size(icara::theme::TEXT_ROW)
+                .color(color)
+                .into(),
         }
     }
 
@@ -713,7 +741,7 @@ impl Tree<'_> {
                 expanded,
                 on_toggle: explorer(ExplorerMessage::ToggleFolder(folder.clone())),
             },
-            name: self.name_or_editor(&item, folder.get_name().into_owned()),
+            name: self.name_or_editor(&item, folder.get_name().into_owned(), icara::theme::INK),
             meta: match count {
                 1 => "1 item".to_string(),
                 n => format!("{n} items"),
@@ -765,22 +793,36 @@ impl Tree<'_> {
         location: Option<String>,
     ) -> iced::Element<'static, Message> {
         let item = Item::Document(id);
+        let kind = self
+            .view
+            .open_document(id)
+            .and_then(|d| d.kind())
+            .and_then(Kind::of);
         let edited = edited_label(self.edited.get(&id).copied(), self.now);
         let meta = match location {
+            _ if kind.is_none() => LOST_CONTENT.to_string(),
             Some(location) if !location.is_empty() => format!("in {location}  \u{b7}  {edited}"),
             _ => edited,
+        };
+        let name = if self.app.keeps_draft(self.path, id) {
+            format!("{}{name}", crate::ui::library::KEPT_MARK)
+        } else {
+            name.to_string()
+        };
+        let name = match kind {
+            Some(kind) => iced::widget::row![
+                icara::icon(kind.icon(), KIND_GLYPH_SIZE, icara::theme::INK),
+                self.name_or_editor(&item, name, icara::theme::INK),
+            ]
+            .spacing(8)
+            .align_y(iced::Alignment::Center)
+            .into(),
+            None => self.name_or_editor(&item, name, icara::theme::DISABLED_INK),
         };
         icara::file_row(icara::FileRow {
             depth,
             lead: icara::RowLead::Document(self.app.document_preview(id, 64.0, 40.0)),
-            name: self.name_or_editor(
-                &item,
-                if self.app.keeps_draft(self.path, id) {
-                    format!("{}{name}", crate::ui::library::KEPT_MARK)
-                } else {
-                    name.to_string()
-                },
-            ),
+            name,
             meta,
             selected: self.app.home.selected.as_ref() == Some(&item),
             highlighted: false,
@@ -789,6 +831,29 @@ impl Tree<'_> {
             on_right_press: Message::Home(HomeMessage::OpenMenu(MenuTarget::Item(item))),
         })
     }
+}
+
+/// Meta text of a document row whose primary data is gone.
+const LOST_CONTENT: &str = "This document lost its content";
+
+/// Size of the kind glyph before a document's name.
+const KIND_GLYPH_SIZE: f32 = 16.0;
+
+/// `+ New document`, opening the menu of document kinds below it.
+fn new_document_button(folder: &FolderPath) -> iced::Element<'static, Message> {
+    let open = {
+        let folder = folder.clone();
+        move |at| {
+            Message::Home(HomeMessage::OpenMenuAt(
+                MenuTarget::NewDocument(folder.clone()),
+                at,
+            ))
+        }
+    };
+    icara::anchored(
+        icara::pill_button("+ New document", Some(open(iced::Point::ORIGIN))),
+        open,
+    )
 }
 
 /// `question`, naming the documents outside `deleted` that insert one of them.

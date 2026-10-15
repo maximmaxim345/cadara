@@ -7,6 +7,7 @@ use iced::{time, Subscription};
 use modeling_module::ModelingModule;
 use std::sync::Arc;
 
+mod assembly;
 #[cfg(not(target_arch = "wasm32"))]
 mod debug_commands;
 #[cfg(not(target_arch = "wasm32"))]
@@ -40,6 +41,8 @@ struct App {
     reg: project::ModuleRegistry,
     /// The part workspace's state shared by all its tabs.
     part_session: part::PartSession,
+    /// The assembly workspace's state shared by all its tabs.
+    assembly_shared: assembly::Shared,
     /// Entry of the open title or toolbar menu whose submenu shows.
     menu_submenu: Option<usize>,
     /// Measured height of the title box, to open its menu below it.
@@ -156,6 +159,7 @@ impl App {
                 source_bodies: crate::part::inserts::SourceBodies::default(),
                 preview_guards: ui::recovery::PreviewGuards::default(),
             },
+            assembly_shared: assembly::Shared,
             menu_submenu: None,
             title_height: 40.0,
             active_tab: home::ActiveTab::Projects,

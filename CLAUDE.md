@@ -84,8 +84,9 @@ order (lines after `ui*` or `key` lines wait a tick for their replay):
 - `resize W H` - resize the window to W x H logical pixels
 - `shot PATH` - write a screenshot as raw RGBA (`u32le width, u32le height,
   pixels`), taken via `iced::window::screenshot`
-- `dump` - log pick/selection state (`active_field`, `pick_mode`, selection
-  count) and the open draft's undo and redo depth at ERROR level
+- `dump` - log the data of the tab on screen and its kind, pick/selection
+  state (`active_field`, `pick_mode`, selection count) and the open draft's
+  undo and redo depth at ERROR level
 - `meshdump` - log the pickable faces and edges of the current document, and
   the unnamed edges it draws but never picks, at ERROR level
 - `msg NAME` - dispatch an application message by name, e.g. `msg add:sketch`,
@@ -122,6 +123,7 @@ sleep 0.6
 printf 'shot %s/shot.raw\n' "$S" > "$S/c.tmp" && mv "$S/c.tmp" "$S/cmds"
 ```
 
+`msg newdoc` creates and opens a Part, `msg newassembly` an Assembly.
 Sketches are drafts: `msg add:sketch` asks for a plane, and `msg finish`
 accepts the sketch and leaves sketch editing, so draw before it. The
 rectangle tool takes two clicks (or one drag), one per corner.
@@ -238,6 +240,12 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   they add no freedom. Deleting, trimming, extending or toggling construction
   on a copy does nothing. While the pattern dialog is open, sketch clicks go to its
   active field.
+- `+ New document` opens a menu of the document kinds, Part first and
+  picked by Enter. The folder and empty space menus offer `New part here`
+  and `New assembly here`. Document rows show a cube for a Part and two
+  cubes for an Assembly, and a document whose primary data is gone shows
+  greyed and its menu offers only Delete. An Assembly tab shows only its empty state for
+  now, with `New part` and `Insert` greyed.
 - Esc backs out one level per press: it ends the active tool, then clears
   the selection, then stops the active pick field, then closes the open
   dialog. A draft with changes (a sketch, a step dialog or the sketch pattern
@@ -286,8 +294,10 @@ The project is organized as a Cargo workspace with the following key crates:
   The shell (window, Projects page, tabs, header and history group, title
   box, autosave, recovery file, thumbnails, import and export, debug driver)
   lives in `crates/cadara/src/*.rs`, the Part workspace in
-  `crates/cadara/src/part.rs` and `crates/cadara/src/part/`, and
-  `crates/cadara/src/workspaces.rs` dispatches to the workspace of a tab
+  `crates/cadara/src/part.rs` and `crates/cadara/src/part/`, the Assembly
+  workspace in `crates/cadara/src/assembly.rs` and
+  `crates/cadara/src/assembly/`, and `crates/cadara/src/workspaces.rs` maps
+  a module to its kind and dispatches to the workspace of a tab
 - **`opencascade-sys`**: Low-level FFI bindings to OpenCASCADE C++ library
 - **`occara`**: High-level safe Rust API wrapping OpenCASCADE for B-Rep operations
   - `geom` module: Points, Vectors, Directions, Surfaces, Curves

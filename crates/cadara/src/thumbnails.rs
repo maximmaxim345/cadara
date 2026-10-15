@@ -3,6 +3,7 @@
 //! `.library/thumbnails`.
 
 use crate::ui::{library, storage, thumbnail};
+use crate::workspaces::Kind;
 use crate::{App, Message};
 use iced::futures::channel::mpsc;
 #[cfg(not(target_arch = "wasm32"))]
@@ -296,7 +297,29 @@ impl App {
         let handle = self
             .primary_of(document)
             .and_then(|data| self.thumbnails.handles.get(&data));
-        icara::thumbnail(handle, icara::Icon::Cube, width, height)
+        icara::thumbnail(
+            handle,
+            Kind::placeholder(self.kind_of(document)),
+            width,
+            height,
+        )
+    }
+
+    /// The kind of `document`, read from the loaded projects or the Projects page listing.
+    fn kind_of(&self, document: project::DocumentId) -> Option<Kind> {
+        std::iter::once(&self.project_view)
+            .chain(self.open_projects.iter().map(|open| &open.view))
+            .find_map(|view| Some(view.open_document(document)?.kind()))
+            .or_else(|| {
+                self.home_listing
+                    .projects
+                    .iter()
+                    .flat_map(|project| &project.documents)
+                    .find(|entry| entry.id == document)
+                    .map(|entry| entry.kind)
+            })
+            .flatten()
+            .and_then(Kind::of)
     }
 
     /// Loads stored thumbnails of the primary data of `documents` not looked up yet.
