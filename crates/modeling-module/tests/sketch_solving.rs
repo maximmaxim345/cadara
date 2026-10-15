@@ -444,3 +444,100 @@ fn a_driven_dimension_drives_again_once_it_takes_freedom() {
     apply_solution(&mut sketch, &solved);
     assert!((diagonal(&sketch) - 1.6).abs() < 1e-8);
 }
+
+fn at(id: u128, x: f64, y: f64, fixed: bool) -> (Uuid, SketchPoint) {
+    (
+        Uuid::from_u128(id),
+        SketchPoint {
+            pos: Point2D::new(x, y),
+            fixed,
+        },
+    )
+}
+
+fn arc(id: u128, center: u128, start: u128, end: u128) -> (Uuid, SketchEntity) {
+    (
+        Uuid::from_u128(id),
+        SketchEntity::Arc {
+            center: Uuid::from_u128(center),
+            start: Uuid::from_u128(start),
+            end: Uuid::from_u128(end),
+        },
+    )
+}
+
+fn tangent(a: u128, b: u128) -> SketchConstraint {
+    SketchConstraint::Tangent {
+        a: Uuid::from_u128(a),
+        b: Uuid::from_u128(b),
+    }
+}
+
+fn radius(entity: u128, value: f64) -> SketchConstraint {
+    SketchConstraint::Radius {
+        entity: Uuid::from_u128(entity),
+        value,
+    }
+}
+
+#[test]
+fn an_arc_ending_exactly_tangent_on_a_line_reads_fully_defined() {
+    let sketch = Sketch {
+        points: vec![
+            at(1, 0.0, 0.0, true),
+            at(2, 50.0, 0.0, true),
+            at(3, 10.0, 10.0, true),
+            at(4, 20.0, 0.0, false),
+            at(5, 20.0, 10.0, false),
+        ],
+        entities: vec![
+            (
+                Uuid::from_u128(11),
+                SketchEntity::Line {
+                    start: Uuid::from_u128(1),
+                    end: Uuid::from_u128(2),
+                },
+            ),
+            arc(12, 5, 3, 4),
+        ],
+        constraints: vec![
+            (
+                Uuid::from_u128(21),
+                SketchConstraint::PointOnEntity {
+                    point: Uuid::from_u128(4),
+                    entity: Uuid::from_u128(11),
+                },
+            ),
+            (Uuid::from_u128(22), tangent(12, 11)),
+            (Uuid::from_u128(23), radius(12, 10.0)),
+        ],
+        ..Sketch::default()
+    };
+    assert_eq!(
+        solve_sketch(&sketch, None).state,
+        Some(ConstraintState::FullyConstrained)
+    );
+}
+
+#[test]
+fn two_arcs_joined_exactly_tangent_read_fully_defined() {
+    let sketch = Sketch {
+        points: vec![
+            at(1, 0.0, 0.0, true),
+            at(2, -10.0, 0.0, true),
+            at(3, 10.0, 0.0, false),
+            at(4, 15.0, 0.0, false),
+            at(5, 15.0, 5.0, true),
+        ],
+        entities: vec![arc(11, 1, 2, 3), arc(12, 4, 3, 5)],
+        constraints: vec![
+            (Uuid::from_u128(21), tangent(11, 12)),
+            (Uuid::from_u128(22), radius(12, 5.0)),
+        ],
+        ..Sketch::default()
+    };
+    assert_eq!(
+        solve_sketch(&sketch, None).state,
+        Some(ConstraintState::FullyConstrained)
+    );
+}

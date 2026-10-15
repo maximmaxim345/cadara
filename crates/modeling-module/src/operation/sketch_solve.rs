@@ -2,7 +2,7 @@
 
 use super::sketch::{
     axis_ends, projected_point_ids, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity,
-    ORIGIN,
+    ORIGIN, X_AXIS, Y_AXIS,
 };
 use crate::operation::sketch_pattern::{copy_id, row_counts, PatternKind};
 use crate::operation::Operation;
@@ -358,27 +358,43 @@ fn translate_constraint(
                 sys.constrain(Constraint::EqualLength { a, b });
             }
         }
-        SketchConstraint::Tangent { a, b } => match (line(a), round(a), line(b), round(b)) {
-            (Some((la, lb)), _, _, Some((center, radius)))
-            | (_, Some((center, radius)), Some((la, lb)), _) => {
-                sys.constrain(Constraint::TangentLineCircle {
-                    a: la,
-                    b: lb,
-                    center,
-                    radius,
-                });
+        SketchConstraint::Tangent { a, b } => {
+            // The distance form loses rank exactly at a touch on a shared point.
+            let touch = touch_point(sketch, a, b).and_then(|id| point(&id));
+            match (line(a), round(a), line(b), round(b)) {
+                (Some(l), _, _, Some((center, radius)))
+                | (_, Some((center, radius)), Some(l), _) => {
+                    sys.constrain(touch.map_or(
+                        Constraint::TangentLineCircle {
+                            a: l.0,
+                            b: l.1,
+                            center,
+                            radius,
+                        },
+                        |p| Constraint::Perpendicular {
+                            a: l,
+                            b: (center, p),
+                        },
+                    ));
+                }
+                (_, Some((c1, r1)), _, Some((c2, r2))) => {
+                    sys.constrain(touch.map_or(
+                        Constraint::TangentCircles {
+                            c1,
+                            r1,
+                            c2,
+                            r2,
+                            internal: false,
+                        },
+                        |p| Constraint::Parallel {
+                            a: (c1, p),
+                            b: (c2, p),
+                        },
+                    ));
+                }
+                _ => debug_assert!(false, "unsupported tangent pair"),
             }
-            (_, Some((c1, r1)), _, Some((c2, r2))) => {
-                sys.constrain(Constraint::TangentCircles {
-                    c1,
-                    r1,
-                    c2,
-                    r2,
-                    internal: false,
-                });
-            }
-            _ => debug_assert!(false, "unsupported tangent pair"),
-        },
+        }
         SketchConstraint::PointOnEntity { point: p, entity } => {
             let Some(p) = point(&p) else { return };
             if let Some((a, b)) = line(entity) {
@@ -407,6 +423,53 @@ fn translate_constraint(
             }
         }
     }
+}
+
+/// A point on both curves: an end of each, a point held on one, or points made coincident.
+fn touch_point(sketch: &Sketch, a: Uuid, b: Uuid) -> Option<Uuid> {
+    let mut parent: HashMap<Uuid, Uuid> = HashMap::new();
+    let root = |parent: &HashMap<Uuid, Uuid>, mut id: Uuid| {
+        while let Some(&next) = parent.get(&id) {
+            id = next;
+        }
+        id
+    };
+    let mut held: Vec<(Uuid, Uuid)> = vec![(ORIGIN, X_AXIS), (ORIGIN, Y_AXIS)];
+    for (_, constraint) in sketch
+        .constraints
+        .iter()
+        .filter(|(id, _)| !sketch.is_driven(*id))
+    {
+        match *constraint {
+            SketchConstraint::Coincident { a, b } => {
+                let (a, b) = (root(&parent, a), root(&parent, b));
+                if a != b {
+                    parent.insert(a, b);
+                }
+            }
+            SketchConstraint::PointOnEntity { point, entity }
+            | SketchConstraint::Midpoint {
+                point,
+                line: entity,
+            } => held.push((point, entity)),
+            _ => {}
+        }
+    }
+    let on = |curve: Uuid| {
+        let ends = match sketch.entity(curve) {
+            Some(SketchEntity::Line { start, end } | SketchEntity::Arc { start, end, .. }) => {
+                vec![start, end]
+            }
+            _ => vec![],
+        };
+        ends.into_iter()
+            .chain(held.iter().filter(|(_, e)| *e == curve).map(|(p, _)| *p))
+            .collect::<Vec<_>>()
+    };
+    let on_b: Vec<Uuid> = on(b).into_iter().map(|p| root(&parent, p)).collect();
+    on(a)
+        .into_iter()
+        .find(|p| on_b.contains(&root(&parent, *p)))
 }
 
 /// What adding constraints would do to a sketch.
