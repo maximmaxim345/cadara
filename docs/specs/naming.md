@@ -125,9 +125,10 @@ Decisions:
 
 ## 3. Pattern copy edges and vertices
 
-`apply_pattern_instance` names the edges and vertices of each copy like its
+`instance_names` names the edges and vertices of each copy like its
 faces: `PatternInstance { index }`, kind `Edge` or `Vertex`, parent the source
-subshape's name. Copies of unnamed delta subshapes fall to the pass.
+subshape's name. Copies of whole bodies are named the same way. Copies of
+unnamed delta subshapes fall to the pass.
 
 - Saved format: none (the tag exists).
 - User sees: copy edges named after their source, so a fillet on a copy
