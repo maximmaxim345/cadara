@@ -5,6 +5,7 @@
 use crate::ui::{library, storage, thumbnail};
 use crate::workspaces::Kind;
 use crate::{App, Message};
+use assembly_module::AssemblyModule;
 use iced::futures::channel::mpsc;
 #[cfg(not(target_arch = "wasm32"))]
 use iced::futures::{channel::oneshot, FutureExt};
@@ -151,10 +152,17 @@ impl std::fmt::Debug for Thumbnails {
 }
 
 /// Builds and rasterizes one data of `view`.
-fn render(view: &project::ProjectView, data: project::DataId) -> Rendered {
+fn render(view: &Arc<project::ProjectView>, data: project::DataId) -> Rendered {
     let Some(document) = view.owner_of(data) else {
         return Rendered::Failed;
     };
+    if view.module_of(data) == Some(project::ModuleId::from_module::<AssemblyModule>()) {
+        return model_cache::ModelCache::new()
+            .built(view, data)
+            .map_or(Rendered::Failed, |built| {
+                render_shape(&built.shape).map_or(Rendered::Empty, Rendered::Image)
+            });
+    }
     let Some(design) = view.open_data_by_id::<ModelingModule>(data) else {
         return Rendered::Empty;
     };
@@ -224,7 +232,7 @@ impl App {
         }
     }
 
-    /// Renders `data` and the primary data of every document inserting its document.
+    /// Renders `data` and the primary data of every document inserting its document or placing it.
     pub(crate) fn refresh_with_users(&mut self, path: &std::path::Path, data: project::DataId) {
         let users: Vec<project::DataId> = self
             .project_view_of(path)
@@ -234,6 +242,7 @@ impl App {
                     users_of(view, document)
                         .into_iter()
                         .filter_map(|user| Some(view.open_document(user)?.primary()))
+                        .chain(view.users(data))
                         .collect(),
                 )
             })
