@@ -1,6 +1,7 @@
 //! Pattern steps: mirror, linear, and circular copies of earlier steps.
 
 use super::sketch::SketchPlane;
+use crate::body::BodyId;
 use crate::topo::name::TopoRef;
 use nalgebra::Vector3;
 use serde::{Deserialize, Serialize};
@@ -46,6 +47,9 @@ pub enum AxisRef {
 pub enum PatternSource {
     /// The material these steps added and removed.
     Features(Vec<Uuid>),
+    /// Whole bodies, whose copies stay bodies of their own when `new_body`
+    /// and are fused into the model otherwise.
+    Bodies { bodies: Vec<BodyId>, new_body: bool },
 }
 
 impl Default for PatternSource {
@@ -156,6 +160,7 @@ impl Pattern {
     pub fn source_steps(&self) -> &[Uuid] {
         match self.source() {
             PatternSource::Features(steps) => steps,
+            PatternSource::Bodies { .. } => &[],
         }
     }
 }

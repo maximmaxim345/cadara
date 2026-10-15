@@ -4,7 +4,7 @@ use crate::operation::chamfer::ChamferTarget;
 use crate::operation::extrude::{ExtrudeExtent, ExtrudeMode};
 use crate::operation::fillet::FilletTarget;
 use crate::operation::joint::{PartRef, Snap, SnapGeometry};
-use crate::operation::pattern::{AxisRef, Pattern};
+use crate::operation::pattern::{AxisRef, Pattern, PatternSource};
 use crate::operation::sketch::{SketchEntity, SketchPlane};
 use crate::operation::ModelingOperation;
 use crate::persistent_data::{PersistentData, Step};
@@ -92,7 +92,12 @@ impl ModelingOperation {
             Self::Sweep(sweep) => refs.steps.extend([sweep.profile_sketch, sweep.path_sketch]),
             Self::Loft(loft) => refs.steps.extend(&loft.sections),
             Self::Pattern(pattern) => {
-                refs.steps.extend(pattern.source_steps());
+                match pattern.source() {
+                    PatternSource::Features(steps) => refs.steps.extend(steps),
+                    PatternSource::Bodies { bodies, .. } => {
+                        refs.steps.extend(bodies.iter().map(|body| body.step));
+                    }
+                }
                 match pattern {
                     Pattern::Mirror { plane, .. } => plane_refs(plane, &mut refs),
                     Pattern::Linear { along, .. } => {
@@ -227,7 +232,7 @@ pub fn body_before(steps: &[Step], step: Uuid) -> bool {
 }
 
 /// Whether the step at `index` creates a body: the first one adding material,
-/// a New body step, or a pattern of steps adding material.
+/// a New body step, or a pattern of bodies or of steps adding material.
 fn creates_body(steps: &[Step], index: usize) -> bool {
     let adds = |step: &Step| {
         matches!(
@@ -236,9 +241,12 @@ fn creates_body(steps: &[Step], index: usize) -> bool {
         )
     };
     if let ModelingOperation::Pattern(pattern) = &steps[index].operation {
-        return steps
-            .iter()
-            .any(|step| pattern.source_steps().contains(&step.id) && adds(step));
+        return match pattern.source() {
+            PatternSource::Features(sources) => steps
+                .iter()
+                .any(|step| sources.contains(&step.id) && adds(step)),
+            PatternSource::Bodies { bodies, .. } => !bodies.is_empty(),
+        };
     }
     match steps[index].operation.material_mode() {
         Some(ExtrudeMode::NewBody) => true,

@@ -235,6 +235,8 @@ pub enum HoleError {
 pub enum PatternError {
     #[error("A pattern source step does not exist before the pattern.")]
     MissingSource,
+    #[error("A patterned body does not exist before the pattern.")]
+    MissingBody,
     #[error("The pattern source steps changed no material.")]
     NoMaterial,
     #[error("Pattern count must be at least two.")]

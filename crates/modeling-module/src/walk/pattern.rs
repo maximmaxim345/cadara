@@ -1,11 +1,12 @@
 use super::{body_is_empty, kernel_point, WalkState};
-use crate::operation::pattern::Pattern;
+use crate::body::BodyId;
+use crate::operation::pattern::{Pattern, PatternSource};
 use crate::step_error::{PatternError, StepWarning};
 use crate::topo::name::{NameTag, SubshapeKind, TopoName};
 use crate::topo::registry::NameRegistry;
 use nalgebra::Vector3;
 use occara::geom::{self, Vector};
-use occara::shape::{Compound, Shape, ShapeHistory};
+use occara::shape::{Compound, Shape, ShapeHistory, ShapeOperation};
 use uuid::Uuid;
 
 /// What a pattern step adds and removes per copy.
@@ -37,6 +38,17 @@ fn coincides(copy: &Shape, original: &Shape) -> bool {
     }
 }
 
+/// Whether a body copy is the same solid as its source, as a mirror through a symmetric body gives.
+fn same_solid(copy: &Shape, source: &Shape) -> bool {
+    let left = |a: &Shape, b: &Shape| {
+        a.subtract_op(b)
+            .shape()
+            .map_or(f64::INFINITY, |rest| rest.mass())
+    };
+    coincides(copy, source)
+        && left(copy, source) + left(source, copy) <= 1e-9f64.mul_add(source.mass(), 1e-12)
+}
+
 /// The solids of `shape` that `other` doesn't hold, so bodies the sources left alone stay out of the deltas.
 fn changed_solids(shape: &Shape, other: &Shape) -> Shape {
     let kept = other.solids();
@@ -51,11 +63,102 @@ fn changed_solids(shape: &Shape, other: &Shape) -> Shape {
 
 impl WalkState<'_> {
     pub(super) fn apply_pattern(&mut self, step: Uuid, p: &Pattern) {
-        if p.source_steps().is_empty() {
+        match p.source() {
+            PatternSource::Features(sources) => self.apply_feature_pattern(step, sources, p),
+            PatternSource::Bodies { bodies, new_body } => {
+                self.apply_body_pattern(step, bodies, *new_body, p);
+            }
+        }
+    }
+
+    /// Copies whole bodies, as bodies of their own when `new_body`, else fused into the model.
+    fn apply_body_pattern(&mut self, step: Uuid, ids: &[BodyId], new_body: bool, p: &Pattern) {
+        if ids.is_empty() {
+            return;
+        }
+        let bodies = self.bodies.bodies();
+        let mut sources = Vec::new();
+        for id in ids {
+            let Some(body) = bodies.iter().find(|b| b.id == *id) else {
+                self.fail(step, PatternError::MissingBody);
+                return;
+            };
+            sources.push(body.shape.clone());
+        }
+        let Some(transforms) = self.pattern_transforms(step, p) else {
+            return;
+        };
+        for (index, transformation) in (1..).zip(&transforms) {
+            for source in &sources {
+                let op = source.transform_op(transformation);
+                let Ok(copy) = op.shape() else {
+                    self.fail(step, PatternError::Transform);
+                    return;
+                };
+                if same_solid(&copy, source) {
+                    continue;
+                }
+                let names = self.instance_names(step, index, source, &op);
+                let placed = if new_body {
+                    self.add_bodies(step, copy, names)
+                } else {
+                    self.fuse_into_body(step, copy, names).map(drop)
+                };
+                if placed.is_err() {
+                    self.fail(step, PatternError::Boolean);
+                    return;
+                }
+            }
+        }
+    }
+
+    /// Names the faces, edges and vertices `op` moved out of `source` as copy `index` of their source names.
+    fn instance_names(
+        &self,
+        step: Uuid,
+        index: u32,
+        source: &Shape,
+        op: &ShapeOperation,
+    ) -> NameRegistry {
+        let mut names = NameRegistry::default();
+        let subshapes = source
+            .faces()
+            .map(|f| (SubshapeKind::Face, Shape::from_face(&f)))
+            .chain(
+                source
+                    .edges()
+                    .map(|e| (SubshapeKind::Edge, Shape::from_edge(&e))),
+            )
+            .chain(
+                source
+                    .vertices()
+                    .map(|v| (SubshapeKind::Vertex, Shape::from_vertex(&v))),
+            );
+        for (kind, sub) in subshapes {
+            let Some(parent) = self.names.name_of(&sub).cloned() else {
+                continue;
+            };
+            for moved in op.modified(&sub) {
+                names.insert(
+                    TopoName {
+                        step,
+                        kind,
+                        tag: NameTag::PatternInstance { index },
+                        parents: vec![parent.clone()],
+                    },
+                    moved,
+                );
+            }
+        }
+        names
+    }
+
+    fn apply_feature_pattern(&mut self, step: Uuid, sources: &[Uuid], p: &Pattern) {
+        if sources.is_empty() {
             return;
         }
         let mut indices: Vec<usize> = Vec::new();
-        for id in p.source_steps() {
+        for id in sources {
             let Some(i) = self.snapshots.iter().position(|(s, _)| s == id) else {
                 self.fail(step, PatternError::MissingSource);
                 return;
@@ -176,36 +279,7 @@ impl WalkState<'_> {
             if coincides(&copy, delta) {
                 continue;
             }
-            let mut names = NameRegistry::default();
-            let subshapes = delta
-                .faces()
-                .map(|f| (SubshapeKind::Face, Shape::from_face(&f)))
-                .chain(
-                    delta
-                        .edges()
-                        .map(|e| (SubshapeKind::Edge, Shape::from_edge(&e))),
-                )
-                .chain(
-                    delta
-                        .vertices()
-                        .map(|v| (SubshapeKind::Vertex, Shape::from_vertex(&v))),
-                );
-            for (kind, sub) in subshapes {
-                let Some(source) = self.names.name_of(&sub).cloned() else {
-                    continue;
-                };
-                for moved in op.modified(&sub) {
-                    names.insert(
-                        TopoName {
-                            step,
-                            kind,
-                            tag: NameTag::PatternInstance { index },
-                            parents: vec![source.clone()],
-                        },
-                        moved,
-                    );
-                }
-            }
+            let names = self.instance_names(step, index, delta, &op);
             if subtract {
                 if body_is_empty(&self.body) {
                     continue;
