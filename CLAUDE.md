@@ -245,8 +245,35 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   picked by Enter. The folder and empty space menus offer `New part here`
   and `New assembly here`. Document rows show a cube for a Part and two
   cubes for an Assembly, and a document whose primary data is gone shows
-  greyed and its menu offers only Delete. An Assembly tab shows only its empty state for
-  now, with `New part` and `Insert` greyed.
+  greyed and its menu offers only Delete. Part documents have no Insert,
+  Joint or Ground, only an Assembly places parts (`New part` stays greyed
+  until inline parts).
+- An Assembly tab lists its instances in `Parts` (pin when grounded, error
+  badge, eye, menu Rename, Move, Ground or Unground, Open, Delete,
+  double-click opens the source) and its joints in `Joints` (hover shows
+  both snaps and outlines both parts, double-click edits). Insert (I) opens
+  the picker of the project's Parts and Assemblies, greying the assembly
+  itself and every document that already uses it (the loop rule), then an
+  Insert draft beside the parts already placed, with the manipulator and
+  the placement fields. The first instance is grounded. Move (M) is an edit
+  draft of the selected instance's placement, offered only while it is free
+  (`BuiltAssembly::freedom`), its menu entry naming the joint or grounding
+  that holds it otherwise. Ground (G) is a direct change.
+- The Joint dialog (J) picks Snap 1, then Snap 2, with the parts held still
+  while picking. The hovered candidate shows a triad (X red, Y green, Z
+  blue), picked snaps smaller ones, and the joint axis is an `ACCENT` line
+  through Snap 2 with a turn arc and slide arrows for the motion left. The
+  chip of the part the build moves says "moves", and that part is outlined
+  in `ACCENT`. Switching the axis carries the offset over to the new axis.
+  An edge or vertex snap names the face it sits on, and `Use the other
+  face` puts it on the other face along its edge (an edge picked from the
+  front face of the usual view takes the front face). A new second snap
+  sets the axis to Y for edge and vertex snaps, Z otherwise, unless the
+  axis was chosen. A new joint is named after its type ("Revolute 1").
+- Section, Measure and the view controls are shared by both workspaces
+  (`crates/cadara/src/analysis.rs`). An assembly saves its camera per user
+  like a part, and an open assembly draft is kept in `draft.recovery` and
+  guarded by `draft.opening` like a step draft.
 - Opening a tool fills its pick fields from the selection
   (`selection::Preselection`): each field in dialog order takes the picks it
   can hold that no earlier field took, picks no field holds are ignored.

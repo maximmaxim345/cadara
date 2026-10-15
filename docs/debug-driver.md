@@ -3,9 +3,10 @@
 `msg NAME` lines in a `CADARA_DEBUG_DRIVER` command file dispatch application
 messages by name. The protocol, a typical session and the lessons learned are
 in `CLAUDE.md`. See `debug_message` in `crates/cadara/src/debug_commands.rs`
-for the shell's messages and `run_debug_message` in
-`crates/cadara/src/part/debug.rs` for the Part workspace's, which the shell
-asks for every name it does not know. On macOS the driver keeps the system from throttling the
+for the shell's messages, `run_debug_message` in
+`crates/cadara/src/part/debug.rs` for the Part workspace's and
+`debug_assembly_message` in `crates/cadara/src/assembly/debug.rs` for the
+Assembly workspace's, which the shell asks for every name it does not know. On macOS the driver keeps the system from throttling the
 app while it idles, so commands and shots stay fast with a hidden window.
 
 ## General
@@ -78,8 +79,7 @@ open the menu of the n-th part.
 `msg newproject:<collection>` (creates and shows an empty project),
 `msg newdoc` (new Part in the shown project, opened in a tab,
 `msg newdoc:<folder>` inside that folder), `msg newassembly` and
-`msg newassembly:<folder>` (the same for a new Assembly, which shows only its
-empty state for now), `msg newdocmenu` and `msg newdocmenu:<folder>` (open the
+`msg newassembly:<folder>` (the same for a new Assembly), `msg newdocmenu` and `msg newdocmenu:<folder>` (open the
 `+ New document` menu at the cursor, Enter then picks Part), `msg openproject:<n>` (n-th listed
 project), `msg renameproject:<n>` (starts renaming the n-th listed project,
 then `msg draft:<name>` and `msg submitdraft`), `msg newfolder:<name>`, `msg expand:<folder>` (toggles a folder
@@ -133,6 +133,43 @@ pattern of the active sketch (then `msg delcon` deletes the pattern) and
 `msg editpat:<n>` reopens its dialog. `dump` logs every pattern with its
 copy count, and the open dialog's field and what blocks Accept.
 
+## Assemblies
+
+In an Assembly tab, `n` counts instances in the Parts panel and joints in
+the Joints panel from the top, and documents by name as on the Projects page.
+
+`msg add:insert` (or `msg insert`, key `i`) opens the Insert picker,
+`msg insert:<n>` opens it with the n-th document selected (Enter inserts it),
+`msg insertsrc:<n>` opens the Insert draft of that document right away.
+`msg value:x=<mm>` / `msg value:rotate_z=<deg>` type into the placement
+fields, the manipulator drags with `move`/`press`/`move`/`release`, and
+`msg accept` / `msg cancel` close the draft. `msg move` (key `m`) opens the
+Move draft of the selected instance, `msg move:<n>` that of the n-th one,
+both only while that instance is free (its menu names what holds it).
+`msg ground` (key `g`) grounds or ungrounds the selected instance,
+`msg ground:<n>` the n-th one. `msg part:<n>` selects a row,
+`msg parthide:<n>` clicks its eye, `msg partopen:<n>` opens its source,
+`msg partdelete:<n>` deletes it (asking first when joints go with it, then
+`msg confirmdelete`), `msg partmenu:<n>` opens its menu and
+`msg partrename:<n>`, `msg renametext:<text>`, `msg renamecommit` rename it.
+
+`msg add:joint` (or `msg joint`, key `j`) opens the Joint dialog picking
+Snap 1, snaps are picked with `move`/`press`/`release`.
+`msg field:<first|second>` and `msg clear:<first|second>` pick into or
+empty a snap, `msg jface:<first|second>` puts an edge snap on the other face
+along its edge, `msg jtype:<rigid|revolute|slider|cylindrical>` sets the
+motion, `msg jaxis:<x|y|z>` the axis, `msg value:offset=<mm>` and
+`msg value:angle=<deg>` the numbers, and `msg flip` toggles Flip.
+`msg editjoint:<n>` opens the n-th joint, `msg hoverjoint:<n>` hovers its
+row (`msg hoverjoint` ends it), `msg deljoint:<n>` deletes it,
+`msg jointmenu:<n>` and `msg jointrename:<n>` open its menu or rename it.
+
+`dump` logs each instance with its grounding, freedom (`held`, `free`,
+`turns`, `slides`, `turns+slides`), placement, world bounds and errors, each
+joint with its kind, axis, offset, angle, both snaps (kind, instance, world
+origin, X and Z), the instance it moved and its error, the hovered snap
+candidate with its frame, the manipulator, and the open draft and pick field.
+
 ## Reference images
 
 `msg image:<path>` opens an Image draft with the PNG or JPEG file at `path`,
@@ -158,6 +195,9 @@ side.
 `msg measure` (or key `u`) opens or closes the Measure panel. Its picks use
 `PickMode::Measure`: faces and edges, or a snap point when the cursor is
 within 16 px of it.
+
+Section, Measure, `msg fit`, `msg projection` and `msg view:` work the same
+in Part and Assembly tabs (`crates/cadara/src/analysis.rs`).
 
 `msg export` opens the Export dialog, `msg export:<step|stl|3mf>:<path>`
 writes that file right away with the open dialog's refinement and part.
