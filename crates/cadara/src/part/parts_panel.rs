@@ -6,11 +6,12 @@ use workspace::Read;
 
 use crate::part::design_panel::{MenuTarget, RenameTarget, StepMessage, RENAME_FIELD};
 use crate::part::params::DraftMessage;
+use crate::part::selection::PickField;
 use crate::ui::library::Hidden;
 
 use icara::menu_item;
 use modeling_module::body::PartId;
-use modeling_module::operation::ModelingOperation;
+use modeling_module::operation::{pattern::PatternSource, ModelingOperation};
 use modeling_module::session_data::SessionChange;
 use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
 use uuid::Uuid;
@@ -228,6 +229,14 @@ impl PartWorkspace {
             .plugin_state::<ModelingViewportState>()
             .and_then(|s| s.selected_part);
         match part {
+            PartId::Body(body) if self.active_field == Some(PickField::Bodies) => Self::draft(cx)
+                .is_some_and(|d| match &d.step.operation {
+                    ModelingOperation::Pattern(p) => matches!(
+                        p.source(),
+                        PatternSource::Bodies { bodies, .. } if bodies.contains(body)
+                    ),
+                    _ => false,
+                }),
             PartId::Insert(step) => viewport == Some(*step),
             PartId::Body(body) => viewport.is_none() && self.body_selected.as_ref() == Some(body),
         }
@@ -274,6 +283,11 @@ impl PartWorkspace {
                 self.menu = None;
                 Self::commit_session(cx, SessionChange::TogglePartVisibility(part));
                 Self::remember_hidden(cx);
+            }
+            PanelMessage::SelectPart(modeling_module::body::PartId::Body(body))
+                if self.active_field == Some(PickField::Bodies) =>
+            {
+                self.pick_body_row(cx, &body);
             }
             PanelMessage::SelectPart(part) => {
                 self.clear_parameter_selection();

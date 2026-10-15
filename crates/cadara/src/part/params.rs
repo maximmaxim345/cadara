@@ -40,6 +40,13 @@ pub enum PatternKind {
     Circular,
 }
 
+/// What the pattern dialog can copy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PatternObjects {
+    Features,
+    Bodies,
+}
+
 /// Draft messages, see `PartWorkspace::update_params`.
 #[derive(Debug, Clone)]
 pub enum DraftMessage {
@@ -54,6 +61,8 @@ pub enum DraftMessage {
     SetRevolveAxis(modeling_module::operation::pattern::WorldAxis),
     SetDatumPlane(Plane),
     SetPatternKind(PatternKind),
+    SetPatternObjects(PatternObjects),
+    TogglePatternNewBody,
     SetPatternMirror(SketchPlane),
     FlipPatternDirection,
     SetPatternDirection(modeling_module::operation::pattern::WorldAxis),
@@ -171,7 +180,12 @@ impl PartWorkspace {
                     sketch.plane = plane.clone();
                 }
                 if crate::part::draft::uses_draft(&operation) {
-                    let preselection = Self::preselection(&cx.read(), &operation);
+                    let mut preselection = Self::preselection(&cx.read(), &operation);
+                    if matches!(operation, ModelingOperation::Pattern(_))
+                        && preselection.faces.is_empty()
+                    {
+                        preselection.body.clone_from(&self.body_selected);
+                    }
                     self.add_draft_step(cx, operation, id, name, insert_before, &preselection);
                     if face_plane.is_some() {
                         cx.viewport
@@ -268,6 +282,14 @@ impl PartWorkspace {
                 }
             }
             DraftMessage::SetPatternKind(kind) => self.set_pattern_kind(cx, *kind),
+            DraftMessage::SetPatternObjects(objects) => self.set_pattern_objects(cx, *objects),
+            DraftMessage::TogglePatternNewBody => self.edit_draft(cx, |op| {
+                if let ModelingOperation::Pattern(p) = op {
+                    if let PatternSource::Bodies { new_body, .. } = p.source_mut() {
+                        *new_body = !*new_body;
+                    }
+                }
+            }),
             DraftMessage::SetPatternMirror(plane) => {
                 self.edit_draft(cx, |op| {
                     if let ModelingOperation::Pattern(Pattern::Mirror { plane: p, .. }) = op {
@@ -552,14 +574,40 @@ impl PartWorkspace {
                 },
             };
         });
-        // Every type keeps the Features field, the other fields belong to the old type.
+        // Every type keeps the Features and Bodies fields, the other fields belong to the old type.
         if self
             .active_field
-            .is_some_and(|field| field != PickField::Features)
+            .is_some_and(|field| !matches!(field, PickField::Features | PickField::Bodies))
         {
             self.deactivate_field(cx);
         }
         self.load_numbers();
+    }
+
+    /// Switches what the drafted pattern copies, emptying its picks and picking the new kind.
+    fn set_pattern_objects(&mut self, cx: &mut Cx<'_>, objects: PatternObjects) {
+        let source = match Self::draft(&cx.read()).map(|d| &d.step.operation) {
+            Some(ModelingOperation::Pattern(pattern)) => pattern.source().clone(),
+            _ => return,
+        };
+        let (source, field) = match (objects, source) {
+            (PatternObjects::Features, PatternSource::Features(_))
+            | (PatternObjects::Bodies, PatternSource::Bodies { .. }) => return,
+            (PatternObjects::Features, _) => (PatternSource::default(), PickField::Features),
+            (PatternObjects::Bodies, _) => (
+                PatternSource::Bodies {
+                    bodies: Vec::new(),
+                    new_body: false,
+                },
+                PickField::Bodies,
+            ),
+        };
+        self.edit_draft(cx, |op| {
+            if let ModelingOperation::Pattern(p) = op {
+                *p.source_mut() = source;
+            }
+        });
+        self.activate_field(cx, field);
     }
 
     /// Model picks that fill a new step of this kind.

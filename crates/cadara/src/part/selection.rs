@@ -3,7 +3,7 @@
 use crate::part::{Cx, PartWorkspace, ViewCx};
 use workspace::Read;
 
-use modeling_module::body::Body;
+use modeling_module::body::{Body, BodyId};
 use modeling_module::operation::joint::Snap;
 use modeling_module::operation::move_body::default_pivot;
 use modeling_module::operation::{
@@ -35,6 +35,7 @@ pub enum PickField {
     Centers,
     BasePlane,
     Features,
+    Bodies,
     MirrorPlane,
     PatternAxis,
     PatternDirection,
@@ -53,9 +54,12 @@ impl PickField {
                 PickMode::Profiles
             }
             Self::Profiles | Self::Sections => PickMode::Regions,
-            Self::EndFace | Self::OpenFaces | Self::BasePlane | Self::Features | Self::MoveBody => {
-                PickMode::Faces
-            }
+            Self::EndFace
+            | Self::OpenFaces
+            | Self::BasePlane
+            | Self::Features
+            | Self::Bodies
+            | Self::MoveBody => PickMode::Faces,
             Self::MirrorPlane | Self::ImagePlane => PickMode::Plane,
             Self::PatternDirection => PickMode::Directions,
             Self::Edges => PickMode::Edges,
@@ -99,6 +103,7 @@ impl PickField {
                 Self::ImagePlane
             }
             WalkError::Pattern(PatternError::MissingSource) => Self::Features,
+            WalkError::Pattern(PatternError::MissingBody) => Self::Bodies,
             WalkError::Pattern(PatternError::Plane(_)) => Self::MirrorPlane,
             WalkError::Pattern(PatternError::Axis(_))
                 if matches!(
@@ -132,6 +137,7 @@ impl PickField {
             Self::Centers => "Centers",
             Self::BasePlane => "Base plane",
             Self::Features => "Features",
+            Self::Bodies => "Bodies",
             Self::MirrorPlane => "Mirror plane",
             Self::PatternDirection => "Direction",
             Self::Path => "Path",
@@ -153,6 +159,7 @@ impl PickField {
             Self::MirrorPlane | Self::ImagePlane => "Pick a plane or flat face",
             Self::PatternDirection => "Pick an edge or flat face",
             Self::Features => "Pick faces of features",
+            Self::Bodies => "Pick faces or rows of bodies",
             Self::Path => "Pick a sketch curve",
             Self::Sections => "Pick a region per sketch",
             Self::Edges => "Pick edges",
@@ -172,7 +179,10 @@ impl PickField {
             | ModelingOperation::Revolve(_)
             | ModelingOperation::Sweep(_) => Some(Self::Profiles),
             ModelingOperation::Loft(_) => Some(Self::Sections),
-            ModelingOperation::Pattern(_) => Some(Self::Features),
+            ModelingOperation::Pattern(p) => Some(match p.source() {
+                PatternSource::Features(_) => Self::Features,
+                PatternSource::Bodies { .. } => Self::Bodies,
+            }),
             ModelingOperation::Hole(_) => Some(Self::Centers),
             ModelingOperation::Fillet(_) | ModelingOperation::Chamfer(_) => Some(Self::Edges),
             ModelingOperation::Shell(_) => Some(Self::OpenFaces),
@@ -201,6 +211,10 @@ impl PickField {
             (Self::Features, ModelingOperation::Pattern(p)) => {
                 count(p.source_steps().len(), "feature", "features")
             }
+            (Self::Bodies, ModelingOperation::Pattern(p)) => match p.source() {
+                PatternSource::Bodies { bodies, .. } => count(bodies.len(), "body", "bodies"),
+                PatternSource::Features(_) => None,
+            },
             (Self::MirrorPlane, ModelingOperation::Pattern(Pattern::Mirror { plane, .. })) => {
                 Some(plane_summary(plane))
             }
@@ -279,6 +293,11 @@ impl PickField {
             (Self::Sections, ModelingOperation::Loft(l)) => l.sections.clear(),
             (Self::Features, ModelingOperation::Pattern(p)) => {
                 *p.source_mut() = PatternSource::Features(Vec::new());
+            }
+            (Self::Bodies, ModelingOperation::Pattern(p)) => {
+                if let PatternSource::Bodies { bodies, .. } = p.source_mut() {
+                    bodies.clear();
+                }
             }
             (Self::MirrorPlane, ModelingOperation::Pattern(Pattern::Mirror { plane, .. })) => {
                 *plane = SketchPlane::World(Plane::YZ);
@@ -445,6 +464,17 @@ impl PickField {
                         Some(to_pick(&built.face_of_step(*step)?, SubshapeKind::Face))
                     }));
             }
+            (Self::Bodies, ModelingOperation::Pattern(p)) => {
+                if let PatternSource::Bodies { bodies, .. } = p.source() {
+                    let built = built();
+                    state.selected.extend(
+                        bodies
+                            .iter()
+                            .flat_map(|id| built.body_faces(id))
+                            .map(|face| to_pick(&face, SubshapeKind::Face)),
+                    );
+                }
+            }
             (Self::Centers, ModelingOperation::Hole(h)) => {
                 state.picked_points = seed_centers(h, steps, built);
             }
@@ -551,6 +581,12 @@ impl PickField {
                 let current = p.source_steps();
                 features.sort_by_key(|f| current.iter().position(|c| c == f).unwrap_or(usize::MAX));
                 *p.source_mut() = PatternSource::Features(features);
+            }
+            (Self::Bodies, ModelingOperation::Pattern(p)) => {
+                let PatternSource::Bodies { bodies, .. } = p.source_mut() else {
+                    return;
+                };
+                read_bodies(bodies, state, context);
             }
             (Self::PatternDirection, ModelingOperation::Pattern(Pattern::Linear { along, .. })) => {
                 state.picked_regions.clear();
@@ -663,6 +699,37 @@ struct ReadContext<'a> {
     face_frame: &'a dyn Fn(&TopoRef, &PlaneFrame) -> Option<ResolvedFrame>,
     snap: &'a dyn Fn(&SnapPick) -> Option<Snap>,
     body_of: &'a dyn Fn(&TopoName) -> Option<Body>,
+    body_faces: &'a dyn Fn(&BodyId) -> Vec<TopoRef>,
+}
+
+/// Picks every body with a picked face and selects all its faces. A face
+/// clicked off a picked body unpicks the whole body.
+fn read_bodies(bodies: &mut Vec<BodyId>, state: &mut ModelingViewportState, context: &ReadContext) {
+    let picked: Vec<TopoName> = state
+        .selected
+        .iter()
+        .filter(|p| p.kind == SubshapeKind::Face)
+        .map(|p| p.name.clone())
+        .collect();
+    let (mut kept, dropped): (Vec<BodyId>, Vec<BodyId>) =
+        std::mem::take(bodies).into_iter().partition(|id| {
+            (context.body_faces)(id)
+                .iter()
+                .all(|face| picked.contains(&face.name))
+        });
+    for name in &picked {
+        if let Some(body) = (context.body_of)(name) {
+            if !dropped.contains(&body.id) && !kept.contains(&body.id) {
+                kept.push(body.id);
+            }
+        }
+    }
+    state.selected = kept
+        .iter()
+        .flat_map(|id| (context.body_faces)(id))
+        .map(|face| to_pick(&face, SubshapeKind::Face))
+        .collect();
+    *bodies = kept;
 }
 
 fn plane_summary(plane: &SketchPlane) -> String {
@@ -1009,8 +1076,9 @@ impl PartWorkspace {
         self.active_field = Some(field);
         self.draft_batch = None;
         let steps = Self::steps(&cx.read());
-        // Features are whole steps, so the pattern's copies can show while picking them.
-        let preview = (field == PickField::Features || !field.picks_model())
+        // Features and bodies are picked whole, so the pattern's copies can show while picking them.
+        let preview = (matches!(field, PickField::Features | PickField::Bodies)
+            || !field.picks_model())
             && !Self::preview_held(&cx.read());
         if draft.preview != preview {
             Self::commit_session(cx, SessionChange::SetDraftPreview(preview));
@@ -1067,6 +1135,26 @@ impl PartWorkspace {
                     s.selected.retain(|p| p.name.step != step);
                 } else if let Some(face) = s.step_faces.iter().find(|f| f.name.step == step) {
                     s.selected.insert(face.clone());
+                }
+            });
+        self.sync_field(cx);
+    }
+
+    /// Toggles `body` in the Bodies field as if one of its faces was clicked.
+    pub(crate) fn pick_body_row(&mut self, cx: &mut Cx<'_>, body: &BodyId) {
+        let Some(model) = Self::shown_model(&cx.read()) else {
+            return;
+        };
+        let faces = model.body_faces(body);
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                let of_body = |p: &SelectedPick| faces.iter().any(|f| f.name == p.name);
+                if s.selected.iter().any(of_body) {
+                    s.selected.retain(|p| !of_body(p));
+                } else {
+                    s.selected
+                        .extend(faces.iter().map(|f| to_pick(f, SubshapeKind::Face)));
                 }
             });
         self.sync_field(cx);
@@ -1212,6 +1300,11 @@ impl PartWorkspace {
             let built = built.get_or_init(|| Self::build_session(&cx.read()));
             built.body_of_face(face).cloned()
         };
+        let body_faces = |id: &BodyId| {
+            built
+                .get_or_init(|| Self::build_session(&cx.read()))
+                .body_faces(id)
+        };
         field.read(
             &mut operation,
             &mut read,
@@ -1221,6 +1314,7 @@ impl PartWorkspace {
                 face_frame: &face_frame,
                 snap: &snap,
                 body_of: &body_of,
+                body_faces: &body_faces,
             },
         );
         self.read_picks = Some(pick_snapshot(&read));
@@ -1247,7 +1341,7 @@ impl PartWorkspace {
     }
 
     /// Scales a new draft's default size to what was picked first.
-    fn size_to_first_pick(cx: &ViewCx<'_>, operation: &mut ModelingOperation) {
+    pub(crate) fn size_to_first_pick(cx: &ViewCx<'_>, operation: &mut ModelingOperation) {
         match operation {
             ModelingOperation::Extrude(e) => {
                 let sketch = Self::step(cx, e.sketch_id).map(|s| s.operation);
@@ -1269,6 +1363,43 @@ impl PartWorkspace {
             ModelingOperation::Chamfer(c) if cx.shared.last_sizes.chamfer.is_none() => {
                 let ChamferTarget::Edges(edges) = &c.target;
                 c.distance = crate::part::draft::default_radius(edges);
+            }
+            ModelingOperation::Pattern(Pattern::Linear {
+                source: PatternSource::Bodies { bodies, .. },
+                direction,
+                along,
+                spacing,
+                ..
+            }) => {
+                let built = Self::build_session(cx);
+                let direction = along
+                    .as_ref()
+                    .and_then(|axis| built.axis_direction(axis))
+                    .unwrap_or(*direction);
+                let bounds = bodies
+                    .iter()
+                    .filter_map(|id| built.bodies.iter().find(|b| b.id == *id))
+                    .filter_map(|b| b.shape.bounding_box())
+                    .reduce(|(a_min, a_max), (b_min, b_max)| {
+                        (
+                            std::array::from_fn(|i| a_min[i].min(b_min[i])),
+                            std::array::from_fn(|i| a_max[i].max(b_max[i])),
+                        )
+                    });
+                let length = direction.iter().map(|c| c * c).sum::<f64>().sqrt();
+                if let (Some((min, max)), true) = (bounds, length > 1e-12) {
+                    let size: f64 = (0..3)
+                        .map(|i| (max[i] - min[i]) * direction[i].abs() / length)
+                        .sum();
+                    // At least half a body's gap between copies, in whole millimetres with
+                    // slack for bounding boxes padded by tolerance.
+                    let gapped = size * 1.5;
+                    *spacing = if gapped >= 1.0 {
+                        (gapped - 1e-3).ceil()
+                    } else {
+                        gapped
+                    };
+                }
             }
             ModelingOperation::Pattern(Pattern::Linear {
                 source: PatternSource::Features(source_steps),

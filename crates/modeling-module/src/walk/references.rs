@@ -73,25 +73,27 @@ impl WalkState<'_> {
                 }
                 Ok(geom::Axis::new(&origin, &kernel_direction(&direction)))
             }
-            AxisRef::Edge(reference) => {
-                let edge = self
-                    .names
-                    .resolve_single(reference)
-                    .and_then(Shape::as_edge)
-                    .ok_or(AxisError::MissingEdge)?;
-                if let Some(axis) = edge.circle_axis() {
-                    return Ok(axis);
-                }
-                let (a, b) = edge.endpoints();
-                let (a, b) = (a.point(), b.point());
-                let direction = point3(&b) - point3(&a);
-                if direction.norm() <= 1e-12 {
-                    return Err(AxisError::MissingEdge);
-                }
-                Ok(geom::Axis::new(&a, &kernel_direction(&direction)))
-            }
+            AxisRef::Edge(reference) => edge_axis(&self.names, reference),
         }
     }
+}
+
+/// The axis of a circular edge, else the line through a straight edge's ends.
+pub fn edge_axis(names: &NameRegistry, reference: &TopoRef) -> Result<geom::Axis, AxisError> {
+    let edge = names
+        .resolve_single(reference)
+        .and_then(Shape::as_edge)
+        .ok_or(AxisError::MissingEdge)?;
+    if let Some(axis) = edge.circle_axis() {
+        return Ok(axis);
+    }
+    let (a, b) = edge.endpoints();
+    let (a, b) = (a.point(), b.point());
+    let direction = point3(&b) - point3(&a);
+    if direction.norm() <= 1e-12 {
+        return Err(AxisError::MissingEdge);
+    }
+    Ok(geom::Axis::new(&a, &kernel_direction(&direction)))
 }
 
 /// The regions `selection` picks, deduplicated, each with the key its caps are

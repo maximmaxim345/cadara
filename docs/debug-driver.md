@@ -21,7 +21,7 @@ app while it idles, so commands and shots stay fast with a hidden window.
 
 `msg field:NAME` and `msg clear:NAME` take the selection field names
 `profiles`, `endface`, `edges`, `faces`, `axis`, `centers`, `base`,
-`features`, `mirror`, `paxis`, `pdir`, `path`, `sections`, `body`, the
+`features`, `bodies`, `mirror`, `paxis`, `pdir`, `path`, `sections`, `body`, the
 reference image's `plane`, and the joint snaps `moving` and `fixed`.
 
 ## Camera
@@ -45,6 +45,9 @@ manipulator or `msg value:x=<mm>` / `msg value:rotate_z=<deg>` place it.
 `msg extent:<blind|symmetric|through|toface>` and
 `msg emode:<add|subtract|newbody>` set the Extrude options.
 `msg raxis:<x|y|z>` sets a Revolve's origin axis.
+`msg ptype:<mirror|linear|circular>` sets the Pattern type,
+`msg psource:<features|bodies>` what it copies (and picks into that field),
+and `msg pnewbody` toggles New body for copied bodies.
 `msg looksright` presses Looks right beside the selected step's
 "A pick was repaired from its neighbors" warning, keeping the repaired picks.
 

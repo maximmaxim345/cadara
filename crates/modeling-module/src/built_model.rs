@@ -1,11 +1,12 @@
 use crate::occurrence::Occurrence;
 use crate::operation::joint::{PartRef, Snap};
-use crate::operation::sketch::{PlaneFrame, ResolvedFrame, Sketch};
+use crate::operation::pattern::AxisRef;
+use crate::operation::sketch::{PlaneFrame, ResolvedFrame, Sketch, SketchEntity, SketchPlane};
 use crate::snap::snap_frame;
 use crate::step_error::{ProjectionError, StepError, StepWarning};
 use crate::topo::name::{TopoName, TopoRef};
 use crate::topo::registry::NameRegistry;
-use crate::walk::{face_frame, project_edge};
+use crate::walk::{edge_axis, face_frame, project_edge};
 use nalgebra::{Isometry3, Point3};
 use occara::shape::Shape;
 use uuid::Uuid;
@@ -97,6 +98,78 @@ impl BuiltModel {
                 .faces()
                 .any(|f| self.names.name_of(&Shape::from_face(&f)) == Some(face))
         })
+    }
+
+    /// The direction `axis` points along in this model, `None` when it doesn't resolve.
+    #[must_use]
+    pub fn axis_direction(&self, axis: &AxisRef) -> Option<[f64; 3]> {
+        let frame = |frames: &[(Uuid, ResolvedFrame)], id: &Uuid| {
+            frames
+                .iter()
+                .find(|(f, _)| f == id)
+                .map(|(_, frame)| frame.clone())
+        };
+        match axis {
+            AxisRef::World(world) => Some(world.direction().into()),
+            AxisRef::Datum(id) => Some(frame(&self.datum_frames, id)?.normal.into()),
+            AxisRef::PlaneNormal(plane) => Some(
+                match &**plane {
+                    SketchPlane::World(base) | SketchPlane::Offset { base, .. } => {
+                        ResolvedFrame::world(*base)
+                    }
+                    SketchPlane::Datum(id) => frame(&self.datum_frames, id)?,
+                    SketchPlane::Face {
+                        reference,
+                        frame_hint,
+                    } => self.face_frame(reference, frame_hint)?,
+                }
+                .normal
+                .into(),
+            ),
+            AxisRef::Edge(reference) => Some(
+                edge_axis(&self.names, reference)
+                    .ok()?
+                    .direction()
+                    .get_components()
+                    .into(),
+            ),
+            AxisRef::SketchLine { sketch, entity } => {
+                let (_, lines) = self.sketches.iter().find(|(id, _)| id == sketch)?;
+                let Some(SketchEntity::Line { start, end }) = lines
+                    .entities
+                    .iter()
+                    .find(|(id, _)| id == entity)
+                    .map(|(_, e)| e)
+                else {
+                    return None;
+                };
+                let at = |point: &Uuid| {
+                    lines
+                        .points
+                        .iter()
+                        .find(|(id, _)| id == point)
+                        .map(|(_, p)| p.pos)
+                };
+                let (a, b) = (at(start)?, at(end)?);
+                let frame = frame(&self.sketch_frames, sketch)?;
+                Some((frame.x_axis * (b.x - a.x) + frame.y_axis * (b.y - a.y)).into())
+            }
+        }
+    }
+
+    /// References to the named faces of the body `id`.
+    #[must_use]
+    pub fn body_faces(&self, id: &crate::body::BodyId) -> Vec<TopoRef> {
+        self.bodies
+            .iter()
+            .find(|body| body.id == *id)
+            .map(|body| {
+                body.shape
+                    .faces()
+                    .filter_map(|f| self.names.reference(&Shape::from_face(&f), &body.shape))
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 
     /// References to the named edges bounding a face, outer and inner loops.

@@ -54,6 +54,8 @@ pub struct Preselection {
     pub edges: Vec<TopoRef>,
     pub faces: Vec<TopoRef>,
     pub regions: Vec<(Uuid, RegionRef)>,
+    /// The body whose Parts row is selected while no face is.
+    pub body: Option<modeling_module::body::BodyId>,
 }
 
 pub fn record_edit(
@@ -286,6 +288,12 @@ impl PartWorkspace {
                     }
                 }
             }
+            ModelingOperation::Pattern(pattern) if preselection.body.is_some() => {
+                *pattern.source_mut() = PatternSource::Bodies {
+                    bodies: preselection.body.iter().cloned().collect(),
+                    new_body: false,
+                };
+            }
             ModelingOperation::Pattern(Pattern::Mirror {
                 source: PatternSource::Features(source_steps),
                 ..
@@ -342,6 +350,9 @@ impl PartWorkspace {
                 }
             }
             _ => {}
+        }
+        if preselection.body.is_some() {
+            Self::size_to_first_pick(&cx.read(), &mut operation);
         }
         let first = PickField::first(&operation);
         let prefilled = first.is_some_and(|f| f.summary(&operation).is_some());

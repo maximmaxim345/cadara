@@ -266,6 +266,12 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   outside. While a handle drags, the faces are
   tinted and the difference shows on release. The walk also records where the drag
   handle on the step's first number sits (`ToolPreview::handle`).
+- Pattern copies features or whole bodies (the dialog's Objects switch).
+  Bodies are picked by any of their faces or their row in the Parts panel,
+  and a picked body highlights whole. A body row selected before pressing
+  Pattern opens it on that body. Copied bodies fuse into the model unless
+  New body is on. Switching the pattern type keeps the Features or
+  Bodies field picking.
 - New fillets/chamfers start with an empty edge list and stay inert until
   edges are picked (a whole-body default would make every pickable edge
   self-referential).

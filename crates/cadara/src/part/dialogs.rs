@@ -15,6 +15,7 @@ use modeling_module::operation::{
     chamfer::ChamferTarget,
     extrude::{ExtrudeExtent, ExtrudeMode, RegionSelection},
     fillet::FilletTarget,
+    pattern::PatternSource,
     sketch::{Plane, SketchPlane},
     ModelingOperation,
 };
@@ -359,6 +360,7 @@ impl PartWorkspace {
                 panel = panel.push(caption("Operation", mode_row(loft.mode)));
             }
             ModelingOperation::Pattern(pattern) => {
+                use crate::part::params::PatternObjects;
                 use modeling_module::operation::pattern::{AxisRef, Pattern, WorldAxis};
                 let kind = |label, kind, active| {
                     icara::segment_button(
@@ -387,7 +389,32 @@ impl PartWorkspace {
                         ),
                     ],
                 ));
-                panel = panel.push(self.pick_field(PickField::Features, &step.operation));
+                let objects = |label, objects, active| {
+                    icara::segment_button(
+                        label,
+                        active,
+                        Some(Message::Draft(DraftMessage::SetPatternObjects(objects))),
+                    )
+                };
+                let bodies = match pattern.source() {
+                    PatternSource::Bodies { new_body, .. } => Some(*new_body),
+                    PatternSource::Features(_) => None,
+                };
+                panel = panel.push(caption(
+                    "Objects",
+                    row![
+                        objects("Features", PatternObjects::Features, bodies.is_none()),
+                        objects("Bodies", PatternObjects::Bodies, bodies.is_some()),
+                    ],
+                ));
+                if let Some(new_body) = bodies {
+                    panel = panel.push(self.pick_field(PickField::Bodies, &step.operation));
+                    panel = panel.push(icara::checkbox("New body", new_body, |_| {
+                        Message::Draft(DraftMessage::TogglePatternNewBody)
+                    }));
+                } else {
+                    panel = panel.push(self.pick_field(PickField::Features, &step.operation));
+                }
                 match pattern {
                     Pattern::Mirror { .. } => {
                         panel =
@@ -622,9 +649,15 @@ impl PartWorkspace {
             ModelingOperation::Loft(l) if l.sections.len() < 2 => {
                 "Pick a region in each of at least two sketches."
             }
-            ModelingOperation::Pattern(p) if p.source_steps().is_empty() => {
-                "Pick the features to pattern."
-            }
+            ModelingOperation::Pattern(p) => match p.source() {
+                PatternSource::Features(steps) if steps.is_empty() => {
+                    "Pick the features to pattern."
+                }
+                PatternSource::Bodies { bodies, .. } if bodies.is_empty() => {
+                    "Pick the bodies to pattern."
+                }
+                _ => return None,
+            },
             // An empty reason blocks Accept without a line, the status block names the error.
             ModelingOperation::Joint(j) => {
                 return Self::joint_blocker(cx, j)

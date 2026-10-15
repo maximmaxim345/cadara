@@ -418,6 +418,18 @@ impl PartWorkspace {
                 "z" => WorldAxis::Z,
                 _ => return None,
             })),
+            "ptype" => Message::Draft(DraftMessage::SetPatternKind(match arg {
+                "mirror" => crate::part::params::PatternKind::Mirror,
+                "linear" => crate::part::params::PatternKind::Linear,
+                "circular" => crate::part::params::PatternKind::Circular,
+                _ => return None,
+            })),
+            "psource" => Message::Draft(DraftMessage::SetPatternObjects(match arg {
+                "features" => crate::part::params::PatternObjects::Features,
+                "bodies" => crate::part::params::PatternObjects::Bodies,
+                _ => return None,
+            })),
+            "pnewbody" => Message::Draft(DraftMessage::TogglePatternNewBody),
             "flip" if self.section_shown() => Message::Section(SectionMessage::ToggleFlip),
             "flip"
                 if Self::draft(cx).is_some_and(|d| {
@@ -632,6 +644,7 @@ impl PartWorkspace {
                     "centers" => PickField::Centers,
                     "base" => PickField::BasePlane,
                     "features" => PickField::Features,
+                    "bodies" => PickField::Bodies,
                     "mirror" => PickField::MirrorPlane,
                     "plane" => PickField::ImagePlane,
                     "paxis" => PickField::PatternAxis,
