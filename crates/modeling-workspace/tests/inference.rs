@@ -295,3 +295,24 @@ fn a_line_between_fixed_points_slightly_off_level_is_not_horizontal() {
         vec![ConstraintKind::Coincident, ConstraintKind::Coincident]
     );
 }
+
+#[test]
+fn a_circle_centered_on_the_origin_next_to_a_point_on_the_axis_is_coincident_with_it() {
+    let mut sketch = diagonal();
+    sketch.points[0].1.pos = Point2D::new(0.08, 0.0);
+    sketch.constraints.push((
+        Uuid::from_u128(21),
+        SketchConstraint::PointOnEntity {
+            point: Uuid::from_u128(1),
+            entity: X_AXIS,
+        },
+    ));
+    let mut state = ToolState::default();
+    let _ = tool_click(SketchTool::Circle, &mut state, at(0.01, 0.0), &sketch);
+    let added =
+        constraints(&tool_click(SketchTool::Circle, &mut state, at(1.0, 1.0), &sketch).changes);
+    assert!(
+        matches!(added.as_slice(), [SketchConstraint::Coincident { b, .. }] if *b == ORIGIN),
+        "{added:?}"
+    );
+}

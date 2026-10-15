@@ -89,6 +89,7 @@ fn point_targets(
         .iter()
         .filter(|(id, _)| is_target(*id))
         .map(|(id, p)| (*id, p.pos))
+        .chain([(ORIGIN, Point2D::default())])
         .map(|(id, pos)| (SketchConstraint::Coincident { a: subject, b: id }, pos))
         .collect();
     let midpoints = sketch
@@ -113,16 +114,7 @@ fn point_targets(
                 Point2D::new(f64::midpoint(a.x, b.x), f64::midpoint(a.y, b.y)),
             ))
         })
-        .collect::<Vec<_>>();
-    let special = std::iter::once((
-        SketchConstraint::Coincident {
-            a: subject,
-            b: ORIGIN,
-        },
-        Point2D::default(),
-    ))
-    .chain(midpoints)
-    .collect();
+        .collect();
     let curves = sketch
         .entities
         .iter()
@@ -147,7 +139,7 @@ fn point_targets(
         (at.x.abs() <= entity_radius).then(|| (on(Y_AXIS), Point2D::new(0.0, at.y)))
     };
     in_range(points, point_radius)
-        .chain(in_range(special, point_radius))
+        .chain(in_range(midpoints, point_radius))
         .chain(in_range(curves, entity_radius))
         .chain(axis)
         .collect()
@@ -285,10 +277,10 @@ pub(super) fn arc_start_tangent(
 
 /// Infers where the point `subject` of `sketch` lands near `cursor` and what holds it there.
 ///
-/// A stored point wins, then the origin or a line midpoint, then a curve or
-/// a sketch axis. Without one, the point follows the direction a line
-/// through it snaps onto. Lines through it then pick up a direction and,
-/// ending on a circle or arc, Tangent.
+/// The nearest stored point or the origin wins, then a line midpoint, then a
+/// curve or a sketch axis. Without one, the point follows the direction a
+/// line through it snaps onto. Lines through it then pick up a direction
+/// and, ending on a circle or arc, Tangent.
 /// Only constraints that take freedom from the sketch with the ones before
 /// them are inferred, trying farther targets of a kind when the nearest is
 /// refused.
