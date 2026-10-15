@@ -1293,19 +1293,6 @@ fn faces_click_on_a_small_hole_picks_its_wall() {
 }
 
 #[test]
-fn directions_click_skips_sketch_regions() {
-    use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
-    let state = ModelingViewportState {
-        camera: test_camera(),
-        pick_mode: PickMode::Directions,
-        ..Default::default()
-    };
-    let state = click_center(&demo_steps(false), &state);
-    assert!(state.picked_regions.is_empty());
-    assert!(state.selected.is_empty());
-}
-
-#[test]
 fn faces_click_beside_a_large_bore_picks_the_flat_face() {
     use modeling_module::operation::hole::{Hole, HoleKind};
     use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};

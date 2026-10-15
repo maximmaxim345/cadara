@@ -41,7 +41,7 @@ const fn takes(kind: StepKind) -> &'static str {
     match kind {
         StepKind::Sketch => "Sketch takes one flat face",
         StepKind::Extrude => "Extrude takes sketch regions or flat faces",
-        StepKind::Revolve => "Revolve takes sketch regions and a sketch line",
+        StepKind::Revolve => "Revolve takes sketch regions and an axis",
         StepKind::Sweep => "Sweep takes sketch regions and a sketch curve",
         StepKind::Loft => "Loft takes sketch regions",
         StepKind::Fillet => "Fillet takes edges or faces",
@@ -142,7 +142,7 @@ impl PartWorkspace {
         let complete = filled.took
             && PickField::fields(&operation)
                 .into_iter()
-                .all(|f| f.optional() || f.summary(&operation).is_some());
+                .all(|f| f.summary(&operation).is_some());
         if complete {
             ToolFit::Complete {
                 dropped: filled.dropped,

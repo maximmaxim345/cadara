@@ -191,6 +191,14 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   is hit, while datums compete with faces by depth and hidden datums never
   pick. One pick fills the field and ends picking. A new Datum or Image opens
   picking its plane unless the selection filled it.
+- The Axis field of Revolve and Pattern (Direction for a linear one) takes a
+  sketch line (construction lines too), a straight or circular edge, a face
+  (a flat face's normal through its center, a cylinder's or cone's axis), a
+  datum plane's normal or an origin axis, which show in the view while it
+  picks and sit as X, Y and Z buttons under it. The axis under the cursor
+  names itself, one pick fills the field and ends picking, and Flip runs the
+  axis the other way until another axis is picked. While the dialog is open
+  its axis draws as a dashed line with an arrow where it points.
 - A sketch on a model face has its origin at the world origin projected onto
   the face. Datums and images on a face center on the face, holes on the
   first click.
@@ -203,7 +211,7 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   sketch that sees through the model (`ModelingViewportState::sees_through`)
   wins over every face: selecting its Design tree row selects it in the
   view (`selected_sketch`) until a face or edge click, a click on nothing or
-  Esc, and every shown sketch does while a field picks regions, curves or
+  Esc, and every shown sketch does while a field picks regions, curves, axes or
   sketch points. Such a sketch draws its curves, and every region when
   selected, faded where the model hides them. The active selection field of a dialog
   sets `PickMode` (`Edges`, `Faces`, `Regions`, ...) to restrict what clicks

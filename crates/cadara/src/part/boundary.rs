@@ -135,7 +135,7 @@ impl PartWorkspace {
         let overlays: [Option<iced::Element<'a, Message>>; 12] = [
             Some(self.view_controls(cx)),
             self.ruler_overlay(cx),
-            self.plane_tip(cx),
+            self.pick_tip(cx),
             Self::inference_tip(cx),
             self.param_dialog(cx).map(|dialog| {
                 let dialog = iced::widget::sensor(shield(dialog))

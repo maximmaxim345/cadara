@@ -58,13 +58,13 @@ pub enum DraftMessage {
     ClearField(PickField),
     SetExtrudeExtent(ExtentKind),
     SetExtrudeMode(ExtrudeMode),
-    SetRevolveAxis(modeling_module::operation::pattern::WorldAxis),
+    /// Puts the origin axis into the draft's Axis field.
+    SetAxis(WorldAxis),
+    /// Runs the draft's axis the other way.
+    FlipAxis,
     SetPatternKind(PatternKind),
     SetPatternObjects(PatternObjects),
     TogglePatternNewBody,
-    FlipPatternDirection,
-    SetPatternDirection(modeling_module::operation::pattern::WorldAxis),
-    SetPatternAxis(modeling_module::operation::pattern::WorldAxis),
     /// Puts the sketch being placed, the draft's Plane field or the selected sketch on the plane.
     SetPlane(SketchPlane),
 }
@@ -190,19 +190,14 @@ impl PartWorkspace {
                     _ => {}
                 });
             }
-            DraftMessage::SetRevolveAxis(axis) => {
-                self.edit_draft(cx, |op| {
-                    if let ModelingOperation::Revolve(r) = op {
-                        r.axis = Some(Axis {
-                            reference: AxisRef::World(*axis),
-                            flip: r.axis.as_ref().is_some_and(|axis| axis.flip),
-                        });
-                    }
-                });
-                if self.active_field == Some(PickField::Axis) {
-                    self.activate_field(cx, PickField::Axis);
-                }
+            DraftMessage::SetAxis(world) => {
+                self.set_axis_field(cx, AxisRef::World(*world));
             }
+            DraftMessage::FlipAxis => self.edit_draft(cx, |op| {
+                if let Some(axis) = crate::part::selection::axis_of_mut(op) {
+                    axis.flip = !axis.flip;
+                }
+            }),
             DraftMessage::SetPatternKind(kind) => self.set_pattern_kind(cx, *kind),
             DraftMessage::SetPatternObjects(objects) => self.set_pattern_objects(cx, *objects),
             DraftMessage::TogglePatternNewBody => self.edit_draft(cx, |op| {
@@ -212,31 +207,6 @@ impl PartWorkspace {
                     }
                 }
             }),
-            DraftMessage::FlipPatternDirection => self.edit_draft(cx, |op| {
-                if let ModelingOperation::Pattern(Pattern::Linear { direction, .. }) = op {
-                    direction.flip = !direction.flip;
-                }
-            }),
-            DraftMessage::SetPatternDirection(axis) => {
-                self.edit_draft(cx, |op| {
-                    if let ModelingOperation::Pattern(Pattern::Linear { direction, .. }) = op {
-                        direction.reference = AxisRef::World(*axis);
-                    }
-                });
-                if self.active_field == Some(PickField::PatternDirection) {
-                    self.activate_field(cx, PickField::PatternDirection);
-                }
-            }
-            DraftMessage::SetPatternAxis(world) => {
-                self.edit_draft(cx, |op| {
-                    if let ModelingOperation::Pattern(Pattern::Circular { axis, .. }) = op {
-                        axis.reference = AxisRef::World(*world);
-                    }
-                });
-                if self.active_field == Some(PickField::PatternAxis) {
-                    self.activate_field(cx, PickField::PatternAxis);
-                }
-            }
             DraftMessage::SetPlane(plane) if self.plane_pick.is_some() => {
                 self.choose_sketch_plane(cx, plane.clone());
             }

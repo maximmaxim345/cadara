@@ -19,9 +19,10 @@ use modeling_module::profile::RegionRef;
 use modeling_module::session_data::{DraftOrigin, SessionChange};
 use modeling_module::step_error::WalkError;
 use modeling_module::topo::name::{Fingerprint, NameTag, SubshapeKind, TopoName, TopoRef};
+use modeling_workspace::viewport::axis_pick::AxisCandidate;
 use modeling_workspace::viewport::plane_pick::PlaneCandidate;
 use modeling_workspace::viewport::state::{
-    ModelingViewportState, PickMode, PointPick, SelectedPick, SnapPick,
+    ModelingViewportState, PickMode, PointPick, SelectedPick, ShownAxis, SnapPick,
 };
 use uuid::Uuid;
 
@@ -32,14 +33,13 @@ pub enum PickField {
     EndFace,
     Edges,
     OpenFaces,
+    /// The axis of a Revolve, or the axis or direction of a Pattern.
     Axis,
     Centers,
     /// The plane of a Datum, Mirror or Image.
     Plane,
     Features,
     Bodies,
-    PatternAxis,
-    PatternDirection,
     Path,
     Sections,
     MovingSnap,
@@ -58,9 +58,9 @@ impl PickField {
                 PickMode::Faces
             }
             Self::Plane => PickMode::Plane,
-            Self::PatternDirection => PickMode::Directions,
             Self::Edges => PickMode::Edges,
-            Self::Axis | Self::PatternAxis | Self::Path => PickMode::Curves,
+            Self::Axis => PickMode::Axis,
+            Self::Path => PickMode::Curves,
             Self::Centers => PickMode::Points,
             Self::MovingSnap | Self::FixedSnap => PickMode::Snaps,
         }
@@ -88,7 +88,6 @@ impl PickField {
                 | ProfileError::MissingRegion(_)
                 | ProfileError::MissingFace,
             ) => Self::Profiles,
-            WalkError::Profile(ProfileError::Axis(_)) => Self::Axis,
             WalkError::Profile(ProfileError::MissingPathSketch | ProfileError::MissingPath) => {
                 Self::Path
             }
@@ -104,15 +103,8 @@ impl PickField {
             WalkError::Pattern(PatternError::MissingSource) => Self::Features,
             WalkError::Pattern(PatternError::MissingBody) => Self::Bodies,
             WalkError::Pattern(PatternError::Plane(_)) => Self::Plane,
-            WalkError::Pattern(PatternError::Axis(_))
-                if matches!(
-                    operation,
-                    ModelingOperation::Pattern(Pattern::Circular { .. })
-                ) =>
-            {
-                Self::PatternAxis
-            }
-            WalkError::Pattern(PatternError::Axis(_)) => Self::PatternDirection,
+            WalkError::Profile(ProfileError::Axis(_))
+            | WalkError::Pattern(PatternError::Axis(_)) => Self::Axis,
             WalkError::Move(MoveError::MissingBody) => Self::MoveBody,
             _ => return None,
         })
@@ -120,10 +112,7 @@ impl PickField {
 
     /// Picks on model topology need the model without the draft's own changes.
     pub const fn picks_model(self) -> bool {
-        !matches!(
-            self,
-            Self::Profiles | Self::Axis | Self::PatternAxis | Self::Path | Self::Sections
-        )
+        !matches!(self, Self::Profiles | Self::Path | Self::Sections)
     }
 
     pub const fn label(self, operation: &ModelingOperation) -> &'static str {
@@ -137,11 +126,18 @@ impl PickField {
             Self::EndFace => "End face",
             Self::Edges => "Edges",
             Self::OpenFaces => "Faces to remove",
-            Self::Axis | Self::PatternAxis => "Axis",
+            Self::Axis
+                if matches!(
+                    operation,
+                    ModelingOperation::Pattern(Pattern::Linear { .. })
+                ) =>
+            {
+                "Direction"
+            }
+            Self::Axis => "Axis",
             Self::Centers => "Centers",
             Self::Features => "Features",
             Self::Bodies => "Bodies",
-            Self::PatternDirection => "Direction",
             Self::Path => "Path",
             Self::Sections => "Sections",
             Self::MovingSnap => "Moving part snap",
@@ -158,14 +154,13 @@ impl PickField {
             Self::Profiles => "Pick regions",
             Self::EndFace => "Pick a flat face",
             Self::Plane => PLANE_PLACEHOLDER,
-            Self::PatternDirection => "Pick an edge or flat face",
             Self::Features => "Pick faces of features",
             Self::Bodies => "Pick faces or rows of bodies",
             Self::Path => "Pick a sketch curve",
             Self::Sections => "Pick a region per sketch",
             Self::Edges => "Pick edges",
             Self::OpenFaces => "Pick faces",
-            Self::Axis | Self::PatternAxis => "Pick a sketch line",
+            Self::Axis => "Pick a line, edge, face or axis",
             Self::Centers => "Pick points",
             Self::MovingSnap => "Pick a face or edge on the part that moves",
             Self::FixedSnap => "Pick a face or edge on another part",
@@ -210,8 +205,7 @@ impl PickField {
                 },
                 match p {
                     Pattern::Mirror { .. } => Self::Plane,
-                    Pattern::Linear { .. } => Self::PatternDirection,
-                    Pattern::Circular { .. } => Self::PatternAxis,
+                    Pattern::Linear { .. } | Pattern::Circular { .. } => Self::Axis,
                 },
             ],
             ModelingOperation::Hole(_) => vec![Self::Centers],
@@ -229,13 +223,8 @@ impl PickField {
     pub fn opening(operation: &ModelingOperation) -> Option<Self> {
         Self::fields(operation)
             .into_iter()
-            .find(|f| !f.optional() && f.summary(operation).is_none())
+            .find(|f| f.summary(operation).is_none())
             .or_else(|| Self::first(operation).filter(|f| !f.picks_model()))
-    }
-
-    /// An empty linear pattern direction follows its origin axis instead.
-    pub const fn optional(self) -> bool {
-        matches!(self, Self::PatternDirection)
     }
 
     /// What the field holds, `None` when nothing is picked.
@@ -261,16 +250,7 @@ impl PickField {
                 PatternSource::Bodies { bodies, .. } => count(bodies.len(), "body", "bodies"),
                 PatternSource::Features(_) => None,
             },
-            (Self::PatternAxis, ModelingOperation::Pattern(Pattern::Circular { axis, .. }))
-            | (
-                Self::PatternDirection,
-                ModelingOperation::Pattern(Pattern::Linear {
-                    direction: axis, ..
-                }),
-            ) => Some(axis_summary(&axis.reference)),
-            (Self::Axis, ModelingOperation::Revolve(r)) => {
-                r.axis.as_ref().map(|axis| axis_summary(&axis.reference))
-            }
+            (Self::Axis, operation) => axis_of(operation).map(|axis| axis_summary(&axis.reference)),
             (Self::Centers, ModelingOperation::Hole(h)) => {
                 count(h.centers.len(), "point", "points")
             }
@@ -342,13 +322,10 @@ impl PickField {
             (Self::Plane, ModelingOperation::Pattern(Pattern::Mirror { plane, .. })) => {
                 *plane = SketchPlane::World(Plane::YZ);
             }
-            (Self::PatternAxis, ModelingOperation::Pattern(Pattern::Circular { axis, .. })) => {
+            (Self::Axis, ModelingOperation::Pattern(Pattern::Circular { axis, .. })) => {
                 *axis = Axis::world(WorldAxis::Z);
             }
-            (
-                Self::PatternDirection,
-                ModelingOperation::Pattern(Pattern::Linear { direction, .. }),
-            ) => {
+            (Self::Axis, ModelingOperation::Pattern(Pattern::Linear { direction, .. })) => {
                 *direction = Axis::world(WorldAxis::X);
             }
             (Self::MovingSnap, ModelingOperation::Joint(j)) => j.moving = None,
@@ -410,13 +387,18 @@ impl PickField {
                     state.picked_regions = seed_regions(state, r.sketch_id, list, steps);
                 }
             }
-            (Self::Axis, ModelingOperation::Revolve(r)) => {
-                if let Some(AxisRef::SketchLine { sketch, entity }) =
-                    r.axis.as_ref().map(|axis| &axis.reference)
-                {
+            (Self::Axis, operation) => match axis_of(operation).map(|axis| &axis.reference) {
+                Some(AxisRef::SketchLine { sketch, entity }) => {
                     state.picked_curves = vec![(*sketch, *entity)];
                 }
-            }
+                Some(AxisRef::Edge(edge)) => {
+                    state.selected.insert(to_pick(edge, SubshapeKind::Edge));
+                }
+                Some(AxisRef::Face(face)) => {
+                    state.selected.insert(to_pick(face, SubshapeKind::Face));
+                }
+                Some(AxisRef::World(_) | AxisRef::Datum(_)) | None => {}
+            },
             (Self::Plane, operation) => match plane_of(operation) {
                 Some(SketchPlane::Face { reference, .. }) => {
                     state
@@ -448,31 +430,6 @@ impl PickField {
                     .filter_map(|id| Some((*id, first_region(steps, *id)?)))
                     .collect();
             }
-            (
-                Self::PatternAxis,
-                ModelingOperation::Pattern(Pattern::Circular {
-                    axis:
-                        Axis {
-                            reference: AxisRef::SketchLine { sketch, entity },
-                            ..
-                        },
-                    ..
-                }),
-            ) => {
-                state.picked_curves = vec![(*sketch, *entity)];
-            }
-            (
-                Self::PatternDirection,
-                ModelingOperation::Pattern(Pattern::Linear { direction, .. }),
-            ) => match &direction.reference {
-                AxisRef::Edge(edge) => {
-                    state.selected.insert(to_pick(edge, SubshapeKind::Edge));
-                }
-                AxisRef::Face(face) => {
-                    state.selected.insert(to_pick(face, SubshapeKind::Face));
-                }
-                _ => {}
-            },
             // The other snap shows too, so both markers stay in view.
             (Self::MovingSnap | Self::FixedSnap, ModelingOperation::Joint(j)) => {
                 let (own, other) = if self == Self::MovingSnap {
@@ -554,7 +511,7 @@ impl PickField {
         picks.selected.retain(|p| match mode {
             PickMode::Edges => p.kind == SubshapeKind::Edge,
             PickMode::Faces => p.kind == SubshapeKind::Face,
-            PickMode::Directions => p.kind == SubshapeKind::Edge || p.planar,
+            PickMode::Axis => matches!(p.kind, SubshapeKind::Edge | SubshapeKind::Face),
             PickMode::Profiles | PickMode::Plane => p.kind == SubshapeKind::Face && p.planar,
             _ => false,
         });
@@ -565,7 +522,7 @@ impl PickField {
         if mode == PickMode::Profiles && !picks.picked_regions.is_empty() {
             picks.selected.clear();
         }
-        if mode != PickMode::Curves {
+        if !matches!(mode, PickMode::Curves | PickMode::Axis) {
             picks.picked_curves.clear();
         }
         if mode != PickMode::Points {
@@ -630,19 +587,7 @@ impl PickField {
             (Self::Profiles, ModelingOperation::Revolve(r)) => {
                 (r.sketch_id, r.regions) = read_profiles(state, r.sketch_id, steps);
             }
-            (Self::Axis, ModelingOperation::Revolve(r)) => {
-                if let Some((sketch, entity)) = read_line(state, steps) {
-                    r.axis = Some(Axis {
-                        reference: AxisRef::SketchLine { sketch, entity },
-                        flip: r.axis.as_ref().is_some_and(|axis| axis.flip),
-                    });
-                }
-            }
-            (Self::PatternAxis, ModelingOperation::Pattern(Pattern::Circular { axis, .. })) => {
-                if let Some((sketch, entity)) = read_line(state, steps) {
-                    axis.reference = AxisRef::SketchLine { sketch, entity };
-                }
-            }
+            (Self::Axis, operation) => read_axis(operation, state, context),
             (Self::Profiles, ModelingOperation::Sweep(s)) => {
                 (s.profile_sketch, s.regions) = read_profiles(state, s.profile_sketch, steps);
             }
@@ -684,31 +629,6 @@ impl PickField {
                     return;
                 };
                 read_bodies(bodies, state, context);
-            }
-            (
-                Self::PatternDirection,
-                ModelingOperation::Pattern(Pattern::Linear { direction, .. }),
-            ) => {
-                state.picked_regions.clear();
-                state
-                    .selected
-                    .retain(|p| p.kind == SubshapeKind::Edge || p.planar);
-                // The newest pick replaces the one already in the field.
-                let current = match &direction.reference {
-                    AxisRef::Edge(reference) | AxisRef::Face(reference) => {
-                        Some(reference.name.clone())
-                    }
-                    _ => None,
-                };
-                if state.selected.len() > 1 {
-                    state.selected.retain(|p| Some(&p.name) != current.as_ref());
-                }
-                if let Some(pick) = state.selected.first() {
-                    direction.reference = match pick.kind {
-                        SubshapeKind::Edge => AxisRef::Edge(Box::new(pick.reference())),
-                        _ => AxisRef::Face(Box::new(pick.reference())),
-                    };
-                }
             }
             (Self::Centers, ModelingOperation::Hole(h)) => read_centers(h, state, context),
             (Self::Plane, operation) => {
@@ -794,6 +714,7 @@ impl PickField {
 struct ReadContext<'a> {
     steps: &'a [Step],
     draft_id: Uuid,
+    gives_axis: &'a dyn Fn(&AxisRef) -> bool,
     face_frame: &'a dyn Fn(&TopoRef, &PlaneFrame) -> Option<ResolvedFrame>,
     snap: &'a dyn Fn(&SnapPick) -> Option<Snap>,
     body_of: &'a dyn Fn(&TopoName) -> Option<Body>,
@@ -1025,6 +946,81 @@ fn axis_summary(axis: &AxisRef) -> String {
         AxisRef::Edge(_) => "1 edge".into(),
         AxisRef::Datum(_) => "Datum normal".into(),
         AxisRef::Face(_) => "1 face".into(),
+    }
+}
+
+pub const fn axis_of(operation: &ModelingOperation) -> Option<&Axis> {
+    match operation {
+        ModelingOperation::Revolve(r) => r.axis.as_ref(),
+        ModelingOperation::Pattern(
+            Pattern::Linear {
+                direction: axis, ..
+            }
+            | Pattern::Circular { axis, .. },
+        ) => Some(axis),
+        _ => None,
+    }
+}
+
+pub const fn axis_of_mut(operation: &mut ModelingOperation) -> Option<&mut Axis> {
+    match operation {
+        ModelingOperation::Revolve(r) => r.axis.as_mut(),
+        ModelingOperation::Pattern(
+            Pattern::Linear {
+                direction: axis, ..
+            }
+            | Pattern::Circular { axis, .. },
+        ) => Some(axis),
+        _ => None,
+    }
+}
+
+/// Puts `reference` into the Axis field of `operation`, with Flip off when the axis changes.
+fn put_axis(operation: &mut ModelingOperation, reference: AxisRef) {
+    if axis_of(operation).is_some_and(|axis| axis.reference == reference) {
+        return;
+    }
+    let axis = Axis {
+        reference,
+        flip: false,
+    };
+    match operation {
+        ModelingOperation::Revolve(r) => r.axis = Some(axis),
+        ModelingOperation::Pattern(
+            Pattern::Linear {
+                direction: current, ..
+            }
+            | Pattern::Circular { axis: current, .. },
+        ) => *current = axis,
+        _ => {}
+    }
+}
+
+/// The axis of the newest picked sketch line, else of the first picked edge or
+/// face that gives one, dropping every other pick.
+fn read_axis(
+    operation: &mut ModelingOperation,
+    state: &mut ModelingViewportState,
+    context: &ReadContext,
+) {
+    let of_pick = |pick: &SelectedPick| match pick.kind {
+        SubshapeKind::Edge => AxisRef::Edge(Box::new(pick.reference())),
+        _ => AxisRef::Face(Box::new(pick.reference())),
+    };
+    let reference = if let Some((sketch, entity)) = read_line(state, context.steps) {
+        state.selected.clear();
+        Some(AxisRef::SketchLine { sketch, entity })
+    } else {
+        let pick = state
+            .selected
+            .iter()
+            .find(|pick| (context.gives_axis)(&of_pick(pick)))
+            .cloned();
+        state.selected.retain(|p| Some(p) == pick.as_ref());
+        pick.as_ref().map(of_pick)
+    };
+    if let Some(reference) = reference {
+        put_axis(operation, reference);
     }
 }
 
@@ -1334,6 +1330,7 @@ fn clear_picks(state: &mut ModelingViewportState) {
     state.selected.clear();
     state.held_plane = None;
     state.plane_hover = None;
+    state.axis_hover = None;
     state.selected_part = None;
     state.selected_sketch = None;
     state.picked_regions.clear();
@@ -1405,11 +1402,20 @@ impl PartWorkspace {
         let snap = |pick: &SnapPick| pick.snap(&model);
         let body_of = |face: &TopoName| model.body_of_face(face).cloned();
         let body_faces = |body: &BodyId| model.body_faces(body);
+        let gives_axis = |reference: &AxisRef| {
+            model
+                .axis_line(&Axis {
+                    reference: reference.clone(),
+                    flip: false,
+                })
+                .is_some()
+        };
         preselection.fill(
             operation,
             &ReadContext {
                 steps: &steps,
                 draft_id: id,
+                gives_axis: &gives_axis,
                 face_frame: &face_frame,
                 snap: &snap,
                 body_of: &body_of,
@@ -1572,6 +1578,74 @@ impl PartWorkspace {
         }
     }
 
+    /// Puts `reference` into the draft's Axis field, ending picking into it like the Plane field.
+    pub(crate) fn set_axis_field(&mut self, cx: &mut Cx<'_>, reference: AxisRef) {
+        self.edit_draft(cx, |op| put_axis(op, reference));
+        if self.active_field == Some(PickField::Axis) {
+            self.deactivate_field(cx);
+        }
+    }
+
+    /// Applies an axis clicked in the view to the active Axis field.
+    pub(crate) fn apply_axis_pick(&mut self, cx: &mut Cx<'_>) {
+        let Some(candidate) = cx
+            .viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.axis_picked.take())
+            .flatten()
+        else {
+            return;
+        };
+        let Some(draft) = Self::draft(&cx.read()).map(|d| d.step.id) else {
+            return;
+        };
+        if self.active_field != Some(PickField::Axis) {
+            return;
+        }
+        // A previewed draft shows its own faces and edges, which cannot be its inputs.
+        if let AxisCandidate::Edge(pick) | AxisCandidate::Face(pick) = &candidate {
+            if pick.name.step == draft {
+                return;
+            }
+        }
+        self.set_axis_field(cx, candidate.reference());
+    }
+
+    /// What an axis is called in tips and the dialog.
+    pub(crate) fn axis_label(cx: &ViewCx<'_>, axis: &AxisRef) -> String {
+        let step_name = |id| Self::step(cx, id).map_or_else(|| "a step".into(), |s| s.name);
+        match axis {
+            AxisRef::World(axis) => format!("{axis:?} axis"),
+            AxisRef::Datum(id) => step_name(*id),
+            AxisRef::SketchLine { sketch, .. } => format!("Line of {}", step_name(*sketch)),
+            AxisRef::Edge(edge) => format!("Edge of {}", step_name(edge.name.step)),
+            AxisRef::Face(face) => format!("Face of {}", step_name(face.name.step)),
+        }
+    }
+
+    /// Shows the axis of the open draft in the view, where the model resolves it.
+    pub(crate) fn sync_shown_axis(cx: &ViewCx<'_>) {
+        let vector = |v: [f64; 3]| {
+            #[allow(clippy::cast_possible_truncation, reason = "the viewport draws in f32")]
+            glam::Vec3::new(v[0] as f32, v[1] as f32, v[2] as f32)
+        };
+        let shown = Self::draft(cx)
+            .filter(|_| Self::session(cx).active_sketch.is_none())
+            .and_then(|d| axis_of(&d.step.operation).cloned())
+            .and_then(|axis| Self::shown_model(cx)?.axis_line(&axis))
+            .map(|(origin, direction)| ShownAxis {
+                origin: vector(origin),
+                direction: vector(direction),
+            });
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                if s.shown_axis != shown {
+                    s.shown_axis = shown;
+                }
+            });
+    }
+
     /// Empties `field` of the draft and picks into it.
     pub(crate) fn clear_field(&mut self, cx: &mut Cx<'_>, field: PickField) {
         self.edit_draft(cx, |op| field.clear(op));
@@ -1624,12 +1698,22 @@ impl PartWorkspace {
                 .get_or_init(|| Self::build_session(&cx.read()))
                 .body_faces(id)
         };
+        let gives_axis = |reference: &AxisRef| {
+            built
+                .get_or_init(|| Self::build_session(&cx.read()))
+                .axis_line(&Axis {
+                    reference: reference.clone(),
+                    flip: false,
+                })
+                .is_some()
+        };
         field.read(
             &mut operation,
             &mut read,
             &ReadContext {
                 steps: &steps,
                 draft_id: draft.step.id,
+                gives_axis: &gives_axis,
                 face_frame: &face_frame,
                 snap: &snap,
                 body_of: &body_of,
@@ -1645,8 +1729,7 @@ impl PartWorkspace {
         if operation == draft.step.operation {
             return;
         }
-        let first_pick = field != PickField::PatternDirection
-            && field.summary(&draft.step.operation).is_none()
+        let first_pick = field.summary(&draft.step.operation).is_none()
             && matches!(draft.origin, DraftOrigin::New { .. })
             && !self.numbers_edited;
         if first_pick {

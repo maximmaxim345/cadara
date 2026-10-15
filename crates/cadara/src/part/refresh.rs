@@ -74,12 +74,14 @@ impl PartWorkspace {
             self.selected_step.is_some() || Self::session(&cx.read()).active_sketch.is_some();
         self.analysis.sync_section(cx.viewport, covered);
         self.apply_plane_pick(cx);
+        self.apply_axis_pick(cx);
         self.apply_manipulator_moves(cx);
         self.apply_value_drags(cx);
         cx.viewport.update(cx.view.clone());
         self.cache.retain(cx.view);
         self.sync_field(cx);
         self.sync_preview(&cx.read());
+        Self::sync_shown_axis(&cx.read());
         self.sync_calibration(&cx.read());
         Self::sync_manipulator(&cx.read());
         Self::sync_preview_guard(cx);

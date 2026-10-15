@@ -246,19 +246,22 @@ impl PartWorkspace {
         )
     }
 
-    /// The name of the plane under the cursor, following it while planes are offered.
-    pub(crate) fn plane_tip<'a>(&'a self, cx: &ViewCx<'a>) -> Option<iced::Element<'a, Message>> {
-        if self.plane_pick.is_none()
-            && !self.analysis.section_picking()
-            && self.active_field != Some(PickField::Plane)
-        {
-            return None;
-        }
+    /// The name of the plane or axis under the cursor, following it while planes or axes are offered.
+    pub(crate) fn pick_tip<'a>(&'a self, cx: &ViewCx<'a>) -> Option<iced::Element<'a, Message>> {
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
-        let candidate = state.plane_hover.as_ref()?;
+        let label = if self.plane_pick.is_some()
+            || self.analysis.section_picking()
+            || self.active_field == Some(PickField::Plane)
+        {
+            Self::plane_candidate_label(cx, state.plane_hover.as_ref()?)
+        } else if self.active_field == Some(PickField::Axis) {
+            Self::axis_label(cx, &state.axis_hover.as_ref()?.reference())
+        } else {
+            return None;
+        };
         let at = state.cursor_position;
         Some(
-            iced::widget::container(icara::tip(Self::plane_candidate_label(cx, candidate)))
+            iced::widget::container(icara::tip(label))
                 .padding(iced::Padding {
                     top: at.y + 18.0,
                     left: at.x + 14.0,

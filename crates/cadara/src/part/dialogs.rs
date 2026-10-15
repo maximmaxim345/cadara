@@ -239,25 +239,8 @@ impl PartWorkspace {
                 panel = panel.push(self.number_fields(cx, &step.operation));
             }
             ModelingOperation::Revolve(revolve) => {
-                use modeling_module::operation::pattern::{AxisRef, WorldAxis};
                 panel = panel.push(self.pick_field(cx, PickField::Profiles, &step.operation));
-                panel = panel.push(self.pick_field(cx, PickField::Axis, &step.operation));
-                let axis = |label, world| {
-                    icara::segment_button(
-                        label,
-                        revolve.axis.as_ref().map(|axis| &axis.reference)
-                            == Some(&AxisRef::World(world)),
-                        Some(Message::Draft(DraftMessage::SetRevolveAxis(world))),
-                    )
-                };
-                panel = panel.push(caption(
-                    "Origin axis",
-                    row![
-                        axis("X", WorldAxis::X),
-                        axis("Y", WorldAxis::Y),
-                        axis("Z", WorldAxis::Z),
-                    ],
-                ));
+                panel = panel.push(self.axis_field(cx, &step.operation));
                 panel = panel.push(self.number_fields(cx, &step.operation));
                 panel = panel.push(caption("Operation", mode_row(revolve.mode)));
             }
@@ -272,7 +255,7 @@ impl PartWorkspace {
             }
             ModelingOperation::Pattern(pattern) => {
                 use crate::part::params::PatternObjects;
-                use modeling_module::operation::pattern::{AxisRef, Pattern, WorldAxis};
+                use modeling_module::operation::pattern::Pattern;
                 let kind = |label, kind, active| {
                     icara::segment_button(
                         label,
@@ -330,57 +313,8 @@ impl PartWorkspace {
                     Pattern::Mirror { .. } => {
                         panel = panel.push(self.plane_field(cx, &step.operation));
                     }
-                    Pattern::Linear { direction, .. } => {
-                        panel = panel.push(self.pick_field(
-                            cx,
-                            PickField::PatternDirection,
-                            &step.operation,
-                        ));
-                        let axis = |label, world| {
-                            icara::segment_button(
-                                label,
-                                direction.reference == AxisRef::World(world),
-                                Some(Message::Draft(DraftMessage::SetPatternDirection(world))),
-                            )
-                        };
-                        panel = panel.push(caption(
-                            "Origin axis",
-                            row![
-                                row![
-                                    axis("X", WorldAxis::X),
-                                    axis("Y", WorldAxis::Y),
-                                    axis("Z", WorldAxis::Z),
-                                ],
-                                icara::segment_button(
-                                    "Flip",
-                                    direction.flip,
-                                    Some(Message::Draft(DraftMessage::FlipPatternDirection)),
-                                ),
-                            ]
-                            .spacing(8),
-                        ));
-                    }
-                    Pattern::Circular { axis, .. } => {
-                        panel = panel.push(self.pick_field(
-                            cx,
-                            PickField::PatternAxis,
-                            &step.operation,
-                        ));
-                        let origin = |label, world| {
-                            icara::segment_button(
-                                label,
-                                axis.reference == AxisRef::World(world),
-                                Some(Message::Draft(DraftMessage::SetPatternAxis(world))),
-                            )
-                        };
-                        panel = panel.push(caption(
-                            "Origin axis",
-                            row![
-                                origin("X", WorldAxis::X),
-                                origin("Y", WorldAxis::Y),
-                                origin("Z", WorldAxis::Z),
-                            ],
-                        ));
+                    Pattern::Linear { .. } | Pattern::Circular { .. } => {
+                        panel = panel.push(self.axis_field(cx, &step.operation));
                     }
                 }
                 panel = panel.push(self.number_fields(cx, &step.operation));
@@ -442,6 +376,8 @@ impl PartWorkspace {
         let summary = match field {
             PickField::Plane => crate::part::selection::plane_of(operation)
                 .map(|plane| Self::sketch_plane_label(cx, plane)),
+            PickField::Axis => crate::part::selection::axis_of(operation)
+                .map(|axis| Self::axis_label(cx, &axis.reference)),
             _ => field.summary(operation),
         };
         icara::selection_field(
@@ -464,6 +400,45 @@ impl PartWorkspace {
         iced::widget::column![
             self.pick_field(cx, PickField::Plane, operation),
             Self::origin_plane_buttons(crate::part::selection::plane_of(operation)),
+        ]
+        .spacing(3)
+        .into()
+    }
+
+    /// The Axis field of the drafted operation, with its origin axes and Flip.
+    fn axis_field<'a>(
+        &self,
+        cx: &ViewCx<'_>,
+        operation: &ModelingOperation,
+    ) -> iced::Element<'a, Message> {
+        use modeling_module::operation::pattern::{AxisRef, WorldAxis};
+        let axis = crate::part::selection::axis_of(operation);
+        let origin = |label, world| {
+            icara::segment_button(
+                label,
+                axis.is_some_and(|axis| axis.reference == AxisRef::World(world)),
+                Some(Message::Draft(DraftMessage::SetAxis(world))),
+            )
+        };
+        iced::widget::column![
+            self.pick_field(cx, PickField::Axis, operation),
+            caption(
+                "Origin axis",
+                iced::widget::row![
+                    iced::widget::row![
+                        origin("X", WorldAxis::X),
+                        origin("Y", WorldAxis::Y),
+                        origin("Z", WorldAxis::Z),
+                    ],
+                    icara::segment_button(
+                        "Flip",
+                        axis.is_some_and(|axis| axis.flip),
+                        axis.is_some()
+                            .then_some(Message::Draft(DraftMessage::FlipAxis)),
+                    ),
+                ]
+                .spacing(8),
+            ),
         ]
         .spacing(3)
         .into()

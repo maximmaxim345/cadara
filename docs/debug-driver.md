@@ -21,9 +21,9 @@ app while it idles, so commands and shots stay fast with a hidden window.
 `value:rotate_z=45`, `_` types a space).
 
 `msg field:NAME` and `msg clear:NAME` take the selection field names
-`profiles`, `endface`, `edges`, `faces`, `axis`, `centers`, `plane` (the
-Plane field of a Datum, Mirror or Image), `features`, `bodies`, `paxis`,
-`pdir`, `path`, `sections` and `body`.
+`profiles`, `endface`, `edges`, `faces`, `axis` (the Axis or Direction field
+of a Revolve or Pattern), `centers`, `plane` (the Plane field of a Datum,
+Mirror or Image), `features`, `bodies`, `path`, `sections` and `body`.
 
 `dump` logs how the document and the selection fit each tool
 (`debug dump tools:`): `Complete` or `Partial` with what the tool drops of
@@ -50,7 +50,10 @@ dialog's Plane field (Datum, Mirror, Image), on that origin plane or the
 picked face.
 `msg extent:<blind|symmetric|through|toface>` and
 `msg emode:<add|subtract|newbody>` set the Extrude options.
-`msg raxis:<x|y|z>` sets a Revolve's origin axis.
+`msg axis:<x|y|z>` puts that origin axis into the Axis field of a Revolve or
+Pattern, and `msg flip` presses the field's Flip. `dump` logs the drafted
+axis, the axis drawn in the view (`shown`) and the one under the cursor
+(`debug dump axis:`).
 `msg ptype:<mirror|linear|circular>` sets the Pattern type,
 `msg psource:<features|bodies>` what it copies (and picks into that field),
 and `msg pnewbody` toggles New body for copied bodies.

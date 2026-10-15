@@ -254,6 +254,15 @@ impl PartWorkspace {
         }
         if let Some(s) = state {
             lines.push(format!("debug dump hovered: {:?}", s.hovered));
+            lines.push(format!(
+                "debug dump axis: shown={:?} hover={:?} draft={:?}",
+                s.shown_axis,
+                s.axis_hover
+                    .as_ref()
+                    .map(|candidate| Self::axis_label(cx, &candidate.reference())),
+                Self::draft(cx)
+                    .and_then(|d| crate::part::selection::axis_of(&d.step.operation).cloned()),
+            ));
             for pick in &s.selected {
                 lines.push(format!(
                     "debug dump selected: {:?} {:?}",
@@ -361,7 +370,7 @@ impl PartWorkspace {
                     path.into(),
                 ),
             }),
-            "raxis" => Message::Draft(DraftMessage::SetRevolveAxis(match arg {
+            "axis" => Message::Draft(DraftMessage::SetAxis(match arg {
                 "x" => WorldAxis::X,
                 "y" => WorldAxis::Y,
                 "z" => WorldAxis::Z,
@@ -388,6 +397,13 @@ impl PartWorkspace {
                 }) =>
             {
                 Message::ReferenceImage(crate::part::reference_images::ImageMessage::ToggleFlip)
+            }
+            "flip"
+                if Self::draft(cx).is_some_and(|d| {
+                    crate::part::selection::axis_of(&d.step.operation).is_some()
+                }) =>
+            {
+                Message::Draft(DraftMessage::FlipAxis)
             }
             "looksright" => Message::AcceptRepair,
             "plane" => match arg {
@@ -552,8 +568,6 @@ impl PartWorkspace {
                     "features" => PickField::Features,
                     "bodies" => PickField::Bodies,
                     "plane" => PickField::Plane,
-                    "paxis" => PickField::PatternAxis,
-                    "pdir" => PickField::PatternDirection,
                     "path" => PickField::Path,
                     "sections" => PickField::Sections,
                     "body" => PickField::MoveBody,

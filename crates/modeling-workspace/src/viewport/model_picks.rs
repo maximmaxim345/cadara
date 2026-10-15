@@ -71,9 +71,6 @@ fn model_hit(
             hit => hit,
         }
         .map(ModelHit::Pick),
-        PickMode::Directions => topo()
-            .filter(|h| h.kind == SubshapeKind::Edge || h.planar)
-            .map(ModelHit::Pick),
         PickMode::Regions => region_hit(sketches, camera, position, bounds)
             .map(|(_, sketch, region)| ModelHit::Region(sketch, region)),
         PickMode::Curves => curve_hit(sketches, camera, position, bounds, CURVE_PICK_PX)
