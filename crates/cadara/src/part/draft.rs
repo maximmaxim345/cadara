@@ -166,7 +166,7 @@ impl PartWorkspace {
     }
 
     /// Opens a new step's dialog, filled from the preselection and picking
-    /// into its first empty input. `true` when the preselection filled a field.
+    /// into its first empty input, or into its plane while nothing filled it.
     pub(crate) fn add_draft_step(
         &mut self,
         cx: &mut Cx<'_>,
@@ -175,12 +175,15 @@ impl PartWorkspace {
         name: String,
         before: Option<Uuid>,
         preselection: &Preselection,
-    ) -> bool {
+    ) {
         let filled = Self::fill_new_step(&cx.read(), &mut operation, preselection, id).took;
         if filled {
             Self::size_to_first_pick(&cx.read(), &mut operation);
         }
-        let picking = PickField::opening(&operation);
+        let picking = PickField::opening(&operation).or_else(|| {
+            (!filled && crate::part::selection::plane_of(&operation).is_some())
+                .then_some(PickField::Plane)
+        });
         let is_sketch = matches!(operation, ModelingOperation::Sketch(_));
         // Only a face picked before pressing Sketch gives a new sketch its plane up front.
         let preselected_plane = matches!(
@@ -221,7 +224,6 @@ impl PartWorkspace {
         } else if let Some(field) = picking {
             self.activate_field(cx, field);
         }
-        filled
     }
 
     /// Gives the new step `id` its start values and the picks of `preselection`.

@@ -65,7 +65,9 @@ pub fn plane_quads(
         .collect()
 }
 
-/// The nearest plane or planar face under the cursor, `None` behind a non-planar face.
+/// The planar face, datum or origin plane under the cursor. Faces and datums
+/// compete by depth, origin planes only pick where no face is hit, and a
+/// curved face in front gives `None`.
 #[must_use]
 pub fn plane_at(
     state: &ModelingViewportState,
@@ -74,27 +76,34 @@ pub fn plane_at(
     bounds: iced::Rectangle,
 ) -> Option<PlaneCandidate> {
     let ray = screen_ray(&state.camera, cursor, bounds);
-    let quad_hit = plane_quads(state, mesh)
-        .into_iter()
-        .filter_map(|(candidate, q)| {
-            let t = ray_triangle(&ray, q[0], q[1], q[2])
-                .or_else(|| ray_triangle(&ray, q[0], q[2], q[3]))?;
-            Some((t, candidate))
-        })
-        .min_by(|a, b| a.0.total_cmp(&b.0));
-    let clip = state.clip(mesh);
-    match (face_hit(mesh, &ray, clip), quad_hit) {
-        (Some(face), quad) if quad.as_ref().is_none_or(|(t, _)| face.t <= *t) => {
-            face.planar.then(|| {
-                PlaneCandidate::Face(Box::new(SelectedPick {
-                    name: face.name,
-                    kind: face.kind,
-                    fingerprint: face.fingerprint,
-                    planar: true,
-                    adjacency: face.adjacency,
-                }))
+    let quads = plane_quads(state, mesh);
+    let nearest = |origin: bool| {
+        quads
+            .iter()
+            .filter(|(candidate, _)| matches!(candidate, PlaneCandidate::World(_)) == origin)
+            .filter_map(|(candidate, q)| {
+                let t = ray_triangle(&ray, q[0], q[1], q[2])
+                    .or_else(|| ray_triangle(&ray, q[0], q[2], q[3]))?;
+                Some((t, candidate.clone()))
             })
-        }
-        (_, quad) => quad.map(|(_, candidate)| candidate),
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+    };
+    let datum = nearest(false);
+    match face_hit(mesh, &ray, state.clip(mesh)) {
+        Some(face) if datum.as_ref().is_none_or(|(t, _)| face.t <= *t) => face.planar.then(|| {
+            PlaneCandidate::Face(Box::new(SelectedPick {
+                name: face.name,
+                kind: face.kind,
+                fingerprint: face.fingerprint,
+                planar: true,
+                adjacency: face.adjacency,
+            }))
+        }),
+        Some(_) => datum.map(|(_, candidate)| candidate),
+        None => datum
+            .into_iter()
+            .chain(nearest(true))
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, candidate)| candidate),
     }
 }

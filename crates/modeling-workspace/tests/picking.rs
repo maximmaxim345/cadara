@@ -1414,3 +1414,44 @@ fn hidden_datums_never_pick() {
     let hidden = click_center_in(&txs, &hide, &state);
     assert_eq!(hidden.plane_picked, Some(PlaneCandidate::World(Plane::XY)));
 }
+
+#[test]
+fn a_face_behind_an_origin_plane_takes_the_plane_pick() {
+    use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
+    let mut txs = demo_steps(true);
+    if let ModelingTransaction::Create(Create {
+        operation: ModelingOperation::Sketch(sketch),
+        ..
+    }) = &mut txs[0]
+    {
+        for (_, point) in &mut sketch.points {
+            point.pos = Point2D::new(point.pos.x - 0.5, point.pos.y - 0.5);
+        }
+    }
+    // Looking at the far quarter of the top cap through the XZ and YZ planes.
+    let camera = Camera {
+        yaw: 1.25 * std::f32::consts::PI,
+        pitch: -0.6,
+        aspect: 1.0,
+        ..Camera::default()
+    };
+    let camera = Camera {
+        pos: Vec3::new(-0.25, -0.25, 0.3) - camera.front() * 5.0,
+        ..camera
+    };
+    let state = ModelingViewportState {
+        camera,
+        pick_mode: PickMode::Plane,
+        ..Default::default()
+    };
+    let state = click_center(&txs, &state);
+    assert!(
+        matches!(
+            &state.plane_picked,
+            Some(PlaneCandidate::Face(face))
+                if matches!(face.name.tag, NameTag::ExtrudeCap { side: CapSide::End, .. })
+        ),
+        "{:?}",
+        state.plane_picked
+    );
+}

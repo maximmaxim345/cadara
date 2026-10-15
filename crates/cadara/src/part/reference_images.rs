@@ -4,7 +4,6 @@ use crate::part::{Cx, Message, PartWorkspace, ViewCx};
 use workspace::Read;
 
 use crate::part::numbers::{Field, Input, Number, Unit};
-use crate::part::selection::PickField;
 
 use modeling_module::operation::insert::Placement;
 use modeling_module::operation::reference_image::ReferenceImage;
@@ -293,7 +292,7 @@ impl PartWorkspace {
             .plugin_state::<ModelingViewportState>()
             .map(|s| crate::part::selection::Preselection::of(&s, None))
             .unwrap_or_default();
-        let filled = self.add_draft_step(
+        self.add_draft_step(
             cx,
             operation,
             uuid::Uuid::new_v4(),
@@ -301,9 +300,6 @@ impl PartWorkspace {
             before,
             &preselection,
         );
-        if !filled {
-            self.activate_field(cx, PickField::ImagePlane);
-        }
     }
 
     /// The picked file of the drafted image, for storing it in the project with the step.
@@ -332,16 +328,6 @@ impl PartWorkspace {
                     s.picked_image = None;
                 }
             });
-    }
-
-    /// Puts the drafted image on `plane` and stops offering planes.
-    pub(crate) fn set_image_plane(&mut self, cx: &mut Cx<'_>, plane: SketchPlane) {
-        self.edit_draft(cx, |op| {
-            if let ModelingOperation::ReferenceImage(image) = op {
-                image.plane = plane;
-            }
-        });
-        self.deactivate_field(cx);
     }
 
     /// The manipulator on image `step` in its walked plane, `None` while it has none.

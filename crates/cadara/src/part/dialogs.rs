@@ -14,7 +14,6 @@ use modeling_module::operation::{
     extrude::{ExtrudeExtent, ExtrudeMode, RegionSelection},
     fillet::FilletTarget,
     pattern::PatternSource,
-    sketch::{Plane, SketchPlane},
     ModelingOperation,
 };
 use modeling_module::persistent_data::Step;
@@ -111,7 +110,7 @@ impl PartWorkspace {
         let field = PickField::failed(error, &step.operation)?;
         let pick = drafting && self.active_field != Some(field);
         Some((
-            field.label(),
+            field.label(&step.operation),
             pick.then_some(Message::Draft(DraftMessage::ActivateField(field))),
         ))
     }
@@ -329,11 +328,7 @@ impl PartWorkspace {
                 }
                 match pattern {
                     Pattern::Mirror { .. } => {
-                        panel = panel.push(self.pick_field(
-                            cx,
-                            PickField::MirrorPlane,
-                            &step.operation,
-                        ));
+                        panel = panel.push(self.plane_field(cx, &step.operation));
                     }
                     Pattern::Linear { direction, .. } => {
                         panel = panel.push(self.pick_field(
@@ -391,30 +386,15 @@ impl PartWorkspace {
                 panel = panel.push(self.number_fields(cx, &step.operation));
             }
             ModelingOperation::ReferenceImage(image) => {
-                panel = panel.push(self.pick_field(cx, PickField::ImagePlane, &step.operation));
+                panel = panel.push(self.plane_field(cx, &step.operation));
                 panel = panel.push(self.number_fields(cx, &step.operation));
                 panel = panel.push(self.calibration_controls(cx));
                 panel = panel.push(icara::checkbox("Flip", image.flipped, |_| {
                     Message::ReferenceImage(crate::part::reference_images::ImageMessage::ToggleFlip)
                 }));
             }
-            ModelingOperation::Datum(datum) => {
-                panel = panel.push(self.pick_field(cx, PickField::BasePlane, &step.operation));
-                let plane = |label, world| {
-                    icara::segment_button(
-                        label,
-                        datum.base == SketchPlane::World(world),
-                        Some(Message::Draft(DraftMessage::SetDatumPlane(world))),
-                    )
-                };
-                panel = panel.push(caption(
-                    "Origin plane",
-                    row![
-                        plane("XY", Plane::XY),
-                        plane("YZ", Plane::YZ),
-                        plane("XZ", Plane::XZ),
-                    ],
-                ));
+            ModelingOperation::Datum(_) => {
+                panel = panel.push(self.plane_field(cx, &step.operation));
                 panel = panel.push(self.number_fields(cx, &step.operation));
             }
             ModelingOperation::Extrude(extrude) => {
@@ -455,18 +435,37 @@ impl PartWorkspace {
     /// The selection field of one pick input of the drafted operation.
     fn pick_field<'a>(
         &self,
-        _cx: &ViewCx<'_>,
+        cx: &ViewCx<'_>,
         field: PickField,
         operation: &ModelingOperation,
     ) -> iced::Element<'a, Message> {
+        let summary = match field {
+            PickField::Plane => crate::part::selection::plane_of(operation)
+                .map(|plane| Self::sketch_plane_label(cx, plane)),
+            _ => field.summary(operation),
+        };
         icara::selection_field(
-            field.label(),
-            field.summary(operation),
+            field.label(operation),
+            summary,
             field.placeholder(operation),
         )
         .active(self.active_field == Some(field))
         .on_activate(Message::Draft(DraftMessage::ActivateField(field)))
         .on_clear(Message::Draft(DraftMessage::ClearField(field)))
+        .into()
+    }
+
+    /// The Plane field of the drafted operation, with its origin planes.
+    fn plane_field<'a>(
+        &self,
+        cx: &ViewCx<'_>,
+        operation: &ModelingOperation,
+    ) -> iced::Element<'a, Message> {
+        iced::widget::column![
+            self.pick_field(cx, PickField::Plane, operation),
+            Self::origin_plane_buttons(crate::part::selection::plane_of(operation)),
+        ]
+        .spacing(3)
         .into()
     }
 

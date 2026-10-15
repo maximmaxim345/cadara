@@ -14,7 +14,7 @@ use modeling_module::operation::{
     fillet::Fillet,
     insert::Placement,
     move_body::{default_pivot, MoveBody},
-    sketch::{Plane, Sketch, SketchChange, SketchPlane},
+    sketch::{Sketch, SketchChange, SketchPlane},
     ModelingChange, ModelingOperation,
 };
 use modeling_module::persistent_data::{Create, ModelingTransaction};
@@ -59,15 +59,13 @@ pub enum DraftMessage {
     SetExtrudeExtent(ExtentKind),
     SetExtrudeMode(ExtrudeMode),
     SetRevolveAxis(modeling_module::operation::pattern::WorldAxis),
-    SetDatumPlane(Plane),
     SetPatternKind(PatternKind),
     SetPatternObjects(PatternObjects),
     TogglePatternNewBody,
-    SetPatternMirror(SketchPlane),
     FlipPatternDirection,
     SetPatternDirection(modeling_module::operation::pattern::WorldAxis),
     SetPatternAxis(modeling_module::operation::pattern::WorldAxis),
-    /// Puts the sketch being placed, the drafted image or the selected sketch on the plane.
+    /// Puts the sketch being placed, the draft's Plane field or the selected sketch on the plane.
     SetPlane(SketchPlane),
 }
 
@@ -205,16 +203,6 @@ impl PartWorkspace {
                     self.activate_field(cx, PickField::Axis);
                 }
             }
-            DraftMessage::SetDatumPlane(plane) => {
-                self.edit_draft(cx, |op| {
-                    if let ModelingOperation::Datum(d) = op {
-                        d.base = SketchPlane::World(*plane);
-                    }
-                });
-                if self.active_field == Some(PickField::BasePlane) {
-                    self.activate_field(cx, PickField::BasePlane);
-                }
-            }
             DraftMessage::SetPatternKind(kind) => self.set_pattern_kind(cx, *kind),
             DraftMessage::SetPatternObjects(objects) => self.set_pattern_objects(cx, *objects),
             DraftMessage::TogglePatternNewBody => self.edit_draft(cx, |op| {
@@ -224,16 +212,6 @@ impl PartWorkspace {
                     }
                 }
             }),
-            DraftMessage::SetPatternMirror(plane) => {
-                self.edit_draft(cx, |op| {
-                    if let ModelingOperation::Pattern(Pattern::Mirror { plane: p, .. }) = op {
-                        p.clone_from(plane);
-                    }
-                });
-                if self.active_field == Some(PickField::MirrorPlane) {
-                    self.activate_field(cx, PickField::MirrorPlane);
-                }
-            }
             DraftMessage::FlipPatternDirection => self.edit_draft(cx, |op| {
                 if let ModelingOperation::Pattern(Pattern::Linear { direction, .. }) = op {
                     direction.flip = !direction.flip;
@@ -262,13 +240,32 @@ impl PartWorkspace {
             DraftMessage::SetPlane(plane) if self.plane_pick.is_some() => {
                 self.choose_sketch_plane(cx, plane.clone());
             }
-            DraftMessage::SetPlane(plane) if self.active_field == Some(PickField::ImagePlane) => {
-                self.set_image_plane(cx, plane.clone());
+            DraftMessage::SetPlane(plane)
+                if Self::draft(&cx.read()).is_some_and(|d| {
+                    crate::part::selection::plane_of(&d.step.operation).is_some()
+                }) =>
+            {
+                self.set_plane_field(cx, plane.clone());
             }
             DraftMessage::SetPlane(plane) => {
-                if let Some(step_id) = self.selected_step {
-                    Self::edit_sketch(cx, step_id, vec![SketchChange::SetPlane(plane.clone())]);
+                let Some(step_id) = self.selected_step else {
+                    return;
+                };
+                let current = Self::step(&cx.read(), step_id).and_then(|s| match s.operation {
+                    ModelingOperation::Sketch(sketch) => Some(sketch.plane),
+                    _ => None,
+                });
+                // A sketch offset from the origin plane it is put on keeps its offset.
+                if let (Some(SketchPlane::Offset { base, .. }), SketchPlane::World(plane)) =
+                    (&current, plane)
+                {
+                    if base == plane {
+                        return;
+                    }
                 }
+                let plane = crate::part::sketch_plane::for_sketch(plane.clone());
+                Self::edit_sketch(cx, step_id, vec![SketchChange::SetPlane(plane)]);
+                self.sync_offset_input(&cx.read());
             }
         }
     }
@@ -427,7 +424,7 @@ impl PartWorkspace {
     /// A `SetPlane(Face)` message when exactly one face is selected.
     pub(crate) fn picked_face_plane(cx: &ViewCx<'_>) -> Option<Message> {
         Some(Message::Draft(DraftMessage::SetPlane(
-            Self::picked_face_sketch_plane(cx)?,
+            crate::part::sketch_plane::face_plane(Self::picked_face_ref(cx)?),
         )))
     }
 

@@ -183,6 +183,14 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   the sketch X. Plane normals point at that view, so the XZ normal is -Y.
   Only exactly horizontal faces keep world X, nearly horizontal ones follow
   the side face rule and jump like the camera does (accepted for 0.1).
+- The Plane field of Datum, Mirror and Image picks like the sketch plane
+  picker: the origin planes show and sit as XY, XZ and YZ buttons under the
+  field (in the Sketch dialog too), datum planes and flat faces pick too, the
+  plane under the cursor names itself and the held plane is tinted. A face
+  under the cursor wins over the origin planes, which pick only where no face
+  is hit, while datums compete with faces by depth and hidden datums never
+  pick. One pick fills the field and ends picking. A new Datum or Image opens
+  picking its plane unless the selection filled it.
 - A sketch on a model face has its origin at the world origin projected onto
   the face. Datums and images on a face center on the face, holes on the
   first click.

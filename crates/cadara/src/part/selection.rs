@@ -19,6 +19,7 @@ use modeling_module::profile::RegionRef;
 use modeling_module::session_data::{DraftOrigin, SessionChange};
 use modeling_module::step_error::WalkError;
 use modeling_module::topo::name::{Fingerprint, NameTag, SubshapeKind, TopoName, TopoRef};
+use modeling_workspace::viewport::plane_pick::PlaneCandidate;
 use modeling_workspace::viewport::state::{
     ModelingViewportState, PickMode, PointPick, SelectedPick, SnapPick,
 };
@@ -33,10 +34,10 @@ pub enum PickField {
     OpenFaces,
     Axis,
     Centers,
-    BasePlane,
+    /// The plane of a Datum, Mirror or Image.
+    Plane,
     Features,
     Bodies,
-    MirrorPlane,
     PatternAxis,
     PatternDirection,
     Path,
@@ -44,7 +45,6 @@ pub enum PickField {
     MovingSnap,
     FixedSnap,
     MoveBody,
-    ImagePlane,
 }
 
 impl PickField {
@@ -54,13 +54,10 @@ impl PickField {
                 PickMode::Profiles
             }
             Self::Profiles | Self::Sections => PickMode::Regions,
-            Self::EndFace
-            | Self::OpenFaces
-            | Self::BasePlane
-            | Self::Features
-            | Self::Bodies
-            | Self::MoveBody => PickMode::Faces,
-            Self::MirrorPlane | Self::ImagePlane => PickMode::Plane,
+            Self::EndFace | Self::OpenFaces | Self::Features | Self::Bodies | Self::MoveBody => {
+                PickMode::Faces
+            }
+            Self::Plane => PickMode::Plane,
             Self::PatternDirection => PickMode::Directions,
             Self::Edges => PickMode::Edges,
             Self::Axis | Self::PatternAxis | Self::Path => PickMode::Curves,
@@ -96,15 +93,17 @@ impl PickField {
                 Self::Path
             }
             WalkError::Hole(HoleError::Plane(_)) => Self::Centers,
-            WalkError::Plane(_) if matches!(operation, ModelingOperation::Datum(_)) => {
-                Self::BasePlane
-            }
-            WalkError::Plane(_) if matches!(operation, ModelingOperation::ReferenceImage(_)) => {
-                Self::ImagePlane
+            WalkError::Plane(_)
+                if matches!(
+                    operation,
+                    ModelingOperation::Datum(_) | ModelingOperation::ReferenceImage(_)
+                ) =>
+            {
+                Self::Plane
             }
             WalkError::Pattern(PatternError::MissingSource) => Self::Features,
             WalkError::Pattern(PatternError::MissingBody) => Self::Bodies,
-            WalkError::Pattern(PatternError::Plane(_)) => Self::MirrorPlane,
+            WalkError::Pattern(PatternError::Plane(_)) => Self::Plane,
             WalkError::Pattern(PatternError::Axis(_))
                 if matches!(
                     operation,
@@ -127,25 +126,27 @@ impl PickField {
         )
     }
 
-    pub const fn label(self) -> &'static str {
+    pub const fn label(self, operation: &ModelingOperation) -> &'static str {
         match self {
+            Self::Plane => match operation {
+                ModelingOperation::Datum(_) => "Base plane",
+                ModelingOperation::Pattern(_) => "Mirror plane",
+                _ => "Plane",
+            },
             Self::Profiles => "Profiles",
             Self::EndFace => "End face",
             Self::Edges => "Edges",
             Self::OpenFaces => "Faces to remove",
             Self::Axis | Self::PatternAxis => "Axis",
             Self::Centers => "Centers",
-            Self::BasePlane => "Base plane",
             Self::Features => "Features",
             Self::Bodies => "Bodies",
-            Self::MirrorPlane => "Mirror plane",
             Self::PatternDirection => "Direction",
             Self::Path => "Path",
             Self::Sections => "Sections",
             Self::MovingSnap => "Moving part snap",
             Self::FixedSnap => "Fixed to snap",
             Self::MoveBody => "Body",
-            Self::ImagePlane => "Plane",
         }
     }
 
@@ -155,8 +156,8 @@ impl PickField {
                 "Pick regions or flat faces"
             }
             Self::Profiles => "Pick regions",
-            Self::EndFace | Self::BasePlane => "Pick a flat face",
-            Self::MirrorPlane | Self::ImagePlane => "Pick a plane or flat face",
+            Self::EndFace => "Pick a flat face",
+            Self::Plane => PLANE_PLACEHOLDER,
             Self::PatternDirection => "Pick an edge or flat face",
             Self::Features => "Pick faces of features",
             Self::Bodies => "Pick faces or rows of bodies",
@@ -208,7 +209,7 @@ impl PickField {
                     PatternSource::Bodies { .. } => Self::Bodies,
                 },
                 match p {
-                    Pattern::Mirror { .. } => Self::MirrorPlane,
+                    Pattern::Mirror { .. } => Self::Plane,
                     Pattern::Linear { .. } => Self::PatternDirection,
                     Pattern::Circular { .. } => Self::PatternAxis,
                 },
@@ -216,8 +217,7 @@ impl PickField {
             ModelingOperation::Hole(_) => vec![Self::Centers],
             ModelingOperation::Fillet(_) | ModelingOperation::Chamfer(_) => vec![Self::Edges],
             ModelingOperation::Shell(_) => vec![Self::OpenFaces],
-            ModelingOperation::Datum(_) => vec![Self::BasePlane],
-            ModelingOperation::ReferenceImage(_) => vec![Self::ImagePlane],
+            ModelingOperation::Datum(_) | ModelingOperation::ReferenceImage(_) => vec![Self::Plane],
             ModelingOperation::Joint(_) => vec![Self::MovingSnap, Self::FixedSnap],
             ModelingOperation::Move(_) => vec![Self::MoveBody],
             _ => vec![],
@@ -261,9 +261,6 @@ impl PickField {
                 PatternSource::Bodies { bodies, .. } => count(bodies.len(), "body", "bodies"),
                 PatternSource::Features(_) => None,
             },
-            (Self::MirrorPlane, ModelingOperation::Pattern(Pattern::Mirror { plane, .. })) => {
-                Some(plane_summary(plane))
-            }
             (Self::PatternAxis, ModelingOperation::Pattern(Pattern::Circular { axis, .. }))
             | (
                 Self::PatternDirection,
@@ -277,10 +274,7 @@ impl PickField {
             (Self::Centers, ModelingOperation::Hole(h)) => {
                 count(h.centers.len(), "point", "points")
             }
-            (Self::BasePlane, ModelingOperation::Datum(d)) => Some(plane_summary(&d.base)),
-            (Self::ImagePlane, ModelingOperation::ReferenceImage(i)) => {
-                Some(plane_summary(&i.plane))
-            }
+            (Self::Plane, operation) => plane_of(operation).map(plane_summary),
             (Self::EndFace, ModelingOperation::Extrude(e)) => {
                 matches!(e.extent, ExtrudeExtent::UpToFace(_)).then(|| "1 face".into())
             }
@@ -329,7 +323,7 @@ impl PickField {
             }
             (Self::Axis, ModelingOperation::Revolve(r)) => r.axis = None,
             (Self::Centers, ModelingOperation::Hole(h)) => h.centers.clear(),
-            (Self::BasePlane, ModelingOperation::Datum(d)) => {
+            (Self::Plane, ModelingOperation::Datum(d)) => {
                 d.base = SketchPlane::World(Plane::XY);
             }
             (Self::Profiles, ModelingOperation::Sweep(s)) => {
@@ -345,7 +339,7 @@ impl PickField {
                     bodies.clear();
                 }
             }
-            (Self::MirrorPlane, ModelingOperation::Pattern(Pattern::Mirror { plane, .. })) => {
+            (Self::Plane, ModelingOperation::Pattern(Pattern::Mirror { plane, .. })) => {
                 *plane = SketchPlane::World(Plane::YZ);
             }
             (Self::PatternAxis, ModelingOperation::Pattern(Pattern::Circular { axis, .. })) => {
@@ -360,7 +354,7 @@ impl PickField {
             (Self::MovingSnap, ModelingOperation::Joint(j)) => j.moving = None,
             (Self::FixedSnap, ModelingOperation::Joint(j)) => j.fixed = None,
             (Self::MoveBody, ModelingOperation::Move(m)) => m.body = None,
-            (Self::ImagePlane, ModelingOperation::ReferenceImage(i)) => {
+            (Self::Plane, ModelingOperation::ReferenceImage(i)) => {
                 i.plane = SketchPlane::default();
             }
             _ => {}
@@ -423,13 +417,20 @@ impl PickField {
                     state.picked_curves = vec![(*sketch, *entity)];
                 }
             }
-            (Self::BasePlane, ModelingOperation::Datum(d)) => {
-                if let SketchPlane::Face { reference, .. } = &d.base {
+            (Self::Plane, operation) => match plane_of(operation) {
+                Some(SketchPlane::Face { reference, .. }) => {
                     state
                         .selected
                         .insert(to_pick(reference, SubshapeKind::Face));
                 }
-            }
+                Some(SketchPlane::World(plane)) => {
+                    state.held_plane = Some(PlaneCandidate::World(*plane));
+                }
+                Some(SketchPlane::Datum(id)) => {
+                    state.held_plane = Some(PlaneCandidate::Datum(*id));
+                }
+                Some(SketchPlane::Offset { .. }) | None => {}
+            },
             (Self::Profiles, ModelingOperation::Sweep(s)) => {
                 if let RegionSelection::Regions(list) = &s.regions {
                     state.picked_regions = seed_regions(state, s.profile_sketch, list, steps);
@@ -446,26 +447,6 @@ impl PickField {
                     .iter()
                     .filter_map(|id| Some((*id, first_region(steps, *id)?)))
                     .collect();
-            }
-            (
-                Self::MirrorPlane,
-                ModelingOperation::Pattern(Pattern::Mirror {
-                    plane: SketchPlane::Face { reference, .. },
-                    ..
-                }),
-            )
-            | (
-                Self::ImagePlane,
-                ModelingOperation::ReferenceImage(
-                    modeling_module::operation::reference_image::ReferenceImage {
-                        plane: SketchPlane::Face { reference, .. },
-                        ..
-                    },
-                ),
-            ) => {
-                state
-                    .selected
-                    .insert(to_pick(reference, SubshapeKind::Face));
             }
             (
                 Self::PatternAxis,
@@ -730,19 +711,11 @@ impl PickField {
                 }
             }
             (Self::Centers, ModelingOperation::Hole(h)) => read_centers(h, state, context),
-            (Self::BasePlane, ModelingOperation::Datum(d)) => {
-                if let Some(face) = read_face_plane(state, &d.base) {
-                    d.base = face;
-                }
-            }
-            (Self::MirrorPlane, ModelingOperation::Pattern(Pattern::Mirror { plane, .. })) => {
-                if let Some(face) = read_face_plane(state, plane) {
-                    *plane = face;
-                }
-            }
-            (Self::ImagePlane, ModelingOperation::ReferenceImage(i)) => {
-                if let Some(face) = read_face_plane(state, &i.plane) {
-                    i.plane = face;
+            (Self::Plane, operation) => {
+                if let Some(plane) = plane_of_mut(operation) {
+                    if let Some(face) = read_face_plane(state, plane) {
+                        *plane = face;
+                    }
                 }
             }
             (Self::EndFace, ModelingOperation::Extrude(e)) => {
@@ -1012,6 +985,27 @@ fn read_bodies(bodies: &mut Vec<BodyId>, state: &mut ModelingViewportState, cont
         .map(|face| to_pick(&face, SubshapeKind::Face))
         .collect();
     *bodies = kept;
+}
+
+/// What the plane field of the dialogs shows while empty, the sketch's included.
+pub const PLANE_PLACEHOLDER: &str = "Pick a plane or flat face";
+
+pub const fn plane_of(operation: &ModelingOperation) -> Option<&SketchPlane> {
+    match operation {
+        ModelingOperation::Datum(d) => Some(&d.base),
+        ModelingOperation::Pattern(Pattern::Mirror { plane, .. }) => Some(plane),
+        ModelingOperation::ReferenceImage(i) => Some(&i.plane),
+        _ => None,
+    }
+}
+
+const fn plane_of_mut(operation: &mut ModelingOperation) -> Option<&mut SketchPlane> {
+    match operation {
+        ModelingOperation::Datum(d) => Some(&mut d.base),
+        ModelingOperation::Pattern(Pattern::Mirror { plane, .. }) => Some(plane),
+        ModelingOperation::ReferenceImage(i) => Some(&mut i.plane),
+        _ => None,
+    }
 }
 
 fn plane_summary(plane: &SketchPlane) -> String {
@@ -1338,6 +1332,8 @@ pub fn pick_snapshot(state: &ModelingViewportState) -> PickSnapshot {
 
 fn clear_picks(state: &mut ModelingViewportState) {
     state.selected.clear();
+    state.held_plane = None;
+    state.plane_hover = None;
     state.selected_part = None;
     state.selected_sketch = None;
     state.picked_regions.clear();
@@ -1562,6 +1558,18 @@ impl PartWorkspace {
                 s.pick_mode = PickMode::Normal;
                 clear_picks(s);
             });
+    }
+
+    /// Puts `plane` into the draft's Plane field, ending picking into it like the sketch plane picker.
+    pub(crate) fn set_plane_field(&mut self, cx: &mut Cx<'_>, plane: SketchPlane) {
+        self.edit_draft(cx, |op| {
+            if let Some(field) = plane_of_mut(op) {
+                *field = plane;
+            }
+        });
+        if self.active_field == Some(PickField::Plane) {
+            self.deactivate_field(cx);
+        }
     }
 
     /// Empties `field` of the draft and picks into it.

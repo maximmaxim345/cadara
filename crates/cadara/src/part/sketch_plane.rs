@@ -3,11 +3,11 @@
 use crate::part::{Cx, Message, PartWorkspace, ViewCx};
 use workspace::Read;
 
-use crate::part::params::DraftMessage;
+use crate::part::selection::{PickField, PLANE_PLACEHOLDER};
 use crate::part::sketch::SketchMessage;
 
-use modeling_module::operation::sketch::{PlaneFrame, SketchChange, SketchPlane};
-use modeling_module::operation::ModelingChange;
+use modeling_module::operation::sketch::{Plane, PlaneFrame, SketchChange, SketchPlane};
+use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::ModelingTransaction;
 use modeling_module::session_data::SessionChange;
 use modeling_module::topo::name::TopoRef;
@@ -57,6 +57,12 @@ impl PartWorkspace {
     pub(crate) fn start_plane_pick(&mut self, cx: &mut Cx<'_>, pick: PlanePick) {
         self.finish_dimension_edit(cx);
         self.plane_pick = Some(pick);
+        let current = Self::draft(&cx.read())
+            .filter(|_| pick == PlanePick::Change)
+            .and_then(|d| match &d.step.operation {
+                ModelingOperation::Sketch(sketch) => Some(sketch.plane.clone()),
+                _ => None,
+            });
         Self::commit(cx, |data, cb| {
             data.apply_session(SessionChange::LeaveSketch, cb);
             data.apply_session(SessionChange::SetDraftPreview(false), cb);
@@ -68,6 +74,18 @@ impl PartWorkspace {
                 s.sketch_selection.clear();
                 s.selected.clear();
                 s.selected_part = None;
+                // The plane the sketch keeps shows until another one is picked.
+                s.held_plane = match &current {
+                    Some(SketchPlane::World(plane)) => Some(PlaneCandidate::World(*plane)),
+                    Some(SketchPlane::Datum(id)) => Some(PlaneCandidate::Datum(*id)),
+                    _ => None,
+                };
+                if let Some(SketchPlane::Face { reference, .. }) = &current {
+                    s.selected.insert(crate::part::selection::to_pick(
+                        reference,
+                        modeling_module::topo::name::SubshapeKind::Face,
+                    ));
+                }
             });
     }
 
@@ -81,21 +99,17 @@ impl PartWorkspace {
         else {
             return;
         };
+        let draft = Self::draft(&cx.read()).map(|d| d.step.id);
         let plane = match candidate {
+            // A previewed draft shows its own datum and faces, which cannot be its inputs.
+            PlaneCandidate::Datum(id) if Some(id) == draft => return,
+            PlaneCandidate::Face(face) if Some(face.name.step) == draft => return,
             PlaneCandidate::World(plane) => SketchPlane::World(plane),
             PlaneCandidate::Datum(id) => SketchPlane::Datum(id),
             PlaneCandidate::Face(face) => face_plane(face.reference()),
         };
-        if self.plane_pick.is_none()
-            && self.active_field == Some(crate::part::selection::PickField::MirrorPlane)
-        {
-            self.update_params(cx, &DraftMessage::SetPatternMirror(plane));
-            return;
-        }
-        if self.plane_pick.is_none()
-            && self.active_field == Some(crate::part::selection::PickField::ImagePlane)
-        {
-            self.set_image_plane(cx, plane);
+        if self.plane_pick.is_none() && self.active_field == Some(PickField::Plane) {
+            self.set_plane_field(cx, plane);
             return;
         }
         self.choose_sketch_plane(cx, plane);
@@ -141,6 +155,8 @@ impl PartWorkspace {
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                     s.pick_mode = PickMode::Normal;
                     s.plane_hover = None;
+                    s.held_plane = None;
+                    s.selected.clear();
                     s.hovered = None;
                 });
         }
@@ -197,24 +213,44 @@ impl PartWorkspace {
             Some(_) => None,
             None => Some(Self::sketch_plane_label(cx, plane)),
         };
-        icara::selection_field("Plane", summary, "Pick a plane or flat face")
+        icara::selection_field("Plane", summary, PLANE_PLACEHOLDER)
             .active(self.plane_pick.is_some())
             .on_activate(Message::Sketch(SketchMessage::ChangeSketchPlane))
             .on_clear(Message::Sketch(SketchMessage::ChangeSketchPlane))
             .into()
     }
 
+    /// The XY, XZ and YZ buttons under a Plane field, the held one pressed.
+    pub(crate) fn origin_plane_buttons<'a>(
+        current: Option<&SketchPlane>,
+    ) -> iced::Element<'a, Message> {
+        let button = |label, plane| {
+            icara::segment_button(
+                label,
+                matches!(
+                    current,
+                    Some(SketchPlane::World(p) | SketchPlane::Offset { base: p, .. }) if *p == plane
+                ),
+                Some(Message::Draft(crate::part::params::DraftMessage::SetPlane(
+                    SketchPlane::World(plane),
+                ))),
+            )
+        };
+        crate::part::dialogs::caption(
+            "Origin plane",
+            iced::widget::row![
+                button("XY", Plane::XY),
+                button("XZ", Plane::XZ),
+                button("YZ", Plane::YZ),
+            ],
+        )
+    }
+
     /// The name of the plane under the cursor, following it while planes are offered.
     pub(crate) fn plane_tip<'a>(&'a self, cx: &ViewCx<'a>) -> Option<iced::Element<'a, Message>> {
         if self.plane_pick.is_none()
             && !self.analysis.section_picking()
-            && !matches!(
-                self.active_field,
-                Some(
-                    crate::part::selection::PickField::MirrorPlane
-                        | crate::part::selection::PickField::ImagePlane
-                )
-            )
+            && self.active_field != Some(PickField::Plane)
         {
             return None;
         }

@@ -21,9 +21,9 @@ app while it idles, so commands and shots stay fast with a hidden window.
 `value:rotate_z=45`, `_` types a space).
 
 `msg field:NAME` and `msg clear:NAME` take the selection field names
-`profiles`, `endface`, `edges`, `faces`, `axis`, `centers`, `base`,
-`features`, `bodies`, `mirror`, `paxis`, `pdir`, `path`, `sections`, `body` and the
-reference image's `plane`.
+`profiles`, `endface`, `edges`, `faces`, `axis`, `centers`, `plane` (the
+Plane field of a Datum, Mirror or Image), `features`, `bodies`, `paxis`,
+`pdir`, `path`, `sections` and `body`.
 
 `dump` logs how the document and the selection fit each tool
 (`debug dump tools:`): `Complete` or `Partial` with what the tool drops of
@@ -45,7 +45,9 @@ orthographic and perspective projection outside sketch mode.
 `datum`, `shell`, `revolve`, `sweep`, `loft`, `pattern` and `move`. The Move dialog starts on the picked or only body,
 `msg field:body` then takes the body of the next face clicked, and the
 manipulator or `msg value:x=<mm>` / `msg value:rotate_z=<deg>` place it.
-`msg plane:face` puts the new sketch on the picked face.
+`msg plane:<xy|yz|xz|face>` puts the sketch being placed, or else the open
+dialog's Plane field (Datum, Mirror, Image), on that origin plane or the
+picked face.
 `msg extent:<blind|symmetric|through|toface>` and
 `msg emode:<add|subtract|newbody>` set the Extrude options.
 `msg raxis:<x|y|z>` sets a Revolve's origin axis.
