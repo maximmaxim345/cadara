@@ -1,0 +1,48 @@
+//! How numbers read in fields and labels, in the units of the data they belong to.
+
+use modeling_module::expression::{AngleUnit, LengthUnit, Units};
+use modeling_module::number::Unit;
+
+/// A value with 2 decimals, trailing zeros trimmed.
+#[must_use]
+pub fn format_value(value: f64) -> String {
+    format_decimals(value, 2)
+}
+
+/// A value with up to `decimals` decimals, trailing zeros trimmed.
+#[must_use]
+pub fn format_decimals(value: f64, decimals: u8) -> String {
+    let scale = 10f64.powi(i32::from(decimals));
+    let rounded = (value * scale).round() / scale;
+    let text = format!("{rounded:.*}", usize::from(decimals));
+    let text = if decimals == 0 {
+        &text
+    } else {
+        text.trim_end_matches('0').trim_end_matches('.')
+    };
+    if text == "-0" { "0" } else { text }.to_string()
+}
+
+/// Decimals a value in `units` shows, about a hundredth of a millimeter or degree.
+#[must_use]
+pub const fn decimals(units: Units, unit: Unit) -> u8 {
+    match (unit, units.length, units.angle) {
+        (Unit::Millimeter, LengthUnit::Millimeter, _) | (Unit::Degree, _, AngleUnit::Degree) => 2,
+        (Unit::Millimeter, LengthUnit::Centimeter | LengthUnit::Inch, _) => 3,
+        (Unit::Degree, _, AngleUnit::Radian) => 4,
+        (Unit::Millimeter, LengthUnit::Meter, _) => 5,
+        (Unit::Count | Unit::Percent, ..) => 0,
+    }
+}
+
+/// A value already in `units` as a field shows it.
+#[must_use]
+pub fn shown_text(units: Units, unit: Unit, shown: f64) -> String {
+    format_decimals(shown, decimals(units, unit))
+}
+
+/// A stored value in mm or degrees as a field shows it in `units`.
+#[must_use]
+pub fn value_text(units: Units, unit: Unit, value: f64) -> String {
+    shown_text(units, unit, value / units.factor(unit))
+}

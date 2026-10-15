@@ -1,15 +1,14 @@
-//! Viewport navigation controls under the view cube: home view, fit and projection.
+//! The part's free view frame, its saved camera, and the shared analysis tools and view controls.
 
 use crate::part::{Cx, Message, PartWorkspace, ViewCx};
 use workspace::Read;
 
+use crate::analysis::AnalysisMessage;
 use crate::view_frame::{COLUMN_INSETS, MARGIN};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_user_data::UserChange;
 use modeling_module::session_data::DraftOrigin;
 use modeling_module::ModelingModule;
-use modeling_workspace::viewport::camera::StandardView;
-use modeling_workspace::viewport::navigation::view_cube::{VIEW_CUBE_MARGIN, VIEW_CUBE_SIZE};
 use modeling_workspace::viewport::state::ModelingViewportState;
 
 impl PartWorkspace {
@@ -22,9 +21,7 @@ impl PartWorkspace {
             return column;
         }
         let beside = iced::Padding {
-            left: crate::part::design_panel::DIALOG_LEFT
-                + crate::part::design_panel::DIALOG_WIDTH
-                + MARGIN,
+            left: crate::DIALOG_LEFT + crate::DIALOG_WIDTH + MARGIN,
             ..column
         };
         let below = iced::Padding {
@@ -115,76 +112,43 @@ impl PartWorkspace {
         }
     }
 
-    pub(crate) fn fit_view(cx: &ViewCx<'_>) {
-        cx.viewport
-            .state
-            .with_plugin_state_mut(ModelingViewportState::fit_all);
-    }
-
     pub(crate) fn look_at(cx: &ViewCx<'_>) {
         cx.viewport
             .state
             .with_plugin_state_mut(ModelingViewportState::look_at_sketch);
     }
 
-    pub(crate) fn set_view(cx: &ViewCx<'_>, view: StandardView) {
-        cx.viewport
-            .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.orient(view.yaw_pitch());
-            });
-    }
-
-    pub(crate) fn toggle_projection(cx: &ViewCx<'_>) {
-        cx.viewport
-            .state
-            .with_plugin_state_mut(ModelingViewportState::toggle_projection);
-    }
-
-    /// Home view, fit and projection buttons centered under the view cube, above the section chip.
-    /// Sketch mode keeps its projection and offers Look at in place of home.
-    pub(crate) fn view_controls<'a>(&'a self, cx: &ViewCx<'a>) -> iced::Element<'a, Message> {
-        use icara::Icon;
-        let button = |icon, tip, message| {
-            icara::tooltip(icara::icon_toggle(icon, false, Some(message)), tip)
-        };
-        let fit = button(Icon::Fit, "Fit (F)", Message::FitView);
-        let buttons = if Self::session(cx).active_sketch.is_some() {
-            iced::widget::row![button(Icon::LookAt, "Look at", Message::LookAt), fit]
-        } else {
-            let orthographic = cx
-                .viewport
-                .state
-                .with_plugin_state_mut(|s: &mut ModelingViewportState| s.orthographic)
-                .unwrap_or_default();
-            let (icon, tip) = if orthographic {
-                (Icon::Orthographic, "Orthographic (O)")
-            } else {
-                (Icon::Perspective, "Perspective (O)")
-            };
-            iced::widget::row![
-                button(Icon::Home, "Home view", Message::SetView(StandardView::Iso)),
-                fit,
-                button(icon, tip, Message::ToggleProjection),
-            ]
+    /// Section, Measure and the view controls, which only open while no draft is open.
+    pub(crate) fn update_analysis(&mut self, cx: &ViewCx<'_>, message: AnalysisMessage) {
+        if self.analysis.opens(message) {
+            if Self::draft(cx).is_some() {
+                return;
+            }
+            self.selected_step = None;
+            if matches!(message, AnalysisMessage::ToggleMeasure) {
+                if Self::session(cx).active_sketch.is_some() {
+                    return;
+                }
+                self.pending_step = None;
+                self.release_fields(cx);
+            }
         }
-        .spacing(2);
-        let controls = iced::widget::column![
-            icara::shield(icara::toolbar_group(buttons)),
-            self.section_chip(cx).map(icara::shield),
-        ]
-        .spacing(6)
-        .align_x(iced::Alignment::Center);
-        let group = iced::widget::container(controls).center_x(VIEW_CUBE_SIZE);
-        iced::widget::container(group)
-            .width(iced::Length::Fill)
-            .align_x(iced::alignment::Horizontal::Right)
-            .padding(iced::Padding {
-                top: crate::PANEL_TOP + VIEW_CUBE_SIZE + 4.0,
-                right: VIEW_CUBE_MARGIN,
-                bottom: 0.0,
-                left: 0.0,
-            })
-            .into()
+        let closes_measure =
+            matches!(message, AnalysisMessage::ToggleMeasure) && self.analysis.measuring();
+        self.analysis.update(cx.viewport, message);
+        if closes_measure {
+            self.release_fields(cx);
+        }
+    }
+
+    /// Home view, fit and projection buttons under the view cube, above the section chip.
+    pub(crate) fn view_controls<'a>(&'a self, cx: &ViewCx<'a>) -> iced::Element<'a, Message> {
+        self.analysis
+            .view_controls(
+                cx.viewport,
+                Self::session(cx).active_sketch.is_some(),
+                Self::draft(cx).is_some(),
+            )
+            .map(Message::Analysis)
     }
 }

@@ -2,11 +2,11 @@
 
 use crate::part::{Message, PartWorkspace, ViewCx};
 
+use crate::part::export;
 use crate::part::history::SKETCH_UNDO_TIP;
 use crate::part::params::DraftMessage;
 use crate::part::step_kind::{step_glyph, StepKind};
 use crate::part::tool_fit::ToolFit;
-use crate::part::{export, section};
 use icara::{Tool, ToolGroup};
 use workspace::History;
 
@@ -100,20 +100,11 @@ impl PartWorkspace {
         );
         let inspect = ToolGroup::new(
             "Inspect",
-            vec![
-                Tool::new(
-                    "\u{25e9}",
-                    "Section",
-                    self.section.is_some(),
-                    no_draft.then_some(Message::Section(section::SectionMessage::Toggle)),
-                ),
-                Tool::new(
-                    "\u{21a6}",
-                    "Measure",
-                    self.measure.is_some(),
-                    no_draft.then_some(Message::ToggleMeasure),
-                ),
-            ],
+            self.analysis
+                .tools(!no_draft)
+                .into_iter()
+                .map(|tool| tool.map(Message::Analysis))
+                .collect(),
         );
         [create, assemble, inspect]
     }

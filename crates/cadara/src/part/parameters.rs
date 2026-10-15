@@ -168,8 +168,8 @@ impl PartWorkspace {
             edit.input = expression::replace_name(&edit.input, from, to);
         }
         self.offset_input = expression::replace_name(&self.offset_input, from, to);
-        if let Some(panel) = &mut self.section {
-            panel.offset_input = expression::replace_name(&panel.offset_input, from, to);
+        if let Some(input) = self.analysis.section_offset_input_mut() {
+            *input = expression::replace_name(input, from, to);
         }
     }
 

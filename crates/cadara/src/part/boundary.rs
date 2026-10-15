@@ -1,19 +1,18 @@
 //! The Part workspace behind the shell's `Workspace` boundary.
 
 use crate::part::design_panel::StepMessage;
+use crate::part::numbers::Field;
 use crate::part::params::DraftMessage;
 use crate::part::sketch_patterns::PatternMessage;
 use crate::part::step_kind::StepKind;
 use crate::part::{
     constraint_tool, design_panel, export, inserts, joints, numbers, parameters, params,
-    parts_panel, reference_images, section, sketch, sketch_patterns, Cx, PartSession,
-    PartWorkspace, ViewCx,
+    parts_panel, reference_images, sketch, sketch_patterns, Cx, PartSession, PartWorkspace, ViewCx,
 };
 use crate::ui::recovery::{KEPT_CHECKPOINTS, PREVIEW_HELD};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::session_data::{Draft, SessionChange};
 use modeling_module::ModelingModule;
-use modeling_workspace::viewport::camera::StandardView;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use project::{ChangeBuilder, DataId, ProjectView};
 use std::sync::Arc;
@@ -56,7 +55,7 @@ pub enum Message {
     ReferenceImage(reference_images::ImageMessage),
     Insert(inserts::InsertMessage),
     InsertPicker(inserts::PickerMessage),
-    Section(section::SectionMessage),
+    Analysis(crate::analysis::AnalysisMessage),
     Number(numbers::NumberMessage),
     /// Esc in one of the workspace's text fields.
     Escape,
@@ -66,13 +65,6 @@ pub enum Message {
     AcceptRepair,
     DialogResized(iced::Size),
     Export(export::ExportMessage),
-    /// Opens or closes the Measure panel.
-    ToggleMeasure,
-    FitView,
-    /// Looks straight onto the active sketch's plane.
-    LookAt,
-    SetView(StandardView),
-    ToggleProjection,
 }
 
 /// The message for a pointer press, given whether a widget captured it.
@@ -106,7 +98,7 @@ impl PartWorkspace {
             Message::Escape => {
                 self.escape_key(cx);
             }
-            Message::Section(message) => self.update_section(&cx.read(), message),
+            Message::Analysis(message) => self.update_analysis(&cx.read(), message),
             Message::Constraint(message) => return self.update_constraints(cx, &message),
             Message::SketchPattern(message) => self.update_sketch_pattern(cx, message),
             Message::Step(message) => return self.update_tree(cx, &message),
@@ -128,12 +120,7 @@ impl PartWorkspace {
             Message::Joint(message) => self.update_joints(cx, &message),
             Message::AcceptRepair => self.accept_repair(cx),
             Message::Export(message) => self.update_export(cx, message),
-            Message::ToggleMeasure => self.toggle_measure(&cx.read()),
-            Message::FitView => Self::fit_view(&cx.read()),
-            Message::LookAt => Self::look_at(&cx.read()),
             Message::DialogResized(size) => cx.shared.dialog_height = size.height,
-            Message::SetView(view) => Self::set_view(&cx.read(), view),
-            Message::ToggleProjection => Self::toggle_projection(&cx.read()),
         }
         iced::Task::none()
     }
@@ -146,7 +133,7 @@ impl PartWorkspace {
 
         let dialog_padding = iced::Padding {
             top: crate::PANEL_TOP,
-            left: design_panel::DIALOG_LEFT,
+            left: crate::DIALOG_LEFT,
             right: 0.0,
             bottom: crate::COLUMN_MARGIN,
         };
@@ -164,10 +151,26 @@ impl PartWorkspace {
                     .on_resize(Message::DialogResized);
                 container(dialog).padding(dialog_padding).into()
             }),
-            self.section_dialog(cx)
+            self.analysis
+                .section_dialog(
+                    cx.viewport,
+                    |plane| Self::plane_candidate_label(cx, plane),
+                    self.number_field(
+                        cx,
+                        Field::SectionOffset,
+                        "Offset",
+                        self.analysis.section_offset_input().unwrap_or_default(),
+                        None,
+                        None,
+                    ),
+                    Message::Analysis,
+                )
                 .map(|dialog| container(shield(dialog)).padding(dialog_padding).into()),
-            self.measure_panel(cx)
-                .map(|panel| container(shield(panel)).padding(dialog_padding).into()),
+            self.analysis.measure_panel(Self::units(cx)).map(|panel| {
+                container(shield(panel.map(Message::Analysis)))
+                    .padding(dialog_padding)
+                    .into()
+            }),
             self.insert_picker(cx),
             self.menu_layer(cx),
             self.export_dialog(cx),
@@ -181,7 +184,12 @@ impl PartWorkspace {
                     .width(Fill)
                     .height(Fill)
                     .into(),
-                container(self.measure_overlay(cx)).into(),
+                container(
+                    self.analysis
+                        .measure_overlay(cx.viewport, Self::units(cx))
+                        .map(|overlay| overlay.map(Message::Analysis)),
+                )
+                .into(),
             ],
             empty_state: empty.then(|| {
                 icara::empty_state(

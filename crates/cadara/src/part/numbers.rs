@@ -6,32 +6,14 @@ use workspace::Read;
 use crate::part::draft::DraftBatch;
 
 use modeling_module::expression::Parameter;
-use modeling_module::expression::{
-    self, AngleUnit, Expression, ExpressionError, LengthUnit, Units,
-};
+use modeling_module::expression::{self, Expression, ExpressionError, Units};
 pub use modeling_module::number::{Input, Number, Unit};
 use modeling_module::persistent_data::{ModelingTransaction, Step};
 use modeling_module::session_data::SessionChange;
 use modeling_workspace::viewport::ruler::Measure;
 use std::borrow::Cow;
 
-/// A value with 2 decimals, trailing zeros trimmed.
-pub fn format_value(value: f64) -> String {
-    format_decimals(value, 2)
-}
-
-/// A value with up to `decimals` decimals, trailing zeros trimmed.
-fn format_decimals(value: f64, decimals: u8) -> String {
-    let scale = 10f64.powi(i32::from(decimals));
-    let rounded = (value * scale).round() / scale;
-    let text = format!("{rounded:.*}", usize::from(decimals));
-    let text = if decimals == 0 {
-        &text
-    } else {
-        text.trim_end_matches('0').trim_end_matches('.')
-    };
-    if text == "-0" { "0" } else { text }.to_string()
-}
+pub use crate::ui::numbers::format_value;
 
 /// A number input of the app.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -142,27 +124,14 @@ impl PartWorkspace {
         }
     }
 
-    /// Decimals a value in the document units shows, about a hundredth of a millimeter or degree.
-    fn decimals(cx: &ViewCx<'_>, unit: Unit) -> u8 {
-        let units = Self::units(cx);
-        match (unit, units.length, units.angle) {
-            (Unit::Millimeter, LengthUnit::Millimeter, _)
-            | (Unit::Degree, _, AngleUnit::Degree) => 2,
-            (Unit::Millimeter, LengthUnit::Centimeter | LengthUnit::Inch, _) => 3,
-            (Unit::Degree, _, AngleUnit::Radian) => 4,
-            (Unit::Millimeter, LengthUnit::Meter, _) => 5,
-            (Unit::Count | Unit::Percent, ..) => 0,
-        }
-    }
-
     /// A value already in the document units as a field shows it.
     pub(crate) fn shown_text(cx: &ViewCx<'_>, unit: Unit, shown: f64) -> String {
-        format_decimals(shown, Self::decimals(cx, unit))
+        crate::ui::numbers::shown_text(Self::units(cx), unit, shown)
     }
 
     /// A stored value as a field shows it, in the document units.
     pub(crate) fn value_text(cx: &ViewCx<'_>, unit: Unit, value: f64) -> String {
-        Self::shown_text(cx, unit, value / Self::units(cx).factor(unit))
+        crate::ui::numbers::value_text(Self::units(cx), unit, value)
     }
 
     /// The expression to store for typed text, `None` for a plain number.
@@ -282,7 +251,7 @@ impl PartWorkspace {
         });
         self.numbers.extend(typed);
         self.sync_offset_input(&cx.read());
-        self.sync_section_offset(&cx.read());
+        self.analysis.sync_section_offset(Self::units(&cx.read()));
         let plain = self
             .dimension_edit
             .as_ref()
@@ -395,7 +364,10 @@ impl PartWorkspace {
                 }
             }
             Field::SketchOffset => self.offset_input = text,
-            Field::SectionOffset => self.set_section_offset(&cx.read(), text),
+            Field::SectionOffset => {
+                let offset = self.parse_field(&cx.read(), Field::SectionOffset, &text);
+                self.analysis.set_section_offset(text, offset);
+            }
             Field::SketchPattern(value) => self.pattern_number_input(cx, value, text),
             Field::Calibration => {
                 if let Some(calibration) = &mut self.calibration {
@@ -418,7 +390,7 @@ impl PartWorkspace {
             }
             Field::Dimension => self.dimension_edit.as_ref().map(|e| e.input.clone()),
             Field::SketchOffset => Some(self.offset_input.clone()),
-            Field::SectionOffset => self.section.as_ref().map(|p| p.offset_input.clone()),
+            Field::SectionOffset => self.analysis.section_offset_input().map(str::to_string),
             Field::SketchPattern(value) => self.pattern_field_text(cx, value),
             Field::Calibration => self.calibration.as_ref()?.distance.clone(),
         }

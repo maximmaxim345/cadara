@@ -16,11 +16,6 @@ use modeling_module::session_data::{Rollback, SessionChange};
 use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
 
-/// Width of the floating parameter dialog.
-pub const DIALOG_WIDTH: f32 = 360.0;
-/// Left edge of feature dialogs, right of the left column.
-pub const DIALOG_LEFT: f32 = crate::COLUMN_MARGIN + crate::SIDE_PANEL_WIDTH + 12.0;
-
 /// Widget id of the inline rename field, focused when a rename starts.
 pub const RENAME_FIELD: &str = "inline-rename";
 

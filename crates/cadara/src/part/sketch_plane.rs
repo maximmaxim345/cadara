@@ -207,7 +207,7 @@ impl PartWorkspace {
     /// The name of the plane under the cursor, following it while planes are offered.
     pub(crate) fn plane_tip<'a>(&'a self, cx: &ViewCx<'a>) -> Option<iced::Element<'a, Message>> {
         if self.plane_pick.is_none()
-            && !self.section.as_ref().is_some_and(|s| s.picking)
+            && !self.analysis.section_picking()
             && !matches!(
                 self.active_field,
                 Some(

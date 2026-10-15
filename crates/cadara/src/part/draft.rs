@@ -133,9 +133,9 @@ impl PartWorkspace {
     pub(crate) fn dialog_cover(cx: &ViewCx<'_>) -> iced::Rectangle {
         let bounds = cx.viewport.bounds();
         iced::Rectangle {
-            x: crate::part::design_panel::DIALOG_LEFT / bounds.width,
+            x: crate::DIALOG_LEFT / bounds.width,
             y: crate::PANEL_TOP / bounds.height,
-            width: crate::part::design_panel::DIALOG_WIDTH / bounds.width,
+            width: crate::DIALOG_WIDTH / bounds.width,
             height: 1.0 - crate::PANEL_TOP / bounds.height,
         }
     }

@@ -1,10 +1,10 @@
 //! The Section Analysis panel: cuts the view of the model with a plane, leaving the model unchanged.
 
-use crate::part::{Message, PartWorkspace, ViewCx};
-
-use crate::part::numbers::Field;
+use crate::analysis::{Analysis, AnalysisMessage};
 
 use glam::Vec3;
+use modeling_module::expression::Units;
+use modeling_module::number::Unit;
 use modeling_module::operation::sketch::Plane;
 use modeling_workspace::viewport::plane_pick::PlaneCandidate;
 use modeling_workspace::viewport::section::Section;
@@ -15,10 +15,10 @@ use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
 pub struct SectionPanel {
     /// The Section Analysis panel is open.
     pub shown: bool,
-    plane: Option<PlaneCandidate>,
+    pub plane: Option<PlaneCandidate>,
     /// Clicks in the view pick the plane.
     pub picking: bool,
-    pub(crate) offset_input: String,
+    pub offset_input: String,
     /// Last valid offset in millimeters, kept while the field holds a typo.
     offset: f64,
     /// The camera position when the plane was set.
@@ -40,23 +40,42 @@ pub enum SectionMessage {
     Remove,
 }
 
-impl PartWorkspace {
+impl Analysis {
     /// Whether the Section Analysis panel is open.
-    pub(crate) fn section_shown(&self) -> bool {
+    pub fn section_shown(&self) -> bool {
         self.section.as_ref().is_some_and(|s| s.shown)
     }
 
-    pub(crate) fn update_section(&mut self, cx: &ViewCx<'_>, message: SectionMessage) {
+    /// Whether clicks in the view pick the section's plane.
+    pub fn section_picking(&self) -> bool {
+        self.section.as_ref().is_some_and(|s| s.picking)
+    }
+
+    /// Whether a section cuts the view or its panel is open.
+    pub const fn has_section(&self) -> bool {
+        self.section.is_some()
+    }
+
+    /// The typed offset, for edits that rename what it refers to.
+    pub fn section_offset_input_mut(&mut self) -> Option<&mut String> {
+        self.section.as_mut().map(|s| &mut s.offset_input)
+    }
+
+    pub(crate) fn update_section(
+        &mut self,
+        viewport: &viewport::Viewport,
+        message: SectionMessage,
+    ) {
         match message {
             SectionMessage::Toggle if self.section_shown() => {
-                self.hide_section_panel(cx);
+                self.hide_section_panel(viewport);
             }
-            SectionMessage::Toggle => self.open_section(cx),
+            SectionMessage::Toggle => self.open_section(viewport),
             SectionMessage::OnPlane(plane) => {
                 if !self.section_shown() {
-                    self.open_section(cx);
+                    self.open_section(viewport);
                 }
-                self.set_section_plane(cx, PlaneCandidate::World(plane));
+                self.set_section_plane(viewport, PlaneCandidate::World(plane));
             }
             SectionMessage::PickPlane => {
                 let Some(panel) = &mut self.section else {
@@ -64,10 +83,10 @@ impl PartWorkspace {
                 };
                 if panel.picking && panel.plane.is_some() {
                     panel.picking = false;
-                    Self::set_plane_picking(cx, false);
+                    set_plane_picking(viewport, false);
                 } else {
                     panel.picking = true;
-                    Self::set_plane_picking(cx, true);
+                    set_plane_picking(viewport, true);
                 }
             }
             SectionMessage::ToggleFlip => {
@@ -75,24 +94,26 @@ impl PartWorkspace {
                     panel.flip = !panel.flip;
                 }
             }
-            SectionMessage::Close => self.hide_section_panel(cx),
-            SectionMessage::Remove => self.close_section(cx),
+            SectionMessage::Close => self.hide_section_panel(viewport),
+            SectionMessage::Remove => self.close_section(viewport),
         }
     }
 
-    /// Shows the section offset in the document units.
-    pub(crate) fn sync_section_offset(&mut self, cx: &ViewCx<'_>) {
-        let Some(offset) = self.section.as_ref().map(|p| p.offset) else {
-            return;
-        };
-        let text = Self::value_text(cx, crate::part::numbers::Unit::Millimeter, offset);
+    /// Shows the section offset in `units`.
+    pub fn sync_section_offset(&mut self, units: Units) {
         if let Some(panel) = &mut self.section {
-            panel.offset_input = text;
+            panel.offset_input =
+                crate::ui::numbers::value_text(units, Unit::Millimeter, panel.offset);
         }
     }
 
-    pub(crate) fn set_section_offset(&mut self, cx: &ViewCx<'_>, text: String) {
-        let offset = self.parse_field(cx, Field::SectionOffset, &text);
+    /// The typed offset of the section.
+    pub fn section_offset_input(&self) -> Option<&str> {
+        self.section.as_ref().map(|s| s.offset_input.as_str())
+    }
+
+    /// Shows `text` in the offset field, cutting at `offset` mm unless it is `None` for a typo.
+    pub fn set_section_offset(&mut self, text: String, offset: Option<f64>) {
         if let Some(panel) = &mut self.section {
             if let Some(offset) = offset {
                 panel.offset = offset;
@@ -102,11 +123,7 @@ impl PartWorkspace {
     }
 
     /// Opens the panel on the current section, or on a new one picking its plane.
-    fn open_section(&mut self, cx: &ViewCx<'_>) {
-        if Self::draft(cx).is_some() {
-            return;
-        }
-        self.selected_step = None;
+    fn open_section(&mut self, viewport: &viewport::Viewport) {
         if let Some(panel) = &mut self.section {
             panel.shown = true;
             return;
@@ -120,36 +137,35 @@ impl PartWorkspace {
             eye: Vec3::ZERO,
             flip: false,
         });
-        Self::set_plane_picking(cx, true);
+        set_plane_picking(viewport, true);
     }
 
     /// Closes the panel, and the section too while it has no plane yet.
-    pub(crate) fn hide_section_panel(&mut self, cx: &ViewCx<'_>) {
+    pub fn hide_section_panel(&mut self, viewport: &viewport::Viewport) {
         let Some(panel) = &mut self.section else {
             return;
         };
         if panel.plane.is_none() {
-            self.close_section(cx);
+            self.close_section(viewport);
             return;
         }
         panel.shown = false;
         if std::mem::take(&mut panel.picking) {
-            Self::set_plane_picking(cx, false);
+            set_plane_picking(viewport, false);
         }
     }
 
-    pub(crate) fn close_section(&mut self, cx: &ViewCx<'_>) {
+    pub fn close_section(&mut self, viewport: &viewport::Viewport) {
         if self.section.take().is_some() {
-            Self::set_plane_picking(cx, false);
-            cx.viewport
+            set_plane_picking(viewport, false);
+            viewport
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| s.section = None);
         }
     }
 
-    fn set_section_plane(&mut self, cx: &ViewCx<'_>, plane: PlaneCandidate) {
-        let eye = cx
-            .viewport
+    fn set_section_plane(&mut self, viewport: &viewport::Viewport, plane: PlaneCandidate) {
+        let eye = viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| s.camera.pos);
         if let (Some(panel), Some(eye)) = (&mut self.section, eye) {
@@ -157,52 +173,28 @@ impl PartWorkspace {
             panel.eye = eye;
             panel.flip = false;
             panel.picking = false;
-            Self::set_plane_picking(cx, false);
+            set_plane_picking(viewport, false);
         }
     }
 
-    fn set_plane_picking(cx: &ViewCx<'_>, picking: bool) {
-        cx.viewport
-            .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.pick_mode = if picking {
-                    PickMode::Plane
-                } else {
-                    PickMode::Normal
-                };
-                s.plane_hover = None;
-                s.plane_picked = None;
-                s.hovered = None;
-                s.selected.clear();
-            });
-    }
-
-    /// Passes on the sketch slice, takes a plane clicked in the view and
-    /// shows the cut, closing the panel when a step dialog or sketch takes over.
-    pub(crate) fn sync_section(&mut self, cx: &ViewCx<'_>) {
-        let slice = cx.shared.sketch_slice;
-        cx.viewport
-            .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.sketch_slice = slice);
+    /// Takes a plane clicked in the view and shows the cut, closing the panel while `covered`.
+    pub fn sync_section(&mut self, viewport: &viewport::Viewport, covered: bool) {
         let Some(panel) = &self.section else {
             return;
         };
-        if panel.shown
-            && (self.selected_step.is_some() || Self::session(cx).active_sketch.is_some())
-        {
-            self.hide_section_panel(cx);
+        if panel.shown && covered {
+            self.hide_section_panel(viewport);
         }
         let Some(panel) = &self.section else {
             return;
         };
         if panel.picking {
-            if let Some(picked) = cx
-                .viewport
+            if let Some(picked) = viewport
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| s.plane_picked.take())
                 .flatten()
             {
-                self.set_section_plane(cx, picked);
+                self.set_section_plane(viewport, picked);
             }
         }
         let section = self.section.as_ref().and_then(|panel| {
@@ -213,17 +205,23 @@ impl PartWorkspace {
                 flip: panel.flip,
             })
         });
-        cx.viewport
+        viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| s.section = section);
     }
 
-    pub(crate) fn section_dialog<'a>(
+    /// The open Section Analysis panel, naming its plane with `plane_label`
+    /// and editing its offset with `offset`, its messages sent through `wrap`.
+    pub fn section_dialog<'a, M: Clone + 'a>(
         &'a self,
-        cx: &ViewCx<'a>,
-    ) -> Option<iced::Element<'a, Message>> {
+        viewport: &viewport::Viewport,
+        plane_label: impl Fn(&PlaneCandidate) -> String,
+        offset: iced::Element<'a, M>,
+        wrap: impl Fn(AnalysisMessage) -> M,
+    ) -> Option<iced::Element<'a, M>> {
         use iced::widget::{column, row};
         let panel = self.section.as_ref().filter(|s| s.shown)?;
+        let message = |m| wrap(AnalysisMessage::Section(m));
         let mut body = column![].spacing(8);
         if panel.picking {
             body = body.push(icara::prompt_line(
@@ -231,7 +229,7 @@ impl PartWorkspace {
                 false,
             ));
         }
-        let pick = Message::Section(SectionMessage::PickPlane);
+        let pick = message(SectionMessage::PickPlane);
         body = body.push(
             icara::selection_field(
                 "Plane",
@@ -239,67 +237,53 @@ impl PartWorkspace {
                     .plane
                     .as_ref()
                     .filter(|_| !panel.picking)
-                    .map(|plane| Self::plane_candidate_label(cx, plane)),
+                    .map(plane_label),
                 "Pick a plane or flat face",
             )
             .active(panel.picking)
             .on_activate(pick.clone())
             .on_clear(pick)
             .error(
-                cx.viewport
+                viewport
                     .state
                     .plugin_state::<ModelingViewportState>()
                     .is_some_and(|s| s.section_lost && !panel.picking)
                     .then_some("This plane is no longer in the model."),
             ),
         );
-        body = body.push(self.number_field(
-            cx,
-            Field::SectionOffset,
-            "Offset",
-            &panel.offset_input,
-            None,
-            None,
-        ));
+        body = body.push(offset);
         body = body.push(row![icara::segment_button(
             "Flip",
             panel.flip,
-            Some(Message::Section(SectionMessage::ToggleFlip))
+            Some(message(SectionMessage::ToggleFlip))
         )]);
         body = body.push(icara::dialog_footer(
-            ("Cancel", Some(Message::Section(SectionMessage::Remove))),
-            ("OK", Some(Message::Section(SectionMessage::Close))),
+            ("Cancel", Some(message(SectionMessage::Remove))),
+            ("OK", Some(message(SectionMessage::Close))),
         ));
         Some(
             icara::panel("Section Analysis", body)
                 .style(icara::theme::panel_translucent_style)
-                .width(crate::part::design_panel::DIALOG_WIDTH)
+                .width(crate::DIALOG_WIDTH)
                 .into(),
         )
     }
 
-    /// A chip naming the section while its panel is closed, to edit or remove it.
-    pub(crate) fn section_chip<'a>(
-        &'a self,
-        cx: &ViewCx<'a>,
-    ) -> Option<iced::Element<'a, Message>> {
+    /// A chip naming the section while its panel is closed, to edit it unless `locked`, or remove it.
+    pub fn section_chip(&self, locked: bool) -> Option<iced::Element<'_, AnalysisMessage>> {
         use iced::widget::{row, text};
         self.section.as_ref().filter(|s| !s.shown)?;
+        let message = |m| AnalysisMessage::Section(m);
         Some(
             icara::toolbar_group(
                 row![
                     text("\u{25e9} Section").size(icara::theme::TEXT_BODY),
                     icara::link_button(
                         "Edit",
-                        Self::draft(cx)
-                            .is_none()
-                            .then_some(Message::Section(SectionMessage::Toggle))
+                        (!locked).then_some(message(SectionMessage::Toggle))
                     ),
                     icara::tooltip(
-                        icara::icon_button(
-                            "\u{2715}",
-                            Some(Message::Section(SectionMessage::Remove))
-                        ),
+                        icara::icon_button("\u{2715}", Some(message(SectionMessage::Remove))),
                         "Turn the section off"
                     ),
                 ]
@@ -310,4 +294,20 @@ impl PartWorkspace {
             .into(),
         )
     }
+}
+
+fn set_plane_picking(viewport: &viewport::Viewport, picking: bool) {
+    viewport
+        .state
+        .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+            s.pick_mode = if picking {
+                PickMode::Plane
+            } else {
+                PickMode::Normal
+            };
+            s.plane_hover = None;
+            s.plane_picked = None;
+            s.hovered = None;
+            s.selected.clear();
+        });
 }

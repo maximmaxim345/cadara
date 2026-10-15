@@ -7,7 +7,6 @@ use crate::part::design_panel::StepMessage;
 use crate::part::inserts::InsertMessage;
 use crate::part::numbers::NumberMessage;
 use crate::part::params::DraftMessage;
-use crate::part::section;
 use crate::part::sketch::SketchMessage;
 use crate::part::sketch_patterns::PatternMessage;
 use crate::part::step_kind::StepKind;
@@ -41,7 +40,6 @@ impl PartWorkspace {
             }
             Message::Draft(DraftMessage::AddStep(_))
             | Message::Insert(InsertMessage::MoveInsert)
-            | Message::ToggleMeasure
             | Message::Sketch(
                 SketchMessage::ToolKey(_)
                 | SketchMessage::DeleteSelection
@@ -50,11 +48,10 @@ impl PartWorkspace {
             )
             | Message::DimensionKey
             | Message::Step(StepMessage::TreeKey(_))
-            | Message::Section(_)
-                if confirming_delete =>
-            {
-                Some(iced::Task::none())
-            }
+            | Message::Analysis(
+                crate::analysis::AnalysisMessage::Section(_)
+                | crate::analysis::AnalysisMessage::ToggleMeasure,
+            ) if confirming_delete => Some(iced::Task::none()),
             Message::Step(StepMessage::TreeKey(_))
                 if !self.tree_focused || self.renaming.is_some() =>
             {
@@ -138,8 +135,8 @@ impl PartWorkspace {
             self.params.edit = None;
         } else if self.params.selected.is_some() {
             self.clear_parameter_selection();
-        } else if self.section_shown() {
-            self.close_section(&cx.read());
+        } else if self.analysis.section_shown() {
+            self.analysis.close_section(cx.viewport);
         } else if self.menu.take().is_none() && self.renaming.take().is_none() {
             self.back_out(cx);
         }
@@ -153,8 +150,10 @@ impl PartWorkspace {
         if self.export.take().is_some() || self.insert_picker.take().is_some() {
             return;
         }
-        if self.measure.is_some() {
-            self.escape_measure(&cx.read());
+        if self.analysis.escape_measure(cx.viewport) {
+            if !self.analysis.measuring() {
+                self.release_fields(&cx.read());
+            }
             return;
         }
         if self.calibration.is_some() {
@@ -250,9 +249,9 @@ pub fn shortcut(
             Some(Message::Draft(DraftMessage::AddStep(StepKind::Insert)))
         }
         Key::Character("m") if plain => Some(Message::Insert(InsertMessage::MoveInsert)),
-        Key::Character("v") if plain => Some(Message::Section(section::SectionMessage::Toggle)),
-        Key::Character("u") if plain => Some(Message::ToggleMeasure),
-        Key::Character("o") if plain => Some(Message::ToggleProjection),
+        _ if crate::analysis::shortcut(key, modifiers).is_some() => {
+            crate::analysis::shortcut(key, modifiers).map(Message::Analysis)
+        }
         Key::Character(c) if plain => {
             let tool = match c.to_ascii_lowercase().as_str() {
                 "l" => SketchTool::Line,

@@ -1,5 +1,6 @@
 //! Debug driver dumps and messages of the part on screen.
 
+use crate::analysis::{AnalysisMessage, SectionMessage};
 use crate::part::constraint_tool::ConstraintMessage;
 use crate::part::design_panel::StepMessage;
 use crate::part::inserts::InsertMessage;
@@ -8,7 +9,6 @@ use crate::part::numbers::NumberMessage;
 use crate::part::parameters::ParamMessage;
 use crate::part::params::{DraftMessage, ExtentKind};
 use crate::part::parts_panel::PanelMessage;
-use crate::part::section::SectionMessage;
 use crate::part::sketch::SketchMessage;
 use crate::part::step_kind::StepKind;
 use crate::part::{Cx, Message, PartWorkspace, ViewCx};
@@ -21,7 +21,6 @@ use modeling_module::operation::{
 };
 use modeling_module::session_data::SketchTool;
 use modeling_module::ModelingModule;
-use modeling_workspace::viewport::camera::StandardView;
 use modeling_workspace::viewport::constrain;
 use modeling_workspace::viewport::navigation::view_cube;
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -369,6 +368,9 @@ impl PartWorkspace {
         if let Some(message) = self.debug_pattern_message(cx, head, arg) {
             return Some(message);
         }
+        if let Some(message) = crate::analysis::debug_message(head, arg) {
+            return Some(Message::Analysis(message));
+        }
         let nth_step = |n: &str| {
             let steps = Self::steps(cx);
             n.parse::<usize>()
@@ -405,7 +407,6 @@ impl PartWorkspace {
                 _ => return None,
             })),
             "joint" => Message::Draft(DraftMessage::AddStep(StepKind::Joint)),
-            "measure" => Message::ToggleMeasure,
             "export" => Message::Export(match arg.split_once(':') {
                 None => crate::part::export::ExportMessage::Open(None),
                 Some((format, path)) => crate::part::export::ExportMessage::SaveTo(
@@ -437,7 +438,9 @@ impl PartWorkspace {
                 _ => return None,
             })),
             "pnewbody" => Message::Draft(DraftMessage::TogglePatternNewBody),
-            "flip" if self.section_shown() => Message::Section(SectionMessage::ToggleFlip),
+            "flip" if self.analysis.section_shown() => {
+                Message::Analysis(AnalysisMessage::Section(SectionMessage::ToggleFlip))
+            }
             "flip"
                 if Self::draft(cx).is_some_and(|d| {
                     matches!(d.step.operation, ModelingOperation::ReferenceImage(_))
@@ -446,15 +449,6 @@ impl PartWorkspace {
                 Message::ReferenceImage(crate::part::reference_images::ImageMessage::ToggleFlip)
             }
             "flip" => Message::Joint(JointMessage::ToggleJointFlip),
-            "section" => Message::Section(match arg {
-                "" => SectionMessage::Toggle,
-                "pick" => SectionMessage::PickPlane,
-                "off" => SectionMessage::Remove,
-                "xy" => SectionMessage::OnPlane(Plane::XY),
-                "yz" => SectionMessage::OnPlane(Plane::YZ),
-                "xz" => SectionMessage::OnPlane(Plane::XZ),
-                _ => return None,
-            }),
             "looksright" => Message::AcceptRepair,
             "ground" => Message::Insert(InsertMessage::ToggleInsertGrounded),
             "move" if arg.is_empty() => Message::Insert(InsertMessage::MoveInsert),
@@ -610,7 +604,7 @@ impl PartWorkspace {
                 ))
             }
             "offsetcommit" => Message::Sketch(SketchMessage::CommitSketchOffset),
-            "value" if self.section_shown() => {
+            "value" if self.analysis.section_shown() => {
                 let (_, text) = arg.split_once('=').unwrap_or(("", arg));
                 Message::Number(NumberMessage::NumberText(
                     crate::part::numbers::Field::SectionOffset,
@@ -726,20 +720,7 @@ impl PartWorkspace {
             "dimcommit" => Message::Sketch(SketchMessage::CommitRuler),
             "accept" | "finish" => Message::Step(StepMessage::AcceptStep),
             "cancel" => Message::Step(StepMessage::CancelStep),
-            "fit" => Message::FitView,
-            "projection" => Message::ToggleProjection,
-            "lookat" => Message::LookAt,
             "slice" => Message::Sketch(SketchMessage::SketchSlice(arg != "off")),
-            "view" => Message::SetView(match arg {
-                "front" => StandardView::Front,
-                "back" => StandardView::Back,
-                "top" => StandardView::Top,
-                "bottom" => StandardView::Bottom,
-                "left" => StandardView::Left,
-                "right" => StandardView::Right,
-                "iso" => StandardView::Iso,
-                _ => return None,
-            }),
             "delete" => Message::Step(StepMessage::DeleteStep),
             _ => return None,
         })

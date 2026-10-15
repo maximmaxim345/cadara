@@ -66,7 +66,13 @@ impl PartWorkspace {
         if tool_done {
             Self::commit_session(cx, SessionChange::SetTool(SketchTool::Select));
         }
-        self.sync_section(&cx.read());
+        let slice = cx.shared.sketch_slice;
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.sketch_slice = slice);
+        let covered =
+            self.selected_step.is_some() || Self::session(&cx.read()).active_sketch.is_some();
+        self.analysis.sync_section(cx.viewport, covered);
         self.apply_plane_pick(cx);
         self.apply_manipulator_moves(cx);
         self.apply_value_drags(cx);
@@ -80,7 +86,7 @@ impl PartWorkspace {
         self.restore_document(cx);
         self.reframe_reopened_sketch(&cx.read());
         self.sync_free_frame(&cx.read());
-        self.sync_measure(&cx.read());
+        self.analysis.sync_measure(cx.viewport);
         self.sync_pattern_highlight(&cx.read());
         Self::sync_picked_image(&cx.read());
         placement

@@ -7,6 +7,7 @@ use iced::{time, Subscription};
 use modeling_module::ModelingModule;
 use std::sync::Arc;
 
+mod analysis;
 mod assembly;
 #[cfg(not(target_arch = "wasm32"))]
 mod debug_commands;
@@ -321,6 +322,10 @@ const PANEL_TOP: f32 = 140.0;
 const COLUMN_MARGIN: f32 = 16.0;
 /// Width of the left column: the title box and the panels under it.
 const SIDE_PANEL_WIDTH: f32 = 300.0;
+/// Width of the floating dialogs beside the left column.
+const DIALOG_WIDTH: f32 = 360.0;
+/// Left edge of the dialogs, right of the left column.
+const DIALOG_LEFT: f32 = COLUMN_MARGIN + SIDE_PANEL_WIDTH + 12.0;
 
 /// Initializes and runs `CADara`.
 ///

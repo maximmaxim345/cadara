@@ -15,13 +15,11 @@ pub mod history;
 pub mod inserts;
 pub mod joints;
 pub mod keys;
-pub mod measure;
 pub mod numbers;
 pub mod parameters;
 pub mod params;
 pub mod parts_panel;
 pub mod reference_images;
-pub mod section;
 pub mod selection;
 pub mod sketch;
 pub mod sketch_dialog;
@@ -93,10 +91,8 @@ pub struct PartWorkspace {
     renaming: Option<crate::part::design_panel::Renaming>,
     /// The document picker of a new insert is open.
     insert_picker: Option<crate::part::inserts::InsertPicker>,
-    /// The Section Analysis panel is open.
-    section: Option<crate::part::section::SectionPanel>,
-    /// The open Measure panel and what it measured.
-    measure: Option<crate::part::measure::MeasureTool>,
+    /// The Section and Measure tools.
+    analysis: crate::analysis::Analysis,
     /// Sketch draft waiting for a plane picked in the view.
     plane_pick: Option<crate::part::sketch_plane::PlanePick>,
     /// Typed text of the sketch dialog's offset field.
@@ -154,8 +150,7 @@ impl PartWorkspace {
             tree_focused: false,
             renaming: None,
             insert_picker: None,
-            section: None,
-            measure: None,
+            analysis: crate::analysis::Analysis::default(),
             plane_pick: None,
             offset_input: String::new(),
             construction_armed: false,
