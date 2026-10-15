@@ -316,3 +316,85 @@ fn a_circle_centered_on_the_origin_next_to_a_point_on_the_axis_is_coincident_wit
         "{added:?}"
     );
 }
+
+#[test]
+fn a_dragged_end_follows_the_cursor_off_its_own_point_and_line() {
+    use modeling_workspace::viewport::inference::{drag_inference, Classified};
+    let sketch = diagonal();
+    let mut classified = Classified::default();
+    for cursor in [Point2D::new(1.05, 1.02), Point2D::new(0.7, 0.72)] {
+        let inference = drag_inference(
+            &sketch,
+            Uuid::from_u128(2),
+            at(cursor.x, cursor.y),
+            &mut classified,
+        );
+        assert_eq!(inference.pos, cursor);
+        assert!(inference.constraints.is_empty(), "{inference:?}");
+    }
+}
+
+#[test]
+fn a_dragged_point_never_snaps_to_its_own_pattern_copy() {
+    use modeling_module::operation::sketch_pattern::{copy_id, PatternKind, SketchPattern};
+    use modeling_workspace::viewport::inference::{drag_inference, Classified};
+    let mut sketch = diagonal();
+    sketch.points[0].1.pos = Point2D::new(0.04, 0.5);
+    sketch.apply_change(SketchChange::SetPattern {
+        id: Uuid::from_u128(30),
+        pattern: SketchPattern {
+            sources: vec![Uuid::from_u128(11)],
+            kind: PatternKind::Mirror { axis: Y_AXIS },
+        },
+    });
+    let copy = copy_id(Uuid::from_u128(30), Uuid::from_u128(1), 1);
+    let mut classified = Classified::default();
+    for dragged in [Uuid::from_u128(1), copy] {
+        let inference = drag_inference(&sketch, dragged, at(0.0, 0.5), &mut classified);
+        assert_eq!(inference.pos, Point2D::new(0.0, 0.5), "{dragged}");
+        assert!(inference.constraints.is_empty(), "{inference:?}");
+    }
+}
+
+#[test]
+fn a_drag_refused_by_the_nearest_point_snaps_to_the_next_one() {
+    use modeling_workspace::viewport::inference::{drag_inference, Classified};
+    let point = |id, x, y, fixed| {
+        (
+            Uuid::from_u128(id),
+            SketchPoint {
+                pos: Point2D::new(x, y),
+                fixed,
+            },
+        )
+    };
+    let sketch = Sketch {
+        points: vec![
+            point(1, 0.0, 1.0, true),
+            point(2, 1.0, 1.0, false),
+            point(3, 2.0, 1.04, true),
+            point(4, 2.07, 1.0, false),
+        ],
+        entities: vec![(
+            Uuid::from_u128(11),
+            SketchEntity::Line {
+                start: Uuid::from_u128(1),
+                end: Uuid::from_u128(2),
+            },
+        )],
+        constraints: vec![(
+            Uuid::from_u128(21),
+            SketchConstraint::Horizontal {
+                line: Uuid::from_u128(11),
+            },
+        )],
+        ..Sketch::default()
+    };
+    let inference = drag_inference(
+        &sketch,
+        Uuid::from_u128(2),
+        at(2.0, 1.03),
+        &mut Classified::default(),
+    );
+    assert_eq!(inference.pos, Point2D::new(2.07, 1.0), "{inference:?}");
+}

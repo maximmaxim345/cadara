@@ -1,4 +1,5 @@
 use super::camera::Camera;
+use super::inference::Classified;
 use super::navigation::{view_cube::CubeRegion, ViewAnimation};
 use super::plane_pick::PlaneCandidate;
 use super::sketch_mode::{SketchPick, ToolState};
@@ -116,6 +117,8 @@ pub struct ModelingViewportState {
     pub sketch_hover: Option<SketchPick>,
     /// Point grabbed by the Select tool while the button is down.
     pub drag_point: Option<Uuid>,
+    /// Which snaps a point drag may infer, kept across the moves of a drag.
+    pub drag_classified: Classified,
     /// True while a shape tool drags out its shape (press = first click,
     /// release = second) instead of panning the camera.
     pub tool_drag: bool,

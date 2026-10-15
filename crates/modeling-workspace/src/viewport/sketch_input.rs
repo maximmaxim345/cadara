@@ -3,6 +3,7 @@ use modeling_module::session_data::SketchTool;
 use uuid::Uuid;
 
 use super::camera::Projection;
+use super::inference::drag_inference;
 use super::{
     constrain,
     manipulator::drag_manipulator,
@@ -47,11 +48,8 @@ pub(super) fn handle_cursor_moved(
         // preview on inconsistent intermediate states.
         state.dragging = true;
         if let (Some((_, sketch, _)), Some(point)) = (active_sketch, state.drag_point) {
-            if let Some((
-                _,
-                Snap::Free(target) | Snap::Point(_, target) | Snap::OnEntity(_, target),
-            )) = sketch_snap_at(state, active_sketch, position, bounds)
-            {
+            if let Some((_, cursor)) = plane_cursor(state, active_sketch, position, bounds) {
+                let target = drag_inference(sketch, point, cursor, &mut state.drag_classified).pos;
                 if let Some((positions, radii)) = drag_solve(sketch, point, target) {
                     state.drag_preview = positions;
                     state.drag_radii = radii;

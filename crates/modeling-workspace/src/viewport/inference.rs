@@ -24,6 +24,15 @@ pub struct Inference {
     pub constraints: Vec<SketchConstraint>,
 }
 
+/// Which snaps an inference offers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Snaps {
+    /// Points, the origin, midpoints, curves, the axes and line directions.
+    All,
+    /// Only stored points and curves.
+    Geometry,
+}
+
 pub(super) fn is_fixed(sketch: &Sketch, point: Uuid) -> bool {
     sketch.points.iter().any(|(i, p)| *i == point && p.fixed)
 }
@@ -70,6 +79,7 @@ fn point_targets(
     sketch: &Sketch,
     subject: Uuid,
     cursor: Cursor,
+    snaps: Snaps,
     is_target: impl Fn(Uuid) -> bool,
 ) -> Vec<(SketchConstraint, Point2D)> {
     let at = cursor.pos;
@@ -84,17 +94,19 @@ fn point_targets(
         near.sort_by(|a, b| a.0.total_cmp(&b.0));
         near.into_iter().map(|(_, c, p)| (c, p))
     };
+    let all = snaps == Snaps::All;
     let points = sketch
         .points
         .iter()
         .filter(|(id, _)| is_target(*id))
         .map(|(id, p)| (*id, p.pos))
-        .chain([(ORIGIN, Point2D::default())])
+        .chain(all.then_some((ORIGIN, Point2D::default())))
         .map(|(id, pos)| (SketchConstraint::Coincident { a: subject, b: id }, pos))
         .collect();
     let midpoints = sketch
         .entities
         .iter()
+        .filter(|_| all)
         .filter_map(|(id, entity)| {
             let SketchEntity::Line { start, end } = entity else {
                 return None;
@@ -133,7 +145,9 @@ fn point_targets(
         point: subject,
         entity: axis,
     };
-    let axis = if at.y.abs() <= entity_radius && at.y.abs() <= at.x.abs() {
+    let axis = if !all {
+        None
+    } else if at.y.abs() <= entity_radius && at.y.abs() <= at.x.abs() {
         Some((on(X_AXIS), Point2D::new(at.x, 0.0)))
     } else {
         (at.x.abs() <= entity_radius).then(|| (on(Y_AXIS), Point2D::new(0.0, at.y)))
@@ -292,6 +306,7 @@ pub fn infer(
     subject: Uuid,
     cursor: Cursor,
     excluded: &[Uuid],
+    snaps: Snaps,
     classified: &mut Classified,
 ) -> Inference {
     let uses_subject = |id: Uuid| {
@@ -303,6 +318,7 @@ pub fn infer(
     let through: Vec<(Uuid, Uuid)> = sketch
         .entities
         .iter()
+        .filter(|_| snaps == Snaps::All)
         .filter_map(|(id, entity)| match entity {
             SketchEntity::Line { start, end } if *end == subject => Some((*id, *start)),
             SketchEntity::Line { start, end } if *start == subject => Some((*id, *end)),
@@ -319,7 +335,7 @@ pub fn infer(
         }
         kept
     };
-    let target = point_targets(sketch, subject, cursor, |id| {
+    let target = point_targets(sketch, subject, cursor, snaps, |id| {
         id != subject && !excluded.contains(&id) && !uses_subject(id)
     })
     .into_iter()
@@ -363,4 +379,43 @@ pub(super) fn holds_point(constraint: &SketchConstraint, subject: Uuid) -> bool 
         | SketchConstraint::PointOnEntity { point, .. } => *point == subject,
         _ => false,
     }
+}
+
+/// Where a drag of `point` toward `cursor` lands: on a stored point or curve
+/// it could be constrained to, never on its pattern source, copies or their curves.
+#[must_use]
+pub fn drag_inference(
+    sketch: &Sketch,
+    point: Uuid,
+    cursor: Cursor,
+    classified: &mut Classified,
+) -> Inference {
+    let copies = sketch.pattern_copies();
+    let source = copies
+        .iter()
+        .find(|(id, _)| *id == point)
+        .map_or(point, |(_, copy)| copy.source);
+    let relatives: Vec<Uuid> = std::iter::once(source)
+        .chain(
+            copies
+                .iter()
+                .filter(|(_, copy)| copy.source == source)
+                .map(|(id, _)| *id),
+        )
+        .collect();
+    let excluded: Vec<Uuid> = sketch
+        .entities
+        .iter()
+        .filter(|(_, e)| e.points().iter().any(|p| relatives.contains(p)))
+        .map(|(id, _)| *id)
+        .chain(relatives.iter().copied())
+        .collect();
+    infer(
+        sketch,
+        point,
+        cursor,
+        &excluded,
+        Snaps::Geometry,
+        classified,
+    )
 }

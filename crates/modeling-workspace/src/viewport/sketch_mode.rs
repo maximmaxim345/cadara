@@ -283,7 +283,9 @@ use modeling_module::operation::sketch::{
 };
 use modeling_module::operation::Operation;
 
-use super::inference::{arc_start_tangent, holds_point, infer, is_fixed, Classified, Inference};
+use super::inference::{
+    arc_start_tangent, holds_point, infer, is_fixed, Classified, Inference, Snaps,
+};
 use modeling_module::session_data::{ConstraintKind, SketchTool};
 
 /// Tools whose shape can be dragged out in one press-move-release.
@@ -365,7 +367,7 @@ fn infer_drawn(
         }
         trial.apply_change(change.clone());
     }
-    infer(&trial, subject, cursor, &excluded, classified)
+    infer(&trial, subject, cursor, &excluded, Snaps::All, classified)
 }
 
 /// A free point at `pos`.
