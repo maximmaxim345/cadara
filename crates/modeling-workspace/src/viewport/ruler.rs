@@ -326,9 +326,8 @@ pub fn dimension_for(sketch: &Sketch, picks: &[SketchPick]) -> Option<Ruler> {
     Ruler::of(sketch, constraint)
 }
 
-/// The ruler of one line, one circle or arc, or two points, unless that dimension exists.
+/// The ruler of a dimensionable selection, unless that dimension exists.
 #[must_use]
 pub fn measure(sketch: &Sketch, selection: &[SketchPick]) -> Option<Ruler> {
-    dimension_for(sketch, selection)
-        .filter(|r| r.measure != Measure::Angle && !sketch.has_equivalent(&r.constraint))
+    dimension_for(sketch, selection).filter(|r| !sketch.has_equivalent(&r.constraint))
 }

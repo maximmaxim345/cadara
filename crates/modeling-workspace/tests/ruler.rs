@@ -179,3 +179,29 @@ fn two_joined_lines_show_and_take_the_corner_between_them() {
     let ruler = dimension_for(&sketch, &lines).unwrap();
     assert!((ruler.value - 30.0).abs() < 1e-6, "{}", ruler.value);
 }
+
+#[test]
+fn two_lines_at_an_angle_measure_it() {
+    let mut sketch = sketch();
+    sketch.points.push((
+        Uuid::from_u128(4),
+        SketchPoint {
+            pos: Point2D::new(5.0, 0.0),
+            fixed: false,
+        },
+    ));
+    sketch.entities.push((
+        Uuid::from_u128(13),
+        SketchEntity::Line {
+            start: Uuid::from_u128(1),
+            end: Uuid::from_u128(4),
+        },
+    ));
+    let lines = [
+        SketchPick::Entity(Uuid::from_u128(11)),
+        SketchPick::Entity(Uuid::from_u128(13)),
+    ];
+    let ruler = measure(&sketch, &lines).unwrap();
+    assert_eq!(ruler.measure, Measure::Angle);
+    assert!((ruler.value - 4f64.atan2(3.0).to_degrees()).abs() < 1e-9);
+}
