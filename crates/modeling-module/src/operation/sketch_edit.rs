@@ -5,7 +5,7 @@
 //! moves a line endpoint forward to the first entity it would hit.
 
 use super::sketch::{Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPoint};
-use crate::profile::{build_profile, FragmentCurve};
+use crate::profile::{build_profile, segment_distance, FragmentCurve};
 use uuid::Uuid;
 
 /// Reuses an existing sketch point at the position, or mints one via `next_id`.
@@ -83,11 +83,8 @@ pub fn trim_changes(
     let clicked = fragments
         .iter()
         .enumerate()
-        .min_by(|(_, a), (_, b)| {
-            let mid = |(p, q): &&(Point2D, Point2D)| {
-                Point2D::new(f64::midpoint(p.x, q.x), f64::midpoint(p.y, q.y))
-            };
-            mid(a).distance(at).total_cmp(&mid(b).distance(at))
+        .min_by(|(_, (a0, a1)), (_, (b0, b1))| {
+            segment_distance(at, *a0, *a1).total_cmp(&segment_distance(at, *b0, *b1))
         })
         .map(|(index, _)| index)?;
     let mut added: Vec<(Uuid, Point2D)> = Vec::new();

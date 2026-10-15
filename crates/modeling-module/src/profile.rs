@@ -1287,7 +1287,7 @@ fn representative_point(outer: &[Point2D], holes: &[Vec<Point2D>]) -> Option<Poi
     best.map(|(_, p)| p)
 }
 
-fn segment_distance(p: Point2D, a: Point2D, b: Point2D) -> f64 {
+pub(crate) fn segment_distance(p: Point2D, a: Point2D, b: Point2D) -> f64 {
     let (dx, dy) = (b.x - a.x, b.y - a.y);
     let length_sq = dx.mul_add(dx, dy * dy);
     let t = if length_sq <= 0.0 {

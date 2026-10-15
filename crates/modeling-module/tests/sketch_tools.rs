@@ -409,3 +409,43 @@ fn trimming_keeps_direction_constraints_and_drops_the_midpoint() {
         );
     }
 }
+
+#[test]
+fn trimming_picks_the_piece_under_the_click_beside_a_short_one() {
+    let id = Uuid::from_u128;
+    // Line 10 from x 0 to x 11, crossed by line 11 at x 10.
+    let mut sketch = Sketch {
+        points: [
+            (1, (0.0, 0.0)),
+            (2, (11.0, 0.0)),
+            (3, (10.0, -1.0)),
+            (4, (10.0, 1.0)),
+        ]
+        .into_iter()
+        .map(|(i, (x, y))| (id(i), point(x, y)))
+        .collect(),
+        entities: vec![(id(10), line(1, 2)), (id(11), line(3, 4))],
+        ..Sketch::default()
+    };
+    let mut fresh = 100;
+    let changes = trim_changes(&sketch, id(10), Point2D::new(9.0, 0.0), || {
+        fresh += 1;
+        id(fresh)
+    })
+    .expect("the long piece is trimmable");
+    for change in changes {
+        sketch.apply_change(change);
+    }
+    let Some((_, SketchEntity::Line { start, end })) =
+        sketch.entities.iter().find(|(e, _)| *e == id(10))
+    else {
+        panic!("the line keeps its id");
+    };
+    let at = |p: &Uuid| sketch.point_position(*p).expect("the end exists");
+    assert!(
+        at(start).distance(Point2D::new(10.0, 0.0)) < 1e-9,
+        "{:?}",
+        at(start)
+    );
+    assert_eq!(*end, id(2));
+}
