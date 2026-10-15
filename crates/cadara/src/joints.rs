@@ -68,7 +68,8 @@ impl App {
             SnapGeometry::FaceCenter(_) => "face center",
             SnapGeometry::CircleCenter(_) => "circle center",
             SnapGeometry::EdgeMidpoint(_) => "edge midpoint",
-            SnapGeometry::EdgeEnd { .. } => "edge end",
+            SnapGeometry::CylinderAxis(_) => "cylinder axis",
+            SnapGeometry::Vertex { .. } => "vertex",
             SnapGeometry::Origin { .. } => "origin",
         };
         format!("{}: {at}", self.part_name(snap.part))

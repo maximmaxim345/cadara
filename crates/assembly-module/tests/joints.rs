@@ -332,22 +332,6 @@ fn circle_snaps_stack_like_the_faces_they_bound() {
     }
 }
 
-#[test]
-fn edge_midpoint_snaps_meet_with_the_edges_reversed() {
-    let mut f = Fixture::cubes(&[(A, 0.0, true), (B, 5.0, false)]);
-    let edge = || SnapGeometry::EdgeMidpoint(edge_at(&f.source, [1.0, 0.0, 0.5]));
-    let joint = Joint {
-        moving: snap_at(B, edge()),
-        fixed: snap_at(A, edge()),
-        ..Joint::default()
-    };
-    f.join(JOINT, joint);
-    let built = f.build();
-    assert!(built.joint_errors.is_empty(), "{:?}", built.joint_errors);
-    assert_near(placed(&built, B, [1.0, 0.0, 0.0]), [1.0, 0.0, 1.0]);
-    assert_near(placed(&built, B, [0.0, 1.0, 0.0]), [0.0, -1.0, 1.0]);
-}
-
 /// Cubes A (grounded), B and C stacked by two joints, B on A by a `first`
 /// joint, closed into a loop by a third joint putting C's bottom `lift` above A's top.
 fn stacked_loop(first: JointKind, lift: f64) -> BuiltAssembly {

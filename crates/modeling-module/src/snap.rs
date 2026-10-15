@@ -13,23 +13,27 @@ pub enum SnapError {
     FaceGone,
     #[error("The edge this joint used is gone.")]
     EdgeGone,
+    #[error("The vertex this joint used is gone.")]
+    VertexGone,
     #[error("A face snap needs a planar face.")]
     NotPlanar,
     #[error("A circle snap needs a circular edge.")]
     NotCircular,
+    #[error("An axis snap needs a cylindrical face.")]
+    NotCylindrical,
     #[error("An edge snap needs a straight edge.")]
     NotStraight,
+    #[error("An edge snap needs the face it was picked on.")]
+    NoFace,
+    #[error("The edge this joint used no longer touches its face.")]
+    NotTouching,
+    #[error("The face this joint used has no direction at the snap.")]
+    NoNormal,
 }
 
-/// A frame at `origin` with Z along `z` and X along the world X axis laid onto its plane.
-fn frame(origin: Point3<f64>, z: Vector3<f64>) -> Isometry3<f64> {
-    let z = z.normalize();
-    let reference = if z.x.abs() > 0.9 {
-        Vector3::y()
-    } else {
-        Vector3::x()
-    };
-    let x = (reference - z * reference.dot(&z)).normalize();
+/// A frame at `origin` with Z along `z` and X along `x`, which must be across `z`.
+fn frame_from(origin: Point3<f64>, z: Vector3<f64>, x: Vector3<f64>) -> Isometry3<f64> {
+    let (z, x) = (z.normalize(), x.normalize());
     let rotation = Rotation3::from_basis_unchecked(&[x, z.cross(&x), z]);
     Isometry3::from_parts(
         Translation3::from(origin.coords),
@@ -37,43 +41,71 @@ fn frame(origin: Point3<f64>, z: Vector3<f64>) -> Isometry3<f64> {
     )
 }
 
+/// A frame at `origin` with Z along `z` and X along the part's X axis laid across it.
+fn frame(origin: Point3<f64>, z: Vector3<f64>) -> Isometry3<f64> {
+    let z = z.normalize();
+    let reference = if z.x.abs() > 0.9 {
+        Vector3::y()
+    } else {
+        Vector3::x()
+    };
+    frame_from(origin, z, reference - z * reference.dot(&z))
+}
+
 fn point(p: &occara::geom::Point) -> Point3<f64> {
     Point3::new(p.x(), p.y(), p.z())
+}
+
+fn vector(d: &occara::geom::Direction) -> Vector3<f64> {
+    let (x, y, z) = d.get_components();
+    Vector3::new(x, y, z)
 }
 
 /// The normal of a planar face pointing out of the part, `None` for curved faces.
 pub(crate) fn outward_normal(face: &Face) -> Option<Vector3<f64>> {
     let plane = face.surface().as_plane()?;
-    let (x, y, z) = plane.normal().get_components();
-    Some(Vector3::new(x, y, z) * if face.is_reversed() { -1.0 } else { 1.0 })
+    Some(vector(&plane.normal()) * if face.is_reversed() { -1.0 } else { 1.0 })
 }
 
-/// The straight edge `reference` names, as its two end points.
-fn straight_edge(names: &NameRegistry, reference: &TopoRef) -> Result<[Point3<f64>; 2], SnapError> {
-    let edge = names
-        .resolve_single(reference)
-        .and_then(Shape::as_edge)
-        .ok_or(SnapError::EdgeGone)?;
+/// The centroid of the area inside a planar face's outer loop, so holes never move it.
+#[must_use]
+pub fn face_center(face: &Face) -> Option<Point3<f64>> {
+    let outer = face.outer_wire()?;
+    let filled = Face::from_wires(&outer, &[]).ok()?;
+    Some(point(&filled.centroid()?))
+}
+
+/// The face `reference` names on `shape`, oriented as the part uses it.
+fn face_of(names: &NameRegistry, shape: &Shape, reference: &TopoRef) -> Result<Face, SnapError> {
+    let resolved = names.resolve_single(reference).ok_or(SnapError::FaceGone)?;
+    shape
+        .faces()
+        .find(|f| Shape::from_face(f).is_same(resolved))
+        .ok_or(SnapError::FaceGone)
+}
+
+/// The frame of a snap on the straight edge `edge` at `origin`, Z out of
+/// `on` there and X across the edge into `on`.
+fn across_edge(
+    names: &NameRegistry,
+    shape: &Shape,
+    edge: &TopoRef,
+    on: Option<&TopoRef>,
+    origin: impl FnOnce([Point3<f64>; 2]) -> Result<Point3<f64>, SnapError>,
+) -> Result<Isometry3<f64>, SnapError> {
+    let resolved = names.resolve_single(edge).ok_or(SnapError::EdgeGone)?;
+    let edge = resolved.as_edge().ok_or(SnapError::EdgeGone)?;
     if !edge.is_line() {
         return Err(SnapError::NotStraight);
     }
-    let (first, last) = edge.endpoints();
-    Ok([point(&first.point()), point(&last.point())])
-}
-
-/// The outward normal of the planar face `reference` names on `shape`.
-fn face_normal(
-    names: &NameRegistry,
-    shape: &Shape,
-    reference: &TopoRef,
-) -> Result<(Face, Vector3<f64>), SnapError> {
-    let resolved = names.resolve_single(reference).ok_or(SnapError::FaceGone)?;
-    let face = shape
-        .faces()
-        .find(|f| Shape::from_face(f).is_same(resolved))
-        .ok_or(SnapError::FaceGone)?;
-    let normal = outward_normal(&face).ok_or(SnapError::NotPlanar)?;
-    Ok((face, normal))
+    let face = face_of(names, shape, on.ok_or(SnapError::NoFace)?)?;
+    let (start, end) = face.edge_ends(&edge).ok_or(SnapError::NotTouching)?;
+    let ends = [Point3::from(start), Point3::from(end)];
+    let origin = origin(ends)?;
+    let at = occara::geom::Point::new(origin.x, origin.y, origin.z);
+    let z = vector(&face.normal_at(&at).ok_or(SnapError::NoNormal)?);
+    let into = z.cross(&(ends[1] - ends[0]));
+    Ok(frame_from(origin, z, into))
 }
 
 /// The snap's frame on the part `shape`, named by `names`, in the part's frame.
@@ -89,7 +121,7 @@ pub fn snap_frame(
 }
 
 /// The frame at `at` on the part `shape`, named by `names`, in the part's
-/// frame. An edge or circle picked `on` a planar face takes its normal as Z.
+/// frame. `on` is the face an edge, vertex or circle snap was picked from.
 ///
 /// # Errors
 /// Returns [`SnapError`] when the geometry is gone or has the wrong shape.
@@ -99,28 +131,14 @@ pub fn frame_at(
     at: &SnapGeometry,
     on: Option<&TopoRef>,
 ) -> Result<Isometry3<f64>, SnapError> {
-    let frame = geometry_frame(names, shape, at)?;
-    match (on, at) {
-        (None, _) | (Some(_), SnapGeometry::FaceCenter(_) | SnapGeometry::Origin { .. }) => {
-            Ok(frame)
-        }
-        (Some(on), _) => Ok(self::frame(
-            frame.translation.vector.into(),
-            face_normal(names, shape, on)?.1,
-        )),
-    }
-}
-
-fn geometry_frame(
-    names: &NameRegistry,
-    shape: &Shape,
-    at: &SnapGeometry,
-) -> Result<Isometry3<f64>, SnapError> {
     match at {
         SnapGeometry::FaceCenter(reference) => {
-            let (face, normal) = face_normal(names, shape, reference)?;
-            let center = face.centroid().ok_or(SnapError::FaceGone)?;
-            Ok(frame(point(&center), normal))
+            let face = face_of(names, shape, reference)?;
+            let normal = outward_normal(&face).ok_or(SnapError::NotPlanar)?;
+            Ok(frame(
+                face_center(&face).ok_or(SnapError::FaceGone)?,
+                normal,
+            ))
         }
         SnapGeometry::CircleCenter(reference) => {
             let edge = names.resolve_single(reference).ok_or(SnapError::EdgeGone)?;
@@ -129,24 +147,42 @@ fn geometry_frame(
                 .ok_or(SnapError::EdgeGone)?
                 .circle_axis()
                 .ok_or(SnapError::NotCircular)?;
-            let normal = shape
-                .faces()
-                .filter(|f| f.edges().any(|e| Shape::from_edge(&e).is_same(edge)))
-                .find_map(|f| outward_normal(&f))
-                .unwrap_or_else(|| {
-                    let (x, y, z) = axis.direction().get_components();
-                    Vector3::new(x, y, z)
-                });
+            let picked = match on {
+                Some(on) => outward_normal(&face_of(names, shape, on)?),
+                None => None,
+            };
+            let normal = picked
+                .or_else(|| {
+                    shape
+                        .faces()
+                        .filter(|f| f.edges().any(|e| Shape::from_edge(&e).is_same(edge)))
+                        .find_map(|f| outward_normal(&f))
+                })
+                .unwrap_or_else(|| vector(&axis.direction()));
             Ok(frame(point(&axis.location()), normal))
         }
-        SnapGeometry::EdgeMidpoint(reference) => {
-            let [a, b] = straight_edge(names, reference)?;
-            Ok(frame(a + (b - a) / 2.0, b - a))
+        SnapGeometry::CylinderAxis(reference) => {
+            let axis = face_of(names, shape, reference)?
+                .cylinder_axis()
+                .ok_or(SnapError::NotCylindrical)?;
+            let direction = vector(&axis.direction());
+            // The part's +Z side, else +Y, else +X, so how the kernel built the cylinder never flips it.
+            let leading = [direction.z, direction.y, direction.x]
+                .into_iter()
+                .find(|c| c.abs() > 1e-9)
+                .unwrap_or(1.0);
+            Ok(frame(point(&axis.location()), direction * leading.signum()))
         }
-        SnapGeometry::EdgeEnd { edge, end } => {
-            let [a, b] = straight_edge(names, edge)?;
-            Ok(frame(if *end == 0 { a } else { b }, b - a))
+        SnapGeometry::EdgeMidpoint(edge) => {
+            across_edge(names, shape, edge, on, |[a, b]| Ok(a + (b - a) / 2.0))
         }
+        SnapGeometry::Vertex { vertex, edge } => across_edge(names, shape, edge, on, |_| {
+            let vertex = names
+                .resolve_single(vertex)
+                .and_then(Shape::as_vertex)
+                .ok_or(SnapError::VertexGone)?;
+            Ok(point(&vertex.point()))
+        }),
         SnapGeometry::Origin { axis } => Ok(frame(Point3::origin(), axis.direction())),
     }
 }

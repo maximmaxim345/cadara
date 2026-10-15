@@ -11,6 +11,8 @@ use modeling_module::session_data::SketchTool;
 use modeling_module::topo::name::{
     CurveFragmentKey, Fingerprint, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
 };
+use modeling_module::topo::registry::NameRegistry;
+use occara::shape::Shape;
 use std::collections::BTreeSet;
 use uuid::Uuid;
 
@@ -459,6 +461,30 @@ fn stored_pick(part: PartRef, reference: &TopoRef, built: &BuiltModel) -> Option
     })
 }
 
+/// The model whose names `part`'s references use, `None` when `built` lacks the insert.
+fn part_model(part: PartRef, built: &BuiltModel) -> Option<&BuiltModel> {
+    match part {
+        PartRef::Own => Some(built),
+        PartRef::Insert(step) => built
+            .occurrences
+            .iter()
+            .find(|o| o.step == step)
+            .map(|o| &*o.source),
+    }
+}
+
+/// The vertex at end `end` of the edge `edge` names in `model`, 0 for its first vertex.
+fn edge_end(model: &BuiltModel, edge: &TopoRef, end: u8) -> Option<TopoRef> {
+    let (first, last) = model.names.resolve_single(edge)?.as_edge()?.endpoints();
+    let vertex = Shape::from_vertex(if end == 0 { &first } else { &last });
+    Some(TopoRef {
+        name: model.names.name_of(&vertex)?.clone(),
+        selector: RefSelector::Single,
+        fingerprint: NameRegistry::fingerprint(&vertex),
+        adjacency: Vec::new(),
+    })
+}
+
 fn document_name(part: PartRef, name: &TopoName) -> TopoName {
     match part {
         PartRef::Own => name.clone(),
@@ -486,9 +512,9 @@ impl SnapPick {
                 SnapKind::FaceCenter => SnapGeometry::FaceCenter(reference),
                 SnapKind::CircleCenter => SnapGeometry::CircleCenter(reference),
                 SnapKind::EdgeMidpoint => SnapGeometry::EdgeMidpoint(reference),
-                SnapKind::EdgeEnd(end) => SnapGeometry::EdgeEnd {
+                SnapKind::EdgeEnd(end) => SnapGeometry::Vertex {
+                    vertex: Box::new(edge_end(part_model(part, built)?, &reference, end)?),
                     edge: reference,
-                    end,
                 },
             },
             on,
@@ -502,8 +528,14 @@ impl SnapPick {
             SnapGeometry::FaceCenter(r) => (SnapKind::FaceCenter, r),
             SnapGeometry::CircleCenter(r) => (SnapKind::CircleCenter, r),
             SnapGeometry::EdgeMidpoint(r) => (SnapKind::EdgeMidpoint, r),
-            SnapGeometry::EdgeEnd { edge, end } => (SnapKind::EdgeEnd(*end), edge),
-            SnapGeometry::Origin { .. } => return None,
+            SnapGeometry::Vertex { vertex, edge } => {
+                let model = part_model(snap.part, built)?;
+                let end = (0..2).find(|end| {
+                    edge_end(model, edge, *end).is_some_and(|v| v.name == vertex.name)
+                })?;
+                (SnapKind::EdgeEnd(end), edge)
+            }
+            SnapGeometry::CylinderAxis(_) | SnapGeometry::Origin { .. } => return None,
         };
         let at = built.snap_frame(snap)?.translation.vector;
         let at = glam::Vec3::new(at.x as f32, at.y as f32, at.z as f32);
@@ -525,7 +557,8 @@ impl SnapPick {
             SnapGeometry::FaceCenter(r)
             | SnapGeometry::CircleCenter(r)
             | SnapGeometry::EdgeMidpoint(r)
-            | SnapGeometry::EdgeEnd { edge: r, .. } => r,
+            | SnapGeometry::CylinderAxis(r)
+            | SnapGeometry::Vertex { edge: r, .. } => r,
             SnapGeometry::Origin { .. } => return None,
         };
         Some(document_name(snap.part, &reference.name))

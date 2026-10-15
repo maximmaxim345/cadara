@@ -317,12 +317,21 @@ fn straight_edges_snap_to_their_nearest_end() {
 
     let built = f.built(assembly);
     let name = state.hovered.clone().unwrap();
-    let fingerprint = rich_mesh(&built)
+    let mesh = rich_mesh(&built);
+    let fingerprint = mesh
         .edges
-        .into_iter()
+        .iter()
         .find(|e| e.name == name)
         .unwrap()
         .fingerprint;
+    let top = mesh
+        .faces
+        .iter()
+        .find(|f| {
+            let [x, y, z] = f.fingerprint.centroid;
+            (x - 2.5).abs() + (y - 0.5).abs() + (z - 1.0).abs() < 1e-9
+        })
+        .unwrap();
     let pick = SnapPick {
         pick: SelectedPick {
             name,
@@ -332,7 +341,13 @@ fn straight_edges_snap_to_their_nearest_end() {
             adjacency: vec![],
         },
         point: SnapPoint { kind, at },
-        on: None,
+        on: Some(SelectedPick {
+            name: top.name.clone(),
+            kind: modeling_module::topo::name::SubshapeKind::Face,
+            fingerprint: top.fingerprint,
+            planar: true,
+            adjacency: vec![],
+        }),
     };
     let frame = built.snap_frame(&pick.snap(&built).unwrap()).unwrap();
     let origin = frame.translation.vector;

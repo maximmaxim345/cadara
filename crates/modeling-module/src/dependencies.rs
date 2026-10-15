@@ -182,8 +182,9 @@ impl ModelingOperation {
                         match &mut snap.at {
                             SnapGeometry::FaceCenter(r)
                             | SnapGeometry::CircleCenter(r)
-                            | SnapGeometry::EdgeMidpoint(r)
-                            | SnapGeometry::EdgeEnd { edge: r, .. } => refs.push(r),
+                            | SnapGeometry::CylinderAxis(r)
+                            | SnapGeometry::EdgeMidpoint(r) => refs.push(r),
+                            SnapGeometry::Vertex { vertex, edge } => refs.extend([vertex, edge]),
                             SnapGeometry::Origin { .. } => {}
                         }
                         refs.extend(&mut snap.on);
@@ -327,8 +328,12 @@ fn snap_refs<'a>(snap: &'a Snap, refs: &mut Refs<'a>) {
         PartRef::Own => match &snap.at {
             SnapGeometry::FaceCenter(r)
             | SnapGeometry::CircleCenter(r)
-            | SnapGeometry::EdgeMidpoint(r)
-            | SnapGeometry::EdgeEnd { edge: r, .. } => topo_refs(r, refs),
+            | SnapGeometry::CylinderAxis(r)
+            | SnapGeometry::EdgeMidpoint(r) => topo_refs(r, refs),
+            SnapGeometry::Vertex { vertex, edge } => {
+                topo_refs(vertex, refs);
+                topo_refs(edge, refs);
+            }
             SnapGeometry::Origin { .. } => {}
         },
     }

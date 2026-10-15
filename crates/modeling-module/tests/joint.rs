@@ -434,22 +434,6 @@ fn a_moving_own_body_stays_and_the_insert_moves() {
     assert_near(placed(&built, B, [0.0, 0.0, 0.0]), [0.0, 0.0, 1.0]);
 }
 
-#[test]
-fn edge_midpoint_snaps_meet_with_the_edges_reversed() {
-    let (mut pd, sources, source) = cubes(&[(A, 0.0, true), (B, 5.0, false)]);
-    let edge = || SnapGeometry::EdgeMidpoint(edge_at(&source, [1.0, 0.0, 0.5]));
-    let joint = Joint {
-        moving: snap_at(PartRef::Insert(Uuid::from_u128(B)), edge()),
-        fixed: snap_at(PartRef::Insert(Uuid::from_u128(A)), edge()),
-        ..Joint::default()
-    };
-    add(&mut pd, JOINT, ModelingOperation::Joint(joint));
-    let built = pd.build_with(&sources);
-    assert!(built.errors.is_empty(), "{:?}", built.errors);
-    assert_near(placed(&built, B, [1.0, 0.0, 0.0]), [1.0, 0.0, 1.0]);
-    assert_near(placed(&built, B, [0.0, 1.0, 0.0]), [0.0, -1.0, 1.0]);
-}
-
 const FRONT: [f64; 3] = [0.5, 0.0, 0.5];
 
 /// Cubes A (grounded), B and C stacked by two joints, B on A by a `first`

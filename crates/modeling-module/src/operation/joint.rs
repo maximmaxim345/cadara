@@ -23,18 +23,20 @@ pub enum PartRef {
     Insert(Uuid),
 }
 
-/// A point with a Z axis on a part. References to inserted parts use the
-/// source document's names and frame.
+/// A point with a full frame on a part. References to inserted parts use
+/// the source document's names and frame.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum SnapGeometry {
-    /// Center of a planar face, Z along its outward normal.
+    /// Centroid of a planar face's outer loop, holes ignored, Z along its outward normal.
     FaceCenter(TopoRef),
-    /// Center of a circular edge, Z along the circle's axis.
+    /// Center of a circular edge.
     CircleCenter(TopoRef),
-    /// Middle of a straight edge, Z along the edge.
+    /// Middle of a cylindrical face's axis, Z along the axis.
+    CylinderAxis(TopoRef),
+    /// Middle of a straight edge, X into `on` across the edge.
     EdgeMidpoint(TopoRef),
-    /// One end of a straight edge, Z along the edge.
-    EdgeEnd { edge: TopoRef, end: u8 },
+    /// A vertex of `edge`, X into `on` across the edge.
+    Vertex { vertex: Box<TopoRef>, edge: TopoRef },
     /// The part's origin, Z along one of its axes.
     Origin { axis: WorldAxis },
 }
@@ -43,7 +45,7 @@ pub enum SnapGeometry {
 pub struct Snap {
     pub part: PartRef,
     pub at: SnapGeometry,
-    /// The planar face an edge or circle snap was picked on, whose normal is then its Z axis.
+    /// The face an edge, vertex or circle snap was picked from, whose normal is then its Z axis.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub on: Option<TopoRef>,
 }
