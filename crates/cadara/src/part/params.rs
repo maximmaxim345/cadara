@@ -552,9 +552,10 @@ impl PartWorkspace {
                 },
             };
         });
-        // The new type's preview shows once picking stops.
-        if self.active_field.is_some_and(PickField::picks_model)
-            || self.active_field == Some(PickField::PatternAxis)
+        // Every type keeps the Features field, the other fields belong to the old type.
+        if self
+            .active_field
+            .is_some_and(|field| field != PickField::Features)
         {
             self.deactivate_field(cx);
         }
