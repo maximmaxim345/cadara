@@ -392,14 +392,12 @@ impl PartWorkspace {
             "looksright" => Message::AcceptRepair,
             "plane" => match arg {
                 "face" => return Self::picked_face_plane(cx),
-                _ => Message::Draft(DraftMessage::SetSketchPlane(SketchPlane::World(
-                    match arg {
-                        "xy" => Plane::XY,
-                        "yz" => Plane::YZ,
-                        "xz" => Plane::XZ,
-                        _ => return None,
-                    },
-                ))),
+                _ => Message::Draft(DraftMessage::SetPlane(SketchPlane::World(match arg {
+                    "xy" => Plane::XY,
+                    "yz" => Plane::YZ,
+                    "xz" => Plane::XZ,
+                    _ => return None,
+                }))),
             },
             "tool" => Message::Sketch(SketchMessage::SetTool(match arg {
                 "select" => SketchTool::Select,

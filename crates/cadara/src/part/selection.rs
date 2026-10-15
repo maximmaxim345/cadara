@@ -1307,7 +1307,7 @@ fn seed_centers<'a>(
         .unwrap_or_default()
 }
 
-fn to_pick(reference: &TopoRef, kind: SubshapeKind) -> SelectedPick {
+pub fn to_pick(reference: &TopoRef, kind: SubshapeKind) -> SelectedPick {
     SelectedPick {
         name: reference.name.clone(),
         kind,

@@ -224,25 +224,25 @@ impl PartWorkspace {
                 );
             }
             ModelingOperation::Move(_) => {
-                panel = panel.push(self.pick_field(PickField::MoveBody, &step.operation));
+                panel = panel.push(self.pick_field(cx, PickField::MoveBody, &step.operation));
                 panel = panel.push(self.number_fields(cx, &step.operation));
             }
             ModelingOperation::Chamfer(_) | ModelingOperation::Fillet(_) => {
-                panel = panel.push(self.pick_field(PickField::Edges, &step.operation));
+                panel = panel.push(self.pick_field(cx, PickField::Edges, &step.operation));
                 panel = panel.push(self.number_fields(cx, &step.operation));
             }
             ModelingOperation::Hole(_) => {
-                panel = panel.push(self.pick_field(PickField::Centers, &step.operation));
+                panel = panel.push(self.pick_field(cx, PickField::Centers, &step.operation));
                 panel = panel.push(self.number_fields(cx, &step.operation));
             }
             ModelingOperation::Shell(_) => {
-                panel = panel.push(self.pick_field(PickField::OpenFaces, &step.operation));
+                panel = panel.push(self.pick_field(cx, PickField::OpenFaces, &step.operation));
                 panel = panel.push(self.number_fields(cx, &step.operation));
             }
             ModelingOperation::Revolve(revolve) => {
                 use modeling_module::operation::pattern::{AxisRef, WorldAxis};
-                panel = panel.push(self.pick_field(PickField::Profiles, &step.operation));
-                panel = panel.push(self.pick_field(PickField::Axis, &step.operation));
+                panel = panel.push(self.pick_field(cx, PickField::Profiles, &step.operation));
+                panel = panel.push(self.pick_field(cx, PickField::Axis, &step.operation));
                 let axis = |label, world| {
                     icara::segment_button(
                         label,
@@ -263,12 +263,12 @@ impl PartWorkspace {
                 panel = panel.push(caption("Operation", mode_row(revolve.mode)));
             }
             ModelingOperation::Sweep(sweep) => {
-                panel = panel.push(self.pick_field(PickField::Profiles, &step.operation));
-                panel = panel.push(self.pick_field(PickField::Path, &step.operation));
+                panel = panel.push(self.pick_field(cx, PickField::Profiles, &step.operation));
+                panel = panel.push(self.pick_field(cx, PickField::Path, &step.operation));
                 panel = panel.push(caption("Operation", mode_row(sweep.mode)));
             }
             ModelingOperation::Loft(loft) => {
-                panel = panel.push(self.pick_field(PickField::Sections, &step.operation));
+                panel = panel.push(self.pick_field(cx, PickField::Sections, &step.operation));
                 panel = panel.push(caption("Operation", mode_row(loft.mode)));
             }
             ModelingOperation::Pattern(pattern) => {
@@ -320,21 +320,27 @@ impl PartWorkspace {
                     ],
                 ));
                 if let Some(new_body) = bodies {
-                    panel = panel.push(self.pick_field(PickField::Bodies, &step.operation));
+                    panel = panel.push(self.pick_field(cx, PickField::Bodies, &step.operation));
                     panel = panel.push(icara::checkbox("New body", new_body, |_| {
                         Message::Draft(DraftMessage::TogglePatternNewBody)
                     }));
                 } else {
-                    panel = panel.push(self.pick_field(PickField::Features, &step.operation));
+                    panel = panel.push(self.pick_field(cx, PickField::Features, &step.operation));
                 }
                 match pattern {
                     Pattern::Mirror { .. } => {
-                        panel =
-                            panel.push(self.pick_field(PickField::MirrorPlane, &step.operation));
+                        panel = panel.push(self.pick_field(
+                            cx,
+                            PickField::MirrorPlane,
+                            &step.operation,
+                        ));
                     }
                     Pattern::Linear { direction, .. } => {
-                        panel = panel
-                            .push(self.pick_field(PickField::PatternDirection, &step.operation));
+                        panel = panel.push(self.pick_field(
+                            cx,
+                            PickField::PatternDirection,
+                            &step.operation,
+                        ));
                         let axis = |label, world| {
                             icara::segment_button(
                                 label,
@@ -360,8 +366,11 @@ impl PartWorkspace {
                         ));
                     }
                     Pattern::Circular { axis, .. } => {
-                        panel =
-                            panel.push(self.pick_field(PickField::PatternAxis, &step.operation));
+                        panel = panel.push(self.pick_field(
+                            cx,
+                            PickField::PatternAxis,
+                            &step.operation,
+                        ));
                         let origin = |label, world| {
                             icara::segment_button(
                                 label,
@@ -382,7 +391,7 @@ impl PartWorkspace {
                 panel = panel.push(self.number_fields(cx, &step.operation));
             }
             ModelingOperation::ReferenceImage(image) => {
-                panel = panel.push(self.pick_field(PickField::ImagePlane, &step.operation));
+                panel = panel.push(self.pick_field(cx, PickField::ImagePlane, &step.operation));
                 panel = panel.push(self.number_fields(cx, &step.operation));
                 panel = panel.push(self.calibration_controls(cx));
                 panel = panel.push(icara::checkbox("Flip", image.flipped, |_| {
@@ -390,7 +399,7 @@ impl PartWorkspace {
                 }));
             }
             ModelingOperation::Datum(datum) => {
-                panel = panel.push(self.pick_field(PickField::BasePlane, &step.operation));
+                panel = panel.push(self.pick_field(cx, PickField::BasePlane, &step.operation));
                 let plane = |label, world| {
                     icara::segment_button(
                         label,
@@ -409,7 +418,7 @@ impl PartWorkspace {
                 panel = panel.push(self.number_fields(cx, &step.operation));
             }
             ModelingOperation::Extrude(extrude) => {
-                panel = panel.push(self.pick_field(PickField::Profiles, &step.operation));
+                panel = panel.push(self.pick_field(cx, PickField::Profiles, &step.operation));
                 let current = if self.end_face_pending {
                     Some(ExtentKind::UpToFace)
                 } else {
@@ -432,7 +441,7 @@ impl PartWorkspace {
                     ],
                 ));
                 if current == Some(ExtentKind::UpToFace) {
-                    panel = panel.push(self.pick_field(PickField::EndFace, &step.operation));
+                    panel = panel.push(self.pick_field(cx, PickField::EndFace, &step.operation));
                 } else {
                     panel = panel.push(self.number_fields(cx, &step.operation));
                 }
@@ -446,6 +455,7 @@ impl PartWorkspace {
     /// The selection field of one pick input of the drafted operation.
     fn pick_field<'a>(
         &self,
+        _cx: &ViewCx<'_>,
         field: PickField,
         operation: &ModelingOperation,
     ) -> iced::Element<'a, Message> {

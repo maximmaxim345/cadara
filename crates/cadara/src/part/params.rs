@@ -67,7 +67,8 @@ pub enum DraftMessage {
     FlipPatternDirection,
     SetPatternDirection(modeling_module::operation::pattern::WorldAxis),
     SetPatternAxis(modeling_module::operation::pattern::WorldAxis),
-    SetSketchPlane(SketchPlane),
+    /// Puts the sketch being placed, the drafted image or the selected sketch on the plane.
+    SetPlane(SketchPlane),
 }
 
 impl PartWorkspace {
@@ -258,15 +259,13 @@ impl PartWorkspace {
                     self.activate_field(cx, PickField::PatternAxis);
                 }
             }
-            DraftMessage::SetSketchPlane(plane) if self.plane_pick.is_some() => {
+            DraftMessage::SetPlane(plane) if self.plane_pick.is_some() => {
                 self.choose_sketch_plane(cx, plane.clone());
             }
-            DraftMessage::SetSketchPlane(plane)
-                if self.active_field == Some(PickField::ImagePlane) =>
-            {
+            DraftMessage::SetPlane(plane) if self.active_field == Some(PickField::ImagePlane) => {
                 self.set_image_plane(cx, plane.clone());
             }
-            DraftMessage::SetSketchPlane(plane) => {
+            DraftMessage::SetPlane(plane) => {
                 if let Some(step_id) = self.selected_step {
                     Self::edit_sketch(cx, step_id, vec![SketchChange::SetPlane(plane.clone())]);
                 }
@@ -425,9 +424,9 @@ impl PartWorkspace {
         ))
     }
 
-    /// A `SetSketchPlane(Face)` message when exactly one face is selected.
+    /// A `SetPlane(Face)` message when exactly one face is selected.
     pub(crate) fn picked_face_plane(cx: &ViewCx<'_>) -> Option<Message> {
-        Some(Message::Draft(DraftMessage::SetSketchPlane(
+        Some(Message::Draft(DraftMessage::SetPlane(
             Self::picked_face_sketch_plane(cx)?,
         )))
     }
