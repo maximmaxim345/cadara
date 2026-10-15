@@ -66,7 +66,7 @@ impl App {
     fn existing(&self, mut hidden: Hidden) -> Hidden {
         let steps = self.steps();
         let exists = |id: &uuid::Uuid| steps.iter().any(|s| s.id == *id);
-        hidden.steps.retain(exists);
+        hidden.step_visibility.retain(|id, _| exists(id));
         hidden.parts.retain(|part| match part {
             PartId::Body(id) => exists(&id.step),
             PartId::Insert(step) => exists(step),
@@ -78,7 +78,7 @@ impl App {
     pub(crate) fn remember_hidden(&mut self) {
         let session = self.session();
         let hidden = self.existing(Hidden {
-            steps: session.hidden_steps.clone(),
+            step_visibility: session.step_visibility.clone(),
             parts: session.hidden_parts.clone(),
         });
         let root = crate::ui::library::projects_root();
@@ -99,8 +99,10 @@ impl App {
         let stored = self.existing(stored);
         self.commit(|data, cb| {
             let session = &data.session_data;
-            for id in stored.steps.difference(&session.hidden_steps) {
-                data.apply_session(SessionChange::ToggleStepVisibility(*id), cb);
+            for (id, shown) in &stored.step_visibility {
+                if session.step_visibility.get(id) != Some(shown) {
+                    data.apply_session(SessionChange::SetStepVisibility(*id, Some(*shown)), cb);
+                }
             }
             for part in stored.parts.difference(&session.hidden_parts) {
                 data.apply_session(SessionChange::TogglePartVisibility(part.clone()), cb);
@@ -293,7 +295,10 @@ impl App {
                     });
             }
             PanelMessage::ToggleStepVisibility(step_id) => {
-                self.commit_session(SessionChange::ToggleStepVisibility(step_id));
+                let change = self
+                    .session()
+                    .toggle_step_visibility(self.persistent().steps(), step_id);
+                self.commit_session(change);
                 self.remember_hidden();
             }
         }

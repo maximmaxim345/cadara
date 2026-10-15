@@ -1,7 +1,7 @@
 use crate::persistent_data::{Create, ModelingTransaction, Rename, Step};
 use module::DataSection;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
 /// The active sketch-editing tool.
@@ -295,8 +295,8 @@ pub struct SessionData {
     /// Sketch step currently being edited, `None` in model mode.
     pub active_sketch: Option<Uuid>,
     pub active_tool: SketchTool,
-    /// Steps (sketches, datum planes) hidden in the 3D view.
-    pub hidden_steps: BTreeSet<Uuid>,
+    /// Steps (sketches, datum planes, images) the user showed or hid in the 3D view, `true` when shown.
+    pub step_visibility: BTreeMap<Uuid, bool>,
     /// Parts hidden in the 3D view and left out of picking.
     pub hidden_parts: BTreeSet<crate::body::PartId>,
     /// Rollback bar position of this session's design tree.
@@ -334,6 +334,40 @@ impl SessionData {
         }
     }
 
+    /// Whether the step's eye is closed: as the user chose, else when a
+    /// built step builds from the sketch.
+    #[must_use]
+    pub fn step_hidden(&self, steps: &[Step], id: Uuid) -> bool {
+        self.step_visibility.get(&id).map_or_else(
+            || consumed(&steps[..self.built_count(steps)], id),
+            |shown| !shown,
+        )
+    }
+
+    /// The steps of `steps` the 3D view hides: closed eyes, except the
+    /// sketches the open draft builds from.
+    #[must_use]
+    pub fn hidden_steps(&self, steps: &[Step]) -> BTreeSet<Uuid> {
+        let drafted = self
+            .draft
+            .as_ref()
+            .map(|d| d.step.operation.consumed_sketches())
+            .unwrap_or_default();
+        steps
+            .iter()
+            .map(|s| s.id)
+            .filter(|id| !drafted.contains(id) && self.step_hidden(steps, *id))
+            .collect()
+    }
+
+    /// The change that opens the step's eye when closed and closes it otherwise.
+    #[must_use]
+    pub fn toggle_step_visibility(&self, steps: &[Step], id: Uuid) -> SessionChange {
+        let hide = !self.step_hidden(steps, id);
+        let default = consumed(&steps[..self.built_count(steps)], id);
+        SessionChange::SetStepVisibility(id, (hide != default).then_some(!hide))
+    }
+
     /// The bar and removed rolled-back steps that keep the steps rolled back in `before` rolled back in `after`.
     #[must_use]
     pub fn carried_over(&self, before: &[Step], after: &[Step]) -> (Rollback, BTreeSet<Uuid>) {
@@ -356,12 +390,20 @@ impl SessionData {
     }
 }
 
+/// Whether a step of `built` builds from the sketch.
+fn consumed(built: &[Step], sketch: Uuid) -> bool {
+    built
+        .iter()
+        .any(|s| s.operation.consumed_sketches().contains(&sketch))
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum SessionChange {
     EnterSketch(Uuid),
     LeaveSketch,
     SetTool(SketchTool),
-    ToggleStepVisibility(Uuid),
+    /// Shows (`Some(true)`) or hides a step in the 3D view, `None` follows the default.
+    SetStepVisibility(Uuid, Option<bool>),
     TogglePartVisibility(crate::body::PartId),
     SetRollback(Rollback),
     SetRemovedRolledBack(BTreeSet<Uuid>),
@@ -399,11 +441,14 @@ impl DataSection for SessionData {
                 self.active_tool = SketchTool::Select;
             }
             SessionChange::SetTool(tool) => self.active_tool = tool,
-            SessionChange::ToggleStepVisibility(id) => {
-                if !self.hidden_steps.remove(&id) {
-                    self.hidden_steps.insert(id);
+            SessionChange::SetStepVisibility(id, choice) => match choice {
+                Some(shown) => {
+                    self.step_visibility.insert(id, shown);
                 }
-            }
+                None => {
+                    self.step_visibility.remove(&id);
+                }
+            },
             SessionChange::TogglePartVisibility(id) => {
                 if !self.hidden_parts.remove(&id) {
                     self.hidden_parts.insert(id);
@@ -470,7 +515,7 @@ impl DataSection for SessionData {
             SessionChange::EnterSketch(_) => "Enter sketch",
             SessionChange::LeaveSketch => "Leave sketch",
             SessionChange::SetTool(_) => "Set tool",
-            SessionChange::ToggleStepVisibility(_) => "Toggle step visibility",
+            SessionChange::SetStepVisibility(..) => "Set step visibility",
             SessionChange::TogglePartVisibility(_) => "Toggle part visibility",
             SessionChange::SetRollback(_) => "Move rollback bar",
             SessionChange::SetRemovedRolledBack(_) => "Remember removed rolled-back steps",

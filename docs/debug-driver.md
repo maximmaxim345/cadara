@@ -54,7 +54,8 @@ snap to 1 mm or 15 degrees, Shift drags freely.
 
 ## Design panel
 
-`n` counts steps from the top. `msg row:<n>` selects a row, `msg select:<n>`
+`n` counts steps from the top. `msg row:<n>` selects a row,
+`msg eye:<n>` clicks its eye, `msg select:<n>`
 opens its step, `msg edit:<n>` enters its sketch, `msg menu:<n>` opens its
 context menu, `msg rename:<n>`, `msg renametext:<text>` and
 `msg renamecommit` rename it, and `msg treekey:<up|down|enter|f2|delete|h>`

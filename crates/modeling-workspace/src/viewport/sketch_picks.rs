@@ -34,9 +34,10 @@ pub(super) fn visible_sketches(
     if session.active_sketch.is_some() {
         return Vec::new();
     }
+    let hidden = session.hidden_steps(steps);
     let sketches: Vec<VisibleSketch> = steps
         .iter()
-        .filter(|s| !session.hidden_steps.contains(&s.id))
+        .filter(|s| !hidden.contains(&s.id))
         .filter_map(|s| match &s.operation {
             modeling_module::operation::ModelingOperation::Sketch(sk) => {
                 let frame = mesh

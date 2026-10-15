@@ -74,7 +74,7 @@ fn session_changes_of_a_part_keep_its_instances() {
     let before = cache.built(&f.view(), table).unwrap();
     f.session::<ModelingModule>(
         leg,
-        session_data::SessionChange::ToggleStepVisibility(Uuid::from_u128(1)),
+        session_data::SessionChange::SetStepVisibility(Uuid::from_u128(1), Some(false)),
     );
     assert!(Arc::ptr_eq(
         &before,

@@ -123,8 +123,9 @@ pub struct CollectionMeta {
 /// What the user hid in one document.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Hidden {
+    /// Steps the user showed (`true`) or hid.
     #[serde(default)]
-    pub steps: BTreeSet<uuid::Uuid>,
+    pub step_visibility: BTreeMap<uuid::Uuid, bool>,
     #[serde(default)]
     pub parts: BTreeSet<modeling_module::body::PartId>,
 }

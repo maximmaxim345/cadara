@@ -728,6 +728,7 @@ impl App {
             })),
             "select" => Message::Step(StepMessage::EditStep(nth_step(arg)?)),
             "row" => Message::Step(StepMessage::SelectRow(nth_step(arg)?)),
+            "eye" => Message::Panel(PanelMessage::ToggleStepVisibility(nth_step(arg)?)),
             "rename" => Message::Step(StepMessage::StartRename(
                 crate::design_panel::RenameTarget::Step(nth_step(arg)?),
             )),

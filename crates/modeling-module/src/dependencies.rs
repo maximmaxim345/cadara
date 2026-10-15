@@ -22,6 +22,18 @@ impl ModelingOperation {
             .collect()
     }
 
+    /// Sketches whose regions or curves this operation builds geometry from.
+    #[must_use]
+    pub fn consumed_sketches(&self) -> Vec<Uuid> {
+        match self {
+            Self::Extrude(extrude) if extrude.faces.is_empty() => vec![extrude.sketch_id],
+            Self::Revolve(revolve) => vec![revolve.sketch_id],
+            Self::Sweep(sweep) => vec![sweep.profile_sketch, sweep.path_sketch],
+            Self::Loft(loft) => loft.sections.clone(),
+            _ => vec![],
+        }
+    }
+
     /// The references to this document's topology, inserted parts' snaps left out.
     pub(crate) fn topo_references(&self) -> Vec<&TopoRef> {
         self.references().topo

@@ -44,7 +44,9 @@ fn run(&self, project: &ProjectState, model: &SharedModel) -> ImageDrawData {
     else {
         return ImageDrawData::default();
     };
-    let hidden = &data_view.session_data().hidden_steps;
+    let hidden = data_view
+        .session_data()
+        .hidden_steps(data_view.persistent().steps());
     #[allow(clippy::cast_possible_truncation, reason = "the viewport draws in f32")]
     let images = model
         .0

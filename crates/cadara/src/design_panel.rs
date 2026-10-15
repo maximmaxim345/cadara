@@ -430,7 +430,8 @@ impl App {
             TreeKey::ToggleVisibility => {
                 if let Some(step) = steps.iter().find(|s| Some(s.id) == selected) {
                     if has_eye(step_kind(&step.operation)) {
-                        self.commit_session(SessionChange::ToggleStepVisibility(step.id));
+                        let change = self.session().toggle_step_visibility(&steps, step.id);
+                        self.commit_session(change);
                         self.remember_hidden();
                     }
                 }
@@ -530,7 +531,7 @@ impl App {
             .shortcut("F2"),
         ];
         if has_eye(step_kind(&step.operation)) {
-            let hidden = self.session().hidden_steps.contains(&id);
+            let hidden = self.session().step_hidden(self.persistent().steps(), id);
             items.push(
                 menu_item(
                     if hidden { "Show" } else { "Hide" },
@@ -743,7 +744,9 @@ impl App {
             RailMark::Active => RowState::Normal,
         };
         let eye = (has_eye(kind) && mark != RailMark::Draft).then(|| {
-            let hidden = self.session().hidden_steps.contains(&step.id);
+            let hidden = self
+                .session()
+                .step_hidden(self.persistent().steps(), step.id);
             icara::eye_toggle(
                 hidden,
                 (mark == RailMark::Active)

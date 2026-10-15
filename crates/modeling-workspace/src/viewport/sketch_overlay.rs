@@ -62,8 +62,8 @@ fn run(&self, project: &ProjectState, mesh: &RichMesh) -> SketchDrawData {
     };
     let session = data_view.session_data();
     let active_id = session.active_sketch;
-    let hidden = session.hidden_steps.clone();
     let persistent = data_view.persistent();
+    let hidden = session.hidden_steps(persistent.steps());
 
     // Finished sketches stay visible as world-space curves, unless the
     // user hid them from the tree.

@@ -191,6 +191,14 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   over a face they are not behind. The active selection field of a dialog
   sets `PickMode` (`Edges`, `Faces`, `Regions`, ...) to restrict what clicks
   toggle, and a dialog without one sets `Off`.
+- A sketch hides once a built step builds from its regions or curves
+  (Extrude, Revolve, Sweep profile and path, Loft sections), like in Fusion.
+  Its eye shows it again and that choice sticks, also when another step
+  uses it later. Hiding it again returns it to that default. A step dialog
+  shows the sketches it reads while it is open without opening their eye,
+  and rolling back above the
+  using step shows the sketch. What the user showed or hid is kept per
+  document in the library state (`SessionData::step_visibility`).
 - Reference images never take viewport clicks, picks pass through to the
   faces and regions behind them. While a drafted image calibrates
   (`PickMode::Calibrate`), clicks land on its plane and its manipulator hides.

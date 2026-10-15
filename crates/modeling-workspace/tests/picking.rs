@@ -4,6 +4,7 @@ use modeling_module::operation::sketch::{
 };
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{BuiltModel, Create, ModelingTransaction, PersistentData};
+use modeling_module::session_data::SessionChange;
 use modeling_module::topo::name::{CapSide, NameTag};
 use modeling_workspace::viewport::scene_nodes::rich_mesh;
 use module::DataSection;
@@ -947,6 +948,15 @@ fn click_center(
     txs: &[ModelingTransaction],
     state: &modeling_workspace::viewport::state::ModelingViewportState,
 ) -> modeling_workspace::viewport::state::ModelingViewportState {
+    click_center_in(txs, &[], state)
+}
+
+/// Clicks the view center like [`click_center`], with `session` applied to the document.
+fn click_center_in(
+    txs: &[ModelingTransaction],
+    session: &[SessionChange],
+    state: &modeling_workspace::viewport::state::ModelingViewportState,
+) -> modeling_workspace::viewport::state::ModelingViewportState {
     use iced::mouse::{Button, Event};
     let mut reg = project::ModuleRegistry::new();
     reg.register::<modeling_module::ModelingModule>();
@@ -961,6 +971,9 @@ fn click_center(
     for tx in txs {
         data.apply_persistent(tx.clone());
         pd.apply(tx.clone());
+    }
+    for change in session {
+        data.apply_session(change.clone());
     }
     proj.apply_changes(cb, &reg).unwrap();
     let view = std::sync::Arc::new(proj.create_view(&reg).unwrap());
@@ -1004,6 +1017,14 @@ fn model_click_toggles_a_sketch_region() {
     assert!(state.picked_regions.is_empty(), "second click deselects");
 }
 
+/// Shows the demo sketch, which its extrude hides.
+fn show_sketch() -> [SessionChange; 1] {
+    [SessionChange::SetStepVisibility(
+        Uuid::from_u128(SKETCH_STEP),
+        Some(true),
+    )]
+}
+
 #[test]
 fn a_face_in_front_of_a_region_wins_the_click() {
     let txs = demo_steps(true);
@@ -1011,7 +1032,7 @@ fn a_face_in_front_of_a_region_wins_the_click() {
         camera: test_camera(),
         ..Default::default()
     };
-    let state = click_center(&txs, &state);
+    let state = click_center_in(&txs, &show_sketch(), &state);
     assert!(state.picked_regions.is_empty());
     assert_eq!(state.selected.len(), 1, "the top cap sits above the sketch");
 }
