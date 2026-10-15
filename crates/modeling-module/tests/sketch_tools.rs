@@ -11,7 +11,7 @@ use modeling_module::topo::name::{
     CapSide, CurveFragmentKey, FragmentStart, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
 };
 use module::DataSection;
-use sketch_solver::SolveStatus;
+use sketch_solver::{ConstraintState, SolveStatus};
 use uuid::Uuid;
 
 fn add_step(pd: &mut PersistentData, id: u128, operation: ModelingOperation) {
@@ -398,7 +398,15 @@ fn trimming_keeps_direction_constraints_and_drops_the_midpoint() {
         sketch.apply_change(change);
     }
     let kept: Vec<Uuid> = sketch.constraints.iter().map(|(c, _)| *c).collect();
-    assert_eq!(kept, vec![id(20), id(22), id(23)]);
+    assert_eq!(kept[..3], [id(20), id(22), id(23)]);
+    assert!(
+        matches!(
+            sketch.constraints[3..],
+            [(_, SketchConstraint::PointOnEntity { entity, .. })] if entity == id(12)
+        ),
+        "only the new end's hold on the cutter is added: {:?}",
+        sketch.constraints
+    );
     let solved = solve_sketch(&sketch, None);
     assert_eq!(solved.status, SolveStatus::Converged);
     for (p, expected) in [(1, (0.0, 0.0)), (3, (2.0, 0.0)), (4, (2.0, 1.0))] {
@@ -408,6 +416,249 @@ fn trimming_keeps_direction_constraints_and_drops_the_midpoint() {
             "point {p} stays: {at:?}"
         );
     }
+}
+
+/// Applies `changes` from a trim or extend to `sketch`.
+fn applied(mut sketch: Sketch, changes: Vec<SketchChange>) -> Sketch {
+    for change in changes {
+        sketch.apply_change(change);
+    }
+    sketch
+}
+
+/// Position of point `id`, which must exist.
+fn position(sketch: &Sketch, id: Uuid) -> Point2D {
+    sketch.point_position(id).expect("the point exists")
+}
+
+#[test]
+fn trimming_a_circle_between_two_lines_keeps_one_arc_with_its_id() {
+    let id = Uuid::from_u128;
+    // A unit circle crossed by the lines y = 0.5 and y = -0.5.
+    let sketch = Sketch {
+        points: [(1, (0.0, 0.0)), (2, (-2.0, 0.5)), (3, (2.0, 0.5))]
+            .into_iter()
+            .chain([(4, (-2.0, -0.5)), (5, (2.0, -0.5))])
+            .map(|(i, (x, y))| (id(i), point(x, y)))
+            .collect(),
+        entities: vec![
+            (
+                id(10),
+                SketchEntity::Circle {
+                    center: id(1),
+                    radius: 1.0,
+                },
+            ),
+            (id(11), line(2, 3)),
+            (id(12), line(4, 5)),
+        ],
+        constraints: vec![(
+            id(20),
+            SketchConstraint::Radius {
+                entity: id(10),
+                value: 1.0,
+            },
+        )],
+        ..Sketch::default()
+    };
+    let mut fresh = 100;
+    let changes = trim_changes(&sketch, id(10), Point2D::new(1.0, 0.0), || {
+        fresh += 1;
+        id(fresh)
+    })
+    .expect("the circle is trimmable");
+    let trimmed = applied(sketch, changes);
+    let arcs: Vec<_> = trimmed
+        .entities
+        .iter()
+        .filter(|(_, e)| !matches!(e, SketchEntity::Line { .. }))
+        .collect();
+    let [(arc, SketchEntity::Arc { center, start, end })] = arcs.as_slice() else {
+        panic!("one arc is left: {arcs:?}");
+    };
+    assert_eq!((*arc, *center), (id(10), id(1)));
+    let half = 3f64.sqrt() / 2.0;
+    assert!(position(&trimmed, *start).distance(Point2D::new(half, 0.5)) < 1e-9);
+    assert!(position(&trimmed, *end).distance(Point2D::new(half, -0.5)) < 1e-9);
+    assert!(trimmed.constraints.iter().any(|(c, _)| *c == id(20)));
+}
+
+#[test]
+fn trimming_the_start_of_an_arc_moves_its_start_to_the_crossing() {
+    let id = Uuid::from_u128;
+    // The upper half of the unit circle, counterclockwise from (1, 0), crossed by x = 0.5.
+    let sketch = Sketch {
+        points: [(1, (0.0, 0.0)), (2, (1.0, 0.0)), (3, (-1.0, 0.0))]
+            .into_iter()
+            .chain([(4, (0.5, -1.0)), (5, (0.5, 2.0))])
+            .map(|(i, (x, y))| (id(i), point(x, y)))
+            .collect(),
+        entities: vec![
+            (
+                id(10),
+                SketchEntity::Arc {
+                    center: id(1),
+                    start: id(2),
+                    end: id(3),
+                },
+            ),
+            (id(11), line(4, 5)),
+        ],
+        ..Sketch::default()
+    };
+    let mut fresh = 100;
+    let changes = trim_changes(&sketch, id(10), Point2D::new(0.9, 0.44), || {
+        fresh += 1;
+        id(fresh)
+    })
+    .expect("the arc end is trimmable");
+    let trimmed = applied(sketch, changes);
+    let Some((_, SketchEntity::Arc { center, start, end })) =
+        trimmed.entities.iter().find(|(e, _)| *e == id(10))
+    else {
+        panic!("the arc keeps its id: {:?}", trimmed.entities);
+    };
+    assert_eq!((*center, *end), (id(1), id(3)));
+    let crossing = Point2D::new(0.5, 3f64.sqrt() / 2.0);
+    assert!(position(&trimmed, *start).distance(crossing) < 1e-9);
+    assert!(
+        trimmed.point_position(id(2)).is_none(),
+        "the old start is gone"
+    );
+    assert_eq!(trimmed.entities.len(), 2);
+}
+
+#[test]
+fn extending_an_arc_follows_its_circle_to_the_line() {
+    let id = Uuid::from_u128;
+    // A quarter of the unit circle from (1, 0) to (0, 1), and the line x = -0.5.
+    let sketch = Sketch {
+        points: [(1, (0.0, 0.0)), (2, (1.0, 0.0)), (3, (0.0, 1.0))]
+            .into_iter()
+            .chain([(4, (-0.5, -2.0)), (5, (-0.5, 2.0))])
+            .map(|(i, (x, y))| (id(i), point(x, y)))
+            .collect(),
+        entities: vec![
+            (
+                id(10),
+                SketchEntity::Arc {
+                    center: id(1),
+                    start: id(2),
+                    end: id(3),
+                },
+            ),
+            (id(11), line(4, 5)),
+        ],
+        ..Sketch::default()
+    };
+    let half = 3f64.sqrt() / 2.0;
+    for (endpoint, expected) in [(3, (-0.5, half)), (2, (-0.5, -half))] {
+        let changes =
+            extend_changes(&sketch, id(10), id(endpoint)).expect("the arc reaches the line");
+        let [SketchChange::MovePoint { id: moved, pos }] = changes.as_slice() else {
+            panic!("extend produces one move: {changes:?}");
+        };
+        assert_eq!(*moved, id(endpoint));
+        assert!(
+            pos.distance(Point2D::new(expected.0, expected.1)) < 1e-9,
+            "{endpoint}: {pos:?}"
+        );
+    }
+}
+
+#[test]
+fn an_extrude_of_a_region_bounded_by_a_trimmed_circle_survives() {
+    let id = Uuid::from_u128;
+    // A 4 x 2 rectangle with a circle biting into its right side.
+    let corners = [(0.0, 0.0), (4.0, 0.0), (4.0, 2.0), (0.0, 2.0)];
+    let mut sketch = Sketch {
+        plane: SketchPlane::World(Plane::XY),
+        points: (1..)
+            .zip(corners)
+            .map(|(i, (x, y))| (id(i), point(x, y)))
+            .collect(),
+        entities: (0..4)
+            .map(|i| (id(10 + i), line(1 + i, 1 + (i + 1) % 4)))
+            .collect(),
+        ..Sketch::default()
+    };
+    sketch.points.push((id(5), point(4.0, 1.0)));
+    sketch.entities.push((
+        id(14),
+        SketchEntity::Circle {
+            center: id(5),
+            radius: 0.5,
+        },
+    ));
+    let profile = modeling_module::profile::build_profile(id(1), &sketch);
+    let region = profile
+        .region_containing(Point2D::new(1.0, 1.0))
+        .expect("the rectangle holds a region");
+    let mut pd = PersistentData::default();
+    add_step(&mut pd, 1, ModelingOperation::Sketch(sketch.clone()));
+    add_step(
+        &mut pd,
+        2,
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: id(1),
+            extent: ExtrudeExtent::Blind { depth: 1.0 },
+            picked_mode: Some(ExtrudeMode::Add),
+            regions: RegionSelection::Regions(vec![modeling_module::profile::RegionRef {
+                key: region.key.clone(),
+                probe: region.probe,
+                boundary: region.key.boundary.clone(),
+                pattern: None,
+            }]),
+            faces: Vec::new(),
+        }),
+    );
+    let bitten = 0.125f64.mul_add(-std::f64::consts::PI, 8.0);
+    let first = pd.build();
+    assert!(
+        (first.shape.mass() - bitten).abs() < 1e-6,
+        "{}",
+        first.shape.mass()
+    );
+    let curved = |built: &modeling_module::persistent_data::BuiltModel| {
+        built
+            .shape
+            .faces()
+            .map(|f| occara::shape::Shape::from_face(&f))
+            .find(|f| {
+                !matches!(
+                    modeling_module::topo::registry::NameRegistry::fingerprint(f).geometry,
+                    modeling_module::topo::name::GeometryKey::Plane { .. }
+                )
+            })
+            .expect("the bite is a curved face")
+    };
+    let bite = first
+        .names
+        .reference(&curved(&first), &first.shape)
+        .expect("the bite face is named");
+    let mut fresh = 100;
+    let changes = trim_changes(&sketch, id(14), Point2D::new(4.5, 1.0), || {
+        fresh += 1;
+        id(fresh)
+    })
+    .expect("the outer half of the circle is trimmable");
+    for change in changes {
+        pd.apply(ModelingTransaction::Edit {
+            step_id: id(1),
+            change: ModelingChange::Sketch(change),
+        });
+    }
+    let trimmed = pd.build();
+    assert!(trimmed.errors.is_empty(), "{:?}", trimmed.errors);
+    assert!(
+        (trimmed.shape.mass() - bitten).abs() < 1e-6,
+        "{}",
+        trimmed.shape.mass()
+    );
+    assert!(
+        trimmed.names.resolve_single(&bite).is_some(),
+        "a pick on the bite face still resolves"
+    );
 }
 
 #[test]
@@ -448,4 +699,256 @@ fn trimming_picks_the_piece_under_the_click_beside_a_short_one() {
         at(start)
     );
     assert_eq!(*end, id(2));
+}
+
+#[test]
+fn trimming_a_circle_at_line_ends_on_it_stays_fully_defined() {
+    use modeling_module::operation::sketch::ORIGIN;
+    let id = Uuid::from_u128;
+    // A dimensioned unit circle at the origin with a horizontal and a vertical
+    // radius line, their outer ends held on the circle.
+    let mut sketch = Sketch {
+        points: [(1, (0.0, 0.0)), (2, (1.0, 0.0)), (3, (0.0, 1.0))]
+            .into_iter()
+            .map(|(i, (x, y))| (id(i), point(x, y)))
+            .collect(),
+        entities: vec![
+            (
+                id(10),
+                SketchEntity::Circle {
+                    center: id(1),
+                    radius: 1.0,
+                },
+            ),
+            (id(11), line(1, 2)),
+            (id(12), line(1, 3)),
+        ],
+        constraints: vec![
+            (
+                id(20),
+                SketchConstraint::Coincident {
+                    a: id(1),
+                    b: ORIGIN,
+                },
+            ),
+            (
+                id(21),
+                SketchConstraint::Radius {
+                    entity: id(10),
+                    value: 1.0,
+                },
+            ),
+            (id(22), SketchConstraint::Horizontal { line: id(11) }),
+            (id(23), SketchConstraint::Vertical { line: id(12) }),
+            (
+                id(24),
+                SketchConstraint::PointOnEntity {
+                    point: id(2),
+                    entity: id(10),
+                },
+            ),
+            (
+                id(25),
+                SketchConstraint::PointOnEntity {
+                    point: id(3),
+                    entity: id(10),
+                },
+            ),
+        ],
+        ..Sketch::default()
+    };
+    assert_eq!(
+        solve_sketch(&sketch, None).state,
+        Some(ConstraintState::FullyConstrained)
+    );
+    let changes = trim_changes(&sketch, id(10), Point2D::new(0.7, 0.7), || {
+        unreachable!("the arc reuses the line ends")
+    })
+    .expect("the quarter between the lines is trimmable");
+    sketch = applied(sketch, changes);
+    assert!(matches!(
+        sketch.entity(id(10)),
+        Some(SketchEntity::Arc { start, end, .. }) if start == id(3) && end == id(2)
+    ));
+    assert_eq!(
+        solve_sketch(&sketch, None).state,
+        Some(ConstraintState::FullyConstrained)
+    );
+}
+
+#[test]
+fn trimmed_ends_stay_on_the_lines_that_cut_them() {
+    let id = Uuid::from_u128;
+    // A unit circle crossed by the lines y = 0.5 and y = -0.5.
+    let sketch = Sketch {
+        points: [(1, (0.0, 0.0)), (2, (-2.0, 0.5)), (3, (2.0, 0.5))]
+            .into_iter()
+            .chain([(4, (-2.0, -0.5)), (5, (2.0, -0.5))])
+            .map(|(i, (x, y))| (id(i), point(x, y)))
+            .collect(),
+        entities: vec![
+            (
+                id(10),
+                SketchEntity::Circle {
+                    center: id(1),
+                    radius: 1.0,
+                },
+            ),
+            (id(11), line(2, 3)),
+            (id(12), line(4, 5)),
+        ],
+        ..Sketch::default()
+    };
+    let freedom = |sketch: &Sketch| match solve_sketch(sketch, None).state {
+        Some(ConstraintState::UnderConstrained { dof }) => dof,
+        state => panic!("the sketch is under defined: {state:?}"),
+    };
+    let before = freedom(&sketch);
+    let mut fresh = 100;
+    let changes = trim_changes(&sketch, id(10), Point2D::new(1.0, 0.0), || {
+        fresh += 1;
+        id(fresh)
+    })
+    .expect("the circle is trimmable");
+    let trimmed = applied(sketch, changes);
+    assert_eq!(freedom(&trimmed), before);
+    // Tilting the upper line takes the arc start along.
+    let solved = solve_sketch(&trimmed, Some((id(3), Point2D::new(2.0, 0.8))));
+    let at = |p: Uuid| solved.positions.iter().find(|(i, _)| *i == p).unwrap().1;
+    let Some(SketchEntity::Arc { start, .. }) = trimmed.entity(id(10)) else {
+        panic!("the circle became an arc");
+    };
+    let (a, b, s) = (at(id(2)), at(id(3)), at(start));
+    let off_line = (b.x - a.x).mul_add(s.y - a.y, -((b.y - a.y) * (s.x - a.x))) / a.distance(b);
+    assert!(
+        off_line.abs() < 1e-6,
+        "the arc start left the line: {off_line}"
+    );
+}
+
+#[test]
+fn trim_cuts_and_trims_construction_curves() {
+    let id = Uuid::from_u128;
+    // A construction unit circle crossed by the line y = 0.5 and the construction line y = -0.5.
+    let mut sketch = Sketch {
+        points: [(1, (0.0, 0.0)), (2, (-2.0, 0.5)), (3, (2.0, 0.5))]
+            .into_iter()
+            .chain([(4, (-2.0, -0.5)), (5, (2.0, -0.5))])
+            .map(|(i, (x, y))| (id(i), point(x, y)))
+            .collect(),
+        entities: vec![
+            (
+                id(10),
+                SketchEntity::Circle {
+                    center: id(1),
+                    radius: 1.0,
+                },
+            ),
+            (id(11), line(2, 3)),
+            (id(12), line(4, 5)),
+        ],
+        ..Sketch::default()
+    };
+    for construction in [id(10), id(12)] {
+        sketch.apply_change(SketchChange::SetConstruction {
+            id: construction,
+            construction: true,
+        });
+    }
+    let mut fresh = 100;
+    let changes = trim_changes(&sketch, id(10), Point2D::new(1.0, 0.0), || {
+        fresh += 1;
+        id(fresh)
+    })
+    .expect("the construction circle is trimmable");
+    let trimmed = applied(sketch, changes);
+    let Some(SketchEntity::Arc { start, end, .. }) = trimmed.entity(id(10)) else {
+        panic!("the circle became an arc: {:?}", trimmed.entities);
+    };
+    let half = 3f64.sqrt() / 2.0;
+    assert!(position(&trimmed, start).distance(Point2D::new(half, 0.5)) < 1e-9);
+    assert!(position(&trimmed, end).distance(Point2D::new(half, -0.5)) < 1e-9);
+}
+
+#[test]
+fn trimming_the_middle_of_an_arc_keeps_both_ends_on_one_circle() {
+    let id = Uuid::from_u128;
+    // The upper half of the unit circle crossed by x = -0.5 and x = 0.5.
+    let sketch = Sketch {
+        points: [(1, (0.0, 0.0)), (2, (1.0, 0.0)), (3, (-1.0, 0.0))]
+            .into_iter()
+            .chain([(4, (0.5, -1.0)), (5, (0.5, 2.0))])
+            .chain([(6, (-0.5, -1.0)), (7, (-0.5, 2.0))])
+            .map(|(i, (x, y))| (id(i), point(x, y)))
+            .collect(),
+        entities: vec![
+            (
+                id(10),
+                SketchEntity::Arc {
+                    center: id(1),
+                    start: id(2),
+                    end: id(3),
+                },
+            ),
+            (id(11), line(4, 5)),
+            (id(12), line(6, 7)),
+        ],
+        ..Sketch::default()
+    };
+    let mut fresh = 100;
+    let changes = trim_changes(&sketch, id(10), Point2D::new(0.0, 1.0), || {
+        fresh += 1;
+        id(fresh)
+    })
+    .expect("the middle of the arc is trimmable");
+    let trimmed = applied(sketch, changes);
+    let arcs: Vec<(Uuid, Uuid, Uuid)> = trimmed
+        .entities
+        .iter()
+        .filter_map(|(i, e)| match e {
+            SketchEntity::Arc { start, end, .. } => Some((*i, *start, *end)),
+            _ => None,
+        })
+        .collect();
+    let [(kept, kept_start, _), (added, _, added_end)] = arcs.as_slice() else {
+        panic!("two arcs: {arcs:?}");
+    };
+    assert_eq!((*kept, *kept_start, *added_end), (id(10), id(2), id(3)));
+    assert!(trimmed.constraints.iter().any(|(_, c)| {
+        *c == SketchConstraint::EqualRadius {
+            a: id(10),
+            b: *added,
+        }
+    }));
+}
+
+#[test]
+fn extending_a_line_stops_at_a_circle() {
+    let id = Uuid::from_u128;
+    // A line from x -3 to x -2 aimed at a unit circle at the origin.
+    let sketch = Sketch {
+        points: [(1, (-3.0, 0.0)), (2, (-2.0, 0.0)), (3, (0.0, 0.0))]
+            .into_iter()
+            .map(|(i, (x, y))| (id(i), point(x, y)))
+            .collect(),
+        entities: vec![
+            (id(10), line(1, 2)),
+            (
+                id(11),
+                SketchEntity::Circle {
+                    center: id(3),
+                    radius: 1.0,
+                },
+            ),
+        ],
+        ..Sketch::default()
+    };
+    let changes = extend_changes(&sketch, id(10), id(2)).expect("the line reaches the circle");
+    assert_eq!(
+        changes,
+        vec![SketchChange::MovePoint {
+            id: id(2),
+            pos: Point2D::new(-1.0, 0.0),
+        }]
+    );
 }

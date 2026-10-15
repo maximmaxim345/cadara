@@ -54,6 +54,70 @@ pub enum FragmentCurve {
     },
 }
 
+impl FragmentCurve {
+    pub(crate) fn ends(&self) -> (Point2D, Point2D) {
+        let (start, end, _) = curve_samples(self);
+        (start, end)
+    }
+
+    /// Distance from `p` to the nearest point of the curve.
+    pub(crate) fn distance(&self, p: Point2D) -> f64 {
+        match *self {
+            Self::Line { from, to } => segment_distance(p, from, to),
+            Self::Arc {
+                center,
+                radius,
+                start,
+                end,
+            } => {
+                let angle = (p.y - center.y).atan2(p.x - center.x);
+                if (angle - start).rem_euclid(TAU) <= end - start {
+                    (p.distance(center) - radius).abs()
+                } else {
+                    let (a, b) = self.ends();
+                    p.distance(a).min(p.distance(b))
+                }
+            }
+        }
+    }
+}
+
+/// Where `entity` meets the segment from `a` to `b`.
+pub(crate) fn segment_crossings(
+    sketch: &Sketch,
+    a: Point2D,
+    b: Point2D,
+    entity: &SketchEntity,
+) -> Vec<Point2D> {
+    crossings(sketch, EntityGeom::Line { a, b }, entity)
+}
+
+/// Where `entity` meets the full circle around `center`.
+pub(crate) fn circle_crossings(
+    sketch: &Sketch,
+    center: Point2D,
+    radius: f64,
+    entity: &SketchEntity,
+) -> Vec<Point2D> {
+    let circle = EntityGeom::Arc {
+        c: center,
+        r: radius,
+        start: 0.0,
+        sweep: TAU,
+    };
+    crossings(sketch, circle, entity)
+}
+
+fn crossings(sketch: &Sketch, carrier: EntityGeom, entity: &SketchEntity) -> Vec<Point2D> {
+    let Some(geom) = entity_geom(sketch, entity) else {
+        return Vec::new();
+    };
+    intersections(&carrier, &geom)
+        .into_iter()
+        .filter(|p| carrier.touch_param(*p).is_some() && geom.touch_param(*p).is_some())
+        .collect()
+}
+
 /// One closed chain of fragments.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProfileLoop {
@@ -634,6 +698,45 @@ fn span_curve(geom: &EntityGeom, p0: f64, p1: f64) -> FragmentCurve {
             end: start + p1,
         },
     }
+}
+
+/// One piece of an entity between its ends and the points other entities cut it at.
+pub(crate) struct Piece {
+    pub(crate) curve: FragmentCurve,
+    /// The entities cutting the entity at the start and at the end of the piece.
+    pub(crate) cutters: [Vec<Uuid>; 2],
+}
+
+/// The pieces of `entity` split at its crossings with every other entity,
+/// construction included, in order along it.
+pub(crate) fn pieces(sketch: &Sketch, entity: Uuid) -> Vec<Piece> {
+    let geoms: Vec<(Uuid, EntityGeom)> = sketch
+        .entities
+        .iter()
+        .filter_map(|(id, e)| entity_geom(sketch, e).map(|g| (*id, g)))
+        .collect();
+    let Some(index) = geoms.iter().position(|(id, _)| *id == entity) else {
+        return Vec::new();
+    };
+    let geom = geoms[index].1;
+    let (mut split_params, _) = split_parameters(&geoms);
+    let unique = group_splits(&geom, &mut split_params[index]);
+    let cutters = |i: usize| -> Vec<Uuid> {
+        unique
+            .get(i % unique.len().max(1))
+            .map(|(_, cuts)| cuts.iter().filter_map(|(by, _)| *by).collect())
+            .unwrap_or_default()
+    };
+    let params: Vec<f64> = unique.iter().map(|(p, _)| *p).collect();
+    parameter_spans(&geom, &params)
+        .into_iter()
+        .enumerate()
+        .filter(|(_, (p0, p1))| p1 - p0 > 1e-12)
+        .map(|(i, (p0, p1))| Piece {
+            curve: span_curve(&geom, p0, p1),
+            cutters: [cutters(i), cutters(i + 1)],
+        })
+        .collect()
 }
 
 /// Coincident spans from different entities become one shared fragment,
@@ -1297,7 +1400,7 @@ fn representative_point(outer: &[Point2D], holes: &[Vec<Point2D>]) -> Option<Poi
     best.map(|(_, p)| p)
 }
 
-pub(crate) fn segment_distance(p: Point2D, a: Point2D, b: Point2D) -> f64 {
+fn segment_distance(p: Point2D, a: Point2D, b: Point2D) -> f64 {
     let (dx, dy) = (b.x - a.x, b.y - a.y);
     let length_sq = dx.mul_add(dx, dy * dy);
     let t = if length_sq <= 0.0 {

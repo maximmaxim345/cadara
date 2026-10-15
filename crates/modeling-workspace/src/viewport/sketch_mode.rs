@@ -251,15 +251,20 @@ pub fn snap(sketch: &Sketch, cursor: Point2D, px_per_world: f64) -> Snap {
     Snap::Free(cursor)
 }
 
-/// Snaps onto the nearest editable line within the entity snap radius, the
-/// only targets Trim and Extend act on.
+/// Snaps onto the nearest editable line, arc or circle within the entity
+/// snap radius, the only targets Trim and Extend act on.
 #[must_use]
 pub fn edit_snap(sketch: &Sketch, cursor: Point2D, px_per_world: f64) -> Snap {
     let entity_radius = ENTITY_SNAP_PX / px_per_world.max(1e-9);
     sketch
         .entities
         .iter()
-        .filter(|(_, e)| matches!(e, SketchEntity::Line { start, .. } if !is_fixed(sketch, *start)))
+        .filter(|(_, e)| match e {
+            SketchEntity::Line { start: anchor, .. }
+            | SketchEntity::Arc { center: anchor, .. }
+            | SketchEntity::Circle { center: anchor, .. } => !is_fixed(sketch, *anchor),
+            SketchEntity::ProjectedEdge { .. } => false,
+        })
         .filter_map(|(id, e)| {
             let p = closest_on_entity(sketch, e, cursor)?;
             Some((*id, p, dist2d(cursor, p)))
@@ -689,7 +694,7 @@ pub fn tool_click(
     out
 }
 
-/// Trims the fragment of the line under the click.
+/// Trims the fragment of the curve under the click.
 fn trim_click(snap: &Snap, sketch: &Sketch, out: &mut ToolOutput) {
     let Snap::OnEntity(entity, at) = *snap else {
         return;
@@ -702,12 +707,12 @@ fn trim_click(snap: &Snap, sketch: &Sketch, out: &mut ToolOutput) {
     }
 }
 
-/// Extends the end of the line under the click nearest to it, up to the first line it would hit.
+/// Extends the end of the line or arc under the click nearest to it, up to the first curve it would hit.
 fn extend_click(snap: &Snap, sketch: &Sketch, out: &mut ToolOutput) {
     let Snap::OnEntity(entity, at) = *snap else {
         return;
     };
-    let Some((_, SketchEntity::Line { start, end })) =
+    let Some((_, SketchEntity::Line { start, end } | SketchEntity::Arc { start, end, .. })) =
         sketch.entities.iter().find(|(id, _)| *id == entity)
     else {
         return;

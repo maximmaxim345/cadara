@@ -539,9 +539,27 @@ fn trim_and_extend_on_a_circle_leave_a_far_line_alone() {
         ],
         ..Sketch::default()
     };
-    for tool in [SketchTool::Trim, SketchTool::Extend] {
-        let on_circle = edit_snap(&sketch, Point2D::new(1.0, 2.0), 100.0);
-        let out = tool_click(tool, &mut ToolState::default(), on_circle, &sketch);
-        assert!(out.changes.is_empty(), "{tool:?}: {:?}", out.changes);
-    }
+    let on_circle = edit_snap(&sketch, Point2D::new(1.0, 2.0), 100.0);
+    let trim = tool_click(
+        SketchTool::Trim,
+        &mut ToolState::default(),
+        on_circle.clone(),
+        &sketch,
+    );
+    assert_eq!(
+        trim.changes,
+        vec![
+            SketchChange::DeleteEntity {
+                id: Uuid::from_u128(12)
+            },
+            SketchChange::DeletePoint { id: c },
+        ]
+    );
+    let extend = tool_click(
+        SketchTool::Extend,
+        &mut ToolState::default(),
+        on_circle,
+        &sketch,
+    );
+    assert!(extend.changes.is_empty(), "{:?}", extend.changes);
 }

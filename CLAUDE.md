@@ -224,8 +224,14 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   keeps that side when they move. Selecting two circles or arcs shows their
   center distance ruler, two lines that are not parallel the angle of the
   corner they show.
-- Trim and Extend act only on the editable line under the cursor (within
-  the entity snap radius). Clicks on circles, arcs or empty space do nothing.
+- Trim and Extend act only on the editable line, arc or circle under the
+  cursor (within the entity snap radius). Clicks on empty space do nothing.
+  Trim removes the piece between the crossings around the click (a circle
+  becomes an arc), keeps the id on the piece at the start and holds each new
+  end on the curve that cut it. Construction curves cut and get trimmed too.
+  A line or arc crossing nothing, or a circle crossed at most once, is
+  deleted. Extend moves the nearer end of a line or arc along its line or
+  circle to the first curve it meets.
 - Sketch patterns (`docs/specs/sketch-patterns.md`) own their copies: the
   copies are stored geometry with derived ids, kept in line by
   `Sketch::apply_change`, and solver points computed from their sources, so
