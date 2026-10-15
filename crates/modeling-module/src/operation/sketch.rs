@@ -426,6 +426,11 @@ pub enum SketchConstraint {
         a: Uuid,
         b: Uuid,
     },
+    /// Two circles or arcs sharing their center.
+    Concentric {
+        a: Uuid,
+        b: Uuid,
+    },
 }
 
 impl Eq for SketchConstraint {}
@@ -510,6 +515,11 @@ impl Hash for SketchConstraint {
                 point.hash(state);
                 line.hash(state);
                 value.to_bits().hash(state);
+            }
+            Self::Concentric { a, b } => {
+                15u8.hash(state);
+                a.hash(state);
+                b.hash(state);
             }
         }
     }
@@ -733,6 +743,7 @@ impl Sketch {
             | (C::Angle { a, b, .. }, C::Angle { a: a2, b: b2, .. })
             | (C::EqualLength { a, b }, C::EqualLength { a: a2, b: b2 })
             | (C::EqualRadius { a, b }, C::EqualRadius { a: a2, b: b2 })
+            | (C::Concentric { a, b }, C::Concentric { a: a2, b: b2 })
             | (C::Tangent { a, b, .. }, C::Tangent { a: a2, b: b2, .. }) => pair(a, b, a2, b2),
             (C::Horizontal { line }, C::Horizontal { line: l2 })
             | (C::Vertical { line }, C::Vertical { line: l2 }) => line == l2,
@@ -914,7 +925,8 @@ impl SketchConstraint {
             | Self::Angle { a, b, .. }
             | Self::EqualLength { a, b }
             | Self::Tangent { a, b, .. }
-            | Self::EqualRadius { a, b } => vec![*a, *b],
+            | Self::EqualRadius { a, b }
+            | Self::Concentric { a, b } => vec![*a, *b],
             Self::Horizontal { line } | Self::Vertical { line } => vec![*line],
             Self::Radius { entity, .. } => vec![*entity],
             Self::PointOnEntity { point, entity } => vec![*point, *entity],

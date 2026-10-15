@@ -26,6 +26,7 @@ pub enum SketchTool {
 pub enum ConstraintKind {
     Dimension,
     Coincident,
+    Concentric,
     Horizontal,
     Vertical,
     Parallel,

@@ -28,6 +28,7 @@ pub const fn name(kind: ConstraintKind) -> &'static str {
     match kind {
         ConstraintKind::Dimension => "Dimension",
         ConstraintKind::Coincident => "Coincident",
+        ConstraintKind::Concentric => "Concentric",
         ConstraintKind::Horizontal => "Horizontal",
         ConstraintKind::Vertical => "Vertical",
         ConstraintKind::Parallel => "Parallel",
@@ -44,7 +45,10 @@ const fn needs(kind: ConstraintKind) -> &'static str {
         ConstraintKind::Dimension => {
             "Dimension needs a line, a circle or arc, two points, two lines, or a point and a line"
         }
-        ConstraintKind::Coincident => "Coincident needs two points, or a point and a curve",
+        ConstraintKind::Coincident => {
+            "Coincident needs two points, a point and a curve, or two circles or arcs"
+        }
+        ConstraintKind::Concentric => "Concentric needs two circles or arcs",
         ConstraintKind::Horizontal => "Horizontal needs lines only",
         ConstraintKind::Vertical => "Vertical needs lines only",
         ConstraintKind::Parallel => "Parallel needs two lines",
@@ -215,6 +219,10 @@ pub fn evaluate(kind: ConstraintKind, sketch: &Sketch, picks: &[SketchPick]) -> 
             point: points[0],
             entity: rounds[0],
         }]),
+        (K::Coincident | K::Concentric, (0, 0, 2)) => Fit::Complete(vec![C::Concentric {
+            a: rounds[0],
+            b: rounds[1],
+        }]),
         (K::Horizontal, (0, _, 0)) => Fit::Complete(
             lines
                 .iter()
@@ -238,6 +246,7 @@ pub fn evaluate(kind: ConstraintKind, sketch: &Sketch, picks: &[SketchPick]) -> 
         (K::Parallel | K::Perpendicular, (0, 1, 0))
         | (K::Coincident, (1, 0, 0) | (0, 1, 0) | (0, 0, 1))
         | (K::Tangent | K::Equal, (0, 1, 0) | (0, 0, 1))
+        | (K::Concentric, (0, 0, 1))
         | (K::Midpoint, (1, 0, 0) | (0, 1, 0))
         | (K::Symmetric, (1 | 2, 0, 0) | (0 | 1, 1, 0))
         | (K::Dimension, (1, 0, 0)) => Fit::Prefix,
@@ -338,14 +347,15 @@ pub fn prompt(kind: ConstraintKind, sketch: &Sketch, picks: &[SketchPick]) -> St
         (K::Dimension, (2, 0, 0) | (1, 1, 0) | (0, 0, 1) | (0, 2, 0)) => "click to place it",
         (K::Coincident, (1, 0, 0)) => "pick a second point or a curve",
         (K::Coincident, (0, 0, 0)) => "pick a point or a curve",
+        (K::Coincident, (0, 0, 1)) => "pick a point, or a second circle or arc",
         (K::Coincident, _) | (K::Midpoint, (0, 1, 0)) => "pick a point",
         (K::Midpoint, (0, 0, 0)) => "pick a point or a line",
         (K::Parallel | K::Perpendicular | K::Equal, (0, 1, 0)) => "pick a second line",
         (K::Tangent | K::Equal, (0, 0, 0)) | (K::Tangent, (0, 0, 1)) => {
             "pick a line, circle, or arc"
         }
-        (K::Tangent, _) => "pick a circle or arc",
-        (K::Equal, _) => "pick a second circle or arc",
+        (K::Tangent, _) | (K::Concentric, (0, 0, 0)) => "pick a circle or arc",
+        (K::Equal | K::Concentric, _) => "pick a second circle or arc",
         (K::Symmetric, (0, 0, 0)) => "pick two points and a line",
         (K::Symmetric, (1, 0, 0)) => "pick a point and a line",
         (K::Symmetric, (0, 1, 0)) => "pick two points",

@@ -576,3 +576,35 @@ fn an_internally_tangent_circle_solves_inside() {
     let (_, center) = solved.positions[1];
     assert!((center.x.hypot(center.y) - 6.0).abs() < 1e-8, "{center:?}");
 }
+
+#[test]
+fn concentric_circles_share_a_center_and_take_two_freedoms() {
+    let circle = |id, center| {
+        (
+            Uuid::from_u128(id),
+            SketchEntity::Circle {
+                center: Uuid::from_u128(center),
+                radius: 1.0,
+            },
+        )
+    };
+    let mut sketch = Sketch {
+        points: vec![at(1, 0.0, 0.0, false), at(2, 3.0, 1.0, false)],
+        entities: vec![circle(11, 1), circle(12, 2)],
+        ..Sketch::default()
+    };
+    sketch.apply_change(SketchChange::AddConstraint {
+        id: Uuid::from_u128(21),
+        constraint: SketchConstraint::Concentric {
+            a: Uuid::from_u128(11),
+            b: Uuid::from_u128(12),
+        },
+    });
+    let solved = solve_sketch(&sketch, None);
+    assert_eq!(
+        solved.state,
+        Some(ConstraintState::UnderConstrained { dof: 4 })
+    );
+    let (a, b) = (solved.positions[0].1, solved.positions[1].1);
+    assert!(a.distance(b) < 1e-8, "{a:?} {b:?}");
+}

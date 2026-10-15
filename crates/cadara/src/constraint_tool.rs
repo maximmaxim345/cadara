@@ -12,9 +12,10 @@ use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
 
 /// Toolbar order of the Constrain group.
-pub const KINDS: [ConstraintKind; 10] = [
+pub const KINDS: [ConstraintKind; 11] = [
     ConstraintKind::Dimension,
     ConstraintKind::Coincident,
+    ConstraintKind::Concentric,
     ConstraintKind::Horizontal,
     ConstraintKind::Vertical,
     ConstraintKind::Parallel,
@@ -42,6 +43,7 @@ pub const fn glyph(kind: ConstraintKind) -> &'static str {
     match kind {
         ConstraintKind::Dimension => "\u{21a6}",
         ConstraintKind::Coincident => "\u{2299}",
+        ConstraintKind::Concentric => "\u{25ce}",
         ConstraintKind::Horizontal => "\u{2015}",
         ConstraintKind::Vertical => "|",
         ConstraintKind::Parallel => "\u{2225}",
@@ -80,6 +82,7 @@ pub const fn constraint_label(constraint: &SketchConstraint) -> &'static str {
         SketchConstraint::PointOnEntity { .. } => "Point on curve",
         SketchConstraint::Symmetric { .. } => "Symmetric",
         SketchConstraint::Midpoint { .. } => "Midpoint",
+        SketchConstraint::Concentric { .. } => "Concentric",
     }
 }
 

@@ -412,6 +412,11 @@ fn translate_constraint(
                 sys.constrain(Constraint::Symmetric { p, q, a: la, b: lb });
             }
         }
+        SketchConstraint::Concentric { a, b } => {
+            if let (Some((a, _)), Some((b, _))) = (round(a), round(b)) {
+                sys.constrain(Constraint::Coincident(a, b));
+            }
+        }
         SketchConstraint::EqualRadius { a, b } => {
             if let (Some((_, a)), Some((_, b))) = (round(a), round(b)) {
                 sys.constrain(Constraint::EqualScalar(a, b));

@@ -128,6 +128,7 @@ fn glyph_of(
         C::Perpendicular { .. } => (glyph(K::Perpendicular), entities),
         C::EqualLength { .. } | C::EqualRadius { .. } => (glyph(K::Equal), entities),
         C::Tangent { .. } => (glyph(K::Tangent), entities),
+        C::Concentric { .. } => (glyph(K::Concentric), entities),
         C::PointOnEntity { .. } => ("\u{2022}", first_point()),
         C::Symmetric { .. } => (glyph(K::Symmetric), first_point()),
         C::Midpoint { .. } => (glyph(K::Midpoint), first_point()),

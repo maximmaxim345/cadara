@@ -297,3 +297,20 @@ fn tangent_circles_keep_their_side_when_the_shared_point_goes() {
         "{c1:?} {c2:?} {r1} {r2}"
     );
 }
+
+#[test]
+fn coincident_on_two_circles_makes_them_concentric() {
+    let sketch = circles();
+    let concentric = evaluate(ConstraintKind::Concentric, &sketch, &[INNER, BIG]);
+    assert_eq!(
+        concentric,
+        Fit::Complete(vec![SketchConstraint::Concentric {
+            a: Uuid::from_u128(32),
+            b: Uuid::from_u128(31),
+        }])
+    );
+    assert_eq!(
+        evaluate(ConstraintKind::Coincident, &sketch, &[INNER, BIG]),
+        concentric
+    );
+}
