@@ -15,6 +15,7 @@ pub mod persistent_data;
 pub mod persistent_user_data;
 pub mod placement;
 pub mod profile;
+pub mod section_view;
 pub mod session_data;
 mod shared_data;
 pub mod snap;

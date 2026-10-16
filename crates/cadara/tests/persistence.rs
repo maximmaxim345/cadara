@@ -207,3 +207,60 @@ fn archive_round_trips_attachments_and_skips_corrupt_ones() {
     assert_eq!(unarchived.attachments, vec![(id, b"blob".to_vec())]);
     assert!(unarchive_project(b"{}").is_err());
 }
+
+#[test]
+fn user_sections_and_visibility_survive_reopening() {
+    use modeling_module::body::{BodyId, PartId};
+    use modeling_module::persistent_user_data::UserChange;
+    use modeling_module::section_view::{SectionChange, SectionPlane, SectionView};
+
+    let mut reg = project::ModuleRegistry::new();
+    reg.register::<ModelingModule>();
+    let mut project = project::Project::new();
+    let view = project.create_view(&reg).unwrap();
+    let mut cb = project::ChangeBuilder::from(&view);
+    let _ = view.create_document::<ModelingModule>(&mut cb, "/doc".try_into().unwrap());
+    project.apply_changes(cb, &reg).unwrap();
+
+    let part = PartId::Body(BodyId {
+        step: Uuid::from_u128(8),
+        seed: None,
+        index: 0,
+    });
+    let section = |id, plane, shown| SectionView {
+        id: Uuid::from_u128(id),
+        name: format!("Section {id}"),
+        plane: SectionPlane::World(plane),
+        offset: 2.5,
+        eye: [10.0, 10.0, 10.0],
+        flip: false,
+        shown,
+    };
+    let view = project.create_view(&reg).unwrap();
+    let data = view.open_data_by_type::<ModelingModule>().next().unwrap();
+    let mut cb = project::ChangeBuilder::from(&data);
+    for change in [
+        UserChange::Section(SectionChange::Set(section(1, Plane::XY, true))),
+        UserChange::Section(SectionChange::Set(section(2, Plane::YZ, false))),
+        UserChange::SetStepVisibility(Uuid::from_u128(7), Some(true)),
+        UserChange::SetPartHidden(part.clone(), true),
+    ] {
+        data.apply_persistent_user(change, &mut cb);
+    }
+    project.apply_user_state(cb, &reg).unwrap();
+
+    let bytes = serialize_project(&project, &reg).unwrap();
+    let loaded = deserialize_project(&bytes, &reg).unwrap();
+    let loaded_view = loaded.create_view(&reg).unwrap();
+    let user = loaded_view
+        .open_data_by_type::<ModelingModule>()
+        .next()
+        .unwrap()
+        .persistent_user;
+    assert_eq!(
+        user.sections,
+        [section(1, Plane::XY, true), section(2, Plane::YZ, false)]
+    );
+    assert_eq!(user.step_visibility.get(&Uuid::from_u128(7)), Some(&true));
+    assert!(user.hidden_parts.contains(&part));
+}
