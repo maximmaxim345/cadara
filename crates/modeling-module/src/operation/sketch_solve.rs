@@ -2,7 +2,7 @@
 
 use super::sketch::{
     axis_ends, projected_point_ids, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity,
-    ORIGIN, X_AXIS, Y_AXIS,
+    SketchPoint, ORIGIN, X_AXIS, Y_AXIS,
 };
 use crate::operation::sketch_pattern::{copy_id, row_counts, PatternKind};
 use crate::operation::Operation;
@@ -692,6 +692,140 @@ pub fn takes_freedom(sketch: &Sketch, change: &SketchChange) -> Option<bool> {
         Trial::Implied | Trial::Conflicts => Some(false),
         Trial::Inconsistent => None,
     }
+}
+
+/// A live drag: the solved preview and how far the cursor is from the dragged point.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DragSolve {
+    pub positions: Vec<(Uuid, Point2D)>,
+    pub radii: Vec<(Uuid, f64)>,
+    /// Sketch units from the target to where the dragged point landed.
+    pub gap: f64,
+}
+
+/// Adds the stored point or entity `id` to `local` held still, with the points it uses.
+fn hold_outside(sketch: &Sketch, local: &mut Sketch, fixed_radii: &mut HashSet<Uuid>, id: Uuid) {
+    let add_point = |local: &mut Sketch, point: Uuid| {
+        if local.points.iter().all(|(i, _)| *i != point) {
+            if let Some((_, p)) = sketch.points.iter().find(|(i, _)| *i == point) {
+                local.points.push((
+                    point,
+                    SketchPoint {
+                        pos: p.pos,
+                        fixed: true,
+                    },
+                ));
+            }
+        }
+    };
+    add_point(local, id);
+    if local.entities.iter().any(|(i, _)| *i == id) {
+        return;
+    }
+    if let Some((_, entity)) = sketch.entities.iter().find(|(i, _)| *i == id) {
+        for point in entity.points() {
+            add_point(local, point);
+        }
+        if matches!(entity, SketchEntity::Circle { .. }) {
+            fixed_radii.insert(id);
+        }
+        local.entities.push((id, entity.clone()));
+    }
+}
+
+/// The geometry a drag of `point` solves, with the circles whose radius holds still.
+fn drag_system(
+    sketch: &Sketch,
+    point: Uuid,
+    held: &[(Uuid, SketchConstraint)],
+    frozen: &[Uuid],
+) -> (Sketch, HashSet<Uuid>) {
+    let mut still = sketch.clone();
+    for (id, p) in &mut still.points {
+        if *id != point && frozen.contains(id) {
+            p.fixed = true;
+        }
+    }
+    let mut local = connected(&still, &[point]);
+    let mut fixed_radii: HashSet<Uuid> = HashSet::new();
+    for (_, constraint) in held {
+        for id in constraint.refs() {
+            hold_outside(sketch, &mut local, &mut fixed_radii, id);
+        }
+    }
+    fixed_radii.extend(local.entities.iter().filter_map(|(id, e)| {
+        (frozen.contains(id) && matches!(e, SketchEntity::Circle { .. })).then_some(*id)
+    }));
+    local.constraints.extend(held.iter().cloned());
+    (local, fixed_radii)
+}
+
+/// Whether `point` can't move at all in the drag [`solve_drag`] solves from `sketch`.
+#[must_use]
+pub fn drag_pinned(
+    sketch: &Sketch,
+    point: Uuid,
+    held: &[(Uuid, SketchConstraint)],
+    frozen: &[Uuid],
+) -> bool {
+    let (local, fixed_radii) = drag_system(sketch, point, held, frozen);
+    let mut translated = translate(&local, &fixed_radii);
+    translated.sys.solve().status == SolveStatus::Converged
+        && translated
+            .points
+            .get(&point)
+            .is_some_and(|h| translated.sys.determined().point(*h))
+}
+
+/// Solves the geometry `point` connects to with it pulled toward `target`, `held` added and `frozen` held still.
+#[must_use]
+pub fn solve_drag(
+    sketch: &Sketch,
+    point: Uuid,
+    target: Point2D,
+    held: &[(Uuid, SketchConstraint)],
+    frozen: &[Uuid],
+) -> Option<DragSolve> {
+    let (mut local, fixed_radii) = drag_system(sketch, point, held, frozen);
+    let mut pulled = translate(&local, &fixed_radii);
+    let handle = *pulled.points.get(&point)?;
+    pulled.sys.constrain(Constraint::Drag {
+        p: handle,
+        target: (target.x, target.y),
+        weight: 0.05,
+    });
+    // A soft pull first, then an exact solve from there, so the point stops where it gets closest.
+    let reached = pulled.sys.solve().status == SolveStatus::Converged;
+    let (positions, radii) = read_solution(&local, &pulled);
+    if reached {
+        let (x, y) = pulled.sys.point(handle);
+        return Some(DragSolve {
+            positions,
+            radii,
+            gap: Point2D::new(x, y).distance(target),
+        });
+    }
+    apply_solution(
+        &mut local,
+        &SolvedSketch {
+            status: SolveStatus::Converged,
+            state: None,
+            positions,
+            radii,
+        },
+    );
+
+    let mut exact = translate(&local, &fixed_radii);
+    if exact.sys.solve().status != SolveStatus::Converged {
+        return None;
+    }
+    let (positions, radii) = read_solution(&local, &exact);
+    let (x, y) = exact.sys.point(exact.points[&point]);
+    Some(DragSolve {
+        positions,
+        radii,
+        gap: Point2D::new(x, y).distance(target),
+    })
 }
 
 type Solution = (Vec<(Uuid, Point2D)>, Vec<(Uuid, f64)>);
