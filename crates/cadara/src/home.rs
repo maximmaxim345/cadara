@@ -500,6 +500,12 @@ impl App {
             return;
         }
         let _ = library::rename_opened(&library::projects_root(), from, &to);
+        self.follow_project_move(from, &to);
+    }
+
+    /// Moves open tabs, autosaves and pages of the project at `from` along to `to`.
+    fn follow_project_move(&mut self, from: &Path, to: &Path) {
+        let to = to.to_path_buf();
         if self.project_path() == Some(from) {
             self.autosave = Some(ui::files::Autosave::new(to.clone(), &self.project));
         }
