@@ -106,20 +106,27 @@ pub fn region_hit<'a>(
     cursor: iced::Point,
     bounds: iced::Rectangle,
 ) -> Option<(f32, Uuid, RegionRef)> {
+    regions_under(sketches, camera, cursor, bounds)
+        .into_iter()
+        .next()
+}
+
+/// The region under the cursor of each sketch, with its distance along the ray, nearest first.
+#[must_use]
+pub fn regions_under<'a>(
+    sketches: impl IntoIterator<Item = &'a VisibleSketch>,
+    camera: &Camera,
+    cursor: iced::Point,
+    bounds: iced::Rectangle,
+) -> Vec<(f32, Uuid, RegionRef)> {
     let ray = screen_ray(camera, cursor, bounds);
-    let mut best: Option<(f32, Uuid, RegionRef)> = None;
-    for visible in sketches {
-        let (Some(t), Some(point)) = (
-            plane_distance(&ray, &visible.frame),
-            cursor_on_plane(&ray, &visible.frame),
-        ) else {
-            continue;
-        };
-        if best.as_ref().is_some_and(|(b, _, _)| *b <= t) {
-            continue;
-        }
-        if let Some(region) = visible.profile.region_containing(point) {
-            best = Some((
+    let mut regions: Vec<(f32, Uuid, RegionRef)> = sketches
+        .into_iter()
+        .filter_map(|visible| {
+            let t = plane_distance(&ray, &visible.frame)?;
+            let point = cursor_on_plane(&ray, &visible.frame)?;
+            let region = visible.profile.region_containing(point)?;
+            Some((
                 t,
                 visible.step_id,
                 RegionRef {
@@ -128,10 +135,11 @@ pub fn region_hit<'a>(
                     boundary: region.key.boundary.clone(),
                     pattern: None,
                 },
-            ));
-        }
-    }
-    best
+            ))
+        })
+        .collect();
+    regions.sort_by(|a, b| a.0.total_cmp(&b.0));
+    regions
 }
 
 /// Screen position of a world point, `None` outside the depth range.
@@ -190,9 +198,24 @@ fn nearest_curve<'a>(
     radius: f32,
     keep: impl Fn(&SketchEntity) -> bool,
 ) -> Option<(f32, Uuid, Uuid)> {
+    curves_near(sketches, camera, cursor, bounds, radius, keep)
+        .into_iter()
+        .next()
+}
+
+/// Every sketch curve `keep` takes within `radius` logical pixels of the
+/// cursor, with its distance along the cursor ray, nearest to the cursor first.
+pub fn curves_near<'a>(
+    sketches: impl IntoIterator<Item = &'a VisibleSketch>,
+    camera: &Camera,
+    cursor: iced::Point,
+    bounds: iced::Rectangle,
+    radius: f32,
+    keep: impl Fn(&SketchEntity) -> bool,
+) -> Vec<(f32, Uuid, Uuid)> {
     let ray = screen_ray(camera, cursor, bounds);
     let cursor = glam::Vec2::new(cursor.x, cursor.y);
-    let mut best: Option<(f32, f32, (Uuid, Uuid))> = None;
+    let mut near: Vec<(f32, f32, (Uuid, Uuid))> = Vec::new();
     for visible in sketches {
         for (entity, _) in visible.sketch.entities.iter().filter(|(_, e)| keep(e)) {
             let Some(polyline) = tessellate_entity(&visible.sketch, *entity, &[], &[]) else {
@@ -204,6 +227,7 @@ fn nearest_curve<'a>(
                 .iter()
                 .map(|p| to_screen(camera, bounds, *p))
                 .collect();
+            let mut best: Option<(f32, f32, (Uuid, Uuid))> = None;
             for (pair, ends) in screen.windows(2).zip(points.windows(2)) {
                 let (Some(a), Some(b)) = (pair[0], pair[1]) else {
                     continue;
@@ -220,9 +244,13 @@ fn nearest_curve<'a>(
                     best = Some((distance, t, (visible.step_id, *entity)));
                 }
             }
+            near.extend(best);
         }
     }
-    best.map(|(_, t, (sketch, entity))| (t, sketch, entity))
+    near.sort_by(|a, b| a.0.total_cmp(&b.0));
+    near.into_iter()
+        .map(|(_, t, (sketch, entity))| (t, sketch, entity))
+        .collect()
 }
 
 /// Whether a world point shows within the point pick radius of the cursor.
