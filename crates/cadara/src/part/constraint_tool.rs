@@ -110,6 +110,10 @@ pub enum ConstraintMessage {
     /// A Constrain toolbar button.
     ConstraintButton(modeling_module::session_data::ConstraintKind),
     SelectDimension(Uuid),
+    /// A press on a dimension's pill, which a drag moves and a release in place opens.
+    GrabDimension(Uuid),
+    /// Leaves a dimension's value at a window point, like a drag of its pill.
+    MoveDimension(Uuid, iced::Point),
     SelectConstraint(Uuid),
     DeleteConstraint,
     DeleteDimension,

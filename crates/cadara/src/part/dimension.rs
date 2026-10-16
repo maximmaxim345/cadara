@@ -14,8 +14,10 @@ use modeling_module::operation::sketch_solve::{
 };
 use modeling_module::operation::Operation;
 use modeling_module::session_data::{ConstraintKind, SketchTool};
-use modeling_workspace::viewport::dimension_layout::{self, Placed};
+use modeling_workspace::viewport::dimension_layout::{self, DimensionDrag, Placed};
+use modeling_workspace::viewport::picking::screen_ray;
 use modeling_workspace::viewport::ruler::{self, Measure, Ruler};
+use modeling_workspace::viewport::sketch_mode::cursor_on_plane;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use sketch_solver::SolveStatus;
 use uuid::Uuid;
@@ -355,8 +357,66 @@ impl PartWorkspace {
             &state.drag_preview,
             &state.drag_radii,
             f64::from(world_per_px),
-            None,
+            state.dimension_drag.and_then(|d| Some((d.id, d.at?))),
         )
+    }
+
+    /// Holds the value of dimension `id` under the cursor until the button comes up.
+    pub(crate) fn grab_dimension(cx: &ViewCx<'_>, id: Uuid) {
+        let Some((_, sketch)) = Self::active_sketch(cx).filter(|(i, _)| Self::drafting(cx, *i))
+        else {
+            return;
+        };
+        let Some(placed) = Self::dimension_layout(cx, &sketch)
+            .into_iter()
+            .find(|p| p.id == id)
+        else {
+            return;
+        };
+        let world_per_px = cx
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .map_or(1.0, |s| {
+                f64::from(
+                    s.camera
+                        .world_per_pixel(cx.viewport.bounds().height.max(1.0)),
+                )
+            });
+        let from = placed
+            .at
+            .unwrap_or_else(|| placed.ruler.layout(None, ruler::OFFSET_PX * world_per_px).1);
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.dimension_drag = Some(DimensionDrag {
+                    id,
+                    from,
+                    press: s.cursor_position,
+                    at: None,
+                });
+            });
+    }
+
+    /// Leaves the value of dimension `id` under window point `at`, as one undo step.
+    pub(crate) fn move_dimension(cx: &mut Cx<'_>, id: Uuid, at: iced::Point) {
+        let Some((step_id, sketch)) =
+            Self::active_sketch(&cx.read()).filter(|(i, _)| Self::drafting(&cx.read(), *i))
+        else {
+            return;
+        };
+        let bounds = cx.viewport.bounds();
+        let point = cx
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .and_then(|s| {
+                let ray = screen_ray(&s.camera, at, bounds);
+                cursor_on_plane(&ray, s.last_sketch_frame.as_ref()?)
+            });
+        if let Some(change) = point.and_then(|p| dimension_layout::place(&sketch, id, p)) {
+            Self::edit_sketch(cx, step_id, vec![change]);
+        }
     }
 
     /// Screen position of a dimension value placed at `placed`, or at its default spot.

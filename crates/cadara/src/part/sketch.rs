@@ -69,6 +69,8 @@ impl PartWorkspace {
                 }
             }
             ConstraintMessage::SelectDimension(id) => return self.edit_dimension(cx, *id),
+            ConstraintMessage::GrabDimension(id) => Self::grab_dimension(&cx.read(), *id),
+            ConstraintMessage::MoveDimension(id, at) => Self::move_dimension(cx, *id, *at),
         }
         iced::Task::none()
     }

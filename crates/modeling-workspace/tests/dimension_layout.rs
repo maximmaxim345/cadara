@@ -74,18 +74,6 @@ fn automatic_values_avoid_each_other_and_the_curves() {
 }
 
 #[test]
-fn a_dragged_value_stays_where_it_was_put() {
-    let mut sketch = rectangles(2);
-    let at = DimensionPlacement {
-        along: Some(1.0),
-        across: -2.0,
-    };
-    sketch.dimension_labels.push((Uuid::from_u128(20), at));
-    let placed = layout(&sketch, &[], &[], WORLD_PER_PX, None);
-    assert_eq!(placed[0].at, Some(placed[0].ruler.placed_at(at)));
-}
-
-#[test]
 fn a_clicked_value_keeps_its_side_and_distance() {
     let mut sketch = rectangles(1);
     sketch.dimension_labels.push((

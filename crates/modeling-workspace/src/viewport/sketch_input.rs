@@ -1,10 +1,11 @@
-use modeling_module::operation::sketch::{ResolvedFrame, Sketch};
+use modeling_module::operation::sketch::{Point2D, ResolvedFrame, Sketch};
 use modeling_module::session_data::SketchTool;
 use uuid::Uuid;
 
 use super::camera::Projection;
 use super::{
     axis_pick, constrain,
+    dimension_layout::DimensionDrag,
     manipulator::drag_manipulator,
     model_picks::{model_hover, project_hit, selected_pick, toggle_model_pick},
     picking::screen_ray,
@@ -31,7 +32,10 @@ pub(super) fn handle_cursor_moved(
     bounds: iced::Rectangle,
 ) {
     let in_sketch_mode = active_sketch.is_some() || state.last_active_sketch.is_some();
-    if drag_manipulator(state, position, bounds) || drag_value_handle(state, position, bounds) {
+    if drag_dimension(state, active_sketch, position, bounds)
+        || drag_manipulator(state, position, bounds)
+        || drag_value_handle(state, position, bounds)
+    {
         state.cursor_position = position;
         return;
     }
@@ -135,6 +139,34 @@ pub(super) fn handle_cursor_moved(
         model_hover(state, sketches, mesh, position, bounds);
     }
     state.cursor_position = position;
+}
+
+/// Moves a grabbed dimension value with the cursor once it passed the click threshold.
+fn drag_dimension(
+    state: &mut ModelingViewportState,
+    active_sketch: Option<&(Uuid, Sketch, ResolvedFrame)>,
+    position: iced::Point,
+    bounds: iced::Rectangle,
+) -> bool {
+    let Some(drag) = state.dimension_drag else {
+        return false;
+    };
+    if drag.at.is_some() || drag.press.distance(position) >= 4.0 {
+        if let (Some((_, start)), Some((_, now))) = (
+            plane_cursor(state, active_sketch, drag.press, bounds),
+            plane_cursor(state, active_sketch, position, bounds),
+        ) {
+            let at = Point2D::new(
+                drag.from.x + now.pos.x - start.pos.x,
+                drag.from.y + now.pos.y - start.pos.y,
+            );
+            state.dimension_drag = Some(DimensionDrag {
+                at: Some(at),
+                ..drag
+            });
+        }
+    }
+    true
 }
 
 /// Hover in sketch mode: the snapped cursor, the pickable element, and the drawing preview.

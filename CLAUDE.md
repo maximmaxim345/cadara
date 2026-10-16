@@ -284,7 +284,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   takes the first of a few spots, in constraint order, whose pill overlaps no
   other value and no curve. The creation click of a length only picks the
   side and distance of its line, and its value slides along that line.
-  Constraint glyphs step away from the pills.
+  Constraint glyphs step away from the pills. Dragging a pill moves its
+  value and stores where it was dropped, as one undo step, and from then on
+  it stays there. A press and release in place opens its value.
 - A dimension the sketch already defines (a diagonal of a dimensioned
   rectangle) is added as driven when its ruler converts: it shows the
   measured value in parentheses, "(7.07 mm)", in grey and never constrains.

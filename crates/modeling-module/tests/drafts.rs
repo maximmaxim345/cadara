@@ -4,7 +4,8 @@ use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode};
 use modeling_module::operation::fillet::{Fillet, FilletChange};
 use modeling_module::operation::pattern::WorldAxis;
 use modeling_module::operation::sketch::{
-    Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
+    DimensionPlacement, Plane, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity,
+    SketchPlane, SketchPoint,
 };
 use modeling_module::operation::{ModelingChange, ModelingOperation, Operation};
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData, Step};
@@ -487,6 +488,56 @@ fn accepted_points(points: &[u128], then: &[SessionChange]) -> Vec<Uuid> {
         panic!("step 1 is the fixture sketch");
     };
     sketch.points.iter().map(|(id, _)| *id).collect()
+}
+
+#[test]
+fn undo_in_draft_puts_a_dragged_dimension_back() {
+    let mut f = Fixture::new();
+    let committed = f.steps()[0].clone();
+    f.session(SessionChange::OpenDraft(Draft {
+        step: committed,
+        origin: DraftOrigin::Edit { edits: vec![] },
+        preview: true,
+        history: vec![],
+        redo: vec![],
+    }));
+    let edit = |change| {
+        SessionChange::EditDraft(ModelingTransaction::Edit {
+            step_id: Uuid::from_u128(1),
+            change: ModelingChange::Sketch(change),
+        })
+    };
+    let dimension = Uuid::from_u128(20);
+    let place = |along| {
+        edit(SketchChange::PlaceDimension {
+            id: dimension,
+            at: DimensionPlacement {
+                along: Some(along),
+                across: 1.0,
+            },
+        })
+    };
+    f.session(SessionChange::CheckpointDraft);
+    f.session(add_point(10));
+    f.session(add_point(11));
+    f.session(edit(SketchChange::AddConstraint {
+        id: dimension,
+        constraint: SketchConstraint::Distance {
+            a: Uuid::from_u128(10),
+            b: Uuid::from_u128(11),
+            value: 0.0,
+        },
+    }));
+    for along in [2.0, 5.0] {
+        f.session(SessionChange::CheckpointDraft);
+        f.session(place(along));
+    }
+    f.session(SessionChange::UndoDraft);
+    f.accept();
+    let ModelingOperation::Sketch(sketch) = &f.steps()[0].operation else {
+        panic!("step 1 is the fixture sketch");
+    };
+    assert_eq!(sketch.dimension_label(dimension).unwrap().along, Some(2.0));
 }
 
 #[test]

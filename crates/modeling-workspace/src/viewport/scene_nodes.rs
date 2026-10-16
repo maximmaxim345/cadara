@@ -6,6 +6,7 @@ use viewport::{ErasedPrimitive, ProjectState, ViewportEvent};
 
 use super::point_drag::PointDrag;
 use super::{
+    dimension_layout,
     manipulator::grab_manipulator,
     navigation::{fit_if_covered, fit_new_body, navigate, wheel_zoom},
     pick_list,
@@ -236,6 +237,14 @@ pub fn run(
                 state.l_button_pressed = false;
                 state.manipulator_drag = None;
                 state.value_drag = None;
+                if let Some(drag) = state.dimension_drag.take() {
+                    match (drag.at, active_sketch.as_ref()) {
+                        (Some(at), Some((step_id, sketch, _))) => state.pending_changes.extend(
+                            dimension_layout::place(sketch, drag.id, at).map(|c| (*step_id, c)),
+                        ),
+                        _ => state.dimension_clicked = Some(drag.id),
+                    }
+                }
                 // A press captured by the UI never reaches the viewport, so
                 // its release must not click either.
                 if state.press_position.take().is_some() {

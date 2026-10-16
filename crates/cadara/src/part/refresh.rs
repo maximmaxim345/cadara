@@ -63,7 +63,15 @@ impl PartWorkspace {
             self.selected_constraint = None;
         }
         self.sync_ruler_edit(cx, clicked);
-        let placement = self.apply_dimension_placement(cx);
+        let mut placement = self.apply_dimension_placement(cx);
+        let pill_clicked = cx
+            .viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.dimension_clicked.take())
+            .flatten();
+        if let Some(id) = pill_clicked {
+            placement = iced::Task::batch([placement, self.edit_dimension(cx, id)]);
+        }
         if tool_done {
             Self::commit_session(cx, SessionChange::SetTool(SketchTool::Select));
         }

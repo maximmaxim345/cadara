@@ -132,7 +132,10 @@ assembly.
 `msg tool:<select|line|rect|circle|arc|trim|project|extend>` picks a tool,
 `msg constraint:<name>` presses a Constrain button (e.g.
 `constraint:parallel`, `constraint:concentric`), `msg dim:<n>` opens the n-th dimension's value,
-`msg dimval:<value>` and `msg dimcommit` type and commit it, `msg selcon:<n>`
+`msg dimval:<value>` and `msg dimcommit` type and commit it, `msg dimdrag:<n>:<x>:<y>`
+drops the n-th dimension's value at window point `x y` like a drag of its
+pill (one undo step, a real drag is `uipress` on the pill, then `uimove`s in
+separate files and `uirelease`), `msg selcon:<n>`
 selects the n-th constraint and `msg delcon` deletes it. `msg hovercon:<n>`
 hovers the glyph of the n-th constraint of the active sketch, highlighting
 its geometry like a real hover. `dump` lists each constraint of the active

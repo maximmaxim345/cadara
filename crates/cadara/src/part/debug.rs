@@ -663,6 +663,15 @@ impl PartWorkspace {
                     *dims.get(arg.parse::<usize>().ok()?)?,
                 ))
             }
+            "dimdrag" => {
+                let mut args = arg.split(':');
+                let n = args.next()?.parse::<usize>().ok()?;
+                let mut next = || args.next()?.parse::<f32>().ok();
+                let (x, y) = (next()?, next()?);
+                let (_, sketch) = Self::active_sketch(cx)?;
+                let id = Self::dimension_layout(cx, &sketch).get(n)?.id;
+                Message::Constraint(ConstraintMessage::MoveDimension(id, iced::Point::new(x, y)))
+            }
             "selcon" => {
                 let (_, sketch) = Self::active_sketch(cx)?;
                 Message::Constraint(ConstraintMessage::SelectConstraint(

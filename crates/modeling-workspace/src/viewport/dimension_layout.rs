@@ -2,7 +2,9 @@
 //! spot free of the other values and the sketch's curves.
 
 use super::ruler::{self, Measure, Ruler};
-use modeling_module::operation::sketch::{DimensionPlacement, Point2D, Sketch, SketchEntity};
+use modeling_module::operation::sketch::{
+    DimensionPlacement, Point2D, Sketch, SketchChange, SketchEntity,
+};
 use uuid::Uuid;
 
 /// A dimension's ruler and where its value sits, `None` for an angle at its default spot.
@@ -11,6 +13,28 @@ pub struct Placed {
     pub id: Uuid,
     pub ruler: Ruler,
     pub at: Option<Point2D>,
+}
+
+/// A dimension value held by its pill while the button is down.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DimensionDrag {
+    pub id: Uuid,
+    /// Where the value sat when pressed.
+    pub from: Point2D,
+    pub press: iced::Point,
+    /// Where the value follows the cursor, once it moved past the click threshold.
+    pub at: Option<Point2D>,
+}
+
+/// The change that leaves the value of dimension `id` at `at`.
+#[must_use]
+pub fn place(sketch: &Sketch, id: Uuid, at: Point2D) -> Option<SketchChange> {
+    let (_, constraint) = sketch.constraints.iter().find(|(i, _)| *i == id)?;
+    let ruler = ruler::of_stored(sketch, id, constraint)?;
+    Some(SketchChange::PlaceDimension {
+        id,
+        at: ruler.placement(at),
+    })
 }
 
 /// Pixels a value's pill covers around its point: left, right, below and above.

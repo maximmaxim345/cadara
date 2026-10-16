@@ -370,7 +370,10 @@ impl PartWorkspace {
                     } else {
                         icara::pill_button(label, select).into()
                     };
-                    row = row.push(pill);
+                    row = row.push(icara::grab(
+                        pill,
+                        Message::Constraint(ConstraintMessage::GrabDimension(id)),
+                    ));
                 }
                 Plate::Glyph(glyph) => {
                     let selected = self.selected_constraint == Some(id);
