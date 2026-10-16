@@ -87,6 +87,7 @@ fn constrained_square() -> Sketch {
         constraints,
         construction: vec![],
         dimension_labels: vec![],
+        automatic: vec![],
         driven: vec![],
         patterns: vec![],
     }
@@ -163,6 +164,7 @@ fn equal_radius_copies_the_dimensioned_circle() {
         ],
         construction: vec![],
         dimension_labels: vec![],
+        automatic: vec![],
         driven: vec![],
         patterns: vec![],
     };

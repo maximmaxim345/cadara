@@ -44,6 +44,7 @@ fn demo_box_data() -> PersistentData {
         constraints: vec![],
         construction: vec![],
         dimension_labels: vec![],
+        automatic: vec![],
         driven: vec![],
         patterns: vec![],
     };
@@ -648,6 +649,7 @@ fn rich_mesh_names_merged_touching_rectangles() {
         constraints: vec![],
         construction: vec![],
         dimension_labels: vec![],
+        automatic: vec![],
         driven: vec![],
         patterns: vec![],
     };
@@ -915,6 +917,7 @@ fn demo_steps(with_extrude: bool) -> Vec<ModelingTransaction> {
         constraints: vec![],
         construction: vec![],
         dimension_labels: vec![],
+        automatic: vec![],
         driven: vec![],
         patterns: vec![],
     };

@@ -271,6 +271,8 @@ pub struct Sketch {
     pub constraints: Vec<(Uuid, SketchConstraint)>,
     /// Entities excluded from profile regions. They still constrain and snap.
     pub construction: Vec<Uuid>,
+    /// Constraints inference added. A drag pulling 15 px against one breaks it.
+    pub automatic: Vec<Uuid>,
     /// Where users placed dimension values, by constraint id.
     pub dimension_labels: Vec<(Uuid, DimensionPlacement)>,
     /// Dimensions that only show their measured value and never constrain.
@@ -590,6 +592,10 @@ pub enum SketchChange {
         id: Uuid,
         driven: bool,
     },
+    SetAutomatic {
+        id: Uuid,
+        automatic: bool,
+    },
     /// Puts the value of dimension `id` at `at`.
     PlaceDimension {
         id: Uuid,
@@ -691,6 +697,11 @@ impl Hash for SketchChange {
                 id.hash(state);
                 driven.hash(state);
             }
+            Self::SetAutomatic { id, automatic } => {
+                17u8.hash(state);
+                id.hash(state);
+                automatic.hash(state);
+            }
         }
     }
 }
@@ -725,6 +736,11 @@ impl Sketch {
     #[must_use]
     pub fn is_driven(&self, id: Uuid) -> bool {
         self.driven.contains(&id)
+    }
+
+    #[must_use]
+    pub fn is_automatic(&self, id: Uuid) -> bool {
+        self.automatic.contains(&id)
     }
 
     /// Where the user put the value of dimension `id`.
@@ -1086,6 +1102,12 @@ impl crate::operation::Operation for Sketch {
                     self.driven.push(id);
                 }
             }
+            SketchChange::SetAutomatic { id, automatic } => {
+                self.automatic.retain(|i| *i != id);
+                if automatic && self.constraints.iter().any(|(i, _)| *i == id) {
+                    self.automatic.push(id);
+                }
+            }
             SketchChange::PlaceDimension { id, at } => {
                 if self.constraints.iter().any(|(i, _)| *i == id) {
                     self.dimension_labels.retain(|(i, _)| *i != id);
@@ -1109,6 +1131,8 @@ impl crate::operation::Operation for Sketch {
         self.dimension_labels
             .retain(|(id, _)| constraints.iter().any(|(i, _)| i == id));
         self.driven
+            .retain(|id| constraints.iter().any(|(i, _)| i == id));
+        self.automatic
             .retain(|id| constraints.iter().any(|(i, _)| i == id));
     }
 
@@ -1136,11 +1160,15 @@ impl SketchChange {
             Self::DeleteEntity { .. } => "Del entity",
             Self::SetEntity { .. } => "Change entity",
             Self::SetCircleRadius { .. } => "Set radius",
-            Self::AddConstraint { .. } => "Add constraint",
+            Self::AddConstraint { .. }
+            | Self::SetAutomatic {
+                automatic: true, ..
+            } => "Add constraint",
             Self::DeleteConstraint { .. } => "Del constraint",
             Self::SetConstraintValue { .. } => "Set dimension",
             Self::SetConstruction { .. } => "Toggle construction",
             Self::SetDriven { .. } => "Set driven",
+            Self::SetAutomatic { .. } => "Keep constraint",
             Self::PlaceDimension { .. } => "Move dimension",
             Self::SetPattern { pattern, .. } => match pattern.kind {
                 PatternKind::Mirror { .. } => "Mirror",

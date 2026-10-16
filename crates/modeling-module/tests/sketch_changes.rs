@@ -200,3 +200,20 @@ fn a_dimension_label_goes_with_its_dimension() {
         "deleting the dimensioned point drops the label"
     );
 }
+
+#[test]
+fn an_automatic_flag_goes_with_its_constraint() {
+    let mut s = square();
+    s.apply_change(SketchChange::SetAutomatic {
+        id: Uuid::from_u128(21),
+        automatic: true,
+    });
+    assert!(s.is_automatic(Uuid::from_u128(21)));
+    s.apply_change(SketchChange::DeletePoint {
+        id: Uuid::from_u128(1),
+    });
+    assert!(
+        s.automatic.is_empty(),
+        "deleting the constrained point drops the flag"
+    );
+}

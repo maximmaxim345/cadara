@@ -61,6 +61,7 @@ fn construction_rectangle_constrains_but_forms_no_region() {
         )],
         construction: vec![],
         dimension_labels: vec![],
+        automatic: vec![],
         driven: vec![],
         patterns: vec![],
     };
@@ -106,6 +107,7 @@ fn projected_slab_model() -> PersistentData {
         constraints: vec![],
         construction: vec![],
         dimension_labels: vec![],
+        automatic: vec![],
         driven: vec![],
         patterns: vec![],
     };
@@ -161,6 +163,7 @@ fn projected_slab_model() -> PersistentData {
             constraints: vec![],
             construction: vec![],
             dimension_labels: vec![],
+            automatic: vec![],
             driven: vec![],
             patterns: vec![],
         }),
@@ -239,6 +242,7 @@ fn grid_sketch() -> Sketch {
         constraints: vec![],
         construction: vec![],
         dimension_labels: vec![],
+        automatic: vec![],
         driven: vec![],
         patterns: vec![],
     }
@@ -338,6 +342,7 @@ fn extend_moves_endpoint_to_first_hit() {
         constraints: vec![],
         construction: vec![],
         dimension_labels: vec![],
+        automatic: vec![],
         driven: vec![],
         patterns: vec![],
     };

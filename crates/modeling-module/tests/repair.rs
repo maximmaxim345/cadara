@@ -77,6 +77,7 @@ fn filleted_box() -> PersistentData {
         constraints: vec![],
         construction: vec![],
         dimension_labels: vec![],
+        automatic: vec![],
         driven: vec![],
         patterns: vec![],
     };
