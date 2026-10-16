@@ -171,6 +171,8 @@ pub enum ProfileError {
     ZeroAngle,
     #[error(transparent)]
     Axis(#[from] AxisError),
+    #[error("The {0} has no volume.")]
+    NoVolume(ProfileFeature),
     #[error("The sweep path sketch does not exist.")]
     MissingPathSketch,
     #[error("The sweep path entity is not in the path sketch.")]

@@ -203,6 +203,10 @@ impl WalkState<'_> {
         let Some((tool, new_names)) = combined else {
             return;
         };
+        if tool.solids().iter().any(|solid| solid.mass() <= 1e-9) {
+            self.fail(step, ProfileError::NoVolume(feature));
+            return;
+        }
         let combined = match mode {
             ExtrudeMode::Add => self.fuse_into_body(step, tool, new_names).map(drop),
             ExtrudeMode::Subtract if body_is_empty(&self.body) => {

@@ -1,4 +1,4 @@
-use modeling_module::operation::extrude::{ExtrudeMode, RegionSelection};
+use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::pattern::{Axis, AxisRef};
 use modeling_module::operation::revolve::Revolve;
 use modeling_module::operation::sketch::{
@@ -343,4 +343,89 @@ fn flipped_axis_revolves_the_other_way() {
     assert!(max < 1e-3 && min < -1.9, "{min} {max}");
     let (min, max) = z_range(true);
     assert!(min > -1e-3 && max > 1.9, "{min} {max}");
+}
+
+/// A 40 x 30 x 10 box, then a revolve of a rectangle on XZ around `axis`.
+fn box_and_revolve_around(axis: Axis) -> PersistentData {
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        1,
+        ModelingOperation::Sketch(common::rect_sketch(
+            SketchPlane::World(Plane::XY),
+            100,
+            (-40.0, -30.0),
+            (0.0, 0.0),
+        )),
+    );
+    add(
+        &mut pd,
+        2,
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: Uuid::from_u128(1),
+            extent: ExtrudeExtent::Blind { depth: 10.0 },
+            picked_mode: Some(ExtrudeMode::Add),
+            regions: RegionSelection::All,
+            faces: Vec::new(),
+        }),
+    );
+    add(
+        &mut pd,
+        SKETCH,
+        ModelingOperation::Sketch(common::rect_sketch(
+            SketchPlane::World(Plane::XZ),
+            1000,
+            (5.0, 2.0),
+            (12.0, 8.0),
+        )),
+    );
+    add(
+        &mut pd,
+        REVOLVE,
+        ModelingOperation::Revolve(Revolve {
+            sketch_id: Uuid::from_u128(SKETCH),
+            axis: Some(axis),
+            angle: PI / 2.0,
+            regions: RegionSelection::All,
+            ..Revolve::default()
+        }),
+    );
+    pd
+}
+
+#[test]
+fn extrude_after_a_refused_revolve_keeps_the_box() {
+    use modeling_module::operation::pattern::WorldAxis;
+    let mut pd = box_and_revolve_around(Axis::world(WorldAxis::Y));
+    add(
+        &mut pd,
+        5,
+        ModelingOperation::Sketch(common::rect_sketch(
+            SketchPlane::Offset {
+                base: Plane::XY,
+                distance: 10.0,
+            },
+            2000,
+            (-25.0, -20.0),
+            (-15.0, -10.0),
+        )),
+    );
+    add(
+        &mut pd,
+        6,
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: Uuid::from_u128(5),
+            extent: ExtrudeExtent::Blind { depth: 8.0 },
+            picked_mode: Some(ExtrudeMode::Add),
+            regions: RegionSelection::All,
+            faces: Vec::new(),
+        }),
+    );
+    let built = pd.build();
+    assert_eq!(built.shape.solids().len(), 1);
+    assert!(
+        (built.shape.mass() - 12800.0).abs() < 1e-6,
+        "{}",
+        built.shape.mass()
+    );
 }
