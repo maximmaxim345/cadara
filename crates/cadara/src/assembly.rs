@@ -16,6 +16,21 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use uuid::Uuid;
 
+/// The assembly holding `data` as one of its own parts, and the part's name.
+pub fn inline_host(
+    view: &project::ProjectView,
+    data: project::DataId,
+) -> Option<(project::DataId, String)> {
+    let primary = view.open_document(view.owner_of(data)?)?.primary();
+    let assembly = view.open_data_by_id::<assembly_module::AssemblyModule>(primary)?;
+    let part = assembly
+        .persistent
+        .parts()
+        .iter()
+        .find(|p| p.data == data)?;
+    Some((primary, part.name.clone()))
+}
+
 /// The Assembly workspace's context while it handles a message.
 pub type Cx<'a> = workspace::Context<'a, Shared>;
 /// The Assembly workspace's context while it is drawn.

@@ -11,7 +11,7 @@ use assembly_module::session::{AssemblyDraft, AssemblySession, DraftItem, Sessio
 use assembly_module::user_data::UserChange;
 use assembly_module::AssemblyModule;
 use modeling_workspace::viewport::state::ModelingViewportState;
-use project::DataId;
+use project::{DataId, ProjectView};
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -97,45 +97,12 @@ impl AssemblyWorkspace {
 
     /// The name of `source`: its document's, or the inline part's.
     pub(crate) fn source_name(cx: &ViewCx<'_>, source: DataId) -> String {
-        let Some(document) = cx
-            .view
-            .owner_of(source)
-            .and_then(|d| cx.view.open_document(d))
-        else {
-            return "Missing part".into();
-        };
-        if document.primary() == source {
-            return document.name().into_owned();
-        }
-        Self::assembly(cx)
-            .parts()
-            .iter()
-            .find(|p| p.data == source)
-            .map_or_else(|| document.name().into_owned(), |p| p.name.clone())
+        source_name(cx.view, source)
     }
 
     /// The name an instance shows: its own, else its source's, numbered when placed several times.
     pub(crate) fn instance_name(cx: &ViewCx<'_>, id: Uuid) -> String {
-        let instances = Self::instances(cx);
-        let Some(instance) = instances.iter().find(|i| i.id == id) else {
-            return "Missing part".into();
-        };
-        if !instance.name.is_empty() {
-            return instance.name.clone();
-        }
-        let name = Self::source_name(cx, instance.source);
-        let same: Vec<Uuid> = instances
-            .iter()
-            .filter(|i| i.source == instance.source && i.name.is_empty())
-            .map(|i| i.id)
-            .collect();
-        match same.iter().position(|i| *i == id) {
-            Some(index) if same.len() > 1 && name.ends_with(|c: char| c.is_ascii_digit()) => {
-                format!("{name} ({})", index + 1)
-            }
-            Some(index) if same.len() > 1 => format!("{name} {}", index + 1),
-            _ => name,
-        }
+        instance_name(cx.view, &Self::instances(cx), id)
     }
 
     /// `<Kind> N`, numbered past every joint already named `<Kind> N`.
@@ -386,5 +353,38 @@ impl AssemblyWorkspace {
             return;
         }
         cx.step_history(redo);
+    }
+}
+
+/// The name of `source`: its document's, or the inline part's.
+pub fn source_name(view: &ProjectView, source: DataId) -> String {
+    let Some(document) = view.owner_of(source).and_then(|d| view.open_document(d)) else {
+        return "Missing part".into();
+    };
+    crate::assembly::inline_host(view, source)
+        .map_or_else(|| document.name().into_owned(), |(_, name)| name)
+}
+
+/// The name the instance `id` of `instances` shows: its own, else its
+/// source's, numbered when placed several times.
+pub fn instance_name(view: &ProjectView, instances: &[Instance], id: Uuid) -> String {
+    let Some(instance) = instances.iter().find(|i| i.id == id) else {
+        return "Missing part".into();
+    };
+    if !instance.name.is_empty() {
+        return instance.name.clone();
+    }
+    let name = source_name(view, instance.source);
+    let same: Vec<Uuid> = instances
+        .iter()
+        .filter(|i| i.source == instance.source && i.name.is_empty())
+        .map(|i| i.id)
+        .collect();
+    match same.iter().position(|i| *i == id) {
+        Some(index) if same.len() > 1 && name.ends_with(|c: char| c.is_ascii_digit()) => {
+            format!("{name} ({})", index + 1)
+        }
+        Some(index) if same.len() > 1 => format!("{name} {}", index + 1),
+        _ => name,
     }
 }
