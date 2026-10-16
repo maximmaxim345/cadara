@@ -1245,6 +1245,24 @@ fn pick_on_a_section_cap_selects_nothing() {
 }
 
 #[test]
+fn pick_skips_edges_behind_a_section_cap() {
+    let mesh = rich_mesh(&demo_box());
+    let camera = test_camera();
+    let bottom_edge = Vec3::new(0.98, 0.5, 0.0);
+    let ndc = camera.view_projection_matrix().project_point3(bottom_edge);
+    let px = iced::Point::new(
+        (ndc.x + 1.0) / 2.0 * test_bounds().width,
+        (1.0 - ndc.y) / 2.0 * test_bounds().height,
+    );
+    let clip = Clip::of(section_clip(
+        &section(SectionPlane::World(Plane::XY), 0.15),
+        &mesh,
+    ));
+    let hit = pick(&mesh, &camera, px, test_bounds(), clip);
+    assert!(hit.is_none(), "an edge under the cap picked: {hit:?}");
+}
+
+#[test]
 fn two_sections_cut_together() {
     let mesh = rich_mesh(&demo_box());
     let clip = Clip::of(

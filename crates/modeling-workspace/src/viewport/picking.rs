@@ -2,13 +2,17 @@
 //! behaves identically on native and WASM.
 
 use super::camera::Camera;
-use super::rich_mesh::RichMesh;
+use super::rich_mesh::{PickableEdge, PickableFace, RichMesh};
 use super::section::Clip;
 use glam::Vec3;
 use modeling_module::topo::name::{Fingerprint, SubshapeKind, TopoName};
 
 /// Cursor-to-edge pick radius in logical pixels.
 const EDGE_PICK_RADIUS: f32 = 12.0;
+
+/// World distance within which mesh triangles and edge polylines, which
+/// approximate curved geometry to ~0.01, count as touching.
+const MESH_SLACK: f32 = 0.02;
 
 /// A world-space ray from the camera through a screen point.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -102,6 +106,7 @@ pub fn pick(
         Some((glam::Vec2::new(x, y), (p - ray.origin).length()))
     };
     let cursor_px = glam::Vec2::new(cursor.x, cursor.y);
+    let cutting = !clip.planes().is_empty();
     let mut edge_hit: Option<(PickHit, f32)> = None;
     for edge in &mesh.edges {
         for pair in edge.polyline.windows(2) {
@@ -119,6 +124,7 @@ pub fn pick(
             if edge_hit.as_ref().is_none_or(|(_, best)| distance < *best)
                 && clip.keeps(point)
                 && !edge_point_occluded(mesh, ray.origin, point, clip)
+                && !(cutting && behind_cap(mesh, edge, point, point - ray.origin))
             {
                 edge_hit = Some((
                     PickHit {
@@ -175,6 +181,44 @@ pub fn face_hit(mesh: &RichMesh, ray: &Ray, clip: Clip) -> Option<PickHit> {
     face_hit
 }
 
+/// Whether every face meeting `edge` at `point` faces away along `view`,
+/// so the cut's cap drawn on their inner sides hides the edge.
+fn behind_cap(mesh: &RichMesh, edge: &PickableEdge, point: Vec3, view: Vec3) -> bool {
+    let mut met = false;
+    for face in mesh.faces.iter().filter(|f| f.edges.contains(&edge.name)) {
+        for [a, b, c] in face_triangles(mesh, face) {
+            let touches = [(a, b), (b, c), (c, a)]
+                .into_iter()
+                .any(|(from, to)| point_segment_distance_3d(point, from, to) < MESH_SLACK);
+            if !touches {
+                continue;
+            }
+            if (b - a).cross(c - a).dot(view) < 0.0 {
+                return false;
+            }
+            met = true;
+        }
+    }
+    met
+}
+
+fn face_triangles<'a>(
+    mesh: &'a RichMesh,
+    face: &PickableFace,
+) -> impl Iterator<Item = [Vec3; 3]> + 'a {
+    mesh.mesh.indices[face.start..face.start + face.count]
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .map(|t| t.map(|i| mesh.mesh.vertices[i as usize].pos))
+}
+
+fn point_segment_distance_3d(p: Vec3, a: Vec3, b: Vec3) -> f32 {
+    let ab = b - a;
+    let along = ((p - a).dot(ab) / ab.length_squared().max(1e-12)).clamp(0.0, 1.0);
+    p.distance(a + ab * along)
+}
+
 /// Whether any face lies strictly between the camera and an edge point.
 /// Faces adjacent to the edge meet the ray at the point itself and do not
 /// count as blockers.
@@ -187,9 +231,7 @@ fn edge_point_occluded(mesh: &RichMesh, origin: Vec3, point: Vec3, clip: Clip) -
         origin,
         dir: (point - origin) / distance,
     };
-    // Slack covers mesh deflection: triangles and polylines approximate
-    // curved geometry to ~0.01 world units.
-    let limit = distance - (distance * 1e-3).max(0.02);
+    let limit = distance - (distance * 1e-3).max(MESH_SLACK);
     for face in &mesh.faces {
         for triangle in mesh.mesh.indices[face.start..face.start + face.count]
             .as_chunks::<3>()
