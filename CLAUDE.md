@@ -289,6 +289,11 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   they add no freedom. Deleting, trimming, extending or toggling construction
   on a copy does nothing. While the pattern dialog is open, sketch clicks go to its
   active field.
+- An Assembly exports its shown instances where they are placed, each
+  instance's solids separate and sub-assemblies flattened in STL and 3MF,
+  nested in STEP. A placed sub-assembly exports as it shows, with every
+  instance, since what its own tab hides stays in that tab. STEP solids
+  carry no names yet.
 - `+ New document` opens a menu of the document kinds, Part first and
   picked by Enter. The folder and empty space menus offer `New part here`
   and `New assembly here`. Document rows show a cube for a Part and two
@@ -611,9 +616,10 @@ Product principles every UI change is judged against:
   tab bar and toolbar groups, the title box over the workspace's side panels,
   the workspace's dialogs and tips). The first toolbar group is the shell's
   history group with Undo and Redo, labeled by the workspace's `History`:
-  `Document` (with Export) in model mode, `Sketch` with the sketch's own
-  history in sketch mode. The stack delivers events topmost-first and stops
-  on capture, so buttons never leak clicks into the viewport.
+  `Document` (with Export) in model mode and in an Assembly without an open
+  dialog, `Sketch` with the sketch's own history in sketch mode. The stack
+  delivers events topmost-first and stops on capture, so buttons never leak
+  clicks into the viewport.
 - Build controls from `icara` (`pill_button`, `segment_button`,
   `labeled_button`, `tab`, `panel`, `dialog_footer`, `toolbar_group`); palette
   constants and container styles live in `icara::theme`. Match `docs/mockups/*.png` before inventing

@@ -240,6 +240,8 @@ in Part and Assembly tabs (`crates/cadara/src/analysis.rs`).
 
 `msg export` opens the Export dialog, `msg export:<step|stl|3mf>:<path>`
 writes that file right away with the open dialog's refinement and part.
+They work the same in an Assembly tab, which exports its shown instances in
+place.
 
 ## Parameters
 
