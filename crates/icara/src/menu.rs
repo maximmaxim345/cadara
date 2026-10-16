@@ -26,6 +26,7 @@ pub struct MenuItem<Message> {
     submenu: Vec<Self>,
     separator: bool,
     highlighted: bool,
+    on_enter: Option<Message>,
 }
 
 /// A menu entry running `on_press`, disabled when `None`.
@@ -41,6 +42,7 @@ pub fn menu_item<Message>(
         submenu: Vec::new(),
         separator: false,
         highlighted: false,
+        on_enter: None,
     }
 }
 
@@ -75,6 +77,13 @@ impl<Message> MenuItem<Message> {
         self
     }
 
+    /// Sends `message` when the pointer enters this entry.
+    #[must_use]
+    pub fn on_enter(mut self, message: Message) -> Self {
+        self.on_enter = Some(message);
+        self
+    }
+
     /// Opens `items` next to this entry while it is hovered.
     #[must_use]
     pub fn submenu(mut self, items: Vec<Self>) -> Self {
@@ -92,6 +101,7 @@ impl<Message> MenuItem<Message> {
             submenu: self.submenu.into_iter().map(|item| item.map(f)).collect(),
             separator: self.separator,
             highlighted: self.highlighted,
+            on_enter: self.on_enter.map(f),
         }
     }
 
@@ -186,7 +196,9 @@ fn rows<'a, Message: Clone + 'a>(
         } else {
             Some(index)
         };
-        mouse_area(entry).on_enter(on_hover(hovered)).into()
+        mouse_area(entry)
+            .on_enter(item.on_enter.clone().unwrap_or_else(|| on_hover(hovered)))
+            .into()
     });
     container(column(rows))
         .style(panel_style)
@@ -208,11 +220,12 @@ pub fn context_menu<'a, Message: Clone + 'a>(
     )
     .on_press(on_dismiss.clone())
     .on_right_press(on_dismiss)];
-    layers = layers.push(
-        iced::widget::pin(list(items, &on_hover))
-            .x(position.x)
-            .y(position.y),
-    );
+    // Leaving the menu ends the hover of its entries, unless the pointer moves on into the open submenu.
+    let mut menu = mouse_area(list(items, &on_hover));
+    if open_submenu.is_none() {
+        menu = menu.on_exit(on_hover(None));
+    }
+    layers = layers.push(iced::widget::pin(menu).x(position.x).y(position.y));
     if let Some(index) = open_submenu {
         let above: f32 = items[..index.min(items.len())]
             .iter()
