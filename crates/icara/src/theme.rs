@@ -175,14 +175,13 @@ pub fn header_band_style(theme: &Theme) -> container::Style {
     }
 }
 
-/// Background of the area a dragged item would drop into.
+/// Outline of the area a dragged item would drop into.
 #[must_use]
 pub fn drop_zone_style(_theme: &Theme) -> container::Style {
     container::Style {
-        background: Some(Background::Color(HOVER_FILL)),
         border: Border {
             radius: RADIUS_MD.into(),
-            ..Border::default()
+            ..crate::explorer::drop_outline(true)
         },
         ..container::Style::default()
     }

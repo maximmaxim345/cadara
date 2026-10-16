@@ -580,6 +580,9 @@ impl App {
         if let Some(dropdown) = self.recent_dropdown() {
             layers = layers.push(dropdown);
         }
+        if let Some(ghost) = self.drag_ghost() {
+            layers = layers.push(ghost);
+        }
         if let Some(menu) = self.home_menu() {
             layers = layers.push(menu);
         }

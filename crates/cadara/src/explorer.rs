@@ -132,6 +132,25 @@ impl App {
         (target != current).then_some(target)
     }
 
+    /// The faded copy of the dragged row beside the cursor.
+    pub(crate) fn drag_ghost(&self) -> Option<iced::Element<'_, Message>> {
+        let drag = self.home.drag.as_ref().filter(|d| d.moved)?;
+        let view = self.page_project().and_then(|p| self.project_view_of(p))?;
+        let (glyph, name) = match &drag.item {
+            Item::Folder(folder) => (icara::Icon::Folder, folder.get_name().into_owned()),
+            Item::Document(id) => {
+                let document = view.open_document(*id)?;
+                let kind = document.kind().and_then(Kind::of).unwrap_or(Kind::Part);
+                (kind.icon(), document.name().into_owned())
+            }
+            Item::Part(data) => (
+                Kind::Part.icon(),
+                crate::assembly::inline_host(view, *data)?.1,
+            ),
+        };
+        Some(icara::explorer::drag_ghost(self.home.cursor, glyph, name))
+    }
+
     /// Follows the cursor with a pressed explorer row.
     pub(crate) fn drag_to(&mut self, position: iced::Point) {
         if let Some(drag) = &mut self.home.drag {
@@ -924,6 +943,7 @@ impl Tree<'_> {
                 .unwrap_or_default(),
             selected: self.app.home.selected.as_ref() == Some(&item),
             highlighted: false,
+            drop_target: false,
             on_press: explorer(ExplorerMessage::Select(item.clone())),
             on_double_click: explorer(ExplorerMessage::Activate(item.clone())),
             on_right_press: Message::Home(HomeMessage::OpenMenu(MenuTarget::Item(item.clone()))),
@@ -983,7 +1003,8 @@ impl Tree<'_> {
                 n => format!("{n} items"),
             },
             selected: self.app.home.selected.as_ref() == Some(&item),
-            highlighted: self.app.drop_target() == Some(as_parent.clone()),
+            highlighted: false,
+            drop_target: self.app.drop_target() == Some(as_parent.clone()),
             on_press: explorer(ExplorerMessage::Select(item.clone())),
             on_double_click: explorer(ExplorerMessage::Activate(item.clone())),
             on_right_press: Message::Home(HomeMessage::OpenMenu(MenuTarget::Item(item.clone()))),
@@ -1012,6 +1033,7 @@ impl Tree<'_> {
             meta: "Enter creates it, Esc cancels.".to_string(),
             selected: false,
             highlighted: true,
+            drop_target: false,
             on_press: Message::Home(HomeMessage::DismissMenu),
             on_double_click: Message::Home(HomeMessage::DismissMenu),
             on_right_press: Message::Home(HomeMessage::DismissMenu),
@@ -1074,6 +1096,7 @@ impl Tree<'_> {
             meta,
             selected: self.app.home.selected.as_ref() == Some(&item),
             highlighted: false,
+            drop_target: false,
             on_press: explorer(ExplorerMessage::Select(item.clone())),
             on_double_click: explorer(ExplorerMessage::Activate(item.clone())),
             on_right_press: Message::Home(HomeMessage::OpenMenu(MenuTarget::Item(item.clone()))),

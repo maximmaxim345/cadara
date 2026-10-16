@@ -2,7 +2,8 @@
 
 use crate::icon::{icon, Icon};
 use crate::theme::{
-    ACTIVE_FILL, DISABLED_INK, DISABLED_OUTLINE, HOVER_FILL, INK, RADIUS_SM, TEXT_LARGE, TEXT_SMALL,
+    ACTIVE_FILL, DISABLED_INK, DISABLED_OUTLINE, HOVER_FILL, INK, PANEL, RADIUS_SM, TEXT_LARGE,
+    TEXT_ROW, TEXT_SMALL,
 };
 use iced::widget::{button, column, container, image, mouse_area, row, space, stack, text};
 use iced::{Background, Border, Element, Length};
@@ -80,8 +81,10 @@ pub struct FileRow<'a, Message> {
     /// Trailing detail, like an item count or edit time.
     pub meta: String,
     pub selected: bool,
-    /// Highlights the row as the target of a drop or menu.
+    /// Highlights the row as the target of a menu or a name being typed.
     pub highlighted: bool,
+    /// Outlines the row as the folder a dragged item drops into.
+    pub drop_target: bool,
     pub on_press: Message,
     pub on_double_click: Message,
     pub on_right_press: Message,
@@ -96,6 +99,7 @@ pub fn file_row<'a, Message: Clone + 'a>(row_data: FileRow<'a, Message>) -> Elem
         meta,
         selected,
         highlighted,
+        drop_target,
         on_press,
         on_double_click,
         on_right_press,
@@ -168,7 +172,7 @@ pub fn file_row<'a, Message: Clone + 'a>(row_data: FileRow<'a, Message>) -> Elem
             background: fill.map(Background::Color),
             border: Border {
                 radius: RADIUS_SM.into(),
-                ..Border::default()
+                ..drop_outline(drop_target)
             },
             ..container::Style::default()
         });
@@ -200,6 +204,53 @@ fn level_guides<'a, Message: 'a>(depth: usize) -> Element<'a, Message> {
         ..iced::Padding::ZERO
     })
     .height(Length::Fill)
+    .into()
+}
+
+/// Border of a row or area a dragged item drops into, `Border::default()` otherwise.
+#[must_use]
+pub fn drop_outline(active: bool) -> Border {
+    if active {
+        Border {
+            color: INK,
+            width: 1.5,
+            radius: RADIUS_SM.into(),
+        }
+    } else {
+        Border::default()
+    }
+}
+
+/// A faded copy of a dragged row's `glyph` and `name`, pinned beside the cursor at `position`.
+#[must_use]
+pub fn drag_ghost<'a, Message: 'a>(
+    position: iced::Point,
+    glyph: Icon,
+    name: String,
+) -> Element<'a, Message> {
+    let faded = iced::Color { a: 0.55, ..INK };
+    iced::widget::pin(
+        container(
+            row![
+                icon(glyph, 16.0, faded),
+                text(name).size(TEXT_ROW).color(faded)
+            ]
+            .spacing(8)
+            .align_y(iced::Alignment::Center),
+        )
+        .padding([6, 12])
+        .style(move |_theme| container::Style {
+            background: Some(Background::Color(iced::Color { a: 0.75, ..PANEL })),
+            border: Border {
+                color: iced::Color { a: 0.35, ..INK },
+                width: 1.0,
+                radius: RADIUS_SM.into(),
+            },
+            ..container::Style::default()
+        }),
+    )
+    .x(position.x + 14.0)
+    .y(position.y + 10.0)
     .into()
 }
 
