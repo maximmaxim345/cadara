@@ -577,7 +577,7 @@ impl PartWorkspace {
         &'a self,
         cx: &ViewCx<'a>,
     ) -> Option<iced::Element<'a, Message>> {
-        use crate::part::dialogs::caption;
+        use icara::caption;
         use iced::widget::{column, row};
 
         let edit = self.sketch_pattern.as_ref()?;
@@ -652,7 +652,7 @@ impl PartWorkspace {
         sketch: &Sketch,
         edit: &PatternEdit,
     ) -> iced::Element<'a, Message> {
-        use crate::part::dialogs::caption;
+        use icara::caption;
         use iced::widget::{column, row};
 
         let message = Message::SketchPattern;

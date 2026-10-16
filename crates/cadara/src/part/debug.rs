@@ -391,7 +391,7 @@ impl PartWorkspace {
             "export" => Message::Export(match arg.split_once(':') {
                 None => crate::part::export::ExportMessage::Open(None),
                 Some((format, path)) => crate::part::export::ExportMessage::SaveTo(
-                    crate::part::export::Format::from_extension(format)?,
+                    crate::export::Format::from_extension(format)?,
                     path.into(),
                 ),
             }),

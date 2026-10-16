@@ -66,6 +66,16 @@ pub fn collapsible_panel<'a, Message: Clone + 'a>(
         .padding(4)
 }
 
+/// A captioned control row of a dialog.
+pub fn caption<'a, Message: 'a>(
+    label: &'a str,
+    content: impl Into<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    column![text(label).size(crate::theme::TEXT_SMALL), content.into()]
+        .spacing(2)
+        .into()
+}
+
 /// A dialog's full-width action bar, secondary action left and primary right.
 pub fn dialog_footer<'a, Message: Clone + 'a>(
     secondary: (&'a str, Option<Message>),

@@ -43,7 +43,9 @@ pub use icon::{eye_toggle, icon, icon_toggle, Icon};
 pub use inline_text::{commit_outside, inline_text};
 pub use menu::{context_menu, menu_item, menu_separator, MenuItem};
 pub use overflow::{anchored, overflow};
-pub use panel::{collapsible_panel, dialog_footer, error_banner, hairline, heading, panel};
+pub use panel::{
+    caption, collapsible_panel, dialog_footer, error_banner, hairline, heading, panel,
+};
 pub use search::{breadcrumb, results_dropdown, search_field, SearchField, SearchResult};
 pub(crate) use select_on_focus::select_on_focus;
 pub use selection_field::{selection_field, SelectionField};

@@ -372,7 +372,7 @@ impl AssemblyWorkspace {
                 Some(Message::Draft(DraftMessage::SetKind(kind))),
             )
         };
-        fields = fields.push(caption(
+        fields = fields.push(icara::caption(
             "Motion",
             row![
                 kind("Rigid", JointKind::Rigid),
@@ -389,7 +389,7 @@ impl AssemblyWorkspace {
                 Some(Message::Draft(DraftMessage::SetAxis(axis))),
             )
         };
-        fields = fields.push(caption(
+        fields = fields.push(icara::caption(
             "Axis",
             row![
                 axis("X", JointAxis::X),
@@ -408,17 +408,4 @@ impl AssemblyWorkspace {
             )])
             .into()
     }
-}
-
-/// A captioned control row of a dialog.
-fn caption<'a>(
-    label: &'a str,
-    content: impl Into<iced::Element<'a, Message>>,
-) -> iced::Element<'a, Message> {
-    iced::widget::column![
-        iced::widget::text(label).size(icara::theme::TEXT_SMALL),
-        content.into()
-    ]
-    .spacing(2)
-    .into()
 }

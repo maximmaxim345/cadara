@@ -1,6 +1,7 @@
 //! The per-step parameter dialog.
 
 use crate::part::{Cx, Message, PartWorkspace, ViewCx};
+use icara::caption;
 use workspace::Read;
 
 use crate::part::design_panel::StepMessage;
@@ -538,19 +539,6 @@ impl PartWorkspace {
         };
         Some(reason.into())
     }
-}
-
-/// A captioned control row of a dialog.
-pub fn caption<'a>(
-    label: &'a str,
-    content: impl Into<iced::Element<'a, Message>>,
-) -> iced::Element<'a, Message> {
-    iced::widget::column![
-        iced::widget::text(label).size(icara::theme::TEXT_SMALL),
-        content.into()
-    ]
-    .spacing(2)
-    .into()
 }
 
 /// The dialog's extent choice an extrude currently uses, if any.

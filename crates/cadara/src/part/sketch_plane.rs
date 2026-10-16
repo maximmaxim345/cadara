@@ -235,7 +235,7 @@ impl PartWorkspace {
                 ))),
             )
         };
-        crate::part::dialogs::caption(
+        icara::caption(
             "Origin plane",
             iced::widget::row![
                 button("XY", Plane::XY),

@@ -15,6 +15,7 @@ mod debug_commands;
 mod debug_driver;
 mod document_page;
 mod explorer;
+mod export;
 mod history;
 mod home;
 mod keys;
