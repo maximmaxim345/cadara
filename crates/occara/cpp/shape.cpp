@@ -750,6 +750,10 @@ bool Face::edge_ends(const Edge &edge, double *out) const {
   return false;
 }
 
+bool Face::is_seam(const Edge &edge) const {
+  return BRep_Tool::IsClosed(edge.edge, face);
+}
+
 bool Face::contains_point(const geom::Point &point) const {
   BRepClass_FaceClassifier classifier(face, point.point, 1e-9);
   return classifier.State() == TopAbs_IN || classifier.State() == TopAbs_ON;

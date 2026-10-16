@@ -869,6 +869,10 @@ inline std::unique_ptr<geom::Direction> Face_normal_at(const Face& f, const geom
     }
 }
 
+inline bool Face_is_seam(const Face& f, const Edge& edge) {
+    return f.is_seam(edge);
+}
+
 inline bool Face_edge_ends(const Face& f, const Edge& edge, rust::Slice<double> out) {
     if (out.size() != 6) {
         return false;

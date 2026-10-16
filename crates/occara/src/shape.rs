@@ -1154,6 +1154,12 @@ impl Face {
             .then(|| ([out[0], out[1], out[2]], [out[3], out[4], out[5]]))
     }
 
+    /// Whether the face lies on both sides of `edge`, like a cylinder along its seam.
+    #[must_use]
+    pub fn is_seam(&self, edge: &Edge) -> bool {
+        ffi::Face_is_seam(&self.0, &edge.0)
+    }
+
     /// The kind of surface the face lies on, `None` when the kernel can't tell.
     #[must_use]
     pub fn surface_type(&self) -> Option<SurfaceType> {
