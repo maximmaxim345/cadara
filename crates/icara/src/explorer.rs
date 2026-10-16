@@ -46,6 +46,27 @@ pub enum RowLead<'a, Message> {
     Folder { expanded: bool, on_toggle: Message },
     /// A document preview.
     Document(Element<'a, Message>),
+    /// A document preview with a disclosure chevron for what the document holds.
+    Expandable {
+        preview: Element<'a, Message>,
+        expanded: bool,
+        on_toggle: Message,
+    },
+}
+
+/// The disclosure chevron of a row whose children show while `expanded`.
+fn chevron<'a, Message: Clone + 'a>(expanded: bool, on_toggle: Message) -> Element<'a, Message> {
+    button(
+        text(if expanded { "\u{25be}" } else { "\u{25b8}" })
+            .size(TEXT_LARGE)
+            .color(INK)
+            .center(),
+    )
+    .style(|_theme, _status| button::Style::default())
+    .padding(0)
+    .width(CHEVRON_WIDTH)
+    .on_press(on_toggle)
+    .into()
 }
 
 /// One row of an explorer tree.
@@ -83,16 +104,7 @@ pub fn file_row<'a, Message: Clone + 'a>(row_data: FileRow<'a, Message>) -> Elem
             on_toggle,
         } => (
             row![
-                button(
-                    text(if expanded { "\u{25be}" } else { "\u{25b8}" })
-                        .size(TEXT_LARGE)
-                        .color(INK)
-                        .center()
-                )
-                .style(|_theme, _status| button::Style::default())
-                .padding(0)
-                .width(CHEVRON_WIDTH)
-                .on_press(on_toggle),
+                chevron(expanded, on_toggle),
                 container(icon(Icon::Folder, 22.0, INK)).center_x(LEAD_WIDTH),
             ]
             .spacing(6)
@@ -103,6 +115,20 @@ pub fn file_row<'a, Message: Clone + 'a>(row_data: FileRow<'a, Message>) -> Elem
         RowLead::Document(preview) => (
             row![
                 space().width(CHEVRON_WIDTH),
+                container(preview).center_x(LEAD_WIDTH)
+            ]
+            .spacing(6)
+            .align_y(iced::Alignment::Center)
+            .into(),
+            44.0,
+        ),
+        RowLead::Expandable {
+            preview,
+            expanded,
+            on_toggle,
+        } => (
+            row![
+                chevron(expanded, on_toggle),
                 container(preview).center_x(LEAD_WIDTH)
             ]
             .spacing(6)
