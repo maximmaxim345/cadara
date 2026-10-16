@@ -7,6 +7,7 @@ use modeling_module::operation::sketch::{
     DimensionPlacement, Point2D, Sketch, SketchConstraint, SketchEntity,
 };
 use modeling_module::session_data::ConstraintKind;
+use std::borrow::Cow;
 use uuid::Uuid;
 
 /// Pixels between a measured span and its dimension line.
@@ -292,15 +293,28 @@ pub fn of_dimension(
     preview: &[(Uuid, Point2D)],
     radii: &[(Uuid, f64)],
 ) -> Option<Ruler> {
-    let ruler = |sketch: &Sketch| {
-        if sketch.is_driven(id) {
-            Ruler::of(sketch, &constraint.measured(sketch)?)
-        } else {
-            Ruler::of(sketch, constraint)
-        }
-    };
+    of_stored(&moved(sketch, preview, radii), id, constraint)
+}
+
+/// The ruler of stored dimension `id`, measured from the geometry when it is driven.
+#[must_use]
+pub fn of_stored(sketch: &Sketch, id: Uuid, constraint: &SketchConstraint) -> Option<Ruler> {
+    if sketch.is_driven(id) {
+        Ruler::of(sketch, &constraint.measured(sketch)?)
+    } else {
+        Ruler::of(sketch, constraint)
+    }
+}
+
+/// The sketch with its points moved to `preview` and its circles to `radii`.
+#[must_use]
+pub fn moved<'a>(
+    sketch: &'a Sketch,
+    preview: &[(Uuid, Point2D)],
+    radii: &[(Uuid, f64)],
+) -> Cow<'a, Sketch> {
     if preview.is_empty() && radii.is_empty() {
-        return ruler(sketch);
+        return Cow::Borrowed(sketch);
     }
     let mut moved = sketch.clone();
     for (id, point) in &mut moved.points {
@@ -315,7 +329,7 @@ pub fn of_dimension(
             *radius = *r;
         }
     }
-    ruler(&moved)
+    Cow::Owned(moved)
 }
 
 /// The dimension `picks` define for the Dimension constraint, if complete.
