@@ -4,13 +4,15 @@ use crate::icon::{icon, Icon};
 use crate::theme::{
     ACTIVE_FILL, DISABLED_INK, DISABLED_OUTLINE, HOVER_FILL, INK, RADIUS_SM, TEXT_LARGE, TEXT_SMALL,
 };
-use iced::widget::{button, column, container, image, mouse_area, row, space, text};
+use iced::widget::{button, column, container, image, mouse_area, row, space, stack, text};
 use iced::{Background, Border, Element, Length};
 
 /// Indent per tree level of a [`file_row`].
 const INDENT: f32 = 22.0;
 /// Width of the disclosure chevron column of a [`file_row`].
 const CHEVRON_WIDTH: f32 = 22.0;
+/// Color of the faint line marking each tree level of a [`file_row`], darker than [`ACTIVE_FILL`] so it shows on selected rows.
+const GUIDE: iced::Color = iced::Color::from_rgb(0.72, 0.72, 0.70);
 /// Width of the icon or preview column of a [`file_row`], so names line up at each depth.
 const LEAD_WIDTH: f32 = 64.0;
 
@@ -170,11 +172,35 @@ pub fn file_row<'a, Message: Clone + 'a>(row_data: FileRow<'a, Message>) -> Elem
             },
             ..container::Style::default()
         });
-    mouse_area(column![body, crate::panel::hairline(HOVER_FILL)])
-        .on_press(on_press)
-        .on_double_click(on_double_click)
-        .on_right_press(on_right_press)
+    mouse_area(stack![
+        column![body, crate::panel::hairline(HOVER_FILL)],
+        level_guides(depth)
+    ])
+    .on_press(on_press)
+    .on_double_click(on_double_click)
+    .on_right_press(on_right_press)
+    .into()
+}
+
+/// One faint vertical line per tree level above `depth`, each under the chevrons of that level.
+fn level_guides<'a, Message: 'a>(depth: usize) -> Element<'a, Message> {
+    row((0..depth).map(|_| {
+        container(
+            container(space().width(1).height(Length::Fill)).style(|_theme| container::Style {
+                background: Some(Background::Color(GUIDE)),
+                ..container::Style::default()
+            }),
+        )
+        .center_x(INDENT)
+        .height(Length::Fill)
         .into()
+    }))
+    .padding(iced::Padding {
+        left: 8.0,
+        ..iced::Padding::ZERO
+    })
+    .height(Length::Fill)
+    .into()
 }
 
 /// Centered message over a row of pill actions, for an empty view.
