@@ -755,11 +755,17 @@ impl Sketch {
     /// Whether the sketch has a constraint of the same kind on the same geometry.
     #[must_use]
     pub fn has_equivalent(&self, candidate: &SketchConstraint) -> bool {
+        self.equivalent(candidate).is_some()
+    }
+
+    /// The constraint of the same kind on the same geometry as `candidate`.
+    #[must_use]
+    pub fn equivalent(&self, candidate: &SketchConstraint) -> Option<Uuid> {
         use SketchConstraint as C;
         let pair = |a1: &Uuid, b1: &Uuid, a2: &Uuid, b2: &Uuid| {
             (a1 == a2 && b1 == b2) || (a1 == b2 && b1 == a2)
         };
-        self.constraints.iter().any(|(_, e)| match (e, candidate) {
+        let found = self.constraints.iter().find(|(_, e)| match (e, candidate) {
             (C::Coincident { a, b }, C::Coincident { a: a2, b: b2 })
             | (C::Distance { a, b, .. }, C::Distance { a: a2, b: b2, .. })
             | (C::Parallel { a, b }, C::Parallel { a: a2, b: b2 })
@@ -803,7 +809,8 @@ impl Sketch {
                 },
             ) => axis == axis2 && pair(a, b, a2, b2),
             _ => false,
-        })
+        });
+        found.map(|(id, _)| *id)
     }
 
     /// Sets dimension `id` to the value it shows, a diameter for circles and degrees for angles.
