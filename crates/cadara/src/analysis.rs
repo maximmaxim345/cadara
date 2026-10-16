@@ -6,6 +6,8 @@ mod section;
 
 pub use section::SectionMessage;
 
+use modeling_module::expression::Units;
+use modeling_module::section_view::{SectionChange, SectionView};
 use modeling_workspace::viewport::camera::StandardView;
 use modeling_workspace::viewport::navigation::view_cube::{VIEW_CUBE_MARGIN, VIEW_CUBE_SIZE};
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -14,6 +16,14 @@ use modeling_workspace::viewport::state::ModelingViewportState;
 #[derive(Debug, Clone, Default)]
 pub struct Analysis {
     section: Option<section::SectionPanel>,
+    /// Section changes waiting to be saved for the user.
+    section_changes: Vec<SectionChange>,
+    /// The section whose row menu is open, and where.
+    section_menu: Option<(uuid::Uuid, iced::Point)>,
+    /// Saved or drafted sections whose datum or face the built model lacks.
+    sections_lost: Vec<uuid::Uuid>,
+    /// Shown sections past the ones that cut the view.
+    sections_uncut: Vec<uuid::Uuid>,
     measure: Option<measure::MeasureTool>,
 }
 
@@ -30,12 +40,21 @@ pub enum AnalysisMessage {
 }
 
 impl Analysis {
-    pub fn update(&mut self, viewport: &viewport::Viewport, message: AnalysisMessage) {
+    /// Handles `message`, `sections` being the saved sections shown in `units`.
+    pub fn update(
+        &mut self,
+        viewport: &viewport::Viewport,
+        sections: &[SectionView],
+        units: Units,
+        message: AnalysisMessage,
+    ) {
         let state = |change: fn(&mut ModelingViewportState)| {
             viewport.state.with_plugin_state_mut(change);
         };
         match message {
-            AnalysisMessage::Section(message) => self.update_section(viewport, message),
+            AnalysisMessage::Section(message) => {
+                self.update_section(viewport, sections, units, message);
+            }
             AnalysisMessage::ToggleMeasure => self.toggle_measure(viewport),
             AnalysisMessage::FitView => state(ModelingViewportState::fit_all),
             AnalysisMessage::LookAt => state(ModelingViewportState::look_at_sketch),
@@ -51,11 +70,11 @@ impl Analysis {
     }
 
     /// Whether `message` opens the Section or Measure panel.
-    pub fn opens(&self, message: AnalysisMessage) -> bool {
+    pub const fn opens(&self, message: AnalysisMessage) -> bool {
         match message {
-            AnalysisMessage::Section(SectionMessage::Toggle | SectionMessage::OnPlane(_)) => {
-                !self.section_shown()
-            }
+            AnalysisMessage::Section(
+                SectionMessage::Toggle | SectionMessage::OnPlane(_) | SectionMessage::Edit(_),
+            ) => !self.section_shown(),
             AnalysisMessage::ToggleMeasure => !self.measuring(),
             _ => false,
         }
@@ -67,7 +86,7 @@ impl Analysis {
             icara::Tool::new(
                 "\u{25e9}",
                 "Section",
-                self.has_section(),
+                self.section_shown(),
                 (!locked).then_some(AnalysisMessage::Section(SectionMessage::Toggle)),
             ),
             icara::Tool::new(
@@ -79,14 +98,11 @@ impl Analysis {
         ]
     }
 
-    /// Home view, fit and projection buttons centered under the view cube, above the section chip.
+    /// Home view, fit and projection buttons centered under the view cube.
     /// While `sketching`, the view keeps its projection and offers Look at in place of home.
-    /// The chip's Edit is greyed while `locked`.
     pub fn view_controls<'a>(
-        &'a self,
         viewport: &viewport::Viewport,
         sketching: bool,
-        locked: bool,
     ) -> iced::Element<'a, AnalysisMessage> {
         use icara::Icon;
         let button = |icon, tip, message| {
@@ -119,13 +135,8 @@ impl Analysis {
             ]
         }
         .spacing(2);
-        let controls = iced::widget::column![
-            icara::shield(icara::toolbar_group(buttons)),
-            self.section_chip(locked).map(icara::shield),
-        ]
-        .spacing(6)
-        .align_x(iced::Alignment::Center);
-        let group = iced::widget::container(controls).center_x(VIEW_CUBE_SIZE);
+        let group = iced::widget::container(icara::shield(icara::toolbar_group(buttons)))
+            .center_x(VIEW_CUBE_SIZE);
         iced::widget::container(group)
             .width(iced::Length::Fill)
             .align_x(iced::alignment::Horizontal::Right)
@@ -156,8 +167,9 @@ pub fn shortcut(
 }
 
 /// The analysis message a debug driver message names, shared by every workspace.
+/// Sections are counted from 0 in the order of `sections`.
 #[cfg(not(target_arch = "wasm32"))]
-pub fn debug_message(name: &str, arg: &str) -> Option<AnalysisMessage> {
+pub fn debug_message(name: &str, arg: &str, sections: &[SectionView]) -> Option<AnalysisMessage> {
     use modeling_module::operation::sketch::Plane;
     Some(match name {
         "measure" => AnalysisMessage::ToggleMeasure,
@@ -174,15 +186,24 @@ pub fn debug_message(name: &str, arg: &str) -> Option<AnalysisMessage> {
             "iso" => StandardView::Iso,
             _ => return None,
         }),
-        "section" => AnalysisMessage::Section(match arg {
-            "" => SectionMessage::Toggle,
-            "pick" => SectionMessage::PickPlane,
-            "off" => SectionMessage::Remove,
-            "xy" => SectionMessage::OnPlane(Plane::XY),
-            "yz" => SectionMessage::OnPlane(Plane::YZ),
-            "xz" => SectionMessage::OnPlane(Plane::XZ),
-            _ => return None,
-        }),
+        "section" => {
+            let nth = |n: &str| Some(sections.get(n.parse::<usize>().ok()?)?.id);
+            let (action, n) = arg.split_once(':').unwrap_or((arg, ""));
+            AnalysisMessage::Section(match action {
+                "" => SectionMessage::Toggle,
+                "pick" => SectionMessage::PickPlane,
+                "ok" => SectionMessage::Close,
+                "cancel" => SectionMessage::Cancel,
+                "xy" => SectionMessage::OnPlane(Plane::XY),
+                "yz" => SectionMessage::OnPlane(Plane::YZ),
+                "xz" => SectionMessage::OnPlane(Plane::XZ),
+                "edit" => SectionMessage::Edit(nth(n)?),
+                "eye" => SectionMessage::ToggleShown(nth(n)?),
+                "delete" => SectionMessage::Remove(nth(n)?),
+                "menu" => SectionMessage::OpenMenu(nth(n)?, iced::Point::new(200.0, 400.0)),
+                _ => return None,
+            })
+        }
         _ => return None,
     })
 }

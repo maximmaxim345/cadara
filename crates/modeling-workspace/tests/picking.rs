@@ -135,12 +135,12 @@ fn rich_mesh_picks_carry_the_names_of_the_faces_around_them() {
 }
 
 use glam::Vec3;
+use modeling_module::section_view::{SectionPlane, SectionView};
 use modeling_module::topo::name::SubshapeKind;
 use modeling_workspace::viewport::camera::Camera;
 use modeling_workspace::viewport::picking::{pick, ray_triangle, screen_ray, Ray};
 use modeling_workspace::viewport::plane_pick::PlaneCandidate;
-use modeling_workspace::viewport::section::{Clip, Section};
-use modeling_workspace::viewport::state::SelectedPick;
+use modeling_workspace::viewport::section::{section_clip, Clip};
 use std::f32::consts::FRAC_PI_2;
 
 /// Camera at (0.5, 0.5, 5) looking down -Z at the demo box.
@@ -1148,17 +1148,26 @@ fn faces_click_near_an_edge_picks_the_face() {
     assert_eq!(state.selected.first().unwrap().kind, SubshapeKind::Face);
 }
 
+/// A section of `plane`, seen from the test camera.
+fn section(plane: SectionPlane, offset: f64) -> SectionView {
+    SectionView {
+        id: Uuid::from_u128(1),
+        name: "Section 1".into(),
+        plane,
+        offset,
+        eye: test_camera().pos.into(),
+        flip: false,
+        shown: true,
+    }
+}
+
 #[test]
 fn pick_through_a_section_hits_the_face_behind_the_cut() {
     let mesh = rich_mesh(&demo_box());
-    let clip = Section {
-        plane: PlaneCandidate::World(Plane::XY),
-        offset: 0.15,
-        eye: test_camera().pos,
-        flip: false,
-    }
-    .clip(&mesh);
-    let clip = Clip::of(clip);
+    let clip = Clip::of(section_clip(
+        &section(SectionPlane::World(Plane::XY), 0.15),
+        &mesh,
+    ));
     let hit = pick(
         &mesh,
         &test_camera(),
@@ -1181,6 +1190,34 @@ fn pick_through_a_section_hits_the_face_behind_the_cut() {
 }
 
 #[test]
+fn two_sections_cut_together() {
+    let mesh = rich_mesh(&demo_box());
+    let clip = Clip::of(
+        [
+            section(SectionPlane::World(Plane::XY), 0.15),
+            section(SectionPlane::World(Plane::YZ), 0.5),
+        ]
+        .iter()
+        .filter_map(|s| section_clip(s, &mesh)),
+    );
+    assert_eq!(clip.planes().len(), 2);
+    let kept = |p: Vec3| clip.keeps(p);
+    let [z, x] = [clip.planes()[0], clip.planes()[1]];
+    let inside = Vec3::new(0.5, 0.5, 0.15);
+    let beyond_z = inside + z.normal * 0.05;
+    let beyond_x = inside + x.normal * 0.05;
+    assert!(kept(inside - z.normal * 0.05 - x.normal * 0.05));
+    assert!(
+        !kept(beyond_z - x.normal * 0.05),
+        "the first plane cuts alone"
+    );
+    assert!(
+        !kept(beyond_x - z.normal * 0.05),
+        "the second plane cuts alone"
+    );
+}
+
+#[test]
 fn section_on_a_face_offsets_into_the_body() {
     let mesh = rich_mesh(&demo_box());
     let end = mesh
@@ -1196,68 +1233,23 @@ fn section_on_a_face_offsets_into_the_body() {
             )
         })
         .expect("the box has an end cap");
-    let clip = Section {
-        plane: PlaneCandidate::Face(Box::new(SelectedPick {
-            name: end.name.clone(),
-            kind: SubshapeKind::Face,
-            fingerprint: end.fingerprint,
-            planar: true,
-            adjacency: vec![],
-        })),
-        offset: 0.1,
-        eye: test_camera().pos,
-        flip: false,
-    }
-    .clip(&mesh)
-    .expect("the face is in the mesh");
+    let clip = section_clip(&section(SectionPlane::Face(end.name.clone()), 0.1), &mesh)
+        .expect("the face is in the mesh");
     assert!(clip.normal.abs_diff_eq(Vec3::Z, 1e-5), "{:?}", clip.normal);
     assert!((clip.distance - 0.2).abs() < 1e-5, "{}", clip.distance);
-}
-
-#[test]
-fn section_on_a_face_follows_it_when_its_fingerprint_changes() {
-    let mesh = rich_mesh(&demo_box());
-    let end = mesh
-        .faces
-        .iter()
-        .find(|f| {
-            matches!(
-                f.name.tag,
-                NameTag::ExtrudeCap {
-                    side: CapSide::End,
-                    ..
-                }
-            )
-        })
-        .expect("the box has an end cap");
-    let mut fingerprint = end.fingerprint;
-    fingerprint.centroid[2] += 1.0;
-    let section = Section {
-        plane: PlaneCandidate::Face(Box::new(SelectedPick {
-            name: end.name.clone(),
-            kind: SubshapeKind::Face,
-            fingerprint,
-            planar: true,
-            adjacency: vec![],
-        })),
-        offset: 0.0,
-        eye: test_camera().pos,
-        flip: false,
-    };
-    assert!(section.clip(&mesh).is_some());
 }
 
 #[test]
 fn section_hides_the_side_of_the_camera() {
     let mesh = rich_mesh(&demo_box());
     for eye in [Vec3::new(0.5, -5.0, 0.2), Vec3::new(0.5, 5.0, 0.2)] {
-        let clip = Section {
-            plane: PlaneCandidate::World(Plane::XZ),
-            offset: 0.0,
-            eye,
-            flip: false,
-        }
-        .clip(&mesh)
+        let clip = section_clip(
+            &SectionView {
+                eye: eye.into(),
+                ..section(SectionPlane::World(Plane::XZ), 0.0)
+            },
+            &mesh,
+        )
         .expect("origin planes always resolve");
         assert!(!clip.keeps(eye), "{eye} is kept by {clip:?}");
     }

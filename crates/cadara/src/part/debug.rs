@@ -332,7 +332,7 @@ impl PartWorkspace {
         if let Some(message) = self.debug_pattern_message(cx, head, arg) {
             return Some(message);
         }
-        if let Some(message) = crate::analysis::debug_message(head, arg) {
+        if let Some(message) = crate::analysis::debug_message(head, arg, &Self::user(cx).sections) {
             return Some(Message::Analysis(message));
         }
         let nth_step = |n: &str| {

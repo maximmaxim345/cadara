@@ -41,7 +41,7 @@ impl AssemblyWorkspace {
         arg: &str,
     ) -> Option<Message> {
         let section = self.analysis.section_shown();
-        if let Some(message) = crate::analysis::debug_message(head, arg) {
+        if let Some(message) = crate::analysis::debug_message(head, arg, &Self::user(cx).sections) {
             return Some(Message::Analysis(message));
         }
         let nth = |n: &str| n.parse::<usize>().ok();

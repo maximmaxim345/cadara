@@ -141,10 +141,6 @@ pub fn run(
         .map(|part| (*part.session_data()).clone())
         .unwrap_or_default();
     state.scene_bounds = *scene_bounds;
-    state.section_lost = state
-        .section
-        .as_ref()
-        .is_some_and(|s| s.clip(mesh).is_none());
     apply_session_transitions(&mut state, &session, mesh);
     let hidden = session.hidden_steps(persistent.steps());
     state.hidden_datums = mesh

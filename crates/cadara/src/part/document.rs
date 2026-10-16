@@ -45,6 +45,16 @@ impl PartWorkspace {
             .session_data
     }
 
+    /// What this user saved of the document: camera, sections and visibility.
+    pub(crate) fn user<'v>(
+        cx: &ViewCx<'v>,
+    ) -> &'v modeling_module::persistent_user_data::PersistentUserData {
+        cx.view
+            .open_data_by_id::<ModelingModule>(cx.data)
+            .unwrap()
+            .persistent_user
+    }
+
     /// Steps of the model, cloned from the project view.
     pub(crate) fn steps(cx: &ViewCx<'_>) -> Vec<modeling_module::persistent_data::Step> {
         cx.view

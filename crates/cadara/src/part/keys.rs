@@ -125,9 +125,11 @@ impl PartWorkspace {
             self.params.edit = None;
         } else if self.params.selected.is_some() {
             self.clear_parameter_selection();
-        } else if self.analysis.section_shown() {
-            self.analysis.close_section(cx.viewport);
-        } else if self.menu.take().is_none() && self.renaming.take().is_none() {
+        } else if !self.analysis.close_section_menu()
+            && !self.analysis.escape_section(cx.viewport)
+            && self.menu.take().is_none()
+            && self.renaming.take().is_none()
+        {
             self.back_out(cx);
         }
     }

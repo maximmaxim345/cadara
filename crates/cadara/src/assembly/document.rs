@@ -38,6 +38,14 @@ impl AssemblyWorkspace {
             .session_data
     }
 
+    /// What this user saved of the assembly: camera, sections and hidden instances.
+    pub(crate) fn user<'v>(cx: &ViewCx<'v>) -> &'v assembly_module::user_data::AssemblyUserData {
+        cx.view
+            .open_data_by_id::<AssemblyModule>(cx.data)
+            .expect("the assembly workspace edits assembly data")
+            .persistent_user
+    }
+
     pub(crate) fn draft<'v>(cx: &ViewCx<'v>) -> Option<&'v AssemblyDraft> {
         Self::session(cx).draft.as_ref()
     }

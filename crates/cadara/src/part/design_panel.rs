@@ -563,6 +563,23 @@ impl PartWorkspace {
         use iced::widget::{column, container, scrollable, text};
 
         let mut body = column![scrollable(self.timeline(cx)).width(iced::Length::Fill)];
+        if let Some(rows) = self
+            .analysis
+            .section_rows(&Self::user(cx).sections, Self::draft(cx).is_some())
+        {
+            body = body.push(icara::hairline(icara::theme::SEPARATOR)).push(
+                column![
+                    text("Sections")
+                        .size(icara::theme::TEXT_SMALL)
+                        .color(icara::theme::DIMMED_INK),
+                    rows.map(Message::Analysis),
+                ]
+                .padding(iced::Padding {
+                    left: icara::timeline::GUTTER,
+                    ..iced::Padding::ZERO
+                }),
+            );
+        }
         if let Some(notice) = self
             .reorder_notice
             .as_ref()

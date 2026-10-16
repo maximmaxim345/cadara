@@ -132,8 +132,8 @@ impl PartWorkspace {
             bottom: crate::COLUMN_MARGIN,
         };
         let empty = Self::steps(cx).is_empty() && Self::draft(cx).is_none();
-        let overlays: [Option<iced::Element<'a, Message>>; 12] = [
-            Some(self.view_controls(cx)),
+        let overlays: [Option<iced::Element<'a, Message>>; 13] = [
+            Some(Self::view_controls(cx)),
             self.ruler_overlay(cx),
             self.pick_tip(cx),
             Self::inference_tip(cx),
@@ -146,8 +146,7 @@ impl PartWorkspace {
             }),
             self.analysis
                 .section_dialog(
-                    cx.viewport,
-                    |plane| Self::plane_candidate_label(cx, plane),
+                    |plane| Self::section_plane_label(cx, plane),
                     self.number_field(
                         cx,
                         Field::SectionOffset,
@@ -165,6 +164,9 @@ impl PartWorkspace {
                     .into()
             }),
             self.menu_layer(cx),
+            self.analysis
+                .section_menu(&Self::user(cx).sections, cx.viewport.bounds())
+                .map(|menu| menu.map(Message::Analysis)),
             self.export_dialog(cx),
             self.delete_parameter_dialog(cx),
             self.delete_step_dialog(cx),

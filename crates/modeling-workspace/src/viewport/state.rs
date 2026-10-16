@@ -206,12 +206,10 @@ pub struct ModelingViewportState {
     pub value_drag: Option<super::value_handle::ValueDrag>,
     /// The value the last handle drag move produced, drained by the application.
     pub value_dragged: Option<super::value_handle::ValueDragged>,
-    /// Section plane hiding part of the model, set by the application.
-    pub section: Option<super::section::Section>,
+    /// Sections cutting the view together, set by the application.
+    pub sections: Vec<modeling_module::section_view::SectionView>,
     /// While sketching, the sketch plane cuts away the model in front of it, set by the application.
     pub sketch_slice: bool,
-    /// The datum or face of `section` is not in the model.
-    pub section_lost: bool,
     /// Height the floating header covers at the top of the view, the view cube sits below it.
     pub top_inset: f32,
     /// The view cube face, edge or corner under the cursor.
@@ -371,10 +369,10 @@ impl ModelingViewportState {
         self.camera.clip_to(self.scene_bounds);
     }
 
-    /// The planes cutting the view: the sliced sketch's plane, else the section's.
+    /// The planes cutting the view: the sliced sketch's plane, else the sections'.
     #[must_use]
     pub fn clip(&self, mesh: &super::rich_mesh::RichMesh) -> super::section::Clip {
-        use super::section::Clip;
+        use super::section::{section_clip, Clip};
         if let Some(frame) = self
             .last_sketch_frame
             .as_ref()
@@ -382,7 +380,7 @@ impl ModelingViewportState {
         {
             return Clip::slice(frame);
         }
-        Clip::of(self.section.as_ref().and_then(|s| s.clip(mesh)))
+        Clip::of(self.sections.iter().filter_map(|s| section_clip(s, mesh)))
     }
 
     /// Looks straight onto the active sketch's plane again after orbiting away.

@@ -44,6 +44,7 @@ pub enum Message {
     Move,
     TogglePartsPanel,
     ToggleJointsPanel,
+    ToggleSectionsPanel,
     DismissJointIntro,
     /// Enter outside text fields: inserts the picked document, else accepts the dialog.
     Confirm,
@@ -105,6 +106,29 @@ struct KeptDraft {
 }
 
 impl AssemblyWorkspace {
+    /// The saved sections with their eyes, once there is one.
+    fn sections_panel<'a>(&'a self, cx: &ViewCx<'a>) -> Option<iced::Element<'a, Message>> {
+        let rows = self
+            .analysis
+            .section_rows(&Self::user(cx).sections, Self::draft(cx).is_some())?;
+        let rows = iced::widget::container(rows.map(Message::Analysis)).padding(iced::Padding {
+            left: icara::timeline::GUTTER,
+            ..iced::Padding::ZERO
+        });
+        Some(
+            icara::collapsible_panel(
+                "Sections",
+                cx.shared.sections_collapsed,
+                Message::ToggleSectionsPanel,
+                None,
+                rows,
+            )
+            .style(icara::theme::panel_translucent_style)
+            .width(iced::Length::Fill)
+            .into(),
+        )
+    }
+
     pub(crate) fn close_analysis(&mut self, cx: &ViewCx<'_>) {
         self.analysis.close_measure(cx.viewport);
         self.analysis.hide_section_panel(cx.viewport);
@@ -117,7 +141,8 @@ impl AssemblyWorkspace {
             }
             self.picker = None;
         }
-        self.analysis.update(cx.viewport, message);
+        self.analysis
+            .update(cx.viewport, &Self::user(cx).sections, UNITS, message);
     }
 
     pub(crate) fn handle(&mut self, cx: &mut Cx<'_>, message: Message) -> iced::Task<Message> {
@@ -156,6 +181,9 @@ impl AssemblyWorkspace {
             Message::TogglePartsPanel => cx.shared.parts_collapsed = !cx.shared.parts_collapsed,
             Message::ToggleJointsPanel => {
                 cx.shared.joints_collapsed = !cx.shared.joints_collapsed;
+            }
+            Message::ToggleSectionsPanel => {
+                cx.shared.sections_collapsed = !cx.shared.sections_collapsed;
             }
             Message::DismissJointIntro => {
                 cx.shared.joint_intro_dismissed = true;
@@ -224,8 +252,7 @@ impl AssemblyWorkspace {
         {
             return;
         }
-        if self.analysis.section_shown() {
-            self.analysis.close_section(cx.viewport);
+        if self.analysis.close_section_menu() || self.analysis.escape_section(cx.viewport) {
             return;
         }
         let drafting = Self::draft(&cx.read());
@@ -405,9 +432,7 @@ impl AssemblyWorkspace {
             && self.picker.is_none();
         let overlays: [Option<iced::Element<'a, Message>>; 7] = [
             Some(
-                self.analysis
-                    .view_controls(cx.viewport, false, Self::draft(cx).is_some())
-                    .map(Message::Analysis),
+                crate::analysis::Analysis::view_controls(cx.viewport, false).map(Message::Analysis),
             ),
             self.draft_dialog(cx),
             self.analysis
@@ -416,12 +441,8 @@ impl AssemblyWorkspace {
                     let field = icara::value_field("Offset", text, "mm")
                         .on_input(Message::SectionOffset)
                         .error(evaluate(Number::Offset, text).err());
-                    self.analysis.section_dialog(
-                        cx.viewport,
-                        plane_label,
-                        field.into(),
-                        Message::Analysis,
-                    )
+                    self.analysis
+                        .section_dialog(plane_label, field.into(), Message::Analysis)
                 })
                 .map(|dialog| container(shield(dialog)).padding(dialog_padding).into()),
             self.analysis.measure_panel(UNITS).map(|panel| {
@@ -430,7 +451,13 @@ impl AssemblyWorkspace {
                     .into()
             }),
             self.insert_picker(cx),
-            self.menu_layer(cx).or_else(|| self.delete_dialog(cx)),
+            self.menu_layer(cx)
+                .or_else(|| self.delete_dialog(cx))
+                .or_else(|| {
+                    self.analysis
+                        .section_menu(&Self::user(cx).sections, cx.viewport.bounds())
+                        .map(|menu| menu.map(Message::Analysis))
+                }),
             crate::view_frame::drag_label(cx.viewport, UNITS),
         ];
         let pill = |label, message| icara::pill_button(label, message);
@@ -453,7 +480,14 @@ impl AssemblyWorkspace {
                     ],
                 )
             }),
-            side: vec![self.parts_panel(cx), self.joints_panel(cx)],
+            side: [
+                Some(self.parts_panel(cx)),
+                Some(self.joints_panel(cx)),
+                self.sections_panel(cx),
+            ]
+            .into_iter()
+            .flatten()
+            .collect(),
             overlays: overlays
                 .into_iter()
                 .map(|layer| container(layer).into())
@@ -482,8 +516,12 @@ impl AssemblyWorkspace {
             }
         }
         Self::sync_preview_guard(cx);
+        let covered = Self::draft(&cx.read()).is_some();
+        let cache = &self.cache;
         self.analysis
-            .sync_section(cx.viewport, Self::draft(&cx.read()).is_some());
+            .sync_sections::<AssemblyModule, _>(cx, covered, |view, data| {
+                cache.built(view, data).ok()
+            });
         self.analysis.sync_measure(cx.viewport);
         if self
             .renaming
@@ -674,10 +712,10 @@ impl Workspace for AssemblyWorkspace {
 }
 
 /// What the section dialog calls a plane of an assembly, which has no datums.
-fn plane_label(plane: &modeling_workspace::viewport::plane_pick::PlaneCandidate) -> String {
-    use modeling_workspace::viewport::plane_pick::PlaneCandidate;
+fn plane_label(plane: &modeling_module::section_view::SectionPlane) -> String {
+    use modeling_module::section_view::SectionPlane;
     match plane {
-        PlaneCandidate::World(plane) => format!("{plane:?} plane"),
-        PlaneCandidate::Datum(_) | PlaneCandidate::Face(_) => "Face".into(),
+        SectionPlane::World(plane) => format!("{plane:?} plane"),
+        SectionPlane::Datum(_) | SectionPlane::Face(_) => "Face".into(),
     }
 }

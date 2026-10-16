@@ -7,8 +7,10 @@ use crate::analysis::AnalysisMessage;
 use crate::view_frame::COLUMN_INSETS;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_user_data::UserChange;
+use modeling_module::section_view::SectionPlane;
 use modeling_module::session_data::DraftOrigin;
 use modeling_module::ModelingModule;
+use modeling_workspace::viewport::plane_pick::PlaneCandidate;
 use modeling_workspace::viewport::state::ModelingViewportState;
 
 impl PartWorkspace {
@@ -104,20 +106,37 @@ impl PartWorkspace {
         }
         let closes_measure =
             matches!(message, AnalysisMessage::ToggleMeasure) && self.analysis.measuring();
-        self.analysis.update(cx.viewport, message);
+        self.analysis.update(
+            cx.viewport,
+            &Self::user(cx).sections,
+            Self::units(cx),
+            message,
+        );
         if closes_measure {
             self.release_fields(cx);
         }
     }
 
-    /// Home view, fit and projection buttons under the view cube, above the section chip.
-    pub(crate) fn view_controls<'a>(&'a self, cx: &ViewCx<'a>) -> iced::Element<'a, Message> {
-        self.analysis
-            .view_controls(
-                cx.viewport,
-                Self::session(cx).active_sketch.is_some(),
-                Self::draft(cx).is_some(),
-            )
-            .map(Message::Analysis)
+    /// What a section cuts along, for its dialog.
+    pub(crate) fn section_plane_label(cx: &ViewCx<'_>, plane: &SectionPlane) -> String {
+        match plane {
+            SectionPlane::World(plane) => {
+                Self::plane_candidate_label(cx, &PlaneCandidate::World(*plane))
+            }
+            SectionPlane::Datum(id) => Self::plane_candidate_label(cx, &PlaneCandidate::Datum(*id)),
+            SectionPlane::Face(name) => Self::steps(cx)
+                .into_iter()
+                .find(|s| s.id == name.step)
+                .map_or_else(|| "Face".into(), |s| format!("Face of {}", s.name)),
+        }
+    }
+
+    /// Home view, fit and projection buttons under the view cube.
+    pub(crate) fn view_controls<'a>(cx: &ViewCx<'a>) -> iced::Element<'a, Message> {
+        crate::analysis::Analysis::view_controls(
+            cx.viewport,
+            Self::session(cx).active_sketch.is_some(),
+        )
+        .map(Message::Analysis)
     }
 }

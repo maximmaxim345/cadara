@@ -192,12 +192,15 @@ points and measured distance.
 
 ## Section, Measure and Export
 
-`msg section` (or key `v`) opens or closes the Section Analysis panel.
-Closing it keeps the cut (a chip at the top right edits or removes it) until
-`msg section:off`, `msg section:<xy|yz|xz>` opens it cut along that origin
-plane and `msg section:pick` picks the plane in the view again. While it is
-open, `msg value:offset=<mm>` sets the offset and `msg flip` hides the other
-side.
+`msg section` (or key `v`) opens the Section Analysis panel on a new
+section, or closes the open panel keeping its section. `msg section:<xy|yz|xz>`
+opens it on a new section cut along that origin plane and `msg section:pick`
+picks the plane in the view again. While it is open, `msg value:offset=<mm>`
+sets the offset, `msg flip` hides the other side, `msg section:ok` saves the
+section and `msg section:cancel` drops the panel's changes. Saved sections
+count from 0 as their rows list them: `msg section:edit:<n>` opens the panel
+on one, `msg section:eye:<n>` clicks its eye, `msg section:menu:<n>` opens
+its row menu and `msg section:delete:<n>` deletes it.
 
 `msg measure` (or key `u`) opens or closes the Measure panel. Its picks use
 `PickMode::Measure`: faces and edges, or a snap point when the cursor is

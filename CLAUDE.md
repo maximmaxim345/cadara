@@ -294,7 +294,18 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   sets the axis to Y for edge and vertex snaps, Z otherwise, unless the
   axis was chosen. A new joint is named after its type ("Revolute 1").
 - Section, Measure and the view controls are shared by both workspaces
-  (`crates/cadara/src/analysis.rs`). An assembly saves its camera per user
+  (`crates/cadara/src/analysis.rs`). Sections are saved per user in
+  `PersistentUserData`, outside undo like the camera. Each one is a row
+  with an eye in the Sections group under the Design timeline (a Sections
+  panel in an Assembly), shown once one exists. Shown sections cut
+  together, the view keeps what every plane keeps. At most six cut at once,
+  the open draft first, and the rows of the others say so. Section (`V`)
+  opens the panel on a new section, a double-click or the row menu (Edit,
+  Show or Hide, Delete) on a saved one. The panel edits a draft: OK saves
+  it and shows it, Cancel drops the changes, Esc stops picking a plane or
+  closes an unchanged panel. The row being edited greys its eye. A row
+  shows lost only when its face or datum is missing from the model built
+  to its end, not while it is hidden or edited. An assembly saves its camera per user
   like a part, and an open assembly draft is kept in `draft.recovery` and
   guarded by `draft.opening` like a step draft.
 - Opening a tool fills its pick fields from the selection
@@ -316,8 +327,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   tip says which.
 - Esc backs out one level per press: it ends the active tool, then clears
   the selection, then stops the active pick field, then closes the open
-  dialog. A draft with changes (a sketch, a step dialog or the sketch pattern
-  dialog) never closes on Esc, only Cancel discards it.
+  dialog. A draft with changes (a sketch, a step dialog, the sketch pattern
+  dialog or a section) never closes on Esc, only Cancel discards it.
 - Every dialog, the sketch and sketch pattern dialogs included, shows the
   step's errors, warnings and draft notice in one status block above its
   inputs. An error that names a pick input offers Pick again, which

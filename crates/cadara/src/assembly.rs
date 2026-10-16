@@ -79,12 +79,15 @@ impl AssemblyWorkspace {
 }
 
 /// The assembly workspace's state shared by all its tabs.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Default)]
 pub struct Shared {
     /// Parts panel collapsed to its heading.
     pub parts_collapsed: bool,
     /// Joints panel collapsed to its heading.
     pub joints_collapsed: bool,
+    /// Sections panel collapsed to its heading.
+    pub sections_collapsed: bool,
     /// The Joint dialog's first-use explanation was dismissed on this machine.
     pub joint_intro_dismissed: bool,
     /// Drafts whose preview crashed the app or still waits for its first drawn build, shared with the Part workspace.

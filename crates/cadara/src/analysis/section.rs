@@ -1,4 +1,5 @@
-//! The Section Analysis panel: cuts the view of the model with a plane, leaving the model unchanged.
+//! Section Analysis: planes cutting the view of the model, leaving the model unchanged.
+//! The sections are saved per user, the panel edits one of them as a draft until OK.
 
 use crate::analysis::{Analysis, AnalysisMessage};
 
@@ -6,54 +7,139 @@ use glam::Vec3;
 use modeling_module::expression::Units;
 use modeling_module::number::Unit;
 use modeling_module::operation::sketch::Plane;
+use modeling_module::persistent_data::BuiltModel;
+use modeling_module::section_view::{next_section_name, SectionChange, SectionPlane, SectionView};
 use modeling_workspace::viewport::plane_pick::PlaneCandidate;
-use modeling_workspace::viewport::section::Section;
+use modeling_workspace::viewport::section::MAX_CLIP_PLANES;
 use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
+use module::DataSection;
+use project::{DataId, ProjectView};
+use std::sync::Arc;
+use uuid::Uuid;
 
-/// The section of this viewer, kept after its panel closes until removed.
+/// A module whose user data keeps sections.
+pub trait UserSections: module::Module {
+    fn sections(user: &Self::PersistentUserData) -> &[SectionView];
+    fn section_change(change: SectionChange) -> <Self::PersistentUserData as DataSection>::Args;
+}
+
+impl UserSections for modeling_module::ModelingModule {
+    fn sections(user: &Self::PersistentUserData) -> &[SectionView] {
+        &user.sections
+    }
+
+    fn section_change(change: SectionChange) -> <Self::PersistentUserData as DataSection>::Args {
+        modeling_module::persistent_user_data::UserChange::Section(change)
+    }
+}
+
+impl UserSections for assembly_module::AssemblyModule {
+    fn sections(user: &Self::PersistentUserData) -> &[SectionView] {
+        &user.sections
+    }
+
+    fn section_change(change: SectionChange) -> <Self::PersistentUserData as DataSection>::Args {
+        assembly_module::user_data::UserChange::Section(change)
+    }
+}
+
+/// The open Section Analysis panel, drafting a new section or editing a saved one.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SectionPanel {
-    /// The Section Analysis panel is open.
-    pub shown: bool,
-    pub plane: Option<PlaneCandidate>,
+    id: Uuid,
+    name: String,
+    plane: Option<SectionPlane>,
     /// Clicks in the view pick the plane.
-    pub picking: bool,
+    picking: bool,
     pub offset_input: String,
     /// Last valid offset in millimeters, kept while the field holds a typo.
     offset: f64,
     /// The camera position when the plane was set.
     eye: Vec3,
     flip: bool,
+    /// The section as the panel opened on it, to tell whether it changed.
+    opened: Option<SectionView>,
+}
+
+impl SectionPanel {
+    fn new(id: Uuid, name: String) -> Self {
+        Self {
+            id,
+            name,
+            plane: None,
+            picking: true,
+            offset_input: "0".into(),
+            offset: 0.0,
+            eye: Vec3::ZERO,
+            flip: false,
+            opened: None,
+        }
+    }
+
+    fn editing(section: &SectionView, units: Units) -> Self {
+        let mut panel = Self {
+            id: section.id,
+            name: section.name.clone(),
+            plane: Some(section.plane.clone()),
+            picking: false,
+            offset_input: crate::ui::numbers::value_text(units, Unit::Millimeter, section.offset),
+            offset: section.offset,
+            eye: Vec3::from(section.eye),
+            flip: section.flip,
+            opened: None,
+        };
+        panel.opened = panel.section();
+        panel
+    }
+
+    fn changed(&self) -> bool {
+        self.section() != self.opened
+    }
+
+    /// The drafted section, `None` until it has a plane.
+    fn section(&self) -> Option<SectionView> {
+        Some(SectionView {
+            id: self.id,
+            name: self.name.clone(),
+            plane: self.plane.clone()?,
+            offset: self.offset,
+            eye: self.eye.into(),
+            flip: self.flip,
+            shown: true,
+        })
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
 pub enum SectionMessage {
-    /// The toolbar button: opens the panel, or closes it when open.
+    /// The toolbar button: opens the panel on a new section, or closes the open panel.
     Toggle,
-    /// Opens the panel cutting along an origin plane.
+    /// Opens the panel on a new section cutting along an origin plane.
     OnPlane(Plane),
     PickPlane,
     ToggleFlip,
-    /// Closes the panel, keeping a section that has its plane.
+    /// Saves the drafted section and closes the panel.
     Close,
-    /// Turns the section off.
-    Remove,
+    /// Closes the panel, leaving the saved sections as they were.
+    Cancel,
+    Edit(Uuid),
+    ToggleShown(Uuid),
+    Remove(Uuid),
+    OpenMenu(Uuid, iced::Point),
+    CloseMenu,
+    /// The cursor moved over the row menu, which has no submenus.
+    HoverMenu,
 }
 
 impl Analysis {
     /// Whether the Section Analysis panel is open.
-    pub fn section_shown(&self) -> bool {
-        self.section.as_ref().is_some_and(|s| s.shown)
+    pub const fn section_shown(&self) -> bool {
+        self.section.is_some()
     }
 
     /// Whether clicks in the view pick the section's plane.
     pub fn section_picking(&self) -> bool {
         self.section.as_ref().is_some_and(|s| s.picking)
-    }
-
-    /// Whether a section cuts the view or its panel is open.
-    pub const fn has_section(&self) -> bool {
-        self.section.is_some()
     }
 
     /// The typed offset, for edits that rename what it refers to.
@@ -64,30 +150,28 @@ impl Analysis {
     pub(crate) fn update_section(
         &mut self,
         viewport: &viewport::Viewport,
+        sections: &[SectionView],
+        units: Units,
         message: SectionMessage,
     ) {
         match message {
-            SectionMessage::Toggle if self.section_shown() => {
-                self.hide_section_panel(viewport);
-            }
-            SectionMessage::Toggle => self.open_section(viewport),
+            SectionMessage::Toggle if self.section_shown() => self.hide_section_panel(viewport),
+            SectionMessage::Toggle => self.open_section(viewport, sections, units, None),
             SectionMessage::OnPlane(plane) => {
-                if !self.section_shown() {
-                    self.open_section(viewport);
+                self.open_section(viewport, sections, units, None);
+                self.set_section_plane(viewport, SectionPlane::World(plane));
+            }
+            SectionMessage::Edit(id) => {
+                if self.section.as_ref().is_none_or(|s| s.id != id) {
+                    self.open_section(viewport, sections, units, Some(id));
                 }
-                self.set_section_plane(viewport, PlaneCandidate::World(plane));
             }
             SectionMessage::PickPlane => {
                 let Some(panel) = &mut self.section else {
                     return;
                 };
-                if panel.picking && panel.plane.is_some() {
-                    panel.picking = false;
-                    set_plane_picking(viewport, false);
-                } else {
-                    panel.picking = true;
-                    set_plane_picking(viewport, true);
-                }
+                panel.picking = !(panel.picking && panel.plane.is_some());
+                set_plane_picking(viewport, panel.picking);
             }
             SectionMessage::ToggleFlip => {
                 if let Some(panel) = &mut self.section {
@@ -95,7 +179,30 @@ impl Analysis {
                 }
             }
             SectionMessage::Close => self.hide_section_panel(viewport),
-            SectionMessage::Remove => self.close_section(viewport),
+            SectionMessage::Cancel => self.cancel_section(viewport),
+            SectionMessage::ToggleShown(id) => {
+                if let Some(section) = sections.iter().find(|s| s.id == id) {
+                    self.section_changes.push(SectionChange::Set(SectionView {
+                        shown: !section.shown,
+                        ..section.clone()
+                    }));
+                }
+            }
+            SectionMessage::Remove(id) => {
+                if self.section.as_ref().is_some_and(|s| s.id == id) {
+                    self.cancel_section(viewport);
+                }
+                self.section_changes.push(SectionChange::Remove(id));
+            }
+            SectionMessage::OpenMenu(id, at) => self.section_menu = Some((id, at)),
+            SectionMessage::CloseMenu => self.section_menu = None,
+            SectionMessage::HoverMenu => {}
+        }
+        if !matches!(
+            message,
+            SectionMessage::OpenMenu(..) | SectionMessage::HoverMenu
+        ) {
+            self.section_menu = None;
         }
     }
 
@@ -122,49 +229,63 @@ impl Analysis {
         }
     }
 
-    /// Opens the panel on the current section, or on a new one picking its plane.
-    fn open_section(&mut self, viewport: &viewport::Viewport) {
-        if let Some(panel) = &mut self.section {
-            panel.shown = true;
-            return;
-        }
-        self.section = Some(SectionPanel {
-            shown: true,
-            plane: None,
-            picking: true,
-            offset_input: "0".into(),
-            offset: 0.0,
-            eye: Vec3::ZERO,
-            flip: false,
-        });
-        set_plane_picking(viewport, true);
-    }
-
-    /// Closes the panel, and the section too while it has no plane yet.
-    pub fn hide_section_panel(&mut self, viewport: &viewport::Viewport) {
-        let Some(panel) = &mut self.section else {
-            return;
+    /// Opens the panel on the saved section `edit`, or on a new one picking its
+    /// plane, saving the section the panel drafted so far.
+    fn open_section(
+        &mut self,
+        viewport: &viewport::Viewport,
+        sections: &[SectionView],
+        units: Units,
+        edit: Option<Uuid>,
+    ) {
+        self.hide_section_panel(viewport);
+        let panel = match edit.and_then(|id| sections.iter().find(|s| s.id == id)) {
+            Some(section) => SectionPanel::editing(section, units),
+            None if edit.is_some() => return,
+            None => SectionPanel::new(Uuid::new_v4(), next_section_name(sections)),
         };
-        if panel.plane.is_none() {
-            self.close_section(viewport);
-            return;
+        set_plane_picking(viewport, panel.picking);
+        self.section = Some(panel);
+    }
+
+    /// Closes the panel, saving the drafted section when it has a plane.
+    pub fn hide_section_panel(&mut self, viewport: &viewport::Viewport) {
+        if let Some(section) = self.section.as_ref().and_then(SectionPanel::section) {
+            self.section_changes.push(SectionChange::Set(section));
         }
-        panel.shown = false;
-        if std::mem::take(&mut panel.picking) {
-            set_plane_picking(viewport, false);
+        self.cancel_section(viewport);
+    }
+
+    /// Closes the panel without saving what it drafted.
+    pub fn cancel_section(&mut self, viewport: &viewport::Viewport) {
+        if let Some(panel) = self.section.take() {
+            if panel.picking {
+                set_plane_picking(viewport, false);
+            }
         }
     }
 
-    pub fn close_section(&mut self, viewport: &viewport::Viewport) {
-        if self.section.take().is_some() {
+    /// Esc on the panel: stops picking a new plane, then closes the panel
+    /// unless it changed the section. `false` when the panel was not open.
+    pub fn escape_section(&mut self, viewport: &viewport::Viewport) -> bool {
+        let Some(panel) = &mut self.section else {
+            return false;
+        };
+        if panel.picking && panel.plane.is_some() {
+            panel.picking = false;
             set_plane_picking(viewport, false);
-            viewport
-                .state
-                .with_plugin_state_mut(|s: &mut ModelingViewportState| s.section = None);
+        } else if !panel.changed() {
+            self.cancel_section(viewport);
         }
+        true
     }
 
-    fn set_section_plane(&mut self, viewport: &viewport::Viewport, plane: PlaneCandidate) {
+    /// Closes the section row menu, `false` when it was not open.
+    pub const fn close_section_menu(&mut self) -> bool {
+        self.section_menu.take().is_some()
+    }
+
+    fn set_section_plane(&mut self, viewport: &viewport::Viewport, plane: SectionPlane) {
         let eye = viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| s.camera.pos);
@@ -177,50 +298,95 @@ impl Analysis {
         }
     }
 
-    /// Takes a plane clicked in the view and shows the cut, closing the panel while `covered`.
-    pub fn sync_section(&mut self, viewport: &viewport::Viewport, covered: bool) {
-        let Some(panel) = &self.section else {
-            return;
-        };
-        if panel.shown && covered {
-            self.hide_section_panel(viewport);
+    /// Saves the section changes of the data on screen for this user, takes a
+    /// plane clicked in the view, and shows the cut, closing the panel while `covered`.
+    /// `built` builds the data to its end, the model a lost face or datum is missing from.
+    pub fn sync_sections<M: UserSections, S>(
+        &mut self,
+        cx: &mut workspace::Context<'_, S>,
+        covered: bool,
+        built: impl FnOnce(&Arc<ProjectView>, DataId) -> Option<Arc<BuiltModel>>,
+    ) {
+        if covered {
+            self.hide_section_panel(cx.viewport);
         }
-        let Some(panel) = &self.section else {
-            return;
-        };
-        if panel.picking {
-            if let Some(picked) = viewport
+        if self.section_picking() {
+            if let Some(picked) = cx
+                .viewport
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| s.plane_picked.take())
                 .flatten()
             {
-                self.set_section_plane(viewport, picked);
+                let plane = match picked {
+                    PlaneCandidate::World(plane) => SectionPlane::World(plane),
+                    PlaneCandidate::Datum(id) => SectionPlane::Datum(id),
+                    PlaneCandidate::Face(face) => SectionPlane::Face(face.name),
+                };
+                self.set_section_plane(cx.viewport, plane);
             }
         }
-        let section = self.section.as_ref().and_then(|panel| {
-            Some(Section {
-                plane: panel.plane.clone()?,
-                offset: panel.offset,
-                eye: panel.eye,
-                flip: panel.flip,
+        let changes = std::mem::take(&mut self.section_changes);
+        if !changes.is_empty() {
+            if let Some(data) = cx.view.open_data_by_id::<M>(cx.data) {
+                let mut cb = project::ChangeBuilder::from(&data);
+                for change in changes {
+                    data.apply_persistent_user(M::section_change(change), &mut cb);
+                }
+                cx.commit_user_state(cb);
+            }
+        }
+        let stored = cx
+            .view
+            .open_data_by_id::<M>(cx.data)
+            .map(|data| M::sections(data.persistent_user).to_vec())
+            .unwrap_or_default();
+        let drafted = self.section.as_ref().and_then(SectionPanel::section);
+        self.sections_lost = if stored
+            .iter()
+            .chain(&drafted)
+            .any(|s| !matches!(s.plane, SectionPlane::World(_)))
+        {
+            built(cx.view, cx.data).map_or_else(Vec::new, |model| {
+                stored
+                    .iter()
+                    .chain(&drafted)
+                    .filter(|s| match &s.plane {
+                        SectionPlane::World(_) => false,
+                        SectionPlane::Datum(id) => !model.datum_frames.iter().any(|(d, _)| d == id),
+                        SectionPlane::Face(name) => model.names.resolve(name).is_empty(),
+                    })
+                    .map(|s| s.id)
+                    .collect()
             })
-        });
-        viewport
+        } else {
+            Vec::new()
+        };
+        let mut shown: Vec<SectionView> = drafted.iter().cloned().collect();
+        shown.extend(
+            stored
+                .into_iter()
+                .filter(|s| s.shown && drafted.as_ref().is_none_or(|d| d.id != s.id)),
+        );
+        self.sections_uncut = shown
+            .split_off(shown.len().min(MAX_CLIP_PLANES))
+            .into_iter()
+            .map(|s| s.id)
+            .collect();
+        cx.viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.section = section);
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.sections = shown);
     }
 
     /// The open Section Analysis panel, naming its plane with `plane_label`
     /// and editing its offset with `offset`, its messages sent through `wrap`.
     pub fn section_dialog<'a, M: Clone + 'a>(
         &'a self,
-        viewport: &viewport::Viewport,
-        plane_label: impl Fn(&PlaneCandidate) -> String,
+        plane_label: impl Fn(&SectionPlane) -> String,
         offset: iced::Element<'a, M>,
         wrap: impl Fn(AnalysisMessage) -> M,
     ) -> Option<iced::Element<'a, M>> {
         use iced::widget::{column, row};
-        let panel = self.section.as_ref().filter(|s| s.shown)?;
+        let panel = self.section.as_ref()?;
         let message = |m| wrap(AnalysisMessage::Section(m));
         let mut body = column![].spacing(8);
         if panel.picking {
@@ -244,10 +410,7 @@ impl Analysis {
             .on_activate(pick.clone())
             .on_clear(pick)
             .error(
-                viewport
-                    .state
-                    .plugin_state::<ModelingViewportState>()
-                    .is_some_and(|s| s.section_lost && !panel.picking)
+                (!panel.picking && self.sections_lost.contains(&panel.id))
                     .then_some("This plane is no longer in the model."),
             ),
         );
@@ -258,41 +421,96 @@ impl Analysis {
             Some(message(SectionMessage::ToggleFlip))
         )]);
         body = body.push(icara::dialog_footer(
-            ("Cancel", Some(message(SectionMessage::Remove))),
-            ("OK", Some(message(SectionMessage::Close))),
+            ("Cancel", Some(message(SectionMessage::Cancel))),
+            (
+                "OK",
+                panel
+                    .plane
+                    .is_some()
+                    .then(|| message(SectionMessage::Close)),
+            ),
         ));
         Some(
-            icara::panel("Section Analysis", body)
+            icara::panel(panel.name.clone(), body)
                 .style(icara::theme::panel_translucent_style)
                 .width(crate::DIALOG_WIDTH)
                 .into(),
         )
     }
 
-    /// A chip naming the section while its panel is closed, to edit it unless `locked`, or remove it.
-    pub fn section_chip(&self, locked: bool) -> Option<iced::Element<'_, AnalysisMessage>> {
-        use iced::widget::{row, text};
-        self.section.as_ref().filter(|s| !s.shown)?;
-        let message = |m| AnalysisMessage::Section(m);
-        Some(
-            icara::toolbar_group(
-                row![
-                    text("\u{25e9} Section").size(icara::theme::TEXT_BODY),
-                    icara::link_button(
-                        "Edit",
-                        (!locked).then_some(message(SectionMessage::Toggle))
-                    ),
-                    icara::tooltip(
-                        icara::icon_button("\u{2715}", Some(message(SectionMessage::Remove))),
-                        "Turn the section off"
-                    ),
-                ]
-                .spacing(6)
-                .align_y(iced::Alignment::Center),
-            )
-            .padding([2, 8])
-            .into(),
-        )
+    /// One row per saved section with its eye, `None` while there are none.
+    /// Rows only open their menu and the panel while `locked` is false.
+    pub fn section_rows<'a>(
+        &'a self,
+        sections: &'a [SectionView],
+        locked: bool,
+    ) -> Option<iced::Element<'a, AnalysisMessage>> {
+        if sections.is_empty() {
+            return None;
+        }
+        let message = AnalysisMessage::Section;
+        let rows = sections.iter().map(|section| {
+            let id = section.id;
+            let editing = self.section.as_ref().is_some_and(|s| s.id == id);
+            let uncut = self.sections_uncut.contains(&id);
+            let mut row = icara::tree_row(icara::RowIcon::Text("\u{25e9}"), section.name.clone())
+                .trailing(Some(
+                    icara::eye_toggle(
+                        !section.shown,
+                        (!editing).then_some(message(SectionMessage::ToggleShown(id))),
+                    )
+                    .into(),
+                ))
+                .error(self.sections_lost.contains(&id))
+                .warning(uncut)
+                .selected(editing);
+            if !locked {
+                row = row
+                    .on_press(message(SectionMessage::CloseMenu))
+                    .on_double_click(message(SectionMessage::Edit(id)))
+                    .on_right_press(move |at| message(SectionMessage::OpenMenu(id, at)));
+            }
+            if uncut {
+                icara::tooltip(row, "Only six sections cut at once")
+            } else {
+                row.into()
+            }
+        });
+        Some(iced::widget::column(rows).into())
+    }
+
+    /// The open section row menu, kept inside `window`.
+    pub fn section_menu<'a>(
+        &'a self,
+        sections: &[SectionView],
+        window: iced::Rectangle,
+    ) -> Option<iced::Element<'a, AnalysisMessage>> {
+        let (id, position) = self.section_menu?;
+        let section = sections.iter().find(|s| s.id == id)?;
+        let message = |m| Some(AnalysisMessage::Section(m));
+        let items = [
+            icara::menu_item("Edit", message(SectionMessage::Edit(id))),
+            icara::menu_item(
+                if section.shown { "Hide" } else { "Show" },
+                message(SectionMessage::ToggleShown(id)),
+            ),
+            icara::menu_separator(),
+            icara::menu_item("Delete", message(SectionMessage::Remove(id))),
+        ];
+        let height = icara::menu::menu_height(&items);
+        let position = iced::Point::new(
+            position
+                .x
+                .clamp(0.0, (window.width - icara::menu::MENU_WIDTH).max(0.0)),
+            position.y.clamp(0.0, (window.height - height).max(0.0)),
+        );
+        Some(icara::context_menu(
+            position,
+            &items,
+            None,
+            |_| AnalysisMessage::Section(SectionMessage::HoverMenu),
+            AnalysisMessage::Section(SectionMessage::CloseMenu),
+        ))
     }
 }
 
