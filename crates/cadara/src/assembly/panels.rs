@@ -7,6 +7,7 @@ use crate::workspaces::Kind;
 use workspace::Read;
 
 use assembly_module::assembly::{AssemblyTransaction, InstanceChange};
+use assembly_module::build::SourceError;
 use assembly_module::freedom::Freedom;
 use assembly_module::joint::{JointChange, JointKind};
 use assembly_module::session::DraftItem;
@@ -62,13 +63,16 @@ impl AssemblyWorkspace {
             });
     }
 
-    /// Whether the instance or a joint on it failed to build.
+    /// Whether the instance or a joint on it failed to build. A part with nothing modeled yet has not failed.
     fn instance_failed(&self, cx: &ViewCx<'_>, id: Uuid) -> bool {
         let Some(built) = self.built(cx) else {
             return false;
         };
         let joints = Self::assembly(cx).joints();
-        built.instance_errors.iter().any(|(i, _)| *i == id)
+        built
+            .instance_errors
+            .iter()
+            .any(|(i, e)| *i == id && !matches!(e, SourceError::Empty))
             || built
                 .joint_errors
                 .iter()
