@@ -908,28 +908,11 @@ pub fn tool_hover(
     proposal.pos
 }
 
-use modeling_module::operation::sketch_solve::solve_sketch;
-use sketch_solver::SolveStatus;
-
 /// One selected sketch element.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SketchPick {
     Point(Uuid),
     Entity(Uuid),
-}
-
-/// Solved point positions plus circle radii from a live drag.
-pub type DragPreview = (Vec<(Uuid, Point2D)>, Vec<(Uuid, f64)>);
-
-/// Live-solves the sketch with `point` dragged to `target`.
-///
-/// Returns the solved positions and circle radii, or `None` when the
-/// solver reports the constraints inconsistent (callers keep the last
-/// converged preview).
-#[must_use]
-pub fn drag_solve(sketch: &Sketch, point: Uuid, target: Point2D) -> Option<DragPreview> {
-    let solved = solve_sketch(sketch, Some((point, target)));
-    (solved.status == SolveStatus::Converged).then_some((solved.positions, solved.radii))
 }
 
 /// `MovePoint` transactions for every previewed position that moved, pattern copies left to their sources.
@@ -942,10 +925,11 @@ pub fn drag_release_changes(sketch: &Sketch, preview: &[(Uuid, Point2D)]) -> Vec
         .collect();
     let stored: std::collections::HashMap<Uuid, Point2D> =
         sketch.points.iter().map(|(id, p)| (*id, p.pos)).collect();
+    // Solver noise stays below this, so a drag that moves nothing commits nothing.
     preview
         .iter()
         .filter(|(id, pos)| {
-            !copies.contains(id) && stored.get(id).is_some_and(|p| dist2d(*p, *pos) > 1e-12)
+            !copies.contains(id) && stored.get(id).is_some_and(|p| dist2d(*p, *pos) > 1e-9)
         })
         .map(|(id, pos)| SketchChange::MovePoint { id: *id, pos: *pos })
         .collect()

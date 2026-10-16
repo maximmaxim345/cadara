@@ -1,4 +1,5 @@
 use modeling_module::operation::sketch::{ResolvedFrame, Sketch};
+use modeling_module::operation::sketch_solve::solve_drag;
 use modeling_module::session_data::SketchTool;
 use uuid::Uuid;
 
@@ -12,8 +13,8 @@ use super::{
     plane_pick,
     rich_mesh::RichMesh,
     sketch_mode::{
-        cursor_on_plane, drag_draws, drag_release_changes, drag_solve, edit_snap, pick_at, snap,
-        tool_click, tool_hover, Cursor, SketchPick, Snap,
+        cursor_on_plane, drag_draws, drag_release_changes, edit_snap, pick_at, snap, tool_click,
+        tool_hover, Cursor, SketchPick, Snap,
     },
     sketch_picks::VisibleSketch,
     state::{ModelingViewportState, PickMode},
@@ -44,15 +45,15 @@ pub(super) fn handle_cursor_moved(
             .is_some_and(|p| p.distance(position) >= 4.0);
     if state.l_button_pressed && !past_threshold {
     } else if state.l_button_pressed && state.drag_point.is_some() {
-        // Live drag: solve toward the cursor, keep the last converged
-        // preview on inconsistent intermediate states.
+        // Live drag: solve toward the cursor, keep the last preview while
+        // the constraints contradict each other.
         state.dragging = true;
         if let (Some((_, sketch, _)), Some(point)) = (active_sketch, state.drag_point) {
             if let Some((_, cursor)) = plane_cursor(state, active_sketch, position, bounds) {
                 let target = drag_inference(sketch, point, cursor, &mut state.drag_classified).pos;
-                if let Some((positions, radii)) = drag_solve(sketch, point, target) {
-                    state.drag_preview = positions;
-                    state.drag_radii = radii;
+                if let Some(solved) = solve_drag(sketch, point, target, &[], &[]) {
+                    state.drag_preview = solved.positions;
+                    state.drag_radii = solved.radii;
                 }
             }
         }

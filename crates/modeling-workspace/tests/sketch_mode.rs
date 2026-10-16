@@ -283,8 +283,8 @@ fn arc_center_matches_circumcenter() {
     );
 }
 
-use modeling_module::operation::sketch_solve::solve_sketch;
-use modeling_workspace::viewport::sketch_mode::{drag_release_changes, drag_solve};
+use modeling_module::operation::sketch_solve::{solve_drag, solve_sketch};
+use modeling_workspace::viewport::sketch_mode::drag_release_changes;
 
 /// Fully constrained unit square (fixed corner, H/V sides, two dimensions).
 fn constrained_square() -> Sketch {
@@ -343,8 +343,9 @@ fn drag_emits_moves_only_on_release() {
     let mut sketch = constrained_square();
     // Drag the corner opposite the anchor outward.
     let dragged = Uuid::from_u128(3);
-    let (preview, _radii) =
-        drag_solve(&sketch, dragged, Point2D::new(2.0, 1.5)).expect("drag solve converges");
+    let preview = solve_drag(&sketch, dragged, Point2D::new(2.0, 1.5), &[], &[])
+        .expect("drag solve converges")
+        .positions;
 
     // Nothing changed in the sketch itself during the drag.
     assert_eq!(sketch, constrained_square());
@@ -575,4 +576,15 @@ fn trim_and_extend_on_a_circle_leave_a_far_line_alone() {
         &sketch,
     );
     assert!(extend.changes.is_empty(), "{:?}", extend.changes);
+}
+
+#[test]
+fn a_drag_that_moves_nothing_commits_nothing() {
+    let sketch = constrained_square();
+    let preview: Vec<(Uuid, Point2D)> = sketch
+        .points
+        .iter()
+        .map(|(id, p)| (*id, Point2D::new(p.pos.x + 1e-11, p.pos.y)))
+        .collect();
+    assert!(drag_release_changes(&sketch, &preview).is_empty());
 }
