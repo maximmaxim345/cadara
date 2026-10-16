@@ -420,3 +420,36 @@ fn a_broken_constraint_stored_the_other_way_round_stays_broken_in_its_zone() {
     drag(&mut point_drag, &sketch, &[(-2.0364, 2.2062)]);
     assert!(point_drag.held.is_empty(), "{:?}", point_drag.held);
 }
+
+#[test]
+fn a_rectangle_drawn_from_the_origin_lets_go_of_it_when_a_corner_is_pulled_sideways() {
+    use modeling_module::session_data::SketchTool;
+    use modeling_workspace::viewport::sketch_mode::{tool_click, ToolState};
+    let mut sketch = Sketch::default();
+    let mut state = ToolState::default();
+    let at = |x, y| Cursor {
+        pos: Point2D::new(x, y),
+        px_per_world: PX_PER_WORLD,
+    };
+    let _ = tool_click(SketchTool::Rectangle, &mut state, at(0.01, 0.01), &sketch);
+    let corner = tool_click(SketchTool::Rectangle, &mut state, at(1.0, 1.2), &sketch);
+    for change in corner.changes {
+        sketch.apply_change(change);
+    }
+    let on_axis = sketch
+        .points
+        .iter()
+        .find(|(_, p)| p.pos.distance(Point2D::new(0.0, 1.2)) < 1e-9)
+        .map(|(id, _)| *id)
+        .expect("the rectangle has a corner on the Y axis");
+    let path: Vec<(f64, f64)> = (1..=10)
+        .map(|i| (-0.03 * f64::from(i), 1.2 + 0.03 * f64::from(i)))
+        .collect();
+    let mut point_drag = PointDrag::new(on_axis);
+    let solved = drag(&mut point_drag, &sketch, &path);
+    assert_eq!(point_drag.broken.len(), 1, "{:?}", point_drag.held);
+    assert!(solved
+        .positions
+        .iter()
+        .any(|(i, p)| *i == on_axis && p.distance(Point2D::new(-0.3, 1.5)) < 1e-6));
+}

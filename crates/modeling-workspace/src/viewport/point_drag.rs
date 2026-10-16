@@ -353,7 +353,7 @@ impl PointDrag {
         judged
     }
 
-    /// The automatic constraint, held or stored on the point or its lines, whose removal at least halves the gap of `solved`.
+    /// The automatic constraint, held or stored on the point, its lines or their other ends, whose removal at least halves the gap of `solved`.
     fn find_holder(
         &self,
         base: &Sketch,
@@ -366,12 +366,34 @@ impl PointDrag {
             .filter(|(_, e)| e.points().contains(&self.point))
             .map(|(id, _)| *id)
             .collect();
-        let stored = base.constraints.iter().filter(|(id, c)| {
-            base.is_automatic(*id)
-                && c.refs()
+        let ends: Vec<Uuid> = base
+            .entities
+            .iter()
+            .filter(|(id, _)| using.contains(id))
+            .flat_map(|(_, e)| e.points())
+            .filter(|p| *p != self.point)
+            .collect();
+        let on_point = |c: &SketchConstraint| {
+            c.refs()
+                .iter()
+                .any(|r| *r == self.point || using.contains(r))
+        };
+        let automatic: Vec<&(Uuid, SketchConstraint)> = base
+            .constraints
+            .iter()
+            .filter(|(id, _)| base.is_automatic(*id))
+            .collect();
+        // Then those on the other ends of its lines, which hold the point through user constraints on them.
+        let stored = automatic
+            .iter()
+            .copied()
+            .filter(|(_, c)| on_point(c))
+            .chain(
+                automatic
                     .iter()
-                    .any(|r| *r == self.point || using.contains(r))
-        });
+                    .copied()
+                    .filter(|(_, c)| !on_point(c) && c.refs().iter().any(|r| ends.contains(r))),
+            );
         let mut best: Option<(Uuid, SketchConstraint, f64)> = None;
         for (id, constraint) in self.held.iter().chain(stored).take(BREAK_CANDIDATES) {
             let trial = if self.held.iter().any(|(i, _)| i == id) {
