@@ -574,23 +574,39 @@ impl App {
         let question = match item {
             Item::Document(id) => {
                 let name = view.open_document(*id)?.name().into_owned();
-                format!("Delete {name}?")
+                match users_outside(view, &[*id]).as_slice() {
+                    [] => format!("Delete {name}?"),
+                    [user] => format!("Delete {name}? {user} uses it."),
+                    users => format!(
+                        "Delete {name}? {} use it.",
+                        crate::assembly::and_list(users)
+                    ),
+                }
             }
             Item::Part(part) => {
                 let (host, _) = crate::assembly::inline_host(view, *part)?;
                 crate::assembly::delete_part_question(view, host, *part)
             }
             Item::Folder(folder) => {
-                let inside = view
+                let inside: Vec<project::DocumentId> = view
                     .documents()
                     .filter(|d| d.path().is_some_and(|p| p.is_inside(folder)))
-                    .count();
-                match inside {
+                    .map(|d| d.id)
+                    .collect();
+                let question = match inside.len() {
                     0 => format!("Delete {}?", folder.get_name()),
                     1 => format!("Delete {} and the document inside it?", folder.get_name()),
                     n => format!(
                         "Delete {} and the {n} documents inside it?",
                         folder.get_name()
+                    ),
+                };
+                match users_outside(view, &inside).as_slice() {
+                    [] => question,
+                    [user] => format!("{question} {user} uses documents in it."),
+                    users => format!(
+                        "{question} {} use documents in it.",
+                        crate::assembly::and_list(users)
                     ),
                 }
             }
@@ -1049,6 +1065,21 @@ impl Tree<'_> {
             on_right_press: Message::Home(HomeMessage::OpenMenu(MenuTarget::Item(item))),
         })
     }
+}
+
+/// Names of the documents outside `doomed` that use one of them, by name.
+fn users_outside(view: &project::ProjectView, doomed: &[project::DocumentId]) -> Vec<String> {
+    let mut names: Vec<String> = doomed
+        .iter()
+        .filter_map(|id| view.open_document(*id))
+        .flat_map(|d| view.users(d.primary()))
+        .filter_map(|user| view.owner_of(user))
+        .filter(|owner| !doomed.contains(owner))
+        .filter_map(|owner| Some(view.open_document(owner)?.name().into_owned()))
+        .collect();
+    names.sort();
+    names.dedup();
+    names
 }
 
 /// Meta text of a document row whose primary data is gone.
