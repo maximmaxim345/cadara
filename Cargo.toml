@@ -91,3 +91,13 @@ keywords = ["cad", "gui", "brep", "graphics", "iced"]
 naga = { git = "https://github.com/maximmaxim345/wgpu", rev = "454e1552c1ba79f0a66bdf0f75d7c311aaa7dcb7" }
 wgpu-hal = { git = "https://github.com/maximmaxim345/wgpu", rev = "454e1552c1ba79f0a66bdf0f75d7c311aaa7dcb7" }
 wgpu-types = { git = "https://github.com/maximmaxim345/wgpu", rev = "454e1552c1ba79f0a66bdf0f75d7c311aaa7dcb7" }
+
+# The constraint solver's dense matrix math is too slow for live drags unoptimized.
+[profile.dev.package.sketch-solver]
+opt-level = 3
+
+[profile.dev.package.nalgebra]
+opt-level = 3
+
+[profile.dev.package.matrixmultiply]
+opt-level = 3
