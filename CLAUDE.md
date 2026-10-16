@@ -239,9 +239,31 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   sketch already defines or contradicts adds nothing, and a refused target
   gives way to the next one in range. Hover computes the click's changes
   (`ToolOutput::inferred` names the inferred ones), its glyphs follow the
-  cursor and the click commits exactly those. A point drag snaps through the
-  same inference but only onto stored points and curves, never onto its own
-  lines or pattern relatives, and adds no constraint yet.
+  cursor and the click commits exactly those. Inferred constraints are
+  automatic (`Sketch::automatic`), the shape's own (a Rectangle's sides),
+  the Constrain tools and dimensions are user constraints. Clicking an
+  automatic constraint's glyph, or applying it again with its Constrain
+  tool, keeps it ("Horizontal kept"). Its glyph draws grey until then, and
+  an automatic Coincident shows one too.
+- A point drag (`viewport/point_drag.rs`) runs the same inference, never
+  onto its own lines or pattern relatives, and holds what it snaps to
+  tentatively: the point lands on the target, the target holds still and
+  the glyphs ride beside the cursor. Release adds them as automatic
+  constraints, in the drag's one undo step. The solve (`solve_drag`) moves
+  only the geometry the point connects to, and the point stops where the
+  constraints let it get closest to the cursor, so pulling against them
+  slides. Snaps and breaks are judged with the far ends of the point's
+  lines held still where an automatic constraint sets the line's
+  direction, so a free line with an automatic Horizontal doesn't just move
+  along. Lines held by user constraints keep their far ends free, so a
+  rectangle corner snaps onto a point and the rectangle resizes. A point
+  snap wins over a held direction. Past a 2 px
+  gap a dashed tether runs to the cursor and the automatic constraint
+  holding the point shows its glyph in accent above it. Past 15 px that
+  constraint breaks (a held snap, or a stored automatic one on the point or
+  its lines). User constraints never break: the far ends then follow. A
+  broken snap snaps again only after the cursor left its snap zone. Esc
+  cancels the drag.
 - A dimension the sketch already defines (a diagonal of a dimensioned
   rectangle) is added as driven when its ruler converts: it shows the
   measured value in parentheses, "(7.07 mm)", in grey and never constrains.
@@ -351,9 +373,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   for Extrude). Invalid tools are greyed with the reason as their tip. A
   selection never greys a tool: picks no field takes are dropped, and the
   tip says which.
-- Esc backs out one level per press: it ends the active tool, then clears
-  the selection, then stops the active pick field, then closes the open
-  dialog. A draft with changes (a sketch, a step dialog, the sketch pattern
+- Esc backs out one level per press: it cancels a point drag, then ends
+  the active tool, then clears the selection, then stops the active pick
+  field, then closes the open dialog. A draft with changes (a sketch, a step dialog, the sketch pattern
   dialog or a section) never closes on Esc, only Cancel discards it.
 - Every dialog, the sketch and sketch pattern dialogs included, shows the
   step's errors, warnings and draft notice in one status block above its
