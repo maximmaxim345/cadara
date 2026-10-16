@@ -111,8 +111,16 @@ impl PartWorkspace {
         iced::Task::none()
     }
 
-    /// Esc: the pattern dialog and the delete confirm take it, then it ends a parameter edit, Section, a menu or a rename, else [`Self::back_out`].
+    /// Esc: a point drag, the pattern dialog and the delete confirm take it, then it ends a parameter edit, Section, a menu or a rename, else [`Self::back_out`].
     pub(crate) fn escape_key(&mut self, cx: &mut Cx<'_>) {
+        let cancelled = cx
+            .viewport
+            .state
+            .with_plugin_state_mut(ModelingViewportState::cancel_point_drag)
+            .unwrap_or(false);
+        if cancelled {
+            return;
+        }
         if self.sketch_pattern.is_some() {
             if let Some(field) = self.sketch_pattern.as_ref().and_then(|e| e.field) {
                 self.update_sketch_pattern(cx, PatternMessage::Activate(field));

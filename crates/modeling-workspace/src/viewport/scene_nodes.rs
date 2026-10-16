@@ -4,6 +4,7 @@ use modeling_module::topo::name::SubshapeKind;
 use modeling_module::ModelingModule;
 use viewport::{ErasedPrimitive, ProjectState, ViewportEvent};
 
+use super::point_drag::PointDrag;
 use super::{
     manipulator::grab_manipulator,
     navigation::{fit_if_covered, fit_new_body, navigate, wheel_zoom},
@@ -206,8 +207,8 @@ pub fn run(
                 state.tool_drag = false;
                 state.press_position = Some(state.cursor_position);
                 if in_sketch_mode && session.active_tool == SketchTool::Select {
-                    state.drag_point = match sketch_snap(&state, state.cursor_position) {
-                        Some((_, Snap::Point(id, _))) => Some(id),
+                    state.point_drag = match sketch_snap(&state, state.cursor_position) {
+                        Some((_, Snap::Point(id, _))) => Some(PointDrag::new(id)),
                         _ => None,
                     };
                 }

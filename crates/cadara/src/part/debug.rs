@@ -1,8 +1,9 @@
 //! Debug driver dumps and messages of the part on screen.
 
 use crate::analysis::{AnalysisMessage, SectionMessage};
-use crate::part::constraint_tool::ConstraintMessage;
+use crate::part::constraint_tool::{constraint_label, ConstraintMessage};
 use crate::part::design_panel::StepMessage;
+use crate::part::glyphs::{constraint_picks, element_name};
 use crate::part::numbers::NumberMessage;
 use crate::part::parameters::ParamMessage;
 use crate::part::params::{DraftMessage, ExtentKind};
@@ -20,6 +21,7 @@ use modeling_module::session_data::SketchTool;
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::constrain;
 use modeling_workspace::viewport::navigation::view_cube;
+use modeling_workspace::viewport::sketch_mode::SketchPick;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use modeling_workspace::viewport::value_handle::HandleShape;
 use uuid::Uuid;
@@ -236,15 +238,44 @@ impl PartWorkspace {
             ));
             lines.push(format!("debug dump inferred: {:?}", s.tool_state.hints));
             if let Some((_, sketch)) = Self::active_sketch(cx) {
+                let named = |constraint: &SketchConstraint| {
+                    let names: Vec<String> = constraint_picks(&sketch, constraint)
+                        .into_iter()
+                        .map(|pick| element_name(&sketch, pick))
+                        .collect();
+                    format!("{} [{}]", constraint_label(constraint), names.join(", "))
+                };
                 for (i, (id, constraint)) in sketch.constraints.iter().enumerate() {
+                    let class = if sketch.is_driven(*id) {
+                        "driven"
+                    } else if sketch.is_automatic(*id) {
+                        "auto"
+                    } else {
+                        "user"
+                    };
                     lines.push(format!(
-                        "debug dump constraint: {i} {} {}",
-                        crate::part::constraint_tool::constraint_label(constraint),
-                        if sketch.is_driven(*id) {
-                            "driven"
-                        } else {
-                            "driving"
-                        },
+                        "debug dump constraint: {i} {} {class}",
+                        named(constraint)
+                    ));
+                }
+                if let Some(drag) = s.point_drag.as_ref().filter(|_| s.dragging) {
+                    let at = s
+                        .drag_preview
+                        .iter()
+                        .find(|(id, _)| *id == drag.point)
+                        .map(|(_, p)| *p);
+                    let held: Vec<String> = drag.held.iter().map(|(_, c)| named(c)).collect();
+                    let broken: Vec<String> = drag
+                        .broken
+                        .iter()
+                        .filter_map(|id| sketch.constraints.iter().find(|(i, _)| i == id))
+                        .map(|(_, c)| named(c))
+                        .collect();
+                    lines.push(format!(
+                        "debug dump drag: point={} at={at:?} gap_px={:.1} tentative={held:?} broken={broken:?} holding={:?}",
+                        element_name(&sketch, SketchPick::Point(drag.point)),
+                        drag.gap_px,
+                        drag.holding.as_ref().map(&named),
                     ));
                 }
             }

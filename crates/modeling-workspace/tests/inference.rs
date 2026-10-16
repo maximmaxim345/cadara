@@ -327,6 +327,7 @@ fn a_dragged_end_follows_the_cursor_off_its_own_point_and_line() {
             &sketch,
             Uuid::from_u128(2),
             at(cursor.x, cursor.y),
+            &[],
             &mut classified,
         );
         assert_eq!(inference.pos, cursor);
@@ -339,7 +340,7 @@ fn a_dragged_point_never_snaps_to_its_own_pattern_copy() {
     use modeling_module::operation::sketch_pattern::{copy_id, PatternKind, SketchPattern};
     use modeling_workspace::viewport::inference::{drag_inference, Classified};
     let mut sketch = diagonal();
-    sketch.points[0].1.pos = Point2D::new(0.04, 0.5);
+    sketch.points[0].1.pos = Point2D::new(0.1, 0.5);
     sketch.apply_change(SketchChange::SetPattern {
         id: Uuid::from_u128(30),
         pattern: SketchPattern {
@@ -349,9 +350,9 @@ fn a_dragged_point_never_snaps_to_its_own_pattern_copy() {
     });
     let copy = copy_id(Uuid::from_u128(30), Uuid::from_u128(1), 1);
     let mut classified = Classified::default();
-    for dragged in [Uuid::from_u128(1), copy] {
-        let inference = drag_inference(&sketch, dragged, at(0.0, 0.5), &mut classified);
-        assert_eq!(inference.pos, Point2D::new(0.0, 0.5), "{dragged}");
+    for (dragged, x) in [(Uuid::from_u128(1), -0.1), (copy, 0.1)] {
+        let inference = drag_inference(&sketch, dragged, at(x, 0.5), &[], &mut classified);
+        assert_eq!(inference.pos, Point2D::new(x, 0.5), "{dragged}");
         assert!(inference.constraints.is_empty(), "{inference:?}");
     }
 }
@@ -394,6 +395,7 @@ fn a_drag_refused_by_the_nearest_point_snaps_to_the_next_one() {
         &sketch,
         Uuid::from_u128(2),
         at(2.0, 1.03),
+        &[],
         &mut Classified::default(),
     );
     assert_eq!(inference.pos, Point2D::new(2.07, 1.0), "{inference:?}");

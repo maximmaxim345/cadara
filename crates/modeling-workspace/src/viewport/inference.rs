@@ -24,15 +24,6 @@ pub struct Inference {
     pub constraints: Vec<SketchConstraint>,
 }
 
-/// Which snaps an inference offers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Snaps {
-    /// Points, the origin, midpoints, curves, the axes and line directions.
-    All,
-    /// Only stored points and curves.
-    Geometry,
-}
-
 pub(super) fn is_fixed(sketch: &Sketch, point: Uuid) -> bool {
     sketch.points.iter().any(|(i, p)| *i == point && p.fixed)
 }
@@ -74,7 +65,6 @@ fn point_targets(
     sketch: &Sketch,
     subject: Uuid,
     cursor: Cursor,
-    snaps: Snaps,
     is_target: impl Fn(Uuid) -> bool,
 ) -> Vec<(SketchConstraint, Point2D)> {
     let at = cursor.pos;
@@ -89,19 +79,17 @@ fn point_targets(
         near.sort_by(|a, b| a.0.total_cmp(&b.0));
         near.into_iter().map(|(_, c, p)| (c, p))
     };
-    let all = snaps == Snaps::All;
     let points = sketch
         .points
         .iter()
         .filter(|(id, _)| is_target(*id))
         .map(|(id, p)| (*id, p.pos))
-        .chain(all.then_some((ORIGIN, Point2D::default())))
+        .chain([(ORIGIN, Point2D::default())])
         .map(|(id, pos)| (SketchConstraint::Coincident { a: subject, b: id }, pos))
         .collect();
     let midpoints = sketch
         .entities
         .iter()
-        .filter(|_| all)
         .filter_map(|(id, entity)| {
             let SketchEntity::Line { start, end } = entity else {
                 return None;
@@ -140,9 +128,7 @@ fn point_targets(
         point: subject,
         entity: axis,
     };
-    let axis = if !all {
-        None
-    } else if at.y.abs() <= entity_radius && at.y.abs() <= at.x.abs() {
+    let axis = if at.y.abs() <= entity_radius && at.y.abs() <= at.x.abs() {
         Some((on(X_AXIS), Point2D::new(at.x, 0.0)))
     } else {
         (at.x.abs() <= entity_radius).then(|| (on(Y_AXIS), Point2D::new(0.0, at.y)))
@@ -292,10 +278,9 @@ pub(super) fn arc_end_tangent(
 /// line through it snaps onto. Lines through it then pick up a direction
 /// and, ending on a circle or arc, Tangent.
 /// Arcs ending at it pick up Tangent with a line they leave along.
-/// `snaps` limits these to stored points and curves.
 /// Only constraints that take freedom from the sketch with the ones before
 /// them are inferred, trying farther targets of a kind when the nearest is
-/// refused.
+/// refused. `refused` constraints are never inferred.
 /// `excluded` points and entities, the subject and the entities using it
 /// are never targets.
 #[must_use]
@@ -304,7 +289,7 @@ pub fn infer(
     subject: Uuid,
     cursor: Cursor,
     excluded: &[Uuid],
-    snaps: Snaps,
+    refused: &[SketchConstraint],
     classified: &mut Classified,
 ) -> Inference {
     let uses_subject = |id: Uuid| {
@@ -316,7 +301,6 @@ pub fn infer(
     let through: Vec<(Uuid, Uuid)> = sketch
         .entities
         .iter()
-        .filter(|_| snaps == Snaps::All)
         .filter_map(|(id, entity)| match entity {
             SketchEntity::Line { start, end } if *end == subject => Some((*id, *start)),
             SketchEntity::Line { start, end } if *start == subject => Some((*id, *end)),
@@ -326,14 +310,15 @@ pub fn infer(
     let free = is_free(sketch, subject);
     let mut constraints: Vec<SketchConstraint> = vec![];
     let mut keep = |constraints: &mut Vec<SketchConstraint>, candidate: SketchConstraint| {
-        let kept = (free && constraints.is_empty())
-            || classified.takes_freedom(sketch, constraints, &candidate);
+        let kept = !refused.contains(&candidate)
+            && ((free && constraints.is_empty())
+                || classified.takes_freedom(sketch, constraints, &candidate));
         if kept {
             constraints.push(candidate);
         }
         kept
     };
-    let target = point_targets(sketch, subject, cursor, snaps, |id| {
+    let target = point_targets(sketch, subject, cursor, |id| {
         id != subject && !excluded.contains(&id) && !uses_subject(id)
     })
     .into_iter()
@@ -369,7 +354,6 @@ pub fn infer(
     let arcs = sketch
         .entities
         .iter()
-        .filter(|_| snaps == Snaps::All)
         .filter_map(|(id, entity)| match entity {
             SketchEntity::Arc { center, start, end } if *start == subject || *end == subject => {
                 Some((*id, *center))
@@ -411,13 +395,14 @@ pub(super) fn holds_point(constraint: &SketchConstraint, subject: Uuid) -> bool 
     }
 }
 
-/// Where a drag of `point` toward `cursor` lands: on a stored point or curve
-/// it could be constrained to, never on its pattern source, copies or their curves.
+/// Where a drag of `point` toward `cursor` lands and what holds it there,
+/// never on its pattern source, copies or their curves, never by `refused`.
 #[must_use]
 pub fn drag_inference(
     sketch: &Sketch,
     point: Uuid,
     cursor: Cursor,
+    refused: &[SketchConstraint],
     classified: &mut Classified,
 ) -> Inference {
     let copies = sketch.pattern_copies();
@@ -440,12 +425,5 @@ pub fn drag_inference(
         .map(|(id, _)| *id)
         .chain(relatives.iter().copied())
         .collect();
-    infer(
-        sketch,
-        point,
-        cursor,
-        &excluded,
-        Snaps::Geometry,
-        classified,
-    )
+    infer(sketch, point, cursor, &excluded, refused, classified)
 }

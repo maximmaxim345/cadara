@@ -1,10 +1,8 @@
 use modeling_module::operation::sketch::{ResolvedFrame, Sketch};
-use modeling_module::operation::sketch_solve::solve_drag;
 use modeling_module::session_data::SketchTool;
 use uuid::Uuid;
 
 use super::camera::Projection;
-use super::inference::drag_inference;
 use super::{
     axis_pick, constrain,
     manipulator::drag_manipulator,
@@ -13,8 +11,8 @@ use super::{
     plane_pick,
     rich_mesh::RichMesh,
     sketch_mode::{
-        cursor_on_plane, drag_draws, drag_release_changes, edit_snap, pick_at, snap, tool_click,
-        tool_hover, Cursor, SketchPick, Snap,
+        cursor_on_plane, drag_draws, edit_snap, pick_at, snap, tool_click, tool_hover, Cursor,
+        SketchPick, Snap,
     },
     sketch_picks::VisibleSketch,
     state::{ModelingViewportState, PickMode},
@@ -44,17 +42,17 @@ pub(super) fn handle_cursor_moved(
             .press_position
             .is_some_and(|p| p.distance(position) >= 4.0);
     if state.l_button_pressed && !past_threshold {
-    } else if state.l_button_pressed && state.drag_point.is_some() {
+    } else if state.l_button_pressed && state.point_drag.is_some() {
         // Live drag: solve toward the cursor, keep the last preview while
         // the constraints contradict each other.
         state.dragging = true;
-        if let (Some((_, sketch, _)), Some(point)) = (active_sketch, state.drag_point) {
-            if let Some((_, cursor)) = plane_cursor(state, active_sketch, position, bounds) {
-                let target = drag_inference(sketch, point, cursor, &mut state.drag_classified).pos;
-                if let Some(solved) = solve_drag(sketch, point, target, &[], &[]) {
-                    state.drag_preview = solved.positions;
-                    state.drag_radii = solved.radii;
-                }
+        let cursor = plane_cursor(state, active_sketch, position, bounds);
+        if let (Some((_, sketch, _)), Some((_, cursor)), Some(drag)) =
+            (active_sketch, cursor, state.point_drag.as_mut())
+        {
+            if let Some(solved) = drag.update(sketch, cursor) {
+                state.drag_preview = solved.positions;
+                state.drag_radii = solved.radii;
             }
         }
     } else if state.l_button_pressed
@@ -273,9 +271,9 @@ pub(super) fn handle_left_release(
                 state.tool_state = super::sketch_mode::ToolState::default();
             }
         }
-        // A completed point drag commits one MovePoint batch.
-        if let (Some((step_id, sketch, _)), Some(_)) = (active_sketch, state.drag_point) {
-            let changes = drag_release_changes(sketch, &state.drag_preview);
+        // A completed point drag commits one batch: its moves, snaps and breaks.
+        if let (Some((step_id, sketch, _)), Some(drag)) = (active_sketch, &state.point_drag) {
+            let changes = drag.release_changes(sketch, &state.drag_preview);
             state
                 .pending_changes
                 .extend(changes.into_iter().map(|c| (*step_id, c)));
@@ -331,7 +329,7 @@ pub(super) fn handle_left_release(
     } else {
         toggle_model_pick(state, sketches, mesh, bounds);
     }
-    state.drag_point = None;
+    state.point_drag = None;
 }
 
 /// A Select-tool click toggles the snapped element, a miss clears.

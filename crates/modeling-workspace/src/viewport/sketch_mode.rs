@@ -284,7 +284,7 @@ use modeling_module::operation::sketch::{
 use modeling_module::operation::Operation;
 
 use super::inference::{
-    arc_end_tangent, holds_point, infer, is_fixed, mark_automatic, Classified, Inference, Snaps,
+    arc_end_tangent, holds_point, infer, is_fixed, mark_automatic, Classified, Inference,
 };
 use modeling_module::session_data::{ConstraintKind, SketchTool};
 
@@ -367,7 +367,7 @@ fn infer_drawn(
         }
         trial.apply_change(change.clone());
     }
-    infer(&trial, subject, cursor, &excluded, Snaps::All, classified)
+    infer(&trial, subject, cursor, &excluded, &[], classified)
 }
 
 /// A free point at `pos`.
@@ -844,7 +844,8 @@ fn extend_click(snap: &Snap, sketch: &Sketch, out: &mut ToolOutput) {
 }
 
 /// The glyph kind of an inferred constraint.
-const fn hint(constraint: &SketchConstraint) -> Option<ConstraintKind> {
+#[must_use]
+pub const fn hint(constraint: &SketchConstraint) -> Option<ConstraintKind> {
     Some(match constraint {
         SketchConstraint::Coincident { .. } | SketchConstraint::PointOnEntity { .. } => {
             ConstraintKind::Coincident

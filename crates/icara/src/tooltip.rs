@@ -1,6 +1,6 @@
 //! Hover tips.
 
-use crate::theme::{panel_style, toolbar_group_style, TEXT_SMALL};
+use crate::theme::{panel_style, toolbar_group_style, ACCENT, TEXT_SMALL};
 use iced::widget::{container, text};
 use iced::Element;
 
@@ -25,6 +25,15 @@ pub fn tip<'a, Message: 'a>(
     label: impl text::IntoFragment<'a>,
 ) -> container::Container<'a, Message> {
     container::Container::new(text(label).size(TEXT_SMALL))
+        .style(toolbar_group_style)
+        .padding([2, 6])
+}
+
+/// A [`tip`] in [`ACCENT`].
+pub fn accent_tip<'a, Message: 'a>(
+    label: impl text::IntoFragment<'a>,
+) -> container::Container<'a, Message> {
+    container::Container::new(text(label).size(TEXT_SMALL).color(ACCENT))
         .style(toolbar_group_style)
         .padding([2, 6])
 }

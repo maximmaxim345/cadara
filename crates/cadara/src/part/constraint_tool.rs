@@ -9,7 +9,7 @@ use modeling_module::operation::sketch_solve::{classify_addition, Addition};
 use modeling_module::session_data::{ConstraintKind, SessionChange, SketchTool};
 use modeling_workspace::viewport::constrain::{self, Fit};
 use modeling_workspace::viewport::ruler::Ruler;
-use modeling_workspace::viewport::sketch_mode::SketchPick;
+use modeling_workspace::viewport::sketch_mode::{hint, SketchPick};
 use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
 
@@ -355,24 +355,59 @@ impl PartWorkspace {
         icara::ToolGroup::new("Constrain", tools)
     }
 
-    /// Glyphs of the constraints the next drawing click adds, following the cursor.
+    /// Glyphs of the constraints the next drawing click or the point drag adds, following the cursor,
+    /// and while a drag pulls, the automatic constraint holding its point beside it.
     pub(crate) fn inference_tip<'a>(cx: &ViewCx<'a>) -> Option<iced::Element<'a, Message>> {
         Self::session(cx).active_sketch?;
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
-        if state.tool_state.hints.is_empty() {
-            return None;
+        let at_screen = |at: iced::Point| iced::Padding {
+            top: at.y + 18.0,
+            left: at.x + 14.0,
+            right: 0.0,
+            bottom: 0.0,
+        };
+        let drag = state.point_drag.as_ref().filter(|_| state.dragging);
+        let hints: Vec<ConstraintKind> = match drag {
+            Some(drag) => drag.held.iter().filter_map(|(_, c)| hint(c)).collect(),
+            None => state.tool_state.hints.clone(),
+        };
+        let mut tips: Vec<iced::Element<'a, Message>> = vec![];
+        if !hints.is_empty() {
+            let glyphs: Vec<&str> = hints.iter().map(|k| glyph(*k)).collect();
+            tips.push(
+                iced::widget::container(icara::tip(glyphs.join(" ")))
+                    .padding(at_screen(state.cursor_position))
+                    .into(),
+            );
         }
-        let glyphs: Vec<&str> = state.tool_state.hints.iter().map(|k| glyph(*k)).collect();
-        let at = state.cursor_position;
-        Some(
-            iced::widget::container(icara::tip(glyphs.join(" ")))
-                .padding(iced::Padding {
-                    top: at.y + 18.0,
-                    left: at.x + 14.0,
-                    right: 0.0,
-                    bottom: 0.0,
-                })
-                .into(),
-        )
+        let holding = drag.and_then(|drag| {
+            let kind = hint(drag.holding.as_ref()?)?;
+            let (_, sketch) = Self::active_sketch(cx)?;
+            let pos = state
+                .drag_preview
+                .iter()
+                .find(|(id, _)| *id == drag.point)
+                .map(|(_, p)| *p)
+                .or_else(|| sketch.point_position(drag.point))?;
+            let world = state.last_sketch_frame.as_ref()?.lift(pos);
+            let at = state
+                .camera
+                .world_to_screen([world.x(), world.y(), world.z()], cx.viewport.bounds())?;
+            Some((kind, at))
+        });
+        // Above and left of the point, so it never covers the glyphs at the cursor.
+        if let Some((kind, at)) = holding {
+            tips.push(
+                iced::widget::container(icara::accent_tip(glyph(kind)))
+                    .padding(iced::Padding {
+                        top: (at.y - 28.0).max(0.0),
+                        left: (at.x - 26.0).max(0.0),
+                        right: 0.0,
+                        bottom: 0.0,
+                    })
+                    .into(),
+            );
+        }
+        (!tips.is_empty()).then(|| iced::widget::Stack::with_children(tips).into())
     }
 }

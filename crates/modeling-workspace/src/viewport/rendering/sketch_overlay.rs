@@ -131,6 +131,31 @@ fn overlay_line_list(
         segment(pair[0], pair[1]);
     }
     strokes.extend(dimension_strokes(active, state, world_per_px));
+    if let Some(drag) = state
+        .point_drag
+        .as_ref()
+        .filter(|d| d.gap_px > crate::viewport::point_drag::TETHER_PX)
+    {
+        let at = crate::viewport::sketch_mode::point_pos(
+            &active.sketch,
+            drag.point,
+            &state.drag_preview,
+        );
+        if let Some(at) = at {
+            let ends = [
+                lift_vec3(&active.frame, at),
+                lift_vec3(&active.frame, drag.cursor),
+            ];
+            strokes.push((
+                Stroke::Ruler,
+                Segment::dashed(
+                    &ends,
+                    Stroke::Ruler.width(),
+                    CONSTRUCTION_DASH_PX * world_per_px / 2.0,
+                ),
+            ));
+        }
+    }
     (lines, strokes)
 }
 

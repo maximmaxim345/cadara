@@ -11,6 +11,7 @@ mod model_picks;
 pub mod navigation;
 pub mod picking;
 pub mod plane_pick;
+pub mod point_drag;
 pub mod reference_images;
 mod rendering;
 pub use rendering::AXIS_COLORS;

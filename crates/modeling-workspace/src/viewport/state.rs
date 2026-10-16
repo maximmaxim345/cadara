@@ -1,7 +1,7 @@
 use super::camera::Camera;
-use super::inference::Classified;
 use super::navigation::{view_cube::CubeRegion, ViewAnimation};
 use super::plane_pick::PlaneCandidate;
+use super::point_drag::PointDrag;
 use super::sketch_mode::{SketchPick, ToolState};
 use assembly_module::joint::Snap;
 use modeling_module::operation::sketch::{Point2D, Sketch, SketchChange, SketchConstraint};
@@ -117,10 +117,8 @@ pub struct ModelingViewportState {
     pub sketch_clicks: u32,
     /// Sketch element under the cursor (Select tool).
     pub sketch_hover: Option<SketchPick>,
-    /// Point grabbed by the Select tool while the button is down.
-    pub drag_point: Option<Uuid>,
-    /// Which snaps a point drag may infer, kept across the moves of a drag.
-    pub drag_classified: Classified,
+    /// Point grabbed by the Select tool while the button is down, and what its drag holds and broke.
+    pub point_drag: Option<PointDrag>,
     /// True while a shape tool drags out its shape (press = first click,
     /// release = second) instead of panning the camera.
     pub tool_drag: bool,
@@ -233,6 +231,17 @@ pub struct ShownAxis {
 }
 
 impl ModelingViewportState {
+    /// Drops a point drag without committing it, ending its press. `false` when no point drag is live.
+    pub fn cancel_point_drag(&mut self) -> bool {
+        if !self.dragging || self.point_drag.take().is_none() {
+            return false;
+        }
+        self.drag_preview.clear();
+        self.drag_radii.clear();
+        self.release_pointer();
+        true
+    }
+
     /// Ends every press and drag in progress, for a view that misses their release.
     pub const fn release_pointer(&mut self) {
         self.l_button_pressed = false;
