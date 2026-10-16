@@ -1,0 +1,72 @@
+//! The Export dialog of an assembly: its shown instances in place.
+
+use crate::assembly::boundary::Message;
+use crate::assembly::{AssemblyWorkspace, Cx};
+use crate::export::Choices;
+
+#[derive(Debug, Clone)]
+pub enum ExportMessage {
+    Open,
+    Choose(Choices),
+    Save,
+    /// Writes to `path` without asking, with the open dialog's other choices.
+    #[cfg(not(target_arch = "wasm32"))]
+    SaveTo(crate::export::Format, std::path::PathBuf),
+    Close,
+}
+
+impl AssemblyWorkspace {
+    pub(crate) fn update_export(&mut self, cx: &mut Cx<'_>, message: ExportMessage) {
+        let done = match message {
+            ExportMessage::Open => {
+                self.menu = None;
+                self.picker = None;
+                self.export = Some(Choices::default());
+                Ok(())
+            }
+            ExportMessage::Choose(choices) => {
+                if let Some(open) = &mut self.export {
+                    *open = choices;
+                }
+                Ok(())
+            }
+            ExportMessage::Save => self.export.take().map_or(Ok(()), |choices| {
+                let name = cx
+                    .view
+                    .open_document(cx.document)
+                    .map_or_else(|| "Untitled".into(), |d| d.name().into_owned());
+                crate::export::save(&name, choices, || {
+                    crate::export::assembly_shape(&self.cache, cx.view, self.data)
+                })
+            }),
+            #[cfg(not(target_arch = "wasm32"))]
+            ExportMessage::SaveTo(format, path) => {
+                let choices = Choices {
+                    format,
+                    ..self.export.take().unwrap_or_default()
+                };
+                crate::export::assembly_shape(&self.cache, cx.view, self.data)
+                    .ok_or(crate::export::ExportError::Empty)
+                    .and_then(|shape| crate::export::write(&shape, choices, &path))
+            }
+            ExportMessage::Close => {
+                self.export = None;
+                Ok(())
+            }
+        };
+        if let Err(e) = done {
+            cx.request(workspace::Request::FileError(format!("Export failed. {e}")));
+        }
+    }
+
+    /// The Export dialog, centered over the assembly.
+    pub(crate) fn export_dialog(&self) -> Option<iced::Element<'_, Message>> {
+        Some(crate::export::dialog(
+            self.export?,
+            |choices| Message::Export(ExportMessage::Choose(choices)),
+            None,
+            Message::Export(ExportMessage::Save),
+            Message::Export(ExportMessage::Close),
+        ))
+    }
+}

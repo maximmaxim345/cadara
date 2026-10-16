@@ -181,6 +181,7 @@ impl AssemblyWorkspace {
     /// Opens a dialog on `item`, a new one or an edit of the committed item with its id.
     pub(crate) fn open_draft(&mut self, cx: &mut Cx<'_>, item: DraftItem, new: bool) {
         self.close_dialog_state(cx);
+        self.export = None;
         Self::select_instance(&cx.read(), None);
         self.fit_pending = true;
         self.dialog_height = 0.0;

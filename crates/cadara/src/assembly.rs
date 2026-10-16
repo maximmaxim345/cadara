@@ -5,6 +5,7 @@ mod boundary;
 mod debug;
 mod dialogs;
 mod document;
+mod export;
 mod inline;
 mod joints;
 mod overlay;
@@ -45,6 +46,8 @@ pub struct AssemblyWorkspace {
     analysis: crate::analysis::Analysis,
     /// The open Insert picker.
     picker: Option<picker::InsertPicker>,
+    /// The open Export dialog.
+    export: Option<crate::export::Choices>,
     /// Open row menu and where it opens.
     menu: Option<(panels::RowTarget, iced::Point)>,
     /// Inline rename in progress in the Parts or Joints panel.
@@ -79,6 +82,7 @@ impl AssemblyWorkspace {
             cache,
             analysis: crate::analysis::Analysis::default(),
             picker: None,
+            export: None,
             menu: None,
             renaming: None,
             confirm_delete: None,

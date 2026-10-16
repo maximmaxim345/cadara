@@ -3,6 +3,7 @@
 use crate::analysis::{AnalysisMessage, SectionMessage};
 use crate::assembly::boundary::{DraftMessage, Message, PickerMessage, RowMessage};
 use crate::assembly::dialogs::Number;
+use crate::assembly::export::ExportMessage;
 use crate::assembly::joints::SnapField;
 use crate::assembly::panels::RowTarget;
 use crate::assembly::{AssemblyWorkspace, ViewCx};
@@ -34,6 +35,7 @@ fn frame_text(frame: &Isometry3<f64>) -> String {
 
 impl AssemblyWorkspace {
     /// Maps a debug command name to a message of the assembly.
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn debug_assembly_message(
         &self,
         cx: &ViewCx<'_>,
@@ -66,6 +68,13 @@ impl AssemblyWorkspace {
             "add" if arg == "insert" => Message::Picker(PickerMessage::Open(None)),
             "add" if arg == "joint" => Message::AddJoint,
             "newpart" => Message::NewPart,
+            "export" => Message::Export(match arg.split_once(':') {
+                None => ExportMessage::Open,
+                Some((format, path)) => ExportMessage::SaveTo(
+                    crate::export::Format::from_extension(format)?,
+                    path.into(),
+                ),
+            }),
             "joint" => Message::AddJoint,
             "insert" => Message::Picker(PickerMessage::Open(nth_document(arg))),
             "insertsrc" => Message::Picker(PickerMessage::Insert(nth_document(arg)?)),

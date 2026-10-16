@@ -2,6 +2,7 @@
 
 use crate::analysis::AnalysisMessage;
 use crate::assembly::dialogs::{evaluate, Batch, Number, UNITS};
+use crate::assembly::export::ExportMessage;
 use crate::assembly::joints::SnapField;
 use crate::assembly::panels::RowTarget;
 use crate::assembly::{AssemblyWorkspace, Cx, Shared, ViewCx};
@@ -30,6 +31,7 @@ pub enum Message {
     /// A frame was drawn while the camera turns, or a menu row was hovered.
     Poll,
     Analysis(AnalysisMessage),
+    Export(ExportMessage),
     Picker(PickerMessage),
     Draft(DraftMessage),
     Row(RowMessage),
@@ -169,6 +171,7 @@ impl AssemblyWorkspace {
         match message {
             Message::Poll => {}
             Message::Analysis(message) => self.update_analysis(&cx.read(), message),
+            Message::Export(message) => self.update_export(cx, message),
             Message::Picker(message) => self.update_picker(cx, message),
             Message::Draft(message) => self.update_draft(cx, message),
             Message::Row(message) => return self.update_rows(cx, message),
@@ -250,11 +253,13 @@ impl AssemblyWorkspace {
         }
     }
 
-    /// Esc backs out one level: a menu or rename, the picker, the Measure
-    /// picks and panel, the Section panel, the selection, the pick field,
-    /// then an unchanged dialog. Only Cancel discards a changed draft.
+    /// Esc backs out one level: the Export dialog, a menu or rename, the
+    /// picker, the Measure picks and panel, the Section panel, the selection,
+    /// the pick field, then an unchanged dialog. Only Cancel discards a
+    /// changed draft.
     fn escape_key(&mut self, cx: &mut Cx<'_>) {
-        if self.menu.take().is_some()
+        if self.export.take().is_some()
+            || self.menu.take().is_some()
             || self.renaming.take().is_some()
             || self.confirm_delete.take().is_some()
             || self.picker.take().is_some()
@@ -447,7 +452,7 @@ impl AssemblyWorkspace {
             && Self::assembly(cx).parts().is_empty()
             && Self::draft(cx).is_none()
             && self.picker.is_none();
-        let overlays: [Option<iced::Element<'a, Message>>; 7] = [
+        let overlays: [Option<iced::Element<'a, Message>>; 8] = [
             Some(
                 crate::analysis::Analysis::view_controls(cx.viewport, false).map(Message::Analysis),
             ),
@@ -468,6 +473,7 @@ impl AssemblyWorkspace {
                     .into()
             }),
             self.insert_picker(cx),
+            self.export_dialog(),
             self.menu_layer(cx)
                 .or_else(|| self.delete_dialog(cx))
                 .or_else(|| {
@@ -587,7 +593,9 @@ impl Workspace for AssemblyWorkspace {
             can_redo: draft.is_none_or(|d| !d.redo.is_empty()),
             undo_tip: Some(OPEN_DIALOG_TIP),
             redo_tip: Some(OPEN_DIALOG_TIP),
-            export: None,
+            export: draft
+                .is_none()
+                .then_some(Message::Export(ExportMessage::Open)),
         }
     }
 

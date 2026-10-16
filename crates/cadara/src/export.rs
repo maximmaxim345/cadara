@@ -77,6 +77,20 @@ pub enum ExportError {
     Write(#[from] std::io::Error),
 }
 
+/// The shown instances of the assembly `data` as the view places them, `None` when they hold no solid.
+#[must_use]
+pub fn assembly_shape(
+    cache: &model_cache::ModelCache,
+    view: &std::sync::Arc<project::ProjectView>,
+    data: project::DataId,
+) -> Option<Shape> {
+    let model_cache::Shown::Assembly(built) = cache.shown(view, data)? else {
+        return None;
+    };
+    let shape = built.model.shape.clone();
+    (!shape.solids().is_empty()).then_some(shape)
+}
+
 /// Writes the solids of `shape` to `path` as `choices` say.
 ///
 /// # Errors
@@ -107,7 +121,7 @@ fn bytes(shape: &Shape, choices: Choices) -> Result<Vec<u8>, ExportError> {
 }
 
 /// Asks where to save the file `name`, then writes `shape` there, or downloads it in the browser.
-pub fn save(
+pub(crate) fn save(
     name: &str,
     choices: Choices,
     shape: impl FnOnce() -> Option<Shape>,
@@ -138,7 +152,7 @@ pub fn save(
 }
 
 /// The Export dialog centered over the document, `extra` below its format and refinement.
-pub fn dialog<'a, M: Clone + 'a>(
+pub(crate) fn dialog<'a, M: Clone + 'a>(
     choices: Choices,
     choose: impl Fn(Choices) -> M,
     extra: Option<iced::Element<'a, M>>,
