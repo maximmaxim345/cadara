@@ -1,0 +1,101 @@
+//! Creating and deleting the inline parts of an assembly.
+
+use crate::assembly::{AssemblyTransaction, InlinePart, Instance, InstanceTarget};
+use crate::AssemblyModule;
+use modeling_module::placement::Placement;
+use modeling_module::ModelingModule;
+use project::{ChangeBuilder, DataId, ProjectView};
+use uuid::Uuid;
+
+/// Why an assembly can't get a new inline part.
+#[derive(Debug, thiserror::Error)]
+pub enum NewPartError {
+    #[error("The assembly no longer exists.")]
+    Gone,
+}
+
+/// Why an inline part can't be deleted.
+#[derive(Debug, thiserror::Error)]
+pub enum DeletePartError {
+    #[error("Only a part inside this assembly can be deleted with it.")]
+    NotInlinePart,
+}
+
+/// Plans a new inline part of `assembly` named `Part N`, numbered past
+/// every part already named so, placed once at the origin and grounded
+/// when it is the assembly's first instance, as one entry.
+///
+/// # Errors
+/// Returns [`NewPartError::Gone`] when `assembly` is not an assembly in a document.
+///
+/// # Panics
+/// If a [`ChangeBuilder`] of a different project was passed.
+pub fn new_inline_part(
+    view: &ProjectView,
+    cb: &mut ChangeBuilder,
+    assembly: DataId,
+) -> Result<DataId, NewPartError> {
+    let host = view
+        .open_data_by_id::<AssemblyModule>(assembly)
+        .ok_or(NewPartError::Gone)?;
+    let document = view
+        .owner_of(assembly)
+        .and_then(|d| view.open_document(d))
+        .ok_or(NewPartError::Gone)?;
+    let last = host
+        .persistent
+        .parts()
+        .iter()
+        .filter_map(|p| p.name.strip_prefix("Part ")?.parse::<u32>().ok())
+        .max()
+        .unwrap_or(0);
+    let part = document.create_data::<ModelingModule>(cb).id;
+    for tx in [
+        AssemblyTransaction::AddInlinePart(InlinePart {
+            data: part,
+            name: format!("Part {}", last + 1),
+        }),
+        AssemblyTransaction::AddInstance(Instance {
+            id: Uuid::new_v4(),
+            source: part,
+            target: InstanceTarget::Whole,
+            name: String::new(),
+            placement: Placement::default(),
+            grounded: host.persistent.instances().is_empty(),
+        }),
+    ] {
+        host.apply_persistent(tx, cb);
+    }
+    Ok(part)
+}
+
+/// Plans deleting the inline part `part` of `assembly` with its instances
+/// and every joint on them, as one entry.
+///
+/// # Errors
+/// Returns [`DeletePartError::NotInlinePart`] when `part` is not an inline part of `assembly`.
+///
+/// # Panics
+/// If a [`ChangeBuilder`] of a different project was passed.
+pub fn delete_inline_part(
+    view: &ProjectView,
+    cb: &mut ChangeBuilder,
+    assembly: DataId,
+    part: DataId,
+) -> Result<(), DeletePartError> {
+    let host = view
+        .open_data_by_id::<AssemblyModule>(assembly)
+        .filter(|host| host.persistent.parts().iter().any(|p| p.data == part))
+        .ok_or(DeletePartError::NotInlinePart)?;
+    let data = view
+        .open_data_by_id::<ModelingModule>(part)
+        .ok_or(DeletePartError::NotInlinePart)?;
+    for instance in host.persistent.instances() {
+        if instance.source == part {
+            host.apply_persistent(AssemblyTransaction::RemoveInstance(instance.id), cb);
+        }
+    }
+    host.apply_persistent(AssemblyTransaction::RemoveInlinePart(part), cb);
+    data.delete(cb);
+    Ok(())
+}

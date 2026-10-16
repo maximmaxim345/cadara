@@ -9,6 +9,7 @@
 pub mod assembly;
 pub mod build;
 pub mod freedom;
+mod inline_part;
 pub mod joint;
 mod joint_solver;
 mod own_document;
@@ -16,6 +17,7 @@ pub mod references;
 pub mod session;
 pub mod user_data;
 
+pub use inline_part::{delete_inline_part, new_inline_part, DeletePartError, NewPartError};
 pub use own_document::{move_to_own_document, OwnDocumentError};
 
 use module::DataSection;
