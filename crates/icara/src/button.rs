@@ -56,6 +56,7 @@ pub struct GlyphButton<'a, Message> {
     glyph: text::Fragment<'a>,
     selected: bool,
     alert: bool,
+    muted: bool,
     on_press: Option<Message>,
 }
 
@@ -69,6 +70,7 @@ pub fn glyph_button<'a, Message>(
         glyph: glyph.into_fragment(),
         selected: false,
         alert: false,
+        muted: false,
         on_press,
     }
 }
@@ -86,6 +88,13 @@ impl<Message> GlyphButton<'_, Message> {
         self.alert = alert;
         self
     }
+
+    /// Shows the glyph in [`DISABLED_INK`].
+    #[must_use]
+    pub const fn muted(mut self, muted: bool) -> Self {
+        self.muted = muted;
+        self
+    }
 }
 
 impl<'a, Message: Clone + 'a> From<GlyphButton<'a, Message>> for Element<'a, Message> {
@@ -94,6 +103,7 @@ impl<'a, Message: Clone + 'a> From<GlyphButton<'a, Message>> for Element<'a, Mes
             glyph,
             selected,
             alert,
+            muted,
             on_press,
         } = glyph;
         button(text(glyph).size(TEXT_BODY))
@@ -105,7 +115,13 @@ impl<'a, Message: Clone + 'a> From<GlyphButton<'a, Message>> for Element<'a, Mes
                     } else {
                         HOVER_FILL
                     })),
-                    text_color: if alert { DANGER } else { INK },
+                    text_color: if alert {
+                        DANGER
+                    } else if muted {
+                        DISABLED_INK
+                    } else {
+                        INK
+                    },
                     border: Border {
                         color: if alert { DANGER } else { OUTLINE },
                         width: if selected || alert { 1.0 } else { 0.0 },

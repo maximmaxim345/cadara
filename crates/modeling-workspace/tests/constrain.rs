@@ -314,3 +314,31 @@ fn coincident_on_two_circles_makes_them_concentric() {
         concentric
     );
 }
+
+#[test]
+fn applying_an_automatic_constraint_again_keeps_it() {
+    use modeling_workspace::viewport::constrain::keep_changes;
+    let mut sketch = sketch();
+    let horizontal = SketchConstraint::Horizontal {
+        line: Uuid::from_u128(11),
+    };
+    for change in [
+        SketchChange::AddConstraint {
+            id: Uuid::from_u128(21),
+            constraint: horizontal.clone(),
+        },
+        SketchChange::SetAutomatic {
+            id: Uuid::from_u128(21),
+            automatic: true,
+        },
+    ] {
+        sketch.apply_change(change);
+    }
+    assert_eq!(
+        keep_changes(&sketch, &[horizontal]),
+        [SketchChange::SetAutomatic {
+            id: Uuid::from_u128(21),
+            automatic: false,
+        }]
+    );
+}

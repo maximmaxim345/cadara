@@ -54,6 +54,7 @@ impl PartWorkspace {
             ConstraintMessage::ConstraintButton(kind) => self.press_constraint(cx, *kind),
             ConstraintMessage::SelectConstraint(id) => {
                 self.selected_constraint = (self.selected_constraint != Some(*id)).then_some(*id);
+                self.keep_constraint(cx, *id);
             }
             ConstraintMessage::DeleteConstraint | ConstraintMessage::DeleteDimension => {
                 self.hover_glyph(&cx.read(), None);

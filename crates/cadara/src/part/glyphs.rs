@@ -30,6 +30,8 @@ pub struct Glyph {
     pub tip: String,
     /// The constraint takes part in a contradiction just reported.
     pub alert: bool,
+    /// Inference added the constraint, so a drag can pull it off.
+    pub automatic: bool,
 }
 
 /// The sketch elements a constraint references.
@@ -107,6 +109,7 @@ fn anchor(sketch: &Sketch, pick: SketchPick) -> Option<Point2D> {
 fn glyph_of(
     sketch: &Sketch,
     constraint: &SketchConstraint,
+    automatic: bool,
 ) -> Option<(&'static str, Vec<SketchPick>)> {
     use ConstraintKind as K;
     use SketchConstraint as C;
@@ -135,7 +138,8 @@ fn glyph_of(
         C::PointOnEntity { .. } => ("\u{2022}", first_point()),
         C::Symmetric { .. } => (glyph(K::Symmetric), first_point()),
         C::Midpoint { .. } => (glyph(K::Midpoint), first_point()),
-        // Coincident points share a dot, which already shows it.
+        // Coincident points share a dot, which already shows a user one. An automatic one needs a glyph to keep it by.
+        C::Coincident { .. } if automatic => (glyph(K::Coincident), first_point()),
         C::Coincident { .. }
         | C::Distance { .. }
         | C::PointLineDistance { .. }
@@ -170,7 +174,8 @@ impl PartWorkspace {
             .collect();
         let mut out = Vec::new();
         for (id, constraint) in &sketch.constraints {
-            let Some((plate, beside)) = glyph_of(&sketch, constraint) else {
+            let automatic = sketch.is_automatic(*id);
+            let Some((plate, beside)) = glyph_of(&sketch, constraint, automatic) else {
                 continue;
             };
             let picks = constraint_picks(&sketch, constraint);
@@ -198,13 +203,17 @@ impl PartWorkspace {
                 continue;
             }
             let names: Vec<String> = picks.iter().map(|p| element_name(&sketch, *p)).collect();
-            let tip = format!("{}: {}", constraint_label(constraint), names.join(", "));
+            let mut tip = format!("{}: {}", constraint_label(constraint), names.join(", "));
+            if automatic {
+                tip.push_str("\nAutomatic: a drag can pull it off. Click to keep it.");
+            }
             out.extend(plates.into_iter().map(|at| Glyph {
                 id: *id,
                 symbol: plate,
                 at,
                 tip: tip.clone(),
                 alert: conflicts.contains(id),
+                automatic,
             }));
         }
         out.extend(self.pattern_glyphs(cx, &sketch, &state, &frame, &focus));
@@ -269,6 +278,7 @@ impl PartWorkspace {
                     names.join(", ")
                 ),
                 alert: false,
+                automatic: false,
             });
         }
         out
@@ -362,7 +372,8 @@ impl PartWorkspace {
                         Some(Message::Constraint(ConstraintMessage::SelectConstraint(id))),
                     )
                     .selected(selected || self.hovered_glyph == Some(id))
-                    .alert(glyph.alert);
+                    .alert(glyph.alert)
+                    .muted(glyph.automatic);
                     row = row.push(icara::tooltip(
                         iced::widget::mouse_area(plate)
                             .on_enter(Message::Sketch(SketchMessage::HoverGlyph(Some(id))))

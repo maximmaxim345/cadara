@@ -197,6 +197,7 @@ impl PartWorkspace {
     ) -> Option<Uuid> {
         let (step_id, sketch) =
             Self::active_sketch(&cx.read()).filter(|(id, _)| Self::drafting(&cx.read(), *id))?;
+        let kept = constrain::keep_changes(&sketch, &constraints);
         let changes: Vec<SketchChange> = constraints
             .into_iter()
             .filter(|c| !sketch.has_equivalent(c))
@@ -206,7 +207,12 @@ impl PartWorkspace {
             })
             .collect();
         if changes.is_empty() {
-            self.notify(already(kind));
+            if kept.is_empty() {
+                self.notify(already(kind));
+            } else {
+                self.notify(format!("{} kept", constrain::name(kind)));
+                Self::edit_sketch(cx, step_id, kept);
+            }
             return None;
         }
         match classify_addition(&sketch, &changes) {
@@ -224,10 +230,18 @@ impl PartWorkspace {
                     [SketchChange::AddConstraint { id, .. }] => Some(*id),
                     _ => None,
                 };
-                Self::edit_sketch(cx, step_id, changes.into_iter().chain(label).collect());
+                Self::edit_sketch(
+                    cx,
+                    step_id,
+                    changes.into_iter().chain(label).chain(kept).collect(),
+                );
                 return added;
             }
-            Addition::Implied => self.notify(already(kind)),
+            Addition::Implied if kept.is_empty() => self.notify(already(kind)),
+            Addition::Implied => {
+                self.notify(format!("{} kept", constrain::name(kind)));
+                Self::edit_sketch(cx, step_id, kept);
+            }
             Addition::Inconsistent => self.notify(
                 "The sketch is over defined. Remove a conflicting constraint first.".into(),
             ),
@@ -248,6 +262,31 @@ impl PartWorkspace {
             }
         }
         None
+    }
+
+    /// Makes the automatic constraint `id` a user one, as a click on its glyph does.
+    pub(crate) fn keep_constraint(&mut self, cx: &mut Cx<'_>, id: Uuid) {
+        let Some((step_id, sketch)) =
+            Self::active_sketch(&cx.read()).filter(|(id, _)| Self::drafting(&cx.read(), *id))
+        else {
+            return;
+        };
+        let Some((_, constraint)) = sketch
+            .constraints
+            .iter()
+            .find(|(i, _)| *i == id && sketch.is_automatic(id))
+        else {
+            return;
+        };
+        self.notify(format!("{} kept", constraint_label(constraint)));
+        Self::edit_sketch(
+            cx,
+            step_id,
+            vec![SketchChange::SetAutomatic {
+                id,
+                automatic: false,
+            }],
+        );
     }
 
     pub(crate) fn notify(&mut self, text: String) {
@@ -355,8 +394,7 @@ impl PartWorkspace {
         icara::ToolGroup::new("Constrain", tools)
     }
 
-    /// Glyphs of the constraints the next drawing click or the point drag adds, following the cursor,
-    /// and while a drag pulls, the automatic constraint holding its point beside it.
+    /// Glyphs of what the next drawing click or the point drag adds, and of the automatic constraint holding the dragged point.
     pub(crate) fn inference_tip<'a>(cx: &ViewCx<'a>) -> Option<iced::Element<'a, Message>> {
         Self::session(cx).active_sketch?;
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;

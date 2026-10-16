@@ -7,7 +7,7 @@
 
 use super::sketch_mode::SketchPick;
 use modeling_module::operation::sketch::{
-    axis_line, Point2D, Sketch, SketchConstraint, SketchEntity,
+    axis_line, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity,
 };
 use modeling_module::operation::sketch_solve::touch_point;
 use modeling_module::session_data::ConstraintKind;
@@ -472,4 +472,18 @@ pub fn click(
             Click::Complete(constraints)
         }
     }
+}
+
+/// Turns the automatic constraints equivalent to `constraints` into user ones, which drags never break.
+#[must_use]
+pub fn keep_changes(sketch: &Sketch, constraints: &[SketchConstraint]) -> Vec<SketchChange> {
+    constraints
+        .iter()
+        .filter_map(|c| sketch.equivalent(c))
+        .filter(|id| sketch.is_automatic(*id))
+        .map(|id| SketchChange::SetAutomatic {
+            id,
+            automatic: false,
+        })
+        .collect()
 }
