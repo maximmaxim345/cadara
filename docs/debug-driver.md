@@ -87,13 +87,18 @@ open the menu of the n-th part.
 
 ## Projects tab
 
+Drags of explorer rows and project cards need no messages: `uimove` onto the
+row or card, `uipress`, `uimove` in steps across the target, `uirelease`.
+
 `msg newproject:<collection>` (creates and shows an empty project),
 `msg newdoc` (new Part in the shown project, opened in a tab,
 `msg newdoc:<folder>` inside that folder), `msg newassembly` and
 `msg newassembly:<folder>` (the same for a new Assembly), `msg newdocmenu` and `msg newdocmenu:<folder>` (open the
 `+ New document` menu at the cursor, Enter then picks Part), `msg openproject:<n>` (n-th listed
 project), `msg renameproject:<n>` (starts renaming the n-th listed project,
-then `msg draft:<name>` and `msg submitdraft`), `msg newfolder:<name>`, `msg expand:<folder>` (toggles a folder
+then `msg draft:<name>` and `msg submitdraft`), `msg projectmenu:<n>` (opens the
+menu of the n-th listed project at the cursor), `msg movetocollection:<n>:<collection>`
+(moves the n-th listed project into the collection, `_` types a space), `msg newfolder:<name>`, `msg expand:<folder>` (toggles a folder
 row), `msg opendoc:<n>` (n-th document of the shown project by name),
 `msg opendata:<n>` (n-th data of the document on screen, in its tab),
 `msg nav:<breadcrumb index>`, `msg home`, `msg tab:<n>` (0 is Projects),

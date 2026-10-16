@@ -321,6 +321,17 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   marks follow the data with the draft, so an inline part's draft marks its
   own row and tab, not its assembly's. Deleting a document or folder names
   the documents that use it (`ProjectView::users`).
+- Dragging a document or folder row (more than 4 px) shows it faded beside
+  the cursor and outlines the folder it drops into: the folder row under the
+  cursor, or the folder holding the row under it, open or collapsed, or the
+  whole listing for the page's own folder. The folder it is already in never
+  lights up. A thin line marks where a dragged document lands among that
+  folder's documents, which stay sorted by name. Hovering a collapsed folder
+  for 0.5 s opens it, Esc cancels the drag. Each tree level draws a faint
+  guide line under its parent's chevron, inline parts included. Project cards
+  drag onto the collection cards of the home page, and the project menu's
+  `Move to collection` does the same. A taken name gets a numeric suffix,
+  and a free one drops it.
 - `New part` in an Assembly makes an inline part "Part N" (a part data of
   the assembly's document, listed in its `parts`) with one instance at the
   origin, as one undo step, and opens it in its own tab "Part 1 (in
