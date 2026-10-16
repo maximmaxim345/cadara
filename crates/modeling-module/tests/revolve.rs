@@ -394,6 +394,34 @@ fn box_and_revolve_around(axis: Axis) -> PersistentData {
 }
 
 #[test]
+fn axis_across_the_profile_plane_is_refused() {
+    use modeling_module::operation::pattern::WorldAxis;
+    let pd = box_and_revolve_around(Axis::world(WorldAxis::Y));
+    let errors: Vec<_> = pd
+        .build()
+        .errors
+        .into_iter()
+        .filter(|e| e.step == Uuid::from_u128(REVOLVE))
+        .map(|e| e.error)
+        .collect();
+    assert_eq!(errors, [WalkError::Profile(ProfileError::AxisAcrossPlane)]);
+}
+
+#[test]
+fn axis_parallel_to_the_profile_plane_builds() {
+    let pd = box_and_revolve_around(Axis {
+        reference: AxisRef::SketchLine {
+            sketch: Uuid::from_u128(1),
+            entity: Uuid::from_u128(110),
+        },
+        flip: false,
+    });
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert!(built.shape.mass() > 12000.0 + 1.0, "{}", built.shape.mass());
+}
+
+#[test]
 fn extrude_after_a_refused_revolve_keeps_the_box() {
     use modeling_module::operation::pattern::WorldAxis;
     let mut pd = box_and_revolve_around(Axis::world(WorldAxis::Y));

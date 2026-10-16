@@ -5,6 +5,7 @@ use crate::operation::sketch::SketchRegion;
 use crate::step_error::{ProfileError, ProfileFeature};
 use crate::topo::name::{NameTag, SubshapeKind, TopoName};
 use crate::topo::registry::NameRegistry;
+use nalgebra::Vector3;
 use occara::geom;
 use occara::shape::{OperationError, Shape, ShapeHistory, ShapeOperation, Vertex};
 use uuid::Uuid;
@@ -32,7 +33,11 @@ impl WalkState<'_> {
             r.sketch_id,
             &r.regions,
             r.mode,
-            |state, _, selected| {
+            |state, frame, selected| {
+                let (x, y, z) = axis.direction().get_components();
+                if Vector3::new(x, y, z).dot(&frame.normal).abs() > 1e-6 {
+                    return Err(ProfileError::AxisAcrossPlane);
+                }
                 if let Some(center) = selected[0].face.centroid() {
                     state.preview_angle(step, &axis, &center);
                 }
