@@ -371,17 +371,18 @@ impl ModelingViewportState {
         self.camera.clip_to(self.scene_bounds);
     }
 
-    /// The plane cutting the view: the sliced sketch's plane, else the section's.
+    /// The planes cutting the view: the sliced sketch's plane, else the section's.
     #[must_use]
-    pub fn clip(&self, mesh: &super::rich_mesh::RichMesh) -> Option<super::section::ClipPlane> {
+    pub fn clip(&self, mesh: &super::rich_mesh::RichMesh) -> super::section::Clip {
+        use super::section::Clip;
         if let Some(frame) = self
             .last_sketch_frame
             .as_ref()
             .filter(|_| self.sketch_slice)
         {
-            return Some(super::section::ClipPlane::slice(frame));
+            return Clip::slice(frame);
         }
-        self.section.as_ref().and_then(|s| s.clip(mesh))
+        Clip::of(self.section.as_ref().and_then(|s| s.clip(mesh)))
     }
 
     /// Looks straight onto the active sketch's plane again after orbiting away.

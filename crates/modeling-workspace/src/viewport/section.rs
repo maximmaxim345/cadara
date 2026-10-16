@@ -1,4 +1,4 @@
-//! Section view: a plane that hides the model on one side without changing it.
+//! Section view: planes that hide the model on one side without changing it.
 
 use super::plane_pick::PlaneCandidate;
 use super::rich_mesh::RichMesh;
@@ -17,8 +17,11 @@ pub struct Section {
     pub flip: bool,
 }
 
+/// How many planes cut the view at once.
+pub const MAX_CLIP_PLANES: usize = 6;
+
 /// A world plane keeping the points with `normal.dot(p) <= distance`.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct ClipPlane {
     pub normal: Vec3,
     pub distance: f32,
@@ -43,6 +46,46 @@ impl ClipPlane {
             normal,
             distance: normal.dot(vec(frame.origin.coords)) + SLICE_TOLERANCE,
         }
+    }
+}
+
+/// The planes cutting the view, keeping only what every one of them keeps.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Clip {
+    planes: [ClipPlane; MAX_CLIP_PLANES],
+    count: usize,
+    /// The plane is the sketch plane.
+    pub slice: bool,
+}
+
+impl Clip {
+    /// Cuts by the first [`MAX_CLIP_PLANES`] of `planes`.
+    #[must_use]
+    pub fn of(planes: impl IntoIterator<Item = ClipPlane>) -> Self {
+        let mut clip = Self::default();
+        for plane in planes.into_iter().take(MAX_CLIP_PLANES) {
+            clip.planes[clip.count] = plane;
+            clip.count += 1;
+        }
+        clip
+    }
+
+    #[must_use]
+    pub fn slice(frame: &ResolvedFrame) -> Self {
+        Self {
+            slice: true,
+            ..Self::of([ClipPlane::slice(frame)])
+        }
+    }
+
+    #[must_use]
+    pub fn planes(&self) -> &[ClipPlane] {
+        &self.planes[..self.count]
+    }
+
+    #[must_use]
+    pub fn keeps(&self, p: Vec3) -> bool {
+        self.planes().iter().all(|plane| plane.keeps(p))
     }
 }
 

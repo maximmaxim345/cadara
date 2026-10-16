@@ -5,16 +5,24 @@ struct CameraUniform {
 @group(0) @binding(0)
 var<uniform> camera: CameraUniform;
 
-// Keeps points with `dot(plane.xyz, p) <= plane.w`, a zero normal keeps everything.
+// Keeps points with `dot(plane.xyz, p) <= plane.w` for every plane, a zero normal keeps everything.
+// Keep the length equal to `MAX_CLIP_PLANES` in `section.rs`.
 struct SectionUniform {
-    plane: vec4<f32>,
+    planes: array<vec4<f32>, 6>,
+    // x is 1 while a plane cuts, y is 1 when it is the sketch plane.
+    style: vec4<f32>,
 }
 
 @group(0) @binding(1)
 var<uniform> section: SectionUniform;
 
 fn sectioned(world: vec3<f32>) -> bool {
-    return dot(section.plane.xyz, world) > section.plane.w;
+    for (var i = 0u; i < 6u; i++) {
+        if dot(section.planes[i].xyz, world) > section.planes[i].w {
+            return true;
+        }
+    }
+    return false;
 }
 
 struct VertexOutput {
@@ -64,7 +72,7 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0)
         discard;
     }
     // Inner sides of the solid only show through the cut, drawn as its hatched cap.
-    if !front && any(section.plane.xyz != vec3<f32>(0.0)) {
+    if !front && section.style.x > 0.0 {
         let stripe = fract((in.clip_position.x + in.clip_position.y) / 12.0) < 0.18;
         return select(CAP_COLOR, CAP_HATCH_COLOR, stripe);
     }

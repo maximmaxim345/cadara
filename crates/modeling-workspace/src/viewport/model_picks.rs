@@ -175,7 +175,7 @@ fn snap_at(
     camera: &super::camera::Camera,
     position: iced::Point,
     bounds: iced::Rectangle,
-    clip: Option<super::section::ClipPlane>,
+    clip: super::section::Clip,
     near: impl Fn(glam::Vec3) -> f32,
 ) -> Option<SnapPick> {
     use modeling_module::topo::name::SubshapeKind;

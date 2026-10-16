@@ -3,7 +3,7 @@
 
 use super::camera::Camera;
 use super::rich_mesh::RichMesh;
-use super::section::ClipPlane;
+use super::section::Clip;
 use glam::Vec3;
 use modeling_module::topo::name::{Fingerprint, SubshapeKind, TopoName};
 
@@ -83,7 +83,7 @@ pub fn pick(
     camera: &Camera,
     cursor: iced::Point,
     bounds: iced::Rectangle,
-    clip: Option<ClipPlane>,
+    clip: Clip,
 ) -> Option<PickHit> {
     let ray = screen_ray(camera, cursor, bounds);
 
@@ -117,7 +117,7 @@ pub fn pick(
             let point = pair[0] + (pair[1] - pair[0]) * along;
             // A hidden edge behind the one under the cursor must not take its place.
             if edge_hit.as_ref().is_none_or(|(_, best)| distance < *best)
-                && clip.is_none_or(|c| c.keeps(point))
+                && clip.keeps(point)
                 && !edge_point_occluded(mesh, ray.origin, point, clip)
             {
                 edge_hit = Some((
@@ -144,7 +144,7 @@ pub fn pick(
 
 /// Nearest face along the ray that `clip` keeps, ignoring edges.
 #[must_use]
-pub fn face_hit(mesh: &RichMesh, ray: &Ray, clip: Option<ClipPlane>) -> Option<PickHit> {
+pub fn face_hit(mesh: &RichMesh, ray: &Ray, clip: Clip) -> Option<PickHit> {
     let mut face_hit: Option<PickHit> = None;
     for face in &mesh.faces {
         for triangle in mesh.mesh.indices[face.start..face.start + face.count]
@@ -154,8 +154,8 @@ pub fn face_hit(mesh: &RichMesh, ray: &Ray, clip: Option<ClipPlane>) -> Option<P
             let a = mesh.mesh.vertices[triangle[0] as usize].pos;
             let b = mesh.mesh.vertices[triangle[1] as usize].pos;
             let c = mesh.mesh.vertices[triangle[2] as usize].pos;
-            if let Some(t) = ray_triangle(ray, a, b, c)
-                .filter(|t| clip.is_none_or(|c| c.keeps(ray.origin + ray.dir * *t)))
+            if let Some(t) =
+                ray_triangle(ray, a, b, c).filter(|t| clip.keeps(ray.origin + ray.dir * *t))
             {
                 if face_hit.as_ref().is_none_or(|hit| t < hit.t) {
                     face_hit = Some(PickHit {
@@ -176,12 +176,7 @@ pub fn face_hit(mesh: &RichMesh, ray: &Ray, clip: Option<ClipPlane>) -> Option<P
 /// Whether any face lies strictly between the camera and an edge point.
 /// Faces adjacent to the edge meet the ray at the point itself and do not
 /// count as blockers.
-fn edge_point_occluded(
-    mesh: &RichMesh,
-    origin: Vec3,
-    point: Vec3,
-    clip: Option<ClipPlane>,
-) -> bool {
+fn edge_point_occluded(mesh: &RichMesh, origin: Vec3, point: Vec3, clip: Clip) -> bool {
     let distance = (point - origin).length();
     if distance < 1e-6 {
         return false;
@@ -201,9 +196,9 @@ fn edge_point_occluded(
             let a = mesh.mesh.vertices[triangle[0] as usize].pos;
             let b = mesh.mesh.vertices[triangle[1] as usize].pos;
             let c = mesh.mesh.vertices[triangle[2] as usize].pos;
-            if ray_triangle(&ray, a, b, c).is_some_and(|t| {
-                t < limit && clip.is_none_or(|c| c.keeps(ray.origin + ray.dir * t))
-            }) {
+            if ray_triangle(&ray, a, b, c)
+                .is_some_and(|t| t < limit && clip.keeps(ray.origin + ray.dir * t))
+            {
                 return true;
             }
         }

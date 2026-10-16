@@ -22,13 +22,25 @@ struct StrokeUniform {
 @group(0) @binding(1)
 var<uniform> stroke: StrokeUniform;
 
-// Keeps points with `dot(plane.xyz, p) <= plane.w`, a zero normal keeps everything.
+// Keeps points with `dot(plane.xyz, p) <= plane.w` for every plane, a zero normal keeps everything.
+// Keep the length equal to `MAX_CLIP_PLANES` in `section.rs`.
 struct SectionUniform {
-    plane: vec4<f32>,
+    planes: array<vec4<f32>, 6>,
+    // x is 1 while a plane cuts, y is 1 when it is the sketch plane.
+    style: vec4<f32>,
 }
 
 @group(0) @binding(2)
 var<uniform> section: SectionUniform;
+
+fn sectioned(world: vec3<f32>) -> bool {
+    for (var i = 0u; i < 6u; i++) {
+        if dot(section.planes[i].xyz, world) > section.planes[i].w {
+            return true;
+        }
+    }
+    return false;
+}
 
 struct Segment {
     @location(0) a: vec3<f32>,
@@ -78,7 +90,7 @@ fn vs_stroke(@builtin(vertex_index) index: u32, segment: Segment) -> StrokeOutpu
 
 @fragment
 fn fs_stroke(in: StrokeOutput) -> @location(0) vec4<f32> {
-    if dot(section.plane.xyz, in.world_position) > section.plane.w {
+    if sectioned(in.world_position) {
         discard;
     }
     return flat_color.color;
@@ -90,7 +102,7 @@ const HIDDEN_ALPHA: f32 = 0.45;
 
 @fragment
 fn fs_stroke_hidden(in: StrokeOutput) -> @location(0) vec4<f32> {
-    if dot(section.plane.xyz, in.world_position) > section.plane.w {
+    if sectioned(in.world_position) {
         discard;
     }
     return vec4<f32>(flat_color.color.rgb, flat_color.color.a * HIDDEN_ALPHA);

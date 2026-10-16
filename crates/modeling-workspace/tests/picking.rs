@@ -139,7 +139,7 @@ use modeling_module::topo::name::SubshapeKind;
 use modeling_workspace::viewport::camera::Camera;
 use modeling_workspace::viewport::picking::{pick, ray_triangle, screen_ray, Ray};
 use modeling_workspace::viewport::plane_pick::PlaneCandidate;
-use modeling_workspace::viewport::section::Section;
+use modeling_workspace::viewport::section::{Clip, Section};
 use modeling_workspace::viewport::state::SelectedPick;
 use std::f32::consts::FRAC_PI_2;
 
@@ -202,7 +202,7 @@ fn pick_center_hits_end_cap() {
         &test_camera(),
         iced::Point::new(400.0, 400.0),
         test_bounds(),
-        None,
+        Clip::default(),
     )
     .expect("the box is under the cursor");
     assert_eq!(hit.kind, SubshapeKind::Face);
@@ -241,7 +241,7 @@ fn pick_on_silhouette_edge_hits_spine() {
         (ndc.x + 1.0) / 2.0 * bounds.width,
         (1.0 - ndc.y) / 2.0 * bounds.height,
     );
-    let hit = pick(&mesh, &camera, px, bounds, None).expect("edge under cursor");
+    let hit = pick(&mesh, &camera, px, bounds, Clip::default()).expect("edge under cursor");
     assert_eq!(hit.kind, SubshapeKind::Edge);
     assert!(
         matches!(hit.name.tag, NameTag::ExtrudeSpineEdge { .. }),
@@ -263,7 +263,7 @@ fn pick_beside_a_top_edge_skips_the_hidden_edge_below_it() {
         (ndc.x + 1.0) / 2.0 * bounds.width,
         (1.0 - ndc.y) / 2.0 * bounds.height,
     );
-    let hit = pick(&mesh, &camera, px, bounds, None).expect("edge under cursor");
+    let hit = pick(&mesh, &camera, px, bounds, Clip::default()).expect("edge under cursor");
     assert_eq!(hit.kind, SubshapeKind::Edge);
     assert!((hit.fingerprint.centroid[2] - 0.3).abs() < 1e-9, "{hit:?}");
 }
@@ -276,7 +276,7 @@ fn pick_in_empty_space_returns_none() {
         &test_camera(),
         iced::Point::new(5.0, 5.0),
         test_bounds(),
-        None,
+        Clip::default(),
     )
     .is_none());
 }
@@ -701,7 +701,7 @@ fn pick_mid_edge_wins_over_the_adjacent_face() {
         (ndc.x + 1.0) / 2.0 * bounds.width,
         (1.0 - ndc.y) / 2.0 * bounds.height,
     );
-    let hit = pick(&mesh, &camera, px, bounds, None).expect("box under cursor");
+    let hit = pick(&mesh, &camera, px, bounds, Clip::default()).expect("box under cursor");
     assert_eq!(
         hit.kind,
         SubshapeKind::Edge,
@@ -1158,6 +1158,7 @@ fn pick_through_a_section_hits_the_face_behind_the_cut() {
         flip: false,
     }
     .clip(&mesh);
+    let clip = Clip::of(clip);
     let hit = pick(
         &mesh,
         &test_camera(),

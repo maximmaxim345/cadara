@@ -36,7 +36,7 @@ use ghosts::GhostBuffers;
 use gpu::{
     color_buffer, create_camera_bind_group, create_camera_layout, create_color_layout,
     create_color_pipeline, create_depth_texture, create_flat_pipeline, create_ghost_pipeline,
-    OverlayDepth, NO_SECTION,
+    section_uniform, OverlayDepth, NO_SECTION,
 };
 use grid::grid_lines;
 use idle_sketches::{
@@ -502,14 +502,12 @@ impl RenderPipeline {
         let camera_uniform = CameraUniform::from(&camera);
 
         queue.write_buffer(&self.camera, 0, bytemuck::cast_slice(&[camera_uniform]));
-        let section = primitive
-            .state
-            .clip(&primitive.mesh)
-            .map_or(NO_SECTION, |clip| {
-                let n = clip.normal;
-                [n.x, n.y, n.z, clip.distance]
-            });
-        queue.write_buffer(&self.section, 0, bytemuck::cast_slice(&section));
+        let clip = primitive.state.clip(&primitive.mesh);
+        queue.write_buffer(
+            &self.section,
+            0,
+            bytemuck::cast_slice(&section_uniform(&clip)),
+        );
         self.strokes.update(queue, &camera, bounds);
 
         let cube_camera = cube_camera(&camera);

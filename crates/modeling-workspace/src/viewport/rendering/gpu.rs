@@ -1,6 +1,7 @@
 use iced::wgpu::{self, util::DeviceExt, DepthStencilState};
 
 use super::{ColorVertex, Vertex};
+use crate::viewport::section::{Clip, MAX_CLIP_PLANES};
 
 pub(super) fn create_color_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -18,8 +19,32 @@ pub(super) fn create_color_layout(device: &wgpu::Device) -> wgpu::BindGroupLayou
     })
 }
 
-/// Section plane uniform that keeps every point.
-pub(super) const NO_SECTION: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
+/// The clip planes, unused ones keeping every point, then the cap style:
+/// x is 1 while a plane cuts, y is 1 when it is the sketch plane.
+pub(super) type SectionUniform = [[f32; 4]; MAX_CLIP_PLANES + 1];
+
+/// Section uniform that keeps every point.
+pub(super) const NO_SECTION: SectionUniform = {
+    let mut uniform = [[0.0, 0.0, 0.0, 1.0]; MAX_CLIP_PLANES + 1];
+    uniform[MAX_CLIP_PLANES] = [0.0; 4];
+    uniform
+};
+
+pub(super) fn section_uniform(clip: &Clip) -> SectionUniform {
+    let mut uniform = NO_SECTION;
+    for (slot, plane) in uniform.iter_mut().zip(clip.planes()) {
+        *slot = [
+            plane.normal.x,
+            plane.normal.y,
+            plane.normal.z,
+            plane.distance,
+        ];
+    }
+    let cut = if clip.planes().is_empty() { 0.0 } else { 1.0 };
+    let slice = if clip.slice { 1.0 } else { 0.0 };
+    uniform[MAX_CLIP_PLANES] = [cut, slice, 0.0, 0.0];
+    uniform
+}
 
 /// Layout of the camera plus the section plane that clips model faces and edges.
 pub(super) fn create_camera_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
