@@ -161,6 +161,8 @@ impl App {
                         Ok(bytes) => self.import_project_bytes(std::path::Path::new(file), &bytes),
                         Err(e) => log::error!("debug importproject: {e}"),
                     }
+                } else if let Some(n) = name.strip_prefix("opendata:") {
+                    self.debug_open_data(n);
                 } else if let Some(region) = name.strip_prefix("cube:") {
                     self.debug_click_cube(driver, region);
                 } else if name == "quit" {
@@ -275,6 +277,22 @@ impl App {
         }
     }
 
+    /// Opens the `n`-th data of the document on screen in its tab.
+    fn debug_open_data(&mut self, n: &str) {
+        let Some(tab) = self.tab() else {
+            return;
+        };
+        let (path, document) = (tab.path.clone(), tab.document);
+        let data = self
+            .project_view_of(&path)
+            .and_then(|view| view.open_document(document))
+            .and_then(|d| d.data().get(n.parse::<usize>().ok()?).copied());
+        match data {
+            Some(data) => self.open_data(&path, document, data),
+            None => log::error!("debug opendata: no data {n} in the document on screen"),
+        }
+    }
+
     /// Logs the data of the tab on screen and its kind.
     fn debug_dump_data(&self) {
         let Some(tab) = self.tab() else {
@@ -285,7 +303,15 @@ impl App {
             .and_then(|view| view.module_of(tab.data))
             .and_then(Kind::of)
             .map_or("none", Kind::label);
-        log::error!("debug dump data: {} kind {kind}", tab.data.uuid());
+        let inline = self
+            .inline_of(tab)
+            .map(|(_, name, host)| format!(" inline {name} in {host}"))
+            .unwrap_or_default();
+        log::error!(
+            "debug dump data: {} kind {kind}{inline} tab {}",
+            tab.data.uuid(),
+            self.tab_name(tab)
+        );
     }
 
     fn debug_dump_attachments(&self) {
@@ -319,6 +345,8 @@ impl App {
                 ),
             ),
             "docrename" => Message::Title(TitleMessage::StartDocRename),
+            "owndoc" => Message::Title(TitleMessage::MoveToOwnDocument),
+            "showassembly" => Message::Title(TitleMessage::ShowAssembly),
             "opendoc" => {
                 let path = self.home_view.project_path()?.to_path_buf();
                 let mut docs: Vec<(String, project::DocumentId)> = self

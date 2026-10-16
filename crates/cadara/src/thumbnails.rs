@@ -381,12 +381,21 @@ impl App {
         }
     }
 
-    /// Renders every document of the project at `path` that has no thumbnail yet.
+    /// Renders every document and inline part of the project at `path` that has no thumbnail yet.
     pub(crate) fn refresh_missing_thumbnails_in(&mut self, path: &std::path::Path) {
         let Some(view) = self.project_view_of(path).map(Arc::clone) else {
             return;
         };
-        let data: Vec<_> = view.documents().map(|d| d.primary()).collect();
+        let data: Vec<_> = view
+            .documents()
+            .flat_map(|d| {
+                std::iter::once(d.primary()).chain(
+                    view.open_data_by_id::<AssemblyModule>(d.primary())
+                        .into_iter()
+                        .flat_map(|a| a.persistent.parts().iter().map(|p| p.data)),
+                )
+            })
+            .collect();
         self.load_data_thumbnails(data.iter().copied());
         for data in data {
             let known = self.thumbnails.handles.contains_key(&data)

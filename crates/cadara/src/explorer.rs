@@ -323,6 +323,47 @@ impl App {
         }
     }
 
+    /// Renames the inline part `part` of `assembly` into the undo history of `scope`, or the project's own for `None`.
+    pub(crate) fn rename_inline_part(
+        &mut self,
+        path: &Path,
+        assembly: project::DataId,
+        part: project::DataId,
+        name: &str,
+        scope: Option<project::DataId>,
+    ) {
+        let _ = self.edit_project(path, scope, |view, cb| {
+            if let Some(host) = view.open_data_by_id::<AssemblyModule>(assembly) {
+                host.apply_persistent(
+                    assembly_module::assembly::AssemblyTransaction::RenameInlinePart {
+                        data: part,
+                        name: name.to_string(),
+                    },
+                    cb,
+                );
+            }
+            Ok::<(), std::convert::Infallible>(())
+        });
+    }
+
+    /// Moves the inline part `part` of `assembly` into a Part document of its
+    /// own, into the undo history of `scope`, or the project's own for `None`.
+    pub(crate) fn move_to_own_document(
+        &mut self,
+        path: &Path,
+        assembly: project::DataId,
+        part: project::DataId,
+        scope: Option<project::DataId>,
+    ) {
+        let result = self.edit_project(path, scope, |view, cb| {
+            assembly_module::move_to_own_document(view, cb, assembly, part).map(|_| ())
+        });
+        if let Err(e) = result {
+            self.report_file_error(format!("Moving the part to its own document failed. {e}"));
+        }
+        self.close_vanished_tabs();
+    }
+
     /// Keeps expanded folders and folder pages on a moved folder.
     fn follow_folder_move(&mut self, path: &Path, from: &DocPath, to: &DocPath) {
         self.home.expanded = std::mem::take(&mut self.home.expanded)

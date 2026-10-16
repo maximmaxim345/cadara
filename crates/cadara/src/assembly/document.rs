@@ -388,3 +388,42 @@ pub fn instance_name(view: &ProjectView, instances: &[Instance], id: Uuid) -> St
         _ => name,
     }
 }
+
+/// `a`, `a and b`, `a, b and c`.
+pub fn and_list(names: &[String]) -> String {
+    match names {
+        [rest @ .., last] if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+        _ => names.join(""),
+    }
+}
+
+/// The confirm before the inline part `part` of `assembly` goes, naming the instances and joints that go with it.
+pub fn delete_part_question(view: &ProjectView, assembly: DataId, part: DataId) -> String {
+    let name = crate::assembly::inline_host(view, part).map_or_else(String::new, |(_, n)| n);
+    let Some(host) = view.open_data_by_id::<AssemblyModule>(assembly) else {
+        return format!("Delete {name}?");
+    };
+    let instances = host.persistent.instances();
+    let placed: Vec<Uuid> = instances
+        .iter()
+        .filter(|i| i.source == part)
+        .map(|i| i.id)
+        .collect();
+    let going: Vec<String> = placed
+        .iter()
+        .map(|id| instance_name(view, instances, *id))
+        .chain(
+            host.persistent
+                .joints()
+                .iter()
+                .filter(|j| placed.iter().any(|id| j.uses(*id)))
+                .map(|j| j.name.clone()),
+        )
+        .collect();
+    if going.is_empty() {
+        format!("Delete {name}?")
+    } else {
+        let verb = if going.len() == 1 { "goes" } else { "go" };
+        format!("Delete {name}? {} {verb} with it.", and_list(&going))
+    }
+}

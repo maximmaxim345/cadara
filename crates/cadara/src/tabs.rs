@@ -333,8 +333,21 @@ impl App {
         self.release_unused_projects();
     }
 
-    /// Closes tabs whose document or data an undo or redo removed.
+    /// Follows tabs whose data moved into another document, and closes those whose document or data is gone.
     pub(crate) fn close_vanished_tabs(&mut self) {
+        let owners: Vec<_> = self
+            .tabs
+            .iter()
+            .map(|tab| {
+                self.project_view_of(&tab.path)
+                    .and_then(|view| view.owner_of(tab.data))
+            })
+            .collect();
+        for (tab, owner) in self.tabs.iter_mut().zip(owners) {
+            if let Some(owner) = owner {
+                tab.document = owner;
+            }
+        }
         while let Some(index) = (0..self.tabs.len()).find(|&i| {
             let tab = &self.tabs[i];
             self.project_view_of(&tab.path).is_none_or(|view| {
@@ -459,13 +472,8 @@ impl App {
             .iter()
             .filter_map(|tab| {
                 let (_, view) = self.project_of(&tab.path)?;
-                let data = view
-                    .open_document(tab.document)?
-                    .open_data_by_type::<modeling_module::ModelingModule>()
-                    .next()?
-                    .id;
                 Some(
-                    view.open_data_by_id::<modeling_module::ModelingModule>(data)?
+                    view.open_data_by_id::<modeling_module::ModelingModule>(tab.data)?
                         .persistent,
                 )
             })
@@ -501,14 +509,28 @@ impl App {
         )
     }
 
-    /// Name of a tab's document, read from its project.
-    fn tab_name(&self, tab: &Tab) -> String {
+    /// The inline part a tab edits: its assembly, its name and the assembly's name.
+    pub(crate) fn inline_of(&self, tab: &Tab) -> Option<(project::DataId, String, String)> {
+        let view = self.project_view_of(&tab.path)?;
+        let (host, name) = crate::assembly::inline_host(view, tab.data)?;
+        let host_name = view
+            .open_document(view.owner_of(host)?)?
+            .name()
+            .into_owned();
+        Some((host, name, host_name))
+    }
+
+    /// Name of a tab: its document's, or `Leg (in Table)` for an inline part.
+    pub(crate) fn tab_name(&self, tab: &Tab) -> String {
+        if let Some((_, name, host)) = self.inline_of(tab) {
+            return format!("{name} (in {host})");
+        }
         self.project_view_of(&tab.path)
             .and_then(|v| v.open_document(tab.document).map(|d| d.name().into_owned()))
             .unwrap_or_default()
     }
 
-    /// Tab label: the document name, marked while its data keeps an open draft.
+    /// Tab label: the tab's name, marked while its data keeps an open draft.
     fn tab_label(&self, tab: &Tab) -> String {
         let name = self.tab_name(tab);
         let drafting = self

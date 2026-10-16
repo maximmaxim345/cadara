@@ -10,6 +10,7 @@ impl App {
         self.poll_thumbnails();
         self.close_stale_submenu();
         self.expand_hovered_folder();
+        self.close_vanished_tabs();
         // The workspace on screen retains the cache itself, between its syncs.
         let Some(task) = self.with_workspace(WorkspaceState::refresh) else {
             self.model_cache.retain(&self.project_view);

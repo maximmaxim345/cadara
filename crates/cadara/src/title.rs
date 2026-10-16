@@ -11,6 +11,10 @@ pub enum TitleMessage {
     StartDocRename,
     TitleResized(iced::Size),
     ShowInProject,
+    /// Opens the assembly holding the inline part on screen.
+    ShowAssembly,
+    /// Moves the inline part on screen into a Part document of its own.
+    MoveToOwnDocument,
     DocRenameDraft(String),
     CommitDocRename,
 }
@@ -40,8 +44,14 @@ impl App {
                     return iced::Task::none();
                 }
                 let (document, data) = (self.tabs[index].document, self.tabs[index].data);
+                let host = self.inline_of(&self.tabs[index]).map(|(host, _, _)| host);
                 if let Some(path) = self.project_path().map(std::path::Path::to_path_buf) {
-                    self.rename_document(&path, document, trimmed, Some(data));
+                    match host {
+                        Some(host) => {
+                            self.rename_inline_part(&path, host, data, trimmed, Some(data));
+                        }
+                        None => self.rename_document(&path, document, trimmed, Some(data)),
+                    }
                 }
             }
             TitleMessage::TitleResized(size) => self.title_height = size.height,
@@ -60,6 +70,22 @@ impl App {
                 self.update_tabs(crate::tabs::TabMessage::Jump(0));
                 self.navigate(crate::home::HomeView::Project { path, folder });
                 self.home.selected = Some(Item::Document(document));
+            }
+            TitleMessage::ShowAssembly => {
+                self.tabs[index].menu = None;
+                let Some((host, _, _)) = self.inline_of(&self.tabs[index]) else {
+                    return iced::Task::none();
+                };
+                let (path, document) = (self.tabs[index].path.clone(), self.tabs[index].document);
+                self.open_data(&path, document, host);
+            }
+            TitleMessage::MoveToOwnDocument => {
+                self.tabs[index].menu = None;
+                let Some((host, _, _)) = self.inline_of(&self.tabs[index]) else {
+                    return iced::Task::none();
+                };
+                let (path, part) = (self.tabs[index].path.clone(), self.tabs[index].data);
+                self.move_to_own_document(&path, host, part, Some(part));
             }
         }
         iced::Task::none()
@@ -102,9 +128,13 @@ impl App {
             .and_then(|tab| self.project_view.module_of(tab.data))
             .and_then(crate::workspaces::Kind::of)
             == Some(crate::workspaces::Kind::Assembly);
+        let under = match self.tab().and_then(|tab| self.inline_of(tab)) {
+            Some((_, _, host)) => Some(format!("in {host}")),
+            None => assembly.then(|| crate::workspaces::Kind::Assembly.label().to_string()),
+        };
         iced::widget::sensor(title_box(
             self.document_name(),
-            assembly.then_some(crate::workspaces::Kind::Assembly.label()),
+            under,
             Message::OpenMenu(ShellMenu::Title, below),
         ))
         .on_show(|size| Message::Title(TitleMessage::TitleResized(size)))
@@ -112,8 +142,11 @@ impl App {
         .into()
     }
 
-    /// The document's name, shown on its tab and title box.
+    /// The name in the title box: the document's, or the inline part's.
     pub(crate) fn document_name(&self) -> String {
+        if let Some((_, name, _)) = self.tab().and_then(|tab| self.inline_of(tab)) {
+            return name;
+        }
         self.tab()
             .and_then(|tab| self.project_view.open_document(tab.document))
             .map_or_else(|| "Untitled".into(), |d| d.name().into_owned())
@@ -121,12 +154,30 @@ impl App {
 
     /// Entries of the document menu under the title box, around the workspace's `entries`.
     pub(crate) fn title_menu_items(
+        &self,
         entries: Vec<icara::MenuItem<Message>>,
     ) -> Vec<icara::MenuItem<Message>> {
+        let inline = self.tab().and_then(|tab| self.inline_of(tab)).is_some();
+        let inline_entries = inline
+            .then(|| {
+                [
+                    menu_item(
+                        "Move to own document",
+                        Some(Message::Title(TitleMessage::MoveToOwnDocument)),
+                    ),
+                    menu_item(
+                        "Show assembly",
+                        Some(Message::Title(TitleMessage::ShowAssembly)),
+                    ),
+                ]
+            })
+            .into_iter()
+            .flatten();
         std::iter::once(menu_item(
             "Rename",
             Some(Message::Title(TitleMessage::StartDocRename)),
         ))
+        .chain(inline_entries)
         .chain(entries)
         .chain([
             menu_separator(),
@@ -144,13 +195,13 @@ impl App {
 /// `kind` shows in small type below the name.
 fn title_box<'a>(
     label: String,
-    kind: Option<&'static str>,
+    kind: Option<String>,
     on_press: Message,
 ) -> iced::Element<'a, Message> {
     let body = move |hovered: bool| {
         let name =
             iced::widget::column![iced::widget::text(label.clone()).size(icara::theme::TEXT_TITLE)]
-                .push(kind.map(|kind| {
+                .push(kind.clone().map(|kind| {
                     iced::widget::text(kind)
                         .size(icara::theme::TEXT_SMALL)
                         .color(icara::theme::DISABLED_INK)

@@ -47,6 +47,7 @@ impl AssemblyWorkspace {
         let nth = |n: &str| n.parse::<usize>().ok();
         let nth_instance = |n: &str| Some(Self::instances(cx).get(nth(n)?)?.id);
         let nth_joint = |n: &str| Some(Self::assembly(cx).joints().get(nth(n)?)?.id);
+        let nth_part = |n: &str| Some(Self::assembly(cx).parts().get(nth(n)?)?.data);
         let nth_document = |n: &str| {
             let mut docs: Vec<(String, project::DataId)> = cx
                 .view
@@ -64,6 +65,7 @@ impl AssemblyWorkspace {
         Some(match head {
             "add" if arg == "insert" => Message::Picker(PickerMessage::Open(None)),
             "add" if arg == "joint" => Message::AddJoint,
+            "newpart" => Message::NewPart,
             "joint" => Message::AddJoint,
             "insert" => Message::Picker(PickerMessage::Open(nth_document(arg))),
             "insertsrc" => Message::Picker(PickerMessage::Insert(nth_document(arg)?)),
@@ -109,6 +111,13 @@ impl AssemblyWorkspace {
             "parthide" => Message::Row(RowMessage::ToggleHidden(nth_instance(arg)?)),
             "partopen" => Message::Row(RowMessage::Open(nth_instance(arg)?)),
             "partdelete" => Message::Row(RowMessage::Delete(nth_instance(arg)?)),
+            "partowndoc" => Message::Row(RowMessage::OwnDocument(nth_instance(arg)?)),
+            "place" => Message::Row(RowMessage::Place(nth_part(arg)?)),
+            "inlinemenu" => Message::OpenMenu(
+                RowTarget::Part(nth_part(arg)?),
+                iced::Point::new(200.0, 300.0),
+            ),
+            "deletepart" => Message::Row(RowMessage::DeletePart(nth_part(arg)?)),
             "partrename" => Message::Row(RowMessage::StartRename(RowTarget::Instance(
                 nth_instance(arg)?,
             ))),
@@ -181,6 +190,17 @@ impl AssemblyWorkspace {
                 Self::instance_name(cx, instance.id),
                 instance.grounded,
                 instance.placement,
+            ));
+        }
+        for part in Self::assembly(cx).parts() {
+            let placed = Self::instances(cx)
+                .iter()
+                .filter(|i| i.source == part.data)
+                .count();
+            lines.push(format!(
+                "debug dump inline part: {} data={} instances={placed}",
+                part.name,
+                part.data.uuid(),
             ));
         }
         for joint in Self::joints(cx) {

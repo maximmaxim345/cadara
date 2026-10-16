@@ -1,5 +1,6 @@
-//! The Insert picker: the project's Part and Assembly documents as on the
-//! Projects page, with the ones that would close a loop greyed.
+//! The Insert picker: the assembly's own parts, and the project's Part and
+//! Assembly documents as on the Projects page, with the ones that would
+//! close a loop greyed.
 
 use crate::assembly::boundary::{Message, PickerMessage};
 use crate::assembly::{AssemblyWorkspace, Cx, ViewCx};
@@ -131,10 +132,11 @@ impl AssemblyWorkspace {
         let picker = self.picker.as_ref()?;
         let project = crate::home::project_name(cx.path);
         let mut rows = Vec::new();
-        if picker.filter.is_empty() {
+        let filter = picker.filter.to_lowercase();
+        let grouped = Self::own_part_rows(cx, picker, &filter, &project, &mut rows);
+        if filter.is_empty() {
             Self::picker_children(cx, picker, &FolderPath::Root, 0, &mut rows);
         } else {
-            let filter = picker.filter.to_lowercase();
             for (name, data, folder, kind) in Self::placeable_documents(cx)
                 .into_iter()
                 .filter(|d| d.0.to_lowercase().contains(&filter))
@@ -179,7 +181,7 @@ impl AssemblyWorkspace {
         .width(220);
         let body = column![
             row![
-                text(project).size(icara::theme::TEXT_BODY),
+                text(if grouped { String::new() } else { project }).size(icara::theme::TEXT_BODY),
                 space().width(iced::Length::Fill),
                 filter
             ]
@@ -207,6 +209,48 @@ impl AssemblyWorkspace {
                 .center(iced::Length::Fill)
                 .into(),
         )
+    }
+
+    /// The "In this assembly" group of the assembly's own parts whose name contains `filter`, above the project's documents, `false` when none match.
+    fn own_part_rows(
+        cx: &ViewCx<'_>,
+        picker: &InsertPicker,
+        filter: &str,
+        project: &str,
+        rows: &mut Vec<iced::Element<'static, Message>>,
+    ) -> bool {
+        use iced::widget::{container, text};
+        let own: Vec<_> = Self::assembly(cx)
+            .parts()
+            .iter()
+            .filter(|p| p.name.to_lowercase().contains(filter))
+            .collect();
+        if own.is_empty() {
+            return false;
+        }
+        let heading = |label: String| -> iced::Element<'static, Message> {
+            container(
+                text(label)
+                    .size(icara::theme::TEXT_SMALL)
+                    .color(icara::theme::DISABLED_INK),
+            )
+            .padding([4, 8])
+            .into()
+        };
+        rows.push(heading("In this assembly".into()));
+        for part in own {
+            rows.push(Self::picker_row(
+                cx,
+                picker,
+                part.data,
+                part.name.clone(),
+                Kind::Part,
+                0,
+                String::new(),
+            ));
+        }
+        rows.push(heading(project.to_string()));
+        true
     }
 
     /// Rows of the folders and documents directly in `parent`, and of every expanded folder below it.

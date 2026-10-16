@@ -97,8 +97,11 @@ impl PartWorkspace {
         Some((step_id, Self::shown_sketch(cx, step_id, sketch)))
     }
 
-    /// The name of the document holding the part.
+    /// The part's name: its document's, or the inline part's.
     pub(crate) fn document_name(cx: &ViewCx<'_>) -> String {
+        if let Some((_, name)) = crate::assembly::inline_host(cx.view, cx.data) {
+            return name;
+        }
         cx.view
             .open_document(cx.document)
             .map_or_else(|| "Untitled".into(), |d| d.name().into_owned())

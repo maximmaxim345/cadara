@@ -2,6 +2,7 @@
 //! menus, inline rename, grounding, hiding and deleting.
 
 use crate::assembly::boundary::{Message, RowMessage};
+use crate::assembly::document::{and_list, delete_part_question};
 use crate::assembly::{AssemblyWorkspace, Cx, ViewCx};
 use crate::workspaces::Kind;
 use workspace::Read;
@@ -15,6 +16,9 @@ use icara::menu_item;
 use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
 use uuid::Uuid;
 
+/// Note of rows placing or listing one of the assembly's own parts.
+const IN_THIS_ASSEMBLY: &str = "in this assembly";
+
 /// Widget id of the inline rename field, focused when a rename starts.
 const RENAME_FIELD: &str = "assembly-rename";
 
@@ -23,6 +27,8 @@ const RENAME_FIELD: &str = "assembly-rename";
 pub enum RowTarget {
     Instance(Uuid),
     Joint(Uuid),
+    /// An inline part of the assembly that no instance places.
+    Part(project::DataId),
 }
 
 pub const fn joint_glyph(kind: JointKind) -> &'static str {
@@ -122,7 +128,7 @@ impl AssemblyWorkspace {
             .and_then(|s| s.selected_part);
         let mut rows = column![];
         let instances = Self::instances(cx);
-        if instances.is_empty() {
+        if instances.is_empty() && Self::assembly(cx).parts().is_empty() {
             rows = rows.push(
                 container(
                     text("No parts yet")
@@ -136,11 +142,14 @@ impl AssemblyWorkspace {
             let id = instance.id;
             let target = RowTarget::Instance(id);
             let kind = cx.view.module_of(instance.source).and_then(Kind::of);
-            let name = self.name_cell(
-                target,
-                Self::instance_name(cx, id),
-                Some(format!("from {}", Self::source_name(cx, instance.source))),
-            );
+            let inline = Self::is_inline(cx, instance.source);
+            let note = if inline {
+                IN_THIS_ASSEMBLY.to_string()
+            } else {
+                format!("from {}", Self::source_name(cx, instance.source))
+            };
+            let glyph = Kind::placeholder(kind);
+            let name = self.name_cell(target, Self::instance_name(cx, id), Some(note));
             let eye = icara::eye_toggle(
                 hidden.contains(&id),
                 Some(Message::Row(RowMessage::ToggleHidden(id))),
@@ -154,14 +163,24 @@ impl AssemblyWorkspace {
                 eye.into()
             };
             rows = rows.push(
-                icara::tree_row(icara::RowIcon::Linked(Kind::placeholder(kind)), name)
-                    .trailing(trailing)
-                    .error(self.instance_failed(cx, id))
-                    .selected(selected == Some(id))
-                    .on_press(Message::Row(RowMessage::Select(id)))
-                    .on_double_click(Message::Row(RowMessage::Open(id)))
-                    .on_right_press(move |at| Message::OpenMenu(target, at)),
+                icara::tree_row(
+                    if inline {
+                        icara::RowIcon::Icon(glyph)
+                    } else {
+                        icara::RowIcon::Linked(glyph)
+                    },
+                    name,
+                )
+                .trailing(trailing)
+                .error(self.instance_failed(cx, id))
+                .selected(selected == Some(id))
+                .on_press(Message::Row(RowMessage::Select(id)))
+                .on_double_click(Message::Row(RowMessage::Open(id)))
+                .on_right_press(move |at| Message::OpenMenu(target, at)),
             );
+        }
+        for row in self.unplaced_part_rows(cx) {
+            rows = rows.push(row);
         }
         rows = rows.push(icara::link_button(
             "+ Insert",
@@ -183,6 +202,38 @@ impl AssemblyWorkspace {
         .style(icara::theme::panel_translucent_style)
         .width(iced::Length::Fill)
         .into()
+    }
+
+    /// Greyed rows of the inline parts no instance places, each offering Place.
+    fn unplaced_part_rows<'a>(&'a self, cx: &ViewCx<'a>) -> Vec<iced::Element<'a, Message>> {
+        let mut rows = Vec::new();
+        let free = Self::draft(cx).is_none();
+        for part in Self::assembly(cx).parts() {
+            if Self::instances(cx).iter().any(|i| i.source == part.data) {
+                continue;
+            }
+            let data = part.data;
+            let target = RowTarget::Part(data);
+            rows.push(
+                icara::tree_row(
+                    icara::RowIcon::Icon(icara::Icon::Cube),
+                    self.name_cell(
+                        target,
+                        part.name.clone(),
+                        Some(IN_THIS_ASSEMBLY.to_string()),
+                    ),
+                )
+                .state(icara::RowState::RolledBack)
+                .trailing(iced::Element::from(icara::link_button(
+                    "Place",
+                    free.then_some(Message::Row(RowMessage::Place(data))),
+                )))
+                .on_double_click(Message::Row(RowMessage::OpenPart(data)))
+                .on_right_press(move |at| Message::OpenMenu(target, at))
+                .into(),
+            );
+        }
+        rows
     }
 
     pub(crate) fn joints_panel<'a>(&'a self, cx: &ViewCx<'a>) -> iced::Element<'a, Message> {
@@ -248,7 +299,10 @@ impl AssemblyWorkspace {
         match target {
             RowTarget::Instance(id) => {
                 let grounded = Self::assembly(cx).instance(id).is_some_and(|i| i.grounded);
-                vec![
+                let inline = Self::assembly(cx)
+                    .instance(id)
+                    .is_some_and(|i| Self::is_inline(cx, i.source));
+                let mut items = vec![
                     menu_item("Rename", when(RowMessage::StartRename(target))),
                     self.move_blocker(cx, id).map_or_else(
                         || menu_item("Move", when(RowMessage::Move(id))).shortcut("M"),
@@ -260,13 +314,30 @@ impl AssemblyWorkspace {
                     )
                     .shortcut("G"),
                     menu_item("Open", Some(Message::Row(RowMessage::Open(id)))),
-                    menu_item("Delete", when(RowMessage::Delete(id))),
-                ]
+                ];
+                if inline {
+                    items.push(menu_item(
+                        "Move to own document",
+                        when(RowMessage::OwnDocument(id)),
+                    ));
+                }
+                items.push(menu_item("Delete", when(RowMessage::Delete(id))));
+                items
             }
             RowTarget::Joint(id) => vec![
                 menu_item("Edit", when(RowMessage::EditJoint(id))),
                 menu_item("Rename", when(RowMessage::StartRename(target))),
                 menu_item("Delete", when(RowMessage::DeleteJoint(id))),
+            ],
+            RowTarget::Part(data) => vec![
+                menu_item("Open", Some(Message::Row(RowMessage::OpenPart(data)))),
+                menu_item("Rename", when(RowMessage::StartRename(target))),
+                menu_item("Place", when(RowMessage::Place(data))),
+                menu_item(
+                    "Move to own document",
+                    when(RowMessage::PartOwnDocument(data)),
+                ),
+                menu_item("Delete", when(RowMessage::DeletePart(data))),
             ],
         }
     }
@@ -291,27 +362,29 @@ impl AssemblyWorkspace {
         ))
     }
 
-    /// The confirm before an instance goes with the joints on it.
+    /// The confirm before an instance goes with the joints on it, or an inline part with its instances.
     pub(crate) fn delete_dialog<'a>(
         &'a self,
         cx: &ViewCx<'a>,
     ) -> Option<iced::Element<'a, Message>> {
-        let id = self.confirm_delete?;
-        let joints: Vec<String> = Self::assembly(cx)
-            .joints()
-            .iter()
-            .filter(|j| j.uses(id))
-            .map(|j| j.name.clone())
-            .collect();
-        let question = format!(
-            "Delete {}? {} {} it and will be deleted with it.",
-            Self::instance_name(cx, id),
-            match joints.as_slice() {
-                [rest @ .., last] if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
-                _ => joints.join(""),
-            },
-            if joints.len() == 1 { "joins" } else { "join" },
-        );
+        let question = match self.confirm_delete? {
+            RowTarget::Instance(id) => {
+                let joints: Vec<String> = Self::assembly(cx)
+                    .joints()
+                    .iter()
+                    .filter(|j| j.uses(id))
+                    .map(|j| j.name.clone())
+                    .collect();
+                format!(
+                    "Delete {}? {} {} it and will be deleted with it.",
+                    Self::instance_name(cx, id),
+                    and_list(&joints),
+                    if joints.len() == 1 { "joins" } else { "join" },
+                )
+            }
+            RowTarget::Part(part) => delete_part_question(cx.view, cx.data, part),
+            RowTarget::Joint(_) => return None,
+        };
         let body = iced::widget::column![
             iced::widget::text(question).size(icara::theme::TEXT_BODY),
             icara::dialog_footer(
@@ -359,15 +432,31 @@ impl AssemblyWorkspace {
                     .iter()
                     .any(|j| j.uses(id))
                 {
-                    self.confirm_delete = Some(id);
+                    self.confirm_delete = Some(RowTarget::Instance(id));
                 } else {
                     Self::commit_tx(cx, AssemblyTransaction::RemoveInstance(id));
                 }
             }
-            RowMessage::ConfirmDelete => {
-                if let Some(id) = self.confirm_delete.take() {
+            RowMessage::OwnDocument(id) if editable => {
+                if let Some(source) = Self::assembly(&cx.read()).instance(id).map(|i| i.source) {
+                    Self::move_to_own_document(cx, source);
+                }
+            }
+            RowMessage::ConfirmDelete => match self.confirm_delete.take() {
+                Some(RowTarget::Instance(id)) => {
                     Self::commit_tx(cx, AssemblyTransaction::RemoveInstance(id));
                 }
+                Some(RowTarget::Part(part)) => Self::delete_part(cx, part),
+                Some(RowTarget::Joint(_)) | None => {}
+            },
+            RowMessage::Place(part) if editable => self.insert(cx, part),
+            RowMessage::OpenPart(part) => cx.request(workspace::Request::OpenTab {
+                document: cx.document,
+                data: part,
+            }),
+            RowMessage::PartOwnDocument(part) if editable => Self::move_to_own_document(cx, part),
+            RowMessage::DeletePart(part) if editable => {
+                self.confirm_delete = Some(RowTarget::Part(part));
             }
             RowMessage::CancelDelete => self.confirm_delete = None,
             RowMessage::EditJoint(id) => self.edit_joint(cx, id),
@@ -382,6 +471,7 @@ impl AssemblyWorkspace {
                         .joint(id)
                         .map(|j| j.name.clone())
                         .unwrap_or_default(),
+                    RowTarget::Part(part) => Self::source_name(&cx.read(), part),
                 };
                 self.renaming = Some((target, text));
                 return iced::widget::operation::focus(RENAME_FIELD)
@@ -396,6 +486,10 @@ impl AssemblyWorkspace {
             RowMessage::Move(_)
             | RowMessage::ToggleGround(_)
             | RowMessage::Delete(_)
+            | RowMessage::OwnDocument(_)
+            | RowMessage::Place(_)
+            | RowMessage::PartOwnDocument(_)
+            | RowMessage::DeletePart(_)
             | RowMessage::DeleteJoint(_)
             | RowMessage::StartRename(_) => {}
         }
@@ -427,6 +521,9 @@ impl AssemblyWorkspace {
                     id,
                     change: JointChange::Rename(name),
                 }
+            }
+            RowTarget::Part(data) if Self::source_name(&cx.read(), data) != name => {
+                AssemblyTransaction::RenameInlinePart { data, name }
             }
             _ => return,
         };

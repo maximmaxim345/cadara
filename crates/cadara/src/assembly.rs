@@ -5,6 +5,7 @@ mod boundary;
 mod debug;
 mod dialogs;
 mod document;
+mod inline;
 mod joints;
 mod overlay;
 mod panels;
@@ -47,8 +48,8 @@ pub struct AssemblyWorkspace {
     menu: Option<(panels::RowTarget, iced::Point)>,
     /// Inline rename in progress in the Parts or Joints panel.
     renaming: Option<(panels::RowTarget, String)>,
-    /// Instance waiting for the confirmation to delete it with its joints.
-    confirm_delete: Option<Uuid>,
+    /// Instance waiting for the confirmation to delete it with its joints, or inline part with its instances.
+    confirm_delete: Option<panels::RowTarget>,
     /// The joint snap field clicks in the view pick into.
     field: Option<joints::SnapField>,
     /// Viewport snap picks the active field last wrote, to tell a new click from them.

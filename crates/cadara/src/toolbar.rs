@@ -74,7 +74,7 @@ impl App {
         let tab = self.tab()?;
         let (target, position) = tab.menu?;
         let items = match target {
-            ShellMenu::Title => Self::title_menu_items(title_entries),
+            ShellMenu::Title => self.title_menu_items(title_entries),
             ShellMenu::Toolbar(group) => self
                 .toolbar_groups()
                 .get(group)?

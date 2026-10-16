@@ -19,8 +19,6 @@ use std::sync::Arc;
 use uuid::Uuid;
 use workspace::{Embedding, History, Panels, Read, RestoreError, Workspace};
 
-/// Tip of New part until inline parts arrive.
-const NEW_PART_TIP: &str = "Not available yet";
 /// Why the toolbar greys out while a dialog is open.
 const OPEN_DIALOG_TIP: &str = "Accept or cancel the open dialog first";
 /// Notice in the dialog of a kept draft whose edited item was deleted.
@@ -37,6 +35,8 @@ pub enum Message {
     Row(RowMessage),
     OpenMenu(RowTarget, iced::Point),
     CloseMenu,
+    /// Makes a new part of this assembly and opens it.
+    NewPart,
     AddJoint,
     /// Grounds or ungrounds the selected instance.
     Ground,
@@ -89,6 +89,15 @@ pub enum RowMessage {
     ToggleGround(Uuid),
     ToggleHidden(Uuid),
     Delete(Uuid),
+    /// Moves the inline part the instance places into a document of its own.
+    OwnDocument(Uuid),
+    /// Opens the Insert draft of an inline part.
+    Place(DataId),
+    /// Opens an inline part in its tab.
+    OpenPart(DataId),
+    PartOwnDocument(DataId),
+    /// Asks before deleting an inline part with its instances and joints.
+    DeletePart(DataId),
     ConfirmDelete,
     CancelDelete,
     EditJoint(Uuid),
@@ -165,6 +174,7 @@ impl AssemblyWorkspace {
             Message::Row(message) => return self.update_rows(cx, message),
             Message::OpenMenu(target, at) => self.menu = Some((target, at)),
             Message::CloseMenu => self.menu = None,
+            Message::NewPart => self.new_part(cx),
             Message::AddJoint => self.add_joint(cx),
             Message::Ground => {
                 if let Some(id) = Self::selected_instance(&cx.read()) {
@@ -375,7 +385,13 @@ impl AssemblyWorkspace {
         let assemble = icara::ToolGroup::new(
             "Assemble",
             vec![
-                Tool::new("\u{2b1a}", "New part", false, None).tip(Some(NEW_PART_TIP)),
+                Tool::new(
+                    "\u{2b1a}",
+                    "New part",
+                    false,
+                    free.then_some(Message::NewPart),
+                )
+                .tip(busy_tip),
                 Tool::new(
                     "\u{2750}",
                     "Insert",
@@ -428,6 +444,7 @@ impl AssemblyWorkspace {
             bottom: crate::COLUMN_MARGIN,
         };
         let empty = Self::assembly(cx).instances().is_empty()
+            && Self::assembly(cx).parts().is_empty()
             && Self::draft(cx).is_none()
             && self.picker.is_none();
         let overlays: [Option<iced::Element<'a, Message>>; 7] = [
@@ -475,7 +492,7 @@ impl AssemblyWorkspace {
                 icara::empty_state_with(
                     "Start with a new part, or insert one from this project",
                     [
-                        icara::tooltip(pill("New part", None), NEW_PART_TIP),
+                        pill("New part", Some(Message::NewPart)).into(),
                         pill("Insert", Some(Message::Picker(PickerMessage::Open(None)))).into(),
                     ],
                 )
@@ -537,6 +554,7 @@ impl AssemblyWorkspace {
         match target {
             RowTarget::Instance(id) => assembly.instance(id).is_some(),
             RowTarget::Joint(id) => assembly.joint(id).is_some(),
+            RowTarget::Part(data) => assembly.parts().iter().any(|p| p.data == data),
         }
     }
 }
