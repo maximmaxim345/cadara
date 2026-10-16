@@ -43,10 +43,11 @@ fn unit(a: Point2D, b: Point2D) -> Option<(f64, f64)> {
     (length > 1e-12).then(|| ((b.x - a.x) / length, (b.y - a.y) / length))
 }
 
-/// Lines through the stored point `point` other than `except` and projected ones, pointing away from it.
+/// Lines through the stored point `point` at `from` other than `except` and projected ones, pointing away from it.
 fn lines_at(
     sketch: &Sketch,
     point: Uuid,
+    from: Point2D,
     except: Uuid,
 ) -> impl Iterator<Item = (Uuid, (f64, f64))> + '_ {
     let fixed = is_fixed(sketch, point);
@@ -63,13 +64,7 @@ fn lines_at(
         } else {
             return None;
         };
-        Some((
-            *id,
-            unit(
-                point_pos(sketch, point, &[])?,
-                point_pos(sketch, *other, &[])?,
-            )?,
-        ))
+        Some((*id, unit(from, point_pos(sketch, *other, &[])?)?))
     })
 }
 
@@ -240,7 +235,8 @@ fn line_direction(
     anchor: Uuid,
     to: Point2D,
 ) -> Option<(SketchConstraint, (f64, f64))> {
-    let (dx, dy) = unit(point_pos(sketch, anchor, &[])?, to)?;
+    let start = point_pos(sketch, anchor, &[])?;
+    let (dx, dy) = unit(start, to)?;
     let tolerance = AUTO_CONSTRAINT_DEGREES.to_radians().sin();
     if dy.abs() < tolerance {
         return Some((SketchConstraint::Horizontal { line }, (1.0, 0.0)));
@@ -248,7 +244,7 @@ fn line_direction(
     if dx.abs() < tolerance {
         return Some((SketchConstraint::Vertical { line }, (0.0, 1.0)));
     }
-    lines_at(sketch, anchor, line).find_map(|(other, (lx, ly))| {
+    lines_at(sketch, anchor, start, line).find_map(|(other, (lx, ly))| {
         let cross = dx.mul_add(ly, -(dy * lx));
         let dot = dx.mul_add(lx, dy * ly);
         if cross.abs() < tolerance {
@@ -275,8 +271,8 @@ fn touches(sketch: &Sketch, round: Uuid, anchor: Uuid, at: Point2D) -> Option<bo
     Some(dx.mul_add(rx, dy * ry).abs() < TANGENT_DEGREES.to_radians().sin())
 }
 
-/// The line an arc starting at the stored `point` at `at` around `center` leaves tangentially.
-pub(super) fn arc_start_tangent(
+/// The line an arc starting or ending at the stored `point` at `at` around `center` leaves tangentially.
+pub(super) fn arc_end_tangent(
     sketch: &Sketch,
     point: Uuid,
     at: Point2D,
@@ -284,7 +280,7 @@ pub(super) fn arc_start_tangent(
 ) -> Option<Uuid> {
     let (rx, ry) = unit(center, at)?;
     let tolerance = TANGENT_DEGREES.to_radians().sin();
-    lines_at(sketch, point, Uuid::nil())
+    lines_at(sketch, point, at, Uuid::nil())
         .find(|(_, (lx, ly))| lx.mul_add(rx, ly * ry).abs() < tolerance)
         .map(|(line, _)| line)
 }
@@ -295,6 +291,7 @@ pub(super) fn arc_start_tangent(
 /// curve or a sketch axis. Without one, the point follows the direction a
 /// line through it snaps onto. Lines through it then pick up a direction
 /// and, ending on a circle or arc, Tangent.
+/// Arcs ending at it pick up Tangent with a line they leave along.
 /// `snaps` limits these to stored points and curves.
 /// Only constraints that take freedom from the sketch with the ones before
 /// them are inferred, trying farther targets of a kind when the nearest is
@@ -364,6 +361,30 @@ pub fn infer(
                 SketchConstraint::Tangent {
                     a: round,
                     b: *line,
+                    internal: false,
+                },
+            );
+        }
+    }
+    let arcs = sketch
+        .entities
+        .iter()
+        .filter(|_| snaps == Snaps::All)
+        .filter_map(|(id, entity)| match entity {
+            SketchEntity::Arc { center, start, end } if *start == subject || *end == subject => {
+                Some((*id, *center))
+            }
+            _ => None,
+        });
+    for (arc, center) in arcs {
+        let line = point_pos(sketch, center, &[])
+            .and_then(|center| arc_end_tangent(sketch, subject, pos, center));
+        if let Some(line) = line {
+            keep(
+                &mut constraints,
+                SketchConstraint::Tangent {
+                    a: line,
+                    b: arc,
                     internal: false,
                 },
             );

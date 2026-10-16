@@ -284,7 +284,7 @@ use modeling_module::operation::sketch::{
 use modeling_module::operation::Operation;
 
 use super::inference::{
-    arc_start_tangent, holds_point, infer, is_fixed, mark_automatic, Classified, Inference, Snaps,
+    arc_end_tangent, holds_point, infer, is_fixed, mark_automatic, Classified, Inference, Snaps,
 };
 use modeling_module::session_data::{ConstraintKind, SketchTool};
 
@@ -740,7 +740,7 @@ fn complete_position_only(
             for change in &changes {
                 drawn.apply_change(change.clone());
             }
-            let tangent = arc_start_tangent(sketch, start.point, start.pos, center).map(|line| {
+            let tangent = arc_end_tangent(sketch, start.point, start.pos, center).map(|line| {
                 SketchConstraint::Tangent {
                     a: line,
                     b: arc,
