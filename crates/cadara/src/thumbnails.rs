@@ -85,15 +85,16 @@ impl std::fmt::Debug for Queue {
     }
 }
 
-/// Render of one data of `view`.
+/// Render of one data of `view`, built in its project's `cache`.
 struct Job {
     view: Arc<project::ProjectView>,
+    cache: Arc<model_cache::ModelCache>,
     data: project::DataId,
 }
 
 impl Job {
     fn run(self) -> Event {
-        let rendered = render(&self.view, self.data);
+        let rendered = render(&self.view, &self.cache, self.data);
         if let Rendered::Image(pixels) = &rendered {
             if let Err(e) = store(self.data, pixels) {
                 log::error!("storing a thumbnail failed: {e}");
@@ -150,26 +151,25 @@ impl std::fmt::Debug for Thumbnails {
     }
 }
 
-/// Builds and rasterizes one data of `view`.
-fn render(view: &Arc<project::ProjectView>, data: project::DataId) -> Rendered {
+/// Builds one data of `view` in `cache` and rasterizes it.
+fn render(
+    view: &Arc<project::ProjectView>,
+    cache: &model_cache::ModelCache,
+    data: project::DataId,
+) -> Rendered {
     if view.owner_of(data).is_none() {
         return Rendered::Failed;
     }
-    if view.module_of(data) == Some(project::ModuleId::from_module::<AssemblyModule>()) {
-        return model_cache::ModelCache::new()
-            .built(view, data)
-            .map_or(Rendered::Failed, |built| {
-                render_shape(&built.shape).map_or(Rendered::Empty, Rendered::Image)
-            });
-    }
-    let Some(design) = view.open_data_by_id::<ModelingModule>(data) else {
+    let assembly = view.module_of(data) == Some(project::ModuleId::from_module::<AssemblyModule>());
+    if !assembly && view.open_data_by_id::<ModelingModule>(data).is_none() {
         return Rendered::Empty;
-    };
-    let built = design.persistent.build_with(&**view);
-    if !built.errors.is_empty() {
-        return Rendered::Failed;
     }
-    render_shape(&built.shape).map_or(Rendered::Empty, Rendered::Image)
+    match cache.built(view, data) {
+        Ok(built) if built.errors.is_empty() => {
+            render_shape(&built.shape).map_or(Rendered::Empty, Rendered::Image)
+        }
+        _ => Rendered::Failed,
+    }
 }
 
 /// Thumbnail pixels of `shape`, `None` when it has no faces to show.
@@ -361,14 +361,17 @@ impl App {
     /// Renders the thumbnail of a data of the open project at `path`,
     /// again once the render already running for it finishes.
     pub(crate) fn refresh_thumbnail(&mut self, path: &std::path::Path, data: project::DataId) {
-        let Some(view) = self.project_view_of(path).map(Arc::clone) else {
+        let (Some(view), Some(cache)) = (
+            self.project_view_of(path).map(Arc::clone),
+            self.model_cache_of(path).map(Arc::clone),
+        ) else {
             return;
         };
         if !self.thumbnails.running.insert(data) {
             self.thumbnails.queued.insert(data, path.to_path_buf());
             return;
         }
-        self.thumbnails.submit(Job { view, data });
+        self.thumbnails.submit(Job { view, cache, data });
     }
 
     /// Renders every document of the page's project that has no thumbnail yet.

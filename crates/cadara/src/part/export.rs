@@ -125,7 +125,7 @@ impl PartWorkspace {
             }
             ExportMessage::Save => {
                 if let Some(dialog) = self.export.take() {
-                    Self::save_export(cx, &dialog);
+                    self.save_export(cx, &dialog);
                 }
             }
             #[cfg(not(target_arch = "wasm32"))]
@@ -139,7 +139,7 @@ impl PartWorkspace {
                         part_only: false,
                     })
                 };
-                if let Err(e) = Self::export_to(&cx.read(), &dialog, &path) {
+                if let Err(e) = self.export_to(&cx.read(), &dialog, &path) {
                     cx.request(workspace::Request::FileError(format!("Export failed. {e}")));
                 }
             }
@@ -148,7 +148,7 @@ impl PartWorkspace {
     }
 
     /// Asks where to save, then writes the export there (or downloads it in the browser).
-    fn save_export(cx: &mut Cx<'_>, dialog: &ExportDialog) {
+    fn save_export(&self, cx: &mut Cx<'_>, dialog: &ExportDialog) {
         let name = dialog.exported_part().map_or_else(
             || Self::document_name(&cx.read()),
             |part| Self::part_title(&cx.read(), part),
@@ -168,12 +168,12 @@ impl PartWorkspace {
             else {
                 return;
             };
-            if let Err(e) = Self::export_to(&cx.read(), dialog, &path) {
+            if let Err(e) = self.export_to(&cx.read(), dialog, &path) {
                 cx.request(workspace::Request::FileError(format!("Export failed. {e}")));
             }
         }
         #[cfg(target_arch = "wasm32")]
-        match Self::export_bytes(&cx.read(), dialog) {
+        match self.export_bytes(&cx.read(), dialog) {
             Ok(bytes) => crate::ui::download::offer(&file_name, &bytes),
             Err(e) => cx.request(workspace::Request::FileError(format!("Export failed. {e}"))),
         }
@@ -182,28 +182,32 @@ impl PartWorkspace {
     /// Writes the export of `dialog`'s choices to `path`.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn export_to(
+        &self,
         cx: &ViewCx<'_>,
         dialog: &ExportDialog,
         path: &std::path::Path,
     ) -> Result<(), ExportError> {
         if dialog.format == Format::Step {
-            let shape =
-                Self::export_solids(cx, dialog.exported_part()).ok_or(ExportError::Empty)?;
+            let shape = self
+                .export_solids(cx, dialog.exported_part())
+                .ok_or(ExportError::Empty)?;
             shape.write_step(path)?;
             return Ok(());
         }
-        std::fs::write(path, Self::export_bytes(cx, dialog)?)?;
+        std::fs::write(path, self.export_bytes(cx, dialog)?)?;
         Ok(())
     }
 
     /// The STL or 3MF file of `dialog`'s choices.
-    fn export_bytes(cx: &ViewCx<'_>, dialog: &ExportDialog) -> Result<Vec<u8>, ExportError> {
+    fn export_bytes(&self, cx: &ViewCx<'_>, dialog: &ExportDialog) -> Result<Vec<u8>, ExportError> {
         let write: fn(&[Triangles]) -> Vec<u8> = match dialog.format {
             Format::Stl => modeling_workspace::mesh_export::stl,
             Format::ThreeMf => modeling_workspace::mesh_export::three_mf,
             Format::Step => return Err(ExportError::StepInBrowser),
         };
-        let shape = Self::export_solids(cx, dialog.exported_part()).ok_or(ExportError::Empty)?;
+        let shape = self
+            .export_solids(cx, dialog.exported_part())
+            .ok_or(ExportError::Empty)?;
         let parts: Vec<Triangles> = shape
             .solids()
             .iter()
@@ -213,22 +217,29 @@ impl PartWorkspace {
     }
 
     /// The solids of the visible parts or of one part, `None` when there are none.
-    fn export_solids(cx: &ViewCx<'_>, part: Option<&PartId>) -> Option<occara::shape::Shape> {
-        let data = cx.view.open_data_by_id::<ModelingModule>(cx.data)?;
-        let none_hidden = std::collections::BTreeSet::new();
-        let hidden = if part.is_some() {
-            &none_hidden
-        } else {
-            &data.session_data.hidden_parts
-        };
-        let built = data.persistent.build_hiding(
-            modeling_module::session_data::Rollback::End,
-            &**cx.view,
-            hidden,
-        );
+    fn export_solids(
+        &self,
+        cx: &ViewCx<'_>,
+        part: Option<&PartId>,
+    ) -> Option<occara::shape::Shape> {
+        let hidden = &cx
+            .view
+            .open_data_by_id::<ModelingModule>(cx.data)?
+            .session_data
+            .hidden_parts;
+        let built = self.cache.built(cx.view, cx.data).ok()?;
+        let shown =
+            |body: &&modeling_module::body::Body| !hidden.contains(&PartId::Body(body.id.clone()));
         let shape = match part {
-            None => built.shape,
-            Some(PartId::Body(id)) => built.bodies.into_iter().find(|b| b.id == *id)?.shape,
+            Some(PartId::Body(id)) => built.bodies.iter().find(|b| b.id == *id)?.shape.clone(),
+            None if !built.bodies.iter().all(|b| shown(&b)) => {
+                let mut visible = occara::shape::Compound::builder();
+                for body in built.bodies.iter().filter(shown) {
+                    visible.add(&body.shape);
+                }
+                visible.build()
+            }
+            None => built.shape.clone(),
         };
         (!shape.solids().is_empty()).then_some(shape)
     }
