@@ -113,3 +113,19 @@ fn one_undo_puts_the_part_back_into_its_assembly() {
     let parts: Vec<DataId> = assembly.persistent.parts().iter().map(|p| p.data).collect();
     assert_eq!(parts, [leg]);
 }
+
+#[test]
+fn undo_in_the_parts_own_history_puts_it_back() {
+    let mut f = Fixture::new();
+    let (table, leg) = f.table();
+    let host = f.view().owner_of(table);
+    let view = f.view();
+    let mut cb = ChangeBuilder::from(&view);
+    let document = move_to_own_document(&view, &mut cb, table, leg).unwrap();
+    f.project.apply_changes_in(cb, leg, &f.reg).unwrap();
+    assert_eq!(f.view().owner_of(leg), Some(document));
+    f.project.undo_in(leg);
+    let view = f.view();
+    assert_eq!(view.owner_of(leg), host);
+    assert!(view.open_document(document).is_none());
+}
