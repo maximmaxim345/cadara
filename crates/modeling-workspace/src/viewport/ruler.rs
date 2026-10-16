@@ -282,8 +282,8 @@ impl Ruler {
     }
 }
 
-/// The ruler of stored dimension `id`, measured from the geometry moved to
-/// `preview` points and radii when the dimension is driven.
+/// The ruler of stored dimension `id` on the geometry moved to `preview`
+/// points and radii, measured from it when the dimension is driven.
 #[must_use]
 pub fn of_dimension(
     sketch: &Sketch,
@@ -292,11 +292,15 @@ pub fn of_dimension(
     preview: &[(Uuid, Point2D)],
     radii: &[(Uuid, f64)],
 ) -> Option<Ruler> {
-    if !sketch.is_driven(id) {
-        return Ruler::of(sketch, constraint);
-    }
+    let ruler = |sketch: &Sketch| {
+        if sketch.is_driven(id) {
+            Ruler::of(sketch, &constraint.measured(sketch)?)
+        } else {
+            Ruler::of(sketch, constraint)
+        }
+    };
     if preview.is_empty() && radii.is_empty() {
-        return Ruler::of(sketch, &constraint.measured(sketch)?);
+        return ruler(sketch);
     }
     let mut moved = sketch.clone();
     for (id, point) in &mut moved.points {
@@ -311,7 +315,7 @@ pub fn of_dimension(
             *radius = *r;
         }
     }
-    Ruler::of(&moved, &constraint.measured(&moved)?)
+    ruler(&moved)
 }
 
 /// The dimension `picks` define for the Dimension constraint, if complete.

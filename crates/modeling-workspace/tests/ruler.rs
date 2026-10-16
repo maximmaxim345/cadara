@@ -205,3 +205,23 @@ fn two_lines_at_an_angle_measure_it() {
     assert_eq!(ruler.measure, Measure::Angle);
     assert!((ruler.value - 4f64.atan2(3.0).to_degrees()).abs() < 1e-9);
 }
+
+#[test]
+fn a_driving_dimension_follows_the_drag_preview() {
+    use modeling_workspace::viewport::ruler::of_dimension;
+    let mut sketch = sketch();
+    let constraint = SketchConstraint::Distance {
+        a: Uuid::from_u128(1),
+        b: Uuid::from_u128(2),
+        value: 5.0,
+    };
+    sketch
+        .constraints
+        .push((Uuid::from_u128(21), constraint.clone()));
+    let moved = [
+        (Uuid::from_u128(1), Point2D::new(10.0, 0.0)),
+        (Uuid::from_u128(2), Point2D::new(13.0, 4.0)),
+    ];
+    let ruler = of_dimension(&sketch, Uuid::from_u128(21), &constraint, &moved, &[]).unwrap();
+    assert_eq!((ruler.from, ruler.to), (moved[0].1, moved[1].1));
+}
