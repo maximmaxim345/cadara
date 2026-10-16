@@ -82,13 +82,17 @@ pub struct NearEdge {
     pub hit: PickHit,
     /// Screen distance to the cursor in logical pixels.
     pub distance: f32,
+    /// From the cursor to the edge's nearest point, in logical pixels.
+    toward: glam::Vec2,
 }
 
 /// Nearest face hit, then edge override.
 ///
 /// An edge wins when its screen-space distance to the cursor is within the
 /// pick radius and no face occludes its own hit point, so every visible
-/// edge is pickable along its whole length. Geometry `clip` hides is skipped.
+/// edge is pickable along its whole length. On a face narrower on screen
+/// than two pick radii, the face wins in the middle of its width.
+/// Geometry `clip` hides is skipped.
 #[must_use]
 pub fn pick(
     mesh: &RichMesh,
@@ -98,15 +102,48 @@ pub fn pick(
     clip: Clip,
 ) -> Option<PickHit> {
     let face_hit = face_hit(mesh, &screen_ray(camera, cursor, bounds), clip);
+    let near = near_edges(mesh, camera, cursor, bounds, clip);
+    let width = face_hit
+        .as_ref()
+        .and_then(|face| strip_width(mesh, face, &near));
     // The edge wins whenever it is itself visible: no face may lie strictly
     // in front of the edge's own hit point. Comparing against the face hit
     // under the cursor instead would let an adjacent face steal the pick
     // along most of the edge.
-    near_edges(mesh, camera, cursor, bounds, clip)
-        .into_iter()
+    near.into_iter()
         .next()
+        .filter(|edge| width.is_none_or(|width| edge.distance <= width * STRIP_EDGE_SHARE))
         .map(|edge| edge.hit)
         .or(face_hit)
+}
+
+/// Share of a narrow face's screen width next to each of its edges where the edge wins.
+const STRIP_EDGE_SHARE: f32 = 0.25;
+
+/// Screen width of the face under the cursor where two of its own edges lie
+/// on opposite sides of the cursor within the pick radius.
+fn strip_width(mesh: &RichMesh, face: &PickHit, near: &[NearEdge]) -> Option<f32> {
+    let bounding = &mesh
+        .faces
+        .iter()
+        .find(|f| f.name == face.name && f.fingerprint == face.fingerprint)?
+        .edges;
+    let own: Vec<&NearEdge> = near
+        .iter()
+        .filter(|e| bounding.contains(&e.hit.name))
+        .collect();
+    let first = own.first()?;
+    own.iter()
+        .skip(1)
+        .filter(|other| {
+            first
+                .toward
+                .normalize_or_zero()
+                .dot(other.toward.normalize_or_zero())
+                < -0.5
+        })
+        .map(|other| first.distance + other.distance)
+        .reduce(f32::min)
 }
 
 /// Every edge within the pick radius whose nearest point the model does
@@ -163,6 +200,7 @@ pub fn near_edges(
                         t,
                     },
                     distance,
+                    toward: a_px.lerp(b_px, along) - cursor_px,
                 });
             }
         }

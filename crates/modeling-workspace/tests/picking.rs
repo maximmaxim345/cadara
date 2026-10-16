@@ -322,6 +322,53 @@ fn pick_beside_a_top_edge_skips_the_hidden_edge_below_it() {
 }
 
 #[test]
+fn a_narrow_face_picks_in_its_middle_and_its_edges_beside_it() {
+    // Looking along +Y from just above the box, its top shows as a strip
+    // about 10 px high between the front and back top edges.
+    let camera = Camera {
+        pos: Vec3::new(0.5, -3.0, 0.48),
+        yaw: FRAC_PI_2,
+        pitch: -0.06,
+        aspect: 1.0,
+        ..Camera::default()
+    };
+    let bounds = test_bounds();
+    let to_px = |p: Vec3| {
+        let ndc = camera.view_projection_matrix().project_point3(p);
+        iced::Point::new(
+            (ndc.x + 1.0) / 2.0 * bounds.width,
+            (1.0 - ndc.y) / 2.0 * bounds.height,
+        )
+    };
+    let (front, back) = (
+        to_px(Vec3::new(0.5, 0.0, 0.3)),
+        to_px(Vec3::new(0.5, 1.0, 0.3)),
+    );
+    let height = front.y - back.y;
+    assert!((4.0..20.0).contains(&height), "strip of {height} px");
+    let mesh = rich_mesh(&demo_box());
+    let at = |share: f32| {
+        let cursor = iced::Point::new(front.x, front.y - height * share);
+        pick(&mesh, &camera, cursor, bounds, Clip::default()).expect("the box is under the cursor")
+    };
+    assert!(
+        matches!(
+            at(0.5).name.tag,
+            NameTag::ExtrudeCap {
+                side: CapSide::End,
+                ..
+            }
+        ),
+        "the middle of the strip picks the top face"
+    );
+    assert_eq!(
+        at(0.1).kind,
+        SubshapeKind::Edge,
+        "beside an edge it still wins"
+    );
+}
+
+#[test]
 fn pick_in_empty_space_returns_none() {
     let mesh = rich_mesh(&demo_box());
     assert!(pick(
