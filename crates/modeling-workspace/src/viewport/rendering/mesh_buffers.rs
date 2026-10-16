@@ -1,15 +1,16 @@
 use iced::wgpu::{self, util::DeviceExt};
 
-use super::Vertex;
 use crate::viewport::rich_mesh::RichMesh;
+use crate::viewport::strokes::{Segment, Stroke, StrokeBuffer};
 
 #[derive(Debug)]
 pub(super) struct MeshBuffers {
     pub(super) vertex: wgpu::Buffer,
     pub(super) index: wgpu::Buffer,
-    /// Line-list vertex buffer of every edge polyline.
-    pub(super) edge_vertex: wgpu::Buffer,
-    pub(super) edge_vertex_count: u32,
+    /// Every edge polyline, `None` without edges.
+    pub(super) edges: Option<StrokeBuffer>,
+    /// The segments of `edges` with the normals of the triangles beside them.
+    pub(super) edge_segments: Vec<(Segment, Vec<glam::Vec3>)>,
     /// Corresponds to [`super::MeshData::id`]
     pub(super) id: uuid::Uuid,
 }
@@ -27,36 +28,61 @@ impl MeshBuffers {
             usage: wgpu::BufferUsages::INDEX,
         });
 
-        // Line-list buffer of every edge polyline.
-        let mut edge_vertices: Vec<Vertex> = Vec::new();
         let polylines = mesh.edges.iter().map(|e| &e.polyline);
-        for polyline in polylines.chain(&mesh.unnamed_edges) {
-            for pair in polyline.windows(2) {
-                edge_vertices.push(Vertex { pos: pair[0] });
-                edge_vertices.push(Vertex { pos: pair[1] });
-            }
-        }
-        let edge_vertex_count = edge_vertices.len() as u32;
-        // An empty buffer is invalid, keep one degenerate segment.
-        if edge_vertices.is_empty() {
-            edge_vertices.extend(
-                [Vertex {
-                    pos: glam::Vec3::ZERO,
-                }; 2],
-            );
-        }
-        let edge_vertex = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("Edge Vertex Buffer"),
-            contents: bytemuck::cast_slice(&edge_vertices),
-            usage: wgpu::BufferUsages::VERTEX,
-        });
+        let segments: Vec<Segment> = polylines
+            .chain(&mesh.unnamed_edges)
+            .flat_map(|polyline| Segment::polyline(polyline, Stroke::Edge.width()))
+            .collect();
+        let edges = StrokeBuffer::build(device, [(Stroke::Edge, segments.clone())]);
+        let normals = triangle_side_normals(mesh);
+        let edge_segments = segments
+            .into_iter()
+            .map(|segment| {
+                let beside = normals
+                    .get(&side_key(segment.a, segment.b))
+                    .cloned()
+                    .unwrap_or_default();
+                (segment, beside)
+            })
+            .collect();
 
         Self {
             vertex,
             index,
-            edge_vertex,
-            edge_vertex_count,
+            edges,
+            edge_segments,
             id: mesh.mesh.id,
         }
     }
+}
+
+/// A triangle side by the exact coordinates of its ends, in either order.
+type SideKey = [[u32; 3]; 2];
+
+fn side_key(a: glam::Vec3, b: glam::Vec3) -> SideKey {
+    let (a, b) = (
+        a.to_array().map(f32::to_bits),
+        b.to_array().map(f32::to_bits),
+    );
+    if a <= b {
+        [a, b]
+    } else {
+        [b, a]
+    }
+}
+
+/// The outward normals of the triangles on each side of every triangle
+/// side. Edge polylines run through the triangulation's own points, so
+/// their segments share these sides.
+fn triangle_side_normals(mesh: &RichMesh) -> std::collections::HashMap<SideKey, Vec<glam::Vec3>> {
+    let mut normals: std::collections::HashMap<SideKey, Vec<glam::Vec3>> =
+        std::collections::HashMap::new();
+    for triangle in mesh.mesh.indices.as_chunks::<3>().0 {
+        let [a, b, c] = triangle.map(|i| mesh.mesh.vertices[i as usize].pos);
+        let normal = (b - a).cross(c - a);
+        for (from, to) in [(a, b), (b, c), (c, a)] {
+            normals.entry(side_key(from, to)).or_default().push(normal);
+        }
+    }
+    normals
 }

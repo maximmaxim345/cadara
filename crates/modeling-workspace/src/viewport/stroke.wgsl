@@ -53,7 +53,13 @@ struct Segment {
 struct StrokeOutput {
     @builtin(position) clip_position: vec4<f32>,
     @location(0) world_position: vec3<f32>,
+    // Logical pixels from the stroke's center line, signed by side.
+    @location(1) across: f32,
+    @location(2) @interpolate(flat) half_width: f32,
 }
+
+// Logical pixels the quad reaches past each side for the anti-aliased fringe.
+const FRINGE: f32 = 1.0;
 
 @vertex
 fn vs_stroke(@builtin(vertex_index) index: u32, segment: Segment) -> StrokeOutput {
@@ -80,22 +86,30 @@ fn vs_stroke(@builtin(vertex_index) index: u32, segment: Segment) -> StrokeOutpu
 
     // Square caps extend each end by half the width so polylines join.
     let half = segment.width * 0.5;
-    let offset_px = (normal * corner.y + dir * (corner.x * 2.0 - 1.0)) * half;
+    let offset_px = normal * corner.y * (half + FRINGE) + dir * (corner.x * 2.0 - 1.0) * half;
     clip.x += offset_px.x * 2.0 / stroke.viewport.x * clip.w;
     clip.y += offset_px.y * 2.0 / stroke.viewport.y * clip.w;
     clip.z -= stroke.depth_offset.x * (clip.w - clip.z) + stroke.depth_offset.y * clip.w;
     var out: StrokeOutput;
     out.clip_position = clip;
     out.world_position = select(segment.a, segment.b, corner.x > 0.5);
+    out.across = corner.y * (half + FRINGE);
+    out.half_width = half;
     return out;
+}
+
+// The share of the pixel the stroke covers across its width.
+fn coverage(in: StrokeOutput) -> f32 {
+    return clamp((in.half_width - abs(in.across)) / max(fwidth(in.across), 1e-4) + 0.5, 0.0, 1.0);
 }
 
 @fragment
 fn fs_stroke(in: StrokeOutput) -> @location(0) vec4<f32> {
+    let covered = coverage(in);
     if sectioned(in.world_position) {
         discard;
     }
-    return flat_color.color;
+    return vec4<f32>(flat_color.color.rgb, flat_color.color.a * covered);
 }
 
 // Opacity of strokes drawn where the model hides them.
@@ -104,8 +118,9 @@ const HIDDEN_ALPHA: f32 = 0.45;
 
 @fragment
 fn fs_stroke_hidden(in: StrokeOutput) -> @location(0) vec4<f32> {
+    let covered = coverage(in);
     if sectioned(in.world_position) {
         discard;
     }
-    return vec4<f32>(flat_color.color.rgb, flat_color.color.a * HIDDEN_ALPHA);
+    return vec4<f32>(flat_color.color.rgb, flat_color.color.a * HIDDEN_ALPHA * covered);
 }

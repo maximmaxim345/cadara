@@ -3,7 +3,7 @@ use iced::widget::shader;
 use viewport::ErasedPrimitive;
 
 use super::{
-    camera::{Camera, CameraUniform},
+    camera::{Camera, CameraUniform, Projection},
     navigation::view_cube::{cube_camera, cube_rect},
     reference_images::ImageDrawData,
     rich_mesh::RichMesh,
@@ -239,6 +239,12 @@ struct RenderPipeline {
     /// Where the section planes cut the model, with the mesh and planes it was traced for.
     cut_outline: Option<StrokeBuffer>,
     cut_traced: Option<(uuid::Uuid, Clip)>,
+    /// A plane cuts the model, which then draws `cut_edges` for its edges.
+    cutting: bool,
+    /// The model's edges while a plane cuts, without those hidden behind its caps.
+    cut_edges: Option<StrokeBuffer>,
+    /// The mesh, planes and camera eye `cut_edges` was culled for.
+    cut_edges_for: Option<(uuid::Uuid, Clip, glam::Vec4)>,
 }
 
 // TODO(wasm32): investigate why this is even required, then remove this unsafe impl
@@ -476,6 +482,9 @@ impl RenderPipeline {
             edge_highlights: None,
             cut_outline: None,
             cut_traced: None,
+            cutting: false,
+            cut_edges: None,
+            cut_edges_for: None,
         }
     }
 
@@ -594,6 +603,40 @@ impl RenderPipeline {
             if buffers.as_ref().map(|b| b.id) != ghost.map(|g| g.mesh.id) {
                 *buffers = ghost.and_then(|g| GhostBuffers::build(device, g));
             }
+        }
+
+        // A cut shows the inner sides of the model as caps, which hide every
+        // edge whose faces all turn away from the camera.
+        self.cutting = !clip.planes().is_empty();
+        let eye = match camera.projection {
+            Projection::Perspective { .. } => camera.pos.extend(1.0),
+            Projection::Orthographic { .. } => camera.front().extend(0.0),
+        };
+        let culled = self
+            .mesh
+            .as_ref()
+            .filter(|_| self.cutting)
+            .map(|mesh| (mesh.id, clip, eye));
+        if culled != self.cut_edges_for {
+            self.cut_edges_for = culled;
+            self.cut_edges = self
+                .mesh
+                .as_ref()
+                .filter(|_| self.cutting)
+                .and_then(|mesh| {
+                    let toward = |at: glam::Vec3| match camera.projection {
+                        Projection::Perspective { .. } => at - camera.pos,
+                        Projection::Orthographic { .. } => camera.front(),
+                    };
+                    let shown = mesh.edge_segments.iter().filter(|(segment, normals)| {
+                        let view = toward(segment.a.midpoint(segment.b));
+                        normals.is_empty() || normals.iter().any(|n| n.dot(view) < 0.0)
+                    });
+                    StrokeBuffer::build(
+                        device,
+                        [(Stroke::Edge, shown.map(|(segment, _)| *segment).collect())],
+                    )
+                });
         }
 
         // Sketch overlay buffers: small data, rebuilt every frame while in
@@ -775,10 +818,21 @@ impl RenderPipeline {
             }
 
             // Edges: all in dark gray, then hovered/selected in accent color.
-            render_pass.set_pipeline(&self.edge_pipeline);
-            render_pass.set_vertex_buffer(0, mesh.edge_vertex.slice(..));
-            render_pass.set_bind_group(1, &self.colors.edge.bind_group, &[]);
-            render_pass.draw(0..mesh.edge_vertex_count, 0..1);
+            let edges = if self.cutting {
+                &self.cut_edges
+            } else {
+                &mesh.edges
+            };
+            if let Some(edges) = edges {
+                self.strokes.draw(
+                    &mut render_pass,
+                    edges,
+                    StrokeDepth::Tested,
+                    true,
+                    |s| self.colors.stroke(s),
+                    &self.sectioned_camera_bind_group,
+                );
+            }
             if let Some(highlights) = &self.edge_highlights {
                 self.strokes.draw(
                     &mut render_pass,

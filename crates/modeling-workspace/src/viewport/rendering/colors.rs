@@ -108,7 +108,7 @@ impl Colors {
             Stroke::Conflict => &self.conflict_line.bind_group,
             Stroke::Idle => &self.idle_sketch.bind_group,
             Stroke::Hovered => &self.hover.bind_group,
-            Stroke::Cut => &self.edge.bind_group,
+            Stroke::Cut | Stroke::Edge => &self.edge.bind_group,
             Stroke::Selected => &self.selected.bind_group,
             Stroke::Snap => &self.snap.bind_group,
             Stroke::Halo => &self.halo.bind_group,

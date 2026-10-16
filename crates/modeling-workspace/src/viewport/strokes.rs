@@ -24,6 +24,8 @@ pub enum Stroke {
     /// A dimension's line.
     Dimension,
     Idle,
+    /// A model edge.
+    Edge,
     Hovered,
     Selected,
     /// A whole part the application marks, in `ACCENT`.
@@ -43,7 +45,7 @@ impl Stroke {
     /// Curve width in logical pixels.
     pub const fn width(self) -> f32 {
         match self {
-            Self::Ruler | Self::Dimension | Self::Cut => 1.5,
+            Self::Ruler | Self::Dimension | Self::Cut | Self::Edge => 1.5,
             Self::Sketch
             | Self::Free
             | Self::Conflict
@@ -277,10 +279,8 @@ impl StrokeRenderer {
             bind_group_layouts: &[&layout, color_layout],
             push_constant_ranges: &[],
         });
-        // Only strokes drawn where the model does not hide them are opaque.
         let pipeline = |depth_compare| {
-            let blend = (depth_compare != wgpu::CompareFunction::LessEqual)
-                .then_some(wgpu::BlendState::ALPHA_BLENDING);
+            let blend = Some(wgpu::BlendState::ALPHA_BLENDING);
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("stroke"),
                 layout: Some(&pipeline_layout),
