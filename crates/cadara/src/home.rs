@@ -153,6 +153,7 @@ pub enum HomeMessage {
     HoverMenu(Option<usize>),
     DismissMenu,
     StartRenameProject(PathBuf),
+    MoveToCollection(PathBuf, String),
     ForgetRecent(PathBuf),
     Explorer(crate::explorer::ExplorerMessage),
     Search(crate::search::SearchMessage),
@@ -316,6 +317,10 @@ impl App {
                 self.home.menu = None;
                 let name = project_name(&path);
                 return self.start_draft(Draft::RenameProject { path, name });
+            }
+            HomeMessage::MoveToCollection(path, collection) => {
+                self.home.menu = None;
+                self.move_to_collection(&path, &collection);
             }
             HomeMessage::ForgetRecent(path) => {
                 self.home.menu = None;
@@ -501,6 +506,16 @@ impl App {
         }
         let _ = library::rename_opened(&library::projects_root(), from, &to);
         self.follow_project_move(from, &to);
+    }
+
+    fn move_to_collection(&mut self, from: &Path, collection: &str) {
+        if self.flush_autosave().is_err() {
+            return;
+        }
+        match library::move_project(&library::projects_root(), from, collection) {
+            Ok(to) => self.follow_project_move(from, &to),
+            Err(e) => self.report_file_error(format!("Moving the project failed. {e}")),
+        }
     }
 
     /// Moves open tabs, autosaves and pages of the project at `from` along to `to`.
@@ -895,6 +910,28 @@ impl App {
         .into()
     }
 
+    /// Entries moving the project at `path` into each collection it is not in.
+    fn collection_targets(&self, path: &Path) -> Vec<icara::MenuItem<Message>> {
+        let current = self
+            .home_listing
+            .project(path)
+            .map(|p| p.collection.as_str());
+        self.home_listing
+            .collections
+            .iter()
+            .filter(|c| Some(c.name.as_str()) != current)
+            .map(|c| {
+                icara::menu_item(
+                    c.name.clone(),
+                    Some(Message::Home(HomeMessage::MoveToCollection(
+                        path.to_path_buf(),
+                        c.name.clone(),
+                    ))),
+                )
+            })
+            .collect()
+    }
+
     /// The context menu of the Projects tab, when open.
     fn home_menu(&self) -> Option<iced::Element<'_, Message>> {
         use crate::explorer::ExplorerMessage as E;
@@ -910,6 +947,7 @@ impl App {
                     "Rename",
                     home(HomeMessage::StartRenameProject(path.clone())),
                 ),
+                menu_item("Move to collection", None).submenu(self.collection_targets(path)),
                 menu_item(
                     "Export project\u{2026}",
                     Some(Message::ExportProject(path.clone())),

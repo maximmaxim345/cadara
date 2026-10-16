@@ -155,6 +155,15 @@ pub enum SaveStateError {
     Format(#[from] serde_json::Error),
 }
 
+/// Error moving a project into another collection.
+#[derive(Debug, thiserror::Error)]
+pub enum MoveProjectError {
+    #[error("The project folder could not be moved: {0}.")]
+    Io(#[from] std::io::Error),
+    #[error(transparent)]
+    State(#[from] SaveStateError),
+}
+
 /// Error creating a collection folder.
 #[derive(Debug, thiserror::Error)]
 pub enum CreateCollectionError {
@@ -421,6 +430,32 @@ pub fn create_collection(root: &Path, name: &str) -> Result<(), CreateCollection
     );
     save_state(root, &state)?;
     Ok(())
+}
+
+/// Moves the project folder at `from` into `collection` under its name
+/// without a numeric suffix, adding one only when that name is taken there,
+/// and takes its recents along.
+///
+/// # Errors
+/// Returns [`MoveProjectError`] when the folder can not be moved or the
+/// recents can not be written.
+pub fn move_project(
+    root: &Path,
+    from: &Path,
+    collection: &str,
+) -> Result<PathBuf, MoveProjectError> {
+    let name = from
+        .file_name()
+        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    let base = name
+        .strip_suffix(')')
+        .and_then(|rest| rest.rsplit_once(" ("))
+        .filter(|(_, n)| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+        .map_or(name.as_str(), |(base, _)| base);
+    let to = free_project_path(&collection_dir(root, collection), base);
+    storage::rename(from, &to)?;
+    rename_opened(root, from, &to)?;
+    Ok(to)
 }
 
 /// Documents and folders of a project, for listing without keeping it

@@ -1,6 +1,6 @@
 use cadara_lib::ui::files::write_project;
 use cadara_lib::ui::library::{
-    log_path, record_document_opened, record_opened, scan, Listing, RECENT_DOCUMENTS,
+    log_path, move_project, record_document_opened, record_opened, scan, Listing, RECENT_DOCUMENTS,
 };
 use modeling_module::ModelingModule;
 use std::path::{Path, PathBuf};
@@ -119,5 +119,29 @@ fn unreadable_projects_stay_listed_with_their_error() {
     let broken = listing.project(&root.join("Broken")).unwrap();
     assert!(broken.error.is_some());
     assert!(broken.documents.is_empty());
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn moved_projects_list_in_their_new_collection_and_stay_recent() {
+    let reg = registry();
+    let root = fresh_root();
+    write_part(&reg, &root.join("Drone"), "/Frame");
+    write_part(&reg, &root.join("Work/Drone"), "/Arm");
+    record_opened(&root, &root.join("Drone"), 100).unwrap();
+
+    let moved = move_project(&root, &root.join("Drone"), "Work").unwrap();
+
+    assert_eq!(moved, root.join("Work/Drone (2)"));
+    let listing = scan(&root, &reg, &Listing::default());
+    let recent = &listing.projects[0];
+    assert_eq!(
+        (recent.path.as_path(), recent.collection.as_str()),
+        (moved.as_path(), "Work")
+    );
+
+    let back = move_project(&root, &moved, "Personal").unwrap();
+
+    assert_eq!(back, root.join("Drone"));
     std::fs::remove_dir_all(&root).unwrap();
 }

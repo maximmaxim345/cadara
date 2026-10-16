@@ -430,12 +430,28 @@ impl App {
             "escape" => Message::Escape,
             "undo" => Message::Undo,
             "redo" => Message::Redo,
-            _ => return None,
+            _ => return self.debug_project_message(head, arg),
         })
     }
 }
 
 impl App {
+    /// Maps a debug command on the `n`-th listed project, `<command>:<n>[:<arg>]`, to its message.
+    fn debug_project_message(&self, head: &str, arg: &str) -> Option<Message> {
+        let (n, rest) = arg.split_once(':').unwrap_or((arg, ""));
+        let path = self
+            .home_listing
+            .projects
+            .get(n.parse::<usize>().ok()?)?
+            .path
+            .clone();
+        Some(Message::Home(match head {
+            "projectmenu" => HomeMessage::OpenMenu(crate::home::MenuTarget::Project(path)),
+            "movetocollection" => HomeMessage::MoveToCollection(path, rest.replace('_', " ")),
+            _ => return None,
+        }))
+    }
+
     /// The `n`-th document of the shown project by name.
     fn debug_document(&self, n: &str) -> Option<project::DocumentId> {
         let path = self.home_view.project_path()?;
