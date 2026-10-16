@@ -668,16 +668,37 @@ impl RenderPipeline {
             datum_buffers(device, &primitive.sketch.datum_planes);
         self.plane_pick = PlanePickBuffers::build(device, &primitive.state, &primitive.mesh);
 
-        // Recompute highlight spans from the current hover/selection. Model
-        // highlights are suppressed while sketching.
+        // Recompute highlight spans from the current hover/selection. While
+        // sketching, the model only shows what the Project tool would project.
+        let state = &primitive.state;
         if self.overlay.is_some() {
-            self.hover_face_spans.clear();
+            let hovered = |name: &TopoName| state.hovered.as_ref() == Some(name);
+            self.hover_face_spans = primitive
+                .mesh
+                .faces
+                .iter()
+                .filter(|f| hovered(&f.name))
+                .map(|f| f.start as u32..(f.start + f.count) as u32)
+                .collect();
             self.selected_face_spans.clear();
-            self.edge_highlights = None;
             self.preview_face_spans.0.clear();
+            self.edge_highlights = StrokeBuffer::build(
+                device,
+                primitive
+                    .mesh
+                    .edges
+                    .iter()
+                    .filter(|e| hovered(&e.name))
+                    .map(|e| {
+                        let stroke = Stroke::Hovered;
+                        (
+                            stroke,
+                            Segment::polyline(&e.polyline, stroke.width()).collect(),
+                        )
+                    }),
+            );
             return;
         }
-        let state = &primitive.state;
         let in_part = |name: &TopoName, part: Option<uuid::Uuid>| {
             name.tag == NameTag::Inserted && Some(name.step) == part
         };
@@ -812,9 +833,11 @@ impl RenderPipeline {
             for span in &self.selected_face_spans {
                 render_pass.draw_indexed(span.clone(), 0, 0..1);
             }
-            render_pass.set_bind_group(1, &self.colors.hover.bind_group, &[]);
-            for span in &self.hover_face_spans {
-                render_pass.draw_indexed(span.clone(), 0, 0..1);
+            if self.overlay.is_none() {
+                render_pass.set_bind_group(1, &self.colors.hover.bind_group, &[]);
+                for span in &self.hover_face_spans {
+                    render_pass.draw_indexed(span.clone(), 0, 0..1);
+                }
             }
 
             // Edges: all in dark gray, then hovered/selected in accent color.
@@ -833,7 +856,11 @@ impl RenderPipeline {
                     &self.sectioned_camera_bind_group,
                 );
             }
-            if let Some(highlights) = &self.edge_highlights {
+            if let Some(highlights) = self
+                .edge_highlights
+                .as_ref()
+                .filter(|_| self.overlay.is_none())
+            {
                 self.strokes.draw(
                     &mut render_pass,
                     highlights,
@@ -1061,6 +1088,21 @@ impl RenderPipeline {
             render_pass.set_index_buffer(mesh.index.slice(..), wgpu::IndexFormat::Uint32);
             render_pass.set_bind_group(1, &self.colors.dim.bind_group, &[]);
             render_pass.draw_indexed(0..mesh.index.size() as u32 / 4, 0, 0..1);
+            // What the Project tool would project shows over the dimmed model.
+            render_pass.set_bind_group(1, &self.colors.hover.bind_group, &[]);
+            for span in &self.hover_face_spans {
+                render_pass.draw_indexed(span.clone(), 0, 0..1);
+            }
+            if let Some(highlights) = &self.edge_highlights {
+                self.strokes.draw(
+                    render_pass,
+                    highlights,
+                    StrokeDepth::Tested,
+                    true,
+                    |s| self.colors.stroke(s),
+                    &self.camera_bind_group,
+                );
+            }
             render_pass.set_bind_group(0, &self.camera_bind_group, &[]);
         }
         self.draw_images(render_pass);
