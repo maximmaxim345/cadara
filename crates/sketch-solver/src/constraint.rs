@@ -16,6 +16,10 @@ pub enum Constraint {
     Vertical(PointHandle, PointHandle),
     /// |p - q| == value
     Distance(PointHandle, PointHandle, f64),
+    /// q.x - p.x == value
+    HorizontalDistance(PointHandle, PointHandle, f64),
+    /// q.y - p.y == value
+    VerticalDistance(PointHandle, PointHandle, f64),
     /// |point - center| == scalar  (circle/arc membership)
     PointAtRadius {
         center: PointHandle,
@@ -137,6 +141,12 @@ impl Constraint {
             Self::Vertical(a, b) => out.push(sys.point(a).0 - sys.point(b).0),
             Self::Distance(p, q, value) => {
                 out.push(len(d(sys.point(p), sys.point(q))) - value);
+            }
+            Self::HorizontalDistance(p, q, value) => {
+                out.push(sys.point(q).0 - sys.point(p).0 - value);
+            }
+            Self::VerticalDistance(p, q, value) => {
+                out.push(sys.point(q).1 - sys.point(p).1 - value);
             }
             Self::PointAtRadius {
                 center,
