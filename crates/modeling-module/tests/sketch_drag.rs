@@ -1,5 +1,5 @@
 use modeling_module::operation::sketch::{
-    Point2D, Sketch, SketchConstraint, SketchEntity, SketchPoint, ORIGIN,
+    DistanceAxis, Point2D, Sketch, SketchConstraint, SketchEntity, SketchPoint, ORIGIN,
 };
 use modeling_module::operation::sketch_solve::solve_drag;
 use uuid::Uuid;
@@ -129,6 +129,7 @@ fn contradicting_constraints_still_fail() {
             a: id(1),
             b: id(2),
             value: 1.0,
+            axis: DistanceAxis::Aligned,
         },
     ));
     let held = [(id(31), SketchConstraint::Coincident { a: id(2), b: id(3) })];

@@ -191,7 +191,7 @@ fn dimension_segments(
                 b: lift(b),
                 width: stroke.width(),
             });
-            for (from, to) in [(ruler.from, a), (ruler.to, b)] {
+            for (from, to) in [(ruler.anchors.0, a), (ruler.anchors.1, b)] {
                 segments.extend(Segment::dashed(
                     &[lift(from), lift(to)],
                     stroke.width(),
@@ -241,8 +241,15 @@ fn dimension_strokes(
             .filter(|r| !sketch.has_equivalent(&r.constraint))
             .map(|r| (r, *placed, Stroke::Dimension))
     } else if armed {
-        ruler::dimension_for(sketch, &state.constraint_picks)
-            .map(|r| (r, state.sketch_cursor, Stroke::Ruler))
+        ruler::dimension_for(sketch, &state.constraint_picks).and_then(|r| {
+            match state.sketch_cursor {
+                Some(at) => {
+                    ruler::Ruler::of(sketch, &ruler::placed_axis(sketch, &r.constraint, at))
+                        .map(|r| (r, Some(at), Stroke::Ruler))
+                }
+                None => Some((r, None, Stroke::Ruler)),
+            }
+        })
     } else {
         ruler::measure(sketch, &state.sketch_selection).map(|r| (r, None, Stroke::Ruler))
     };

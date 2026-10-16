@@ -4,7 +4,7 @@ use modeling_module::expression::{
 use modeling_module::number::{Input, Number, Unit};
 use modeling_module::operation::extrude::{ExtrudeChange, ExtrudeExtent};
 use modeling_module::operation::sketch::{
-    Point2D, Sketch, SketchConstraint, SketchEntity, SketchPoint,
+    DistanceAxis, Point2D, Sketch, SketchConstraint, SketchEntity, SketchPoint,
 };
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{ModelingTransaction, PersistentData};
@@ -346,6 +346,7 @@ fn a_dimension_value_the_sketch_cannot_reach_fails_the_sketch() {
                     a: Uuid::from_u128(1),
                     b: Uuid::from_u128(3),
                     value: 1.0,
+                    axis: DistanceAxis::Aligned,
                 },
             ),
             (
@@ -354,6 +355,7 @@ fn a_dimension_value_the_sketch_cannot_reach_fails_the_sketch() {
                     a: Uuid::from_u128(2),
                     b: Uuid::from_u128(3),
                     value: 0.1,
+                    axis: DistanceAxis::Aligned,
                 },
             ),
         ],

@@ -2,8 +2,8 @@ use modeling_module::expression::{Expression, Parameter, Units};
 use modeling_module::number::Input;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::sketch::{
-    compute_regions, Plane, Point2D, ResolvedFrame, Sketch, SketchChange, SketchConstraint,
-    SketchEntity, SketchPoint, ORIGIN, X_AXIS, Y_AXIS,
+    compute_regions, DistanceAxis, Plane, Point2D, ResolvedFrame, Sketch, SketchChange,
+    SketchConstraint, SketchEntity, SketchPoint, ORIGIN, X_AXIS, Y_AXIS,
 };
 use modeling_module::operation::sketch_pattern::{
     copy_id, AngleSpread, PatternKind, PatternRow, PatternValue, SketchPattern, MAX_INSTANCES,
@@ -200,6 +200,7 @@ fn dimension_on_a_mirror_copy_drives_the_source() {
             a: copy,
             b: id(21),
             value: 30.0,
+            axis: DistanceAxis::Aligned,
         },
     });
     for change in converged_moves(&sketch) {

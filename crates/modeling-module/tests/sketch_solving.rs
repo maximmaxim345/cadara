@@ -1,6 +1,6 @@
 use modeling_module::operation::sketch::{
-    Plane, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPlane, SketchPoint,
-    ORIGIN,
+    DistanceAxis, Plane, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity,
+    SketchPlane, SketchPoint, ORIGIN,
 };
 use modeling_module::operation::sketch_solve::{
     apply_solution, classify_addition, driving_changes, sketch_definition, solve_sketch,
@@ -69,6 +69,7 @@ fn constrained_square() -> Sketch {
                 a: Uuid::from_u128(1),
                 b: Uuid::from_u128(2),
                 value: 1.0,
+                axis: DistanceAxis::Aligned,
             },
         ),
         (
@@ -77,6 +78,7 @@ fn constrained_square() -> Sketch {
                 a: Uuid::from_u128(1),
                 b: Uuid::from_u128(4),
                 value: 1.0,
+                axis: DistanceAxis::Aligned,
             },
         ),
     ];
@@ -223,6 +225,7 @@ fn contradicting_constraints_mark_their_curves() {
             a: Uuid::from_u128(2),
             b: Uuid::from_u128(3),
             value: 2.0,
+            axis: DistanceAxis::Aligned,
         },
     });
     let definition = sketch_definition(&sketch);
@@ -252,6 +255,7 @@ fn a_contradicting_dimension_names_what_it_conflicts_with() {
             a: Uuid::from_u128(1),
             b: Uuid::from_u128(2),
             value: 3.0,
+            axis: DistanceAxis::Aligned,
         },
     };
     let Addition::Conflicts(conflicts) = classify_addition(&sketch, &[longer]) else {
@@ -272,6 +276,7 @@ fn a_dimension_on_a_free_side_constrains() {
             a: Uuid::from_u128(1),
             b: Uuid::from_u128(4),
             value: 2.0,
+            axis: DistanceAxis::Aligned,
         },
     };
     assert_eq!(classify_addition(&sketch, &[height]), Addition::Constrains);
@@ -378,6 +383,7 @@ fn with_driven_diagonal(mut sketch: Sketch, value: f64) -> Sketch {
             a: Uuid::from_u128(1),
             b: Uuid::from_u128(3),
             value,
+            axis: DistanceAxis::Aligned,
         },
     });
     sketch.apply_change(SketchChange::SetDriven { id, driven: true });
@@ -628,6 +634,7 @@ fn a_contradiction_elsewhere_does_not_stop_judging_an_addition() {
                 a: Uuid::from_u128(31),
                 b: Uuid::from_u128(32),
                 value,
+                axis: DistanceAxis::Aligned,
             },
         ));
     }
@@ -637,7 +644,43 @@ fn a_contradiction_elsewhere_does_not_stop_judging_an_addition() {
             a: Uuid::from_u128(1),
             b: Uuid::from_u128(2),
             value: 2.0,
+            axis: DistanceAxis::Aligned,
         },
     };
     assert_eq!(takes_freedom(&sketch, &longer), Some(false));
+}
+
+#[test]
+fn a_horizontal_distance_holds_only_the_x_gap() {
+    let point = |id, x, y, fixed| {
+        (
+            Uuid::from_u128(id),
+            SketchPoint {
+                pos: Point2D::new(x, y),
+                fixed,
+            },
+        )
+    };
+    for (start, solved_x) in [(4.0, 6.0), (-4.0, -6.0)] {
+        let sketch = Sketch {
+            points: vec![point(1, 0.0, 0.0, true), point(2, start, 3.0, false)],
+            constraints: vec![(
+                Uuid::from_u128(20),
+                SketchConstraint::Distance {
+                    a: Uuid::from_u128(1),
+                    b: Uuid::from_u128(2),
+                    value: 6.0,
+                    axis: DistanceAxis::Horizontal,
+                },
+            )],
+            ..Sketch::default()
+        };
+        let solved = solve_sketch(&sketch, None);
+        assert_eq!(solved.status, SolveStatus::Converged);
+        let (_, pos) = solved.positions[1];
+        assert!(
+            (pos.x - solved_x).abs() < 1e-8 && (pos.y - 3.0).abs() < 1e-8,
+            "starting at x {start}, solved to {pos:?}"
+        );
+    }
 }

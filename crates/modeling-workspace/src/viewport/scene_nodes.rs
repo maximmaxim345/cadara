@@ -240,7 +240,9 @@ pub fn run(
                 if let Some(drag) = state.dimension_drag.take() {
                     match (drag.at, active_sketch.as_ref()) {
                         (Some(at), Some((step_id, sketch, _))) => state.pending_changes.extend(
-                            dimension_layout::place(sketch, drag.id, at).map(|c| (*step_id, c)),
+                            dimension_layout::place(sketch, drag.id, at)
+                                .into_iter()
+                                .map(|c| (*step_id, c)),
                         ),
                         _ => state.dimension_clicked = Some(drag.id),
                     }

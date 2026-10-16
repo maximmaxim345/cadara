@@ -4,8 +4,8 @@ use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode};
 use modeling_module::operation::fillet::{Fillet, FilletChange};
 use modeling_module::operation::pattern::WorldAxis;
 use modeling_module::operation::sketch::{
-    DimensionPlacement, Plane, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity,
-    SketchPlane, SketchPoint,
+    DimensionPlacement, DistanceAxis, Plane, Point2D, Sketch, SketchChange, SketchConstraint,
+    SketchEntity, SketchPlane, SketchPoint,
 };
 use modeling_module::operation::{ModelingChange, ModelingOperation, Operation};
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData, Step};
@@ -526,6 +526,7 @@ fn undo_in_draft_puts_a_dragged_dimension_back() {
             a: Uuid::from_u128(10),
             b: Uuid::from_u128(11),
             value: 0.0,
+            axis: DistanceAxis::Aligned,
         },
     }));
     for along in [2.0, 5.0] {

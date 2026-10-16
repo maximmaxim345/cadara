@@ -1,8 +1,8 @@
 //! Mapping between the sketch data model and the constraint solver.
 
 use super::sketch::{
-    axis_ends, projected_point_ids, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity,
-    SketchPoint, ORIGIN, X_AXIS, Y_AXIS,
+    axis_ends, projected_point_ids, DistanceAxis, Point2D, Sketch, SketchChange, SketchConstraint,
+    SketchEntity, SketchPoint, ORIGIN, X_AXIS, Y_AXIS,
 };
 use crate::operation::sketch_pattern::{copy_id, row_counts, PatternKind};
 use crate::operation::Operation;
@@ -298,9 +298,19 @@ fn translate_constraint(
                 sys.constrain(Constraint::Vertical(a, b));
             }
         }
-        SketchConstraint::Distance { a, b, value } => {
+        SketchConstraint::Distance { a, b, value, axis } => {
             if let (Some(a), Some(b)) = (point(&a), point(&b)) {
-                sys.constrain(Constraint::Distance(a, b, value));
+                let ((ax, ay), (bx, by)) = (sys.point(a), sys.point(b));
+                // Keeps the points in their current order so the residual stays smooth.
+                sys.constrain(match axis {
+                    DistanceAxis::Aligned => Constraint::Distance(a, b, value),
+                    DistanceAxis::Horizontal => {
+                        Constraint::HorizontalDistance(a, b, value.copysign(bx - ax))
+                    }
+                    DistanceAxis::Vertical => {
+                        Constraint::VerticalDistance(a, b, value.copysign(by - ay))
+                    }
+                });
             }
         }
         SketchConstraint::PointLineDistance {

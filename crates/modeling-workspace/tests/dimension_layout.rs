@@ -1,7 +1,8 @@
 use modeling_module::operation::sketch::{
-    DimensionPlacement, Point2D, Sketch, SketchConstraint, SketchEntity, SketchPoint,
+    DimensionPlacement, DistanceAxis, Point2D, Sketch, SketchConstraint, SketchEntity, SketchPoint,
 };
-use modeling_workspace::viewport::dimension_layout::layout;
+use modeling_module::operation::Operation;
+use modeling_workspace::viewport::dimension_layout::{layout, place};
 use uuid::Uuid;
 
 const WORLD_PER_PX: f64 = 0.05;
@@ -40,6 +41,7 @@ fn rectangles(count: u128) -> Sketch {
                     a: id(a),
                     b: id(b),
                     value,
+                    axis: DistanceAxis::Aligned,
                 },
             ));
         }
@@ -57,6 +59,7 @@ fn automatic_values_avoid_each_other_and_the_curves() {
             a: Uuid::from_u128(3),
             b: Uuid::from_u128(2),
             value: 10.0,
+            axis: DistanceAxis::Aligned,
         },
     ));
     let placed = layout(&sketch, &[], &[], WORLD_PER_PX, None);
@@ -86,4 +89,54 @@ fn a_clicked_value_keeps_its_side_and_distance() {
     let placed = layout(&sketch, &[], &[], WORLD_PER_PX, None);
     let offset = placed[1].ruler.offset_through(placed[1].at.unwrap());
     assert!((offset - 1.5).abs() < 1e-9, "offset {offset}");
+}
+
+#[test]
+fn a_distance_between_two_points_measures_the_way_its_value_is_placed() {
+    let point = |n, x, y| {
+        (
+            Uuid::from_u128(n),
+            SketchPoint {
+                pos: Point2D::new(x, y),
+                fixed: false,
+            },
+        )
+    };
+    let mut sketch = Sketch {
+        points: vec![point(1, 0.0, 0.0), point(2, 4.0, 3.0)],
+        constraints: vec![(
+            Uuid::from_u128(20),
+            SketchConstraint::Distance {
+                a: Uuid::from_u128(1),
+                b: Uuid::from_u128(2),
+                value: 5.0,
+                axis: DistanceAxis::Aligned,
+            },
+        )],
+        ..Sketch::default()
+    };
+    for (at, axis, value) in [
+        (Point2D::new(2.0, 6.0), DistanceAxis::Horizontal, 4.0),
+        (Point2D::new(-3.0, 1.5), DistanceAxis::Vertical, 3.0),
+        (Point2D::new(2.0, 1.0), DistanceAxis::Aligned, 5.0),
+    ] {
+        for change in place(&sketch, Uuid::from_u128(20), at) {
+            sketch.apply_change(change);
+        }
+        assert_eq!(
+            sketch.constraints[0].1,
+            SketchConstraint::Distance {
+                a: Uuid::from_u128(1),
+                b: Uuid::from_u128(2),
+                value,
+                axis,
+            },
+            "placed at {at:?}"
+        );
+        let shown = layout(&sketch, &[], &[], WORLD_PER_PX, None)[0].at.unwrap();
+        assert!(
+            shown.distance(at) < 1e-9,
+            "placed at {at:?}, shown at {shown:?}"
+        );
+    }
 }

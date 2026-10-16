@@ -1,7 +1,7 @@
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::sketch::{
-    projected_point_ids, Plane, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity,
-    SketchPlane, SketchPoint,
+    projected_point_ids, DistanceAxis, Plane, Point2D, Sketch, SketchChange, SketchConstraint,
+    SketchEntity, SketchPlane, SketchPoint,
 };
 use modeling_module::operation::{ModelingChange, ModelingOperation, Operation};
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData, StepError};
@@ -304,6 +304,7 @@ fn a_projection_the_constraints_cannot_follow_is_a_problem() {
                 a: id(60),
                 b: projected_point_ids(id(50))[1],
                 value: 1.0,
+                axis: DistanceAxis::Aligned,
             },
         }),
     });

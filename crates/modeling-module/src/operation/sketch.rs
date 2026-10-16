@@ -54,6 +54,39 @@ impl Hash for DimensionPlacement {
     }
 }
 
+/// What a distance between two points measures: straight, or along the sketch X or Y axis.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum DistanceAxis {
+    #[default]
+    Aligned,
+    Horizontal,
+    Vertical,
+}
+
+impl DistanceAxis {
+    /// The distance between `a` and `b` this axis measures.
+    #[must_use]
+    pub fn measure(self, a: Point2D, b: Point2D) -> f64 {
+        match self {
+            Self::Aligned => a.distance(b),
+            Self::Horizontal => (b.x - a.x).abs(),
+            Self::Vertical => (b.y - a.y).abs(),
+        }
+    }
+
+    /// The axis a value placed at `at` picks: above or below both points
+    /// measures horizontally, beside both vertically, elsewhere straight.
+    #[must_use]
+    pub fn placed(a: Point2D, b: Point2D, at: Point2D) -> Self {
+        let between = |v: f64, p: f64, q: f64| (p.min(q)..=p.max(q)).contains(&v);
+        match (between(at.x, a.x, b.x), between(at.y, a.y, b.y)) {
+            (true, false) => Self::Horizontal,
+            (false, true) => Self::Vertical,
+            _ => Self::Aligned,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Plane {
     #[default]
@@ -370,6 +403,7 @@ pub enum SketchConstraint {
         a: Uuid,
         b: Uuid,
         value: f64,
+        axis: DistanceAxis,
     },
     /// A point and a line, measured to the infinite line.
     PointLineDistance {
@@ -456,11 +490,12 @@ impl Hash for SketchConstraint {
                 2u8.hash(state);
                 line.hash(state);
             }
-            Self::Distance { a, b, value } => {
+            Self::Distance { a, b, value, axis } => {
                 3u8.hash(state);
                 a.hash(state);
                 b.hash(state);
                 value.to_bits().hash(state);
+                axis.hash(state);
             }
             Self::Radius { entity, value } => {
                 4u8.hash(state);
@@ -602,6 +637,12 @@ pub enum SketchChange {
         id: Uuid,
         at: DimensionPlacement,
     },
+    /// Makes distance `id` measure along `axis`, at the value its geometry has along it.
+    /// An expression bound to the dimension still sets its value afterwards.
+    SetDistanceAxis {
+        id: Uuid,
+        axis: DistanceAxis,
+    },
     /// Adds pattern `id` or replaces it.
     SetPattern {
         id: Uuid,
@@ -703,6 +744,11 @@ impl Hash for SketchChange {
                 id.hash(state);
                 automatic.hash(state);
             }
+            Self::SetDistanceAxis { id, axis } => {
+                18u8.hash(state);
+                id.hash(state);
+                axis.hash(state);
+            }
         }
     }
 }
@@ -768,7 +814,6 @@ impl Sketch {
         };
         let found = self.constraints.iter().find(|(_, e)| match (e, candidate) {
             (C::Coincident { a, b }, C::Coincident { a: a2, b: b2 })
-            | (C::Distance { a, b, .. }, C::Distance { a: a2, b: b2, .. })
             | (C::Parallel { a, b }, C::Parallel { a: a2, b: b2 })
             | (C::Perpendicular { a, b }, C::Perpendicular { a: a2, b: b2 })
             | (C::Angle { a, b, .. }, C::Angle { a: a2, b: b2, .. })
@@ -776,6 +821,15 @@ impl Sketch {
             | (C::EqualRadius { a, b }, C::EqualRadius { a: a2, b: b2 })
             | (C::Concentric { a, b }, C::Concentric { a: a2, b: b2 })
             | (C::Tangent { a, b, .. }, C::Tangent { a: a2, b: b2, .. }) => pair(a, b, a2, b2),
+            (
+                C::Distance { a, b, axis, .. },
+                C::Distance {
+                    a: a2,
+                    b: b2,
+                    axis: axis2,
+                    ..
+                },
+            ) => axis == axis2 && pair(a, b, a2, b2),
             (C::Horizontal { line }, C::Horizontal { line: l2 })
             | (C::Vertical { line }, C::Vertical { line: l2 }) => line == l2,
             (C::Radius { entity, .. }, C::Radius { entity: e2, .. }) => entity == e2,
@@ -913,7 +967,7 @@ impl SketchConstraint {
         };
         let mut measured = self.clone();
         match &mut measured {
-            Self::Distance { a, b, value } => *value = pos(*a)?.distance(pos(*b)?),
+            Self::Distance { a, b, value, axis } => *value = axis.measure(pos(*a)?, pos(*b)?),
             Self::PointLineDistance {
                 point,
                 line: l,
@@ -1122,6 +1176,28 @@ impl crate::operation::Operation for Sketch {
                     self.dimension_labels.push((id, at));
                 }
             }
+            SketchChange::SetDistanceAxis { id, axis } => {
+                let measured =
+                    self.constraints
+                        .iter()
+                        .find(|(i, _)| *i == id)
+                        .and_then(|(_, constraint)| match constraint {
+                            SketchConstraint::Distance { a, b, .. } => SketchConstraint::Distance {
+                                a: *a,
+                                b: *b,
+                                value: 0.0,
+                                axis,
+                            }
+                            .measured(self),
+                            _ => None,
+                        });
+                if let (Some(measured), Some((_, stored))) = (
+                    measured,
+                    self.constraints.iter_mut().find(|(i, _)| *i == id),
+                ) {
+                    *stored = measured;
+                }
+            }
             SketchChange::SetPattern { id, pattern } => {
                 match self.patterns.iter_mut().find(|(i, _)| *i == id) {
                     Some((_, stored)) => *stored = pattern,
@@ -1178,6 +1254,7 @@ impl SketchChange {
             Self::SetDriven { .. } => "Set driven",
             Self::SetAutomatic { .. } => "Keep constraint",
             Self::PlaceDimension { .. } => "Move dimension",
+            Self::SetDistanceAxis { .. } => "Set dimension direction",
             Self::SetPattern { pattern, .. } => match pattern.kind {
                 PatternKind::Mirror { .. } => "Mirror",
                 PatternKind::Linear { .. } => "Linear pattern",

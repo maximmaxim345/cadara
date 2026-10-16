@@ -1,5 +1,5 @@
 use modeling_module::operation::sketch::{
-    Point2D, Sketch, SketchConstraint, SketchEntity, SketchPoint,
+    DistanceAxis, Point2D, Sketch, SketchConstraint, SketchEntity, SketchPoint,
 };
 use modeling_workspace::viewport::ruler::{dimension_for, measure, Measure};
 use modeling_workspace::viewport::sketch_mode::SketchPick;
@@ -68,6 +68,7 @@ fn a_dimensioned_line_has_no_ruler() {
             a: Uuid::from_u128(2),
             b: Uuid::from_u128(1),
             value: 5.0,
+            axis: DistanceAxis::Aligned,
         },
     ));
     assert!(measure(&sketch, &[SketchPick::Entity(Uuid::from_u128(11))]).is_none());
@@ -114,6 +115,7 @@ fn two_circles_measure_the_distance_between_their_centers() {
             a: Uuid::from_u128(3),
             b: Uuid::from_u128(4),
             value: 6.0,
+            axis: DistanceAxis::Aligned,
         }
     );
 }
@@ -214,6 +216,7 @@ fn a_driving_dimension_follows_the_drag_preview() {
         a: Uuid::from_u128(1),
         b: Uuid::from_u128(2),
         value: 5.0,
+        axis: DistanceAxis::Aligned,
     };
     sketch
         .constraints

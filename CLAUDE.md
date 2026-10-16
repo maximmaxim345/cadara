@@ -287,6 +287,13 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   Constraint glyphs step away from the pills. Dragging a pill moves its
   value and stores where it was dropped, as one undo step, and from then on
   it stays there. A press and release in place opens its value.
+- A distance between two points that are not the ends of one line measures
+  the way its value is placed (`DistanceAxis::placed`), live while placing
+  and dragging: above or below both points horizontally, beside both
+  vertically, elsewhere straight. Turning a plain value keeps the geometry
+  and takes the value it measures along the new axis. A value bound to a
+  parameter keeps its expression, so the geometry follows the parameter
+  along the new axis.
 - A dimension the sketch already defines (a diagonal of a dimensioned
   rectangle) is added as driven when its ruler converts: it shows the
   measured value in parentheses, "(7.07 mm)", in grey and never constrains.

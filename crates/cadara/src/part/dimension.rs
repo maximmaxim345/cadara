@@ -167,7 +167,7 @@ impl PartWorkspace {
         };
         constraints
             .first()
-            .and_then(|c| Ruler::of(&sketch, c))
+            .and_then(|c| Ruler::of(&sketch, &ruler::placed_axis(&sketch, c, at)))
             .map_or_else(iced::Task::none, |ruler| {
                 self.open_edit(cx, ruler, Some(at), None)
             })
@@ -414,8 +414,8 @@ impl PartWorkspace {
                 let ray = screen_ray(&s.camera, at, bounds);
                 cursor_on_plane(&ray, s.last_sketch_frame.as_ref()?)
             });
-        if let Some(change) = point.and_then(|p| dimension_layout::place(&sketch, id, p)) {
-            Self::edit_sketch(cx, step_id, vec![change]);
+        if let Some(point) = point {
+            Self::edit_sketch(cx, step_id, dimension_layout::place(&sketch, id, point));
         }
     }
 

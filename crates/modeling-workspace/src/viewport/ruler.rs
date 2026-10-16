@@ -4,7 +4,7 @@
 use super::constrain::{evaluate, Fit};
 use super::sketch_mode::SketchPick;
 use modeling_module::operation::sketch::{
-    DimensionPlacement, Point2D, Sketch, SketchConstraint, SketchEntity,
+    DimensionPlacement, DistanceAxis, Point2D, Sketch, SketchConstraint, SketchEntity,
 };
 use modeling_module::session_data::ConstraintKind;
 use std::borrow::Cow;
@@ -33,6 +33,8 @@ pub struct Ruler {
     /// A point-line span ends at the foot of the point on the line.
     pub from: Point2D,
     pub to: Point2D,
+    /// The measured points the extension lines of a length start at, beside the span of a horizontal or vertical one.
+    pub anchors: (Point2D, Point2D),
     /// Where the lines of an angle meet and the direction the arc starts in, `None` otherwise.
     pub corner: Option<(Point2D, f64)>,
 }
@@ -78,15 +80,37 @@ impl Ruler {
             value,
             from,
             to,
+            anchors: (from, to),
             corner: None,
         };
         match constraint {
-            SketchConstraint::Distance { a, b, value } => Some(ruler(
-                Measure::Length,
-                *value,
-                sketch.point_position(*a)?,
-                sketch.point_position(*b)?,
-            )),
+            SketchConstraint::Distance { a, b, value, axis } => {
+                let (a, b) = (sketch.point_position(*a)?, sketch.point_position(*b)?);
+                // Spans run right and down so their positive side is up and right.
+                let ((from, to), anchors) = match axis {
+                    DistanceAxis::Aligned => ((a, b), (a, b)),
+                    DistanceAxis::Horizontal => {
+                        let (left, right) = if a.x <= b.x { (a, b) } else { (b, a) };
+                        let y = a.y.max(b.y);
+                        (
+                            (Point2D::new(left.x, y), Point2D::new(right.x, y)),
+                            (left, right),
+                        )
+                    }
+                    DistanceAxis::Vertical => {
+                        let (top, bottom) = if a.y >= b.y { (a, b) } else { (b, a) };
+                        let x = a.x.max(b.x);
+                        (
+                            (Point2D::new(x, top.y), Point2D::new(x, bottom.y)),
+                            (top, bottom),
+                        )
+                    }
+                };
+                Some(Self {
+                    anchors,
+                    ..ruler(Measure::Length, *value, from, to)
+                })
+            }
             SketchConstraint::PointLineDistance { point, line, value } => {
                 let p = sketch.point_position(*point)?;
                 let (a, b) = line_ends(sketch, *line)?;
@@ -347,6 +371,38 @@ pub fn moved<'a>(
         }
     }
     Cow::Owned(moved)
+}
+
+/// `constraint` measuring along the axis a value placed at `at` picks, for a distance between two points.
+#[must_use]
+pub fn placed_axis(
+    sketch: &Sketch,
+    constraint: &SketchConstraint,
+    at: Point2D,
+) -> SketchConstraint {
+    let SketchConstraint::Distance { a, b, axis, .. } = constraint else {
+        return constraint.clone();
+    };
+    let on_line = sketch.entities.iter().any(|(_, e)| {
+        matches!(e, SketchEntity::Line { start, end } if (start, end) == (a, b) || (start, end) == (b, a))
+    });
+    let (Some(pa), Some(pb)) = (sketch.point_position(*a), sketch.point_position(*b)) else {
+        return constraint.clone();
+    };
+    let placed = if on_line {
+        DistanceAxis::Aligned
+    } else {
+        DistanceAxis::placed(pa, pb, at)
+    };
+    if placed == *axis {
+        return constraint.clone();
+    }
+    SketchConstraint::Distance {
+        a: *a,
+        b: *b,
+        value: placed.measure(pa, pb),
+        axis: placed,
+    }
 }
 
 /// The dimension `picks` define for the Dimension constraint, if complete.

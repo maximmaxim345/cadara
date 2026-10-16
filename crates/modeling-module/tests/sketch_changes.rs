@@ -1,6 +1,6 @@
 use modeling_module::operation::sketch::{
-    DimensionPlacement, Plane, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity,
-    SketchPlane, SketchPoint,
+    DimensionPlacement, DistanceAxis, Plane, Point2D, Sketch, SketchChange, SketchConstraint,
+    SketchEntity, SketchPlane, SketchPoint,
 };
 use modeling_module::operation::Operation;
 use uuid::Uuid;
@@ -38,6 +38,7 @@ fn square() -> Sketch {
             a: Uuid::from_u128(1),
             b: Uuid::from_u128(2),
             value: 1.0,
+            axis: DistanceAxis::Aligned,
         },
     });
     s

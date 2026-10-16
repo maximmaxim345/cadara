@@ -3,7 +3,7 @@
 
 use super::ruler::{self, Measure, Ruler};
 use modeling_module::operation::sketch::{
-    DimensionPlacement, Point2D, Sketch, SketchChange, SketchEntity,
+    DimensionPlacement, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity,
 };
 use uuid::Uuid;
 
@@ -26,15 +26,29 @@ pub struct DimensionDrag {
     pub at: Option<Point2D>,
 }
 
-/// The change that leaves the value of dimension `id` at `at`.
+/// The changes that leave the value of dimension `id` at `at`, turning a
+/// distance between two points to the axis that spot picks.
 #[must_use]
-pub fn place(sketch: &Sketch, id: Uuid, at: Point2D) -> Option<SketchChange> {
-    let (_, constraint) = sketch.constraints.iter().find(|(i, _)| *i == id)?;
-    let ruler = ruler::of_stored(sketch, id, constraint)?;
-    Some(SketchChange::PlaceDimension {
-        id,
-        at: ruler.placement(at),
-    })
+pub fn place(sketch: &Sketch, id: Uuid, at: Point2D) -> Vec<SketchChange> {
+    let Some((_, constraint)) = sketch.constraints.iter().find(|(i, _)| *i == id) else {
+        return vec![];
+    };
+    let placed = ruler::placed_axis(sketch, constraint, at);
+    let Some(ruler) = ruler::of_stored(sketch, id, &placed) else {
+        return vec![];
+    };
+    let turn = match placed {
+        SketchConstraint::Distance { axis, .. } if placed != *constraint => {
+            Some(SketchChange::SetDistanceAxis { id, axis })
+        }
+        _ => None,
+    };
+    turn.into_iter()
+        .chain([SketchChange::PlaceDimension {
+            id,
+            at: ruler.placement(at),
+        }])
+        .collect()
 }
 
 /// Pixels a value's pill covers around its point: left, right, below and above.
@@ -224,12 +238,17 @@ pub fn layout(
         .constraints
         .iter()
         .filter_map(|(id, constraint)| {
-            let ruler = ruler::of_stored(&moved, *id, constraint)?;
-            let spots = match dragged {
-                Some((drag, at)) if drag == *id => vec![at],
-                _ => candidates(&ruler, sketch.dimension_label(*id), world_per_px),
-            };
-            Some((*id, ruler, spots))
+            Some(match dragged {
+                Some((drag, at)) if drag == *id => {
+                    let placed = ruler::placed_axis(&moved, constraint, at);
+                    (*id, ruler::of_stored(&moved, *id, &placed)?, vec![at])
+                }
+                _ => {
+                    let ruler = ruler::of_stored(&moved, *id, constraint)?;
+                    let spots = candidates(&ruler, sketch.dimension_label(*id), world_per_px);
+                    (*id, ruler, spots)
+                }
+            })
         })
         .collect();
     let curves = curve_segments(&moved);

@@ -7,7 +7,7 @@
 
 use super::sketch_mode::SketchPick;
 use modeling_module::operation::sketch::{
-    axis_line, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity,
+    axis_line, DistanceAxis, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity,
 };
 use modeling_module::operation::sketch_solve::touch_point;
 use modeling_module::session_data::ConstraintKind;
@@ -328,6 +328,7 @@ fn dimension(sketch: &Sketch, roles: &Roles) -> Option<SketchConstraint> {
             a: roles.points[0],
             b: roles.points[1],
             value: distance(sketch, roles.points[0], roles.points[1])?,
+            axis: DistanceAxis::Aligned,
         }),
         (0, 1, 0) => {
             let (a, b) = line_ends(sketch, roles.lines[0])?;
@@ -335,6 +336,7 @@ fn dimension(sketch: &Sketch, roles: &Roles) -> Option<SketchConstraint> {
                 a,
                 b,
                 value: distance(sketch, a, b)?,
+                axis: DistanceAxis::Aligned,
             })
         }
         (1, 1, 0) => {
@@ -359,7 +361,12 @@ fn dimension(sketch: &Sketch, roles: &Roles) -> Option<SketchConstraint> {
                 center(sketch, roles.rounds[1])?,
             );
             let value = distance(sketch, a, b)?;
-            (value > 1e-9).then_some(SketchConstraint::Distance { a, b, value })
+            (value > 1e-9).then_some(SketchConstraint::Distance {
+                a,
+                b,
+                value,
+                axis: DistanceAxis::Aligned,
+            })
         }
         (0, 2, 0) => {
             let (radians, reversed) = corner_angle(sketch, roles.lines[0], roles.lines[1])?;

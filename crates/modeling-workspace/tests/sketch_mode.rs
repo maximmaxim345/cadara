@@ -1,4 +1,6 @@
-use modeling_module::operation::sketch::{Point2D, Sketch, SketchEntity, SketchPoint};
+use modeling_module::operation::sketch::{
+    DistanceAxis, Point2D, Sketch, SketchEntity, SketchPoint,
+};
 use modeling_workspace::viewport::sketch_mode::tessellate_entity;
 use uuid::Uuid;
 
@@ -387,6 +389,7 @@ fn distance_constraint_moves_points_apart() {
             a: Uuid::from_u128(1),
             b: Uuid::from_u128(2),
             value: 2.0,
+            axis: DistanceAxis::Aligned,
         },
     });
     let solved = solve_sketch(&sketch, None);
