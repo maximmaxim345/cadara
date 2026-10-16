@@ -58,7 +58,7 @@ struct Translated {
     scalars: HashMap<Uuid, ScalarHandle>,
 }
 
-fn translate(sketch: &Sketch) -> Translated {
+fn translate(sketch: &Sketch, fixed_radii: &HashSet<Uuid>) -> Translated {
     let mut sys = System::new();
     let mut points: HashMap<Uuid, PointHandle> = HashMap::new();
     let mut scalars: HashMap<Uuid, ScalarHandle> = HashMap::new();
@@ -90,7 +90,7 @@ fn translate(sketch: &Sketch) -> Translated {
     {
         match entity {
             SketchEntity::Circle { center, radius } => {
-                let scalar = if *center == projected_point_ids(*id)[2] {
+                let scalar = if *center == projected_point_ids(*id)[2] || fixed_radii.contains(id) {
                     sys.add_fixed_scalar(*radius)
                 } else {
                     sys.add_scalar(*radius)
@@ -249,14 +249,10 @@ fn translate_pattern_points(
 /// Solves the sketch, pulling a point toward a drag target when given.
 #[must_use]
 pub fn solve_sketch(sketch: &Sketch, drag: Option<(Uuid, Point2D)>) -> SolvedSketch {
-    let Translated {
-        mut sys,
-        points,
-        scalars,
-    } = translate(sketch);
+    let mut translated = translate(sketch, &HashSet::new());
     if let Some((id, target)) = drag {
-        if let Some(&p) = points.get(&id) {
-            sys.constrain(Constraint::Drag {
+        if let Some(&p) = translated.points.get(&id) {
+            translated.sys.constrain(Constraint::Drag {
                 p,
                 target: (target.x, target.y),
                 weight: 0.05,
@@ -264,22 +260,9 @@ pub fn solve_sketch(sketch: &Sketch, drag: Option<(Uuid, Point2D)>) -> SolvedSke
         }
     }
 
-    let result = sys.solve();
-    let state = (result.status == SolveStatus::Converged).then(|| sys.analyze());
-    let positions = sketch
-        .points
-        .iter()
-        .map(|(id, _)| {
-            let (x, y) = sys.point(points[id]);
-            (*id, Point2D::new(x, y))
-        })
-        .collect();
-    let radii = sketch
-        .entities
-        .iter()
-        .filter(|(_, e)| matches!(e, SketchEntity::Circle { .. }))
-        .filter_map(|(id, _)| scalars.get(id).map(|s| (*id, sys.scalar(*s))))
-        .collect();
+    let result = translated.sys.solve();
+    let state = (result.status == SolveStatus::Converged).then(|| translated.sys.analyze());
+    let (positions, radii) = read_solution(sketch, &translated);
     SolvedSketch {
         status: result.status,
         state,
@@ -711,6 +694,32 @@ pub fn takes_freedom(sketch: &Sketch, change: &SketchChange) -> Option<bool> {
     }
 }
 
+type Solution = (Vec<(Uuid, Point2D)>, Vec<(Uuid, f64)>);
+
+/// The solved positions of every point of `sketch` and the radii of its circles.
+fn read_solution(sketch: &Sketch, translated: &Translated) -> Solution {
+    let positions = sketch
+        .points
+        .iter()
+        .map(|(id, _)| {
+            let (x, y) = translated.sys.point(translated.points[id]);
+            (*id, Point2D::new(x, y))
+        })
+        .collect();
+    let radii = sketch
+        .entities
+        .iter()
+        .filter(|(_, e)| matches!(e, SketchEntity::Circle { .. }))
+        .filter_map(|(id, _)| {
+            translated
+                .scalars
+                .get(id)
+                .map(|s| (*id, translated.sys.scalar(*s)))
+        })
+        .collect();
+    (positions, radii)
+}
+
 /// The changes that make driven dimension `id` drive at `value`, `None` while
 /// the other constraints define it or cannot reach `value`.
 #[must_use]
@@ -734,7 +743,7 @@ pub struct SketchDefinition {
 
 /// Whether the sketch solves without contradicting or repeating constraints.
 fn consistent(sketch: &Sketch) -> Option<Translated> {
-    let mut translated = translate(sketch);
+    let mut translated = translate(sketch, &HashSet::new());
     let status = translated.sys.solve().status;
     (status == SolveStatus::Converged && translated.sys.analyze() != ConstraintState::Redundant)
         .then_some(translated)
