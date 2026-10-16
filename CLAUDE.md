@@ -272,13 +272,33 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   and `New assembly here`. Document rows show a cube for a Part and two
   cubes for an Assembly, and a document whose primary data is gone shows
   greyed and its menu offers only Delete. Part documents have no Insert,
-  Joint or Ground, only an Assembly places parts (`New part` stays greyed
-  until inline parts).
+  Joint or Ground, only an Assembly places parts. An assembly with inline
+  parts gets a chevron (collapsed by default) showing them indented under
+  it, their menu offers Open, Rename, Move to own document and Delete, and
+  search and the recent documents list them as "Leg in Table". Pencil
+  marks follow the data with the draft, so an inline part's draft marks its
+  own row and tab, not its assembly's. Deleting a document or folder names
+  the documents that use it (`ProjectView::users`).
+- `New part` in an Assembly makes an inline part "Part N" (a part data of
+  the assembly's document, listed in its `parts`) with one instance at the
+  origin, as one undo step, and opens it in its own tab "Part 1 (in
+  Table)". Its title box shows the part's name with "in Table" below, its
+  menu adds Move to own document and Show assembly, and Rename renames the
+  inline part. Move to own document makes a Part document named after it
+  in the assembly's folder (`Leg`, then `Leg (2)`), the instances keep
+  placing it, its open tab follows it (tabs are keyed by data, the shell
+  updates `Tab::document` after every message), and Undo in the tab where
+  it was chosen moves it back. Deleting an inline part takes its instances
+  and the joints on them, behind a confirm naming them. A part with nothing
+  modeled yet shows no error dot.
 - An Assembly tab lists its instances in `Parts` (pin when grounded, error
-  badge, eye, menu Rename, Move, Ground or Unground, Open, Delete,
-  double-click opens the source) and its joints in `Joints` (hover shows
+  badge, eye, menu Rename, Move, Ground or Unground, Open, Move to own
+  document for inline parts, Delete, double-click opens the source, inline
+  parts noted "in this assembly", inline parts no instance places greyed
+  with `Place`) and its joints in `Joints` (hover shows
   both snaps and outlines both parts, double-click edits). Insert (I) opens
-  the picker of the project's Parts and Assemblies, greying the assembly
+  the picker of the assembly's own parts ("In this assembly") and the
+  project's Parts and Assemblies, greying the assembly
   itself and every document that already uses it (the loop rule), then an
   Insert draft beside the parts already placed, with the manipulator and
   the placement fields. The first instance is grounded. Move (M) is an edit

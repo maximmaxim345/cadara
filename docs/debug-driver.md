@@ -89,6 +89,7 @@ open the menu of the n-th part.
 project), `msg renameproject:<n>` (starts renaming the n-th listed project,
 then `msg draft:<name>` and `msg submitdraft`), `msg newfolder:<name>`, `msg expand:<folder>` (toggles a folder
 row), `msg opendoc:<n>` (n-th document of the shown project by name),
+`msg opendata:<n>` (n-th data of the document on screen, in its tab),
 `msg nav:<breadcrumb index>`, `msg home`, `msg tab:<n>` (0 is Projects),
 `msg closetab:<n>`, `msg draft:<text>` and `msg submitdraft` for in-place
 name fields (`_` types a space), `msg search:<text>`, `msg searchdown` and
@@ -102,7 +103,18 @@ like `Import STEP…`, and opens it. `msg attach:<path>` adds the bytes of a fil
 attachment of the shown project, logging its id, and `dump` lists the shown
 project's attachments as held or missing and logs the data of the tab on
 screen with its kind (`Part`, `Assembly`, or `none` for a document that lost
-its content).
+its content), the assembly holding it when it is an inline part, and the
+tab's label.
+
+Inline parts on the Projects page count by assembly name, then part name.
+`msg docparts:<n>` toggles the inline parts under the n-th document,
+`msg inlinepart:<n>` selects one (Enter, F2 and Del then act on it),
+`msg inlinepartmenu:<n>` opens its menu at the cursor, `msg owndoc:<n>`
+moves it to its own document, `msg delinline:<n>` asks to delete it with
+its instances and joints and `msg deldoc:<n>` asks to delete the n-th
+document, both confirmed by `msg confirmdel`. In an inline part's tab
+`msg owndoc` moves it to its own document and `msg showassembly` opens its
+assembly.
 
 ## Sketch
 
@@ -159,6 +171,15 @@ both only while that instance is free (its menu names what holds it).
 `msg partdelete:<n>` deletes it (asking first when joints go with it, then
 `msg confirmdelete`), `msg partmenu:<n>` opens its menu and
 `msg partrename:<n>`, `msg renametext:<text>`, `msg renamecommit` rename it.
+`msg partowndoc:<n>` moves the inline part of the n-th instance to its own
+document.
+
+`msg newpart` makes a new inline part placed at the origin and opens it in
+its tab. Inline parts count from the top of the assembly's own parts:
+`msg place:<n>` opens the Insert draft of the n-th one, `msg inlinemenu:<n>`
+opens the menu of its greyed row (shown while no instance places it) and
+`msg deletepart:<n>` asks to delete it with its instances and joints, then
+`msg confirmdelete`.
 
 `msg add:joint` (or `msg joint`, key `j`) opens the Joint dialog picking
 Snap 1, snaps are picked with `move`/`press`/`release`.
@@ -176,6 +197,8 @@ row (`msg hoverjoint` ends it), `msg deljoint:<n>` deletes it,
 joint with its kind, axis, offset, angle, both snaps (kind, instance, world
 origin, X and Z), the instance it moved and its error, the hovered snap
 candidate with its frame, the manipulator, and the open draft and pick field.
+It also logs each inline part with its data id and how many instances place
+it.
 
 ## Reference images
 
