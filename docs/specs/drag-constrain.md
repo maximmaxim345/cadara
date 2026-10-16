@@ -68,6 +68,8 @@ There is no snap without a constraint any more.
 
 - At most one point snap (the first three rows) and one direction or
   tangent constraint per line or arc at P, the same limits drawing has.
+  A point snap comes first: held direction and tangent snaps it
+  contradicts give way to it.
 - Excluded targets: P itself, entities that use P, and P's pattern source
   or copies. A copy point can be dragged and snapped (its constraints drive
   the source, `sketch-patterns.md`), but never onto its own source.
@@ -116,8 +118,7 @@ pub enum SketchChange {
   keeps it (section 4) or a drag breaks it.
 - Glyphs of automatic constraints draw their symbol in `DISABLED_INK`
   instead of `INK`, with the same visibility rules (`sketch.md` section 5).
-  The tooltip adds a line: "Automatic: a drag can pull it off. Apply
-  Horizontal to keep it."
+  The tooltip adds a line: "Automatic: a drag can pull it off. Click to keep it."
 - The DOF line and the curve colors count automatic constraints like any
   other. A sketch held only by automatic constraints is fully defined.
 
@@ -147,10 +148,19 @@ P. It is measured in logical pixels, so it means the same at every zoom.
   directions: 15 px off a long line can still be within 3 degrees.
 - User constraints never break. Pulling against them, P slides along what
   they leave free (section 5) and the gap just grows.
-- Stored automatic constraints resist only when the geometry they tie P to
-  is held by something else (a dimension, a fixed or projected point, the
-  origin). A line end auto coincident with the origin breaks free when
-  pulled. A line end on a free circle drags the circle along, as in Fusion.
+- Snaps and breaks are judged with the far end held still of every line
+  through P whose direction an automatic constraint sets (stored or
+  tentative), in the trial solves and in the hold and break test (decided
+  2026-10-16). So an automatic Horizontal on a free line breaks when its
+  end is pulled 15 px up. Lines held by user constraints are judged with
+  their far ends free: a rectangle corner snaps onto a point and the
+  rectangle resizes, and a free line with a user Horizontal may snap by
+  moving up whole, as in Fusion. User constraints never break.
+- Beyond the far ends, stored automatic constraints resist only when the
+  geometry they tie P to is held by something else (a dimension, a fixed or
+  projected point, the origin). A line end auto coincident with the origin
+  breaks free when pulled. A line end on a free circle drags the circle
+  along, as in Fusion.
 
 While near (gap above 2 px): a dashed tether in `DISABLED_INK` from P to
 the cursor. When an automatic constraint is the one holding P, its glyph
@@ -166,7 +176,10 @@ Applying the same constraint with the Constrain tools keeps it: today's
 rule 17 path ("Already horizontal") finds the automatic equivalent through
 `has_equivalent` and commits `SetAutomatic { automatic: false }` instead,
 with the notice "Horizontal kept". Geometry first and constraint first both
-work, so no new button or menu is needed. Selecting a glyph and pressing
+work, so no new button or menu is needed. Clicking an automatic
+constraint's glyph keeps it too (decided 2026-10-16), so coincident points
+and a point on the origin, which no second pick can reach, can be kept. An
+automatic Coincident shows a glyph for this. Selecting a glyph and pressing
 Delete removes an automatic constraint like any other.
 
 Dimensions are never automatic. Editing a geometry's dimension does not
@@ -334,8 +347,10 @@ Each step in its own command file with a short sleep, coordinates from a
 5. A `Coincident` made with the Coincident tool: drag one of its points
    60 px away. It never breaks, the constraint count is unchanged after
    release.
-6. A line with a user `Horizontal`: drag its end to 5 px from a point 40 px
-   above it. No tentative constraint, no glyph, release adds nothing.
+6. A line with a user `Horizontal` whose other end is held, for example on
+   a fixed point or with a dimensioned length from a fixed point: drag its
+   end to 5 px from a point 40 px above. No tentative constraint, no glyph,
+   release adds nothing.
 7. A line drawn from the origin (auto `Coincident` with the origin): drag
    its origin end 20 px away. The constraint breaks, the end follows.
 8. A line end on a circle (user `PointOnEntity`) whose center sits on the
@@ -350,7 +365,7 @@ Each step in its own command file with a short sleep, coordinates from a
 11. The owner's repro: 5 x 5 rectangle, two side dimensions, then the
     diagonal between two opposite corners: `dump` shows a `driven`
     `Distance`, the DOF count is unchanged, `shot` shows "(7.07 mm)". Change
-    a side dimension to 6: it shows "(8.49 mm)".
+    a side dimension to 6: it shows "(7.81 mm)".
 12. Delete one side dimension, `msg dim:<n>` on the driven diagonal, type 8,
     commit: it is driving, the sketch solves to an 8 mm diagonal.
 13. A mirror pattern of a line: drag a copy endpoint onto a free point. The
@@ -397,7 +412,9 @@ Decided on 2026-10-15 as recommended below.
    A user who wants a free quadrilateral draws lines.
 3. Keeping an automatic constraint only by applying it again, or also a
    `Keep` action on its glyph? Recommendation: only applying it again in
-   0.1. Glyphs have no menu yet, and the tooltip names the way.
+   0.1. Glyphs have no menu yet, and the tooltip names the way. Changed
+   on 2026-10-16: a click on the glyph keeps it too, since coincident
+   points can't be picked twice.
 4. A dimension whose typed value can't be reached: refuse (as specified) or
    store it as driven? Recommendation: refuse. The owner's case (a dimension
    the sketch already defines) becomes driven before any value is typed,
