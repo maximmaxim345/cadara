@@ -111,6 +111,8 @@ pub struct ModelingViewportState {
     pub dimension_placed: Option<(Vec<SketchConstraint>, Point2D)>,
     /// Cursor on the sketch plane, snapped like a drawing click.
     pub sketch_cursor: Option<Point2D>,
+    /// Pixel widths of the dimension pills of the active sketch, set by the application.
+    pub dimension_widths: Vec<(Uuid, f64)>,
     /// A dimension value grabbed by its pill.
     pub dimension_drag: Option<super::dimension_layout::DimensionDrag>,
     /// A dimension pill pressed and released in place, drained by the application.

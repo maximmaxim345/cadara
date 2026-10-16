@@ -51,8 +51,21 @@ pub fn place(sketch: &Sketch, id: Uuid, at: Point2D) -> Vec<SketchChange> {
         .collect()
 }
 
-/// Pixels a value's pill covers around its point: left, right, below and above.
-const PILL_PX: [f64; 4] = [22.0, 62.0, 12.0, 16.0];
+/// Pixels a value's pill covers above and below its point.
+const PILL_HALF_HEIGHT_PX: f64 = 14.0;
+
+/// Pixels kept free beside a pill.
+const PILL_MARGIN_PX: f64 = 2.0;
+
+/// Estimated pixel width of a pill showing `text`.
+#[must_use]
+#[allow(clippy::cast_precision_loss)]
+pub fn pill_width(text: &str) -> f64 {
+    6.8f64.mul_add(text.chars().count() as f64, 20.0)
+}
+
+/// Width of a pill whose text the application has not measured yet.
+const DEFAULT_PILL_PX: f64 = 84.0;
 
 /// Offsets from the span tried for a length nobody placed, nearest first.
 const ACROSS_PX: [f64; 10] = [
@@ -76,11 +89,12 @@ struct Rect {
 }
 
 impl Rect {
-    fn pill(at: Point2D, world_per_px: f64) -> Self {
-        let [left, right, below, above] = PILL_PX.map(|px| px * world_per_px);
+    fn pill(at: Point2D, world_per_px: f64, width_px: f64) -> Self {
+        let half_width = width_px.mul_add(0.5, PILL_MARGIN_PX) * world_per_px;
+        let half_height = PILL_HALF_HEIGHT_PX * world_per_px;
         Self {
-            min: Point2D::new(at.x - left, at.y - below),
-            max: Point2D::new(at.x + right, at.y + above),
+            min: Point2D::new(at.x - half_width, at.y - half_height),
+            max: Point2D::new(at.x + half_width, at.y + half_height),
         }
     }
 
@@ -222,17 +236,25 @@ fn candidates(
 
 /// Where every dimension of `sketch` shows its value.
 ///
-/// The geometry is moved to `preview` points and `radii`, and `dragged` holds
-/// the value being dragged. Values the user placed stay put. The others take,
-/// in constraint order, the first spot that overlaps no other value and no curve.
+/// The geometry is moved to `preview` points and `radii`, `widths` holds the
+/// pixel widths of the pills, and `dragged` the value being dragged. Values
+/// the user placed stay put. The others take, in constraint order, the first
+/// spot that overlaps no other value and no curve.
 #[must_use]
 pub fn layout(
     sketch: &Sketch,
     preview: &[(Uuid, Point2D)],
     radii: &[(Uuid, f64)],
     world_per_px: f64,
+    widths: &[(Uuid, f64)],
     dragged: Option<(Uuid, Point2D)>,
 ) -> Vec<Placed> {
+    let width = |id: Uuid| {
+        widths
+            .iter()
+            .find(|(i, _)| *i == id)
+            .map_or(DEFAULT_PILL_PX, |(_, w)| *w)
+    };
     let moved = ruler::moved(sketch, preview, radii);
     let dimensions: Vec<(Uuid, Ruler, Vec<Point2D>)> = moved
         .constraints
@@ -255,12 +277,12 @@ pub fn layout(
     let mut taken: Vec<Rect> = dimensions
         .iter()
         .filter(|(_, _, spots)| spots.len() <= 1)
-        .map(|(_, ruler, spots)| {
+        .map(|(id, ruler, spots)| {
             let at = spots
                 .first()
                 .copied()
                 .unwrap_or_else(|| ruler.layout(None, ruler::OFFSET_PX * world_per_px).1);
-            Rect::pill(at, world_per_px)
+            Rect::pill(at, world_per_px, width(*id))
         })
         .collect();
     dimensions
@@ -270,12 +292,12 @@ pub fn layout(
                 spots.first().copied()
             } else {
                 let free = spots.iter().copied().find(|at| {
-                    let pill = Rect::pill(*at, world_per_px);
+                    let pill = Rect::pill(*at, world_per_px, width(id));
                     !taken.iter().any(|t| t.overlaps(&pill))
                         && !curves.iter().any(|(a, b)| pill.crosses(*a, *b))
                 });
                 let at = free.unwrap_or(spots[0]);
-                taken.push(Rect::pill(at, world_per_px));
+                taken.push(Rect::pill(at, world_per_px, width(id)));
                 Some(at)
             };
             Placed { id, ruler, at }

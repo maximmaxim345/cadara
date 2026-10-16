@@ -215,6 +215,7 @@ fn dimension_strokes(
         &state.drag_preview,
         &state.drag_radii,
         f64::from(world_per_px),
+        &state.dimension_widths,
         state.dimension_drag.and_then(|d| Some((d.id, d.at?))),
     )
     .into_iter()

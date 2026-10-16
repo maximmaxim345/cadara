@@ -16,6 +16,7 @@ use modeling_module::persistent_data::BuiltModel;
 use modeling_module::persistent_data::ModelingTransaction;
 use modeling_module::session_data::{SessionChange, SketchTool};
 use modeling_module::topo::name::{SubshapeKind, TopoName};
+use modeling_workspace::viewport::dimension_layout;
 use modeling_workspace::viewport::sketch_mode::SketchPick;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
@@ -87,18 +88,52 @@ impl PartWorkspace {
             .filter_map(|placed| {
                 let (id, ruler) = (placed.id, placed.ruler);
                 let at = Self::dimension_anchor(cx, &ruler, placed.at)?;
-                let label = Self::measure_label(cx, ruler.measure, ruler.value);
-                let driven = sketch.is_driven(id);
-                let label = match step.as_ref().and_then(|step| {
-                    Self::input_parameter(step, crate::part::numbers::Input::Dimension(id))
-                }) {
-                    _ if driven => format!("({label})"),
-                    Some(name) => format!("{name} = {label}"),
-                    None => label,
-                };
-                Some((id, label, at, driven))
+                let label = Self::dimension_pill_text(cx, step.as_ref(), &sketch, id, &ruler);
+                Some((id, label, at, sketch.is_driven(id)))
             })
             .collect()
+    }
+
+    /// The text of a dimension's pill: its value, in parentheses when driven, after its parameter name when bound.
+    fn dimension_pill_text(
+        cx: &ViewCx<'_>,
+        step: Option<&modeling_module::persistent_data::Step>,
+        sketch: &modeling_module::operation::sketch::Sketch,
+        id: Uuid,
+        ruler: &modeling_workspace::viewport::ruler::Ruler,
+    ) -> String {
+        let label = Self::measure_label(cx, ruler.measure, ruler.value);
+        match step.and_then(|step| {
+            Self::input_parameter(step, crate::part::numbers::Input::Dimension(id))
+        }) {
+            _ if sketch.is_driven(id) => format!("({label})"),
+            Some(name) => format!("{name} = {label}"),
+            None => label,
+        }
+    }
+
+    /// Hands the viewport the widths of the active sketch's dimension pills, which its layout leaves room for.
+    pub(crate) fn sync_dimension_widths(cx: &ViewCx<'_>) {
+        let widths: Vec<(Uuid, f64)> = Self::active_sketch(cx)
+            .map(|(step_id, sketch)| {
+                let step = Self::step(cx, step_id);
+                sketch
+                    .constraints
+                    .iter()
+                    .filter_map(|(id, constraint)| {
+                        let ruler = modeling_workspace::viewport::ruler::of_stored(
+                            &sketch, *id, constraint,
+                        )?;
+                        let text =
+                            Self::dimension_pill_text(cx, step.as_ref(), &sketch, *id, &ruler);
+                        Some((*id, dimension_layout::pill_width(&text)))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.dimension_widths = widths);
     }
 
     /// Flips the construction flag of every selected sketch entity.

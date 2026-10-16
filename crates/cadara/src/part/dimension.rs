@@ -33,11 +33,14 @@ pub struct DimensionEdit {
     pub existing: Option<Uuid>,
 }
 
-/// Where a dimension's value field or label sits relative to its anchor.
-pub const VALUE_OFFSET: iced::Vector = iced::Vector::new(-20.0, -14.0);
+/// Where a dimension's value field sits relative to its anchor, centered over it.
+const FIELD_OFFSET: iced::Vector = iced::Vector::new(-75.0, -14.0);
 
-/// How far right the value field's box sits in its container, behind the empty label.
-const FIELD_INSET: f32 = 20.0;
+/// Where a pill showing `text` sits relative to its anchor, centered over it by its estimated width.
+#[allow(clippy::cast_possible_truncation)]
+pub fn pill_offset(text: &str) -> iced::Vector {
+    iced::Vector::new(-dimension_layout::pill_width(text) as f32 / 2.0, -12.0)
+}
 
 const fn ruler_input_id() -> iced::widget::Id {
     iced::widget::Id::new("ruler-input")
@@ -357,6 +360,7 @@ impl PartWorkspace {
             &state.drag_preview,
             &state.drag_radii,
             f64::from(world_per_px),
+            &state.dimension_widths,
             state.dimension_drag.and_then(|d| Some((d.id, d.at?))),
         )
     }
@@ -441,45 +445,45 @@ impl PartWorkspace {
         &'a self,
         cx: &ViewCx<'a>,
     ) -> Option<iced::Element<'a, Message>> {
-        let (content, at): (iced::Element<'_, Message>, _) =
-            if let Some(edit) = &self.dimension_edit {
-                (
-                    iced::widget::row![iced::widget::container(self.number_field(
-                        cx,
-                        Field::Dimension,
-                        "",
-                        &edit.input,
-                        Some(Message::Sketch(SketchMessage::CommitRuler)),
-                        Some(ruler_input_id()),
-                    ),)
-                    .width(130)]
-                    .push(edit.existing.map(|_| {
-                        icara::pill_button(
-                            "\u{2715}",
-                            Some(Message::Constraint(ConstraintMessage::DeleteDimension)),
-                        )
-                    }))
-                    .spacing(2)
-                    .into(),
-                    Self::dimension_anchor(cx, &edit.ruler, edit.placed)?
-                        - iced::Vector::new(FIELD_INSET, 0.0),
-                )
-            } else {
-                let ruler = Self::ruler(cx)?;
-                (
+        let (content, at, offset): (iced::Element<'_, Message>, _, _) = if let Some(edit) =
+            &self.dimension_edit
+        {
+            (
+                iced::widget::row![iced::widget::container(self.number_field(
+                    cx,
+                    Field::Dimension,
+                    "",
+                    &edit.input,
+                    Some(Message::Sketch(SketchMessage::CommitRuler)),
+                    Some(ruler_input_id()),
+                ),)
+                .width(130)]
+                .push(edit.existing.map(|_| {
                     icara::pill_button(
-                        format!("{}  +", Self::measure_label(cx, ruler.measure, ruler.value)),
-                        Some(Message::Sketch(SketchMessage::ConvertRuler)),
+                        "\u{2715}",
+                        Some(Message::Constraint(ConstraintMessage::DeleteDimension)),
                     )
-                    .into(),
-                    Self::dimension_anchor(cx, &ruler, None)?,
-                )
-            };
+                }))
+                .spacing(2)
+                .into(),
+                Self::dimension_anchor(cx, &edit.ruler, edit.placed)?,
+                FIELD_OFFSET,
+            )
+        } else {
+            let ruler = Self::ruler(cx)?;
+            let text = format!("{}  +", Self::measure_label(cx, ruler.measure, ruler.value));
+            let offset = pill_offset(&text);
+            (
+                icara::pill_button(text, Some(Message::Sketch(SketchMessage::ConvertRuler))).into(),
+                Self::dimension_anchor(cx, &ruler, None)?,
+                offset,
+            )
+        };
         Some(
             iced::widget::container(icara::shield(content))
                 .padding(iced::Padding {
-                    top: (at.y + VALUE_OFFSET.y).max(0.0),
-                    left: (at.x + VALUE_OFFSET.x).max(0.0),
+                    top: (at.y + offset.y).max(0.0),
+                    left: (at.x + offset.x).max(0.0),
                     right: 0.0,
                     bottom: 0.0,
                 })

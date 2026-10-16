@@ -14,12 +14,21 @@ use modeling_module::operation::sketch::{
 };
 use modeling_module::operation::sketch_pattern::PatternKind;
 use modeling_module::session_data::ConstraintKind;
+use modeling_workspace::viewport::dimension_layout;
 use modeling_workspace::viewport::sketch_mode::SketchPick;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
 
 /// Where an annotation plate sits relative to its anchor on the geometry.
 pub const PLATE_OFFSET: iced::Vector = iced::Vector::new(6.0, -24.0);
+
+/// Whether a glyph plate anchored at `plate`, 20 px square, touches the 24 px high pill showing `label` at `pill`.
+#[allow(clippy::cast_possible_truncation)]
+fn plate_touches_pill(plate: iced::Point, pill: iced::Point, label: &str) -> bool {
+    let half = dimension_layout::pill_width(label) as f32 / 2.0;
+    (pill.x - half - 26.0..pill.x + half - 6.0).contains(&plate.x)
+        && (pill.y - 8.0..pill.y + 36.0).contains(&plate.y)
+}
 
 /// One glyph plate of a constraint.
 pub struct Glyph {
@@ -339,11 +348,7 @@ impl PartWorkspace {
                 continue;
             }
             while before.iter().any(|(_, p, other)| match other {
-                // A plate whose 20 px box touches the pill, about 80 by 24 px from the value offset.
-                Plate::Dimension(..) => {
-                    (p.x - 46.0..p.x + 54.0).contains(&pos.x)
-                        && (p.y - 10.0..p.y + 34.0).contains(&pos.y)
-                }
+                Plate::Dimension(label, _) => plate_touches_pill(*pos, *p, label),
                 Plate::Glyph(_) => (p.x - pos.x).abs() < 34.0 && (p.y - pos.y).abs() < 14.0,
             }) {
                 pos.y += 16.0;
@@ -360,7 +365,7 @@ impl PartWorkspace {
                     continue;
                 }
                 Plate::Dimension(label, driven) => {
-                    offset = dimension::VALUE_OFFSET;
+                    offset = dimension::pill_offset(&label);
                     let select = Some(Message::Constraint(ConstraintMessage::SelectDimension(id)));
                     let pill: iced::Element<'_, Message> = if driven {
                         icara::tooltip(

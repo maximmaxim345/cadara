@@ -62,16 +62,18 @@ fn automatic_values_avoid_each_other_and_the_curves() {
             axis: DistanceAxis::Aligned,
         },
     ));
-    let placed = layout(&sketch, &[], &[], WORLD_PER_PX, None);
+    let placed = layout(&sketch, &[], &[], WORLD_PER_PX, &[], None);
     let (width, other) = (placed[0].at.unwrap(), placed[2].at.unwrap());
     assert!(
-        (width.x - other.x).abs() > 80.0 * WORLD_PER_PX
-            || (width.y - other.y).abs() > 24.0 * WORLD_PER_PX,
+        (width.x - other.x).abs() > 88.0 * WORLD_PER_PX
+            || (width.y - other.y).abs() > 28.0 * WORLD_PER_PX,
         "the two values overlap: {width:?} {other:?}"
     );
     let height = placed[1].at.unwrap();
     assert!(
-        height.x > 10.0 + 22.0 * WORLD_PER_PX || height.x < -62.0 * WORLD_PER_PX,
+        [0.0, 10.0]
+            .iter()
+            .all(|edge| (height.x - edge).abs() > 44.0 * WORLD_PER_PX),
         "the height value covers a vertical edge at {height:?}"
     );
 }
@@ -86,7 +88,7 @@ fn a_clicked_value_keeps_its_side_and_distance() {
             across: 1.5,
         },
     ));
-    let placed = layout(&sketch, &[], &[], WORLD_PER_PX, None);
+    let placed = layout(&sketch, &[], &[], WORLD_PER_PX, &[], None);
     let offset = placed[1].ruler.offset_through(placed[1].at.unwrap());
     assert!((offset - 1.5).abs() < 1e-9, "offset {offset}");
 }
@@ -133,7 +135,9 @@ fn a_distance_between_two_points_measures_the_way_its_value_is_placed() {
             },
             "placed at {at:?}"
         );
-        let shown = layout(&sketch, &[], &[], WORLD_PER_PX, None)[0].at.unwrap();
+        let shown = layout(&sketch, &[], &[], WORLD_PER_PX, &[], None)[0]
+            .at
+            .unwrap();
         assert!(
             shown.distance(at) < 1e-9,
             "placed at {at:?}, shown at {shown:?}"

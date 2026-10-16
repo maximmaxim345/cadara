@@ -95,6 +95,7 @@ impl PartWorkspace {
         self.sync_field(cx);
         self.sync_preview(&cx.read());
         Self::sync_shown_axis(&cx.read());
+        Self::sync_dimension_widths(&cx.read());
         self.sync_calibration(&cx.read());
         Self::sync_manipulator(&cx.read());
         Self::sync_preview_guard(cx);
