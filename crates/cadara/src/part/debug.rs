@@ -8,6 +8,7 @@ use crate::part::numbers::NumberMessage;
 use crate::part::parameters::ParamMessage;
 use crate::part::params::{DraftMessage, ExtentKind};
 use crate::part::parts_panel::PanelMessage;
+use crate::part::pick_list::PickListMessage;
 use crate::part::sketch::SketchMessage;
 use crate::part::step_kind::StepKind;
 use crate::part::{Cx, Message, PartWorkspace, ViewCx};
@@ -320,6 +321,17 @@ impl PartWorkspace {
                 s.manipulator_drag.as_ref().map(|d| (d.handle, d.value)),
             ));
             Self::dump_value_handle(cx, lines, &s);
+            if let Some(list) = &s.pick_list {
+                let entries: Vec<String> = list
+                    .candidates
+                    .iter()
+                    .map(|c| Self::candidate_label(cx, c))
+                    .collect();
+                lines.push(format!(
+                    "debug dump pick list: at={:?} hovered={:?} {entries:?}",
+                    list.at, list.hovered
+                ));
+            }
         }
     }
 
@@ -348,6 +360,13 @@ impl PartWorkspace {
     ) -> Option<iced::Task<Message>> {
         match name {
             "addparam" => self.debug_add_parameter(cx, arg),
+            "picklist" => {
+                cx.viewport
+                    .state
+                    .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                        s.pick_list_at = Some(s.cursor_position);
+                    });
+            }
             "image" => self.add_reference_image_file(cx, std::path::Path::new(arg)),
             _ => {
                 let message = self.debug_part_message(&cx.read(), name, arg)?;
@@ -431,6 +450,8 @@ impl PartWorkspace {
                 Message::Draft(DraftMessage::FlipAxis)
             }
             "looksright" => Message::AcceptRepair,
+            "pickchoose" => Message::PickList(PickListMessage::Choose(arg.parse().ok()?)),
+            "pickhover" => Message::PickList(PickListMessage::Hover(arg.parse().ok())),
             "plane" => match arg {
                 "face" => return Self::picked_face_plane(cx),
                 _ => Message::Draft(DraftMessage::SetPlane(SketchPlane::World(match arg {

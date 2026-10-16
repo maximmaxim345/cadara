@@ -223,6 +223,14 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   toggle, and a dialog without one sets `Off`. In plain selection the
   Design tree shows the steps that made the picked faces, edges, regions
   and curves selected, and the Parts panel their bodies.
+- Overlapping picks: a left press held in place for 0.4 s (`pick_list::HOLD`)
+  opens the pick list when more than one thing the pick mode takes lies
+  under it: the edges near the cursor, the face in front, regions and curves
+  of shown sketches and, while a Plane field picks, every plane. Hovering an
+  entry shows it in the view, choosing it picks it like a click, and the
+  release of the held press clicks nothing. Sketch mode has no pick list.
+  The list lives in `ModelingViewportState::pick_list`, so a touch long
+  press can open it the same way (`pick_list::open`).
 - A sketch hides once a built step builds from its regions or curves
   (Extrude, Revolve, Sweep profile and path, Loft sections), like in Fusion.
   Its eye shows it again and that choice sticks, also when another step
@@ -385,8 +393,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   for Extrude). Invalid tools are greyed with the reason as their tip. A
   selection never greys a tool: picks no field takes are dropped, and the
   tip says which.
-- Esc backs out one level per press: it cancels a point drag, then ends
-  the active tool, then clears the selection, then stops the active pick
+- Esc backs out one level per press: it closes an open pick list, then
+  cancels a point drag, then ends the active tool, then clears the selection, then stops the active pick
   field, then closes the open dialog. A draft with changes (a sketch, a step dialog, the sketch pattern
   dialog or a section) never closes on Esc, only Cancel discards it.
 - Every dialog, the sketch and sketch pattern dialogs included, shows the

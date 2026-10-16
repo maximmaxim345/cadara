@@ -6,7 +6,7 @@ use crate::part::params::DraftMessage;
 use crate::part::sketch_patterns::PatternMessage;
 use crate::part::step_kind::StepKind;
 use crate::part::{
-    constraint_tool, design_panel, export, numbers, parameters, params, parts_panel,
+    constraint_tool, design_panel, export, numbers, parameters, params, parts_panel, pick_list,
     reference_images, sketch, sketch_patterns, Cx, PartSession, PartWorkspace, ViewCx,
 };
 use crate::ui::recovery::{KEPT_CHECKPOINTS, PREVIEW_HELD};
@@ -47,6 +47,7 @@ pub enum Message {
     CloseMenu,
     /// The pointer entered a row of the open menu.
     HoverMenu(Option<usize>),
+    PickList(pick_list::PickListMessage),
     /// A press outside the timeline, which takes the keys and selection from the Design panel.
     Blur,
     /// A press some widget captured.
@@ -101,6 +102,7 @@ impl PartWorkspace {
             Message::Step(message) => return self.update_tree(cx, &message),
             Message::OpenMenu(target, position) => self.open_menu(&cx.read(), &target, position),
             Message::CloseMenu => self.menu = None,
+            Message::PickList(message) => Self::update_pick_list(cx.viewport, &message),
             Message::Blur => {
                 // A press anywhere can move focus off the number field being typed into.
                 self.draft_batch = None;
@@ -132,7 +134,7 @@ impl PartWorkspace {
             bottom: crate::COLUMN_MARGIN,
         };
         let empty = Self::steps(cx).is_empty() && Self::draft(cx).is_none();
-        let overlays: [Option<iced::Element<'a, Message>>; 13] = [
+        let overlays: [Option<iced::Element<'a, Message>>; 14] = [
             Some(Self::view_controls(cx)),
             self.ruler_overlay(cx),
             self.pick_tip(cx),
@@ -164,6 +166,7 @@ impl PartWorkspace {
                     .into()
             }),
             self.menu_layer(cx),
+            Self::pick_list_layer(cx),
             self.analysis
                 .section_menu(&Self::user(cx).sections, cx.viewport.bounds())
                 .map(|menu| menu.map(Message::Analysis)),

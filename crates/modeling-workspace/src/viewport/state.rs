@@ -218,6 +218,13 @@ pub struct ModelingViewportState {
     pub view_animation: Option<ViewAnimation>,
     /// The projection outside sketch mode is orthographic.
     pub orthographic: bool,
+    /// Whether the workspace shows a pick list for held presses, set by the application.
+    pub pick_list_offered: bool,
+    /// A left press that opens the pick list if it stays in place.
+    pub hold: Option<super::pick_list::Hold>,
+    pub pick_list: Option<super::pick_list::PickList>,
+    /// Where the application asks the pick list to open on the next update.
+    pub pick_list_at: Option<iced::Point>,
 }
 
 /// Minimum and maximum corner of a world-space box.
@@ -243,13 +250,15 @@ impl ModelingViewportState {
     }
 
     /// Ends every press and drag in progress, for a view that misses their release.
-    pub const fn release_pointer(&mut self) {
+    pub fn release_pointer(&mut self) {
         self.l_button_pressed = false;
         self.r_button_pressed = false;
         self.dragging = false;
         self.press_position = None;
         self.manipulator_drag = None;
         self.value_drag = None;
+        self.hold = None;
+        self.pick_list = None;
     }
 
     /// Frames the whole scene. An empty scene keeps the view.

@@ -2,6 +2,7 @@ use modeling_module::topo::name::NameTag;
 use uuid::Uuid;
 
 use super::{
+    pick_list::PickCandidate,
     picking::{face_hit, pick, screen_ray},
     rich_mesh::{PickableEdge, PickableFace, RichMesh},
     sketch_picks::{
@@ -397,6 +398,24 @@ pub(super) fn toggle_model_pick(
 ) {
     let hit = model_hit(state, sketches, mesh, state.cursor_position, bounds);
     apply_model_hit(state, hit, bounds);
+}
+
+/// Picks a pick list entry like a click on it.
+pub(super) fn apply_candidate(
+    state: &mut ModelingViewportState,
+    candidate: PickCandidate,
+    bounds: iced::Rectangle,
+) {
+    let hit = match candidate {
+        PickCandidate::Pick(hit) => ModelHit::Pick(hit),
+        PickCandidate::Region(sketch, region) => ModelHit::Region(sketch, region),
+        PickCandidate::Curve(sketch, entity) => ModelHit::Curve(sketch, entity),
+        PickCandidate::Plane(plane) => {
+            state.plane_picked = Some(plane);
+            return;
+        }
+    };
+    apply_model_hit(state, Some(hit), bounds);
 }
 
 /// Toggles `hit` in the picks, a miss clears the selection outside a pick mode.

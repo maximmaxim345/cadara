@@ -455,6 +455,72 @@ fn rich_mesh_leaves_out_the_seam_of_a_cylinder() {
 }
 
 #[test]
+fn a_held_press_on_an_edge_lists_it_with_its_face_and_picks_nothing() {
+    use modeling_workspace::viewport::pick_list::{PickCandidate, HOLD};
+    use modeling_workspace::viewport::state::ModelingViewportState;
+    let mut reg = project::ModuleRegistry::new();
+    reg.register::<modeling_module::ModelingModule>();
+    let mut proj = project::Project::new();
+    let view = proj.create_view(&reg).unwrap();
+    let mut cb = project::ChangeBuilder::from(&view);
+    let data_uuid = view
+        .create_document::<modeling_module::ModelingModule>(&mut cb, "/doc".try_into().unwrap())
+        .primary;
+    proj.apply_changes(cb, &reg).unwrap();
+    let view = std::sync::Arc::new(proj.create_view(&reg).unwrap());
+    let (tracked, _recorder) = project::TrackedProjectView::new(view);
+    let project_state = viewport::ProjectState::Valid(tracked, 1);
+    let mesh = rich_mesh(&demo_box());
+    let node = modeling_workspace::viewport::scene_nodes::UpdateStateNode { data_uuid };
+    let camera = test_camera();
+    let ndc = camera
+        .view_projection_matrix()
+        .project_point3(Vec3::new(0.98, 0.5, 0.3));
+    let at = iced::Point::new(
+        (ndc.x + 1.0) / 2.0 * test_bounds().width,
+        (1.0 - ndc.y) / 2.0 * test_bounds().height,
+    );
+    let start = iced::time::Instant::now();
+    let mut state = ModelingViewportState {
+        camera,
+        pick_list_offered: true,
+        ..ModelingViewportState::default()
+    };
+    for event in [
+        iced::Event::Mouse(iced::mouse::Event::CursorMoved { position: at }),
+        iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left)),
+        iced::Event::Window(iced::window::Event::RedrawRequested(start)),
+        iced::Event::Window(iced::window::Event::RedrawRequested(start + HOLD)),
+        iced::Event::Mouse(iced::mouse::Event::ButtonReleased(
+            iced::mouse::Button::Left,
+        )),
+    ] {
+        state = node.run(
+            &viewport::ViewportEvent {
+                event,
+                bounds: test_bounds(),
+                cursor: iced::advanced::mouse::Cursor::Available(at),
+            },
+            &state,
+            &project_state,
+            &mesh,
+            &None,
+        );
+    }
+    let list = state.pick_list.expect("the held press opens the pick list");
+    let kinds: Vec<SubshapeKind> = list
+        .candidates
+        .iter()
+        .filter_map(|c| match c {
+            PickCandidate::Pick(hit) => Some(hit.kind),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(kinds, [SubshapeKind::Edge, SubshapeKind::Face]);
+    assert!(state.selected.is_empty(), "the release of the hold clicked");
+}
+
+#[test]
 fn rich_mesh_carries_walk_errors() {
     let mut pd = PersistentData::default();
     pd.apply(ModelingTransaction::Create(Create {

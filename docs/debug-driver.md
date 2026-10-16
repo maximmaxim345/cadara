@@ -57,6 +57,12 @@ axis, the axis drawn in the view (`shown`) and the one under the cursor
 `msg ptype:<mirror|linear|circular>` sets the Pattern type,
 `msg psource:<features|bodies>` what it copies (and picks into that field),
 and `msg pnewbody` toggles New body for copied bodies.
+A left press held in place for 0.4 s outside sketch mode opens the pick
+list when more than one face, edge, region, sketch curve or plane the pick
+mode takes lies under it (`press`, wait, `release`). `msg picklist` opens it
+at the cursor without waiting, `msg pickhover:<n>` shows its n-th entry in
+the view, `msg pickchoose:<n>` picks that entry like a click and Esc closes
+it. `dump` logs its entries (`debug dump pick list:`).
 `msg looksright` presses Looks right beside the selected step's
 "A pick was repaired from its neighbors" warning, keeping the repaired picks.
 

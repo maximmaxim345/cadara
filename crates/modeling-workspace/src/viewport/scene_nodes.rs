@@ -8,6 +8,7 @@ use super::point_drag::PointDrag;
 use super::{
     manipulator::grab_manipulator,
     navigation::{fit_if_covered, fit_new_body, navigate, wheel_zoom},
+    pick_list,
     reference_images::ImageDrawData,
     rendering::RenderPrimitive,
     sketch_input::{handle_cursor_moved, handle_left_release, sketch_snap_at},
@@ -188,6 +189,23 @@ pub fn run(
     {
         state.modifiers = *modifiers;
     }
+    if let Some(at) = state.pick_list_at.take() {
+        pick_list::open(&mut state, &sketches, mesh, at, event.bounds);
+    }
+    if let iced::Event::Window(iced::window::Event::RedrawRequested(now)) = &event.event {
+        pick_list::tick(&mut state, *now, &sketches, mesh, event.bounds);
+    }
+    // The open pick list shows its hovered entry and takes no clicks.
+    if state.pick_list.is_some() {
+        if let iced::Event::Mouse(iced::mouse::Event::CursorMoved { position }) = &event.event {
+            state.cursor_position = *position;
+        }
+        if let iced::Event::Mouse(iced::mouse::Event::ButtonReleased(_)) = &event.event {
+            state.l_button_pressed = false;
+            state.r_button_pressed = false;
+        }
+        return state;
+    }
     if navigate(&mut state, &event.event, event.bounds) {
         return state;
     }
@@ -206,6 +224,7 @@ pub fn run(
                 state.dragging = false;
                 state.tool_drag = false;
                 state.press_position = Some(state.cursor_position);
+                pick_list::press(&mut state);
                 if in_sketch_mode && session.active_tool == SketchTool::Select {
                     state.point_drag = match sketch_snap(&state, state.cursor_position) {
                         Some((_, Snap::Point(id, _))) => Some(PointDrag::new(id)),

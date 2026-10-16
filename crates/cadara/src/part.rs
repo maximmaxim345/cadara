@@ -18,6 +18,7 @@ pub mod numbers;
 pub mod parameters;
 pub mod params;
 pub mod parts_panel;
+pub mod pick_list;
 pub mod reference_images;
 pub mod selection;
 pub mod sketch;

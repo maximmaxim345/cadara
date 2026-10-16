@@ -17,6 +17,7 @@ impl PartWorkspace {
             .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.pick_list_offered = true;
                 (
                     std::mem::take(&mut s.pending_changes),
                     std::mem::take(&mut s.tool_done),
