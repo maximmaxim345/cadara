@@ -239,7 +239,8 @@ fn candidates(
 /// The geometry is moved to `preview` points and `radii`, `widths` holds the
 /// pixel widths of the pills, and `dragged` the value being dragged. Values
 /// the user placed stay put. The others take, in constraint order, the first
-/// spot that overlaps no other value and no curve.
+/// spot that overlaps no other value and no curve, else the one that overlaps
+/// the fewest.
 #[must_use]
 pub fn layout(
     sketch: &Sketch,
@@ -291,12 +292,22 @@ pub fn layout(
             let at = if spots.len() <= 1 {
                 spots.first().copied()
             } else {
-                let free = spots.iter().copied().find(|at| {
-                    let pill = Rect::pill(*at, world_per_px, width(id));
-                    !taken.iter().any(|t| t.overlaps(&pill))
-                        && !curves.iter().any(|(a, b)| pill.crosses(*a, *b))
-                });
-                let at = free.unwrap_or(spots[0]);
+                let clashes = |at: Point2D| {
+                    let pill = Rect::pill(at, world_per_px, width(id));
+                    taken.iter().filter(|t| t.overlaps(&pill)).count()
+                        + curves.iter().filter(|(a, b)| pill.crosses(*a, *b)).count()
+                };
+                let mut best = (usize::MAX, spots[0]);
+                for at in spots {
+                    let count = clashes(at);
+                    if count < best.0 {
+                        best = (count, at);
+                    }
+                    if count == 0 {
+                        break;
+                    }
+                }
+                let at = best.1;
                 taken.push(Rect::pill(at, world_per_px, width(id)));
                 Some(at)
             };
