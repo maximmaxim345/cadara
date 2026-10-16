@@ -12,7 +12,8 @@ use modeling_module::body::PartId;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{ModelingTransaction, Step};
 use modeling_module::session_data::{Rollback, SessionChange};
-use modeling_workspace::viewport::state::ModelingViewportState;
+use modeling_module::topo::name::NameTag;
+use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
 use uuid::Uuid;
 
 /// Widget id of the inline rename field, focused when a rename starts.
@@ -616,11 +617,14 @@ impl PartWorkspace {
 
         let session = Self::session(cx);
         let draft = session.draft.clone();
-        let (step_errors, step_warnings) = cx
+        let (step_errors, step_warnings, picked) = cx
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .map(|s| (s.step_errors, s.step_warnings))
+            .map(|s| {
+                let picked = picked_steps(&s);
+                (s.step_errors, s.step_warnings, picked)
+            })
             .unwrap_or_default();
         let mut steps = Self::steps(cx);
         if let Some(draft) = &draft {
@@ -681,8 +685,8 @@ impl PartWorkspace {
                     step,
                     mark,
                     draft.is_some(),
-                    error,
-                    warning,
+                    (error, warning),
+                    picked.contains(&step.id),
                     !finish_first,
                 ),
                 mark,
@@ -724,6 +728,7 @@ impl PartWorkspace {
     }
 
     /// One timeline row: glyph, name, and an eye for reference geometry.
+    /// `picked` marks the step that made a face, edge or region selected in the view.
     #[allow(clippy::too_many_arguments)]
     fn step_row(
         &self,
@@ -731,8 +736,8 @@ impl PartWorkspace {
         step: &Step,
         mark: RailMark,
         drafting: bool,
-        error: Option<String>,
-        warning: Option<String>,
+        (error, warning): (Option<String>, Option<String>),
+        picked: bool,
         tip: bool,
     ) -> iced::Element<'_, Message> {
         let kind = step_kind(&step.operation);
@@ -780,7 +785,8 @@ impl PartWorkspace {
             } else {
                 !drafting
                     && (self.tree_selected == Some(step.id)
-                        || self.params.shown_uses.contains(&step.id))
+                        || self.params.shown_uses.contains(&step.id)
+                        || picked)
             });
         if feature_pick {
             row = row.on_press(Message::Step(StepMessage::SelectRow(step.id)));
@@ -796,6 +802,24 @@ impl PartWorkspace {
             None => row.into(),
         }
     }
+}
+
+/// The steps that made the faces, edges, regions and curves selected in the view.
+fn picked_steps(state: &ModelingViewportState) -> Vec<Uuid> {
+    if state.pick_mode != PickMode::Normal {
+        return Vec::new();
+    }
+    let own = state
+        .selected
+        .iter()
+        .filter(|p| p.name.tag != NameTag::Inserted)
+        .map(|p| p.name.step);
+    let sketches = state
+        .picked_regions
+        .iter()
+        .map(|(sketch, _)| *sketch)
+        .chain(state.picked_curves.iter().map(|(sketch, _)| *sketch));
+    own.chain(sketches).collect()
 }
 
 /// The tree key a key press stands for, if any.

@@ -11,8 +11,9 @@ use modeling_module::body::PartId;
 use modeling_module::operation::{pattern::PatternSource, ModelingOperation};
 use modeling_module::persistent_user_data::UserChange;
 use modeling_module::session_data::SessionChange;
+use modeling_module::topo::name::SubshapeKind;
 use modeling_module::ModelingModule;
-use modeling_workspace::viewport::state::ModelingViewportState;
+use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
 use uuid::Uuid;
 
 /// Panel messages, see `PartWorkspace::update_panels`.
@@ -128,6 +129,7 @@ impl PartWorkspace {
                 .padding([6, 6]),
             );
         }
+        let picked = Self::picked_bodies(cx);
         for (part, _) in parts {
             let name: icara::NameCell<'_, Message> = match &self.renaming {
                 Some(renaming) if renaming.target == RenameTarget::Part(part.clone()) => {
@@ -153,7 +155,7 @@ impl PartWorkspace {
             rows = rows.push(
                 icara::tree_row(icara::RowIcon::Icon(icara::Icon::Cube), name)
                     .trailing(iced::Element::from(eye))
-                    .selected(self.part_row_selected(cx, &part))
+                    .selected(self.part_row_selected(cx, &part, &picked))
                     .on_press(Message::Panel(PanelMessage::SelectPart(part.clone())))
                     .on_double_click(Message::Step(StepMessage::StartRename(RenameTarget::Part(
                         part.clone(),
@@ -179,8 +181,34 @@ impl PartWorkspace {
         .into()
     }
 
-    /// Whether `part` shows selected.
-    fn part_row_selected(&self, cx: &ViewCx<'_>, part: &PartId) -> bool {
+    /// The bodies of the faces and edges selected in the view.
+    fn picked_bodies(cx: &ViewCx<'_>) -> Vec<modeling_module::body::BodyId> {
+        let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() else {
+            return Vec::new();
+        };
+        let Some(model) = state.model.filter(|_| state.pick_mode == PickMode::Normal) else {
+            return Vec::new();
+        };
+        state
+            .selected
+            .iter()
+            .filter_map(|pick| {
+                let face = match pick.kind {
+                    SubshapeKind::Face => &pick.name,
+                    _ => pick.adjacency.first()?,
+                };
+                Some(model.0.body_of_face(face)?.id.clone())
+            })
+            .collect()
+    }
+
+    /// Whether `part` shows selected, `picked` holding the bodies of the faces and edges selected in the view.
+    fn part_row_selected(
+        &self,
+        cx: &ViewCx<'_>,
+        part: &PartId,
+        picked: &[modeling_module::body::BodyId],
+    ) -> bool {
         match part {
             PartId::Body(body) if self.active_field == Some(PickField::Bodies) => Self::draft(cx)
                 .is_some_and(|d| match &d.step.operation {
@@ -190,7 +218,9 @@ impl PartWorkspace {
                     ),
                     _ => false,
                 }),
-            PartId::Body(body) => self.body_selected.as_ref() == Some(body),
+            PartId::Body(body) => {
+                self.body_selected.as_ref() == Some(body) || picked.contains(body)
+            }
         }
     }
 
