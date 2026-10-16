@@ -372,6 +372,14 @@ pub fn infer(
     Inference { pos, constraints }
 }
 
+/// Marks the inferred constraints `ids` automatic, so a drag can pull them off.
+pub(super) fn mark_automatic(ids: &[Uuid]) -> impl Iterator<Item = SketchChange> + '_ {
+    ids.iter().map(|id| SketchChange::SetAutomatic {
+        id: *id,
+        automatic: true,
+    })
+}
+
 /// Whether `constraint` holds the point `subject` itself rather than a line through it.
 pub(super) fn holds_point(constraint: &SketchConstraint, subject: Uuid) -> bool {
     match constraint {

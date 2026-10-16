@@ -398,3 +398,39 @@ fn a_drag_refused_by_the_nearest_point_snaps_to_the_next_one() {
     );
     assert_eq!(inference.pos, Point2D::new(2.07, 1.0), "{inference:?}");
 }
+
+/// The constraints of `changes` marked automatic.
+fn automatic(changes: &[SketchChange]) -> Vec<SketchConstraint> {
+    let mut sketch = Sketch::default();
+    for change in changes {
+        sketch.apply_change(change.clone());
+    }
+    sketch
+        .constraints
+        .iter()
+        .filter(|(id, _)| sketch.is_automatic(*id))
+        .map(|(_, c)| c.clone())
+        .collect()
+}
+
+#[test]
+fn a_line_drawn_from_the_origin_holds_it_automatically() {
+    let sketch = Sketch::default();
+    let mut state = ToolState::default();
+    let _ = tool_click(SketchTool::Line, &mut state, at(0.01, 0.0), &sketch);
+    let changes = tool_click(SketchTool::Line, &mut state, at(1.0, 0.5), &sketch).changes;
+    assert!(
+        matches!(automatic(&changes).as_slice(), [SketchConstraint::Coincident { b, .. }] if *b == ORIGIN),
+        "{changes:?}"
+    );
+}
+
+#[test]
+fn a_rectangle_holds_its_sides_by_user_constraints() {
+    let sketch = Sketch::default();
+    let mut state = ToolState::default();
+    let _ = tool_click(SketchTool::Rectangle, &mut state, at(0.5, 0.5), &sketch);
+    let changes = tool_click(SketchTool::Rectangle, &mut state, at(1.5, 1.2), &sketch).changes;
+    assert_eq!(constraints(&changes).len(), 4);
+    assert!(automatic(&changes).is_empty(), "{changes:?}");
+}

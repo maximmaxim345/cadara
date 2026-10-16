@@ -284,7 +284,7 @@ use modeling_module::operation::sketch::{
 use modeling_module::operation::Operation;
 
 use super::inference::{
-    arc_start_tangent, holds_point, infer, is_fixed, Classified, Inference, Snaps,
+    arc_start_tangent, holds_point, infer, is_fixed, mark_automatic, Classified, Inference, Snaps,
 };
 use modeling_module::session_data::{ConstraintKind, SketchTool};
 
@@ -792,6 +792,7 @@ pub fn tool_click(
     state.pending = proposal.pending;
     state.chain_start = proposal.chain_start;
     let mut out = proposal.output;
+    out.changes.extend(mark_automatic(&out.inferred));
     if out.committed {
         state.preview.clear();
     }
