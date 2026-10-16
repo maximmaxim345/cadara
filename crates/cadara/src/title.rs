@@ -61,6 +61,8 @@ impl App {
                     return iced::Task::none();
                 };
                 let document = self.tabs[index].document;
+                let inline = self.inline_of(&self.tabs[index]).is_some();
+                let data = self.tabs[index].data;
                 let folder = self.project_view.open_document(document).and_then(|doc| {
                     match doc.path()?.parent() {
                         project::FolderPath::Path(folder) => Some(folder),
@@ -68,8 +70,16 @@ impl App {
                     }
                 });
                 self.update_tabs(crate::tabs::TabMessage::Jump(0));
-                self.navigate(crate::home::HomeView::Project { path, folder });
-                self.home.selected = Some(Item::Document(document));
+                self.navigate(crate::home::HomeView::Project {
+                    path: path.clone(),
+                    folder,
+                });
+                self.home.selected = Some(if inline {
+                    self.home.open_assemblies.insert((path, document));
+                    Item::Part(data)
+                } else {
+                    Item::Document(document)
+                });
             }
             TitleMessage::ShowAssembly => {
                 self.tabs[index].menu = None;

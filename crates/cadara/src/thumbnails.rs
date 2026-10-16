@@ -335,7 +335,7 @@ impl App {
     }
 
     /// Loads stored thumbnails of `data` not looked up yet.
-    fn load_data_thumbnails(&mut self, data: impl IntoIterator<Item = project::DataId>) {
+    pub(crate) fn load_data_thumbnails(&mut self, data: impl IntoIterator<Item = project::DataId>) {
         let root = library::projects_root();
         for data in data {
             if !self.thumbnails.looked_up.insert(data) {

@@ -345,21 +345,28 @@ impl App {
                 ),
             ),
             "docrename" => Message::Title(TitleMessage::StartDocRename),
-            "owndoc" => Message::Title(TitleMessage::MoveToOwnDocument),
-            "showassembly" => Message::Title(TitleMessage::ShowAssembly),
-            "opendoc" => {
-                let path = self.home_view.project_path()?.to_path_buf();
-                let mut docs: Vec<(String, project::DocumentId)> = self
-                    .project_view_of(&path)?
-                    .documents()
-                    .map(|d| (d.name().into_owned(), d.id))
-                    .collect();
-                docs.sort();
-                let id = docs.get(arg.parse::<usize>().ok()?)?.1;
-                Message::Home(HomeMessage::Explorer(ExplorerMessage::Activate(
-                    crate::explorer::Item::Document(id),
+            "owndoc" if arg.is_empty() => Message::Title(TitleMessage::MoveToOwnDocument),
+            "owndoc" => explorer(ExplorerMessage::OwnDocument(self.debug_inline_part(arg)?)),
+            "docparts" => explorer(ExplorerMessage::ToggleParts(self.debug_document(arg)?)),
+            "deldoc" => explorer(ExplorerMessage::AskDelete(crate::explorer::Item::Document(
+                self.debug_document(arg)?,
+            ))),
+            "delinline" => explorer(ExplorerMessage::AskDelete(crate::explorer::Item::Part(
+                self.debug_inline_part(arg)?,
+            ))),
+            "inlinepart" => explorer(ExplorerMessage::Select(crate::explorer::Item::Part(
+                self.debug_inline_part(arg)?,
+            ))),
+            "inlinepartmenu" => {
+                Message::Home(HomeMessage::OpenMenu(crate::home::MenuTarget::Item(
+                    crate::explorer::Item::Part(self.debug_inline_part(arg)?),
                 )))
             }
+            "confirmdel" => explorer(ExplorerMessage::ConfirmDelete),
+            "showassembly" => Message::Title(TitleMessage::ShowAssembly),
+            "opendoc" => explorer(ExplorerMessage::Activate(crate::explorer::Item::Document(
+                self.debug_document(arg)?,
+            ))),
             "tab" => Message::Tab(TabMessage::Jump(arg.parse().ok()?)),
             "closetab" => Message::Tab(TabMessage::Close(
                 arg.parse::<usize>().ok()?.checked_sub(1)?,
@@ -426,6 +433,41 @@ impl App {
             _ => return None,
         })
     }
+}
+
+impl App {
+    /// The `n`-th document of the shown project by name.
+    fn debug_document(&self, n: &str) -> Option<project::DocumentId> {
+        let path = self.home_view.project_path()?;
+        let mut docs: Vec<(String, project::DocumentId)> = self
+            .project_view_of(path)?
+            .documents()
+            .map(|d| (d.name().into_owned(), d.id))
+            .collect();
+        docs.sort();
+        Some(docs.get(n.parse::<usize>().ok()?)?.1)
+    }
+
+    /// The `n`-th inline part of the shown project, by assembly name and then part name.
+    fn debug_inline_part(&self, n: &str) -> Option<project::DataId> {
+        let view = self.project_view_of(self.home_view.project_path()?)?;
+        let mut parts: Vec<(String, String, project::DataId)> = view
+            .documents()
+            .flat_map(|d| {
+                let host = d.name().into_owned();
+                view.open_data_by_id::<assembly_module::AssemblyModule>(d.primary())
+                    .into_iter()
+                    .flat_map(|a| a.persistent.parts().iter())
+                    .map(move |p| (host.clone(), p.name.clone(), p.data))
+            })
+            .collect();
+        parts.sort();
+        Some(parts.get(n.parse::<usize>().ok()?)?.2)
+    }
+}
+
+const fn explorer(message: ExplorerMessage) -> Message {
+    Message::Home(HomeMessage::Explorer(message))
 }
 
 /// The folder a debug message names, the project root for an empty name.

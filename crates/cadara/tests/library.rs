@@ -90,14 +90,17 @@ fn recent_documents_keep_the_latest_opening_of_each() {
         .map(|_| serde_json::from_value(uuid::Uuid::new_v4().to_string().into()).unwrap())
         .collect();
     for (now, id) in (0..).zip(&ids) {
-        record_document_opened(&root, &path, *id, now).unwrap();
+        record_document_opened(&root, &path, *id, None, now).unwrap();
     }
-    record_document_opened(&root, &path, ids[5], 100).unwrap();
+    record_document_opened(&root, &path, ids[5], None, 100).unwrap();
 
     let listing = scan(&root, &reg, &Listing::default());
 
-    let recent: Vec<project::DocumentId> =
-        listing.recent_documents.iter().map(|(_, id)| *id).collect();
+    let recent: Vec<project::DocumentId> = listing
+        .recent_documents
+        .iter()
+        .map(|(_, id, _)| *id)
+        .collect();
     let mut expected = vec![ids[5]];
     expected.extend(ids.iter().rev().filter(|id| **id != ids[5]));
     assert_eq!(recent, expected);

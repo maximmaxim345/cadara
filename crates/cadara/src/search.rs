@@ -38,6 +38,8 @@ struct Hit {
     name: String,
     location: String,
     document: Option<project::DocumentId>,
+    /// The inline part shown, previewed instead of its document.
+    part: Option<project::DataId>,
     open: HomeMessage,
 }
 
@@ -93,6 +95,7 @@ impl App {
                     name: card.name.clone(),
                     location: card.collection.clone(),
                     document: card.last_edited().map(|d| d.id),
+                    part: None,
                     open: HomeMessage::OpenProject(card.path.clone()),
                 });
             }
@@ -102,6 +105,7 @@ impl App {
                         name: folder.get_name().into_owned(),
                         location: within(&folder.parent()),
                         document: None,
+                        part: None,
                         open: HomeMessage::Navigate(HomeView::Project {
                             path: card.path.clone(),
                             folder: Some(folder.clone()),
@@ -115,8 +119,21 @@ impl App {
                         name: document.name.clone(),
                         location: within(&document.folder),
                         document: Some(document.id),
+                        part: None,
                         open: HomeMessage::OpenDocument(card.path.clone(), document.id),
                     });
+                }
+                for part in &document.parts {
+                    let name = format!("{} in {}", part.name, document.name);
+                    if name.to_lowercase().contains(&needle) {
+                        documents.push(Hit {
+                            name,
+                            location: within(&document.folder),
+                            document: Some(document.id),
+                            part: Some(part.data),
+                            open: HomeMessage::OpenData(card.path.clone(), document.id, part.data),
+                        });
+                    }
                 }
             }
         }
@@ -132,13 +149,14 @@ impl App {
     }
 
     fn load_hit_thumbnails(&mut self) {
-        let shown: Vec<_> = self
+        let hits: Vec<Hit> = self
             .search_hits()
             .into_iter()
             .flat_map(|(_, hits)| hits)
-            .filter_map(|hit| hit.document)
             .collect();
-        self.load_thumbnails(shown);
+        let parts: Vec<_> = hits.iter().filter_map(|hit| hit.part).collect();
+        self.load_thumbnails(hits.into_iter().filter_map(|hit| hit.document));
+        self.load_data_thumbnails(parts);
     }
 
     pub(crate) fn update_search(&mut self, message: SearchMessage) -> iced::Task<Message> {
@@ -226,10 +244,18 @@ impl App {
                         let highlighted = index == search.highlight;
                         index += 1;
                         icara::SearchResult {
-                            preview: hit.document.map_or_else(
-                                || icara::thumbnail(None, icara::Icon::Cube, 40.0, 26.0),
-                                |d| self.document_preview(d, 40.0, 26.0),
-                            ),
+                            preview: match (hit.part, hit.document) {
+                                (Some(part), _) => icara::thumbnail(
+                                    self.thumbnails.handle(part).as_ref(),
+                                    icara::Icon::Cube,
+                                    40.0,
+                                    26.0,
+                                ),
+                                (None, Some(d)) => self.document_preview(d, 40.0, 26.0),
+                                (None, None) => {
+                                    icara::thumbnail(None, icara::Icon::Cube, 40.0, 26.0)
+                                }
+                            },
                             name: hit.name,
                             location: hit.location,
                             highlighted,

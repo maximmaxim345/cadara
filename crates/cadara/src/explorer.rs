@@ -1,8 +1,9 @@
 //! The project page: a file explorer tree of folders and documents.
 
 use crate::home::{Draft, HomeMessage, HomeView, MenuTarget, DRAFT_ID};
-use crate::workspaces::Kind;
+use crate::workspaces::{Kind, WorkspaceState};
 use crate::{App, Message};
+use assembly_module::assembly::InlinePart;
 use assembly_module::AssemblyModule;
 use modeling_module::ModelingModule;
 use project::{FolderPath, Path as DocPath};
@@ -13,6 +14,8 @@ use std::path::Path;
 pub enum Item {
     Folder(DocPath),
     Document(project::DocumentId),
+    /// An inline part, listed under its assembly.
+    Part(project::DataId),
 }
 
 /// Interactions with the explorer tree.
@@ -22,6 +25,8 @@ pub enum ExplorerMessage {
     /// Opens a document or toggles a folder.
     Activate(Item),
     ToggleFolder(DocPath),
+    /// Shows or hides the inline parts under an assembly.
+    ToggleParts(project::DocumentId),
     NewDocument(FolderPath, Kind),
     ImportStep(FolderPath),
     StartNewFolder(FolderPath),
@@ -30,6 +35,8 @@ pub enum ExplorerMessage {
     OpenFolder(DocPath),
     StartRename(Item),
     MoveTo(project::DocumentId, FolderPath),
+    /// Moves an inline part into a Part document of its own.
+    OwnDocument(project::DataId),
     AskDelete(Item),
     ConfirmDelete,
     CancelDelete,
@@ -152,6 +159,7 @@ impl App {
             match drag.item {
                 Item::Document(document) => self.move_document(&path, document, folder),
                 Item::Folder(dragged) => self.move_folder(&path, &dragged, folder),
+                Item::Part(_) => {}
             }
         }
     }
@@ -175,6 +183,25 @@ impl App {
             }
             E::ClearSelection => self.home.selected = None,
             E::Activate(Item::Document(id)) => self.open_tab(&path, id),
+            E::Activate(Item::Part(data)) => {
+                if let Some(document) = self.project_view_of(&path).and_then(|v| v.owner_of(data)) {
+                    self.open_data(&path, document, data);
+                }
+            }
+            E::ToggleParts(document) => {
+                let key = (path, document);
+                if !self.home.open_assemblies.remove(&key) {
+                    self.home.open_assemblies.insert(key);
+                }
+            }
+            E::OwnDocument(part) => {
+                let host = self
+                    .project_view_of(&path)
+                    .and_then(|view| crate::assembly::inline_host(view, part));
+                if let Some((host, _)) = host {
+                    self.move_to_own_document(&path, host, part, None);
+                }
+            }
             E::Activate(Item::Folder(folder)) | E::ToggleFolder(folder) => {
                 let key = (path, folder);
                 if !self.home.expanded.remove(&key) {
@@ -203,6 +230,11 @@ impl App {
                     Item::Document(id) => self
                         .project_view_of(&path)
                         .and_then(|v| v.open_document(*id).map(|d| d.name().into_owned()))
+                        .unwrap_or_default(),
+                    Item::Part(data) => self
+                        .project_view_of(&path)
+                        .and_then(|v| crate::assembly::inline_host(v, *data))
+                        .map(|(_, name)| name)
                         .unwrap_or_default(),
                 };
                 return self.start_draft(Draft::Rename { item, name });
@@ -280,6 +312,14 @@ impl App {
         }
         match item {
             Item::Document(id) => self.rename_document(&path, *id, name, None),
+            Item::Part(data) => {
+                let host = self
+                    .project_view_of(&path)
+                    .and_then(|v| crate::assembly::inline_host(v, *data));
+                if let Some((host, _)) = host {
+                    self.rename_inline_part(&path, host, *data, name, None);
+                }
+            }
             Item::Folder(folder) => {
                 let target = folder.with_name(name);
                 let result = self.edit_project(&path, None, |view, cb| {
@@ -426,11 +466,38 @@ impl App {
         }
     }
 
+    /// Deletes the inline part `part` with its instances and the joints on them, into the project's undo history.
+    fn delete_inline_part(&mut self, path: &Path, part: project::DataId) {
+        while let Some(index) = self
+            .tabs
+            .iter()
+            .position(|t| t.path == path && t.data == part)
+        {
+            self.close_tab(index, true);
+        }
+        self.part_session.preview_guards.forget(path, part);
+        let host = self
+            .project_view_of(path)
+            .and_then(|view| crate::assembly::inline_host(view, part));
+        let Some((host, _)) = host else {
+            return;
+        };
+        let result = self.edit_project(path, None, |view, cb| {
+            assembly_module::delete_inline_part(view, cb, host, part)
+        });
+        match result {
+            Err(e) => self.report_file_error(format!("Deleting the part failed. {e}")),
+            Ok(()) => self.refresh_with_users(path, host),
+        }
+        self.home.selected = None;
+    }
+
     fn delete_item(&mut self, path: &Path, item: &Item) {
         let Some(view) = self.project_view_of(path).cloned() else {
             return;
         };
         let doomed: Vec<project::DocumentId> = match item {
+            Item::Part(part) => return self.delete_inline_part(path, *part),
             Item::Document(id) => vec![*id],
             Item::Folder(folder) => view
                 .documents()
@@ -461,6 +528,7 @@ impl App {
                     }
                 }
                 Item::Folder(folder) => view.delete_folder(cb, folder),
+                Item::Part(_) => {}
             }
             Ok::<(), std::convert::Infallible>(())
         });
@@ -507,6 +575,10 @@ impl App {
             Item::Document(id) => {
                 let name = view.open_document(*id)?.name().into_owned();
                 format!("Delete {name}?")
+            }
+            Item::Part(part) => {
+                let (host, _) = crate::assembly::inline_host(view, *part)?;
+                crate::assembly::delete_part_question(view, host, *part)
             }
             Item::Folder(folder) => {
                 let inside = view
@@ -703,7 +775,33 @@ impl Tree<'_> {
         }
         for (id, name) in self.documents(parent) {
             rows.push(self.document_row(id, &name, depth, None));
+            if self.parts_open(id) {
+                for part in self.inline_parts(id) {
+                    rows.push(self.part_row(&part, depth + 1, None));
+                }
+            }
         }
+    }
+
+    /// The parts the assembly of `document` holds, by name.
+    fn inline_parts(&self, document: project::DocumentId) -> Vec<InlinePart> {
+        let Some(primary) = self.view.open_document(document).map(|d| d.primary()) else {
+            return Vec::new();
+        };
+        let mut parts = self
+            .view
+            .open_data_by_id::<AssemblyModule>(primary)
+            .map(|a| a.persistent.parts().to_vec())
+            .unwrap_or_default();
+        parts.sort_by(|a, b| a.name.cmp(&b.name));
+        parts
+    }
+
+    fn parts_open(&self, document: project::DocumentId) -> bool {
+        self.app
+            .home
+            .open_assemblies
+            .contains(&(self.path.to_path_buf(), document))
     }
 
     /// Flat rows of every folder and document below `root` whose name
@@ -737,6 +835,73 @@ impl Tree<'_> {
             let location = crate::ui::library::folder_names(&folder).join(" / ");
             rows.push(self.document_row(id, &name, 0, Some(location)));
         }
+        let mut parts: Vec<_> = self
+            .view
+            .documents()
+            .filter(|d| d.path().is_none_or(inside))
+            .flat_map(|d| {
+                let location = crate::ui::library::folder_names(
+                    &d.path().map_or(FolderPath::Root, DocPath::parent),
+                )
+                .join(" / ");
+                let host = d.name().into_owned();
+                self.inline_parts(d.id)
+                    .into_iter()
+                    .map(move |p| (format!("{} in {host}", p.name), p, location.clone()))
+            })
+            .filter(|(label, _, _)| label.to_lowercase().contains(filter))
+            .collect();
+        parts.sort_by(|a, b| a.0.cmp(&b.0));
+        for (label, part, location) in parts {
+            rows.push(self.part_row(
+                &InlinePart {
+                    name: label,
+                    ..part
+                },
+                0,
+                Some(location),
+            ));
+        }
+    }
+
+    /// The row of an inline part, indented under its assembly or listed by a search.
+    fn part_row(
+        &self,
+        part: &InlinePart,
+        depth: usize,
+        location: Option<String>,
+    ) -> iced::Element<'static, Message> {
+        let item = Item::Part(part.data);
+        let label = if WorkspaceState::data_has_draft(self.view, part.data) {
+            format!("{}{}", crate::ui::library::KEPT_MARK, part.name)
+        } else {
+            part.name.clone()
+        };
+        let name = iced::widget::row![
+            icara::icon(Kind::Part.icon(), KIND_GLYPH_SIZE, icara::theme::INK),
+            self.name_or_editor(&item, label, icara::theme::INK),
+        ]
+        .spacing(8)
+        .align_y(iced::Alignment::Center);
+        icara::file_row(icara::FileRow {
+            depth,
+            lead: icara::RowLead::Document(icara::thumbnail(
+                self.app.thumbnails.handle(part.data).as_ref(),
+                Kind::Part.icon(),
+                64.0,
+                40.0,
+            )),
+            name: name.into(),
+            meta: location
+                .filter(|l| !l.is_empty())
+                .map(|l| format!("in {l}"))
+                .unwrap_or_default(),
+            selected: self.app.home.selected.as_ref() == Some(&item),
+            highlighted: false,
+            on_press: explorer(ExplorerMessage::Select(item.clone())),
+            on_double_click: explorer(ExplorerMessage::Activate(item.clone())),
+            on_right_press: Message::Home(HomeMessage::OpenMenu(MenuTarget::Item(item))),
+        })
     }
 
     fn name_or_editor(
@@ -837,12 +1002,17 @@ impl Tree<'_> {
             .and_then(|d| d.kind())
             .and_then(Kind::of);
         let edited = edited_label(self.edited.get(&id).copied(), self.now);
+        let listed = location.is_some();
         let meta = match location {
             _ if kind.is_none() => LOST_CONTENT.to_string(),
             Some(location) if !location.is_empty() => format!("in {location}  \u{b7}  {edited}"),
             _ => edited,
         };
-        let name = if self.app.keeps_draft(self.path, id) {
+        let name = if self
+            .view
+            .open_document(id)
+            .is_some_and(|d| WorkspaceState::data_has_draft(self.view, d.primary()))
+        {
             format!("{}{name}", crate::ui::library::KEPT_MARK)
         } else {
             name.to_string()
@@ -857,9 +1027,19 @@ impl Tree<'_> {
             .into(),
             None => self.name_or_editor(&item, name, icara::theme::DISABLED_INK),
         };
+        let preview = self.app.document_preview(id, 64.0, 40.0);
+        let lead = if listed || self.inline_parts(id).is_empty() {
+            icara::RowLead::Document(preview)
+        } else {
+            icara::RowLead::Expandable {
+                preview,
+                expanded: self.parts_open(id),
+                on_toggle: explorer(ExplorerMessage::ToggleParts(id)),
+            }
+        };
         icara::file_row(icara::FileRow {
             depth,
-            lead: icara::RowLead::Document(self.app.document_preview(id, 64.0, 40.0)),
+            lead,
             name,
             meta,
             selected: self.app.home.selected.as_ref() == Some(&item),

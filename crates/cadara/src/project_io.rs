@@ -65,15 +65,21 @@ impl App {
         self.rescan();
     }
 
-    /// Moves `document` to the front of the recent documents.
+    /// Moves `data` of `document` to the front of the recent documents, recorded as the document when it is its primary data.
     pub(crate) fn note_document_opened(
         &mut self,
         path: &std::path::Path,
         document: project::DocumentId,
+        data: project::DataId,
     ) {
         let now = ui::library::now_secs();
         let root = ui::library::projects_root();
-        if let Err(e) = ui::library::record_document_opened(&root, path, document, now) {
+        let primary = self
+            .project_view_of(path)
+            .and_then(|view| view.open_document(document))
+            .is_some_and(|d| d.primary() == data);
+        let data = (!primary).then_some(data);
+        if let Err(e) = ui::library::record_document_opened(&root, path, document, data, now) {
             log::error!("recording the opened document failed: {e}");
         }
         self.rescan();

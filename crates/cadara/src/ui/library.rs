@@ -43,6 +43,8 @@ pub struct DocumentEntry {
     pub folder: project::FolderPath,
     /// Seconds since the epoch of the latest edit.
     pub edited: Option<u64>,
+    /// The parts an assembly holds itself, empty for other kinds.
+    pub parts: Vec<assembly_module::assembly::InlinePart>,
 }
 
 /// One project folder found on disk.
@@ -86,8 +88,8 @@ pub struct Listing {
     pub projects: Vec<ProjectCard>,
     /// Personal first, the rest alphabetical.
     pub collections: Vec<Collection>,
-    /// Documents of listed projects, most recently opened first.
-    pub recent_documents: Vec<(PathBuf, project::DocumentId)>,
+    /// Documents of listed projects and the data opened in them, most recently opened first.
+    pub recent_documents: Vec<(PathBuf, project::DocumentId, Option<project::DataId>)>,
 }
 
 impl Listing {
@@ -109,6 +111,9 @@ pub struct RecentEntry {
 pub struct RecentDocument {
     pub path: String,
     pub document: project::DocumentId,
+    /// The data opened in the document, such as an inline part. `None` is its primary data.
+    #[serde(default)]
+    pub data: Option<project::DataId>,
     pub opened: u64,
 }
 
@@ -291,18 +296,20 @@ pub fn record_document_opened(
     root: &Path,
     path: &Path,
     document: project::DocumentId,
+    data: Option<project::DataId>,
     now: u64,
 ) -> Result<(), SaveStateError> {
     let mut state = load_state(root);
     let key = relative(root, path);
     state
         .recent_documents
-        .retain(|r| r.path != key || r.document != document);
+        .retain(|r| r.path != key || (r.document, r.data) != (document, data));
     state.recent_documents.insert(
         0,
         RecentDocument {
             path: key,
             document,
+            data,
             opened: now,
         },
     );
@@ -435,6 +442,10 @@ pub fn summarize(
                 .path()
                 .map_or(project::FolderPath::Root, project::Path::parent),
             edited: edited.get(&d.id).copied().map(epoch_secs),
+            parts: view
+                .open_data_by_id::<assembly_module::AssemblyModule>(d.primary())
+                .map(|a| a.persistent.parts().to_vec())
+                .unwrap_or_default(),
         })
         .collect();
     (documents, view.folders().into_iter().collect())
@@ -570,8 +581,8 @@ pub fn scan(root: &Path, reg: &project::ModuleRegistry, previous: &Listing) -> L
     let recent_documents = state
         .recent_documents
         .iter()
-        .map(|r| (root.join(&r.path), r.document))
-        .filter(|(path, _)| projects.iter().any(|p| p.path == *path))
+        .map(|r| (root.join(&r.path), r.document, r.data))
+        .filter(|(path, _, _)| projects.iter().any(|p| p.path == *path))
         .collect();
     Listing {
         projects,

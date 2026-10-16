@@ -116,6 +116,8 @@ pub struct HomeState {
     pub selected: Option<Item>,
     /// Expanded folders per project.
     pub expanded: std::collections::BTreeSet<(PathBuf, project::Path)>,
+    /// Assemblies per project whose inline parts show under them.
+    pub open_assemblies: std::collections::BTreeSet<(PathBuf, project::DocumentId)>,
     /// Cursor position over the Projects tab, where context menus open.
     pub cursor: iced::Point,
     pub search: crate::search::HeaderSearch,
@@ -160,6 +162,8 @@ pub enum HomeMessage {
     DragOverPage(bool),
     DragRelease,
     OpenDocument(PathBuf, project::DocumentId),
+    /// Opens a data of a document, such as an inline part.
+    OpenData(PathBuf, project::DocumentId, project::DataId),
     Key(Key),
     Escape,
 }
@@ -327,13 +331,9 @@ impl App {
             HomeMessage::ToggleRecent => {
                 self.home.recent_open = !self.home.recent_open;
                 if self.home.recent_open {
-                    let shown: Vec<_> = self
-                        .home_listing
-                        .recent_documents
-                        .iter()
-                        .map(|(_, document)| *document)
-                        .collect();
-                    self.load_thumbnails(shown);
+                    let recent = self.home_listing.recent_documents.clone();
+                    self.load_thumbnails(recent.iter().map(|(_, document, _)| *document));
+                    self.load_data_thumbnails(recent.iter().filter_map(|(_, _, data)| *data));
                 }
             }
             HomeMessage::DragEnter(folder) => {
@@ -359,6 +359,7 @@ impl App {
                 self.home.recent_open = false;
                 self.open_tab(&path, document);
             }
+            HomeMessage::OpenData(path, document, data) => self.open_data(&path, document, data),
             HomeMessage::Key(key) => return self.home_key(key),
             HomeMessage::Escape => self.home_escape(),
         }
@@ -943,6 +944,12 @@ impl App {
                 ]);
                 items
             }
+            MenuTarget::Item(item @ Item::Part(part)) => vec![
+                menu_item("Open", explorer(E::Activate(item.clone()))).shortcut("Enter"),
+                menu_item("Rename", explorer(E::StartRename(item.clone()))).shortcut("F2"),
+                menu_item("Move to own document", explorer(E::OwnDocument(*part))),
+                menu_item("Delete", explorer(E::AskDelete(item.clone()))).shortcut("Del"),
+            ],
             MenuTarget::Item(item @ Item::Document(document)) if self.lost_content(*document) => {
                 vec![menu_item("Delete", explorer(E::AskDelete(item.clone()))).shortcut("Del")]
             }

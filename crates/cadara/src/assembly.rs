@@ -12,6 +12,7 @@ mod panels;
 mod picker;
 
 pub use boundary::Message;
+pub use document::delete_part_question;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;

@@ -203,8 +203,9 @@ impl App {
         if index >= self.tabs.len() {
             return;
         }
-        let (path, document) = (self.tabs[index].path.clone(), self.tabs[index].document);
-        self.note_document_opened(&path, document);
+        let tab = &self.tabs[index];
+        let (path, document, data) = (tab.path.clone(), tab.document, tab.data);
+        self.note_document_opened(&path, document, data);
         self.active_tab = home::ActiveTab::Document;
         self.home.menu = None;
         if self.active_doc == Some(index) {
