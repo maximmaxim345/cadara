@@ -5,12 +5,13 @@ use workspace::Read;
 
 use crate::part::design_panel::{MenuTarget, RenameTarget, StepMessage, RENAME_FIELD};
 use crate::part::selection::PickField;
-use crate::ui::library::Hidden;
 
 use icara::menu_item;
 use modeling_module::body::PartId;
 use modeling_module::operation::{pattern::PatternSource, ModelingOperation};
+use modeling_module::persistent_user_data::UserChange;
 use modeling_module::session_data::SessionChange;
+use modeling_module::ModelingModule;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
 
@@ -56,52 +57,57 @@ impl PartWorkspace {
             .unwrap_or_default()
     }
 
-    /// The steps and parts of `hidden` whose step the document still has.
-    fn existing(cx: &ViewCx<'_>, mut hidden: Hidden) -> Hidden {
-        let steps = Self::steps(cx);
-        let exists = |id: &uuid::Uuid| steps.iter().any(|s| s.id == *id);
-        hidden.step_visibility.retain(|id, _| exists(id));
-        hidden.parts.retain(|PartId::Body(id)| exists(&id.step));
-        hidden
-    }
-
-    /// Saves what is hidden in the document on screen to the library state.
-    pub(crate) fn remember_hidden(cx: &mut Cx<'_>) {
-        let session = Self::session(&cx.read());
-        let hidden = Self::existing(
-            &cx.read(),
-            Hidden {
-                step_visibility: session.step_visibility.clone(),
-                parts: session.hidden_parts.clone(),
-            },
-        );
-        let root = crate::ui::library::projects_root();
-        if let Err(e) = crate::ui::library::set_hidden(&root, cx.document, hidden) {
-            cx.request(workspace::Request::FileError(format!(
-                "Saving what is hidden failed. {e}"
-            )));
-        }
-    }
-
-    /// Hides what the user hid in the document on screen when last open.
-    pub(crate) fn restore_hidden(cx: &mut Cx<'_>) {
-        let root = crate::ui::library::projects_root();
-        let Some(stored) = crate::ui::library::load_state(&root)
-            .hidden
-            .remove(&cx.document)
-        else {
-            return;
-        };
-        let stored = Self::existing(&cx.read(), stored);
-        Self::commit(cx, |data, cb| {
-            let session = &data.session_data;
-            for (id, shown) in &stored.step_visibility {
-                if session.step_visibility.get(id) != Some(shown) {
-                    data.apply_session(SessionChange::SetStepVisibility(*id, Some(*shown)), cb);
-                }
+    /// Shows or hides a step or part as `change` says, saving the choice for
+    /// this user outside undo, like the camera.
+    pub(crate) fn change_visibility(cx: &mut Cx<'_>, change: SessionChange) {
+        let saved = match &change {
+            SessionChange::SetStepVisibility(id, choice) => {
+                UserChange::SetStepVisibility(*id, *choice)
             }
-            for part in stored.parts.difference(&session.hidden_parts) {
-                data.apply_session(SessionChange::TogglePartVisibility(part.clone()), cb);
+            SessionChange::TogglePartVisibility(part) => UserChange::SetPartHidden(
+                part.clone(),
+                !Self::session(&cx.read()).hidden_parts.contains(part),
+            ),
+            _ => return,
+        };
+        let data = cx
+            .view
+            .open_data_by_id::<ModelingModule>(cx.data)
+            .expect("the part workspace edits part data");
+        let mut cb = project::ChangeBuilder::from(&data);
+        data.apply_session(change, &mut cb);
+        data.apply_persistent_user(saved, &mut cb);
+        cx.commit_user_state(cb);
+    }
+
+    /// Shows and hides what this user chose in the document when last open,
+    /// skipping steps the document no longer has.
+    pub(crate) fn restore_hidden(cx: &mut Cx<'_>) {
+        let read = cx.read();
+        let user = Self::user(&read);
+        let session = Self::session(&read);
+        let steps = Self::steps(&read);
+        let exists = |id: &Uuid| steps.iter().any(|s| s.id == *id);
+        let mut changes: Vec<SessionChange> = user
+            .step_visibility
+            .iter()
+            .filter(|(id, shown)| exists(id) && session.step_visibility.get(id) != Some(shown))
+            .map(|(id, shown)| SessionChange::SetStepVisibility(*id, Some(*shown)))
+            .collect();
+        changes.extend(
+            user.hidden_parts
+                .iter()
+                .filter(|part @ PartId::Body(id)| {
+                    exists(&id.step) && !session.hidden_parts.contains(part)
+                })
+                .map(|part| SessionChange::TogglePartVisibility(part.clone())),
+        );
+        if changes.is_empty() {
+            return;
+        }
+        Self::commit(cx, |data, cb| {
+            for change in changes {
+                data.apply_session(change, cb);
             }
         });
     }
@@ -227,8 +233,7 @@ impl PartWorkspace {
             }
             PanelMessage::TogglePartVisibility(part) => {
                 self.menu = None;
-                Self::commit_session(cx, SessionChange::TogglePartVisibility(part));
-                Self::remember_hidden(cx);
+                Self::change_visibility(cx, SessionChange::TogglePartVisibility(part));
             }
             PanelMessage::SelectPart(modeling_module::body::PartId::Body(body))
                 if self.active_field == Some(PickField::Bodies) =>
@@ -242,8 +247,7 @@ impl PartWorkspace {
             PanelMessage::ToggleStepVisibility(step_id) => {
                 let change = Self::session(&cx.read())
                     .toggle_step_visibility(Self::persistent(&cx.read()).steps(), step_id);
-                Self::commit_session(cx, change);
-                Self::remember_hidden(cx);
+                Self::change_visibility(cx, change);
             }
         }
     }

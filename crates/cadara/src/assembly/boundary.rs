@@ -627,6 +627,9 @@ impl Workspace for AssemblyWorkspace {
     }
 
     fn enter(&mut self, cx: &mut Cx<'_>) {
+        if self.restore_pending {
+            Self::restore_hidden(cx);
+        }
         if Self::draft(&cx.read()).is_some_and(|d| d.preview) {
             Self::arm_preview_guard(cx);
         }

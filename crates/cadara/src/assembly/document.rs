@@ -8,6 +8,7 @@ use assembly_module::assembly::{Assembly, AssemblyTransaction, Instance};
 use assembly_module::build::BuiltAssembly;
 use assembly_module::joint::{Joint, JointKind};
 use assembly_module::session::{AssemblyDraft, AssemblySession, DraftItem, SessionChange};
+use assembly_module::user_data::UserChange;
 use assembly_module::AssemblyModule;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use project::DataId;
@@ -175,6 +176,39 @@ impl AssemblyWorkspace {
 
     pub(crate) fn commit_session(cx: &mut Cx<'_>, change: SessionChange) {
         Self::commit(cx, |data, cb| data.apply_session(change, cb));
+    }
+
+    /// Shows or hides an instance, saving the choice for this user outside undo, like the camera.
+    pub(crate) fn toggle_hidden(cx: &mut Cx<'_>, id: Uuid) {
+        let hidden = !Self::session(&cx.read()).hidden.contains(&id);
+        let data = cx
+            .view
+            .open_data_by_id::<AssemblyModule>(cx.data)
+            .expect("the assembly workspace edits assembly data");
+        let mut cb = project::ChangeBuilder::from(&data);
+        data.apply_session(SessionChange::ToggleHidden(id), &mut cb);
+        data.apply_persistent_user(UserChange::SetHidden(id, hidden), &mut cb);
+        cx.commit_user_state(cb);
+    }
+
+    /// Hides the instances this user hid when the assembly was last open.
+    pub(crate) fn restore_hidden(cx: &mut Cx<'_>) {
+        let read = cx.read();
+        let hidden = &Self::session(&read).hidden;
+        let assembly = Self::assembly(&read);
+        let changes: Vec<SessionChange> = Self::user(&read)
+            .hidden
+            .iter()
+            .filter(|id| assembly.instance(**id).is_some() && !hidden.contains(id))
+            .map(|id| SessionChange::ToggleHidden(*id))
+            .collect();
+        if !changes.is_empty() {
+            Self::commit(cx, |data, cb| {
+                for change in changes {
+                    data.apply_session(change, cb);
+                }
+            });
+        }
     }
 
     /// Opens a dialog on `item`, a new one or an edit of the committed item with its id.

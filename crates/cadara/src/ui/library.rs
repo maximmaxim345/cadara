@@ -124,16 +124,6 @@ pub struct CollectionMeta {
     pub description: String,
 }
 
-/// What the user hid in one document.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-pub struct Hidden {
-    /// Steps the user showed (`true`) or hid.
-    #[serde(default)]
-    pub step_visibility: BTreeMap<uuid::Uuid, bool>,
-    #[serde(default)]
-    pub parts: BTreeSet<modeling_module::body::PartId>,
-}
-
 /// App state kept in `.library/state.json` of the projects root.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct LibraryState {
@@ -149,8 +139,6 @@ pub struct LibraryState {
     /// The Joint dialog's first-use explanation was dismissed.
     #[serde(default)]
     pub joint_intro_dismissed: bool,
-    #[serde(default)]
-    pub hidden: BTreeMap<project::DocumentId, Hidden>,
 }
 
 /// Error writing the library state.
@@ -386,24 +374,6 @@ pub fn set_show_constraints(root: &Path, show: bool) -> Result<(), SaveStateErro
 pub fn dismiss_joint_intro(root: &Path) -> Result<(), SaveStateError> {
     let mut state = load_state(root);
     state.joint_intro_dismissed = true;
-    save_state(root, &state)
-}
-
-/// Remembers what the user hid in `document`.
-///
-/// # Errors
-/// Returns [`SaveStateError`] when the state can not be written.
-pub fn set_hidden(
-    root: &Path,
-    document: project::DocumentId,
-    hidden: Hidden,
-) -> Result<(), SaveStateError> {
-    let mut state = load_state(root);
-    if hidden == Hidden::default() {
-        state.hidden.remove(&document);
-    } else {
-        state.hidden.insert(document, hidden);
-    }
     save_state(root, &state)
 }
 

@@ -405,8 +405,7 @@ impl PartWorkspace {
                     if has_eye(step_kind(&step.operation)) {
                         let change =
                             Self::session(&cx.read()).toggle_step_visibility(&steps, step.id);
-                        Self::commit_session(cx, change);
-                        Self::remember_hidden(cx);
+                        Self::change_visibility(cx, change);
                     }
                 }
             }

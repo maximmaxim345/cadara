@@ -9,7 +9,7 @@ use workspace::Read;
 use assembly_module::assembly::{AssemblyTransaction, InstanceChange};
 use assembly_module::freedom::Freedom;
 use assembly_module::joint::{JointChange, JointKind};
-use assembly_module::session::{DraftItem, SessionChange};
+use assembly_module::session::DraftItem;
 use icara::menu_item;
 use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
 use uuid::Uuid;
@@ -348,9 +348,7 @@ impl AssemblyWorkspace {
             }
             RowMessage::Move(id) if editable => self.move_instance(cx, id),
             RowMessage::ToggleGround(id) if editable => Self::toggle_ground(cx, id),
-            RowMessage::ToggleHidden(id) => {
-                Self::commit_session(cx, SessionChange::ToggleHidden(id));
-            }
+            RowMessage::ToggleHidden(id) => Self::toggle_hidden(cx, id),
             RowMessage::Delete(id) if editable => {
                 if Self::assembly(&cx.read())
                     .joints()

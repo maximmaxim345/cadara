@@ -222,8 +222,11 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   uses it later. Hiding it again returns it to that default. A step dialog
   shows the sketches it reads while it is open without opening their eye,
   and rolling back above the
-  using step shows the sketch. What the user showed or hid is kept per
-  document in the library state (`SessionData::step_visibility`).
+  using step shows the sketch. What the user showed or hid (steps, parts,
+  assembly instances) is saved per user in the document's
+  `PersistentUserData`, outside undo like the camera, and copied into the
+  session (`SessionData::step_visibility`, `hidden_parts`,
+  `AssemblySession::hidden`) when the document opens.
 - Reference images never take viewport clicks, picks pass through to the
   faces and regions behind them. While a drafted image calibrates
   (`PickMode::Calibrate`), clicks land on its plane and its manipulator hides.
