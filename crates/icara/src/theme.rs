@@ -187,6 +187,19 @@ pub fn drop_zone_style(_theme: &Theme) -> container::Style {
     }
 }
 
+/// Outline over a card a dragged item would drop into.
+#[must_use]
+pub fn drop_card_style(_theme: &Theme) -> container::Style {
+    container::Style {
+        border: Border {
+            color: INK,
+            width: 3.0,
+            radius: RADIUS_LG.into(),
+        },
+        ..container::Style::default()
+    }
+}
+
 /// Style of an error notice: a floating panel outlined in [`DANGER`].
 #[must_use]
 pub(crate) fn error_banner_style(theme: &Theme) -> container::Style {

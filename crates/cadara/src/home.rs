@@ -100,6 +100,16 @@ pub struct Menu {
 /// How long an open submenu waits before closing, as on Windows.
 const SUBMENU_CLOSE_DELAY: iced::time::Duration = iced::time::Duration::from_millis(400);
 
+/// A press on a project card that becomes a drag once the cursor travels.
+#[derive(Debug, Clone)]
+pub struct ProjectDrag {
+    pub path: PathBuf,
+    pub from: iced::Point,
+    pub moved: bool,
+    /// Collection card under the cursor.
+    pub over: Option<String>,
+}
+
 /// State of the Projects tab besides the page itself.
 #[derive(Debug, Default)]
 pub struct HomeState {
@@ -124,6 +134,9 @@ pub struct HomeState {
     /// The recent documents dropdown is open.
     pub recent_open: bool,
     pub drag: Option<crate::explorer::ItemDrag>,
+    /// Project card under the cursor, where a press starts a [`ProjectDrag`].
+    pub hovered_project: Option<PathBuf>,
+    pub project_drag: Option<ProjectDrag>,
     /// Size of the window, for keeping context menus inside it.
     pub window: iced::Size,
 }
@@ -163,6 +176,12 @@ pub enum HomeMessage {
     DragExit(Item),
     DragOverPage(bool),
     DragRelease,
+    /// The left mouse button went down.
+    Press,
+    /// The cursor entered or left a project card.
+    HoverProject(PathBuf, bool),
+    /// A dragged project entered or left a collection card.
+    DragOverCollection(String, bool),
     OpenDocument(PathBuf, project::DocumentId),
     /// Opens a data of a document, such as an inline part.
     OpenData(PathBuf, project::DocumentId, project::DataId),
@@ -218,6 +237,8 @@ impl App {
         self.home.search = crate::search::HeaderSearch::default();
         self.home.recent_open = false;
         self.home.drag = None;
+        self.home.project_drag = None;
+        self.home.hovered_project = None;
         self.active_tab = ActiveTab::Projects;
         self.release_unused_projects();
     }
@@ -284,6 +305,9 @@ impl App {
             HomeMessage::CursorMoved(position) => {
                 self.home.cursor = position;
                 self.drag_to(position);
+                if let Some(drag) = &mut self.home.project_drag {
+                    drag.moved |= drag.from.distance(position) > crate::explorer::DRAG_THRESHOLD;
+                }
             }
             HomeMessage::Resized(size) => self.home.window = size,
             HomeMessage::OpenMenu(target) => {
@@ -360,7 +384,42 @@ impl App {
                     drag.over_page = over;
                 }
             }
-            HomeMessage::DragRelease => self.drop_item(),
+            HomeMessage::DragRelease => {
+                self.drop_item();
+                self.drop_project();
+            }
+            HomeMessage::Press => {
+                let on_cards = self.active_tab == ActiveTab::Projects
+                    && !matches!(self.home_view, HomeView::Project { .. });
+                let renaming = |p: &PathBuf| matches!(&self.home.draft, Some(Draft::RenameProject { path, .. }) if path == p);
+                self.home.project_drag = self
+                    .home
+                    .hovered_project
+                    .clone()
+                    .filter(|p| on_cards && !renaming(p))
+                    .map(|path| ProjectDrag {
+                        path,
+                        from: self.home.cursor,
+                        moved: false,
+                        over: None,
+                    });
+            }
+            HomeMessage::HoverProject(path, entered) => {
+                if entered {
+                    self.home.hovered_project = Some(path);
+                } else if self.home.hovered_project.as_ref() == Some(&path) {
+                    self.home.hovered_project = None;
+                }
+            }
+            HomeMessage::DragOverCollection(name, entered) => {
+                if let Some(drag) = &mut self.home.project_drag {
+                    if entered {
+                        drag.over = Some(name);
+                    } else if drag.over.as_ref() == Some(&name) {
+                        drag.over = None;
+                    }
+                }
+            }
             HomeMessage::OpenDocument(path, document) => {
                 self.home.recent_open = false;
                 self.open_tab(&path, document);
@@ -389,6 +448,7 @@ impl App {
     fn home_escape(&mut self) {
         if self.active_tab == ActiveTab::Projects
             && self.home.drag.take().is_none_or(|d| !d.moved)
+            && self.home.project_drag.take().is_none_or(|d| !d.moved)
             && self.home.menu.take().is_none()
             && !std::mem::take(&mut self.home.recent_open)
             && !self.escape_search()
@@ -508,6 +568,22 @@ impl App {
         self.follow_project_move(from, &to);
     }
 
+    /// Collection a dragged project would move into, never the one it is in.
+    fn collection_drop_target(&self) -> Option<&str> {
+        let drag = self.home.project_drag.as_ref().filter(|d| d.moved)?;
+        let over = drag.over.as_deref()?;
+        let current = self.home_listing.project(&drag.path)?;
+        (current.collection != over).then_some(over)
+    }
+
+    /// Moves a dragged project into the collection under the cursor.
+    fn drop_project(&mut self) {
+        let target = self.collection_drop_target().map(str::to_string);
+        if let (Some(drag), Some(collection)) = (self.home.project_drag.take(), target) {
+            self.move_to_collection(&drag.path, &collection);
+        }
+    }
+
     fn move_to_collection(&mut self, from: &Path, collection: &str) {
         if self.flush_autosave().is_err() {
             return;
@@ -521,6 +597,7 @@ impl App {
     /// Moves open tabs, autosaves and pages of the project at `from` along to `to`.
     fn follow_project_move(&mut self, from: &Path, to: &Path) {
         let to = to.to_path_buf();
+        self.home.hovered_project = None;
         if self.project_path() == Some(from) {
             self.autosave = Some(ui::files::Autosave::new(to.clone(), &self.project));
         }
@@ -603,6 +680,13 @@ impl App {
         }
         if let Some(ghost) = self.drag_ghost() {
             layers = layers.push(ghost);
+        }
+        if let Some(drag) = self.home.project_drag.as_ref().filter(|d| d.moved) {
+            layers = layers.push(icara::explorer::drag_ghost(
+                self.home.cursor,
+                icara::Icon::Cube,
+                project_name(&drag.path),
+            ));
         }
         if let Some(menu) = self.home_menu() {
             layers = layers.push(menu);
@@ -704,7 +788,7 @@ impl App {
             .home_listing
             .collections
             .iter()
-            .map(collection_card)
+            .map(|c| self.collection_drop_card(c))
             .collect();
         collections.push(self.new_card(
             "New collection",
@@ -754,6 +838,29 @@ impl App {
             .push(card_grid(collections))
             .push(icara::display_heading("Learning Center"))
             .push(card_grid(lessons))
+            .into()
+    }
+
+    /// A collection card that takes dragged projects, outlined while one would drop into it.
+    fn collection_drop_card<'a>(&self, c: &'a Collection) -> iced::Element<'a, Message> {
+        let mut card = iced::widget::stack![collection_card(c)].width(iced::Length::Fill);
+        if self.collection_drop_target() == Some(c.name.as_str()) {
+            card = card.push(
+                iced::widget::container(iced::widget::space())
+                    .width(iced::Length::Fill)
+                    .height(iced::Length::Fill)
+                    .style(icara::theme::drop_card_style),
+            );
+        }
+        iced::widget::mouse_area(card)
+            .on_enter(Message::Home(HomeMessage::DragOverCollection(
+                c.name.clone(),
+                true,
+            )))
+            .on_exit(Message::Home(HomeMessage::DragOverCollection(
+                c.name.clone(),
+                false,
+            )))
             .into()
     }
 
@@ -846,6 +953,14 @@ impl App {
             .on_right_press(Message::Home(HomeMessage::OpenMenu(MenuTarget::Project(
                 p.path.clone(),
             ))))
+            .on_enter(Message::Home(HomeMessage::HoverProject(
+                p.path.clone(),
+                true,
+            )))
+            .on_exit(Message::Home(HomeMessage::HoverProject(
+                p.path.clone(),
+                false,
+            )))
             .into()
     }
 
@@ -1131,6 +1246,9 @@ pub fn event_message(event: &iced::Event, status: iced::event::Status) -> Option
         }
         iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left)) => {
             HomeMessage::DragRelease
+        }
+        iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left)) => {
+            HomeMessage::Press
         }
         iced::Event::Keyboard(KeyEvent::KeyPressed { key, modifiers, .. }) => match key.as_ref() {
             K::Named(Named::Escape) => HomeMessage::Escape,

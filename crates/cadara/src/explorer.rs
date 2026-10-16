@@ -58,7 +58,7 @@ pub struct ItemDrag {
 }
 
 /// Cursor travel in logical pixels that turns a press into a drag.
-const DRAG_THRESHOLD: f32 = 4.0;
+pub const DRAG_THRESHOLD: f32 = 4.0;
 
 /// How long a drag hovers over a collapsed folder before it expands.
 const HOVER_EXPAND_DELAY: iced::time::Duration = iced::time::Duration::from_millis(500);
