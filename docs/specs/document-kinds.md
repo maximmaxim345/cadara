@@ -211,7 +211,11 @@ pub struct AssemblyDraft {
     pub redo: Vec<DraftCheckpoint>,
 }
 
-pub struct AssemblyUserData { pub view: Option<SavedView> }
+pub struct AssemblyUserData {
+    pub view: Option<SavedView>,
+    pub sections: Vec<SectionView>,
+    pub hidden: BTreeSet<Uuid>,
+}
 ```
 
 - Drafts work like step drafts: `SessionChange::{OpenDraft, EditDraft,
@@ -225,8 +229,8 @@ pub struct AssemblyUserData { pub view: Option<SavedView> }
   Joint is a new or edit joint draft. Ground is a direct change, no draft.
 - Drafts never reach the log before Accept, Cancel leaves nothing, undo is
   one step per draft, as the owner decided for drafts in collaboration.
-- Hidden instances are session state, like hidden parts today, and move to
-  `AssemblyUserData` with the section rework.
+- Hidden instances are saved per user in `AssemblyUserData` and copied
+  into the session when the assembly opens, like hidden parts.
 
 ### Building
 

@@ -237,9 +237,13 @@ step would revert it.
   and `local` entries count as the owner's on the device that wrote them.
 - A `UserState` entry rides on a session and so on its branch: a view saved
   on a branch is not seen from main. That is acceptable.
-- Next uses, with the section rework (owner): the sections of
-  `feat/section-rework`, and hidden steps and parts, which leave
-  `.library/state.json` and then travel with the file and the history.
+- With the section rework (owner) it also holds the sections (several,
+  each with its eye) and the steps and parts the user showed or hid, which
+  left `.library/state.json` and now travel with the file and the history.
+  An assembly keeps its sections and hidden instances the same way. Each
+  toggle and each saved section is one `UserState` entry, written right
+  away. The session keeps the shown state the build reads, filled from the
+  user data when the document opens.
 
 ## 7. Recovery file
 
