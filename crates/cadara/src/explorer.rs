@@ -818,14 +818,42 @@ impl Tree<'_> {
                 self.children(&FolderPath::Path(folder), depth + 1, rows);
             }
         }
-        for (id, name) in self.documents(parent) {
-            rows.push(self.document_row(id, &name, depth, None));
-            if self.parts_open(id) {
-                for part in self.inline_parts(id) {
-                    rows.push(self.part_row(&part, depth + 1, None));
-                }
+        let docs = self.documents(parent);
+        let landing = self.landing_name(parent).map(|dragged| {
+            docs.iter()
+                .position(|(_, name)| *name > dragged)
+                .unwrap_or(docs.len())
+        });
+        for (i, (id, name)) in docs.iter().enumerate() {
+            let parts = if self.parts_open(*id) {
+                self.inline_parts(*id)
+            } else {
+                Vec::new()
+            };
+            let lands_after = landing == Some(docs.len()) && i + 1 == docs.len();
+            let line = if landing == Some(i) {
+                Some(icara::Landing::Above(depth))
+            } else {
+                (lands_after && parts.is_empty()).then_some(icara::Landing::Below(depth))
+            };
+            rows.push(self.document_row(*id, name, depth, None, line));
+            for (j, part) in parts.iter().enumerate() {
+                let line =
+                    (lands_after && j + 1 == parts.len()).then_some(icara::Landing::Below(depth));
+                rows.push(self.part_row(part, depth + 1, None, line));
             }
         }
+    }
+
+    /// Name of the document being dragged into `parent`, which lands among its documents by name.
+    fn landing_name(&self, parent: &FolderPath) -> Option<String> {
+        let Item::Document(id) = &self.app.home.drag.as_ref()?.item else {
+            return None;
+        };
+        if self.app.drop_target().as_ref() != Some(parent) {
+            return None;
+        }
+        Some(self.view.open_document(*id)?.name().into_owned())
     }
 
     /// The parts the assembly of `document` holds, by name.
@@ -878,7 +906,7 @@ impl Tree<'_> {
         docs.sort_by(|a, b| a.1.cmp(&b.1));
         for (id, name, folder) in docs {
             let location = crate::ui::library::folder_names(&folder).join(" / ");
-            rows.push(self.document_row(id, &name, 0, Some(location)));
+            rows.push(self.document_row(id, &name, 0, Some(location), None));
         }
         let mut parts: Vec<_> = self
             .view
@@ -905,6 +933,7 @@ impl Tree<'_> {
                 },
                 0,
                 Some(location),
+                None,
             ));
         }
     }
@@ -915,6 +944,7 @@ impl Tree<'_> {
         part: &InlinePart,
         depth: usize,
         location: Option<String>,
+        landing: Option<icara::Landing>,
     ) -> iced::Element<'static, Message> {
         let item = Item::Part(part.data);
         let label = if WorkspaceState::data_has_draft(self.view, part.data) {
@@ -944,6 +974,7 @@ impl Tree<'_> {
             selected: self.app.home.selected.as_ref() == Some(&item),
             highlighted: false,
             drop_target: false,
+            landing,
             on_press: explorer(ExplorerMessage::Select(item.clone())),
             on_double_click: explorer(ExplorerMessage::Activate(item.clone())),
             on_right_press: Message::Home(HomeMessage::OpenMenu(MenuTarget::Item(item.clone()))),
@@ -1005,6 +1036,7 @@ impl Tree<'_> {
             selected: self.app.home.selected.as_ref() == Some(&item),
             highlighted: false,
             drop_target: self.app.drop_target() == Some(as_parent.clone()),
+            landing: None,
             on_press: explorer(ExplorerMessage::Select(item.clone())),
             on_double_click: explorer(ExplorerMessage::Activate(item.clone())),
             on_right_press: Message::Home(HomeMessage::OpenMenu(MenuTarget::Item(item.clone()))),
@@ -1034,6 +1066,7 @@ impl Tree<'_> {
             selected: false,
             highlighted: true,
             drop_target: false,
+            landing: None,
             on_press: Message::Home(HomeMessage::DismissMenu),
             on_double_click: Message::Home(HomeMessage::DismissMenu),
             on_right_press: Message::Home(HomeMessage::DismissMenu),
@@ -1046,6 +1079,7 @@ impl Tree<'_> {
         name: &str,
         depth: usize,
         location: Option<String>,
+        landing: Option<icara::Landing>,
     ) -> iced::Element<'static, Message> {
         let item = Item::Document(id);
         let kind = self
@@ -1097,6 +1131,7 @@ impl Tree<'_> {
             selected: self.app.home.selected.as_ref() == Some(&item),
             highlighted: false,
             drop_target: false,
+            landing,
             on_press: explorer(ExplorerMessage::Select(item.clone())),
             on_double_click: explorer(ExplorerMessage::Activate(item.clone())),
             on_right_press: Message::Home(HomeMessage::OpenMenu(MenuTarget::Item(item.clone()))),

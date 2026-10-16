@@ -282,6 +282,7 @@ impl AssemblyWorkspace {
                 selected: false,
                 highlighted: false,
                 drop_target: false,
+                landing: None,
                 on_press: toggle.clone(),
                 // A double click also sends two presses, so a third toggle nets one.
                 on_double_click: toggle.clone(),
@@ -339,6 +340,7 @@ impl AssemblyWorkspace {
             selected: picker.selected == Some(data),
             highlighted: false,
             drop_target: false,
+            landing: None,
             on_press: Message::Picker(PickerMessage::Select(data)),
             on_double_click: Message::Picker(PickerMessage::Insert(data)),
             on_right_press: Message::Picker(PickerMessage::Select(data)),

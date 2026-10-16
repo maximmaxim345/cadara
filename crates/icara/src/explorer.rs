@@ -72,6 +72,13 @@ fn chevron<'a, Message: Clone + 'a>(expanded: bool, on_toggle: Message) -> Eleme
     .into()
 }
 
+/// Side of a [`file_row`] a dragged item would land on, marked by a thin line indented to the tree depth it lands at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Landing {
+    Above(usize),
+    Below(usize),
+}
+
 /// One row of an explorer tree.
 pub struct FileRow<'a, Message> {
     pub depth: usize,
@@ -85,6 +92,8 @@ pub struct FileRow<'a, Message> {
     pub highlighted: bool,
     /// Outlines the row as the folder a dragged item drops into.
     pub drop_target: bool,
+    /// Where a dragged item would land next to this row.
+    pub landing: Option<Landing>,
     pub on_press: Message,
     pub on_double_click: Message,
     pub on_right_press: Message,
@@ -100,6 +109,7 @@ pub fn file_row<'a, Message: Clone + 'a>(row_data: FileRow<'a, Message>) -> Elem
         selected,
         highlighted,
         drop_target,
+        landing,
         on_press,
         on_double_click,
         on_right_press,
@@ -176,14 +186,18 @@ pub fn file_row<'a, Message: Clone + 'a>(row_data: FileRow<'a, Message>) -> Elem
             },
             ..container::Style::default()
         });
-    mouse_area(stack![
+    let mut layers = stack![
         column![body, crate::panel::hairline(HOVER_FILL)],
         level_guides(depth)
-    ])
-    .on_press(on_press)
-    .on_double_click(on_double_click)
-    .on_right_press(on_right_press)
-    .into()
+    ];
+    if let Some(landing) = landing {
+        layers = layers.push(landing_line(landing));
+    }
+    mouse_area(layers)
+        .on_press(on_press)
+        .on_double_click(on_double_click)
+        .on_right_press(on_right_press)
+        .into()
 }
 
 /// One faint vertical line per tree level above `depth`, each under the chevrons of that level.
@@ -205,6 +219,29 @@ fn level_guides<'a, Message: 'a>(depth: usize) -> Element<'a, Message> {
     })
     .height(Length::Fill)
     .into()
+}
+
+/// The thin line along the top or bottom of a row.
+fn landing_line<'a, Message: 'a>(landing: Landing) -> Element<'a, Message> {
+    let line = container(space().width(Length::Fill).height(2)).style(|_theme| container::Style {
+        background: Some(Background::Color(INK)),
+        ..container::Style::default()
+    });
+    let rest = space().height(Length::Fill);
+    let (lines, depth) = match landing {
+        Landing::Above(depth) => (column![line, rest], depth),
+        Landing::Below(depth) => (column![rest, line], depth),
+    };
+    #[allow(clippy::cast_precision_loss, reason = "tree depths are small")]
+    let indent = INDENT * depth as f32;
+    container(lines)
+        .padding(iced::Padding {
+            left: 8.0 + indent,
+            right: 8.0,
+            ..iced::Padding::ZERO
+        })
+        .height(Length::Fill)
+        .into()
 }
 
 /// Border of a row or area a dragged item drops into, `Border::default()` otherwise.

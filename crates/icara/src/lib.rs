@@ -37,7 +37,7 @@ pub use button::{
 };
 pub use card::{card, card_row, card_title, display_heading};
 pub use dimension_line::dimension_line;
-pub use explorer::{empty_state, empty_state_with, file_row, thumbnail, FileRow, RowLead};
+pub use explorer::{empty_state, empty_state_with, file_row, thumbnail, FileRow, Landing, RowLead};
 pub use field::{checkbox, prompt_line, value_field};
 pub use icon::{eye_toggle, icon, icon_toggle, Icon};
 pub use inline_text::{commit_outside, inline_text};
