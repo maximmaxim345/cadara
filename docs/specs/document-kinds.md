@@ -247,7 +247,7 @@ pub struct BuiltAssembly {
     pub model: Arc<BuiltModel>,
     pub instance_errors: Vec<(Uuid, SourceError)>,
     pub joint_errors: Vec<(Uuid, JointError)>,
-    pub joint_grounding: Vec<JointGrounding>,
+    pub joint_moves: Vec<(Uuid, Option<Uuid>)>,
 }
 ```
 
@@ -258,8 +258,8 @@ pub struct BuiltAssembly {
   for `InstanceTarget::Body`, place it. Faces and edges are named `TopoName
   { step: instance.id, tag: NameTag::Inserted, parents: [source name] }`
   exactly as `Occurrence::placed` does now, so picking, snaps, STEP export
-  and thumbnails keep working on `model`. `Occurrence.step` holds the
-  instance id (renamed `id` once the old insert steps are gone).
+  and thumbnails keep working on `model`. `Occurrence.id` holds the
+  instance id.
 - Joints in list order (creation order, there is no timeline): the same
   propagation and Levenberg-Marquardt solve as `walk/assembly.rs`, with
   groups of instances and a group grounded when one of its instances is.
@@ -310,8 +310,8 @@ impl Shown { pub fn model(&self) -> &Arc<BuiltModel>; }
 - Its `Sources` adapter answers `Loop` and `NotInsertable` (section 3) before
   building, and builds sources through the cache. No lock is held while a
   build runs, since building an assembly builds its sources.
-- `modeling-module` keeps `ProjectInputs` for attachments only once the old
-  insert steps are gone. Part data references no other data in 0.1.
+- `modeling-module` keeps `ProjectInputs` for attachments only. Part data
+  references no other data in 0.1.
 - `ModelCache` is shared across threads, so `model-cache` carries a
   `tests/thread_safety.rs`.
 
@@ -692,12 +692,13 @@ once they are merged.
   viewport plugin takes an `Arc<ModelCache>` and an `Embedding`, `ModelNode`
   reads `ModelCache::shown`, and the nodes that read `ModelingModule` data
   (sketch overlay, reference images, update state) do nothing for other
-  data, so the same plugin shows assemblies. Snap picking on instances keeps
+  data, so the same plugin shows assemblies. Snap picking on instances kept
   `PartRef::Insert(id)` with the instance id until C3.
 - C3 `refactor/drop-part-inserts` (S, after A5): delete `Insert`, `Joint`,
   `walk/assembly.rs`, `joint_solver.rs`, `ViewInputs`, `users_of`,
   `ProjectInputs::built`, `PartId::Insert`, `PartRef`, rename
-  `Occurrence.step` to `id`, move `JointGrounding` to `BuiltAssembly`. Only
+  `Occurrence.step` to `id`, delete `JointGrounding` (`joint_moves`
+  replaces it, `joint-alignment.md` section 5). Only
   mechanical call sites in `cadara`. After it the solver exists once.
 - Between and after these, `feat/preview-diff` and the cores of
   `pick-fields` and `axis-plane-fields` as planned. `feat/joint-alignment`
