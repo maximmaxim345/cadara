@@ -154,8 +154,10 @@ pub fn face_hit(mesh: &RichMesh, ray: &Ray, clip: Clip) -> Option<PickHit> {
             let a = mesh.mesh.vertices[triangle[0] as usize].pos;
             let b = mesh.mesh.vertices[triangle[1] as usize].pos;
             let c = mesh.mesh.vertices[triangle[2] as usize].pos;
-            if let Some(t) =
-                ray_triangle(ray, a, b, c).filter(|t| clip.keeps(ray.origin + ray.dir * *t))
+            // While a plane cuts, inner sides draw as its cap, which never picks.
+            let behind = !clip.planes().is_empty() && (b - a).cross(c - a).dot(ray.dir) > 0.0;
+            if let Some(t) = ray_triangle(ray, a, b, c)
+                .filter(|t| !behind && clip.keeps(ray.origin + ray.dir * *t))
             {
                 if face_hit.as_ref().is_none_or(|hit| t < hit.t) {
                     face_hit = Some(PickHit {

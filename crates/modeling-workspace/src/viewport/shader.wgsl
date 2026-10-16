@@ -11,6 +11,8 @@ struct SectionUniform {
     planes: array<vec4<f32>, 6>,
     // x is 1 while a plane cuts, y is 1 when it is the sketch plane.
     style: vec4<f32>,
+    // The camera position with w 1, or the direction toward an orthographic camera with w 0.
+    eye: vec4<f32>,
 }
 
 @group(0) @binding(1)
@@ -62,19 +64,70 @@ fn vs_edge(vertex: Vertex) -> VertexOutput {
     return out;
 }
 
+// Screen directions the hatching of each plane's cap runs across, so caps that meet differ.
+const HATCH_DIRECTIONS: array<vec2<f32>, 6> = array<vec2<f32>, 6>(
+    vec2<f32>(0.7071, 0.7071),
+    vec2<f32>(0.7071, -0.7071),
+    vec2<f32>(1.0, 0.0),
+    vec2<f32>(0.0, 1.0),
+    vec2<f32>(0.9239, 0.3827),
+    vec2<f32>(0.3827, -0.9239),
+);
+
+// The plane whose cut shows the inner side at `world`: the first one the ray toward the camera leaves through.
+fn cap_plane(world: vec3<f32>) -> u32 {
+    var toward = section.eye.xyz;
+    if section.eye.w > 0.5 {
+        toward = section.eye.xyz - world;
+    }
+    var nearest = 3.4e38;
+    var plane = 0u;
+    for (var i = 0u; i < 6u; i++) {
+        let rate = dot(section.planes[i].xyz, toward);
+        if rate > 0.0 {
+            let t = (section.planes[i].w - dot(section.planes[i].xyz, world)) / rate;
+            if t < nearest {
+                nearest = t;
+                plane = i;
+            }
+        }
+    }
+    return plane;
+}
+
+struct FaceOutput {
+    @location(0) color: vec4<f32>,
+    @builtin(frag_depth) depth: f32,
+}
+
+// Caps sit nearer than the inner sides they are drawn on by this plus two pixels
+// of their depth slope, so edges and the grid along those sides stay behind the cap.
+const CAP_DEPTH_OFFSET: f32 = 8.0 * LINE_DEPTH_OFFSET;
+
 @fragment
-fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> FaceOutput {
     // Calculate the normal using dpdx and dpdy on the world position
     let dx = dpdx(in.world_position);
     let dy = dpdy(in.world_position);
     let normal = normalize(cross(dy, dx));
+    let slope = fwidth(in.clip_position.z);
     if sectioned(in.world_position) {
         discard;
     }
-    // Inner sides of the solid only show through the cut, drawn as its hatched cap.
+    var out: FaceOutput;
+    out.depth = in.clip_position.z;
+    // Inner sides of the solid only show through the cut, drawn as its cap:
+    // hatched for a section, a plain light slab under a sketch.
     if !front && section.style.x > 0.0 {
-        let stripe = fract((in.clip_position.x + in.clip_position.y) / 12.0) < 0.18;
-        return select(CAP_COLOR, CAP_HATCH_COLOR, stripe);
+        out.depth = in.clip_position.z * (1.0 - CAP_DEPTH_OFFSET) - 2.0 * slope;
+        if section.style.y > 0.0 {
+            out.color = SLAB_COLOR;
+        } else {
+            let along = dot(in.clip_position.xy, HATCH_DIRECTIONS[cap_plane(in.world_position)]);
+            let stripe = fract(along / 7.0) < 0.14;
+            out.color = select(CAP_COLOR, CAP_HATCH_COLOR, stripe);
+        }
+        return out;
     }
 
     // Blue-gray metal with a fixed-direction diffuse term, per the mockups.
@@ -82,7 +135,8 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0)
     let diffuse = 0.45 + 0.55 * max(dot(normal, light), 0.0);
     let base = vec3<f32>(0.72, 0.76, 0.88);
 
-    return vec4<f32>(base * diffuse, 1.0);
+    out.color = vec4<f32>(base * diffuse, 1.0);
+    return out;
 }
 
 struct ColorUniform {
@@ -92,13 +146,16 @@ struct ColorUniform {
 @group(1) @binding(0)
 var<uniform> flat_color: ColorUniform;
 
-const CAP_COLOR: vec4<f32> = vec4<f32>(0.56, 0.60, 0.72, 1.0);
-const CAP_HATCH_COLOR: vec4<f32> = vec4<f32>(0.36, 0.40, 0.52, 1.0);
+// Warm paper caps with gray hatching, apart from the blue-gray faces.
+const CAP_COLOR: vec4<f32> = vec4<f32>(0.93, 0.89, 0.80, 1.0);
+const CAP_HATCH_COLOR: vec4<f32> = vec4<f32>(0.62, 0.58, 0.50, 1.0);
+const SLAB_COLOR: vec4<f32> = vec4<f32>(0.96, 0.95, 0.93, 1.0);
 
-// Flat-color fragment entry point shared by edge drawing and highlights.
+// Flat-color fragment entry point shared by edge drawing and highlights,
+// which leave the cut's caps alone.
 @fragment
-fn fs_flat(in: VertexOutput) -> @location(0) vec4<f32> {
-    if sectioned(in.world_position) {
+fn fs_flat(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    if sectioned(in.world_position) || (!front && section.style.x > 0.0) {
         discard;
     }
     return flat_color.color;

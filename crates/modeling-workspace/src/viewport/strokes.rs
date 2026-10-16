@@ -35,13 +35,15 @@ pub enum Stroke {
     AxisX,
     AxisY,
     AxisZ,
+    /// Where a section plane cuts the model.
+    Cut,
 }
 
 impl Stroke {
     /// Curve width in logical pixels.
     pub const fn width(self) -> f32 {
         match self {
-            Self::Ruler | Self::Dimension => 1.5,
+            Self::Ruler | Self::Dimension | Self::Cut => 1.5,
             Self::Sketch
             | Self::Free
             | Self::Conflict

@@ -28,6 +28,8 @@ struct SectionUniform {
     planes: array<vec4<f32>, 6>,
     // x is 1 while a plane cuts, y is 1 when it is the sketch plane.
     style: vec4<f32>,
+    // The camera position with w 1, or the direction toward an orthographic camera with w 0.
+    eye: vec4<f32>,
 }
 
 @group(0) @binding(2)

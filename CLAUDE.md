@@ -305,7 +305,10 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   it and shows it, Cancel drops the changes, Esc stops picking a plane or
   closes an unchanged panel. The row being edited greys its eye. A row
   shows lost only when its face or datum is missing from the model built
-  to its end, not while it is hidden or edited. An assembly saves its camera per user
+  to its end, not while it is hidden or edited. Caps draw warm paper with
+  hatching at a different angle per plane, and a dark outline where the
+  planes cut the faces and where two caps meet. Caps never pick. A sketch's
+  slice shows a plain light slab instead. An assembly saves its camera per user
   like a part, and an open assembly draft is kept in `draft.recovery` and
   guarded by `draft.opening` like a step draft.
 - Opening a tool fills its pick fields from the selection

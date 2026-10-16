@@ -140,7 +140,7 @@ use modeling_module::topo::name::SubshapeKind;
 use modeling_workspace::viewport::camera::Camera;
 use modeling_workspace::viewport::picking::{pick, ray_triangle, screen_ray, Ray};
 use modeling_workspace::viewport::plane_pick::PlaneCandidate;
-use modeling_workspace::viewport::section::{section_clip, Clip};
+use modeling_workspace::viewport::section::{cut_outline, section_clip, Clip};
 use std::f32::consts::FRAC_PI_2;
 
 /// Camera at (0.5, 0.5, 5) looking down -Z at the demo box.
@@ -1162,7 +1162,7 @@ fn section(plane: SectionPlane, offset: f64) -> SectionView {
 }
 
 #[test]
-fn pick_through_a_section_hits_the_face_behind_the_cut() {
+fn pick_on_a_section_cap_selects_nothing() {
     let mesh = rich_mesh(&demo_box());
     let clip = Clip::of(section_clip(
         &section(SectionPlane::World(Plane::XY), 0.15),
@@ -1174,18 +1174,10 @@ fn pick_through_a_section_hits_the_face_behind_the_cut() {
         iced::Point::new(400.0, 400.0),
         test_bounds(),
         clip,
-    )
-    .expect("the bottom of the box is under the cursor");
+    );
     assert!(
-        matches!(
-            hit.name.tag,
-            NameTag::ExtrudeCap {
-                side: CapSide::Start,
-                ..
-            }
-        ),
-        "expected the far cap, got {:?}",
-        hit.name
+        hit.is_none(),
+        "the inner side of the bottom picked: {hit:?}"
     );
 }
 
@@ -1214,6 +1206,29 @@ fn two_sections_cut_together() {
     assert!(
         !kept(beyond_x - z.normal * 0.05),
         "the second plane cuts alone"
+    );
+    let outline = cut_outline(&mesh, &clip);
+    assert!(!outline.is_empty());
+    assert!(
+        outline.iter().flatten().all(|p| clip
+            .planes()
+            .iter()
+            .all(|plane| plane.normal.dot(*p) <= plane.distance + 1e-4)),
+        "each cut's outline stops where the other cut starts"
+    );
+    let on_both = |p: &Vec3| {
+        clip.planes()
+            .iter()
+            .all(|plane| (plane.normal.dot(*p) - plane.distance).abs() < 1e-4)
+    };
+    let meeting: f32 = outline
+        .iter()
+        .filter(|[a, b]| on_both(a) && on_both(b))
+        .map(|[a, b]| a.distance(*b))
+        .sum();
+    assert!(
+        (meeting - 1.0).abs() < 1e-3,
+        "the caps meet along the box's depth, not {meeting}"
     );
 }
 

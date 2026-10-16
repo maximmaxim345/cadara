@@ -7,6 +7,7 @@ use super::{
     navigation::view_cube::{cube_camera, cube_rect},
     reference_images::ImageDrawData,
     rich_mesh::RichMesh,
+    section::{cut_outline, Clip},
     sketch_overlay::SketchDrawData,
     state::{ModelingViewportState, PickMode},
     strokes::{Segment, Stroke, StrokeBuffer, StrokeDepth, StrokeRenderer},
@@ -235,6 +236,9 @@ struct RenderPipeline {
     /// Faces of the previewed step, with the subtractive flag.
     preview_face_spans: (Vec<std::ops::Range<u32>>, bool),
     edge_highlights: Option<StrokeBuffer>,
+    /// Where the section planes cut the model, with the mesh and planes it was traced for.
+    cut_outline: Option<StrokeBuffer>,
+    cut_traced: Option<(uuid::Uuid, Clip)>,
 }
 
 // TODO(wasm32): investigate why this is even required, then remove this unsafe impl
@@ -470,6 +474,8 @@ impl RenderPipeline {
             datum_outline: None,
             plane_pick: PlanePickBuffers::default(),
             edge_highlights: None,
+            cut_outline: None,
+            cut_traced: None,
         }
     }
 
@@ -506,8 +512,23 @@ impl RenderPipeline {
         queue.write_buffer(
             &self.section,
             0,
-            bytemuck::cast_slice(&section_uniform(&clip)),
+            bytemuck::cast_slice(&section_uniform(&clip, &camera)),
         );
+        let traced = (!clip.slice && !clip.planes().is_empty()).then_some((mesh_data.id, clip));
+        if traced != self.cut_traced {
+            self.cut_outline = traced.and_then(|_| {
+                let segments = cut_outline(&primitive.mesh, &clip)
+                    .into_iter()
+                    .map(|[a, b]| Segment {
+                        a,
+                        b,
+                        width: Stroke::Cut.width(),
+                    })
+                    .collect();
+                StrokeBuffer::build(device, [(Stroke::Cut, segments)])
+            });
+            self.cut_traced = traced;
+        }
         self.strokes.update(queue, &camera, bounds);
 
         let cube_camera = cube_camera(&camera);
@@ -764,6 +785,16 @@ impl RenderPipeline {
                     highlights,
                     StrokeDepth::Tested,
                     true,
+                    |s| self.colors.stroke(s),
+                    &self.sectioned_camera_bind_group,
+                );
+            }
+            if let Some(outline) = &self.cut_outline {
+                self.strokes.draw(
+                    &mut render_pass,
+                    outline,
+                    StrokeDepth::Tested,
+                    false,
                     |s| self.colors.stroke(s),
                     &self.sectioned_camera_bind_group,
                 );
