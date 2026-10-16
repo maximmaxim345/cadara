@@ -395,7 +395,17 @@ pub(super) fn toggle_model_pick(
     mesh: &RichMesh,
     bounds: iced::Rectangle,
 ) {
-    match model_hit(state, sketches, mesh, state.cursor_position, bounds) {
+    let hit = model_hit(state, sketches, mesh, state.cursor_position, bounds);
+    apply_model_hit(state, hit, bounds);
+}
+
+/// Toggles `hit` in the picks, a miss clears the selection outside a pick mode.
+fn apply_model_hit(
+    state: &mut ModelingViewportState,
+    hit: Option<ModelHit>,
+    bounds: iced::Rectangle,
+) {
+    match hit {
         Some(ModelHit::Pick(hit)) if state.part_click_target(&hit.name).is_some() => {
             state.selected.clear();
             state.selected_part = Some(hit.name.step);
