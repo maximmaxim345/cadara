@@ -99,7 +99,7 @@ fn faces_along(model: &BuiltModel, instance: Uuid, edge: &TopoRef) -> Vec<TopoRe
     let Some(source) = model
         .occurrences
         .iter()
-        .find(|o| o.step == instance)
+        .find(|o| o.id == instance)
         .map(|o| &o.source)
     else {
         return Vec::new();
@@ -366,7 +366,7 @@ impl AssemblyWorkspace {
         let source = &model
             .occurrences
             .iter()
-            .find(|o| o.step == snap.instance)?
+            .find(|o| o.id == snap.instance)?
             .source;
         let normal = modeling_module::snap::frame_at(
             &source.names,

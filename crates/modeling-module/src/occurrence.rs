@@ -15,7 +15,7 @@ use uuid::Uuid;
 #[derive(Debug, Clone)]
 pub struct Occurrence {
     /// The instance that placed it.
-    pub step: Uuid,
+    pub id: Uuid,
     pub source: Arc<BuiltModel>,
     pub placement: Isometry3<f64>,
     pub grounded: bool,
@@ -93,7 +93,7 @@ impl Occurrence {
             for sub in subs {
                 names.insert(
                     TopoName {
-                        step: self.step,
+                        step: self.id,
                         kind: source.kind,
                         tag: NameTag::Inserted,
                         parents: vec![source.clone()],

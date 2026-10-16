@@ -107,7 +107,7 @@ fn occurrences_keep_the_source_model_and_its_placement() {
     let [occurrence] = built.model.occurrences.as_slice() else {
         panic!("one instance gives one occurrence");
     };
-    assert_eq!(occurrence.step, Uuid::from_u128(LEG));
+    assert_eq!(occurrence.id, Uuid::from_u128(LEG));
     assert!(Arc::ptr_eq(&occurrence.source, &source));
     let corner = occurrence.placement * nalgebra::Point3::new(1.0, 1.0, 1.0);
     assert!((corner - nalgebra::Point3::new(4.0, 1.0, 1.0)).norm() < 1e-9);

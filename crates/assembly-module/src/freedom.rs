@@ -33,16 +33,13 @@ impl BuiltAssembly {
     #[must_use]
     pub fn freedom(&self, instance: Uuid) -> Freedom {
         let occurrences = &self.model.occurrences;
-        if !occurrences
-            .iter()
-            .any(|o| o.step == instance && !o.grounded)
-        {
+        if !occurrences.iter().any(|o| o.id == instance && !o.grounded) {
             return Freedom::Held;
         }
         if !self.joined.contains_key(&instance) {
             let grounded = occurrences
                 .iter()
-                .any(|o| o.grounded && self.group_of(o.step) == instance);
+                .any(|o| o.grounded && self.group_of(o.id) == instance);
             return if grounded {
                 Freedom::Held
             } else {

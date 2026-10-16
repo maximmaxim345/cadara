@@ -78,7 +78,7 @@ impl Snap {
         model
             .occurrences
             .iter()
-            .find(|o| o.step == self.instance)?
+            .find(|o| o.id == self.instance)?
             .frame_at(&self.at, self.on.as_ref())
             .ok()
     }

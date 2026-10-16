@@ -471,7 +471,7 @@ fn part_reference(pick: &SelectedPick, built: &BuiltModel) -> Option<(Option<Uui
     if name.tag != NameTag::Inserted {
         return Some((None, pick.reference()));
     }
-    let occurrence = built.occurrences.iter().find(|o| o.step == name.step)?;
+    let occurrence = built.occurrences.iter().find(|o| o.id == name.step)?;
     // An instance's references name its source's topology.
     let source = |n: &TopoName| n.parents.first().cloned();
     Some((
@@ -489,7 +489,7 @@ fn part_reference(pick: &SelectedPick, built: &BuiltModel) -> Option<(Option<Uui
 
 /// The pick showing `reference` on `instance`, `None` when `built` lacks the instance.
 fn stored_pick(instance: Uuid, reference: &TopoRef, built: &BuiltModel) -> Option<SelectedPick> {
-    let occurrence = built.occurrences.iter().find(|o| o.step == instance)?;
+    let occurrence = built.occurrences.iter().find(|o| o.id == instance)?;
     Some(SelectedPick {
         name: placed_name(instance, &reference.name),
         kind: reference.name.kind,
@@ -509,7 +509,7 @@ fn part_model(instance: Option<Uuid>, built: &BuiltModel) -> Option<&BuiltModel>
         built
             .occurrences
             .iter()
-            .find(|o| o.step == instance)
+            .find(|o| o.id == instance)
             .map(|o| &*o.source)
     })
 }
@@ -578,7 +578,7 @@ impl SnapPick {
             Some(instance) => built
                 .occurrences
                 .iter()
-                .find(|o| o.step == instance)?
+                .find(|o| o.id == instance)?
                 .frame_at(&at, on.as_ref())
                 .ok(),
         }

@@ -172,7 +172,7 @@ impl AssemblyWorkspace {
             let bounds = model.as_ref().and_then(|m| {
                 m.0.occurrences
                     .iter()
-                    .find(|o| o.step == instance.id)
+                    .find(|o| o.id == instance.id)
                     .and_then(modeling_module::occurrence::Occurrence::placed)
                     .and_then(|(shape, _)| shape.bounding_box())
             });

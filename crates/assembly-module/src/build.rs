@@ -154,7 +154,7 @@ fn select(target: &InstanceTarget, built: Arc<BuiltModel>) -> Result<Arc<BuiltMo
 
 #[derive(Default)]
 struct BuildState {
-    /// Placed instances in list order, `step` holding the instance id.
+    /// Placed instances in list order.
     occurrences: Vec<Occurrence>,
     /// Instances joined so far, each pointing towards its rigid group's root.
     joined: HashMap<Uuid, Uuid>,
@@ -175,7 +175,7 @@ impl BuildState {
                 self.instance_errors.push((instance.id, SourceError::Empty));
             }
             Ok(source) => self.occurrences.push(Occurrence {
-                step: instance.id,
+                id: instance.id,
                 source,
                 placement: isometry(&instance.placement),
                 grounded: instance.grounded,
@@ -185,7 +185,7 @@ impl BuildState {
     }
 
     fn occurrence(&self, instance: Uuid) -> Option<&Occurrence> {
-        self.occurrences.iter().find(|o| o.step == instance)
+        self.occurrences.iter().find(|o| o.id == instance)
     }
 
     fn group_of(&self, mut instance: Uuid) -> Uuid {
@@ -198,7 +198,7 @@ impl BuildState {
     fn group_grounded(&self, group: Uuid) -> bool {
         self.occurrences
             .iter()
-            .any(|o| o.grounded && self.group_of(o.step) == group)
+            .any(|o| o.grounded && self.group_of(o.id) == group)
     }
 
     fn snap_world_frame(&self, snap: &Snap) -> Result<Isometry3<f64>, JointError> {
@@ -265,7 +265,7 @@ impl BuildState {
                 moved = Some(second.instance);
             }
             for index in 0..self.occurrences.len() {
-                if self.group_of(self.occurrences[index].step) == moving_group {
+                if self.group_of(self.occurrences[index].id) == moving_group {
                     let occurrence = &mut self.occurrences[index];
                     occurrence.placement = delta * occurrence.placement;
                 }
@@ -315,7 +315,7 @@ impl BuildState {
     fn poses(&self) -> BTreeMap<Uuid, Isometry3<f64>> {
         self.occurrences
             .iter()
-            .map(|o| (o.step, o.placement))
+            .map(|o| (o.id, o.placement))
             .collect()
     }
 
@@ -333,7 +333,7 @@ impl BuildState {
         let free: Vec<Uuid> = self
             .occurrences
             .iter()
-            .map(|o| o.step)
+            .map(|o| o.id)
             .filter(|p| groups.contains(&self.group_of(*p)) && !self.part_grounded(*p))
             .collect();
         let mut poses = self.poses();
@@ -341,7 +341,7 @@ impl BuildState {
             return false;
         }
         for occurrence in &mut self.occurrences {
-            occurrence.placement = poses[&occurrence.step];
+            occurrence.placement = poses[&occurrence.id];
         }
         true
     }
@@ -369,7 +369,7 @@ impl BuildState {
         let mut shape = Compound::builder();
         let mut names = NameRegistry::default();
         for occurrence in &self.occurrences {
-            if hidden.is_some_and(|h| h.contains(&occurrence.step)) {
+            if hidden.is_some_and(|h| h.contains(&occurrence.id)) {
                 continue;
             }
             match occurrence.placed() {
@@ -379,7 +379,7 @@ impl BuildState {
                 }
                 None => self
                     .instance_errors
-                    .push((occurrence.step, SourceError::Placement)),
+                    .push((occurrence.id, SourceError::Placement)),
             }
         }
         BuiltAssembly {

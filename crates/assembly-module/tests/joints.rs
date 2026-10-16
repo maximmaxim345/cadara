@@ -133,7 +133,7 @@ fn occurrence(built: &BuiltAssembly, id: u128) -> &Occurrence {
         .model
         .occurrences
         .iter()
-        .find(|o| o.step == Uuid::from_u128(id))
+        .find(|o| o.id == Uuid::from_u128(id))
         .unwrap()
 }
 
