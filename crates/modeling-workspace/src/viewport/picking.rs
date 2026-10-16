@@ -76,6 +76,14 @@ pub struct PickHit {
     pub t: f32,
 }
 
+/// A visible edge within the pick radius of the cursor.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NearEdge {
+    pub hit: PickHit,
+    /// Screen distance to the cursor in logical pixels.
+    pub distance: f32,
+}
+
 /// Nearest face hit, then edge override.
 ///
 /// An edge wins when its screen-space distance to the cursor is within the
@@ -89,11 +97,29 @@ pub fn pick(
     bounds: iced::Rectangle,
     clip: Clip,
 ) -> Option<PickHit> {
+    let face_hit = face_hit(mesh, &screen_ray(camera, cursor, bounds), clip);
+    // The edge wins whenever it is itself visible: no face may lie strictly
+    // in front of the edge's own hit point. Comparing against the face hit
+    // under the cursor instead would let an adjacent face steal the pick
+    // along most of the edge.
+    near_edges(mesh, camera, cursor, bounds, clip)
+        .into_iter()
+        .next()
+        .map(|edge| edge.hit)
+        .or(face_hit)
+}
+
+/// Every edge within the pick radius whose nearest point the model does
+/// not hide, nearest first.
+#[must_use]
+pub fn near_edges(
+    mesh: &RichMesh,
+    camera: &Camera,
+    cursor: iced::Point,
+    bounds: iced::Rectangle,
+    clip: Clip,
+) -> Vec<NearEdge> {
     let ray = screen_ray(camera, cursor, bounds);
-
-    let face_hit = face_hit(mesh, &ray, clip);
-
-    // Edge pass: best screen-space distance to any polyline segment.
     let view_proj = camera.view_projection_matrix();
     let to_pixels = |p: Vec3| -> Option<(glam::Vec2, f32)> {
         let ndc = view_proj.project_point3(p);
@@ -107,8 +133,9 @@ pub fn pick(
     };
     let cursor_px = glam::Vec2::new(cursor.x, cursor.y);
     let cutting = !clip.planes().is_empty();
-    let mut edge_hit: Option<(PickHit, f32)> = None;
+    let mut near: Vec<NearEdge> = Vec::new();
     for edge in &mesh.edges {
+        let mut best: Option<NearEdge> = None;
         for pair in edge.polyline.windows(2) {
             let (Some((a_px, a_t)), Some((b_px, b_t))) = (to_pixels(pair[0]), to_pixels(pair[1]))
             else {
@@ -121,13 +148,13 @@ pub fn pick(
             let t = (b_t - a_t).mul_add(along, a_t);
             let point = pair[0] + (pair[1] - pair[0]) * along;
             // A hidden edge behind the one under the cursor must not take its place.
-            if edge_hit.as_ref().is_none_or(|(_, best)| distance < *best)
+            if best.as_ref().is_none_or(|best| distance < best.distance)
                 && clip.keeps(point)
                 && !edge_point_occluded(mesh, ray.origin, point, clip)
                 && !(cutting && behind_cap(mesh, edge, point, point - ray.origin))
             {
-                edge_hit = Some((
-                    PickHit {
+                best = Some(NearEdge {
+                    hit: PickHit {
                         name: edge.name.clone(),
                         kind: SubshapeKind::Edge,
                         fingerprint: edge.fingerprint,
@@ -136,16 +163,13 @@ pub fn pick(
                         t,
                     },
                     distance,
-                ));
+                });
             }
         }
+        near.extend(best);
     }
-
-    // The edge wins whenever it is itself visible: no face may lie strictly
-    // in front of the edge's own hit point. Comparing against the face hit
-    // under the cursor instead would let an adjacent face steal the pick
-    // along most of the edge.
-    edge_hit.map(|(edge, _)| edge).or(face_hit)
+    near.sort_by(|a, b| a.distance.total_cmp(&b.distance));
+    near
 }
 
 /// Nearest face along the ray that `clip` keeps, ignoring edges.
