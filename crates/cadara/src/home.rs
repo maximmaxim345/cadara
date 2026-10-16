@@ -157,8 +157,9 @@ pub enum HomeMessage {
     Explorer(crate::explorer::ExplorerMessage),
     Search(crate::search::SearchMessage),
     ToggleRecent,
-    DragEnter(project::Path),
-    DragExit(project::Path),
+    /// A drag entered an explorer row that drops into the folder.
+    DragEnter(Item, project::FolderPath),
+    DragExit(Item),
     DragOverPage(bool),
     DragRelease,
     OpenDocument(PathBuf, project::DocumentId),
@@ -336,15 +337,15 @@ impl App {
                     self.load_data_thumbnails(recent.iter().filter_map(|(_, _, data)| *data));
                 }
             }
-            HomeMessage::DragEnter(folder) => {
+            HomeMessage::DragEnter(item, folder) => {
                 if let Some(drag) = &mut self.home.drag {
-                    drag.over = Some(folder);
+                    drag.over = Some((item, folder));
                     drag.over_since = iced::time::Instant::now();
                 }
             }
-            HomeMessage::DragExit(folder) => {
+            HomeMessage::DragExit(item) => {
                 if let Some(drag) = &mut self.home.drag {
-                    if drag.over.as_ref() == Some(&folder) {
+                    if drag.over.as_ref().is_some_and(|(over, _)| *over == item) {
                         drag.over = None;
                     }
                 }

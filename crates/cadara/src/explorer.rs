@@ -49,9 +49,9 @@ pub struct ItemDrag {
     pub item: Item,
     pub from: iced::Point,
     pub moved: bool,
-    /// Folder row under the cursor.
-    pub over: Option<DocPath>,
-    /// When the cursor entered the folder row under it.
+    /// Row under the cursor, with the folder a drop on it moves into.
+    pub over: Option<(Item, FolderPath)>,
+    /// When the cursor entered the row under it.
     pub over_since: iced::time::Instant,
     /// The cursor is over the listing of the page.
     pub over_page: bool,
@@ -102,24 +102,34 @@ impl App {
         self.home_view.project_path()
     }
 
-    /// Folder a dragged item would be dropped in, never a dragged folder or one inside it.
+    /// Folder a dragged item would be dropped in, never the one it is in, a dragged folder or one inside it.
     pub(crate) fn drop_target(&self) -> Option<FolderPath> {
         let drag = self.home.drag.as_ref().filter(|d| d.moved)?;
-        let target = drag.over.clone().map(FolderPath::Path).or_else(|| {
+        let target = drag.over.as_ref().map(|(_, f)| f.clone()).or_else(|| {
             let HomeView::Project { folder, .. } = &self.home_view else {
                 return None;
             };
             drag.over_page
                 .then(|| folder.clone().map_or(FolderPath::Root, FolderPath::Path))
         })?;
-        match (&drag.item, &target) {
-            (Item::Folder(dragged), FolderPath::Path(folder))
-                if folder == dragged || folder.is_inside(dragged) =>
-            {
-                None
+        let current = match &drag.item {
+            Item::Folder(dragged) => {
+                if let FolderPath::Path(folder) = &target {
+                    if folder == dragged || folder.is_inside(dragged) {
+                        return None;
+                    }
+                }
+                dragged.parent()
             }
-            _ => Some(target),
-        }
+            Item::Document(document) => self
+                .page_project()
+                .and_then(|p| self.project_view_of(p))?
+                .open_document(*document)?
+                .path()
+                .map_or(FolderPath::Root, DocPath::parent),
+            Item::Part(_) => return None,
+        };
+        (target != current).then_some(target)
     }
 
     /// Follows the cursor with a pressed explorer row.
@@ -134,7 +144,7 @@ impl App {
         let Some(drag) = self.home.drag.as_ref().filter(|d| d.moved) else {
             return;
         };
-        let Some(folder) = drag
+        let Some((Item::Folder(folder), _)) = drag
             .over
             .clone()
             .filter(|_| drag.over_since.elapsed() >= HOVER_EXPAND_DELAY)
@@ -899,7 +909,7 @@ impl Tree<'_> {
         ]
         .spacing(8)
         .align_y(iced::Alignment::Center);
-        icara::file_row(icara::FileRow {
+        let row = icara::file_row(icara::FileRow {
             depth,
             lead: icara::RowLead::Document(icara::thumbnail(
                 self.app.thumbnails.handle(part.data).as_ref(),
@@ -916,8 +926,15 @@ impl Tree<'_> {
             highlighted: false,
             on_press: explorer(ExplorerMessage::Select(item.clone())),
             on_double_click: explorer(ExplorerMessage::Activate(item.clone())),
-            on_right_press: Message::Home(HomeMessage::OpenMenu(MenuTarget::Item(item))),
-        })
+            on_right_press: Message::Home(HomeMessage::OpenMenu(MenuTarget::Item(item.clone()))),
+        });
+        let folder = self
+            .view
+            .owner_of(part.data)
+            .and_then(|d| self.view.open_document(d))
+            .and_then(|d| d.path().map(DocPath::parent))
+            .unwrap_or(FolderPath::Root);
+        drop_area(row, item, folder)
     }
 
     fn name_or_editor(
@@ -966,15 +983,12 @@ impl Tree<'_> {
                 n => format!("{n} items"),
             },
             selected: self.app.home.selected.as_ref() == Some(&item),
-            highlighted: self.app.drop_target() == Some(as_parent),
+            highlighted: self.app.drop_target() == Some(as_parent.clone()),
             on_press: explorer(ExplorerMessage::Select(item.clone())),
             on_double_click: explorer(ExplorerMessage::Activate(item.clone())),
-            on_right_press: Message::Home(HomeMessage::OpenMenu(MenuTarget::Item(item))),
+            on_right_press: Message::Home(HomeMessage::OpenMenu(MenuTarget::Item(item.clone()))),
         });
-        iced::widget::mouse_area(row)
-            .on_enter(Message::Home(HomeMessage::DragEnter(folder.clone())))
-            .on_exit(Message::Home(HomeMessage::DragExit(folder.clone())))
-            .into()
+        drop_area(row, item, as_parent)
     }
 
     fn draft_folder_row(name: &str, depth: usize) -> iced::Element<'static, Message> {
@@ -1053,7 +1067,7 @@ impl Tree<'_> {
                 on_toggle: explorer(ExplorerMessage::ToggleParts(id)),
             }
         };
-        icara::file_row(icara::FileRow {
+        let row = icara::file_row(icara::FileRow {
             depth,
             lead,
             name,
@@ -1062,8 +1076,14 @@ impl Tree<'_> {
             highlighted: false,
             on_press: explorer(ExplorerMessage::Select(item.clone())),
             on_double_click: explorer(ExplorerMessage::Activate(item.clone())),
-            on_right_press: Message::Home(HomeMessage::OpenMenu(MenuTarget::Item(item))),
-        })
+            on_right_press: Message::Home(HomeMessage::OpenMenu(MenuTarget::Item(item.clone()))),
+        });
+        let folder = self
+            .view
+            .open_document(id)
+            .and_then(|d| d.path().map(DocPath::parent))
+            .unwrap_or(FolderPath::Root);
+        drop_area(row, item, folder)
     }
 }
 
@@ -1080,6 +1100,18 @@ fn users_outside(view: &project::ProjectView, doomed: &[project::DocumentId]) ->
     names.sort();
     names.dedup();
     names
+}
+
+/// Reports a drag entering and leaving `row`, which drops into `folder`.
+fn drop_area(
+    row: iced::Element<'static, Message>,
+    item: Item,
+    folder: FolderPath,
+) -> iced::Element<'static, Message> {
+    iced::widget::mouse_area(row)
+        .on_enter(Message::Home(HomeMessage::DragEnter(item.clone(), folder)))
+        .on_exit(Message::Home(HomeMessage::DragExit(item)))
+        .into()
 }
 
 /// Meta text of a document row whose primary data is gone.
