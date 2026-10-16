@@ -333,6 +333,12 @@ impl WorkspaceState {
         }
     }
 
+    /// Whether `data` of `view` has an open draft the recovery file keeps.
+    pub fn data_has_draft(view: &ProjectView, data: DataId) -> bool {
+        view.module_of(data)
+            .is_some_and(|module| Self::has_draft(module, view, data))
+    }
+
     /// The open draft of `data` for the recovery file, read without an open tab.
     ///
     /// # Errors

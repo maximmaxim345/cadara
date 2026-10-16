@@ -508,10 +508,13 @@ impl App {
             .unwrap_or_default()
     }
 
-    /// Tab label: the document name, marked while it keeps an open draft.
+    /// Tab label: the document name, marked while its data keeps an open draft.
     fn tab_label(&self, tab: &Tab) -> String {
         let name = self.tab_name(tab);
-        if self.keeps_draft(&tab.path, tab.document) {
+        let drafting = self
+            .project_view_of(&tab.path)
+            .is_some_and(|view| WorkspaceState::data_has_draft(view, tab.data));
+        if drafting {
             format!("{}{name}", crate::ui::library::KEPT_MARK)
         } else {
             name
