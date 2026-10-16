@@ -72,6 +72,58 @@ fn demo_box_data() -> PersistentData {
     pd
 }
 
+/// A cylinder of radius 0.5 and height 1 on the XY plane.
+fn cylinder() -> BuiltModel {
+    let sketch = Sketch {
+        plane: SketchPlane::World(Plane::XY),
+        points: vec![(
+            Uuid::from_u128(1),
+            SketchPoint {
+                pos: Point2D::new(0.0, 0.0),
+                fixed: false,
+            },
+        )],
+        entities: vec![(
+            Uuid::from_u128(11),
+            SketchEntity::Circle {
+                center: Uuid::from_u128(1),
+                radius: 0.5,
+            },
+        )],
+        constraints: vec![],
+        construction: vec![],
+        dimension_labels: vec![],
+        driven: vec![],
+        patterns: vec![],
+        automatic: vec![],
+    };
+    let mut pd = PersistentData::default();
+    for (id, operation) in [
+        (SKETCH_STEP, ModelingOperation::Sketch(sketch)),
+        (
+            200,
+            ModelingOperation::Extrude(Extrude {
+                sketch_id: Uuid::from_u128(SKETCH_STEP),
+                extent: ExtrudeExtent::Blind { depth: 1.0 },
+                picked_mode: Some(ExtrudeMode::Add),
+                regions: RegionSelection::All,
+                faces: Vec::new(),
+            }),
+        ),
+    ] {
+        pd.apply(ModelingTransaction::Create(Create {
+            id: Uuid::from_u128(id),
+            before: None,
+            name: "step".into(),
+            operation,
+            part_number: None,
+        }));
+    }
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    built
+}
+
 fn demo_box() -> BuiltModel {
     let built = demo_box_data().build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);
@@ -345,6 +397,14 @@ fn click_toggles_selection() {
     state = click(&state, press);
     state = click(&state, release);
     assert!(state.selected.is_empty(), "second click deselects");
+}
+
+#[test]
+fn rich_mesh_leaves_out_the_seam_of_a_cylinder() {
+    let mesh = rich_mesh(&cylinder());
+    let tags: Vec<_> = mesh.edges.iter().map(|e| &e.name.tag).collect();
+    assert_eq!(tags.len(), 2, "only the two rims: {tags:?}");
+    assert!(mesh.unnamed_edges.is_empty());
 }
 
 #[test]

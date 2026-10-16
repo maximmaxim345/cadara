@@ -211,14 +211,24 @@ pub fn rich_mesh(built: &BuiltModel) -> RichMesh {
             unnamed += 1;
         }
     }
+    let seams: std::collections::HashSet<u64> = built
+        .shape
+        .faces()
+        .flat_map(|face| {
+            face.edges()
+                .filter(|edge| face.is_seam(edge))
+                .map(|edge| Shape::from_edge(&edge).identity_hash())
+                .collect::<Vec<_>>()
+        })
+        .collect();
     let mut edges = Vec::new();
     let mut unnamed_edges = Vec::new();
     for (polyline, edge) in mapped.edge_polylines().iter().zip(built.shape.edges()) {
-        if polyline.len() < 2 {
-            // Degenerate edges have no geometry and are never pickable.
+        let sub = Shape::from_edge(&edge);
+        // Degenerate edges have no geometry, and seams only split a face where its surface closes.
+        if polyline.len() < 2 || seams.contains(&sub.identity_hash()) {
             continue;
         }
-        let sub = Shape::from_edge(&edge);
         let polyline = polyline.iter().map(point).collect();
         if let Some(name) = semantic_name(&built.names, &sub) {
             edges.push(PickableEdge {
