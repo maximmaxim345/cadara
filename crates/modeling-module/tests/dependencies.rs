@@ -1,8 +1,6 @@
 use modeling_module::operation::extrude::{Extrude, ExtrudeMode};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::hole::Hole;
-use modeling_module::operation::insert::Placement;
-use modeling_module::operation::joint::{Joint, PartRef, Snap, SnapGeometry};
 use modeling_module::operation::pattern::{Axis, Pattern, PatternSource, WorldAxis};
 use modeling_module::operation::sketch::Sketch;
 use modeling_module::operation::ModelingOperation;
@@ -169,42 +167,6 @@ fn a_pattern_of_added_material_counts_as_another_body() {
     );
 
     assert_eq!(pd.dependents(base), vec![pattern]);
-}
-
-#[test]
-fn a_joint_depends_on_the_inserts_it_snaps_to() {
-    let (insert, other, joint) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
-    let mut pd = PersistentData::default();
-    let source = common::document_id();
-    add(
-        &mut pd,
-        insert,
-        common::insert_of(source, Placement::default()),
-    );
-    add(
-        &mut pd,
-        other,
-        common::insert_of(source, Placement::default()),
-    );
-    let snap = |part| {
-        Some(Box::new(Snap {
-            part,
-            at: SnapGeometry::Origin { axis: WorldAxis::Z },
-            on: None,
-        }))
-    };
-    add(
-        &mut pd,
-        joint,
-        ModelingOperation::Joint(Joint {
-            moving: snap(PartRef::Insert(insert)),
-            fixed: snap(PartRef::Own),
-            ..Joint::default()
-        }),
-    );
-
-    assert_eq!(pd.dependents(insert), vec![joint]);
-    assert!(pd.dependents(other).is_empty());
 }
 
 #[test]

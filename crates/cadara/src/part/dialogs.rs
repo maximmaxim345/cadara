@@ -17,7 +17,7 @@ use modeling_module::operation::{
     ModelingOperation,
 };
 use modeling_module::persistent_data::Step;
-use modeling_module::session_data::{DraftOrigin, SessionChange};
+use modeling_module::session_data::SessionChange;
 use modeling_module::step_error::{SketchError, WalkError};
 use modeling_workspace::viewport::state::ModelingViewportState;
 
@@ -142,16 +142,6 @@ impl PartWorkspace {
                     modeling_module::operation::ModelingOperation::Sweep(_) => "Sweep",
                     modeling_module::operation::ModelingOperation::Loft(_) => "Loft",
                     modeling_module::operation::ModelingOperation::Pattern(_) => "Pattern",
-                    modeling_module::operation::ModelingOperation::Insert(_)
-                        if matches!(
-                            Self::draft(cx).map(|d| &d.origin),
-                            Some(DraftOrigin::Edit { .. })
-                        ) =>
-                    {
-                        "Move"
-                    }
-                    modeling_module::operation::ModelingOperation::Insert(_) => "Insert",
-                    modeling_module::operation::ModelingOperation::Joint(_) => "Joint",
                     modeling_module::operation::ModelingOperation::Move(_) => "Move",
                     modeling_module::operation::ModelingOperation::ReferenceImage(_) => "Image",
                     modeling_module::operation::ModelingOperation::Import(_) => "Import",
@@ -209,9 +199,7 @@ impl PartWorkspace {
         };
         let mut panel = column![].spacing(3);
         match &step.operation {
-            ModelingOperation::Sketch(_)
-            | ModelingOperation::Joint(_)
-            | ModelingOperation::Insert(_) => {}
+            ModelingOperation::Sketch(_) => {}
             ModelingOperation::Import(import) => {
                 let size = cx
                     .view

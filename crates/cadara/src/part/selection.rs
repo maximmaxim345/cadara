@@ -4,7 +4,6 @@ use crate::part::{Cx, PartWorkspace, ViewCx};
 use workspace::Read;
 
 use modeling_module::body::{Body, BodyId};
-use modeling_module::operation::joint::Snap;
 use modeling_module::operation::move_body::default_pivot;
 use modeling_module::operation::{
     chamfer::ChamferTarget,
@@ -42,8 +41,6 @@ pub enum PickField {
     Bodies,
     Path,
     Sections,
-    MovingSnap,
-    FixedSnap,
     MoveBody,
 }
 
@@ -62,7 +59,6 @@ impl PickField {
             Self::Axis => PickMode::Axis,
             Self::Path => PickMode::Curves,
             Self::Centers => PickMode::Points,
-            Self::MovingSnap | Self::FixedSnap => PickMode::Snaps,
         }
     }
 
@@ -140,8 +136,6 @@ impl PickField {
             Self::Bodies => "Bodies",
             Self::Path => "Path",
             Self::Sections => "Sections",
-            Self::MovingSnap => "Moving part snap",
-            Self::FixedSnap => "Fixed to snap",
             Self::MoveBody => "Body",
         }
     }
@@ -162,8 +156,6 @@ impl PickField {
             Self::OpenFaces => "Pick faces",
             Self::Axis => "Pick a line, edge, face or axis",
             Self::Centers => "Pick points",
-            Self::MovingSnap => "Pick a face or edge on the part that moves",
-            Self::FixedSnap => "Pick a face or edge on another part",
             Self::MoveBody => "Pick a face of the body to move",
         }
     }
@@ -182,7 +174,6 @@ impl PickField {
             ModelingOperation::Hole(_) => Some(Self::Centers),
             ModelingOperation::Fillet(_) | ModelingOperation::Chamfer(_) => Some(Self::Edges),
             ModelingOperation::Shell(_) => Some(Self::OpenFaces),
-            ModelingOperation::Joint(_) => Some(Self::MovingSnap),
             ModelingOperation::Move(_) => Some(Self::MoveBody),
             _ => None,
         }
@@ -212,7 +203,6 @@ impl PickField {
             ModelingOperation::Fillet(_) | ModelingOperation::Chamfer(_) => vec![Self::Edges],
             ModelingOperation::Shell(_) => vec![Self::OpenFaces],
             ModelingOperation::Datum(_) | ModelingOperation::ReferenceImage(_) => vec![Self::Plane],
-            ModelingOperation::Joint(_) => vec![Self::MovingSnap, Self::FixedSnap],
             ModelingOperation::Move(_) => vec![Self::MoveBody],
             _ => vec![],
         }
@@ -268,12 +258,6 @@ impl PickField {
                 count(edges.len(), "edge", "edges")
             }
             (Self::OpenFaces, ModelingOperation::Shell(s)) => count(s.faces.len(), "face", "faces"),
-            (Self::MovingSnap, ModelingOperation::Joint(j)) => {
-                j.moving.as_ref().map(|_| "1 snap".into())
-            }
-            (Self::FixedSnap, ModelingOperation::Joint(j)) => {
-                j.fixed.as_ref().map(|_| "1 snap".into())
-            }
             (Self::MoveBody, ModelingOperation::Move(m)) => {
                 m.body.as_ref().map(|_| "1 body".into())
             }
@@ -328,8 +312,6 @@ impl PickField {
             (Self::Axis, ModelingOperation::Pattern(Pattern::Linear { direction, .. })) => {
                 *direction = Axis::world(WorldAxis::X);
             }
-            (Self::MovingSnap, ModelingOperation::Joint(j)) => j.moving = None,
-            (Self::FixedSnap, ModelingOperation::Joint(j)) => j.fixed = None,
             (Self::MoveBody, ModelingOperation::Move(m)) => m.body = None,
             (Self::Plane, ModelingOperation::ReferenceImage(i)) => {
                 i.plane = SketchPlane::default();
@@ -428,19 +410,6 @@ impl PickField {
                     .sections
                     .iter()
                     .filter_map(|id| Some((*id, first_region(steps, *id)?)))
-                    .collect();
-            }
-            // The other snap shows too, so both markers stay in view.
-            (Self::MovingSnap | Self::FixedSnap, ModelingOperation::Joint(j)) => {
-                let (own, other) = if self == Self::MovingSnap {
-                    (&j.moving, &j.fixed)
-                } else {
-                    (&j.fixed, &j.moving)
-                };
-                state.picked_snaps = [other, own]
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|snap| SnapPick::of(snap, built()))
                     .collect();
             }
             (Self::Features, ModelingOperation::Pattern(p)) => {
@@ -668,24 +637,6 @@ impl PickField {
             (Self::OpenFaces, ModelingOperation::Shell(s)) => {
                 s.faces = refs(state, SubshapeKind::Face, &s.faces);
             }
-            (Self::MovingSnap | Self::FixedSnap, ModelingOperation::Joint(j)) => {
-                let (field, other) = if self == Self::MovingSnap {
-                    (&mut j.moving, &j.fixed)
-                } else {
-                    (&mut j.fixed, &j.moving)
-                };
-                let other = other.as_deref().and_then(SnapPick::name_of);
-                let is_other = |pick: &SnapPick| other.as_ref() == Some(&pick.pick.name);
-                // Clicking the picked snap again unpicks it.
-                let Some(pick) = state.picked_snaps.iter().rfind(|p| !is_other(p)).cloned() else {
-                    *field = None;
-                    return;
-                };
-                if let Some(snap) = (context.snap)(&pick) {
-                    *field = Some(Box::new(snap));
-                }
-                state.picked_snaps.retain(|p| *p == pick || is_other(p));
-            }
             (Self::MoveBody, ModelingOperation::Move(m)) => {
                 // A pick on another body than the current one replaces it.
                 let picked: Vec<_> = state
@@ -716,7 +667,6 @@ struct ReadContext<'a> {
     draft_id: Uuid,
     gives_axis: &'a dyn Fn(&AxisRef) -> bool,
     face_frame: &'a dyn Fn(&TopoRef, &PlaneFrame) -> Option<ResolvedFrame>,
-    snap: &'a dyn Fn(&SnapPick) -> Option<Snap>,
     body_of: &'a dyn Fn(&TopoName) -> Option<Body>,
     body_faces: &'a dyn Fn(&BodyId) -> Vec<TopoRef>,
 }
@@ -1331,7 +1281,6 @@ fn clear_picks(state: &mut ModelingViewportState) {
     state.held_plane = None;
     state.plane_hover = None;
     state.axis_hover = None;
-    state.selected_part = None;
     state.selected_sketch = None;
     state.picked_regions.clear();
     state.picked_curves.clear();
@@ -1356,17 +1305,15 @@ impl PartWorkspace {
             Self::commit_session(cx, SessionChange::SetDraftPreview(preview));
         }
         let view = std::sync::Arc::clone(cx.view);
-        let (data_uuid, document) = (cx.data, cx.document);
+        let data_uuid = cx.data;
         let model = std::cell::OnceCell::new();
         let built = || {
             model.get_or_init(|| {
                 let data = view
                     .open_data_by_id::<modeling_module::ModelingModule>(data_uuid)
                     .expect("the open document holds its modeling data");
-                data.persistent.build_session_with(
-                    data.session_data,
-                    &modeling_workspace::inserts::ViewInputs::of_view(&view, document),
-                )
+                data.persistent
+                    .build_session_with(data.session_data, &*view)
             })
         };
         cx.viewport
@@ -1399,7 +1346,6 @@ impl PartWorkspace {
             Self::shown_model(cx).unwrap_or_else(|| std::sync::Arc::new(Self::build_session(cx)));
         let steps = Self::steps(cx);
         let face_frame = |reference: &TopoRef, hint: &PlaneFrame| model.face_frame(reference, hint);
-        let snap = |pick: &SnapPick| pick.snap(&model);
         let body_of = |face: &TopoName| model.body_of_face(face).cloned();
         let body_faces = |body: &BodyId| model.body_faces(body);
         let gives_axis = |reference: &AxisRef| {
@@ -1417,7 +1363,6 @@ impl PartWorkspace {
                 draft_id: id,
                 gives_axis: &gives_axis,
                 face_frame: &face_frame,
-                snap: &snap,
                 body_of: &body_of,
                 body_faces: &body_faces,
             },
@@ -1433,8 +1378,6 @@ impl PartWorkspace {
                 step.operation,
                 ModelingOperation::Sketch(_)
                     | ModelingOperation::Datum(_)
-                    | ModelingOperation::Insert(_)
-                    | ModelingOperation::Joint(_)
                     | ModelingOperation::ReferenceImage(_)
             )
     }
@@ -1677,18 +1620,6 @@ impl PartWorkspace {
             Self::build_session(&cx.read()).face_frame(reference, hint)
         };
         let built = std::cell::OnceCell::new();
-        let snap = |pick: &SnapPick| {
-            pick.snap(built.get_or_init(|| {
-                cx.view
-                    .open_data_by_id::<modeling_module::ModelingModule>(cx.data)
-                    .expect("the open document holds its modeling data")
-                    .persistent
-                    .build_session_with(
-                        Self::session(&cx.read()),
-                        &modeling_workspace::inserts::ViewInputs::of_view(cx.view, cx.document),
-                    )
-            }))
-        };
         let body_of = |face: &TopoName| {
             let built = built.get_or_init(|| Self::build_session(&cx.read()));
             built.body_of_face(face).cloned()
@@ -1715,7 +1646,6 @@ impl PartWorkspace {
                 draft_id: draft.step.id,
                 gives_axis: &gives_axis,
                 face_frame: &face_frame,
-                snap: &snap,
                 body_of: &body_of,
                 body_faces: &body_faces,
             },
@@ -1739,7 +1669,6 @@ impl PartWorkspace {
         if first_pick {
             self.load_numbers();
         }
-        self.advance_joint_field(cx, field);
     }
 
     /// Scales a new draft's default size to what was picked first.
@@ -1814,10 +1743,7 @@ impl PartWorkspace {
                     .open_data_by_id::<modeling_module::ModelingModule>(cx.data)
                     .expect("the open document holds its modeling data")
                     .persistent
-                    .build_session_with(
-                        &session,
-                        &modeling_workspace::inserts::ViewInputs::of_view(cx.view, cx.document),
-                    );
+                    .build_session_with(&session, &**cx.view);
                 let body = built.body_of_steps(source_steps).unwrap_or(&built.shape);
                 if let (Some(body), Some(feature)) =
                     (body.bounding_box(), built.steps_bounds(source_steps))

@@ -47,10 +47,7 @@ impl PartWorkspace {
             .open_data_by_id::<ModelingModule>(cx.data)
             .unwrap()
             .persistent
-            .build_with(&modeling_workspace::inserts::ViewInputs::of_view(
-                cx.view,
-                cx.document,
-            ));
+            .build_with(&**cx.view);
         let mesh = modeling_workspace::viewport::scene_nodes::rich_mesh(&built);
         lines.push(format!(
             "meshdump: faces={} edges={} unnamed_edges={} unnamed={}",
@@ -268,9 +265,6 @@ impl PartWorkspace {
                     "debug dump selected: {:?} {:?}",
                     pick.kind, pick.name
                 ));
-            }
-            if let Some(step) = s.selected_part {
-                lines.push(format!("debug dump selected: Part {step}"));
             }
             if let Some((snap, near)) = s.hovered_snap {
                 lines.push(format!(

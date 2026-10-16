@@ -2,7 +2,7 @@
 
 use crate::joint::{Joint, JointChange};
 use modeling_module::body::BodyId;
-use modeling_module::operation::insert::Placement;
+use modeling_module::placement::Placement;
 use module::DataSection;
 use project::DataId;
 use serde::{Deserialize, Serialize};

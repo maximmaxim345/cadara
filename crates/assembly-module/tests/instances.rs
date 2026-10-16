@@ -1,9 +1,10 @@
 use assembly_module::assembly::{Assembly, AssemblyTransaction, InstanceTarget};
 use assembly_module::build::{placement_beside, BuiltAssembly, SourceError};
 use assembly_module::session::AssemblySession;
-use modeling_module::operation::insert::Placement;
+use modeling_module::body::Body;
 use modeling_module::persistent_data::PersistentData;
-use modeling_module::topo::name::NameTag;
+use modeling_module::placement::Placement;
+use modeling_module::topo::name::{NameTag, TopoName};
 use module::DataSection;
 use occara::shape::Shape;
 use std::sync::Arc;
@@ -151,6 +152,23 @@ fn a_body_instance_places_only_that_body() {
     let solids = built.model.shape.solids();
     assert_eq!(solids.len(), 1);
     assert!(solids[0].mesh().vertices().iter().all(|v| v.x() < 1.1));
+}
+
+#[test]
+fn a_body_instance_names_only_that_body() {
+    let source = two_bodies();
+    let parts = source.build();
+    let face_names = |body: &Body| -> Vec<TopoName> {
+        body.shape
+            .faces()
+            .filter_map(|f| parts.names.name_of(&Shape::from_face(&f)).cloned())
+            .collect()
+    };
+    let (left, right) = (face_names(&parts.bodies[0]), face_names(&parts.bodies[1]));
+    let built = body_instance(InstanceTarget::Body(parts.bodies[0].id.clone()), &source);
+    let names = &built.model.occurrences[0].source.names;
+    assert!(left.iter().all(|n| !names.resolve(n).is_empty()));
+    assert!(right.iter().all(|n| names.resolve(n).is_empty()));
 }
 
 #[test]

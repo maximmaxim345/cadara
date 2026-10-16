@@ -1,7 +1,7 @@
 //! Snap triads and the joint axis drawn over the viewport.
 
 use crate::assembly::dialogs::axis_color;
-use crate::assembly::joints::{part_snap, SnapField};
+use crate::assembly::joints::SnapField;
 use crate::assembly::{AssemblyWorkspace, Message, ViewCx};
 
 use iced::widget::canvas::{self, Frame, Geometry, Path, Stroke};
@@ -160,7 +160,7 @@ impl AssemblyWorkspace {
             if let Some(frame) = state
                 .hovered_snap_pick
                 .as_ref()
-                .and_then(|pick| model.snap_frame(&pick.snap(&model)?))
+                .and_then(|pick| pick.frame(&model))
             {
                 projector.triad(&frame, HOVER_TRIAD_PX, &mut lines);
             }
@@ -171,17 +171,11 @@ impl AssemblyWorkspace {
         });
         if let Some(joint) = joint {
             for field in [SnapField::First, SnapField::Second] {
-                if let Some(frame) = field
-                    .snap(&joint)
-                    .and_then(|snap| model.snap_frame(&part_snap(snap)))
-                {
+                if let Some(frame) = field.snap(&joint).and_then(|snap| snap.frame(&model)) {
                     projector.triad(&frame, PICKED_TRIAD_PX, &mut lines);
                 }
             }
-            let second = joint
-                .second
-                .as_deref()
-                .and_then(|snap| model.snap_frame(&part_snap(snap)));
+            let second = joint.second.as_deref().and_then(|snap| snap.frame(&model));
             if let (Some(_), Some(second)) = (&joint.first, second) {
                 let frame = second * joint.axis.from_z();
                 let turns = joint.kind.turns() || joint.angle_deg != 0.0;

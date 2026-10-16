@@ -1,6 +1,6 @@
 use glam::Vec3;
 use modeling_module::occurrence::isometry;
-use modeling_module::operation::insert::Placement;
+use modeling_module::placement::Placement;
 use modeling_workspace::viewport::camera::{Camera, StandardView};
 use modeling_workspace::viewport::manipulator::{
     handles, Drag, Handle, Manipulator, Moved, PlaneAxes,

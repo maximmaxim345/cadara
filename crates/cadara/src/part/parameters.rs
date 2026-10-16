@@ -480,7 +480,7 @@ impl PartWorkspace {
         let name = self.params.confirm_delete.as_ref()?;
         let names: Vec<String> = Self::parameter_uses(cx, name)
             .into_iter()
-            .filter_map(|id| Some(Self::step_title(cx, &Self::step(cx, id)?)))
+            .filter_map(|id| Some(Self::step(cx, id)?.name))
             .collect();
         let users = match names.as_slice() {
             [] => String::new(),

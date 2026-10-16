@@ -319,9 +319,6 @@ impl App {
                 received.extend(autosave.map(|a| (a.path().to_path_buf(), inserted)));
             }
         }
-        if !received.is_empty() {
-            self.part_session.source_bodies = crate::part::inserts::SourceBodies::default();
-        }
         for (path, attachments) in received {
             self.refresh_importers(&path, &attachments);
         }

@@ -3,9 +3,8 @@ use common::{add, cube};
 use modeling_module::inputs::{NoProject, ProjectInputs};
 use modeling_module::operation::chamfer::{Chamfer, ChamferTarget};
 use modeling_module::operation::import::Import;
-use modeling_module::operation::insert::InsertError;
 use modeling_module::operation::ModelingOperation;
-use modeling_module::persistent_data::{BuiltModel, PersistentData};
+use modeling_module::persistent_data::PersistentData;
 use modeling_module::step_error::{ImportError, WalkError};
 use modeling_module::topo::name::{NameTag, RefSelector, SubshapeKind, TopoName, TopoRef};
 use occara::geom::{Point, Vector};
@@ -18,10 +17,6 @@ const IMPORT: u128 = 1;
 struct Files(Arc<project::Attachment>);
 
 impl ProjectInputs for Files {
-    fn built(&self, _document: project::DocumentId) -> Result<Arc<BuiltModel>, InsertError> {
-        Err(InsertError::Missing)
-    }
-
     fn attachment(&self, _id: project::AttachmentId) -> Option<Arc<project::Attachment>> {
         Some(Arc::clone(&self.0))
     }

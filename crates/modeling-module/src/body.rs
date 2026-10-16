@@ -18,12 +18,10 @@ pub struct BodyId {
     pub index: u32,
 }
 
-/// A part of the document: one body of its own, or one inserted document.
+/// A part of the document: one body of its own.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum PartId {
     Body(BodyId),
-    /// The document placed by this insert step.
-    Insert(Uuid),
 }
 
 /// One connected solid of the built model.

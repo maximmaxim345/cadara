@@ -7,8 +7,8 @@ use workspace::Read;
 
 use assembly_module::joint::{Joint, JointAxis, JointChange, JointKind, Snap};
 use assembly_module::session::{DraftItem, DraftOrigin, SessionChange};
-use modeling_module::operation::joint::{PartRef, Snap as PartSnap, SnapGeometry};
 use modeling_module::persistent_data::BuiltModel;
+use modeling_module::snap::SnapGeometry;
 use modeling_module::topo::name::TopoRef;
 use modeling_workspace::viewport::state::{ModelingViewportState, PickMode, SnapPick};
 use occara::shape::Shape;
@@ -56,15 +56,6 @@ impl SnapField {
             Self::First => Self::Second,
             Self::Second => Self::First,
         }
-    }
-}
-
-/// The snap as a part level snap on the instance, which the shown model names and frames.
-pub fn part_snap(snap: &Snap) -> PartSnap {
-    PartSnap {
-        part: PartRef::Insert(snap.instance),
-        at: snap.at.clone(),
-        on: snap.on.clone(),
     }
 }
 
@@ -165,7 +156,7 @@ impl AssemblyWorkspace {
         let picks: Vec<SnapPick> = [joint.first.as_deref(), joint.second.as_deref()]
             .into_iter()
             .flatten()
-            .filter_map(|snap| SnapPick::of(&part_snap(snap), model.as_deref()?))
+            .filter_map(|snap| SnapPick::of(snap, model.as_deref()?))
             .collect();
         self.shown_picks.clone_from(&picks);
         cx.viewport
@@ -219,18 +210,7 @@ impl AssemblyWorkspace {
             .iter()
             .find(|p| !self.shown_picks.contains(p))
             .cloned();
-        let snap = clicked.and_then(|pick| {
-            let model = state.model.as_ref()?;
-            let snap = pick.snap(&model.0)?;
-            let PartRef::Insert(instance) = snap.part else {
-                return None;
-            };
-            Some(Snap {
-                instance,
-                at: snap.at,
-                on: snap.on,
-            })
-        });
+        let snap = clicked.and_then(|pick| pick.snap(&state.model.as_ref()?.0));
         let Some(snap) = snap else {
             // A click on a shown marker unpicks nothing, the field keeps its snap.
             self.activate_field(&cx.read(), field);

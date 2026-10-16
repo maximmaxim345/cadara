@@ -77,7 +77,7 @@ impl PartWorkspace {
         }
     }
 
-    /// Enter: commits the typed dimension, converts the ruler, inserts the picked document, else accepts the sketch.
+    /// Enter: commits the typed dimension, converts the ruler, else accepts the sketch.
     pub(crate) fn confirm(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
         if self.dimension_edit.is_some() {
             self.commit_ruler(cx, true);
@@ -178,7 +178,6 @@ impl PartWorkspace {
                 (sketching && !s.sketch_selection.is_empty())
                     || (model_picks
                         && (!s.selected.is_empty()
-                            || s.selected_part.is_some()
                             || s.selected_sketch.is_some()
                             || !s.picked_regions.is_empty()
                             || !s.picked_curves.is_empty()))

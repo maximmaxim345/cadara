@@ -17,6 +17,7 @@ viewport = { path = "../viewport" }
 computegraph = { path = "../computegraph" }
 modeling-module.workspace = true
 model-cache.workspace = true
+assembly-module.workspace = true
 occara.workspace = true
 project.workspace = true
 iced.workspace = true
@@ -31,4 +32,3 @@ log.workspace = true
 
 [dev-dependencies]
 module.workspace = true
-assembly-module.workspace = true

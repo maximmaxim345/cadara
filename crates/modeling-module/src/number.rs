@@ -3,7 +3,7 @@
 use crate::operation::sketch::{SketchConstraint, SketchPlane};
 use crate::operation::sketch_pattern::PatternValue;
 use crate::operation::{
-    extrude::ExtrudeExtent, hole::HoleKind, insert::Insert, move_body::MoveBody, pattern::Pattern,
+    extrude::ExtrudeExtent, hole::HoleKind, move_body::MoveBody, pattern::Pattern,
     ModelingOperation,
 };
 use serde::{Deserialize, Serialize};
@@ -27,8 +27,6 @@ pub enum Number {
     RotateX,
     RotateY,
     RotateZ,
-    /// A joint's turn about its snap axis.
-    JointAngle,
     /// A reference image's size across.
     Width,
     /// A reference image's turn in its plane.
@@ -55,7 +53,7 @@ impl Number {
             Self::Distance => "Distance",
             Self::Thickness => "Thickness",
             Self::Diameter => "Diameter",
-            Self::Angle | Self::JointAngle => "Angle",
+            Self::Angle => "Angle",
             Self::Offset => "Offset",
             Self::Count => "Count",
             Self::Spacing => "Spacing",
@@ -74,12 +72,9 @@ impl Number {
     #[must_use]
     pub const fn unit(self) -> Unit {
         match self {
-            Self::Angle
-            | Self::RotateX
-            | Self::RotateY
-            | Self::RotateZ
-            | Self::JointAngle
-            | Self::Rotation => Unit::Degree,
+            Self::Angle | Self::RotateX | Self::RotateY | Self::RotateZ | Self::Rotation => {
+                Unit::Degree
+            }
             Self::Count => Unit::Count,
             Self::Opacity => Unit::Percent,
             Self::Spacing
@@ -115,7 +110,7 @@ impl Number {
             ModelingOperation::Datum(_) => &[Self::Offset],
             ModelingOperation::Pattern(Pattern::Linear { .. }) => &[Self::Count, Self::Spacing],
             ModelingOperation::Pattern(Pattern::Circular { .. }) => &[Self::Count, Self::Angle],
-            ModelingOperation::Insert(_) | ModelingOperation::Move(_) => &[
+            ModelingOperation::Move(_) => &[
                 Self::X,
                 Self::Y,
                 Self::Z,
@@ -123,7 +118,6 @@ impl Number {
                 Self::RotateY,
                 Self::RotateZ,
             ],
-            ModelingOperation::Joint(_) => &[Self::Offset, Self::JointAngle],
             ModelingOperation::ReferenceImage(_) => {
                 &[Self::X, Self::Y, Self::Rotation, Self::Width, Self::Opacity]
             }
@@ -165,22 +159,18 @@ impl Number {
             (Self::Angle, ModelingOperation::Pattern(Pattern::Circular { angle, .. })) => {
                 Some(angle.to_degrees())
             }
-            (Self::Offset, ModelingOperation::Joint(j)) => Some(j.offset[2]),
-            (Self::JointAngle, ModelingOperation::Joint(j)) => Some(j.angle_deg),
             (Self::X, ModelingOperation::ReferenceImage(i)) => Some(i.center[0]),
             (Self::Y, ModelingOperation::ReferenceImage(i)) => Some(i.center[1]),
             (Self::Rotation, ModelingOperation::ReferenceImage(i)) => Some(i.rotation_deg),
             (Self::Width, ModelingOperation::ReferenceImage(i)) => Some(i.width),
             (Self::Opacity, ModelingOperation::ReferenceImage(i)) => Some(i.opacity),
-            (
-                _,
-                ModelingOperation::Insert(Insert { placement, .. })
-                | ModelingOperation::Move(MoveBody { placement, .. }),
-            ) => match self.placement_index() {
-                Some(i) if i < 3 => Some(placement.translation[i]),
-                Some(i) => Some(placement.rotation_deg[i - 3]),
-                None => None,
-            },
+            (_, ModelingOperation::Move(MoveBody { placement, .. })) => {
+                match self.placement_index() {
+                    Some(i) if i < 3 => Some(placement.translation[i]),
+                    Some(i) => Some(placement.rotation_deg[i - 3]),
+                    None => None,
+                }
+            }
             _ => None,
         }
     }
@@ -226,27 +216,23 @@ impl Number {
             (Self::Angle, ModelingOperation::Pattern(Pattern::Circular { angle, .. })) => {
                 *angle = value.to_radians();
             }
-            (Self::Offset, ModelingOperation::Joint(j)) => j.offset[2] = value,
-            (Self::JointAngle, ModelingOperation::Joint(j)) => j.angle_deg = value,
             (Self::X, ModelingOperation::ReferenceImage(i)) => i.center[0] = value,
             (Self::Y, ModelingOperation::ReferenceImage(i)) => i.center[1] = value,
             (Self::Rotation, ModelingOperation::ReferenceImage(i)) => i.rotation_deg = value,
             (Self::Width, ModelingOperation::ReferenceImage(i)) => i.width = value,
             (Self::Opacity, ModelingOperation::ReferenceImage(i)) => i.opacity = value,
-            (
-                _,
-                ModelingOperation::Insert(Insert { placement, .. })
-                | ModelingOperation::Move(MoveBody { placement, .. }),
-            ) => match self.placement_index() {
-                Some(i) if i < 3 => placement.translation[i] = value,
-                Some(i) => placement.rotation_deg[i - 3] = value,
-                None => {}
-            },
+            (_, ModelingOperation::Move(MoveBody { placement, .. })) => {
+                match self.placement_index() {
+                    Some(i) if i < 3 => placement.translation[i] = value,
+                    Some(i) => placement.rotation_deg[i - 3] = value,
+                    None => {}
+                }
+            }
             _ => {}
         }
     }
 
-    /// Position in an insert's or move's placement: X, Y, Z, then the rotations.
+    /// Position in a move's placement: X, Y, Z, then the rotations.
     const fn placement_index(self) -> Option<usize> {
         match self {
             Self::X => Some(0),
@@ -276,7 +262,6 @@ impl Number {
             | Self::RotateX
             | Self::RotateY
             | Self::RotateZ
-            | Self::JointAngle
             | Self::Rotation => true,
             Self::Count => value >= 2.0 && value.fract() == 0.0,
         }
@@ -293,7 +278,7 @@ impl Number {
             Self::Opacity => "Enter a share from 0 to 100, like 50.",
             Self::Angle => "Enter an angle up to 360, like 90 or 180 deg.",
             Self::Offset | Self::X | Self::Y | Self::Z => "Enter a length, like 10 or -5 mm.",
-            Self::RotateX | Self::RotateY | Self::RotateZ | Self::JointAngle | Self::Rotation => {
+            Self::RotateX | Self::RotateY | Self::RotateZ | Self::Rotation => {
                 "Enter an angle, like 90 or -45 deg."
             }
             Self::Count => "Enter a whole number from 2 up, like 3.",

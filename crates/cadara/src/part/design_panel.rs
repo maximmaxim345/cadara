@@ -9,7 +9,6 @@ use crate::part::step_kind::StepKind;
 use crate::part::step_kind::{step_glyph, step_kind};
 use icara::{menu_item, menu_separator, RailMark, RowState};
 use modeling_module::body::PartId;
-use modeling_module::operation::joint::JointKind;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{ModelingTransaction, Step};
 use modeling_module::session_data::{Rollback, SessionChange};
@@ -55,19 +54,6 @@ pub enum TreeKey {
 /// Steps shown with an eye: reference geometry rather than bodies.
 const fn has_eye(kind: StepKind) -> bool {
     matches!(kind, StepKind::Sketch | StepKind::Datum | StepKind::Image)
-}
-
-/// The timeline glyph of a step, per joint kind for joints.
-const fn row_glyph(operation: &ModelingOperation) -> &'static str {
-    match operation {
-        ModelingOperation::Insert(_) => "\u{2295}",
-        ModelingOperation::Joint(joint) => match joint.kind {
-            JointKind::Rigid => "\u{229e}",
-            JointKind::Revolute => "\u{27f2}",
-            JointKind::Slider => "\u{21c6}",
-        },
-        operation => step_glyph(step_kind(operation)),
-    }
 }
 
 /// Step messages, see `PartWorkspace::update_tree`.
@@ -249,17 +235,14 @@ impl PartWorkspace {
                             data.apply_session(SessionChange::LeaveSketch, cb);
                         });
                     }
-                    let joints = Self::joints_using(&cx.read(), id);
                     let before = Self::steps(&cx.read());
                     Self::commit(cx, |data, cb| {
-                        for id in std::iter::once(id).chain(joints) {
-                            data.apply_persistent(
-                                ModelingTransaction::Delete(
-                                    modeling_module::persistent_data::Delete { id },
-                                ),
-                                cb,
-                            );
-                        }
+                        data.apply_persistent(
+                            ModelingTransaction::Delete(modeling_module::persistent_data::Delete {
+                                id,
+                            }),
+                            cb,
+                        );
                     });
                     Self::carry_rollback_over(cx, &before);
                 }
@@ -312,13 +295,10 @@ impl PartWorkspace {
             let blocker = Self::persistent(cx).order_blocker(*from, *to);
             self.reorder_notice = blocker.map(|(later, earlier)| {
                 let (later, earlier) = (&steps[later], &steps[earlier]);
-                Self::joint_order_notice(cx, later, earlier).unwrap_or_else(|| {
-                    format!(
-                        "{} uses {}, it must stay after it.",
-                        Self::step_title(cx, later),
-                        Self::step_title(cx, earlier)
-                    )
-                })
+                format!(
+                    "{} uses {}, it must stay after it.",
+                    later.name, earlier.name
+                )
             });
             return self.reorder_notice.is_some();
         }
@@ -342,7 +322,7 @@ impl PartWorkspace {
                 let Some(step) = Self::steps(cx).into_iter().find(|s| s.id == *id) else {
                     return iced::Task::none();
                 };
-                Self::step_title(cx, &step)
+                step.name
             }
             RenameTarget::Part(part) => Self::part_title(cx, part),
         };
@@ -364,7 +344,7 @@ impl PartWorkspace {
             RenameTarget::Step(id) => {
                 if Self::steps(&cx.read())
                     .iter()
-                    .any(|s| s.id == id && Self::step_title(&cx.read(), s) != name)
+                    .any(|s| s.id == id && s.name != name)
                 {
                     Self::commit_tx(
                         cx,
@@ -383,15 +363,6 @@ impl PartWorkspace {
                         new_name: name.to_string(),
                     }),
                 ),
-                PartId::Insert(id) => {
-                    Self::commit_tx(
-                        cx,
-                        ModelingTransaction::Rename(modeling_module::persistent_data::Rename {
-                            id,
-                            new_name: name.to_string(),
-                        }),
-                    );
-                }
             },
             RenameTarget::Part(_) => {}
         }
@@ -466,22 +437,16 @@ impl PartWorkspace {
             .persistent
     }
 
-    /// The question before deleting a step others use: joints on an insert
-    /// go with it, other users stay and show errors.
+    /// The question before deleting a step others use, whose users stay and show errors.
     pub(crate) fn delete_step_dialog<'a>(
         &'a self,
         cx: &ViewCx<'a>,
     ) -> Option<iced::Element<'a, Message>> {
         let step = Self::step(cx, self.confirm_delete_step?)?;
-        let joints = Self::joints_using(cx, step.id);
-        let (deleted, broken): (Vec<Uuid>, Vec<Uuid>) = Self::persistent(cx)
-            .dependents(step.id)
-            .into_iter()
-            .partition(|id| joints.contains(id));
         let names = |ids: Vec<Uuid>| -> Option<String> {
             let names: Vec<String> = ids
                 .into_iter()
-                .filter_map(|id| Some(Self::step_title(cx, &Self::step(cx, id)?)))
+                .filter_map(|id| Some(Self::step(cx, id)?.name))
                 .collect();
             match names.as_slice() {
                 [] => None,
@@ -489,10 +454,11 @@ impl PartWorkspace {
                 [rest @ .., last] => Some(format!("{} and {last} use", rest.join(", "))),
             }
         };
-        let mut question = vec![format!("Delete {}?", Self::step_title(cx, &step))];
-        question
-            .extend(names(deleted).map(|users| format!("{users} it and will be deleted with it.")));
-        question.extend(names(broken).map(|users| format!("{users} it and will show errors.")));
+        let mut question = vec![format!("Delete {}?", step.name)];
+        question.extend(
+            names(Self::persistent(cx).dependents(step.id))
+                .map(|users| format!("{users} it and will show errors.")),
+        );
         let body = iced::widget::column![
             iced::widget::text(question.join(" ")).size(icara::theme::TEXT_BODY),
             icara::dialog_footer(
@@ -734,13 +700,9 @@ impl PartWorkspace {
         let body = iced::widget::mouse_area(timeline)
             .on_press(Message::Step(StepMessage::ClearRowSelection));
         match draft {
-            Some(draft) if finish_first => icara::tooltip(
-                body,
-                format!(
-                    "Finish or cancel {} first",
-                    Self::step_title(cx, &draft.step)
-                ),
-            ),
+            Some(draft) if finish_first => {
+                icara::tooltip(body, format!("Finish or cancel {} first", draft.step.name))
+            }
             _ => body.into(),
         }
     }
@@ -787,9 +749,9 @@ impl PartWorkspace {
                     Message::Escape,
                 ))
             }
-            _ => Self::step_title(cx, step).into(),
+            _ => step.name.clone().into(),
         };
-        let mut row = icara::tree_row(icara::RowIcon::Text(row_glyph(&step.operation)), name)
+        let mut row = icara::tree_row(icara::RowIcon::Text(step_glyph(kind)), name)
             .trailing(eye)
             .state(state)
             .error(error.is_some())

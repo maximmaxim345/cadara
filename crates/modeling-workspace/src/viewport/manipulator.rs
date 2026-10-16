@@ -1,5 +1,5 @@
 //! The placement manipulator: arrows, quarter rings and a center square on
-//! an insert's placement origin, aligned to the world axes or kept within a
+//! a placement origin, aligned to the world axes or kept within a
 //! plane, and how dragging them changes the placement.
 
 use super::camera::Camera;
@@ -7,7 +7,7 @@ use super::picking::{screen_ray, Ray};
 use super::sketch_picks::to_screen;
 use super::state::ModelingViewportState;
 use glam::Vec3;
-use modeling_module::operation::insert::Placement;
+use modeling_module::placement::Placement;
 use nalgebra::{UnitQuaternion, Vector3};
 use uuid::Uuid;
 
@@ -24,7 +24,7 @@ const RING_SPAN: f32 = std::f32::consts::PI / 3.0;
 const ROTATION_STEP_DEG: f64 = 15.0;
 const TRANSLATION_STEP_MM: f64 = 1.0;
 
-/// The insert, moved body or reference image the manipulator sits on.
+/// The instance, moved body or reference image the manipulator sits on.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Manipulator {
     pub step: Uuid,

@@ -1,5 +1,4 @@
-//! The Parts panel: one row per connected solid of the own body, then one
-//! per inserted document.
+//! The Parts panel: one row per connected solid of the own body.
 
 use crate::part::{Cx, Message, PartWorkspace, ViewCx};
 use workspace::Read;
@@ -12,7 +11,7 @@ use icara::menu_item;
 use modeling_module::body::PartId;
 use modeling_module::operation::{pattern::PatternSource, ModelingOperation};
 use modeling_module::session_data::SessionChange;
-use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
+use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
 
 /// Panel messages, see `PartWorkspace::update_panels`.
@@ -27,34 +26,28 @@ pub enum PanelMessage {
 }
 
 impl PartWorkspace {
-    /// The part's given name, the default name of bodies, or the insert's title.
+    /// The part's given name, or the default name of its body.
     pub(crate) fn part_title(cx: &ViewCx<'_>, part: &PartId) -> String {
-        match part {
-            PartId::Body(id) => {
-                if let Some(name) = Self::persistent(cx).body_name(id) {
-                    return name.to_string();
-                }
-                cx.viewport
-                    .state
-                    .plugin_state::<ModelingViewportState>()
-                    .and_then(|s| s.model)
-                    .and_then(|model| {
-                        model
-                            .0
-                            .bodies
-                            .iter()
-                            .find(|b| b.id == *id)
-                            .map(modeling_module::body::Body::default_name)
-                    })
-                    .unwrap_or_default()
-            }
-            PartId::Insert(step) => {
-                Self::step(cx, *step).map_or_else(String::new, |step| Self::step_title(cx, &step))
-            }
+        let PartId::Body(id) = part;
+        if let Some(name) = Self::persistent(cx).body_name(id) {
+            return name.to_string();
         }
+        cx.viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .and_then(|s| s.model)
+            .and_then(|model| {
+                model
+                    .0
+                    .bodies
+                    .iter()
+                    .find(|b| b.id == *id)
+                    .map(modeling_module::body::Body::default_name)
+            })
+            .unwrap_or_default()
     }
 
-    /// Parts at the cursor with the part number of bodies, zero for inserts.
+    /// Parts at the cursor with the part number of bodies.
     pub(crate) fn parts(cx: &ViewCx<'_>) -> Vec<(PartId, u32)> {
         cx.viewport
             .state
@@ -68,10 +61,7 @@ impl PartWorkspace {
         let steps = Self::steps(cx);
         let exists = |id: &uuid::Uuid| steps.iter().any(|s| s.id == *id);
         hidden.step_visibility.retain(|id, _| exists(id));
-        hidden.parts.retain(|part| match part {
-            PartId::Body(id) => exists(&id.step),
-            PartId::Insert(step) => exists(step),
-        });
+        hidden.parts.retain(|PartId::Body(id)| exists(&id.step));
         hidden
     }
 
@@ -117,7 +107,7 @@ impl PartWorkspace {
     }
 
     pub(crate) fn parts_panel<'a>(&'a self, cx: &ViewCx<'a>) -> iced::Element<'a, Message> {
-        use iced::widget::{column, container, row, scrollable, text};
+        use iced::widget::{column, container, scrollable, text};
 
         let hidden = &Self::session(cx).hidden_parts;
         let mut rows = column![];
@@ -133,13 +123,6 @@ impl PartWorkspace {
             );
         }
         for (part, _) in parts {
-            let insert = match &part {
-                PartId::Insert(step) => Self::step(cx, *step).and_then(|s| match s.operation {
-                    ModelingOperation::Insert(insert) => Some(insert),
-                    _ => None,
-                }),
-                PartId::Body(_) => None,
-            };
             let name: icara::NameCell<'_, Message> = match &self.renaming {
                 Some(renaming) if renaming.target == RenameTarget::Part(part.clone()) => {
                     icara::NameCell::Editor(icara::commit_outside(
@@ -153,15 +136,7 @@ impl PartWorkspace {
                         Message::Escape,
                     ))
                 }
-                _ => insert.as_ref().map_or_else(
-                    || Self::part_title(cx, &part).into(),
-                    |insert| {
-                        icara::NameCell::Noted(
-                            Self::part_title(cx, &part),
-                            format!("from {}", Self::insert_source_name(cx, insert)),
-                        )
-                    },
-                ),
+                _ => Self::part_title(cx, &part).into(),
             };
             let eye = icara::eye_toggle(
                 hidden.contains(&part),
@@ -169,31 +144,17 @@ impl PartWorkspace {
                     part.clone(),
                 ))),
             );
-            let trailing: iced::Element<'_, Message> =
-                if insert.as_ref().is_some_and(|i| i.grounded) {
-                    row![icara::icon(icara::Icon::Pin, 14.0, icara::theme::INK), eye]
-                        .spacing(6)
-                        .align_y(iced::Alignment::Center)
-                        .into()
-                } else {
-                    eye.into()
-                };
             rows = rows.push(
-                icara::tree_row(
-                    if insert.is_some() {
-                        icara::RowIcon::Linked(icara::Icon::Cube)
-                    } else {
-                        icara::RowIcon::Icon(icara::Icon::Cube)
-                    },
-                    name,
-                )
-                .trailing(trailing)
-                .selected(self.part_row_selected(cx, &part))
-                .on_press(Message::Panel(PanelMessage::SelectPart(part.clone())))
-                .on_double_click(Message::Step(StepMessage::StartRename(RenameTarget::Part(
-                    part.clone(),
-                ))))
-                .on_right_press(move |at| Message::OpenMenu(MenuTarget::Part(part.clone()), at)),
+                icara::tree_row(icara::RowIcon::Icon(icara::Icon::Cube), name)
+                    .trailing(iced::Element::from(eye))
+                    .selected(self.part_row_selected(cx, &part))
+                    .on_press(Message::Panel(PanelMessage::SelectPart(part.clone())))
+                    .on_double_click(Message::Step(StepMessage::StartRename(RenameTarget::Part(
+                        part.clone(),
+                    ))))
+                    .on_right_press(move |at| {
+                        Message::OpenMenu(MenuTarget::Part(part.clone()), at)
+                    }),
             );
         }
         let body = scrollable(container(rows).padding(iced::Padding {
@@ -212,13 +173,8 @@ impl PartWorkspace {
         .into()
     }
 
-    /// Whether `part` shows selected, a part picked in the viewport taking over from a body row.
+    /// Whether `part` shows selected.
     fn part_row_selected(&self, cx: &ViewCx<'_>, part: &PartId) -> bool {
-        let viewport = cx
-            .viewport
-            .state
-            .plugin_state::<ModelingViewportState>()
-            .and_then(|s| s.selected_part);
         match part {
             PartId::Body(body) if self.active_field == Some(PickField::Bodies) => Self::draft(cx)
                 .is_some_and(|d| match &d.step.operation {
@@ -228,8 +184,7 @@ impl PartWorkspace {
                     ),
                     _ => false,
                 }),
-            PartId::Insert(step) => viewport == Some(*step),
-            PartId::Body(body) => viewport.is_none() && self.body_selected.as_ref() == Some(body),
+            PartId::Body(body) => self.body_selected.as_ref() == Some(body),
         }
     }
 
@@ -280,26 +235,9 @@ impl PartWorkspace {
             {
                 self.pick_body_row(cx, &body);
             }
-            PanelMessage::SelectPart(part) => {
+            PanelMessage::SelectPart(modeling_module::body::PartId::Body(body)) => {
                 self.clear_parameter_selection();
-                self.body_selected = match &part {
-                    modeling_module::body::PartId::Body(body) => Some(body.clone()),
-                    modeling_module::body::PartId::Insert(_) => None,
-                };
-                cx.viewport
-                    .state
-                    .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                        if s.pick_mode != PickMode::Normal {
-                            return;
-                        }
-                        s.selected_part = match part {
-                            modeling_module::body::PartId::Insert(step) => {
-                                s.selected.clear();
-                                Some(step)
-                            }
-                            modeling_module::body::PartId::Body(_) => None,
-                        };
-                    });
+                self.body_selected = Some(body);
             }
             PanelMessage::ToggleStepVisibility(step_id) => {
                 let change = Self::session(&cx.read())

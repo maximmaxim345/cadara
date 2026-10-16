@@ -1,8 +1,9 @@
 //! Joints: one instance placed against another by matching two snap points.
 
-use modeling_module::operation::joint::SnapGeometry;
+use modeling_module::persistent_data::BuiltModel;
+use modeling_module::snap::SnapGeometry;
 use modeling_module::topo::name::TopoRef;
-use nalgebra::{UnitQuaternion, Vector3};
+use nalgebra::{Isometry3, UnitQuaternion, Vector3};
 use serde::{Deserialize, Serialize};
 use std::hash::{Hash, Hasher};
 use uuid::Uuid;
@@ -68,6 +69,19 @@ pub struct Snap {
     pub at: SnapGeometry,
     /// The face an edge, vertex or circle snap was picked from, whose normal is then its Z axis.
     pub on: Option<TopoRef>,
+}
+
+impl Snap {
+    /// The snap's frame in the assembly `model`, `None` when its instance or geometry is gone.
+    #[must_use]
+    pub fn frame(&self, model: &BuiltModel) -> Option<Isometry3<f64>> {
+        model
+            .occurrences
+            .iter()
+            .find(|o| o.step == self.instance)?
+            .frame_at(&self.at, self.on.as_ref())
+            .ok()
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

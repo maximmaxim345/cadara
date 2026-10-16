@@ -52,8 +52,6 @@ const fn takes(kind: StepKind) -> &'static str {
         StepKind::Datum => "Datum takes a flat face",
         StepKind::Image => "Image takes a flat face",
         StepKind::Hole => "Hole takes points",
-        StepKind::Joint => "Joint picks its snaps in its dialog",
-        StepKind::Insert => "Insert picks a document",
         StepKind::Import => "Import picks a file",
     }
 }

@@ -196,10 +196,7 @@ impl PartWorkspace {
             .open_data_by_id::<modeling_module::ModelingModule>(cx.data)
             .expect("the open document holds its modeling data")
             .persistent
-            .build_session_with(
-                Self::session(cx),
-                &modeling_workspace::inserts::ViewInputs::of_view(cx.view, cx.document),
-            )
+            .build_session_with(Self::session(cx), &**cx.view)
     }
 
     /// Sketch `step_id` as stored when the viewport last walked it, and as walked.

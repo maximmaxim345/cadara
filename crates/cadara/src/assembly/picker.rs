@@ -68,7 +68,7 @@ impl AssemblyWorkspace {
             self.cache.built(cx.view, source),
         ) {
             (Ok(scene), Ok(source)) => assembly_module::build::placement_beside(&scene, &source),
-            _ => modeling_module::operation::insert::Placement::default(),
+            _ => modeling_module::placement::Placement::default(),
         };
         let instance = Instance {
             id: Uuid::new_v4(),

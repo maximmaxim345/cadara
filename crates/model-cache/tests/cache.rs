@@ -2,10 +2,7 @@ use assembly_module::build::SourceError;
 use assembly_module::session::{AssemblyDraft, DraftItem, DraftOrigin, SessionChange};
 use assembly_module::AssemblyModule;
 use model_cache::{ModelCache, Shown};
-use modeling_module::operation::insert::{Insert, InsertError, InsertTarget, Placement};
-use modeling_module::operation::ModelingOperation;
 use modeling_module::session_data;
-use modeling_module::step_error::WalkError;
 use modeling_module::ModelingModule;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -133,26 +130,6 @@ fn a_loop_fails_at_the_instance_closing_it_whichever_builds_first() {
 }
 
 #[test]
-fn old_insert_steps_build_their_source_through_the_cache() {
-    let mut f = Fixture::new();
-    let (leg_document, _) = f.part(0.0);
-    let (_, part) = f.part(5.0);
-    f.step(
-        part,
-        3,
-        ModelingOperation::Insert(Insert {
-            source: leg_document,
-            placement: Placement::default(),
-            grounded: false,
-            target: InsertTarget::Whole,
-        }),
-    );
-    let built = ModelCache::new().built(&f.view(), part).unwrap();
-    assert!(built.errors.is_empty(), "{:?}", built.errors);
-    assert_eq!(built.occurrences.len(), 1);
-}
-
-#[test]
 fn a_part_inside_another_assembly_is_not_insertable() {
     let mut f = Fixture::new();
     let (table_document, table) = f.document::<AssemblyModule>();
@@ -168,30 +145,6 @@ fn a_part_inside_another_assembly_is_not_insertable() {
         assembly(cache.shown(&view, chair)).instance_errors,
         [(Uuid::from_u128(20), SourceError::NotInsertable)]
     );
-}
-
-#[test]
-fn old_insert_steps_inserting_each_other_fail_as_a_cycle() {
-    let mut f = Fixture::new();
-    let (first_document, first) = f.part(0.0);
-    let (second_document, second) = f.part(5.0);
-    for (part, source) in [(first, second_document), (second, first_document)] {
-        f.step(
-            part,
-            3,
-            ModelingOperation::Insert(Insert {
-                source,
-                placement: Placement::default(),
-                grounded: false,
-                target: InsertTarget::Whole,
-            }),
-        );
-    }
-    let built = ModelCache::new().built(&f.view(), first).unwrap();
-    assert!(built
-        .errors
-        .iter()
-        .any(|e| e.error == WalkError::Insert(InsertError::Cycle)));
 }
 
 #[test]

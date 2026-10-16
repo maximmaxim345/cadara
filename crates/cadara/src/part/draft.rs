@@ -39,9 +39,7 @@ pub const fn uses_draft(operation: &ModelingOperation) -> bool {
             | ModelingOperation::Loft(_)
             | ModelingOperation::Pattern(_)
             | ModelingOperation::Move(_)
-            | ModelingOperation::Insert(_)
             | ModelingOperation::Sketch(_)
-            | ModelingOperation::Joint(_)
     )
 }
 
@@ -141,10 +139,6 @@ impl PartWorkspace {
         };
         let step = draft.step.id;
         let name = draft.step.name.clone();
-        let fits_dialog = matches!(
-            draft.step.operation,
-            ModelingOperation::Insert(_) | ModelingOperation::Joint(_)
-        );
         self.numbers_edited = false;
         cx.shared.dialog_height = 0.0;
         self.draft_batch = None;
@@ -152,14 +146,6 @@ impl PartWorkspace {
         self.rename_draft = name;
         self.selected_step = Some(step);
         self.pending_step = None;
-        if fits_dialog {
-            let dialog = crate::view_frame::dialog_cover(cx.viewport);
-            cx.viewport
-                .state
-                .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                    s.fit_if_covered = Some((step, dialog));
-                });
-        }
         self.load_numbers();
         self.deactivate_field(cx);
         self.sync_offset_input(&cx.read());

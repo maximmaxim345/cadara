@@ -12,12 +12,12 @@ use modeling_module::operation::pattern::{Axis, AxisRef, Pattern, PatternSource,
 use modeling_module::operation::{
     extrude::{Extrude, ExtrudeExtent, ExtrudeMode},
     fillet::Fillet,
-    insert::Placement,
     move_body::{default_pivot, MoveBody},
     sketch::{Sketch, SketchChange, SketchPlane},
     ModelingChange, ModelingOperation,
 };
 use modeling_module::persistent_data::{Create, ModelingTransaction};
+use modeling_module::placement::Placement;
 use modeling_module::session_data::{Rollback, SessionChange};
 use modeling_module::topo::name::{NameTag, TopoRef};
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -282,8 +282,8 @@ impl PartWorkspace {
                 "Pattern",
             ),
             StepKind::Move => (ModelingOperation::Move(Self::new_move(cx)), "Move"),
-            // Joints and inserts open their own flows, images and imports their file pickers.
-            StepKind::Joint | StepKind::Insert | StepKind::Image | StepKind::Import => return None,
+            // Images and imports open their file pickers.
+            StepKind::Image | StepKind::Import => return None,
         })
     }
 

@@ -13,7 +13,6 @@ use iced::futures::{stream, Stream, StreamExt};
 use iced::time::{Duration, Instant};
 use image::ImageEncoder;
 use modeling_module::ModelingModule;
-use modeling_workspace::inserts::{users_of, ViewInputs};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -153,9 +152,9 @@ impl std::fmt::Debug for Thumbnails {
 
 /// Builds and rasterizes one data of `view`.
 fn render(view: &Arc<project::ProjectView>, data: project::DataId) -> Rendered {
-    let Some(document) = view.owner_of(data) else {
+    if view.owner_of(data).is_none() {
         return Rendered::Failed;
-    };
+    }
     if view.module_of(data) == Some(project::ModuleId::from_module::<AssemblyModule>()) {
         return model_cache::ModelCache::new()
             .built(view, data)
@@ -166,9 +165,7 @@ fn render(view: &Arc<project::ProjectView>, data: project::DataId) -> Rendered {
     let Some(design) = view.open_data_by_id::<ModelingModule>(data) else {
         return Rendered::Empty;
     };
-    let built = design
-        .persistent
-        .build_with(&ViewInputs::of_view(view, document));
+    let built = design.persistent.build_with(&**view);
     if !built.errors.is_empty() {
         return Rendered::Failed;
     }
@@ -232,20 +229,11 @@ impl App {
         }
     }
 
-    /// Renders `data` and the primary data of every document inserting its document or placing it.
+    /// Renders `data` and every data placing it.
     pub(crate) fn refresh_with_users(&mut self, path: &std::path::Path, data: project::DataId) {
         let users: Vec<project::DataId> = self
             .project_view_of(path)
-            .and_then(|view| {
-                let document = view.owner_of(data)?;
-                Some(
-                    users_of(view, document)
-                        .into_iter()
-                        .filter_map(|user| Some(view.open_document(user)?.primary()))
-                        .chain(view.users(data))
-                        .collect(),
-                )
-            })
+            .map(|view| view.users(data).into_iter().collect())
             .unwrap_or_default();
         self.refresh_thumbnail(path, data);
         for user in users {
@@ -267,12 +255,15 @@ impl App {
         let importers: Vec<project::DataId> = view
             .documents()
             .filter(|document| {
-                modeling_workspace::inserts::design_of(&view, document.id).is_some_and(|design| {
-                    design.steps().iter().any(|step| {
-                        matches!(&step.operation, ModelingOperation::Import(import)
-                            if attachments.contains(&import.attachment))
+                document
+                    .open_data_by_type::<ModelingModule>()
+                    .next()
+                    .is_some_and(|design| {
+                        design.persistent.steps().iter().any(|step| {
+                            matches!(&step.operation, ModelingOperation::Import(import)
+                                if attachments.contains(&import.attachment))
+                        })
                     })
-                })
             })
             .map(|document| document.primary())
             .collect();

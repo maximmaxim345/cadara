@@ -1,10 +1,29 @@
 //! Frames of joint snaps, resolved against a part's names in the part's frame.
 
-use crate::operation::joint::{Snap, SnapGeometry};
+use crate::operation::pattern::WorldAxis;
 use crate::topo::name::TopoRef;
 use crate::topo::registry::NameRegistry;
 use nalgebra::{Isometry3, Point3, Rotation3, Translation3, UnitQuaternion, Vector3};
 use occara::shape::{Face, Shape};
+use serde::{Deserialize, Serialize};
+
+/// A point with a full frame on a part. References on an instance use its
+/// source's names and frame.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SnapGeometry {
+    /// Centroid of a planar face's outer loop, holes ignored, Z along its outward normal.
+    FaceCenter(TopoRef),
+    /// Center of a circular edge.
+    CircleCenter(TopoRef),
+    /// Middle of a cylindrical face's axis, Z along the axis.
+    CylinderAxis(TopoRef),
+    /// Middle of a straight edge, X into `on` across the edge.
+    EdgeMidpoint(TopoRef),
+    /// A vertex of `edge`, X into `on` across the edge.
+    Vertex { vertex: Box<TopoRef>, edge: TopoRef },
+    /// The part's origin, Z along one of its axes.
+    Origin { axis: WorldAxis },
+}
 
 /// Why a snap has no frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -115,18 +134,6 @@ fn across_edge(
     let z = vector(&face.normal_at(&at).ok_or(SnapError::NoNormal)?);
     let into = z.cross(&(ends[1] - ends[0]));
     Ok(frame_from(origin, z, into))
-}
-
-/// The snap's frame on the part `shape`, named by `names`, in the part's frame.
-///
-/// # Errors
-/// Returns [`SnapError`] when the snap's geometry is gone or has the wrong shape.
-pub fn snap_frame(
-    names: &NameRegistry,
-    shape: &Shape,
-    snap: &Snap,
-) -> Result<Isometry3<f64>, SnapError> {
-    frame_at(names, shape, &snap.at, snap.on.as_ref())
 }
 
 /// The frame at `at` on the part `shape`, named by `names`, in the part's

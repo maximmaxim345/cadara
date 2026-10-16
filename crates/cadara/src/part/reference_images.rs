@@ -5,10 +5,10 @@ use workspace::Read;
 
 use crate::part::numbers::{Field, Input, Number, Unit};
 
-use modeling_module::operation::insert::Placement;
 use modeling_module::operation::reference_image::ReferenceImage;
 use modeling_module::operation::sketch::{ResolvedFrame, SketchPlane};
 use modeling_module::operation::ModelingOperation;
+use modeling_module::placement::Placement;
 use modeling_workspace::viewport::calibration::Calibration;
 use modeling_workspace::viewport::manipulator::{Manipulator, PlaneAxes};
 use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};

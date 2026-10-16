@@ -1,7 +1,7 @@
-use modeling_module::operation::insert::Placement;
 use modeling_module::operation::move_body::MoveBody;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, PersistentData};
+use modeling_module::placement::Placement;
 
 mod common;
 

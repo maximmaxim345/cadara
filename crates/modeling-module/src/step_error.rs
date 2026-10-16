@@ -1,8 +1,6 @@
 use crate::expression::ExpressionError;
-use crate::operation::insert::InsertError;
 use crate::operation::sketch::ComputeRegionsError;
 use crate::persistent_data::ModelingTransaction;
-use crate::snap::SnapError;
 use uuid::Uuid;
 
 /// A step that could not be applied. The walk skips it and continues.
@@ -42,10 +40,6 @@ pub enum WalkError {
     Hole(#[from] HoleError),
     #[error(transparent)]
     Pattern(#[from] PatternError),
-    #[error(transparent)]
-    Insert(#[from] InsertError),
-    #[error(transparent)]
-    Joint(#[from] JointError),
     #[error(transparent)]
     Move(#[from] MoveError),
     #[error(transparent)]
@@ -253,20 +247,6 @@ pub enum PatternError {
     Transform,
     #[error("The pattern boolean failed in the kernel.")]
     Boolean,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum JointError {
-    #[error("Both snaps of this joint are on the same part.")]
-    SamePart,
-    #[error("The part this joint uses is not inserted before it.")]
-    NotInserted,
-    #[error(transparent)]
-    Snap(#[from] SnapError),
-    #[error("Both parts are grounded, so the joint can't move either.")]
-    BothGrounded,
-    #[error("This joint conflicts with {0}.")]
-    Conflict(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]

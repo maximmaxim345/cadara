@@ -1,10 +1,9 @@
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::hole::{Hole, HoleKind};
-use modeling_module::operation::joint::SnapGeometry;
 use modeling_module::operation::sketch::{Plane, Point2D, SketchPlane};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, PersistentData};
-use modeling_module::snap::{frame_at, SnapError};
+use modeling_module::snap::{frame_at, SnapError, SnapGeometry};
 use modeling_module::topo::name::{RefSelector, TopoRef};
 use modeling_module::topo::registry::NameRegistry;
 use nalgebra::{Point3, Vector3};

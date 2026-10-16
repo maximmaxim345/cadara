@@ -1,13 +1,11 @@
 use crate::occurrence::Occurrence;
-use crate::operation::joint::{PartRef, Snap};
 use crate::operation::pattern::Axis;
 use crate::operation::sketch::{PlaneFrame, ResolvedFrame, Sketch, SketchEntity};
-use crate::snap::snap_frame;
 use crate::step_error::{AxisError, ProjectionError, StepError, StepWarning};
 use crate::topo::name::{TopoName, TopoRef};
 use crate::topo::registry::NameRegistry;
 use crate::walk::{axis_line, face_frame, project_edge};
-use nalgebra::{Isometry3, Point3};
+use nalgebra::Point3;
 use occara::shape::Shape;
 use uuid::Uuid;
 
@@ -15,7 +13,7 @@ use uuid::Uuid;
 #[derive(Debug, Clone)]
 pub struct BuiltModel {
     pub shape: Shape,
-    /// The inserted documents inside `shape`, each with its placement.
+    /// The placed instances inside `shape`, each with its placement.
     pub occurrences: Vec<Occurrence>,
     pub names: NameRegistry,
     pub errors: Vec<StepError>,
@@ -28,10 +26,8 @@ pub struct BuiltModel {
     pub datum_frames: Vec<(Uuid, ResolvedFrame)>,
     /// Every walked reference image step, in step order.
     pub images: Vec<(Uuid, PlacedImage)>,
-    /// Whether each walked joint's parts were tied to ground when it was applied.
-    pub joint_grounding: Vec<JointGrounding>,
     /// The connected solids of the own body with their identities, oldest
-    /// first. Inserted parts are in `occurrences` instead.
+    /// first. Placed instances are in `occurrences` instead.
     pub bodies: Vec<crate::body::Body>,
     /// What the draft step the session previews would change.
     pub preview: Option<ToolPreview>,
@@ -76,20 +72,6 @@ pub enum HandleAnchor {
 }
 
 impl BuiltModel {
-    /// The snap's frame in the document, `None` when its geometry or part is gone.
-    #[must_use]
-    pub fn snap_frame(&self, snap: &Snap) -> Option<Isometry3<f64>> {
-        match snap.part {
-            PartRef::Own => snap_frame(&self.names, &self.shape, snap).ok(),
-            PartRef::Insert(step) => self
-                .occurrences
-                .iter()
-                .find(|o| o.step == step)?
-                .snap_frame(snap)
-                .ok(),
-        }
-    }
-
     /// The body of the own model holding the face named `face`.
     #[must_use]
     pub fn body_of_face(&self, face: &TopoName) -> Option<&crate::body::Body> {
@@ -259,13 +241,4 @@ impl BuiltModel {
                 )
             })
     }
-}
-
-/// Whether a joint's moving and fixed parts were grounded, directly or
-/// through earlier joints, when the walk reached it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct JointGrounding {
-    pub step: Uuid,
-    pub moving: bool,
-    pub fixed: bool,
 }

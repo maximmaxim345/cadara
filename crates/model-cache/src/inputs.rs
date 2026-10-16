@@ -5,10 +5,8 @@ use crate::{Build, Built, ModelCache};
 use assembly_module::build::{SourceError, Sources};
 use assembly_module::references::insertable;
 use modeling_module::inputs::ProjectInputs;
-use modeling_module::operation::insert::InsertError;
 use modeling_module::persistent_data::BuiltModel;
-use modeling_module::ModelingModule;
-use project::{Attachment, AttachmentId, DataId, DocumentId, ProjectView, TrackedProjectView};
+use project::{Attachment, AttachmentId, DataId, ProjectView, TrackedProjectView};
 use std::cell::RefCell;
 use std::sync::Arc;
 
@@ -121,24 +119,6 @@ impl Sources for Inputs<'_> {
 }
 
 impl ProjectInputs for Inputs<'_> {
-    fn built(&self, document: DocumentId) -> Result<Arc<BuiltModel>, InsertError> {
-        self.note(Read::Document(document));
-        let document = self
-            .tracked
-            .open_document(document)
-            .ok_or(InsertError::Missing)?;
-        let data = document
-            .open_data_by_type::<ModelingModule>()
-            .next()
-            .map(DataId::from)
-            .ok_or(InsertError::Missing)?;
-        match self.source(data) {
-            Ok(shown) => Ok(Arc::clone(shown.model())),
-            Err(SourceError::Loop) => Err(InsertError::Cycle),
-            Err(_) => Err(InsertError::Missing),
-        }
-    }
-
     fn attachment(&self, id: AttachmentId) -> Option<Arc<Attachment>> {
         self.note(Read::Attachment(id));
         self.tracked.attachment(id).cloned()

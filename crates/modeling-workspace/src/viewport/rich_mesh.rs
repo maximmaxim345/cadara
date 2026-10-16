@@ -1,8 +1,6 @@
 use modeling_module::body::PartId;
 use modeling_module::operation::sketch::{ResolvedFrame, Sketch};
-use modeling_module::persistent_data::{
-    BuiltModel, HandleAnchor, JointGrounding, StepError, StepWarning,
-};
+use modeling_module::persistent_data::{BuiltModel, HandleAnchor, StepError, StepWarning};
 use modeling_module::topo::name::{Fingerprint, TopoName};
 use modeling_module::topo::registry::NameRegistry;
 use occara::shape::Shape;
@@ -34,7 +32,6 @@ pub struct RichMesh {
     pub sketches: Vec<(uuid::Uuid, Sketch)>,
     /// Resolved world frame of every datum plane step.
     pub datum_frames: Vec<(uuid::Uuid, ResolvedFrame)>,
-    pub joint_grounding: Vec<JointGrounding>,
     /// Every part, hidden ones included, with the part number of bodies.
     pub parts: Vec<(PartId, u32)>,
     /// The model the mesh shows, `None` for a mesh built outside the scene graph.
@@ -252,17 +249,10 @@ pub fn rich_mesh(built: &BuiltModel) -> RichMesh {
         sketch_frames: built.sketch_frames.clone(),
         sketches: built.sketches.clone(),
         datum_frames: built.datum_frames.clone(),
-        joint_grounding: built.joint_grounding.clone(),
         parts: built
             .bodies
             .iter()
             .map(|b| (PartId::Body(b.id.clone()), b.number))
-            .chain(
-                built
-                    .occurrences
-                    .iter()
-                    .map(|o| (PartId::Insert(o.step), 0)),
-            )
             .collect(),
         model: None,
         preview: built.preview.as_ref().map(|preview| PreviewMesh {

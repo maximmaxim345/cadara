@@ -3,16 +3,18 @@ use super::inference::Classified;
 use super::navigation::{view_cube::CubeRegion, ViewAnimation};
 use super::plane_pick::PlaneCandidate;
 use super::sketch_mode::{SketchPick, ToolState};
-use modeling_module::operation::joint::{PartRef, Snap, SnapGeometry};
+use assembly_module::joint::Snap;
 use modeling_module::operation::sketch::{Point2D, Sketch, SketchChange, SketchConstraint};
-use modeling_module::persistent_data::{BuiltModel, JointGrounding, StepError, StepWarning};
+use modeling_module::persistent_data::{BuiltModel, StepError, StepWarning};
 use modeling_module::persistent_user_data::SavedView;
 use modeling_module::profile::RegionRef;
 use modeling_module::session_data::SketchTool;
+use modeling_module::snap::{frame_at, SnapGeometry};
 use modeling_module::topo::name::{
     CurveFragmentKey, Fingerprint, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
 };
 use modeling_module::topo::registry::NameRegistry;
+use nalgebra::Isometry3;
 use occara::shape::Shape;
 use std::collections::BTreeSet;
 use uuid::Uuid;
@@ -63,9 +65,9 @@ pub struct ModelingViewportState {
     pub camera: Camera,
     pub hovered: Option<TopoName>,
     pub selected: BTreeSet<SelectedPick>,
-    /// The insert step selected as a whole part.
+    /// The instance selected as a whole part.
     pub selected_part: Option<Uuid>,
-    /// Inserts drawn with their outline in the hover color, set by the application.
+    /// Instances drawn with their outline in the hover color, set by the application.
     pub outlined_parts: Vec<Uuid>,
     /// The sketch selected as a whole from its Design tree row, set by the application.
     pub selected_sketch: Option<Uuid>,
@@ -155,8 +157,6 @@ pub struct ModelingViewportState {
     pub step_warnings: Vec<StepWarning>,
     /// One face of each step in the last build, for picking steps from the timeline.
     pub step_faces: Vec<SelectedPick>,
-    /// Grounding of each joint's parts in the last build, mirrored for the application.
-    pub joint_grounding: Vec<JointGrounding>,
     /// Sketches the walk solves as stored and as the last build walked them,
     /// mirrored for the application.
     pub walked_sketches: Vec<(Uuid, Sketch, Sketch)>,
@@ -194,7 +194,7 @@ pub struct ModelingViewportState {
     pub free_frame: Option<iced::Rectangle>,
     /// A just opened dialog's step and area in view fractions, framing the scene once if it reaches under the dialog.
     pub fit_if_covered: Option<(Uuid, iced::Rectangle)>,
-    /// The insert showing the placement manipulator, set by the application.
+    /// The instance, moved body or image showing the placement manipulator, set by the application.
     pub manipulator: Option<super::manipulator::Manipulator>,
     pub manipulator_hover: Option<super::manipulator::Handle>,
     pub manipulator_drag: Option<super::manipulator::Drag>,
@@ -303,7 +303,7 @@ impl ModelingViewportState {
         ) || self.selected_sketch == Some(sketch)
     }
 
-    /// The insert a plain click on `name` selects as a whole, before its faces and edges.
+    /// The instance a plain click on `name` selects as a whole, before its faces and edges.
     #[must_use]
     pub fn part_click_target(&self, name: &TopoName) -> Option<Uuid> {
         let step = name.step;
@@ -429,9 +429,9 @@ pub enum PickMode {
     Plane,
     /// Sketch lines, straight and circular edges, faces with an axis, datum planes and the origin axes.
     Axis,
-    /// Snap points of faces and edges, on own and inserted parts.
+    /// Snap points of faces and edges, on own parts and instances.
     Snaps,
-    /// Faces and edges of own and inserted parts, or a snap point once the cursor is near it.
+    /// Faces and edges of own parts and instances, or a snap point once the cursor is near it.
     Measure,
     /// Points on a reference image's plane, for calibrating its scale.
     Calibrate,
@@ -464,17 +464,18 @@ pub struct SnapPick {
     pub on: Option<SelectedPick>,
 }
 
-/// The part `pick` lies on and its reference in that part's own document.
-fn part_reference(pick: &SelectedPick, built: &BuiltModel) -> Option<(PartRef, TopoRef)> {
+/// The instance `pick` lies on, `None` on the model's own geometry, and its
+/// reference in the names of the part it lies on.
+fn part_reference(pick: &SelectedPick, built: &BuiltModel) -> Option<(Option<Uuid>, TopoRef)> {
     let name = &pick.name;
     if name.tag != NameTag::Inserted {
-        return Some((PartRef::Own, pick.reference()));
+        return Some((None, pick.reference()));
     }
     let occurrence = built.occurrences.iter().find(|o| o.step == name.step)?;
-    // An inserted part's references name the source document's topology.
+    // An instance's references name its source's topology.
     let source = |n: &TopoName| n.parents.first().cloned();
     Some((
-        PartRef::Insert(name.step),
+        Some(name.step),
         TopoRef {
             name: source(name)?,
             selector: RefSelector::Single,
@@ -486,38 +487,31 @@ fn part_reference(pick: &SelectedPick, built: &BuiltModel) -> Option<(PartRef, T
     ))
 }
 
-/// The pick showing `reference` on `part`, `None` when `built` lacks the insert.
-fn stored_pick(part: PartRef, reference: &TopoRef, built: &BuiltModel) -> Option<SelectedPick> {
-    let fingerprint = match part {
-        PartRef::Own => reference.fingerprint,
-        PartRef::Insert(step) => {
-            let occurrence = built.occurrences.iter().find(|o| o.step == step)?;
-            reference.fingerprint.transformed(&occurrence.placement)
-        }
-    };
+/// The pick showing `reference` on `instance`, `None` when `built` lacks the instance.
+fn stored_pick(instance: Uuid, reference: &TopoRef, built: &BuiltModel) -> Option<SelectedPick> {
+    let occurrence = built.occurrences.iter().find(|o| o.step == instance)?;
     Some(SelectedPick {
-        name: document_name(part, &reference.name),
+        name: placed_name(instance, &reference.name),
         kind: reference.name.kind,
-        fingerprint,
+        fingerprint: reference.fingerprint.transformed(&occurrence.placement),
         planar: true,
         adjacency: reference
             .adjacency
             .iter()
-            .map(|n| document_name(part, n))
+            .map(|n| placed_name(instance, n))
             .collect(),
     })
 }
 
-/// The model whose names `part`'s references use, `None` when `built` lacks the insert.
-fn part_model(part: PartRef, built: &BuiltModel) -> Option<&BuiltModel> {
-    match part {
-        PartRef::Own => Some(built),
-        PartRef::Insert(step) => built
+/// The model whose names references on `instance` use, `None` when `built` lacks the instance.
+fn part_model(instance: Option<Uuid>, built: &BuiltModel) -> Option<&BuiltModel> {
+    instance.map_or(Some(built), |instance| {
+        built
             .occurrences
             .iter()
-            .find(|o| o.step == step)
-            .map(|o| &*o.source),
-    }
+            .find(|o| o.step == instance)
+            .map(|o| &*o.source)
+    })
 }
 
 /// The vertex at end `end` of the edge `edge` names in `model`, 0 for its first vertex.
@@ -532,44 +526,65 @@ fn edge_end(model: &BuiltModel, edge: &TopoRef, end: u8) -> Option<TopoRef> {
     })
 }
 
-fn document_name(part: PartRef, name: &TopoName) -> TopoName {
-    match part {
-        PartRef::Own => name.clone(),
-        PartRef::Insert(step) => TopoName {
-            step,
-            kind: name.kind,
-            tag: NameTag::Inserted,
-            parents: vec![name.clone()],
-        },
+fn placed_name(instance: Uuid, name: &TopoName) -> TopoName {
+    TopoName {
+        step: instance,
+        kind: name.kind,
+        tag: NameTag::Inserted,
+        parents: vec![name.clone()],
     }
 }
 
 impl SnapPick {
-    /// The joint snap on the picked part. `None` when `built` lacks the insert.
-    #[must_use]
-    pub fn snap(&self, built: &BuiltModel) -> Option<Snap> {
-        let (part, reference) = part_reference(&self.pick, built)?;
+    /// The picked snap in the names of the part it lies on, with its instance.
+    fn geometry(
+        &self,
+        built: &BuiltModel,
+    ) -> Option<(Option<Uuid>, SnapGeometry, Option<TopoRef>)> {
+        let (instance, reference) = part_reference(&self.pick, built)?;
         let on = match &self.on {
             Some(face) => Some(part_reference(face, built)?.1),
             None => None,
         };
-        Some(Snap {
-            part,
-            at: match self.point.kind {
-                SnapKind::FaceCenter => SnapGeometry::FaceCenter(reference),
-                SnapKind::CircleCenter => SnapGeometry::CircleCenter(reference),
-                SnapKind::CylinderAxis => SnapGeometry::CylinderAxis(reference),
-                SnapKind::EdgeMidpoint => SnapGeometry::EdgeMidpoint(reference),
-                SnapKind::EdgeEnd(end) => SnapGeometry::Vertex {
-                    vertex: Box::new(edge_end(part_model(part, built)?, &reference, end)?),
-                    edge: reference,
-                },
+        let at = match self.point.kind {
+            SnapKind::FaceCenter => SnapGeometry::FaceCenter(reference),
+            SnapKind::CircleCenter => SnapGeometry::CircleCenter(reference),
+            SnapKind::CylinderAxis => SnapGeometry::CylinderAxis(reference),
+            SnapKind::EdgeMidpoint => SnapGeometry::EdgeMidpoint(reference),
+            SnapKind::EdgeEnd(end) => SnapGeometry::Vertex {
+                vertex: Box::new(edge_end(part_model(instance, built)?, &reference, end)?),
+                edge: reference,
             },
-            on,
-        })
+        };
+        Some((instance, at, on))
     }
 
-    /// The pick showing a stored snap, `None` when `built` lacks its part or geometry.
+    /// The joint snap on the picked instance. `None` when `built` lacks the
+    /// instance or the pick lies on the model's own geometry.
+    #[must_use]
+    pub fn snap(&self, built: &BuiltModel) -> Option<Snap> {
+        let (Some(instance), at, on) = self.geometry(built)? else {
+            return None;
+        };
+        Some(Snap { instance, at, on })
+    }
+
+    /// The picked snap's frame in `built`, `None` when its part or geometry is gone.
+    #[must_use]
+    pub fn frame(&self, built: &BuiltModel) -> Option<Isometry3<f64>> {
+        let (instance, at, on) = self.geometry(built)?;
+        match instance {
+            None => frame_at(&built.names, &built.shape, &at, on.as_ref()).ok(),
+            Some(instance) => built
+                .occurrences
+                .iter()
+                .find(|o| o.step == instance)?
+                .frame_at(&at, on.as_ref())
+                .ok(),
+        }
+    }
+
+    /// The pick showing a stored snap, `None` when `built` lacks its instance or geometry.
     #[must_use]
     pub fn of(snap: &Snap, built: &BuiltModel) -> Option<Self> {
         let (kind, reference) = match &snap.at {
@@ -578,7 +593,7 @@ impl SnapPick {
             SnapGeometry::CylinderAxis(r) => (SnapKind::CylinderAxis, r),
             SnapGeometry::EdgeMidpoint(r) => (SnapKind::EdgeMidpoint, r),
             SnapGeometry::Vertex { vertex, edge } => {
-                let model = part_model(snap.part, built)?;
+                let model = part_model(Some(snap.instance), built)?;
                 let end = (0..2).find(|end| {
                     edge_end(model, edge, *end).is_some_and(|v| v.name == vertex.name)
                 })?;
@@ -586,31 +601,17 @@ impl SnapPick {
             }
             SnapGeometry::Origin { .. } => return None,
         };
-        let at = built.snap_frame(snap)?.translation.vector;
+        let at = snap.frame(built)?.translation.vector;
         let at = glam::Vec3::new(at.x as f32, at.y as f32, at.z as f32);
         let on = match &snap.on {
-            Some(face) => Some(stored_pick(snap.part, face, built)?),
+            Some(face) => Some(stored_pick(snap.instance, face, built)?),
             None => None,
         };
         Some(Self {
-            pick: stored_pick(snap.part, reference, built)?,
+            pick: stored_pick(snap.instance, reference, built)?,
             point: SnapPoint { kind, at },
             on,
         })
-    }
-
-    /// The name a pick of `snap` carries in the document.
-    #[must_use]
-    pub fn name_of(snap: &Snap) -> Option<TopoName> {
-        let reference = match &snap.at {
-            SnapGeometry::FaceCenter(r)
-            | SnapGeometry::CircleCenter(r)
-            | SnapGeometry::EdgeMidpoint(r)
-            | SnapGeometry::CylinderAxis(r)
-            | SnapGeometry::Vertex { edge: r, .. } => r,
-            SnapGeometry::Origin { .. } => return None,
-        };
-        Some(document_name(snap.part, &reference.name))
     }
 }
 

@@ -328,10 +328,10 @@ fn a_previewed_cut_shows_the_material_it_removes() {
 fn changes_to_reproduce_every_changed_field() {
     use modeling_module::operation::extrude::{ExtrudeMode, RegionSelection};
     use modeling_module::operation::hole::{Hole, HoleKind};
-    use modeling_module::operation::insert::Placement;
     use modeling_module::operation::move_body::MoveBody;
     use modeling_module::operation::revolve::Revolve;
     use modeling_module::operation::sweep::Sweep;
+    use modeling_module::placement::Placement;
     let pairs = [
         (
             extrude(1.0),

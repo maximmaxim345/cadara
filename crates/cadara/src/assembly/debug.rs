@@ -3,7 +3,7 @@
 use crate::analysis::{AnalysisMessage, SectionMessage};
 use crate::assembly::boundary::{DraftMessage, Message, PickerMessage, RowMessage};
 use crate::assembly::dialogs::Number;
-use crate::assembly::joints::{part_snap, SnapField};
+use crate::assembly::joints::SnapField;
 use crate::assembly::panels::RowTarget;
 use crate::assembly::{AssemblyWorkspace, ViewCx};
 
@@ -146,7 +146,7 @@ impl AssemblyWorkspace {
         let world = |snap: &Snap| {
             model
                 .as_ref()
-                .and_then(|m| m.0.snap_frame(&part_snap(snap)))
+                .and_then(|m| snap.frame(&m.0))
                 .map_or_else(|| "gone".into(), |f| frame_text(&f))
         };
         for instance in Self::instances(cx) {
@@ -221,7 +221,7 @@ impl AssemblyWorkspace {
             if let Some(pick) = &state.hovered_snap_pick {
                 let frame = model
                     .as_ref()
-                    .and_then(|m| m.0.snap_frame(&pick.snap(&m.0)?))
+                    .and_then(|m| pick.frame(&m.0))
                     .map_or_else(|| "none".into(), |f| frame_text(&f));
                 lines.push(format!(
                     "debug dump hovered snap: {:?} {frame}",

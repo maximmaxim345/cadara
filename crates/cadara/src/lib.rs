@@ -157,7 +157,6 @@ impl App {
                 last_sizes: crate::part::draft::LastSizes::default(),
                 show_constraints: library_state.show_constraints,
                 sketch_slice: true,
-                source_bodies: crate::part::inserts::SourceBodies::default(),
                 preview_guards: preview_guards.clone(),
             },
             assembly_shared: assembly::Shared {

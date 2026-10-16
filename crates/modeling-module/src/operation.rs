@@ -7,8 +7,6 @@ pub mod extrude;
 pub mod fillet;
 pub mod hole;
 pub mod import;
-pub mod insert;
-pub mod joint;
 pub mod loft;
 pub mod move_body;
 pub mod pattern;
@@ -43,8 +41,6 @@ pub enum ModelingOperation {
     Sweep(sweep::Sweep),
     Loft(loft::Loft),
     Pattern(pattern::Pattern),
-    Insert(insert::Insert),
-    Joint(joint::Joint),
     Move(move_body::MoveBody),
     ReferenceImage(reference_image::ReferenceImage),
     Import(import::Import),
@@ -64,8 +60,6 @@ pub enum ModelingChange {
     Sweep(sweep::SweepChange),
     Loft(loft::LoftChange),
     Pattern(pattern::PatternChange),
-    Insert(insert::InsertChange),
-    Joint(joint::JointChange),
     Move(move_body::MoveBodyChange),
     ReferenceImage(reference_image::ReferenceImageChange),
 }
@@ -85,8 +79,6 @@ impl ModelingChange {
             Self::Sweep(c) => c.undo_name(),
             Self::Loft(c) => c.undo_name(),
             Self::Pattern(c) => c.undo_name(),
-            Self::Insert(c) => c.undo_name(),
-            Self::Joint(c) => c.undo_name(),
             Self::Move(c) => c.undo_name(),
             Self::ReferenceImage(c) => c.undo_name(),
         }
@@ -110,8 +102,6 @@ impl ModelingChange {
             (Self::Sweep(a), Self::Sweep(b)) => kind(a) == kind(b),
             (Self::Loft(a), Self::Loft(b)) => kind(a) == kind(b),
             (Self::Pattern(a), Self::Pattern(b)) => kind(a) == kind(b),
-            (Self::Insert(a), Self::Insert(b)) => kind(a) == kind(b),
-            (Self::Joint(a), Self::Joint(b)) => kind(a) == kind(b),
             (Self::Move(a), Self::Move(b)) => kind(a) == kind(b),
             (Self::ReferenceImage(a), Self::ReferenceImage(b)) => kind(a) == kind(b),
             _ => false,
@@ -135,8 +125,6 @@ impl Operation for ModelingOperation {
             (Self::Sweep(op), ModelingChange::Sweep(c)) => op.apply_change(c),
             (Self::Loft(op), ModelingChange::Loft(c)) => op.apply_change(c),
             (Self::Pattern(op), ModelingChange::Pattern(c)) => op.apply_change(c),
-            (Self::Insert(op), ModelingChange::Insert(c)) => op.apply_change(c),
-            (Self::Joint(op), ModelingChange::Joint(c)) => op.apply_change(c),
             (Self::Move(op), ModelingChange::Move(c)) => op.apply_change(c),
             (Self::ReferenceImage(op), ModelingChange::ReferenceImage(c)) => op.apply_change(c),
             _ => {}
@@ -160,8 +148,6 @@ impl Operation for ModelingOperation {
             (Self::Sweep(a), Self::Sweep(b)) => wrap(a.changes_to(b), ModelingChange::Sweep),
             (Self::Loft(a), Self::Loft(b)) => wrap(a.changes_to(b), ModelingChange::Loft),
             (Self::Pattern(a), Self::Pattern(b)) => wrap(a.changes_to(b), ModelingChange::Pattern),
-            (Self::Insert(a), Self::Insert(b)) => wrap(a.changes_to(b), ModelingChange::Insert),
-            (Self::Joint(a), Self::Joint(b)) => wrap(a.changes_to(b), ModelingChange::Joint),
             (Self::Move(a), Self::Move(b)) => wrap(a.changes_to(b), ModelingChange::Move),
             (Self::ReferenceImage(a), Self::ReferenceImage(b)) => {
                 wrap(a.changes_to(b), ModelingChange::ReferenceImage)

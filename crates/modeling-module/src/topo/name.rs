@@ -109,8 +109,8 @@ pub enum NameTag {
     /// Face, edge or vertex of an imported solid. `body` is the solid's
     /// position in the file, `index` the subshape's position in that solid.
     Imported { body: u32, index: u32 },
-    /// Subshape of an inserted document. The first parent is the name of
-    /// the subshape in the source document.
+    /// Subshape of an instance. The first parent is the name of the
+    /// subshape in its source.
     Inserted,
     /// Fragment of the first parent's subshapes that a split left on another
     /// solid than the first one. `index` orders the solids by their oldest face names.

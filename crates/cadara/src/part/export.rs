@@ -6,10 +6,8 @@ use workspace::Read;
 use crate::part::dialogs::caption;
 
 use modeling_module::body::PartId;
-use modeling_module::topo::name::NameTag;
 use modeling_module::ModelingModule;
 use modeling_workspace::mesh_export::{Refinement, Triangles};
-use modeling_workspace::viewport::state::ModelingViewportState;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {
@@ -107,14 +105,7 @@ impl PartWorkspace {
                     },
                     refinement: Refinement::default(),
                     part_only: part.is_some(),
-                    part: part.or_else(|| {
-                        cx.viewport
-                            .state
-                            .plugin_state::<ModelingViewportState>()
-                            .and_then(|s| s.selected_part)
-                            .map(PartId::Insert)
-                            .or_else(|| self.body_selected.clone().map(PartId::Body))
-                    }),
+                    part: part.or_else(|| self.body_selected.clone().map(PartId::Body)),
                 });
             }
             ExportMessage::SetFormat(format) => {
@@ -224,7 +215,6 @@ impl PartWorkspace {
     /// The solids of the visible parts or of one part, `None` when there are none.
     fn export_solids(cx: &ViewCx<'_>, part: Option<&PartId>) -> Option<occara::shape::Shape> {
         let data = cx.view.open_data_by_id::<ModelingModule>(cx.data)?;
-        let inserts = modeling_workspace::inserts::ViewInputs::of_view(cx.view, cx.document);
         let none_hidden = std::collections::BTreeSet::new();
         let hidden = if part.is_some() {
             &none_hidden
@@ -233,27 +223,12 @@ impl PartWorkspace {
         };
         let built = data.persistent.build_hiding(
             modeling_module::session_data::Rollback::End,
-            &inserts,
+            &**cx.view,
             hidden,
         );
         let shape = match part {
             None => built.shape,
             Some(PartId::Body(id)) => built.bodies.into_iter().find(|b| b.id == *id)?.shape,
-            Some(PartId::Insert(step)) => {
-                let mut compound = occara::shape::Compound::builder();
-                for solid in built.shape.solids() {
-                    let inserted = solid.faces().next().is_some_and(|face| {
-                        built
-                            .names
-                            .name_of(&occara::shape::Shape::from_face(&face))
-                            .is_some_and(|n| n.tag == NameTag::Inserted && n.step == *step)
-                    });
-                    if inserted {
-                        compound.add(&solid);
-                    }
-                }
-                compound.build()
-            }
         };
         (!shape.solids().is_empty()).then_some(shape)
     }

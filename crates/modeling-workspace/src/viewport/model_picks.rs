@@ -88,7 +88,7 @@ fn model_hit(
             }))
         }
         PickMode::Snaps => {
-            // Joints place inserted parts, so snaps skip the filter below.
+            // Joints place instances, so snaps skip the filter below.
             let near = |at: glam::Vec3| {
                 to_screen(camera, bounds, at).map_or(f32::INFINITY, |p| {
                     p.distance(glam::Vec2::new(position.x, position.y))
@@ -157,8 +157,8 @@ fn model_hit(
             }
         }
     };
-    // Features only take the own body, so inserted documents block picks without being
-    // picked, except in plain selection where a picked insert can be moved.
+    // Features only take the own body, so instances block picks without being
+    // picked, except in plain selection where a picked instance can be moved.
     if state.pick_mode == PickMode::Normal && state.last_active_sketch.is_none() {
         return hit;
     }
@@ -260,7 +260,7 @@ fn edge_face(
         let on = face_pick(face);
         let frame = mesh.model.as_ref().and_then(|model| {
             let snap = edge_snaps_of(edge, Some(&on)).into_iter().next()?;
-            model.0.snap_frame(&snap.snap(&model.0)?)
+            snap.frame(&model.0)
         });
         frame.map_or(f64::NEG_INFINITY, |frame| {
             -(frame * nalgebra::Vector3::z()).dot(&nalgebra::Vector3::new(

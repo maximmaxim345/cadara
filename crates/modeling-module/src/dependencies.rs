@@ -3,7 +3,6 @@
 use crate::operation::chamfer::ChamferTarget;
 use crate::operation::extrude::{ExtrudeExtent, ExtrudeMode};
 use crate::operation::fillet::FilletTarget;
-use crate::operation::joint::{PartRef, Snap, SnapGeometry};
 use crate::operation::pattern::{AxisRef, Pattern, PatternSource};
 use crate::operation::sketch::{SketchEntity, SketchPlane};
 use crate::operation::ModelingOperation;
@@ -34,7 +33,7 @@ impl ModelingOperation {
         }
     }
 
-    /// The references to this document's topology, inserted parts' snaps left out.
+    /// The references to this document's topology.
     pub(crate) fn topo_references(&self) -> Vec<&TopoRef> {
         self.references().topo
     }
@@ -106,13 +105,8 @@ impl ModelingOperation {
                     | Pattern::Circular { axis, .. } => axis_refs(&axis.reference, &mut refs),
                 }
             }
-            Self::Insert(_) | Self::Import(_) => {}
+            Self::Import(_) => {}
             Self::Move(m) => refs.steps.extend(m.body.as_ref().map(|body| body.step)),
-            Self::Joint(joint) => {
-                for snap in [&joint.moving, &joint.fixed].into_iter().flatten() {
-                    snap_refs(snap, &mut refs);
-                }
-            }
         }
         refs
     }
@@ -176,22 +170,7 @@ impl ModelingOperation {
                 }
                 | Pattern::Circular { axis, .. } => axis_refs_mut(&mut axis.reference, &mut refs),
             },
-            Self::Joint(joint) => {
-                for snap in [&mut joint.moving, &mut joint.fixed].into_iter().flatten() {
-                    if snap.part == PartRef::Own {
-                        match &mut snap.at {
-                            SnapGeometry::FaceCenter(r)
-                            | SnapGeometry::CircleCenter(r)
-                            | SnapGeometry::CylinderAxis(r)
-                            | SnapGeometry::EdgeMidpoint(r) => refs.push(r),
-                            SnapGeometry::Vertex { vertex, edge } => refs.extend([vertex, edge]),
-                            SnapGeometry::Origin { .. } => {}
-                        }
-                        refs.extend(&mut snap.on);
-                    }
-                }
-            }
-            Self::Sweep(_) | Self::Loft(_) | Self::Insert(_) | Self::Import(_) | Self::Move(_) => {}
+            Self::Sweep(_) | Self::Loft(_) | Self::Import(_) | Self::Move(_) => {}
         }
         refs
     }
@@ -319,28 +298,6 @@ fn axis_refs<'a>(axis: &'a AxisRef, refs: &mut Refs<'a>) {
         AxisRef::Datum(id) => refs.steps.push(*id),
         AxisRef::SketchLine { sketch, .. } => refs.steps.push(*sketch),
         AxisRef::Edge(reference) | AxisRef::Face(reference) => topo_refs(reference, refs),
-    }
-}
-
-/// Snaps on an inserted part name the source document's topology, so only
-/// the insert step counts.
-fn snap_refs<'a>(snap: &'a Snap, refs: &mut Refs<'a>) {
-    match snap.part {
-        PartRef::Insert(step) => refs.steps.push(step),
-        PartRef::Own => match &snap.at {
-            SnapGeometry::FaceCenter(r)
-            | SnapGeometry::CircleCenter(r)
-            | SnapGeometry::CylinderAxis(r)
-            | SnapGeometry::EdgeMidpoint(r) => topo_refs(r, refs),
-            SnapGeometry::Vertex { vertex, edge } => {
-                topo_refs(vertex, refs);
-                topo_refs(edge, refs);
-            }
-            SnapGeometry::Origin { .. } => {}
-        },
-    }
-    if let (PartRef::Own, Some(on)) = (snap.part, &snap.on) {
-        topo_refs(on, refs);
     }
 }
 

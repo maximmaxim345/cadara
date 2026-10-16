@@ -5,9 +5,9 @@ use crate::joint::{Joint, JointKind, Snap};
 use crate::joint_solver::{self, JointConstraint};
 use crate::session::AssemblySession;
 use modeling_module::occurrence::{isometry, Occurrence};
-use modeling_module::operation::insert::Placement;
 use modeling_module::persistent_data::BuiltModel;
-use modeling_module::snap::{frame_at, SnapError};
+use modeling_module::placement::Placement;
+use modeling_module::snap::SnapError;
 use modeling_module::topo::registry::NameRegistry;
 use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
 use occara::shape::{Compound, Shape};
@@ -205,9 +205,7 @@ impl BuildState {
         let occurrence = self
             .occurrence(snap.instance)
             .ok_or(JointError::MissingPart)?;
-        let source = &occurrence.source;
-        Ok(occurrence.placement
-            * frame_at(&source.names, &source.shape, &snap.at, snap.on.as_ref())?)
+        Ok(occurrence.frame_at(&snap.at, snap.on.as_ref())?)
     }
 
     fn join(&mut self, joint: &Joint) {
@@ -395,7 +393,6 @@ impl BuildState {
                 sketches: Vec::new(),
                 datum_frames: Vec::new(),
                 images: Vec::new(),
-                joint_grounding: Vec::new(),
                 bodies: Vec::new(),
                 preview: None,
             }),

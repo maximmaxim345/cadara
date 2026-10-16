@@ -6,7 +6,7 @@ use crate::part::params::DraftMessage;
 use crate::part::sketch_patterns::PatternMessage;
 use crate::part::step_kind::StepKind;
 use crate::part::{
-    constraint_tool, design_panel, export, inserts, numbers, parameters, params, parts_panel,
+    constraint_tool, design_panel, export, numbers, parameters, params, parts_panel,
     reference_images, sketch, sketch_patterns, Cx, PartSession, PartWorkspace, ViewCx,
 };
 use crate::ui::recovery::{KEPT_CHECKPOINTS, PREVIEW_HELD};
@@ -304,7 +304,7 @@ impl Workspace for PartWorkspace {
         steps
             .iter()
             .find(|s| s.id == pending)
-            .map(|s| inserts::step_title(cx.view, &cx.shared.source_bodies, steps, s))
+            .map(|s| s.name.clone())
     }
 
     fn discard(&mut self, cx: &mut Cx<'_>) {

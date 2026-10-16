@@ -3,7 +3,7 @@
 use assembly_module::references::insertable;
 use assembly_module::AssemblyModule;
 use modeling_module::ModelingModule;
-use project::{AttachmentId, DataId, DocumentId, TrackedProjectView};
+use project::{AttachmentId, DataId, TrackedProjectView};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Read {
@@ -11,8 +11,6 @@ pub enum Read {
     Data(DataId),
     Session(DataId),
     Attachment(AttachmentId),
-    /// The part an old insert step places by its document.
-    Document(DocumentId),
     /// Whether `host` may place `source`.
     Placeable {
         host: DataId,
@@ -40,11 +38,6 @@ impl Read {
             }
             Self::Attachment(id) => {
                 let _ = view.attachment(id);
-            }
-            Self::Document(document) => {
-                if let Some(document) = view.open_document(document) {
-                    let _ = document.open_data_by_type::<ModelingModule>().next();
-                }
             }
             Self::Placeable { host, source } => {
                 let _ = insertable(view, host, source);

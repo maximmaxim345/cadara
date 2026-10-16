@@ -459,7 +459,15 @@ impl App {
             .iter()
             .filter_map(|tab| {
                 let (_, view) = self.project_of(&tab.path)?;
-                modeling_workspace::inserts::design_of(view, tab.document)
+                let data = view
+                    .open_document(tab.document)?
+                    .open_data_by_type::<modeling_module::ModelingModule>()
+                    .next()?
+                    .id;
+                Some(
+                    view.open_data_by_id::<modeling_module::ModelingModule>(data)?
+                        .persistent,
+                )
             })
             .flat_map(modeling_module::persistent_data::PersistentData::steps)
             .filter_map(|step| match &step.operation {

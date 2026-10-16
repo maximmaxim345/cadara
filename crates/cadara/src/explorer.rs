@@ -465,24 +465,21 @@ impl App {
         let question = match item {
             Item::Document(id) => {
                 let name = view.open_document(*id)?.name().into_owned();
-                let question = format!("Delete {name}?");
-                with_users(question, "It is", view, &[*id])
+                format!("Delete {name}?")
             }
             Item::Folder(folder) => {
-                let inside: Vec<project::DocumentId> = view
+                let inside = view
                     .documents()
                     .filter(|d| d.path().is_some_and(|p| p.is_inside(folder)))
-                    .map(|d| d.id)
-                    .collect();
-                let question = match inside.len() {
+                    .count();
+                match inside {
                     0 => format!("Delete {}?", folder.get_name()),
                     1 => format!("Delete {} and the document inside it?", folder.get_name()),
                     n => format!(
                         "Delete {} and the {n} documents inside it?",
                         folder.get_name()
                     ),
-                };
-                with_users(question, "Documents inside it are", view, &inside)
+                }
             }
         };
         let body = iced::widget::column![
@@ -854,27 +851,4 @@ fn new_document_button(folder: &FolderPath) -> iced::Element<'static, Message> {
         icara::pill_button("+ New document", Some(open(iced::Point::ORIGIN))),
         open,
     )
-}
-
-/// `question`, naming the documents outside `deleted` that insert one of them.
-fn with_users(
-    question: String,
-    subject: &str,
-    view: &project::ProjectView,
-    deleted: &[project::DocumentId],
-) -> String {
-    let mut users: Vec<String> = deleted
-        .iter()
-        .flat_map(|id| modeling_workspace::inserts::users_of(view, *id))
-        .filter(|user| !deleted.contains(user))
-        .collect::<std::collections::BTreeSet<_>>()
-        .into_iter()
-        .filter_map(|user| Some(view.open_document(user)?.name().into_owned()))
-        .collect();
-    users.sort();
-    if users.is_empty() {
-        question
-    } else {
-        format!("{question} {subject} inserted in {}.", users.join(", "))
-    }
 }

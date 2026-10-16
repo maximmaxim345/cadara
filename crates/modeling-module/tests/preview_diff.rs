@@ -1,10 +1,10 @@
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
-use modeling_module::operation::insert::Placement;
 use modeling_module::operation::move_body::MoveBody;
 use modeling_module::operation::sketch::{Plane, SketchPlane};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, PersistentData, Step};
+use modeling_module::placement::Placement;
 use modeling_module::session_data::{Draft, DraftOrigin, SessionData};
 use modeling_module::topo::name::{RefSelector, TopoRef};
 use modeling_module::topo::registry::NameRegistry;

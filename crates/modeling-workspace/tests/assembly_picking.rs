@@ -2,12 +2,12 @@ use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceTarget};
 use assembly_module::AssemblyModule;
 use model_cache::ModelCache;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
-use modeling_module::operation::insert::Placement;
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, Create, ModelingTransaction};
+use modeling_module::placement::Placement;
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::camera::Camera;
 use modeling_workspace::viewport::scene_nodes::{rich_mesh, RichMesh, UpdateStateNode};
@@ -239,7 +239,7 @@ fn snap_hover(
 
 #[test]
 fn only_selection_and_snaps_reach_placed_faces() {
-    use modeling_module::operation::joint::{PartRef, SnapGeometry};
+    use modeling_module::snap::SnapGeometry;
     use modeling_workspace::viewport::state::{SnapKind, SnapPick};
 
     let (f, part, assembly) = table();
@@ -274,7 +274,7 @@ fn only_selection_and_snaps_reach_placed_faces() {
     assert!(snap.point.at.distance(glam::Vec3::new(2.5, 0.5, 1.0)) < 1e-4);
     let built = f.built(assembly);
     let joint_snap = snap.snap(&built).unwrap();
-    assert_eq!(joint_snap.part, PartRef::Insert(placed));
+    assert_eq!(joint_snap.instance, placed);
     let seeded = SnapPick::of(&joint_snap, &built).unwrap();
     assert_eq!(seeded.pick.name, snap.pick.name);
     assert!(seeded.point.at.distance(snap.point.at) < 1e-4);
@@ -353,7 +353,7 @@ fn straight_edges_snap_to_their_nearest_end() {
             adjacency: vec![],
         }),
     };
-    let frame = built.snap_frame(&pick.snap(&built).unwrap()).unwrap();
+    let frame = pick.snap(&built).unwrap().frame(&built).unwrap();
     let origin = frame.translation.vector;
     assert!((origin - nalgebra::Vector3::new(3.0, 1.0, 1.0)).norm() < 1e-6);
 }
@@ -384,7 +384,7 @@ fn curved_faces_snap_to_the_nearest_rim_center_or_their_axis() {
 
 #[test]
 fn an_edge_picked_off_the_model_takes_the_face_facing_the_camera() {
-    use modeling_module::operation::joint::SnapGeometry;
+    use modeling_module::snap::SnapGeometry;
     let (f, _, assembly) = table();
     let built = f.built(assembly);
     let pick_at = |at| {

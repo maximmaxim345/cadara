@@ -12,9 +12,8 @@ pub mod draft;
 pub mod export;
 pub mod glyphs;
 pub mod history;
-pub mod inserts;
-pub mod joints;
 pub mod keys;
+pub mod manipulator;
 pub mod numbers;
 pub mod parameters;
 pub mod params;
@@ -83,7 +82,7 @@ pub struct PartWorkspace {
     calibration: Option<crate::part::reference_images::CalibrationInput>,
     /// Row selected in the Design panel.
     tree_selected: Option<Uuid>,
-    /// Body row selected in the Parts panel, inserts select through the viewport.
+    /// Body row selected in the Parts panel.
     body_selected: Option<modeling_module::body::BodyId>,
     /// The Design panel takes the tree keys, set by a press inside it.
     tree_focused: bool,
@@ -184,7 +183,6 @@ pub struct PartSession {
     pub show_constraints: bool,
     /// Sketches cut away the model in front of their plane, for this session.
     pub sketch_slice: bool,
-    pub source_bodies: crate::part::inserts::SourceBodies,
     /// Drafts whose preview crashed the app or still waits for its first drawn build.
     pub preview_guards: crate::ui::recovery::PreviewGuards,
 }

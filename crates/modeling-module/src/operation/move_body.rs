@@ -3,8 +3,8 @@
 //! The body keeps its identity and the names of its faces and edges, so
 //! later steps picked on it follow it.
 
-use super::insert::Placement;
 use crate::body::BodyId;
+use crate::placement::Placement;
 use occara::shape::Shape;
 use serde::{Deserialize, Serialize};
 use std::hash::{Hash, Hasher};

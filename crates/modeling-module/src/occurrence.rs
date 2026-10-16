@@ -1,10 +1,9 @@
-//! Inserted documents placed in the walk: the source model in its own frame, and where it sits.
+//! Placed instances: the source model in its own frame, and where it sits.
 
-use crate::operation::insert::Placement;
-use crate::operation::joint::Snap;
 use crate::persistent_data::BuiltModel;
-use crate::snap::{snap_frame, SnapError};
-use crate::topo::name::{NameTag, TopoName};
+use crate::placement::Placement;
+use crate::snap::{frame_at, SnapError, SnapGeometry};
+use crate::topo::name::{NameTag, TopoName, TopoRef};
 use crate::topo::registry::NameRegistry;
 use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
 use occara::geom::{self, Direction, Point, Vector};
@@ -12,11 +11,10 @@ use occara::shape::{Shape, ShapeHistory};
 use std::sync::Arc;
 use uuid::Uuid;
 
-/// One inserted document: its model in the source's frame, placed into the
-/// document by `placement`.
+/// One placed instance: its model in the source's frame, placed by `placement`.
 #[derive(Debug, Clone)]
 pub struct Occurrence {
-    /// The insert step that placed it.
+    /// The instance that placed it.
     pub step: Uuid,
     pub source: Arc<BuiltModel>,
     pub placement: Isometry3<f64>,
@@ -56,16 +54,21 @@ pub(crate) fn kernel_steps(isometry: &Isometry3<f64>) -> Vec<geom::Transformatio
 }
 
 impl Occurrence {
-    /// The frame of `snap` on the source model, placed into the document.
+    /// The frame at `at` on the source model, placed. `on` is the face an
+    /// edge, vertex or circle snap was picked from.
     ///
     /// # Errors
-    /// Returns the [`SnapError`] of a snap whose geometry is gone from the source.
-    pub fn snap_frame(&self, snap: &Snap) -> Result<Isometry3<f64>, SnapError> {
-        Ok(self.placement * snap_frame(&self.source.names, &self.source.shape, snap)?)
+    /// Returns the [`SnapError`] of geometry that is gone from the source.
+    pub fn frame_at(
+        &self,
+        at: &SnapGeometry,
+        on: Option<&TopoRef>,
+    ) -> Result<Isometry3<f64>, SnapError> {
+        Ok(self.placement * frame_at(&self.source.names, &self.source.shape, at, on)?)
     }
 
-    /// The source model moved into the document, with every named face and
-    /// edge registered under the insert step. `None` when the kernel fails.
+    /// The source model moved into place, with every named face and edge
+    /// registered under the instance. `None` when the kernel fails.
     #[must_use]
     pub fn placed(&self) -> Option<(Shape, NameRegistry)> {
         let built = &self.source;

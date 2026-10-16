@@ -1,7 +1,7 @@
 use assembly_module::assembly::{Assembly, AssemblyTransaction};
 use assembly_module::joint::{Joint, Snap};
-use modeling_module::operation::joint::SnapGeometry;
 use modeling_module::operation::pattern::WorldAxis;
+use modeling_module::snap::SnapGeometry;
 use module::DataSection;
 use uuid::Uuid;
 

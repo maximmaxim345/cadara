@@ -1,10 +1,6 @@
 use crate::body::PartId;
-use crate::built_model::{BuiltModel, JointGrounding, ToolPreview};
+use crate::built_model::{BuiltModel, ToolPreview};
 use crate::inputs::{NoProject, ProjectInputs};
-use crate::joint_solver::JointConstraint;
-use crate::occurrence::Occurrence;
-use crate::operation::insert::InsertError;
-use crate::operation::joint::PartRef;
 use crate::operation::sketch::{Point2D, ResolvedFrame, Sketch, SketchRegion};
 use crate::operation::ModelingOperation;
 use crate::persistent_data::{ModelingTransaction, PersistentData, Step};
@@ -18,7 +14,6 @@ use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};
 use uuid::Uuid;
 
-mod assembly;
 mod edge_feature;
 mod extrude;
 mod hole;
@@ -44,7 +39,7 @@ impl PersistentData {
         self.build_with(&NoProject)
     }
 
-    /// Replays every step, taking inserted documents from `sources`.
+    /// Replays every step, reading attachments from `sources`.
     #[must_use]
     pub fn build_with(&self, sources: &dyn ProjectInputs) -> BuiltModel {
         self.build_until_with(crate::session_data::Rollback::End, sources)
@@ -56,7 +51,7 @@ impl PersistentData {
         self.build_until_with(rollback, &NoProject)
     }
 
-    /// Replays steps up to `rollback`, taking inserted documents from `sources`.
+    /// Replays steps up to `rollback`, reading attachments from `sources`.
     #[must_use]
     pub fn build_until_with(
         &self,
@@ -93,8 +88,8 @@ impl PersistentData {
         self.build_session_with(session, &NoProject)
     }
 
-    /// Replays steps as this session sees them, taking inserted documents
-    /// from `sources`. Hidden parts are left out of the shape.
+    /// Replays steps as this session sees them, reading attachments from
+    /// `sources`. Hidden parts are left out of the shape.
     #[must_use]
     pub fn build_session_with(
         &self,
@@ -143,13 +138,6 @@ struct SketchOutput {
 struct WalkState<'a> {
     sources: &'a dyn ProjectInputs,
     body: Shape,
-    /// Inserted documents placed so far, kept apart from the own body.
-    occurrences: Vec<Occurrence>,
-    /// Parts joined so far, each pointing towards its rigid group's root.
-    joined: HashMap<PartRef, PartRef>,
-    /// Name and constraint of every joint applied so far.
-    joints: Vec<(String, JointConstraint)>,
-    joint_grounding: Vec<JointGrounding>,
     names: NameRegistry,
     errors: Vec<StepError>,
     warnings: Vec<StepWarning>,
@@ -172,10 +160,6 @@ impl<'a> WalkState<'a> {
         Self {
             sources,
             body: Compound::builder().build(),
-            occurrences: Vec::new(),
-            joined: HashMap::new(),
-            joints: Vec::new(),
-            joint_grounding: Vec::new(),
             names: NameRegistry::default(),
             errors: Vec::new(),
             warnings: Vec::new(),
@@ -206,33 +190,9 @@ impl<'a> WalkState<'a> {
             }
             self.body = visible.build();
         }
-        let mut placed = Vec::new();
-        let occurrences = std::mem::take(&mut self.occurrences);
-        for occurrence in occurrences
-            .iter()
-            .filter(|o| !hidden.contains(&PartId::Insert(o.step)))
-        {
-            match occurrence.placed() {
-                Some(shape_and_names) => placed.push(shape_and_names),
-                None => self.fail(occurrence.step, InsertError::Placement),
-            }
-        }
-        let shape = if placed.is_empty() {
-            self.body
-        } else {
-            let mut compound = Compound::builder();
-            if !body_is_empty(&self.body) {
-                compound.add(&self.body);
-            }
-            for (shape, names) in placed {
-                compound.add(&shape);
-                self.names.merge(names);
-            }
-            compound.build()
-        };
         BuiltModel {
-            shape,
-            occurrences,
+            shape: self.body,
+            occurrences: Vec::new(),
             names: self.names,
             errors: self.errors,
             warnings: self.warnings,
@@ -252,7 +212,6 @@ impl<'a> WalkState<'a> {
                 .map(|(id, frame)| (*id, frame.clone()))
                 .collect(),
             images: self.images,
-            joint_grounding: self.joint_grounding,
             bodies,
             preview: self.preview_step.map(|_| self.preview),
         }
@@ -400,8 +359,6 @@ impl<'a> WalkState<'a> {
             ModelingOperation::Sweep(s) => self.apply_sweep(step.id, s),
             ModelingOperation::Loft(l) => self.apply_loft(step.id, l),
             ModelingOperation::Pattern(p) => self.apply_pattern(step.id, p),
-            ModelingOperation::Insert(i) => self.apply_insert(step.id, i),
-            ModelingOperation::Joint(j) => self.apply_joint(step, j),
             ModelingOperation::Move(m) => self.apply_move(step.id, m),
             ModelingOperation::ReferenceImage(i) => self.apply_reference_image(step.id, i),
             ModelingOperation::Import(i) => self.apply_import(step.id, i),

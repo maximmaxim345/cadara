@@ -1,35 +1,20 @@
 use modeling_module::body::{BodyId, PartId};
-use modeling_module::inputs::ProjectInputs;
 use modeling_module::operation::extrude::{
     Extrude, ExtrudeChange, ExtrudeExtent, ExtrudeMode, RegionSelection,
 };
-use modeling_module::operation::insert::{Insert, InsertError, InsertTarget, Placement};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
 };
 use modeling_module::operation::{ModelingChange, ModelingOperation};
-use modeling_module::persistent_data::BuiltModel;
 use modeling_module::persistent_data::{
     Create, Delete, ModelingTransaction, PersistentData, RenameBody,
 };
-use modeling_module::step_error::WalkError;
 use modeling_module::topo::name::TopoName;
 use module::DataSection;
 use occara::shape::Shape;
-use std::sync::Arc;
 use uuid::Uuid;
 
 mod common;
-
-struct Source(project::DocumentId, Arc<BuiltModel>);
-
-impl ProjectInputs for Source {
-    fn built(&self, document: project::DocumentId) -> Result<Arc<BuiltModel>, InsertError> {
-        (document == self.0)
-            .then(|| self.1.clone())
-            .ok_or(InsertError::Missing)
-    }
-}
 
 fn add(pd: &mut PersistentData, id: Uuid, operation: ModelingOperation) {
     pd.apply(ModelingTransaction::Create(Create {
@@ -290,54 +275,17 @@ fn split_pieces_share_no_names() {
 }
 
 #[test]
-fn an_insert_adds_no_own_body() {
-    let source = common::document_id();
-    let mut pd = PersistentData::default();
-    common::cube(&mut pd, 0.0, 1);
-    common::add(
-        &mut pd,
-        900,
-        common::insert_of(
-            source,
-            Placement {
-                translation: [0.5, 0.0, 0.0],
-                ..Placement::default()
-            },
-        ),
-    );
-    let built = pd.build_with(&Source(source, common::source_cube()));
-
-    let own: Vec<Uuid> = built.bodies.iter().map(|b| b.id.step).collect();
-    assert_eq!(own, vec![Uuid::from_u128(2)]);
-    assert_eq!(built.occurrences[0].source.bodies.len(), 1);
-}
-
-#[test]
-fn hiding_a_body_keeps_inserted_parts_in_the_shape() {
-    let source = common::document_id();
-    let mut pd = PersistentData::default();
-    common::cube(&mut pd, 0.0, 1);
-    common::add(
-        &mut pd,
-        900,
-        common::insert_of(
-            source,
-            Placement {
-                translation: [5.0, 0.0, 0.0],
-                ..Placement::default()
-            },
-        ),
-    );
+fn hiding_a_body_leaves_it_out_of_the_shape_only() {
+    let (pd, _) = two_body_source();
+    let left = bodies_by_x(&pd)[0].0.clone();
     let mut session = modeling_module::session_data::SessionData::default();
-    session
-        .hidden_parts
-        .insert(PartId::Body(pd.build().bodies[0].id.clone()));
-    let built = pd.build_session_with(&session, &Source(source, common::source_cube()));
+    session.hidden_parts.insert(PartId::Body(left));
+    let built = pd.build_session(&session);
 
     let solids = built.shape.solids();
     assert_eq!(solids.len(), 1);
-    assert!(solids[0].mesh().vertices().iter().all(|v| v.x() > 4.0));
-    assert_eq!(built.bodies.len(), 1);
+    assert!(solids[0].mesh().vertices().iter().all(|v| v.x() > 2.9));
+    assert_eq!(built.bodies.len(), 2);
 }
 
 /// Two squares side by side and one extrude, with the sketch's step id.
@@ -380,37 +328,6 @@ fn delete_rectangle(pd: &mut PersistentData, step: Uuid, n: usize) {
     }
 }
 
-fn build_body_insert(source_pd: &PersistentData, body: BodyId) -> (Uuid, BuiltModel) {
-    let source = common::document_id();
-    let step = Uuid::new_v4();
-    let mut pd = PersistentData::default();
-    add(
-        &mut pd,
-        step,
-        ModelingOperation::Insert(Insert {
-            source,
-            placement: Placement::default(),
-            grounded: true,
-            target: InsertTarget::Body(body),
-        }),
-    );
-    let built = pd.build_with(&Source(source, Arc::new(source_pd.build())));
-    (step, built)
-}
-
-#[test]
-fn a_body_insert_brings_in_only_that_body() {
-    let (source, _) = two_body_source();
-    let left = bodies_by_x(&source)[0].0.clone();
-
-    let (_, built) = build_body_insert(&source, left);
-
-    assert!(built.errors.is_empty(), "{:?}", built.errors);
-    let solids = built.shape.solids();
-    assert_eq!(solids.len(), 1);
-    assert!(solids[0].mesh().vertices().iter().all(|v| v.x() < 1.1));
-}
-
 #[test]
 fn a_body_keeps_its_id_when_a_sibling_profile_is_deleted() {
     let (mut source, sketch) = two_body_source();
@@ -423,50 +340,9 @@ fn a_body_keeps_its_id_when_a_sibling_profile_is_deleted() {
     delete_rectangle(&mut source, sketch, 1);
 
     assert_eq!(source.body_name(&left), Some("Left"));
-    let (_, built) = build_body_insert(&source, left);
-    assert!(built.errors.is_empty(), "{:?}", built.errors);
-    let solids = built.shape.solids();
-    assert_eq!(solids.len(), 1);
-    assert!(solids[0].mesh().vertices().iter().all(|v| v.x() < 1.1));
-}
-
-#[test]
-fn a_body_insert_fails_once_its_profile_is_deleted() {
-    let (mut source, sketch) = two_body_source();
-    let left = bodies_by_x(&source)[0].0.clone();
-
-    delete_rectangle(&mut source, sketch, 0);
-
-    let (step, built) = build_body_insert(&source, left);
-    assert_eq!(built.errors.len(), 1);
-    assert_eq!(built.errors[0].step, step);
-    assert_eq!(
-        built.errors[0].error,
-        WalkError::Insert(InsertError::MissingBody)
-    );
-    assert!(built.shape.solids().is_empty());
-}
-
-#[test]
-fn a_body_insert_names_only_that_body() {
-    let (source, _) = two_body_source();
-    let order = bodies_by_x(&source);
-    let built = Arc::new(source.build());
-    let face_names = |id: &BodyId| -> Vec<TopoName> {
-        let body = built.bodies.iter().find(|b| b.id == *id).unwrap();
-        body.shape
-            .faces()
-            .filter_map(|f| built.names.name_of(&Shape::from_face(&f)).cloned())
-            .collect()
-    };
-    let (left, right) = (face_names(&order[0].0), face_names(&order[1].0));
-
-    let selected = InsertTarget::Body(order[0].0.clone())
-        .select(Arc::clone(&built))
-        .unwrap();
-
-    assert!(left.iter().all(|n| !selected.names.resolve(n).is_empty()));
-    assert!(right.iter().all(|n| selected.names.resolve(n).is_empty()));
+    let built = source.build();
+    let body = built.bodies.iter().find(|b| b.id == left).unwrap();
+    assert!(body.shape.mesh().vertices().iter().all(|v| v.x() < 1.1));
 }
 
 /// Adds a unit box at `x` as a new body numbered from `part_number`.
