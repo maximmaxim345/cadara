@@ -137,7 +137,8 @@ P. It is measured in logical pixels, so it means the same at every zoom.
   Horizontal keeps its other end where it was.
 - Breaking: when the gap passes 15 px, the drag breaks the automatic
   constraint that holds P back. Candidates are the tentative constraints,
-  then the stored automatic ones on P or on an entity using P, at most
+  then the stored automatic ones on P or on an entity using P, then those
+  on the other ends of the lines through P (decided 2026-10-16), at most
   eight. Each gets a trial solve without it, and the one whose removal
   shrinks the gap most breaks, if its removal at least halves the gap. One
   break per move keeps the motion smooth.

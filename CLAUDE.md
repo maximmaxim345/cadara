@@ -275,8 +275,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   snap wins over a held direction. Past a 2 px
   gap a dashed tether runs to the cursor and the automatic constraint
   holding the point shows its glyph in accent above it. Past 15 px that
-  constraint breaks (a held snap, or a stored automatic one on the point or
-  its lines). User constraints never break: the far ends then follow. A
+  constraint breaks (a held snap, or a stored automatic one on the point,
+  its lines or their other ends, so a rectangle drawn from the origin lets
+  go of it when a corner is pulled sideways). User constraints never break: the far ends then follow. A
   broken snap snaps again only after the cursor left its snap zone. Esc
   cancels the drag.
 - A dimension the sketch already defines (a diagonal of a dimensioned
