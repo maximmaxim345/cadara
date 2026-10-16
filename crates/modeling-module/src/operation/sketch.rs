@@ -38,9 +38,10 @@ impl Hash for Point2D {
 }
 
 /// Where a dimension's value sits relative to its measured span: along it from its middle, and across it.
+/// `along` is `None` while the value slides along its line automatically.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct DimensionPlacement {
-    pub along: f64,
+    pub along: Option<f64>,
     pub across: f64,
 }
 
@@ -48,7 +49,7 @@ impl Eq for DimensionPlacement {}
 
 impl Hash for DimensionPlacement {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        self.along.to_bits().hash(state);
+        self.along.map(f64::to_bits).hash(state);
         self.across.to_bits().hash(state);
     }
 }
@@ -273,7 +274,7 @@ pub struct Sketch {
     pub construction: Vec<Uuid>,
     /// Constraints inference added. A drag pulling 15 px against one breaks it.
     pub automatic: Vec<Uuid>,
-    /// Where users placed dimension values, by constraint id.
+    /// Where users placed dimension values, by constraint id. Missing ones place automatically.
     pub dimension_labels: Vec<(Uuid, DimensionPlacement)>,
     /// Dimensions that only show their measured value and never constrain.
     pub driven: Vec<Uuid>,

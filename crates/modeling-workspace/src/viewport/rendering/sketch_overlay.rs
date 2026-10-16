@@ -7,7 +7,7 @@ use modeling_module::session_data::{ConstraintKind, SketchTool};
 use super::Vertex;
 use crate::viewport::{
     camera::{Camera, Projection, DEFAULT_VIEW_SIZE},
-    ruler,
+    dimension_layout, ruler,
     sketch_mode::tessellate_entity,
     state::ModelingViewportState,
     strokes::{Segment, Stroke, StrokeBuffer},
@@ -210,30 +210,28 @@ fn dimension_strokes(
     world_per_px: f32,
 ) -> Vec<(Stroke, Vec<Segment>)> {
     let sketch = &active.sketch;
-    let mut out: Vec<(Stroke, Vec<Segment>)> = sketch
-        .constraints
-        .iter()
-        .filter_map(|(id, constraint)| {
-            let ruler = ruler::of_dimension(
-                sketch,
-                *id,
-                constraint,
-                &state.drag_preview,
-                &state.drag_radii,
-            )?;
-            Some(dimension_segments(
-                active,
-                &ruler,
-                sketch.dimension_label(*id).map(|at| ruler.placed_at(at)),
-                if sketch.is_driven(*id) {
-                    Stroke::Ruler
-                } else {
-                    Stroke::Dimension
-                },
-                world_per_px,
-            ))
-        })
-        .collect();
+    let mut out: Vec<(Stroke, Vec<Segment>)> = dimension_layout::layout(
+        sketch,
+        &state.drag_preview,
+        &state.drag_radii,
+        f64::from(world_per_px),
+        None,
+    )
+    .into_iter()
+    .map(|placed| {
+        dimension_segments(
+            active,
+            &placed.ruler,
+            placed.at,
+            if sketch.is_driven(placed.id) {
+                Stroke::Ruler
+            } else {
+                Stroke::Dimension
+            },
+            world_per_px,
+        )
+    })
+    .collect();
     let armed = matches!(
         state.last_tool,
         SketchTool::Constrain(ConstraintKind::Dimension)

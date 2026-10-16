@@ -8,12 +8,13 @@ use crate::part::numbers::{Field, Input, Unit};
 use crate::part::sketch::SketchMessage;
 
 use modeling_module::expression::Expression;
-use modeling_module::operation::sketch::{Point2D, SketchChange, SketchConstraint};
+use modeling_module::operation::sketch::{Point2D, Sketch, SketchChange, SketchConstraint};
 use modeling_module::operation::sketch_solve::{
     classify_addition, driving_changes, solve_sketch, Addition,
 };
 use modeling_module::operation::Operation;
 use modeling_module::session_data::{ConstraintKind, SketchTool};
+use modeling_workspace::viewport::dimension_layout::{self, Placed};
 use modeling_workspace::viewport::ruler::{self, Measure, Ruler};
 use modeling_workspace::viewport::state::ModelingViewportState;
 use sketch_solver::SolveStatus;
@@ -115,16 +116,13 @@ impl PartWorkspace {
         else {
             return iced::Task::none();
         };
-        let Some(ruler) = sketch
-            .constraints
-            .iter()
-            .find(|(i, _)| *i == id)
-            .and_then(|(_, c)| ruler::of_dimension(&sketch, id, c, &[], &[]))
+        let Some(placed) = Self::dimension_layout(&cx.read(), &sketch)
+            .into_iter()
+            .find(|p| p.id == id)
         else {
             return iced::Task::none();
         };
-        let placed = sketch.dimension_label(id).map(|at| ruler.placed_at(at));
-        self.open_edit(cx, ruler, placed, Some(id))
+        self.open_edit(cx, placed.ruler, placed.at, Some(id))
     }
 
     fn open_edit(
@@ -192,7 +190,7 @@ impl PartWorkspace {
         }
         let label = placed.map(|at| SketchChange::PlaceDimension {
             id,
-            at: ruler.placement(at),
+            at: ruler.click_placement(at),
         });
         let changes = [add, SketchChange::SetDriven { id, driven: true }]
             .into_iter()
@@ -342,6 +340,23 @@ impl PartWorkspace {
                 Self::set_sketch_expression(cx, Input::Dimension(id), expression);
             }
         }
+    }
+
+    /// Where the dimensions of `sketch` show their values, as the viewport draws them.
+    pub(crate) fn dimension_layout(cx: &ViewCx<'_>, sketch: &Sketch) -> Vec<Placed> {
+        let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() else {
+            return vec![];
+        };
+        let world_per_px = state
+            .camera
+            .world_per_pixel(cx.viewport.bounds().height.max(1.0));
+        dimension_layout::layout(
+            sketch,
+            &state.drag_preview,
+            &state.drag_radii,
+            f64::from(world_per_px),
+            None,
+        )
     }
 
     /// Screen position of a dimension value placed at `placed`, or at its default spot.

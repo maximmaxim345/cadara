@@ -221,7 +221,7 @@ impl PartWorkspace {
                     ([SketchChange::AddConstraint { id, constraint }], Some(at)) => {
                         Ruler::of(&sketch, constraint).map(|ruler| SketchChange::PlaceDimension {
                             id: *id,
-                            at: ruler.placement(at),
+                            at: ruler.click_placement(at),
                         })
                     }
                     _ => None,

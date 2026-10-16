@@ -334,11 +334,18 @@ impl PartWorkspace {
         );
         for i in 1..annotations.len() {
             let (before, after) = annotations.split_at_mut(i);
-            let pos = &mut after[0].1;
-            while before
-                .iter()
-                .any(|(_, p, _)| (p.x - pos.x).abs() < 34.0 && (p.y - pos.y).abs() < 14.0)
-            {
+            let (_, pos, plate) = &mut after[0];
+            if matches!(plate, Plate::Dimension(..)) {
+                continue;
+            }
+            while before.iter().any(|(_, p, other)| match other {
+                // A plate whose 20 px box touches the pill, about 80 by 24 px from the value offset.
+                Plate::Dimension(..) => {
+                    (p.x - 46.0..p.x + 54.0).contains(&pos.x)
+                        && (p.y - 10.0..p.y + 34.0).contains(&pos.y)
+                }
+                Plate::Glyph(_) => (p.x - pos.x).abs() < 34.0 && (p.y - pos.y).abs() < 14.0,
+            }) {
                 pos.y += 16.0;
             }
         }

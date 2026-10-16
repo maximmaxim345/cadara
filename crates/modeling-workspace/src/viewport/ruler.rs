@@ -215,23 +215,40 @@ impl Ruler {
         let (middle, ux, uy) = self.frame();
         let (x, y) = (at.x - middle.x, at.y - middle.y);
         DimensionPlacement {
-            along: x.mul_add(ux, y * uy),
+            along: Some(x.mul_add(ux, y * uy)),
             across: y.mul_add(ux, -x * uy),
         }
     }
 
-    /// The sketch point of a placement from [`Self::placement`].
+    /// The placement a creation click at `at` picks: a length keeps only its side and distance.
+    #[must_use]
+    pub fn click_placement(&self, at: Point2D) -> DimensionPlacement {
+        let placement = self.placement(at);
+        if self.measure == Measure::Length {
+            DimensionPlacement {
+                along: None,
+                ..placement
+            }
+        } else {
+            placement
+        }
+    }
+
+    /// The sketch point of a placement from [`Self::placement`], at the span's middle without `along`.
     #[must_use]
     pub fn placed_at(&self, placement: DimensionPlacement) -> Point2D {
         let (middle, ux, uy) = self.frame();
+        let along = placement.along.unwrap_or(0.0);
         Point2D::new(
-            placement
-                .across
-                .mul_add(-uy, placement.along.mul_add(ux, middle.x)),
-            placement
-                .across
-                .mul_add(ux, placement.along.mul_add(uy, middle.y)),
+            placement.across.mul_add(-uy, along.mul_add(ux, middle.x)),
+            placement.across.mul_add(ux, along.mul_add(uy, middle.y)),
         )
+    }
+
+    /// Length of the measured span.
+    #[must_use]
+    pub fn span(&self) -> f64 {
+        self.from.distance(self.to)
     }
 
     /// A radial dimension line turned to point at `at`.

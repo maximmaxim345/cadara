@@ -16,7 +16,6 @@ use modeling_module::persistent_data::BuiltModel;
 use modeling_module::persistent_data::ModelingTransaction;
 use modeling_module::session_data::{SessionChange, SketchTool};
 use modeling_module::topo::name::{SubshapeKind, TopoName};
-use modeling_workspace::viewport::ruler;
 use modeling_workspace::viewport::sketch_mode::SketchPick;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
@@ -81,29 +80,21 @@ impl PartWorkspace {
             return vec![];
         };
         let step = Self::step(cx, step_id);
-        let (preview, radii) = cx
-            .viewport
-            .state
-            .plugin_state::<ModelingViewportState>()
-            .map(|s| (s.drag_preview, s.drag_radii))
-            .unwrap_or_default();
-        sketch
-            .constraints
-            .iter()
-            .filter_map(|(id, constraint)| {
-                let ruler = ruler::of_dimension(&sketch, *id, constraint, &preview, &radii)?;
-                let placed = sketch.dimension_label(*id).map(|at| ruler.placed_at(at));
-                let at = Self::dimension_anchor(cx, &ruler, placed)?;
+        Self::dimension_layout(cx, &sketch)
+            .into_iter()
+            .filter_map(|placed| {
+                let (id, ruler) = (placed.id, placed.ruler);
+                let at = Self::dimension_anchor(cx, &ruler, placed.at)?;
                 let label = Self::measure_label(cx, ruler.measure, ruler.value);
-                let driven = sketch.is_driven(*id);
+                let driven = sketch.is_driven(id);
                 let label = match step.as_ref().and_then(|step| {
-                    Self::input_parameter(step, crate::part::numbers::Input::Dimension(*id))
+                    Self::input_parameter(step, crate::part::numbers::Input::Dimension(id))
                 }) {
                     _ if driven => format!("({label})"),
                     Some(name) => format!("{name} = {label}"),
                     None => label,
                 };
-                Some((*id, label, at, driven))
+                Some((id, label, at, driven))
             })
             .collect()
     }

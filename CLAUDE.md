@@ -280,6 +280,11 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   go of it when a corner is pulled sideways). User constraints never break: the far ends then follow. A
   broken snap snaps again only after the cursor left its snap zone. Esc
   cancels the drag.
+- Dimension values place themselves (`dimension_layout::layout`): each
+  takes the first of a few spots, in constraint order, whose pill overlaps no
+  other value and no curve. The creation click of a length only picks the
+  side and distance of its line, and its value slides along that line.
+  Constraint glyphs step away from the pills.
 - A dimension the sketch already defines (a diagonal of a dimensioned
   rectangle) is added as driven when its ruler converts: it shows the
   measured value in parentheses, "(7.07 mm)", in grey and never constrains.

@@ -184,7 +184,7 @@ fn set_circle_radius_updates_circle() {
 fn a_dimension_label_goes_with_its_dimension() {
     let mut s = square();
     let at = DimensionPlacement {
-        along: 0.5,
+        along: Some(0.5),
         across: -0.3,
     };
     s.apply_change(SketchChange::PlaceDimension {

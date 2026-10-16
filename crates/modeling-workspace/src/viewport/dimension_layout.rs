@@ -1,0 +1,241 @@
+//! Where dimension values sit: where the user dragged them, else the first
+//! spot free of the other values and the sketch's curves.
+
+use super::ruler::{self, Measure, Ruler};
+use modeling_module::operation::sketch::{DimensionPlacement, Point2D, Sketch, SketchEntity};
+use uuid::Uuid;
+
+/// A dimension's ruler and where its value sits, `None` for an angle at its default spot.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Placed {
+    pub id: Uuid,
+    pub ruler: Ruler,
+    pub at: Option<Point2D>,
+}
+
+/// Pixels a value's pill covers around its point: left, right, below and above.
+const PILL_PX: [f64; 4] = [22.0, 62.0, 12.0, 16.0];
+
+/// Offsets from the span tried for a length nobody placed, nearest first.
+const ACROSS_PX: [f64; 10] = [
+    18.0, -18.0, 27.0, -27.0, 36.0, -36.0, 54.0, -54.0, 72.0, -72.0,
+];
+
+/// Positions along the span tried for a length, as fractions of the span from its middle.
+const ALONG: [f64; 3] = [0.0, 0.3, -0.3];
+
+/// Positions along the line tried for a length placed by its creation click.
+const SLIDE: [f64; 7] = [0.0, 0.25, -0.25, 0.45, -0.45, 0.7, -0.7];
+
+/// Pixels beyond the rim and directions tried for a radius or diameter nobody placed.
+const RIM_PX: [f64; 2] = [10.0, 34.0];
+const RIM_DEGREES: [f64; 8] = [45.0, 135.0, -45.0, -135.0, 90.0, -90.0, 0.0, 180.0];
+
+#[derive(Debug, Clone, Copy)]
+struct Rect {
+    min: Point2D,
+    max: Point2D,
+}
+
+impl Rect {
+    fn pill(at: Point2D, world_per_px: f64) -> Self {
+        let [left, right, below, above] = PILL_PX.map(|px| px * world_per_px);
+        Self {
+            min: Point2D::new(at.x - left, at.y - below),
+            max: Point2D::new(at.x + right, at.y + above),
+        }
+    }
+
+    fn overlaps(&self, other: &Self) -> bool {
+        self.min.x < other.max.x
+            && other.min.x < self.max.x
+            && self.min.y < other.max.y
+            && other.min.y < self.max.y
+    }
+
+    /// Whether segment `a`-`b` passes through the rectangle, by Liang-Barsky clipping.
+    fn crosses(&self, a: Point2D, b: Point2D) -> bool {
+        let (dx, dy) = (b.x - a.x, b.y - a.y);
+        let (mut t0, mut t1) = (0.0_f64, 1.0_f64);
+        for (p, q) in [
+            (-dx, a.x - self.min.x),
+            (dx, self.max.x - a.x),
+            (-dy, a.y - self.min.y),
+            (dy, self.max.y - a.y),
+        ] {
+            if p == 0.0 {
+                if q < 0.0 {
+                    return false;
+                }
+            } else {
+                let t = q / p;
+                if p < 0.0 {
+                    t0 = t0.max(t);
+                } else {
+                    t1 = t1.min(t);
+                }
+                if t0 > t1 {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+}
+
+/// The sketch's curves as straight segments.
+fn curve_segments(sketch: &Sketch) -> Vec<(Point2D, Point2D)> {
+    let mut out = vec![];
+    let ring = |out: &mut Vec<_>, center: Point2D, radius: f64, start: f64, sweep: f64| {
+        let steps = 24;
+        let at = |i: u32| {
+            let t = (f64::from(i) / f64::from(steps)).mul_add(sweep, start);
+            Point2D::new(
+                radius.mul_add(t.cos(), center.x),
+                radius.mul_add(t.sin(), center.y),
+            )
+        };
+        out.extend((0..steps).map(|i| (at(i), at(i + 1))));
+    };
+    for (_, entity) in &sketch.entities {
+        match entity {
+            SketchEntity::Line { start, end } => {
+                if let (Some(a), Some(b)) =
+                    (sketch.point_position(*start), sketch.point_position(*end))
+                {
+                    out.push((a, b));
+                }
+            }
+            SketchEntity::Circle { center, radius } => {
+                if let Some(c) = sketch.point_position(*center) {
+                    ring(&mut out, c, *radius, 0.0, std::f64::consts::TAU);
+                }
+            }
+            SketchEntity::Arc { center, start, end } => {
+                if let (Some(c), Some(s), Some(e)) = (
+                    sketch.point_position(*center),
+                    sketch.point_position(*start),
+                    sketch.point_position(*end),
+                ) {
+                    let from = (s.y - c.y).atan2(s.x - c.x);
+                    let sweep =
+                        ((e.y - c.y).atan2(e.x - c.x) - from).rem_euclid(std::f64::consts::TAU);
+                    ring(&mut out, c, c.distance(s), from, sweep);
+                }
+            }
+            SketchEntity::ProjectedEdge { .. } => {}
+        }
+    }
+    out
+}
+
+/// The value points tried for `ruler`, best first. A single one is fixed.
+fn candidates(
+    ruler: &Ruler,
+    stored: Option<DimensionPlacement>,
+    world_per_px: f64,
+) -> Vec<Point2D> {
+    match (ruler.measure, stored) {
+        (Measure::Length, Some(placement)) if placement.along.is_none() => SLIDE
+            .iter()
+            .map(|f| {
+                ruler.placed_at(DimensionPlacement {
+                    along: Some(f * ruler.span()),
+                    ..placement
+                })
+            })
+            .collect(),
+        (_, Some(placement)) => vec![ruler.placed_at(placement)],
+        (Measure::Length, None) => ACROSS_PX
+            .iter()
+            .flat_map(|across| {
+                ALONG.iter().map(move |f| {
+                    ruler.placed_at(DimensionPlacement {
+                        along: Some(f * ruler.span()),
+                        across: across * world_per_px,
+                    })
+                })
+            })
+            .collect(),
+        (Measure::Diameter | Measure::Radius, None) => {
+            let center = if ruler.measure == Measure::Diameter {
+                Point2D::new(
+                    f64::midpoint(ruler.from.x, ruler.to.x),
+                    f64::midpoint(ruler.from.y, ruler.to.y),
+                )
+            } else {
+                ruler.from
+            };
+            let radius = center.distance(ruler.to);
+            RIM_PX
+                .iter()
+                .flat_map(|px| {
+                    RIM_DEGREES.iter().map(move |degrees: &f64| {
+                        let (sin, cos) = degrees.to_radians().sin_cos();
+                        let r = px.mul_add(world_per_px, radius);
+                        Point2D::new(r.mul_add(cos, center.x), r.mul_add(sin, center.y))
+                    })
+                })
+                .collect()
+        }
+        (Measure::Angle, None) => vec![],
+    }
+}
+
+/// Where every dimension of `sketch` shows its value.
+///
+/// The geometry is moved to `preview` points and `radii`, and `dragged` holds
+/// the value being dragged. Values the user placed stay put. The others take,
+/// in constraint order, the first spot that overlaps no other value and no curve.
+#[must_use]
+pub fn layout(
+    sketch: &Sketch,
+    preview: &[(Uuid, Point2D)],
+    radii: &[(Uuid, f64)],
+    world_per_px: f64,
+    dragged: Option<(Uuid, Point2D)>,
+) -> Vec<Placed> {
+    let moved = ruler::moved(sketch, preview, radii);
+    let dimensions: Vec<(Uuid, Ruler, Vec<Point2D>)> = moved
+        .constraints
+        .iter()
+        .filter_map(|(id, constraint)| {
+            let ruler = ruler::of_stored(&moved, *id, constraint)?;
+            let spots = match dragged {
+                Some((drag, at)) if drag == *id => vec![at],
+                _ => candidates(&ruler, sketch.dimension_label(*id), world_per_px),
+            };
+            Some((*id, ruler, spots))
+        })
+        .collect();
+    let curves = curve_segments(&moved);
+    let mut taken: Vec<Rect> = dimensions
+        .iter()
+        .filter(|(_, _, spots)| spots.len() <= 1)
+        .map(|(_, ruler, spots)| {
+            let at = spots
+                .first()
+                .copied()
+                .unwrap_or_else(|| ruler.layout(None, ruler::OFFSET_PX * world_per_px).1);
+            Rect::pill(at, world_per_px)
+        })
+        .collect();
+    dimensions
+        .into_iter()
+        .map(|(id, ruler, spots)| {
+            let at = if spots.len() <= 1 {
+                spots.first().copied()
+            } else {
+                let free = spots.iter().copied().find(|at| {
+                    let pill = Rect::pill(*at, world_per_px);
+                    !taken.iter().any(|t| t.overlaps(&pill))
+                        && !curves.iter().any(|(a, b)| pill.crosses(*a, *b))
+                });
+                let at = free.unwrap_or(spots[0]);
+                taken.push(Rect::pill(at, world_per_px));
+                Some(at)
+            };
+            Placed { id, ruler, at }
+        })
+        .collect()
+}
