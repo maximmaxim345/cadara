@@ -203,6 +203,11 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   the face. Datums and images on a face center on the face, holes on the
   first click.
 - Picking: faces by ray-triangle, edges win within 12 px of their polyline.
+  On a face narrower on screen than that, with its own edges on both sides
+  of the cursor, the face wins in the middle half of its width. While a
+  plane cuts, edges whose faces all turn away from the camera lie behind
+  the cap: they neither draw nor pick. Seams (where a cylinder or revolved
+  face meets itself) are never drawn or picked.
   In a sketch the origin and the X and Y axes (`X_AXIS`, `Y_AXIS`, never
   stored) pick like a point and lines for constraints and dimensions.
   Outside sketch mode, regions and curves of visible sketches are pickable
@@ -215,7 +220,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   sketch points. Such a sketch draws its curves, and every region when
   selected, faded where the model hides them. The active selection field of a dialog
   sets `PickMode` (`Edges`, `Faces`, `Regions`, ...) to restrict what clicks
-  toggle, and a dialog without one sets `Off`.
+  toggle, and a dialog without one sets `Off`. In plain selection the
+  Design tree shows the steps that made the picked faces, edges, regions
+  and curves selected, and the Parts panel their bodies.
 - A sketch hides once a built step builds from its regions or curves
   (Extrude, Revolve, Sweep profile and path, Loft sections), like in Fusion.
   Its eye shows it again and that choice sticks, also when another step
