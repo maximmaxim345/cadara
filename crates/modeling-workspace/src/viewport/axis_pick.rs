@@ -2,7 +2,7 @@
 //! faces with an axis, datum planes and the origin axes.
 
 use super::picking::{face_hit, pick, point_segment_distance, ray_triangle, screen_ray};
-use super::plane_pick::{origin_half, quad, DATUM_HALF};
+use super::plane_pick::{datum_half, origin_half, quad};
 use super::rich_mesh::RichMesh;
 use super::sketch_picks::{line_hit, to_screen, VisibleSketch, CURVE_PICK_PX};
 use super::state::{ModelingViewportState, SceneBounds, SelectedPick};
@@ -99,12 +99,13 @@ pub fn axis_at(
         return Some(AxisCandidate::World(axis));
     }
     let ray = screen_ray(camera, cursor, bounds);
+    let half = datum_half(mesh);
     let datum = mesh
         .datum_frames
         .iter()
         .filter(|(id, _)| !state.hidden_datums.contains(id))
         .filter_map(|(id, frame)| {
-            let q = quad(frame, DATUM_HALF);
+            let q = quad(frame, half);
             let t = ray_triangle(&ray, q[0], q[1], q[2])
                 .or_else(|| ray_triangle(&ray, q[0], q[2], q[3]))?;
             Some((t, *id))

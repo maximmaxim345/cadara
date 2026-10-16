@@ -6,11 +6,11 @@ use super::state::{ModelingViewportState, SceneBounds, SelectedPick};
 use modeling_module::operation::sketch::{Plane, Point2D, ResolvedFrame};
 use uuid::Uuid;
 
-/// Half side length of the displayed datum plane quad.
-pub const DATUM_HALF: f64 = 30.0;
-
-/// Half side of the origin planes in an empty scene.
+/// Half side of the origin planes in an empty scene, and of datum quads in an empty model.
 const ORIGIN_HALF_MIN: f64 = 30.0;
+
+/// Smallest half side of a datum quad, for models of a few millimeters.
+const DATUM_HALF_MIN: f64 = 0.5;
 
 /// Something a new sketch can be placed on.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,6 +38,17 @@ pub fn origin_half(bounds: SceneBounds) -> f64 {
     (0.45 * f64::from(extent)).max(ORIGIN_HALF_MIN)
 }
 
+/// Half side of the datum quads, so they reach a little past the model.
+#[must_use]
+pub fn datum_half(mesh: &RichMesh) -> f64 {
+    let mut points = mesh.mesh.vertices.iter().map(|v| v.pos);
+    let Some(first) = points.next() else {
+        return ORIGIN_HALF_MIN;
+    };
+    let (min, max) = points.fold((first, first), |(min, max), p| (min.min(p), max.max(p)));
+    (0.6 * f64::from((max - min).max_element())).max(DATUM_HALF_MIN)
+}
+
 #[must_use]
 pub fn origin_quads(bounds: SceneBounds) -> Vec<(Plane, [glam::Vec3; 4])> {
     let half = origin_half(bounds);
@@ -53,6 +64,7 @@ pub fn plane_quads(
     state: &ModelingViewportState,
     mesh: &RichMesh,
 ) -> Vec<(PlaneCandidate, [glam::Vec3; 4])> {
+    let half = datum_half(mesh);
     origin_quads(state.scene_bounds)
         .into_iter()
         .map(|(plane, q)| (PlaneCandidate::World(plane), q))
@@ -60,7 +72,7 @@ pub fn plane_quads(
             mesh.datum_frames
                 .iter()
                 .filter(|(id, _)| !state.hidden_datums.contains(id))
-                .map(|(id, frame)| (PlaneCandidate::Datum(*id), quad(frame, DATUM_HALF))),
+                .map(|(id, frame)| (PlaneCandidate::Datum(*id), quad(frame, half))),
         )
         .collect()
 }

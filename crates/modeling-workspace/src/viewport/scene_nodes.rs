@@ -35,7 +35,7 @@ fn run(&self, mesh: &RichMesh, sketch: &SketchDrawData, images: &ImageDrawData) 
         }
     }
     points.extend(sketch.idle_curves.iter().flatten());
-    // Datum quads have a fixed display size, so only their centers count.
+    // Datum quads take their size from the model, so only their centers count.
     points.extend(sketch.datum_planes.iter().map(|q| (q[0] + q[2]) / 2.0));
     if let Some(active) = &sketch.sketch {
         for (entity_id, _) in &active.sketch.entities {

@@ -113,13 +113,13 @@ fn run(&self, project: &ProjectState, mesh: &RichMesh) -> SketchDrawData {
             }
         }
     }
-    // Datum planes render as fixed-size quads on their resolved frame.
+    let half = plane_pick::datum_half(mesh);
     let mut datum_planes: Vec<[glam::Vec3; 4]> = Vec::new();
     for (id, frame) in &mesh.datum_frames {
         if hidden.contains(id) {
             continue;
         }
-        datum_planes.push(plane_pick::quad(frame, plane_pick::DATUM_HALF));
+        datum_planes.push(plane_pick::quad(frame, half));
     }
     let datum_for_idle = datum_planes.clone();
     let idle = move |idle_curves: Vec<Vec<glam::Vec3>>| SketchDrawData {
