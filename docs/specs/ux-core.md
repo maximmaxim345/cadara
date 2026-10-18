@@ -1,10 +1,11 @@
 # UX core: gestures, handles, suggestions and small screens
 
-Status: draft for the owner's review, with an interactive prototype at
-`.claude/campaign/ux-prototype/index.html`. No code starts before the
-review.
+Status: reviewed by the owner on 2026-10-18. Their answers are recorded
+under Decisions, the changes they asked for are worked in, and four new
+open questions remain. The interactive prototype is at
+`.claude/campaign/ux-prototype/index.html`.
 
-Scope: one gesture scheme for mouse, touchpad, touch and pen, handles on
+Scope: one gesture scheme for mouse, touchpad and touch, handles on
 the selection with their value box and snap steps, the suggestion bar, the
 view cube menu, the layout at each screen size, touch in the custom
 widgets and the on-screen keyboard on the web. It covers the four phase 6
@@ -26,6 +27,12 @@ faces go orthographic, snap steps that get smaller for small values (agreed
 as zoom based steps in round numbers). From `vision.md`: handles on the
 selection, a suggestion bar in a fixed place, unfit tools grey out and
 hide on small screens, one gesture scheme everywhere, drawers and sheets.
+From the review of 2026-10-18: the drawer's close button feels wrong, a
+phone held sideways wastes its top bars and needs a square view with the
+dialog at the side, the `⋯` menu should go, the reason under greyed tools
+belongs on the desktop too, the pivot must not confuse when nothing or
+something far away lies under the cursor, and the sheet's grab bar
+misleads.
 
 ## Today
 
@@ -67,18 +74,30 @@ hide on small screens, one gesture scheme everywhere, drawers and sheets.
 One recognizer turns raw input into gestures, and the viewport, the view
 cube and the handles read gestures, never raw events. The same physical
 idea maps to every input: the primary pointer pans and picks, the secondary
-one (right button, a second finger, a touchpad swipe) rotates, and pinch or
-the wheel zooms.
+one (right button, a second finger) rotates, and pinch or the wheel zooms.
+A touchpad's two-finger swipe pans, as in most macOS apps, and rotates with
+Shift.
 
 ### 1.1 Shared rules
 
-- A press becomes a drag once it travels 4 px with a mouse or pen, 10 px
-  with a finger. Shorter presses are clicks or taps.
-- Rotating orbits around the pivot: the model point under the pointer when
-  the drag starts (for two fingers, under their midpoint), else the point
-  on the focal plane, else `camera.target`. A dot marks the pivot while the
-  orbit runs and fades out over 300 ms after it ends. The pivot becomes the
-  new `camera.target`, so zoom and the next orbit start from it.
+- A press becomes a drag once it travels 4 px with a mouse, 10 px with a
+  finger. Shorter presses are clicks or taps.
+- Rotating orbits around the pivot, taken when the orbit starts from what
+  lies under the pointer (for two fingers, under their midpoint). "The
+  middle" below is the center of the bounding box of the geometry inside
+  the view.
+  - Something under the pointer that is not deeper than the middle: the
+    pivot is that point, so the user turns what they grabbed.
+  - Something under the pointer deeper than the middle (through a hole,
+    past a near part onto a far one): the pivot is the middle.
+  - Nothing under the pointer: the pivot is the middle, so turning from
+    empty space turns the model in view in place, never around a point
+    beside it or far off.
+  - Nothing in view: `camera.target`.
+- The pivot shows from the moment the orbit starts until 300 ms after it
+  ends: a filled dot when it lies on what was grabbed, a ring around an
+  empty center when it is the middle or `camera.target`. The pivot becomes
+  the new `camera.target`, so zoom and the next orbit start from it.
 - Dragging vertically rotates about the screen horizontal axis through the
   pivot, horizontally about the world up axis through it, as today
   ("dragging down shows more of the top").
@@ -93,7 +112,7 @@ the wheel zooms.
   press and hold works, and so does a right click that doesn't travel.
 - Double click or double tap within 300 ms and 10 px: on empty space it
   fits the scene, on a sketch region or curve it opens that sketch, on a
-  face it opens the step that made the face (open question 6).
+  face it opens the step that made the face.
 
 ### 1.2 Mouse
 
@@ -102,7 +121,7 @@ the wheel zooms.
 | Left click | Select (toggle, as today) |
 | Left drag on a handle | Drag the handle |
 | Left drag elsewhere | Pan |
-| Right drag | Orbit around the point under the cursor |
+| Right drag | Orbit around the pivot under the cursor |
 | Shift + left drag | Orbit (one-button mice, touchpad click and drag) |
 | Middle drag | Pan |
 | Wheel (line deltas) | Zoom at the cursor |
@@ -122,12 +141,14 @@ has a horizontal component.
 | Input | Gesture |
 |---|---|
 | Tap or click | Select |
-| Two-finger swipe | Orbit around the point under the cursor (pivot taken when the swipe starts, a new swipe after 200 ms without scroll events takes a new one) |
-| Shift + two-finger swipe | Pan |
+| Two-finger swipe | Pan |
+| Shift + two-finger swipe | Orbit around the pivot under the cursor (pivot taken when the swipe starts, a new swipe after 200 ms without scroll events takes a new one) |
 | Pinch | Zoom at the cursor |
 | Click and drag | Pan, on a handle drags it |
-| Shift + click and drag | Orbit |
+| Shift + click and drag, two-finger click and drag | Orbit |
 | Two-finger tap (right click) | Pick list |
+
+- There is no setting to swap pan and orbit in 0.1.
 
 - Pinch on native macOS: winit reports pinch as its own window event. To
   check in the branch whether iced 0.14 forwards it. If it doesn't, the
@@ -144,11 +165,11 @@ has a horizontal component.
 | Tap | Select (toggle) |
 | One finger drag on a handle | Drag the handle (touch grab radius 22 px) |
 | One finger drag elsewhere | Pan |
-| Two fingers moving together | Orbit around the point under their midpoint |
+| Two fingers moving together | Orbit around the pivot under their midpoint |
 | Two fingers pinching | Zoom at the midpoint |
 | Long press | Pick list |
 | Double tap | Fit on empty space, edit on a sketch or face |
-| Two-finger tap | Undo (open question 7) |
+| Two-finger tap | Undo, with a notice naming what was undone |
 
 - Two fingers do orbit and zoom at once, like a map: the change of their
   distance zooms, the move of their midpoint orbits. Each has a dead zone
@@ -160,8 +181,7 @@ has a horizontal component.
 - In sketch mode with a drawing tool active, one finger draws (tap places a
   point, a drag draws from press to release like the rectangle drag
   today), two fingers pan and pinch zooms, and orbiting needs the view
-  cube (open question 4). With the Select tool one finger pans like in the
-  model.
+  cube. With the Select tool one finger pans like in the model.
 - Touch has no hover. Highlights that hover gives (the face under the
   cursor, a tool tip, the inferred constraint glyphs) show while the finger
   is down instead, and a tool's tip shows on a long press of its button.
@@ -171,32 +191,25 @@ has a horizontal component.
 
 ### 1.5 Pen
 
-A pen picks, draws and drags handles like a precise finger, with the mouse
-thresholds (4 px). Pens that report hover give the same hover highlights as
-a mouse. Once the session has seen a pen, fingers only navigate (one finger
-pans, two orbit, pinch zooms, never a pick or a drawn point), so a palm or
-a resting finger never draws (open question 5). The pen's barrel button
-acts as a right click.
-
-- To check in the branch: how winit on the web reports pen pointer events
-  (as touch with a pointer kind, or as mouse). The recognizer needs the
-  kind, and if winit drops it, the web build reads the `PointerEvent`
-  kind through the same JS bridge as the keyboard (section 6).
+Out of 0.1. A pen acts as whatever the platform reports it as (a finger
+or a mouse), with no pen rules of its own: no palm rejection, no "fingers
+only navigate once a pen was seen".
 
 ### 1.6 Recognizer
 
 - `modeling-workspace` gets `gesture.rs` with a `Recognizer` that eats
   `mouse::Event`, `touch::Event` and the keyboard modifiers and emits
   `Gesture { Tap, DoubleTap, LongPress, DragStart, Drag, DragEnd, Orbit,
-  Pan, Zoom, Cancel }`, each with position, pointer kind and modifiers.
+  Pan, Zoom, Cancel }`, each with position, pointer kind (mouse or touch)
+  and modifiers.
   The view cube, the handles and the sketch tools read gestures. The
   camera functions in `navigation.rs` take gestures instead of raw events.
 - The timers (long press, the double tap window) run through the
   conditional timers of `refactor/viewport-messages`, never a 20 ms poll.
 - The debug driver gets `touch ID down X Y`, `touch ID move X Y`,
-  `touch ID up` (several IDs make two-finger gestures), `pen down X Y`,
-  `pen move X Y`, `pen up`, and `pixelscroll DX DY [ctrl]` for touchpad
-  swipes and browser pinches.
+  `touch ID up` (several IDs make two-finger gestures), and
+  `pixelscroll DX DY [ctrl|shift]` for touchpad swipes and browser
+  pinches.
 
 ## 2. Handles on the selection
 
@@ -235,7 +248,7 @@ suggestion bar can never disagree with the toolbar.
   does.
 - The Extrude dialog (or sheet) opens as the drag starts, so the depth also
   shows in its field. Release keeps the draft open with the dialog, and
-  Finish accepts it (open question 1). A drag released at 0 cancels the
+  Finish accepts it. A drag released at 0 cancels the
   draft, so a drag that changed its mind leaves nothing behind.
 - After release the draft's own handle takes over (the arrow from
   `ToolPreview::handle`), so the user can keep dragging the same arrow.
@@ -244,7 +257,8 @@ suggestion bar can never disagree with the toolbar.
 
 - A round knob at the edge's middle with a short arrow pointing into the
   material along the bisector of the two faces' inward normals. At a
-  concave edge the arrow points into the empty corner (open question 8).
+  concave edge the arrow points into the empty corner, so along the arrow
+  is a fillet everywhere.
 - Dragging along the arrow sets a fillet radius, dragging against it a
   chamfer distance. The draft is one step whose kind follows the sign:
   crossing zero switches between Fillet and Chamfer, and the dialog title
@@ -277,7 +291,7 @@ suggestion bar can never disagree with the toolbar.
 
 - A length step is the smallest of 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2,
   5, 10, 20, 50, 100 mm whose length on screen at the handle, along the
-  handle's direction, is at least 12 px with a mouse or pen and 20 px with
+  handle's direction, is at least 12 px with a mouse and 20 px with
   a finger. Zooming in to a small feature gives small steps, zoomed out the
   steps grow. Values snap to whole multiples of the step, so they stay
   round.
@@ -329,7 +343,7 @@ checks.
 | An inserted part without joints | Joint, Ground |
 | A step row with an error | its repair (`Pick again` for the named input), Edit step |
 | Sketch mode, nothing selected, a closed profile | Finish and extrude, Finish |
-| Sketch mode, nothing selected, under defined | `3 free`, Show free (highlights what can still move) |
+| Sketch mode, nothing selected, under defined | `3 free`, Show free (highlights what can still move). Missing dimensions are never added automatically |
 | Two sketch lines | The constraint that fits best first (Perpendicular near 90°, Parallel near 0°, else Angle), then Equal, then the other of the two |
 | Two circles or arcs | Concentric, Equal, Distance (center to center) |
 | A point and a line | Coincident, Midpoint, Distance |
@@ -343,7 +357,7 @@ checks.
   lines for the order.
 - "Finish and extrude" finishes the sketch and opens Extrude with its
   closed regions picked.
-- Lists are static, never learned from use (open question 10).
+- Lists are static, never learned from use.
 
 ### 3.3 Relation to the toolbar and tool fits
 
@@ -355,6 +369,10 @@ One `tool_fits` answer drives four things, so they never disagree:
 | `Partial` | Enabled, tip names dropped picks | Shown only when essential (Sketch, Extrude) | none | only in `More` |
 | `Complete` | Enabled, tip names dropped picks | Shown | when listed in 2.1 | candidate |
 
+- On every size a press on a greyed tool shows its reason in a callout
+  under the button for 3 seconds, the same text the tool sheet writes under
+  it (today the press does nothing and only hover shows the tip). On touch
+  a long press shows the same callout for an enabled tool.
 - `ToolFit` stays as it is. The suggestion bar adds a `Suggestion` list to
   the workspace boundary: `Panels::suggestions: Vec<Suggestion<M>>` with a
   label, a glyph, the message to send and whether it goes into `More`. The
@@ -386,54 +404,73 @@ One `tool_fits` answer drives four things, so they never disagree:
 ## 5. Screen sizes
 
 Sizes use the window's logical width. A window shorter than 560 px counts
-as one class smaller (phones held sideways, open question 12).
+as one class smaller, so a phone held sideways (844 x 390) is Phone, not
+Compact. On Compact and Phone the orientation also counts: a window wider
+than tall is landscape.
 
 | Class | Width | Devices |
 |---|---|---|
 | Wide | 1280 px and more | desktop, laptop |
 | Medium | 900 to 1279 px | tablet landscape (1024), small laptop windows |
 | Compact | 600 to 899 px | tablet portrait (768) |
-| Phone | under 600 px | phones (390) |
+| Phone | under 600 px, or a short window | phones (390), phones held sideways |
 
 What changes per class:
 
-| Part | Wide | Medium | Compact | Phone |
-|---|---|---|---|---|
-| Design, Parts, Parameters | Left column as today | Drawer, open by default, floats over the viewport | Drawer, closed by default | Drawer, 85 % wide, closed by default |
-| Drawer button | none | `☰` at the left of the header | same | same |
-| Step dialogs | Float next to the panels | Float next to the open drawer, else at the top left | Bottom sheet | Bottom sheet |
-| Toolbar | Every tool, `Invalid` greyed | `Invalid` hidden, groups collapse into menus when tight | Essentials, `Complete` tools, `Tools ▾` | None, `Tools` in the suggestion bar |
-| Document tabs | Tabs | Tabs, scroll sideways | Document switcher | Document switcher |
-| History group | Undo, Redo, Export | same | Undo, Redo, Export in the `⋯` menu | Undo and Redo in the header, Export in `⋯` |
-| Suggestion bar | Bottom center | same | Above the sheet | Full width above the sheet, the main actions |
-| View cube | 96 px, `View ▾` under it | same | same | 64 px, `View ▾` under it |
-| Touch targets | 28 px | 28 px, 44 px after a touch | 44 px | 44 px |
+| Part | Wide | Medium | Compact | Phone | Phone landscape |
+|---|---|---|---|---|---|
+| Design, Parts, Parameters | Left column as today | Drawer, open by default, floats over the viewport | Drawer, closed by default | Drawer, 85 % wide, closed by default | Drawer, at most 340 px, closed by default |
+| Drawer button | none | `☰` at the left of the header | same | `☰` at the left of the top bar | Floating at the bottom left |
+| Step dialogs | Float next to the panels | Float next to the open drawer, else at the top left | Bottom sheet, side sheet in landscape | Bottom sheet | Side sheet on the left |
+| Toolbar | Every tool, `Invalid` greyed | `Invalid` hidden, groups collapse into menus when tight | Essentials, `Complete` tools, `Tools ▾` | None, `Tools` in the suggestion bar | same |
+| Document tabs | Tabs | Tabs, scroll sideways | Document switcher in the tab strip | Document switcher in the top bar | Document switcher floating next to `☰` |
+| History group | Undo, Redo, Export | same | Undo, Redo | Undo and Redo in the top bar | Undo and Redo floating at the bottom right |
+| Header | Tab strip and toolbar | same | same | One top bar | None |
+| Suggestion bar | Bottom center | same | Above the sheet | Full width above the sheet, the main actions | Bottom, between the floating buttons |
+| View cube | 96 px, `View ▾` under it | same | same | 64 px, `View ▾` under it | same |
+| Touch targets | 28 px | 28 px, 44 px after a touch | 44 px | 44 px | 44 px |
+
+Export is in the document menu (5.4) on every size and in the tool sheet's
+Document group (5.3) on Compact and Phone. There is no `⋯` menu.
 
 ### 5.1 Drawer
 
 - The drawer holds the title box, Design, Parts and Parameters as today's
-  column does, scrolling as one list.
-- On Medium it opens by default and stays open until closed with `☰` or its
-  close button, so tablet landscape keeps the desktop feel. On Compact and
-  Phone it closes on a tap on the viewport, on a swipe toward the edge and
-  when a step dialog opens.
+  column does, scrolling as one list. It has no close button.
+- `☰` opens and closes it and shows pressed while it is open. On Medium it
+  opens by default and stays open until `☰` closes it, so tablet landscape
+  keeps the desktop feel.
+- On Compact and Phone the open drawer dims the view behind it. A tap on
+  the dimmed view, a swipe toward the edge, Esc and opening a step dialog
+  close it. The tap only closes, it never picks.
+- On Phone landscape the floating `☰` and document switcher move to the
+  drawer's right edge while it is open, so the button that opened it stays
+  under the thumb.
 - Selecting a row in the drawer selects in the view as on desktop. Editing
   a step from the drawer (double tap on its row) closes the drawer on
   Compact and Phone.
 
-### 5.2 Bottom sheets
+### 5.2 Sheets
 
-- A step dialog becomes a sheet across the bottom with a grab bar. It has
-  two heights: peek (title, the first number field and the footer) and
-  full (every input, at most 60 % of the window). It opens at peek, so the
-  preview stays visible. Dragging or tapping the grab bar switches.
-- The footer (Cancel, Finish) stays at the bottom of the sheet at both
-  heights. The status block sits above the inputs as in the dialog.
-- The camera frames the free area above the sheet (`feat/camera-free-area`
-  reports the sheet as covering the bottom).
+- On Compact and Phone a step dialog becomes a sheet. In a portrait window
+  it lies across the bottom, in a landscape window down the left side, so
+  the view keeps a square working area.
+- A bottom sheet has two heights: short (title, the first number field and
+  the footer) and full (every input, at most 60 % of the window). It opens
+  short, so the preview stays visible. A labelled button in its header
+  (`All inputs ⌃`, `Fewer ⌄`) switches, and so does a tap on the title.
+  It has no grab bar, since a grab bar promises a swipe down to close and
+  a draft closes only with Cancel or Finish.
+- A side sheet is the window's full height and at most 320 px or 42 % of
+  the width wide. It shows every input and scrolls, so it needs no
+  heights.
+- The footer (Cancel, Finish) stays at the bottom of the sheet. The status
+  block sits above the inputs as in the dialog.
+- The camera frames the free area beside or above the sheet
+  (`feat/camera-free-area` reports the sheet as covering that side).
 - The sketch dialog and the sketch pattern dialog become sheets too.
   Workspace dialogs that aren't steps (Export, Section, Insert) become full
-  height sheets.
+  height bottom sheets in portrait and side sheets in landscape.
 - To make this possible, `Panels` gets `dialog: Option<Element>` as its own
   slot beside `overlays`, so the shell decides where the dialog goes.
 
@@ -442,22 +479,38 @@ What changes per class:
 - Medium hides `Invalid` tools. Compact shows the essential tools (Sketch,
   Extrude), then every tool whose fit is `Complete`, then `Tools ▾`. Phone
   shows no toolbar.
-- `Tools ▾` and the phone's `Tools` open the tool sheet: every group with
-  every tool, `Invalid` tools greyed with their reason written under them
-  (no tip on touch), `Complete` ones marked with a dot.
+- `Tools ▾` and the phone's `Tools` open the tool sheet: every toolbar
+  group with every tool in toolbar order, starting with the Document group
+  (Undo, Redo, Export), so a desktop user finds Export where the toolbar
+  has it. `Invalid` tools are greyed with their reason written under them,
+  `Complete` ones are marked with a dot.
 - Sketch mode follows the same rule with the sketch tools (Line,
   Rectangle, Circle, Arc essential, the rest in the sheet) and the
   constraint tools greyed by `constrain::evaluate` as today.
 
-### 5.4 Document switcher
+### 5.4 Document menu and switcher
 
+- The title box keeps its document menu on every size (Rename, the
+  workspace's entries, Show in project) and gets Export. On small screens
+  the title box sits at the top of the drawer, so the menu is where a
+  desktop user finds it, above Design.
 - On Compact and Phone the tab bar becomes one button with the current
   document's name and kind glyph (`P Bracket ▾`). It opens a list of open
   documents (with the draft pencil mark), each with a close button, plus
   Projects at the top.
-- A swipe sideways on the header switches to the neighbour document.
+- A swipe sideways on the switcher switches to the neighbour document.
 
-### 5.5 Projects page
+### 5.5 Phone top bar and landscape
+
+- Phone portrait has one top bar: `☰`, the document switcher, then Undo
+  and Redo at the right. The tab strip is gone.
+- Phone landscape has no bar at all. `☰` and the switcher float at the
+  bottom left, Undo and Redo at the bottom right, each a separate round
+  button with a shadow, and the suggestion bar sits between them. The view
+  cube stays at the top right.
+- The Projects page keeps its own top bar in both orientations.
+
+### 5.6 Projects page
 
 - Cards: three columns on Wide, two on Medium and Compact, one on Phone.
   Card text wraps and ends with an ellipsis after three lines, titles after
@@ -469,14 +522,16 @@ What changes per class:
 - Document rows in the explorer get 44 px height on touch, drag to move
   starts after a long press (a plain drag scrolls).
 
-### 5.6 Relayout on resize
+### 5.7 Relayout on resize
 
 - Every class decision reads the window size from the latest `Resized`
   event. The web build listens to the browser's resize (and
   `visualViewport` resize, for the on-screen keyboard) and resizes the
   canvas and the iced window, fixing the stale layout of the phone test.
 - A class change keeps state: an open dialog becomes a sheet with the same
-  draft, an open drawer stays open if the new class allows it.
+  draft, an open drawer stays open if the new class allows it. Turning a
+  phone moves an open sheet between the bottom and the side with the same
+  draft.
 
 ## 6. Touch in custom widgets and the keyboard
 
@@ -503,7 +558,7 @@ What changes per class:
 ### 6.2 Touch density
 
 - Touch density turns on with the first touch event of the session and
-  stays on (open question 9). It also turns on for Compact and Phone, and a
+  stays on. It also turns on for Compact and Phone, and a
   setting can force it.
 - It raises rows, buttons and pick chips to 44 px, the edge pick radius to
   20 px and the handle grab radius to 22 px.
@@ -519,9 +574,10 @@ What changes per class:
   arrive as key events and work as today. When the iced field loses focus
   the hidden input blurs, and a blur from the browser (the keyboard's
   dismiss key) unfocuses the iced field.
-- Number fields use `inputmode="text"` in 0.1, since they take
-  expressions and parameter names (open question 11). `enterkeyhint="done"`
-  labels the return key.
+- Number fields use the system keyboard with `inputmode="text"`, since
+  they take expressions and parameter names. An own keypad with digits,
+  operators and units may come after 0.1. `enterkeyhint="done"` labels the
+  return key.
 - When the keyboard opens, `visualViewport` shrinks, and the shell moves an
   open sheet above the keyboard.
 - The bridge works around the framework (iced has no on-screen keyboard
@@ -532,12 +588,14 @@ What changes per class:
 ## 7. Debug driver
 
 - New commands listed in 1.6, plus `msg layout` in `dump`: the size class,
-  touch density, whether the drawer is open and whether the dialog shows as
-  a sheet.
+  the orientation, touch density, whether the drawer is open and whether
+  the dialog shows as a dialog, a bottom sheet or a side sheet.
 - `dump` lists the suggestions on screen and the handle on the selection
   (kind, anchor, value, step).
 - `msg suggest:<n>` presses the n-th suggestion, `msg drawer` toggles the
-  drawer, `msg sheet:full` and `msg sheet:peek` set the sheet height.
+  drawer, `msg sheet:full` and `msg sheet:short` set the height of a
+  bottom sheet. `dump` also names the pivot of the last orbit and whether
+  it lay on the model or in the air.
 
 ## Acceptance criteria
 
@@ -569,28 +627,43 @@ Each step in its own command file with a short sleep, as the other specs.
    orbits around the point under the midpoint, `shot` shows the pivot dot.
    Moving them apart zooms at the midpoint.
 10. `touch 1 down` then up after 600 ms on a face: the pick list opens.
-11. `pixelscroll 0 40` orbits, `pixelscroll 0 40 ctrl` zooms.
+11. `pixelscroll 0 40` pans, `pixelscroll 0 40 shift` orbits,
+    `pixelscroll 0 40 ctrl` zooms.
 12. `resize 1024 768`: the drawer is open over the viewport, Invalid tools
     are hidden. `resize 768 1024`: the drawer is closed, the tab bar is a
-    switcher, opening Extrude shows a sheet at peek height.
-13. `resize 390 844`: no toolbar, the suggestion bar shows Tools. Tap the
-    Design tree row of a step in the drawer (touch commands): it selects.
-    Long press on it: its menu opens.
+    switcher, opening Extrude shows a bottom sheet at its short height
+    with `All inputs`, and no grab bar.
+13. `resize 390 844`: one top bar with `☰`, the switcher, Undo and Redo,
+    no toolbar, the suggestion bar shows Tools. Tap the Design tree row of
+    a step in the drawer (touch commands): it selects. Long press on it:
+    its menu opens. A tap on the dimmed view closes the drawer and selects
+    nothing.
 14. Web build in a phone browser: tapping the depth field opens the
     keyboard, typing 15 changes the preview.
 15. Web build: rotating the phone relayouts without a reload.
+16. `resize 844 390`: no header, `☰` and the switcher at the bottom left,
+    Undo and Redo at the bottom right. Opening Extrude shows a side sheet
+    on the left with every input, and the view left of it is at least as
+    wide as tall.
+17. Right drag starting on empty space beside the box: `dump` names the
+    box's center as the pivot, `shot` shows a ring there. Starting on the
+    top face: a pivot on the face and a filled dot.
+18. Empty part on Wide: clicking the greyed Fillet shows "Make a body
+    first" under the button.
+19. On every size Export is in the title box menu, on Compact and Phone
+    also in the tool sheet's Document group. No `⋯` button exists.
 
 ## Branch cut
 
 - `feat/gestures` (M, `modeling-workspace`, `cadara`): the recognizer,
-  orbit around the point under the pointer with the pivot dot, touchpad
-  detection and its setting, pinch (native check, ctrl wheel in the
-  browser), touch and pen on the viewport and the view cube, long press and
-  double tap hooks, the `View ▾` menu, driver commands. Commits:
+  the pivot rules with the dot and the ring, touchpad detection and its
+  setting, pinch (native check, ctrl wheel in the browser), touch on the
+  viewport and the view cube, long press and double tap hooks, the
+  `View ▾` menu, driver commands. Commits:
   1. `refactor(modeling-workspace)`: camera functions take gestures, mouse
      only, no behavior change.
-  2. `feat(modeling-workspace)`: the recognizer with touch, touchpad and pen.
-  3. `feat(modeling-workspace)`: orbit pivot under the pointer and its dot.
+  2. `feat(modeling-workspace)`: the recognizer with touch and touchpad.
+  3. `feat(modeling-workspace)`: the orbit pivot and its dot or ring.
   4. `feat(cadara)`: the `View ▾` menu, scroll input setting, driver
      commands.
 - `feat/touch-widgets` (M, `icara`, `cadara`), parallel to gestures since
@@ -607,60 +680,61 @@ Each step in its own command file with a short sleep, as the other specs.
   3. `feat(modeling-workspace,cadara)`: selection handles, drafts from a
      drag.
   4. `feat(workspace,cadara)`: suggestion bar, candidates, presets.
+  5. `feat(icara,cadara)`: the callout on a press of a greyed tool.
 - `feat/responsive-layout` (L, `cadara`, `icara`, `workspace`, after
   touch-widgets and selection-handles): size classes, drawer, sheets with
-  `Panels::dialog`, hidden tools and the tool sheet, the document switcher,
-  the Projects page on small screens, the phone header.
+  `Panels::dialog`, bottom and side sheets, hidden tools and the tool
+  sheet with its Document group, Export in the title box menu, the
+  document switcher, the Projects page on small screens, the phone top bar
+  and the floating buttons of phone landscape.
+
+## Decisions from the review
+
+The owner answered the first round of questions on 2026-10-18. The
+numbers stay so older notes still match.
+
+1. A handle drag leaves the dialog open, Finish accepts.
+2. Left drag on empty space pans. Box select may come later on ctrl or
+   cmd drag.
+3. A touchpad two-finger swipe pans, Shift swipe orbits. No swap setting.
+4. In a sketch on touch one finger draws, two fingers pan and pinch.
+5. Pens are out of 0.1 (section 1.5).
+6. A double click or double tap on a face opens the step that made it.
+7. A two-finger tap undoes, with a notice naming what was undone.
+8. At a concave edge the arrow points into the empty corner, along the
+   arrow is a fillet everywhere.
+9. Touch density turns on with the first touch, on Compact and Phone, and
+   by a setting.
+10. Suggestions come from static lists.
+11. Phones use the system keyboard first.
+12. Left to the spec: a window under 560 px tall counts one class smaller,
+    and a phone held sideways gets its own layout (5.5).
+13. No missing dimensions are added automatically. An under defined sketch
+    shows its free count and highlights what is free.
+14. Tablet landscape opens the drawer by default, the recommendation, read
+    from the owner's "I think I answered it".
 
 ## Open questions
 
-1. Should a handle drag commit on release, or leave the dialog open for
-   Finish? Recommendation: leave it open. The draft is the existing
-   mechanism (Esc never discards it, Finish makes one undo step), the user
-   can adjust the mode or type a value, and Fusion's press pull works the
-   same way. Committing on release would save one tap but make every
-   accidental drag a step.
-2. Left drag on empty space: pan (as today and as one finger), or box
-   select? Recommendation: pan, so mouse and touch match. Box select can
-   come later on ctrl or cmd drag.
-3. Touchpad two-finger swipe: orbit (the plan) or pan (what macOS apps
-   mostly do)? Recommendation: orbit, as the vision says, with shift swipe
-   panning and the setting to swap them.
-4. Sketch mode on touch with a drawing tool: one finger draws, two fingers
-   pan and pinch, no two-finger orbit. Recommendation: yes. Orbiting while
-   drawing is rare and the cube still does it.
-5. Once a pen is seen, fingers only navigate. Recommendation: yes, it is
-   what Shapr3D does and it stops palms from drawing. Without a pen fingers
-   pick and draw.
-6. Double click or double tap on a face: open the step that made it, or
-   nothing? Recommendation: open the step, the fastest way back into an
-   edit, and `feat/pick-polish` plans to show that step on click.
-7. Two-finger tap for Undo on touch, like Procreate and Shapr3D?
-   Recommendation: yes, with a short notice naming what was undone, since
-   tablets have no keyboard for Ctrl+Z.
-8. Edge handle at a concave edge: the arrow points into the empty corner
-   and dragging along it fillets. Recommendation: yes, "along the arrow is
-   a fillet" stays true everywhere, which is easier to learn than "into the
-   material".
-9. Touch density from the first touch of the session (and on Compact and
-   Phone), or only from the screen size? Recommendation: first touch plus
-   a setting. Touch laptops get big targets without phones' layout.
-10. Suggestions from static lists or learned from what the user picks?
-    Recommendation: static in 0.1, so actions stay in the same spot.
-11. Number fields on phones: the system text keyboard, or an own keypad
-    with digits, operators and units in the sheet? Recommendation: the
-    system keyboard in 0.1 (expressions and parameter names need letters),
-    an own keypad after 0.1 if typing turns out slow.
-12. Phones held sideways (844 x 390): use one class smaller when the window
-    is under 560 px tall? Recommendation: yes, Phone layout with the sheet
-    at peek height, since Medium's drawer would cover half the view.
-13. Under defined sketches: show the free count and highlight what is free
-    in 0.1, and add the missing dimensions automatically after 0.1?
-    Recommendation: yes, auto dimensions need placement rules that
-    `feat/dimension-placement` only starts.
-14. Medium (tablet landscape): drawer open by default and floating, or
-    closed? Recommendation: open, since 1024 px still fits the panels and
-    tablet landscape should feel like the desktop.
+15. The pivot rules of 1.1: the point grabbed on the model (a dot) when it
+    is not deeper than the middle of what is in view, else that middle
+    itself (a ring). Recommendation: yes. It keeps "turn what you grab"
+    for the common case, and empty space or a far away hit turns the model
+    in view in place instead of around a point beside it. The ring shows
+    where the middle is, so the turn never surprises.
+16. Export without the `⋯` menu: in the title box menu on every size, and
+    in the tool sheet's Document group on small screens. Recommendation:
+    both. The title box menu is the document's menu everywhere, and the
+    tool sheet mirrors the toolbar, so a desktop user finds Export in
+    either place they know.
+17. The bottom sheet's grab bar is replaced by an `All inputs ⌃` button in
+    its header. Recommendation: yes. The review's note on the handle is
+    read as being about the step sheet, since the drawer has none: a grab
+    bar promises a swipe down to close, and a draft closes only with
+    Cancel or Finish.
+18. The side sheet in landscape on the left, or on the right?
+    Recommendation: left, where dialogs sit on the desktop and where the
+    drawer opens, so the view cube and Undo stay put at the right.
 
 ## Changes to older specs and CLAUDE.md
 
