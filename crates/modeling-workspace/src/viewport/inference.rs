@@ -21,6 +21,8 @@ const TANGENT_DEGREES: f64 = 8.0;
 pub(super) const HOLD_MARGIN_PX: f64 = 3.0;
 /// Degrees past its catch zone a drag still holds a direction snap, at least `HOLD_MARGIN_PX` on short lines.
 const HOLD_DEGREES: f64 = 1.0;
+/// Logical pixels a direction must be closer by to win over a curve or axis, so rounding never decides a tie.
+const CLOSER_PX: f64 = 1.0;
 
 /// The cursor against the zones a snap catches and holds in, in logical pixels.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -331,6 +333,28 @@ pub(super) fn arc_end_tangent(
         .map(|(line, _)| line)
 }
 
+/// How far `at` is square to the nearest direction of a line `through` it is in the zone of.
+fn nearest_direction(
+    sketch: &Sketch,
+    through: &[(Uuid, Uuid)],
+    at: Point2D,
+    free: bool,
+    refused: &[SketchConstraint],
+    classified: &mut Classified,
+) -> Option<f64> {
+    through
+        .iter()
+        .filter_map(|(line, anchor)| {
+            let (direction, along) = line_direction(sketch, *line, *anchor, at)?;
+            let start = point_pos(sketch, *anchor, &[])?;
+            let off = miss(unit(start, at)?, along, false) * dist2d(start, at);
+            (!refused.contains(&direction)
+                && (free || classified.takes_freedom(sketch, &[], &direction)))
+            .then_some(off)
+        })
+        .min_by(f64::total_cmp)
+}
+
 /// Infers where the point `subject` of `sketch` lands near `cursor` and what holds it there.
 ///
 /// The nearest stored point or the origin wins, then a line midpoint, then a
@@ -368,6 +392,8 @@ pub fn infer(
         })
         .collect();
     let free = is_free(sketch, subject);
+    let nearest_direction =
+        nearest_direction(sketch, &through, cursor.pos, free, refused, classified);
     let mut constraints: Vec<SketchConstraint> = vec![];
     let mut keep = |constraints: &mut Vec<SketchConstraint>, candidate: SketchConstraint| {
         let kept = !refused.contains(&candidate)
@@ -383,6 +409,18 @@ pub fn infer(
     })
     .into_iter()
     .find(|(candidate, _)| keep(&mut constraints, candidate.clone()));
+    // A curve or axis gives way to a direction the cursor is clearly closer to.
+    let target = match target {
+        Some((SketchConstraint::PointOnEntity { .. }, on))
+            if nearest_direction.is_some_and(|off| {
+                (dist2d(cursor.pos, on) - off) * cursor.px_per_world > CLOSER_PX
+            }) =>
+        {
+            constraints.clear();
+            None
+        }
+        target => target,
+    };
     let mut pos = target.as_ref().map_or(cursor.pos, |(_, p)| *p);
     let mut follows = target.is_some();
     let round = match &target {

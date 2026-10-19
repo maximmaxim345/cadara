@@ -90,6 +90,20 @@ fn a_line_leaving_a_line_nearly_square_snaps_perpendicular() {
 }
 
 #[test]
+fn a_direction_closer_than_an_axis_wins_over_it() {
+    let sketch = Sketch::default();
+    let added = constraints(&draw_line(
+        &sketch,
+        Point2D::new(-2.0, 0.07),
+        Point2D::new(1.0, 0.05),
+    ));
+    assert!(
+        matches!(added.as_slice(), [SketchConstraint::Horizontal { .. }]),
+        "{added:?}"
+    );
+}
+
+#[test]
 fn a_click_near_the_middle_of_a_line_lands_on_its_midpoint() {
     let sketch = diagonal();
     let start = Point2D::new(0.53, 0.48);
@@ -193,17 +207,17 @@ fn a_line_continuing_along_the_x_axis_is_not_also_horizontal() {
     for change in draw_line(&sketch, Point2D::default(), Point2D::new(2.0, 0.0)) {
         sketch.apply_change(change);
     }
-    let added = constraints(&draw_line(
-        &sketch,
-        Point2D::new(2.0, 0.0),
-        Point2D::new(4.0, 0.03),
-    ));
-    assert!(
-        !added
-            .iter()
-            .any(|c| matches!(c, SketchConstraint::Horizontal { .. })),
-        "{added:?}"
-    );
+    for n in 0..40 {
+        let k = f64::from(n);
+        let cursor = Point2D::new(k.mul_add(0.0731, 2.3), (k * 0.37).sin() * 0.045);
+        let added = constraints(&draw_line(&sketch, Point2D::new(2.0, 0.0), cursor));
+        assert!(
+            !added
+                .iter()
+                .any(|c| matches!(c, SketchConstraint::Horizontal { .. })),
+            "{cursor:?} {added:?}"
+        );
+    }
 }
 
 #[test]
