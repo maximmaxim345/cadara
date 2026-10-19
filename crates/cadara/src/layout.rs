@@ -42,6 +42,7 @@ impl SizeClass {
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     pub const fn label(self) -> &'static str {
         match self {
             Self::Wide => "wide",

@@ -34,6 +34,8 @@ mod title;
 mod toolbar;
 pub mod ui;
 mod view_frame;
+#[cfg(target_arch = "wasm32")]
+mod web;
 mod workspaces;
 
 use keys::app_event;
@@ -256,7 +258,11 @@ impl App {
             Message::DebugTick => return self.run_debug_commands(),
             Message::Poll | Message::ViewportChanged => {}
             Message::Touched => self.set_density(|d| d.touched = true),
-            Message::WindowResized(size) => self.set_density(|d| d.window = size),
+            Message::WindowResized(size) => {
+                #[cfg(target_arch = "wasm32")]
+                web::fit_canvas();
+                self.set_density(|d| d.window = size);
+            }
             Message::HeaderResized(size) | Message::ColumnResized(size) => {
                 use modeling_workspace::viewport::state::ModelingViewportState;
                 let header = matches!(message, Message::HeaderResized(_));
@@ -411,6 +417,7 @@ pub fn run_cadara() {
         console_log::init().expect("Initialize logger");
         std::panic::set_hook(Box::new(console_error_panic_hook::hook));
         wasm_libc::init();
+        web::install();
         wasm_bindgen_futures::spawn_local(async {
             ui::storage::load().await;
             run_app();
