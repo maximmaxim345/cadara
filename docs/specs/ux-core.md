@@ -1,7 +1,7 @@
 # UX core: gestures, handles, suggestions and small screens
 
 Status: reviewed by the owner on 2026-10-18. Their answers are recorded
-under Decisions, the changes they asked for are worked in, and four new
+under Decisions, the changes they asked for are worked in, and five
 open questions remain. The interactive prototype is at
 `.claude/campaign/ux-prototype/index.html`.
 
@@ -32,7 +32,12 @@ phone held sideways wastes its top bars and needs a square view with the
 dialog at the side, the `⋯` menu should go, the reason under greyed tools
 belongs on the desktop too, the pivot must not confuse when nothing or
 something far away lies under the cursor, and the sheet's grab bar
-misleads.
+misleads. From the second look on 2026-10-19: a grab bar may stay when it
+really drags and keeps its label, a phone held upright needs no top bar
+either, the drawer button belongs to the view, the toolbar fills what fits
+by priority, the tool gallery's look carries over to the suggestions, and
+navigation is one pattern on Wide and Medium and another on Compact and
+Phone, the Projects page included.
 
 ## Today
 
@@ -312,15 +317,17 @@ suggestion bar can never disagree with the toolbar.
 ### 3.1 Place
 
 - A floating panel centered at the bottom of the viewport, 16 px above its
-  bottom edge (on phones and with a sheet, right above the sheet). It never
+  bottom edge (on Compact and Phone between the floating buttons of 5.5, or
+  right above them when it doesn't fit). It never
   follows the cursor, so nothing appears under the next click.
 - Left of the actions it names the selection (`1 face`, `2 edges`,
-  `Body 1`). Up to three actions follow, then `More`, which lists every
-  tool the selection fits (`Complete` or `Partial`), in toolbar order.
+  `Body 1`). Up to three actions follow as tiles like the tool gallery's
+  (glyph above the label), then a `More` tile, which opens the tool gallery
+  (5.3), where a dot marks the tools the selection fills.
 - It hides while a dialog or a drag is open (the dialog is the context
   then) and while nothing is selected, except in an empty document and in
   sketch mode (3.2). On phones it never hides: with nothing selected it
-  shows `Tools` alone, which opens the tool sheet (section 5).
+  shows a `Tools` button alone, which opens the tool gallery (5.3).
 - The panel keeps its place when the selection changes, only its content
   changes, so a user who reaches for the second action finds it in the
   same spot.
@@ -329,8 +336,8 @@ suggestion bar can never disagree with the toolbar.
 
 Each kind of selection has a fixed list of candidates in order. A candidate
 shows only when its tool's fit is `Complete`, so every suggestion opens
-with its inputs filled. The first three that pass show, the rest go into
-`More`. Non-step actions (Measure, Hide, Ground, constraints) have their own
+with its inputs filled. The first three that pass show, the rest are in
+the gallery behind `More`. Non-step actions (Measure, Hide, Ground, constraints) have their own
 checks.
 
 | Selection | Candidates in order |
@@ -370,19 +377,19 @@ One `tool_fits` answer drives four things, so they never disagree:
 
 | Fit | Toolbar (wide) | Toolbar (small screens) | Handle | Suggestion bar |
 |---|---|---|---|---|
-| `Invalid` | Greyed, tip says why | Hidden, still in the tool sheet greyed | none | never |
-| `Partial` | Enabled, tip names dropped picks | Shown only when essential (Sketch, Extrude) | none | only in `More` |
+| `Invalid` | Greyed, tip says why | Hidden, still in the gallery greyed | none | never |
+| `Partial` | Enabled, tip names dropped picks | Shown by priority while they fit (5.3) | none | in the gallery behind `More` |
 | `Complete` | Enabled, tip names dropped picks | Shown | when listed in 2.1 | candidate |
 
 - On every size a press on a greyed tool shows its reason in a callout
-  under the button for 3 seconds, the same text the tool sheet writes under
+  under the button for 3 seconds, the same text the tool gallery writes under
   it (today the press does nothing and only hover shows the tip). On touch
   a long press shows the same callout for an enabled tool.
 - `ToolFit` stays as it is. The suggestion bar adds a `Suggestion` list to
   the workspace boundary: `Panels::suggestions: Vec<Suggestion<M>>` with a
-  label, a glyph, the message to send and whether it goes into `More`. The
+  label, a glyph and the message to send. The
   shell draws the bar, the workspace decides its content.
-- `icara::Tool` gets `essential: bool` and `fit: Fit { Invalid, Partial,
+- `icara::Tool` gets `priority: u8` and `fit: Fit { Invalid, Partial,
   Complete }`, so the shell's toolbar band can hide tools by size without
   knowing the workspace.
 
@@ -425,18 +432,22 @@ What changes per class:
 | Part | Wide | Medium | Compact | Phone | Phone landscape |
 |---|---|---|---|---|---|
 | Design, Parts, Parameters | Left column as today | Drawer, open by default, floats over the viewport | Drawer, closed by default | Drawer, 85 % wide, closed by default | Drawer, at most 340 px, closed by default |
-| Drawer button | none | `☰` at the left of the header | same | `☰` at the left of the top bar | Floating at the bottom left |
+| Drawer button | none | `☰` floating at the bottom left of the view | same | same | same |
 | Step dialogs | Float next to the panels | Float next to the open drawer, else at the top left | Bottom sheet, side sheet in landscape | Bottom sheet | Side sheet on the left |
-| Toolbar | Every tool, `Invalid` greyed | `Invalid` hidden, groups collapse into menus when tight | Essentials, `Complete` tools, `Tools ▾` | None, `Tools` in the suggestion bar | same |
-| Document tabs | Tabs | Tabs, scroll sideways | Document switcher in the tab strip | Document switcher in the top bar | Document switcher floating next to `☰` |
-| History group | Undo, Redo, Export | same | Undo, Redo | Undo and Redo in the top bar | Undo and Redo floating at the bottom right |
-| Header | Tab strip and toolbar | same | same | One top bar | None |
-| Suggestion bar | Bottom center | same | Above the sheet | Full width above the sheet, the main actions | Bottom, between the floating buttons |
+| Toolbar | Every tool, `Invalid` greyed | `Invalid` hidden, the rest by priority while they fit, then `Tools ▾` | same | None, `Tools` in the suggestion bar | same |
+| Document tabs | Tabs | Tabs, scroll sideways | Document switcher floating next to `☰` | same | same |
+| History group | Undo, Redo, Export | same | Undo, Redo | Undo and Redo floating at the bottom right | same |
+| Header | Tab strip and toolbar | same | Toolbar only | None | None |
+| Suggestion bar | Bottom center | same | Bottom, right of the floating buttons | Between the floating buttons when it shows only `Tools`, else right above them | Between the floating buttons |
 | View cube | 96 px, `View ▾` under it | same | same | 64 px, `View ▾` under it | same |
 | Touch targets | 28 px | 28 px, 44 px after a touch | 44 px | 44 px | 44 px |
 
-Export is in the document menu (5.4) on every size and in the tool sheet's
-Document group (5.3) on Compact and Phone. There is no `⋯` menu.
+Export is in the document menu (5.4) on every size and in the tool
+gallery's Document group (5.3) on Compact and Phone. There is no `⋯` menu.
+
+Navigation follows two patterns. Wide and Medium keep the tab strip and
+the header. Compact and Phone have no tab strip and float the document
+switcher next to `☰`, on the Projects page too (5.6).
 
 ### 5.1 Drawer
 
@@ -448,9 +459,11 @@ Document group (5.3) on Compact and Phone. There is no `⋯` menu.
 - On Compact and Phone the open drawer dims the view behind it. A tap on
   the dimmed view, a swipe toward the edge, Esc and opening a step dialog
   close it. The tap only closes, it never picks.
-- On Phone landscape the floating `☰` and document switcher move to the
-  drawer's right edge while it is open, so the button that opened it stays
-  under the thumb.
+- `☰` floats at the bottom left of the view on every size that has a
+  drawer, since it changes what the view shows. While the drawer is open
+  it moves to the drawer's right edge, so the button that opened it stays
+  under the thumb. On a phone held upright the switcher and Undo and Redo
+  hide while the drawer is open, the dimmed view takes the rest.
 - Selecting a row in the drawer selects in the view as on desktop. Editing
   a step from the drawer (double tap on its row) closes the drawer on
   Compact and Phone.
@@ -464,8 +477,9 @@ Document group (5.3) on Compact and Phone. There is no `⋯` menu.
   the footer) and full (every input, at most 60 % of the window). It opens
   short, so the preview stays visible. A labelled button in its header
   (`All inputs ⌃`, `Fewer ⌄`) switches, and so does a tap on the title.
-  It has no grab bar, since a grab bar promises a swipe down to close and
-  a draft closes only with Cancel or Finish.
+  A grab bar above the title drags between the two heights and snaps to
+  the nearer one, a tap on it switches. A drag down stops at the short
+  height, since a draft closes only with Cancel or Finish.
 - A side sheet is the window's full height and at most 320 px or 42 % of
   the width wide. It shows every input and scrolls, so it needs no
   heights.
@@ -481,16 +495,22 @@ Document group (5.3) on Compact and Phone. There is no `⋯` menu.
 
 ### 5.3 Hidden tools
 
-- Medium hides `Invalid` tools. Compact shows the essential tools (Sketch,
-  Extrude), then every tool whose fit is `Complete`, then `Tools ▾`. Phone
-  shows no toolbar.
-- `Tools ▾` and the phone's `Tools` open the tool sheet: every toolbar
+- Medium and Compact hide `Invalid` tools and show the rest in toolbar
+  order while they fit, leaving out the lowest priority first, then
+  `Tools ▾`. The priority is fixed (Sketch, Extrude, Fillet, Revolve,
+  Chamfer, Shell, Pattern, Move, Section, Measure, Sweep, Loft, Datum,
+  Image), so the toolbar never changes with the selection. Phone shows no
+  toolbar.
+- `Tools ▾`, the phone's `Tools` and the suggestion bar's `More` open the
+  tool gallery: every toolbar
   group with every tool in toolbar order, starting with the Document group
   (Undo, Redo, Export), so a desktop user finds Export where the toolbar
   has it. `Invalid` tools are greyed with their reason written under them,
-  `Complete` ones are marked with a dot.
+  `Complete` ones are marked with a dot. On Compact and Phone the gallery
+  is a bottom sheet, on Wide and Medium a panel under `Tools ▾` or above
+  the suggestion bar.
 - Sketch mode follows the same rule with the sketch tools (Line,
-  Rectangle, Circle, Arc essential, the rest in the sheet) and the
+  Rectangle, Circle, Arc first in priority, the rest in the gallery) and the
   constraint tools greyed by `constrain::evaluate` as today.
 
 ### 5.4 Document menu and switcher
@@ -499,31 +519,37 @@ Document group (5.3) on Compact and Phone. There is no `⋯` menu.
   workspace's entries, Show in project) and gets Export. On small screens
   the title box sits at the top of the drawer, so the menu is where a
   desktop user finds it, above Design.
-- On Compact and Phone the tab bar becomes one button with the current
-  document's name and kind glyph (`P Bracket ▾`). It opens a list of open
+- On Compact and Phone the tab strip gives way to one button with the
+  current document's name and kind glyph (`P Bracket ▾`), floating next to
+  `☰`. It opens a list of open
   documents (with the draft pencil mark), each with a close button, plus
   Projects at the top.
 - A swipe sideways on the switcher switches to the neighbour document.
 
-### 5.5 Phone top bar and landscape
+### 5.5 Floating buttons
 
-- Phone portrait has one top bar: `☰`, the document switcher, then Undo
-  and Redo at the right. The tab strip is gone.
-- Phone landscape has no bar at all. `☰` and the switcher float at the
-  bottom left, Undo and Redo at the bottom right, each a separate round
-  button with a shadow, and the suggestion bar sits between them. The view
-  cube stays at the top right.
-- The Projects page keeps its own top bar in both orientations.
+- Compact and Phone have no tab strip. `☰` and the document switcher float
+  at the bottom left of the view, each a separate button with a shadow.
+  Compact keeps its toolbar header.
+- Phone has no bar at all, held upright or sideways. Undo and Redo float at
+  the bottom right, the view cube stays at the top right.
+- The suggestion bar sits between the floating buttons when it fits there
+  (sideways always, upright while it shows only `Tools`), else right above
+  them across the width.
+- While a bottom sheet is open the floating buttons ride on its top edge,
+  while a side sheet or the drawer is open they move to its right edge.
 
 ### 5.6 Projects page
 
 - Cards: three columns on Wide, two on Medium and Compact, one on Phone.
   Card text wraps and ends with an ellipsis after three lines, titles after
   two.
-- The left panel (Collection or Project, Filter) moves above the content as
-  a collapsed card on Compact and Phone, tapping its heading opens it.
-- The breadcrumb collapses to the parent (`‹ Personal`) on Phone. Search
-  becomes an icon button that expands into the field.
+- The left panel (Collection or Project, Filter) becomes a drawer on
+  Compact and Phone, opened by a floating `☰` as in a document.
+- On Compact and Phone the document switcher floats at the bottom left as
+  in a document. Phone has no top bar: the breadcrumb, collapsed to the
+  parent (`‹ Personal`), heads the content, and Search is a round button at
+  the bottom right that opens its field above the keyboard.
 - Document rows in the explorer get 44 px height on touch, drag to move
   starts after a long press (a plain drag scrolls).
 
@@ -636,12 +662,14 @@ Each step in its own command file with a short sleep, as the other specs.
 10. `touch 1 down` then up after 600 ms on a face: the pick list opens.
 11. `pixelscroll 0 40` pans, `pixelscroll 0 40 shift` orbits,
     `pixelscroll 0 40 ctrl` zooms.
-12. `resize 1024 768`: the drawer is open over the viewport, Invalid tools
-    are hidden. `resize 768 1024`: the drawer is closed, the tab bar is a
-    switcher, opening Extrude shows a bottom sheet at its short height
-    with `All inputs`, and no grab bar.
-13. `resize 390 844`: one top bar with `☰`, the switcher, Undo and Redo,
-    no toolbar, the suggestion bar shows Tools. Tap the Design tree row of
+12. `resize 1024 768`: the drawer is open over the viewport with `☰` at
+    its bottom right edge, Invalid tools are hidden. `resize 768 1024`: the
+    drawer is closed, no tab strip, `☰` and the switcher at the bottom
+    left, the toolbar ends in `Tools ▾`. Opening Extrude shows a bottom
+    sheet at its short height with `All inputs` and a grab bar. Dragging
+    the grab bar up 100 px shows every input, down again the short height.
+13. `resize 390 844`: no header, `☰` and the switcher at the bottom left,
+    Undo and Redo at the bottom right, `Tools` between them. Tap the Design tree row of
     a step in the drawer (touch commands): it selects. Long press on it:
     its menu opens. A tap on the dimmed view closes the drawer and selects
     nothing.
@@ -658,7 +686,12 @@ Each step in its own command file with a short sleep, as the other specs.
 18. Empty part on Wide: clicking the greyed Fillet shows "Make a body
     first" under the button.
 19. On every size Export is in the title box menu, on Compact and Phone
-    also in the tool sheet's Document group. No `⋯` button exists.
+    also in the tool gallery's Document group. No `⋯` button exists.
+20. Wide, top face selected: the suggestions are tiles ending in `More`,
+    which opens the tool gallery above them with dots on the tools the face
+    fills.
+21. `resize 390 844` on the Projects page: no top bar, the switcher at the
+    bottom left and Search at the bottom right.
 
 ## Branch cut
 
@@ -681,7 +714,7 @@ Each step in its own command file with a short sleep, as the other specs.
   `cadara`, after gestures): handles on the selection, drafts from a drag,
   the Fillet and Chamfer switch, the value box on every handle, value based
   snap steps, the suggestion bar with presets, `Panels::suggestions`,
-  `Tool::fit` and `Tool::essential`. Commits:
+  `Tool::fit` and `Tool::priority`. Commits:
   1. `feat(modeling-module)`: Fillet and Chamfer convert in a draft.
   2. `feat(modeling-workspace)`: snap steps from the value with a zoom
      floor, the value box.
@@ -691,10 +724,11 @@ Each step in its own command file with a short sleep, as the other specs.
   5. `feat(icara,cadara)`: the callout on a press of a greyed tool.
 - `feat/responsive-layout` (L, `cadara`, `icara`, `workspace`, after
   touch-widgets and selection-handles): size classes, drawer, sheets with
-  `Panels::dialog`, bottom and side sheets, hidden tools and the tool
-  sheet with its Document group, Export in the title box menu, the
-  document switcher, the Projects page on small screens, the phone top bar
-  and the floating buttons of phone landscape.
+  `Panels::dialog`, bottom and side sheets with the grab bar, the toolbar
+  filled by priority, the tool gallery with its Document group (also
+  behind the suggestion bar's `More`), Export in the title box menu, the
+  document switcher, the floating buttons of Compact and Phone and the
+  Projects page on small screens.
 
 ## Decisions from the review
 
@@ -731,18 +765,23 @@ numbers stay so older notes still match.
     in view in place instead of around a point beside it. The ring shows
     where the middle is, so the turn never surprises.
 16. Export without the `⋯` menu: in the title box menu on every size, and
-    in the tool sheet's Document group on small screens. Recommendation:
+    in the tool gallery's Document group on small screens. Recommendation:
     both. The title box menu is the document's menu everywhere, and the
-    tool sheet mirrors the toolbar, so a desktop user finds Export in
+    tool gallery mirrors the toolbar, so a desktop user finds Export in
     either place they know.
-17. The bottom sheet's grab bar is replaced by an `All inputs ⌃` button in
-    its header. Recommendation: yes. The review's note on the handle is
-    read as being about the step sheet, since the drawer has none: a grab
-    bar promises a swipe down to close, and a draft closes only with
-    Cancel or Finish.
+17. The bottom sheet keeps a grab bar that really drags between the short
+    and the full height, beside the labelled `All inputs ⌃` button.
+    Recommendation: yes. The bar does what it promises, the label says
+    what the drag gives, and a drag down stops at the short height, since
+    a draft closes only with Cancel or Finish.
 18. The side sheet in landscape on the left, or on the right?
     Recommendation: left, where dialogs sit on the desktop and where the
     drawer opens, so the view cube and Undo stay put at the right.
+19. The toolbar priority on Medium and Compact: Sketch, Extrude, Fillet,
+    Revolve, Chamfer, Shell, Pattern, Move, Section, Measure, Sweep, Loft,
+    Datum, Image? Recommendation: yes. The first eight make most parts, and
+    a fixed order keeps every button in place when the selection changes,
+    since the suggestion bar already follows the selection.
 
 ## Changes to older specs and CLAUDE.md
 
