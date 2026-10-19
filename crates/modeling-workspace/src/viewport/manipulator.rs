@@ -405,10 +405,6 @@ pub(super) fn drag_manipulator(
         state.manipulator_drag = Some(drag);
         return true;
     }
-    state.manipulator_hover = if state.l_button_pressed || state.r_button_pressed {
-        None
-    } else {
-        handle_at(&state.camera, bounds, &manipulator, position)
-    };
+    state.manipulator_hover = handle_at(&state.camera, bounds, &manipulator, position);
     false
 }

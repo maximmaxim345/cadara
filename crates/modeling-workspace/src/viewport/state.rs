@@ -59,8 +59,8 @@ impl PartialEq for SharedModel {
 // Input state is naturally a set of independent flags.
 #[allow(clippy::struct_excessive_bools)]
 pub struct ModelingViewportState {
-    pub l_button_pressed: bool,
-    pub r_button_pressed: bool,
+    /// Turns the raw pointer input of the view into gestures.
+    pub recognizer: super::gesture::Recognizer,
     pub cursor_position: iced::Point,
     pub camera: Camera,
     pub hovered: Option<TopoName>,
@@ -236,8 +236,6 @@ pub struct ModelingViewportState {
     pub view_before_sketch: Option<(SavedView, bool)>,
     /// Whether the workspace shows a pick list for held presses, set by the application.
     pub pick_list_offered: bool,
-    /// A left press that opens the pick list if it stays in place.
-    pub hold: Option<super::pick_list::Hold>,
     pub pick_list: Option<super::pick_list::PickList>,
     /// Where the application asks the pick list to open on the next update.
     pub pick_list_at: Option<iced::Point>,
@@ -283,13 +281,11 @@ impl ModelingViewportState {
 
     /// Ends every press and drag in progress, for a view that misses their release.
     pub fn release_pointer(&mut self) {
-        self.l_button_pressed = false;
-        self.r_button_pressed = false;
+        self.recognizer.reset();
         self.dragging = false;
         self.press_position = None;
         self.manipulator_drag = None;
         self.value_drag = None;
-        self.hold = None;
         self.pick_list = None;
     }
 

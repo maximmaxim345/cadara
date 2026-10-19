@@ -1,5 +1,6 @@
 use super::{
     camera::{Camera, Projection},
+    gesture::{Gesture, GestureKind},
     picking::{pick, screen_ray},
     rich_mesh::RichMesh,
     state::ModelingViewportState,
@@ -11,6 +12,8 @@ pub mod view_cube;
 
 /// How long the camera takes to turn to a clicked view.
 const VIEW_ANIMATION: iced::time::Duration = iced::time::Duration::from_millis(350);
+/// Orbit radians per pixel of pointer travel.
+const ORBIT_RATE: f32 = 0.003;
 /// Orbit radians per pixel of a drag on the view cube, faster than a drag
 /// in the view since the cube is small.
 const CUBE_ORBIT_RATE: f32 = 0.01;
@@ -52,7 +55,7 @@ pub fn fit_if_covered(
         event,
         iced::Event::Mouse(Mouse::ButtonPressed(_) | Mouse::WheelScrolled { .. })
     );
-    if acting || state.l_button_pressed || state.r_button_pressed {
+    if acting || state.recognizer.holding() {
         state.fit_if_covered = None;
         return;
     }
@@ -86,27 +89,34 @@ pub fn fit_if_covered(
     }
 }
 
-/// Zooms toward the model point under the cursor, or toward the focal
-/// plane where the cursor misses the model.
-pub(super) fn wheel_zoom(
+/// Zooms by `factor` toward the model point under `at`, or toward the
+/// focal plane where `at` misses the model.
+pub(super) fn zoom(
     state: &mut ModelingViewportState,
-    delta: iced::mouse::ScrollDelta,
+    factor: f32,
+    at: iced::Point,
     mesh: &RichMesh,
     bounds: iced::Rectangle,
 ) {
     let clip = state.clip(mesh);
-    let cursor = state.cursor_position;
     let camera = &mut state.camera;
-    let (y, per_step) = match delta {
-        iced::mouse::ScrollDelta::Lines { x: _, y } => (y, 0.15),
-        iced::mouse::ScrollDelta::Pixels { x: _, y } => (y, 0.005),
-    };
-    let ray = screen_ray(camera, cursor, bounds);
-    let point = pick(mesh, camera, cursor, bounds, clip).map_or_else(
+    let ray = screen_ray(camera, at, bounds);
+    let point = pick(mesh, camera, at, bounds, clip).map_or_else(
         || camera.focal_point(ray.origin, ray.dir),
         |hit| ray.origin + ray.dir * hit.t,
     );
-    camera.zoom_at((-y * per_step).exp(), point);
+    camera.zoom_at(factor, point);
+    camera.clip_to(state.scene_bounds);
+}
+
+/// Turns the camera by a pointer travel of `delta` pixels.
+pub(super) fn orbit(state: &mut ModelingViewportState, delta: iced::Vector) {
+    state.orbit(-delta.x * ORBIT_RATE, -delta.y * ORBIT_RATE);
+}
+
+/// Moves the scene with a pointer travel of `delta` pixels.
+pub(super) fn pan(state: &mut ModelingViewportState, delta: iced::Vector, bounds: iced::Rectangle) {
+    state.camera.drag_pan(delta, bounds.height);
 }
 
 /// A camera move toward a view, timed from the first frame after it starts.
@@ -164,13 +174,8 @@ impl ViewAnimation {
     }
 }
 
-/// Camera navigation that is not about the model: view turns, the fit key
-/// and the view cube. Returns whether the event needs no further handling.
-pub(super) fn navigate(
-    state: &mut ModelingViewportState,
-    event: &iced::Event,
-    bounds: iced::Rectangle,
-) -> bool {
+/// Camera navigation that is not about the model: view turns and the fit key.
+pub(super) fn navigate(state: &mut ModelingViewportState, event: &iced::Event) {
     use iced::mouse::Event as Mouse;
     match event {
         iced::Event::Window(iced::window::Event::RedrawRequested(now)) => state.animate_view(*now),
@@ -182,38 +187,24 @@ pub(super) fn navigate(
     if is_fit_key(event) {
         state.fit_all();
     }
-    view_cube_input(state, event, bounds)
 }
 
-/// Cursor moves and left clicks over the view cube: hovering highlights a
-/// region, clicking turns the camera to it and dragging orbits. Returns
-/// whether the cube took the event.
-fn view_cube_input(
+/// Gestures over the view cube: hovering highlights a region, a tap turns
+/// the camera to it and a drag from it orbits. Returns whether the cube
+/// took the gesture.
+pub(super) fn view_cube_gesture(
     state: &mut ModelingViewportState,
-    event: &iced::Event,
+    gesture: &Gesture,
     bounds: iced::Rectangle,
 ) -> bool {
-    use iced::mouse::{Button, Event as Mouse};
     let rect = cube_rect(bounds, state.top_inset);
-    let iced::Event::Mouse(event) = event else {
-        return false;
-    };
-    match event {
-        Mouse::CursorMoved { position } => {
-            if let Some(press) = state.view_cube_press {
-                if state.dragging || press.distance(*position) >= 4.0 {
-                    let c = *position - state.cursor_position;
-                    state.orbit(-c.x * CUBE_ORBIT_RATE, -c.y * CUBE_ORBIT_RATE);
-                    state.dragging = true;
-                }
-            } else if state.l_button_pressed || state.r_button_pressed || !rect.contains(*position)
-            {
-                state.view_cube_hover = None;
-                return false;
-            }
-            state.view_cube_hover = (!state.dragging)
-                .then(|| region_at(&state.camera, rect, *position))
-                .flatten();
+    let at = gesture.position;
+    if !matches!(gesture.kind, GestureKind::Hover) {
+        state.view_cube_hover = None;
+    }
+    match gesture.kind {
+        GestureKind::Hover if rect.contains(at) => {
+            state.view_cube_hover = region_at(&state.camera, rect, at);
             state.hovered = None;
             state.hovered_region = None;
             state.hovered_curve = None;
@@ -224,17 +215,24 @@ fn view_cube_input(
             state.axis_hover = None;
             state.sketch_hover = None;
             state.manipulator_hover = None;
-            state.cursor_position = *position;
+            state.cursor_position = at;
             true
         }
-        Mouse::ButtonPressed(Button::Left)
-            if rect.contains(state.cursor_position) && !state.r_button_pressed =>
-        {
-            state.view_cube_press = Some(state.cursor_position);
-            state.dragging = false;
+        GestureKind::Hover => {
+            state.view_cube_hover = None;
+            false
+        }
+        GestureKind::DragStart { from } if rect.contains(from) => {
+            state.view_cube_press = Some(from);
+            state.cursor_position = from;
+            cube_drag(state, rect, from, at);
             true
         }
-        Mouse::ButtonReleased(Button::Left) if state.view_cube_press.is_some() => {
+        GestureKind::Drag => state.view_cube_press.is_some_and(|from| {
+            cube_drag(state, rect, from, at);
+            true
+        }),
+        GestureKind::DragEnd if state.view_cube_press.is_some() => {
             state.view_cube_press = None;
             if !state.dragging {
                 if let Some(region) = region_at(&state.camera, rect, state.cursor_position) {
@@ -244,6 +242,33 @@ fn view_cube_input(
             state.dragging = false;
             true
         }
+        GestureKind::LongPress if rect.contains(at) => true,
+        GestureKind::Tap if rect.contains(at) => {
+            state.cursor_position = at;
+            if let Some(region) = region_at(&state.camera, rect, at) {
+                state.orient(region.yaw_pitch(), region.is_face());
+            }
+            true
+        }
         _ => false,
     }
+}
+
+/// A press from the cube at `from` moved to `to`: past the click threshold it orbits, else
+/// the region under it stays highlighted.
+fn cube_drag(
+    state: &mut ModelingViewportState,
+    rect: iced::Rectangle,
+    from: iced::Point,
+    to: iced::Point,
+) {
+    if state.dragging || from.distance(to) >= 4.0 {
+        let c = to - state.cursor_position;
+        state.orbit(-c.x * CUBE_ORBIT_RATE, -c.y * CUBE_ORBIT_RATE);
+        state.dragging = true;
+    }
+    state.view_cube_hover = (!state.dragging)
+        .then(|| region_at(&state.camera, rect, to))
+        .flatten();
+    state.cursor_position = to;
 }

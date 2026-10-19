@@ -1,5 +1,5 @@
-//! The pick list: a press held in place lists everything under it, and
-//! choosing an entry picks it like a click would.
+//! The pick list: a long press lists everything under it, and choosing an
+//! entry picks it like a click would.
 
 use modeling_module::profile::RegionRef;
 use modeling_module::topo::name::NameTag;
@@ -13,9 +13,6 @@ use super::{
     sketch_picks::{curves_near, regions_under, VisibleSketch, CURVE_PICK_PX},
     state::{ModelingViewportState, PickMode},
 };
-
-/// How long a press stays in place before the pick list opens.
-pub const HOLD: iced::time::Duration = iced::time::Duration::from_millis(400);
 
 /// One pickable under the cursor that the pick list offers.
 #[derive(Debug, Clone, PartialEq)]
@@ -40,14 +37,8 @@ pub struct PickList {
     bounds: iced::Rectangle,
 }
 
-/// A left press held in place, timed from the first frame after it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Hold {
-    start: Option<iced::time::Instant>,
-}
-
 /// Whether a held press in this state opens the pick list.
-const fn offered(state: &ModelingViewportState) -> bool {
+pub(super) const fn offered(state: &ModelingViewportState) -> bool {
     state.pick_list_offered
         && state.last_active_sketch.is_none()
         && matches!(
@@ -60,39 +51,6 @@ const fn offered(state: &ModelingViewportState) -> bool {
                 | PickMode::Profiles
                 | PickMode::Plane
         )
-}
-
-/// Starts timing a left press for the pick list.
-pub(super) fn press(state: &mut ModelingViewportState) {
-    state.hold = offered(state).then_some(Hold { start: None });
-}
-
-/// Advances a held press to `now`, opening the pick list once it lasts [`HOLD`].
-pub(super) fn tick(
-    state: &mut ModelingViewportState,
-    now: iced::time::Instant,
-    sketches: &[VisibleSketch],
-    mesh: &RichMesh,
-    bounds: iced::Rectangle,
-) {
-    if state.dragging || !state.l_button_pressed {
-        state.hold = None;
-    }
-    let Some(hold) = &mut state.hold else {
-        return;
-    };
-    let start = *hold.start.get_or_insert(now);
-    if now.duration_since(start) < HOLD {
-        return;
-    }
-    state.hold = None;
-    let Some(at) = state.press_position else {
-        return;
-    };
-    if open(state, sketches, mesh, at, bounds) {
-        // The release of the held press must not click.
-        state.press_position = None;
-    }
 }
 
 /// Opens the pick list at `at` when more than one pickable lies under it,
@@ -118,9 +76,8 @@ pub fn open(
     true
 }
 
-/// Clears the hover the list showed, and the held press whose release the list may have taken.
+/// Clears the hover the list showed.
 fn clear_hover(state: &mut ModelingViewportState) {
-    state.l_button_pressed = false;
     state.hovered = None;
     state.hovered_region = None;
     state.hovered_curve = None;

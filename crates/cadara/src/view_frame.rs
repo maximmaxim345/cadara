@@ -42,13 +42,13 @@ pub fn sync_free_frame(viewport: &viewport::Viewport, insets: Option<iced::Paddi
         });
 }
 
-/// The camera turns to a view or a press is held for the pick list, which
+/// The camera turns to a view or a press waits for its long press, which
 /// needs a frame after every drawn one while its tab shows.
 pub fn animating(viewport: &viewport::Viewport) -> bool {
     viewport
         .state
         .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-            s.view_animation.is_some() || s.hold.is_some()
+            s.view_animation.is_some() || s.recognizer.waiting()
         })
         .unwrap_or_default()
 }

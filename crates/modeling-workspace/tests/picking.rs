@@ -456,7 +456,8 @@ fn rich_mesh_leaves_out_the_seam_of_a_cylinder() {
 
 #[test]
 fn a_held_press_on_an_edge_lists_it_with_its_face_and_picks_nothing() {
-    use modeling_workspace::viewport::pick_list::{PickCandidate, HOLD};
+    use modeling_workspace::viewport::gesture::LONG_PRESS;
+    use modeling_workspace::viewport::pick_list::PickCandidate;
     use modeling_workspace::viewport::state::ModelingViewportState;
     let mut reg = project::ModuleRegistry::new();
     reg.register::<modeling_module::ModelingModule>();
@@ -490,7 +491,7 @@ fn a_held_press_on_an_edge_lists_it_with_its_face_and_picks_nothing() {
         iced::Event::Mouse(iced::mouse::Event::CursorMoved { position: at }),
         iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left)),
         iced::Event::Window(iced::window::Event::RedrawRequested(start)),
-        iced::Event::Window(iced::window::Event::RedrawRequested(start + HOLD)),
+        iced::Event::Window(iced::window::Event::RedrawRequested(start + LONG_PRESS)),
         iced::Event::Mouse(iced::mouse::Event::ButtonReleased(
             iced::mouse::Button::Left,
         )),

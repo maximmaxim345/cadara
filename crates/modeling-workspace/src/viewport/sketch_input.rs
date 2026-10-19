@@ -6,10 +6,12 @@ use super::camera::Projection;
 use super::{
     axis_pick, constrain,
     dimension_layout::DimensionDrag,
-    manipulator::drag_manipulator,
+    manipulator::{drag_manipulator, grab_manipulator, handle_at},
     model_picks::{model_hover, project_hit, selected_pick, toggle_model_pick},
+    navigation::{orbit, pan},
     picking::screen_ray,
     plane_pick,
+    point_drag::PointDrag,
     rich_mesh::RichMesh,
     sketch_mode::{
         cursor_on_plane, drag_draws, edit_snap, pick_at, snap, tool_click, tool_hover, Cursor,
@@ -17,24 +19,71 @@ use super::{
     },
     sketch_picks::VisibleSketch,
     state::{ModelingViewportState, PickMode},
-    value_handle::drag_value_handle,
+    value_handle::{drag_value_handle, grab_value_handle},
 };
 
-/// Cursor movement: camera drags past the click threshold, live point
-/// drags, and hover updates.
-pub(super) fn handle_cursor_moved(
+/// The primary pointer started dragging at `from`: grabs the manipulator,
+/// the value handle or the sketch point there, whatever the drag then moves.
+pub(super) fn start_drag(
     state: &mut ModelingViewportState,
-    position: iced::Point,
+    from: iced::Point,
+    in_sketch_mode: bool,
     active_tool: SketchTool,
     active_sketch: Option<&(Uuid, Sketch, ResolvedFrame)>,
-    sketches: &[VisibleSketch],
-    mesh: &RichMesh,
+    bounds: iced::Rectangle,
+) {
+    state.cursor_position = from;
+    state.dragging = false;
+    state.tool_drag = false;
+    state.manipulator_hover = None;
+    state.value_handle_hover = false;
+    if !in_sketch_mode
+        && state.pick_mode != PickMode::Calibrate
+        && (grab_manipulator(state, bounds) || grab_value_handle(state, bounds))
+    {
+        return;
+    }
+    state.press_position = Some(from);
+    if in_sketch_mode && active_tool == SketchTool::Select {
+        state.point_drag = match sketch_snap_at(state, active_sketch, from, bounds) {
+            Some((_, Snap::Point(id, _))) => Some(PointDrag::new(id)),
+            _ => None,
+        };
+    }
+}
+
+/// Whether a press at `at` lands on the manipulator or the value handle, which take it.
+pub(super) fn on_handle(
+    state: &ModelingViewportState,
+    at: iced::Point,
+    in_sketch_mode: bool,
+    bounds: iced::Rectangle,
+) -> bool {
+    !in_sketch_mode
+        && state.pick_mode != PickMode::Calibrate
+        && (state
+            .manipulator
+            .is_some_and(|m| handle_at(&state.camera, bounds, &m, at).is_some())
+            || state
+                .value_handle
+                .is_some_and(|h| h.grabs(&state.camera, bounds, at)))
+}
+
+/// A primary drag moved to `position`: live point drags, drawing drags,
+/// grabbed handles and dimensions, else the camera.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn drag_to(
+    state: &mut ModelingViewportState,
+    position: iced::Point,
+    modifiers: iced::keyboard::Modifiers,
+    active_tool: SketchTool,
+    active_sketch: Option<&(Uuid, Sketch, ResolvedFrame)>,
     bounds: iced::Rectangle,
 ) {
     let in_sketch_mode = active_sketch.is_some() || state.last_active_sketch.is_some();
     if drag_dimension(state, active_sketch, position, bounds)
-        || drag_manipulator(state, position, bounds)
-        || drag_value_handle(state, position, bounds)
+        || (state.manipulator_drag.is_some() && drag_manipulator(state, position, bounds))
+        || (state.value_drag.is_some() && drag_value_handle(state, position, bounds))
     {
         state.cursor_position = position;
         return;
@@ -45,8 +94,8 @@ pub(super) fn handle_cursor_moved(
         || state
             .press_position
             .is_some_and(|p| p.distance(position) >= 4.0);
-    if state.l_button_pressed && !past_threshold {
-    } else if state.l_button_pressed && state.point_drag.is_some() {
+    if !past_threshold {
+    } else if state.point_drag.is_some() {
         // Live drag: solve toward the cursor, keep the last preview while
         // the constraints contradict each other.
         state.dragging = true;
@@ -59,11 +108,7 @@ pub(super) fn handle_cursor_moved(
                 state.drag_radii = solved.radii;
             }
         }
-    } else if state.l_button_pressed
-        && in_sketch_mode
-        && state.pick_mode == PickMode::Normal
-        && drag_draws(active_tool)
-    {
+    } else if in_sketch_mode && state.pick_mode == PickMode::Normal && drag_draws(active_tool) {
         // Drag-to-draw: the press point is the shape's first click and the
         // release will be the second, like dragging a rectangle out in any
         // drawing app. Panning stays on the Select tool.
@@ -94,20 +139,33 @@ pub(super) fn handle_cursor_moved(
         ) {
             tool_hover(active_tool, &mut state.tool_state, cursor, sketch);
         }
-    } else if state.l_button_pressed && state.modifiers.shift() {
+    } else if modifiers.shift() {
         // Shift-drag orbits, the touchpad-friendly rotate.
-        let c = position - state.cursor_position;
-        state.orbit(-c.x * 0.003, -c.y * 0.003);
+        orbit(state, position - state.cursor_position);
         state.dragging = true;
-    } else if state.l_button_pressed {
-        state
-            .camera
-            .drag_pan(position - state.cursor_position, bounds.height);
+    } else {
+        pan(state, position - state.cursor_position, bounds);
         state.dragging = true;
-    } else if state.r_button_pressed {
-        let c = position - state.cursor_position;
-        state.orbit(-c.x * 0.003, -c.y * 0.003);
-        state.dragging = true;
+    }
+    state.cursor_position = position;
+}
+
+/// The pointer moved to `position` with nothing pressed: hover updates,
+/// and dimension drags the UI started from its value pill.
+pub(super) fn hover_at(
+    state: &mut ModelingViewportState,
+    position: iced::Point,
+    active_tool: SketchTool,
+    active_sketch: Option<&(Uuid, Sketch, ResolvedFrame)>,
+    sketches: &[VisibleSketch],
+    mesh: &RichMesh,
+    bounds: iced::Rectangle,
+) {
+    let in_sketch_mode = active_sketch.is_some() || state.last_active_sketch.is_some();
+    if drag_dimension(state, active_sketch, position, bounds)
+        || drag_manipulator(state, position, bounds)
+        || drag_value_handle(state, position, bounds)
+    {
     } else if in_sketch_mode && active_tool == SketchTool::Project {
         state.hovered = project_hit(state, mesh, position, bounds).map(|hit| hit.name);
         state.sketch_hover = None;

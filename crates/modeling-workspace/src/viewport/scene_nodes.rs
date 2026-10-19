@@ -4,20 +4,19 @@ use modeling_module::topo::name::SubshapeKind;
 use modeling_module::ModelingModule;
 use viewport::{ErasedPrimitive, ProjectState, ViewportEvent};
 
-use super::point_drag::PointDrag;
 use super::{
     dimension_layout,
-    manipulator::grab_manipulator,
-    navigation::{fit_if_covered, fit_new_body, navigate, wheel_zoom},
+    gesture::GestureKind,
+    navigation::{fit_if_covered, fit_new_body, navigate, orbit, view_cube_gesture, zoom},
     pick_list,
     reference_images::ImageDrawData,
     rendering::RenderPrimitive,
-    sketch_input::{handle_cursor_moved, handle_left_release, sketch_snap_at},
-    sketch_mode::{tessellate_entity, Snap},
+    sketch_input::{drag_to, handle_left_release, hover_at, on_handle, start_drag},
+    sketch_mode::tessellate_entity,
     sketch_overlay::{resolved_sketch, SketchDrawData},
     sketch_picks::visible_sketches,
-    state::{DrawnPoints, ModelingViewportState, PickMode, SelectedPick, SharedModel},
-    value_handle::{grab_value_handle, value_handle},
+    state::{DrawnPoints, ModelingViewportState, SelectedPick, SharedModel},
+    value_handle::value_handle,
 };
 use modeling_module::operation::sketch::ResolvedFrame;
 use modeling_module::session_data::SketchTool;
@@ -171,9 +170,6 @@ pub fn run(
                 _ => None,
             })
     });
-    let sketch_snap = |state: &ModelingViewportState, position: iced::Point| {
-        sketch_snap_at(state, active_sketch.as_ref(), position, event.bounds)
-    };
     let sketches = visible_sketches(
         &session,
         persistent.steps(),
@@ -184,60 +180,70 @@ pub fn run(
     {
         state.modifiers = *modifiers;
     }
+    let gestures = state.recognizer.feed(&event.event, event.cursor);
     if let Some(at) = state.pick_list_at.take() {
         pick_list::open(&mut state, &sketches, mesh, at, event.bounds);
     }
-    if let iced::Event::Window(iced::window::Event::RedrawRequested(now)) = &event.event {
-        pick_list::tick(&mut state, *now, &sketches, mesh, event.bounds);
+    if state.pick_list.is_none() {
+        navigate(&mut state, &event.event);
+        // Data of other modules shows its drafts in its own session, which the application waits for.
+        fit_if_covered(
+            &mut state,
+            &event.event,
+            |step| part.is_none() || session.draft.as_ref().map(|d| d.step.id) == Some(step),
+            &scene.points,
+            event.bounds,
+        );
     }
-    // The open pick list shows its hovered entry and takes no clicks.
-    if state.pick_list.is_some() {
-        if let iced::Event::Mouse(iced::mouse::Event::CursorMoved { position }) = &event.event {
-            state.cursor_position = *position;
+    let tool = session.active_tool;
+    for gesture in gestures {
+        // The open pick list shows its hovered entry and takes no clicks.
+        if state.pick_list.is_some() {
+            state.cursor_position = gesture.position;
+            continue;
         }
-        if let iced::Event::Mouse(iced::mouse::Event::ButtonReleased(_)) = &event.event {
-            state.l_button_pressed = false;
-            state.r_button_pressed = false;
+        if view_cube_gesture(&mut state, &gesture, event.bounds) {
+            continue;
         }
-        return state;
-    }
-    let navigated = navigate(&mut state, &event.event, event.bounds);
-    // Data of other modules shows its drafts in its own session, which the application waits for.
-    fit_if_covered(
-        &mut state,
-        &event.event,
-        |step| part.is_none() || session.draft.as_ref().map(|d| d.step.id) == Some(step),
-        &scene.points,
-        event.bounds,
-    );
-    if navigated {
-        return state;
-    }
-    if let iced::Event::Mouse(m) = &event.event {
-        match m {
-            iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left)
-                if !in_sketch_mode
-                    && state.pick_mode != PickMode::Calibrate
-                    && (grab_manipulator(&mut state, event.bounds)
-                        || grab_value_handle(&mut state, event.bounds)) =>
-            {
-                state.l_button_pressed = true;
+        let at = gesture.position;
+        match gesture.kind {
+            GestureKind::Hover => hover_at(
+                &mut state,
+                at,
+                tool,
+                active_sketch.as_ref(),
+                &sketches,
+                mesh,
+                event.bounds,
+            ),
+            GestureKind::DragStart { from } => {
+                start_drag(
+                    &mut state,
+                    from,
+                    in_sketch_mode,
+                    tool,
+                    active_sketch.as_ref(),
+                    event.bounds,
+                );
+                drag_to(
+                    &mut state,
+                    at,
+                    gesture.modifiers,
+                    tool,
+                    active_sketch.as_ref(),
+                    event.bounds,
+                );
             }
-            iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left) => {
-                state.l_button_pressed = true;
-                state.dragging = false;
-                state.tool_drag = false;
-                state.press_position = Some(state.cursor_position);
-                pick_list::press(&mut state);
-                if in_sketch_mode && session.active_tool == SketchTool::Select {
-                    state.point_drag = match sketch_snap(&state, state.cursor_position) {
-                        Some((_, Snap::Point(id, _))) => Some(PointDrag::new(id)),
-                        _ => None,
-                    };
-                }
-            }
-            iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left) => {
-                state.l_button_pressed = false;
+            GestureKind::Drag => drag_to(
+                &mut state,
+                at,
+                gesture.modifiers,
+                tool,
+                active_sketch.as_ref(),
+                event.bounds,
+            ),
+            GestureKind::DragEnd => {
+                state.cursor_position = at;
                 state.manipulator_drag = None;
                 state.value_drag = None;
                 if let Some(drag) = state.dimension_drag.take() {
@@ -250,8 +256,7 @@ pub fn run(
                         _ => state.dimension_clicked = Some(drag.id),
                     }
                 }
-                // A press captured by the UI never reaches the viewport, so
-                // its release must not click either.
+                // Only the drag's own press releases it, a press the UI took never reaches the view.
                 if state.press_position.take().is_some() {
                     handle_left_release(
                         &mut state,
@@ -262,29 +267,37 @@ pub fn run(
                         event.bounds,
                     );
                 }
+                state.dragging = false;
             }
-            iced::mouse::Event::ButtonPressed(iced::mouse::Button::Right) => {
-                state.r_button_pressed = true;
-            }
-            iced::mouse::Event::ButtonReleased(iced::mouse::Button::Right) => {
-                state.r_button_pressed = false;
-            }
-            iced::mouse::Event::CursorMoved { position } => {
-                handle_cursor_moved(
+            GestureKind::Tap => {
+                if on_handle(&state, at, in_sketch_mode, event.bounds) {
+                    continue;
+                }
+                state.cursor_position = at;
+                state.dragging = false;
+                state.tool_drag = false;
+                state.press_position = None;
+                handle_left_release(
                     &mut state,
-                    *position,
-                    session.active_tool,
+                    &session,
                     active_sketch.as_ref(),
                     &sketches,
                     mesh,
                     event.bounds,
                 );
             }
-            iced::mouse::Event::WheelScrolled { delta } => {
-                wheel_zoom(&mut state, *delta, mesh, event.bounds);
-                state.camera.clip_to(state.scene_bounds);
+            GestureKind::LongPress => {
+                if pick_list::offered(&state)
+                    && !on_handle(&state, at, in_sketch_mode, event.bounds)
+                {
+                    pick_list::open(&mut state, &sketches, mesh, at, event.bounds);
+                }
             }
-            _ => {}
+            GestureKind::Orbit { delta, .. } => {
+                orbit(&mut state, delta);
+                state.cursor_position = at;
+            }
+            GestureKind::Zoom { factor } => zoom(&mut state, factor, at, mesh, event.bounds),
         }
     }
     state

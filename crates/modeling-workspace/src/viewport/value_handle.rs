@@ -278,10 +278,8 @@ pub(super) fn drag_value_handle(
         state.value_drag = Some(drag);
         return true;
     }
-    state.value_handle_hover = !state.l_button_pressed
-        && !state.r_button_pressed
-        && state
-            .value_handle
-            .is_some_and(|h| h.grabs(&state.camera, bounds, position));
+    state.value_handle_hover = state
+        .value_handle
+        .is_some_and(|h| h.grabs(&state.camera, bounds, position));
     false
 }
