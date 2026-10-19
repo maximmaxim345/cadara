@@ -106,7 +106,7 @@ script = '''
 //! ```cargo
 //! [dependencies]
 //! ureq = "2"
-//! zip = "2"
+//! zip = "9"
 //! ```
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let target_dir = "target/wasm-libcxx";
