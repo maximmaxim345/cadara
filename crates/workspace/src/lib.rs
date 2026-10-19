@@ -59,8 +59,9 @@ pub trait Workspace {
     ) -> Option<Self::Message>;
     fn subscription(&self, cx: &ViewContext<'_, Self::Shared>)
         -> iced::Subscription<Self::Message>;
-    /// Undo or redo of the open draft, else of the data's history through [`Context::step_history`].
-    fn undo(&mut self, cx: &mut Context<'_, Self::Shared>, redo: bool);
+    /// Undo or redo of the open draft, else of the data's history through
+    /// [`Context::step_history`], naming what it changed for a notice.
+    fn undo(&mut self, cx: &mut Context<'_, Self::Shared>, redo: bool) -> Option<String>;
     /// One level of the Esc ladder.
     fn escape(&mut self, cx: &mut Context<'_, Self::Shared>);
     /// The tab comes to the front, newly opened or from the background.

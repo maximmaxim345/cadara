@@ -11,12 +11,12 @@ pub const SKETCH_UNDO_TIP: &str =
     "Nothing to undo in this sketch. Finish it to undo earlier changes";
 
 impl PartWorkspace {
-    /// Steps the change log one entry back or forward.
-    pub(crate) fn undo_redo(&mut self, cx: &mut Cx<'_>, undo: bool) {
+    /// Steps the change log one entry back or forward, naming what changed.
+    pub(crate) fn undo_redo(&mut self, cx: &mut Cx<'_>, undo: bool) -> Option<String> {
         if Self::draft(&cx.read()).is_some() {
             if undo && Self::sketch_undo_empty(&cx.read()) {
                 self.notify(SKETCH_UNDO_TIP.into());
-                return;
+                return None;
             }
             self.drop_ruler_edit(&cx.read());
             if Self::armed_constraint(&cx.read()).is_some() {
@@ -39,7 +39,8 @@ impl PartWorkspace {
             {
                 Self::commit_session(cx, SessionChange::SetDraftPreview(true));
             }
-            if let Some(name) = Self::draft(&cx.read()).map(|d| d.step.name.clone()) {
+            let name = Self::draft(&cx.read()).map(|d| d.step.name.clone());
+            if let Some(name) = name.clone() {
                 self.rename_draft = name;
             }
             self.load_numbers();
@@ -47,10 +48,25 @@ impl PartWorkspace {
             if let Some(field) = self.active_field {
                 self.activate_field(cx, field);
             }
-            return;
+            return name
+                .filter(|_| changed)
+                .map(|name| crate::history::draft_notice(undo, &name));
         }
         let before = Self::steps(&cx.read());
+        let data_before = Self::persistent(&cx.read()).clone();
         cx.step_history(!undo);
+        let after = Self::steps(&cx.read());
+        let named = |steps: &[modeling_module::persistent_data::Step]| -> Vec<_> {
+            steps
+                .iter()
+                .map(|s| (s.id, s.name.clone(), s.clone()))
+                .collect()
+        };
+        let notice =
+            crate::history::change_notice(undo, &named(&before), &named(&after)).or_else(|| {
+                (*Self::persistent(&cx.read()) != data_before)
+                    .then(|| crate::history::last_change_notice(undo))
+            });
         Self::carry_rollback_over(cx, &before);
         // Undo can remove the sketch being edited: leave sketch mode
         // instead of editing a step that no longer exists.
@@ -66,6 +82,7 @@ impl PartWorkspace {
                 self.pending_step = None;
             }
         }
+        notice
     }
 
     /// Whether the sketch being edited has no edits of its own to undo.

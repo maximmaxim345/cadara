@@ -90,6 +90,8 @@ pub enum GestureKind {
     Cancel,
     /// A second finger took over the one-finger drag in progress, which drops what it drew or moved.
     DragCancel,
+    /// Two fingers touched and lifted within [`LONG_PRESS`] without orbiting or zooming.
+    TwoFingerTap,
 }
 
 /// Which button or finger a press holds.
@@ -152,6 +154,8 @@ struct TwoFingers {
     zooming: bool,
     /// The finger that moved since the last update, read once the other one moves too.
     moved: Option<touch::Finger>,
+    /// When the second finger touched, `None` once the fingers can no longer tap.
+    tap_since: Option<Instant>,
 }
 
 /// Raw input in, gestures out.
@@ -428,7 +432,7 @@ impl Recognizer {
             touch::Event::FingerPressed { id, position } => {
                 self.fingers.retain(|(f, _)| *f != id);
                 self.fingers.push((id, position));
-                self.finger_down(id, position, out);
+                self.finger_down(id, position, now, out);
             }
             touch::Event::FingerMoved { id, position } => {
                 let Some(finger) = self.fingers.iter_mut().find(|(f, _)| *f == id) else {
@@ -464,6 +468,15 @@ impl Recognizer {
                                 two.mid,
                                 PointerKind::Touch,
                             ));
+                        } else if two
+                            .tap_since
+                            .is_some_and(|since| now.duration_since(since) < LONG_PRESS)
+                        {
+                            out.push(self.gesture(
+                                GestureKind::TwoFingerTap,
+                                two.mid,
+                                PointerKind::Touch,
+                            ));
                         }
                         self.lost = true;
                     }
@@ -487,7 +500,13 @@ impl Recognizer {
         }
     }
 
-    fn finger_down(&mut self, id: touch::Finger, position: Point, out: &mut Vec<Gesture>) {
+    fn finger_down(
+        &mut self,
+        id: touch::Finger,
+        position: Point,
+        now: Instant,
+        out: &mut Vec<Gesture>,
+    ) {
         if self.lost {
             return;
         }
@@ -497,9 +516,11 @@ impl Recognizer {
                 out.push(self.gesture(GestureKind::Hover, position, PointerKind::Touch));
             }
             2 if self.press.is_none_or(|p| p.finger.is_some()) => {
-                if self.press.take().is_some_and(|p| p.dragging) {
+                let first = self.press.take();
+                if first.is_some_and(|p| p.dragging) {
                     out.push(self.gesture(GestureKind::DragCancel, position, PointerKind::Touch));
                 }
+                let taps = first.is_none_or(|p| !p.dragging && !p.long);
                 let (mid, distance) = self.spread();
                 self.two = Some(TwoFingers {
                     start_mid: mid,
@@ -509,6 +530,7 @@ impl Recognizer {
                     orbiting: false,
                     zooming: false,
                     moved: None,
+                    tap_since: taps.then_some(now),
                 });
             }
             _ => {

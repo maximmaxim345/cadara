@@ -64,6 +64,8 @@ pub struct ModelingViewportState {
     pub cursor_position: iced::Point,
     /// The pointer last moved over the view where no panel, menu or dialog covers it.
     pub pointer_free: bool,
+    /// A two-finger tap asked to undo, until the shell undoes.
+    pub undo_requested: bool,
     pub camera: Camera,
     pub hovered: Option<TopoName>,
     pub selected: BTreeSet<SelectedPick>,

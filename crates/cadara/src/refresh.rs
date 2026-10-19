@@ -15,6 +15,7 @@ impl App {
         self.expand_hovered_folder();
         self.close_vanished_tabs();
         self.sync_scroll_input();
+        self.undo_for_tap();
         // The workspace on screen retains the cache itself, between its syncs.
         let Some(task) = self.with_workspace(WorkspaceState::refresh) else {
             self.model_cache.retain(&self.project_view);

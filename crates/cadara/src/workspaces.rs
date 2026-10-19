@@ -282,7 +282,7 @@ impl WorkspaceState {
         }
     }
 
-    pub fn undo(&mut self, mut lend: Lend<'_>, redo: bool) {
+    pub fn undo(&mut self, mut lend: Lend<'_>, redo: bool) -> Option<String> {
         match self {
             Self::Part(part) => Workspace::undo(part, &mut lend.part(), redo),
             Self::Assembly(assembly) => Workspace::undo(assembly, &mut lend.assembly(), redo),

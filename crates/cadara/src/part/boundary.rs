@@ -277,14 +277,18 @@ impl Workspace for PartWorkspace {
         iced::Subscription::batch(subscriptions)
     }
 
-    fn undo(&mut self, cx: &mut Cx<'_>, redo: bool) {
+    fn undo(&mut self, cx: &mut Cx<'_>, redo: bool) -> Option<String> {
         // The pattern dialog takes Undo as its Cancel, and the delete confirm waits for an answer.
         if self.sketch_pattern.is_some() {
-            if !redo {
-                self.update_sketch_pattern(cx, PatternMessage::Cancel);
+            if redo {
+                return None;
             }
+            self.update_sketch_pattern(cx, PatternMessage::Cancel);
+            Some("Undid the sketch pattern".into())
         } else if self.confirm_delete_step.is_none() {
-            self.undo_redo(cx, !redo);
+            self.undo_redo(cx, !redo)
+        } else {
+            None
         }
     }
 

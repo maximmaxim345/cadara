@@ -168,7 +168,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   touchpad, unless the Scroll input setting says otherwise. Touch: one
   finger pans, two fingers orbit with their midpoint and zoom with their
   distance (8 px and 4 % dead zones), a third finger cancels and restores
-  the camera. A second finger during a one-finger drag drops what the drag
+  the camera. Two fingers lifting within 0.5 s without orbit or zoom undo,
+  and a notice at the bottom names what the undo took back (`Workspace::undo`
+  names it). A second finger during a one-finger drag drops what the drag
   drew or moved (`GestureKind::DragCancel`) and the two fingers take over.
   In sketch mode with a drawing tool one finger draws and two fingers pan,
   and while a finger drags the point being placed sits 40 px above it with

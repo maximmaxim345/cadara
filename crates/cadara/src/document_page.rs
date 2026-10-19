@@ -60,7 +60,8 @@ impl App {
                 })
                 .into(),
             ),
-            self.file_error_banner(),
+            self.file_error_banner()
+                .or_else(|| self.undo_notice_banner()),
         ];
         let above: [Option<iced::Element<'_, Message>>; 2] =
             [self.menu_layer(title_entries), self.close_tab_dialog()];

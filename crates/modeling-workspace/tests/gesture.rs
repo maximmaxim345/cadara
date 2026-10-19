@@ -352,3 +352,41 @@ fn a_second_finger_cancels_a_one_finger_drag_and_takes_over() {
         [GestureKind::Orbit { begins: true, .. }]
     ));
 }
+
+#[test]
+fn two_fingers_lifting_soon_without_orbit_or_zoom_tap() {
+    let now = Instant::now();
+    let soon = now + Duration::from_millis(100);
+    let two_down = [finger(1, 100.0, 100.0, down), finger(2, 200.0, 100.0, down)];
+    let mut r = Recognizer::default();
+    feed(&mut r, now, &two_down);
+    let lifted = feed(
+        &mut r,
+        soon,
+        &[finger(1, 100.0, 100.0, up), finger(2, 200.0, 100.0, up)],
+    );
+    assert_eq!(lifted, vec![GestureKind::TwoFingerTap]);
+
+    let mut r = Recognizer::default();
+    feed(&mut r, now, &two_down);
+    let held = feed(
+        &mut r,
+        now + Duration::from_millis(600),
+        &[finger(1, 100.0, 100.0, up), finger(2, 200.0, 100.0, up)],
+    );
+    assert!(!held.contains(&GestureKind::TwoFingerTap));
+
+    let mut r = Recognizer::default();
+    feed(&mut r, now, &two_down);
+    let orbited = feed(
+        &mut r,
+        soon,
+        &[
+            finger(1, 140.0, 100.0, to),
+            finger(2, 240.0, 100.0, to),
+            finger(1, 140.0, 100.0, up),
+            finger(2, 240.0, 100.0, up),
+        ],
+    );
+    assert!(!orbited.contains(&GestureKind::TwoFingerTap));
+}

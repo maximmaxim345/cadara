@@ -242,6 +242,7 @@ pub fn run(
                     | GestureKind::DragEnd
                     | GestureKind::Cancel
                     | GestureKind::DragCancel
+                    | GestureKind::TwoFingerTap
             )
         {
             state.clear_hover();
@@ -397,6 +398,7 @@ pub fn run(
                 state.tool_state = ToolState::default();
             }
             GestureKind::DragCancel => drop_drag(&mut state),
+            GestureKind::TwoFingerTap => state.undo_requested = true,
         }
         if touch
             && !matches!(

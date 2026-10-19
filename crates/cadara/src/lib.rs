@@ -55,6 +55,8 @@ struct App {
     touchpad_seen: bool,
     /// Physical pixels per logical pixel of the window, once known.
     scale_factor: Option<f32>,
+    /// What the last two-finger tap undid, shown until the time it goes.
+    undo_notice: Option<(String, iced::time::Instant)>,
     /// Measured height of the title box, to open its menu below it.
     title_height: f32,
     /// Which top-level tab is showing.
@@ -188,6 +190,7 @@ impl App {
             scroll_input: library_state.scroll_input,
             touchpad_seen: false,
             scale_factor: None,
+            undo_notice: None,
             title_height: 40.0,
             active_tab: home::ActiveTab::Projects,
             home_view: home::HomeView::default(),
@@ -309,7 +312,9 @@ impl App {
             }
             Message::File(message) => self.update_files(&message),
             Message::Thumbnails(event) => self.update_thumbnails(event),
-            Message::Undo | Message::Redo => self.route_undo_redo(matches!(message, Message::Undo)),
+            Message::Undo | Message::Redo => {
+                self.route_undo_redo(matches!(message, Message::Undo));
+            }
             #[cfg(not(target_arch = "wasm32"))]
             Message::DebugWriteShot(shot, path) => {
                 debug_driver::write_raw_screenshot(&shot, &path);
@@ -344,7 +349,7 @@ impl App {
             home::subscription(),
             thumbnails::subscription(),
         ];
-        if self.waits_on_time() {
+        if self.waits_on_time() || self.undo_notice.is_some() {
             subscriptions.push(time::every(time::Duration::from_millis(20)).map(|_| Message::Poll));
         }
         if let Some((workspace, show)) = self.shown_workspace() {

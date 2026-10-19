@@ -648,9 +648,11 @@ impl Workspace for AssemblyWorkspace {
         }
     }
 
-    fn undo(&mut self, cx: &mut Cx<'_>, redo: bool) {
+    fn undo(&mut self, cx: &mut Cx<'_>, redo: bool) -> Option<String> {
         if self.confirm_delete.is_none() {
-            self.undo_redo(cx, redo);
+            self.undo_redo(cx, redo)
+        } else {
+            None
         }
     }
 

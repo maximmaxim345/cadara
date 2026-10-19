@@ -332,9 +332,9 @@ impl AssemblyWorkspace {
         self.deactivate_field(&cx.read());
     }
 
-    /// Undo or redo of the open draft, else of the assembly's history.
-    pub(crate) fn undo_redo(&mut self, cx: &mut Cx<'_>, redo: bool) {
-        if Self::draft(&cx.read()).is_some() {
+    /// Undo or redo of the open draft, else of the assembly's history, naming what changed.
+    pub(crate) fn undo_redo(&mut self, cx: &mut Cx<'_>, redo: bool) -> Option<String> {
+        if let Some(before) = Self::draft(&cx.read()).cloned() {
             Self::commit_session(
                 cx,
                 if redo {
@@ -349,9 +349,40 @@ impl AssemblyWorkspace {
             if let Some(field) = self.field {
                 self.activate_field(&cx.read(), field);
             }
-            return;
+            let after = Self::draft(&cx.read())?;
+            let name = match &after.item {
+                DraftItem::Joint(joint) => joint.name.clone(),
+                DraftItem::Instance(instance) => {
+                    instance_name(cx.view, std::slice::from_ref(instance), instance.id)
+                }
+            };
+            return (*after != before).then(|| crate::history::draft_notice(!redo, &name));
         }
+        let before = Self::assembly(&cx.read()).clone();
+        let view_before = cx.view.clone();
         cx.step_history(redo);
+        let after = Self::assembly(&cx.read());
+        let instances = |view: &ProjectView, assembly: &Assembly| -> Vec<_> {
+            let all = assembly.instances();
+            all.iter()
+                .map(|i| (i.id, instance_name(view, all, i.id), i.clone()))
+                .collect()
+        };
+        let joints = |assembly: &Assembly| -> Vec<_> {
+            assembly
+                .joints()
+                .iter()
+                .map(|j| (j.id, j.name.clone(), j.clone()))
+                .collect()
+        };
+        let undo = !redo;
+        crate::history::change_notice(
+            undo,
+            &instances(&view_before, &before),
+            &instances(cx.view, after),
+        )
+        .or_else(|| crate::history::change_notice(undo, &joints(&before), &joints(after)))
+        .or_else(|| (*after != before).then(|| crate::history::last_change_notice(undo)))
     }
 }
 
