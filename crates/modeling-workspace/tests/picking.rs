@@ -6,6 +6,7 @@ use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{BuiltModel, Create, ModelingTransaction, PersistentData};
 use modeling_module::session_data::SessionChange;
 use modeling_module::topo::name::{CapSide, NameTag};
+use modeling_workspace::viewport::gesture::DOUBLE_TAP;
 use modeling_workspace::viewport::scene_nodes::rich_mesh;
 use module::DataSection;
 use uuid::Uuid;
@@ -441,6 +442,7 @@ fn click_toggles_selection() {
         }
     ));
 
+    std::thread::sleep(DOUBLE_TAP);
     state = click(&state, press);
     state = click(&state, release);
     assert!(state.selected.is_empty(), "second click deselects");
@@ -1198,8 +1200,21 @@ fn model_click_toggles_a_sketch_region() {
     let state = click_center(&txs, &state);
     assert_eq!(state.picked_regions.len(), 1);
     assert_eq!(state.picked_regions[0].0, Uuid::from_u128(SKETCH_STEP));
+    std::thread::sleep(DOUBLE_TAP);
     let state = click_center(&txs, &state);
     assert!(state.picked_regions.is_empty(), "second click deselects");
+}
+
+#[test]
+fn a_double_click_on_a_region_keeps_it_picked_and_opens_its_sketch() {
+    let txs = demo_steps(false);
+    let state = modeling_workspace::viewport::state::ModelingViewportState {
+        camera: test_camera(),
+        ..Default::default()
+    };
+    let state = click_center(&txs, &click_center(&txs, &state));
+    assert_eq!(state.picked_regions.len(), 1);
+    assert_eq!(state.open_step, Some(Uuid::from_u128(SKETCH_STEP)));
 }
 
 #[test]
@@ -1268,6 +1283,7 @@ fn a_picked_region_behind_a_face_leaves_the_face_clickable() {
     };
     let mut state = click_center_in(&txs, &show_sketch(), &state);
     state.selected_sketch = None;
+    std::thread::sleep(DOUBLE_TAP);
     let state = click_center_in(&txs, &show_sketch(), &state);
     assert_eq!(state.picked_regions.len(), 1, "the region stays picked");
     assert_eq!(

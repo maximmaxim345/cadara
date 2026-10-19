@@ -1,5 +1,6 @@
 //! Work after every message: drains viewport gestures and syncs the viewport with the part.
 
+use crate::part::design_panel::StepMessage;
 use crate::part::{Cx, Message, PartWorkspace};
 use modeling_module::operation::sketch::SketchChange;
 use modeling_module::session_data::{SessionChange, SketchTool};
@@ -8,6 +9,18 @@ use uuid::Uuid;
 use workspace::Read;
 
 impl PartWorkspace {
+    /// Opens the step a double tap on the view asked for, like a double click on its tree row.
+    fn open_double_tapped(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
+        let id = cx
+            .viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.open_step.take())
+            .flatten();
+        id.map_or_else(iced::Task::none, |id| {
+            self.update_tree(cx, &StepMessage::EditStep(id))
+        })
+    }
+
     /// Drains pending viewport gestures into one committed batch, then hands the part's state to the viewport.
     pub(crate) fn catch_up(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
         // Drain sketch transactions produced by viewport gestures and commit
@@ -72,6 +85,7 @@ impl PartWorkspace {
         if let Some(id) = pill_clicked {
             placement = iced::Task::batch([placement, self.edit_dimension(cx, id)]);
         }
+        placement = iced::Task::batch([placement, self.open_double_tapped(cx)]);
         if tool_done {
             Self::commit_session(cx, SessionChange::SetTool(SketchTool::Select));
         }

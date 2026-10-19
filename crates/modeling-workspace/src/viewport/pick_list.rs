@@ -2,7 +2,7 @@
 //! entry picks it like a click would.
 
 use modeling_module::profile::RegionRef;
-use modeling_module::topo::name::NameTag;
+use modeling_module::topo::name::{NameTag, SubshapeKind};
 use uuid::Uuid;
 
 use super::{
@@ -24,6 +24,22 @@ pub enum PickCandidate {
     /// A curve of a shown sketch, as sketch step and entity.
     Curve(Uuid, Uuid),
     Plane(PlaneCandidate),
+}
+
+impl PickCandidate {
+    /// The step a double tap on it opens: the one that made a face, the sketch of a region or curve.
+    #[must_use]
+    pub fn step(&self) -> Option<Uuid> {
+        match self {
+            Self::Pick(hit)
+                if hit.kind == SubshapeKind::Face && hit.name.tag != NameTag::Inserted =>
+            {
+                Some(hit.name.step)
+            }
+            Self::Region(sketch, _) | Self::Curve(sketch, _) => Some(*sketch),
+            Self::Pick(_) | Self::Plane(_) => None,
+        }
+    }
 }
 
 /// The open pick list.

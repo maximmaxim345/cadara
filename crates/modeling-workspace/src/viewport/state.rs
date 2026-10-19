@@ -243,8 +243,8 @@ pub struct ModelingViewportState {
     pub pick_list: Option<super::pick_list::PickList>,
     /// Where the application asks the pick list to open on the next update.
     pub pick_list_at: Option<iced::Point>,
-    /// What lay under a double tap outside sketch mode, for the application to open what made it.
-    pub double_tapped: Option<super::pick_list::PickCandidate>,
+    /// The step a double tap outside sketch mode asks the application to open.
+    pub open_step: Option<Uuid>,
     /// The sketch plane points under a drawing finger and of the point it places above it.
     pub touch_lift: Option<[Point2D; 2]>,
     /// The camera when the touch gesture in progress began, restored when it is cancelled.

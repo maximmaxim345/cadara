@@ -273,14 +273,6 @@ pub fn run(
             }
             _ => None,
         };
-        if gesture.kind == GestureKind::DoubleTap {
-            state.double_tapped = pick_list::candidates(&state, &sketches, mesh, at, event.bounds)
-                .into_iter()
-                .next();
-            if state.double_tapped.is_some() {
-                gesture.kind = GestureKind::Tap;
-            }
-        }
         match gesture.kind {
             GestureKind::Hover => hover_at(
                 &mut state,
@@ -388,7 +380,15 @@ pub fn run(
             }
             GestureKind::Pan { delta } => pan(&mut state, delta, event.bounds),
             GestureKind::Zoom { factor } => zoom(&mut state, factor, at, mesh, event.bounds),
-            GestureKind::DoubleTap => state.fit_all(),
+            // The first tap picked what lies there, the second opens what made it.
+            GestureKind::DoubleTap => {
+                let under = pick_list::candidates(&state, &sketches, mesh, at, event.bounds);
+                if under.is_empty() {
+                    state.fit_all();
+                } else {
+                    state.open_step = under.iter().find_map(pick_list::PickCandidate::step);
+                }
+            }
             GestureKind::Cancel => {
                 end_orbit(&mut state, now);
                 if let Some(camera) = state.gesture_start.take() {

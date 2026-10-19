@@ -188,9 +188,11 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   mode rotates too, and `Look at` (`msg lookat`) looks straight onto the
   sketch plane again.
 - A double click or double tap within 300 ms and 10 px on empty space
-  fits the scene. On a face, edge, region or curve it clicks twice and
-  reports what lay there (`ModelingViewportState::double_tapped`), for
-  opening its step later. In sketch mode and while a field picks it is two clicks.
+  fits the scene. On a face it opens the step that made the face, on a
+  sketch region or curve that sketch, like a double click on its Design
+  tree row (`ModelingViewportState::open_step`), and the second click
+  leaves the selection as the first made it. In sketch mode and while a
+  field picks it is two clicks.
 - The view cube sits in the top-right corner below the header. Hovering
   highlights a face, edge or corner, clicking one animates the camera to it
   and frames the scene, dragging it orbits, in sketch mode too, and a
