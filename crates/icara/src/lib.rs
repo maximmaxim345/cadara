@@ -34,7 +34,7 @@ pub mod tree_row;
 
 pub use button::{
     colored_segment_button, glyph_button, icon_button, icon_pill_button, labeled_button,
-    link_button, pill_button, quiet_pill_button, segment_button, GlyphButton,
+    link_button, menu_button, pill_button, quiet_pill_button, segment_button, GlyphButton,
 };
 pub use card::{card, card_row, card_title, display_heading};
 pub use dimension_line::dimension_line;

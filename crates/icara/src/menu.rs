@@ -14,6 +14,8 @@ pub const ROW_HEIGHT: f32 = 28.0;
 pub const MENU_WIDTH: f32 = 210.0;
 /// Height of a separator between groups of rows.
 const SEPARATOR_HEIGHT: f32 = 9.0;
+/// Size of an entry's icon.
+const MENU_ICON: f32 = 16.0;
 /// Height of a row with a detail line under its label.
 const DETAIL_ROW_HEIGHT: f32 = 44.0;
 
@@ -28,6 +30,7 @@ pub struct MenuItem<Message> {
     separator: bool,
     highlighted: bool,
     checked: Option<bool>,
+    icon: Option<Icon>,
     on_enter: Option<Message>,
 }
 
@@ -45,6 +48,7 @@ pub fn menu_item<Message>(
         separator: false,
         highlighted: false,
         checked: None,
+        icon: None,
         on_enter: None,
     }
 }
@@ -80,10 +84,18 @@ impl<Message> MenuItem<Message> {
         self
     }
 
-    /// Leads the entry with a check mark while `checked`, or with the room for one.
+    /// Leads the entry with a check mark while `checked`. Every entry of its menu keeps the room
+    /// for one.
     #[must_use]
     pub const fn checked(mut self, checked: bool) -> Self {
         self.checked = Some(checked);
+        self
+    }
+
+    /// Shows `glyph` before the label. The labels of a menu with icons line up.
+    #[must_use]
+    pub const fn icon(mut self, glyph: Icon) -> Self {
+        self.icon = Some(glyph);
         self
     }
 
@@ -112,6 +124,7 @@ impl<Message> MenuItem<Message> {
             separator: self.separator,
             highlighted: self.highlighted,
             checked: self.checked,
+            icon: self.icon,
             on_enter: self.on_enter.map(f),
         }
     }
@@ -166,6 +179,8 @@ fn rows<'a, Message: Clone + 'a>(
     on_hover: &dyn Fn(Option<usize>) -> Message,
     fill_highlighted: bool,
 ) -> Element<'a, Message> {
+    let checks = items.iter().any(|item| item.checked.is_some());
+    let icons = items.iter().any(|item| item.icon.is_some());
     let rows = items.iter().enumerate().map(|(index, item)| {
         if item.separator {
             return container(crate::hairline(SEPARATOR))
@@ -193,16 +208,24 @@ fn rows<'a, Message: Clone + 'a>(
             .into(),
             None => label.into(),
         };
-        let check = item.checked.map(|checked| {
-            let mark: Element<'a, Message> = if checked {
+        let check = checks.then(|| {
+            let mark: Element<'a, Message> = if item.checked == Some(true) {
                 icon(Icon::Check, 14.0, ink)
             } else {
                 space().width(14).into()
             };
             row![mark, space().width(6)]
         });
+        let glyph = icons.then(|| {
+            let glyph: Element<'a, Message> = item.icon.map_or_else(
+                || space().width(MENU_ICON).into(),
+                |glyph| icon(glyph, MENU_ICON, ink),
+            );
+            row![glyph, space().width(8)]
+        });
         let content = row![]
             .push(check)
+            .push(glyph)
             .push(label)
             .push(space().width(Length::Fill))
             .push(trailing)

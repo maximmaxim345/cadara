@@ -41,6 +41,23 @@ pub fn link_button<'a, Message: Clone + 'a>(
         .on_press_maybe(on_press)
 }
 
+/// A [`link_button`] with a chevron, for opening a menu under it.
+pub fn menu_button<'a, Message: Clone + 'a>(
+    label: impl text::IntoFragment<'a>,
+    on_press: Option<Message>,
+) -> button::Button<'a, Message> {
+    let content = iced::widget::row![
+        text(label).size(TEXT_BODY),
+        inline_icon(Icon::ChevronDown, 10.0)
+    ]
+    .spacing(4)
+    .align_y(iced::Alignment::Center);
+    button(content)
+        .style(|_theme, status| button_style(status, false, 0.0, RADIUS_SM))
+        .padding([2, 6])
+        .on_press_maybe(on_press)
+}
+
 /// A [`pill_button`] showing `glyph`, such as a close cross.
 pub fn icon_pill_button<'a, Message: Clone + 'a>(
     glyph: Icon,
