@@ -98,7 +98,7 @@ fn miss(d: (f64, f64), along: (f64, f64), square: bool) -> f64 {
     }
 }
 
-/// Lines through the stored point `point` at `from` other than `except` and projected ones, pointing away from it.
+/// Lines through the stored `point` at `from` but `except` and projected ones, pointing away from it where they end at it.
 fn lines_at(
     sketch: &Sketch,
     point: Uuid,
@@ -106,7 +106,7 @@ fn lines_at(
     except: Uuid,
 ) -> impl Iterator<Item = (Uuid, (f64, f64))> + '_ {
     let fixed = is_fixed(sketch, point);
-    sketch.entities.iter().filter_map(move |(id, entity)| {
+    let ends = sketch.entities.iter().filter_map(move |(id, entity)| {
         let SketchEntity::Line { start, end } = entity else {
             return None;
         };
@@ -120,7 +120,31 @@ fn lines_at(
             return None;
         };
         Some((*id, unit(from, point_pos(sketch, *other, &[])?)?))
-    })
+    });
+    let bodies = sketch
+        .constraints
+        .iter()
+        .filter_map(move |(_, constraint)| {
+            let line = match constraint {
+                SketchConstraint::PointOnEntity { point: on, entity }
+                | SketchConstraint::Midpoint {
+                    point: on,
+                    line: entity,
+                } if *on == point => *entity,
+                _ => return None,
+            };
+            if fixed || line == except || line == X_AXIS || line == Y_AXIS {
+                return None;
+            }
+            let SketchEntity::Line { start, end } = sketch.entity(line)? else {
+                return None;
+            };
+            Some((
+                line,
+                unit(point_pos(sketch, start, &[])?, point_pos(sketch, end, &[])?)?,
+            ))
+        });
+    ends.chain(bodies)
 }
 
 /// The snap targets of a point at `cursor` in priority order, each kind
@@ -570,7 +594,25 @@ pub(super) fn zone(
             let (line, round) = through(*a, *b);
             let center = match sketch.entity(round)? {
                 SketchEntity::Circle { center, .. } | SketchEntity::Arc { center, .. } => center,
-                SketchEntity::Line { .. } | SketchEntity::ProjectedEdge { .. } => return None,
+                // An arc ending at the point on the body of the line `round`, its angle judged at its radius.
+                SketchEntity::Line { .. } => {
+                    let SketchEntity::Arc { center, start, end } = sketch.entity(line)? else {
+                        return None;
+                    };
+                    if start != subject && end != subject {
+                        return None;
+                    }
+                    let center = point_pos(sketch, center, &[])?;
+                    return Some(
+                        Zone::along(
+                            miss(direction(round)?, unit(center, at)?, true),
+                            TANGENT_DEGREES,
+                            dist2d(center, at) * px,
+                        )
+                        .capped(),
+                    );
+                }
+                SketchEntity::ProjectedEdge { .. } => return None,
             };
             along(
                 line,

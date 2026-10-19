@@ -712,3 +712,45 @@ fn a_release_in_the_hold_margin_stores_no_snap_the_drag_never_showed() {
     let after = released(&point_drag, &sketch, &solved);
     assert!(after.constraints.is_empty(), "{:?}", after.constraints);
 }
+
+#[test]
+fn an_arc_end_back_at_its_tangent_on_a_line_body_holds_the_tangent() {
+    let sketch = Sketch {
+        points: vec![
+            point(1, 1.0, 1.5, true),
+            point(2, 1.0, 0.5, false),
+            point(3, 0.0, 1.5, false),
+            point(4, -0.5, 0.5, true),
+            point(5, 3.5, 0.5, true),
+        ],
+        entities: vec![
+            (
+                id(11),
+                SketchEntity::Arc {
+                    center: id(1),
+                    start: id(2),
+                    end: id(3),
+                },
+            ),
+            line(12, 4, 5),
+        ],
+        constraints: vec![(
+            id(21),
+            SketchConstraint::PointOnEntity {
+                point: id(2),
+                entity: id(12),
+            },
+        )],
+        ..Sketch::default()
+    };
+    let mut point_drag = PointDrag::new(id(2));
+    drag(&mut point_drag, &sketch, &[(1.3, 0.5), (1.05, 0.5)]);
+    assert_eq!(
+        held(&point_drag),
+        [SketchConstraint::Tangent {
+            a: id(12),
+            b: id(11),
+            internal: false
+        }]
+    );
+}

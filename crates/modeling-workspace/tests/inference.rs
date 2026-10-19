@@ -90,6 +90,25 @@ fn a_line_leaving_a_line_nearly_square_snaps_perpendicular() {
 }
 
 #[test]
+fn a_line_leaving_a_line_body_nearly_square_snaps_perpendicular() {
+    let sketch = diagonal();
+    let start = Point2D::new(0.3, 0.3);
+    let angle = (-45.0f64 + 2.0).to_radians();
+    let cursor = Point2D::new(
+        1.5f64.mul_add(angle.cos(), start.x),
+        1.5f64.mul_add(angle.sin(), start.y),
+    );
+    let added = constraints(&draw_line(&sketch, start, cursor));
+    assert!(
+        added.iter().any(|c| matches!(
+            c,
+            SketchConstraint::Perpendicular { b, .. } if *b == Uuid::from_u128(11)
+        )),
+        "{added:?}"
+    );
+}
+
+#[test]
 fn a_direction_closer_than_an_axis_wins_over_it() {
     let sketch = Sketch::default();
     let added = constraints(&draw_line(
