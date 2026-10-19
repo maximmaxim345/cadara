@@ -20,16 +20,20 @@ pub mod inline_text;
 pub mod menu;
 pub mod overflow;
 pub mod panel;
+pub mod pointer;
+pub mod scroll_lock;
 pub mod search;
 mod select_on_focus;
 pub mod selection_field;
 pub mod shield;
 pub mod status;
 pub mod tab;
+pub mod tap_area;
 pub mod theme;
 pub mod timeline;
 pub mod toolbar;
 pub mod tooltip;
+pub mod touch_hover;
 pub mod tree_row;
 
 pub use button::{
@@ -48,15 +52,18 @@ pub use overflow::{anchored, overflow};
 pub use panel::{
     caption, collapsible_panel, dialog_footer, error_banner, hairline, heading, panel,
 };
+pub use scroll_lock::scroll_lock;
 pub use search::{breadcrumb, results_dropdown, search_field, SearchField, SearchResult};
 pub(crate) use select_on_focus::select_on_focus;
 pub use selection_field::{selection_field, SelectionField};
 pub use shield::shield;
 pub use status::{status_block, StatusLine};
 pub use tab::{document_tab, tab, tab_strip, DocumentTab};
+pub use tap_area::{tap_area, TapArea};
 pub use theme::theme;
 pub use timeline::{timeline, RailMark};
 pub use toolbar::{captioned_group, toolbar_band, toolbar_group, Tool, ToolGroup};
 pub use tooltip::{accent_icon_tip, icon_tip, tip, tooltip};
+pub use touch_hover::touch_hover;
 pub(crate) use tree_row::{error_badge, warning_badge};
 pub use tree_row::{tree_row, NameCell, RowIcon, RowState, TreeRow};
