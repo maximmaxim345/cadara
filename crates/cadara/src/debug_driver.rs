@@ -2,7 +2,8 @@
 //! `CADARA_DEBUG_DRIVER` environment variable names a command file.
 //!
 //! Each tick the file is read, deleted, and its lines executed. Viewport
-//! lines inject synthetic mouse events through the real event path; `msg`
+//! lines inject synthetic mouse events through the real event path, `ui*`
+//! lines replay mouse, wheel and finger events into the widget tree; `msg`
 //! lines dispatch application messages by name; `shot` writes the window
 //! as raw RGBA (`width: u32le, height: u32le, pixels`).
 
@@ -125,18 +126,23 @@ pub fn key_press<'a>(
 
 use std::sync::{Arc, Mutex};
 
+/// A synthetic event and the UI-level cursor it was queued at.
+pub type Queued = (iced::Event, Option<iced::Point>);
+
 /// Synthetic events waiting to be replayed into the whole widget tree,
-/// with the UI-level cursor they carry. Once set, the synthetic cursor also
-/// stands in for the real one, so hover states and tooltips show in shots.
+/// each with the UI-level cursor it was queued at. Once set, the synthetic
+/// cursor also stands in for the real one, so hover states and tooltips
+/// show in shots.
 #[derive(Clone, Default)]
 pub struct UiInjector {
-    pub queue: Arc<Mutex<Vec<iced::Event>>>,
+    pub queue: Arc<Mutex<Vec<Queued>>>,
     pub cursor: Arc<Mutex<Option<iced::Point>>>,
 }
 
 impl UiInjector {
     pub fn push(&self, event: iced::Event) {
-        self.queue.lock().unwrap().push(event);
+        let cursor = *self.cursor.lock().unwrap();
+        self.queue.lock().unwrap().push((event, cursor));
     }
 
     fn cursor_or(&self, real: iced::advanced::mouse::Cursor) -> iced::advanced::mouse::Cursor {
@@ -247,14 +253,15 @@ impl<Message> iced::advanced::Widget<Message, iced::Theme, iced::Renderer> for I
         self.content.as_widget_mut().update(
             tree, event, layout, cursor, renderer, clipboard, shell, viewport,
         );
-        let queued: Vec<iced::Event> = std::mem::take(&mut self.injector.queue.lock().unwrap());
+        let queued = std::mem::take(&mut *self.injector.queue.lock().unwrap());
         if queued.is_empty() {
             return;
         }
-        let synthetic_cursor = self
-            .injector
-            .cursor_or(iced::advanced::mouse::Cursor::Unavailable);
-        for synthetic in &queued {
+        for (synthetic, at) in &queued {
+            let synthetic_cursor = at.map_or(
+                iced::advanced::mouse::Cursor::Unavailable,
+                iced::advanced::mouse::Cursor::Available,
+            );
             // A fresh shell per event: the real event's captured flag (or a
             // previous synthetic one's) must not swallow the replay.
             let mut messages = Vec::new();

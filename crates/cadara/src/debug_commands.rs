@@ -184,12 +184,16 @@ impl App {
                         id: finger,
                         position: at,
                     },
+                    Some("lost") => iced::touch::Event::FingerLost {
+                        id: finger,
+                        position: at,
+                    },
                     _ => {
                         log::error!("debug touch: unknown phase {phase:?}");
                         return iced::Task::none();
                     }
                 };
-                if phase == Some("up") {
+                if matches!(phase, Some("up" | "lost")) {
                     driver.fingers.remove(&id);
                 } else {
                     driver.fingers.insert(id, at);
