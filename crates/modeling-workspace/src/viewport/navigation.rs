@@ -5,13 +5,16 @@ use super::{
     rich_mesh::RichMesh,
     state::ModelingViewportState,
 };
+use iced::time::{Duration, Instant};
 use uuid::Uuid;
 use view_cube::{cube_rect, region_at};
 
 pub mod view_cube;
 
 /// How long the camera takes to turn to a clicked view.
-const VIEW_ANIMATION: iced::time::Duration = iced::time::Duration::from_millis(350);
+const VIEW_ANIMATION: Duration = Duration::from_millis(350);
+/// How long the dot of a grabbed pivot stays after its orbit ends.
+pub const PIVOT_DOT_AFTER: Duration = Duration::from_millis(300);
 /// Orbit radians per pixel of pointer travel.
 const ORBIT_RATE: f32 = 0.003;
 /// Orbit radians per pixel of a drag on the view cube, faster than a drag
@@ -110,9 +113,129 @@ pub(super) fn zoom(
     camera.clip_to(state.scene_bounds);
 }
 
-/// Turns the camera by a pointer travel of `delta` pixels.
-pub(super) fn orbit(state: &mut ModelingViewportState, delta: iced::Vector) {
-    state.orbit(-delta.x * ORBIT_RATE, -delta.y * ORBIT_RATE);
+/// What an orbit turns around.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PivotKind {
+    /// The model point under the pointer.
+    Grabbed,
+    /// The center of the geometry in view.
+    Middle,
+    /// `camera.target`, with nothing in view.
+    Target,
+}
+
+/// The point an orbit turns around, kept after it ends.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct OrbitPivot {
+    pub point: glam::Vec3,
+    pub kind: PivotKind,
+    /// A button or finger still holds the orbit.
+    pub held: bool,
+    last: Instant,
+}
+
+/// The center of the bounding box of the model vertices inside the view.
+fn middle(
+    state: &ModelingViewportState,
+    mesh: &RichMesh,
+    bounds: iced::Rectangle,
+) -> Option<glam::Vec3> {
+    let mut camera = state.camera.clone();
+    camera.set_aspect(bounds.width, bounds.height);
+    let to_clip = camera.view_projection_matrix();
+    let clip = state.clip(mesh);
+    let (min, max) = mesh
+        .mesh
+        .vertices
+        .iter()
+        .map(|v| v.pos)
+        .filter(|p| {
+            let ndc = to_clip.project_point3(*p);
+            ndc.x.abs() <= 1.0
+                && ndc.y.abs() <= 1.0
+                && (0.0..=1.0).contains(&ndc.z)
+                && clip.keeps(*p)
+        })
+        .fold(None, |acc: Option<(glam::Vec3, glam::Vec3)>, p| {
+            Some(acc.map_or((p, p), |(min, max)| (min.min(p), max.max(p))))
+        })?;
+    Some((min + max) / 2.0)
+}
+
+/// The pivot of an orbit starting at `at`: the model point there unless it lies deeper than the
+/// middle of the view, else that middle.
+#[must_use]
+pub fn pivot_at(
+    state: &ModelingViewportState,
+    at: iced::Point,
+    mesh: &RichMesh,
+    bounds: iced::Rectangle,
+) -> (glam::Vec3, PivotKind) {
+    let camera = &state.camera;
+    let ray = screen_ray(camera, at, bounds);
+    let grabbed =
+        pick(mesh, camera, at, bounds, state.clip(mesh)).map(|hit| ray.origin + ray.dir * hit.t);
+    let depth = |p: glam::Vec3| (p - camera.pos).dot(camera.front());
+    match (grabbed, middle(state, mesh, bounds)) {
+        (Some(point), Some(middle)) if depth(point) <= depth(middle) => (point, PivotKind::Grabbed),
+        (Some(point), None) => (point, PivotKind::Grabbed),
+        (_, Some(middle)) => (middle, PivotKind::Middle),
+        (None, None) => (camera.target, PivotKind::Target),
+    }
+}
+
+/// Turns the camera by a pointer travel of `delta` pixels around the pivot taken at `start`, or
+/// around the pivot of the orbit in progress.
+pub(super) fn orbit(
+    state: &mut ModelingViewportState,
+    delta: iced::Vector,
+    start: Option<iced::Point>,
+    mesh: &RichMesh,
+    bounds: iced::Rectangle,
+    now: Instant,
+) {
+    if let Some(at) = start {
+        let (point, kind) = pivot_at(state, at, mesh, bounds);
+        state.pivot = Some(OrbitPivot {
+            point,
+            kind,
+            held: state.recognizer.holding(),
+            last: now,
+        });
+    }
+    let point = match &mut state.pivot {
+        Some(pivot) => {
+            pivot.last = now;
+            pivot.point
+        }
+        None => state.camera.target,
+    };
+    state.orbit_around(point, -delta.x * ORBIT_RATE, -delta.y * ORBIT_RATE);
+    state.camera.clip_to(state.scene_bounds);
+}
+
+/// Whether a held orbit is in progress.
+pub(super) fn orbiting(state: &ModelingViewportState) -> bool {
+    state.pivot.is_some_and(|p| p.held)
+}
+
+/// Ends the held orbit, its dot fading [`PIVOT_DOT_AFTER`] later.
+pub(super) fn end_orbit(state: &mut ModelingViewportState, now: Instant) {
+    if let Some(pivot) = state.pivot.as_mut().filter(|p| p.held) {
+        pivot.held = false;
+        pivot.last = now;
+    }
+}
+
+/// Shows the dot of a grabbed pivot while its orbit runs and [`PIVOT_DOT_AFTER`] after.
+pub(super) fn update_pivot_dot(state: &mut ModelingViewportState, now: Instant) {
+    state.pivot_dot = state
+        .pivot
+        .filter(|p| {
+            p.kind == PivotKind::Grabbed
+                && (p.held || now.saturating_duration_since(p.last) < PIVOT_DOT_AFTER)
+        })
+        .map(|p| p.point);
 }
 
 /// Moves the scene with a pointer travel of `delta` pixels.

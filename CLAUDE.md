@@ -171,8 +171,14 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   Floating panels take finger presses like mouse presses (`icara::shield`).
   Orbiting turns
   as if grabbing the model (dragging down shows more of the top, like the
-  view cube). Sketch mode rotates too, and `Look at` (`msg lookat`) looks
-  straight onto the sketch plane again.
+  view cube) around a pivot taken where it starts (`navigation::pivot_at`):
+  the model point under the pointer, unless it lies deeper than the middle
+  (the center of the box around the model vertices in view), else that
+  middle, else `camera.target`. Only a grabbed pivot shows a filled dot,
+  until 300 ms after the orbit ends. The orbit keeps the pivot in place on
+  screen and puts the target on the view axis at the pivot's depth. Sketch
+  mode rotates too, and `Look at` (`msg lookat`) looks straight onto the
+  sketch plane again.
 - A double click or double tap within 300 ms and 10 px on empty space
   fits the scene. On a face, edge, region or curve it clicks twice and
   reports what lay there (`ModelingViewportState::double_tapped`), for

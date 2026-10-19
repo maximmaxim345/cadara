@@ -1653,3 +1653,102 @@ fn a_face_behind_an_origin_plane_takes_the_plane_pick() {
         state.plane_picked
     );
 }
+
+#[test]
+fn an_orbit_turns_around_the_grabbed_point_unless_it_lies_deeper_than_the_middle() {
+    use modeling_workspace::viewport::navigation::{pivot_at, PivotKind};
+    use modeling_workspace::viewport::state::ModelingViewportState;
+    let mesh = rich_mesh(&demo_box());
+    let bounds = test_bounds();
+    let mut camera = Camera {
+        target: Vec3::new(0.5, 0.5, 0.15),
+        yaw: FRAC_PI_2,
+        pitch: -0.5,
+        aspect: 1.0,
+        ..Camera::default()
+    };
+    camera.set_distance(5.0);
+    let state = ModelingViewportState {
+        camera,
+        ..ModelingViewportState::default()
+    };
+    let screen = |p: Vec3| {
+        state
+            .camera
+            .world_to_screen(p.to_array().map(f64::from), bounds)
+            .expect("in front of the camera")
+    };
+    let middle = Vec3::new(0.5, 0.5, 0.15);
+    let near = pivot_at(&state, screen(Vec3::new(0.5, 0.3, 0.3)), &mesh, bounds);
+    assert_eq!(near.1, PivotKind::Grabbed);
+    assert!(near.0.distance(Vec3::new(0.5, 0.3, 0.3)) < 0.01, "{near:?}");
+    for at in [
+        screen(Vec3::new(0.5, 0.7, 0.3)),
+        iced::Point::new(10.0, 10.0),
+    ] {
+        let (point, kind) = pivot_at(&state, at, &mesh, bounds);
+        assert_eq!(kind, PivotKind::Middle);
+        assert!(point.distance(middle) < 0.01, "{point:?}");
+    }
+}
+
+#[test]
+fn a_drag_orbit_after_a_face_click_returns_to_the_chosen_projection() {
+    use modeling_workspace::viewport::scene_nodes::UpdateStateNode;
+    use modeling_workspace::viewport::state::{DrawnPoints, ModelingViewportState};
+    use viewport::{ProjectState, ViewportEvent};
+
+    let mut reg = project::ModuleRegistry::new();
+    reg.register::<modeling_module::ModelingModule>();
+    let mut proj = project::Project::new();
+    let view = proj.create_view(&reg).unwrap();
+    let mut cb = project::ChangeBuilder::from(&view);
+    let data_uuid = view
+        .create_document::<modeling_module::ModelingModule>(&mut cb, "/doc".try_into().unwrap())
+        .primary;
+    proj.apply_changes(cb, &reg).unwrap();
+    let view = std::sync::Arc::new(proj.create_view(&reg).unwrap());
+    let (tracked, _recorder) = project::TrackedProjectView::new(view);
+    let project_state = ProjectState::Valid(tracked, 1);
+
+    let mesh = rich_mesh(&demo_box());
+    let node = UpdateStateNode { data_uuid };
+    let bounds = test_bounds();
+    let mut state = ModelingViewportState {
+        camera: test_camera(),
+        ..ModelingViewportState::default()
+    };
+    state.camera.set_orthographic(true);
+    let feed = |state: &ModelingViewportState, event: iced::Event, at: iced::Point| {
+        node.run(
+            &ViewportEvent {
+                event,
+                bounds,
+                cursor: iced::advanced::mouse::Cursor::Available(at),
+            },
+            state,
+            &project_state,
+            &mesh,
+            &DrawnPoints::default(),
+        )
+    };
+    let (from, to) = (
+        iced::Point::new(400.0, 400.0),
+        iced::Point::new(460.0, 420.0),
+    );
+
+    state = feed(
+        &state,
+        iced::Event::Mouse(iced::mouse::Event::ButtonPressed(
+            iced::mouse::Button::Right,
+        )),
+        from,
+    );
+    state = feed(
+        &state,
+        iced::Event::Mouse(iced::mouse::Event::CursorMoved { position: to }),
+        to,
+    );
+
+    assert!(!state.camera.is_orthographic());
+}

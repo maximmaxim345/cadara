@@ -1,3 +1,4 @@
+use iced::time::Instant;
 use modeling_module::operation::sketch::{Point2D, ResolvedFrame, Sketch};
 use modeling_module::session_data::SketchTool;
 use uuid::Uuid;
@@ -8,7 +9,7 @@ use super::{
     dimension_layout::DimensionDrag,
     manipulator::{drag_manipulator, grab_manipulator, GRAB_PX, TOUCH_GRAB_PX},
     model_picks::{model_hover, project_hit, selected_pick, toggle_model_pick},
-    navigation::{orbit, pan},
+    navigation::{orbit, orbiting, pan},
     picking::screen_ray,
     plane_pick,
     point_drag::PointDrag,
@@ -87,7 +88,9 @@ pub(super) fn drag_to(
     modifiers: iced::keyboard::Modifiers,
     active_tool: SketchTool,
     active_sketch: Option<&(Uuid, Sketch, ResolvedFrame)>,
+    mesh: &RichMesh,
     bounds: iced::Rectangle,
+    now: Instant,
 ) {
     let in_sketch_mode = active_sketch.is_some() || state.last_active_sketch.is_some();
     if drag_dimension(state, active_sketch, position, bounds)
@@ -143,7 +146,15 @@ pub(super) fn drag_to(
         }
     } else if modifiers.shift() {
         // Shift-drag orbits, the touchpad-friendly rotate.
-        orbit(state, position - state.cursor_position);
+        let start = (!orbiting(state)).then(|| state.press_position.unwrap_or(position));
+        orbit(
+            state,
+            position - state.cursor_position,
+            start,
+            mesh,
+            bounds,
+            now,
+        );
         state.dragging = true;
     } else {
         pan(state, position - state.cursor_position, bounds);

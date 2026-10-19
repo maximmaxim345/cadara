@@ -503,3 +503,24 @@ fn a_dialog_opened_during_a_turn_frames_once_it_ends() {
 
     assert!(state.fit_if_covered.is_some());
 }
+
+#[test]
+fn rotating_around_a_pivot_keeps_it_on_screen_and_takes_its_depth() {
+    for orthographic in [false, true] {
+        let mut camera = camera();
+        camera.set_orthographic(orthographic);
+        let pivot = Vec3::new(20.0, -10.0, 15.0);
+        let before = world_to_screen(&camera, pivot);
+        let depth = (pivot - camera.pos).dot(camera.front());
+        camera.rotate_around(pivot, 0.4, -0.3);
+        assert_near(world_to_screen(&camera, pivot), before);
+        assert!(
+            ((camera.target - camera.pos).dot(camera.front()) - depth).abs() < 1e-3,
+            "the target sits at the pivot's depth"
+        );
+        assert_near(
+            world_to_screen(&camera, camera.target),
+            world_to_screen(&camera, camera.pos + camera.front() * 50.0),
+        );
+    }
+}

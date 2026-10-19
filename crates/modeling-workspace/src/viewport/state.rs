@@ -245,6 +245,10 @@ pub struct ModelingViewportState {
     pub touch_lift: Option<[Point2D; 2]>,
     /// The camera when the touch gesture in progress began, restored when it is cancelled.
     pub gesture_start: Option<Camera>,
+    /// Where the last orbit turned.
+    pub pivot: Option<super::navigation::OrbitPivot>,
+    /// Where the dot of a grabbed pivot draws while its orbit runs.
+    pub pivot_dot: Option<glam::Vec3>,
 }
 
 /// The floating panels over the view when a dialog opens, and the draft it opened.
@@ -288,6 +292,9 @@ impl ModelingViewportState {
     /// Ends every press and drag in progress, for a view that misses their release.
     pub fn release_pointer(&mut self) {
         self.recognizer.reset();
+        if let Some(pivot) = &mut self.pivot {
+            pivot.held = false;
+        }
         self.dragging = false;
         self.press_position = None;
         self.manipulator_drag = None;
@@ -402,6 +409,16 @@ impl ModelingViewportState {
     /// Orbits the camera, returning from an orthographic cube face view to the chosen projection.
     pub fn orbit(&mut self, yaw: f32, pitch: f32) {
         self.camera.rotate(yaw, pitch);
+        self.return_to_projection();
+    }
+
+    /// Orbits the camera around `pivot` like [`Self::orbit`].
+    pub fn orbit_around(&mut self, pivot: glam::Vec3, yaw: f32, pitch: f32) {
+        self.camera.rotate_around(pivot, yaw, pitch);
+        self.return_to_projection();
+    }
+
+    fn return_to_projection(&mut self) {
         if self.last_active_sketch.is_none() && self.camera.is_orthographic() != self.orthographic {
             self.camera.set_orthographic(self.orthographic);
             self.camera.clip_to(self.scene_bounds);

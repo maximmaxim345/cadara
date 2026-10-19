@@ -460,6 +460,22 @@ impl Camera {
             .clamp(-std::f32::consts::FRAC_PI_2, std::f32::consts::FRAC_PI_2);
         self.set_distance(distance);
     }
+
+    /// Orbits the camera around `pivot`, which keeps its place on screen,
+    /// and moves the target onto the view axis at the pivot's depth.
+    pub fn rotate_around(&mut self, pivot: Vec3, yaw_delta: f32, pitch_delta: f32) {
+        let offset = pivot - self.pos;
+        let (right, up, front) = (
+            offset.dot(self.right()),
+            offset.dot(self.up()),
+            offset.dot(self.front()),
+        );
+        self.yaw += yaw_delta;
+        self.pitch = (self.pitch + pitch_delta)
+            .clamp(-std::f32::consts::FRAC_PI_2, std::f32::consts::FRAC_PI_2);
+        self.pos = pivot - (self.right() * right + self.up() * up + self.front() * front);
+        self.target = self.pos + self.front() * front.max(MIN_DISTANCE);
+    }
 }
 
 #[derive(Copy, Clone, Debug, bytemuck::Pod, bytemuck::Zeroable)]

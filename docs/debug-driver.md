@@ -41,6 +41,10 @@ ends orthographic until the next orbit. `msg projection` (or key `o`)
 switches to the other projection than the one on screen and makes it the
 choice, outside sketch mode.
 
+After an orbit `dump` logs its pivot (`debug dump pivot:`) with where it
+lies (`on the model`, `in the air at the middle of the view` or `in the
+air at the camera target`) and whether its dot shows.
+
 ## Steps
 
 `msg add:NAME` takes `sketch`, `extrude`, `fillet`, `chamfer`, `hole`,

@@ -78,19 +78,18 @@ pub(super) fn calibration_marks(
     )
 }
 
-/// Rings on a white halo for the picked snaps and the hovered one, filled once near.
+/// Rings on a white halo for the picked snaps and the hovered one, filled once near, and the
+/// filled dot of a grabbed orbit pivot.
 pub(super) fn snap_markers(
     device: &wgpu::Device,
     state: &ModelingViewportState,
     camera: &Camera,
     bounds: iced::Rectangle,
 ) -> Option<StrokeBuffer> {
-    if !matches!(
+    let snaps = matches!(
         state.pick_mode,
         crate::viewport::state::PickMode::Snaps | crate::viewport::state::PickMode::Measure
-    ) {
-        return None;
-    }
+    );
     let markers: Vec<(glam::Vec3, bool)> = state
         .picked_snaps
         .iter()
@@ -103,7 +102,12 @@ pub(super) fn snap_markers(
                 .filter(|at| state.hovered_snap.is_none_or(|(p, _)| p.at != **at))
                 .map(|at| (*at, false)),
         )
+        .filter(|_| snaps)
+        .chain(state.pivot_dot.map(|at| (at, true)))
         .collect();
+    if markers.is_empty() {
+        return None;
+    }
     let halos = markers
         .iter()
         .flat_map(|(at, _)| screen_circle(camera, bounds, *at, 6.0, Stroke::Halo.width()))

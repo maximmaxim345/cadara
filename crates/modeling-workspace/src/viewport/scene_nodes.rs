@@ -7,7 +7,10 @@ use viewport::{ErasedPrimitive, ProjectState, ViewportEvent};
 use super::{
     dimension_layout,
     gesture::{GestureKind, PointerKind},
-    navigation::{fit_if_covered, fit_new_body, navigate, orbit, pan, view_cube_gesture, zoom},
+    navigation::{
+        end_orbit, fit_if_covered, fit_new_body, navigate, orbit, pan, update_pivot_dot,
+        view_cube_gesture, zoom,
+    },
     pick_list,
     reference_images::ImageDrawData,
     rendering::RenderPrimitive,
@@ -297,7 +300,9 @@ pub fn run(
                     gesture.modifiers,
                     tool,
                     active_sketch.as_ref(),
+                    mesh,
                     event.bounds,
+                    now,
                 );
             }
             GestureKind::Drag => drag_to(
@@ -306,9 +311,12 @@ pub fn run(
                 gesture.modifiers,
                 tool,
                 active_sketch.as_ref(),
+                mesh,
                 event.bounds,
+                now,
             ),
             GestureKind::DragEnd => {
+                end_orbit(&mut state, now);
                 state.cursor_position = at;
                 state.manipulator_drag = None;
                 state.value_drag = None;
@@ -358,8 +366,15 @@ pub fn run(
             GestureKind::Orbit { delta, .. } if touch && in_sketch_mode && drag_draws(tool) => {
                 pan(&mut state, delta, event.bounds);
             }
-            GestureKind::Orbit { delta, .. } => {
-                orbit(&mut state, delta);
+            GestureKind::Orbit { delta, begins } => {
+                orbit(
+                    &mut state,
+                    delta,
+                    begins.then_some(at),
+                    mesh,
+                    event.bounds,
+                    now,
+                );
                 if !touch {
                     state.cursor_position = at;
                 }
@@ -368,6 +383,7 @@ pub fn run(
             GestureKind::Zoom { factor } => zoom(&mut state, factor, at, mesh, event.bounds),
             GestureKind::DoubleTap => state.fit_all(),
             GestureKind::Cancel => {
+                end_orbit(&mut state, now);
                 if let Some(camera) = state.gesture_start.take() {
                     state.camera = camera;
                 }
@@ -390,6 +406,7 @@ pub fn run(
             state.gesture_start = None;
         }
     }
+    update_pivot_dot(&mut state, now);
     state
 }
 

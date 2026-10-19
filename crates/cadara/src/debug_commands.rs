@@ -9,7 +9,7 @@ use crate::tabs::TabMessage;
 use crate::title::TitleMessage;
 use crate::workspaces::Kind;
 use crate::{App, Message};
-use modeling_workspace::viewport::navigation::view_cube;
+use modeling_workspace::viewport::navigation::{view_cube, PivotKind};
 use modeling_workspace::viewport::state::ModelingViewportState;
 
 impl App {
@@ -148,6 +148,7 @@ impl App {
             Some("dump") => {
                 self.debug_dump_attachments();
                 self.debug_dump_data();
+                self.debug_dump_pivot();
                 self.log_workspace_dump("dump");
             }
             Some("msg") => {
@@ -311,6 +312,31 @@ impl App {
             "debug dump data: {} kind {kind}{inline} tab {}",
             tab.data.uuid(),
             self.tab_name(tab)
+        );
+    }
+
+    /// Logs where the last orbit of the tab on screen turned.
+    fn debug_dump_pivot(&self) {
+        let Some(state) = self
+            .tab()
+            .and_then(|tab| tab.viewport.state.plugin_state::<ModelingViewportState>())
+        else {
+            return;
+        };
+        let Some(pivot) = state.pivot else {
+            return;
+        };
+        let place = match pivot.kind {
+            PivotKind::Grabbed => "on the model",
+            PivotKind::Middle => "in the air at the middle of the view",
+            PivotKind::Target => "in the air at the camera target",
+        };
+        log::error!(
+            "debug dump pivot: {:.2} {:.2} {:.2} {place} dot={}",
+            pivot.point.x,
+            pivot.point.y,
+            pivot.point.z,
+            state.pivot_dot.is_some()
         );
     }
 
