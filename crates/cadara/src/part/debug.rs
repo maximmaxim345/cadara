@@ -237,7 +237,8 @@ impl PartWorkspace {
                 s.sketch_hover,
                 s.sketch_cursor,
             ));
-            lines.push(format!("debug dump inferred: {:?}", s.tool_state.hints));
+            let inferred: Vec<&str> = s.tool_state.hints.iter().map(constraint_label).collect();
+            lines.push(format!("debug dump inferred: {inferred:?}"));
             if let Some((_, sketch)) = Self::active_sketch(cx) {
                 let named = |constraint: &SketchConstraint| {
                     let names: Vec<String> = constraint_picks(&sketch, constraint)

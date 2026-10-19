@@ -313,7 +313,7 @@ pub struct ToolState {
     /// First point of the line chain being drawn.
     pub chain_start: Option<Uuid>,
     /// Constraints the next click adds, for the glyphs beside the cursor.
-    pub hints: Vec<ConstraintKind>,
+    pub hints: Vec<SketchConstraint>,
     /// Ids of the next click's changes, the same on every hover until a click takes them.
     ids: Vec<Uuid>,
     classified: Classified,
@@ -883,7 +883,11 @@ pub fn tool_hover(
     );
     state.classified = classified;
     state.ids = pool;
-    state.hints = proposal.hints.iter().filter_map(hint).collect();
+    state.hints = proposal
+        .hints
+        .into_iter()
+        .filter(|c| hint(c).is_some())
+        .collect();
     state.preview = if proposal.output.committed {
         let mut drawn = sketch.clone();
         for change in &proposal.output.changes {

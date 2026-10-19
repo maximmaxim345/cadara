@@ -160,8 +160,9 @@ selects the n-th constraint and `msg delcon` deletes it. `msg hovercon:<n>`
 hovers the glyph of the n-th constraint of the active sketch, highlighting
 its geometry like a real hover. `dump` lists each constraint of the active
 sketch with its number, kind, the elements it holds and `auto`, `user` or
-`driven`, and as `debug dump inferred:` the constraint glyphs the drawing
-tool's next click at the last `move` adds. During a point drag (`press` on a
+`driven`, and as `debug dump inferred:` the kinds of the constraints the
+drawing tool's next click at the last `move` adds (`Point on curve`,
+`Coincident`, ...), one glyph each. During a point drag (`press` on a
 point, then `move`s in separate files) `debug dump drag:` logs the dragged
 point, where the preview put it, `gap_px` to the cursor, the `tentative`
 snaps, the constraints `broken` so far and the one `holding` the point.

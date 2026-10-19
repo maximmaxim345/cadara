@@ -1,5 +1,6 @@
 //! The Constrain toolbar group and adding constraints from either direction.
 
+use crate::part::glyphs::glyph_icon;
 use crate::part::{Cx, Message, PartWorkspace, ViewCx};
 use icara::Icon;
 use workspace::Read;
@@ -10,7 +11,7 @@ use modeling_module::operation::sketch_solve::{classify_addition, Addition};
 use modeling_module::session_data::{ConstraintKind, SessionChange, SketchTool};
 use modeling_workspace::viewport::constrain::{self, Fit};
 use modeling_workspace::viewport::ruler::Ruler;
-use modeling_workspace::viewport::sketch_mode::{hint, SketchPick};
+use modeling_workspace::viewport::sketch_mode::SketchPick;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
 
@@ -412,20 +413,29 @@ impl PartWorkspace {
             bottom: 0.0,
         };
         let drag = state.point_drag.as_ref().filter(|_| state.dragging);
-        let hints: Vec<ConstraintKind> = match drag {
-            Some(drag) => drag.held.iter().filter_map(|(_, c)| hint(c)).collect(),
-            None => state.tool_state.hints.clone(),
+        let hints: Vec<Icon> = match drag {
+            Some(drag) => drag
+                .held
+                .iter()
+                .filter_map(|(_, c)| glyph_icon(c, true))
+                .collect(),
+            None => state
+                .tool_state
+                .hints
+                .iter()
+                .filter_map(|c| glyph_icon(c, true))
+                .collect(),
         };
         let mut tips: Vec<iced::Element<'a, Message>> = vec![];
         if !hints.is_empty() {
             tips.push(
-                iced::widget::container(icara::icon_tip(hints.iter().map(|k| constraint_icon(*k))))
+                iced::widget::container(icara::icon_tip(hints))
                     .padding(at_screen(state.cursor_position))
                     .into(),
             );
         }
         let holding = drag.and_then(|drag| {
-            let kind = hint(drag.holding.as_ref()?)?;
+            let icon = glyph_icon(drag.holding.as_ref()?, true)?;
             let (_, sketch) = Self::active_sketch(cx)?;
             let pos = state
                 .drag_preview
@@ -437,12 +447,12 @@ impl PartWorkspace {
             let at = state
                 .camera
                 .world_to_screen([world.x(), world.y(), world.z()], cx.viewport.bounds())?;
-            Some((kind, at))
+            Some((icon, at))
         });
         // Above and left of the point, so it never covers the glyphs at the cursor.
-        if let Some((kind, at)) = holding {
+        if let Some((icon, at)) = holding {
             tips.push(
-                iced::widget::container(icara::accent_icon_tip(constraint_icon(kind)))
+                iced::widget::container(icara::accent_icon_tip(icon))
                     .padding(iced::Padding {
                         top: (at.y - 28.0).max(0.0),
                         left: (at.x - 26.0).max(0.0),

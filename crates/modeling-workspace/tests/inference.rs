@@ -226,7 +226,7 @@ fn hover_and_click(
         let _ = tool_click(tool, &mut state, at(click.x, click.y), sketch);
     }
     let _ = tool_hover(tool, &mut state, at(last.x, last.y), sketch);
-    let hints = state.hints.clone();
+    let hints = state.hints.iter().map(kind).collect();
     let out = tool_click(tool, &mut state, at(last.x, last.y), sketch);
     let committed = out
         .changes

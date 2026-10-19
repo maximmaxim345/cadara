@@ -115,47 +115,55 @@ fn anchor(sketch: &Sketch, pick: SketchPick) -> Option<Point2D> {
     }
 }
 
-/// The glyph of a geometric constraint and the elements it sits beside.
-fn glyph_of(
-    sketch: &Sketch,
-    constraint: &SketchConstraint,
-    automatic: bool,
-) -> Option<(Icon, Vec<SketchPick>)> {
+/// The icon of a geometric constraint, for a Coincident only when `automatic`.
+pub const fn glyph_icon(constraint: &SketchConstraint, automatic: bool) -> Option<Icon> {
     use ConstraintKind as K;
     use SketchConstraint as C;
-    let picks = constraint_picks(sketch, constraint);
-    let entities: Vec<SketchPick> = picks
-        .iter()
-        .copied()
-        .filter(|p| matches!(p, SketchPick::Entity(_)))
-        .collect();
-    let first_point = || {
-        picks
-            .iter()
-            .copied()
-            .filter(|p| matches!(p, SketchPick::Point(_)))
-            .take(1)
-            .collect()
-    };
     Some(match constraint {
-        C::Horizontal { .. } => (constraint_icon(K::Horizontal), entities),
-        C::Vertical { .. } => (constraint_icon(K::Vertical), entities),
-        C::Parallel { .. } => (constraint_icon(K::Parallel), entities),
-        C::Perpendicular { .. } => (constraint_icon(K::Perpendicular), entities),
-        C::EqualLength { .. } | C::EqualRadius { .. } => (constraint_icon(K::Equal), entities),
-        C::Tangent { .. } => (constraint_icon(K::Tangent), entities),
-        C::Concentric { .. } => (constraint_icon(K::Concentric), entities),
-        C::PointOnEntity { .. } => (Icon::PointOnCurve, first_point()),
-        C::Symmetric { .. } => (constraint_icon(K::Symmetric), first_point()),
-        C::Midpoint { .. } => (constraint_icon(K::Midpoint), first_point()),
+        C::Horizontal { .. } => constraint_icon(K::Horizontal),
+        C::Vertical { .. } => constraint_icon(K::Vertical),
+        C::Parallel { .. } => constraint_icon(K::Parallel),
+        C::Perpendicular { .. } => constraint_icon(K::Perpendicular),
+        C::EqualLength { .. } | C::EqualRadius { .. } => constraint_icon(K::Equal),
+        C::Tangent { .. } => constraint_icon(K::Tangent),
+        C::Concentric { .. } => constraint_icon(K::Concentric),
+        C::PointOnEntity { .. } => Icon::PointOnCurve,
+        C::Symmetric { .. } => constraint_icon(K::Symmetric),
+        C::Midpoint { .. } => constraint_icon(K::Midpoint),
         // Coincident points share a dot, which already shows a user one. An automatic one needs a glyph to keep it by.
-        C::Coincident { .. } if automatic => (constraint_icon(K::Coincident), first_point()),
+        C::Coincident { .. } if automatic => constraint_icon(K::Coincident),
         C::Coincident { .. }
         | C::Distance { .. }
         | C::PointLineDistance { .. }
         | C::Radius { .. }
         | C::Angle { .. } => return None,
     })
+}
+
+/// The glyph of a geometric constraint and the elements it sits beside.
+fn glyph_of(
+    sketch: &Sketch,
+    constraint: &SketchConstraint,
+    automatic: bool,
+) -> Option<(Icon, Vec<SketchPick>)> {
+    use SketchConstraint as C;
+    let icon = glyph_icon(constraint, automatic)?;
+    let picks = constraint_picks(sketch, constraint);
+    let beside = match constraint {
+        C::PointOnEntity { .. }
+        | C::Symmetric { .. }
+        | C::Midpoint { .. }
+        | C::Coincident { .. } => picks
+            .into_iter()
+            .filter(|p| matches!(p, SketchPick::Point(_)))
+            .take(1)
+            .collect(),
+        _ => picks
+            .into_iter()
+            .filter(|p| matches!(p, SketchPick::Entity(_)))
+            .collect(),
+    };
+    Some((icon, beside))
 }
 
 impl PartWorkspace {
