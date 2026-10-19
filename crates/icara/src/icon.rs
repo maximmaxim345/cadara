@@ -1,29 +1,77 @@
-//! Line icons drawn as vector strokes.
+//! Line icons of the Drafting 2 set, baked from the SVG files in `icons/` into filled outlines.
 
 use crate::theme::RADIUS_SM;
-use iced::widget::canvas::{self, path::Arc, Frame, Geometry, Path, Stroke};
-use iced::{mouse, Color, Element, Length, Point, Radians, Rectangle, Renderer, Theme};
+use iced::advanced::graphics::geometry::Renderer as _;
+use iced::advanced::layout::{self, Layout};
+use iced::advanced::renderer::{self, Renderer as _};
+use iced::advanced::widget::{tree, Tree};
+use iced::advanced::{mouse, Widget};
+use iced::widget::canvas::{self, fill, Fill, Path};
+use iced::{Color, Element, Length, Point, Rectangle, Renderer, Size, Vector};
+use std::cell::Cell;
 
-/// Which line icon to draw.
+#[allow(clippy::approx_constant, reason = "the outlines hold coordinates")]
+mod outlines {
+    use super::Outline;
+    include!(concat!(env!("OUT_DIR"), "/icons.rs"));
+}
+
+/// Side of the square the icon files are drawn on.
+const GRID: f32 = 24.0;
+/// Below this side an icon draws its small outline, if it has one.
+const SMALL_BELOW: f32 = 16.0;
+/// Above this side an icon draws its large outline, if it has one.
+const LARGE_ABOVE: f32 = 32.0;
+
+type Contours = &'static [&'static [[f32; 2]]];
+
+/// The contours of an icon on the 24 unit grid, and heavier and lighter ones
+/// that keep its lines 1 to 2 px wide where it draws small or large.
+struct Outline {
+    regular: Contours,
+    small: Option<Contours>,
+    large: Option<Contours>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Icon {
-    Person,
-    Bulb,
-    Graduate,
-    Folder,
+    Undo,
+    Redo,
+    Export,
+    Import,
+    /// A cube, for parts and bodies.
     Part,
     /// Two cubes, for assemblies.
     Assembly,
-    Search,
-    Recent,
-    Book,
-    Eye,
-    /// An eye struck through, for hidden items.
-    EyeHidden,
-    /// Two chain links, for items that reference another document.
-    Linked,
-    /// A pushpin head on its needle, for grounded parts.
+    /// A pencil, for a draft kept for later.
+    Draft,
+    /// A cross, for closing and clearing.
+    Close,
+    Sketch,
+    Extrude,
+    Revolve,
+    Sweep,
+    Loft,
+    Fillet,
+    Chamfer,
+    Shell,
+    Hole,
+    Pattern,
+    Mirror,
+    Move,
+    Datum,
+    Image,
+    Insert,
+    NewPart,
+    /// Two parts held at a joint.
+    Joint,
+    Rigid,
+    Revolute,
+    Slider,
+    /// A pushpin, for grounding and grounded parts.
     Ground,
+    Section,
+    Measure,
     /// A house, for returning to the home view.
     Home,
     /// Four corner brackets, for framing the view.
@@ -34,250 +82,260 @@ pub enum Icon {
     Orthographic,
     /// A box narrowing into the distance, for the perspective projection.
     Perspective,
+    Line,
+    Rectangle,
+    Circle,
+    Arc,
+    Trim,
+    Extend,
+    Construction,
+    Project,
+    LinearPattern,
+    CircularPattern,
+    Dimension,
+    /// A corner held square, for constraining in general.
+    Constrain,
+    Coincident,
+    Concentric,
+    Horizontal,
+    Vertical,
+    Parallel,
+    Perpendicular,
+    Tangent,
+    Equal,
+    Midpoint,
+    Symmetric,
+    PointOnCurve,
+    Eye,
+    /// An eye struck through, for hidden items.
+    EyeHidden,
+    /// Two chain links, for items that reference another document.
+    Linked,
+    Parameter,
+    DragHandle,
+    /// A check mark, for a fully defined sketch and checked menu entries.
+    Check,
+    Error,
+    Warning,
+    Back,
+    Forward,
+    Search,
+    Recent,
+    Folder,
+    Person,
+    Bulb,
+    Graduate,
+    Book,
+    ChevronDown,
+    ChevronUp,
+    ChevronRight,
 }
 
-struct LineIcon {
-    icon: Icon,
-    color: Color,
-}
+impl Icon {
+    /// The outline of the icon, and whether it draws upside down.
+    const fn outline(self) -> (Outline, bool) {
+        let outline = match self {
+            Self::Undo => outlines::UNDO,
+            Self::Redo => outlines::REDO,
+            Self::Export => outlines::EXPORT,
+            Self::Import => outlines::IMPORT,
+            Self::Part => outlines::PART,
+            Self::Assembly => outlines::ASSEMBLY,
+            Self::Draft => outlines::DRAFT,
+            Self::Close => outlines::CLOSE,
+            Self::Sketch => outlines::SKETCH,
+            Self::Extrude => outlines::EXTRUDE,
+            Self::Revolve => outlines::REVOLVE,
+            Self::Sweep => outlines::SWEEP,
+            Self::Loft => outlines::LOFT,
+            Self::Fillet => outlines::FILLET,
+            Self::Chamfer => outlines::CHAMFER,
+            Self::Shell => outlines::SHELL,
+            Self::Hole => outlines::HOLE,
+            Self::Pattern => outlines::PATTERN,
+            Self::Mirror => outlines::MIRROR,
+            Self::Move => outlines::MOVE,
+            Self::Datum => outlines::DATUM,
+            Self::Image => outlines::IMAGE,
+            Self::Insert => outlines::INSERT,
+            Self::NewPart => outlines::NEW_PART,
+            Self::Joint => outlines::JOINT,
+            Self::Rigid => outlines::RIGID,
+            Self::Revolute => outlines::REVOLUTE,
+            Self::Slider => outlines::SLIDER,
+            Self::Ground => outlines::GROUND,
+            Self::Section => outlines::SECTION,
+            Self::Measure => outlines::MEASURE,
+            Self::Home => outlines::HOME,
+            Self::Fit => outlines::FIT,
+            Self::LookAt => outlines::LOOK_AT,
+            Self::Orthographic => outlines::ORTHOGRAPHIC,
+            Self::Perspective => outlines::PERSPECTIVE,
+            Self::Line => outlines::LINE,
+            Self::Rectangle => outlines::RECTANGLE,
+            Self::Circle => outlines::CIRCLE,
+            Self::Arc => outlines::ARC,
+            Self::Trim => outlines::TRIM,
+            Self::Extend => outlines::EXTEND,
+            Self::Construction => outlines::CONSTRUCTION,
+            Self::Project => outlines::PROJECT,
+            Self::LinearPattern => outlines::LINEAR_PATTERN,
+            Self::CircularPattern => outlines::CIRCULAR_PATTERN,
+            Self::Dimension => outlines::DIMENSION,
+            Self::Constrain => outlines::CONSTRAIN,
+            Self::Coincident => outlines::COINCIDENT,
+            Self::Concentric => outlines::CONCENTRIC,
+            Self::Horizontal => outlines::HORIZONTAL,
+            Self::Vertical => outlines::VERTICAL,
+            Self::Parallel => outlines::PARALLEL,
+            Self::Perpendicular => outlines::PERPENDICULAR,
+            Self::Tangent => outlines::TANGENT,
+            Self::Equal => outlines::EQUAL,
+            Self::Midpoint => outlines::MIDPOINT,
+            Self::Symmetric => outlines::SYMMETRIC,
+            Self::PointOnCurve => outlines::POINT_ON_CURVE,
+            Self::Eye => outlines::EYE,
+            Self::EyeHidden => outlines::EYE_HIDDEN,
+            Self::Linked => outlines::LINKED,
+            Self::Parameter => outlines::PARAMETER,
+            Self::DragHandle => outlines::DRAG_HANDLE,
+            Self::Check => outlines::FULLY_DEFINED,
+            Self::Error => outlines::ERROR,
+            Self::Warning => outlines::WARNING,
+            Self::Back => outlines::BACK,
+            Self::Forward => outlines::FORWARD,
+            Self::Search => outlines::SEARCH,
+            Self::Recent => outlines::RECENT,
+            Self::Folder => outlines::FOLDER,
+            Self::Person => outlines::PERSON,
+            Self::Bulb => outlines::BULB,
+            Self::Graduate => outlines::GRADUATE,
+            Self::Book => outlines::BOOK,
+            Self::ChevronDown | Self::ChevronUp => outlines::CHEVRON_DOWN,
+            Self::ChevronRight => outlines::CHEVRON_RIGHT,
+        };
+        (outline, matches!(self, Self::ChevronUp))
+    }
 
-/// A square line icon of `size` logical pixels.
-#[must_use]
-pub fn icon<'a, Message: 'a>(icon: Icon, size: f32, color: Color) -> Element<'a, Message> {
-    canvas::Canvas::new(LineIcon { icon, color })
-        .width(Length::Fixed(size))
-        .height(Length::Fixed(size))
-        .into()
-}
-
-impl<Message> canvas::Program<Message> for LineIcon {
-    type State = ();
-
-    fn draw(
-        &self,
-        _state: &(),
-        renderer: &Renderer,
-        _theme: &Theme,
-        bounds: Rectangle,
-        _cursor: mouse::Cursor,
-    ) -> Vec<Geometry> {
-        let mut frame = Frame::new(renderer, bounds.size());
-        let s = bounds.width.min(bounds.height);
-        frame.stroke(
-            &outline(self.icon, s),
-            Stroke::default()
-                .with_color(self.color)
-                .with_width((s / 16.0).clamp(1.2, 2.0)),
-        );
-        vec![frame.into_geometry()]
+    /// The icon filling a square of side `side`.
+    fn path(self, side: f32) -> Path {
+        let (outline, flipped) = self.outline();
+        let variant = if side < SMALL_BELOW {
+            outline.small
+        } else if side > LARGE_ABOVE {
+            outline.large
+        } else {
+            None
+        };
+        let contours = variant.unwrap_or(outline.regular);
+        let scale = side / GRID;
+        let point =
+            |[x, y]: [f32; 2]| Point::new(x * scale, if flipped { GRID - y } else { y } * scale);
+        Path::new(|b| {
+            for contour in contours {
+                let mut points = contour.iter().copied().map(point);
+                if let Some(first) = points.next() {
+                    b.move_to(first);
+                    points.for_each(|p| b.line_to(p));
+                    b.close();
+                }
+            }
+        })
     }
 }
 
-/// Strokes of `icon` scaled to a square of side `s`.
-#[expect(clippy::too_many_lines, reason = "one match draws every icon")]
-fn outline(icon: Icon, s: f32) -> Path {
-    let p = |x: f32, y: f32| Point::new(x * s, y * s);
-    let arc = |b: &mut canvas::path::Builder, x: f32, y: f32, r: f32, from: f32, to: f32| {
-        b.arc(Arc {
-            center: p(x, y),
-            radius: r * s,
-            start_angle: Radians(from),
-            end_angle: Radians(to),
-        });
-    };
-    let pi = std::f32::consts::PI;
-    Path::new(|b| match icon {
-        Icon::Person => {
-            b.circle(p(0.5, 0.32), 0.2 * s);
-            b.move_to(p(0.12, 0.95));
-            arc(b, 0.5, 0.95, 0.38, pi, 2.0 * pi);
-        }
-        Icon::Bulb => {
-            b.move_to(p(0.38, 0.7));
-            arc(b, 0.5, 0.38, 0.28, 0.75 * pi, 2.25 * pi);
-            b.line_to(p(0.62, 0.7));
-            b.close();
-            for y in [0.8, 0.88, 0.96] {
-                b.move_to(p(0.39, y));
-                b.line_to(p(0.61, y));
-            }
-        }
-        Icon::Graduate => {
-            b.move_to(p(0.1, 0.18));
-            b.line_to(p(0.5, 0.05));
-            b.line_to(p(0.9, 0.18));
-            b.line_to(p(0.5, 0.3));
-            b.close();
-            b.move_to(p(0.14, 0.2));
-            b.line_to(p(0.14, 0.38));
-            b.circle(p(0.5, 0.42), 0.16 * s);
-            b.move_to(p(0.14, 0.95));
-            arc(b, 0.5, 0.95, 0.36, pi, 2.0 * pi);
-            b.move_to(p(0.36, 0.64));
-            b.line_to(p(0.5, 0.74));
-            b.line_to(p(0.64, 0.64));
-        }
-        Icon::Folder => {
-            b.move_to(p(0.08, 0.82));
-            b.line_to(p(0.08, 0.2));
-            b.line_to(p(0.38, 0.2));
-            b.line_to(p(0.46, 0.3));
-            b.line_to(p(0.92, 0.3));
-            b.line_to(p(0.92, 0.82));
-            b.close();
-        }
-        Icon::Part => {
-            b.move_to(p(0.5, 0.1));
-            b.line_to(p(0.88, 0.3));
-            b.line_to(p(0.88, 0.72));
-            b.line_to(p(0.5, 0.92));
-            b.line_to(p(0.12, 0.72));
-            b.line_to(p(0.12, 0.3));
-            b.close();
-            b.move_to(p(0.12, 0.3));
-            b.line_to(p(0.5, 0.5));
-            b.line_to(p(0.88, 0.3));
-            b.move_to(p(0.5, 0.5));
-            b.line_to(p(0.5, 0.92));
-        }
-        Icon::Assembly => {
-            small_cube(b, s, (0.03, 0.38));
-            small_cube(b, s, (0.51, 0.12));
-        }
-        Icon::Search => {
-            b.circle(p(0.42, 0.42), 0.28 * s);
-            b.move_to(p(0.62, 0.62));
-            b.line_to(p(0.9, 0.9));
-        }
-        Icon::Recent => {
-            b.move_to(p(0.14, 0.3));
-            arc(b, 0.5, 0.5, 0.38, 1.15 * pi, 3.0 * pi);
-            b.move_to(p(0.08, 0.2));
-            b.line_to(p(0.14, 0.34));
-            b.line_to(p(0.28, 0.3));
-            b.move_to(p(0.5, 0.28));
-            b.line_to(p(0.5, 0.52));
-            b.line_to(p(0.66, 0.62));
-        }
-        Icon::Eye | Icon::EyeHidden => eye(b, s, icon == Icon::EyeHidden),
-        Icon::Linked => {
-            for x in [0.06, 0.42] {
-                b.rounded_rectangle(
-                    p(x, 0.3),
-                    iced::Size::new(0.52 * s, 0.4 * s),
-                    (0.2 * s).into(),
-                );
-            }
-        }
-        Icon::Ground => {
-            b.circle(p(0.5, 0.3), 0.2 * s);
-            b.move_to(p(0.5, 0.5));
-            b.line_to(p(0.5, 0.95));
-        }
-        Icon::Home => {
-            b.move_to(p(0.1, 0.5));
-            b.line_to(p(0.5, 0.14));
-            b.line_to(p(0.9, 0.5));
-            b.move_to(p(0.22, 0.4));
-            b.line_to(p(0.22, 0.88));
-            b.line_to(p(0.78, 0.88));
-            b.line_to(p(0.78, 0.4));
-            b.move_to(p(0.42, 0.88));
-            b.line_to(p(0.42, 0.64));
-            b.line_to(p(0.58, 0.64));
-            b.line_to(p(0.58, 0.88));
-        }
-        Icon::Fit => {
-            for (x, y, dx, dy) in [
-                (0.1, 0.1, 0.25, 0.25),
-                (0.9, 0.1, -0.25, 0.25),
-                (0.9, 0.9, -0.25, -0.25),
-                (0.1, 0.9, 0.25, -0.25),
-            ] {
-                b.move_to(p(x + dx, y));
-                b.line_to(p(x, y));
-                b.line_to(p(x, y + dy));
-            }
-            b.rectangle(p(0.36, 0.36), iced::Size::new(0.28 * s, 0.28 * s));
-        }
-        Icon::LookAt => {
-            b.rectangle(p(0.14, 0.14), iced::Size::new(0.72 * s, 0.72 * s));
-            b.circle(p(0.5, 0.5), 0.14 * s);
-            for (x0, y0, x1, y1) in [
-                (0.5, 0.26, 0.5, 0.36),
-                (0.5, 0.64, 0.5, 0.74),
-                (0.26, 0.5, 0.36, 0.5),
-                (0.64, 0.5, 0.74, 0.5),
-            ] {
-                b.move_to(p(x0, y0));
-                b.line_to(p(x1, y1));
-            }
-        }
-        Icon::Orthographic => {
-            b.rectangle(p(0.1, 0.34), iced::Size::new(0.52 * s, 0.52 * s));
-            b.move_to(p(0.1, 0.34));
-            b.line_to(p(0.38, 0.12));
-            b.line_to(p(0.9, 0.12));
-            b.line_to(p(0.9, 0.64));
-            b.line_to(p(0.62, 0.86));
-            b.move_to(p(0.62, 0.34));
-            b.line_to(p(0.9, 0.12));
-        }
-        Icon::Perspective => {
-            b.rectangle(p(0.08, 0.3), iced::Size::new(0.6 * s, 0.6 * s));
-            b.move_to(p(0.08, 0.3));
-            b.line_to(p(0.56, 0.12));
-            b.line_to(p(0.86, 0.12));
-            b.line_to(p(0.86, 0.42));
-            b.line_to(p(0.68, 0.9));
-            b.move_to(p(0.68, 0.3));
-            b.line_to(p(0.86, 0.12));
-        }
-        Icon::Book => {
-            b.move_to(p(0.5, 0.25));
-            b.line_to(p(0.5, 0.88));
-            b.move_to(p(0.5, 0.25));
-            b.line_to(p(0.1, 0.18));
-            b.line_to(p(0.1, 0.8));
-            b.line_to(p(0.5, 0.88));
-            b.line_to(p(0.9, 0.8));
-            b.line_to(p(0.9, 0.18));
-            b.close();
-        }
+/// An [`Icon`] of `size` logical pixels, in `color` or in the text color of its parent.
+struct IconView {
+    icon: Icon,
+    size: f32,
+    color: Option<Color>,
+}
+
+/// The tessellated icon and the icon and color it shows.
+#[derive(Default)]
+struct IconState {
+    cache: canvas::Cache,
+    drawn: Cell<Option<(Icon, Color)>>,
+}
+
+/// A square icon of `size` logical pixels in `color`.
+#[must_use]
+pub fn icon<'a, Message: 'a>(icon: Icon, size: f32, color: Color) -> Element<'a, Message> {
+    Element::new(IconView {
+        icon,
+        size,
+        color: Some(color),
     })
 }
 
-/// A cube 0.46 wide and 0.5 high with its top left corner at `corner`, in units of `s`.
-fn small_cube(b: &mut canvas::path::Builder, s: f32, corner: (f32, f32)) {
-    let p = |dx: f32, dy: f32| {
-        Point::new(
-            dx.mul_add(0.46, corner.0) * s,
-            dy.mul_add(0.5, corner.1) * s,
-        )
-    };
-    b.move_to(p(0.5, 0.0));
-    b.line_to(p(1.0, 0.25));
-    b.line_to(p(1.0, 0.75));
-    b.line_to(p(0.5, 1.0));
-    b.line_to(p(0.0, 0.75));
-    b.line_to(p(0.0, 0.25));
-    b.close();
-    b.move_to(p(0.0, 0.25));
-    b.line_to(p(0.5, 0.5));
-    b.line_to(p(1.0, 0.25));
-    b.move_to(p(0.5, 0.5));
-    b.line_to(p(0.5, 1.0));
+/// A square icon of `size` logical pixels in the text color of its parent,
+/// so it greys out with a disabled button like a label does.
+#[must_use]
+pub fn inline_icon<'a, Message: 'a>(icon: Icon, size: f32) -> Element<'a, Message> {
+    Element::new(IconView {
+        icon,
+        size,
+        color: None,
+    })
 }
 
-fn eye(b: &mut canvas::path::Builder, s: f32, struck: bool) {
-    let p = |x: f32, y: f32| Point::new(x * s, y * s);
-    b.move_to(p(0.06, 0.5));
-    b.quadratic_curve_to(p(0.5, 0.12), p(0.94, 0.5));
-    b.quadratic_curve_to(p(0.5, 0.88), p(0.06, 0.5));
-    b.circle(p(0.5, 0.5), 0.15 * s);
-    if struck {
-        b.move_to(p(0.14, 0.88));
-        b.line_to(p(0.86, 0.12));
+impl<Message, Theme> Widget<Message, Theme, Renderer> for IconView {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<IconState>()
+    }
+
+    fn state(&self) -> tree::State {
+        tree::State::new(IconState::default())
+    }
+
+    fn size(&self) -> Size<Length> {
+        Size::new(Length::Fixed(self.size), Length::Fixed(self.size))
+    }
+
+    fn layout(
+        &mut self,
+        _tree: &mut Tree,
+        _renderer: &Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        layout::Node::new(limits.resolve(self.size, self.size, Size::new(self.size, self.size)))
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut Renderer,
+        _theme: &Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        _cursor: mouse::Cursor,
+        _viewport: &Rectangle,
+    ) {
+        let bounds = layout.bounds();
+        if bounds.width < 1.0 || bounds.height < 1.0 {
+            return;
+        }
+        let color = self.color.unwrap_or(style.text_color);
+        let state = tree.state.downcast_ref::<IconState>();
+        if state.drawn.get() != Some((self.icon, color)) {
+            state.cache.clear();
+            state.drawn.set(Some((self.icon, color)));
+        }
+        let geometry = state.cache.draw(renderer, bounds.size(), |frame| {
+            frame.fill(
+                &self.icon.path(bounds.width.min(bounds.height)),
+                Fill {
+                    style: fill::Style::Solid(color),
+                    rule: fill::Rule::EvenOdd,
+                },
+            );
+        });
+        renderer.with_translation(
+            Vector::new(bounds.x.round(), bounds.y.round()),
+            |renderer| {
+                renderer.draw_geometry(geometry);
+            },
+        );
     }
 }
 
