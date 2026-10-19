@@ -4,7 +4,7 @@ Status: accepted by the manager on 2026-10-15 on the owner's behalf (the
 owner may still adjust it), with the open questions decided as recommended.
 
 Scope: constraints a point drag adds when it snaps, automatic constraints
-that break when a drag pulls past 15 px, how they differ from user
+that break when a drag pulls clearly away, how they differ from user
 constraints in the saved sketch, the drag solve, and driven dimensions for
 dimensions that would over define the sketch.
 
@@ -20,6 +20,14 @@ clunky". Accepted the same day: automatic constraints that break past about
 square, two side dimensions, a 10 mm diagonal): an over defining dimension
 is stored as a driven dimension in one change, showing the measured value.
 Merged conflicts keep the red marking.
+
+Revised 2026-10-19 by the manager on the owner's behalf, after the owner
+found drags that latch and never let go and others that never latch: a snap
+catches in the zone drawing uses, holds only a small margin past it instead
+of up to 15 px, directions are judged by angle at every length and zoom
+and capped at the point zones in a drag, a point snap wins over the curve
+or axis snap P rides, and release stores only the snaps the cursor is in
+the catch zone of.
 
 ## Today
 
@@ -56,20 +64,37 @@ A drag runs the same inference as drawing, with the dragged point P as the
 point being placed. Every snap the drag shows is a constraint it adds.
 There is no snap without a constraint any more.
 
-| Snap (in priority order) | Constraint |
-|---|---|
-| A stored point, the origin, a fixed or projected point (10 px) | `Coincident { P, target }` |
-| A line midpoint (10 px) | `Midpoint { P, line }` |
-| A curve or a sketch axis (6 px) | `PointOnEntity { P, curve }` |
-| Each line L from A to P within 3 degrees of horizontal or vertical | `Horizontal { L }` or `Vertical { L }` |
-| Each line L from A to P parallel or perpendicular to another line at A (3 degrees) | `Parallel` or `Perpendicular { L, other }` |
-| A line L ending at P on a circle or arc, touching it (8 degrees) | `Tangent { circle, L }` |
-| An arc with P as start, leaving a line at P (8 degrees) | `Tangent { line, arc }` |
+| Snap (in priority order) | Catch zone | Constraint |
+|---|---|---|
+| A stored point, the origin, a fixed or projected point | 10 px | `Coincident { P, target }` |
+| A line midpoint | 10 px | `Midpoint { P, line }` |
+| A curve or a sketch axis | 6 px | `PointOnEntity { P, curve }` |
+| Each line L from A to P horizontal or vertical | 3 degrees | `Horizontal { L }` or `Vertical { L }` |
+| Each line L from A to P parallel or perpendicular to another line at A | 3 degrees | `Parallel` or `Perpendicular { L, other }` |
+| A line L ending at P on a circle or arc, touching it | 8 degrees | `Tangent { circle, L }` |
+| An arc with P as start, leaving a line at P | 8 degrees | `Tangent { line, arc }` |
 
+- The zones are drawing's (`inference.rs` keeps them all). Pixel zones
+  are measured from the cursor to the target, angle zones at the cursor:
+  the angle of the line from A to where P lands for its point snap, else to
+  the cursor. So a direction catches the same at every line length and
+  zoom. In a drag, directions and tangents also catch only while the
+  cursor is at most 10 px off them, so a short line keeps the angle as its
+  limit and a long line the 10 px. Drawing keeps the angle only, since its
+  click commits what the glyph shows.
 - At most one point snap (the first three rows) and one direction or
   tangent constraint per line or arc at P, the same limits drawing has.
   A point snap comes first: held direction and tangent snaps it
-  contradicts give way to it.
+  contradicts give way to it, and a point or midpoint snap takes the place
+  of a held curve or axis snap, so riding an axis into the origin snaps to
+  the origin.
+- A snap is held only when the solve with it puts P no farther from the
+  cursor than its own catch zone beyond where the snaps held before put it,
+  and no farther than all held zones together. Two snaps never pull P
+  sideways past their zones (an axis and a perpendicular at the far end
+  meeting off the cursor), and a snap P can't get near because of user
+  constraints is not held. In pixels, an angle zone is its width at the
+  cursor: the distance from A times the sine of the angle.
 - Excluded targets: P itself, entities that use P, and P's pattern source
   or copies. A copy point can be dragged and snapped (its constraints drive
   the source, `sketch-patterns.md`), but never onto its own source.
@@ -97,7 +122,7 @@ Stored in the sketch, next to `construction`:
 ```rust
 pub struct Sketch {
     // ...
-    /// Constraints inference added. A drag pulling 15 px against one breaks it.
+    /// Constraints inference added. A drag pulling clearly away from one breaks it.
     pub automatic: Vec<Uuid>,
     /// Dimensions that only show their measured value (section 6).
     pub driven: Vec<Uuid>,
@@ -135,28 +160,43 @@ P. It is measured in logical pixels, so it means the same at every zoom.
   references other than P is frozen in the drag solve. P stays on a point
   it snapped to instead of pulling that point along, and a line snapped
   Horizontal keeps its other end where it was.
-- Breaking: when the gap passes 15 px, the drag breaks the automatic
-  constraint that holds P back. Candidates are the tentative constraints,
-  then the stored automatic ones on P or on an entity using P, then those
-  on the other ends of the lines through P (decided 2026-10-16), at most
-  eight. Each gets a trial solve without it, and the one whose removal
-  shrinks the gap most breaks, if its removal at least halves the gap. One
-  break per move keeps the motion smooth.
-- Hysteresis: snap zones are 10 px (points) and 6 px (curves) while
-  breaking takes 15 px, so a point never flickers between snapped and free.
-  A candidate that broke or was left in this drag snaps again only after
-  the cursor has been outside its snap zone once. This matters for
-  directions: 15 px off a long line can still be within 3 degrees.
+- Letting go: a tentative snap holds while the cursor stays within its
+  hold zone, the catch zone plus a margin: 3 px for pixel zones (13 px for
+  points, 9 px for curves and axes), 1 degree for angle zones but never
+  less than 3 px past the zone's width at the cursor, and for a dragged
+  direction or tangent never past 13 px. 3 px is what a touchpad wiggles
+  between two moves, so jitter at the zone's edge can't flicker a snap.
+  Past it the snap lets go and P follows the cursor.
+- Breaking: when an automatic constraint holds P back from the cursor, the
+  drag finds it among the tentative constraints, then the stored automatic
+  ones on P or on an entity using P, then those on the other ends of the
+  lines through P (decided 2026-10-16), at most eight. Each gets a trial
+  solve without it, and the one whose removal shrinks the gap most is the
+  holder, if its removal at least halves the gap. A stored holder breaks
+  once the gap passes its hold zone: the zone of its kind on P or its
+  lines (a stored Horizontal past 4 degrees at the cursor or 13 px), and
+  for one on a far end the pixel hold of its kind (an end coincident with
+  the origin past 13 px). One break per move keeps the motion smooth.
+- A Tangent of a line or arc ending at P that touches its curve only
+  because P lies on that curve (`PointOnEntity` or `Coincident` on P)
+  breaks or lets go together with that constraint, so a release never
+  stores the Tangent with P off its curve.
+- Hysteresis: a candidate that broke or was left in this drag snaps again
+  only after the cursor has been outside its catch zone once.
+- Release stores only the tentative snaps whose catch zone the cursor is
+  in. A snap released in its hold margin is dropped, and P lands where the
+  solve puts it for the cursor without it. That solve only drops snaps: it
+  never adds one no frame showed.
 - User constraints never break. Pulling against them, P slides along what
   they leave free (section 5) and the gap just grows.
 - Snaps and breaks are judged with the far end held still of every line
   through P whose direction an automatic constraint sets (stored or
   tentative), in the trial solves and in the hold and break test (decided
   2026-10-16). So an automatic Horizontal on a free line breaks when its
-  end is pulled 15 px up. Lines held by user constraints are judged with
-  their far ends free: a rectangle corner snaps onto a point and the
-  rectangle resizes, and a free line with a user Horizontal may snap by
-  moving up whole, as in Fusion. User constraints never break.
+  end is pulled up past its hold zone. Lines held by user constraints are
+  judged with their far ends free: a rectangle corner snaps onto a point
+  and the rectangle resizes, and a free line with a user Horizontal may
+  snap by moving up whole, as in Fusion. User constraints never break.
 - Beyond the far ends, stored automatic constraints resist only when the
   geometry they tie P to is held by something else (a dimension, a fixed or
   projected point, the origin). A line end auto coincident with the origin
@@ -337,14 +377,17 @@ Each step in its own command file with a short sleep, coordinates from a
    Release: one new constraint, `auto`. `msg undo` removes the move and the
    constraint in one step.
 2. Same setup, drag to Q, then on to 12 px from Q: P stays on Q, gap about
-   12. On to 18 px: the constraint is broken, P is at the cursor. Release:
+   12. Releasing there adds no constraint and leaves P at the cursor. On to
+   18 px instead: the constraint is broken, P is at the cursor. Release:
    no new constraint.
 3. After the break in 2, move back to 12 px from Q: no snap. Then to 5 px:
    it snaps again.
 4. Drag the end of a slanted line to within 2 degrees of horizontal: a
    tentative `Horizontal`, the line exactly horizontal, its other end
-   unmoved. Release, then drag the same end 30 px up: the `Horizontal`
-   breaks, `dump` shows it gone after release.
+   unmoved. Release, then drag the same end up past 4 degrees: the
+   `Horizontal` breaks, `dump` shows it gone after release. A 40 mm line
+   at 10 px per mm catches `Horizontal` once the cursor passes within
+   10 px of horizontal and lets go past 13 px.
 5. A `Coincident` made with the Coincident tool: drag one of its points
    60 px away. It never breaks, the constraint count is unchanged after
    release.

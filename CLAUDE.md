@@ -325,23 +325,34 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
 - A point drag (`viewport/point_drag.rs`) runs the same inference, never
   onto its own lines or pattern relatives, and holds what it snaps to
   tentatively: the point lands on the target, the target holds still and
-  the glyphs ride beside the cursor. Release adds them as automatic
-  constraints, in the drag's one undo step. The solve (`solve_drag`) moves
-  only the geometry the point connects to, and the point stops where the
-  constraints let it get closest to the cursor, so pulling against them
-  slides. Snaps and breaks are judged with the far ends of the point's
-  lines held still where an automatic constraint sets the line's
-  direction, so a free line with an automatic Horizontal doesn't just move
-  along. Lines held by user constraints keep their far ends free, so a
-  rectangle corner snaps onto a point and the rectangle resizes. A point
-  snap wins over a held direction. Past a 2 px
-  gap a dashed tether runs to the cursor and the automatic constraint
-  holding the point shows its glyph in accent above it. Past 15 px that
-  constraint breaks (a held snap, or a stored automatic one on the point,
-  its lines or their other ends, so a rectangle drawn from the origin lets
-  go of it when a corner is pulled sideways). User constraints never break: the far ends then follow. A
-  broken snap snaps again only after the cursor left its snap zone. Esc
-  cancels the drag.
+  the glyphs ride beside the cursor. Snaps catch in drawing's zones (10 px
+  points, 6 px curves and axes, 3 degrees directions and 8 degrees tangents
+  judged by angle at the cursor, so at every line length and zoom, and at
+  most 10 px off it), all kept in `inference.rs`, and a snap is held only
+  while it pulls the point no farther off the cursor than its zone. A point
+  snap wins over a held direction and over the curve or axis the point
+  rides. The solve (`solve_drag`) moves only the geometry the point
+  connects to, and the point stops where the constraints let it get
+  closest to the cursor, so pulling against them slides. Snaps and breaks
+  are judged with the far ends of the point's lines held still where an
+  automatic constraint sets the line's direction, so a free line with an
+  automatic Horizontal doesn't just move along. Lines held by user
+  constraints keep their far ends free, so a rectangle corner snaps onto a
+  point and the rectangle resizes. Past a 2 px gap a dashed tether runs to
+  the cursor and the automatic constraint holding the point shows its
+  glyph in accent above it. A snap lets go once the cursor leaves its zone
+  by `HOLD_MARGIN_PX` (3 px, for directions and tangents 1 degree but at
+  least 3 px and at most 13 px), and a stored automatic constraint on the
+  point, its lines or their other ends breaks once the gap passes the same
+  hold (a rectangle drawn from the origin lets go of it when a corner is
+  pulled 13 px sideways). A Tangent that touches only because the point
+  lies on its curve breaks or lets go with that Point on curve or
+  Coincident. User constraints never break: the far ends then follow. A
+  broken snap snaps again only after the cursor left its catch zone.
+  Release adds as automatic constraints only the snaps whose catch zone
+  the cursor is in, in the drag's one undo step, and the point lands where
+  the solve puts it without the others, a solve that never adds a snap.
+  Esc cancels the drag.
 - Dimension values place themselves (`dimension_layout::layout`): each
   takes the first of a few spots, in constraint order, whose pill overlaps no
   other value and no curve. The creation click of a length only picks the
