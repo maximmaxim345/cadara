@@ -451,10 +451,19 @@ impl ModelingViewportState {
 
     /// Looks straight onto the active sketch's plane again after orbiting away.
     pub fn look_at_sketch(&mut self) {
-        if let Some(frame) = &self.last_sketch_frame {
-            self.view_animation = None;
-            self.camera.align_to(frame, self.scene_bounds);
-            self.fit_all();
+        if let Some(frame) = self.last_sketch_frame.clone() {
+            self.align_to_sketch(&frame);
+        }
+    }
+
+    /// Looks straight onto `frame`, framing the scene or centering the origin of an empty one.
+    pub fn align_to_sketch(&mut self, frame: &modeling_module::operation::sketch::ResolvedFrame) {
+        self.view_animation = None;
+        self.camera.align_to(frame, self.scene_bounds);
+        if self.scene_bounds.is_some() {
+            self.fit_camera_to_scene();
+        } else {
+            self.camera.center_in(self.fit_frame());
         }
     }
 }

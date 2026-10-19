@@ -336,6 +336,25 @@ fn orthographic_clip_keeps_a_large_scene_in_front_of_the_camera_while_orbiting()
 }
 
 #[test]
+fn empty_sketch_centers_its_origin_in_the_free_area() {
+    use modeling_module::operation::sketch::{Plane, ResolvedFrame};
+    let mut state = ModelingViewportState::default();
+    state.camera.set_aspect(bounds().width, bounds().height);
+    state.free_frame = Some(free_frame());
+
+    state.align_to_sketch(&ResolvedFrame::world(Plane::XY));
+
+    let frame = free_frame();
+    assert_near(
+        world_to_screen(&state.camera, Vec3::ZERO),
+        iced::Point::new(
+            frame.center_x() * bounds().width,
+            frame.center_y() * bounds().height,
+        ),
+    );
+}
+
+#[test]
 fn a_sketch_restored_on_reopening_ends_in_the_saved_view() {
     let (front_yaw, front_pitch) = StandardView::Front.yaw_pitch();
     let mut saved = ModelingViewportState::default();

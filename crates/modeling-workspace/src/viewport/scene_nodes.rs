@@ -369,15 +369,13 @@ fn apply_session_transitions(
         state.last_active_sketch = session.active_sketch;
         match &frame {
             Some(frame) => {
-                state.camera.align_to(frame, state.scene_bounds);
-                state.fit_all();
+                state.align_to_sketch(frame);
             }
             None => state.leave_sketch(),
         }
     } else if let Some(frame) = &frame {
         if state.last_sketch_frame.as_ref() != Some(frame) {
-            state.camera.align_to(frame, state.scene_bounds);
-            state.fit_all();
+            state.align_to_sketch(frame);
         }
     }
     state.last_sketch_frame = frame;

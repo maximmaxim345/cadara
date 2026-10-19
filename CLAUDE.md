@@ -183,7 +183,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   after a face click. Closing the dialog of the first body frames the scene
   automatically.
 - Entering a sketch aligns the camera orthographically onto the plane; the
-  camera realigns whenever the active sketch's resolved frame changes.
+  camera realigns whenever the active sketch's resolved frame changes. An
+  empty sketch puts its origin at the center of the free area.
 - Sketch frames follow the standard views: X is the screen right and Y the
   screen up of the view facing the sketch (XY opens as TOP, XZ as FRONT, YZ
   and a +X face as RIGHT). Faces facing straight up or down keep world X as
