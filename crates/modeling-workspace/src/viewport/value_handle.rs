@@ -133,9 +133,15 @@ impl ValueHandle {
         }
     }
 
-    /// Whether `cursor` grabs the arrow or the knob.
+    /// Whether `cursor` lies within `grab_px` of the arrow or the knob.
     #[must_use]
-    pub fn grabs(&self, camera: &Camera, bounds: iced::Rectangle, cursor: iced::Point) -> bool {
+    pub fn grabs(
+        &self,
+        camera: &Camera,
+        bounds: iced::Rectangle,
+        cursor: iced::Point,
+        grab_px: f32,
+    ) -> bool {
         let cursor = glam::Vec2::new(cursor.x, cursor.y);
         let Some(line) = self.outline(self.value, camera, bounds) else {
             return false;
@@ -148,10 +154,10 @@ impl ValueHandle {
                 .is_some_and(|points| {
                     points
                         .windows(2)
-                        .any(|pair| segment_distance(cursor, pair[0], pair[1]) <= GRAB_PX)
+                        .any(|pair| segment_distance(cursor, pair[0], pair[1]) <= grab_px)
                 }),
             HandleShape::Arc { .. } => to_screen(camera, bounds, self.at(self.value))
-                .is_some_and(|knob| knob.distance(cursor) <= KNOB_PX + GRAB_PX),
+                .is_some_and(|knob| knob.distance(cursor) <= KNOB_PX + grab_px),
         }
     }
 }
@@ -241,16 +247,17 @@ fn snapped(value: f64, step: f64, fine: bool) -> f64 {
     }
 }
 
-/// Starts a handle drag when the press hits the handle.
+/// Starts a handle drag when the press lands within `grab_px` of the handle.
 pub(super) fn grab_value_handle(
     state: &mut ModelingViewportState,
     bounds: iced::Rectangle,
+    grab_px: f32,
 ) -> bool {
     let Some(handle) = state.value_handle else {
         return false;
     };
     let cursor = state.cursor_position;
-    if !handle.grabs(&state.camera, bounds, cursor) {
+    if !handle.grabs(&state.camera, bounds, cursor, grab_px) {
         return false;
     }
     state.value_drag = Some(ValueDrag::new(handle, &state.camera, bounds, cursor));
@@ -280,6 +287,6 @@ pub(super) fn drag_value_handle(
     }
     state.value_handle_hover = state
         .value_handle
-        .is_some_and(|h| h.grabs(&state.camera, bounds, position));
+        .is_some_and(|h| h.grabs(&state.camera, bounds, position, GRAB_PX));
     false
 }

@@ -6,7 +6,7 @@ use super::camera::Projection;
 use super::{
     axis_pick, constrain,
     dimension_layout::DimensionDrag,
-    manipulator::{drag_manipulator, grab_manipulator, handle_at},
+    manipulator::{drag_manipulator, grab_manipulator, GRAB_PX, TOUCH_GRAB_PX},
     model_picks::{model_hover, project_hit, selected_pick, toggle_model_pick},
     navigation::{orbit, pan},
     picking::screen_ray,
@@ -27,6 +27,7 @@ use super::{
 pub(super) fn start_drag(
     state: &mut ModelingViewportState,
     from: iced::Point,
+    touch: bool,
     in_sketch_mode: bool,
     active_tool: SketchTool,
     active_sketch: Option<&(Uuid, Sketch, ResolvedFrame)>,
@@ -39,7 +40,8 @@ pub(super) fn start_drag(
     state.value_handle_hover = false;
     if !in_sketch_mode
         && state.pick_mode != PickMode::Calibrate
-        && (grab_manipulator(state, bounds) || grab_value_handle(state, bounds))
+        && (grab_manipulator(state, bounds, grab_px(touch))
+            || grab_value_handle(state, bounds, grab_px(touch)))
     {
         return;
     }
@@ -52,21 +54,28 @@ pub(super) fn start_drag(
     }
 }
 
-/// Whether a press at `at` lands on the manipulator or the value handle, which take it.
-pub(super) fn on_handle(
+/// How far from a handle a press still grabs it, wider for a finger.
+const fn grab_px(touch: bool) -> f32 {
+    if touch {
+        TOUCH_GRAB_PX
+    } else {
+        GRAB_PX
+    }
+}
+
+/// How far above a drawing finger its point lands.
+pub(super) const TOUCH_LIFT_PX: f32 = 40.0;
+
+/// The line on the sketch plane from under `finger` up to the point it places at `placed`.
+pub(super) fn lift_line(
     state: &ModelingViewportState,
-    at: iced::Point,
-    in_sketch_mode: bool,
+    active_sketch: Option<&(Uuid, Sketch, ResolvedFrame)>,
+    finger: iced::Point,
+    placed: iced::Point,
     bounds: iced::Rectangle,
-) -> bool {
-    !in_sketch_mode
-        && state.pick_mode != PickMode::Calibrate
-        && (state
-            .manipulator
-            .is_some_and(|m| handle_at(&state.camera, bounds, &m, at).is_some())
-            || state
-                .value_handle
-                .is_some_and(|h| h.grabs(&state.camera, bounds, at)))
+) -> Option<[Point2D; 2]> {
+    let on_plane = |p| plane_cursor(state, active_sketch, p, bounds).map(|(_, c)| c.pos);
+    Some([on_plane(finger)?, on_plane(placed)?])
 }
 
 /// A primary drag moved to `position`: live point drags, drawing drags,
@@ -88,14 +97,7 @@ pub(super) fn drag_to(
         state.cursor_position = position;
         return;
     }
-    // Touchpads wiggle the cursor during a click: below this travel a
-    // press stays a click instead of becoming a drag.
-    let past_threshold = state.dragging
-        || state
-            .press_position
-            .is_some_and(|p| p.distance(position) >= 4.0);
-    if !past_threshold {
-    } else if state.point_drag.is_some() {
+    if state.point_drag.is_some() {
         // Live drag: solve toward the cursor, keep the last preview while
         // the constraints contradict each other.
         state.dragging = true;

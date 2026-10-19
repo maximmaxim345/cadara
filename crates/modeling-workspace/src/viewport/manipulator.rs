@@ -19,6 +19,8 @@ const RING_PX: f32 = 40.0;
 /// Half the side of the center square.
 pub const CENTER_PX: f32 = 6.0;
 pub(super) const GRAB_PX: f32 = 8.0;
+/// [`GRAB_PX`] for a finger.
+pub(super) const TOUCH_GRAB_PX: f32 = 22.0;
 const RING_START: f32 = std::f32::consts::PI / 12.0;
 const RING_SPAN: f32 = std::f32::consts::PI / 3.0;
 const ROTATION_STEP_DEG: f64 = 15.0;
@@ -173,13 +175,14 @@ pub(super) fn segment_distance(p: glam::Vec2, a: glam::Vec2, b: glam::Vec2) -> f
     p.distance(a + ab * along)
 }
 
-/// The handle under `cursor`: the square first, then the nearest arrow or ring.
+/// The handle under `cursor`: the square first, then the nearest arrow or ring within `grab_px`.
 #[must_use]
 pub fn handle_at(
     camera: &Camera,
     bounds: iced::Rectangle,
     manipulator: &Manipulator,
     cursor: iced::Point,
+    grab_px: f32,
 ) -> Option<Handle> {
     let cursor = glam::Vec2::new(cursor.x, cursor.y);
     let center = to_screen(camera, bounds, manipulator.origin())?;
@@ -198,7 +201,7 @@ pub fn handle_at(
                 .windows(2)
                 .map(|pair| segment_distance(cursor, pair[0], pair[1]))
                 .fold(f32::INFINITY, f32::min);
-            (distance <= GRAB_PX).then_some((handle, distance))
+            (distance <= grab_px).then_some((handle, distance))
         })
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .map(|(handle, _)| handle)
@@ -355,13 +358,17 @@ fn rotated(start: &Placement, axis: usize, angle: f64, near: [f64; 3]) -> [f64; 
         .expect("two candidate triples")
 }
 
-/// Starts a manipulator drag when the press hits one of its handles.
-pub(super) fn grab_manipulator(state: &mut ModelingViewportState, bounds: iced::Rectangle) -> bool {
+/// Starts a manipulator drag when the press lands within `grab_px` of one of its handles.
+pub(super) fn grab_manipulator(
+    state: &mut ModelingViewportState,
+    bounds: iced::Rectangle,
+    grab_px: f32,
+) -> bool {
     let Some(manipulator) = state.manipulator else {
         return false;
     };
     let cursor = state.cursor_position;
-    let Some(handle) = handle_at(&state.camera, bounds, &manipulator, cursor) else {
+    let Some(handle) = handle_at(&state.camera, bounds, &manipulator, cursor, grab_px) else {
         return false;
     };
     state.manipulator_drag = Some(Drag::new(
@@ -405,6 +412,6 @@ pub(super) fn drag_manipulator(
         state.manipulator_drag = Some(drag);
         return true;
     }
-    state.manipulator_hover = handle_at(&state.camera, bounds, &manipulator, position);
+    state.manipulator_hover = handle_at(&state.camera, bounds, &manipulator, position, GRAB_PX);
     false
 }

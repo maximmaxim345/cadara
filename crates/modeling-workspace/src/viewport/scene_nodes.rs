@@ -6,16 +6,16 @@ use viewport::{ErasedPrimitive, ProjectState, ViewportEvent};
 
 use super::{
     dimension_layout,
-    gesture::GestureKind,
-    navigation::{fit_if_covered, fit_new_body, navigate, orbit, view_cube_gesture, zoom},
+    gesture::{GestureKind, PointerKind},
+    navigation::{fit_if_covered, fit_new_body, navigate, orbit, pan, view_cube_gesture, zoom},
     pick_list,
     reference_images::ImageDrawData,
     rendering::RenderPrimitive,
-    sketch_input::{drag_to, handle_left_release, hover_at, on_handle, start_drag},
-    sketch_mode::tessellate_entity,
+    sketch_input::{drag_to, handle_left_release, hover_at, lift_line, start_drag, TOUCH_LIFT_PX},
+    sketch_mode::{drag_draws, tessellate_entity, ToolState},
     sketch_overlay::{resolved_sketch, SketchDrawData},
     sketch_picks::visible_sketches,
-    state::{DrawnPoints, ModelingViewportState, SelectedPick, SharedModel},
+    state::{DrawnPoints, ModelingViewportState, PickMode, SelectedPick, SharedModel},
     value_handle::value_handle,
 };
 use modeling_module::operation::sketch::ResolvedFrame;
@@ -180,7 +180,11 @@ pub fn run(
     {
         state.modifiers = *modifiers;
     }
-    let gestures = state.recognizer.feed(&event.event, event.cursor);
+    let now = match &event.event {
+        iced::Event::Window(iced::window::Event::RedrawRequested(now)) => *now,
+        _ => iced::time::Instant::now(),
+    };
+    let gestures = state.recognizer.feed(&event.event, event.cursor, now);
     if let Some(at) = state.pick_list_at.take() {
         pick_list::open(&mut state, &sketches, mesh, at, event.bounds);
     }
@@ -196,16 +200,77 @@ pub fn run(
         );
     }
     let tool = session.active_tool;
-    for gesture in gestures {
+    for mut gesture in gestures {
         // The open pick list shows its hovered entry and takes no clicks.
         if state.pick_list.is_some() {
             state.cursor_position = gesture.position;
             continue;
         }
+        // Only plain selection opens or fits on a double tap, drawing and pick fields take two taps.
+        if gesture.kind == GestureKind::DoubleTap
+            && (in_sketch_mode || state.pick_mode != PickMode::Normal)
+        {
+            gesture.kind = GestureKind::Tap;
+        }
+        let touch = gesture.pointer == PointerKind::Touch;
+        if touch
+            && state.gesture_start.is_none()
+            && matches!(
+                gesture.kind,
+                GestureKind::DragStart { .. }
+                    | GestureKind::Orbit { .. }
+                    | GestureKind::Pan { .. }
+                    | GestureKind::Zoom { .. }
+            )
+        {
+            state.gesture_start = Some(state.camera.clone());
+        }
+        if touch
+            && matches!(
+                gesture.kind,
+                GestureKind::Tap
+                    | GestureKind::DoubleTap
+                    | GestureKind::DragEnd
+                    | GestureKind::Cancel
+                    | GestureKind::DragCancel
+            )
+        {
+            state.clear_hover();
+        }
         if view_cube_gesture(&mut state, &gesture, event.bounds) {
             continue;
         }
-        let at = gesture.position;
+        // A finger drawing places its point above itself, so it never hides the snap.
+        let lifts =
+            touch && in_sketch_mode && state.pick_mode == PickMode::Normal && drag_draws(tool);
+        let lift = |p: iced::Point| {
+            if lifts {
+                p - iced::Vector::new(0.0, TOUCH_LIFT_PX)
+            } else {
+                p
+            }
+        };
+        let finger = gesture.position;
+        let at = match gesture.kind {
+            GestureKind::DragStart { .. } | GestureKind::Drag | GestureKind::DragEnd => {
+                lift(finger)
+            }
+            _ => finger,
+        };
+        state.touch_lift = match gesture.kind {
+            GestureKind::DragStart { .. } | GestureKind::Drag if lifts => {
+                lift_line(&state, active_sketch.as_ref(), finger, at, event.bounds)
+            }
+            _ => None,
+        };
+        if gesture.kind == GestureKind::DoubleTap {
+            state.double_tapped = pick_list::candidates(&state, &sketches, mesh, at, event.bounds)
+                .into_iter()
+                .next();
+            if state.double_tapped.is_some() {
+                gesture.kind = GestureKind::Tap;
+            }
+        }
         match gesture.kind {
             GestureKind::Hover => hover_at(
                 &mut state,
@@ -219,7 +284,8 @@ pub fn run(
             GestureKind::DragStart { from } => {
                 start_drag(
                     &mut state,
-                    from,
+                    lift(from),
+                    touch,
                     in_sketch_mode,
                     tool,
                     active_sketch.as_ref(),
@@ -270,9 +336,6 @@ pub fn run(
                 state.dragging = false;
             }
             GestureKind::Tap => {
-                if on_handle(&state, at, in_sketch_mode, event.bounds) {
-                    continue;
-                }
                 state.cursor_position = at;
                 state.dragging = false;
                 state.tool_drag = false;
@@ -287,20 +350,65 @@ pub fn run(
                 );
             }
             GestureKind::LongPress => {
-                if pick_list::offered(&state)
-                    && !on_handle(&state, at, in_sketch_mode, event.bounds)
-                {
+                if pick_list::offered(&state) {
                     pick_list::open(&mut state, &sketches, mesh, at, event.bounds);
                 }
             }
+            // Two fingers pan while a drawing tool draws with one, orbiting needs the view cube.
+            GestureKind::Orbit { delta, .. } if touch && in_sketch_mode && drag_draws(tool) => {
+                pan(&mut state, delta, event.bounds);
+            }
             GestureKind::Orbit { delta, .. } => {
                 orbit(&mut state, delta);
-                state.cursor_position = at;
+                if !touch {
+                    state.cursor_position = at;
+                }
             }
+            GestureKind::Pan { delta } => pan(&mut state, delta, event.bounds),
             GestureKind::Zoom { factor } => zoom(&mut state, factor, at, mesh, event.bounds),
+            GestureKind::DoubleTap => state.fit_all(),
+            GestureKind::Cancel => {
+                if let Some(camera) = state.gesture_start.take() {
+                    state.camera = camera;
+                }
+                drop_drag(&mut state);
+                state.tool_state = ToolState::default();
+            }
+            GestureKind::DragCancel => drop_drag(&mut state),
+        }
+        if touch
+            && !matches!(
+                gesture.kind,
+                GestureKind::Hover
+                    | GestureKind::DragStart { .. }
+                    | GestureKind::Drag
+                    | GestureKind::Orbit { .. }
+                    | GestureKind::Pan { .. }
+                    | GestureKind::Zoom { .. }
+            )
+        {
+            state.gesture_start = None;
         }
     }
     state
+}
+
+/// Drops the drag in progress without committing it: the first click of a drawn shape, the
+/// moves of a point drag, a grabbed handle or dimension.
+fn drop_drag(state: &mut ModelingViewportState) {
+    if std::mem::take(&mut state.tool_drag) {
+        state.tool_state = ToolState::default();
+    }
+    if state.point_drag.take().is_some() {
+        state.drag_preview.clear();
+        state.drag_radii.clear();
+    }
+    state.dragging = false;
+    state.press_position = None;
+    state.manipulator_drag = None;
+    state.value_drag = None;
+    state.dimension_drag = None;
+    state.view_cube_press = None;
 }
 
 /// Places the drag handle on the number of the step drafted outside sketch mode.

@@ -54,6 +54,7 @@ pub fn fit_if_covered(
     let acting = matches!(
         event,
         iced::Event::Mouse(Mouse::ButtonPressed(_) | Mouse::WheelScrolled { .. })
+            | iced::Event::Touch(iced::touch::Event::FingerPressed { .. })
     );
     if acting || state.recognizer.holding() {
         state.fit_if_covered = None;
@@ -179,7 +180,8 @@ pub(super) fn navigate(state: &mut ModelingViewportState, event: &iced::Event) {
     use iced::mouse::Event as Mouse;
     match event {
         iced::Event::Window(iced::window::Event::RedrawRequested(now)) => state.animate_view(*now),
-        iced::Event::Mouse(Mouse::WheelScrolled { .. } | Mouse::ButtonPressed(_)) => {
+        iced::Event::Mouse(Mouse::WheelScrolled { .. } | Mouse::ButtonPressed(_))
+        | iced::Event::Touch(iced::touch::Event::FingerPressed { .. }) => {
             state.view_animation = None;
         }
         _ => {}
@@ -224,26 +226,22 @@ pub(super) fn view_cube_gesture(
         }
         GestureKind::DragStart { from } if rect.contains(from) => {
             state.view_cube_press = Some(from);
+            state.dragging = true;
             state.cursor_position = from;
-            cube_drag(state, rect, from, at);
+            cube_orbit(state, at);
             true
         }
-        GestureKind::Drag => state.view_cube_press.is_some_and(|from| {
-            cube_drag(state, rect, from, at);
+        GestureKind::Drag if state.view_cube_press.is_some() => {
+            cube_orbit(state, at);
             true
-        }),
+        }
         GestureKind::DragEnd if state.view_cube_press.is_some() => {
             state.view_cube_press = None;
-            if !state.dragging {
-                if let Some(region) = region_at(&state.camera, rect, state.cursor_position) {
-                    state.orient(region.yaw_pitch(), region.is_face());
-                }
-            }
             state.dragging = false;
             true
         }
         GestureKind::LongPress if rect.contains(at) => true,
-        GestureKind::Tap if rect.contains(at) => {
+        GestureKind::Tap | GestureKind::DoubleTap if rect.contains(at) => {
             state.cursor_position = at;
             if let Some(region) = region_at(&state.camera, rect, at) {
                 state.orient(region.yaw_pitch(), region.is_face());
@@ -254,21 +252,8 @@ pub(super) fn view_cube_gesture(
     }
 }
 
-/// A press from the cube at `from` moved to `to`: past the click threshold it orbits, else
-/// the region under it stays highlighted.
-fn cube_drag(
-    state: &mut ModelingViewportState,
-    rect: iced::Rectangle,
-    from: iced::Point,
-    to: iced::Point,
-) {
-    if state.dragging || from.distance(to) >= 4.0 {
-        let c = to - state.cursor_position;
-        state.orbit(-c.x * CUBE_ORBIT_RATE, -c.y * CUBE_ORBIT_RATE);
-        state.dragging = true;
-    }
-    state.view_cube_hover = (!state.dragging)
-        .then(|| region_at(&state.camera, rect, to))
-        .flatten();
+fn cube_orbit(state: &mut ModelingViewportState, to: iced::Point) {
+    let c = to - state.cursor_position;
+    state.orbit(-c.x * CUBE_ORBIT_RATE, -c.y * CUBE_ORBIT_RATE);
     state.cursor_position = to;
 }

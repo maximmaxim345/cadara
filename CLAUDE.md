@@ -148,11 +148,35 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
 
 ### Viewport interaction semantics
 
-- Camera orbits `camera.target`: shift-drag or right-drag rotates as if
-  grabbing the model (dragging down shows more of the top, like the view
-  cube), plain drag pans, scroll zooms toward the point under the cursor.
-  Sketch mode rotates too, and `Look at` (`msg lookat`) looks straight onto
-  the sketch plane again.
+- One recognizer (`viewport/gesture.rs`) turns mouse, touch and touchpad
+  input into gestures, and the viewport and the view cube read only those.
+  A press drags past 4 px with a mouse, 10 px with a finger, shorter is a
+  click or tap. Mouse: left drag pans (on a handle or sketch point it drags
+  that), right drag or shift + left drag orbits, middle drag pans, the
+  wheel zooms toward the point under the cursor, a right click without
+  travel opens the pick list. Touchpad: two-finger swipes pan, shift +
+  swipe orbits, pinch zooms (the browser sends it as a ctrl + pixel scroll).
+  Pixel deltas arrive in physical pixels and move by logical ones. Pixel
+  scrolls read as a mouse wheel (zoom) until a plain one moves along both
+  axes at once, which a shifted or tilted wheel never does, then as a
+  touchpad, unless the Scroll input setting says otherwise. Touch: one
+  finger pans, two fingers orbit with their midpoint and zoom with their
+  distance (8 px and 4 % dead zones), a third finger cancels and restores
+  the camera. A second finger during a one-finger drag drops what the drag
+  drew or moved (`GestureKind::DragCancel`) and the two fingers take over.
+  In sketch mode with a drawing tool one finger draws and two fingers pan,
+  and while a finger drags the point being placed sits 40 px above it with
+  a line down to it. A finger down shows the hover a mouse would, grabs a
+  handle within 22 px, and a tap on a handle clicks what lies under it.
+  Floating panels take finger presses like mouse presses (`icara::shield`).
+  Orbiting turns
+  as if grabbing the model (dragging down shows more of the top, like the
+  view cube). Sketch mode rotates too, and `Look at` (`msg lookat`) looks
+  straight onto the sketch plane again.
+- A double click or double tap within 300 ms and 10 px on empty space
+  fits the scene. On a face, edge, region or curve it clicks twice and
+  reports what lay there (`ModelingViewportState::double_tapped`), for
+  opening its step later. In sketch mode and while a field picks it is two clicks.
 - The view cube sits in the top-right corner below the header. Hovering
   highlights a face, edge or corner, clicking one animates the camera to it
   and frames the scene, dragging it orbits, in sketch mode too. A face
@@ -241,14 +265,13 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   toggle, and a dialog without one sets `Off`. In plain selection the
   Design tree shows the steps that made the picked faces, edges, regions
   and curves selected, and the Parts panel their bodies.
-- Overlapping picks: a left press held in place for 0.4 s (`pick_list::HOLD`)
-  opens the pick list when more than one thing the pick mode takes lies
-  under it: the edges near the cursor, the face in front, regions and curves
-  of shown sketches and, while a Plane field picks, every plane. Hovering an
-  entry shows it in the view, choosing it picks it like a click, and the
-  release of the held press clicks nothing. Sketch mode has no pick list.
-  The list lives in `ModelingViewportState::pick_list`, so a touch long
-  press can open it the same way (`pick_list::open`).
+- Overlapping picks: a long press, held in place for 0.5 s
+  (`gesture::LONG_PRESS`), or a right click opens the pick list when more
+  than one thing the pick mode takes lies under it: the edges near the
+  cursor, the face in front, regions and curves of shown sketches and,
+  while a Plane field picks, every plane. Hovering an entry shows it in the
+  view, choosing it picks it like a click, and the release of the held
+  press clicks nothing. Sketch mode has no pick list.
 - A sketch hides once a built step builds from its regions or curves
   (Extrude, Revolve, Sweep profile and path, Loft sections), like in Fusion.
   Its eye shows it again and that choice sticks, also when another step

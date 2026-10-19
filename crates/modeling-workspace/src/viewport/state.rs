@@ -239,6 +239,12 @@ pub struct ModelingViewportState {
     pub pick_list: Option<super::pick_list::PickList>,
     /// Where the application asks the pick list to open on the next update.
     pub pick_list_at: Option<iced::Point>,
+    /// What lay under a double tap outside sketch mode, for the application to open what made it.
+    pub double_tapped: Option<super::pick_list::PickCandidate>,
+    /// The sketch plane points under a drawing finger and of the point it places above it.
+    pub touch_lift: Option<[Point2D; 2]>,
+    /// The camera when the touch gesture in progress began, restored when it is cancelled.
+    pub gesture_start: Option<Camera>,
 }
 
 /// The floating panels over the view when a dialog opens, and the draft it opened.
@@ -287,6 +293,22 @@ impl ModelingViewportState {
         self.manipulator_drag = None;
         self.value_drag = None;
         self.pick_list = None;
+    }
+
+    /// Clears what the pointer highlights, once a finger lifts.
+    pub fn clear_hover(&mut self) {
+        self.hovered = None;
+        self.hovered_region = None;
+        self.hovered_curve = None;
+        self.hovered_snap = None;
+        self.hovered_snap_pick = None;
+        self.snap_candidates.clear();
+        self.plane_hover = None;
+        self.axis_hover = None;
+        self.sketch_hover = None;
+        self.manipulator_hover = None;
+        self.value_handle_hover = false;
+        self.view_cube_hover = None;
     }
 
     /// Frames the whole scene. An empty scene keeps the view.

@@ -130,6 +130,13 @@ fn overlay_line_list(
     for pair in state.tool_state.preview.iter().flat_map(|p| p.windows(2)) {
         segment(pair[0], pair[1]);
     }
+    if let Some(line) = state.touch_lift {
+        let ends = line.map(|p| lift_vec3(&active.frame, p));
+        strokes.push((
+            Stroke::Ruler,
+            Segment::polyline(&ends, Stroke::Ruler.width()).collect(),
+        ));
+    }
     strokes.extend(dimension_strokes(active, state, world_per_px));
     if let Some(drag) = state
         .point_drag

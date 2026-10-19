@@ -3,21 +3,44 @@
 
 use iced::keyboard::Modifiers;
 use iced::time::{Duration, Instant};
-use iced::{mouse, Point, Vector};
+use iced::{mouse, touch, Point, Vector};
 
-/// Travel after which a press no longer counts as held in place.
+/// Travel after which a mouse press drags instead of clicking.
 pub const MOUSE_SLOP: f32 = 4.0;
+/// Travel after which a finger drags instead of tapping.
+pub const TOUCH_SLOP: f32 = 10.0;
 /// How long a press stays in place before it counts as a long press.
-pub const LONG_PRESS: Duration = Duration::from_millis(400);
+pub const LONG_PRESS: Duration = Duration::from_millis(500);
+/// Longest time between the taps of a double tap.
+pub const DOUBLE_TAP: Duration = Duration::from_millis(300);
+/// Farthest the second tap of a double tap lands from the first.
+const DOUBLE_TAP_PX: f32 = 10.0;
+/// A touchpad swipe after this long without scrolling starts a new orbit.
+pub const SWIPE_GAP: Duration = Duration::from_millis(200);
+/// Midpoint travel of two fingers before they orbit.
+const ORBIT_DEAD_PX: f32 = 8.0;
+/// Share the distance of two fingers changes before they zoom.
+const PINCH_DEAD: f32 = 0.04;
 /// Zoom exponent per wheel line.
 const LINE_ZOOM: f32 = 0.15;
-/// Zoom exponent per scrolled pixel.
-const PIXEL_ZOOM: f32 = 0.005;
+/// Zoom exponent per scrolled pixel, of a wheel or a pinch.
+pub const PIXEL_ZOOM: f32 = 0.005;
 
 /// What sent a gesture.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PointerKind {
     Mouse,
+    Touch,
+}
+
+/// What pixel scroll deltas come from, the setting that overrides the guess.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum ScrollInput {
+    /// A mouse wheel until a plain pixel scroll moves along both axes at once, then a touchpad.
+    #[default]
+    Automatic,
+    MouseWheel,
+    Touchpad,
 }
 
 /// One gesture, at the pointer's position in window coordinates.
@@ -31,55 +54,104 @@ pub struct Gesture {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum GestureKind {
-    /// The pointer moved with nothing pressed.
+    /// The pointer moved with nothing pressed, or a finger touched down.
     Hover,
     /// A press released in place.
     Tap,
-    /// A press held in place for [`LONG_PRESS`], at the press.
+    /// A second tap near the first within [`DOUBLE_TAP`], in place of its `Tap`.
+    DoubleTap,
+    /// A press held in place for [`LONG_PRESS`], or a right click, at the press.
     LongPress,
-    /// The primary pointer first moved from its press at `from`. The pointer
+    /// The primary pointer travelled past the slop from `from`. The pointer
     /// may move it, a sketch point or a handle, else the camera.
     DragStart {
         from: Point,
     },
     Drag,
-    /// A drag or orbit ended, or the primary button came up after a press
-    /// the viewport never saw.
+    /// A drag, an orbit or a two-finger gesture ended, or the primary
+    /// button came up after a press the viewport never saw.
     DragEnd,
-    /// Turns the camera by the secondary pointer's travel. `begins` marks
-    /// the first turn of an orbit, at the point it started from.
+    /// Turns the camera by the pointer's travel. `begins` marks the first
+    /// turn of an orbit, at the point it started from.
     Orbit {
         delta: Vector,
         begins: bool,
+    },
+    /// Moves the scene by the pointer's travel.
+    Pan {
+        delta: Vector,
     },
     /// Scales the view around the position, below 1 zooms in.
     Zoom {
         factor: f32,
     },
+    /// A third finger or a lost touch gave up the gesture in progress, so
+    /// the camera returns to where it started.
+    Cancel,
+    /// A second finger took over the one-finger drag in progress, which drops what it drew or moved.
+    DragCancel,
+}
+
+/// Which button or finger a press holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Held {
+    Primary,
+    Secondary,
+    Middle,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Press {
+    held: Held,
+    finger: Option<touch::Finger>,
     from: Point,
     /// The first frame after the press, which times its long press.
     since: Option<Instant>,
-    moved: bool,
-    /// The press travelled past [`MOUSE_SLOP`].
-    left_place: bool,
+    dragging: bool,
     /// The long press of this press was reported.
     long: bool,
 }
 
 impl Press {
-    const fn new(from: Point) -> Self {
+    const fn new(held: Held, finger: Option<touch::Finger>, from: Point) -> Self {
         Self {
+            held,
+            finger,
             from,
             since: None,
-            moved: false,
-            left_place: false,
+            dragging: false,
             long: false,
         }
     }
+
+    const fn pointer(&self) -> PointerKind {
+        if self.finger.is_some() {
+            PointerKind::Touch
+        } else {
+            PointerKind::Mouse
+        }
+    }
+
+    const fn slop(&self) -> f32 {
+        if self.finger.is_some() {
+            TOUCH_SLOP
+        } else {
+            MOUSE_SLOP
+        }
+    }
+}
+
+/// Two fingers on the view, orbiting with their midpoint and zooming with their distance.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct TwoFingers {
+    start_mid: Point,
+    start_distance: f32,
+    mid: Point,
+    distance: f32,
+    orbiting: bool,
+    zooming: bool,
+    /// The finger that moved since the last update, read once the other one moves too.
+    moved: Option<touch::Finger>,
 }
 
 /// Raw input in, gestures out.
@@ -87,13 +159,28 @@ impl Press {
 pub struct Recognizer {
     modifiers: Modifiers,
     cursor: Point,
-    primary: Option<Press>,
-    secondary: Option<Press>,
+    press: Option<Press>,
+    fingers: Vec<(touch::Finger, Point)>,
+    two: Option<TwoFingers>,
+    /// The fingers gave up their gesture and are ignored until all lift.
+    lost: bool,
+    last_tap: Option<(Instant, Point)>,
+    scroll_input: ScrollInput,
+    /// A plain pixel scroll moved along both axes, so `Automatic` reads a touchpad.
+    touchpad_seen: bool,
+    /// Physical pixels per logical pixel, which pixel scrolls arrive in.
+    scale_factor: Option<f32>,
+    last_swipe_orbit: Option<Instant>,
 }
 
 impl Recognizer {
-    /// The gestures `event` makes, `cursor` being where iced saw the pointer.
-    pub fn feed(&mut self, event: &iced::Event, cursor: mouse::Cursor) -> Vec<Gesture> {
+    /// The gestures `event` makes at `now`, `cursor` being where iced saw the pointer.
+    pub fn feed(
+        &mut self,
+        event: &iced::Event,
+        cursor: mouse::Cursor,
+        now: Instant,
+    ) -> Vec<Gesture> {
         let mut out = Vec::new();
         if let (mouse::Cursor::Available(at), iced::Event::Mouse(mouse::Event::ButtonPressed(_))) =
             (cursor, event)
@@ -107,112 +194,365 @@ impl Recognizer {
             iced::Event::Window(iced::window::Event::RedrawRequested(now)) => {
                 self.tick(*now, &mut out);
             }
-            iced::Event::Mouse(event) => self.mouse(event, &mut out),
+            iced::Event::Mouse(event) => self.mouse(event, now, &mut out),
+            iced::Event::Touch(event) => self.touch(event, now, &mut out),
             _ => {}
         }
         out
     }
 
-    /// Whether a button is down.
+    /// Whether a button or finger is down.
     #[must_use]
     pub const fn holding(&self) -> bool {
-        self.primary.is_some() || self.secondary.is_some()
+        self.press.is_some() || self.two.is_some()
     }
 
     /// Whether a press waits for its long press, which needs frames to time it.
     #[must_use]
     pub fn waiting(&self) -> bool {
-        self.primary.is_some_and(|p| !p.left_place && !p.long)
+        self.press
+            .is_some_and(|p| p.held == Held::Primary && !p.dragging && !p.long)
     }
 
     /// Forgets the presses in progress, for a view that misses their release.
-    pub const fn reset(&mut self) {
-        self.primary = None;
-        self.secondary = None;
+    pub fn reset(&mut self) {
+        self.press = None;
+        self.fingers.clear();
+        self.two = None;
+        self.lost = false;
     }
 
-    const fn gesture(&self, kind: GestureKind, position: Point) -> Gesture {
+    /// Sets the scroll input setting, and whether this session already saw a touchpad.
+    pub const fn set_scroll_input(&mut self, input: ScrollInput, touchpad_seen: bool) {
+        self.scroll_input = input;
+        self.touchpad_seen |= touchpad_seen;
+    }
+
+    pub const fn set_scale_factor(&mut self, scale_factor: f32) {
+        self.scale_factor = Some(scale_factor);
+    }
+
+    /// Whether a plain pixel scroll moved along both axes in this view.
+    #[must_use]
+    pub const fn touchpad_seen(&self) -> bool {
+        self.touchpad_seen
+    }
+
+    #[must_use]
+    pub const fn scroll_input(&self) -> ScrollInput {
+        self.scroll_input
+    }
+
+    /// Whether pixel scrolls read as a touchpad's swipes.
+    #[must_use]
+    pub const fn reads_touchpad(&self) -> bool {
+        match self.scroll_input {
+            ScrollInput::Automatic => self.touchpad_seen,
+            ScrollInput::MouseWheel => false,
+            ScrollInput::Touchpad => true,
+        }
+    }
+
+    const fn gesture(&self, kind: GestureKind, position: Point, pointer: PointerKind) -> Gesture {
         Gesture {
             kind,
             position,
-            pointer: PointerKind::Mouse,
+            pointer,
             modifiers: self.modifiers,
         }
     }
 
     fn tick(&mut self, now: Instant, out: &mut Vec<Gesture>) {
-        let Some(press) = &mut self.primary else {
+        let Some(press) = &mut self.press else {
             return;
         };
-        if press.left_place || press.long {
+        if press.held != Held::Primary || press.dragging || press.long {
             return;
         }
         if now.duration_since(*press.since.get_or_insert(now)) >= LONG_PRESS {
             press.long = true;
-            let from = press.from;
-            out.push(self.gesture(GestureKind::LongPress, from));
+            let press = *press;
+            out.push(self.gesture(GestureKind::LongPress, press.from, press.pointer()));
         }
     }
 
-    fn mouse(&mut self, event: &mouse::Event, out: &mut Vec<Gesture>) {
+    /// The press moved to `position`, `delta` since its last move.
+    fn press_moved(&mut self, position: Point, delta: Vector, out: &mut Vec<Gesture>) {
+        let Some(press) = &mut self.press else {
+            return;
+        };
+        let starts = !press.dragging && press.from.distance(position) >= press.slop();
+        if !press.dragging && !starts {
+            return;
+        }
+        press.dragging = true;
+        let press = *press;
+        let delta = if starts { position - press.from } else { delta };
+        let (kind, at) = match press.held {
+            Held::Primary if starts => (GestureKind::DragStart { from: press.from }, position),
+            Held::Primary => (GestureKind::Drag, position),
+            Held::Secondary => (
+                GestureKind::Orbit {
+                    delta,
+                    begins: starts,
+                },
+                if starts { press.from } else { position },
+            ),
+            Held::Middle => (GestureKind::Pan { delta }, position),
+        };
+        out.push(self.gesture(kind, at, press.pointer()));
+    }
+
+    /// The press came up at `position`: a drag end, a tap, or a right click's long press.
+    fn press_released(
+        &mut self,
+        press: Press,
+        position: Point,
+        now: Instant,
+        out: &mut Vec<Gesture>,
+    ) {
+        let pointer = press.pointer();
+        if press.dragging {
+            out.push(self.gesture(GestureKind::DragEnd, position, pointer));
+            return;
+        }
+        match press.held {
+            Held::Primary => {
+                let double = !press.long
+                    && self.last_tap.is_some_and(|(at, from)| {
+                        now.duration_since(at) <= DOUBLE_TAP
+                            && from.distance(position) <= DOUBLE_TAP_PX
+                    });
+                self.last_tap = (!double && !press.long).then_some((now, position));
+                let kind = if double {
+                    GestureKind::DoubleTap
+                } else {
+                    GestureKind::Tap
+                };
+                out.push(self.gesture(kind, position, pointer));
+            }
+            Held::Secondary => out.push(self.gesture(GestureKind::LongPress, press.from, pointer)),
+            Held::Middle => {}
+        }
+    }
+
+    fn mouse(&mut self, event: &mouse::Event, now: Instant, out: &mut Vec<Gesture>) {
+        let held = |button: &mouse::Button| match button {
+            mouse::Button::Left => Some(Held::Primary),
+            mouse::Button::Right => Some(Held::Secondary),
+            mouse::Button::Middle => Some(Held::Middle),
+            _ => None,
+        };
         match event {
             mouse::Event::CursorMoved { position } => {
                 let delta = *position - self.cursor;
                 self.cursor = *position;
-                if let Some(press) = &mut self.primary {
-                    let starts = !press.moved;
-                    press.moved = true;
-                    press.left_place |= press.from.distance(*position) >= MOUSE_SLOP;
-                    let kind = if starts {
-                        GestureKind::DragStart { from: press.from }
-                    } else {
-                        GestureKind::Drag
-                    };
-                    out.push(self.gesture(kind, *position));
-                } else if let Some(press) = &mut self.secondary {
-                    let begins = !press.moved;
-                    press.moved = true;
-                    let (delta, at) = if begins {
-                        (*position - press.from, press.from)
-                    } else {
-                        (delta, *position)
-                    };
-                    out.push(self.gesture(GestureKind::Orbit { delta, begins }, at));
-                } else {
-                    out.push(self.gesture(GestureKind::Hover, *position));
+                if self.press.is_some_and(|p| p.finger.is_none()) {
+                    self.press_moved(*position, delta, out);
+                } else if self.press.is_none() && self.fingers.is_empty() {
+                    out.push(self.gesture(GestureKind::Hover, *position, PointerKind::Mouse));
                 }
             }
-            mouse::Event::ButtonPressed(mouse::Button::Left) => {
-                self.primary = Some(Press::new(self.cursor));
-            }
-            mouse::Event::ButtonPressed(mouse::Button::Right) => {
-                self.secondary = Some(Press::new(self.cursor));
-            }
-            mouse::Event::ButtonReleased(mouse::Button::Left) => {
-                let kind = match self.primary.take() {
-                    Some(press) if !press.moved => GestureKind::Tap,
-                    _ => GestureKind::DragEnd,
-                };
-                out.push(self.gesture(kind, self.cursor));
-            }
-            mouse::Event::ButtonReleased(mouse::Button::Right) => {
-                if self.secondary.take().is_some_and(|p| p.moved) && self.primary.is_none() {
-                    out.push(self.gesture(GestureKind::DragEnd, self.cursor));
+            mouse::Event::ButtonPressed(button)
+                if self.press.is_none() && self.fingers.is_empty() =>
+            {
+                if let Some(held) = held(button) {
+                    self.press = Some(Press::new(held, None, self.cursor));
                 }
             }
-            mouse::Event::WheelScrolled { delta } => {
-                let exponent = match delta {
-                    mouse::ScrollDelta::Lines { y, .. } => y * LINE_ZOOM,
-                    mouse::ScrollDelta::Pixels { y, .. } => y * PIXEL_ZOOM,
+            mouse::Event::ButtonReleased(button) => {
+                let Some(held) = held(button) else {
+                    return;
                 };
-                out.push(self.gesture(
-                    GestureKind::Zoom {
-                        factor: (-exponent).exp(),
-                    },
-                    self.cursor,
-                ));
+                let Some(press) = self.press.filter(|p| p.held == held && p.finger.is_none())
+                else {
+                    if self.press.is_none() && held == Held::Primary {
+                        out.push(self.gesture(
+                            GestureKind::DragEnd,
+                            self.cursor,
+                            PointerKind::Mouse,
+                        ));
+                    }
+                    return;
+                };
+                self.press = None;
+                self.press_released(press, self.cursor, now, out);
             }
+            mouse::Event::WheelScrolled { delta } => self.scroll(*delta, now, out),
             _ => {}
         }
+    }
+
+    fn scroll(&mut self, delta: mouse::ScrollDelta, now: Instant, out: &mut Vec<Gesture>) {
+        let zoom = |exponent: f32| GestureKind::Zoom {
+            factor: (-exponent).exp(),
+        };
+        let scale = self.scale_factor.unwrap_or(1.0);
+        let kind = match delta {
+            mouse::ScrollDelta::Lines { y, .. } => zoom(y * LINE_ZOOM),
+            mouse::ScrollDelta::Pixels { y, .. } if self.modifiers.control() => {
+                zoom(y / scale * PIXEL_ZOOM)
+            }
+            mouse::ScrollDelta::Pixels { x, y } => {
+                let (x, y) = (x / scale, y / scale);
+                // A shifted or tilted wheel scrolls sideways too, only a touchpad moves both ways at once.
+                self.touchpad_seen |= self.modifiers.is_empty() && x != 0.0 && y != 0.0;
+                if !self.reads_touchpad() {
+                    zoom(y * PIXEL_ZOOM)
+                } else if self.modifiers.shift() {
+                    let begins = self
+                        .last_swipe_orbit
+                        .is_none_or(|last| now.duration_since(last) > SWIPE_GAP);
+                    self.last_swipe_orbit = Some(now);
+                    GestureKind::Orbit {
+                        delta: Vector::new(x, y),
+                        begins,
+                    }
+                } else {
+                    GestureKind::Pan {
+                        delta: Vector::new(x, y),
+                    }
+                }
+            }
+        };
+        out.push(self.gesture(kind, self.cursor, PointerKind::Mouse));
+    }
+
+    fn touch(&mut self, event: &touch::Event, now: Instant, out: &mut Vec<Gesture>) {
+        match *event {
+            touch::Event::FingerPressed { id, position } => {
+                self.fingers.retain(|(f, _)| *f != id);
+                self.fingers.push((id, position));
+                self.finger_down(id, position, out);
+            }
+            touch::Event::FingerMoved { id, position } => {
+                let Some(finger) = self.fingers.iter_mut().find(|(f, _)| *f == id) else {
+                    return;
+                };
+                let delta = position - finger.1;
+                finger.1 = position;
+                if self.press.is_some_and(|p| p.finger == Some(id)) {
+                    self.press_moved(position, delta, out);
+                } else if let Some(two) = &mut self.two {
+                    // Each finger reports its own move, so a frame is read once both did.
+                    if two.moved.is_none() {
+                        two.moved = Some(id);
+                    } else {
+                        two.moved = two.moved.filter(|f| *f == id);
+                        self.two_moved(out);
+                    }
+                }
+            }
+            touch::Event::FingerLifted { id, position } => {
+                if self.two.is_some_and(|t| t.moved.is_some()) {
+                    self.two_moved(out);
+                }
+                self.fingers.retain(|(f, _)| *f != id);
+                if let Some(press) = self.press.filter(|p| p.finger == Some(id)) {
+                    self.press = None;
+                    self.press_released(press, position, now, out);
+                } else if self.fingers.len() < 2 {
+                    if let Some(two) = self.two.take() {
+                        if two.orbiting || two.zooming {
+                            out.push(self.gesture(
+                                GestureKind::DragEnd,
+                                two.mid,
+                                PointerKind::Touch,
+                            ));
+                        }
+                        self.lost = true;
+                    }
+                }
+                if self.fingers.is_empty() {
+                    self.lost = false;
+                }
+            }
+            touch::Event::FingerLost { id, position } => {
+                self.fingers.retain(|(f, _)| *f != id);
+                if self.press.is_some_and(|p| p.finger == Some(id)) || self.two.is_some() {
+                    self.press = None;
+                    self.two = None;
+                    self.lost = true;
+                    out.push(self.gesture(GestureKind::Cancel, position, PointerKind::Touch));
+                }
+                if self.fingers.is_empty() {
+                    self.lost = false;
+                }
+            }
+        }
+    }
+
+    fn finger_down(&mut self, id: touch::Finger, position: Point, out: &mut Vec<Gesture>) {
+        if self.lost {
+            return;
+        }
+        match self.fingers.len() {
+            1 if self.press.is_none() => {
+                self.press = Some(Press::new(Held::Primary, Some(id), position));
+                out.push(self.gesture(GestureKind::Hover, position, PointerKind::Touch));
+            }
+            2 if self.press.is_none_or(|p| p.finger.is_some()) => {
+                if self.press.take().is_some_and(|p| p.dragging) {
+                    out.push(self.gesture(GestureKind::DragCancel, position, PointerKind::Touch));
+                }
+                let (mid, distance) = self.spread();
+                self.two = Some(TwoFingers {
+                    start_mid: mid,
+                    start_distance: distance,
+                    mid,
+                    distance,
+                    orbiting: false,
+                    zooming: false,
+                    moved: None,
+                });
+            }
+            _ => {
+                if self.press.take().is_some() || self.two.take().is_some() {
+                    out.push(self.gesture(GestureKind::Cancel, position, PointerKind::Touch));
+                }
+                self.lost = true;
+            }
+        }
+    }
+
+    /// Midpoint and distance of the first two fingers.
+    fn spread(&self) -> (Point, f32) {
+        let (a, b) = (self.fingers[0].1, self.fingers[1].1);
+        (
+            Point::new(f32::midpoint(a.x, b.x), f32::midpoint(a.y, b.y)),
+            a.distance(b).max(1.0),
+        )
+    }
+
+    fn two_moved(&mut self, out: &mut Vec<Gesture>) {
+        let Some(mut two) = self.two else {
+            return;
+        };
+        let (mid, distance) = self.spread();
+        let begins = !two.orbiting && two.start_mid.distance(mid) > ORBIT_DEAD_PX;
+        two.orbiting |= begins;
+        two.zooming |= (distance / two.start_distance - 1.0).abs() > PINCH_DEAD;
+        if two.orbiting {
+            out.push(self.gesture(
+                GestureKind::Orbit {
+                    delta: mid - two.mid,
+                    begins,
+                },
+                if begins { two.start_mid } else { mid },
+                PointerKind::Touch,
+            ));
+        }
+        if two.zooming {
+            out.push(self.gesture(
+                GestureKind::Zoom {
+                    factor: two.distance / distance,
+                },
+                mid,
+                PointerKind::Touch,
+            ));
+        }
+        two.mid = mid;
+        two.distance = distance;
+        self.two = Some(two);
     }
 }

@@ -2671,6 +2671,7 @@ dependencies = [
  "nalgebra",
  "occara",
  "project",
+ "serde",
  "sketch-solver",
  "uuid",
  "viewport",

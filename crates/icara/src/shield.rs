@@ -3,14 +3,15 @@
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Operation, Tree};
 use iced::advanced::{mouse, renderer, Clipboard, Shell, Widget};
-use iced::{Element, Event, Length, Rectangle, Size, Vector};
+use iced::{touch, Element, Event, Length, Rectangle, Size, Vector};
 
 /// Wraps a floating layer so pointer input over it never reaches the
 /// viewport underneath.
 ///
-/// Captures presses and wheel scrolls inside the layer bounds. Releases
-/// stay uncaptured so a drag started on the viewport still ends when the
-/// cursor lands on a panel.
+/// Captures presses, finger touches and wheel scrolls inside the layer
+/// bounds. Releases and moves stay uncaptured so a drag started on the
+/// viewport still ends when the cursor lands on a panel, and the viewport
+/// ignores the moves of a finger it never saw touch down.
 pub fn shield<'a, Message: 'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
     Element::new(Shield {
         content: content.into(),
@@ -93,16 +94,21 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Shield<'_, Messag
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
-        let shielded = matches!(
-            event,
-            Event::Mouse(mouse::Event::ButtonPressed(_) | mouse::Event::WheelScrolled { .. })
-        );
+        let shielded = match event {
+            Event::Mouse(mouse::Event::ButtonPressed(_) | mouse::Event::WheelScrolled { .. }) => {
+                cursor.is_over(layout.bounds())
+            }
+            Event::Touch(touch::Event::FingerPressed { position, .. }) => {
+                layout.bounds().contains(*position)
+            }
+            _ => false,
+        };
 
         self.content.as_widget_mut().update(
             tree, event, layout, cursor, renderer, clipboard, shell, viewport,
         );
 
-        if shielded && cursor.is_over(layout.bounds()) {
+        if shielded {
             shell.capture_event();
         }
     }
