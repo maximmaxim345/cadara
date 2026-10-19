@@ -137,6 +137,11 @@ impl Analysis {
         self.section.is_some()
     }
 
+    /// The section the open Section panel edits.
+    pub fn section_edited(&self) -> Option<Uuid> {
+        self.section.as_ref().map(|s| s.id)
+    }
+
     /// Whether clicks in the view pick the section's plane.
     pub fn section_picking(&self) -> bool {
         self.section.as_ref().is_some_and(|s| s.picking)

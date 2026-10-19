@@ -159,7 +159,13 @@ impl PartWorkspace {
                     ),
                     Message::Analysis,
                 )
-                .map(|dialog| container(shield(dialog)).padding(dialog_padding).into()),
+                .map(|dialog| {
+                    let dialog = iced::widget::sensor(shield(dialog))
+                        .key(self.analysis.section_edited())
+                        .on_show(Message::DialogResized)
+                        .on_resize(Message::DialogResized);
+                    container(dialog).padding(dialog_padding).into()
+                }),
             self.analysis.measure_panel(Self::units(cx)).map(|panel| {
                 container(shield(panel.map(Message::Analysis)))
                     .padding(dialog_padding)

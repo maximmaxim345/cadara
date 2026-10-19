@@ -15,9 +15,9 @@ use modeling_workspace::viewport::state::ModelingViewportState;
 
 impl PartWorkspace {
     /// Viewport margins under the floating header, the left column, the
-    /// parameter dialog, and the view cube.
+    /// parameter dialog or the Section panel, and the view cube.
     pub(crate) fn viewport_insets(&self, cx: &ViewCx<'_>) -> iced::Padding {
-        if self.selected_step.is_none() {
+        if self.selected_step.is_none() && !self.analysis.section_shown() {
             return COLUMN_INSETS;
         }
         crate::view_frame::dialog_insets(cx.viewport, cx.shared.dialog_height)

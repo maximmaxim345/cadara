@@ -337,7 +337,7 @@ impl AssemblyWorkspace {
 
     /// The free part of the view, beside or below the dialog while one is open.
     fn sync_free_frame(&self, cx: &ViewCx<'_>) {
-        let insets = if Self::draft(cx).is_some() {
+        let insets = if Self::draft(cx).is_some() || self.analysis.section_shown() {
             crate::view_frame::dialog_insets(cx.viewport, self.dialog_height)
         } else {
             COLUMN_INSETS
@@ -466,7 +466,13 @@ impl AssemblyWorkspace {
                     self.analysis
                         .section_dialog(plane_label, field.into(), Message::Analysis)
                 })
-                .map(|dialog| container(shield(dialog)).padding(dialog_padding).into()),
+                .map(|dialog| {
+                    let dialog = iced::widget::sensor(shield(dialog))
+                        .key(self.analysis.section_edited())
+                        .on_show(Message::DialogResized)
+                        .on_resize(Message::DialogResized);
+                    container(dialog).padding(dialog_padding).into()
+                }),
             self.analysis.measure_panel(UNITS).map(|panel| {
                 container(shield(panel.map(Message::Analysis)))
                     .padding(dialog_padding)
