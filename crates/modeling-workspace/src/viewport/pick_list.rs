@@ -19,6 +19,8 @@ use super::{
 pub enum PickCandidate {
     /// A face or edge of the model.
     Pick(PickHit),
+    /// The body of a face, as the face it lies under.
+    Body(PickHit),
     /// A region of a shown sketch, with the sketch step.
     Region(Uuid, RegionRef),
     /// A curve of a shown sketch, as sketch step and entity.
@@ -37,7 +39,7 @@ impl PickCandidate {
                 Some(hit.name.step)
             }
             Self::Region(sketch, _) | Self::Curve(sketch, _) => Some(*sketch),
-            Self::Pick(_) | Self::Plane(_) => None,
+            Self::Pick(_) | Self::Body(_) | Self::Plane(_) => None,
         }
     }
 }
@@ -103,7 +105,8 @@ fn clear_hover(state: &mut ModelingViewportState) {
 }
 
 /// Everything under `at` the pick mode takes: edges near it, the face in
-/// front, regions and curves of shown sketches, then planes, each nearest first.
+/// front and in plain selection its body, regions and curves of shown
+/// sketches, then planes, each nearest first.
 #[must_use]
 pub fn candidates(
     state: &ModelingViewportState,
@@ -127,12 +130,26 @@ pub fn candidates(
     // Only the face in front, which the cursor shows.
     let face = face_hit(mesh, &ray, clip);
     out.extend(match mode {
-        PickMode::Normal | PickMode::Faces => face.map(PickCandidate::Pick),
-        PickMode::Profiles => face.filter(|f| f.planar).map(PickCandidate::Pick),
+        PickMode::Normal => face
+            .into_iter()
+            .flat_map(|face| {
+                let body =
+                    (face.name.tag != NameTag::Inserted).then(|| PickCandidate::Body(face.clone()));
+                std::iter::once(PickCandidate::Pick(face)).chain(body)
+            })
+            .collect(),
+        PickMode::Faces => face.map(PickCandidate::Pick).into_iter().collect(),
+        PickMode::Profiles => face
+            .filter(|f| f.planar)
+            .map(PickCandidate::Pick)
+            .into_iter()
+            .collect(),
         PickMode::Plane => face
             .filter(|f| f.planar)
-            .map(|face| PickCandidate::Plane(PlaneCandidate::Face(Box::new(selected_pick(face))))),
-        _ => None,
+            .map(|face| PickCandidate::Plane(PlaneCandidate::Face(Box::new(selected_pick(face)))))
+            .into_iter()
+            .collect(),
+        _ => Vec::new(),
     });
     if matches!(
         mode,
@@ -179,7 +196,7 @@ pub fn hover(state: &mut ModelingViewportState, index: Option<usize>) {
     let candidate = index.and_then(|i| list.candidates.get(i)).cloned();
     clear_hover(state);
     match candidate {
-        Some(PickCandidate::Pick(hit)) => state.hovered = Some(hit.name),
+        Some(PickCandidate::Pick(hit) | PickCandidate::Body(hit)) => state.hovered = Some(hit.name),
         Some(PickCandidate::Region(sketch, region)) => {
             state.hovered_region = Some((sketch, region.boundary));
         }

@@ -245,6 +245,8 @@ pub struct ModelingViewportState {
     pub pick_list_at: Option<iced::Point>,
     /// The step a double tap outside sketch mode asks the application to open.
     pub open_step: Option<Uuid>,
+    /// A face whose body the pick list chose, for the application to select.
+    pub body_picked: Option<TopoName>,
     /// The sketch plane points under a drawing finger and of the point it places above it.
     pub touch_lift: Option<[Point2D; 2]>,
     /// The camera when the touch gesture in progress began, restored when it is cancelled.

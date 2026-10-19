@@ -288,10 +288,11 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
 - Overlapping picks: a long press, held in place for 0.5 s
   (`gesture::LONG_PRESS`), or a right click opens the pick list when more
   than one thing the pick mode takes lies under it: the edges near the
-  cursor, the face in front, regions and curves of shown sketches and,
-  while a Plane field picks, every plane. Hovering an entry shows it in the
-  view, choosing it picks it like a click, and the release of the held
-  press clicks nothing. Sketch mode has no pick list.
+  cursor, the face in front and in plain selection its body, regions and
+  curves of shown sketches and, while a Plane field picks, every plane.
+  Hovering an entry shows it in the view, choosing it picks it like a
+  click (the body entry selects its Parts row), and the release of the
+  held press clicks nothing. Sketch mode has no pick list.
 - A sketch hides once a built step builds from its regions or curves
   (Extrude, Revolve, Sweep profile and path, Loft sections), like in Fusion.
   Its eye shows it again and that choice sticks, also when another step

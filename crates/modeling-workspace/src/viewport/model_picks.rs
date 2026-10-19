@@ -414,6 +414,11 @@ pub(super) fn apply_candidate(
             state.plane_picked = Some(plane);
             return;
         }
+        PickCandidate::Body(face) => {
+            apply_model_hit(state, None, bounds);
+            state.body_picked = Some(face.name);
+            return;
+        }
     };
     apply_model_hit(state, Some(hit), bounds);
 }

@@ -1,7 +1,9 @@
 //! Work after every message: drains viewport gestures and syncs the viewport with the part.
 
 use crate::part::design_panel::StepMessage;
+use crate::part::parts_panel::PanelMessage;
 use crate::part::{Cx, Message, PartWorkspace};
+use modeling_module::body::PartId;
 use modeling_module::operation::sketch::SketchChange;
 use modeling_module::session_data::{SessionChange, SketchTool};
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -19,6 +21,18 @@ impl PartWorkspace {
         id.map_or_else(iced::Task::none, |id| {
             self.update_tree(cx, &StepMessage::EditStep(id))
         })
+    }
+
+    /// Selects the Parts row of the body the pick list chose.
+    fn select_picked_body(&mut self, cx: &mut Cx<'_>) {
+        let face = cx
+            .viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.body_picked.take())
+            .flatten();
+        if let Some(body) = face.and_then(|face| Self::body_of(&cx.read(), &face)) {
+            self.update_panels(cx, PanelMessage::SelectPart(PartId::Body(body)));
+        }
     }
 
     /// Drains pending viewport gestures into one committed batch, then hands the part's state to the viewport.
@@ -86,6 +100,7 @@ impl PartWorkspace {
             placement = iced::Task::batch([placement, self.edit_dimension(cx, id)]);
         }
         placement = iced::Task::batch([placement, self.open_double_tapped(cx)]);
+        self.select_picked_body(cx);
         if tool_done {
             Self::commit_session(cx, SessionChange::SetTool(SketchTool::Select));
         }

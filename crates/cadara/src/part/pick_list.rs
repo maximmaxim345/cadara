@@ -2,9 +2,10 @@
 //! overlapping faces, edges, regions, curves and planes under it.
 
 use crate::part::{Message, PartWorkspace, ViewCx};
+use modeling_module::body::{BodyId, PartId};
 use modeling_module::operation::sketch::SketchEntity;
 use modeling_module::operation::ModelingOperation;
-use modeling_module::topo::name::SubshapeKind;
+use modeling_module::topo::name::{SubshapeKind, TopoName};
 use modeling_workspace::viewport::pick_list::{self, PickCandidate};
 use modeling_workspace::viewport::plane_pick::PlaneCandidate;
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -75,6 +76,16 @@ impl PartWorkspace {
         ))
     }
 
+    /// The body `face` belongs to in the built model.
+    pub(crate) fn body_of(cx: &ViewCx<'_>, face: &TopoName) -> Option<BodyId> {
+        let model = cx
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()?
+            .model?;
+        Some(model.0.body_of_face(face)?.id.clone())
+    }
+
     /// What a pick list entry shows: the kind of thing and the step it comes from.
     pub(crate) fn candidate_label(cx: &ViewCx<'_>, candidate: &PickCandidate) -> String {
         let steps = Self::steps(cx);
@@ -85,6 +96,10 @@ impl PartWorkspace {
         match candidate {
             PickCandidate::Pick(hit) if hit.kind == SubshapeKind::Face => of("Face", hit.name.step),
             PickCandidate::Pick(hit) => of("Edge", hit.name.step),
+            PickCandidate::Body(face) => Self::body_of(cx, &face.name).map_or_else(
+                || "Body".into(),
+                |body| Self::part_title(cx, &PartId::Body(body)),
+            ),
             PickCandidate::Region(sketch, _) => of("Region", *sketch),
             PickCandidate::Curve(sketch, entity) => {
                 let kind = steps
