@@ -7,10 +7,12 @@ use modeling_module::operation::sketch_solve::takes_freedom;
 use modeling_module::operation::Operation;
 use uuid::Uuid;
 
-use super::sketch_mode::{
-    closest_on_entity, dist2d, point_pos, Cursor, ENTITY_SNAP_PX, POINT_SNAP_PX,
-};
+use super::sketch_mode::{closest_on_entity, dist2d, point_pos, Cursor};
 
+/// Point snap radius in logical pixels.
+pub(super) const POINT_SNAP_PX: f64 = 10.0;
+/// Entity snap radius in logical pixels.
+pub(super) const ENTITY_SNAP_PX: f64 = 6.0;
 /// Auto horizontal, vertical, parallel and perpendicular threshold.
 const AUTO_CONSTRAINT_DEGREES: f64 = 3.0;
 /// Auto tangent threshold, looser since arcs are drawn by eye.
@@ -32,6 +34,15 @@ pub(super) fn is_fixed(sketch: &Sketch, point: Uuid) -> bool {
 fn unit(a: Point2D, b: Point2D) -> Option<(f64, f64)> {
     let length = dist2d(a, b);
     (length > 1e-12).then(|| ((b.x - a.x) / length, (b.y - a.y) / length))
+}
+
+/// Sine of the angle by which the unit direction `d` misses running along `along`, or square to it.
+fn miss(d: (f64, f64), along: (f64, f64), square: bool) -> f64 {
+    if square {
+        d.0.mul_add(along.0, d.1 * along.1).abs()
+    } else {
+        d.0.mul_add(along.1, -(d.1 * along.0)).abs()
+    }
 }
 
 /// Lines through the stored point `point` at `from` other than `except` and projected ones, pointing away from it.
@@ -224,18 +235,16 @@ fn line_direction(
     let start = point_pos(sketch, anchor, &[])?;
     let (dx, dy) = unit(start, to)?;
     let tolerance = AUTO_CONSTRAINT_DEGREES.to_radians().sin();
-    if dy.abs() < tolerance {
+    if miss((dx, dy), (1.0, 0.0), false) < tolerance {
         return Some((SketchConstraint::Horizontal { line }, (1.0, 0.0)));
     }
-    if dx.abs() < tolerance {
+    if miss((dx, dy), (0.0, 1.0), false) < tolerance {
         return Some((SketchConstraint::Vertical { line }, (0.0, 1.0)));
     }
     lines_at(sketch, anchor, start, line).find_map(|(other, (lx, ly))| {
-        let cross = dx.mul_add(ly, -(dy * lx));
-        let dot = dx.mul_add(lx, dy * ly);
-        if cross.abs() < tolerance {
+        if miss((dx, dy), (lx, ly), false) < tolerance {
             Some((SketchConstraint::Parallel { a: line, b: other }, (lx, ly)))
-        } else if dot.abs() < tolerance {
+        } else if miss((dx, dy), (lx, ly), true) < tolerance {
             Some((
                 SketchConstraint::Perpendicular { a: line, b: other },
                 (-ly, lx),
@@ -252,9 +261,9 @@ fn touches(sketch: &Sketch, round: Uuid, anchor: Uuid, at: Point2D) -> Option<bo
         SketchEntity::Circle { center, .. } | SketchEntity::Arc { center, .. } => center,
         SketchEntity::Line { .. } | SketchEntity::ProjectedEdge { .. } => return None,
     };
-    let (dx, dy) = unit(point_pos(sketch, anchor, &[])?, at)?;
-    let (rx, ry) = unit(point_pos(sketch, center, &[])?, at)?;
-    Some(dx.mul_add(rx, dy * ry).abs() < TANGENT_DEGREES.to_radians().sin())
+    let d = unit(point_pos(sketch, anchor, &[])?, at)?;
+    let r = unit(point_pos(sketch, center, &[])?, at)?;
+    Some(miss(d, r, true) < TANGENT_DEGREES.to_radians().sin())
 }
 
 /// The line an arc starting or ending at the stored `point` at `at` around `center` leaves tangentially.
@@ -264,10 +273,10 @@ pub(super) fn arc_end_tangent(
     at: Point2D,
     center: Point2D,
 ) -> Option<Uuid> {
-    let (rx, ry) = unit(center, at)?;
+    let r = unit(center, at)?;
     let tolerance = TANGENT_DEGREES.to_radians().sin();
     lines_at(sketch, point, at, Uuid::nil())
-        .find(|(_, (lx, ly))| lx.mul_add(rx, ly * ry).abs() < tolerance)
+        .find(|(_, l)| miss(*l, r, true) < tolerance)
         .map(|(line, _)| line)
 }
 

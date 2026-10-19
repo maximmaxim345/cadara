@@ -74,11 +74,6 @@ fn arc_polyline(center: Point2D, radius: f64, start: f64, sweep: f64) -> Vec<Poi
 
 use super::picking::Ray;
 
-/// Point snap radius in logical pixels.
-pub(super) const POINT_SNAP_PX: f64 = 10.0;
-/// Entity snap radius in logical pixels.
-pub(super) const ENTITY_SNAP_PX: f64 = 6.0;
-
 /// Ray-plane intersection in sketch coordinates, `None` when parallel or
 /// behind the ray origin. Inverse of the frame's `lift`.
 #[must_use]
@@ -285,6 +280,7 @@ use modeling_module::operation::Operation;
 
 use super::inference::{
     arc_end_tangent, holds_point, infer, is_fixed, mark_automatic, Classified, Inference,
+    ENTITY_SNAP_PX, POINT_SNAP_PX,
 };
 use modeling_module::session_data::{ConstraintKind, SketchTool};
 
