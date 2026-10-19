@@ -34,8 +34,8 @@ belongs on the desktop too, the pivot must not confuse when nothing or
 something far away lies under the cursor, and the sheet's grab bar
 misleads. From the second look on 2026-10-19: a grab bar may stay when it
 really drags and keeps its label, a phone held upright needs no top bar
-either, the drawer button belongs to the view, a toolbar that doesn't fit
-scrolls sideways and shows a cut off tool at its edge, the tool gallery's look carries over to the suggestions, and
+either, the drawer button belongs to the view, a group that doesn't fit
+scrolls sideways inside its border and fades out the tool cut at its edge, the tool gallery's look carries over to the suggestions, and
 navigation is one pattern on Wide and Medium and another on Compact and
 Phone, the Projects page included.
 
@@ -378,7 +378,7 @@ One `tool_fits` answer drives four things, so they never disagree:
 | Fit | Toolbar (wide) | Toolbar (small screens) | Handle | Suggestion bar |
 |---|---|---|---|---|
 | `Invalid` | Greyed, tip says why | Hidden, still in the gallery greyed | none | never |
-| `Partial` | Enabled, tip names dropped picks | Shown, the toolbar scrolls (5.3) | none | in the gallery behind `More` |
+| `Partial` | Enabled, tip names dropped picks | Shown, its group scrolls (5.3) | none | in the gallery behind `More` |
 | `Complete` | Enabled, tip names dropped picks | Shown | when listed in 2.1 | candidate |
 
 - On every size a press on a greyed tool shows its reason in a callout
@@ -434,7 +434,7 @@ What changes per class:
 | Design, Parts, Parameters | Left column as today | Drawer, open by default, floats over the viewport | Drawer, closed by default | Drawer, 85 % wide, closed by default | Drawer, at most 340 px, closed by default |
 | Drawer button | none | `☰` floating at the bottom left of the view | same | same | same |
 | Step dialogs | Float next to the panels | Float next to the open drawer, else at the top left | Bottom sheet, side sheet in landscape | Bottom sheet | Side sheet on the left |
-| Toolbar | Every tool, `Invalid` greyed | `Invalid` hidden, the rest scroll sideways, then `All tools` | same | None, `All tools` in the suggestion bar | same |
+| Toolbar | Every tool, `Invalid` greyed | `Invalid` hidden, groups that don't fit scroll sideways, then `All tools` | same | None, `All tools` in the suggestion bar | same |
 | Document tabs | Tabs | Tabs, scroll sideways | Document switcher floating next to `☰` | same | same |
 | History group | Undo, Redo, Export | same | Undo, Redo | Undo and Redo floating at the bottom right | same |
 | Header | Tab strip and toolbar | same | Toolbar only | None | None |
@@ -500,11 +500,13 @@ switcher next to `☰`, on the Projects page too (5.6).
   of its own, at the right, since it opens every group, not more of one.
   It shows on Medium and Compact even when every tool fits. Phone shows no
   toolbar.
-- The groups between them scroll sideways when they don't fit: a swipe on
-  touch, a sideways swipe on a touchpad, the wheel with a mouse. The edge
-  with more tools fades out over the tool cut there, so it shows there is
-  more without a label. The order never changes, with the selection or
-  the width.
+- A group that doesn't fit scrolls its own tools sideways inside its
+  border: a swipe on touch, a sideways swipe on a touchpad, the wheel with
+  a mouse. Groups give up width in proportion to their size, and none
+  narrows below three tools, so a short group like Inspect stays whole.
+  The tool cut at an edge with more fades out, the border stays solid, so
+  it shows there is more without a label. The order never changes, with
+  the selection or the width.
 - `All tools` in the toolbar and on the phone, and the suggestion bar's
   `More`, open the
   tool gallery: every toolbar group with every tool in toolbar order, starting with the Document group
@@ -669,8 +671,9 @@ Each step in its own command file with a short sleep, as the other specs.
 12. `resize 1024 768`: the drawer is open over the viewport with `☰` at
     its bottom right edge, Invalid tools are hidden. `resize 768 1024`: the
     drawer is closed, no tab strip, `☰` and the switcher at the bottom
-    left, the toolbar fades out at its right edge before its own `All tools`
-    button, and the wheel over it scrolls it sideways. Opening Extrude shows a bottom
+    left, Create fades out at its right edge inside its border, Inspect
+    shows whole, then `All tools`. The wheel over Create scrolls it
+    sideways. Opening Extrude shows a bottom
     sheet at its short height with `All inputs` and a grab bar. Dragging
     the grab bar up 100 px shows every input, down again the short height.
 13. `resize 390 844`: no header, `☰` and the switcher at the bottom left,
@@ -729,8 +732,8 @@ Each step in its own command file with a short sleep, as the other specs.
   5. `feat(icara,cadara)`: the callout on a press of a greyed tool.
 - `feat/responsive-layout` (L, `cadara`, `icara`, `workspace`, after
   touch-widgets and selection-handles): size classes, drawer, sheets with
-  `Panels::dialog`, bottom and side sheets with the grab bar, the scrolling
-  toolbar, the tool gallery with its Document group (also
+  `Panels::dialog`, bottom and side sheets with the grab bar, the toolbar
+  groups that scroll, the tool gallery with its Document group (also
   behind the suggestion bar's `More`), Export in the title box menu, the
   document switcher, the floating buttons of Compact and Phone and the
   Projects page on small screens.
