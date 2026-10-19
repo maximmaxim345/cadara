@@ -34,8 +34,8 @@ belongs on the desktop too, the pivot must not confuse when nothing or
 something far away lies under the cursor, and the sheet's grab bar
 misleads. From the second look on 2026-10-19: a grab bar may stay when it
 really drags and keeps its label, a phone held upright needs no top bar
-either, the drawer button belongs to the view, the toolbar fills what fits
-by priority, the tool gallery's look carries over to the suggestions, and
+either, the drawer button belongs to the view, a toolbar that doesn't fit
+scrolls sideways and shows a cut off tool at its edge, the tool gallery's look carries over to the suggestions, and
 navigation is one pattern on Wide and Medium and another on Compact and
 Phone, the Projects page included.
 
@@ -378,7 +378,7 @@ One `tool_fits` answer drives four things, so they never disagree:
 | Fit | Toolbar (wide) | Toolbar (small screens) | Handle | Suggestion bar |
 |---|---|---|---|---|
 | `Invalid` | Greyed, tip says why | Hidden, still in the gallery greyed | none | never |
-| `Partial` | Enabled, tip names dropped picks | Shown by priority while they fit (5.3) | none | in the gallery behind `More` |
+| `Partial` | Enabled, tip names dropped picks | Shown, the toolbar scrolls (5.3) | none | in the gallery behind `More` |
 | `Complete` | Enabled, tip names dropped picks | Shown | when listed in 2.1 | candidate |
 
 - On every size a press on a greyed tool shows its reason in a callout
@@ -389,9 +389,9 @@ One `tool_fits` answer drives four things, so they never disagree:
   the workspace boundary: `Panels::suggestions: Vec<Suggestion<M>>` with a
   label, a glyph and the message to send. The
   shell draws the bar, the workspace decides its content.
-- `icara::Tool` gets `priority: u8` and `fit: Fit { Invalid, Partial,
-  Complete }`, so the shell's toolbar band can hide tools by size without
-  knowing the workspace.
+- `icara::Tool` gets `fit: Fit { Invalid, Partial, Complete }`, so the
+  shell's toolbar band can hide tools by size without knowing the
+  workspace.
 
 ## 4. View cube and its menu
 
@@ -434,7 +434,7 @@ What changes per class:
 | Design, Parts, Parameters | Left column as today | Drawer, open by default, floats over the viewport | Drawer, closed by default | Drawer, 85 % wide, closed by default | Drawer, at most 340 px, closed by default |
 | Drawer button | none | `☰` floating at the bottom left of the view | same | same | same |
 | Step dialogs | Float next to the panels | Float next to the open drawer, else at the top left | Bottom sheet, side sheet in landscape | Bottom sheet | Side sheet on the left |
-| Toolbar | Every tool, `Invalid` greyed | `Invalid` hidden, the rest by priority while they fit, then `All tools` | same | None, `All tools` in the suggestion bar | same |
+| Toolbar | Every tool, `Invalid` greyed | `Invalid` hidden, the rest scroll sideways, then `All tools` | same | None, `All tools` in the suggestion bar | same |
 | Document tabs | Tabs | Tabs, scroll sideways | Document switcher floating next to `☰` | same | same |
 | History group | Undo, Redo, Export | same | Undo, Redo | Undo and Redo floating at the bottom right | same |
 | Header | Tab strip and toolbar | same | Toolbar only | None | None |
@@ -496,23 +496,25 @@ switcher next to `☰`, on the Projects page too (5.6).
 ### 5.3 Hidden tools
 
 - Medium and Compact hide `Invalid` tools and show the rest in toolbar
-  order while they fit, leaving out the lowest priority first, then
-  `All tools`, a button of its own after the last group, since it opens
-  every group, not more of one. The priority is fixed (Sketch, Extrude, Fillet, Revolve,
-  Chamfer, Shell, Pattern, Move, Section, Measure, Sweep, Loft, Datum,
-  Image), so the toolbar never changes with the selection. Phone shows no
+  order. The History group stays put at the left and `All tools`, a button
+  of its own, at the right, since it opens every group, not more of one.
+  It shows on Medium and Compact even when every tool fits. Phone shows no
   toolbar.
+- The groups between them scroll sideways when they don't fit: a swipe on
+  touch, a sideways swipe on a touchpad, the wheel with a mouse. The edge
+  with more tools fades out over the tool cut there, so it shows there is
+  more without a label. The order never changes, with the selection or
+  the width.
 - `All tools` in the toolbar and on the phone, and the suggestion bar's
   `More`, open the
-  tool gallery: every toolbar
-  group with every tool in toolbar order, starting with the Document group
+  tool gallery: every toolbar group with every tool in toolbar order, starting with the Document group
   (Undo, Redo, Export), so a desktop user finds Export where the toolbar
   has it. `Invalid` tools are greyed with their reason written under them,
   `Complete` ones are marked with a dot. On Compact and Phone the gallery
   is a bottom sheet, on Wide and Medium a panel under `All tools` or above
   the suggestion bar.
 - Sketch mode follows the same rule with the sketch tools (Line,
-  Rectangle, Circle, Arc first in priority, the rest in the gallery) and the
+  Rectangle, Circle, Arc first, the rest scrolled to) and the
   constraint tools greyed by `constrain::evaluate` as today.
 
 ### 5.4 Document menu and switcher
@@ -667,7 +669,8 @@ Each step in its own command file with a short sleep, as the other specs.
 12. `resize 1024 768`: the drawer is open over the viewport with `☰` at
     its bottom right edge, Invalid tools are hidden. `resize 768 1024`: the
     drawer is closed, no tab strip, `☰` and the switcher at the bottom
-    left, the toolbar ends in its own `All tools` button. Opening Extrude shows a bottom
+    left, the toolbar fades out at its right edge before its own `All tools`
+    button, and the wheel over it scrolls it sideways. Opening Extrude shows a bottom
     sheet at its short height with `All inputs` and a grab bar. Dragging
     the grab bar up 100 px shows every input, down again the short height.
 13. `resize 390 844`: no header, `☰` and the switcher at the bottom left,
@@ -715,8 +718,8 @@ Each step in its own command file with a short sleep, as the other specs.
 - `feat/selection-handles` (L, `modeling-module`, `modeling-workspace`,
   `cadara`, after gestures): handles on the selection, drafts from a drag,
   the Fillet and Chamfer switch, the value box on every handle, value based
-  snap steps, the suggestion bar with presets, `Panels::suggestions`,
-  `Tool::fit` and `Tool::priority`. Commits:
+  snap steps, the suggestion bar with presets, `Panels::suggestions`
+  and `Tool::fit`. Commits:
   1. `feat(modeling-module)`: Fillet and Chamfer convert in a draft.
   2. `feat(modeling-workspace)`: snap steps from the value with a zoom
      floor, the value box.
@@ -726,8 +729,8 @@ Each step in its own command file with a short sleep, as the other specs.
   5. `feat(icara,cadara)`: the callout on a press of a greyed tool.
 - `feat/responsive-layout` (L, `cadara`, `icara`, `workspace`, after
   touch-widgets and selection-handles): size classes, drawer, sheets with
-  `Panels::dialog`, bottom and side sheets with the grab bar, the toolbar
-  filled by priority, the tool gallery with its Document group (also
+  `Panels::dialog`, bottom and side sheets with the grab bar, the scrolling
+  toolbar, the tool gallery with its Document group (also
   behind the suggestion bar's `More`), Export in the title box menu, the
   document switcher, the floating buttons of Compact and Phone and the
   Projects page on small screens.
@@ -779,11 +782,10 @@ numbers stay so older notes still match.
 18. The side sheet in landscape on the left, or on the right?
     Recommendation: left, where dialogs sit on the desktop and where the
     drawer opens, so the view cube and Undo stay put at the right.
-19. The toolbar priority on Medium and Compact: Sketch, Extrude, Fillet,
-    Revolve, Chamfer, Shell, Pattern, Move, Section, Measure, Sweep, Loft,
-    Datum, Image? Recommendation: yes. The first eight make most parts, and
-    a fixed order keeps every button in place when the selection changes,
-    since the suggestion bar already follows the selection.
+19. `All tools` stays at the end of the toolbar on Medium and Compact even
+    when every tool fits? Recommendation: yes. It is also the way to the
+    greyed tools with their reasons, and a button that comes and goes with
+    the window width is harder to find than one that is always there.
 
 ## Changes to older specs and CLAUDE.md
 
