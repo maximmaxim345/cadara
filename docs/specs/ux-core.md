@@ -23,8 +23,8 @@ the chosen projection).
 Owner input: "first impressions decide, clunky is worse than missing
 features" (`NEXT.md` item 6). From the notes of 2026-10-11: orbit around
 the model point under the cursor at drag start with a pivot dot, view cube
-faces go orthographic, snap steps that get smaller for small values (agreed
-as zoom based steps in round numbers). From `vision.md`: handles on the
+faces go orthographic, snap steps that get smaller for small values. From
+2026-10-19: steps follow the value, 1 mm up to 10 mm, then 10 mm. From `vision.md`: handles on the
 selection, a suggestion bar in a fixed place, unfit tools grey out and
 hide on small screens, one gesture scheme everywhere, drawers and sheets.
 From the review of 2026-10-18: the drawer's close button feels wrong, a
@@ -289,17 +289,22 @@ suggestion bar can never disagree with the toolbar.
 
 ### 2.5 Snap steps
 
-- A length step is the smallest of 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2,
-  5, 10, 20, 50, 100 mm whose length on screen at the handle, along the
-  handle's direction, is at least 12 px with a mouse and 20 px with
-  a finger. Zooming in to a small feature gives small steps, zoomed out the
-  steps grow. Values snap to whole multiples of the step, so they stay
-  round.
+- A length snaps to the step of its own size: 0.1 mm below 1 mm, 1 mm
+  from 1 to 10 mm, 10 mm from 10 to 100 mm and 100 mm above. Dragging an
+  arrow out from 0 gives 1, 2, ... 9, 10, 20, 30 ... 100, 200 mm. The step
+  follows the value during the drag, so pulling back below 10 mm gets 1 mm
+  steps again. The value is the dragged distance rounded to the step of
+  its size, so the arrow tip stays under the pointer.
+- Zoom only sets a floor: a step never spans less than 4 px on screen
+  along the handle with a mouse and 8 px with a finger (the floor is the
+  smallest of 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100 mm
+  that does). Zoomed out far, small values then snap coarser than their
+  size, never finer than the hand can hit.
 - An angle step is 15 degrees while the knob's circle is under 150 px in
   radius on screen, 5 degrees under 600 px and 1 degree above.
 - Shift (mouse, touchpad) drags without snapping, shown as `step free`. On
   touch the user zooms in or types into the value box.
-- The step is computed when the drag starts and kept for the drag, so
+- The floor is computed when the drag starts and kept for the drag, so
   zooming with the other hand doesn't make the value jump.
 
 ## 3. Suggestion bar
@@ -615,8 +620,10 @@ Each step in its own command file with a short sleep, as the other specs.
    draft. Drag past the start against the arrow: the title says Chamfer.
    Tap the switch back to Fillet, drag against the arrow again: it stays
    Fillet.
-5. Zoom far in on the box, drag the arrow: `dump` shows a step of 0.1 mm or
-   less. Zoom out until the box is 50 px wide: the step is 5 mm or more.
+5. Drag the arrow to about 7 mm: the depth is 7 mm, the step 1 mm. On to
+   about 34 mm: the depth is 30 mm, the step 10 mm. Back to about 4 mm:
+   4 mm, step 1 mm. Zoom out until the box is 30 px wide and drag again:
+   the step near 0 is coarser than 1 mm.
 6. Click the value box during a draft, type `12.5`, Enter: the depth field
    shows 12.5 mm.
 7. Select an edge: the Shell tip names the dropped edge, and Shell is not
@@ -672,11 +679,12 @@ Each step in its own command file with a short sleep, as the other specs.
   web, the hidden input keyboard.
 - `feat/selection-handles` (L, `modeling-module`, `modeling-workspace`,
   `cadara`, after gestures): handles on the selection, drafts from a drag,
-  the Fillet and Chamfer switch, the value box on every handle, zoom based
+  the Fillet and Chamfer switch, the value box on every handle, value based
   snap steps, the suggestion bar with presets, `Panels::suggestions`,
   `Tool::fit` and `Tool::essential`. Commits:
   1. `feat(modeling-module)`: Fillet and Chamfer convert in a draft.
-  2. `feat(modeling-workspace)`: snap steps from the zoom, the value box.
+  2. `feat(modeling-workspace)`: snap steps from the value with a zoom
+     floor, the value box.
   3. `feat(modeling-workspace,cadara)`: selection handles, drafts from a
      drag.
   4. `feat(workspace,cadara)`: suggestion bar, candidates, presets.
