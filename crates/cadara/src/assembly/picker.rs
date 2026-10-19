@@ -287,6 +287,8 @@ impl AssemblyWorkspace {
                 // A double click also sends two presses, so a third toggle nets one.
                 on_double_click: toggle.clone(),
                 on_right_press: toggle,
+                on_tap: None,
+                on_long_press: None,
             }));
             if expanded {
                 Self::picker_children(cx, picker, &FolderPath::Path(folder), depth + 1, rows);
@@ -344,6 +346,8 @@ impl AssemblyWorkspace {
             on_press: Message::Picker(PickerMessage::Select(data)),
             on_double_click: Message::Picker(PickerMessage::Insert(data)),
             on_right_press: Message::Picker(PickerMessage::Select(data)),
+            on_tap: None,
+            on_long_press: None,
         });
         match blocked {
             Some(reason) => icara::tooltip(row, reason),

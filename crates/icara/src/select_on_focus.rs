@@ -1,5 +1,6 @@
 //! Text inputs that select their whole value when a click focuses them.
 
+use crate::pointer::{Kind, Phase, Pointer};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Operation, Tree};
 use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell, Widget};
@@ -8,10 +9,7 @@ use iced::{Element, Event, Length, Point, Rectangle, Size, Vector};
 
 type InputState = text_input::State<<iced::Renderer as iced::advanced::text::Renderer>::Paragraph>;
 
-/// Travel between press and release beyond which a click selects a range instead.
-const CLICK_SLOP: f32 = 4.0;
-
-/// Wraps a text input so a click that focuses it selects all of its text,
+/// Wraps a text input so a click or tap that focuses it selects all of its text,
 /// the way CAD dialogs let typing replace a value. Publishes `on_focus` when it gains focus.
 pub fn select_on_focus<'a, Message: Clone + 'a>(
     input: text_input::TextInput<'a, Message>,
@@ -30,8 +28,8 @@ struct SelectOnFocus<'a, Message> {
 
 #[derive(Default)]
 struct State {
-    /// Where the press that focused the input happened.
-    focused_at: Option<Point>,
+    /// Where the press that focused the input happened, and its kind.
+    focused_at: Option<(Point, Kind)>,
     focused: bool,
 }
 
@@ -133,17 +131,20 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for SelectOnFo
                 shell.publish(message);
             }
         }
-        match event {
-            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
+        let Some(pointer) = Pointer::from_event(event, cursor) else {
+            return;
+        };
+        let primary = pointer.kind == Kind::Touch || pointer.button == Some(mouse::Button::Left);
+        match pointer.phase {
+            Phase::Press if primary => {
                 state.focused_at = (!was_focused && input.is_focused())
-                    .then(|| cursor.position())
-                    .flatten();
+                    .then_some((pointer.position, pointer.kind));
             }
-            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
-                let clicked = state.focused_at.take().zip(cursor.position());
-                if clicked.is_some_and(|(from, to)| from.distance(to) <= CLICK_SLOP)
-                    && input.is_focused()
-                {
+            Phase::Release if primary => {
+                let clicked = state.focused_at.take().filter(|(from, kind)| {
+                    *kind == pointer.kind && from.distance(pointer.position) <= kind.slop()
+                });
+                if clicked.is_some() && input.is_focused() {
                     input.select_all();
                     shell.request_redraw();
                 }

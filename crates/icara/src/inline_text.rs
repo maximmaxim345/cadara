@@ -32,7 +32,7 @@ pub fn inline_text<'a, Message: Clone + 'a>(
         })
 }
 
-/// Wraps an inline editor so a press outside it sends `on_commit` and Esc sends `on_cancel`.
+/// Wraps an inline editor so a press or finger press outside it sends `on_commit` and Esc sends `on_cancel`.
 pub fn commit_outside<'a, Message: Clone + 'a>(
     content: impl Into<Element<'a, Message>>,
     on_commit: Message,
@@ -128,9 +128,9 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for CommitOuts
             shell.capture_event();
             return;
         }
-        if matches!(event, Event::Mouse(mouse::Event::ButtonPressed(_)))
-            && !cursor.is_over(layout.bounds())
-        {
+        let press = crate::pointer::Pointer::from_event(event, cursor)
+            .is_some_and(|p| p.phase == crate::pointer::Phase::Press);
+        if press && !cursor.is_over(layout.bounds()) {
             shell.publish(self.on_commit.clone());
         }
         self.content.as_widget_mut().update(

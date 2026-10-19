@@ -41,6 +41,8 @@ pub enum ExplorerMessage {
     ConfirmDelete,
     CancelDelete,
     ClearSelection,
+    /// A finger tapped a row: selects it without picking it up.
+    Tap(Item),
 }
 
 /// A press on an explorer row that becomes a drag once the cursor travels.
@@ -55,6 +57,8 @@ pub struct ItemDrag {
     pub over_since: iced::time::Instant,
     /// The cursor is over the listing of the page.
     pub over_page: bool,
+    /// A finger's long press picked the row up, so its menu closes once it moves.
+    pub touch: bool,
 }
 
 /// Cursor travel in logical pixels that turns a press into a drag.
@@ -154,8 +158,32 @@ impl App {
     /// Follows the cursor with a pressed explorer row.
     pub(crate) fn drag_to(&mut self, position: iced::Point) {
         if let Some(drag) = &mut self.home.drag {
-            drag.moved |= drag.from.distance(position) > DRAG_THRESHOLD;
+            let threshold = if drag.touch {
+                icara::pointer::TAP_SLOP
+            } else {
+                DRAG_THRESHOLD
+            };
+            if !drag.moved && drag.from.distance(position) > threshold {
+                drag.moved = true;
+                if drag.touch {
+                    self.home.menu = None;
+                }
+            }
         }
+    }
+
+    /// Picks up `item` for a finger drag starting at `from`, after a long press selected it.
+    pub(crate) fn pick_up(&mut self, item: Item, from: iced::Point) {
+        self.home.drag = Some(ItemDrag {
+            item: item.clone(),
+            from,
+            moved: false,
+            over: None,
+            over_since: iced::time::Instant::now(),
+            over_page: true,
+            touch: true,
+        });
+        self.home.selected = Some(item);
     }
 
     /// Expands the collapsed folder a drag has hovered over long enough.
@@ -207,9 +235,11 @@ impl App {
                     over: None,
                     over_since: iced::time::Instant::now(),
                     over_page: true,
+                    touch: false,
                 });
                 self.home.selected = Some(item);
             }
+            E::Tap(item) => self.home.selected = Some(item),
             E::ClearSelection => self.home.selected = None,
             E::Activate(Item::Document(id)) => self.open_tab(&path, id),
             E::Activate(Item::Part(data)) => {
@@ -751,9 +781,10 @@ impl App {
         if self.drop_target() == Some(root) {
             body = body.style(icara::theme::drop_zone_style);
         }
-        let area = iced::widget::mouse_area(body)
+        let area = icara::tap_area(body)
             .on_press(explorer(ExplorerMessage::ClearSelection))
-            .on_right_press(Message::Home(HomeMessage::OpenMenu(MenuTarget::Page)))
+            .on_right_press(Message::Home(HomeMessage::OpenMenu(MenuTarget::Page)));
+        let area = iced::widget::mouse_area(area)
             .on_enter(Message::Home(HomeMessage::DragOverPage(true)))
             .on_exit(Message::Home(HomeMessage::DragOverPage(false)));
         row![
@@ -977,6 +1008,10 @@ impl Tree<'_> {
             on_press: explorer(ExplorerMessage::Select(item.clone())),
             on_double_click: explorer(ExplorerMessage::Activate(item.clone())),
             on_right_press: Message::Home(HomeMessage::OpenMenu(MenuTarget::Item(item.clone()))),
+            on_tap: Some(explorer(ExplorerMessage::Tap(item.clone()))),
+            on_long_press: Some(Message::Home(HomeMessage::LongPress(MenuTarget::Item(
+                item.clone(),
+            )))),
         });
         let folder = self
             .view
@@ -1039,6 +1074,10 @@ impl Tree<'_> {
             on_press: explorer(ExplorerMessage::Select(item.clone())),
             on_double_click: explorer(ExplorerMessage::Activate(item.clone())),
             on_right_press: Message::Home(HomeMessage::OpenMenu(MenuTarget::Item(item.clone()))),
+            on_tap: Some(explorer(ExplorerMessage::Tap(item.clone()))),
+            on_long_press: Some(Message::Home(HomeMessage::LongPress(MenuTarget::Item(
+                item.clone(),
+            )))),
         });
         drop_area(row, item, as_parent)
     }
@@ -1069,6 +1108,8 @@ impl Tree<'_> {
             on_press: Message::Home(HomeMessage::DismissMenu),
             on_double_click: Message::Home(HomeMessage::DismissMenu),
             on_right_press: Message::Home(HomeMessage::DismissMenu),
+            on_tap: None,
+            on_long_press: None,
         })
     }
 
@@ -1136,6 +1177,10 @@ impl Tree<'_> {
             on_press: explorer(ExplorerMessage::Select(item.clone())),
             on_double_click: explorer(ExplorerMessage::Activate(item.clone())),
             on_right_press: Message::Home(HomeMessage::OpenMenu(MenuTarget::Item(item.clone()))),
+            on_tap: Some(explorer(ExplorerMessage::Tap(item.clone()))),
+            on_long_press: Some(Message::Home(HomeMessage::LongPress(MenuTarget::Item(
+                item.clone(),
+            )))),
         });
         let folder = self
             .view

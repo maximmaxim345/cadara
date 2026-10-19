@@ -715,10 +715,11 @@ impl PartWorkspace {
                 .on_reorder(
                     move |from, to| design.order_blocker(from, to).is_none(),
                     |from, to| Message::Step(StepMessage::ReorderStep(from, to)),
-                );
+                )
+                .on_pick_up(Message::CloseMenu);
         }
-        let body = iced::widget::mouse_area(timeline)
-            .on_press(Message::Step(StepMessage::ClearRowSelection));
+        let body =
+            icara::tap_area(timeline).on_press(Message::Step(StepMessage::ClearRowSelection));
         match draft {
             Some(draft) if finish_first => {
                 icara::tooltip(body, format!("Finish or cancel {} first", draft.step.name))

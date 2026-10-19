@@ -5,7 +5,7 @@ use crate::theme::{
     ACTIVE_FILL, DISABLED_INK, DISABLED_OUTLINE, HOVER_FILL, INK, PANEL, RADIUS_SM, TEXT_LARGE,
     TEXT_ROW, TEXT_SMALL,
 };
-use iced::widget::{button, column, container, image, mouse_area, row, space, stack, text};
+use iced::widget::{button, column, container, image, row, space, stack, text};
 use iced::{Background, Border, Element, Length};
 
 /// Indent per tree level of a [`file_row`].
@@ -97,9 +97,14 @@ pub struct FileRow<'a, Message> {
     pub on_press: Message,
     pub on_double_click: Message,
     pub on_right_press: Message,
+    /// Sent on a finger tap in place of `on_press`.
+    pub on_tap: Option<Message>,
+    /// Sent on a finger long press in place of `on_right_press`.
+    pub on_long_press: Option<Message>,
 }
 
 /// An explorer tree row with a hairline below, 36 px for folders and 44 px for documents.
+#[allow(clippy::too_many_lines, reason = "one arm per row lead")]
 pub fn file_row<'a, Message: Clone + 'a>(row_data: FileRow<'a, Message>) -> Element<'a, Message> {
     let FileRow {
         depth,
@@ -113,6 +118,8 @@ pub fn file_row<'a, Message: Clone + 'a>(row_data: FileRow<'a, Message>) -> Elem
         on_press,
         on_double_click,
         on_right_press,
+        on_tap,
+        on_long_press,
     } = row_data;
     let (lead, height): (Element<'_, Message>, f32) = match lead {
         RowLead::Folder {
@@ -193,10 +200,12 @@ pub fn file_row<'a, Message: Clone + 'a>(row_data: FileRow<'a, Message>) -> Elem
     if let Some(landing) = landing {
         layers = layers.push(landing_line(landing));
     }
-    mouse_area(layers)
+    crate::tap_area(layers)
         .on_press(on_press)
         .on_double_click(on_double_click)
         .on_right_press(on_right_press)
+        .on_tap_maybe(on_tap)
+        .on_long_press_maybe(on_long_press)
         .into()
 }
 

@@ -254,6 +254,7 @@ impl<Message> Row<'_, Message> {
 struct State {
     previous_click: Option<mouse::Click>,
     window_cursor: Option<Point>,
+    tracker: crate::pointer::Tracker,
 }
 
 impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Row<'_, Message> {
@@ -393,7 +394,36 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Row<'_, Me
             tree.state.downcast_mut::<State>().window_cursor = Some(*position);
             shell.request_redraw();
         }
-        if shell.is_event_captured() || !self.interactive() {
+        if !self.interactive() {
+            return;
+        }
+        let state = tree.state.downcast_mut::<State>();
+        let gesture = state.tracker.update(
+            event,
+            cursor,
+            layout.bounds(),
+            (true, self.on_right_press.is_some()),
+            shell,
+        );
+        match gesture {
+            Some(crate::pointer::Gesture::Tap { double, .. }) => {
+                if let Some(message) = &self.on_press {
+                    shell.publish(message.clone());
+                }
+                if let Some(message) = self.on_double_click.as_ref().filter(|_| double) {
+                    shell.publish(message.clone());
+                }
+                return;
+            }
+            Some(crate::pointer::Gesture::LongPress(at)) => {
+                if let Some(on_press) = &self.on_right_press {
+                    shell.publish(on_press(at));
+                }
+                return;
+            }
+            None => {}
+        }
+        if shell.is_event_captured() {
             return;
         }
         let Some(position) = cursor.position_over(layout.bounds()) else {

@@ -324,10 +324,10 @@ impl App {
     }
 
     fn view(&self) -> iced::Element<'_, Message> {
-        let content = match self.active_tab {
+        let content = icara::touch_hover(match self.active_tab {
             home::ActiveTab::Projects => self.home_page(),
             home::ActiveTab::Document => self.document_page(),
-        };
+        });
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(debug) = &self.debug {
             return debug_driver::inject(

@@ -1,5 +1,6 @@
 //! The design timeline: a vertical history rail beside a list of rows.
 
+use crate::pointer::{Phase, Pointer, Press};
 use crate::theme::{ACCENT, DANGER, OUTLINE};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Operation, Tree};
@@ -39,7 +40,8 @@ const DRAG_START: f32 = 4.0;
 ///
 /// Pressing the [`RailMark::Cursor`] row and dragging reports the gap the
 /// cursor is over, counted in rows above it that are not the cursor. Rows
-/// and gaps of a reorder drag are counted the same way.
+/// and gaps of a reorder drag are counted the same way. A finger moves the
+/// cursor or a row after a long press, a plain finger drag scrolls.
 #[must_use]
 pub fn timeline<'a, Message: Clone + 'a>(
     rows: Vec<(Element<'a, Message>, RailMark)>,
@@ -51,6 +53,7 @@ pub fn timeline<'a, Message: Clone + 'a>(
         on_cursor_drag: None,
         on_press_outside: None,
         on_reorder: None,
+        on_pick_up: None,
     }
 }
 
@@ -65,6 +68,7 @@ pub struct Timeline<'a, Message> {
     on_cursor_drag: Option<Box<dyn Fn(usize) -> Message + 'a>>,
     on_press_outside: Option<Message>,
     on_reorder: Option<Reorder<'a, Message>>,
+    on_pick_up: Option<Message>,
 }
 
 impl<'a, Message> Timeline<'a, Message> {
@@ -91,6 +95,14 @@ impl<'a, Message> Timeline<'a, Message> {
         on_drop: impl Fn(usize, usize) -> Message + 'a,
     ) -> Self {
         self.on_reorder = Some((Box::new(allowed), Box::new(on_drop)));
+        self
+    }
+
+    /// Sends `message` when a finger's long press picks a row up to move it,
+    /// so the menu the long press opened can close.
+    #[must_use]
+    pub fn on_pick_up(mut self, message: Message) -> Self {
+        self.on_pick_up = Some(message);
         self
     }
 
@@ -186,6 +198,137 @@ impl<'a, Message> Timeline<'a, Message> {
         }
     }
 
+    /// What a finger pressed at `cursor` would move after a long press.
+    fn touch_target(
+        &self,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        on_control: bool,
+    ) -> Option<TouchTarget> {
+        let over_cursor = self.on_cursor_drag.is_some()
+            && self
+                .cursor_row()
+                .and_then(|i| layout.children().nth(i))
+                .is_some_and(|row| cursor.is_over(row.bounds()));
+        if over_cursor {
+            Some(TouchTarget::Cursor)
+        } else {
+            self.row_at(layout, cursor)
+                .filter(|_| self.on_reorder.is_some() && !on_control)
+                .map(TouchTarget::Row)
+        }
+    }
+
+    /// Tracks a finger moving the cursor or a row, which starts with a long
+    /// press so a plain finger drag scrolls the list. Returns whether the
+    /// event belongs to it.
+    fn touch_drag(
+        &self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        shell: &mut Shell<'_, Message>,
+        on_control: bool,
+    ) -> bool
+    where
+        Message: Clone,
+    {
+        use iced::{touch, window};
+
+        let state = tree.state.downcast_mut::<State>();
+        let belongs = match *event {
+            Event::Touch(touch::Event::FingerPressed { id, position }) => {
+                let target = self.touch_target(layout, cursor, on_control);
+                state.touch = target.map(|target| TouchDrag {
+                    press: Press {
+                        finger: id,
+                        start: position,
+                        at: iced::time::Instant::now(),
+                        held: false,
+                    },
+                    target,
+                    moving: false,
+                });
+                false
+            }
+            Event::Touch(touch::Event::FingerMoved { id, position }) => {
+                let Some(drag) = state.touch.as_mut().filter(|d| d.press.finger == id) else {
+                    return false;
+                };
+                if !drag.press.held {
+                    if !drag.press.in_place(position) {
+                        state.touch = None;
+                    }
+                    return false;
+                }
+                if !drag.moving && drag.press.in_place(position) {
+                    shell.capture_event();
+                    return true;
+                }
+                if !drag.moving {
+                    drag.moving = true;
+                    if let (TouchTarget::Row(_), Some(message)) = (drag.target, &self.on_pick_up) {
+                        shell.publish(message.clone());
+                    }
+                }
+                let target = drag.target;
+                if let Some(position) = cursor.land().position() {
+                    let gap = self.gap_at(layout, position.y);
+                    match target {
+                        TouchTarget::Cursor => {
+                            if state.dragging != Some(gap) {
+                                state.dragging = Some(gap);
+                                if let Some(on_drag) = &self.on_cursor_drag {
+                                    shell.publish(on_drag(gap));
+                                }
+                            }
+                        }
+                        TouchTarget::Row(from) => state.moving = Some((from, gap)),
+                    }
+                }
+                shell.request_redraw();
+                shell.capture_event();
+                true
+            }
+            Event::Touch(
+                touch::Event::FingerLifted { id, .. } | touch::Event::FingerLost { id, .. },
+            ) => {
+                let Some(drag) = state.touch.take_if(|d| d.press.finger == id) else {
+                    return false;
+                };
+                let lifted = matches!(event, Event::Touch(touch::Event::FingerLifted { .. }));
+                state.dragging = None;
+                let moved = state.moving.take();
+                if let (true, Some((from, gap)), Some((_, on_drop))) =
+                    (lifted, moved, &self.on_reorder)
+                {
+                    shell.publish(on_drop(from, gap));
+                }
+                if drag.moving {
+                    shell.capture_event();
+                    shell.request_redraw();
+                }
+                drag.moving
+            }
+            Event::Window(window::Event::RedrawRequested(now)) => {
+                if let Some(drag) = state
+                    .touch
+                    .as_mut()
+                    .filter(|d| !d.press.held && now >= d.press.long_press_at())
+                {
+                    drag.press.held = true;
+                }
+                false
+            }
+            _ => false,
+        };
+        if let Some(drag) = state.touch.filter(|d| !d.press.held) {
+            shell.request_redraw_at(drag.press.long_press_at());
+        }
+        belongs
+    }
+
     /// Whether the cursor is over a control inside a row, such as an eye or a text field.
     fn over_control(
         &self,
@@ -232,6 +375,24 @@ struct State {
     moving: Option<(usize, usize)>,
     /// Row count of the last view, whose change cancels every drag.
     rows: usize,
+    /// A finger press that a long press turns into a cursor or row drag.
+    touch: Option<TouchDrag>,
+}
+
+/// A finger press on the cursor or a row, moving it once held.
+#[derive(Debug, Clone, Copy)]
+struct TouchDrag {
+    press: Press,
+    target: TouchTarget,
+    /// The held finger travelled, so the cursor or row follows it.
+    moving: bool,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum TouchTarget {
+    Cursor,
+    /// A row other than the cursor, counted like gaps.
+    Row(usize),
 }
 
 impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Timeline<'_, Message> {
@@ -397,19 +558,19 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Timeline<'
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
-        if let (Some(message), Event::Mouse(mouse::Event::ButtonPressed(_))) =
-            (&self.on_press_outside, event)
-        {
-            if !cursor.is_over(layout.bounds()) {
+        let pointer = Pointer::from_event(event, cursor);
+        if let Some(message) = &self.on_press_outside {
+            if pointer.is_some_and(|p| p.phase == Phase::Press) && !cursor.is_over(layout.bounds())
+            {
                 shell.publish(message.clone());
             }
         }
         let dragging = tree.state.downcast_ref::<State>().dragging;
-        let on_control = matches!(
-            event,
-            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
-        ) && self.over_control(tree, layout, cursor, renderer, viewport);
-        if self.reorder(tree, event, layout, cursor, shell, on_control) {
+        let on_control = pointer.is_some_and(|p| p.is_primary_press())
+            && self.over_control(tree, layout, cursor, renderer, viewport);
+        if self.reorder(tree, event, layout, cursor, shell, on_control)
+            || self.touch_drag(tree, event, layout, cursor, shell, on_control)
+        {
             return;
         }
         if dragging.is_some()

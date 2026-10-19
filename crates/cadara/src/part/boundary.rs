@@ -68,7 +68,8 @@ pub enum Message {
 /// The message for a pointer press, given whether a widget captured it.
 pub fn event(event: &iced::Event, status: iced::event::Status) -> Option<Message> {
     match event {
-        iced::Event::Mouse(iced::mouse::Event::ButtonPressed(_)) => {
+        iced::Event::Mouse(iced::mouse::Event::ButtonPressed(_))
+        | iced::Event::Touch(iced::touch::Event::FingerPressed { .. }) => {
             Some(if status == iced::event::Status::Ignored {
                 Message::Blur
             } else {

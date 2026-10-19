@@ -159,7 +159,7 @@ fn child(layout: Layout<'_>) -> Layout<'_> {
 }
 
 /// Sends `on_press` with the bottom-left corner of `content` in window
-/// coordinates when it is clicked, so a dropdown can open right below it.
+/// coordinates when it is clicked or touched, so a dropdown can open right below it.
 pub fn anchored<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,
     on_press: impl Fn(Point) -> Message + 'a,
@@ -244,10 +244,8 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Anchored<'_, Mess
         viewport: &Rectangle,
     ) {
         let bounds = layout.bounds();
-        if matches!(
-            event,
-            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
-        ) && cursor.is_over(bounds)
+        if crate::pointer::Pointer::from_event(event, cursor).is_some_and(|p| p.is_primary_press())
+            && cursor.is_over(bounds)
         {
             let Translation(translation) = *tree.state.downcast_ref::<Translation>();
             shell.publish((self.on_press)(

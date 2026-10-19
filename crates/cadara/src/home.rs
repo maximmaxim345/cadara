@@ -108,6 +108,8 @@ pub struct ProjectDrag {
     pub moved: bool,
     /// Collection card under the cursor.
     pub over: Option<String>,
+    /// A finger's long press picked the card up, so its menu closes once it moves.
+    pub touch: bool,
 }
 
 /// State of the Projects tab besides the page itself.
@@ -176,6 +178,10 @@ pub enum HomeMessage {
     DragExit(Item),
     DragOverPage(bool),
     DragRelease,
+    /// The platform took away the finger of a drag.
+    DragCancel,
+    /// A finger's long press on a row or card: opens its menu and picks it up to move.
+    LongPress(MenuTarget),
     /// The left mouse button went down.
     Press,
     /// The cursor entered or left a project card.
@@ -306,7 +312,17 @@ impl App {
                 self.home.cursor = position;
                 self.drag_to(position);
                 if let Some(drag) = &mut self.home.project_drag {
-                    drag.moved |= drag.from.distance(position) > crate::explorer::DRAG_THRESHOLD;
+                    let threshold = if drag.touch {
+                        icara::pointer::TAP_SLOP
+                    } else {
+                        crate::explorer::DRAG_THRESHOLD
+                    };
+                    if !drag.moved && drag.from.distance(position) > threshold {
+                        drag.moved = true;
+                        if drag.touch {
+                            self.home.menu = None;
+                        }
+                    }
                 }
             }
             HomeMessage::Resized(size) => self.home.window = size,
@@ -388,6 +404,27 @@ impl App {
                 self.drop_item();
                 self.drop_project();
             }
+            HomeMessage::DragCancel => {
+                self.home.drag = None;
+                self.home.project_drag = None;
+            }
+            HomeMessage::LongPress(target) => {
+                let from = self.home.cursor;
+                match &target {
+                    MenuTarget::Item(item) => self.pick_up(item.clone(), from),
+                    MenuTarget::Project(path) => {
+                        self.home.project_drag = Some(ProjectDrag {
+                            path: path.clone(),
+                            from,
+                            moved: false,
+                            over: None,
+                            touch: true,
+                        });
+                    }
+                    MenuTarget::Page | MenuTarget::NewDocument(_) => {}
+                }
+                return self.update_home(HomeMessage::OpenMenuAt(target, from));
+            }
             HomeMessage::Press => {
                 let on_cards = self.active_tab == ActiveTab::Projects
                     && !matches!(self.home_view, HomeView::Project { .. });
@@ -402,6 +439,7 @@ impl App {
                         from: self.home.cursor,
                         moved: false,
                         over: None,
+                        touch: false,
                     });
             }
             HomeMessage::HoverProject(path, entered) => {
@@ -643,7 +681,7 @@ impl App {
         let page = container(column![
             self.home_header(),
             icara::hairline(icara::theme::OUTLINE),
-            scrollable(
+            scrollable(icara::scroll_lock(
                 container(body)
                     .padding(iced::Padding {
                         top: 18.0,
@@ -652,7 +690,9 @@ impl App {
                         bottom: 24.0,
                     })
                     .width(iced::Length::Fill),
-            )
+                self.home.drag.as_ref().is_some_and(|d| d.touch)
+                    || self.home.project_drag.as_ref().is_some_and(|d| d.touch),
+            ))
             .height(iced::Length::Fill),
         ])
         .style(|_theme| container::Style {
@@ -952,10 +992,14 @@ impl App {
                 Some(Message::Home(HomeMessage::OpenProject(p.path.clone()))),
             )
         };
-        iced::widget::mouse_area(card)
+        let card = card
             .on_right_press(Message::Home(HomeMessage::OpenMenu(MenuTarget::Project(
                 p.path.clone(),
             ))))
+            .on_long_press(Message::Home(HomeMessage::LongPress(MenuTarget::Project(
+                p.path.clone(),
+            ))));
+        iced::widget::mouse_area(card)
             .on_enter(Message::Home(HomeMessage::HoverProject(
                 p.path.clone(),
                 true,
@@ -1231,7 +1275,8 @@ fn collection_card_owned<'a>(c: Collection) -> iced::Element<'a, Message> {
     .into()
 }
 
-/// Keys of the Projects tab and the mouse back and forward buttons.
+/// Keys of the Projects tab, the mouse back and forward buttons, and the
+/// presses, moves and releases that drive its drags.
 pub fn subscription() -> iced::Subscription<Message> {
     iced::event::listen_with(|event, status, _window| event_message(&event, status))
 }
@@ -1253,6 +1298,12 @@ pub fn event_message(event: &iced::Event, status: iced::event::Status) -> Option
         iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left)) => {
             HomeMessage::Press
         }
+        iced::Event::Touch(
+            iced::touch::Event::FingerPressed { position, .. }
+            | iced::touch::Event::FingerMoved { position, .. },
+        ) => HomeMessage::CursorMoved(*position),
+        iced::Event::Touch(iced::touch::Event::FingerLifted { .. }) => HomeMessage::DragRelease,
+        iced::Event::Touch(iced::touch::Event::FingerLost { .. }) => HomeMessage::DragCancel,
         iced::Event::Keyboard(KeyEvent::KeyPressed { key, modifiers, .. }) => match key.as_ref() {
             K::Named(Named::Escape) => HomeMessage::Escape,
             K::Named(Named::ArrowDown) => HomeMessage::Search(SearchMessage::Move(1)),
