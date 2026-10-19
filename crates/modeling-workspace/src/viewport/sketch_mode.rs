@@ -534,12 +534,16 @@ fn draw(
     let inference = infer_drawn(sketch, &shape, subject, cursor, classified);
     proposal.pos = inference.pos;
     if position_only {
+        let on = match inference.constraints.first() {
+            Some(SketchConstraint::Coincident { a, b }) if *a == subject => Some(*b),
+            _ => None,
+        };
         complete_position_only(
             tool,
             state,
             ids,
             classified,
-            inference.pos,
+            (inference.pos, on),
             sketch,
             proposal,
         );
@@ -670,37 +674,33 @@ fn rectangle(first: &Placed, corner: &Placed, ids: &mut Ids) -> Option<ToolOutpu
     })
 }
 
-/// Completes a circle at its rim click or an arc at its third click.
+/// Completes a circle at its rim click or an arc at its third click, through the point `on` it landed on.
 fn complete_position_only(
     tool: SketchTool,
     state: &ToolState,
     ids: &mut Ids,
     classified: &mut Classified,
-    at: Point2D,
+    (at, on): (Point2D, Option<Uuid>),
     sketch: &Sketch,
     proposal: &mut Proposal,
 ) {
     proposal.pending = vec![];
-    match (tool, state.pending.as_slice()) {
+    let (mut changes, mut inferred, round) = match (tool, state.pending.as_slice()) {
         (SketchTool::Circle, [center]) => {
             let radius = dist2d(center.pos, at);
             if radius < 1e-12 {
                 return;
             }
             let (mut changes, inferred) = placed_changes([center]);
+            let circle = ids.take();
             changes.push(SketchChange::AddEntity {
-                id: ids.take(),
+                id: circle,
                 entity: SketchEntity::Circle {
                     center: center.point,
                     radius,
                 },
             });
-            proposal.output = ToolOutput {
-                changes,
-                inferred,
-                committed: true,
-                finished: false,
-            };
+            (changes, inferred, circle)
         }
         (SketchTool::Arc, [start, end]) => {
             let (s, e) = (start.pos, end.pos);
@@ -722,7 +722,7 @@ fn complete_position_only(
             let center_id = ids.take();
             let arc = ids.take();
             let mut changes = vec![add_point(center_id, center)];
-            let (placed, mut inferred) = placed_changes([start, end]);
+            let (placed, inferred) = placed_changes([start, end]);
             changes.extend(placed);
             changes.push(SketchChange::AddEntity {
                 id: arc,
@@ -732,35 +732,52 @@ fn complete_position_only(
                     end: to,
                 },
             });
-            let mut drawn = sketch.clone();
-            for change in &changes {
-                drawn.apply_change(change.clone());
+            for placed in [start, end] {
+                proposal.hints.extend(
+                    arc_end_tangent(sketch, placed.point, placed.pos, center).map(|line| {
+                        SketchConstraint::Tangent {
+                            a: line,
+                            b: arc,
+                            internal: false,
+                        }
+                    }),
+                );
             }
-            let tangent = arc_end_tangent(sketch, start.point, start.pos, center).map(|line| {
-                SketchConstraint::Tangent {
-                    a: line,
-                    b: arc,
-                    internal: false,
-                }
-            });
-            if let Some(constraint) = tangent.filter(|c| classified.takes_freedom(&drawn, &[], c)) {
-                let id = ids.take();
-                changes.push(SketchChange::AddConstraint {
-                    id,
-                    constraint: constraint.clone(),
-                });
-                inferred.push(id);
-                proposal.hints.push(constraint);
-            }
-            proposal.output = ToolOutput {
-                changes,
-                inferred,
-                committed: true,
-                finished: false,
-            };
+            (changes, inferred, arc)
         }
-        _ => {}
+        _ => return,
+    };
+    proposal
+        .hints
+        .extend(on.map(|point| SketchConstraint::PointOnEntity {
+            point,
+            entity: round,
+        }));
+    let mut drawn = sketch.clone();
+    for change in &changes {
+        drawn.apply_change(change.clone());
     }
+    let mut kept: Vec<SketchConstraint> = vec![];
+    for constraint in std::mem::take(&mut proposal.hints) {
+        if classified.takes_freedom(&drawn, &kept, &constraint) {
+            kept.push(constraint);
+        }
+    }
+    for constraint in &kept {
+        let id = ids.take();
+        changes.push(SketchChange::AddConstraint {
+            id,
+            constraint: constraint.clone(),
+        });
+        inferred.push(id);
+    }
+    proposal.hints = kept;
+    proposal.output = ToolOutput {
+        changes,
+        inferred,
+        committed: true,
+        finished: false,
+    };
 }
 
 /// Feed one primary click at `cursor` into the active tool.

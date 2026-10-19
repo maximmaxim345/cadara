@@ -155,6 +155,39 @@ fn an_arc_leaving_a_line_along_it_is_tangent() {
 }
 
 #[test]
+fn an_arc_ending_along_a_line_is_tangent() {
+    let sketch = diagonal();
+    let mut state = ToolState::default();
+    let _ = tool_click(SketchTool::Arc, &mut state, at(3.0, 1.0), &sketch);
+    let _ = tool_click(SketchTool::Arc, &mut state, at(1.0, 1.0), &sketch);
+    let changes = tool_click(SketchTool::Arc, &mut state, at(2.0, 2.0f64.sqrt()), &sketch).changes;
+    let added = constraints(&changes);
+    assert!(
+        added.iter().any(|c| matches!(
+            c,
+            SketchConstraint::Tangent { a, .. } if *a == Uuid::from_u128(11)
+        )),
+        "{added:?}"
+    );
+}
+
+#[test]
+fn a_circle_whose_rim_lands_on_a_line_end_passes_through_it() {
+    let sketch = diagonal();
+    let mut state = ToolState::default();
+    let _ = tool_click(SketchTool::Circle, &mut state, at(2.0, 0.5), &sketch);
+    let added =
+        constraints(&tool_click(SketchTool::Circle, &mut state, at(1.03, 0.98), &sketch).changes);
+    assert!(
+        matches!(
+            added.as_slice(),
+            [SketchConstraint::PointOnEntity { point, .. }] if *point == Uuid::from_u128(2)
+        ),
+        "{added:?}"
+    );
+}
+
+#[test]
 fn a_line_continuing_along_the_x_axis_is_not_also_horizontal() {
     let mut sketch = Sketch::default();
     for change in draw_line(&sketch, Point2D::default(), Point2D::new(2.0, 0.0)) {
@@ -310,7 +343,7 @@ fn a_circle_centered_on_the_origin_next_to_a_point_on_the_axis_is_coincident_wit
     let mut state = ToolState::default();
     let _ = tool_click(SketchTool::Circle, &mut state, at(0.01, 0.0), &sketch);
     let added =
-        constraints(&tool_click(SketchTool::Circle, &mut state, at(1.0, 1.0), &sketch).changes);
+        constraints(&tool_click(SketchTool::Circle, &mut state, at(1.2, 1.3), &sketch).changes);
     assert!(
         matches!(added.as_slice(), [SketchConstraint::Coincident { b, .. }] if *b == ORIGIN),
         "{added:?}"
