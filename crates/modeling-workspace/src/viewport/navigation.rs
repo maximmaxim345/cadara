@@ -39,46 +39,50 @@ pub(super) fn fit_new_body(state: &mut ModelingViewportState, mesh: &RichMesh, i
     state.had_body = has_body;
 }
 
-/// Frames the scene once the draft requesting it is `drafted`, if the scene reaches under its dialog.
-pub(super) fn fit_if_covered(
+/// Frames the scene beside a newly opened dialog once its draft is `drafted`, if `points` reach under a panel.
+pub fn fit_if_covered(
     state: &mut ModelingViewportState,
+    event: &iced::Event,
     drafted: impl Fn(Uuid) -> bool,
+    points: &[glam::Vec3],
     bounds: iced::Rectangle,
 ) {
-    let Some((step, cover)) = state.fit_if_covered else {
-        return;
-    };
-    if !drafted(step) {
+    use iced::mouse::Event as Mouse;
+    let acting = matches!(
+        event,
+        iced::Event::Mouse(Mouse::ButtonPressed(_) | Mouse::WheelScrolled { .. })
+    );
+    if acting || state.l_button_pressed || state.r_button_pressed {
+        state.fit_if_covered = None;
         return;
     }
-    state.fit_if_covered = None;
-    let Some((min, max)) = state.scene_bounds else {
+    if state.view_animation.is_some() {
         return;
-    };
-    let corners = (0..8).filter_map(|i| {
-        let corner = glam::Vec3::select(
-            glam::BVec3::new(i & 1 != 0, i & 2 != 0, i & 4 != 0),
-            max,
-            min,
-        );
-        state
-            .camera
-            .world_to_screen(corner.to_array().map(f64::from), bounds)
-    });
-    let Some(screen) = corners
-        .map(|p| iced::Rectangle::new(p, iced::Size::ZERO))
-        .reduce(|a, b| a.union(&b))
+    }
+    let Some(request) = state
+        .fit_if_covered
+        .take_if(|r| r.draft.is_none_or(&drafted))
     else {
         return;
     };
-    let cover = iced::Rectangle {
-        x: cover.x.mul_add(bounds.width, bounds.x),
-        y: cover.y.mul_add(bounds.height, bounds.y),
-        width: cover.width * bounds.width,
-        height: cover.height * bounds.height,
+    let Some(screen) = state.camera.screen_box(points, bounds) else {
+        return;
     };
-    if screen.intersects(&cover) {
-        state.fit_all();
+    let covered = request.covers.iter().any(|cover| {
+        screen.intersects(&iced::Rectangle {
+            x: cover.x.mul_add(bounds.width, bounds.x),
+            y: cover.y.mul_add(bounds.height, bounds.y),
+            width: cover.width * bounds.width,
+            height: cover.height * bounds.height,
+        })
+    });
+    if !covered {
+        return;
+    }
+    if state.zoom_is_framed() {
+        state.fit_animated();
+    } else {
+        state.pan_into_free_frame(screen, bounds);
     }
 }
 

@@ -182,9 +182,19 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   the scene. A face view comes back orthographic until the next orbit, like
   after a face click. Closing the dialog of the first body frames the scene
   automatically.
-- Entering a sketch aligns the camera orthographically onto the plane; the
-  camera realigns whenever the active sketch's resolved frame changes. An
-  empty sketch puts its origin at the center of the free area.
+- A dialog that opens (a step's, the sketch's or its pattern's, Section,
+  Insert, Move, Joint) frames the scene once its size is known, animated
+  and keeping the view direction, when what the view draws reaches under
+  the header, the left column, the dialog or the view cube at their
+  measured sizes (`view_frame::covers`, `navigation::fit_if_covered`).
+  When the user zoomed since the last automatic framing, it only pans the
+  scene into the free area at that zoom. A press or wheel scroll drops the
+  framing, a camera turn postpones it until the turn ends, and preview
+  rebuilds never frame.
+- Entering a sketch aligns the camera orthographically onto the plane and
+  frames the scene into the free area once the sketch dialog has its size.
+  An empty sketch puts its origin at the center of the free area. The
+  camera realigns whenever the active sketch's resolved frame changes.
 - Sketch frames follow the standard views: X is the screen right and Y the
   screen up of the view facing the sketch (XY opens as TOP, XZ as FRONT, YZ
   and a +X face as RIGHT). Faces facing straight up or down keep world X as

@@ -421,7 +421,7 @@ fn click_toggles_selection() {
             state,
             &project_state,
             &mesh,
-            &None,
+            &modeling_workspace::viewport::state::DrawnPoints::default(),
         )
     };
     let press = iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left));
@@ -504,7 +504,7 @@ fn a_held_press_on_an_edge_lists_it_with_its_face_and_picks_nothing() {
             &state,
             &project_state,
             &mesh,
-            &None,
+            &modeling_workspace::viewport::state::DrawnPoints::default(),
         );
     }
     let list = state.pick_list.expect("the held press opens the pick list");
@@ -597,7 +597,7 @@ fn first_line_lands_in_a_fresh_empty_sketch() {
             state,
             &project_state,
             &mesh,
-            &None,
+            &modeling_workspace::viewport::state::DrawnPoints::default(),
         )
     };
     let press = iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left));
@@ -677,10 +677,18 @@ fn camera_realigns_when_active_sketch_plane_changes() {
             state,
             &ProjectState::Valid(tracked, 1),
             &rich_mesh(&pd.build()),
-            &None,
+            &modeling_workspace::viewport::state::DrawnPoints::default(),
         )
     };
-    let state = tick(&proj, &ModelingViewportState::default());
+    // The application reports the free part of the view.
+    let state = ModelingViewportState {
+        free_frame: Some(iced::Rectangle::new(
+            iced::Point::ORIGIN,
+            iced::Size::new(1.0, 1.0),
+        )),
+        ..Default::default()
+    };
+    let state = tick(&proj, &state);
     // Aligned onto the default XY plane: looking along -Z.
     assert!(state.camera.front().z < -0.99, "{:?}", state.camera.front());
 
@@ -755,7 +763,7 @@ fn jittery_touchpad_click_still_draws() {
             state,
             &project_state,
             &mesh,
-            &None,
+            &modeling_workspace::viewport::state::DrawnPoints::default(),
         )
     };
     let press = iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left));
@@ -950,7 +958,7 @@ impl RectangleSketch {
             state,
             &self.project,
             &self.mesh,
-            &None,
+            &modeling_workspace::viewport::state::DrawnPoints::default(),
         )
     }
 
@@ -1173,7 +1181,7 @@ fn click_center_in(
             &state,
             &project_state,
             &mesh,
-            &None,
+            &modeling_workspace::viewport::state::DrawnPoints::default(),
         );
     }
     state

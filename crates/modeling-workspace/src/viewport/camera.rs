@@ -10,6 +10,9 @@ pub const DEFAULT_VIEW_SIZE: f32 = 100.0;
 /// Vertical field of view of the perspective projection.
 pub const FOV: f32 = std::f32::consts::FRAC_PI_3;
 
+/// Share of the free frame a framed scene fills along its tighter axis.
+pub const FIT_FILL: f32 = 0.85;
+
 /// How the camera projects the scene.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Projection {
@@ -203,8 +206,6 @@ impl Camera {
     /// Frames an axis-aligned box inside `frame`, the unobstructed part of
     /// the view in fractions of its size, keeping the view direction.
     pub fn fit(&mut self, min: Vec3, max: Vec3, frame: iced::Rectangle) {
-        // Share of the frame the box may fill along its tighter axis.
-        const FILL: f32 = 0.85;
         // Keeps a straight line seen end-on from putting the camera on it.
         const MIN_EXTENT: f32 = 1.0;
         let center = (min + max) / 2.0;
@@ -220,7 +221,7 @@ impl Camera {
             Vec3::new(c.dot(right), c.dot(up), c.dot(front))
         });
         // Half extents the box may fill, in normalized device coordinates.
-        let (fill_x, fill_y) = (frame.width * FILL, frame.height * FILL);
+        let (fill_x, fill_y) = (frame.width * FIT_FILL, frame.height * FIT_FILL);
         match self.projection {
             Projection::Perspective { fov } => {
                 let tan_y = (fov / 2.0).tan() * fill_y;
@@ -386,6 +387,29 @@ impl Camera {
             f32::midpoint(ndc.x, 1.0).mul_add(bounds.width, bounds.x),
             ((1.0 - ndc.y) / 2.0).mul_add(bounds.height, bounds.y),
         ))
+    }
+
+    /// Screen box around `points` inside the widget bounds, `None` without
+    /// points or when one falls outside the camera's depth range.
+    #[must_use]
+    pub fn screen_box(&self, points: &[Vec3], bounds: iced::Rectangle) -> Option<iced::Rectangle> {
+        let mut camera = self.clone();
+        camera.set_aspect(bounds.width, bounds.height);
+        let matrix = camera.view_projection_matrix();
+        let (mut min, mut max) = (Vec2::INFINITY, Vec2::NEG_INFINITY);
+        for point in points {
+            let ndc = matrix.project_point3(*point);
+            if !(0.0..=1.0).contains(&ndc.z) {
+                return None;
+            }
+            (min, max) = (min.min(ndc.truncate()), max.max(ndc.truncate()));
+        }
+        (min.x <= max.x).then(|| iced::Rectangle {
+            x: f32::midpoint(min.x, 1.0).mul_add(bounds.width, bounds.x),
+            y: ((1.0 - max.y) / 2.0).mul_add(bounds.height, bounds.y),
+            width: (max.x - min.x) / 2.0 * bounds.width,
+            height: (max.y - min.y) / 2.0 * bounds.height,
+        })
     }
 
     /// World height the view spans at the target's depth.

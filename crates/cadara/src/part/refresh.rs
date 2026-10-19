@@ -100,8 +100,7 @@ impl PartWorkspace {
         Self::sync_manipulator(&cx.read());
         Self::sync_preview_guard(cx);
         self.restore_document(cx);
-        self.reframe_reopened_sketch(&cx.read());
-        self.sync_free_frame(&cx.read());
+        self.sync_dialog_frame(cx);
         self.analysis.sync_measure(cx.viewport);
         self.sync_pattern_highlight(&cx.read());
         Self::sync_picked_image(&cx.read());

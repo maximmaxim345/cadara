@@ -95,6 +95,10 @@ enum Message {
     Poll,
     /// An event changed the viewport's plugin state.
     ViewportChanged,
+    /// The header of the document tab on screen got this size.
+    HeaderResized(iced::Size),
+    /// The left column of the document tab on screen got this size.
+    ColumnResized(iced::Size),
     Workspace(workspaces::WorkspaceMessage),
     /// A key press no widget captured.
     Key(iced::keyboard::Key, iced::keyboard::Modifiers),
@@ -213,6 +217,21 @@ impl App {
             #[cfg(not(target_arch = "wasm32"))]
             Message::DebugTick => return self.run_debug_commands(),
             Message::Poll | Message::ViewportChanged => {}
+            Message::HeaderResized(size) | Message::ColumnResized(size) => {
+                use modeling_workspace::viewport::state::ModelingViewportState;
+                let header = matches!(message, Message::HeaderResized(_));
+                if let Some(tab) = self.tab() {
+                    tab.viewport
+                        .state
+                        .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                            if header {
+                                s.header_height = size.height;
+                            } else {
+                                s.column_height = size.height;
+                            }
+                        });
+                }
+            }
             Message::CloseRequested(window) => return self.close_window(window),
             Message::HoverMenu(submenu) => self.menu_submenu = submenu,
             Message::MenuPick(message) => {

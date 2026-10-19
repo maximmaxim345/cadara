@@ -130,7 +130,7 @@ fn run(&self, _project: &ProjectState) -> (viewport::SceneGraph, ModelingViewpor
         .connect(images_node.output(), bounds_node.input_images())
         .expect("just created the nodes");
     graph
-        .connect(bounds_node.output(), update_node.input_scene_bounds())
+        .connect(bounds_node.output(), update_node.input_scene())
         .expect("just created the nodes");
     let init_node = graph
         .add_node(scene_nodes::InitStateNode {}, "init".to_string())

@@ -31,15 +31,26 @@ impl App {
                 .map(|empty| container(map(empty)).center(Fill)),
         )
         .into()]);
+        // The covers of a dialog framing the scene beside it take the measured sizes.
+        let measured = |element, resized: fn(iced::Size) -> Message| {
+            iced::widget::sensor(element)
+                .key(tab.data)
+                .on_show(resized)
+                .on_resize(resized)
+        };
         let shell: [Option<iced::Element<'_, Message>>; 3] = [
-            Some(shield(self.header())),
+            Some(measured(shield(self.header()), Message::HeaderResized).into()),
             Some(
-                container(shield(
-                    iced::widget::Column::with_children(
-                        std::iter::once(self.doc_title()).chain(panels.side.into_iter().map(map)),
-                    )
-                    .spacing(10)
-                    .width(crate::SIDE_PANEL_WIDTH),
+                container(measured(
+                    shield(
+                        iced::widget::Column::with_children(
+                            std::iter::once(self.doc_title())
+                                .chain(panels.side.into_iter().map(map)),
+                        )
+                        .spacing(10)
+                        .width(crate::SIDE_PANEL_WIDTH),
+                    ),
+                    Message::ColumnResized,
                 ))
                 .padding(iced::Padding {
                     top: PANEL_TOP,

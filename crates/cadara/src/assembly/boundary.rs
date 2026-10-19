@@ -340,7 +340,7 @@ impl AssemblyWorkspace {
         let insets = if Self::draft(cx).is_some() || self.analysis.section_shown() {
             crate::view_frame::dialog_insets(cx.viewport, self.dialog_height)
         } else {
-            COLUMN_INSETS
+            Some(COLUMN_INSETS)
         };
         crate::view_frame::sync_free_frame(cx.viewport, insets);
     }
@@ -532,18 +532,16 @@ impl AssemblyWorkspace {
         self.sync_field(cx);
         self.sync_joint_draft(cx);
         Self::sync_manipulator(&cx.read());
+        let key = (
+            Self::draft(&cx.read()).map(|d| d.item.id()),
+            self.analysis.section_edited(),
+        );
+        self.dialog_frame
+            .show(key, key != (None, None), &mut self.dialog_height);
         self.sync_free_frame(&cx.read());
         self.restore_view(&cx.read());
-        if self.dialog_height > 0.0 && std::mem::take(&mut self.fit_pending) {
-            if let Some(id) = Self::draft(&cx.read()).map(|d| d.item.id()) {
-                let cover = crate::view_frame::dialog_cover(cx.viewport);
-                cx.viewport
-                    .state
-                    .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                        s.fit_if_covered = Some((id, cover));
-                    });
-            }
-        }
+        self.dialog_frame
+            .request(cx.viewport, key.0, self.dialog_height);
         Self::sync_preview_guard(cx);
         let covered = Self::draft(&cx.read()).is_some();
         let cache = &self.cache;

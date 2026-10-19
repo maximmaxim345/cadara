@@ -16,7 +16,7 @@ use super::{
     sketch_mode::{tessellate_entity, Snap},
     sketch_overlay::{resolved_sketch, SketchDrawData},
     sketch_picks::visible_sketches,
-    state::{ModelingViewportState, PickMode, SceneBounds, SelectedPick, SharedModel},
+    state::{DrawnPoints, ModelingViewportState, PickMode, SelectedPick, SharedModel},
     value_handle::{grab_value_handle, value_handle},
 };
 use modeling_module::operation::sketch::ResolvedFrame;
@@ -28,7 +28,7 @@ pub use super::rich_mesh::{rich_mesh, RichMesh};
 pub struct SceneBoundsNode {}
 
 #[node(SceneBoundsNode)]
-fn run(&self, mesh: &RichMesh, sketch: &SketchDrawData, images: &ImageDrawData) -> SceneBounds {
+fn run(&self, mesh: &RichMesh, sketch: &SketchDrawData, images: &ImageDrawData) -> DrawnPoints {
     let mut points: Vec<glam::Vec3> = mesh.mesh.vertices.iter().map(|v| v.pos).collect();
     points.extend(images.images.iter().flat_map(|image| image.corners));
     if let Some(preview) = &mesh.preview {
@@ -52,12 +52,12 @@ fn run(&self, mesh: &RichMesh, sketch: &SketchDrawData, images: &ImageDrawData) 
             }
         }
     }
-    let first = *points.first()?;
-    Some(
+    let bounds = points.first().map(|first| {
         points
             .iter()
-            .fold((first, first), |(min, max), p| (min.min(*p), max.max(*p))),
-    )
+            .fold((*first, *first), |(min, max), p| (min.min(*p), max.max(*p)))
+    });
+    DrawnPoints { points, bounds }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -129,7 +129,7 @@ pub fn run(
     state: &ModelingViewportState,
     project: &ProjectState,
     mesh: &RichMesh,
-    scene_bounds: &SceneBounds,
+    scene: &DrawnPoints,
 ) -> ModelingViewportState {
     let mut state = (*state).clone();
     // Keep the pick camera on the aspect the renderer draws with.
@@ -143,7 +143,7 @@ pub fn run(
         .as_ref()
         .map(|part| (*part.session_data()).clone())
         .unwrap_or_default();
-    state.scene_bounds = *scene_bounds;
+    state.scene_bounds = scene.bounds;
     apply_session_transitions(&mut state, &session, mesh);
     let hidden = session.hidden_steps(persistent.steps());
     state.hidden_datums = mesh
@@ -152,12 +152,6 @@ pub fn run(
         .map(|(id, _)| *id)
         .filter(|id| hidden.contains(id))
         .collect();
-    // Data of other modules shows its drafts in its own session, which the application waits for.
-    fit_if_covered(
-        &mut state,
-        |step| part.is_none() || session.draft.as_ref().map(|d| d.step.id) == Some(step),
-        event.bounds,
-    );
     mirror_walked_sketches(&mut state, &session, persistent.steps(), mesh);
     let in_sketch_mode = session.active_sketch.is_some();
     sync_value_handle(&mut state, &session, persistent, mesh);
@@ -207,7 +201,16 @@ pub fn run(
         }
         return state;
     }
-    if navigate(&mut state, &event.event, event.bounds) {
+    let navigated = navigate(&mut state, &event.event, event.bounds);
+    // Data of other modules shows its drafts in its own session, which the application waits for.
+    fit_if_covered(
+        &mut state,
+        &event.event,
+        |step| part.is_none() || session.draft.as_ref().map(|d| d.step.id) == Some(step),
+        &scene.points,
+        event.bounds,
+    );
+    if navigated {
         return state;
     }
     if let iced::Event::Mouse(m) = &event.event {
@@ -367,16 +370,20 @@ fn apply_session_transitions(
             state.enter_sketch();
         }
         state.last_active_sketch = session.active_sketch;
-        match &frame {
-            Some(frame) => {
-                state.align_to_sketch(frame);
-            }
-            None => state.leave_sketch(),
+        state.sketch_view_pending = frame.is_some();
+        if frame.is_none() {
+            state.leave_sketch();
         }
-    } else if let Some(frame) = &frame {
-        if state.last_sketch_frame.as_ref() != Some(frame) {
-            state.align_to_sketch(frame);
-        }
+    } else if frame.is_some() && state.last_sketch_frame != frame {
+        state.sketch_view_pending = true;
+    }
+    // The free frame is unknown while the sketch dialog waits for its size.
+    if let Some(frame) = frame
+        .as_ref()
+        .filter(|_| state.sketch_view_pending && state.free_frame.is_some())
+    {
+        state.sketch_view_pending = false;
+        state.align_to_sketch(frame);
     }
     state.last_sketch_frame = frame;
     fit_new_body(state, mesh, session.active_sketch.is_some());

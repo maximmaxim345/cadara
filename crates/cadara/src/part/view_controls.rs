@@ -13,12 +13,21 @@ use modeling_module::ModelingModule;
 use modeling_workspace::viewport::plane_pick::PlaneCandidate;
 use modeling_workspace::viewport::state::ModelingViewportState;
 
+/// Which dialog shows: the step's, the sketch's or its pattern's, or the Section panel's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct DialogKey {
+    step: Option<uuid::Uuid>,
+    sketching: bool,
+    pattern: bool,
+    section: Option<uuid::Uuid>,
+}
+
 impl PartWorkspace {
     /// Viewport margins under the floating header, the left column, the
     /// parameter dialog or the Section panel, and the view cube.
-    pub(crate) fn viewport_insets(&self, cx: &ViewCx<'_>) -> iced::Padding {
+    pub(crate) fn viewport_insets(&self, cx: &ViewCx<'_>) -> Option<iced::Padding> {
         if self.selected_step.is_none() && !self.analysis.section_shown() {
-            return COLUMN_INSETS;
+            return Some(COLUMN_INSETS);
         }
         crate::view_frame::dialog_insets(cx.viewport, cx.shared.dialog_height)
     }
@@ -61,9 +70,7 @@ impl PartWorkspace {
         };
         self.show_draft_dialog(cx);
         let sketching = Self::session(&cx.read()).active_sketch == Some(draft.step.id);
-        if sketching {
-            self.reframe_pending = true;
-        } else if matches!(draft.step.operation, ModelingOperation::Sketch(_)) {
+        if !sketching && matches!(draft.step.operation, ModelingOperation::Sketch(_)) {
             self.start_plane_pick(
                 cx,
                 match draft.origin {
@@ -74,19 +81,29 @@ impl PartWorkspace {
         }
     }
 
-    /// Looks onto a reopened sketch again once its dialog has a size, since the first build framed it without the dialog.
-    pub(crate) fn reframe_reopened_sketch(&mut self, cx: &ViewCx<'_>) {
-        if self.reframe_pending && cx.shared.dialog_height > 0.0 {
-            self.reframe_pending = false;
-            self.sync_free_frame(cx);
-            Self::look_at(cx);
+    /// The dialog on screen, which its size sensor is keyed by.
+    pub(crate) fn dialog_key(&self, cx: &ViewCx<'_>) -> DialogKey {
+        DialogKey {
+            step: self.selected_step,
+            sketching: Self::session(cx).active_sketch.is_some(),
+            pattern: self.sketch_pattern.is_some(),
+            section: self.analysis.section_edited(),
         }
     }
 
-    pub(crate) fn look_at(cx: &ViewCx<'_>) {
-        cx.viewport
-            .state
-            .with_plugin_state_mut(ModelingViewportState::look_at_sketch);
+    /// Syncs the free view frame and frames the scene beside a newly shown dialog once it has its size.
+    pub(crate) fn sync_dialog_frame(&mut self, cx: &mut Cx<'_>) {
+        let key = self.dialog_key(&cx.read());
+        let frames = key.step.is_some() || key.section.is_some();
+        self.dialog_frame
+            .show(key, frames, &mut cx.shared.dialog_height);
+        let cx = &cx.read();
+        self.sync_free_frame(cx);
+        self.dialog_frame.request(
+            cx.viewport,
+            Self::draft(cx).map(|d| d.step.id),
+            cx.shared.dialog_height,
+        );
     }
 
     /// Section, Measure and the view controls, which only open while no draft is open.

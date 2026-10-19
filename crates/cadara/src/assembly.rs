@@ -68,8 +68,8 @@ pub struct AssemblyWorkspace {
     hovered_joint: Option<Uuid>,
     /// The saved camera of a newly shown assembly still waits to be shown.
     restore_pending: bool,
-    /// A dialog just opened, so the scene is framed beside it if it reaches under it.
-    fit_pending: bool,
+    /// The draft's dialog or the Section panel shown on the last update.
+    dialog_frame: crate::view_frame::DialogFrame<(Option<Uuid>, Option<Uuid>)>,
     /// Height of the open dialog, for the free part of the view.
     dialog_height: f32,
 }
@@ -93,7 +93,7 @@ impl AssemblyWorkspace {
             batch: None,
             hovered_joint: None,
             restore_pending: true,
-            fit_pending: false,
+            dialog_frame: crate::view_frame::DialogFrame::default(),
             dialog_height: 0.0,
         }
     }

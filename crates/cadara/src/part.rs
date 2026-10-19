@@ -116,8 +116,8 @@ pub struct PartWorkspace {
     params: crate::part::parameters::ParamsUi,
     /// The saved camera and open draft of a newly shown document still wait to be shown.
     restore_pending: bool,
-    /// A reopened sketch waits for its dialog's size to frame the view.
-    reframe_pending: bool,
+    /// The dialog shown on the last refresh.
+    dialog_frame: crate::view_frame::DialogFrame<crate::part::view_controls::DialogKey>,
     /// How the shown document and selection fit each tool, see `tool_fit`.
     tool_fits: std::cell::RefCell<crate::part::tool_fit::FitCache>,
 }
@@ -161,7 +161,7 @@ impl PartWorkspace {
             confirm_delete_step: None,
             params: crate::part::parameters::ParamsUi::default(),
             restore_pending: true,
-            reframe_pending: false,
+            dialog_frame: crate::view_frame::DialogFrame::default(),
             tool_fits: std::cell::RefCell::default(),
         }
     }

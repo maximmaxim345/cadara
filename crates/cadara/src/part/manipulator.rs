@@ -26,22 +26,28 @@ impl PartWorkspace {
             }
             _ => None,
         });
-        let dialog = crate::view_frame::dialog_cover(cx.viewport);
-        cx.viewport
+        let appeared = cx
+            .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 if drafted.is_none() {
                     s.manipulator_drag = None;
                     s.manipulator_hover = None;
                 }
-                // An image appears once its plane is picked, so it is framed then.
-                if let Some(image) = drafted.filter(|m| {
-                    m.plane.is_some() && s.manipulator.is_none_or(|old| old.step != m.step)
-                }) {
-                    s.fit_if_covered = Some((image.step, dialog));
-                }
+                let appeared = drafted
+                    .filter(|m| {
+                        m.plane.is_some() && s.manipulator.is_none_or(|old| old.step != m.step)
+                    })
+                    .map(|m| m.step);
                 s.manipulator = drafted;
-            });
+                appeared
+            })
+            .flatten();
+        // An image appears once its plane is picked, so it is framed then.
+        // A dialog still waiting for its height frames once it has it.
+        if let Some(step) = appeared.filter(|_| cx.shared.dialog_height > 0.0) {
+            crate::view_frame::request_fit(cx.viewport, Some(step), cx.shared.dialog_height);
+        }
     }
 
     /// Moves the drafted body or image where the manipulator was dragged, one draft undo step per drag.

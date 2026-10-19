@@ -11,7 +11,9 @@ use modeling_module::placement::Placement;
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::camera::Camera;
 use modeling_workspace::viewport::scene_nodes::{rich_mesh, RichMesh, UpdateStateNode};
-use modeling_workspace::viewport::state::{ModelingViewportState, PickMode, SharedModel};
+use modeling_workspace::viewport::state::{
+    DrawnPoints, ModelingViewportState, PickMode, SharedModel,
+};
 use project::{ChangeBuilder, DataId, ModuleRegistry, Project, ProjectView};
 use std::sync::Arc;
 use uuid::Uuid;
@@ -189,7 +191,7 @@ impl Fixture {
                 &state,
                 &project_state,
                 &mesh,
-                &None,
+                &DrawnPoints::default(),
             );
         }
         state

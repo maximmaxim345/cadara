@@ -1,7 +1,8 @@
 use glam::Vec3;
 use modeling_workspace::viewport::camera::{Camera, Projection, StandardView};
+use modeling_workspace::viewport::navigation::fit_if_covered;
 use modeling_workspace::viewport::picking::screen_ray;
-use modeling_workspace::viewport::state::ModelingViewportState;
+use modeling_workspace::viewport::state::{FitIfCovered, ModelingViewportState};
 
 fn bounds() -> iced::Rectangle {
     iced::Rectangle {
@@ -390,4 +391,115 @@ fn a_sketch_opened_from_a_face_view_ends_in_it_until_the_next_orbit() {
     assert!(state.camera.is_orthographic());
     state.orbit(0.1, 0.0);
     assert!(!state.camera.is_orthographic());
+}
+
+/// A box framed in the whole view, then panels covering all but the free frame.
+fn dialog_over_box() -> (ModelingViewportState, Vec<Vec3>) {
+    let (min, max) = (Vec3::splat(-10.0), Vec3::splat(10.0));
+    let points = (0..8)
+        .map(|i| {
+            Vec3::select(
+                glam::BVec3::new(i & 1 != 0, i & 2 != 0, i & 4 != 0),
+                max,
+                min,
+            )
+        })
+        .collect();
+    let mut state = ModelingViewportState::default();
+    state.camera.set_aspect(bounds().width, bounds().height);
+    state.scene_bounds = Some((min, max));
+    state.fit_all();
+    state.free_frame = Some(free_frame());
+    state.fit_if_covered = Some(FitIfCovered {
+        draft: None,
+        covers: vec![
+            iced::Rectangle {
+                x: 0.0,
+                y: 0.0,
+                width: 1.0,
+                height: 0.33,
+            },
+            iced::Rectangle {
+                x: 0.0,
+                y: 0.0,
+                width: 0.25,
+                height: 1.0,
+            },
+        ],
+    });
+    (state, points)
+}
+
+fn frame_for_dialog(state: &mut ModelingViewportState, points: &[Vec3]) {
+    let event = iced::Event::Mouse(iced::mouse::Event::CursorEntered);
+    fit_if_covered(state, &event, |_| true, points, bounds());
+    let start = iced::time::Instant::now();
+    state.animate_view(start);
+    state.animate_view(start + iced::time::Duration::from_secs(1));
+}
+
+#[test]
+fn a_dialog_over_the_scene_frames_it_into_the_free_area() {
+    let (mut state, points) = dialog_over_box();
+
+    frame_for_dialog(&mut state, &points);
+
+    let frame = free_frame();
+    let free = iced::Rectangle {
+        x: frame.x * bounds().width,
+        y: frame.y * bounds().height,
+        width: frame.width * bounds().width,
+        height: frame.height * bounds().height,
+    };
+    let screen = state
+        .camera
+        .screen_box(&points, bounds())
+        .expect("the box is in front of the camera");
+    assert!(screen.is_within(&free), "{screen:?} outside {free:?}");
+}
+
+#[test]
+fn a_dialog_beside_the_scene_keeps_the_view() {
+    let (mut state, points) = dialog_over_box();
+    state.fit_if_covered = Some(FitIfCovered {
+        draft: None,
+        covers: vec![iced::Rectangle {
+            x: 0.0,
+            y: 0.0,
+            width: 0.02,
+            height: 0.02,
+        }],
+    });
+    let before = state.camera.clone();
+
+    frame_for_dialog(&mut state, &points);
+
+    assert_eq!(state.camera, before);
+}
+
+#[test]
+fn a_dialog_over_a_zoom_the_user_chose_only_pans() {
+    let (mut state, points) = dialog_over_box();
+    let target = state.camera.target;
+    state.camera.zoom_at(0.8, target);
+    let (height, left) = (
+        state.camera.view_height(),
+        state.camera.screen_box(&points, bounds()).unwrap().x,
+    );
+
+    frame_for_dialog(&mut state, &points);
+
+    assert!((state.camera.view_height() - height).abs() < 1e-4);
+    assert!(state.camera.screen_box(&points, bounds()).unwrap().x > left + 1.0);
+}
+
+#[test]
+fn a_dialog_opened_during_a_turn_frames_once_it_ends() {
+    let (mut state, points) = dialog_over_box();
+    state.orient(StandardView::Front.yaw_pitch(), false);
+    let event = iced::Event::Mouse(iced::mouse::Event::CursorEntered);
+
+    fit_if_covered(&mut state, &event, |_| true, &points, bounds());
+
+    assert!(state.fit_if_covered.is_some());
 }

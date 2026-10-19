@@ -1,4 +1,4 @@
-use super::camera::Camera;
+use super::camera::{Camera, FIT_FILL};
 use super::navigation::{view_cube::CubeRegion, ViewAnimation};
 use super::plane_pick::PlaneCandidate;
 use super::point_drag::PointDrag;
@@ -196,8 +196,16 @@ pub struct ModelingViewportState {
     /// Part of the view not covered by floating panels, in fractions of
     /// its size, `None` until the application reports it.
     pub free_frame: Option<iced::Rectangle>,
-    /// A just opened dialog's step and area in view fractions, framing the scene once if it reaches under the dialog.
-    pub fit_if_covered: Option<(Uuid, iced::Rectangle)>,
+    /// A just opened dialog asking to frame the scene once if it reaches under a floating panel.
+    pub fit_if_covered: Option<FitIfCovered>,
+    /// The view height the last automatic framing left, another one is a zoom the user chose.
+    pub framed_zoom: Option<f32>,
+    /// The active sketch waits for the free part of the view to look onto its plane.
+    pub sketch_view_pending: bool,
+    /// Height of the application's floating header, 0 until it is measured.
+    pub header_height: f32,
+    /// Height of the application's left column below the header, 0 until it is measured.
+    pub column_height: f32,
     /// The instance, moved body or image showing the placement manipulator, set by the application.
     pub manipulator: Option<super::manipulator::Manipulator>,
     pub manipulator_hover: Option<super::manipulator::Handle>,
@@ -235,8 +243,24 @@ pub struct ModelingViewportState {
     pub pick_list_at: Option<iced::Point>,
 }
 
+/// The floating panels over the view when a dialog opens, and the draft it opened.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FitIfCovered {
+    /// The draft whose build the check waits for.
+    pub draft: Option<Uuid>,
+    /// The panels' areas in fractions of the view's size.
+    pub covers: Vec<iced::Rectangle>,
+}
+
 /// Minimum and maximum corner of a world-space box.
 pub type SceneBounds = Option<(glam::Vec3, glam::Vec3)>;
+
+/// Every point the view draws, and the box around them.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct DrawnPoints {
+    pub points: Vec<glam::Vec3>,
+    pub bounds: SceneBounds,
+}
 
 /// An axis drawn as a dashed line through the scene, its arrow showing the direction it runs.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -278,7 +302,48 @@ impl ModelingViewportState {
     fn fit_camera_to_scene(&mut self) {
         if let Some((min, max)) = self.scene_bounds {
             self.camera.fit(min, max, self.fit_frame());
+            self.framed_zoom = Some(self.camera.view_height());
         }
+    }
+
+    /// The camera still shows the zoom the last automatic framing chose.
+    #[must_use]
+    pub fn zoom_is_framed(&self) -> bool {
+        self.framed_zoom
+            .is_some_and(|zoom| (self.camera.view_height() / zoom - 1.0).abs() < 1e-3)
+    }
+
+    /// Starts panning at the current zoom so `screen`, the scene's box on
+    /// screen, moves into the free part of the view or covers it where larger.
+    pub fn pan_into_free_frame(&mut self, screen: iced::Rectangle, bounds: iced::Rectangle) {
+        let frame = self.fit_frame();
+        let (width, height) = (frame.width * bounds.width, frame.height * bounds.height);
+        let free = iced::Rectangle {
+            x: frame.center_x().mul_add(bounds.width, bounds.x) - width * FIT_FILL / 2.0,
+            y: frame.center_y().mul_add(bounds.height, bounds.y) - height * FIT_FILL / 2.0,
+            width: width * FIT_FILL,
+            height: height * FIT_FILL,
+        };
+        let shift = |lo: f32, size: f32, free_lo: f32, free_size: f32| {
+            let (hi, free_hi) = (lo + size, free_lo + free_size);
+            if size <= free_size {
+                (free_lo - lo).max(0.0) + (free_hi - hi).min(0.0)
+            } else {
+                (free_lo - lo).min(0.0) + (free_hi - hi).max(0.0)
+            }
+        };
+        let dx = shift(screen.x, screen.width, free.x, free.width);
+        let dy = shift(screen.y, screen.height, free.y, free.height);
+        let Some((min, max)) = self.scene_bounds.filter(|_| dx != 0.0 || dy != 0.0) else {
+            return;
+        };
+        let scale = self
+            .camera
+            .world_per_pixel_at((min + max) / 2.0, bounds.height);
+        let from = self.camera.clone();
+        self.camera.pan(-dx * scale, dy * scale);
+        let to = std::mem::replace(&mut self.camera, from.clone());
+        self.view_animation = Some(ViewAnimation::new(from, to));
     }
 
     fn fit_frame(&self) -> iced::Rectangle {
@@ -300,6 +365,17 @@ impl ModelingViewportState {
         if self.last_active_sketch.is_none() {
             self.camera.set_orthographic(straight || self.orthographic);
         }
+        self.animate_from(from);
+    }
+
+    /// Starts moving the camera to frame the whole scene, keeping the view direction.
+    pub fn fit_animated(&mut self) {
+        let from = self.camera.clone();
+        self.animate_from(from);
+    }
+
+    /// Frames the scene from the camera's direction and animates there from `from`.
+    fn animate_from(&mut self, from: Camera) {
         self.fit_camera_to_scene();
         let to = std::mem::replace(&mut self.camera, from.clone());
         self.view_animation = Some(ViewAnimation::new(from, to));
@@ -422,6 +498,7 @@ impl ModelingViewportState {
         self.camera.set_orthographic(view.orthographic);
         self.camera.center_in(self.fit_frame());
         self.camera.clip_to(self.scene_bounds);
+        self.framed_zoom = None;
     }
 
     /// Switches between orthographic and perspective projection. Sketch mode keeps its orthographic view.
@@ -464,6 +541,7 @@ impl ModelingViewportState {
             self.fit_camera_to_scene();
         } else {
             self.camera.center_in(self.fit_frame());
+            self.framed_zoom = Some(self.camera.view_height());
         }
     }
 }

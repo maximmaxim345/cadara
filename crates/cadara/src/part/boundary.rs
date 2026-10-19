@@ -141,7 +141,7 @@ impl PartWorkspace {
             Self::inference_tip(cx),
             self.param_dialog(cx).map(|dialog| {
                 let dialog = iced::widget::sensor(shield(dialog))
-                    .key(self.selected_step)
+                    .key(self.dialog_key(cx))
                     .on_show(Message::DialogResized)
                     .on_resize(Message::DialogResized);
                 container(dialog).padding(dialog_padding).into()

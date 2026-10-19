@@ -140,7 +140,6 @@ impl PartWorkspace {
         let step = draft.step.id;
         let name = draft.step.name.clone();
         self.numbers_edited = false;
-        cx.shared.dialog_height = 0.0;
         self.draft_batch = None;
         self.end_face_pending = false;
         self.rename_draft = name;

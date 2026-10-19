@@ -267,7 +267,13 @@ fn a_press_on_a_handle_neither_pans_nor_picks() {
             bounds: bounds(),
             cursor: iced::advanced::mouse::Cursor::Available(cursor),
         };
-        state = node.run(&event, &state, &project_state, &mesh, &None);
+        state = node.run(
+            &event,
+            &state,
+            &project_state,
+            &mesh,
+            &modeling_workspace::viewport::state::DrawnPoints::default(),
+        );
     }
     assert_eq!(state.camera.pos, camera.pos);
     assert!(state.selected.is_empty());

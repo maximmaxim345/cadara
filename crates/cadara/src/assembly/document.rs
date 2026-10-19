@@ -183,8 +183,6 @@ impl AssemblyWorkspace {
         self.close_dialog_state(cx);
         self.export = None;
         Self::select_instance(&cx.read(), None);
-        self.fit_pending = true;
-        self.dialog_height = 0.0;
         let origin = if new {
             assembly_module::session::DraftOrigin::New
         } else {
