@@ -156,6 +156,9 @@ enum Message {
     /// The first finger of the session lifted from the window.
     Touched,
     WindowResized(iced::Size),
+    /// The system keyboard edited a text field.
+    #[cfg(target_arch = "wasm32")]
+    KeyboardEdited,
     Undo,
     Redo,
     #[cfg(not(target_arch = "wasm32"))]
@@ -263,6 +266,8 @@ impl App {
                 web::fit_canvas();
                 self.set_density(|d| d.window = size);
             }
+            #[cfg(target_arch = "wasm32")]
+            Message::KeyboardEdited => {}
             Message::HeaderResized(size) | Message::ColumnResized(size) => {
                 use modeling_workspace::viewport::state::ModelingViewportState;
                 let header = matches!(message, Message::HeaderResized(_));
@@ -367,6 +372,8 @@ impl App {
             home::subscription(),
             thumbnails::subscription(),
         ];
+        #[cfg(target_arch = "wasm32")]
+        subscriptions.push(web::keyboard_edits());
         if self.waits_on_time() || self.undo_notice.is_some() {
             subscriptions.push(time::every(time::Duration::from_millis(20)).map(|_| Message::Poll));
         }

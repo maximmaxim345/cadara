@@ -134,7 +134,7 @@ impl<'a, Message: Clone + 'a> From<SearchField<'a, Message>> for Element<'a, Mes
                 .on_press(on_remove),
             );
         }
-        container(content.push(input))
+        container(content.push(crate::system_keyboard(input, field.value)))
             .padding([4, 12])
             .width(Length::Fill)
             .style(|_theme| container::Style {

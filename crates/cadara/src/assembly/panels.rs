@@ -102,11 +102,14 @@ impl AssemblyWorkspace {
         match &self.renaming {
             Some((renaming, text)) if *renaming == target => {
                 icara::NameCell::Editor(icara::commit_outside(
-                    icara::inline_text(
-                        RENAME_FIELD,
+                    icara::system_keyboard(
+                        icara::inline_text(
+                            RENAME_FIELD,
+                            text,
+                            |text| Message::Row(RowMessage::RenameInput(text)),
+                            Message::Row(RowMessage::CommitRename),
+                        ),
                         text,
-                        |text| Message::Row(RowMessage::RenameInput(text)),
-                        Message::Row(RowMessage::CommitRename),
                     ),
                     Message::Row(RowMessage::CommitRename),
                     Message::Escape,

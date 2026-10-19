@@ -112,7 +112,7 @@ impl<'a, Message: Clone + 'a> From<ValueField<'a, Message>> for Element<'a, Mess
         let invalid = field.error.is_some();
         let boxed = container(
             row![
-                crate::select_on_focus(input, field.on_focus),
+                crate::system_keyboard(crate::select_on_focus(input, field.on_focus), &field.value),
                 text(field.unit).size(TEXT_SMALL).color(DISABLED_INK)
             ]
             .spacing(2)

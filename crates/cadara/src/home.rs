@@ -923,13 +923,16 @@ impl App {
                 .map_or_else(String::new, |mut d| std::mem::take(d.name_mut()));
             return icara::card(
                 icara::commit_outside(
-                    icara::inline_text(
-                        DRAFT_ID,
+                    icara::system_keyboard(
+                        icara::inline_text(
+                            DRAFT_ID,
+                            &name,
+                            draft_input,
+                            Message::Home(HomeMessage::SubmitDraft),
+                        )
+                        .size(icara::theme::TEXT_TITLE),
                         &name,
-                        draft_input,
-                        Message::Home(HomeMessage::SubmitDraft),
-                    )
-                    .size(icara::theme::TEXT_TITLE),
+                    ),
                     Message::Home(HomeMessage::CancelDraft),
                     Message::Home(HomeMessage::DismissMenu),
                 ),
@@ -971,13 +974,16 @@ impl App {
             iced::widget::text(format!("in {}", p.collection)).size(icara::theme::TEXT_SMALL);
         let card = if let Some(name) = renaming {
             icara::card(
-                icara::inline_text(
-                    DRAFT_ID,
+                icara::system_keyboard(
+                    icara::inline_text(
+                        DRAFT_ID,
+                        name,
+                        draft_input,
+                        Message::Home(HomeMessage::SubmitDraft),
+                    )
+                    .size(icara::theme::TEXT_TITLE),
                     name,
-                    draft_input,
-                    Message::Home(HomeMessage::SubmitDraft),
-                )
-                .size(icara::theme::TEXT_TITLE),
+                ),
                 body,
                 footer,
                 aside,

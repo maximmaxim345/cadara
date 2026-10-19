@@ -1032,14 +1032,16 @@ impl Tree<'_> {
             Some(Draft::Rename {
                 item: renaming,
                 name: draft,
-            }) if renaming == item => icara::inline_text(
-                DRAFT_ID,
+            }) if renaming == item => icara::system_keyboard(
+                icara::inline_text(
+                    DRAFT_ID,
+                    draft,
+                    |t| Message::Home(HomeMessage::DraftInput(t)),
+                    Message::Home(HomeMessage::SubmitDraft),
+                )
+                .width(280),
                 draft,
-                |t| Message::Home(HomeMessage::DraftInput(t)),
-                Message::Home(HomeMessage::SubmitDraft),
-            )
-            .width(280)
-            .into(),
+            ),
             _ => iced::widget::text(name)
                 .size(icara::theme::TEXT_ROW)
                 .color(color)
@@ -1090,13 +1092,16 @@ impl Tree<'_> {
                 on_toggle: Message::Home(HomeMessage::CancelDraft),
             },
             name: icara::commit_outside(
-                icara::inline_text(
-                    DRAFT_ID,
+                icara::system_keyboard(
+                    icara::inline_text(
+                        DRAFT_ID,
+                        name,
+                        |t| Message::Home(HomeMessage::DraftInput(t)),
+                        Message::Home(HomeMessage::SubmitDraft),
+                    )
+                    .width(280),
                     name,
-                    |t| Message::Home(HomeMessage::DraftInput(t)),
-                    Message::Home(HomeMessage::SubmitDraft),
-                )
-                .width(280),
+                ),
                 Message::Home(HomeMessage::CancelDraft),
                 Message::Home(HomeMessage::DismissMenu),
             ),

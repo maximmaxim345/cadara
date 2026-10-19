@@ -108,13 +108,16 @@ impl App {
             return iced::widget::container(
                 iced::widget::column![
                     icara::commit_outside(
-                        icara::inline_text(
-                            DOC_TITLE_ID,
-                            draft,
-                            |text| Message::Title(TitleMessage::DocRenameDraft(text)),
-                            Message::Title(TitleMessage::CommitDocRename),
-                        )
-                        .size(icara::theme::TEXT_TITLE),
+                        icara::system_keyboard(
+                            icara::inline_text(
+                                DOC_TITLE_ID,
+                                draft,
+                                |text| Message::Title(TitleMessage::DocRenameDraft(text)),
+                                Message::Title(TitleMessage::CommitDocRename),
+                            )
+                            .size(icara::theme::TEXT_TITLE),
+                            draft
+                        ),
                         Message::Title(TitleMessage::CommitDocRename),
                         Message::Escape,
                     ),

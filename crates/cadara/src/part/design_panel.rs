@@ -759,11 +759,14 @@ impl PartWorkspace {
         let name: icara::NameCell<'_, Message> = match &self.renaming {
             Some(renaming) if renaming.target == RenameTarget::Step(step.id) => {
                 icara::NameCell::Editor(icara::commit_outside(
-                    icara::inline_text(
-                        RENAME_FIELD,
+                    icara::system_keyboard(
+                        icara::inline_text(
+                            RENAME_FIELD,
+                            &renaming.text,
+                            |text| Message::Step(StepMessage::RenameInput(text)),
+                            Message::Step(StepMessage::CommitRename),
+                        ),
                         &renaming.text,
-                        |text| Message::Step(StepMessage::RenameInput(text)),
-                        Message::Step(StepMessage::CommitRename),
                     ),
                     Message::Step(StepMessage::CommitRename),
                     Message::Escape,

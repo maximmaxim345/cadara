@@ -363,21 +363,23 @@ impl PartWorkspace {
         let editing = self.params.edit.as_ref();
         let parameters = Self::persistent(cx).parameters();
         let editor = |edit: &ParamEdit| -> iced::Element<'_, Message> {
-            let fields = row![
-                icara::inline_text(
-                    NAME_FIELD,
-                    &edit.name,
-                    |t| Message::Params(ParamMessage::NameInput(t)),
+            let field = |id, value: &str, on_input: fn(String) -> ParamMessage, portion| {
+                let input = icara::inline_text(
+                    id,
+                    value,
+                    move |t| Message::Params(on_input(t)),
                     Message::Params(ParamMessage::Commit),
-                )
-                .width(iced::Length::FillPortion(2)),
-                icara::inline_text(
+                );
+                icara::system_keyboard(input.width(iced::Length::FillPortion(portion)), value)
+            };
+            let fields = row![
+                field(NAME_FIELD, &edit.name, ParamMessage::NameInput, 2),
+                field(
                     EXPRESSION_FIELD,
                     &edit.expression,
-                    |t| Message::Params(ParamMessage::ExpressionInput(t)),
-                    Message::Params(ParamMessage::Commit),
-                )
-                .width(iced::Length::FillPortion(3)),
+                    ParamMessage::ExpressionInput,
+                    3
+                ),
             ]
             .spacing(4);
             let error = (!edit.name.trim().is_empty() || !edit.expression.trim().is_empty())

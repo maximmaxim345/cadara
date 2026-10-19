@@ -180,6 +180,20 @@ fn release_claim(finger: touch::Finger) {
     });
 }
 
+thread_local! {
+    static LAST_KIND: Cell<Kind> = const { Cell::new(Kind::Mouse) };
+}
+
+/// The device of the last pointer event the window saw, as [`crate::touch_hover()`] records it.
+#[must_use]
+pub fn last_kind() -> Kind {
+    LAST_KIND.with(Cell::get)
+}
+
+pub(crate) fn note_kind(kind: Kind) {
+    LAST_KIND.with(|last| last.set(kind));
+}
+
 /// Turns the finger presses on one widget into [`Gesture`]s.
 #[derive(Debug, Default)]
 pub struct Tracker {
