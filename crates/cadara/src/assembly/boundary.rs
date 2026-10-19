@@ -170,7 +170,12 @@ impl AssemblyWorkspace {
         }
         match message {
             Message::Poll => {}
-            Message::Analysis(message) => self.update_analysis(&cx.read(), message),
+            Message::Analysis(message) => {
+                self.update_analysis(&cx.read(), message);
+                if let crate::analysis::AnalysisMessage::ForceTouchDensity(forced) = message {
+                    cx.request(workspace::Request::ForceTouchDensity(forced));
+                }
+            }
             Message::Export(message) => self.update_export(cx, message),
             Message::Picker(message) => self.update_picker(cx, message),
             Message::Draft(message) => self.update_draft(cx, message),

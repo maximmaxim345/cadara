@@ -97,7 +97,12 @@ impl PartWorkspace {
             Message::Escape => {
                 self.escape_key(cx);
             }
-            Message::Analysis(message) => self.update_analysis(&cx.read(), message),
+            Message::Analysis(message) => {
+                self.update_analysis(&cx.read(), message);
+                if let crate::analysis::AnalysisMessage::ForceTouchDensity(forced) = message {
+                    cx.request(workspace::Request::ForceTouchDensity(forced));
+                }
+            }
             Message::Constraint(message) => return self.update_constraints(cx, &message),
             Message::SketchPattern(message) => self.update_sketch_pattern(cx, message),
             Message::Step(message) => return self.update_tree(cx, &message),

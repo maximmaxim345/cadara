@@ -14,6 +14,8 @@ pub enum Request {
     FileError(String),
     /// Renders the missing thumbnails of the project.
     Thumbnails,
+    /// Turns the touch density setting on or off.
+    ForceTouchDensity(bool),
 }
 
 /// Write access to the data of a tab, for a workspace handling a message.

@@ -504,6 +504,7 @@ impl App {
                     self.refresh_missing_thumbnails_in(&path);
                 }
             }
+            Request::ForceTouchDensity(forced) => self.force_touch_density(forced),
         }
     }
 }

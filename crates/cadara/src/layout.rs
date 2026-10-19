@@ -73,6 +73,12 @@ impl Density {
 }
 
 static TOUCHED: AtomicBool = AtomicBool::new(false);
+static FORCED: AtomicBool = AtomicBool::new(false);
+
+/// Whether the touch density setting is on, for the menus showing it.
+pub fn touch_forced() -> bool {
+    FORCED.load(Ordering::Relaxed)
+}
 
 /// The shell's message for the end of the first touch of the session and for window sizes.
 ///
@@ -96,6 +102,7 @@ pub fn layout_event(event: &iced::Event) -> Option<Message> {
 impl App {
     pub(crate) fn set_density(&mut self, change: impl FnOnce(&mut Density)) {
         change(&mut self.density);
+        FORCED.store(self.density.forced, Ordering::Relaxed);
         icara::density::set_touch(self.density.touch());
     }
 

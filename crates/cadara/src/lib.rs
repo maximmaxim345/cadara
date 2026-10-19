@@ -214,14 +214,11 @@ impl App {
             tab_strip: tabs::TabStrip::default(),
             thumbnails: thumbnails::Thumbnails::default(),
             file_error: None,
-            density: layout::Density {
-                forced: library_state.touch_density,
-                ..layout::Density::default()
-            },
+            density: layout::Density::default(),
             #[cfg(not(target_arch = "wasm32"))]
             debug: debug_driver::DebugDriver::from_env(),
         };
-        icara::density::set_touch(app.density.touch());
+        app.set_density(|d| d.forced = library_state.touch_density);
         #[cfg(target_os = "macos")]
         if app.debug.is_some() {
             debug_driver::keep_awake();

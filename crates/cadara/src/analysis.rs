@@ -44,6 +44,8 @@ pub enum AnalysisMessage {
     SetOrthographic(bool),
     /// Chooses what pixel scrolls come from, for every tab.
     SetScrollInput(ScrollInput),
+    /// Turns the touch density setting on or off, handled by the shell.
+    ForceTouchDensity(bool),
     ToggleViewMenu,
     /// The pointer moved over the `View` menu.
     HoverViewMenu,
@@ -67,7 +69,9 @@ impl Analysis {
             _ => false,
         };
         match message {
-            AnalysisMessage::ToggleViewMenu | AnalysisMessage::HoverViewMenu => {}
+            AnalysisMessage::ToggleViewMenu
+            | AnalysisMessage::HoverViewMenu
+            | AnalysisMessage::ForceTouchDensity(_) => {}
             AnalysisMessage::SetOrthographic(orthographic) => {
                 viewport
                     .state
@@ -167,6 +171,7 @@ impl Analysis {
                 (s.camera.is_orthographic(), s.recognizer.scroll_input())
             })
             .unwrap_or_default();
+        let touch_forced = crate::layout::touch_forced();
         let view = |name, view| menu_item(name, Some(AnalysisMessage::SetView(view)));
         let scroll = |name: &str, input| {
             menu_item(name, Some(AnalysisMessage::SetScrollInput(input)))
@@ -206,6 +211,12 @@ impl Analysis {
             scroll("Automatic", ScrollInput::Automatic),
             scroll("Mouse wheel", ScrollInput::MouseWheel),
             scroll("Touchpad", ScrollInput::Touchpad),
+            menu_separator(),
+            menu_item(
+                "Touch-sized controls",
+                Some(AnalysisMessage::ForceTouchDensity(!touch_forced)),
+            )
+            .checked(touch_forced),
         ]);
         let window = viewport.bounds();
         let position = iced::Point::new(
