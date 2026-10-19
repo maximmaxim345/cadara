@@ -36,8 +36,10 @@ a face, edge or corner by its faces joined with `-` (`front`, `top-front`,
 `top-front-right`). It logs an error when the region faces away. `dump` logs
 the cube's square, the region under the cursor and the camera's yaw, pitch
 and projection. Cube clicks and `msg view:` animate the camera for a third of
-a second, so wait before a `shot`. `msg projection` (or key `o`) toggles
-orthographic and perspective projection outside sketch mode.
+a second, so wait before a `shot`. A face (`msg cube:front`, `msg view:top`)
+ends orthographic until the next orbit. `msg projection` (or key `o`)
+switches to the other projection than the one on screen and makes it the
+choice, outside sketch mode.
 
 ## Steps
 

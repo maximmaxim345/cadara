@@ -67,6 +67,12 @@ impl StandardView {
             Self::Iso => (0.75 * PI, -(1.0 / 3.0_f32.sqrt()).asin()),
         }
     }
+
+    /// Whether the view looks straight onto a face of the view cube.
+    #[must_use]
+    pub const fn is_face(self) -> bool {
+        !matches!(self, Self::Iso)
+    }
 }
 
 impl Default for Camera {
@@ -280,6 +286,11 @@ impl Camera {
                 self.far = self.far.max(distance + reach + 1.0);
             }
         }
+    }
+
+    #[must_use]
+    pub const fn is_orthographic(&self) -> bool {
+        matches!(self.projection, Projection::Orthographic { .. })
     }
 
     /// Switches between the projections, keeping how large the target's

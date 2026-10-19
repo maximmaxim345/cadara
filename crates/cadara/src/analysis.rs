@@ -63,7 +63,7 @@ impl Analysis {
                 viewport
                     .state
                     .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                        s.orient(view.yaw_pitch());
+                        s.orient(view.yaw_pitch(), view.is_face());
                     });
             }
         }
@@ -117,7 +117,7 @@ impl Analysis {
         } else {
             let orthographic = viewport
                 .state
-                .with_plugin_state_mut(|s: &mut ModelingViewportState| s.orthographic)
+                .with_plugin_state_mut(|s: &mut ModelingViewportState| s.camera.is_orthographic())
                 .unwrap_or_default();
             let (icon, tip) = if orthographic {
                 (Icon::Orthographic, "Orthographic (O)")

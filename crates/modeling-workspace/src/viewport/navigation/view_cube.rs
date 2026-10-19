@@ -40,6 +40,11 @@ impl CubeRegion {
     }
 
     #[must_use]
+    pub fn is_face(self) -> bool {
+        self.0.iter().filter(|c| **c != 0).count() == 1
+    }
+
+    #[must_use]
     pub fn direction(self) -> Vec3 {
         Vec3::from(self.0.map(f32::from)).normalize()
     }

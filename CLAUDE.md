@@ -155,13 +155,16 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   the sketch plane again.
 - The view cube sits in the top-right corner below the header. Hovering
   highlights a face, edge or corner, clicking one animates the camera to it
-  and frames the scene, dragging it orbits, in sketch mode too. The Home
-  button under it animates back to the iso view. Sketch mode shows Look at
-  in its place.
+  and frames the scene, dragging it orbits, in sketch mode too. A face
+  click (or `msg view:` with a face) ends orthographic, and the first orbit
+  after it returns to the chosen projection. Edge and corner clicks end in
+  the chosen projection. The Home button under it animates back to the iso
+  view. Sketch mode shows Look at in its place.
 - The projection button under the view cube (or `O`) switches between
   perspective and orthographic, remembered per document tab for the
-  session. Sketch mode always views its plane orthographically and restores
-  the choice when it ends.
+  session. Its icon shows the projection on screen, and pressing it after a
+  face click makes the other one the choice. Sketch mode always views its
+  plane orthographically and restores the choice when it ends.
 - An open step dialog survives closing its tab and quitting: its draft is
   kept in the project's `draft.recovery` and reopens silently with its
   dialog, and the document shows a pencil mark in the tab bar and on the

@@ -130,8 +130,16 @@ impl ViewAnimation {
     pub(super) fn camera_at(&mut self, now: iced::time::Instant) -> (Camera, bool) {
         let start = *self.start.get_or_insert(now);
         let t = (now.duration_since(start).as_secs_f32() / VIEW_ANIMATION.as_secs_f32()).min(1.0);
+        if t >= 1.0 {
+            return (self.to.clone(), true);
+        }
         let eased = t * t * 2.0f32.mul_add(-t, 3.0);
-        let (from, to) = (&self.from, &self.to);
+        // A move between the projections runs in perspective and ends in the target's projection.
+        let (mut from, mut to) = (self.from.clone(), self.to.clone());
+        if from.is_orthographic() != to.is_orthographic() {
+            from.set_orthographic(false);
+            to.set_orthographic(false);
+        }
         let lerp = |a: f32, b: f32| (b - a).mul_add(eased, a);
         let mut camera = Camera {
             yaw: lerp(from.yaw, to.yaw),
@@ -148,7 +156,7 @@ impl ViewAnimation {
             };
         }
         camera.set_distance(from.distance() * (to.distance() / from.distance()).powf(eased));
-        (camera, t >= 1.0)
+        (camera, false)
     }
 }
 
@@ -191,9 +199,7 @@ fn view_cube_input(
             if let Some(press) = state.view_cube_press {
                 if state.dragging || press.distance(*position) >= 4.0 {
                     let c = *position - state.cursor_position;
-                    state
-                        .camera
-                        .rotate(-c.x * CUBE_ORBIT_RATE, -c.y * CUBE_ORBIT_RATE);
+                    state.orbit(-c.x * CUBE_ORBIT_RATE, -c.y * CUBE_ORBIT_RATE);
                     state.dragging = true;
                 }
             } else if state.l_button_pressed || state.r_button_pressed || !rect.contains(*position)
@@ -228,7 +234,7 @@ fn view_cube_input(
             state.view_cube_press = None;
             if !state.dragging {
                 if let Some(region) = region_at(&state.camera, rect, state.cursor_position) {
-                    state.orient(region.yaw_pitch());
+                    state.orient(region.yaw_pitch(), region.is_face());
                 }
             }
             state.dragging = false;

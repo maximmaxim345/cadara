@@ -289,14 +289,27 @@ impl ModelingViewportState {
     }
 
     /// Starts turning the camera to look along `yaw` and `pitch`, ending with the scene framed.
-    pub fn orient(&mut self, (yaw, pitch): (f32, f32)) {
+    /// A `straight` view onto a cube face is orthographic until the next orbit.
+    pub fn orient(&mut self, (yaw, pitch): (f32, f32), straight: bool) {
         let from = self.camera.clone();
         let distance = self.camera.distance();
         (self.camera.yaw, self.camera.pitch) = (yaw, pitch);
         self.camera.set_distance(distance);
+        if self.last_active_sketch.is_none() {
+            self.camera.set_orthographic(straight || self.orthographic);
+        }
         self.fit_camera_to_scene();
         let to = std::mem::replace(&mut self.camera, from.clone());
         self.view_animation = Some(ViewAnimation::new(from, to));
+    }
+
+    /// Orbits the camera, returning from an orthographic cube face view to the chosen projection.
+    pub fn orbit(&mut self, yaw: f32, pitch: f32) {
+        self.camera.rotate(yaw, pitch);
+        if self.last_active_sketch.is_none() && self.camera.is_orthographic() != self.orthographic {
+            self.camera.set_orthographic(self.orthographic);
+            self.camera.clip_to(self.scene_bounds);
+        }
     }
 
     /// Moves the camera along a turn started by [`Self::orient`] to where it is at `now`.
@@ -387,7 +400,7 @@ impl ModelingViewportState {
         if self.last_active_sketch.is_some() {
             return;
         }
-        self.orthographic = !self.orthographic;
+        self.orthographic = !self.camera.is_orthographic();
         self.view_animation = None;
         self.camera.set_orthographic(self.orthographic);
         self.camera.clip_to(self.scene_bounds);
