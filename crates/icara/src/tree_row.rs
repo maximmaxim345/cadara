@@ -99,11 +99,12 @@ fn row_content<'a, Message: Clone + 'a>(
         RowIcon::Text(glyph) => text(glyph).size(ICON_SIZE).color(ink).into(),
         RowIcon::Icon(glyph) => crate::icon(glyph, ICON_SIZE, ink),
         RowIcon::Linked(glyph) => {
-            let badge =
-                container(crate::icon(crate::Icon::Link, 10.0, ink)).style(|_| container::Style {
+            let badge = container(crate::icon(crate::Icon::Linked, 10.0, ink)).style(|_| {
+                container::Style {
                     background: Some(Background::Color(crate::theme::PANEL)),
                     ..container::Style::default()
-                });
+                }
+            });
             stack![
                 crate::icon(glyph, ICON_SIZE, ink),
                 container(badge).align_right(20).align_bottom(20),

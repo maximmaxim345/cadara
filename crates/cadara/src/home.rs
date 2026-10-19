@@ -684,7 +684,7 @@ impl App {
         if let Some(drag) = self.home.project_drag.as_ref().filter(|d| d.moved) {
             layers = layers.push(icara::explorer::drag_ghost(
                 self.home.cursor,
-                icara::Icon::Cube,
+                icara::Icon::Part,
                 project_name(&drag.path),
             ));
         }
@@ -805,7 +805,7 @@ impl App {
             (
                 "Assembly Design Workflow",
                 "Learn how to create and manage complex assemblies efficiently",
-                icara::Icon::Cube,
+                icara::Icon::Part,
             ),
             (
                 "Sketch Like a Pro",
@@ -921,7 +921,7 @@ impl App {
             (None, n) => format!("{n} documents"),
         };
         let aside = p.last_edited().map_or_else(
-            || icara::thumbnail(None, icara::Icon::Cube, 72.0, 48.0),
+            || icara::thumbnail(None, icara::Icon::Part, 72.0, 48.0),
             |d| self.document_preview(d.id, 72.0, 48.0),
         );
         let footer =

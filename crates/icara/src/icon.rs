@@ -11,19 +11,19 @@ pub enum Icon {
     Bulb,
     Graduate,
     Folder,
-    Cube,
+    Part,
     /// Two cubes, for assemblies.
-    Cubes,
+    Assembly,
     Search,
-    History,
+    Recent,
     Book,
     Eye,
     /// An eye struck through, for hidden items.
     EyeHidden,
     /// Two chain links, for items that reference another document.
-    Link,
+    Linked,
     /// A pushpin head on its needle, for grounded parts.
-    Pin,
+    Ground,
     /// A house, for returning to the home view.
     Home,
     /// Four corner brackets, for framing the view.
@@ -126,7 +126,7 @@ fn outline(icon: Icon, s: f32) -> Path {
             b.line_to(p(0.92, 0.82));
             b.close();
         }
-        Icon::Cube => {
+        Icon::Part => {
             b.move_to(p(0.5, 0.1));
             b.line_to(p(0.88, 0.3));
             b.line_to(p(0.88, 0.72));
@@ -140,7 +140,7 @@ fn outline(icon: Icon, s: f32) -> Path {
             b.move_to(p(0.5, 0.5));
             b.line_to(p(0.5, 0.92));
         }
-        Icon::Cubes => {
+        Icon::Assembly => {
             small_cube(b, s, (0.03, 0.38));
             small_cube(b, s, (0.51, 0.12));
         }
@@ -149,7 +149,7 @@ fn outline(icon: Icon, s: f32) -> Path {
             b.move_to(p(0.62, 0.62));
             b.line_to(p(0.9, 0.9));
         }
-        Icon::History => {
+        Icon::Recent => {
             b.move_to(p(0.14, 0.3));
             arc(b, 0.5, 0.5, 0.38, 1.15 * pi, 3.0 * pi);
             b.move_to(p(0.08, 0.2));
@@ -160,7 +160,7 @@ fn outline(icon: Icon, s: f32) -> Path {
             b.line_to(p(0.66, 0.62));
         }
         Icon::Eye | Icon::EyeHidden => eye(b, s, icon == Icon::EyeHidden),
-        Icon::Link => {
+        Icon::Linked => {
             for x in [0.06, 0.42] {
                 b.rounded_rectangle(
                     p(x, 0.3),
@@ -169,7 +169,7 @@ fn outline(icon: Icon, s: f32) -> Path {
                 );
             }
         }
-        Icon::Pin => {
+        Icon::Ground => {
             b.circle(p(0.5, 0.3), 0.2 * s);
             b.move_to(p(0.5, 0.5));
             b.line_to(p(0.5, 0.95));

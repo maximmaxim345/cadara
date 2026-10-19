@@ -153,7 +153,7 @@ impl PartWorkspace {
                 ))),
             );
             rows = rows.push(
-                icara::tree_row(icara::RowIcon::Icon(icara::Icon::Cube), name)
+                icara::tree_row(icara::RowIcon::Icon(icara::Icon::Part), name)
                     .trailing(iced::Element::from(eye))
                     .selected(self.part_row_selected(cx, &part, &picked))
                     .on_press(Message::Panel(PanelMessage::SelectPart(part.clone())))

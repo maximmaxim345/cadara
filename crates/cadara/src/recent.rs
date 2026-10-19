@@ -11,7 +11,7 @@ impl App {
     /// The header button that opens the recent documents.
     pub(crate) fn recent_button(&self) -> iced::Element<'_, Message> {
         let button = icara::icon_toggle(
-            icara::Icon::History,
+            icara::Icon::Recent,
             self.home.recent_open,
             Some(Message::Home(HomeMessage::ToggleRecent)),
         );
@@ -91,7 +91,7 @@ impl App {
                         |data| {
                             icara::thumbnail(
                                 self.thumbnails.handle(data).as_ref(),
-                                icara::Icon::Cube,
+                                icara::Icon::Part,
                                 40.0,
                                 26.0,
                             )

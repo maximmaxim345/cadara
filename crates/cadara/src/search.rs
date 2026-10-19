@@ -247,13 +247,13 @@ impl App {
                             preview: match (hit.part, hit.document) {
                                 (Some(part), _) => icara::thumbnail(
                                     self.thumbnails.handle(part).as_ref(),
-                                    icara::Icon::Cube,
+                                    icara::Icon::Part,
                                     40.0,
                                     26.0,
                                 ),
                                 (None, Some(d)) => self.document_preview(d, 40.0, 26.0),
                                 (None, None) => {
-                                    icara::thumbnail(None, icara::Icon::Cube, 40.0, 26.0)
+                                    icara::thumbnail(None, icara::Icon::Part, 40.0, 26.0)
                                 }
                             },
                             name: hit.name,

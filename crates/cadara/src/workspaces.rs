@@ -39,14 +39,14 @@ impl Kind {
 
     pub const fn icon(self) -> icara::Icon {
         match self {
-            Self::Part => icara::Icon::Cube,
-            Self::Assembly => icara::Icon::Cubes,
+            Self::Part => icara::Icon::Part,
+            Self::Assembly => icara::Icon::Assembly,
         }
     }
 
     /// What a preview of a document of `kind` shows while it has no thumbnail.
     pub fn placeholder(kind: Option<Self>) -> icara::Icon {
-        kind.map_or(icara::Icon::Cube, Self::icon)
+        kind.map_or(icara::Icon::Part, Self::icon)
     }
 }
 

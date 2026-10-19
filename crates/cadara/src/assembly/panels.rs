@@ -155,10 +155,13 @@ impl AssemblyWorkspace {
                 Some(Message::Row(RowMessage::ToggleHidden(id))),
             );
             let trailing: iced::Element<'_, Message> = if instance.grounded {
-                row![icara::icon(icara::Icon::Pin, 14.0, icara::theme::INK), eye]
-                    .spacing(6)
-                    .align_y(iced::Alignment::Center)
-                    .into()
+                row![
+                    icara::icon(icara::Icon::Ground, 14.0, icara::theme::INK),
+                    eye
+                ]
+                .spacing(6)
+                .align_y(iced::Alignment::Center)
+                .into()
             } else {
                 eye.into()
             };
@@ -216,7 +219,7 @@ impl AssemblyWorkspace {
             let target = RowTarget::Part(data);
             rows.push(
                 icara::tree_row(
-                    icara::RowIcon::Icon(icara::Icon::Cube),
+                    icara::RowIcon::Icon(icara::Icon::Part),
                     self.name_cell(
                         target,
                         part.name.clone(),
