@@ -183,6 +183,12 @@ pub fn run(
     {
         state.modifiers = *modifiers;
     }
+    if let iced::Event::Mouse(
+        iced::mouse::Event::CursorMoved { .. } | iced::mouse::Event::CursorLeft,
+    ) = &event.event
+    {
+        state.pointer_free = event.cursor.position_over(event.bounds).is_some();
+    }
     let now = match &event.event {
         iced::Event::Window(iced::window::Event::RedrawRequested(now)) => *now,
         _ => iced::time::Instant::now(),

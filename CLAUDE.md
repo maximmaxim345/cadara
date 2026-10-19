@@ -81,6 +81,12 @@ order (lines after `ui*` or `key` lines wait a tick for their replay):
   `Backspace`, `Enter`, or a character, e.g. `key f`) replayed into the
   whole widget tree, then to the app's shortcuts when no widget captured it
 - `scroll DY` - wheel scroll (zoom)
+- `pixelscroll DX DY [ctrl|shift]` - pixel scroll in physical pixels, as
+  a touchpad sends, with the modifiers held for it
+- `touch ID down X Y` / `touch ID move X Y` / `touch ID up` - synthetic
+  fingers in window-logical coordinates, viewport only like `press`.
+  `uitouch` takes the same arguments and replays into the whole widget tree
+- `pinch M` (macOS) - a native touchpad pinch of magnification M
 - `resize W H` - resize the window to W x H logical pixels
 - `shot PATH` - write a screenshot as raw RGBA (`u32le width, u32le height,
   pixels`), taken via `iced::window::screenshot`
@@ -185,16 +191,20 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   opening its step later. In sketch mode and while a field picks it is two clicks.
 - The view cube sits in the top-right corner below the header. Hovering
   highlights a face, edge or corner, clicking one animates the camera to it
-  and frames the scene, dragging it orbits, in sketch mode too. A face
-  click (or `msg view:` with a face) ends orthographic, and the first orbit
-  after it returns to the chosen projection. Edge and corner clicks end in
-  the chosen projection. The Home button under it animates back to the iso
-  view. Sketch mode shows Look at in its place.
-- The projection button under the view cube (or `O`) switches between
-  perspective and orthographic, remembered per document tab for the
-  session. Its icon shows the projection on screen, and pressing it after a
-  face click makes the other one the choice. Sketch mode always views its
-  plane orthographically and restores the choice when it ends.
+  and frames the scene, dragging it orbits, in sketch mode too, and a
+  finger taps and drags it the same way. A face click (or `msg view:` with
+  a face) ends orthographic, and the first orbit after it returns to the
+  chosen projection. Edge and corner clicks end in the chosen projection.
+  The `View ▾` button under it opens a menu: Home view (animates back to
+  the iso view, Look at sketch in its place in sketch mode), Fit,
+  Perspective and Orthographic, Top, Front, Right and Iso, and the Scroll
+  input choices (Automatic, Mouse wheel, Touchpad), saved for the user in
+  the library state and applied to every tab.
+- Perspective and Orthographic in the `View ▾` menu (or `O`) switch the
+  projection, remembered per document tab for the session. The menu checks
+  the projection on screen, and picking one after a face click makes it
+  the choice. Sketch mode always views its plane orthographically, leaves
+  them out of the menu and restores the choice when it ends.
 - An open step dialog survives closing its tab and quitting: its draft is
   kept in the project's `draft.recovery` and reopens silently with its
   dialog, and the document shows a pencil mark in the tab bar and on the
@@ -206,7 +216,7 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   and chosen projection for the user, outside undo, in sketch mode the view
   from before the sketch. Opening the document again shows that view
   instead of framing the first body.
-- `F` or the Fit button under the view cube frame the scene inside the area
+- `F` or Fit in the `View ▾` menu frame the scene inside the area
   the floating panels leave free. Leaving a sketch turns back to the view
   from before it (also for a sketch reopened after a relaunch) and frames
   the scene. A face view comes back orthographic until the next orbit, like
@@ -621,6 +631,13 @@ Provides Rust access to OpenCASCADE B-Rep kernel:
 - `[patch.crates-io]` takes `wgpu-hal`, `naga` and `wgpu-types` from the
   `maximmaxim345/wgpu` fork (wgpu v27.0.4 plus one commit on branch
   `fix/gl-msaa-resolve-scissor`), until upstream ships the GL MSAA resolve fix
+
+**Native pinch on macOS:**
+- iced 0.14 drops winit's touchpad pinch events, so `native_pinch.rs`
+  installs an `AppKit` local event monitor that forwards their
+  magnification. The shell feeds it to the viewport as a ctrl + pixel
+  scroll, only on a shown document page while the pointer rests on the free
+  part of the viewport. Drop it once iced forwards pinches
 
 **C++ Autocomplete in occara:**
 - Run `touch cpp && bear -- cargo build` in `crates/occara/`

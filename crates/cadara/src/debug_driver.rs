@@ -17,6 +17,8 @@ pub struct DebugDriver {
     pub cursor: iced::Point,
     /// Queue replayed into the whole widget tree (`ui*` commands).
     pub ui: UiInjector,
+    /// Where each synthetic finger touches, by id.
+    pub fingers: std::collections::HashMap<u64, iced::Point>,
 }
 
 impl DebugDriver {
@@ -26,6 +28,7 @@ impl DebugDriver {
             pending: VecDeque::new(),
             cursor: iced::Point::ORIGIN,
             ui: UiInjector::default(),
+            fingers: std::collections::HashMap::new(),
         })
     }
 

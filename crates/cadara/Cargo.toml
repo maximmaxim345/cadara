@@ -42,6 +42,8 @@ rfd.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-foundation.workspace = true
+objc2-app-kit.workspace = true
+block2.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 iced = { workspace = true, features = ["fira-sans"] } # Browsers expose no system fonts

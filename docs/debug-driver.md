@@ -39,7 +39,20 @@ and projection. Cube clicks and `msg view:` animate the camera for a third of
 a second, so wait before a `shot`. A face (`msg cube:front`, `msg view:top`)
 ends orthographic until the next orbit. `msg projection` (or key `o`)
 switches to the other projection than the one on screen and makes it the
-choice, outside sketch mode.
+choice, outside sketch mode, and `msg perspective` and `msg orthographic`
+pick one like the `View ▾` menu. `msg viewmenu` opens or closes that menu.
+`msg scrollinput:<auto|wheel|touchpad>` sets the Scroll input setting,
+saved in the library state of the projects root.
+
+`touch ID down X Y`, `touch ID move X Y` and `touch ID up` drive fingers
+in the viewport, `uitouch` the same through the widget tree,
+`pixelscroll DX DY [ctrl|shift]` scrolls by physical pixels like a touchpad
+and `pinch M` (macOS) feeds a native pinch, which acts only while the last
+`move` or `uimove` left the pointer on the free part of the viewport. With
+Scroll input on Automatic a pixel scroll zooms until a plain one moves
+along both axes (`pixelscroll 4 2`), then pixel scrolls pan, with shift
+orbit and with ctrl zoom. The recognizer
+reads two fingers once both reported a move, so move both in each step.
 
 After an orbit `dump` logs its pivot (`debug dump pivot:`) with where it
 lies (`on the model`, `in the air at the middle of the view` or `in the

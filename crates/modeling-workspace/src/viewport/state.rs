@@ -62,6 +62,8 @@ pub struct ModelingViewportState {
     /// Turns the raw pointer input of the view into gestures.
     pub recognizer: super::gesture::Recognizer,
     pub cursor_position: iced::Point,
+    /// The pointer last moved over the view where no panel, menu or dialog covers it.
+    pub pointer_free: bool,
     pub camera: Camera,
     pub hovered: Option<TopoName>,
     pub selected: BTreeSet<SelectedPick>,
@@ -245,6 +247,8 @@ pub struct ModelingViewportState {
     pub touch_lift: Option<[Point2D; 2]>,
     /// The camera when the touch gesture in progress began, restored when it is cancelled.
     pub gesture_start: Option<Camera>,
+    /// A Scroll input the user chose here, for the application to apply to every tab.
+    pub scroll_input_chosen: Option<super::gesture::ScrollInput>,
     /// Where the last orbit turned.
     pub pivot: Option<super::navigation::OrbitPivot>,
     /// Where the dot of a grabbed pivot draws while its orbit runs.
@@ -538,12 +542,17 @@ impl ModelingViewportState {
 
     /// Switches between orthographic and perspective projection. Sketch mode keeps its orthographic view.
     pub fn toggle_projection(&mut self) {
+        self.choose_projection(!self.camera.is_orthographic());
+    }
+
+    /// Chooses and shows the orthographic projection, else the perspective one, outside sketch mode.
+    pub fn choose_projection(&mut self, orthographic: bool) {
         if self.last_active_sketch.is_some() {
             return;
         }
-        self.orthographic = !self.camera.is_orthographic();
+        self.orthographic = orthographic;
         self.view_animation = None;
-        self.camera.set_orthographic(self.orthographic);
+        self.camera.set_orthographic(orthographic);
         self.camera.clip_to(self.scene_bounds);
     }
 

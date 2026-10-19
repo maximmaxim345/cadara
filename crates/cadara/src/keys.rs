@@ -46,6 +46,9 @@ pub fn app_event(event: &iced::Event, status: iced::event::Status) -> Option<Mes
         {
             Some(Message::Key(key.clone(), *modifiers))
         }
+        iced::Event::Window(iced::window::Event::Rescaled(scale_factor)) => {
+            Some(Message::ScaleFactor(*scale_factor))
+        }
         _ => None,
     }
 }

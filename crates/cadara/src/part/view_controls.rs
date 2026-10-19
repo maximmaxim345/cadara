@@ -148,12 +148,15 @@ impl PartWorkspace {
         }
     }
 
-    /// Home view, fit and projection buttons under the view cube.
-    pub(crate) fn view_controls<'a>(cx: &ViewCx<'a>) -> iced::Element<'a, Message> {
-        crate::analysis::Analysis::view_controls(
-            cx.viewport,
-            Self::session(cx).active_sketch.is_some(),
-        )
-        .map(Message::Analysis)
+    /// The `View` button under the view cube.
+    pub(crate) fn view_controls<'a>() -> iced::Element<'a, Message> {
+        crate::analysis::Analysis::view_controls().map(Message::Analysis)
+    }
+
+    /// The open `View` menu.
+    pub(crate) fn view_menu<'a>(&self, cx: &ViewCx<'a>) -> Option<iced::Element<'a, Message>> {
+        self.analysis
+            .view_menu(cx.viewport, Self::session(cx).active_sketch.is_some())
+            .map(|menu| menu.map(Message::Analysis))
     }
 }

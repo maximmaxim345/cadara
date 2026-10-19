@@ -1,5 +1,5 @@
 //! The analysis tools and view controls every workspace showing a built model offers:
-//! Section, Measure, and the home view, fit and projection buttons under the view cube.
+//! Section, Measure, and the `View` menu under the view cube.
 
 mod measure;
 mod section;
@@ -9,6 +9,7 @@ pub use section::SectionMessage;
 use modeling_module::expression::Units;
 use modeling_module::section_view::{SectionChange, SectionView};
 use modeling_workspace::viewport::camera::StandardView;
+use modeling_workspace::viewport::gesture::ScrollInput;
 use modeling_workspace::viewport::navigation::view_cube::{VIEW_CUBE_MARGIN, VIEW_CUBE_SIZE};
 use modeling_workspace::viewport::state::ModelingViewportState;
 
@@ -25,6 +26,8 @@ pub struct Analysis {
     /// Shown sections past the ones that cut the view.
     sections_uncut: Vec<uuid::Uuid>,
     measure: Option<measure::MeasureTool>,
+    /// The `View` menu is open.
+    view_menu: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -37,6 +40,13 @@ pub enum AnalysisMessage {
     LookAt,
     SetView(StandardView),
     ToggleProjection,
+    /// Chooses and shows the orthographic projection, else the perspective one.
+    SetOrthographic(bool),
+    /// Chooses what pixel scrolls come from, for every tab.
+    SetScrollInput(ScrollInput),
+    ToggleViewMenu,
+    /// The pointer moved over the `View` menu.
+    HoverViewMenu,
 }
 
 impl Analysis {
@@ -51,7 +61,27 @@ impl Analysis {
         let state = |change: fn(&mut ModelingViewportState)| {
             viewport.state.with_plugin_state_mut(change);
         };
+        self.view_menu = match message {
+            AnalysisMessage::ToggleViewMenu => !self.view_menu,
+            AnalysisMessage::HoverViewMenu => self.view_menu,
+            _ => false,
+        };
         match message {
+            AnalysisMessage::ToggleViewMenu | AnalysisMessage::HoverViewMenu => {}
+            AnalysisMessage::SetOrthographic(orthographic) => {
+                viewport
+                    .state
+                    .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                        s.choose_projection(orthographic);
+                    });
+            }
+            AnalysisMessage::SetScrollInput(input) => {
+                viewport
+                    .state
+                    .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                        s.scroll_input_chosen = Some(input);
+                    });
+            }
             AnalysisMessage::Section(message) => {
                 self.update_section(viewport, sections, units, message);
             }
@@ -98,57 +128,104 @@ impl Analysis {
         ]
     }
 
-    /// Home view, fit and projection buttons centered under the view cube.
-    /// While `sketching`, the view keeps its projection and offers Look at in place of home.
-    pub fn view_controls<'a>(
-        viewport: &viewport::Viewport,
-        sketching: bool,
-    ) -> iced::Element<'a, AnalysisMessage> {
-        use icara::Icon;
-        let button = |icon, tip, message| {
-            icara::tooltip(icara::icon_toggle(icon, false, Some(message)), tip)
-        };
-        let fit = button(Icon::Fit, "Fit (F)", AnalysisMessage::FitView);
-        let buttons = if sketching {
-            iced::widget::row![
-                button(Icon::LookAt, "Look at", AnalysisMessage::LookAt),
-                fit
-            ]
-        } else {
-            let orthographic = viewport
-                .state
-                .with_plugin_state_mut(|s: &mut ModelingViewportState| s.camera.is_orthographic())
-                .unwrap_or_default();
-            let (icon, tip) = if orthographic {
-                (Icon::Orthographic, "Orthographic (O)")
-            } else {
-                (Icon::Perspective, "Perspective (O)")
-            };
-            iced::widget::row![
-                button(
-                    Icon::Home,
-                    "Home view",
-                    AnalysisMessage::SetView(StandardView::Iso)
-                ),
-                fit,
-                button(icon, tip, AnalysisMessage::ToggleProjection),
-            ]
-        }
-        .spacing(2);
-        let group = iced::widget::container(icara::shield(icara::toolbar_group(buttons)))
+    /// The `View` button centered under the view cube.
+    pub fn view_controls<'a>() -> iced::Element<'a, AnalysisMessage> {
+        let button = icara::menu_button("View", Some(AnalysisMessage::ToggleViewMenu));
+        let group = iced::widget::container(icara::shield(icara::toolbar_group(button)))
             .center_x(VIEW_CUBE_SIZE);
         iced::widget::container(group)
             .width(iced::Length::Fill)
             .align_x(iced::alignment::Horizontal::Right)
             .padding(iced::Padding {
-                top: crate::PANEL_TOP + VIEW_CUBE_SIZE + 4.0,
+                top: VIEW_MENU_TOP,
                 right: VIEW_CUBE_MARGIN,
                 bottom: 0.0,
                 left: 0.0,
             })
             .into()
     }
+
+    /// Closes the open `View` menu.
+    pub const fn close_view_menu(&mut self) -> bool {
+        std::mem::replace(&mut self.view_menu, false)
+    }
+
+    /// The open `View` menu under its button, offering Look at sketch in place of Home view
+    /// while `sketching`, and keeping the projection then.
+    pub fn view_menu<'a>(
+        &self,
+        viewport: &viewport::Viewport,
+        sketching: bool,
+    ) -> Option<iced::Element<'a, AnalysisMessage>> {
+        use icara::{menu_item, menu_separator, Icon};
+        if !self.view_menu {
+            return None;
+        }
+        let (orthographic, scroll_input) = viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                (s.camera.is_orthographic(), s.recognizer.scroll_input())
+            })
+            .unwrap_or_default();
+        let view = |name, view| menu_item(name, Some(AnalysisMessage::SetView(view)));
+        let scroll = |name: &str, input| {
+            menu_item(name, Some(AnalysisMessage::SetScrollInput(input)))
+                .checked(scroll_input == input)
+        };
+        let mut items = vec![
+            if sketching {
+                menu_item("Look at sketch", Some(AnalysisMessage::LookAt)).icon(Icon::LookAt)
+            } else {
+                view("Home view", StandardView::Iso).icon(Icon::Home)
+            },
+            menu_item("Fit", Some(AnalysisMessage::FitView))
+                .icon(Icon::Fit)
+                .shortcut("F"),
+            menu_separator(),
+        ];
+        if !sketching {
+            items.extend([
+                menu_item("Perspective", Some(AnalysisMessage::SetOrthographic(false)))
+                    .icon(Icon::Perspective)
+                    .checked(!orthographic)
+                    .shortcut("O"),
+                menu_item("Orthographic", Some(AnalysisMessage::SetOrthographic(true)))
+                    .icon(Icon::Orthographic)
+                    .checked(orthographic)
+                    .shortcut("O"),
+                menu_separator(),
+            ]);
+        }
+        items.extend([
+            view("Top", StandardView::Top),
+            view("Front", StandardView::Front),
+            view("Right", StandardView::Right),
+            view("Iso", StandardView::Iso),
+            menu_separator(),
+            menu_item("Scroll input", None),
+            scroll("Automatic", ScrollInput::Automatic),
+            scroll("Mouse wheel", ScrollInput::MouseWheel),
+            scroll("Touchpad", ScrollInput::Touchpad),
+        ]);
+        let window = viewport.bounds();
+        let position = iced::Point::new(
+            (window.width - VIEW_CUBE_MARGIN - icara::menu::MENU_WIDTH).max(0.0),
+            VIEW_MENU_TOP + VIEW_BUTTON_HEIGHT + 4.0,
+        );
+        Some(icara::context_menu(
+            position,
+            &items,
+            None,
+            |_| AnalysisMessage::HoverViewMenu,
+            AnalysisMessage::ToggleViewMenu,
+        ))
+    }
 }
+
+/// Top of the `View` button under the view cube.
+const VIEW_MENU_TOP: f32 = crate::PANEL_TOP + VIEW_CUBE_SIZE + 4.0;
+/// Height of the `View` button in its outlined group.
+const VIEW_BUTTON_HEIGHT: f32 = 34.0;
 
 /// The analysis message of a key press no widget captured: V, U and O.
 pub fn shortcut(
@@ -176,6 +253,15 @@ pub fn debug_message(name: &str, arg: &str, sections: &[SectionView]) -> Option<
         "fit" => AnalysisMessage::FitView,
         "projection" => AnalysisMessage::ToggleProjection,
         "lookat" => AnalysisMessage::LookAt,
+        "viewmenu" => AnalysisMessage::ToggleViewMenu,
+        "perspective" => AnalysisMessage::SetOrthographic(false),
+        "orthographic" => AnalysisMessage::SetOrthographic(true),
+        "scrollinput" => AnalysisMessage::SetScrollInput(match arg {
+            "auto" => ScrollInput::Automatic,
+            "wheel" => ScrollInput::MouseWheel,
+            "touchpad" => ScrollInput::Touchpad,
+            _ => return None,
+        }),
         "view" => AnalysisMessage::SetView(match arg {
             "front" => StandardView::Front,
             "back" => StandardView::Back,

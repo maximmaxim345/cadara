@@ -506,6 +506,7 @@ name = "cadara"
 version = "0.1.0"
 dependencies = [
  "assembly-module",
+ "block2 0.6.2",
  "console_error_panic_hook",
  "console_log",
  "getrandom 0.4.2",
@@ -520,6 +521,7 @@ dependencies = [
  "modeling-workspace",
  "module",
  "nalgebra",
+ "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
  "occara",
  "project",

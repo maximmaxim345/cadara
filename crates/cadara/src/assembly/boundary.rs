@@ -267,7 +267,10 @@ impl AssemblyWorkspace {
         {
             return;
         }
-        if self.analysis.close_section_menu() || self.analysis.escape_section(cx.viewport) {
+        if self.analysis.close_section_menu()
+            || self.analysis.close_view_menu()
+            || self.analysis.escape_section(cx.viewport)
+        {
             return;
         }
         let drafting = Self::draft(&cx.read());
@@ -453,9 +456,7 @@ impl AssemblyWorkspace {
             && Self::draft(cx).is_none()
             && self.picker.is_none();
         let overlays: [Option<iced::Element<'a, Message>>; 8] = [
-            Some(
-                crate::analysis::Analysis::view_controls(cx.viewport, false).map(Message::Analysis),
-            ),
+            Some(crate::analysis::Analysis::view_controls().map(Message::Analysis)),
             self.draft_dialog(cx),
             self.analysis
                 .section_offset_input()
@@ -485,6 +486,7 @@ impl AssemblyWorkspace {
                 .or_else(|| {
                     self.analysis
                         .section_menu(&Self::user(cx).sections, cx.viewport.bounds())
+                        .or_else(|| self.analysis.view_menu(cx.viewport, false))
                         .map(|menu| menu.map(Message::Analysis))
                 }),
             crate::view_frame::drag_label(cx.viewport, UNITS),

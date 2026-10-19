@@ -137,6 +137,7 @@ impl PartWorkspace {
         } else if self.params.selected.is_some() {
             self.clear_parameter_selection();
         } else if !self.analysis.close_section_menu()
+            && !self.analysis.close_view_menu()
             && !self.analysis.escape_section(cx.viewport)
             && self.menu.take().is_none()
             && self.renaming.take().is_none()

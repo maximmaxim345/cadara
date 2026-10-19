@@ -135,7 +135,7 @@ impl PartWorkspace {
         };
         let empty = Self::steps(cx).is_empty() && Self::draft(cx).is_none();
         let overlays: [Option<iced::Element<'a, Message>>; 14] = [
-            Some(Self::view_controls(cx)),
+            Some(Self::view_controls()),
             self.ruler_overlay(cx),
             self.pick_tip(cx),
             Self::inference_tip(cx),
@@ -175,7 +175,8 @@ impl PartWorkspace {
             Self::pick_list_layer(cx),
             self.analysis
                 .section_menu(&Self::user(cx).sections, cx.viewport.bounds())
-                .map(|menu| menu.map(Message::Analysis)),
+                .map(|menu| menu.map(Message::Analysis))
+                .or_else(|| self.view_menu(cx)),
             self.export_dialog(cx),
             self.delete_parameter_dialog(cx),
             self.delete_step_dialog(cx),

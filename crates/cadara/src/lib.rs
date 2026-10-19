@@ -19,6 +19,8 @@ pub mod export;
 mod history;
 mod home;
 mod keys;
+#[cfg(target_os = "macos")]
+mod native_pinch;
 mod part;
 mod project_io;
 mod recent;
@@ -47,6 +49,12 @@ struct App {
     assembly_shared: assembly::Shared,
     /// Entry of the open title or toolbar menu whose submenu shows.
     menu_submenu: Option<usize>,
+    /// What pixel scrolls come from, for every tab.
+    scroll_input: modeling_workspace::viewport::gesture::ScrollInput,
+    /// A plain pixel scroll moved along both axes in this session, so Automatic reads a touchpad.
+    touchpad_seen: bool,
+    /// Physical pixels per logical pixel of the window, once known.
+    scale_factor: Option<f32>,
     /// Measured height of the title box, to open its menu below it.
     title_height: f32,
     /// Which top-level tab is showing.
@@ -88,6 +96,11 @@ impl Default for App {
 
 #[derive(Debug, Clone)]
 enum Message {
+    /// The window has this many physical pixels per logical pixel.
+    ScaleFactor(f32),
+    /// A touchpad pinch on macOS changed the magnification by this much.
+    #[cfg(target_os = "macos")]
+    Pinch(f32),
     /// Reads the debug driver's command file.
     #[cfg(not(target_arch = "wasm32"))]
     DebugTick,
@@ -142,6 +155,8 @@ enum Message {
 
 impl App {
     fn new() -> Self {
+        #[cfg(target_os = "macos")]
+        native_pinch::install();
         let mut reg = project::ModuleRegistry::new();
         reg.register::<ModelingModule>();
         reg.register_references::<assembly_module::AssemblyModule>();
@@ -170,6 +185,9 @@ impl App {
                 ..assembly::Shared::default()
             },
             menu_submenu: None,
+            scroll_input: library_state.scroll_input,
+            touchpad_seen: false,
+            scale_factor: None,
             title_height: 40.0,
             active_tab: home::ActiveTab::Projects,
             home_view: home::HomeView::default(),
@@ -192,6 +210,13 @@ impl App {
         }
         app.rescan();
         app
+    }
+
+    fn boot() -> (Self, iced::Task<Message>) {
+        let scale_factor = iced::window::oldest()
+            .and_then(iced::window::scale_factor)
+            .map(Message::ScaleFactor);
+        (Self::new(), scale_factor)
     }
 
     /// An empty project for the App fields while no tab shows one.
@@ -232,6 +257,9 @@ impl App {
                         });
                 }
             }
+            #[cfg(target_os = "macos")]
+            Message::Pinch(magnification) => self.pinch(magnification),
+            Message::ScaleFactor(scale_factor) => self.scale_factor = Some(scale_factor),
             Message::CloseRequested(window) => return self.close_window(window),
             Message::HoverMenu(submenu) => self.menu_submenu = submenu,
             Message::MenuPick(message) => {
@@ -329,6 +357,8 @@ impl App {
         if self.thumbnail_outdated() {
             subscriptions.push(time::every(time::Duration::from_secs(1)).map(|_| Message::Poll));
         }
+        #[cfg(target_os = "macos")]
+        subscriptions.push(native_pinch::subscription().map(Message::Pinch));
         #[cfg(not(target_arch = "wasm32"))]
         subscriptions.extend(
             self.debug
@@ -378,7 +408,7 @@ pub fn run_cadara() {
 }
 
 fn run_app() {
-    let app = iced::application(App::new, App::update, App::view);
+    let app = iced::application(App::boot, App::update, App::view);
     #[cfg(target_arch = "wasm32")]
     let app = icara::theme::SERIF_FONTS
         .into_iter()

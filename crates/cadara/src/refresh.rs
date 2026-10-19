@@ -2,6 +2,9 @@
 
 use crate::workspaces::WorkspaceState;
 use crate::{ui, App, Message};
+#[cfg(target_os = "macos")]
+use modeling_workspace::viewport::gesture;
+use modeling_workspace::viewport::state::ModelingViewportState;
 
 impl App {
     /// Polls background work, then lets the workspace on screen catch up.
@@ -11,6 +14,7 @@ impl App {
         self.close_stale_submenu();
         self.expand_hovered_folder();
         self.close_vanished_tabs();
+        self.sync_scroll_input();
         // The workspace on screen retains the cache itself, between its syncs.
         let Some(task) = self.with_workspace(WorkspaceState::refresh) else {
             self.model_cache.retain(&self.project_view);
@@ -18,6 +22,73 @@ impl App {
         };
         self.sync_retained_images();
         task.map(Message::Workspace)
+    }
+
+    /// Applies the Scroll input setting, the touchpad guess and the scale factor to the tab on
+    /// screen, saving a setting chosen there.
+    fn sync_scroll_input(&mut self) {
+        let Some(tab) = self.tab() else {
+            return;
+        };
+        let (input, touchpad_seen, scale_factor) =
+            (self.scroll_input, self.touchpad_seen, self.scale_factor);
+        let Some((chosen, seen)) =
+            tab.viewport
+                .state
+                .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                    let chosen = s.scroll_input_chosen.take();
+                    s.recognizer
+                        .set_scroll_input(chosen.unwrap_or(input), touchpad_seen);
+                    if let Some(scale_factor) = scale_factor {
+                        s.recognizer.set_scale_factor(scale_factor);
+                    }
+                    (chosen, s.recognizer.touchpad_seen())
+                })
+        else {
+            return;
+        };
+        self.touchpad_seen = seen;
+        if let Some(chosen) = chosen.filter(|c| *c != input) {
+            self.scroll_input = chosen;
+            if let Err(e) = ui::library::set_scroll_input(&ui::library::projects_root(), chosen) {
+                self.report_file_error(format!("Saving the scroll input setting failed. {e}"));
+            }
+        }
+    }
+
+    /// Zooms the view on screen by a touchpad pinch, as the ctrl + pixel scroll a browser sends,
+    /// while the pointer rests on the free part of the viewport.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn pinch(&self, magnification: f32) {
+        use iced::keyboard::{Event, Modifiers};
+        if self.active_tab != crate::home::ActiveTab::Document {
+            return;
+        }
+        let Some(tab) = self.tab() else {
+            return;
+        };
+        let Some((cursor, modifiers)) = tab
+            .viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.pointer_free
+                    .then_some((s.cursor_position, s.recognizer.modifiers()))
+            })
+            .flatten()
+        else {
+            return;
+        };
+        let pixels = (1.0 + magnification).max(0.1).ln() / gesture::PIXEL_ZOOM
+            * self.scale_factor.unwrap_or(1.0);
+        for event in [
+            iced::Event::Keyboard(Event::ModifiersChanged(modifiers | Modifiers::CTRL)),
+            iced::Event::Mouse(iced::mouse::Event::WheelScrolled {
+                delta: iced::mouse::ScrollDelta::Pixels { x: 0.0, y: pixels },
+            }),
+            iced::Event::Keyboard(Event::ModifiersChanged(modifiers)),
+        ] {
+            tab.viewport.inject_event(event, cursor);
+        }
     }
 
     /// Something waits for time to pass: an autosave, a menu or folder delay, or browser storage.

@@ -128,6 +128,79 @@ impl App {
                     driver.cursor,
                 );
             }
+            Some("pixelscroll") => {
+                let mut values = parts.by_ref().take(2).filter_map(|v| v.parse().ok());
+                let (Some(x), Some(y)) = (values.next(), values.next()) else {
+                    return iced::Task::none();
+                };
+                let modifiers = parts.fold(iced::keyboard::Modifiers::empty(), |m, word| {
+                    m | match word {
+                        "ctrl" => iced::keyboard::Modifiers::CTRL,
+                        "shift" => iced::keyboard::Modifiers::SHIFT,
+                        _ => iced::keyboard::Modifiers::empty(),
+                    }
+                });
+                if let Some(tab) = self.tab() {
+                    let changed =
+                        |m| iced::Event::Keyboard(iced::keyboard::Event::ModifiersChanged(m));
+                    for event in [
+                        changed(modifiers),
+                        iced::Event::Mouse(Mouse::WheelScrolled {
+                            delta: iced::mouse::ScrollDelta::Pixels { x, y },
+                        }),
+                        changed(iced::keyboard::Modifiers::empty()),
+                    ] {
+                        tab.viewport.inject_event(event, driver.cursor);
+                    }
+                }
+            }
+            #[cfg(target_os = "macos")]
+            Some("pinch") => {
+                if let Some(magnification) = parts.next().and_then(|v| v.parse().ok()) {
+                    self.pinch(magnification);
+                }
+            }
+            Some(command @ ("touch" | "uitouch")) => {
+                let Some(id) = parts.next().and_then(|v| v.parse::<u64>().ok()) else {
+                    return iced::Task::none();
+                };
+                let phase = parts.next();
+                let mut coordinates = parts.filter_map(|v| v.parse().ok());
+                let at = match (coordinates.next(), coordinates.next()) {
+                    (Some(x), Some(y)) => iced::Point::new(x, y),
+                    _ => driver.fingers.get(&id).copied().unwrap_or(driver.cursor),
+                };
+                let finger = iced::touch::Finger(id);
+                let event = match phase {
+                    Some("down") => iced::touch::Event::FingerPressed {
+                        id: finger,
+                        position: at,
+                    },
+                    Some("move") => iced::touch::Event::FingerMoved {
+                        id: finger,
+                        position: at,
+                    },
+                    Some("up") => iced::touch::Event::FingerLifted {
+                        id: finger,
+                        position: at,
+                    },
+                    _ => {
+                        log::error!("debug touch: unknown phase {phase:?}");
+                        return iced::Task::none();
+                    }
+                };
+                if phase == Some("up") {
+                    driver.fingers.remove(&id);
+                } else {
+                    driver.fingers.insert(id, at);
+                }
+                if command == "uitouch" {
+                    *driver.ui.cursor.lock().unwrap() = Some(at);
+                    driver.ui.push(iced::Event::Touch(event));
+                } else if let Some(tab) = self.tab() {
+                    tab.viewport.inject_event(iced::Event::Touch(event), at);
+                }
+            }
             Some("shot") => {
                 if let Some(path) = parts.next() {
                     let path = path.to_string();

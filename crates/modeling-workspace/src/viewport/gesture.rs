@@ -201,6 +201,11 @@ impl Recognizer {
         out
     }
 
+    #[must_use]
+    pub const fn modifiers(&self) -> Modifiers {
+        self.modifiers
+    }
+
     /// Whether a button or finger is down.
     #[must_use]
     pub const fn holding(&self) -> bool {

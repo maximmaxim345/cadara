@@ -141,6 +141,9 @@ pub struct LibraryState {
     /// The Joint dialog's first-use explanation was dismissed.
     #[serde(default)]
     pub joint_intro_dismissed: bool,
+    /// What pixel scrolls come from.
+    #[serde(default)]
+    pub scroll_input: modeling_workspace::viewport::gesture::ScrollInput,
 }
 
 /// Error writing the library state.
@@ -377,6 +380,19 @@ pub fn rename_opened(root: &Path, from: &Path, to: &Path) -> Result<(), SaveStat
 pub fn set_show_constraints(root: &Path, show: bool) -> Result<(), SaveStateError> {
     let mut state = load_state(root);
     state.show_constraints = show;
+    save_state(root, &state)
+}
+
+/// Remembers the Scroll input setting.
+///
+/// # Errors
+/// Returns [`SaveStateError`] when the state can not be written.
+pub fn set_scroll_input(
+    root: &Path,
+    input: modeling_workspace::viewport::gesture::ScrollInput,
+) -> Result<(), SaveStateError> {
+    let mut state = load_state(root);
+    state.scroll_input = input;
     save_state(root, &state)
 }
 
