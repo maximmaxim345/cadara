@@ -1,8 +1,8 @@
 # UX core: gestures, handles, suggestions and small screens
 
-Status: reviewed by the owner on 2026-10-18. Their answers are recorded
-under Decisions, the changes they asked for are worked in, and five
-open questions remain. The interactive prototype is at
+Status: reviewed by the owner on 2026-10-18 and 2026-10-19. Their answers
+are recorded under Decisions, the changes they asked for are worked in,
+and no questions remain open. The interactive prototype is at
 `.claude/campaign/ux-prototype/index.html`.
 
 Scope: one gesture scheme for mouse, touchpad and touch, handles on
@@ -37,7 +37,10 @@ really drags and keeps its label, a phone held upright needs no top bar
 either, the drawer button belongs to the view, a group that doesn't fit
 scrolls sideways inside its border and fades out the tool cut at its edge, the tool gallery's look carries over to the suggestions, and
 navigation is one pattern on Wide and Medium and another on Compact and
-Phone, the Projects page included.
+Phone, the Projects page included. From the answers of the same day: a
+ring at the middle reads like a bug, so only a grabbed pivot shows a mark,
+and desktop users need to hide the side panels too, with one panel button
+on every size.
 
 ## Today
 
@@ -99,9 +102,10 @@ Shift.
     empty space turns the model in view in place, never around a point
     beside it or far off.
   - Nothing in view: `camera.target`.
-- The pivot shows from the moment the orbit starts until 300 ms after it
-  ends: a filled dot when it lies on what was grabbed, a ring around an
-  empty center when it is the middle or `camera.target`. The pivot becomes
+- A pivot on what was grabbed shows as a filled dot from the moment the
+  orbit starts until 300 ms after it ends. The middle and `camera.target`
+  show no mark, since turning the model in view in place needs no
+  explanation and a mark in empty space reads like a bug. The pivot becomes
   the new `camera.target`, so zoom and the next orbit start from it.
 - Dragging vertically rotates about the screen horizontal axis through the
   pivot, horizontally about the world up axis through it, as today
@@ -431,11 +435,11 @@ What changes per class:
 
 | Part | Wide | Medium | Compact | Phone | Phone landscape |
 |---|---|---|---|---|---|
-| Design, Parts, Parameters | Left column as today | Drawer, open by default, floats over the viewport | Drawer, closed by default | Drawer, 85 % wide, closed by default | Drawer, at most 340 px, closed by default |
-| Drawer button | none | `☰` floating at the bottom left of the view | same | same | same |
-| Step dialogs | Float next to the panels | Float next to the open drawer, else at the top left | Bottom sheet, side sheet in landscape | Bottom sheet | Side sheet on the left |
+| Design, Parts, Parameters | Left column as today, the panel button hides it | Drawer, open by default, floats over the viewport | Drawer, closed by default | Drawer, 85 % wide, closed by default | Drawer, at most 340 px, closed by default |
+| Panel button | In the title box, at the view's top left while the panels are hidden | same | Floating at the bottom left of the view | same | same |
+| Step dialogs | Float next to the panels, else right of the panel button | Float next to the open drawer, else right of the panel button | Bottom sheet, side sheet in landscape | Bottom sheet | Side sheet on the left |
 | Toolbar | Every tool, `Invalid` greyed | `Invalid` hidden, groups that don't fit scroll sideways, then `All tools` | same | None, `All tools` in the suggestion bar | same |
-| Document tabs | Tabs | Tabs, scroll sideways | Document switcher floating next to `☰` | same | same |
+| Document tabs | Tabs | Tabs, scroll sideways | Document switcher floating next to the panel button | same | same |
 | History group | Undo, Redo, Export | same | Undo, Redo | Undo and Redo floating at the bottom right | same |
 | Header | Tab strip and toolbar | same | Toolbar only | None | None |
 | Suggestion bar | Bottom center | same | Bottom, right of the floating buttons | Between the floating buttons when it shows only `All tools`, else right above them | Between the floating buttons |
@@ -447,23 +451,30 @@ gallery's Document group (5.3) on Compact and Phone. There is no `⋯` menu.
 
 Navigation follows two patterns. Wide and Medium keep the tab strip and
 the header. Compact and Phone have no tab strip and float the document
-switcher next to `☰`, on the Projects page too (5.6).
+switcher next to the panel button, on the Projects page too (5.6).
 
-### 5.1 Drawer
+### 5.1 Panels and drawer
 
-- The drawer holds the title box, Design, Parts and Parameters as today's
-  column does, scrolling as one list. It has no close button.
-- `☰` opens and closes it and shows pressed while it is open. On Medium it
-  opens by default and stays open until `☰` closes it, so tablet landscape
-  keeps the desktop feel.
+- The side panels (the title box, Design, Parts and Parameters) scroll as
+  one list. On Wide they are today's column, on the smaller sizes a drawer
+  over the view. Neither has a close button.
+- One panel button shows and hides them on every size: a sidebar glyph (a
+  frame with a left column), not `☰`, since it hides a panel rather than
+  opening a menu. It shows pressed while the panels are shown.
+- On Wide and Medium the button sits at the left of the title box while
+  the panels are shown, and stays in that same spot at the view's top left,
+  floating with a shadow, while they are hidden. So a second press is
+  always where the first one was. Wide and Medium show the panels by
+  default, and an open dialog moves left beside the button while they are
+  hidden. The camera frames the wider free area then.
+- On Compact and Phone the button floats at the bottom left of the view,
+  in reach of the thumb. While the drawer is open it moves to the drawer's
+  right edge, so the button that opened it stays under the thumb. On a
+  phone held upright the switcher and Undo and Redo hide while the drawer
+  is open, the dimmed view takes the rest.
 - On Compact and Phone the open drawer dims the view behind it. A tap on
   the dimmed view, a swipe toward the edge, Esc and opening a step dialog
   close it. The tap only closes, it never picks.
-- `☰` floats at the bottom left of the view on every size that has a
-  drawer, since it changes what the view shows. While the drawer is open
-  it moves to the drawer's right edge, so the button that opened it stays
-  under the thumb. On a phone held upright the switcher and Undo and Redo
-  hide while the drawer is open, the dimmed view takes the rest.
 - Selecting a row in the drawer selects in the view as on desktop. Editing
   a step from the drawer (double tap on its row) closes the drawer on
   Compact and Phone.
@@ -527,14 +538,14 @@ switcher next to `☰`, on the Projects page too (5.6).
   desktop user finds it, above Design.
 - On Compact and Phone the tab strip gives way to one button with the
   current document's name and kind glyph (`P Bracket ▾`), floating next to
-  `☰`. It opens a list of open
+  the panel button. It opens a list of open
   documents (with the draft pencil mark), each with a close button, plus
   Projects at the top.
 - A swipe sideways on the switcher switches to the neighbour document.
 
 ### 5.5 Floating buttons
 
-- Compact and Phone have no tab strip. `☰` and the document switcher float
+- Compact and Phone have no tab strip. The panel button and the document switcher float
   at the bottom left of the view, each a separate button with a shadow.
   Compact keeps its toolbar header.
 - Phone has no bar at all, held upright or sideways. Undo and Redo float at
@@ -551,7 +562,7 @@ switcher next to `☰`, on the Projects page too (5.6).
   Card text wraps and ends with an ellipsis after three lines, titles after
   two.
 - The left panel (Collection or Project, Filter) becomes a drawer on
-  Compact and Phone, opened by a floating `☰` as in a document.
+  Compact and Phone, opened by the floating panel button as in a document.
 - On Compact and Phone the document switcher floats at the bottom left as
   in a document. Phone has no top bar: the breadcrumb, collapsed to the
   parent (`‹ Personal`), heads the content, and Search is a round button at
@@ -629,8 +640,8 @@ switcher next to `☰`, on the Projects page too (5.6).
   the dialog shows as a dialog, a bottom sheet or a side sheet.
 - `dump` lists the suggestions on screen and the handle on the selection
   (kind, anchor, value, step).
-- `msg suggest:<n>` presses the n-th suggestion, `msg drawer` toggles the
-  drawer, `msg sheet:full` and `msg sheet:short` set the height of a
+- `msg suggest:<n>` presses the n-th suggestion, `msg drawer` shows or
+  hides the panels on every size, `msg sheet:full` and `msg sheet:short` set the height of a
   bottom sheet. `dump` also names the pivot of the last orbit and whether
   it lay on the model or in the air.
 
@@ -668,15 +679,15 @@ Each step in its own command file with a short sleep, as the other specs.
 10. `touch 1 down` then up after 600 ms on a face: the pick list opens.
 11. `pixelscroll 0 40` pans, `pixelscroll 0 40 shift` orbits,
     `pixelscroll 0 40 ctrl` zooms.
-12. `resize 1024 768`: the drawer is open over the viewport with `☰` at
-    its bottom right edge, Invalid tools are hidden. `resize 768 1024`: the
-    drawer is closed, no tab strip, `☰` and the switcher at the bottom
+12. `resize 1024 768`: the drawer is open over the viewport with the panel
+    button in its title box, Invalid tools are hidden. `resize 768 1024`: the
+    drawer is closed, no tab strip, the panel button and the switcher at the bottom
     left, Create fades out at its right edge inside its border, Inspect
     shows whole, then `All tools`. The wheel over Create scrolls it
     sideways. Opening Extrude shows a bottom
     sheet at its short height with `All inputs` and a grab bar. Dragging
     the grab bar up 100 px shows every input, down again the short height.
-13. `resize 390 844`: no header, `☰` and the switcher at the bottom left,
+13. `resize 390 844`: no header, the panel button and the switcher at the bottom left,
     Undo and Redo at the bottom right, `All tools` between them. Tap the Design tree row of
     a step in the drawer (touch commands): it selects. Long press on it:
     its menu opens. A tap on the dimmed view closes the drawer and selects
@@ -684,13 +695,13 @@ Each step in its own command file with a short sleep, as the other specs.
 14. Web build in a phone browser: tapping the depth field opens the
     keyboard, typing 15 changes the preview.
 15. Web build: rotating the phone relayouts without a reload.
-16. `resize 844 390`: no header, `☰` and the switcher at the bottom left,
+16. `resize 844 390`: no header, the panel button and the switcher at the bottom left,
     Undo and Redo at the bottom right. Opening Extrude shows a side sheet
     on the left with every input, and the view left of it is at least as
     wide as tall.
 17. Right drag starting on empty space beside the box: `dump` names the
-    box's center as the pivot, `shot` shows a ring there. Starting on the
-    top face: a pivot on the face and a filled dot.
+    box's center as the pivot, `shot` shows no mark. Starting on the top
+    face: a pivot on the face and a filled dot.
 18. Empty part on Wide: clicking the greyed Fillet shows "Make a body
     first" under the button.
 19. On every size Export is in the title box menu, on Compact and Phone
@@ -700,18 +711,21 @@ Each step in its own command file with a short sleep, as the other specs.
     fills.
 21. `resize 390 844` on the Projects page: no top bar, the switcher at the
     bottom left and Search at the bottom right.
+22. Wide: the panel button in the title box hides the panels and stays at
+    the same spot, a second press shows them. With the panels hidden an
+    Extrude dialog opens right of the button.
 
 ## Branch cut
 
 - `feat/gestures` (M, `modeling-workspace`, `cadara`): the recognizer,
-  the pivot rules with the dot and the ring, touchpad detection and its
+  the pivot rules with the dot, touchpad detection and its
   setting, pinch (native check, ctrl wheel in the browser), touch on the
   viewport and the view cube, long press and double tap hooks, the
   `View ▾` menu, driver commands. Commits:
   1. `refactor(modeling-workspace)`: camera functions take gestures, mouse
      only, no behavior change.
   2. `feat(modeling-workspace)`: the recognizer with touch and touchpad.
-  3. `feat(modeling-workspace)`: the orbit pivot and its dot or ring.
+  3. `feat(modeling-workspace)`: the orbit pivot and its dot.
   4. `feat(cadara)`: the `View ▾` menu, scroll input setting, driver
      commands.
 - `feat/touch-widgets` (M, `icara`, `cadara`), parallel to gestures since
@@ -731,7 +745,8 @@ Each step in its own command file with a short sleep, as the other specs.
   4. `feat(workspace,cadara)`: suggestion bar, candidates, presets.
   5. `feat(icara,cadara)`: the callout on a press of a greyed tool.
 - `feat/responsive-layout` (L, `cadara`, `icara`, `workspace`, after
-  touch-widgets and selection-handles): size classes, drawer, sheets with
+  touch-widgets and selection-handles): size classes, the panel button on
+  every size, drawer, sheets with
   `Panels::dialog`, bottom and side sheets with the grab bar, the toolbar
   groups that scroll, the tool gallery with its Document group (also
   behind the suggestion bar's `More`), Export in the title box menu, the
@@ -764,31 +779,23 @@ numbers stay so older notes still match.
 14. Tablet landscape opens the drawer by default, the recommendation, read
     from the owner's "I think I answered it".
 
+The second round, answered on 2026-10-19:
+
+15. An orbit turns around the grabbed point when it is not deeper than the
+    middle, else around the middle (1.1). Only a grabbed pivot shows its
+    dot.
+16. Export is in the title box menu on every size and in the tool
+    gallery's Document group on Compact and Phone.
+17. The bottom sheet keeps a grab bar that drags between its heights,
+    beside the `All inputs` button.
+18. The side sheet on a phone held sideways sits on the left.
+19. `All tools` stays at the end of the toolbar on Medium and Compact, also
+    when every tool fits.
+20. Angle steps stay 15, 5 or 1 degree by the knob's size on screen.
+
 ## Open questions
 
-15. The pivot rules of 1.1: the point grabbed on the model (a dot) when it
-    is not deeper than the middle of what is in view, else that middle
-    itself (a ring). Recommendation: yes. It keeps "turn what you grab"
-    for the common case, and empty space or a far away hit turns the model
-    in view in place instead of around a point beside it. The ring shows
-    where the middle is, so the turn never surprises.
-16. Export without the `⋯` menu: in the title box menu on every size, and
-    in the tool gallery's Document group on small screens. Recommendation:
-    both. The title box menu is the document's menu everywhere, and the
-    tool gallery mirrors the toolbar, so a desktop user finds Export in
-    either place they know.
-17. The bottom sheet keeps a grab bar that really drags between the short
-    and the full height, beside the labelled `All inputs ⌃` button.
-    Recommendation: yes. The bar does what it promises, the label says
-    what the drag gives, and a drag down stops at the short height, since
-    a draft closes only with Cancel or Finish.
-18. The side sheet in landscape on the left, or on the right?
-    Recommendation: left, where dialogs sit on the desktop and where the
-    drawer opens, so the view cube and Undo stay put at the right.
-19. `All tools` stays at the end of the toolbar on Medium and Compact even
-    when every tool fits? Recommendation: yes. It is also the way to the
-    greyed tools with their reasons, and a button that comes and goes with
-    the window width is harder to find than one that is always there.
+None. The answers to the second round are under Decisions.
 
 ## Changes to older specs and CLAUDE.md
 
