@@ -224,6 +224,8 @@ pub struct ModelingViewportState {
     pub view_animation: Option<ViewAnimation>,
     /// The projection outside sketch mode is orthographic.
     pub orthographic: bool,
+    /// The view shown when the active sketch opened and whether it was orthographic on screen.
+    pub view_before_sketch: Option<(SavedView, bool)>,
     /// Whether the workspace shows a pick list for held presses, set by the application.
     pub pick_list_offered: bool,
     /// A left press that opens the pick list if it stays in place.
@@ -360,10 +362,13 @@ impl ModelingViewportState {
         self.fit_all();
     }
 
-    /// The camera to save for the user, with the projection chosen outside sketch mode.
+    /// The camera to save for the user, in sketch mode the view from before the sketch.
     #[must_use]
     pub fn saved_view(&self) -> SavedView {
-        view_of(&self.camera, self.orthographic)
+        match (self.last_active_sketch, self.view_before_sketch) {
+            (Some(_), Some((view, _))) => view,
+            _ => view_of(&self.camera, self.orthographic),
+        }
     }
 
     /// The view a document without a saved view opens with: the scene framed from the default direction.
@@ -378,13 +383,37 @@ impl ModelingViewportState {
         view_of(&camera, self.orthographic)
     }
 
-    /// Shows `view` in place of framing the first body. Sketch mode keeps its view of the plane.
+    /// Shows `view` in place of framing the first body, in sketch mode once the sketch ends.
     pub fn restore_view(&mut self, view: &SavedView) {
         self.orthographic = view.orthographic;
         self.had_body = true;
         if self.last_active_sketch.is_some() {
+            self.view_before_sketch = Some((*view, view.orthographic));
             return;
         }
+        self.show_view(view);
+    }
+
+    /// Keeps the view on screen to show again when the sketch ends.
+    pub fn enter_sketch(&mut self) {
+        self.view_before_sketch = Some((self.saved_view(), self.camera.is_orthographic()));
+    }
+
+    /// Turns back to the view from before the sketch, framing the scene, or to the default view.
+    pub fn leave_sketch(&mut self) {
+        match self.view_before_sketch.take() {
+            Some((view, orthographic)) => {
+                self.show_view(&SavedView {
+                    orthographic,
+                    ..view
+                });
+                self.fit_all();
+            }
+            None => self.fit_default_view(),
+        }
+    }
+
+    fn show_view(&mut self, view: &SavedView) {
         self.view_animation = None;
         self.camera.set_orthographic(false);
         self.camera.target = glam::Vec3::from_array(view.target);

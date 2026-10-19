@@ -363,14 +363,17 @@ fn apply_session_transitions(
             )
     });
     if session.active_sketch != state.last_active_sketch {
+        if state.last_active_sketch.is_none() {
+            state.enter_sketch();
+        }
+        state.last_active_sketch = session.active_sketch;
         match &frame {
             Some(frame) => {
                 state.camera.align_to(frame, state.scene_bounds);
                 state.fit_all();
             }
-            None => state.fit_default_view(),
+            None => state.leave_sketch(),
         }
-        state.last_active_sketch = session.active_sketch;
     } else if let Some(frame) = &frame {
         if state.last_sketch_frame.as_ref() != Some(frame) {
             state.camera.align_to(frame, state.scene_bounds);

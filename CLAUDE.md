@@ -173,11 +173,15 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   build crashed the app, the next open shows that draft with the preview
   off and a note until a value changes, an undo or redo, or Finish.
 - Leaving a document tab (switching, closing it, quitting) saves its camera
-  and chosen projection for the user, outside undo. Opening the document
-  again shows that view instead of framing the first body.
+  and chosen projection for the user, outside undo, in sketch mode the view
+  from before the sketch. Opening the document again shows that view
+  instead of framing the first body.
 - `F` or the Fit button under the view cube frame the scene inside the area
-  the floating panels leave free. Leaving a sketch, or closing the dialog of the first
-  body, frames the scene automatically.
+  the floating panels leave free. Leaving a sketch turns back to the view
+  from before it (also for a sketch reopened after a relaunch) and frames
+  the scene. A face view comes back orthographic until the next orbit, like
+  after a face click. Closing the dialog of the first body frames the scene
+  automatically.
 - Entering a sketch aligns the camera orthographically onto the plane; the
   camera realigns whenever the active sketch's resolved frame changes.
 - Sketch frames follow the standard views: X is the screen right and Y the

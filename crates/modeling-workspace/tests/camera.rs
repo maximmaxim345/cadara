@@ -334,3 +334,41 @@ fn orthographic_clip_keeps_a_large_scene_in_front_of_the_camera_while_orbiting()
         );
     }
 }
+
+#[test]
+fn a_sketch_restored_on_reopening_ends_in_the_saved_view() {
+    let (front_yaw, front_pitch) = StandardView::Front.yaw_pitch();
+    let mut saved = ModelingViewportState::default();
+    saved.camera.set_view(StandardView::Front);
+    let view = saved.saved_view();
+    let mut state = ModelingViewportState {
+        last_active_sketch: Some(uuid::Uuid::nil()),
+        ..Default::default()
+    };
+    state.camera.set_view(StandardView::Top);
+
+    state.restore_view(&view);
+    assert_eq!(state.saved_view(), view);
+    state.last_active_sketch = None;
+    state.leave_sketch();
+
+    assert!((state.camera.yaw - front_yaw).abs() < 1e-5);
+    assert!((state.camera.pitch - front_pitch).abs() < 1e-5);
+}
+
+#[test]
+fn a_sketch_opened_from_a_face_view_ends_in_it_until_the_next_orbit() {
+    let mut state = ModelingViewportState::default();
+    state.camera.set_view(StandardView::Front);
+    state.camera.set_orthographic(true);
+
+    state.enter_sketch();
+    state.last_active_sketch = Some(uuid::Uuid::nil());
+    state.camera.set_view(StandardView::Top);
+    state.last_active_sketch = None;
+    state.leave_sketch();
+
+    assert!(state.camera.is_orthographic());
+    state.orbit(0.1, 0.0);
+    assert!(!state.camera.is_orthographic());
+}
