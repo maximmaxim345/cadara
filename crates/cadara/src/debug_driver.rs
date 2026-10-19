@@ -24,8 +24,10 @@ pub struct DebugDriver {
 
 impl DebugDriver {
     pub fn from_env() -> Option<Self> {
-        std::env::var("CADARA_DEBUG_DRIVER").ok().map(|p| Self {
-            command_file: p.into(),
+        let path = std::env::var("CADARA_DEBUG_DRIVER").ok()?;
+        icara::system_keyboard::install(DebugKeyboard);
+        Some(Self {
+            command_file: path.into(),
             pending: VecDeque::new(),
             cursor: iced::Point::ORIGIN,
             ui: UiInjector::default(),
@@ -309,5 +311,68 @@ impl<Message> iced::advanced::Widget<Message, iced::Theme, iced::Renderer> for I
         self.content
             .as_widget_mut()
             .overlay(tree, layout, renderer, viewport, translation)
+    }
+}
+
+thread_local! {
+    static KEYBOARD_EDIT: std::cell::RefCell<Option<icara::system_keyboard::Edit>> =
+        const { std::cell::RefCell::new(None) };
+    static KEYBOARD_SHOWN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The system keyboard of debug sessions: it logs what fields ask of it at
+/// ERROR level and makes the edits of `msg kbtype:` and `msg kbdismiss`.
+pub struct DebugKeyboard;
+
+impl DebugKeyboard {
+    /// Types `value` as the field's whole text, with the caret at its end.
+    pub fn type_text(value: String) {
+        if !KEYBOARD_SHOWN.get() {
+            log::error!("debug keyboard: no field has the keyboard");
+            return;
+        }
+        KEYBOARD_EDIT.with(|edit| {
+            *edit.borrow_mut() = Some(icara::system_keyboard::Edit::Text {
+                selection: value.len()..value.len(),
+                value,
+            });
+        });
+    }
+
+    pub fn dismiss() {
+        if !KEYBOARD_SHOWN.get() {
+            log::error!("debug keyboard: no field has the keyboard");
+            return;
+        }
+        KEYBOARD_EDIT
+            .with(|edit| *edit.borrow_mut() = Some(icara::system_keyboard::Edit::Dismissed));
+    }
+}
+
+impl icara::system_keyboard::Keyboard for DebugKeyboard {
+    fn show(&self, bounds: iced::Rectangle) {
+        KEYBOARD_SHOWN.set(true);
+        KEYBOARD_EDIT.with(|edit| edit.borrow_mut().take());
+        log::error!(
+            "debug keyboard: show {} {} {} {}",
+            bounds.x,
+            bounds.y,
+            bounds.width,
+            bounds.height
+        );
+    }
+
+    fn sync(&self, value: &str, selection: std::ops::Range<usize>) {
+        log::error!("debug keyboard: sync {value:?} {selection:?}");
+    }
+
+    fn hide(&self) {
+        KEYBOARD_SHOWN.set(false);
+        KEYBOARD_EDIT.with(|edit| edit.borrow_mut().take());
+        log::error!("debug keyboard: hide");
+    }
+
+    fn take(&self) -> Option<icara::system_keyboard::Edit> {
+        KEYBOARD_EDIT.with(|edit| edit.borrow_mut().take())
     }
 }

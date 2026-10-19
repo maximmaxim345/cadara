@@ -240,6 +240,10 @@ impl App {
                         Ok(bytes) => self.import_project_bytes(std::path::Path::new(file), &bytes),
                         Err(e) => log::error!("debug importproject: {e}"),
                     }
+                } else if let Some(text) = name.strip_prefix("kbtype:") {
+                    debug_driver::DebugKeyboard::type_text(text.replace('_', " "));
+                } else if name == "kbdismiss" {
+                    debug_driver::DebugKeyboard::dismiss();
                 } else if let Some(density) = name.strip_prefix("density:") {
                     self.force_touch_density(density == "on");
                     if density == "off" {
