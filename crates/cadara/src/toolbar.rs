@@ -81,8 +81,7 @@ impl App {
                 .menu_items(|m| Message::MenuPick(Box::new(m))),
         };
         let window = tab.viewport.bounds();
-        #[allow(clippy::cast_precision_loss, reason = "menus have a handful of rows")]
-        let height = icara::menu::ROW_HEIGHT.mul_add(items.len() as f32, 8.0);
+        let height = icara::menu::menu_height(&items);
         let position = iced::Point::new(
             position
                 .x

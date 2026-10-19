@@ -226,6 +226,7 @@ impl App {
                 self.debug_dump_attachments();
                 self.debug_dump_data();
                 self.debug_dump_pivot();
+                self.debug_dump_layout();
                 self.log_workspace_dump("dump");
             }
             Some("msg") => {
@@ -238,6 +239,11 @@ impl App {
                     match std::fs::read(file) {
                         Ok(bytes) => self.import_project_bytes(std::path::Path::new(file), &bytes),
                         Err(e) => log::error!("debug importproject: {e}"),
+                    }
+                } else if let Some(density) = name.strip_prefix("density:") {
+                    self.force_touch_density(density == "on");
+                    if density == "off" {
+                        self.forget_touch();
                     }
                 } else if let Some(n) = name.strip_prefix("opendata:") {
                     self.debug_open_data(n);

@@ -11,10 +11,13 @@
 
 pub mod button;
 pub mod card;
+pub mod density;
 pub mod dimension_line;
 pub mod explorer;
 pub mod field;
+pub mod finger_tap;
 pub mod grab;
+pub mod hit_area;
 pub mod icon;
 pub mod inline_text;
 pub mod menu;
@@ -44,10 +47,12 @@ pub use card::{card, card_row, card_title, display_heading};
 pub use dimension_line::dimension_line;
 pub use explorer::{empty_state, empty_state_with, file_row, thumbnail, FileRow, Landing, RowLead};
 pub use field::{checkbox, prompt_line, value_field};
+pub use finger_tap::finger_tap;
 pub use grab::grab;
+pub use hit_area::hit_area;
 pub use icon::{eye_toggle, icon, icon_toggle, inline_icon, Icon};
 pub use inline_text::{commit_outside, inline_text};
-pub use menu::{context_menu, menu_item, menu_separator, MenuItem};
+pub use menu::{bounded_context_menu, context_menu, menu_item, menu_separator, MenuItem};
 pub use overflow::{anchored, overflow};
 pub use panel::{
     caption, collapsible_panel, dialog_footer, error_banner, hairline, heading, panel,

@@ -38,7 +38,8 @@ impl App {
     }
 }
 
-/// The key press no widget captured, for the workspace's and the shell's shortcuts.
+/// The key press no widget captured, for the workspace's and the shell's
+/// shortcuts, or the event that changes the layout.
 pub fn app_event(event: &iced::Event, status: iced::event::Status) -> Option<Message> {
     match event {
         iced::Event::Keyboard(iced::keyboard::Event::KeyPressed { key, modifiers, .. })
@@ -49,7 +50,7 @@ pub fn app_event(event: &iced::Event, status: iced::event::Status) -> Option<Mes
         iced::Event::Window(iced::window::Event::Rescaled(scale_factor)) => {
             Some(Message::ScaleFactor(*scale_factor))
         }
-        _ => None,
+        _ => crate::layout::layout_event(event),
     }
 }
 

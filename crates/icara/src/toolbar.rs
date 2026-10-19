@@ -128,15 +128,15 @@ impl<Message: Clone> ToolGroup<Message> {
             } else {
                 inline_icon(tool.icon, TOOL_ICON)
             };
-            let button = tool_button(
+            let button = crate::hit_area(tool_button(
                 icon,
                 text(tool.label.clone()).size(TEXT_TINY).into(),
                 tool.active,
                 tool.on_press.clone(),
-            );
+            ));
             match &tool.tip {
                 Some(tip) => crate::tooltip(button, tip.clone()),
-                None => button.into(),
+                None => button,
             }
         });
         captioned_group(self.caption.clone(), row(buttons).spacing(3))

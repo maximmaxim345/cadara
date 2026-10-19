@@ -346,17 +346,19 @@ impl<Message, Theme> Widget<Message, Theme, Renderer> for IconView {
 pub fn eye_toggle<'a, Message: Clone + 'a>(
     hidden: bool,
     on_press: Option<Message>,
-) -> iced::widget::Button<'a, Message> {
+) -> Element<'a, Message> {
     let color = if on_press.is_some() {
         crate::theme::INK
     } else {
         crate::theme::DISABLED_INK
     };
     let glyph = if hidden { Icon::EyeHidden } else { Icon::Eye };
-    iced::widget::button(icon(glyph, 20.0, color))
-        .style(|_theme, _status| iced::widget::button::Style::default())
-        .padding(0)
-        .on_press_maybe(on_press)
+    crate::hit_area(
+        iced::widget::button(icon(glyph, 20.0, color))
+            .style(|_theme, _status| iced::widget::button::Style::default())
+            .padding(0)
+            .on_press_maybe(on_press),
+    )
 }
 
 /// Borderless button showing a line icon, pressed in while `active`.

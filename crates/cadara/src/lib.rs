@@ -19,6 +19,7 @@ pub mod export;
 mod history;
 mod home;
 mod keys;
+mod layout;
 #[cfg(target_os = "macos")]
 mod native_pinch;
 mod part;
@@ -85,6 +86,7 @@ struct App {
     thumbnails: thumbnails::Thumbnails,
     /// Last failed file operation and whether its banner was dismissed.
     file_error: Option<(String, bool)>,
+    density: layout::Density,
     /// File-driven UI automation, `None` outside debug sessions.
     #[cfg(not(target_arch = "wasm32"))]
     debug: Option<debug_driver::DebugDriver>,
@@ -149,6 +151,9 @@ enum Message {
         Option<(String, Vec<u8>)>,
     ),
     Thumbnails(thumbnails::Event),
+    /// The first finger of the session lifted from the window.
+    Touched,
+    WindowResized(iced::Size),
     Undo,
     Redo,
     #[cfg(not(target_arch = "wasm32"))]
@@ -204,9 +209,14 @@ impl App {
             tab_strip: tabs::TabStrip::default(),
             thumbnails: thumbnails::Thumbnails::default(),
             file_error: None,
+            density: layout::Density {
+                forced: library_state.touch_density,
+                ..layout::Density::default()
+            },
             #[cfg(not(target_arch = "wasm32"))]
             debug: debug_driver::DebugDriver::from_env(),
         };
+        icara::density::set_touch(app.density.touch());
         #[cfg(target_os = "macos")]
         if app.debug.is_some() {
             debug_driver::keep_awake();
@@ -245,6 +255,8 @@ impl App {
             #[cfg(not(target_arch = "wasm32"))]
             Message::DebugTick => return self.run_debug_commands(),
             Message::Poll | Message::ViewportChanged => {}
+            Message::Touched => self.set_density(|d| d.touched = true),
+            Message::WindowResized(size) => self.set_density(|d| d.window = size),
             Message::HeaderResized(size) | Message::ColumnResized(size) => {
                 use modeling_workspace::viewport::state::ModelingViewportState;
                 let header = matches!(message, Message::HeaderResized(_));

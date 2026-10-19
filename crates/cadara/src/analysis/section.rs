@@ -462,13 +462,10 @@ impl Analysis {
                 icara::RowIcon::Icon(icara::Icon::Section),
                 section.name.clone(),
             )
-            .trailing(Some(
-                icara::eye_toggle(
-                    !section.shown,
-                    (!editing).then_some(message(SectionMessage::ToggleShown(id))),
-                )
-                .into(),
-            ))
+            .trailing(Some(icara::eye_toggle(
+                !section.shown,
+                (!editing).then_some(message(SectionMessage::ToggleShown(id))),
+            )))
             .error(self.sections_lost.contains(&id))
             .warning(uncut)
             .selected(editing);

@@ -131,7 +131,7 @@ fn row_content<'a, Message: Clone + 'a>(
     let mut content = row![icon, container(name).width(Length::Fill).clip(true)]
         .spacing(6)
         .align_y(iced::Alignment::Center)
-        .height(ROW_HEIGHT)
+        .height(crate::density::height(ROW_HEIGHT))
         .push(badge);
     if let Some(trailing) = trailing {
         content = content.push(trailing);
@@ -275,7 +275,10 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Row<'_, Me
     }
 
     fn size(&self) -> Size<Length> {
-        Size::new(Length::Fill, Length::Fixed(ROW_HEIGHT))
+        Size::new(
+            Length::Fill,
+            Length::Fixed(crate::density::height(ROW_HEIGHT)),
+        )
     }
 
     fn layout(
@@ -284,13 +287,19 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Row<'_, Me
         renderer: &iced::Renderer,
         limits: &layout::Limits,
     ) -> layout::Node {
-        let limits = limits.height(ROW_HEIGHT).width(Length::Fill);
+        let limits = limits
+            .height(crate::density::height(ROW_HEIGHT))
+            .width(Length::Fill);
         let child = self
             .content
             .as_widget_mut()
             .layout(&mut tree.children[0], renderer, &limits);
         layout::Node::with_children(
-            limits.resolve(Length::Fill, ROW_HEIGHT, child.size()),
+            limits.resolve(
+                Length::Fill,
+                crate::density::height(ROW_HEIGHT),
+                child.size(),
+            ),
             vec![child],
         )
     }

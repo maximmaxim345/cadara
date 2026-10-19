@@ -93,7 +93,10 @@ pub fn dialog_footer<'a, Message: Clone + 'a>(
                 .align_x(iced::Alignment::Center),
         )
         .style(|_theme, status| crate::theme::button_style(status, false, 0.0, RADIUS_SM))
-        .padding([6, 10])
+        .padding([
+            crate::density::padding(6.0, crate::density::line(TEXT_BODY)),
+            10.0,
+        ])
         .width(iced::Length::Fill)
         .on_press_maybe(on_press)
     };
@@ -104,7 +107,7 @@ pub fn dialog_footer<'a, Message: Clone + 'a>(
             rule::vertical(1).style(heading_rule),
             action(primary),
         ]
-        .height(32),
+        .height(crate::density::height(32.0)),
     ]
     .into()
 }

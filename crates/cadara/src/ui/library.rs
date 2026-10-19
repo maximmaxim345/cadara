@@ -144,6 +144,9 @@ pub struct LibraryState {
     /// What pixel scrolls come from.
     #[serde(default)]
     pub scroll_input: modeling_workspace::viewport::gesture::ScrollInput,
+    /// Controls show at touch size even without a touch.
+    #[serde(default)]
+    pub touch_density: bool,
 }
 
 /// Error writing the library state.
@@ -393,6 +396,16 @@ pub fn set_scroll_input(
 ) -> Result<(), SaveStateError> {
     let mut state = load_state(root);
     state.scroll_input = input;
+    save_state(root, &state)
+}
+
+/// Remembers whether controls show at touch size even without a touch.
+///
+/// # Errors
+/// Returns [`SaveStateError`] when the state can not be written.
+pub fn set_touch_density(root: &Path, forced: bool) -> Result<(), SaveStateError> {
+    let mut state = load_state(root);
+    state.touch_density = forced;
     save_state(root, &state)
 }
 

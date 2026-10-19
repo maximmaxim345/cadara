@@ -163,7 +163,7 @@ impl AssemblyWorkspace {
                 .align_y(iced::Alignment::Center)
                 .into()
             } else {
-                eye.into()
+                eye
             };
             rows = rows.push(
                 icara::tree_row(

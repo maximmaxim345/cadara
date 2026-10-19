@@ -210,10 +210,11 @@ impl Analysis {
         let window = viewport.bounds();
         let position = iced::Point::new(
             (window.width - VIEW_CUBE_MARGIN - icara::menu::MENU_WIDTH).max(0.0),
-            VIEW_MENU_TOP + VIEW_BUTTON_HEIGHT + 4.0,
+            VIEW_MENU_TOP + icara::density::height(VIEW_BUTTON_HEIGHT) + 8.0 + 4.0,
         );
-        Some(icara::context_menu(
+        Some(icara::bounded_context_menu(
             position,
+            window.height - position.y - 4.0,
             &items,
             None,
             |_| AnalysisMessage::HoverViewMenu,
@@ -224,8 +225,8 @@ impl Analysis {
 
 /// Top of the `View` button under the view cube.
 const VIEW_MENU_TOP: f32 = crate::PANEL_TOP + VIEW_CUBE_SIZE + 4.0;
-/// Height of the `View` button in its outlined group.
-const VIEW_BUTTON_HEIGHT: f32 = 34.0;
+/// Height of the `View` button inside its outlined group, which adds 8 px.
+const VIEW_BUTTON_HEIGHT: f32 = 26.0;
 
 /// The analysis message of a key press no widget captured: V, U and O.
 pub fn shortcut(

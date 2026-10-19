@@ -87,7 +87,10 @@ impl<'a, Message: Clone + 'a> From<ValueField<'a, Message>> for Element<'a, Mess
         let enabled = field.on_input.is_some();
         let mut input = text_input("", &field.value)
             .size(TEXT_SMALL)
-            .padding([2, 4])
+            .padding([
+                crate::density::padding(2.0, crate::density::line(TEXT_SMALL) + 2.0),
+                4.0,
+            ])
             .width(Length::Fill)
             .style(move |_theme, _status| text_input::Style {
                 background: Background::Color(iced::Color::TRANSPARENT),

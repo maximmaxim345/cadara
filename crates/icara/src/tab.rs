@@ -67,7 +67,7 @@ pub fn tab<'a, Message: Clone + 'a>(
         .padding([0, 16])
         .height(iced::Length::Fill)
         .on_press_maybe(on_press);
-    seated(button, active)
+    seated(crate::hit_area(button), active)
 }
 
 /// Narrowest a [`document_tab`] shrinks to before the strip scrolls.
@@ -216,7 +216,7 @@ impl<'a, Message: Clone + 'a> From<DocumentTab<'a, Message>> for Element<'a, Mes
         if let Some(message) = on_enter {
             area = area.on_enter(message);
         }
-        seated(area, active)
+        seated(crate::hit_area(area), active)
     }
 }
 

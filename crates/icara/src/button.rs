@@ -1,5 +1,6 @@
 //! Buttons of the design language: pills, segments, toolbar and link buttons.
 
+use crate::density;
 use crate::icon::{inline_icon, Icon};
 use crate::theme::{
     button_style, ACTIVE_FILL, DANGER, DISABLED_INK, HOVER_FILL, INK, OUTLINE, RADIUS_MD,
@@ -15,7 +16,7 @@ pub fn pill_button<'a, Message: Clone + 'a>(
 ) -> button::Button<'a, Message> {
     button(text(label).size(TEXT_BODY))
         .style(|_theme, status| button_style(status, false, 1.2, RADIUS_MD))
-        .padding([4, 10])
+        .padding([density::padding(4.0, density::line(TEXT_BODY)), 10.0])
         .on_press_maybe(on_press)
 }
 
@@ -37,7 +38,7 @@ pub fn link_button<'a, Message: Clone + 'a>(
 ) -> button::Button<'a, Message> {
     button(text(label).size(TEXT_BODY))
         .style(|_theme, status| button_style(status, false, 0.0, RADIUS_SM))
-        .padding([2, 6])
+        .padding([density::padding(2.0, density::line(TEXT_BODY)), 6.0])
         .on_press_maybe(on_press)
 }
 
@@ -54,7 +55,7 @@ pub fn menu_button<'a, Message: Clone + 'a>(
     .align_y(iced::Alignment::Center);
     button(content)
         .style(|_theme, status| button_style(status, false, 0.0, RADIUS_SM))
-        .padding([2, 6])
+        .padding([density::padding(2.0, density::line(TEXT_BODY)), 6.0])
         .on_press_maybe(on_press)
 }
 
@@ -65,7 +66,7 @@ pub fn icon_pill_button<'a, Message: Clone + 'a>(
 ) -> button::Button<'a, Message> {
     button(inline_icon(glyph, 16.0))
         .style(|_theme, status| button_style(status, false, 1.2, RADIUS_MD))
-        .padding([4, 8])
+        .padding([density::padding(4.0, 16.0), 8.0])
         .on_press_maybe(on_press)
 }
 
@@ -76,7 +77,7 @@ pub fn icon_button<'a, Message: Clone + 'a>(
 ) -> button::Button<'a, Message> {
     button(inline_icon(glyph, 18.0))
         .style(|_theme, status| button_style(status, false, 0.0, RADIUS_SM))
-        .padding([2, 6])
+        .padding([density::padding(2.0, 18.0), 6.0])
         .on_press_maybe(on_press)
 }
 
@@ -132,34 +133,34 @@ impl<'a, Message: Clone + 'a> From<GlyphButton<Message>> for Element<'a, Message
             muted,
             on_press,
         } = glyph;
-        button(inline_icon(glyph, 16.0))
-            .style(move |_theme, status| {
-                let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
-                button::Style {
-                    background: (selected || hovered).then_some(Background::Color(if selected {
-                        ACTIVE_FILL
-                    } else {
-                        HOVER_FILL
-                    })),
-                    text_color: if alert {
-                        DANGER
-                    } else if muted {
-                        DISABLED_INK
-                    } else {
-                        INK
-                    },
-                    border: Border {
-                        color: if alert { DANGER } else { OUTLINE },
-                        width: if selected || alert { 1.0 } else { 0.0 },
-                        radius: RADIUS_SM.into(),
-                    },
-                    shadow: Shadow::default(),
-                    snap: false,
-                }
-            })
-            .padding([1, 4])
-            .on_press_maybe(on_press)
-            .into()
+        crate::hit_area(
+            button(inline_icon(glyph, 16.0))
+                .style(move |_theme, status| {
+                    let hovered =
+                        matches!(status, button::Status::Hovered | button::Status::Pressed);
+                    button::Style {
+                        background: (selected || hovered).then_some(Background::Color(
+                            if selected { ACTIVE_FILL } else { HOVER_FILL },
+                        )),
+                        text_color: if alert {
+                            DANGER
+                        } else if muted {
+                            DISABLED_INK
+                        } else {
+                            INK
+                        },
+                        border: Border {
+                            color: if alert { DANGER } else { OUTLINE },
+                            width: if selected || alert { 1.0 } else { 0.0 },
+                            radius: RADIUS_SM.into(),
+                        },
+                        shadow: Shadow::default(),
+                        snap: false,
+                    }
+                })
+                .padding([1, 4])
+                .on_press_maybe(on_press),
+        )
     }
 }
 
@@ -203,7 +204,7 @@ pub fn colored_segment_button<'a, Message: Clone + 'a>(
 ) -> button::Button<'a, Message> {
     button(text(label).size(TEXT_BODY).color(color))
         .style(move |_theme, status| button_style(status, active, 1.2, 0.0))
-        .padding([4, 10])
+        .padding([density::padding(4.0, density::line(TEXT_BODY)), 10.0])
         .on_press_maybe(on_press)
 }
 
@@ -215,6 +216,6 @@ pub fn segment_button<'a, Message: Clone + 'a>(
 ) -> button::Button<'a, Message> {
     button(text(label).size(TEXT_BODY))
         .style(move |_theme, status| button_style(status, active, 1.2, 0.0))
-        .padding([4, 10])
+        .padding([density::padding(4.0, density::line(TEXT_BODY)), 10.0])
         .on_press_maybe(on_press)
 }

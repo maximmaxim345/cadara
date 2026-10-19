@@ -87,7 +87,10 @@ impl<'a, Message: Clone + 'a> From<SelectionField<'a, Message>> for Element<'a, 
         );
         let mut chip = row![button(summary)
             .style(ghost_button_style)
-            .padding([2, 6])
+            .padding([
+                crate::density::padding(2.0, crate::density::line(TEXT_BODY) + 2.0),
+                6.0,
+            ])
             .width(Length::Fill)
             .on_press_maybe(on_activate)]
         .align_y(iced::Alignment::Center);

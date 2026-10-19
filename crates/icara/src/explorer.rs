@@ -104,6 +104,7 @@ pub struct FileRow<'a, Message> {
 }
 
 /// An explorer tree row with a hairline below, 36 px for folders and 44 px for documents.
+/// Folder rows grow to 44 px under touch density.
 #[allow(clippy::too_many_lines, reason = "one arm per row lead")]
 pub fn file_row<'a, Message: Clone + 'a>(row_data: FileRow<'a, Message>) -> Element<'a, Message> {
     let FileRow {
@@ -133,7 +134,7 @@ pub fn file_row<'a, Message: Clone + 'a>(row_data: FileRow<'a, Message>) -> Elem
             .spacing(6)
             .align_y(iced::Alignment::Center)
             .into(),
-            36.0,
+            crate::density::height(36.0),
         ),
         RowLead::Document(preview) => (
             row![

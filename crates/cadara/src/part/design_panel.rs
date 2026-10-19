@@ -542,8 +542,7 @@ impl PartWorkspace {
         items: &[icara::MenuItem<Message>],
     ) -> iced::Element<'_, Message> {
         let window = cx.viewport.bounds();
-        #[allow(clippy::cast_precision_loss, reason = "menus have a handful of rows")]
-        let height = icara::menu::ROW_HEIGHT.mul_add(items.len() as f32, 8.0);
+        let height = icara::menu::menu_height(items);
         let position = iced::Point::new(
             position
                 .x
@@ -756,7 +755,6 @@ impl PartWorkspace {
                 (mark == RailMark::Active)
                     .then_some(Message::Panel(PanelMessage::ToggleStepVisibility(step.id))),
             )
-            .into()
         });
         let name: icara::NameCell<'_, Message> = match &self.renaming {
             Some(renaming) if renaming.target == RenameTarget::Step(step.id) => {

@@ -129,13 +129,13 @@ impl<Message> MenuItem<Message> {
         }
     }
 
-    const fn height(&self) -> f32 {
+    fn height(&self) -> f32 {
         if self.separator {
             SEPARATOR_HEIGHT
         } else if self.detail.is_some() {
             DETAIL_ROW_HEIGHT
         } else {
-            ROW_HEIGHT
+            crate::density::height(ROW_HEIGHT)
         }
     }
 }
@@ -166,11 +166,15 @@ fn row_style(
 fn list<'a, Message: Clone + 'a>(
     items: &[MenuItem<Message>],
     on_hover: &dyn Fn(Option<usize>) -> Message,
+    max_height: f32,
 ) -> Element<'a, Message> {
     if items.iter().any(|item| item.highlighted) {
-        iced::widget::hover(rows(items, on_hover, true), rows(items, on_hover, false))
+        iced::widget::hover(
+            rows(items, on_hover, true, max_height),
+            rows(items, on_hover, false, max_height),
+        )
     } else {
-        rows(items, on_hover, false)
+        rows(items, on_hover, false, max_height)
     }
 }
 
@@ -178,6 +182,7 @@ fn rows<'a, Message: Clone + 'a>(
     items: &[MenuItem<Message>],
     on_hover: &dyn Fn(Option<usize>) -> Message,
     fill_highlighted: bool,
+    max_height: f32,
 ) -> Element<'a, Message> {
     let checks = items.iter().any(|item| item.checked.is_some());
     let icons = items.iter().any(|item| item.icon.is_some());
@@ -232,7 +237,14 @@ fn rows<'a, Message: Clone + 'a>(
             .align_y(iced::Alignment::Center);
         let entry = button(content)
             .style(row_style(enabled, fill_highlighted && item.highlighted))
-            .padding([4, 10])
+            .padding([
+                if item.detail.is_some() {
+                    4.0
+                } else {
+                    crate::density::padding(4.0, crate::density::line(TEXT_BODY))
+                },
+                10.0,
+            ])
             .width(Length::Fill)
             .height(item.height())
             .on_press_maybe(item.on_press.clone());
@@ -245,7 +257,19 @@ fn rows<'a, Message: Clone + 'a>(
             .on_enter(item.on_enter.clone().unwrap_or_else(|| on_hover(hovered)))
             .into()
     });
-    container(column(rows))
+    let rows: Element<'a, Message> = if menu_height(items) > max_height {
+        iced::widget::scrollable(crate::finger_tap(column(rows)))
+            .direction(iced::widget::scrollable::Direction::Vertical(
+                iced::widget::scrollable::Scrollbar::new()
+                    .width(4)
+                    .scroller_width(4),
+            ))
+            .height((max_height - 8.0).max(0.0))
+            .into()
+    } else {
+        column(rows).into()
+    };
+    container(rows)
         .style(panel_style)
         .padding(4)
         .width(MENU_WIDTH)
@@ -260,13 +284,32 @@ pub fn context_menu<'a, Message: Clone + 'a>(
     on_hover: impl Fn(Option<usize>) -> Message + 'a,
     on_dismiss: Message,
 ) -> Element<'a, Message> {
+    bounded_context_menu(
+        position,
+        f32::INFINITY,
+        items,
+        open_submenu,
+        on_hover,
+        on_dismiss,
+    )
+}
+
+/// A [`context_menu`] at most `max_height` tall, scrolling its rows when they don't fit.
+pub fn bounded_context_menu<'a, Message: Clone + 'a>(
+    position: Point,
+    max_height: f32,
+    items: &[MenuItem<Message>],
+    open_submenu: Option<usize>,
+    on_hover: impl Fn(Option<usize>) -> Message + 'a,
+    on_dismiss: Message,
+) -> Element<'a, Message> {
     let mut layers = iced::widget::stack![mouse_area(
         container(space()).width(Length::Fill).height(Length::Fill)
     )
     .on_press(on_dismiss.clone())
     .on_right_press(on_dismiss)];
     // Leaving the menu ends the hover of its entries, unless the pointer moves on into the open submenu.
-    let mut menu = mouse_area(list(items, &on_hover));
+    let mut menu = mouse_area(list(items, &on_hover, max_height));
     if open_submenu.is_none() {
         menu = menu.on_exit(on_hover(None));
     }
@@ -278,9 +321,13 @@ pub fn context_menu<'a, Message: Clone + 'a>(
             .sum();
         if let Some(parent) = items.get(index).filter(|i| !i.submenu.is_empty()) {
             layers = layers.push(
-                iced::widget::pin(list(&parent.submenu, &|_| on_hover(Some(index))))
-                    .x(position.x + MENU_WIDTH - 6.0)
-                    .y(position.y + above),
+                iced::widget::pin(list(
+                    &parent.submenu,
+                    &|_| on_hover(Some(index)),
+                    f32::INFINITY,
+                ))
+                .x(position.x + MENU_WIDTH - 6.0)
+                .y(position.y + above),
             );
         }
     }
