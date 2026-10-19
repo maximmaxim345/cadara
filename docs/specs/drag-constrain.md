@@ -70,9 +70,9 @@ There is no snap without a constraint any more.
 | A line midpoint | 10 px | `Midpoint { P, line }` |
 | A curve or a sketch axis | 6 px | `PointOnEntity { P, curve }` |
 | Each line L from A to P horizontal or vertical | 3 degrees | `Horizontal { L }` or `Vertical { L }` |
-| Each line L from A to P parallel or perpendicular to another line at A | 3 degrees | `Parallel` or `Perpendicular { L, other }` |
+| Each line L from A to P parallel or perpendicular to another line at A (ending at A, or with A on its body or midpoint) | 3 degrees | `Parallel` or `Perpendicular { L, other }` |
 | A line L ending at P on a circle or arc, touching it | 8 degrees | `Tangent { circle, L }` |
-| An arc with P as start, leaving a line at P | 8 degrees | `Tangent { line, arc }` |
+| An arc with P as start or end, leaving a line at P (ending at P, or with P on its body) | 8 degrees | `Tangent { line, arc }` |
 
 - The zones are drawing's (`inference.rs` keeps them all). Pixel zones
   are measured from the cursor to the target, angle zones at the cursor:
@@ -87,7 +87,8 @@ There is no snap without a constraint any more.
   A point snap comes first: held direction and tangent snaps it
   contradicts give way to it, and a point or midpoint snap takes the place
   of a held curve or axis snap, so riding an axis into the origin snaps to
-  the origin.
+  the origin. A direction the cursor is more than 1 px closer to than the
+  curve or axis it is near wins over it, as when drawing.
 - A snap is held only when the solve with it puts P no farther from the
   cursor than its own catch zone beyond where the snaps held before put it,
   and no farther than all held zones together. Two snaps never pull P

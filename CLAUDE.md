@@ -310,8 +310,13 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
 - Drawing tools infer constraints (`viewport/inference.rs`): the nearest
   point or the origin snaps first, then line midpoints, then curves and the
   axes, then a line's direction snaps horizontal, vertical, or parallel or
-  perpendicular to a line it starts on. Lines ending on circles and arcs
-  leaving a line end tangentially get Tangent. Only constraints that take
+  perpendicular to a line it starts on (at its end, on its body or its
+  midpoint). A direction the cursor is more than 1 px closer to than a curve
+  or axis wins over it. Lines ending on circles and arcs starting or ending
+  on a line's end or body along it get Tangent, and a circle's rim click or
+  an arc's third click on a point passes through it (Point on curve of that
+  point). The glyph names what is stored: Point on curve for a curve or
+  axis, Coincident only for point on point. Only constraints that take
   freedom from the geometry they touch are inferred, so a direction the
   sketch already defines or contradicts adds nothing, and a refused target
   gives way to the next one in range. Hover computes the click's changes
