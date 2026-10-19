@@ -357,7 +357,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   Release adds as automatic constraints only the snaps whose catch zone
   the cursor is in, in the drag's one undo step, and the point lands where
   the solve puts it without the others, a solve that never adds a snap.
-  Esc cancels the drag.
+  In the hold margin the glyph of a snap a release drops draws grey
+  (`PointDrag::dropping`). Esc cancels the drag.
 - Dimension values place themselves (`dimension_layout::layout`): each
   takes the first of a few spots, in constraint order, whose pill overlaps no
   other value and no curve. The creation click of a length only picks the

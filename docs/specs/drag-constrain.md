@@ -187,7 +187,9 @@ P. It is measured in logical pixels, so it means the same at every zoom.
 - Release stores only the tentative snaps whose catch zone the cursor is
   in. A snap released in its hold margin is dropped, and P lands where the
   solve puts it for the cursor without it. That solve only drops snaps: it
-  never adds one no frame showed.
+  never adds one no frame showed. While the cursor is in a snap's hold
+  margin, its glyph beside the cursor and above P draws grey, as automatic
+  glyphs do.
 - User constraints never break. Pulling against them, P slides along what
   they leave free (section 5) and the gap just grows.
 - Snaps and breaks are judged with the far end held still of every line

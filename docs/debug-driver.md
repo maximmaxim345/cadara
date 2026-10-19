@@ -165,7 +165,8 @@ drawing tool's next click at the last `move` adds (`Point on curve`,
 `Coincident`, ...), one glyph each. During a point drag (`press` on a
 point, then `move`s in separate files) `debug dump drag:` logs the dragged
 point, where the preview put it, `gap_px` to the cursor, the `tentative`
-snaps, the constraints `broken` so far and the one `holding` the point.
+snaps, the constraints `broken` so far, the one `holding` the point and the
+tentative snaps a release now drops (`dropping`).
 `key Escape` cancels the drag. `msg selcon:<n>` on an automatic constraint
 clicks its glyph and keeps it, as `msg constraint:<name>` on its geometry
 does.

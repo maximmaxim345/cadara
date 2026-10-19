@@ -413,17 +413,17 @@ impl PartWorkspace {
             bottom: 0.0,
         };
         let drag = state.point_drag.as_ref().filter(|_| state.dragging);
-        let hints: Vec<Icon> = match drag {
+        let hints: Vec<(Icon, bool)> = match drag {
             Some(drag) => drag
                 .held
                 .iter()
-                .filter_map(|(_, c)| glyph_icon(c, true))
+                .filter_map(|(id, c)| Some((glyph_icon(c, true)?, drag.dropping.contains(id))))
                 .collect(),
             None => state
                 .tool_state
                 .hints
                 .iter()
-                .filter_map(|c| glyph_icon(c, true))
+                .filter_map(|c| Some((glyph_icon(c, true)?, false)))
                 .collect(),
         };
         let mut tips: Vec<iced::Element<'a, Message>> = vec![];
@@ -435,7 +435,12 @@ impl PartWorkspace {
             );
         }
         let holding = drag.and_then(|drag| {
-            let icon = glyph_icon(drag.holding.as_ref()?, true)?;
+            let holding = drag.holding.as_ref()?;
+            let icon = glyph_icon(holding, true)?;
+            let dropping = drag
+                .held
+                .iter()
+                .any(|(id, c)| c == holding && drag.dropping.contains(id));
             let (_, sketch) = Self::active_sketch(cx)?;
             let pos = state
                 .drag_preview
@@ -447,12 +452,17 @@ impl PartWorkspace {
             let at = state
                 .camera
                 .world_to_screen([world.x(), world.y(), world.z()], cx.viewport.bounds())?;
-            Some((icon, at))
+            Some((icon, dropping, at))
         });
         // Above and left of the point, so it never covers the glyphs at the cursor.
-        if let Some((icon, at)) = holding {
+        if let Some((icon, dropping, at)) = holding {
+            let tip = if dropping {
+                icara::icon_tip([(icon, true)])
+            } else {
+                icara::accent_icon_tip(icon)
+            };
             tips.push(
-                iced::widget::container(icara::accent_icon_tip(icon))
+                iced::widget::container(tip)
                     .padding(iced::Padding {
                         top: (at.y - 28.0).max(0.0),
                         left: (at.x - 26.0).max(0.0),

@@ -273,8 +273,14 @@ impl PartWorkspace {
                         .filter_map(|id| sketch.constraints.iter().find(|(i, _)| i == id))
                         .map(|(_, c)| named(c))
                         .collect();
+                    let dropping: Vec<String> = drag
+                        .held
+                        .iter()
+                        .filter(|(id, _)| drag.dropping.contains(id))
+                        .map(|(_, c)| named(c))
+                        .collect();
                     lines.push(format!(
-                        "debug dump drag: point={} at={at:?} gap_px={:.1} tentative={held:?} broken={broken:?} holding={:?}",
+                        "debug dump drag: point={} at={at:?} gap_px={:.1} tentative={held:?} broken={broken:?} holding={:?} dropping={dropping:?}",
                         element_name(&sketch, SketchPick::Point(drag.point)),
                         drag.gap_px,
                         drag.holding.as_ref().map(&named),
