@@ -327,7 +327,7 @@ suggestion bar can never disagree with the toolbar.
 - It hides while a dialog or a drag is open (the dialog is the context
   then) and while nothing is selected, except in an empty document and in
   sketch mode (3.2). On phones it never hides: with nothing selected it
-  shows a `Tools` button alone, which opens the tool gallery (5.3).
+  shows an `All tools` button alone, which opens the tool gallery (5.3).
 - The panel keeps its place when the selection changes, only its content
   changes, so a user who reaches for the second action finds it in the
   same spot.
@@ -434,11 +434,11 @@ What changes per class:
 | Design, Parts, Parameters | Left column as today | Drawer, open by default, floats over the viewport | Drawer, closed by default | Drawer, 85 % wide, closed by default | Drawer, at most 340 px, closed by default |
 | Drawer button | none | `☰` floating at the bottom left of the view | same | same | same |
 | Step dialogs | Float next to the panels | Float next to the open drawer, else at the top left | Bottom sheet, side sheet in landscape | Bottom sheet | Side sheet on the left |
-| Toolbar | Every tool, `Invalid` greyed | `Invalid` hidden, the rest by priority while they fit, then `Tools ▾` | same | None, `Tools` in the suggestion bar | same |
+| Toolbar | Every tool, `Invalid` greyed | `Invalid` hidden, the rest by priority while they fit, then `All tools` | same | None, `All tools` in the suggestion bar | same |
 | Document tabs | Tabs | Tabs, scroll sideways | Document switcher floating next to `☰` | same | same |
 | History group | Undo, Redo, Export | same | Undo, Redo | Undo and Redo floating at the bottom right | same |
 | Header | Tab strip and toolbar | same | Toolbar only | None | None |
-| Suggestion bar | Bottom center | same | Bottom, right of the floating buttons | Between the floating buttons when it shows only `Tools`, else right above them | Between the floating buttons |
+| Suggestion bar | Bottom center | same | Bottom, right of the floating buttons | Between the floating buttons when it shows only `All tools`, else right above them | Between the floating buttons |
 | View cube | 96 px, `View ▾` under it | same | same | 64 px, `View ▾` under it | same |
 | Touch targets | 28 px | 28 px, 44 px after a touch | 44 px | 44 px | 44 px |
 
@@ -497,17 +497,19 @@ switcher next to `☰`, on the Projects page too (5.6).
 
 - Medium and Compact hide `Invalid` tools and show the rest in toolbar
   order while they fit, leaving out the lowest priority first, then
-  `Tools ▾`. The priority is fixed (Sketch, Extrude, Fillet, Revolve,
+  `All tools`, a button of its own after the last group, since it opens
+  every group, not more of one. The priority is fixed (Sketch, Extrude, Fillet, Revolve,
   Chamfer, Shell, Pattern, Move, Section, Measure, Sweep, Loft, Datum,
   Image), so the toolbar never changes with the selection. Phone shows no
   toolbar.
-- `Tools ▾`, the phone's `Tools` and the suggestion bar's `More` open the
+- `All tools` in the toolbar and on the phone, and the suggestion bar's
+  `More`, open the
   tool gallery: every toolbar
   group with every tool in toolbar order, starting with the Document group
   (Undo, Redo, Export), so a desktop user finds Export where the toolbar
   has it. `Invalid` tools are greyed with their reason written under them,
   `Complete` ones are marked with a dot. On Compact and Phone the gallery
-  is a bottom sheet, on Wide and Medium a panel under `Tools ▾` or above
+  is a bottom sheet, on Wide and Medium a panel under `All tools` or above
   the suggestion bar.
 - Sketch mode follows the same rule with the sketch tools (Line,
   Rectangle, Circle, Arc first in priority, the rest in the gallery) and the
@@ -534,7 +536,7 @@ switcher next to `☰`, on the Projects page too (5.6).
 - Phone has no bar at all, held upright or sideways. Undo and Redo float at
   the bottom right, the view cube stays at the top right.
 - The suggestion bar sits between the floating buttons when it fits there
-  (sideways always, upright while it shows only `Tools`), else right above
+  (sideways always, upright while it shows only `All tools`), else right above
   them across the width.
 - While a bottom sheet is open the floating buttons ride on its top edge,
   while a side sheet or the drawer is open they move to its right edge.
@@ -665,11 +667,11 @@ Each step in its own command file with a short sleep, as the other specs.
 12. `resize 1024 768`: the drawer is open over the viewport with `☰` at
     its bottom right edge, Invalid tools are hidden. `resize 768 1024`: the
     drawer is closed, no tab strip, `☰` and the switcher at the bottom
-    left, the toolbar ends in `Tools ▾`. Opening Extrude shows a bottom
+    left, the toolbar ends in its own `All tools` button. Opening Extrude shows a bottom
     sheet at its short height with `All inputs` and a grab bar. Dragging
     the grab bar up 100 px shows every input, down again the short height.
 13. `resize 390 844`: no header, `☰` and the switcher at the bottom left,
-    Undo and Redo at the bottom right, `Tools` between them. Tap the Design tree row of
+    Undo and Redo at the bottom right, `All tools` between them. Tap the Design tree row of
     a step in the drawer (touch commands): it selects. Long press on it:
     its menu opens. A tap on the dimmed view closes the drawer and selects
     nothing.
