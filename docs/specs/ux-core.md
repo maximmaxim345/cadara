@@ -105,8 +105,9 @@ Shift.
 - A pivot on what was grabbed shows as a filled dot from the moment the
   orbit starts until 300 ms after it ends. The middle and `camera.target`
   show no mark, since turning the model in view in place needs no
-  explanation and a mark in empty space reads like a bug. The pivot becomes
-  the new `camera.target`, so zoom and the next orbit start from it.
+  explanation and a mark in empty space reads like a bug. The orbit puts
+  `camera.target` on the view axis at the pivot's depth, so zoom and the
+  next orbit start from there.
 - Dragging vertically rotates about the screen horizontal axis through the
   pivot, horizontally about the world up axis through it, as today
   ("dragging down shows more of the top").
@@ -143,9 +144,9 @@ Shift.
 Touchpads send pixel scroll deltas, wheels send line deltas. That is a
 heuristic: some mice send pixel deltas (high resolution wheels on macOS,
 every wheel in some browsers). A setting `Scroll input: Automatic, Mouse
-wheel, Touchpad` overrides it. Automatic reads the first scroll event of
-the session and switches to Touchpad on the first pixel delta that also
-has a horizontal component.
+wheel, Touchpad` overrides it. Automatic reads pixel deltas as a wheel
+and switches to Touchpad on the first one without modifiers that moves
+along both axes at once, which a shifted or tilted wheel never sends.
 
 | Input | Gesture |
 |---|---|
@@ -677,7 +678,8 @@ Each step in its own command file with a short sleep, as the other specs.
    orbits around the point under the midpoint, `shot` shows the pivot dot.
    Moving them apart zooms at the midpoint.
 10. `touch 1 down` then up after 600 ms on a face: the pick list opens.
-11. `pixelscroll 0 40` pans, `pixelscroll 0 40 shift` orbits,
+11. After `pixelscroll 4 2` (the touchpad signature Automatic waits for),
+    `pixelscroll 0 40` pans, `pixelscroll 0 40 shift` orbits,
     `pixelscroll 0 40 ctrl` zooms.
 12. `resize 1024 768`: the drawer is open over the viewport with the panel
     button in its title box, Invalid tools are hidden. `resize 768 1024`: the
