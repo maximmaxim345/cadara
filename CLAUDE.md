@@ -83,9 +83,10 @@ order (lines after `ui*` or `key` lines wait a tick for their replay):
 - `scroll DY` - wheel scroll (zoom)
 - `pixelscroll DX DY [ctrl|shift]` - pixel scroll in physical pixels, as
   a touchpad sends, with the modifiers held for it
-- `touch ID down X Y` / `touch ID move X Y` / `touch ID up` - synthetic
-  fingers in window-logical coordinates, viewport only like `press`.
-  `uitouch` takes the same arguments and replays into the whole widget tree
+- `touch ID down|move|up|lost [X Y]` - synthetic fingers in
+  window-logical coordinates, viewport only like `press`. `uitouch` takes
+  the same arguments and replays into the whole widget tree (taps need
+  `down` and `up` in one file, a press held 0.5 s is a long press)
 - `pinch M` (macOS) - a native touchpad pinch of magnification M
 - `resize W H` - resize the window to W x H logical pixels
 - `shot PATH` - write a screenshot as raw RGBA (`u32le width, u32le height,
@@ -264,7 +265,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
 - A sketch on a model face has its origin at the world origin projected onto
   the face. Datums and images on a face center on the face, holes on the
   first click.
-- Picking: faces by ray-triangle, edges win within 12 px of their polyline.
+- Picking: faces by ray-triangle, edges win within 12 px of their polyline
+  (20 px under touch density, which also grabs handles from 22 px).
   On a face narrower on screen than that, with its own edges on both sides
   of the cursor, the face wins in the middle half of its width. While a
   plane cuts, edges whose faces all turn away from the camera lie behind
@@ -425,7 +427,32 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   guide line under its parent's chevron, inline parts included. Project cards
   drag onto the collection cards of the home page, and the project menu's
   `Move to collection` does the same. A taken name gets a numeric suffix,
-  and a free one drops it.
+  and a free one drops it. A finger drag on a row or card scrolls the page,
+  a long press opens its menu and moving on from there drags it.
+- Touch in widgets (`icara::pointer`): rows, cards and the explorer act on
+  a tap (a press and release within 10 px and 0.5 s), never on a finger
+  press, so a finger drag on a list scrolls it. A long press does what a
+  right press does (the row menu), and on the Design tree a long press on
+  a row or the marker followed by a move reorders or rolls back. The mouse
+  keeps acting on press. Once every finger lifts the widgets show no hover
+  (`icara::touch_hover`). Document tabs and value pills act on a tap too
+  and a finger drag past the slop moves them until it lifts. A long press
+  on a toolbar button with a tip shows the tip until the finger lifts,
+  without running the tool. Touch density (`icara::density`) raises rows,
+  buttons, menu rows and pick chips to 44 px, and eye toggles, glyph and
+  tool buttons, tabs and text fields take fingers within 44 px
+  (`icara::hit_area`) while they draw smaller. The `View` menu then opens
+  below its taller button and scrolls when the window is short. Touch
+  density turns on once the first finger of the session lifts, so that tap
+  lands where it pressed, on Compact and Phone windows
+  (`layout::SizeClass`) and with the `Touch-sized controls` setting of the
+  `View` menu, saved in the library state.
+- On the web the canvas covers the visual viewport, so the layout follows
+  the window and the on-screen keyboard (`web.rs`). A text field wrapped in
+  `icara::system_keyboard` and focused after a finger focuses a hidden
+  `<input>` the browser opens its keyboard for, and takes its edits and
+  caret moves. A finger focuses a field on lift, so a drag starting on a
+  field scrolls. Text typed while no field has the keyboard is dropped.
 - `New part` in an Assembly makes an inline part "Part N" (a part data of
   the assembly's document, listed in its `parts`) with one instance at the
   origin, as one undo step, and opens it in its own tab "Part 1 (in

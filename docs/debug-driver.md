@@ -29,6 +29,32 @@ Mirror or Image), `features`, `bodies`, `path`, `sections` and `body`.
 (`debug dump tools:`): `Complete` or `Partial` with what the tool drops of
 the selection, or `Invalid` with why its button is greyed.
 
+## Touch
+
+`touch ID down X Y`, `touch ID move X Y`, `touch ID up` and
+`touch ID lost` drive a finger in the viewport, `uitouch` with the same
+arguments replays it into the whole widget tree like the `ui*` mouse lines.
+A line naming no position takes the finger's last one. A tap needs `down`
+and `up` in one command file, since a press held for 0.5 s becomes a long
+press. A long press is `down`, a `sleep` of at least 0.6 s, then `move`
+lines or `up`.
+
+`msg density:on` turns the touch density setting of the `View` menu on,
+`msg density:off` turns it off and forgets the touches of the session, so
+only a Compact or Phone window keeps touch density. `dump` logs the size
+class, the orientation, the window size and whether touch density is on
+(`debug dump layout:`).
+
+Debug sessions install a stand-in for the system keyboard that the web
+build opens for text fields: a field focused after a finger logs
+`debug keyboard: show X Y W H`, each change of its text or selection
+`debug keyboard: sync "TEXT" START..END` (byte offsets), and losing focus
+`debug keyboard: hide`. `msg kbtype:<text>` types the field's whole text
+with the caret at its end (`_` types a space), `msg kbdismiss` closes the
+keyboard and unfocuses the field. Both log
+`debug keyboard: no field has the keyboard` and do nothing while no field
+shows the keyboard.
+
 ## Camera
 
 `msg cube:<region>` clicks the view cube through real viewport input, naming
@@ -44,8 +70,7 @@ pick one like the `View ▾` menu. `msg viewmenu` opens or closes that menu.
 `msg scrollinput:<auto|wheel|touchpad>` sets the Scroll input setting,
 saved in the library state of the projects root.
 
-`touch ID down X Y`, `touch ID move X Y` and `touch ID up` drive fingers
-in the viewport, `uitouch` the same through the widget tree,
+`touch` lines (see Touch) drive fingers in the viewport,
 `pixelscroll DX DY [ctrl|shift]` scrolls by physical pixels like a touchpad
 and `pinch M` (macOS) feeds a native pinch, which acts only while the last
 `move` or `uimove` left the pointer on the free part of the viewport. With
