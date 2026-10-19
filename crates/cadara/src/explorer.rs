@@ -947,15 +947,14 @@ impl Tree<'_> {
         landing: Option<icara::Landing>,
     ) -> iced::Element<'static, Message> {
         let item = Item::Part(part.data);
-        let label = if WorkspaceState::data_has_draft(self.view, part.data) {
-            format!("{}{}", crate::ui::library::KEPT_MARK, part.name)
-        } else {
-            part.name.clone()
-        };
-        let name = iced::widget::row![
-            icara::icon(Kind::Part.icon(), KIND_GLYPH_SIZE, icara::theme::INK),
-            self.name_or_editor(&item, label, icara::theme::INK),
-        ]
+        let kept = WorkspaceState::data_has_draft(self.view, part.data);
+        let name = iced::widget::row![icara::icon(
+            Kind::Part.icon(),
+            KIND_GLYPH_SIZE,
+            icara::theme::INK
+        )]
+        .push(kept_mark(kept))
+        .push(self.name_or_editor(&item, part.name.clone(), icara::theme::INK))
         .spacing(8)
         .align_y(iced::Alignment::Center);
         let row = icara::file_row(icara::FileRow {
@@ -1094,24 +1093,26 @@ impl Tree<'_> {
             Some(location) if !location.is_empty() => format!("in {location}  \u{b7}  {edited}"),
             _ => edited,
         };
-        let name = if self
+        let kept = self
             .view
             .open_document(id)
-            .is_some_and(|d| WorkspaceState::data_has_draft(self.view, d.primary()))
-        {
-            format!("{}{name}", crate::ui::library::KEPT_MARK)
-        } else {
-            name.to_string()
-        };
+            .is_some_and(|d| WorkspaceState::data_has_draft(self.view, d.primary()));
+        let name = name.to_string();
         let name = match kind {
-            Some(kind) => iced::widget::row![
-                icara::icon(kind.icon(), KIND_GLYPH_SIZE, icara::theme::INK),
-                self.name_or_editor(&item, name, icara::theme::INK),
-            ]
-            .spacing(8)
-            .align_y(iced::Alignment::Center)
-            .into(),
-            None => self.name_or_editor(&item, name, icara::theme::DISABLED_INK),
+            Some(kind) => {
+                iced::widget::row![icara::icon(kind.icon(), KIND_GLYPH_SIZE, icara::theme::INK)]
+                    .push(kept_mark(kept))
+                    .push(self.name_or_editor(&item, name, icara::theme::INK))
+                    .spacing(8)
+                    .align_y(iced::Alignment::Center)
+                    .into()
+            }
+            None => iced::widget::row![]
+                .push(kept_mark(kept))
+                .push(self.name_or_editor(&item, name, icara::theme::DISABLED_INK))
+                .spacing(8)
+                .align_y(iced::Alignment::Center)
+                .into(),
         };
         let preview = self.app.document_preview(id, 64.0, 40.0);
         let lead = if listed || self.inline_parts(id).is_empty() {
@@ -1177,6 +1178,11 @@ const LOST_CONTENT: &str = "This document lost its content";
 
 /// Size of the kind glyph before a document's name.
 const KIND_GLYPH_SIZE: f32 = 16.0;
+
+/// The pencil before the name of a document that keeps an open draft.
+fn kept_mark(kept: bool) -> Option<iced::Element<'static, Message>> {
+    kept.then(|| icara::icon(icara::Icon::Draft, 14.0, icara::theme::INK))
+}
 
 /// `+ New document`, opening the menu of document kinds below it.
 fn new_document_button(folder: &FolderPath) -> iced::Element<'static, Message> {

@@ -306,7 +306,7 @@ impl PartWorkspace {
         cx: &ViewCx<'_>,
         active_tool: SketchTool,
     ) -> Vec<icara::ToolGroup<Message>> {
-        use icara::{Tool, ToolGroup};
+        use icara::{Icon, Tool, ToolGroup};
 
         let tool = |glyph, label, tool: SketchTool| {
             let next = if active_tool == tool {
@@ -324,24 +324,24 @@ impl PartWorkspace {
         let draw = ToolGroup::new(
             "Draw",
             vec![
-                tool("\u{2571}", "Line", SketchTool::Line),
-                tool("\u{25ad}", "Rect", SketchTool::Rectangle),
-                tool("\u{25ef}", "Circle", SketchTool::Circle),
-                tool("\u{25e0}", "Arc", SketchTool::Arc),
+                tool(Icon::Line, "Line", SketchTool::Line),
+                tool(Icon::Rectangle, "Rect", SketchTool::Rectangle),
+                tool(Icon::Circle, "Circle", SketchTool::Circle),
+                tool(Icon::Arc, "Arc", SketchTool::Arc),
             ],
         );
         let modify = ToolGroup::new(
             "Modify",
             vec![
-                tool("\u{2702}", "Trim", SketchTool::Trim),
-                tool("\u{21e2}", "Extend", SketchTool::Extend),
+                tool(Icon::Trim, "Trim", SketchTool::Trim),
+                tool(Icon::Extend, "Extend", SketchTool::Extend),
                 Tool::new(
-                    "\u{254d}",
+                    Icon::Construction,
                     "Construction",
                     self.construction_armed,
                     Some(Message::Sketch(SketchMessage::ToggleConstruction)),
                 ),
-                tool("\u{21e9}", "Project", SketchTool::Project)
+                tool(Icon::Project, "Project", SketchTool::Project)
                     .tip(Some("Project model edges into this sketch")),
             ],
         );

@@ -81,11 +81,8 @@ impl App {
             .filter_map(|(path, document, data)| {
                 let name = self.recent_name(path, *document, *data)?;
                 Some(icara::SearchResult {
-                    name: if self.recent_draft(path, *document, *data) {
-                        format!("{}{name}", crate::ui::library::KEPT_MARK)
-                    } else {
-                        name
-                    },
+                    name,
+                    kept: self.recent_draft(path, *document, *data),
                     preview: data.map_or_else(
                         || self.document_preview(*document, 40.0, 26.0),
                         |data| {

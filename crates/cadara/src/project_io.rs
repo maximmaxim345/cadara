@@ -654,8 +654,8 @@ impl App {
         };
         let banner = iced::widget::row![
             icara::error_banner(error.as_str()),
-            icara::pill_button(
-                "\u{2715}",
+            icara::icon_pill_button(
+                icara::Icon::Close,
                 Some(Message::File(FileMessage::DismissFileError))
             ),
         ]

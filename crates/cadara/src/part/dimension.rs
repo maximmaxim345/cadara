@@ -459,8 +459,8 @@ impl PartWorkspace {
                 ),)
                 .width(130)]
                 .push(edit.existing.map(|_| {
-                    icara::pill_button(
-                        "\u{2715}",
+                    icara::icon_pill_button(
+                        icara::Icon::Close,
                         Some(Message::Constraint(ConstraintMessage::DeleteDimension)),
                     )
                 }))

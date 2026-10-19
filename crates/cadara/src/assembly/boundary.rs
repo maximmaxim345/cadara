@@ -391,21 +391,21 @@ impl AssemblyWorkspace {
             "Assemble",
             vec![
                 Tool::new(
-                    "\u{2b1a}",
+                    icara::Icon::NewPart,
                     "New part",
                     false,
                     free.then_some(Message::NewPart),
                 )
                 .tip(busy_tip),
                 Tool::new(
-                    "\u{2750}",
+                    icara::Icon::Insert,
                     "Insert",
                     self.picker.is_some(),
                     free.then_some(Message::Picker(PickerMessage::Open(None))),
                 )
                 .tip(busy_tip),
                 Tool::new(
-                    "\u{25ce}",
+                    icara::Icon::Joint,
                     "Joint",
                     Self::draft_joint(cx).is_some(),
                     (free && instances.len() > 1).then_some(Message::AddJoint),
@@ -416,7 +416,7 @@ impl AssemblyWorkspace {
                     busy_tip
                 }),
                 Tool::new(
-                    "\u{26b2}",
+                    icara::Icon::Ground,
                     "Ground",
                     free && grounded,
                     (free && selected.is_some()).then_some(Message::Ground),

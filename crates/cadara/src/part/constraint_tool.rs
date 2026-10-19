@@ -1,6 +1,7 @@
 //! The Constrain toolbar group and adding constraints from either direction.
 
 use crate::part::{Cx, Message, PartWorkspace, ViewCx};
+use icara::Icon;
 use workspace::Read;
 
 use iced::time::{Duration, Instant};
@@ -41,19 +42,19 @@ pub struct SketchNotice {
     pub until: Instant,
 }
 
-pub const fn glyph(kind: ConstraintKind) -> &'static str {
+pub const fn constraint_icon(kind: ConstraintKind) -> Icon {
     match kind {
-        ConstraintKind::Dimension => "\u{21a6}",
-        ConstraintKind::Coincident => "\u{2299}",
-        ConstraintKind::Concentric => "\u{25ce}",
-        ConstraintKind::Horizontal => "\u{2015}",
-        ConstraintKind::Vertical => "|",
-        ConstraintKind::Parallel => "\u{2225}",
-        ConstraintKind::Perpendicular => "\u{22a5}",
-        ConstraintKind::Tangent => "\u{25e0}",
-        ConstraintKind::Equal => "=",
-        ConstraintKind::Midpoint => "\u{25b3}",
-        ConstraintKind::Symmetric => "\u{21f9}",
+        ConstraintKind::Dimension => Icon::Dimension,
+        ConstraintKind::Coincident => Icon::Coincident,
+        ConstraintKind::Concentric => Icon::Concentric,
+        ConstraintKind::Horizontal => Icon::Horizontal,
+        ConstraintKind::Vertical => Icon::Vertical,
+        ConstraintKind::Parallel => Icon::Parallel,
+        ConstraintKind::Perpendicular => Icon::Perpendicular,
+        ConstraintKind::Tangent => Icon::Tangent,
+        ConstraintKind::Equal => Icon::Equal,
+        ConstraintKind::Midpoint => Icon::Midpoint,
+        ConstraintKind::Symmetric => Icon::Symmetric,
     }
 }
 
@@ -380,10 +381,6 @@ impl PartWorkspace {
                 } else {
                     constrain::evaluate(kind, sketch, &selection)
                 };
-                let glyph = match fit {
-                    Fit::Complete(_) => format!("{}\u{2022}", glyph(kind)),
-                    Fit::Prefix | Fit::Invalid(_) => glyph(kind).to_string(),
-                };
                 let on_press = (!matches!(fit, Fit::Invalid(_))).then_some(Message::Constraint(
                     ConstraintMessage::ConstraintButton(kind),
                 ));
@@ -391,8 +388,14 @@ impl PartWorkspace {
                     Fit::Invalid(needs) => Some(needs),
                     Fit::Complete(_) | Fit::Prefix => None,
                 };
-                icara::Tool::new(glyph, constrain::name(kind), armed == Some(kind), on_press)
-                    .tip(tip)
+                icara::Tool::new(
+                    constraint_icon(kind),
+                    constrain::name(kind),
+                    armed == Some(kind),
+                    on_press,
+                )
+                .accent(matches!(fit, Fit::Complete(_)))
+                .tip(tip)
             })
             .collect();
         icara::ToolGroup::new("Constrain", tools)
@@ -415,9 +418,8 @@ impl PartWorkspace {
         };
         let mut tips: Vec<iced::Element<'a, Message>> = vec![];
         if !hints.is_empty() {
-            let glyphs: Vec<&str> = hints.iter().map(|k| glyph(*k)).collect();
             tips.push(
-                iced::widget::container(icara::tip(glyphs.join(" ")))
+                iced::widget::container(icara::icon_tip(hints.iter().map(|k| constraint_icon(*k))))
                     .padding(at_screen(state.cursor_position))
                     .into(),
             );
@@ -440,7 +442,7 @@ impl PartWorkspace {
         // Above and left of the point, so it never covers the glyphs at the cursor.
         if let Some((kind, at)) = holding {
             tips.push(
-                iced::widget::container(icara::accent_tip(glyph(kind)))
+                iced::widget::container(icara::accent_icon_tip(constraint_icon(kind)))
                     .padding(iced::Padding {
                         top: (at.y - 28.0).max(0.0),
                         left: (at.x - 26.0).max(0.0),

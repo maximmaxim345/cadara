@@ -5,7 +5,7 @@ use crate::part::{Message, PartWorkspace, ViewCx};
 use crate::part::export;
 use crate::part::history::SKETCH_UNDO_TIP;
 use crate::part::params::DraftMessage;
-use crate::part::step_kind::{step_glyph, StepKind};
+use crate::part::step_kind::{step_icon, StepKind};
 use crate::part::tool_fit::ToolFit;
 use icara::{Tool, ToolGroup};
 use workspace::History;
@@ -72,7 +72,7 @@ impl PartWorkspace {
                 .find(|(k, _)| *k == kind)
                 .map_or(ToolFit::Invalid(OPEN_STEP_TIP), |(_, fit)| fit.clone());
             Tool::new(
-                step_glyph(kind),
+                step_icon(kind),
                 label,
                 false,
                 (!matches!(fit, ToolFit::Invalid(_)))

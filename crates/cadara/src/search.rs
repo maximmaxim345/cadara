@@ -244,6 +244,7 @@ impl App {
                         let highlighted = index == search.highlight;
                         index += 1;
                         icara::SearchResult {
+                            kept: false,
                             preview: match (hit.part, hit.document) {
                                 (Some(part), _) => icara::thumbnail(
                                     self.thumbnails.handle(part).as_ref(),

@@ -221,7 +221,11 @@ fn title_box<'a>(
             .spacing(6)
             .align_y(iced::Alignment::Center);
         if hovered {
-            content = content.push(iced::widget::text("\u{2304}").size(icara::theme::TEXT_TITLE));
+            content = content.push(icara::icon(
+                icara::Icon::ChevronDown,
+                16.0,
+                icara::theme::INK,
+            ));
         }
         iced::widget::container(content)
             .style(move |theme| {

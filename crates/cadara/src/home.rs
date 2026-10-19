@@ -755,9 +755,12 @@ impl App {
         let mut segments = self.breadcrumb();
         let (_, home) = segments.remove(0);
         row![
-            icara::icon_button("\u{2039}", back.then_some(Message::Home(HomeMessage::Back))),
             icara::icon_button(
-                "\u{203a}",
+                icara::Icon::Back,
+                back.then_some(Message::Home(HomeMessage::Back))
+            ),
+            icara::icon_button(
+                icara::Icon::Forward,
                 forward.then_some(Message::Home(HomeMessage::Forward))
             ),
             icara::breadcrumb((wordmark(), home), segments),

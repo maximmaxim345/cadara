@@ -109,12 +109,12 @@ const fn default_layouts() -> [PatternKind; 3] {
     ]
 }
 
-/// The toolbar glyph and the name of a pattern type.
-pub const fn pattern_symbol(kind: PatternType) -> (&'static str, &'static str) {
+/// The icon and the name of a pattern type.
+pub const fn pattern_symbol(kind: PatternType) -> (icara::Icon, &'static str) {
     match kind {
-        PatternType::Mirror => ("\u{21c6}", "Mirror"),
-        PatternType::Linear => ("\u{22ef}", "Linear"),
-        PatternType::Circular => ("\u{21bb}", "Circular"),
+        PatternType::Mirror => (icara::Icon::Mirror, "Mirror"),
+        PatternType::Linear => (icara::Icon::LinearPattern, "Linear"),
+        PatternType::Circular => (icara::Icon::CircularPattern, "Circular"),
     }
 }
 
@@ -176,9 +176,9 @@ impl PartWorkspace {
             ]
             .into_iter()
             .map(|kind| {
-                let (glyph, label) = pattern_symbol(kind);
+                let (icon, label) = pattern_symbol(kind);
                 icara::Tool::new(
-                    glyph,
+                    icon,
                     label,
                     open == Some(kind),
                     Some(Message::SketchPattern(PatternMessage::Open(kind))),

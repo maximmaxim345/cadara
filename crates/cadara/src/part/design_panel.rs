@@ -6,7 +6,7 @@ use workspace::Read;
 
 use crate::part::parts_panel::PanelMessage;
 use crate::part::step_kind::StepKind;
-use crate::part::step_kind::{step_glyph, step_kind};
+use crate::part::step_kind::{step_icon, step_kind};
 use icara::{menu_item, menu_separator, RailMark, RowState};
 use modeling_module::body::PartId;
 use modeling_module::operation::ModelingOperation;
@@ -645,7 +645,7 @@ impl PartWorkspace {
             (
                 row![
                     space().width(iced::Length::Fill),
-                    text("\u{283f}").size(icara::theme::TEXT_LARGE)
+                    icara::icon(icara::Icon::DragHandle, 18.0, icara::theme::INK)
                 ]
                 .height(24)
                 .padding(iced::Padding {
@@ -772,7 +772,7 @@ impl PartWorkspace {
             }
             _ => step.name.clone().into(),
         };
-        let mut row = icara::tree_row(icara::RowIcon::Text(step_glyph(kind)), name)
+        let mut row = icara::tree_row(icara::RowIcon::Icon(step_icon(kind)), name)
             .trailing(eye)
             .state(state)
             .error(error.is_some())

@@ -531,17 +531,9 @@ impl App {
             .unwrap_or_default()
     }
 
-    /// Tab label: the tab's name, marked while its data keeps an open draft.
-    fn tab_label(&self, tab: &Tab) -> String {
-        let name = self.tab_name(tab);
-        let drafting = self
-            .project_view_of(&tab.path)
-            .is_some_and(|view| WorkspaceState::data_has_draft(view, tab.data));
-        if drafting {
-            format!("{}{name}", crate::ui::library::KEPT_MARK)
-        } else {
-            name
-        }
+    fn tab_kept(&self, tab: &Tab) -> bool {
+        self.project_view_of(&tab.path)
+            .is_some_and(|view| WorkspaceState::data_has_draft(view, tab.data))
     }
 
     /// `Project / Folder` path of a tab, for its tooltip.
@@ -561,13 +553,14 @@ impl App {
     /// The Projects tab followed by every document tab.
     pub(crate) fn tab_bar(&self) -> iced::Element<'_, Message> {
         let on_projects = self.active_tab == home::ActiveTab::Projects;
-        let entries: Vec<(String, String, bool, iced::Element<'_, Message>)> = self
+        let entries: Vec<(String, bool, String, bool, iced::Element<'_, Message>)> = self
             .tabs
             .iter()
             .enumerate()
             .map(|(index, tab)| {
                 (
-                    self.tab_label(tab),
+                    self.tab_name(tab),
+                    self.tab_kept(tab),
                     format!("{}\n{}", self.tab_name(tab), self.tab_location(tab)),
                     !on_projects && self.active_doc == Some(index),
                     self.tab_preview(tab),
@@ -580,7 +573,7 @@ impl App {
             .first
             .min(entries.len().saturating_sub(fitting));
         let mut tabs = iced::widget::row![].spacing(TAB_GAP);
-        for (index, (name, tip, active, preview)) in
+        for (index, (name, kept, tip, active, preview)) in
             entries.into_iter().enumerate().skip(start).take(fitting)
         {
             tabs = tabs.push(icara::tooltip(
@@ -590,6 +583,7 @@ impl App {
                     Message::Tab(TabMessage::Close(index)),
                 )
                 .lead(preview)
+                .kept(kept)
                 .active(active)
                 .width(width)
                 .on_enter(Message::Tab(TabMessage::Enter(index))),

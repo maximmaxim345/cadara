@@ -1,7 +1,7 @@
 //! Document tabs: rounded-top outlined tabs.
 
 use crate::theme::{
-    ghost_button_style, ACTIVE_FILL, INK, OUTLINE, PANEL, RADIUS_LG, STRIP, TEXT_ROW, TEXT_SMALL,
+    ghost_button_style, ACTIVE_FILL, INK, OUTLINE, PANEL, RADIUS_LG, STRIP, TEXT_ROW,
 };
 use iced::border::Radius;
 use iced::widget::{button, container, text};
@@ -92,6 +92,7 @@ pub(crate) fn ellipsize_middle(label: &str, max: usize) -> String {
 pub struct DocumentTab<'a, Message> {
     label: String,
     lead: Option<Element<'a, Message>>,
+    kept: bool,
     active: bool,
     width: f32,
     on_press: Message,
@@ -110,6 +111,7 @@ pub fn document_tab<'a, Message>(
     DocumentTab {
         label: label.into(),
         lead: None,
+        kept: false,
         active: false,
         width: TAB_MAX_WIDTH,
         on_press,
@@ -123,6 +125,13 @@ impl<'a, Message> DocumentTab<'a, Message> {
     #[must_use]
     pub fn lead(mut self, lead: impl Into<Element<'a, Message>>) -> Self {
         self.lead = Some(lead.into());
+        self
+    }
+
+    /// Marks the label with a pencil while the document keeps an open draft.
+    #[must_use]
+    pub const fn kept(mut self, kept: bool) -> Self {
+        self.kept = kept;
         self
     }
 
@@ -153,6 +162,7 @@ impl<'a, Message: Clone + 'a> From<DocumentTab<'a, Message>> for Element<'a, Mes
         let DocumentTab {
             label,
             lead,
+            kept,
             active,
             width,
             on_press,
@@ -165,7 +175,7 @@ impl<'a, Message: Clone + 'a> From<DocumentTab<'a, Message>> for Element<'a, Mes
             reason = "tab widths are small positive pixel counts"
         )]
         let max_chars = ((width - 70.0) / 7.5).max(4.0) as usize;
-        let close = button(text("\u{2715}").size(TEXT_SMALL).color(INK))
+        let close = button(crate::icon(crate::Icon::Close, 14.0, INK))
             .style(|theme, status| button::Style {
                 background: matches!(status, button::Status::Hovered | button::Status::Pressed)
                     .then_some(Background::Color(ACTIVE_FILL)),
@@ -175,6 +185,7 @@ impl<'a, Message: Clone + 'a> From<DocumentTab<'a, Message>> for Element<'a, Mes
             .on_press(on_close.clone());
         let content = iced::widget::row![]
             .push(lead)
+            .push(kept.then(|| crate::icon(crate::Icon::Draft, 14.0, INK)))
             .push(
                 text(ellipsize_middle(&label, max_chars))
                     .size(TEXT_ROW)

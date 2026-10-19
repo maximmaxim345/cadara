@@ -415,7 +415,7 @@ impl PartWorkspace {
             .align_y(iced::Alignment::Center);
             rows = rows.push(
                 icara::tree_row(
-                    icara::RowIcon::Text("\u{192}x"),
+                    icara::RowIcon::Icon(icara::Icon::Parameter),
                     icara::NameCell::Editor(line.into()),
                 )
                 .selected(self.params.selected.as_ref() == Some(&parameter.name))

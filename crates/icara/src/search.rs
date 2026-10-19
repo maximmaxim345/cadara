@@ -116,12 +116,9 @@ impl<'a, Message: Clone + 'a> From<SearchField<'a, Message>> for Element<'a, Mes
         if let Some((label, on_remove)) = field.scope {
             content = content.push(
                 button(
-                    row![
-                        text(label).size(TEXT_SMALL),
-                        text("\u{2715}").size(TEXT_CAPTION)
-                    ]
-                    .spacing(6)
-                    .align_y(iced::Alignment::Center),
+                    row![text(label).size(TEXT_SMALL), icon(Icon::Close, 12.0, INK)]
+                        .spacing(6)
+                        .align_y(iced::Alignment::Center),
                 )
                 .style(|_theme, _status| button::Style {
                     background: Some(Background::Color(ACTIVE_FILL)),
@@ -157,6 +154,8 @@ impl<'a, Message: Clone + 'a> From<SearchField<'a, Message>> for Element<'a, Mes
 pub struct SearchResult<'a, Message> {
     pub preview: Element<'a, Message>,
     pub name: String,
+    /// Marks the name with a pencil while the document keeps an open draft.
+    pub kept: bool,
     /// Where the result lives, like `Personal / Engine / Parts`.
     pub location: String,
     pub highlighted: bool,
@@ -188,7 +187,11 @@ pub fn results_dropdown<'a, Message: Clone + 'a>(
             let content = row![
                 result.preview,
                 column![
-                    text(result.name).size(TEXT_ROW).color(INK),
+                    row![]
+                        .push(result.kept.then(|| icon(Icon::Draft, 14.0, INK)))
+                        .push(text(result.name).size(TEXT_ROW).color(INK))
+                        .spacing(4)
+                        .align_y(iced::Alignment::Center),
                     text(result.location).size(TEXT_CAPTION).color(DISABLED_INK),
                 ]
                 .spacing(1),

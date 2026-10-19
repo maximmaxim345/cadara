@@ -32,7 +32,7 @@ impl App {
         };
         let mut tools = vec![
             tool(
-                "\u{21b6}",
+                icara::Icon::Undo,
                 "Undo",
                 "Undo (Ctrl+Z)",
                 Message::Undo,
@@ -40,7 +40,7 @@ impl App {
                 history.undo_tip,
             ),
             tool(
-                "\u{21b7}",
+                icara::Icon::Redo,
                 "Redo",
                 "Redo (Ctrl+Y)",
                 Message::Redo,
@@ -50,7 +50,7 @@ impl App {
         ];
         if let Some(export) = history.export {
             tools.push(Tool::new(
-                "\u{21d7}",
+                icara::Icon::Export,
                 "Export",
                 false,
                 Some(Message::Workspace(export)),

@@ -59,17 +59,17 @@ pub enum RowLead<'a, Message> {
 
 /// The disclosure chevron of a row whose children show while `expanded`.
 fn chevron<'a, Message: Clone + 'a>(expanded: bool, on_toggle: Message) -> Element<'a, Message> {
-    button(
-        text(if expanded { "\u{25be}" } else { "\u{25b8}" })
-            .size(TEXT_LARGE)
-            .color(INK)
-            .center(),
-    )
-    .style(|_theme, _status| button::Style::default())
-    .padding(0)
-    .width(CHEVRON_WIDTH)
-    .on_press(on_toggle)
-    .into()
+    let glyph = if expanded {
+        Icon::ChevronDown
+    } else {
+        Icon::ChevronRight
+    };
+    button(container(icon(glyph, 14.0, INK)).center(Length::Fill))
+        .style(|_theme, _status| button::Style::default())
+        .padding(0)
+        .width(CHEVRON_WIDTH)
+        .on_press(on_toggle)
+        .into()
 }
 
 /// Side of a [`file_row`] a dragged item would land on, marked by a thin line indented to the tree depth it lands at.

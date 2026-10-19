@@ -84,13 +84,13 @@ impl Analysis {
     pub fn tools(&self, locked: bool) -> Vec<icara::Tool<AnalysisMessage>> {
         vec![
             icara::Tool::new(
-                "\u{25e9}",
+                icara::Icon::Section,
                 "Section",
                 self.section_shown(),
                 (!locked).then_some(AnalysisMessage::Section(SectionMessage::Toggle)),
             ),
             icara::Tool::new(
-                "\u{21a6}",
+                icara::Icon::Measure,
                 "Measure",
                 self.measuring(),
                 (!locked).then_some(AnalysisMessage::ToggleMeasure),

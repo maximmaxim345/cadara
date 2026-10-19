@@ -492,30 +492,30 @@ impl PartWorkspace {
         use icara::menu_item;
         use modeling_module::expression::{AngleUnit, LengthUnit, Units};
         let units = Self::units(cx);
-        let check =
-            |on: bool, name: &str| format!("{}{name}", if on { "\u{2713} " } else { "    " });
         let lengths = LengthUnit::ALL
             .into_iter()
             .map(|length| {
                 menu_item(
-                    check(length == units.length, length.name()),
+                    length.name(),
                     Some(Message::Number(NumberMessage::SetUnits(Units {
                         length,
                         ..units
                     }))),
                 )
+                .checked(length == units.length)
             })
             .collect();
         let angles = AngleUnit::ALL
             .into_iter()
             .map(|angle| {
                 menu_item(
-                    check(angle == units.angle, angle.name()),
+                    angle.name(),
                     Some(Message::Number(NumberMessage::SetUnits(Units {
                         angle,
                         ..units
                     }))),
                 )
+                .checked(angle == units.angle)
             })
             .collect();
         vec![

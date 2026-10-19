@@ -1,8 +1,9 @@
 //! Buttons of the design language: pills, segments, toolbar and link buttons.
 
+use crate::icon::{inline_icon, Icon};
 use crate::theme::{
     button_style, ACTIVE_FILL, DANGER, DISABLED_INK, HOVER_FILL, INK, OUTLINE, RADIUS_MD,
-    RADIUS_SM, TEXT_BODY, TEXT_GLYPH, TEXT_TINY,
+    RADIUS_SM, TEXT_BODY, TEXT_TINY, TOOL_ICON,
 };
 use iced::widget::{button, text};
 use iced::{Background, Border, Element, Shadow};
@@ -40,34 +41,42 @@ pub fn link_button<'a, Message: Clone + 'a>(
         .on_press_maybe(on_press)
 }
 
-/// Compact borderless icon button for toolbar strips.
-pub fn icon_button<'a, Message: Clone + 'a>(
-    glyph: impl text::IntoFragment<'a>,
+/// A [`pill_button`] showing `glyph`, such as a close cross.
+pub fn icon_pill_button<'a, Message: Clone + 'a>(
+    glyph: Icon,
     on_press: Option<Message>,
 ) -> button::Button<'a, Message> {
-    button(text(glyph).size(TEXT_GLYPH))
-        .style(|_theme, status| button_style(status, false, 0.0, RADIUS_SM))
-        .padding([2, 8])
+    button(inline_icon(glyph, 16.0))
+        .style(|_theme, status| button_style(status, false, 1.2, RADIUS_MD))
+        .padding([4, 8])
         .on_press_maybe(on_press)
 }
 
-/// Bare annotation glyph rendered over the viewport, built with [`glyph_button`].
-pub struct GlyphButton<'a, Message> {
-    glyph: text::Fragment<'a>,
+/// Compact borderless icon button for toolbar strips.
+pub fn icon_button<'a, Message: Clone + 'a>(
+    glyph: Icon,
+    on_press: Option<Message>,
+) -> button::Button<'a, Message> {
+    button(inline_icon(glyph, 18.0))
+        .style(|_theme, status| button_style(status, false, 0.0, RADIUS_SM))
+        .padding([2, 6])
+        .on_press_maybe(on_press)
+}
+
+/// Bare annotation icon rendered over the viewport, built with [`glyph_button`].
+pub struct GlyphButton<Message> {
+    glyph: Icon,
     selected: bool,
     alert: bool,
     muted: bool,
     on_press: Option<Message>,
 }
 
-/// A clickable glyph drawn as a plain marker, with no chrome until hovered or selected.
+/// A clickable icon drawn as a plain marker, with no chrome until hovered or selected.
 #[must_use]
-pub fn glyph_button<'a, Message>(
-    glyph: impl text::IntoFragment<'a>,
-    on_press: Option<Message>,
-) -> GlyphButton<'a, Message> {
+pub const fn glyph_button<Message>(glyph: Icon, on_press: Option<Message>) -> GlyphButton<Message> {
     GlyphButton {
-        glyph: glyph.into_fragment(),
+        glyph,
         selected: false,
         alert: false,
         muted: false,
@@ -75,21 +84,21 @@ pub fn glyph_button<'a, Message>(
     }
 }
 
-impl<Message> GlyphButton<'_, Message> {
+impl<Message> GlyphButton<Message> {
     #[must_use]
     pub const fn selected(mut self, selected: bool) -> Self {
         self.selected = selected;
         self
     }
 
-    /// Shows the glyph in [`DANGER`].
+    /// Shows the icon in [`DANGER`].
     #[must_use]
     pub const fn alert(mut self, alert: bool) -> Self {
         self.alert = alert;
         self
     }
 
-    /// Shows the glyph in [`DISABLED_INK`].
+    /// Shows the icon in [`DISABLED_INK`].
     #[must_use]
     pub const fn muted(mut self, muted: bool) -> Self {
         self.muted = muted;
@@ -97,8 +106,8 @@ impl<Message> GlyphButton<'_, Message> {
     }
 }
 
-impl<'a, Message: Clone + 'a> From<GlyphButton<'a, Message>> for Element<'a, Message> {
-    fn from(glyph: GlyphButton<'a, Message>) -> Self {
+impl<'a, Message: Clone + 'a> From<GlyphButton<Message>> for Element<'a, Message> {
+    fn from(glyph: GlyphButton<Message>) -> Self {
         let GlyphButton {
             glyph,
             selected,
@@ -106,7 +115,7 @@ impl<'a, Message: Clone + 'a> From<GlyphButton<'a, Message>> for Element<'a, Mes
             muted,
             on_press,
         } = glyph;
-        button(text(glyph).size(TEXT_BODY))
+        button(inline_icon(glyph, 16.0))
             .style(move |_theme, status| {
                 let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
                 button::Style {
@@ -137,22 +146,31 @@ impl<'a, Message: Clone + 'a> From<GlyphButton<'a, Message>> for Element<'a, Mes
     }
 }
 
-/// Icon-over-label toolbar button. The text label keeps placeholder
-/// glyphs legible for users who do not know the icon yet.
+/// Icon-over-label toolbar button. The text label keeps the icon
+/// legible for users who do not know it yet.
 pub fn labeled_button<'a, Message: Clone + 'a>(
-    glyph: impl text::IntoFragment<'a>,
+    glyph: Icon,
     label: impl text::IntoFragment<'a>,
     active: bool,
     on_press: Option<Message>,
 ) -> button::Button<'a, Message> {
-    let content = iced::widget::column![
-        text(glyph)
-            .size(TEXT_GLYPH)
-            .align_x(iced::Alignment::Center),
-        text(label).size(TEXT_TINY).align_x(iced::Alignment::Center),
-    ]
-    .align_x(iced::Alignment::Center)
-    .spacing(1);
+    tool_button(
+        inline_icon(glyph, TOOL_ICON),
+        text(label).size(TEXT_TINY).into(),
+        active,
+        on_press,
+    )
+}
+
+pub(crate) fn tool_button<'a, Message: Clone + 'a>(
+    icon: Element<'a, Message>,
+    label: Element<'a, Message>,
+    active: bool,
+    on_press: Option<Message>,
+) -> button::Button<'a, Message> {
+    let content = iced::widget::column![icon, label]
+        .align_x(iced::Alignment::Center)
+        .spacing(1);
     button(content)
         .style(move |_theme, status| button_style(status, active, 1.2, RADIUS_MD))
         .padding([3, 5])

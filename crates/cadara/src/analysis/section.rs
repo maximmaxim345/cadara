@@ -453,17 +453,20 @@ impl Analysis {
             let id = section.id;
             let editing = self.section.as_ref().is_some_and(|s| s.id == id);
             let uncut = self.sections_uncut.contains(&id);
-            let mut row = icara::tree_row(icara::RowIcon::Text("\u{25e9}"), section.name.clone())
-                .trailing(Some(
-                    icara::eye_toggle(
-                        !section.shown,
-                        (!editing).then_some(message(SectionMessage::ToggleShown(id))),
-                    )
-                    .into(),
-                ))
-                .error(self.sections_lost.contains(&id))
-                .warning(uncut)
-                .selected(editing);
+            let mut row = icara::tree_row(
+                icara::RowIcon::Icon(icara::Icon::Section),
+                section.name.clone(),
+            )
+            .trailing(Some(
+                icara::eye_toggle(
+                    !section.shown,
+                    (!editing).then_some(message(SectionMessage::ToggleShown(id))),
+                )
+                .into(),
+            ))
+            .error(self.sections_lost.contains(&id))
+            .warning(uncut)
+            .selected(editing);
             if !locked {
                 row = row
                     .on_press(message(SectionMessage::CloseMenu))

@@ -1,5 +1,6 @@
 //! Context menus: a floating list of actions opened at the cursor.
 
+use crate::icon::{icon, Icon};
 use crate::theme::{
     ghost_button_style, panel_style, DISABLED_INK, HOVER_FILL, INK, SEPARATOR, TEXT_BODY,
     TEXT_SMALL,
@@ -26,6 +27,7 @@ pub struct MenuItem<Message> {
     submenu: Vec<Self>,
     separator: bool,
     highlighted: bool,
+    checked: Option<bool>,
     on_enter: Option<Message>,
 }
 
@@ -42,6 +44,7 @@ pub fn menu_item<Message>(
         submenu: Vec::new(),
         separator: false,
         highlighted: false,
+        checked: None,
         on_enter: None,
     }
 }
@@ -77,6 +80,13 @@ impl<Message> MenuItem<Message> {
         self
     }
 
+    /// Leads the entry with a check mark while `checked`, or with the room for one.
+    #[must_use]
+    pub const fn checked(mut self, checked: bool) -> Self {
+        self.checked = Some(checked);
+        self
+    }
+
     /// Sends `message` when the pointer enters this entry.
     #[must_use]
     pub fn on_enter(mut self, message: Message) -> Self {
@@ -101,6 +111,7 @@ impl<Message> MenuItem<Message> {
             submenu: self.submenu.into_iter().map(|item| item.map(f)).collect(),
             separator: self.separator,
             highlighted: self.highlighted,
+            checked: self.checked,
             on_enter: self.on_enter.map(f),
         }
     }
@@ -164,10 +175,13 @@ fn rows<'a, Message: Clone + 'a>(
         }
         let enabled = item.on_press.is_some() || !item.submenu.is_empty();
         let ink = if enabled { INK } else { DISABLED_INK };
-        let trailing = if item.submenu.is_empty() {
-            item.shortcut.clone().unwrap_or_default()
+        let trailing: Element<'a, Message> = if item.submenu.is_empty() {
+            text(item.shortcut.clone().unwrap_or_default())
+                .size(TEXT_SMALL)
+                .color(DISABLED_INK)
+                .into()
         } else {
-            "\u{203a}".to_string()
+            icon(Icon::ChevronRight, 14.0, DISABLED_INK)
         };
         let label = text(item.label.clone()).size(TEXT_BODY).color(ink);
         let label: Element<'a, Message> = match &item.detail {
@@ -179,12 +193,20 @@ fn rows<'a, Message: Clone + 'a>(
             .into(),
             None => label.into(),
         };
-        let content = row![
-            label,
-            space().width(Length::Fill),
-            text(trailing).size(TEXT_SMALL).color(DISABLED_INK),
-        ]
-        .align_y(iced::Alignment::Center);
+        let check = item.checked.map(|checked| {
+            let mark: Element<'a, Message> = if checked {
+                icon(Icon::Check, 14.0, ink)
+            } else {
+                space().width(14).into()
+            };
+            row![mark, space().width(6)]
+        });
+        let content = row![]
+            .push(check)
+            .push(label)
+            .push(space().width(Length::Fill))
+            .push(trailing)
+            .align_y(iced::Alignment::Center);
         let entry = button(content)
             .style(row_style(enabled, fill_highlighted && item.highlighted))
             .padding([4, 10])

@@ -2,13 +2,14 @@
 
 use crate::part::{Cx, Message, PartWorkspace, ViewCx};
 
-use crate::part::constraint_tool::{constraint_label, glyph, ConstraintMessage};
+use crate::part::constraint_tool::{constraint_icon, constraint_label, ConstraintMessage};
 use crate::part::dimension;
 use crate::part::sketch::SketchMessage;
 use crate::part::sketch_patterns::{
     pattern_name, pattern_picks, pattern_symbol, type_of, PatternMessage,
 };
 
+use icara::Icon;
 use modeling_module::operation::sketch::{
     Point2D, ResolvedFrame, Sketch, SketchConstraint, SketchEntity, ORIGIN, X_AXIS, Y_AXIS,
 };
@@ -33,7 +34,7 @@ fn plate_touches_pill(plate: iced::Point, pill: iced::Point, label: &str) -> boo
 /// One glyph plate of a constraint.
 pub struct Glyph {
     pub id: Uuid,
-    pub symbol: &'static str,
+    pub icon: Icon,
     pub at: iced::Point,
     /// What the constraint is and which geometry it holds.
     pub tip: String,
@@ -119,7 +120,7 @@ fn glyph_of(
     sketch: &Sketch,
     constraint: &SketchConstraint,
     automatic: bool,
-) -> Option<(&'static str, Vec<SketchPick>)> {
+) -> Option<(Icon, Vec<SketchPick>)> {
     use ConstraintKind as K;
     use SketchConstraint as C;
     let picks = constraint_picks(sketch, constraint);
@@ -137,18 +138,18 @@ fn glyph_of(
             .collect()
     };
     Some(match constraint {
-        C::Horizontal { .. } => (glyph(K::Horizontal), entities),
-        C::Vertical { .. } => (glyph(K::Vertical), entities),
-        C::Parallel { .. } => (glyph(K::Parallel), entities),
-        C::Perpendicular { .. } => (glyph(K::Perpendicular), entities),
-        C::EqualLength { .. } | C::EqualRadius { .. } => (glyph(K::Equal), entities),
-        C::Tangent { .. } => (glyph(K::Tangent), entities),
-        C::Concentric { .. } => (glyph(K::Concentric), entities),
-        C::PointOnEntity { .. } => ("\u{2022}", first_point()),
-        C::Symmetric { .. } => (glyph(K::Symmetric), first_point()),
-        C::Midpoint { .. } => (glyph(K::Midpoint), first_point()),
+        C::Horizontal { .. } => (constraint_icon(K::Horizontal), entities),
+        C::Vertical { .. } => (constraint_icon(K::Vertical), entities),
+        C::Parallel { .. } => (constraint_icon(K::Parallel), entities),
+        C::Perpendicular { .. } => (constraint_icon(K::Perpendicular), entities),
+        C::EqualLength { .. } | C::EqualRadius { .. } => (constraint_icon(K::Equal), entities),
+        C::Tangent { .. } => (constraint_icon(K::Tangent), entities),
+        C::Concentric { .. } => (constraint_icon(K::Concentric), entities),
+        C::PointOnEntity { .. } => (Icon::PointOnCurve, first_point()),
+        C::Symmetric { .. } => (constraint_icon(K::Symmetric), first_point()),
+        C::Midpoint { .. } => (constraint_icon(K::Midpoint), first_point()),
         // Coincident points share a dot, which already shows a user one. An automatic one needs a glyph to keep it by.
-        C::Coincident { .. } if automatic => (glyph(K::Coincident), first_point()),
+        C::Coincident { .. } if automatic => (constraint_icon(K::Coincident), first_point()),
         C::Coincident { .. }
         | C::Distance { .. }
         | C::PointLineDistance { .. }
@@ -218,7 +219,7 @@ impl PartWorkspace {
             }
             out.extend(plates.into_iter().map(|at| Glyph {
                 id: *id,
-                symbol: plate,
+                icon: plate,
                 at,
                 tip: tip.clone(),
                 alert: conflicts.contains(id),
@@ -279,7 +280,7 @@ impl PartWorkspace {
             };
             out.push(Glyph {
                 id: *id,
-                symbol: pattern_symbol(type_of(&pattern.kind)).0,
+                icon: pattern_symbol(type_of(&pattern.kind)).0,
                 at,
                 tip: format!(
                     "{}: {layout}{}",
@@ -383,7 +384,7 @@ impl PartWorkspace {
                 Plate::Glyph(glyph) => {
                     let selected = self.selected_constraint == Some(id);
                     let plate = icara::glyph_button(
-                        glyph.symbol,
+                        glyph.icon,
                         Some(Message::Constraint(ConstraintMessage::SelectConstraint(id))),
                     )
                     .selected(selected || self.hovered_glyph == Some(id))
@@ -404,8 +405,8 @@ impl PartWorkspace {
                         ));
                     }
                     if selected {
-                        row = row.push(icara::pill_button(
-                            "\u{2715}",
+                        row = row.push(icara::icon_pill_button(
+                            Icon::Close,
                             Some(Message::Constraint(ConstraintMessage::DeleteConstraint)),
                         ));
                     }

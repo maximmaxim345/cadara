@@ -176,11 +176,13 @@ fn dof_line<'a>(sketch: &Sketch) -> iced::Element<'a, Message> {
             ),
             )
         }
-        (SolveStatus::Converged, Some(ConstraintState::FullyConstrained)) => {
-            text("\u{2713} Fully defined")
-                .size(icara::theme::TEXT_SMALL)
-                .into()
-        }
+        (SolveStatus::Converged, Some(ConstraintState::FullyConstrained)) => iced::widget::row![
+            icara::icon(icara::Icon::Check, 14.0, icara::theme::INK),
+            text("Fully defined").size(icara::theme::TEXT_SMALL),
+        ]
+        .spacing(4)
+        .align_y(iced::Alignment::Center)
+        .into(),
         _ => text("Over defined")
             .size(icara::theme::TEXT_SMALL)
             .color(icara::theme::DANGER)

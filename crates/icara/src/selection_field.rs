@@ -93,7 +93,7 @@ impl<'a, Message: Clone + 'a> From<SelectionField<'a, Message>> for Element<'a, 
         .align_y(iced::Alignment::Center);
         if let Some(on_clear) = on_clear.filter(|_| picked) {
             chip = chip.push(
-                button(text("\u{2715}").size(TEXT_CAPTION))
+                button(crate::icon(crate::Icon::Close, 12.0, INK))
                     .style(ghost_button_style)
                     .padding([0, 4])
                     .on_press(on_clear),

@@ -1,8 +1,10 @@
 //! Toolbar strips holding groups of buttons.
 
+use crate::button::tool_button;
+use crate::icon::{inline_icon, Icon};
 use crate::menu::{menu_item, MenuItem};
 use crate::overflow::{anchored, overflow};
-use crate::theme::{toolbar_group_style, TEXT_CAPTION};
+use crate::theme::{toolbar_group_style, ACCENT, TEXT_CAPTION, TEXT_TINY, TOOL_ICON};
 use iced::widget::{container, row, scrollable, text};
 use iced::{Element, Point};
 
@@ -28,9 +30,13 @@ pub fn captioned_group<'a, Message: 'a>(
 /// One button of a [`ToolGroup`].
 #[derive(Debug, Clone)]
 pub struct Tool<Message> {
-    pub glyph: String,
+    pub icon: Icon,
     pub label: String,
     pub active: bool,
+    /// Draws the icon in [`ACCENT`], e.g. for a constraint the selection completes.
+    ///
+    /// [`ACCENT`]: crate::theme::ACCENT
+    pub accent: bool,
     /// Disabled when `None`.
     pub on_press: Option<Message>,
     /// Shown on hover, e.g. why the tool is disabled.
@@ -39,15 +45,16 @@ pub struct Tool<Message> {
 
 impl<Message> Tool<Message> {
     pub fn new(
-        glyph: impl Into<String>,
+        icon: Icon,
         label: impl Into<String>,
         active: bool,
         on_press: Option<Message>,
     ) -> Self {
         Self {
-            glyph: glyph.into(),
+            icon,
             label: label.into(),
             active,
+            accent: false,
             on_press,
             tip: None,
         }
@@ -59,12 +66,19 @@ impl<Message> Tool<Message> {
         self
     }
 
+    #[must_use]
+    pub const fn accent(mut self, accent: bool) -> Self {
+        self.accent = accent;
+        self
+    }
+
     /// The same tool sending `f` of its message.
     pub fn map<B>(self, f: impl Fn(Message) -> B) -> Tool<B> {
         Tool {
-            glyph: self.glyph,
+            icon: self.icon,
             label: self.label,
             active: self.active,
+            accent: self.accent,
             on_press: self.on_press.map(f),
             tip: self.tip,
         }
@@ -109,9 +123,14 @@ impl<Message: Clone> ToolGroup<Message> {
         Message: 'a,
     {
         let buttons = self.tools.iter().map(|tool| {
-            let button = crate::labeled_button(
-                tool.glyph.clone(),
-                tool.label.clone(),
+            let icon = if tool.accent {
+                crate::icon(tool.icon, TOOL_ICON, ACCENT)
+            } else {
+                inline_icon(tool.icon, TOOL_ICON)
+            };
+            let button = tool_button(
+                icon,
+                text(tool.label.clone()).size(TEXT_TINY).into(),
                 tool.active,
                 tool.on_press.clone(),
             );
@@ -127,15 +146,17 @@ impl<Message: Clone> ToolGroup<Message> {
     where
         Message: 'a,
     {
-        let glyph = self
-            .tools
-            .first()
-            .map(|t| t.glyph.clone())
-            .unwrap_or_default();
+        let icon = self.tools.first().map_or(Icon::ChevronDown, |t| t.icon);
         let active = self.tools.iter().any(|t| t.active);
-        let button = crate::labeled_button(
-            glyph,
-            "Tools \u{25be}",
+        let label = row![
+            text("Tools").size(TEXT_TINY),
+            inline_icon(Icon::ChevronDown, 10.0)
+        ]
+        .spacing(2)
+        .align_y(iced::Alignment::Center);
+        let button = tool_button(
+            inline_icon(icon, TOOL_ICON),
+            label.into(),
             active,
             Some(on_open(Point::ORIGIN)),
         );

@@ -1,8 +1,8 @@
 //! Rows of the Design and Parts lists: icon, name, trailing control.
 
 use crate::theme::{
-    ACTIVE_FILL, DANGER, DIMMED_INK, DISABLED_INK, HOVER_FILL, INK, INVERSE_INK, RADIUS_SM,
-    SELECTED_HOVER_FILL, SEPARATOR, TEXT_ROW, TEXT_SMALL, TEXT_TINY, WARNING,
+    ACTIVE_FILL, DANGER, DIMMED_INK, DISABLED_INK, HOVER_FILL, INK, RADIUS_SM, SELECTED_HOVER_FILL,
+    SEPARATOR, TEXT_ROW, TEXT_SMALL, WARNING,
 };
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Operation, Tree};
@@ -39,38 +39,24 @@ impl RowState {
     }
 }
 
-/// The white-on-red "!" disc that marks a failed step.
+/// The red error icon that marks a failed step.
 #[must_use]
 pub(crate) fn error_badge<'a, Message: 'a>() -> Element<'a, Message> {
-    badge(DANGER)
+    crate::icon(crate::Icon::Error, STATUS_SIZE, DANGER)
 }
 
-/// The white-on-amber "!" disc that marks a step with a warning.
+/// The amber warning icon that marks a step with a warning.
 #[must_use]
 pub(crate) fn warning_badge<'a, Message: 'a>() -> Element<'a, Message> {
-    badge(WARNING)
+    crate::icon(crate::Icon::Warning, STATUS_SIZE, WARNING)
 }
 
-/// A white "!" disc on `fill`.
-fn badge<'a, Message: 'a>(fill: Color) -> Element<'a, Message> {
-    container(text("!").size(TEXT_TINY).color(INVERSE_INK))
-        .style(move |_| container::Style {
-            background: Some(Background::Color(fill)),
-            border: Border {
-                radius: RADIUS_SM.into(),
-                ..Border::default()
-            },
-            ..container::Style::default()
-        })
-        .center_x(12)
-        .center_y(12)
-        .into()
-}
+const STATUS_SIZE: f32 = 16.0;
 
 /// A list row: `glyph` icon, a name, and an optional trailing control such as an eye.
 #[must_use]
 pub fn tree_row<'a, Message>(
-    glyph: RowIcon<'a>,
+    glyph: RowIcon,
     name: impl Into<NameCell<'a, Message>>,
 ) -> TreeRow<'a, Message> {
     TreeRow {
@@ -88,15 +74,14 @@ pub fn tree_row<'a, Message>(
 }
 
 fn row_content<'a, Message: Clone + 'a>(
-    glyph: RowIcon<'a>,
+    glyph: RowIcon,
     name: NameCell<'a, Message>,
     trailing: Option<Element<'a, Message>>,
     state: RowState,
-    badge_fill: Option<Color>,
+    badge: Option<Element<'a, Message>>,
 ) -> Element<'a, Message> {
     let ink = state.ink();
     let icon: Element<'a, Message> = match glyph {
-        RowIcon::Text(glyph) => text(glyph).size(ICON_SIZE).color(ink).into(),
         RowIcon::Icon(glyph) => crate::icon(glyph, ICON_SIZE, ink),
         RowIcon::Linked(glyph) => {
             let badge = container(crate::icon(crate::Icon::Linked, 10.0, ink)).style(|_| {
@@ -112,14 +97,7 @@ fn row_content<'a, Message: Clone + 'a>(
             .into()
         }
     };
-    let icon: Element<'a, Message> = match badge_fill {
-        Some(fill) => stack![
-            container(icon).center_y(22).width(22),
-            container(badge(fill)).align_right(24).align_bottom(26),
-        ]
-        .into(),
-        None => container(icon).width(22).into(),
-    };
+    let icon = container(icon).width(22);
     let name: Element<'a, Message> = match name {
         NameCell::Label(label) => {
             let mut label = text(label)
@@ -153,7 +131,8 @@ fn row_content<'a, Message: Clone + 'a>(
     let mut content = row![icon, container(name).width(Length::Fill).clip(true)]
         .spacing(6)
         .align_y(iced::Alignment::Center)
-        .height(ROW_HEIGHT);
+        .height(ROW_HEIGHT)
+        .push(badge);
     if let Some(trailing) = trailing {
         content = content.push(trailing);
     }
@@ -168,8 +147,7 @@ fn row_content<'a, Message: Clone + 'a>(
 
 /// The icon of a row.
 #[derive(Debug, Clone, Copy)]
-pub enum RowIcon<'a> {
-    Text(&'a str),
+pub enum RowIcon {
     Icon(crate::Icon),
     /// An icon with a link badge, for items that reference another document.
     Linked(crate::Icon),
@@ -192,7 +170,7 @@ impl<Message> From<String> for NameCell<'_, Message> {
 /// A row from [`tree_row`]. Without an `on_press` handler it is inert and
 /// shows no hover fill.
 pub struct TreeRow<'a, Message> {
-    glyph: RowIcon<'a>,
+    glyph: RowIcon,
     name: NameCell<'a, Message>,
     trailing: Option<Element<'a, Message>>,
     state: RowState,
@@ -218,14 +196,14 @@ impl<'a, Message> TreeRow<'a, Message> {
         self
     }
 
-    /// Marks the icon with an error badge.
+    /// Shows an error icon before the trailing control.
     #[must_use]
     pub const fn error(mut self, error: bool) -> Self {
         self.error = error;
         self
     }
 
-    /// Marks the icon with a warning badge, which an error badge replaces.
+    /// Shows a warning icon before the trailing control, unless the row shows an error.
     #[must_use]
     pub const fn warning(mut self, warning: bool) -> Self {
         self.warning = warning;
@@ -490,7 +468,11 @@ impl<'a, Message: Clone + 'a> From<TreeRow<'a, Message>> for Element<'a, Message
                 row.name,
                 row.trailing,
                 row.state,
-                (row.error || row.warning).then_some(if row.error { DANGER } else { WARNING }),
+                if row.error {
+                    Some(error_badge())
+                } else {
+                    row.warning.then(warning_badge)
+                },
             ),
             selected: row.selected,
             on_press: row.on_press,

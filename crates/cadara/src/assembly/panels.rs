@@ -31,12 +31,12 @@ pub enum RowTarget {
     Part(project::DataId),
 }
 
-pub const fn joint_glyph(kind: JointKind) -> &'static str {
+pub const fn joint_icon(kind: JointKind) -> icara::Icon {
     match kind {
-        JointKind::Rigid => "\u{229e}",
-        JointKind::Revolute => "\u{27f2}",
-        JointKind::Slider => "\u{21c6}",
-        JointKind::Cylindrical => "\u{229a}",
+        JointKind::Rigid => icara::Icon::Rigid,
+        JointKind::Revolute => icara::Icon::Revolute,
+        JointKind::Slider => icara::Icon::Slider,
+        JointKind::Cylindrical => icara::Icon::Joint,
     }
 }
 
@@ -259,7 +259,7 @@ impl AssemblyWorkspace {
             let target = RowTarget::Joint(id);
             let error = self.joint_error(cx, id);
             let name = self.name_cell(target, joint.name.clone(), None);
-            let row = icara::tree_row(icara::RowIcon::Text(joint_glyph(joint.kind)), name)
+            let row = icara::tree_row(icara::RowIcon::Icon(joint_icon(joint.kind)), name)
                 .error(error.is_some())
                 .state(if drafted == Some(id) {
                     icara::RowState::Draft

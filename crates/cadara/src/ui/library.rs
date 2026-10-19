@@ -12,9 +12,6 @@ pub const PERSONAL: &str = "Personal";
 /// Name of the file holding a project's log inside its folder.
 pub const PROJECT_LOG: &str = "project.log";
 
-/// Mark before the name of a document that keeps an open draft.
-pub const KEPT_MARK: &str = "\u{270e} ";
-
 /// Name of the file holding a project's open drafts inside its folder.
 pub const RECOVERY: &str = "draft.recovery";
 

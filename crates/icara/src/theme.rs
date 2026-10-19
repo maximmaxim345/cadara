@@ -29,7 +29,7 @@ pub const SANS_FONTS: [&[u8]; 2] = [
     include_bytes!("../fonts/FiraSans-SemiBold.ttf"),
     include_bytes!("../fonts/FiraSans-Italic.ttf"),
 ];
-/// `DejaVu Sans` cut down to the symbols of toolbar and constraint glyphs, which the text fonts lack.
+/// `DejaVu Sans` cut down to symbols the text fonts lack, like the diameter sign.
 #[cfg(target_arch = "wasm32")]
 pub const SYMBOL_FONT: &[u8] = include_bytes!("../fonts/DejaVuSans-Symbols.ttf");
 
@@ -95,8 +95,10 @@ pub const TEXT_ROW: f32 = 14.0;
 pub const TEXT_LARGE: f32 = 15.0;
 /// Font size of card titles and the document title.
 pub const TEXT_TITLE: f32 = 16.0;
-/// Font size of toolbar glyphs and breadcrumbs.
+/// Font size of breadcrumbs.
 pub const TEXT_GLYPH: f32 = 17.0;
+/// Side of the icons of toolbar buttons.
+pub const TOOL_ICON: f32 = 20.0;
 /// Font size of panel headings.
 pub const TEXT_HEADING: f32 = 19.0;
 /// Font size of page section headings.

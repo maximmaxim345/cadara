@@ -329,7 +329,7 @@ impl AssemblyWorkspace {
                     text("A joint snaps two parts together and sets how they can move.")
                         .size(icara::theme::TEXT_SMALL)
                         .width(iced::Length::Fill),
-                    icara::pill_button("\u{2715}", Some(Message::DismissJointIntro)),
+                    icara::icon_pill_button(icara::Icon::Close, Some(Message::DismissJointIntro)),
                 ]
                 .spacing(6)
                 .align_y(iced::Alignment::Center),

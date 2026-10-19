@@ -33,15 +33,15 @@ pub mod tooltip;
 pub mod tree_row;
 
 pub use button::{
-    colored_segment_button, glyph_button, icon_button, labeled_button, link_button, pill_button,
-    quiet_pill_button, segment_button, GlyphButton,
+    colored_segment_button, glyph_button, icon_button, icon_pill_button, labeled_button,
+    link_button, pill_button, quiet_pill_button, segment_button, GlyphButton,
 };
 pub use card::{card, card_row, card_title, display_heading};
 pub use dimension_line::dimension_line;
 pub use explorer::{empty_state, empty_state_with, file_row, thumbnail, FileRow, Landing, RowLead};
 pub use field::{checkbox, prompt_line, value_field};
 pub use grab::grab;
-pub use icon::{eye_toggle, icon, icon_toggle, Icon};
+pub use icon::{eye_toggle, icon, icon_toggle, inline_icon, Icon};
 pub use inline_text::{commit_outside, inline_text};
 pub use menu::{context_menu, menu_item, menu_separator, MenuItem};
 pub use overflow::{anchored, overflow};
@@ -57,6 +57,6 @@ pub use tab::{document_tab, tab, tab_strip, DocumentTab};
 pub use theme::theme;
 pub use timeline::{timeline, RailMark};
 pub use toolbar::{captioned_group, toolbar_band, toolbar_group, Tool, ToolGroup};
-pub use tooltip::{accent_tip, tip, tooltip};
+pub use tooltip::{accent_icon_tip, icon_tip, tip, tooltip};
 pub(crate) use tree_row::{error_badge, warning_badge};
 pub use tree_row::{tree_row, NameCell, RowIcon, RowState, TreeRow};

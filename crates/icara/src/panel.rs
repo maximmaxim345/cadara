@@ -47,7 +47,11 @@ pub fn collapsible_panel<'a, Message: Clone + 'a>(
     action: Option<(&'a str, Message)>,
     content: impl Into<Element<'a, Message>>,
 ) -> container::Container<'a, Message> {
-    let chevron = if collapsed { "\u{2304}" } else { "\u{2303}" };
+    let chevron = if collapsed {
+        crate::Icon::ChevronDown
+    } else {
+        crate::Icon::ChevronUp
+    };
     let header = iced::widget::row![
         container::Container::new(heading(title)).padding([2, 8]),
         iced::widget::space().width(iced::Length::Fill),

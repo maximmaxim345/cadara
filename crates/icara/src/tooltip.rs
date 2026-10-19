@@ -1,7 +1,8 @@
 //! Hover tips.
 
-use crate::theme::{panel_style, toolbar_group_style, ACCENT, TEXT_SMALL};
-use iced::widget::{container, text};
+use crate::icon::{icon, Icon};
+use crate::theme::{panel_style, toolbar_group_style, ACCENT, INK, TEXT_SMALL};
+use iced::widget::{container, row, text};
 use iced::Element;
 
 /// Shows `tip` in a small panel below `content` while it is hovered.
@@ -29,11 +30,21 @@ pub fn tip<'a, Message: 'a>(
         .padding([2, 6])
 }
 
-/// A [`tip`] in [`ACCENT`].
-pub fn accent_tip<'a, Message: 'a>(
-    label: impl text::IntoFragment<'a>,
+/// A [`tip`] showing `icons` in a row, such as the constraints a click adds.
+pub fn icon_tip<'a, Message: 'a>(
+    icons: impl IntoIterator<Item = Icon>,
 ) -> container::Container<'a, Message> {
-    container::Container::new(text(label).size(TEXT_SMALL).color(ACCENT))
+    container::Container::new(row(icons.into_iter().map(|i| icon(i, TIP_ICON, INK))).spacing(4))
         .style(toolbar_group_style)
         .padding([2, 6])
 }
+
+/// An [`icon_tip`] of one icon in [`ACCENT`].
+pub fn accent_icon_tip<'a, Message: 'a>(glyph: Icon) -> container::Container<'a, Message> {
+    container::Container::new(icon(glyph, TIP_ICON, ACCENT))
+        .style(toolbar_group_style)
+        .padding([2, 6])
+}
+
+/// Side of the icons of an [`icon_tip`].
+const TIP_ICON: f32 = 16.0;
