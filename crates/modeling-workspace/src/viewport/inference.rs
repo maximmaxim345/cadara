@@ -17,6 +17,57 @@ pub(super) const ENTITY_SNAP_PX: f64 = 6.0;
 const AUTO_CONSTRAINT_DEGREES: f64 = 3.0;
 /// Auto tangent threshold, looser since arcs are drawn by eye.
 const TANGENT_DEGREES: f64 = 8.0;
+/// Logical pixels past its catch zone a drag still holds a snap, as far as touchpad jitter moves the cursor between two moves.
+pub(super) const HOLD_MARGIN_PX: f64 = 3.0;
+/// Degrees past its catch zone a drag still holds a direction snap, at least `HOLD_MARGIN_PX` on short lines.
+const HOLD_DEGREES: f64 = 1.0;
+
+/// The cursor against the zones a snap catches and holds in, in logical pixels.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct Zone {
+    /// From the cursor to the target, square to the direction for a direction snap.
+    pub(super) off: f64,
+    pub(super) catch: f64,
+    pub(super) hold: f64,
+}
+
+impl Zone {
+    fn around(off: f64, radius: f64) -> Self {
+        Self {
+            off,
+            catch: radius,
+            hold: radius + HOLD_MARGIN_PX,
+        }
+    }
+
+    /// A direction missed by the sine `miss` at `length` pixels from the line's other end, caught within `degrees`.
+    fn along(miss: f64, degrees: f64, length: f64) -> Self {
+        let catch = length * degrees.to_radians().sin();
+        Self {
+            off: length * miss,
+            catch,
+            hold: (length * (degrees + HOLD_DEGREES).to_radians().sin())
+                .max(catch + HOLD_MARGIN_PX),
+        }
+    }
+
+    /// Caps a dragged direction at the point zones, so a long line lets go once the cursor clearly leaves it.
+    fn capped(self) -> Self {
+        Self {
+            catch: self.catch.min(POINT_SNAP_PX),
+            hold: self.hold.min(POINT_SNAP_PX + HOLD_MARGIN_PX),
+            ..self
+        }
+    }
+
+    pub(super) fn catches(&self) -> bool {
+        self.off <= self.catch
+    }
+
+    pub(super) fn holds(&self) -> bool {
+        self.off <= self.hold
+    }
+}
 
 /// Where a placed or dragged point lands and the constraints that hold it there.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -384,6 +435,152 @@ pub fn infer(
         }
     }
     Inference { pos, constraints }
+}
+
+/// Where `constraint` puts `subject` itself for a cursor at `at`, `None` for constraints on lines.
+pub(super) fn target(
+    sketch: &Sketch,
+    subject: Uuid,
+    constraint: &SketchConstraint,
+    at: Point2D,
+) -> Option<Point2D> {
+    match constraint {
+        SketchConstraint::Coincident { a, b } if *a == subject => point_pos(sketch, *b, &[]),
+        SketchConstraint::Coincident { a, b } if *b == subject => point_pos(sketch, *a, &[]),
+        SketchConstraint::Midpoint { point, line } if *point == subject => {
+            let SketchEntity::Line { start, end } = sketch.entity(*line)? else {
+                return None;
+            };
+            let (a, b) = (point_pos(sketch, start, &[])?, point_pos(sketch, end, &[])?);
+            Some(Point2D::new(
+                f64::midpoint(a.x, b.x),
+                f64::midpoint(a.y, b.y),
+            ))
+        }
+        SketchConstraint::PointOnEntity { point, entity } if *point == subject => match *entity {
+            X_AXIS => Some(Point2D::new(at.x, 0.0)),
+            Y_AXIS => Some(Point2D::new(0.0, at.y)),
+            entity => closest_on_entity(sketch, &sketch.entity(entity)?, at),
+        },
+        _ => None,
+    }
+}
+
+/// The catch radius of a snap putting the point on its target.
+const fn radius(constraint: &SketchConstraint) -> f64 {
+    if matches!(constraint, SketchConstraint::PointOnEntity { .. }) {
+        ENTITY_SNAP_PX
+    } else {
+        POINT_SNAP_PX
+    }
+}
+
+/// The cursor against the zones of `constraint` on `subject` or a line through it, directions judged with the point at `at`.
+pub(super) fn zone(
+    sketch: &Sketch,
+    subject: Uuid,
+    constraint: &SketchConstraint,
+    cursor: Cursor,
+    at: Point2D,
+) -> Option<Zone> {
+    let px = cursor.px_per_world;
+    if let Some(on) = target(sketch, subject, constraint, cursor.pos) {
+        return Some(Zone::around(
+            dist2d(cursor.pos, on) * px,
+            radius(constraint),
+        ));
+    }
+    let other_end = |line: Uuid| match sketch.entity(line)? {
+        SketchEntity::Line { start, end } if start == subject => point_pos(sketch, end, &[]),
+        SketchEntity::Line { start, end } if end == subject => point_pos(sketch, start, &[]),
+        _ => None,
+    };
+    let direction = |line: Uuid| match sketch.entity(line)? {
+        SketchEntity::Line { start, end } => {
+            unit(point_pos(sketch, start, &[])?, point_pos(sketch, end, &[])?)
+        }
+        _ => None,
+    };
+    let along = |line: Uuid, to: (f64, f64), square: bool, degrees: f64| {
+        let from = other_end(line)?;
+        Some(Zone::along(
+            miss(unit(from, at)?, to, square),
+            degrees,
+            dist2d(from, at) * px,
+        ))
+    };
+    let through = |a: Uuid, b: Uuid| {
+        if other_end(a).is_some() {
+            (a, b)
+        } else {
+            (b, a)
+        }
+    };
+    match constraint {
+        SketchConstraint::Horizontal { line } => {
+            along(*line, (1.0, 0.0), false, AUTO_CONSTRAINT_DEGREES).map(Zone::capped)
+        }
+        SketchConstraint::Vertical { line } => {
+            along(*line, (0.0, 1.0), false, AUTO_CONSTRAINT_DEGREES).map(Zone::capped)
+        }
+        SketchConstraint::Parallel { a, b } | SketchConstraint::Perpendicular { a, b } => {
+            let (line, other) = through(*a, *b);
+            let square = matches!(constraint, SketchConstraint::Perpendicular { .. });
+            along(line, direction(other)?, square, AUTO_CONSTRAINT_DEGREES).map(Zone::capped)
+        }
+        SketchConstraint::Tangent { a, b, .. } => {
+            let (line, round) = through(*a, *b);
+            let center = match sketch.entity(round)? {
+                SketchEntity::Circle { center, .. } | SketchEntity::Arc { center, .. } => center,
+                SketchEntity::Line { .. } | SketchEntity::ProjectedEdge { .. } => return None,
+            };
+            along(
+                line,
+                unit(point_pos(sketch, center, &[])?, at)?,
+                true,
+                TANGENT_DEGREES,
+            )
+            .map(Zone::capped)
+        }
+        _ => None,
+    }
+}
+
+/// The gap in logical pixels past which a drag breaks the stored automatic `constraint`.
+pub(super) fn hold_px(
+    sketch: &Sketch,
+    subject: Uuid,
+    constraint: &SketchConstraint,
+    cursor: Cursor,
+) -> f64 {
+    zone(sketch, subject, constraint, cursor, cursor.pos)
+        .unwrap_or_else(|| Zone::around(0.0, radius(constraint)))
+        .hold
+}
+
+/// Whether the `tangent` of a line or arc ending at `subject` touches only because `support` puts `subject` on the other curve.
+pub(super) fn rests_on(
+    sketch: &Sketch,
+    subject: Uuid,
+    tangent: &SketchConstraint,
+    support: &SketchConstraint,
+) -> bool {
+    let SketchConstraint::Tangent { a, b, .. } = tangent else {
+        return false;
+    };
+    let ends = |entity: Uuid, at: Uuid| match sketch.entity(entity) {
+        Some(SketchEntity::Line { start, end } | SketchEntity::Arc { start, end, .. }) => {
+            start == at || end == at
+        }
+        _ => false,
+    };
+    let on = |entity: Uuid| match support {
+        SketchConstraint::PointOnEntity { point, entity: on } => *point == subject && *on == entity,
+        SketchConstraint::Coincident { a, b } if *a == subject => ends(entity, *b),
+        SketchConstraint::Coincident { a, b } if *b == subject => ends(entity, *a),
+        _ => false,
+    };
+    (on(*a) && ends(*b, subject)) || (on(*b) && ends(*a, subject))
 }
 
 /// Marks the inferred constraints `ids` automatic, so a drag can pull them off.

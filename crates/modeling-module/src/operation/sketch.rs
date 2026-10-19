@@ -305,7 +305,7 @@ pub struct Sketch {
     pub constraints: Vec<(Uuid, SketchConstraint)>,
     /// Entities excluded from profile regions. They still constrain and snap.
     pub construction: Vec<Uuid>,
-    /// Constraints inference added. A drag pulling 15 px against one breaks it.
+    /// Constraints inference added. A drag pulling clearly away from one breaks it.
     pub automatic: Vec<Uuid>,
     /// Where users placed dimension values, by constraint id. Missing ones place automatically.
     pub dimension_labels: Vec<(Uuid, DimensionPlacement)>,

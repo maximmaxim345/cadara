@@ -7,11 +7,12 @@ use modeling_module::operation::sketch_solve::{drag_pinned, solve_drag, DragSolv
 use modeling_module::operation::Operation;
 use uuid::Uuid;
 
-use super::inference::{drag_inference, holds_point, is_fixed, mark_automatic, Classified};
+use super::inference::{
+    drag_inference, hold_px, holds_point, is_fixed, mark_automatic, rests_on, target, zone,
+    Classified, Zone,
+};
 use super::sketch_mode::{drag_release_changes, Cursor};
 
-/// Gap in logical pixels past which a drag breaks the automatic constraint holding the point.
-pub const BREAK_PX: f64 = 15.0;
 /// Gap in logical pixels past which the tether and the holding constraint show.
 pub const TETHER_PX: f64 = 2.0;
 /// Automatic constraints tried per move to find the one holding the point.
@@ -29,10 +30,13 @@ pub struct PointDrag {
     cooling: Vec<SketchConstraint>,
     /// The cursor on the sketch plane.
     pub cursor: Point2D,
+    px_per_world: f64,
     /// Logical pixels from the cursor to where the solve put the point.
     pub gap_px: f64,
     /// The automatic constraint that holds the point back from the cursor.
     pub holding: Option<SketchConstraint>,
+    /// The ids of the held snaps a release now drops, the cursor being outside their catch zone.
+    pub dropping: Vec<Uuid>,
     classified: Classified,
     /// Snaps refused, with the state they were refused in, tried again once the cursor left their snap zone.
     refused: Vec<(SketchConstraint, State)>,
@@ -131,6 +135,26 @@ fn slot(constraint: &SketchConstraint, point: Uuid) -> (u8, Option<Uuid>) {
     }
 }
 
+/// Where the point snap among `held` puts `point` for the cursor, else the cursor.
+fn landing(
+    sketch: &Sketch,
+    point: Uuid,
+    held: &[(Uuid, SketchConstraint)],
+    cursor: Cursor,
+) -> Point2D {
+    held.iter()
+        .find_map(|(_, c)| target(sketch, point, c, cursor.pos))
+        .unwrap_or(cursor.pos)
+}
+
+fn position(solved: &DragSolve, point: Uuid) -> Option<Point2D> {
+    solved
+        .positions
+        .iter()
+        .find(|(id, _)| *id == point)
+        .map(|(_, p)| *p)
+}
+
 /// Solves the drag, reusing the solve of a state that pins the point, since the cursor then only changes the gap.
 fn pinned_solve(
     state: State,
@@ -168,8 +192,10 @@ impl PointDrag {
             broken: vec![],
             cooling: vec![],
             cursor: Point2D::default(),
+            px_per_world: 1.0,
             gap_px: 0.0,
             holding: None,
+            dropping: vec![],
             classified: Classified::default(),
             refused: vec![],
             holder: None,
@@ -194,23 +220,111 @@ impl PointDrag {
         )
     }
 
+    /// The held snaps the cursor is in the zone of as `keeps` judges it, without the tangents resting on the others.
+    fn in_zones(
+        &self,
+        base: &Sketch,
+        cursor: Cursor,
+        keeps: impl Fn(&Zone) -> bool,
+    ) -> Vec<(Uuid, SketchConstraint)> {
+        let point = self.point;
+        let inside =
+            |c: &SketchConstraint, at| zone(base, point, c, cursor, at).is_some_and(|z| keeps(&z));
+        let snapped: Vec<_> = self
+            .held
+            .iter()
+            .filter(|(_, c)| target(base, point, c, cursor.pos).is_some() && inside(c, cursor.pos))
+            .cloned()
+            .collect();
+        let at = landing(base, point, &snapped, cursor);
+        let (kept, lost): (Vec<_>, Vec<_>) =
+            self.held.iter().cloned().partition(|(_, c)| inside(c, at));
+        kept.into_iter()
+            .filter(|(_, c)| !lost.iter().any(|(_, s)| rests_on(base, point, c, s)))
+            .collect()
+    }
+
+    fn dropped(&self, base: &Sketch, cursor: Cursor) -> Vec<Uuid> {
+        let caught = self.in_zones(base, cursor, Zone::catches);
+        self.held
+            .iter()
+            .filter(|(id, _)| !caught.iter().any(|(c, _)| c == id))
+            .map(|(id, _)| *id)
+            .collect()
+    }
+
+    /// Breaks the stored `constraint` and the stored automatic and held tangents resting on it.
+    fn break_stored(&mut self, base: &Sketch, id: Uuid, constraint: &SketchConstraint) {
+        let point = self.point;
+        let resting: Vec<(Uuid, SketchConstraint)> = base
+            .constraints
+            .iter()
+            .filter(|(i, c)| base.is_automatic(*i) && rests_on(base, point, c, constraint))
+            .cloned()
+            .collect();
+        for (i, c) in std::iter::once((id, constraint.clone())).chain(resting) {
+            self.broken.push(i);
+            self.cooling.push(c);
+        }
+        let (resting, kept) = std::mem::take(&mut self.held)
+            .into_iter()
+            .partition(|(_, c)| rests_on(base, point, c, constraint));
+        self.held = kept;
+        self.cooling.extend(
+            resting
+                .into_iter()
+                .map(|(_, c): (Uuid, SketchConstraint)| c),
+        );
+    }
+
+    /// Lets go of the held snaps the cursor left the hold zone of.
+    fn let_go(&mut self, base: &Sketch, cursor: Cursor) {
+        let kept = self.in_zones(base, cursor, Zone::holds);
+        for (id, constraint) in std::mem::replace(&mut self.held, kept.clone()) {
+            if !kept.iter().any(|(i, _)| *i == id) {
+                self.cooling.push(constraint);
+            }
+        }
+    }
+
+    /// The cooling snaps among `reach`, ending the cooling of those the cursor left the catch zone of.
+    fn cool(
+        &mut self,
+        base: &Sketch,
+        reach: &[SketchConstraint],
+        cursor: Cursor,
+    ) -> Vec<SketchConstraint> {
+        let cooling: Vec<SketchConstraint> = reach
+            .iter()
+            .filter(|c| self.cooling.iter().any(|k| same_constraint(k, c)))
+            .cloned()
+            .collect();
+        let point = self.point;
+        let catches = |c: &SketchConstraint| {
+            zone(base, point, c, cursor, cursor.pos).is_none_or(|z| z.catches())
+        };
+        self.cooling
+            .retain(|k| cooling.iter().any(|c| same_constraint(k, c)) && catches(k));
+        cooling
+    }
+
     /// Snaps, breaks and solves toward the cursor, `None` keeping the last preview.
     pub fn update(&mut self, sketch: &Sketch, cursor: Cursor) -> Option<DragSolve> {
+        self.step(sketch, cursor, true)
+    }
+
+    /// Breaks and solves toward the cursor, taking new snaps only when `snaps`.
+    fn step(&mut self, sketch: &Sketch, cursor: Cursor, snaps: bool) -> Option<DragSolve> {
         self.cursor = cursor.pos;
+        self.px_per_world = cursor.px_per_world;
         let base = self.base(sketch);
         if is_fixed(&base, self.point) {
             return None;
         }
         let reach = drag_inference(&base, self.point, cursor, &[], &mut self.classified);
-        let cooling: Vec<SketchConstraint> = reach
-            .constraints
-            .iter()
-            .filter(|c| self.cooling.iter().any(|k| same_constraint(k, c)))
-            .cloned()
-            .collect();
-        self.cooling
-            .retain(|k| cooling.iter().any(|c| same_constraint(k, c)));
+        let cooling = self.cool(&base, &reach.constraints, cursor);
         self.refused.retain(|(c, _)| reach.constraints.contains(c));
+        self.let_go(&base, cursor);
         let inferred = drag_inference(&base, self.point, cursor, &cooling, &mut self.classified);
         let point = self.point;
         let px = |solved: &DragSolve| solved.gap * cursor.px_per_world;
@@ -224,7 +338,8 @@ impl PointDrag {
                 &judged_frozen(base, point, held),
             )
         };
-        let judged = self.take_snaps(&base, inferred.constraints, &judge, cursor.px_per_world);
+        let candidates = if snaps { inferred.constraints } else { vec![] };
+        let judged = self.take_snaps(&base, candidates, &judge, cursor);
         let mut solved = if let Some(solved) = judged {
             solved
         } else {
@@ -258,13 +373,10 @@ impl PointDrag {
                 found
             };
             if let Some((id, constraint)) = found {
-                if px(&solved) > BREAK_PX {
-                    if self.held.iter().any(|(i, _)| *i == id) {
-                        self.held.retain(|(i, _)| *i != id);
-                    } else {
-                        self.broken.push(id);
-                    }
-                    self.cooling.push(constraint);
+                // Held snaps let go by their zones above, stored ones once the gap passes their hold.
+                let stored = !self.held.iter().any(|(i, _)| *i == id);
+                if stored && px(&solved) > hold_px(&base, point, &constraint, cursor) {
+                    self.break_stored(&base, id, &constraint);
                     let base = self.base(sketch);
                     let frozen = judged_frozen(&base, point, &self.held);
                     solved = pinned_solve(
@@ -296,51 +408,89 @@ impl PointDrag {
             )?;
         }
         self.gap_px = px(&solved);
+        self.dropping = self.dropped(&self.base(sketch), cursor);
         Some(solved)
     }
 
-    /// Holds the `candidates` the point gets close to, a point snap displacing held directions, and returns the judged solve of the last one held.
+    /// Holds the `candidates` that move the point by at most their catch zone, returning the judged solve of the held snaps once solved.
     fn take_snaps(
         &mut self,
         base: &Sketch,
         candidates: Vec<SketchConstraint>,
         judge: &impl Fn(&[(Uuid, SketchConstraint)], &Sketch) -> Option<DragSolve>,
-        px_per_world: f64,
+        cursor: Cursor,
     ) -> Option<DragSolve> {
-        let mut judged: Option<DragSolve> = None;
+        let mut judged: Option<Option<DragSolve>> = None;
         let point = self.point;
-        let px = |solved: &DragSolve| solved.gap * px_per_world;
+        let px = |solved: &DragSolve| solved.gap * cursor.px_per_world;
         for candidate in candidates {
-            let held: Vec<SketchConstraint> = self.held.iter().map(|(_, c)| c.clone()).collect();
+            let mut trial = self.held.clone();
+            if holds_point(&candidate, point)
+                && !matches!(candidate, SketchConstraint::PointOnEntity { .. })
+            {
+                trial.retain(|(_, c)| {
+                    !(holds_point(c, point) && matches!(c, SketchConstraint::PointOnEntity { .. }))
+                });
+            }
+            // A candidate outside its catch zone waits instead of being refused, so it still catches once the cursor comes near.
+            let at = landing(base, point, &trial, cursor);
+            if zone(base, point, &candidate, cursor, at).is_some_and(|z| !z.catches()) {
+                continue;
+            }
+            let kept: Vec<SketchConstraint> = trial.iter().map(|(_, c)| c.clone()).collect();
             let state = self.state();
-            if held
+            if kept
                 .iter()
                 .any(|c| slot(c, point) == slot(&candidate, point))
                 || self
                     .refused
                     .iter()
                     .any(|(c, at)| *c == candidate && *at == state)
-                || !self.classified.takes_freedom(base, &held, &candidate)
+                || !self.classified.takes_freedom(base, &kept, &candidate)
             {
                 continue;
             }
-            let reaches =
-                |held: &[(Uuid, SketchConstraint)]| judge(held, base).filter(|t| px(t) <= BREAK_PX);
-            let mut trial = self.held.clone();
+            let from = judged
+                .get_or_insert_with(|| {
+                    let frozen = judged_frozen(base, point, &self.held);
+                    pinned_solve(
+                        self.state(),
+                        &mut self.judged,
+                        base,
+                        point,
+                        cursor.pos,
+                        &self.held,
+                        &frozen,
+                    )
+                })
+                .as_ref()
+                .and_then(|s| position(s, point))
+                .unwrap_or(cursor.pos);
+            // The last snap of `trial` moves the point from where the held ones put it by at most its catch zone, and all of them keep it within their zones of the cursor.
+            let fits = |trial: &[(Uuid, SketchConstraint)]| {
+                let at = landing(base, point, trial, cursor);
+                let catch = |c: &SketchConstraint| {
+                    zone(base, point, c, cursor, at).map_or(0.0, |z| z.catch)
+                };
+                let reach: f64 = trial.iter().map(|(_, c)| catch(c)).sum();
+                let solved = judge(trial, base).filter(|t| px(t) <= reach)?;
+                let moved = position(&solved, point)?.distance(from) * cursor.px_per_world;
+                (moved <= catch(&candidate)).then_some(solved)
+            };
             trial.push((Uuid::new_v4(), candidate.clone()));
-            if let Some(solved) = reaches(&trial) {
+            if let Some(solved) = fits(&trial) {
                 self.held = trial;
-                judged = Some(solved);
+                judged = Some(Some(solved));
                 continue;
             }
             // A point snap comes first: the held directions and tangents give way to it.
-            if holds_point(&candidate, point) && !self.held.is_empty() {
+            if holds_point(&candidate, point) && trial.len() > 1 {
                 let (kept, left): (Vec<_>, Vec<_>) =
                     trial.into_iter().partition(|(_, c)| holds_point(c, point));
-                if let Some(solved) = reaches(&kept) {
+                if let Some(solved) = fits(&kept) {
                     self.cooling.extend(left.into_iter().map(|(_, c)| c));
                     self.held = kept;
-                    judged = Some(solved);
+                    judged = Some(Some(solved));
                     continue;
                 }
             }
@@ -349,8 +499,7 @@ impl PointDrag {
             }
             self.refused.push((candidate, state));
         }
-
-        judged
+        judged.flatten()
     }
 
     /// The automatic constraint, held or stored on the point, its lines or their other ends, whose removal at least halves the gap of `solved`.
@@ -413,13 +562,30 @@ impl PointDrag {
         best.map(|(id, constraint, _)| (id, constraint))
     }
 
-    /// The moves of `preview`, the held snaps as automatic constraints and the deletion of the broken ones.
+    /// The moves of `preview` and the broken deletions, storing the held snaps the cursor is in the catch zone of.
     #[must_use]
     pub fn release_changes(
         &self,
         sketch: &Sketch,
         preview: &[(Uuid, Point2D)],
     ) -> Vec<SketchChange> {
+        let cursor = Cursor {
+            pos: self.cursor,
+            px_per_world: self.px_per_world,
+        };
+        let caught = self.in_zones(&self.base(sketch), cursor, Zone::catches);
+        if caught.len() == self.held.len() {
+            return self.changes(sketch, preview);
+        }
+        let mut settled = self.clone();
+        settled.held = caught;
+        match settled.step(sketch, cursor, false) {
+            Some(solved) => settled.changes(sketch, &solved.positions),
+            None => settled.changes(sketch, preview),
+        }
+    }
+
+    fn changes(&self, sketch: &Sketch, preview: &[(Uuid, Point2D)]) -> Vec<SketchChange> {
         let mut changes: Vec<SketchChange> = self
             .broken
             .iter()

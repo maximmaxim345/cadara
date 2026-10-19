@@ -414,10 +414,10 @@ fn a_broken_constraint_stored_the_other_way_round_stays_broken_in_its_zone() {
     drag(
         &mut point_drag,
         &sketch,
-        &[(-2.0506, 2.192), (-2.0082, 2.2344)],
+        &[(-2.0506, 2.192), (-1.9483, 2.2812)],
     );
     assert_eq!(point_drag.broken, [id(21)]);
-    drag(&mut point_drag, &sketch, &[(-2.0364, 2.2062)]);
+    drag(&mut point_drag, &sketch, &[(-2.0647, 2.1779)]);
     assert!(point_drag.held.is_empty(), "{:?}", point_drag.held);
 }
 
@@ -452,4 +452,263 @@ fn a_rectangle_drawn_from_the_origin_lets_go_of_it_when_a_corner_is_pulled_sidew
         .positions
         .iter()
         .any(|(i, p)| *i == on_axis && p.distance(Point2D::new(-0.3, 1.5)) < 1e-6));
+}
+
+/// A line 500 px long clear of the axes.
+fn long_line() -> Sketch {
+    let mut sketch = line_and_point();
+    sketch.points[0].1.pos = Point2D::new(0.0, 1.0);
+    sketch.points[1].1.pos = Point2D::new(5.0, 1.6);
+    sketch
+}
+
+#[test]
+fn a_long_line_catches_horizontal_once_the_cursor_is_near() {
+    let sketch = long_line();
+    let mut point_drag = PointDrag::new(id(2));
+    drag(
+        &mut point_drag,
+        &sketch,
+        &[(5.0, 1.4), (5.0, 1.22), (5.0, 1.08)],
+    );
+    assert_eq!(
+        held(&point_drag),
+        [SketchConstraint::Horizontal { line: id(11) }]
+    );
+}
+
+#[test]
+fn a_long_line_lets_go_of_horizontal_within_its_angle_and_catches_it_again() {
+    let sketch = long_line();
+    let mut point_drag = PointDrag::new(id(2));
+    let horizontal = [SketchConstraint::Horizontal { line: id(11) }];
+    drag(&mut point_drag, &sketch, &[(5.0, 1.4), (5.0, 1.05)]);
+    assert_eq!(held(&point_drag), horizontal);
+    drag(&mut point_drag, &sketch, &[(5.0, 1.15)]);
+    assert!(held(&point_drag).is_empty());
+    drag(&mut point_drag, &sketch, &[(5.0, 1.16), (5.0, 1.05)]);
+    assert_eq!(held(&point_drag), horizontal);
+}
+
+#[test]
+fn the_origin_wins_over_the_axis_the_point_rides() {
+    let mut sketch = line_and_point();
+    sketch.points[0].1.pos = Point2D::new(-1.0, -1.3);
+    let mut point_drag = PointDrag::new(id(2));
+    drag(
+        &mut point_drag,
+        &sketch,
+        &[(0.5, 0.2), (0.5, 0.02), (0.25, 0.02), (0.08, 0.02)],
+    );
+    assert_eq!(
+        held(&point_drag),
+        [SketchConstraint::Coincident {
+            a: id(2),
+            b: ORIGIN
+        }]
+    );
+}
+
+#[test]
+fn a_release_outside_the_catch_zone_stores_no_snap() {
+    let sketch = line_and_point();
+    let mut point_drag = PointDrag::new(id(2));
+    let solved = drag(&mut point_drag, &sketch, &[(1.95, 0.6), (2.12, 0.6)]);
+    assert_eq!(held(&point_drag).len(), 1);
+    let after = released(&point_drag, &sketch, &solved);
+    assert!(after.constraints.is_empty(), "{:?}", after.constraints);
+    assert!(after
+        .point_position(id(2))
+        .is_some_and(|p| p.distance(Point2D::new(2.12, 0.6)) < 1e-6));
+}
+
+#[test]
+fn two_snaps_never_pull_the_point_past_their_zones() {
+    let mm = |x: f64, y: f64| (x * 0.1024, y * 0.1024);
+    let corner = |n, (x, y)| point(n, x, y, false);
+    let sketch = Sketch {
+        points: vec![
+            corner(1, mm(-6.0, -8.0)),
+            corner(2, mm(4.0, 8.0)),
+            corner(3, mm(16.0, -4.0)),
+            corner(4, mm(26.0, 10.0)),
+        ],
+        entities: vec![line(11, 1, 2), line(12, 2, 3), line(13, 3, 4)],
+        ..Sketch::default()
+    };
+    let mut point_drag = PointDrag::new(id(3));
+    let path = [mm(15.9, -2.0), mm(15.9, -0.3), mm(15.89, 0.08)];
+    drag(&mut point_drag, &sketch, &path);
+    assert!(
+        point_drag.gap_px <= 6.0,
+        "{} {:?}",
+        point_drag.gap_px,
+        point_drag.held
+    );
+    assert_eq!(
+        held(&point_drag),
+        [SketchConstraint::PointOnEntity {
+            point: id(3),
+            entity: modeling_module::operation::sketch::X_AXIS,
+        }]
+    );
+}
+
+/// Steps of 4 px along `path`.
+fn steps(path: &[(f64, f64)]) -> Vec<(f64, f64)> {
+    let step = 4.0 / PX_PER_WORLD;
+    let mut points = vec![path[0]];
+    for pair in path.windows(2) {
+        let ((x0, y0), (x1, y1)) = (pair[0], pair[1]);
+        let n = ((x1 - x0).hypot(y1 - y0) / step).ceil().max(1.0);
+        for i in 1..=n as usize {
+            let t = i as f64 / n;
+            points.push((t.mul_add(x1 - x0, x0), t.mul_add(y1 - y0, y0)));
+        }
+    }
+    points
+}
+
+/// A 2.5 long line 12 ending at point 2 on the unit circle 11 around the origin, at 60 degrees, with an automatic Point on curve and Tangent.
+fn tangent_on_circle() -> Sketch {
+    let t = Point2D::new(0.5, 0.75f64.sqrt());
+    let mut sketch = Sketch {
+        points: vec![
+            point(1, 0.0, 0.0, false),
+            point(2, t.x, t.y, false),
+            point(
+                3,
+                2.5f64.mul_add(0.75f64.sqrt(), t.x),
+                2.5f64.mul_add(-0.5, t.y),
+                false,
+            ),
+        ],
+        entities: vec![
+            (
+                id(11),
+                SketchEntity::Circle {
+                    center: id(1),
+                    radius: 1.0,
+                },
+            ),
+            line(12, 3, 2),
+        ],
+        constraints: vec![
+            (
+                id(21),
+                SketchConstraint::Coincident {
+                    a: id(1),
+                    b: ORIGIN,
+                },
+            ),
+            (
+                id(22),
+                SketchConstraint::Radius {
+                    entity: id(11),
+                    value: 1.0,
+                },
+            ),
+        ],
+        ..Sketch::default()
+    };
+    for (n, constraint) in [
+        (
+            23,
+            SketchConstraint::PointOnEntity {
+                point: id(2),
+                entity: id(11),
+            },
+        ),
+        (
+            24,
+            SketchConstraint::Tangent {
+                a: id(11),
+                b: id(12),
+                internal: false,
+            },
+        ),
+    ] {
+        sketch.apply_change(SketchChange::AddConstraint {
+            id: id(n),
+            constraint,
+        });
+        sketch.apply_change(SketchChange::SetAutomatic {
+            id: id(n),
+            automatic: true,
+        });
+    }
+    sketch
+}
+
+/// Whether `sketch` keeps a Tangent only with point 2 on the unit circle.
+fn tangent_on_its_curve(sketch: &Sketch) -> bool {
+    let end = sketch.point_position(id(2)).expect("the end is stored");
+    !sketch
+        .constraints
+        .iter()
+        .any(|(_, c)| matches!(c, SketchConstraint::Tangent { .. }))
+        || (end.distance(Point2D::default()) - 1.0).abs() < 1e-6
+}
+
+#[test]
+fn a_tangent_end_dragged_along_its_circle_lets_go_within_the_hold() {
+    let sketch = tangent_on_circle();
+    let rim: Vec<(f64, f64)> = (62..=120)
+        .step_by(3)
+        .map(|a| {
+            (
+                f64::from(a).to_radians().cos(),
+                f64::from(a).to_radians().sin(),
+            )
+        })
+        .collect();
+    let mut point_drag = PointDrag::new(id(2));
+    let mut solved = None;
+    for step in steps(&rim) {
+        solved = Some(drag(&mut point_drag, &sketch, &[step]));
+        assert!(point_drag.gap_px <= 13.0 + 1e-6, "{}", point_drag.gap_px);
+    }
+    let after = released(&point_drag, &sketch, &solved.expect("the drag solves"));
+    assert!(tangent_on_its_curve(&after), "{:?}", after.constraints);
+}
+
+#[test]
+fn a_tangent_breaks_with_the_point_on_curve_it_rests_on() {
+    let sketch = tangent_on_circle();
+    let (x, y) = (0.5, 0.75f64.sqrt());
+    let mut point_drag = PointDrag::new(id(2));
+    let solved = drag(
+        &mut point_drag,
+        &sketch,
+        &steps(&[
+            (x, y),
+            (0.3f64.mul_add(-0.75f64.sqrt(), x), 0.3f64.mul_add(0.5, y)),
+        ]),
+    );
+    let after = released(&point_drag, &sketch, &solved);
+    assert!(tangent_on_its_curve(&after), "{:?}", after.constraints);
+}
+
+#[test]
+fn a_release_in_the_hold_margin_stores_no_snap_the_drag_never_showed() {
+    let sketch = Sketch {
+        points: vec![
+            point(1, -2.0, 0.47, false),
+            point(2, -0.5, 1.2, false),
+            point(3, 1.0, 0.5, false),
+        ],
+        entities: vec![line(11, 1, 2)],
+        ..Sketch::default()
+    };
+    let mut point_drag = PointDrag::new(id(2));
+    let solved = drag(
+        &mut point_drag,
+        &sketch,
+        &steps(&[(-0.5, 1.2), (1.0, 0.8), (1.0, 0.53), (1.12, 0.48)]),
+    );
+    let coincident = [SketchConstraint::Coincident { a: id(2), b: id(3) }];
+    assert_eq!(held(&point_drag), coincident);
+    assert_eq!(point_drag.dropping, [point_drag.held[0].0]);
+    let after = released(&point_drag, &sketch, &solved);
+    assert!(after.constraints.is_empty(), "{:?}", after.constraints);
 }
