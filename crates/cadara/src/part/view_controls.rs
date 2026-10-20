@@ -11,7 +11,7 @@ use modeling_module::section_view::SectionPlane;
 use modeling_module::session_data::DraftOrigin;
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::plane_pick::PlaneCandidate;
-use modeling_workspace::viewport::state::ModelingViewportState;
+use modeling_workspace::viewport::state::{FitIfCovered, ModelingViewportState};
 
 /// Which dialog shows: the step's, the sketch's or its pattern's, or the Section panel's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -24,12 +24,21 @@ pub struct DialogKey {
 
 impl PartWorkspace {
     /// Viewport margins under the floating header, the left column, the
-    /// parameter dialog or the Section panel, and the view cube.
+    /// parameter dialog or the Section panel, the view cube, and while
+    /// sketching the suggestion bar.
     pub(crate) fn viewport_insets(&self, cx: &ViewCx<'_>) -> Option<iced::Padding> {
         if self.selected_step.is_none() && !self.analysis.section_shown() {
             return Some(COLUMN_INSETS);
         }
-        crate::view_frame::dialog_insets(cx.viewport, cx.shared.dialog_height)
+        let insets = crate::view_frame::dialog_insets(cx.viewport, cx.shared.dialog_height)?;
+        Some(if Self::session(cx).active_sketch.is_some() {
+            iced::Padding {
+                bottom: insets.bottom.max(crate::view_frame::SUGGESTION_BAR_SPACE),
+                ..insets
+            }
+        } else {
+            insets
+        })
     }
 
     /// The floating panels over the sketch: the header, the left column, the sketch dialog, the view cube and the suggestion bar.
@@ -119,6 +128,37 @@ impl PartWorkspace {
             Self::draft(cx).map(|d| d.step.id),
             cx.shared.dialog_height,
         );
+    }
+
+    /// Frames the sketch beside the dialog after a typed dimension, if it reaches under a panel.
+    pub(crate) fn request_sketch_fit(&mut self, cx: &ViewCx<'_>) {
+        if Self::session(cx).active_sketch.is_none() {
+            self.sketch_fit_pending = false;
+            cx.viewport
+                .state
+                .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                    s.fit_if_covered.take_if(|r| r.zoom_out);
+                });
+            return;
+        }
+        let holding = cx
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .is_some_and(|s| s.recognizer.holding());
+        if self.sketch_fit_pending && !holding {
+            self.sketch_fit_pending = false;
+            let fit = FitIfCovered {
+                draft: Self::draft(cx).map(|d| d.step.id),
+                covers: Self::sketch_covers(cx),
+                zoom_out: true,
+            };
+            cx.viewport
+                .state
+                .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                    s.fit_if_covered = Some(fit);
+                });
+        }
     }
 
     /// Section, Measure and the view controls, which only open while no draft is open.

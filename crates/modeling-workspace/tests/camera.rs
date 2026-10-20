@@ -426,6 +426,7 @@ fn dialog_over_box() -> (ModelingViewportState, Vec<Vec3>) {
                 height: 1.0,
             },
         ],
+        zoom_out: false,
     });
     (state, points)
 }
@@ -469,6 +470,7 @@ fn a_dialog_beside_the_scene_keeps_the_view() {
             width: 0.02,
             height: 0.02,
         }],
+        zoom_out: false,
     });
     let before = state.camera.clone();
 
@@ -491,6 +493,70 @@ fn a_dialog_over_a_zoom_the_user_chose_only_pans() {
 
     assert!((state.camera.view_height() - height).abs() < 1e-4);
     assert!(state.camera.screen_box(&points, bounds()).unwrap().x > left + 1.0);
+}
+
+#[test]
+fn a_zoom_out_request_fits_a_scene_too_large_for_the_free_area() {
+    let (mut state, points) = dialog_over_box();
+    let target = state.camera.target;
+    state.camera.zoom_at(0.8, target);
+    if let Some(request) = &mut state.fit_if_covered {
+        request.zoom_out = true;
+    }
+
+    frame_for_dialog(&mut state, &points);
+
+    let free = state.free_screen_rect(bounds());
+    let screen = state.camera.screen_box(&points, bounds()).unwrap();
+    assert!(
+        screen.width <= free.width + 1.0 && screen.height <= free.height + 1.0,
+        "{screen:?} larger than {free:?}"
+    );
+}
+
+#[test]
+fn a_zoom_out_request_frames_a_scene_running_out_of_the_view() {
+    let (mut state, points) = dialog_over_box();
+    state.camera.set_orthographic(true);
+    let target = state.camera.target;
+    state.camera.zoom_at(0.3, target);
+    state.fit_if_covered = Some(FitIfCovered {
+        draft: None,
+        covers: vec![],
+        zoom_out: true,
+    });
+
+    frame_for_dialog(&mut state, &points);
+
+    let screen = state.camera.screen_box(&points, bounds()).unwrap();
+    assert!(
+        screen.is_within(&bounds()),
+        "{screen:?} runs out of the view"
+    );
+}
+
+#[test]
+fn a_zoom_out_request_keeps_a_zoom_the_scene_fits_at() {
+    let (mut state, points) = dialog_over_box();
+    let target = state.camera.target;
+    state.camera.zoom_at(2.5, target);
+    let free = state.free_screen_rect(bounds());
+    let screen = state.camera.screen_box(&points, bounds()).unwrap();
+    state.camera.pan(0.0, -0.4 * state.camera.view_height());
+    let moved = state.camera.screen_box(&points, bounds()).unwrap();
+    assert!(
+        screen.width < free.width && moved.y < free.y,
+        "{moved:?} {free:?}"
+    );
+    if let Some(request) = &mut state.fit_if_covered {
+        request.zoom_out = true;
+    }
+    let height = state.camera.view_height();
+
+    frame_for_dialog(&mut state, &points);
+
+    assert!((state.camera.view_height() - height).abs() < 1e-4);
+    assert!(state.camera.screen_box(&points, bounds()).unwrap().y > moved.y + 1.0);
 }
 
 #[test]

@@ -238,8 +238,13 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   rebuilds never frame.
 - Entering a sketch aligns the camera orthographically onto the plane and
   frames the scene into the free area once the sketch dialog has its size.
-  An empty sketch puts its origin at the center of the free area. The
-  camera realigns whenever the active sketch's resolved frame changes.
+  An empty sketch puts its origin at the center of the free area, which in
+  sketch mode also leaves out the suggestion bar. The camera realigns
+  whenever the active sketch's resolved frame changes. A typed dimension
+  that changes the sketch frames it like an opening dialog does, once no
+  button is down, when the sketch reaches under a panel, the bar or out of
+  the view, and after a zoom the user chose zooms out too when a pan cannot
+  fit it. Finish, Cancel and leaving the sketch drop that request.
 - Sketch frames follow the standard views: X is the screen right and Y the
   screen up of the view facing the sketch (XY opens as TOP, XZ as FRONT, YZ
   and a +X face as RIGHT). Faces facing straight up or down keep world X as

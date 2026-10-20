@@ -136,6 +136,8 @@ pub struct PartWorkspace {
     value_drag_history: Option<usize>,
     /// The number a handle drag rests at zero on, and whether that turned the draft's preview off.
     zero_rest: Option<(crate::part::numbers::Number, bool)>,
+    /// A typed dimension changed the sketch, which frames into the free view once no button is down.
+    sketch_fit_pending: bool,
 }
 
 impl PartWorkspace {
@@ -185,6 +187,7 @@ impl PartWorkspace {
             focused_number: None,
             selection_drag: None,
             zero_rest: None,
+            sketch_fit_pending: false,
             value_drag_history: None,
         }
     }

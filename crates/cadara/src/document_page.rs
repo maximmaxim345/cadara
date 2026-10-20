@@ -43,7 +43,7 @@ impl App {
         };
         let bar_shown = !panels.suggestions.is_empty();
         let notice_bottom = if bar_shown {
-            SUGGESTION_BAR_GAP + icara::suggestion_bar::HEIGHT + SUGGESTION_BAR_GAP
+            crate::view_frame::SUGGESTION_BAR_SPACE
         } else {
             SUGGESTION_BAR_GAP
         };

@@ -83,10 +83,13 @@ pub fn fit_if_covered(
             height: cover.height * bounds.height,
         })
     });
-    if !covered {
+    let hidden = covered || (request.zoom_out && !screen.is_within(&bounds));
+    if !hidden {
         return;
     }
-    if state.zoom_is_framed() {
+    let free = state.free_screen_rect(bounds);
+    let too_large = screen.width > free.width || screen.height > free.height;
+    if state.zoom_is_framed() || (request.zoom_out && too_large) {
         state.fit_animated();
     } else {
         state.pan_into_free_frame(screen, bounds);

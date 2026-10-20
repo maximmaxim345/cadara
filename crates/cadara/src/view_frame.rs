@@ -133,6 +133,12 @@ pub fn covers(viewport: &viewport::Viewport, dialog_height: f32) -> Vec<iced::Re
     ]
 }
 
+/// Viewport margin the suggestion bar keeps free at the bottom.
+pub const SUGGESTION_BAR_SPACE: f32 = 2.0f32.mul_add(
+    crate::document_page::SUGGESTION_BAR_GAP,
+    icara::suggestion_bar::HEIGHT,
+);
+
 /// The suggestion bar at the bottom center, in fractions of the view's size.
 pub fn suggestion_bar_cover(viewport: &viewport::Viewport) -> iced::Rectangle {
     use icara::suggestion_bar::{HEIGHT, WIDTH};
@@ -150,6 +156,7 @@ pub fn request_fit(viewport: &viewport::Viewport, draft: Option<uuid::Uuid>, dia
     let fit = FitIfCovered {
         draft,
         covers: covers(viewport, dialog_height),
+        zoom_out: false,
     };
     viewport
         .state

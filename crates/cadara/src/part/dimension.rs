@@ -239,6 +239,7 @@ impl PartWorkspace {
             };
             if changed {
                 Self::set_sketch_expression(cx, Input::Dimension(id), expression);
+                self.sketch_fit_pending = true;
             }
             return;
         }
@@ -252,6 +253,7 @@ impl PartWorkspace {
             self.add_constraints_placed(cx, ConstraintKind::Dimension, vec![constraint], placed)
         {
             Self::set_sketch_expression(cx, Input::Dimension(id), expression);
+            self.sketch_fit_pending = true;
         }
     }
 
@@ -343,6 +345,7 @@ impl PartWorkspace {
                 None,
             ) {
                 Self::set_sketch_expression(cx, Input::Dimension(id), expression);
+                self.sketch_fit_pending = true;
             }
         }
     }

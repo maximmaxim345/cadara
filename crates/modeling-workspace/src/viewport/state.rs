@@ -287,6 +287,8 @@ pub struct FitIfCovered {
     pub draft: Option<Uuid>,
     /// The panels' areas in fractions of the view's size.
     pub covers: Vec<iced::Rectangle>,
+    /// Also frames a scene that runs out of the view, and zooms out at a zoom the user chose when it is too large to pan into the free area.
+    pub zoom_out: bool,
 }
 
 /// Minimum and maximum corner of a world-space box.
@@ -399,14 +401,7 @@ impl ModelingViewportState {
     /// Starts panning at the current zoom so `screen`, the scene's box on
     /// screen, moves into the free part of the view or covers it where larger.
     pub fn pan_into_free_frame(&mut self, screen: iced::Rectangle, bounds: iced::Rectangle) {
-        let frame = self.fit_frame();
-        let (width, height) = (frame.width * bounds.width, frame.height * bounds.height);
-        let free = iced::Rectangle {
-            x: frame.center_x().mul_add(bounds.width, bounds.x) - width * FIT_FILL / 2.0,
-            y: frame.center_y().mul_add(bounds.height, bounds.y) - height * FIT_FILL / 2.0,
-            width: width * FIT_FILL,
-            height: height * FIT_FILL,
-        };
+        let free = self.free_screen_rect(bounds);
         let shift = |lo: f32, size: f32, free_lo: f32, free_size: f32| {
             let (hi, free_hi) = (lo + size, free_lo + free_size);
             if size <= free_size {
@@ -427,6 +422,19 @@ impl ModelingViewportState {
         self.camera.pan(-dx * scale, dy * scale);
         let to = std::mem::replace(&mut self.camera, from.clone());
         self.view_animation = Some(ViewAnimation::new(from, to));
+    }
+
+    /// The part of the screen a fit fills, inside the free frame.
+    #[must_use]
+    pub fn free_screen_rect(&self, bounds: iced::Rectangle) -> iced::Rectangle {
+        let frame = self.fit_frame();
+        let (width, height) = (frame.width * bounds.width, frame.height * bounds.height);
+        iced::Rectangle {
+            x: frame.center_x().mul_add(bounds.width, bounds.x) - width * FIT_FILL / 2.0,
+            y: frame.center_y().mul_add(bounds.height, bounds.y) - height * FIT_FILL / 2.0,
+            width: width * FIT_FILL,
+            height: height * FIT_FILL,
+        }
     }
 
     fn fit_frame(&self) -> iced::Rectangle {
