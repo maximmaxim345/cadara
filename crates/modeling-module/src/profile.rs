@@ -474,7 +474,7 @@ fn entity_geom(sketch: &Sketch, entity: &SketchEntity) -> Option<EntityGeom> {
             })
         }
         // The walk replaces projected edges with lines before profiles run.
-        SketchEntity::ProjectedEdge { .. } => None,
+        SketchEntity::Projected { .. } => None,
     }
 }
 

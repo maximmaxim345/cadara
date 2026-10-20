@@ -460,7 +460,7 @@ impl Sketch {
     fn has_point(&self, id: Uuid) -> bool {
         self.point_position(id).is_some()
             || self.entities.iter().any(|(e, entity)| {
-                matches!(entity, SketchEntity::ProjectedEdge { .. })
+                matches!(entity, SketchEntity::Projected { .. })
                     && projected_point_ids(*e).contains(&id)
             })
     }
@@ -851,6 +851,6 @@ fn copied_entity(source: &SketchEntity, kind: &PatternKind, copy: &PatternCopy) 
                 end: point(end),
             }
         }
-        SketchEntity::ProjectedEdge { .. } => source.clone(),
+        SketchEntity::Projected { .. } => source.clone(),
     }
 }

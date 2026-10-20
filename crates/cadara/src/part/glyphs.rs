@@ -65,7 +65,7 @@ pub fn element_name(sketch: &Sketch, pick: SketchPick) -> String {
         SketchEntity::Line { .. } => "Line",
         SketchEntity::Circle { .. } => "Circle",
         SketchEntity::Arc { .. } => "Arc",
-        SketchEntity::ProjectedEdge { .. } => "Projected edge",
+        SketchEntity::Projected { .. } => "Projected edge",
     };
     match pick {
         SketchPick::Point(id) if id == ORIGIN => "Origin".into(),
@@ -111,7 +111,7 @@ fn anchor(sketch: &Sketch, pick: SketchPick) -> Option<Point2D> {
             Some(Point2D::new(c.x - half, c.y + half))
         }
         SketchEntity::Arc { center, .. } => sketch.point_position(center),
-        SketchEntity::ProjectedEdge { .. } => None,
+        SketchEntity::Projected { .. } => None,
     }
 }
 

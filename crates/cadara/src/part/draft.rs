@@ -507,7 +507,7 @@ pub fn default_depth(sketch: &Sketch) -> f64 {
                     extents.push((c, (s.x - c.x).hypot(s.y - c.y)));
                 }
             }
-            SketchEntity::ProjectedEdge { .. } => {}
+            SketchEntity::Projected { .. } => {}
         }
     }
     let (mut min, mut max) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);

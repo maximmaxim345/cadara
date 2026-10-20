@@ -47,7 +47,7 @@ fn round_handles(
     let (_, entity) = sketch.entities.iter().find(|(i, _)| *i == id)?;
     let center = match entity {
         SketchEntity::Circle { center, .. } | SketchEntity::Arc { center, .. } => center,
-        SketchEntity::Line { .. } | SketchEntity::ProjectedEdge { .. } => return None,
+        SketchEntity::Line { .. } | SketchEntity::Projected { .. } => return None,
     };
     Some((*points.get(center)?, *scalars.get(&id)?))
 }
@@ -125,7 +125,7 @@ fn translate(sketch: &Sketch, fixed_radii: &HashSet<Uuid>) -> Translated {
                     });
                 }
             }
-            SketchEntity::Line { .. } | SketchEntity::ProjectedEdge { .. } => {}
+            SketchEntity::Line { .. } | SketchEntity::Projected { .. } => {}
         }
     }
 
@@ -639,7 +639,7 @@ impl Groups {
                 sketch
                     .entities
                     .iter()
-                    .filter(|(_, e)| !matches!(e, SketchEntity::ProjectedEdge { .. }))
+                    .filter(|(_, e)| !matches!(e, SketchEntity::Projected { .. }))
                     .map(|(id, _)| *id),
             )
             .collect();
@@ -707,7 +707,7 @@ fn connected(sketch: &Sketch, seeds: &[Uuid]) -> Sketch {
     let mut sub = sketch.clone();
     sub.points.retain(|(id, p)| p.fixed || inside(id));
     sub.entities
-        .retain(|(id, e)| matches!(e, SketchEntity::ProjectedEdge { .. }) || inside(id));
+        .retain(|(id, e)| matches!(e, SketchEntity::Projected { .. }) || inside(id));
     sub.constraints.retain(|(_, c)| c.refs().iter().any(inside));
     sub.patterns.retain(|(_, p)| p.sources.iter().any(inside));
     sub
@@ -1300,7 +1300,7 @@ pub fn sketch_definition(sketch: &Sketch) -> SketchDefinition {
             SketchEntity::Arc { center, start, end } => {
                 point(center) && point(start) && point(end) && radius(id)
             }
-            SketchEntity::ProjectedEdge { .. } => true,
+            SketchEntity::Projected { .. } => true,
         })
         .map(|(id, _)| *id)
         .collect();

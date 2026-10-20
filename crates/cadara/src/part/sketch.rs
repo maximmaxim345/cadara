@@ -190,7 +190,7 @@ impl PartWorkspace {
             .entities
             .iter()
             .filter_map(|(_, e)| match e {
-                SketchEntity::ProjectedEdge { reference } => Some(reference.name.clone()),
+                SketchEntity::Projected { reference } => Some(reference.name.clone()),
                 _ => None,
             })
             .collect();
@@ -215,7 +215,7 @@ impl PartWorkspace {
                 names.push(edge.name.clone());
                 changes.push(SketchChange::AddEntity {
                     id: Uuid::new_v4(),
-                    entity: SketchEntity::ProjectedEdge {
+                    entity: SketchEntity::Projected {
                         reference: Box::new(edge),
                     },
                 });

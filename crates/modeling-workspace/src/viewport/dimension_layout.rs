@@ -181,7 +181,7 @@ fn curve_segments(sketch: &Sketch) -> Vec<(Point2D, Point2D)> {
                     ring(&mut out, c, c.distance(s), from, sweep);
                 }
             }
-            SketchEntity::ProjectedEdge { .. } => {}
+            SketchEntity::Projected { .. } => {}
         }
     }
     out

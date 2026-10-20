@@ -171,7 +171,7 @@ impl ActiveSketchDraw {
         let projected = stored
             .entities
             .iter()
-            .filter(|(_, e)| matches!(e, SketchEntity::ProjectedEdge { .. }))
+            .filter(|(_, e)| matches!(e, SketchEntity::Projected { .. }))
             .flat_map(|(id, _)| std::iter::once(*id).chain(projected_point_ids(*id)))
             .collect();
         let sketch = resolved_sketch(mesh, step, stored);

@@ -94,7 +94,7 @@ fn projected(pd: &PersistentData, n: u128, entity: u128) -> (Uuid, SketchEntity)
     let fingerprint = pd.build().names.resolve(&name)[0].fingerprint;
     (
         id(n),
-        SketchEntity::ProjectedEdge {
+        SketchEntity::Projected {
             reference: Box::new(TopoRef {
                 name,
                 selector: RefSelector::Single,
@@ -179,7 +179,7 @@ fn a_projected_fillet_arc_solves() {
     let mut follower = sketch(vec![(60, 0.0, 0.0)], vec![]);
     follower.entities.push((
         id(50),
-        SketchEntity::ProjectedEdge {
+        SketchEntity::Projected {
             reference: Box::new(TopoRef {
                 name: built
                     .names
@@ -332,7 +332,7 @@ fn vanished_projected_edge_is_repairable() {
     let built = pd.build();
     assert!(
         built.errors.iter().any(|e| e.step == id(SKETCH)
-            && e.error == WalkError::Sketch(SketchError::MissingProjectedEdge)),
+            && e.error == WalkError::Sketch(SketchError::MissingProjection)),
         "{:?}",
         built.errors
     );

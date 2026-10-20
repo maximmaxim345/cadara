@@ -350,7 +350,7 @@ pub enum SketchEntity {
     },
     /// A model edge projected into the sketch plane. Resolved on every
     /// rebuild into a fixed line, circle or arc on [`projected_point_ids`].
-    ProjectedEdge {
+    Projected {
         /// Boxed: a reference dwarfs the other variants.
         reference: Box<TopoRef>,
     },
@@ -377,7 +377,7 @@ impl Hash for SketchEntity {
                 start.hash(state);
                 end.hash(state);
             }
-            Self::ProjectedEdge { reference } => {
+            Self::Projected { reference } => {
                 3u8.hash(state);
                 reference.hash(state);
             }
@@ -929,7 +929,7 @@ impl Sketch {
     pub fn has_projections(&self) -> bool {
         self.entities
             .iter()
-            .any(|(_, e)| matches!(e, SketchEntity::ProjectedEdge { .. }))
+            .any(|(_, e)| matches!(e, SketchEntity::Projected { .. }))
     }
 
     /// This sketch with its projected edges replaced by the fixed geometry
@@ -938,7 +938,7 @@ impl Sketch {
     pub fn with_projections(&self, walked: &Self) -> Self {
         let mut out = self.clone();
         for (id, entity) in &mut out.entities {
-            if !matches!(entity, SketchEntity::ProjectedEdge { .. }) {
+            if !matches!(entity, SketchEntity::Projected { .. }) {
                 continue;
             }
             let Some((_, resolved)) = walked.entities.iter().find(|(i, _)| i == id) else {
@@ -984,7 +984,7 @@ impl SketchEntity {
             Self::Line { start, end } => vec![*start, *end],
             Self::Circle { center, .. } => vec![*center],
             Self::Arc { center, start, end } => vec![*center, *start, *end],
-            Self::ProjectedEdge { .. } => vec![],
+            Self::Projected { .. } => vec![],
         }
     }
 }
@@ -1018,7 +1018,7 @@ impl SketchConstraint {
                 *value = match sketch.entity(*entity)? {
                     SketchEntity::Circle { radius, .. } => radius,
                     SketchEntity::Arc { center, start, .. } => pos(center)?.distance(pos(start)?),
-                    SketchEntity::Line { .. } | SketchEntity::ProjectedEdge { .. } => return None,
+                    SketchEntity::Line { .. } | SketchEntity::Projected { .. } => return None,
                 };
             }
             Self::Angle {
@@ -1152,7 +1152,7 @@ impl crate::operation::Operation for Sketch {
                 let mut dead = vec![id];
                 if matches!(
                     self.entities.iter().find(|(i, _)| *i == id),
-                    Some((_, SketchEntity::ProjectedEdge { .. }))
+                    Some((_, SketchEntity::Projected { .. }))
                 ) {
                     dead.extend(projected_point_ids(id));
                 }
@@ -1280,7 +1280,7 @@ impl SketchChange {
                 SketchEntity::Line { .. } => "Add line",
                 SketchEntity::Circle { .. } => "Add circle",
                 SketchEntity::Arc { .. } => "Add arc",
-                SketchEntity::ProjectedEdge { .. } => "Project edge",
+                SketchEntity::Projected { .. } => "Project edge",
             },
             Self::DeleteEntity { .. } => "Del entity",
             Self::SetEntity { .. } => "Change entity",

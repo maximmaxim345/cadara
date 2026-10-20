@@ -80,7 +80,7 @@ impl WalkState<'_> {
     ) -> Sketch {
         let mut out = sketch.clone();
         for (id, entity) in &mut out.entities {
-            let SketchEntity::ProjectedEdge { reference } = entity else {
+            let SketchEntity::Projected { reference } = entity else {
                 continue;
             };
             let Some(edge) = self
@@ -88,7 +88,7 @@ impl WalkState<'_> {
                 .resolve_single(reference)
                 .and_then(Shape::as_edge)
             else {
-                self.fail(step, SketchError::MissingProjectedEdge);
+                self.fail(step, SketchError::MissingProjection);
                 continue;
             };
             match project_edge(&edge, frame, *id) {
@@ -198,7 +198,7 @@ fn entity_edge(entity: &SketchEntity, sketch: &Sketch, frame: &ResolvedFrame) ->
             let c = pos(center)?;
             (*radius > 1e-12).then(|| Edge::circle(&frame.lift(c), &frame.normal_dir(), *radius))
         }
-        SketchEntity::ProjectedEdge { .. } => None,
+        SketchEntity::Projected { .. } => None,
         SketchEntity::Arc { start, end, .. } => {
             let (s, e) = (pos(start)?, pos(end)?);
             let arc = ArcSpan::of(entity, sketch)?;

@@ -47,8 +47,7 @@ pub fn trim_changes(
     mut next_id: impl FnMut() -> Uuid,
 ) -> Option<Vec<SketchChange>> {
     let (_, definition) = sketch.entities.iter().find(|(i, _)| *i == entity)?;
-    if sketch.pattern_copy(entity).is_some()
-        || matches!(definition, SketchEntity::ProjectedEdge { .. })
+    if sketch.pattern_copy(entity).is_some() || matches!(definition, SketchEntity::Projected { .. })
     {
         return None;
     }
@@ -78,7 +77,7 @@ pub fn trim_changes(
         SketchEntity::Arc { center, .. } | SketchEntity::Circle { center, .. } => {
             SketchEntity::Arc { center, start, end }
         }
-        SketchEntity::ProjectedEdge { .. } => unreachable!("projected edges are refused above"),
+        SketchEntity::Projected { .. } => unreachable!("projected edges are refused above"),
     };
     if let SketchEntity::Line { start, end } | SketchEntity::Arc { start, end, .. } = definition {
         changes.extend(
@@ -305,7 +304,7 @@ pub fn extend_changes(sketch: &Sketch, entity: Uuid, endpoint: Uuid) -> Option<V
             let to = turn.mul_add(swing, from);
             Point2D::new(radius.mul_add(to.cos(), c.x), radius.mul_add(to.sin(), c.y))
         }
-        SketchEntity::Circle { .. } | SketchEntity::ProjectedEdge { .. } => return None,
+        SketchEntity::Circle { .. } | SketchEntity::Projected { .. } => return None,
     };
     Some(vec![SketchChange::MovePoint {
         id: endpoint,

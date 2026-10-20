@@ -91,7 +91,7 @@ impl Roles {
                     SketchEntity::Circle { .. } | SketchEntity::Arc { .. } => {
                         roles.rounds.push(*id);
                     }
-                    SketchEntity::ProjectedEdge { .. } => return None,
+                    SketchEntity::Projected { .. } => return None,
                 },
             }
         }

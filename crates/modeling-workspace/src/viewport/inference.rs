@@ -369,7 +369,7 @@ fn line_direction(
 fn touches(sketch: &Sketch, round: Uuid, anchor: Uuid, at: Point2D) -> Option<bool> {
     let center = match sketch.entity(round)? {
         SketchEntity::Circle { center, .. } | SketchEntity::Arc { center, .. } => center,
-        SketchEntity::Line { .. } | SketchEntity::ProjectedEdge { .. } => return None,
+        SketchEntity::Line { .. } | SketchEntity::Projected { .. } => return None,
     };
     let d = unit(point_pos(sketch, anchor, &[])?, at)?;
     let r = unit(point_pos(sketch, center, &[])?, at)?;
@@ -650,7 +650,7 @@ pub(super) fn zone(
                         .capped(),
                     );
                 }
-                SketchEntity::ProjectedEdge { .. } => return None,
+                SketchEntity::Projected { .. } => return None,
             };
             along(
                 line,

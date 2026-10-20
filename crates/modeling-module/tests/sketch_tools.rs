@@ -142,7 +142,7 @@ fn projected_slab_model() -> PersistentData {
             let fingerprint = built.names.resolve(&name)[0].fingerprint;
             (
                 Uuid::from_u128(50 + i),
-                SketchEntity::ProjectedEdge {
+                SketchEntity::Projected {
                     reference: Box::new(TopoRef {
                         name,
                         selector: RefSelector::Single,

@@ -44,7 +44,7 @@ impl ModelingOperation {
             Self::Sketch(sketch) => {
                 plane_refs(&sketch.plane, &mut refs);
                 for (_, entity) in &sketch.entities {
-                    if let SketchEntity::ProjectedEdge { reference } = entity {
+                    if let SketchEntity::Projected { reference } = entity {
                         topo_refs(reference, &mut refs);
                     }
                 }
@@ -129,7 +129,7 @@ impl ModelingOperation {
             Self::Sketch(sketch) => {
                 plane_refs_mut(&mut sketch.plane, &mut refs);
                 for (_, entity) in &mut sketch.entities {
-                    if let SketchEntity::ProjectedEdge { reference } = entity {
+                    if let SketchEntity::Projected { reference } = entity {
                         refs.push(reference);
                     }
                 }

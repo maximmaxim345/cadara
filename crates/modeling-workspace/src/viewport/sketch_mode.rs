@@ -53,7 +53,7 @@ pub fn tessellate_entity(
             Some(arc_polyline(c, radius, start_angle, sweep))
         }
         // Projected edges coincide with the model edges already drawn.
-        SketchEntity::ProjectedEdge { .. } => None,
+        SketchEntity::Projected { .. } => None,
     }
 }
 
@@ -180,7 +180,7 @@ pub(super) fn closest_on_entity(
                 radius.mul_add(cursor_angle.sin(), c.y),
             ))
         }
-        SketchEntity::ProjectedEdge { .. } => None,
+        SketchEntity::Projected { .. } => None,
     }
 }
 
@@ -262,7 +262,7 @@ pub fn edit_snap(sketch: &Sketch, cursor: Point2D, px_per_world: f64) -> Snap {
             SketchEntity::Line { start: anchor, .. }
             | SketchEntity::Arc { center: anchor, .. }
             | SketchEntity::Circle { center: anchor, .. } => !is_fixed(sketch, *anchor),
-            SketchEntity::ProjectedEdge { .. } => false,
+            SketchEntity::Projected { .. } => false,
         })
         .filter_map(|(id, e)| {
             let p = closest_on_entity(sketch, e, cursor)?;

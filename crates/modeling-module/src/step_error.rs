@@ -116,7 +116,7 @@ pub enum SketchError {
     #[error(transparent)]
     Regions(#[from] ComputeRegionsError),
     #[error("A projected edge reference could not be resolved after rebuilding.")]
-    MissingProjectedEdge,
+    MissingProjection,
     #[error(transparent)]
     Projection(#[from] ProjectionError),
     #[error("The sketch constraints no longer solve with its projected geometry.")]
