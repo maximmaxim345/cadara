@@ -744,6 +744,7 @@ impl PointDrag {
         &self,
         sketch: &Sketch,
         preview: &[(Uuid, Point2D)],
+        radii: &[(Uuid, f64)],
         now: Instant,
     ) -> Vec<SketchChange> {
         let cursor = Cursor {
@@ -761,23 +762,28 @@ impl PointDrag {
             .filter(|(id, _)| settled(id))
             .collect();
         if caught.len() == self.held.len() {
-            return self.changes(sketch, preview);
+            return self.changes(sketch, preview, radii);
         }
         let mut settled = self.clone();
         settled.held = caught;
         match settled.step(sketch, cursor, false) {
-            Some(solved) => settled.changes(sketch, &solved.positions),
-            None => settled.changes(sketch, preview),
+            Some(solved) => settled.changes(sketch, &solved.positions, &solved.radii),
+            None => settled.changes(sketch, preview, radii),
         }
     }
 
-    fn changes(&self, sketch: &Sketch, preview: &[(Uuid, Point2D)]) -> Vec<SketchChange> {
+    fn changes(
+        &self,
+        sketch: &Sketch,
+        preview: &[(Uuid, Point2D)],
+        radii: &[(Uuid, f64)],
+    ) -> Vec<SketchChange> {
         let mut changes: Vec<SketchChange> = self
             .broken
             .iter()
             .map(|id| SketchChange::DeleteConstraint { id: *id })
             .collect();
-        let moves = drag_release_changes(sketch, preview);
+        let moves = drag_release_changes(sketch, preview, radii);
         if self.free {
             let base = self.unbroken(sketch);
             let mut released = base.clone();

@@ -1018,9 +1018,14 @@ pub enum SketchPick {
     Entity(Uuid),
 }
 
-/// `MovePoint` transactions for every previewed position that moved, pattern copies left to their sources.
+/// `MovePoint` and `SetCircleRadius` transactions for every previewed position and radius that
+/// changed, pattern copies left to their sources.
 #[must_use]
-pub fn drag_release_changes(sketch: &Sketch, preview: &[(Uuid, Point2D)]) -> Vec<SketchChange> {
+pub fn drag_release_changes(
+    sketch: &Sketch,
+    preview: &[(Uuid, Point2D)],
+    radii: &[(Uuid, f64)],
+) -> Vec<SketchChange> {
     let copies: std::collections::HashSet<Uuid> = sketch
         .pattern_copies()
         .into_iter()
@@ -1035,6 +1040,18 @@ pub fn drag_release_changes(sketch: &Sketch, preview: &[(Uuid, Point2D)]) -> Vec
             !copies.contains(id) && stored.get(id).is_some_and(|p| dist2d(*p, *pos) > 1e-9)
         })
         .map(|(id, pos)| SketchChange::MovePoint { id: *id, pos: *pos })
+        .chain(
+            radii
+                .iter()
+                .filter(|(id, radius)| {
+                    !copies.contains(id)
+                        && matches!(sketch.entity(*id), Some(SketchEntity::Circle { radius: r, .. }) if (r - radius).abs() > 1e-9)
+                })
+                .map(|(id, radius)| SketchChange::SetCircleRadius {
+                    id: *id,
+                    radius: *radius,
+                }),
+        )
         .collect()
 }
 

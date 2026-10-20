@@ -352,7 +352,7 @@ fn drag_emits_moves_only_on_release() {
     // Nothing changed in the sketch itself during the drag.
     assert_eq!(sketch, constrained_square());
 
-    let changes = drag_release_changes(&sketch, &preview);
+    let changes = drag_release_changes(&sketch, &preview, &[]);
     assert!(!changes.is_empty());
     assert!(changes
         .iter()
@@ -604,5 +604,5 @@ fn a_drag_that_moves_nothing_commits_nothing() {
         .iter()
         .map(|(id, p)| (*id, Point2D::new(p.pos.x + 1e-11, p.pos.y)))
         .collect();
-    assert!(drag_release_changes(&sketch, &preview).is_empty());
+    assert!(drag_release_changes(&sketch, &preview, &[]).is_empty());
 }

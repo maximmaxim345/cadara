@@ -431,7 +431,7 @@ pub(super) fn handle_left_release(
         }
         // A completed point drag commits one batch: its moves, snaps and breaks.
         if let (Some((step_id, sketch, _)), Some(drag)) = (active_sketch, &state.point_drag) {
-            let changes = drag.release_changes(sketch, &state.drag_preview, now);
+            let changes = drag.release_changes(sketch, &state.drag_preview, &state.drag_radii, now);
             state
                 .pending_changes
                 .extend(changes.into_iter().map(|c| (*step_id, c)));

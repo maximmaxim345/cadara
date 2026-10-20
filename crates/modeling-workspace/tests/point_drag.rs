@@ -94,7 +94,8 @@ fn released(drag: &PointDrag, sketch: &Sketch, solved: &DragSolve) -> Sketch {
 
 fn released_after(drag: &PointDrag, sketch: &Sketch, solved: &DragSolve, rest: u64) -> Sketch {
     let mut sketch = sketch.clone();
-    for change in drag.release_changes(&sketch.clone(), &solved.positions, now(rest)) {
+    for change in drag.release_changes(&sketch.clone(), &solved.positions, &solved.radii, now(rest))
+    {
         sketch.apply_change(change);
     }
     sketch
