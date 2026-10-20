@@ -163,17 +163,24 @@ impl PartWorkspace {
     }
 }
 
-/// How far the sketch is defined, in `SolidWorks` wording.
+/// The line of an under defined sketch with `dof` degrees of freedom.
+pub fn not_fully_defined(dof: usize) -> String {
+    format!("Not fully defined: {dof} free")
+}
+
+/// How far the sketch is defined.
 fn dof_line<'a>(sketch: &Sketch) -> iced::Element<'a, Message> {
     use iced::widget::text;
     let solved = solve_sketch(sketch, None);
     match (solved.status, solved.state) {
         (SolveStatus::Converged, Some(ConstraintState::UnderConstrained { dof })) => {
             icara::tooltip(
-                text(format!("Under defined: {dof} free")).size(icara::theme::TEXT_SMALL),
+                text(not_fully_defined(dof)).size(icara::theme::TEXT_SMALL),
                 format!(
-                "{dof} degrees of freedom left. Add dimensions or constraints to fix the sketch."
-            ),
+                    "The sketch can still move or resize in {dof} {}.\nAdd dimensions or \
+                     constraints until it is fully defined.",
+                    if dof == 1 { "way" } else { "ways" }
+                ),
             )
         }
         (SolveStatus::Converged, Some(ConstraintState::FullyConstrained)) => iced::widget::row![

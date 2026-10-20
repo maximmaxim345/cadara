@@ -614,7 +614,7 @@ fn sketch_candidates(
         let label = match (solved.status, solved.state) {
             _ if sketch.points.is_empty() && sketch.entities.is_empty() => "Empty sketch".into(),
             (SolveStatus::Converged, Some(ConstraintState::UnderConstrained { dof })) => {
-                format!("{dof} free")
+                crate::part::sketch_dialog::not_fully_defined(dof)
             }
             (SolveStatus::Converged, Some(ConstraintState::FullyConstrained)) => {
                 "Fully defined".into()

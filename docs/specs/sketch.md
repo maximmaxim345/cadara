@@ -53,7 +53,7 @@ choose plane                            sketching
 ┌ Sketch 2 ───────────────────┐        ┌ Sketch 2 ───────────────────┐
 │ Pick a plane or a flat face │        │ Plane   [ XY plane      ✕ ] │
 │ in the view.                │        │ Offset from plane [ 0 mm  ] │
-│ Plane   [ nothing picked  ] │        │ Under defined: 7 free       │
+│ Plane   [ nothing picked  ] │        │ Not fully defined: 7 free   │
 │                             │        │ ☐ Show all constraints      │
 ├──────────────┬──────────────┤        ├──────────────┬──────────────┤
 │   Cancel     │   Accept     │        │   Cancel     │   Accept     │
@@ -93,10 +93,11 @@ In sketch mode the header replaces the Document and Create groups with:
 - Constrain buttons are never greyed just because nothing is selected. They
   are greyed only when the current selection cannot start that constraint
   (section 3).
-- Degrees of freedom: dialog line `Under defined: 7 free` (tooltip "7 degrees
-  of freedom left. Add dimensions or constraints to fix the sketch"),
-  `Fully defined` with a check, or `Over defined` in `DANGER` with the
-  conflicting constraints highlighted. SolidWorks wording.
+- Degrees of freedom: dialog line `Not fully defined: 7 free` (tooltip "The
+  sketch can still move or resize in 7 ways. Add dimensions or constraints
+  until it is fully defined"), `Fully defined` with a check, or `Over
+  defined` in `DANGER` with the conflicting constraints highlighted. The
+  suggestion bar reads the same line while nothing is selected.
 
 ## 3. Constraint model: both directions, one state machine
 
