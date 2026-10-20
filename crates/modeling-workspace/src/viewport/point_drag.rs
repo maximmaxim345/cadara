@@ -448,19 +448,9 @@ impl PointDrag {
         };
         let candidates = if snaps { inferred.constraints } else { vec![] };
         let judged = self.take_snaps(&base, candidates, &judge, cursor);
-        let mut solved = if let Some(solved) = judged {
-            solved
-        } else {
-            let frozen = judged_frozen(&base, point, &self.held);
-            pinned_solve(
-                self.state(),
-                &mut self.judged,
-                &base,
-                point,
-                cursor.pos,
-                &self.held,
-                &frozen,
-            )?
+        let mut solved = match judged {
+            Some(solved) => solved,
+            None => self.judged_solve(sketch, cursor)?,
         };
         self.holding = None;
         if px(&solved) > TETHER_PX {
@@ -485,17 +475,7 @@ impl PointDrag {
                 let stored = !self.held.iter().any(|(i, _)| *i == id);
                 if stored && px(&solved) > hold_px(&base, point, &constraint, cursor) {
                     self.break_stored(&base, id, &constraint, cursor);
-                    let base = self.base(sketch);
-                    let frozen = judged_frozen(&base, point, &self.held);
-                    solved = pinned_solve(
-                        self.state(),
-                        &mut self.judged,
-                        &base,
-                        point,
-                        cursor.pos,
-                        &self.held,
-                        &frozen,
-                    )?;
+                    solved = self.judged_solve(sketch, cursor)?;
                 } else {
                     self.holding = Some(constraint);
                 }
@@ -519,6 +499,21 @@ impl PointDrag {
         self.gap_px = px(&solved);
         self.outside = self.dropped(&self.base(sketch), cursor);
         Some(solved)
+    }
+
+    /// The judging solve of the held snaps on `sketch` without what the drag broke.
+    fn judged_solve(&mut self, sketch: &Sketch, cursor: Cursor) -> Option<DragSolve> {
+        let base = self.base(sketch);
+        let frozen = judged_frozen(&base, self.point, &self.held);
+        pinned_solve(
+            self.state(),
+            &mut self.judged,
+            &base,
+            self.point,
+            cursor.pos,
+            &self.held,
+            &frozen,
+        )
     }
 
     /// Holds the `candidates` that move the point by at most their catch zone, returning the judged solve of the held snaps once solved.
