@@ -387,7 +387,7 @@ fn a_circle_centered_on_the_origin_next_to_a_point_on_the_axis_is_coincident_wit
 
 #[test]
 fn a_dragged_end_follows_the_cursor_off_its_own_point_and_line() {
-    use modeling_workspace::viewport::inference::{drag_inference, Classified};
+    use modeling_workspace::viewport::inference::{drag_inference, Classified, ModelSnaps};
     let sketch = diagonal();
     let mut classified = Classified::default();
     for cursor in [Point2D::new(1.05, 1.02), Point2D::new(0.7, 0.72)] {
@@ -396,6 +396,7 @@ fn a_dragged_end_follows_the_cursor_off_its_own_point_and_line() {
             Uuid::from_u128(2),
             at(cursor.x, cursor.y),
             &[],
+            &ModelSnaps::default(),
             &mut classified,
         );
         assert_eq!(inference.pos, cursor);
@@ -406,7 +407,7 @@ fn a_dragged_end_follows_the_cursor_off_its_own_point_and_line() {
 #[test]
 fn a_dragged_point_never_snaps_to_its_own_pattern_copy() {
     use modeling_module::operation::sketch_pattern::{copy_id, PatternKind, SketchPattern};
-    use modeling_workspace::viewport::inference::{drag_inference, Classified};
+    use modeling_workspace::viewport::inference::{drag_inference, Classified, ModelSnaps};
     let mut sketch = diagonal();
     sketch.points[0].1.pos = Point2D::new(0.1, 0.5);
     sketch.apply_change(SketchChange::SetPattern {
@@ -419,7 +420,14 @@ fn a_dragged_point_never_snaps_to_its_own_pattern_copy() {
     let copy = copy_id(Uuid::from_u128(30), Uuid::from_u128(1), 1);
     let mut classified = Classified::default();
     for (dragged, x) in [(Uuid::from_u128(1), -0.1), (copy, 0.1)] {
-        let inference = drag_inference(&sketch, dragged, at(x, 0.5), &[], &mut classified);
+        let inference = drag_inference(
+            &sketch,
+            dragged,
+            at(x, 0.5),
+            &[],
+            &ModelSnaps::default(),
+            &mut classified,
+        );
         assert_eq!(inference.pos, Point2D::new(x, 0.5), "{dragged}");
         assert!(inference.constraints.is_empty(), "{inference:?}");
     }
@@ -427,7 +435,7 @@ fn a_dragged_point_never_snaps_to_its_own_pattern_copy() {
 
 #[test]
 fn a_drag_refused_by_the_nearest_point_snaps_to_the_next_one() {
-    use modeling_workspace::viewport::inference::{drag_inference, Classified};
+    use modeling_workspace::viewport::inference::{drag_inference, Classified, ModelSnaps};
     let point = |id, x, y, fixed| {
         (
             Uuid::from_u128(id),
@@ -464,6 +472,7 @@ fn a_drag_refused_by_the_nearest_point_snaps_to_the_next_one() {
         Uuid::from_u128(2),
         at(2.0, 1.03),
         &[],
+        &ModelSnaps::default(),
         &mut Classified::default(),
     );
     assert_eq!(inference.pos, Point2D::new(2.07, 1.0), "{inference:?}");
@@ -544,7 +553,7 @@ fn a_free_line_lands_at_the_cursor_and_infers_nothing() {
 
 #[test]
 fn a_dragged_center_never_snaps_onto_a_point_on_its_own_rim() {
-    use modeling_workspace::viewport::inference::{drag_inference, Classified};
+    use modeling_workspace::viewport::inference::{drag_inference, Classified, ModelSnaps};
     let point = |id, x, y| {
         (
             Uuid::from_u128(id),
@@ -577,6 +586,7 @@ fn a_dragged_center_never_snaps_onto_a_point_on_its_own_rim() {
         Uuid::from_u128(1),
         at(1.17, 1.02),
         &[],
+        &ModelSnaps::default(),
         &mut Classified::default(),
     );
     assert!(inference.constraints.is_empty(), "{inference:?}");

@@ -1,10 +1,13 @@
 use super::camera::{Camera, FIT_FILL};
+use super::inference::{ModelSnaps, ENTITY_SNAP_PX, POINT_SNAP_PX};
 use super::navigation::{view_cube::CubeRegion, ViewAnimation};
 use super::plane_pick::PlaneCandidate;
 use super::point_drag::PointDrag;
-use super::sketch_mode::{SketchPick, ToolState};
+use super::sketch_mode::{closest_on_entity, Cursor, SketchPick, ToolState};
 use assembly_module::joint::Snap;
-use modeling_module::operation::sketch::{Point2D, Sketch, SketchChange, SketchConstraint};
+use modeling_module::operation::sketch::{
+    Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity,
+};
 use modeling_module::persistent_data::{BuiltModel, StepError, StepWarning};
 use modeling_module::persistent_user_data::SavedView;
 use modeling_module::profile::RegionRef;
@@ -51,6 +54,86 @@ pub struct SharedModel(pub std::sync::Arc<BuiltModel>);
 impl PartialEq for SharedModel {
     fn eq(&self, other: &Self) -> bool {
         std::sync::Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+/// The model geometry projected into the active sketch for snapping, for the
+/// model and sketch it was projected for, compared by identity.
+#[derive(Debug, Clone)]
+pub struct Projectable(std::sync::Arc<ProjectableParts>);
+
+/// The model, the sketch, its projections, them resolved and a bounding circle around each.
+type ProjectableParts = (SharedModel, Uuid, ModelSnaps, Sketch, Vec<(Point2D, f64)>);
+
+impl PartialEq for Projectable {
+    fn eq(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Projectable {
+    /// Projects the vertices and edges of `model` into the sketch `sketch`.
+    #[must_use]
+    pub fn new(model: SharedModel, sketch: Uuid) -> Self {
+        let all = ModelSnaps(model.0.projectable(sketch));
+        let resolved = all.onto(&Sketch::default());
+        // A circle around each projection, so `near` skips the far ones cheaply.
+        let bounds = all
+            .0
+            .iter()
+            .map(|p| {
+                let first = p
+                    .points
+                    .first()
+                    .map_or(Point2D::new(0.0, 0.0), |(_, at)| *at);
+                let spread = p
+                    .points
+                    .iter()
+                    .map(|(_, at)| at.distance(first))
+                    .fold(0.0, f64::max);
+                let radius = match p.curve {
+                    Some(SketchEntity::Circle { radius, .. }) => radius,
+                    _ => 0.0,
+                };
+                (first, spread + radius)
+            })
+            .collect();
+        Self(std::sync::Arc::new((model, sketch, all, resolved, bounds)))
+    }
+
+    #[must_use]
+    pub fn is_for(&self, model: &SharedModel, sketch: Uuid) -> bool {
+        self.0 .0 == *model && self.0 .1 == sketch
+    }
+
+    /// The projections within twice the snap zones of `cursor`, so the zones a drag holds snaps in stay covered.
+    #[must_use]
+    pub fn near(&self, cursor: Cursor) -> ModelSnaps {
+        let (_, _, all, resolved, bounds) = &*self.0;
+        let reach = |px: f64| 2.0 * px / cursor.px_per_world.max(1e-9);
+        let widest = reach(POINT_SNAP_PX.max(ENTITY_SNAP_PX));
+        ModelSnaps(
+            all.0
+                .iter()
+                .zip(bounds)
+                .filter(|(_, (at, radius))| at.distance(cursor.pos) - radius <= widest)
+                .map(|(p, _)| p)
+                .filter(|p| {
+                    p.curve.as_ref().map_or_else(
+                        || {
+                            p.points
+                                .iter()
+                                .any(|(_, at)| at.distance(cursor.pos) <= reach(POINT_SNAP_PX))
+                        },
+                        |curve| {
+                            closest_on_entity(resolved, curve, cursor.pos)
+                                .is_some_and(|on| on.distance(cursor.pos) <= reach(ENTITY_SNAP_PX))
+                        },
+                    )
+                })
+                .cloned()
+                .collect(),
+        )
     }
 }
 
@@ -182,6 +265,8 @@ pub struct ModelingViewportState {
     pub parts: Vec<(modeling_module::body::PartId, u32)>,
     /// The last build, for queries on its exact geometry.
     pub model: Option<SharedModel>,
+    /// The model geometry the active sketch can snap onto.
+    pub projectable: Option<Projectable>,
     /// World box around the model and visible sketches, `None` when empty.
     pub scene_bounds: SceneBounds,
     /// An image file picked for a draft, drawn until the project stores it.

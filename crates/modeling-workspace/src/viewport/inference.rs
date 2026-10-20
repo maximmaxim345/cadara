@@ -1,11 +1,13 @@
 //! Where a drawn or dragged sketch point lands and the constraints that hold it there.
 
 use iced::time::Duration;
+use modeling_module::operation::sketch::SketchPoint;
 use modeling_module::operation::sketch::{
     Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, ORIGIN, X_AXIS, Y_AXIS,
 };
 use modeling_module::operation::sketch_solve::takes_freedom;
 use modeling_module::operation::Operation;
+use modeling_module::persistent_data::ModelProjection;
 use uuid::Uuid;
 
 use super::sketch_mode::{closest_on_entity, dist2d, point_pos, Cursor};
@@ -71,6 +73,105 @@ impl Zone {
 
     pub(super) fn holds(&self) -> bool {
         self.off <= self.hold
+    }
+}
+
+/// Model vertices and edges a point can snap onto, projected into the sketch
+/// only by a committed constraint on them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ModelSnaps(pub Vec<ModelProjection>);
+
+impl ModelSnaps {
+    /// `sketch` with these projections resolved in it, as fixed points and curves.
+    #[must_use]
+    pub fn onto(&self, sketch: &Sketch) -> Sketch {
+        let mut out = sketch.clone();
+        for projection in &self.0 {
+            out.points.extend(projection.points.iter().map(|(id, pos)| {
+                (
+                    *id,
+                    SketchPoint {
+                        pos: *pos,
+                        fixed: true,
+                    },
+                )
+            }));
+            out.entities
+                .extend(projection.curve.clone().map(|curve| (projection.id, curve)));
+        }
+        out
+    }
+
+    fn is_point(&self, id: Uuid) -> bool {
+        self.0
+            .iter()
+            .any(|p| p.points.iter().any(|(point, _)| *point == id))
+    }
+
+    fn is_edge(&self, id: Uuid) -> bool {
+        self.0.iter().any(|p| p.id == id && p.curve.is_some())
+    }
+
+    fn vertices(&self) -> impl Iterator<Item = (Uuid, Point2D)> + '_ {
+        self.0
+            .iter()
+            .filter(|p| p.curve.is_none())
+            .flat_map(|p| p.points.iter().copied())
+    }
+
+    fn uses(projection: &ModelProjection, refs: &[Uuid]) -> bool {
+        refs.iter()
+            .any(|r| *r == projection.id || projection.points.iter().any(|(point, _)| point == r))
+    }
+
+    /// These and `other`'s projections, each once.
+    #[must_use]
+    pub fn with(&self, other: &Self) -> Self {
+        let mut out = self.clone();
+        out.0.extend(
+            other
+                .0
+                .iter()
+                .filter(|p| self.0.iter().all(|q| q.id != p.id))
+                .cloned(),
+        );
+        out
+    }
+
+    /// The projections holding a point or curve of `refs`.
+    #[must_use]
+    pub fn used_by(&self, refs: &[Uuid]) -> Self {
+        Self(
+            self.0
+                .iter()
+                .filter(|p| Self::uses(p, refs))
+                .cloned()
+                .collect(),
+        )
+    }
+
+    /// `changes` with each projection a constraint among them uses stored before its first use.
+    #[must_use]
+    pub fn stored_in(&self, changes: Vec<SketchChange>) -> Vec<SketchChange> {
+        let mut stored: Vec<Uuid> = vec![];
+        let mut out = Vec::with_capacity(changes.len());
+        for change in changes {
+            if let SketchChange::AddConstraint { constraint, .. } = &change {
+                for projection in &self.0 {
+                    if !stored.contains(&projection.id)
+                        && Self::uses(projection, &constraint.refs())
+                    {
+                        stored.push(projection.id);
+                        out.push(SketchChange::AddEntity {
+                            id: projection.id,
+                            entity: projection.entity.clone(),
+                        });
+                    }
+                }
+            }
+            out.push(change);
+        }
+        out
     }
 }
 
@@ -161,12 +262,15 @@ fn mirrored(at: Point2D, axis: Uuid) -> Option<Point2D> {
 
 /// The snap targets of a point at `cursor` in priority order, each kind
 /// nearest first: the constraint putting `subject` on it and where it lands.
-/// `ends` are the other ends of the lines `subject` ends, which it mirrors in the axes.
+/// `ends` are the other ends of the lines `subject` ends, which it mirrors in
+/// the axes. The `model` vertices rank after the sketch's own point targets
+/// and its edges after the sketch's curves.
 fn point_targets(
     sketch: &Sketch,
     subject: Uuid,
     cursor: Cursor,
     ends: &[Uuid],
+    model: &ModelSnaps,
     is_target: impl Fn(Uuid) -> bool,
 ) -> Vec<(SketchConstraint, Point2D)> {
     let at = cursor.pos;
@@ -181,13 +285,19 @@ fn point_targets(
         near.sort_by(|a, b| a.0.total_cmp(&b.0));
         near.into_iter().map(|(_, c, p)| (c, p))
     };
+    let coincident = |(id, pos)| (SketchConstraint::Coincident { a: subject, b: id }, pos);
     let points = sketch
         .points
         .iter()
-        .filter(|(id, _)| is_target(*id))
+        .filter(|(id, _)| is_target(*id) && !model.is_point(*id))
         .map(|(id, p)| (*id, p.pos))
         .chain([(ORIGIN, Point2D::default())])
-        .map(|(id, pos)| (SketchConstraint::Coincident { a: subject, b: id }, pos))
+        .map(coincident)
+        .collect();
+    let vertices = model
+        .vertices()
+        .filter(|(id, _)| is_target(*id))
+        .map(coincident)
         .collect();
     let midpoints = sketch
         .entities
@@ -196,7 +306,7 @@ fn point_targets(
             let SketchEntity::Line { start, end } = entity else {
                 return None;
             };
-            if !is_target(*id) {
+            if !is_target(*id) || model.is_edge(*id) {
                 return None;
             }
             let (a, b) = (
@@ -230,7 +340,7 @@ fn point_targets(
             })
         })
         .collect();
-    let curves = sketch
+    let (edges, curves): (Vec<_>, Vec<_>) = sketch
         .entities
         .iter()
         .filter(|(id, _)| is_target(*id))
@@ -243,7 +353,7 @@ fn point_targets(
                 closest_on_entity(sketch, e, at)?,
             ))
         })
-        .collect();
+        .partition(|(c, _)| c.refs().iter().any(|r| model.is_edge(*r)));
     let on = |axis| SketchConstraint::PointOnEntity {
         point: subject,
         entity: axis,
@@ -256,7 +366,9 @@ fn point_targets(
     in_range(points, point_radius)
         .chain(in_range(midpoints, point_radius))
         .chain(in_range(mirrors, point_radius))
+        .chain(in_range(vertices, point_radius))
         .chain(in_range(curves, entity_radius))
+        .chain(in_range(edges, entity_radius))
         .chain(axis)
         .collect()
 }
@@ -415,8 +527,9 @@ fn nearest_direction(
 /// Infers where the point `subject` of `sketch` lands near `cursor` and what holds it there.
 ///
 /// The nearest stored point or the origin wins, then a line midpoint, then the
-/// other end of a line through it mirrored in a sketch axis, then a curve or a
-/// sketch axis. Without one, the point follows the direction a
+/// other end of a line through it mirrored in a sketch axis, then a `model`
+/// vertex, then a curve, a `model` edge or a sketch axis. `sketch` holds the
+/// `model` projections. Without one, the point follows the direction a
 /// line through it snaps onto. Lines through it then pick up a direction
 /// and, ending on a circle or arc, Tangent.
 /// Arcs ending at it pick up Tangent with a line they leave along.
@@ -432,6 +545,7 @@ pub fn infer(
     cursor: Cursor,
     excluded: &[Uuid],
     refused: &[SketchConstraint],
+    model: &ModelSnaps,
     classified: &mut Classified,
 ) -> Inference {
     let uses_subject = |id: Uuid| {
@@ -463,7 +577,7 @@ pub fn infer(
         kept
     };
     let ends: Vec<Uuid> = through.iter().map(|(_, end)| *end).collect();
-    let target = point_targets(sketch, subject, cursor, &ends, |id| {
+    let target = point_targets(sketch, subject, cursor, &ends, model, |id| {
         id != subject && !excluded.contains(&id) && !uses_subject(id)
     })
     .into_iter()
@@ -766,12 +880,15 @@ pub(super) fn holds_point(constraint: &SketchConstraint, subject: Uuid) -> bool 
 /// Where a drag of `point` toward `cursor` lands and what holds it there,
 /// never on its pattern source, copies or their curves, a center never on its
 /// own rim, never by `refused`.
+///
+/// `sketch` holds the `model` projections.
 #[must_use]
 pub fn drag_inference(
     sketch: &Sketch,
     point: Uuid,
     cursor: Cursor,
     refused: &[SketchConstraint],
+    model: &ModelSnaps,
     classified: &mut Classified,
 ) -> Inference {
     let copies = sketch.pattern_copies();
@@ -818,5 +935,5 @@ pub fn drag_inference(
         .chain(relatives.iter().copied())
         .chain(rims)
         .collect();
-    infer(sketch, point, cursor, &excluded, refused, classified)
+    infer(sketch, point, cursor, &excluded, refused, model, classified)
 }

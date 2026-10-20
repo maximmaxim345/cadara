@@ -280,7 +280,7 @@ use modeling_module::operation::Operation;
 
 use super::inference::{
     arc_end_tangent, holds_point, infer, is_fixed, mark_automatic, Classified, Inference,
-    ENTITY_SNAP_PX, POINT_SNAP_PX,
+    ModelSnaps, ENTITY_SNAP_PX, POINT_SNAP_PX,
 };
 use modeling_module::session_data::{ConstraintKind, SketchTool};
 
@@ -352,6 +352,10 @@ pub struct ToolState {
     pub hints: Vec<SketchConstraint>,
     /// Places points at the cursor, inferring nothing.
     pub free: bool,
+    /// The model geometry near the cursor the next click can snap onto.
+    pub model: ModelSnaps,
+    /// The model geometry the pending points snapped onto.
+    carried: ModelSnaps,
     /// Ids of the next click's changes, the same on every hover until a click takes them.
     ids: Vec<Uuid>,
     classified: Classified,
@@ -387,16 +391,16 @@ impl Ids<'_> {
     }
 }
 
-/// Infers where `subject` lands with `shape` drawn on `sketch`, never on what `shape` adds, at the cursor when `free`.
+/// Infers where `subject` lands with `shape` drawn on `sketch`, never on what `shape` adds, at the cursor when the tool is free.
 fn infer_drawn(
     sketch: &Sketch,
     shape: &[SketchChange],
     subject: Uuid,
     cursor: Cursor,
     classified: &mut Classified,
-    free: bool,
+    state: &ToolState,
 ) -> Inference {
-    if free {
+    if state.free {
         return Inference {
             pos: cursor.pos,
             constraints: vec![],
@@ -410,7 +414,15 @@ fn infer_drawn(
         }
         trial.apply_change(change.clone());
     }
-    infer(&trial, subject, cursor, &excluded, &[], classified)
+    infer(
+        &trial,
+        subject,
+        cursor,
+        &excluded,
+        &[],
+        &state.model,
+        classified,
+    )
 }
 
 /// A free point at `pos`.
@@ -587,7 +599,7 @@ fn draw(
             },
         });
     }
-    let inference = infer_drawn(sketch, &shape, subject, cursor, classified, state.free);
+    let inference = infer_drawn(sketch, &shape, subject, cursor, classified, state);
     proposal.pos = inference.pos;
     if position_only {
         let on = match inference.constraints.first() {
@@ -869,6 +881,13 @@ pub fn tool_click(
     if tool == SketchTool::CenterArc {
         variants::track_sweep(state, cursor.pos);
     }
+    // Trim and Extend act on the sketch's own curves only.
+    state.model = if drag_draws(tool) {
+        state.model.with(&state.carried)
+    } else {
+        ModelSnaps::default()
+    };
+    let sketch = &state.model.onto(sketch);
     let mut pool = std::mem::take(&mut state.ids);
     let mut classified = std::mem::take(&mut state.classified);
     let proposal = propose(
@@ -888,7 +907,22 @@ pub fn tool_click(
     if state.pending.len() != 2 {
         state.sweep = 0.0;
     }
+    let pending: Vec<Uuid> = state
+        .pending
+        .iter()
+        .flat_map(|p| {
+            p.changes
+                .iter()
+                .flat_map(|change| match change {
+                    SketchChange::AddConstraint { constraint, .. } => constraint.refs(),
+                    _ => vec![],
+                })
+                .chain([p.point])
+        })
+        .collect();
+    state.carried = state.model.used_by(&pending);
     let mut out = proposal.output;
+    out.changes = state.model.stored_in(out.changes);
     out.changes.extend(mark_automatic(&out.inferred));
     if out.committed {
         state.preview.clear();
@@ -969,6 +1003,8 @@ pub fn tool_hover(
     if tool == SketchTool::CenterArc {
         variants::track_sweep(state, cursor.pos);
     }
+    state.model = state.model.with(&state.carried);
+    let sketch = &state.model.onto(sketch);
     let mut pool = std::mem::take(&mut state.ids);
     let mut classified = std::mem::take(&mut state.classified);
     let proposal = propose(

@@ -19,7 +19,7 @@ use super::{
     sketch_mode::{drag_draws, tessellate_entity, ToolState},
     sketch_overlay::{resolved_sketch, SketchDrawData},
     sketch_picks::visible_sketches,
-    state::{DrawnPoints, ModelingViewportState, PickMode, SelectedPick, SharedModel},
+    state::{DrawnPoints, ModelingViewportState, PickMode, Projectable, SelectedPick, SharedModel},
     value_handle::{value_handle, HandleShape, HandleTarget, SelectionTool, ValueHandle},
 };
 use modeling_module::operation::sketch::ResolvedFrame;
@@ -156,6 +156,16 @@ pub fn run(
         .filter(|id| hidden.contains(id))
         .collect();
     mirror_walked_sketches(&mut state, &session, persistent.steps(), mesh);
+    state.projectable = match (session.active_sketch, &mesh.model) {
+        (Some(sketch), Some(model)) => Some(
+            state
+                .projectable
+                .take()
+                .filter(|p| p.is_for(model, sketch))
+                .unwrap_or_else(|| Projectable::new(model.clone(), sketch)),
+        ),
+        _ => None,
+    };
     let in_sketch_mode = session.active_sketch.is_some();
     // The sketch being edited plus its resolved frame, for tool gestures.
     let active_sketch = session.active_sketch.and_then(|step_id| {

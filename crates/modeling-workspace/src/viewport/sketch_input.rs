@@ -9,6 +9,7 @@ use super::camera::Projection;
 use super::{
     axis_pick, constrain,
     dimension_layout::DimensionDrag,
+    inference::ModelSnaps,
     manipulator::{drag_manipulator, grab_manipulator},
     model_picks::{model_hover, project_hit, selected_pick, toggle_model_pick},
     navigation::{orbit, orbiting, pan},
@@ -99,10 +100,12 @@ pub(super) fn drag_to(
         state.dragging = true;
         let cursor = plane_cursor(state, active_sketch, position, bounds);
         let free = !state.snaps();
-        if let (Some((_, sketch, _)), Some((_, cursor)), Some(drag)) =
-            (active_sketch, cursor, state.point_drag.as_mut())
+        let model = cursor.map(|(_, cursor)| model_snaps(state, cursor));
+        if let (Some((_, sketch, _)), Some((_, cursor)), Some(drag), Some(model)) =
+            (active_sketch, cursor, state.point_drag.as_mut(), model)
         {
             drag.free = free;
+            drag.model = model;
             if let Some(solved) = drag.update(sketch, cursor, now) {
                 state.drag_preview = solved.positions;
                 state.drag_radii = solved.radii;
@@ -125,6 +128,7 @@ pub(super) fn drag_to(
                         .press_position
                         .and_then(|press| plane_cursor(state, active_sketch, press, bounds));
                     if let (Some((sid, cursor)), Some((_, sketch, _))) = (press, active_sketch) {
+                        state.tool_state.model = model_snaps(state, cursor);
                         let output = tool_click(active_tool, &mut state.tool_state, cursor, sketch);
                         state
                             .pending_changes
@@ -137,6 +141,7 @@ pub(super) fn drag_to(
             plane_cursor(state, active_sketch, position, bounds),
             active_sketch,
         ) {
+            state.tool_state.model = model_snaps(state, cursor);
             tool_hover(active_tool, &mut state.tool_state, cursor, sketch);
         }
     } else if modifiers.shift() {
@@ -251,6 +256,7 @@ fn sketch_hover(
             plane_cursor(state, active_sketch, position, bounds),
             active_sketch,
         ) {
+            state.tool_state.model = model_snaps(state, cursor);
             state.sketch_cursor = Some(tool_hover(
                 active_tool,
                 &mut state.tool_state,
@@ -324,6 +330,14 @@ fn region_at(
     profile
         .region_containing(cursor)
         .map(|region| region.key.boundary.clone())
+}
+
+/// The model geometry near `cursor` a sketch point can snap onto.
+fn model_snaps(state: &ModelingViewportState, cursor: Cursor) -> ModelSnaps {
+    state
+        .projectable
+        .as_ref()
+        .map_or_else(ModelSnaps::default, |p| p.near(cursor))
 }
 
 /// Cursor mapped onto the active sketch plane.
@@ -416,6 +430,7 @@ pub(super) fn handle_left_release(
                 if let Some((sid, cursor)) =
                     plane_cursor(state, active_sketch, state.cursor_position, bounds)
                 {
+                    state.tool_state.model = model_snaps(state, cursor);
                     let output =
                         tool_click(session.active_tool, &mut state.tool_state, cursor, sketch);
                     state.tool_done |= output.finished
@@ -478,6 +493,7 @@ pub(super) fn handle_left_release(
                 } else if let Some((_, cursor)) =
                     plane_cursor(state, active_sketch, state.cursor_position, bounds)
                 {
+                    state.tool_state.model = model_snaps(state, cursor);
                     let output =
                         tool_click(session.active_tool, &mut state.tool_state, cursor, sketch);
                     state.tool_done |= output.finished;

@@ -4,7 +4,7 @@ use crate::part::design_panel::StepMessage;
 use crate::part::parts_panel::PanelMessage;
 use crate::part::{Cx, Message, PartWorkspace};
 use modeling_module::body::PartId;
-use modeling_module::operation::sketch::SketchChange;
+use modeling_module::operation::sketch::{SketchChange, SketchEntity};
 use modeling_module::session_data::{SessionChange, SketchTool};
 use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
@@ -59,13 +59,7 @@ impl PartWorkspace {
                 .filter(|(id, _)| *id == sketch_id)
                 .map(|(_, change)| change.clone())
                 .collect();
-            let added: Vec<Uuid> = changes
-                .iter()
-                .filter_map(|change| match change {
-                    SketchChange::AddEntity { id, .. } => Some(*id),
-                    _ => None,
-                })
-                .collect();
+            let added: Vec<Uuid> = changes.iter().filter_map(drawn_curve).collect();
             if self.construction_armed && !added.is_empty() {
                 self.construction_armed = false;
                 changes.extend(added.into_iter().map(|id| SketchChange::SetConstruction {
@@ -140,5 +134,17 @@ impl PartWorkspace {
         self.sync_pattern_highlight(&cx.read());
         Self::sync_picked_image(&cx.read());
         placement
+    }
+}
+
+/// The curve `change` draws, `None` for changes adding none and for projections.
+const fn drawn_curve(change: &SketchChange) -> Option<Uuid> {
+    match change {
+        SketchChange::AddEntity {
+            entity: SketchEntity::Projected { .. },
+            ..
+        } => None,
+        SketchChange::AddEntity { id, .. } => Some(*id),
+        _ => None,
     }
 }

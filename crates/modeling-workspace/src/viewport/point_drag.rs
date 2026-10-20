@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use super::inference::{
     drag_inference, hold_px, holds_point, is_fixed, joint_zone, mark_automatic, rests_on, target,
-    zone, Classified, Zone, SNAP_SETTLE,
+    zone, Classified, ModelSnaps, Zone, SNAP_SETTLE,
 };
 use super::sketch_mode::{drag_release_changes, Cursor};
 
@@ -31,6 +31,10 @@ pub struct PointDrag {
     pub broken: Vec<Uuid>,
     /// Snaps nothing and leaves behind what snapped onto the dragged geometry, as while the command key is held.
     pub free: bool,
+    /// The model geometry near the cursor the point can snap onto.
+    pub model: ModelSnaps,
+    /// The model geometry the held snaps snapped onto.
+    carried: ModelSnaps,
     /// Snaps that broke or gave way, offered again once the cursor left their snap zone.
     cooling: Vec<SketchConstraint>,
     /// The cursor on the sketch plane.
@@ -276,6 +280,8 @@ impl PointDrag {
             taken: vec![],
             broken: vec![],
             free: false,
+            model: ModelSnaps::default(),
+            carried: ModelSnaps::default(),
             cooling: vec![],
             cursor: Point2D::default(),
             px_per_world: 1.0,
@@ -429,7 +435,10 @@ impl PointDrag {
 
     /// Snaps, breaks and solves toward the cursor at `now`, `None` keeping the last preview.
     pub fn update(&mut self, sketch: &Sketch, cursor: Cursor, now: Instant) -> Option<DragSolve> {
-        let solved = self.step(sketch, cursor, true);
+        self.model = self.model.with(&self.carried);
+        let solved = self.step(&self.model.onto(sketch), cursor, true);
+        let refs: Vec<Uuid> = self.held.iter().flat_map(|(_, c)| c.refs()).collect();
+        self.carried = self.model.used_by(&refs);
         let held = &self.held;
         self.taken
             .retain(|(id, _)| held.iter().any(|(h, _)| h == id));
@@ -459,7 +468,7 @@ impl PointDrag {
         );
     }
 
-    /// Breaks and solves toward the cursor, taking new snaps only when `snaps`.
+    /// Breaks and solves toward the cursor, taking new snaps only when `snaps`. `sketch` holds the projections of `model`.
     fn step(&mut self, sketch: &Sketch, cursor: Cursor, snaps: bool) -> Option<DragSolve> {
         self.cursor = cursor.pos;
         self.px_per_world = cursor.px_per_world;
@@ -472,12 +481,12 @@ impl PointDrag {
             self.cooling
                 .extend(self.held.drain(..).map(|(_, constraint)| constraint));
         }
-        let reach = drag_inference(&base, self.point, cursor, &[], &mut self.classified);
+        let (point, model) = (self.point, self.model.clone());
+        let reach = drag_inference(&base, point, cursor, &[], &model, &mut self.classified);
         let cooling = self.cool(&base, &reach.constraints, cursor);
         self.refused.retain(|(c, _)| reach.constraints.contains(c));
         self.let_go(&base, cursor);
-        let inferred = drag_inference(&base, self.point, cursor, &cooling, &mut self.classified);
-        let point = self.point;
+        let inferred = drag_inference(&base, point, cursor, &cooling, &model, &mut self.classified);
         let px = |solved: &DragSolve| solved.gap * cursor.px_per_world;
         // Snaps and breaks are judged with the far ends of automatically directed lines still, so such a line can't dodge them by moving along.
         let judge = |held: &[(Uuid, SketchConstraint)], base: &Sketch| {
@@ -760,6 +769,8 @@ impl PointDrag {
             pos: self.cursor,
             px_per_world: self.px_per_world,
         };
+        let model = self.model.with(&self.carried);
+        let sketch = &model.onto(sketch);
         let settled = |id: &Uuid| {
             self.taken
                 .iter()
@@ -771,14 +782,16 @@ impl PointDrag {
             .filter(|(id, _)| settled(id))
             .collect();
         if caught.len() == self.held.len() {
-            return self.changes(sketch, preview, radii);
+            return model.stored_in(self.changes(sketch, preview, radii));
         }
         let mut settled = self.clone();
         settled.held = caught;
-        match settled.step(sketch, cursor, false) {
+        settled.model = model.clone();
+        let changes = match settled.step(sketch, cursor, false) {
             Some(solved) => settled.changes(sketch, &solved.positions, &solved.radii),
             None => settled.changes(sketch, preview, radii),
-        }
+        };
+        model.stored_in(changes)
     }
 
     fn changes(
