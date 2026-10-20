@@ -299,7 +299,7 @@ impl PartWorkspace {
         }
     }
 
-    /// Gives an Extrude or Revolve without profiles the single region of its sketch, while no step builds on that sketch.
+    /// Gives an Extrude or Revolve without profiles the single filled region of its sketch, while no step builds on that sketch.
     fn seed_only_region(cx: &ViewCx<'_>, operation: &mut ModelingOperation) {
         let (sketch_id, regions) = match operation {
             ModelingOperation::Extrude(e) if e.faces.is_empty() => (e.sketch_id, &mut e.regions),
@@ -563,10 +563,10 @@ pub fn round_nice(value: f64) -> f64 {
     step * magnitude
 }
 
-/// The region of a sketch that has exactly one.
+/// The filled region of a sketch that has exactly one.
 fn only_region(sketch_id: Uuid, sketch: &Sketch) -> Option<RegionRef> {
     let profile = modeling_module::profile::build_profile(sketch_id, sketch);
-    let [region] = profile.regions.as_slice() else {
+    let [region] = profile.filled_regions()[..] else {
         return None;
     };
     Some(RegionRef {

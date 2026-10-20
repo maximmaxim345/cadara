@@ -579,11 +579,11 @@ fn one_side(sketch: &Sketch, a: [f64; 2], b: [f64; 2]) -> bool {
         || extents.iter().all(|(_, high)| *high <= tolerance)
 }
 
-/// Every region of `sketch`, for an extrude of all of it.
+/// The filled regions of `sketch`, for an extrude of all of it that keeps its holes.
 fn closed_regions(id: Uuid, sketch: &Sketch) -> Vec<RegionRef> {
     modeling_module::profile::build_profile(id, sketch)
-        .regions
-        .iter()
+        .filled_regions()
+        .into_iter()
         .map(|region| RegionRef {
             key: region.key.clone(),
             probe: region.probe,

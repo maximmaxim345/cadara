@@ -835,6 +835,28 @@ impl Profile {
         }
     }
 
+    /// The regions inside an even number of hole loops, the profiles a tool picks by default so holes stay open and islands in them fill.
+    #[must_use]
+    pub fn filled_regions(&self) -> Vec<&ProfileRegion> {
+        let holes: Vec<Vec<Point2D>> = self
+            .regions
+            .iter()
+            .flat_map(|region| &region.holes)
+            .map(|hole| region_loop_polygon(self, hole))
+            .collect();
+        self.regions
+            .iter()
+            .filter(|region| {
+                holes
+                    .iter()
+                    .filter(|hole| point_in_polygon(hole, region.probe))
+                    .count()
+                    % 2
+                    == 0
+            })
+            .collect()
+    }
+
     /// Smallest region containing the point, `None` when the point lies in
     /// no enclosed area.
     #[must_use]

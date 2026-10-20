@@ -385,6 +385,49 @@ fn square_with_hole_yields_ring_and_disk() {
 }
 
 #[test]
+fn a_plate_with_two_holes_has_one_filled_region() {
+    let mut sketch = square_sketch();
+    for (i, x) in [0.25, 0.75].into_iter().enumerate() {
+        let center = Uuid::from_u128(5 + i as u128);
+        sketch.points.push((center, pt(x, 0.5)));
+        sketch.entities.push((
+            Uuid::from_u128(15 + i as u128),
+            SketchEntity::Circle {
+                center,
+                radius: 0.1,
+            },
+        ));
+    }
+    let profile = build_profile(sketch_id(), &sketch);
+    assert_eq!(profile.regions.len(), 3);
+    let filled = profile.filled_regions();
+    assert_eq!(filled.len(), 1, "the hole discs lie inside the plate");
+    assert_eq!(filled[0].holes.len(), 2);
+}
+
+#[test]
+fn an_island_inside_a_hole_is_filled() {
+    let mut sketch = square_sketch();
+    sketch.points.push((Uuid::from_u128(5), pt(0.5, 0.5)));
+    for (i, radius) in [0.4, 0.1].into_iter().enumerate() {
+        sketch.entities.push((
+            Uuid::from_u128(15 + i as u128),
+            SketchEntity::Circle {
+                center: Uuid::from_u128(5),
+                radius,
+            },
+        ));
+    }
+    let profile = build_profile(sketch_id(), &sketch);
+    assert_eq!(profile.regions.len(), 3);
+    let filled = profile.filled_regions();
+    assert_eq!(filled.len(), 2, "the plate and the island, not the ring");
+    assert!(filled
+        .iter()
+        .any(|r| r.holes.is_empty() && r.outer.fragments[0].0.entity == Uuid::from_u128(16)));
+}
+
+#[test]
 fn overlapping_circles_yield_three_stable_regions() {
     let sketch = Sketch {
         points: vec![

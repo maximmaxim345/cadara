@@ -522,7 +522,12 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   ends once the tool opens. The dialog then picks into its first empty
   field, else into its first field when picking there keeps the preview
   (regions and sketch curves). Editing a step opens it the same way, the
-  field showing what it holds.
+  field showing what it holds. Finish and extrude picks the sketch's filled
+  regions (`Profile::filled_regions`), and an Extrude or Revolve opened
+  without regions on a sketch nothing builds from yet picks its filled
+  region when it has exactly one. A region inside an odd number of hole
+  loops stays out and one inside an even number (an island in a hole) is
+  picked, so holes stay holes until clicked.
 - Model tools judge their fit the same way (`tool_fit::ToolFit`):
   `Complete` when the selection fills every field the tool needs, `Partial`
   when the tool opens with some or none filled, `Invalid` only when the
