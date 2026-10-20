@@ -298,6 +298,16 @@ fn translate_constraint(
                 sys.constrain(Constraint::Vertical(a, b));
             }
         }
+        SketchConstraint::HorizontalPoints { a, b } => {
+            if let (Some(a), Some(b)) = (point(&a), point(&b)) {
+                sys.constrain(Constraint::Horizontal(a, b));
+            }
+        }
+        SketchConstraint::VerticalPoints { a, b } => {
+            if let (Some(a), Some(b)) = (point(&a), point(&b)) {
+                sys.constrain(Constraint::Vertical(a, b));
+            }
+        }
         SketchConstraint::Distance { a, b, value, axis } => {
             if let (Some(a), Some(b)) = (point(&a), point(&b)) {
                 let ((ax, ay), (bx, by)) = (sys.point(a), sys.point(b));

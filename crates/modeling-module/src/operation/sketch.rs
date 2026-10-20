@@ -470,11 +470,22 @@ pub enum SketchConstraint {
         a: Uuid,
         b: Uuid,
     },
+    /// Two points at the same height.
+    HorizontalPoints {
+        a: Uuid,
+        b: Uuid,
+    },
+    /// Two points one above the other.
+    VerticalPoints {
+        a: Uuid,
+        b: Uuid,
+    },
 }
 
 impl Eq for SketchConstraint {}
 
 impl Hash for SketchConstraint {
+    #[allow(clippy::too_many_lines, reason = "one arm per constraint kind")]
     fn hash<H: Hasher>(&self, state: &mut H) {
         match self {
             Self::Coincident { a, b } => {
@@ -564,6 +575,16 @@ impl Hash for SketchConstraint {
             }
             Self::Concentric { a, b } => {
                 15u8.hash(state);
+                a.hash(state);
+                b.hash(state);
+            }
+            Self::HorizontalPoints { a, b } => {
+                16u8.hash(state);
+                a.hash(state);
+                b.hash(state);
+            }
+            Self::VerticalPoints { a, b } => {
+                17u8.hash(state);
                 a.hash(state);
                 b.hash(state);
             }
@@ -820,6 +841,8 @@ impl Sketch {
             | (C::EqualLength { a, b }, C::EqualLength { a: a2, b: b2 })
             | (C::EqualRadius { a, b }, C::EqualRadius { a: a2, b: b2 })
             | (C::Concentric { a, b }, C::Concentric { a: a2, b: b2 })
+            | (C::HorizontalPoints { a, b }, C::HorizontalPoints { a: a2, b: b2 })
+            | (C::VerticalPoints { a, b }, C::VerticalPoints { a: a2, b: b2 })
             | (C::Tangent { a, b, .. }, C::Tangent { a: a2, b: b2, .. }) => pair(a, b, a2, b2),
             (
                 C::Distance { a, b, axis, .. },
@@ -1018,7 +1041,9 @@ impl SketchConstraint {
             | Self::EqualLength { a, b }
             | Self::Tangent { a, b, .. }
             | Self::EqualRadius { a, b }
-            | Self::Concentric { a, b } => vec![*a, *b],
+            | Self::Concentric { a, b }
+            | Self::HorizontalPoints { a, b }
+            | Self::VerticalPoints { a, b } => vec![*a, *b],
             Self::Horizontal { line } | Self::Vertical { line } => vec![*line],
             Self::Radius { entity, .. } => vec![*entity],
             Self::PointOnEntity { point, entity } => vec![*point, *entity],

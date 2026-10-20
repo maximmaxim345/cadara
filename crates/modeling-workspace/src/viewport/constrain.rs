@@ -51,8 +51,8 @@ const fn needs(kind: ConstraintKind) -> &'static str {
             "Coincident needs two points, a point and a curve, or two circles or arcs"
         }
         ConstraintKind::Concentric => "Concentric needs two circles or arcs",
-        ConstraintKind::Horizontal => "Horizontal needs lines only",
-        ConstraintKind::Vertical => "Vertical needs lines only",
+        ConstraintKind::Horizontal => "Horizontal needs lines only, or two points",
+        ConstraintKind::Vertical => "Vertical needs lines only, or two points",
         ConstraintKind::Parallel => "Parallel needs two lines",
         ConstraintKind::Perpendicular => "Perpendicular needs two lines",
         ConstraintKind::Tangent => {
@@ -261,6 +261,27 @@ pub fn evaluate(kind: ConstraintKind, sketch: &Sketch, picks: &[SketchPick]) -> 
                 .map(|line| C::Vertical { line: *line })
                 .collect(),
         ),
+        (K::Horizontal | K::Vertical, (2, 0, 0)) => {
+            let line = sketch.entities.iter().find_map(|(id, _)| {
+                line_ends(sketch, *id)
+                    .filter(|&(s, e)| {
+                        (s, e) == (points[0], points[1]) || (e, s) == (points[0], points[1])
+                    })
+                    .map(|_| *id)
+            });
+            Fit::Complete(vec![match (kind, line) {
+                (K::Horizontal, Some(line)) => C::Horizontal { line },
+                (K::Horizontal, None) => C::HorizontalPoints {
+                    a: points[0],
+                    b: points[1],
+                },
+                (_, Some(line)) => C::Vertical { line },
+                (_, None) => C::VerticalPoints {
+                    a: points[0],
+                    b: points[1],
+                },
+            }])
+        }
         (K::Parallel, (0, 2, 0)) => Fit::Complete(vec![C::Parallel {
             a: lines[0],
             b: lines[1],
@@ -275,7 +296,7 @@ pub fn evaluate(kind: ConstraintKind, sketch: &Sketch, picks: &[SketchPick]) -> 
         | (K::Concentric, (0, 0, 1))
         | (K::Midpoint, (1, 0, 0) | (0, 1, 0))
         | (K::Symmetric, (1 | 2, 0, 0) | (0 | 1, 1, 0))
-        | (K::Dimension, (1, 0, 0)) => Fit::Prefix,
+        | (K::Horizontal | K::Vertical | K::Dimension, (1, 0, 0)) => Fit::Prefix,
         (K::Tangent, (0, 1, 1)) => Fit::Complete(vec![C::Tangent {
             a: lines[0],
             b: rounds[0],
@@ -430,7 +451,10 @@ pub fn prompt(kind: ConstraintKind, sketch: &Sketch, picks: &[SketchPick]) -> St
         (K::Symmetric, (1, 0, 0)) => "pick a point and a line",
         (K::Symmetric, (0, 1, 0)) => "pick two points",
         (K::Dimension, (1, 0, 0)) => "pick a second point or a line",
-        (K::Symmetric, (1, 1, 0)) => "pick a second point",
+        (K::Horizontal | K::Vertical, (0, 0, 0)) => "pick a line or two points",
+        (K::Horizontal | K::Vertical, (1, 0, 0)) | (K::Symmetric, (1, 1, 0)) => {
+            "pick a second point"
+        }
         _ => "pick a line",
     };
     format!("{}: {next}", name(kind))

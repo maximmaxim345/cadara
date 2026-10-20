@@ -684,3 +684,42 @@ fn a_horizontal_distance_holds_only_the_x_gap() {
         );
     }
 }
+
+#[test]
+fn two_points_line_up_horizontally_and_vertically_with_the_origin() {
+    let (level, above) = (Uuid::from_u128(1), Uuid::from_u128(2));
+    let point = |id, x, y| {
+        (
+            id,
+            SketchPoint {
+                pos: Point2D::new(x, y),
+                fixed: false,
+            },
+        )
+    };
+    let sketch = Sketch {
+        points: vec![point(level, 3.0, 2.0), point(above, 1.5, 4.0)],
+        constraints: vec![
+            (
+                Uuid::from_u128(3),
+                SketchConstraint::HorizontalPoints {
+                    a: level,
+                    b: ORIGIN,
+                },
+            ),
+            (
+                Uuid::from_u128(4),
+                SketchConstraint::VerticalPoints {
+                    a: above,
+                    b: ORIGIN,
+                },
+            ),
+        ],
+        ..Sketch::default()
+    };
+    let solved = solve_sketch(&sketch, None);
+    assert_eq!(solved.status, SolveStatus::Converged);
+    let at = |id| solved.positions.iter().find(|(i, _)| *i == id).unwrap().1;
+    assert!(at(level).y.abs() < 1e-9, "{:?}", at(level));
+    assert!(at(above).x.abs() < 1e-9, "{:?}", at(above));
+}

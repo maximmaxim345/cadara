@@ -111,7 +111,7 @@ point and origin axes), an armed constraint A (at most one), and its pick list P
 |---|---|---|
 | Coincident | 2 points, point + curve (becomes point on curve), or 2 circles/arcs (becomes Concentric) | 1 point, 1 curve |
 | Concentric | 2 circles/arcs | 1 circle/arc |
-| Horizontal / Vertical | 1..n lines (applied to each) | none |
+| Horizontal / Vertical | 1..n lines (applied to each), or 2 points (the line when they are its ends) | 1 point |
 | Parallel / Perpendicular | 2 lines | 1 line |
 | Tangent | line + circle/arc, or 2 circles/arcs | 1 line, 1 circle/arc |
 | Equal | 2..n lines, or 2..n circles/arcs (one type per use) | 1 line, 1 circle/arc |
@@ -125,7 +125,7 @@ centers lie on the same side of it. Otherwise, and always for equal circles,
 it touches from outside. The side is stored with the constraint and kept
 while the geometry moves.
 
-Horizontal and Vertical need 1 entity, Symmetric 3, all others 2. Equal and
+Horizontal and Vertical need 1 line or 2 points, Symmetric 3, all others 2. Equal and
 Horizontal/Vertical accept more than the minimum when geometry comes first
 (Fusion applies Horizontal to every selected line).
 
@@ -158,7 +158,7 @@ Constraint first (S empty):
    cleared and A disarms. It does not stay armed. The owner calls sticky tools
    janky, and this matches the drawing tools deactivating after one shape.
 10. Horizontal/Vertical/Equal with constraint first complete at the minimum
-    (1 line, 2 entities). Multi-entity use is a geometry-first feature.
+    (1 line or 2 points, 2 entities). Multi-entity use is a geometry-first feature.
 
 Both directions:
 11. Esc: if P is non-empty, clears P and keeps A armed. A second Esc disarms A.

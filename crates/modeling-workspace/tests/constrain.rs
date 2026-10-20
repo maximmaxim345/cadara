@@ -188,6 +188,29 @@ fn a_dimension_between_parallel_lines_measures_their_distance() {
 }
 
 #[test]
+fn horizontal_on_two_points_levels_them_or_their_line() {
+    let sketch = sketch();
+    let fit = |picks: &[SketchPick]| evaluate(ConstraintKind::Horizontal, &sketch, picks);
+    assert_eq!(fit(&[FREE_1]), Fit::Prefix);
+    assert_eq!(
+        fit(&[FREE_1, FREE_2]),
+        Fit::Complete(vec![SketchConstraint::HorizontalPoints {
+            a: Uuid::from_u128(7),
+            b: Uuid::from_u128(8),
+        }])
+    );
+    assert_eq!(
+        fit(&[
+            SketchPick::Point(Uuid::from_u128(2)),
+            SketchPick::Point(Uuid::from_u128(1))
+        ]),
+        Fit::Complete(vec![SketchConstraint::Horizontal {
+            line: Uuid::from_u128(11),
+        }])
+    );
+}
+
+#[test]
 fn a_line_can_be_made_parallel_to_an_axis_but_an_axis_not_horizontal() {
     use modeling_module::operation::sketch::X_AXIS;
     let sketch = sketch();

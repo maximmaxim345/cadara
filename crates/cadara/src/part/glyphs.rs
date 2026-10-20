@@ -120,8 +120,8 @@ pub const fn glyph_icon(constraint: &SketchConstraint, automatic: bool) -> Optio
     use ConstraintKind as K;
     use SketchConstraint as C;
     Some(match constraint {
-        C::Horizontal { .. } => constraint_icon(K::Horizontal),
-        C::Vertical { .. } => constraint_icon(K::Vertical),
+        C::Horizontal { .. } | C::HorizontalPoints { .. } => constraint_icon(K::Horizontal),
+        C::Vertical { .. } | C::VerticalPoints { .. } => constraint_icon(K::Vertical),
         C::Parallel { .. } => constraint_icon(K::Parallel),
         C::Perpendicular { .. } => constraint_icon(K::Perpendicular),
         C::EqualLength { .. } | C::EqualRadius { .. } => constraint_icon(K::Equal),
@@ -158,6 +158,7 @@ fn glyph_of(
             .filter(|p| matches!(p, SketchPick::Point(_)))
             .take(1)
             .collect(),
+        C::HorizontalPoints { .. } | C::VerticalPoints { .. } => picks,
         _ => picks
             .into_iter()
             .filter(|p| matches!(p, SketchPick::Entity(_)))

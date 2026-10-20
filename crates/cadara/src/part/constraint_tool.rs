@@ -72,8 +72,10 @@ fn already(kind: ConstraintKind) -> String {
 pub const fn constraint_label(constraint: &SketchConstraint) -> &'static str {
     match constraint {
         SketchConstraint::Coincident { .. } => "Coincident",
-        SketchConstraint::Horizontal { .. } => "Horizontal",
-        SketchConstraint::Vertical { .. } => "Vertical",
+        SketchConstraint::Horizontal { .. } | SketchConstraint::HorizontalPoints { .. } => {
+            "Horizontal"
+        }
+        SketchConstraint::Vertical { .. } | SketchConstraint::VerticalPoints { .. } => "Vertical",
         SketchConstraint::Distance { .. } | SketchConstraint::PointLineDistance { .. } => {
             "Distance"
         }
