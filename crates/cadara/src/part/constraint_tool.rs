@@ -129,7 +129,7 @@ impl PartWorkspace {
         }
     }
 
-    fn sketch_picks(cx: &ViewCx<'_>) -> (Vec<SketchPick>, Vec<SketchPick>) {
+    pub(crate) fn sketch_picks(cx: &ViewCx<'_>) -> (Vec<SketchPick>, Vec<SketchPick>) {
         cx.viewport
             .state
             .plugin_state::<ModelingViewportState>()

@@ -79,6 +79,11 @@ impl PartWorkspace {
                     .then_some(Message::Draft(DraftMessage::AddStep(kind))),
             )
             .tip(fit.tip(kind))
+            .fit(match fit {
+                ToolFit::Invalid(_) => icara::Fit::Invalid,
+                ToolFit::Partial { .. } => icara::Fit::Partial,
+                ToolFit::Complete { .. } => icara::Fit::Complete,
+            })
         };
         let create = ToolGroup::new(
             "Create",

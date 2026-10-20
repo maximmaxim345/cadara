@@ -417,6 +417,12 @@ fn map_panels<'a, M: 'a>(
             .into_iter()
             .map(|item| item.map(&wrap))
             .collect(),
+        selection: panels.selection,
+        suggestions: panels
+            .suggestions
+            .into_iter()
+            .map(|suggestion| suggestion.map(wrap))
+            .collect(),
     }
 }
 

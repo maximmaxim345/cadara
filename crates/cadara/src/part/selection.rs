@@ -796,7 +796,7 @@ pub struct Filled {
 }
 
 /// The picks of `state`, and a selected body row when `body`, counted by kind.
-fn describe(state: &ModelingViewportState, body: bool) -> Option<String> {
+pub fn describe(state: &ModelingViewportState, body: bool) -> Option<String> {
     let count = |n: usize, one: &str, many: &str| {
         (n > 0).then(|| format!("{n} {}", if n == 1 { one } else { many }))
     };

@@ -64,6 +64,7 @@ pub enum Message {
     DialogResized(iced::Size),
     Export(export::ExportMessage),
     ValueBox(crate::part::value_box::ValueBoxMessage),
+    Suggest(crate::part::suggestions::Suggest),
 }
 
 /// The message for a pointer press, given whether a widget captured it.
@@ -125,6 +126,7 @@ impl PartWorkspace {
             Message::Export(message) => self.update_export(cx, message),
             Message::DialogResized(size) => cx.shared.dialog_height = size.height,
             Message::ValueBox(message) => return self.update_value_box(cx, &message),
+            Message::Suggest(suggest) => return self.suggest(cx, suggest),
         }
         iced::Task::none()
     }
@@ -142,6 +144,7 @@ impl PartWorkspace {
             bottom: crate::COLUMN_MARGIN,
         };
         let empty = Self::steps(cx).is_empty() && Self::draft(cx).is_none();
+        let (selection, suggestions) = self.suggestion_bar(cx);
         let overlays: [Option<iced::Element<'a, Message>>; 15] = [
             Some(Self::view_controls()),
             self.ruler_overlay(cx),
@@ -223,6 +226,8 @@ impl PartWorkspace {
                 .map(|layer| container(layer).into())
                 .collect(),
             title_menu: Self::units_menu_items(cx),
+            selection,
+            suggestions,
         }
     }
 }

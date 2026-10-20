@@ -17,7 +17,7 @@ mod panels;
 
 pub use context::{Context, Read, Request, ViewContext};
 pub use embedding::{DrawMode, Embedding};
-pub use panels::{History, Panels};
+pub use panels::{History, Panels, Suggestion};
 
 use iced::keyboard::{Key, Modifiers};
 use project::{ChangeBuilder, DataId, ProjectView};

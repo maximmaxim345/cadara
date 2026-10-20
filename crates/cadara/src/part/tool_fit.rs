@@ -4,6 +4,7 @@ use crate::part::{PartWorkspace, ViewCx};
 
 use crate::part::selection::{PickField, PickSnapshot, Preselection};
 use crate::part::step_kind::StepKind;
+use crate::part::suggestions::Preset;
 use crate::part::toolbar::CREATE_TOOLS;
 use modeling_module::body::BodyId;
 use modeling_module::operation::reference_image::ReferenceImage;
@@ -102,6 +103,16 @@ impl PartWorkspace {
     }
 
     fn judge(cx: &ViewCx<'_>, kind: StepKind, preselection: &Preselection) -> ToolFit {
+        Self::judge_with(cx, kind, preselection, None)
+    }
+
+    /// How the selection fits a new step of `kind` with `preset` applied.
+    pub(crate) fn judge_with(
+        cx: &ViewCx<'_>,
+        kind: StepKind,
+        preselection: &Preselection,
+        preset: Option<&Preset>,
+    ) -> ToolFit {
         if let Some(missing) = Self::missing(cx, kind) {
             return ToolFit::Invalid(missing);
         }
@@ -136,7 +147,8 @@ impl PartWorkspace {
             };
         };
         Self::pick_bodies(preselection, &mut operation);
-        let filled = Self::fill_new_step(cx, &mut operation, preselection, uuid::Uuid::nil());
+        let filled =
+            Self::fill_new_step(cx, &mut operation, preselection, uuid::Uuid::nil(), preset);
         let complete = filled.took
             && PickField::fields(&operation)
                 .into_iter()

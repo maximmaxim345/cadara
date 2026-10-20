@@ -27,6 +27,17 @@ pub fn captioned_group<'a, Message: 'a>(
         .into()
 }
 
+/// How the document and the selection fit a tool.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fit {
+    /// The document lacks what the tool needs.
+    Invalid,
+    /// The tool opens with some inputs or none filled.
+    Partial,
+    /// The selection fills every input the tool needs.
+    Complete,
+}
+
 /// One button of a [`ToolGroup`].
 #[derive(Debug, Clone)]
 pub struct Tool<Message> {
@@ -41,6 +52,8 @@ pub struct Tool<Message> {
     pub on_press: Option<Message>,
     /// Shown on hover, e.g. why the tool is disabled.
     pub tip: Option<String>,
+    /// [`Fit::Partial`] for an enabled tool and [`Fit::Invalid`] for a disabled one unless set.
+    pub fit: Fit,
 }
 
 impl<Message> Tool<Message> {
@@ -55,9 +68,20 @@ impl<Message> Tool<Message> {
             label: label.into(),
             active,
             accent: false,
+            fit: if on_press.is_some() {
+                Fit::Partial
+            } else {
+                Fit::Invalid
+            },
             on_press,
             tip: None,
         }
+    }
+
+    #[must_use]
+    pub const fn fit(mut self, fit: Fit) -> Self {
+        self.fit = fit;
+        self
     }
 
     #[must_use]
@@ -81,6 +105,7 @@ impl<Message> Tool<Message> {
             accent: self.accent,
             on_press: self.on_press.map(f),
             tip: self.tip,
+            fit: self.fit,
         }
     }
 }

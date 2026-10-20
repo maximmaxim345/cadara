@@ -14,6 +14,29 @@ pub struct Panels<'a, M> {
     pub overlays: Vec<Element<'a, M>>,
     /// Entries the title box menu shows after Rename.
     pub title_menu: Vec<icara::MenuItem<M>>,
+    /// The name of the selection the suggestion bar shows left of its suggestions.
+    pub selection: Option<String>,
+    /// What the suggestion bar at the bottom of the viewport offers, no bar while empty.
+    pub suggestions: Vec<Suggestion<M>>,
+}
+
+/// One action of the suggestion bar.
+#[derive(Debug, Clone)]
+pub struct Suggestion<M> {
+    pub label: String,
+    pub icon: icara::Icon,
+    pub message: M,
+}
+
+impl<M> Suggestion<M> {
+    /// The same suggestion sending `f` of its message.
+    pub fn map<B>(self, f: impl Fn(M) -> B) -> Suggestion<B> {
+        Suggestion {
+            label: self.label,
+            icon: self.icon,
+            message: f(self.message),
+        }
+    }
 }
 
 /// The shell's history group as the workspace sees it.

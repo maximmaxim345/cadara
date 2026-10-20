@@ -529,6 +529,8 @@ impl AssemblyWorkspace {
                 .map(|layer| container(layer).into())
                 .collect(),
             title_menu: Vec::new(),
+            selection: None,
+            suggestions: Vec::new(),
         }
     }
 

@@ -346,6 +346,11 @@ impl PartWorkspace {
                 s.manipulator_drag.as_ref().map(|d| (d.handle, d.value)),
             ));
             self.dump_value_handle(cx, lines, &s);
+            let (selection, suggestions) = self.suggestion_bar(cx);
+            let labels: Vec<&str> = suggestions.iter().map(|s| s.label.as_str()).collect();
+            lines.push(format!(
+                "debug dump suggestions: selection={selection:?} {labels:?}"
+            ));
             if let Some(list) = &s.pick_list {
                 let entries: Vec<String> = list
                     .candidates
@@ -481,6 +486,11 @@ impl PartWorkspace {
             }
             "looksright" => Message::AcceptRepair,
             "valuebox" => Message::ValueBox(crate::part::value_box::ValueBoxMessage::Edit),
+            "suggest" => {
+                let (_, suggestions) = self.suggestion_bar(cx);
+                let n: usize = arg.parse().ok()?;
+                suggestions.into_iter().nth(n.checked_sub(1)?)?.message
+            }
             "pickchoose" => Message::PickList(PickListMessage::Choose(arg.parse().ok()?)),
             "pickhover" => Message::PickList(PickListMessage::Hover(arg.parse().ok())),
             "plane" => match arg {

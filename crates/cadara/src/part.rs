@@ -27,6 +27,7 @@ pub mod sketch_dialog;
 pub mod sketch_patterns;
 pub mod sketch_plane;
 pub mod step_kind;
+pub mod suggestions;
 pub mod tool_fit;
 pub mod toolbar;
 pub mod value_box;
@@ -122,6 +123,7 @@ pub struct PartWorkspace {
     dialog_frame: crate::view_frame::DialogFrame<crate::part::view_controls::DialogKey>,
     /// How the shown document and selection fit each tool, see `tool_fit`.
     tool_fits: std::cell::RefCell<crate::part::tool_fit::FitCache>,
+    suggestion_cache: std::cell::RefCell<crate::part::suggestions::SuggestionCache>,
     /// The value box of the draft's handle while it is typed into.
     value_box: Option<crate::part::value_box::ValueBoxEdit>,
     /// The drag on the selection's handle in progress.
@@ -173,6 +175,7 @@ impl PartWorkspace {
             restore_pending: true,
             dialog_frame: crate::view_frame::DialogFrame::default(),
             tool_fits: std::cell::RefCell::default(),
+            suggestion_cache: std::cell::RefCell::default(),
             value_box: None,
             selection_drag: None,
             zero_rest: None,

@@ -4,6 +4,9 @@
 use crate::workspaces::WorkspaceMessage;
 use crate::{App, Message, PANEL_TOP};
 
+/// Gap between the suggestion bar and the bottom of the viewport.
+const SUGGESTION_BAR_GAP: f32 = 16.0;
+
 impl App {
     /// The document tab: the viewport under the shell's and the workspace's layers.
     pub(crate) fn document_page(&self) -> iced::Element<'_, Message> {
@@ -38,7 +41,33 @@ impl App {
                 .on_show(resized)
                 .on_resize(resized)
         };
-        let shell: [Option<iced::Element<'_, Message>>; 3] = [
+        let bar_shown = !panels.suggestions.is_empty();
+        let notice_bottom = if bar_shown {
+            SUGGESTION_BAR_GAP + icara::suggestion_bar::HEIGHT + SUGGESTION_BAR_GAP
+        } else {
+            SUGGESTION_BAR_GAP
+        };
+        let suggestions = bar_shown.then(|| {
+            let bar = icara::suggestion_bar(
+                panels.selection,
+                panels.suggestions.into_iter().map(|suggestion| {
+                    (
+                        suggestion.icon,
+                        suggestion.label,
+                        Message::Workspace(suggestion.message),
+                    )
+                }),
+            );
+            container(shield(bar))
+                .align_bottom(Fill)
+                .center_x(Fill)
+                .padding(iced::Padding {
+                    bottom: SUGGESTION_BAR_GAP,
+                    ..iced::Padding::ZERO
+                })
+                .into()
+        });
+        let shell: [Option<iced::Element<'_, Message>>; 4] = [
             Some(measured(shield(self.header()), Message::HeaderResized).into()),
             Some(
                 container(measured(
@@ -60,8 +89,9 @@ impl App {
                 })
                 .into(),
             ),
+            suggestions,
             self.file_error_banner()
-                .or_else(|| self.undo_notice_banner()),
+                .or_else(|| self.undo_notice_banner(notice_bottom)),
         ];
         let above: [Option<iced::Element<'_, Message>>; 2] =
             [self.menu_layer(title_entries), self.close_tab_dialog()];

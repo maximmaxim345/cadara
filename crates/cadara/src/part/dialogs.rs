@@ -95,7 +95,7 @@ impl PartWorkspace {
 
     /// The label of the input `error` reports as failed, with the message
     /// that picks it again while the step is drafted and not already picking it.
-    fn failed_input(
+    pub(crate) fn failed_input(
         &self,
         cx: &ViewCx<'_>,
         error: &WalkError,

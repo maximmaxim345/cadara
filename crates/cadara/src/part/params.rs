@@ -8,6 +8,7 @@ use crate::part::numbers::{Input, Number};
 use crate::part::selection::PickField;
 use crate::part::selection::Preselection;
 use crate::part::step_kind::StepKind;
+use crate::part::suggestions::Preset;
 use modeling_module::operation::pattern::{Axis, AxisRef, Pattern, PatternSource, WorldAxis};
 use modeling_module::operation::{
     extrude::{Extrude, ExtrudeExtent, ExtrudeMode},
@@ -92,7 +93,7 @@ impl PartWorkspace {
     #[allow(clippy::too_many_lines)]
     pub(crate) fn update_params(&mut self, cx: &mut Cx<'_>, message: &DraftMessage) {
         match message {
-            DraftMessage::AddStep(kind) => self.add_step(cx, *kind),
+            DraftMessage::AddStep(kind) => self.add_step(cx, *kind, None),
             DraftMessage::ValueInput(text) => {
                 self.params.typing = None;
                 self.value_input.clone_from(text);
@@ -171,8 +172,8 @@ impl PartWorkspace {
         }
     }
 
-    /// Opens a new step of `kind` filled from the selection.
-    pub(crate) fn add_step(&mut self, cx: &mut Cx<'_>, kind: StepKind) {
+    /// Opens a new step of `kind` filled from the selection, with `preset` applied before the selection fills it.
+    pub(crate) fn add_step(&mut self, cx: &mut Cx<'_>, kind: StepKind, preset: Option<&Preset>) {
         // The toolbar disables adding while a dialog is open.
         if Self::draft(&cx.read()).is_some() {
             return;
@@ -198,7 +199,15 @@ impl PartWorkspace {
             let preselection = self.preselection(&cx.read());
             self.body_selected = None;
             Self::pick_bodies(&preselection, &mut operation);
-            self.add_draft_step(cx, operation, id, name, insert_before, &preselection);
+            self.add_draft_step(
+                cx,
+                operation,
+                id,
+                name,
+                insert_before,
+                &preselection,
+                preset,
+            );
             if face_plane.is_some() {
                 cx.viewport
                     .state

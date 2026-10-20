@@ -299,6 +299,7 @@ impl PartWorkspace {
             stem,
             before,
             &preselection,
+            None,
         );
     }
 

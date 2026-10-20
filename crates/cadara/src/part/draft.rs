@@ -4,6 +4,7 @@ use crate::part::{Cx, PartWorkspace, ViewCx};
 use workspace::Read;
 
 use crate::part::selection::{Filled, PickField, Preselection};
+use crate::part::suggestions::Preset;
 use modeling_module::operation::{
     extrude::{ExtrudeExtent, RegionSelection},
     hole::HoleKind,
@@ -152,6 +153,7 @@ impl PartWorkspace {
 
     /// Opens a new step's dialog, filled from the preselection and picking
     /// into its first empty input, or into its plane while nothing filled it.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn add_draft_step(
         &mut self,
         cx: &mut Cx<'_>,
@@ -160,8 +162,9 @@ impl PartWorkspace {
         name: String,
         before: Option<Uuid>,
         preselection: &Preselection,
+        preset: Option<&Preset>,
     ) {
-        let filled = Self::fill_new_step(&cx.read(), &mut operation, preselection, id).took;
+        let filled = Self::fill_new_step(&cx.read(), &mut operation, preselection, id, preset).took;
         if filled {
             Self::size_to_first_pick(&cx.read(), &mut operation);
         }
@@ -211,14 +214,18 @@ impl PartWorkspace {
         }
     }
 
-    /// Gives the new step `id` its start values and the picks of `preselection`.
+    /// Gives the new step `id` its start values, `preset` and the picks of `preselection`.
     pub(crate) fn fill_new_step(
         cx: &ViewCx<'_>,
         operation: &mut ModelingOperation,
         preselection: &Preselection,
         id: Uuid,
+        preset: Option<&Preset>,
     ) -> Filled {
         Self::start_values(cx, operation);
+        if let Some(preset) = preset {
+            preset.apply(operation);
+        }
         let filled = Self::preselect(cx, preselection, operation, id);
         Self::seed_only_region(cx, operation);
         filled
