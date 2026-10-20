@@ -32,6 +32,7 @@ pub enum SketchMessage {
     HoverGlyph(Option<Uuid>),
     ShowConstraints(bool),
     SketchSlice(bool),
+    Snap(bool),
     /// Shift+C.
     ToggleShowConstraints,
     CommitRuler,
@@ -406,6 +407,7 @@ impl PartWorkspace {
             SketchMessage::HoverGlyph(id) => self.hover_glyph(&cx.read(), *id),
             SketchMessage::ShowConstraints(show) => Self::set_show_constraints(cx, *show),
             SketchMessage::SketchSlice(slice) => cx.shared.sketch_slice = *slice,
+            SketchMessage::Snap(snap) => cx.shared.snap_off = !*snap,
             SketchMessage::ToggleShowConstraints => {
                 if Self::session(&cx.read()).active_sketch.is_some() {
                     Self::set_show_constraints(cx, !cx.shared.show_constraints);

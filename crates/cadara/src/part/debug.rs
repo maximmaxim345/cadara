@@ -260,6 +260,15 @@ impl PartWorkspace {
                         .collect();
                     format!("{} [{}]", constraint_label(constraint), names.join(", "))
                 };
+                let points: Vec<String> = sketch
+                    .points
+                    .iter()
+                    .map(|(id, p)| {
+                        let name = element_name(&sketch, SketchPick::Point(*id));
+                        format!("{name} ({:.3}, {:.3})", p.pos.x, p.pos.y)
+                    })
+                    .collect();
+                lines.push(format!("debug dump points: {}", points.join(", ")));
                 for (i, (id, constraint)) in sketch.constraints.iter().enumerate() {
                     let class = if sketch.is_driven(*id) {
                         "driven".to_string()
@@ -741,6 +750,7 @@ impl PartWorkspace {
             "accept" | "finish" => Message::Step(StepMessage::AcceptStep),
             "cancel" => Message::Step(StepMessage::CancelStep),
             "slice" => Message::Sketch(SketchMessage::SketchSlice(arg != "off")),
+            "snap" => Message::Sketch(SketchMessage::Snap(arg != "off")),
             "delete" => Message::Step(StepMessage::DeleteStep),
             _ => return None,
         })

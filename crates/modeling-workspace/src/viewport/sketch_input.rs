@@ -98,9 +98,11 @@ pub(super) fn drag_to(
         // the constraints contradict each other.
         state.dragging = true;
         let cursor = plane_cursor(state, active_sketch, position, bounds);
+        let free = !state.snaps();
         if let (Some((_, sketch, _)), Some((_, cursor)), Some(drag)) =
             (active_sketch, cursor, state.point_drag.as_mut())
         {
+            drag.free = free;
             if let Some(solved) = drag.update(sketch, cursor, now) {
                 state.drag_preview = solved.positions;
                 state.drag_radii = solved.radii;

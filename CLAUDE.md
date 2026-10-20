@@ -80,6 +80,9 @@ order (lines after `ui*` or `key` lines wait a tick for their replay):
 - `key NAME [cmd|ctrl|shift]...` - key press (`Escape`, `Delete`,
   `Backspace`, `Enter`, or a character, e.g. `key f`) replayed into the
   whole widget tree, then to the app's shortcuts when no widget captured it
+- `hold [cmd|ctrl|shift]...` - holds these modifiers for the viewport and
+  the widget tree until the next `hold` (`hold` alone lets go), so a
+  `press`, `move` or `release` runs with them held
 - `scroll DY` - wheel scroll (zoom)
 - `pixelscroll DX DY [ctrl|shift]` - pixel scroll in physical pixels, as
   a touchpad sends, with the modifiers held for it

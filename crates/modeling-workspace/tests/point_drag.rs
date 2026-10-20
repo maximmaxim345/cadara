@@ -984,3 +984,55 @@ fn a_corner_held_by_two_automatic_directions_breaks_them_and_leaves_its_far_ends
     assert!(unmoved(&sketch, &solved, &[1, 2, 4]), "{solved:?}");
     assert!(at(&solved, 3).distance(Point2D::new(4.2, 0.6)) < 1e-6);
 }
+
+#[test]
+fn a_free_drag_leaves_what_snapped_behind_and_lets_go_of_it_only_where_it_moved() {
+    let sketch = circle_on_square();
+    let mut along = PointDrag::new(id(3));
+    along.free = true;
+    let solved = drag(&mut along, &sketch, &[(2.1, 2.003), (2.3, 2.0025)]);
+    assert_eq!(released(&along, &sketch, &solved).constraints.len(), 5);
+    let mut up = PointDrag::new(id(3));
+    up.free = true;
+    let solved = drag(&mut up, &sketch, &[(2.1, 2.2), (2.2, 2.5)]);
+    assert!(unmoved(&sketch, &solved, &[5]));
+    assert!(at(&solved, 3).distance(Point2D::new(2.2, 2.5)) < 1e-6);
+    let after = released(&up, &sketch, &solved);
+    assert!(after.constraints.iter().all(|(i, _)| *i != id(25)));
+}
+
+#[test]
+fn a_free_drag_lets_go_of_the_origin_at_once() {
+    let mut sketch = line_and_point();
+    for change in [
+        SketchChange::AddConstraint {
+            id: id(21),
+            constraint: SketchConstraint::Coincident {
+                a: id(1),
+                b: ORIGIN,
+            },
+        },
+        SketchChange::SetAutomatic {
+            id: id(21),
+            snapped: Some(id(1)),
+        },
+    ] {
+        sketch.apply_change(change);
+    }
+    let mut point_drag = PointDrag::new(id(1));
+    point_drag.free = true;
+    let solved = drag(&mut point_drag, &sketch, &[(0.02, 0.01), (0.05, 0.03)]);
+    assert!(at(&solved, 1).distance(Point2D::new(0.05, 0.03)) < 1e-6);
+    let after = released(&point_drag, &sketch, &solved);
+    assert!(after.constraints.iter().all(|(i, _)| *i != id(21)));
+}
+
+#[test]
+fn a_free_drag_pulls_a_snapped_point_off_at_once() {
+    let sketch = line_and_point();
+    let mut point_drag = PointDrag::new(id(2));
+    point_drag.free = true;
+    let solved = drag(&mut point_drag, &sketch, &[(1.5, 0.62), (1.97, 0.61)]);
+    assert!(point_drag.held.is_empty());
+    assert!(at(&solved, 2).distance(Point2D::new(1.97, 0.61)) < 1e-9);
+}

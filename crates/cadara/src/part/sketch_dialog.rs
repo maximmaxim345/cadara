@@ -77,6 +77,17 @@ impl PartWorkspace {
                 cx.shared.sketch_slice,
                 |slice| Message::Sketch(SketchMessage::SketchSlice(slice)),
             ));
+            #[cfg(target_arch = "wasm32")]
+            let mac = crate::web::on_mac();
+            #[cfg(not(target_arch = "wasm32"))]
+            let mac = cfg!(target_os = "macos");
+            let key = if mac { "Cmd" } else { "Ctrl" };
+            body = body.push(icara::tooltip(
+                icara::checkbox("Snap and add constraints", !cx.shared.snap_off, |snap| {
+                    Message::Sketch(SketchMessage::Snap(snap))
+                }),
+                format!("Hold {key} to draw or drag one shape without snapping."),
+            ));
         }
         let accept = (self.plane_pick != Some(PlanePick::First) && offset_error.is_none())
             .then_some(Message::Step(StepMessage::AcceptStep));

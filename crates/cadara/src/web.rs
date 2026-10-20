@@ -40,6 +40,13 @@ pub fn keyboard_edits() -> iced::Subscription<Message> {
     })
 }
 
+/// Whether the browser runs on a Mac, where Cmd takes the place of Ctrl.
+pub fn on_mac() -> bool {
+    web_sys::window()
+        .and_then(|w| w.navigator().platform().ok())
+        .is_some_and(|p| p.starts_with("Mac"))
+}
+
 fn wake() {
     WAKE.with(|wake| {
         if let Some(sender) = &*wake.borrow() {

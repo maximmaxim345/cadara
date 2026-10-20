@@ -524,3 +524,20 @@ fn a_circle_drawn_through_a_point_is_the_side_that_snapped() {
         .expect("the rim passes through the point");
     assert_eq!(sketch.snapped(*on), circle);
 }
+
+#[test]
+fn a_free_line_lands_at_the_cursor_and_infers_nothing() {
+    let sketch = diagonal();
+    let mut state = ToolState::default();
+    state.free = true;
+    let _ = tool_click(SketchTool::Line, &mut state, at(1.02, 0.99), &sketch);
+    let changes = tool_click(SketchTool::Line, &mut state, at(2.0, 1.01), &sketch).changes;
+    assert!(constraints(&changes).is_empty(), "{changes:?}");
+    assert_eq!(
+        changes
+            .iter()
+            .filter(|c| matches!(c, SketchChange::AddPoint { .. }))
+            .count(),
+        2
+    );
+}

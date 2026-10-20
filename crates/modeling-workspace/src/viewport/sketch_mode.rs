@@ -314,6 +314,8 @@ pub struct ToolState {
     pub chain_start: Option<Uuid>,
     /// Constraints the next click adds, for the glyphs beside the cursor.
     pub hints: Vec<SketchConstraint>,
+    /// Places points at the cursor, inferring nothing.
+    pub free: bool,
     /// Ids of the next click's changes, the same on every hover until a click takes them.
     ids: Vec<Uuid>,
     classified: Classified,
@@ -347,14 +349,21 @@ impl Ids<'_> {
     }
 }
 
-/// Infers where `subject` lands with `shape` drawn on `sketch`, never on what `shape` adds.
+/// Infers where `subject` lands with `shape` drawn on `sketch`, never on what `shape` adds, at the cursor when `free`.
 fn infer_drawn(
     sketch: &Sketch,
     shape: &[SketchChange],
     subject: Uuid,
     cursor: Cursor,
     classified: &mut Classified,
+    free: bool,
 ) -> Inference {
+    if free {
+        return Inference {
+            pos: cursor.pos,
+            constraints: vec![],
+        };
+    }
     let mut trial = sketch.clone();
     let mut excluded = Vec::new();
     for change in shape {
@@ -531,7 +540,7 @@ fn draw(
             },
         });
     }
-    let inference = infer_drawn(sketch, &shape, subject, cursor, classified);
+    let inference = infer_drawn(sketch, &shape, subject, cursor, classified, state.free);
     proposal.pos = inference.pos;
     if position_only {
         let on = match inference.constraints.first() {
@@ -732,7 +741,7 @@ fn complete_position_only(
                     end: to,
                 },
             });
-            for placed in [start, end] {
+            for placed in [start, end].into_iter().filter(|_| !state.free) {
                 proposal.hints.extend(
                     arc_end_tangent(sketch, placed.point, placed.pos, center).map(|line| {
                         SketchConstraint::Tangent {

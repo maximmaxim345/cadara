@@ -214,6 +214,7 @@ pub fn run(
     }
     let tool = session.active_tool;
     for mut gesture in gestures {
+        state.tool_state.free = !state.snaps();
         // The open pick list shows its hovered entry and takes no clicks.
         if state.pick_list.is_some() {
             state.cursor_position = gesture.position;

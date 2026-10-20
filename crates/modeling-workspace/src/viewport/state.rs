@@ -244,6 +244,8 @@ pub struct ModelingViewportState {
     pub sections: Vec<modeling_module::section_view::SectionView>,
     /// While sketching, the sketch plane cuts away the model in front of it, set by the application.
     pub sketch_slice: bool,
+    /// Drawing and point drags snap to nothing, set by the application from the sketch dialog.
+    pub snap_off: bool,
     /// Height the floating header covers at the top of the view, the view cube sits below it.
     pub top_inset: f32,
     /// The view cube face, edge or corner under the cursor.
@@ -317,6 +319,12 @@ impl ModelingViewportState {
         } else {
             super::picking::EDGE_PICK_RADIUS
         }
+    }
+
+    /// Whether drawing and point drags snap: not while the dialog turns it off or the command key is held.
+    #[must_use]
+    pub fn snaps(&self) -> bool {
+        !self.snap_off && !self.modifiers.command() && !self.modifiers.logo()
     }
 
     /// How far from a handle a press grabs it, wider for a finger and under touch density.

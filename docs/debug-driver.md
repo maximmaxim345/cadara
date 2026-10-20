@@ -70,6 +70,11 @@ pick one like the `View ▾` menu. `msg viewmenu` opens or closes that menu.
 `msg scrollinput:<auto|wheel|touchpad>` sets the Scroll input setting,
 saved in the library state of the projects root.
 
+`hold [cmd|ctrl|shift]...` holds modifiers until the next `hold`, which
+`hold` alone ends: the viewport and the widget tree see them held for every
+`move`, `press` and `release` between (`hold cmd` drags a sketch point
+without snapping on macOS, `hold ctrl` elsewhere).
+
 `touch` lines (see Touch) drive fingers in the viewport,
 `pixelscroll DX DY [ctrl|shift]` scrolls by physical pixels like a touchpad
 and `pinch M` (macOS) feeds a native pinch, which acts only while the last
@@ -203,8 +208,9 @@ hovers the glyph of the n-th constraint of the active sketch, highlighting
 its geometry like a real hover. `dump` lists each constraint of the active
 sketch with its number, kind, the elements it holds and `auto` (with
 `snapped:` naming the element that snapped onto the others), `user` or
-`driven`, and as `debug dump inferred:` the kinds of the constraints the
-drawing tool's next click at the last `move` adds (`Point on curve`,
+`driven`, as `debug dump points:` every stored point with its position,
+and as `debug dump inferred:` the kinds of the constraints the drawing
+tool's next click at the last `move` adds (`Point on curve`,
 `Coincident`, ...), one glyph each. During a point drag (`press` on a
 point, then `move`s in separate files) `debug dump drag:` logs the dragged
 point, where the preview put it, `gap_px` to the cursor, the `tentative`
@@ -219,7 +225,10 @@ does.
 and `msg offsetcommit` commits it, like Enter.
 
 Sketches slice the model at their plane (the dialog's Slice checkbox,
-`msg slice` / `msg slice:off`, kept for the session).
+`msg slice` / `msg slice:off`, kept for the session). The dialog's Snap
+checkbox (`msg snap` / `msg snap:off`, kept for the session) turns snapping
+off for drawing and point drags, like holding Cmd (`hold cmd`, `hold ctrl`
+off macOS).
 
 `msg tool:project` (or key `p`) arms Project: clicking a model edge projects
 it into the active sketch, a planar face all its edge loops. It stays armed

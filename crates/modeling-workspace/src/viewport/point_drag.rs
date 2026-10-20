@@ -4,7 +4,7 @@ use iced::time::Instant;
 use modeling_module::operation::sketch::{
     Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity,
 };
-use modeling_module::operation::sketch_solve::{drag_pinned, solve_drag, DragSolve};
+use modeling_module::operation::sketch_solve::{detached, drag_pinned, solve_drag, DragSolve};
 use modeling_module::operation::Operation;
 use uuid::Uuid;
 
@@ -29,6 +29,8 @@ pub struct PointDrag {
     taken: Vec<(Uuid, Instant)>,
     /// Stored automatic constraints the drag broke.
     pub broken: Vec<Uuid>,
+    /// Snaps nothing and leaves behind what snapped onto the dragged geometry, as while the command key is held.
+    pub free: bool,
     /// Snaps that broke or gave way, offered again once the cursor left their snap zone.
     cooling: Vec<SketchConstraint>,
     /// The cursor on the sketch plane.
@@ -53,6 +55,47 @@ pub struct PointDrag {
     shown: Option<Pinned>,
 }
 
+/// The attachments among `detached` that `sketch` moved more than `slack` apart, with the tangents resting on them.
+fn moved_apart(sketch: &Sketch, detached: &[Uuid], slack: f64) -> Vec<Uuid> {
+    let attached: Vec<(Uuid, SketchConstraint)> = sketch
+        .constraints
+        .iter()
+        .filter(|(id, _)| detached.contains(id))
+        .cloned()
+        .collect();
+    let on_target = |constraint: &SketchConstraint| {
+        let point = match constraint {
+            SketchConstraint::Coincident { a: point, .. }
+            | SketchConstraint::PointOnEntity { point, .. }
+            | SketchConstraint::Midpoint { point, .. } => *point,
+            _ => return None,
+        };
+        let at = sketch.point_position(point)?;
+        Some(target(sketch, point, constraint, at).is_some_and(|on| on.distance(at) <= slack))
+    };
+    let kept: Vec<&(Uuid, SketchConstraint)> = attached
+        .iter()
+        .filter(|(_, c)| on_target(c) == Some(true))
+        .collect();
+    attached
+        .iter()
+        .filter(|(_, c)| {
+            on_target(c).map_or_else(
+                || {
+                    !kept.iter().any(|(_, support)| {
+                        support
+                            .refs()
+                            .into_iter()
+                            .any(|point| rests_on(sketch, point, c, support))
+                    })
+                },
+                |on| !on,
+            )
+        })
+        .map(|(id, _)| *id)
+        .collect()
+}
+
 /// Whether `state` pins the point, with the solve that showed it.
 #[derive(Debug, Clone, PartialEq)]
 struct Pinned {
@@ -60,8 +103,8 @@ struct Pinned {
     solve: Option<DragSolve>,
 }
 
-/// The held snaps and the number of broken constraints an answer was found for.
-type State = (Vec<Uuid>, usize);
+/// The held snaps, the number of broken constraints and whether the drag was free when an answer was found.
+type State = (Vec<Uuid>, usize, bool);
 
 /// What holds the point back, found in `state` at a gap of `gap` sketch units.
 #[derive(Debug, Clone, PartialEq)]
@@ -198,6 +241,7 @@ impl PointDrag {
             held: vec![],
             taken: vec![],
             broken: vec![],
+            free: false,
             cooling: vec![],
             cursor: Point2D::default(),
             px_per_world: 1.0,
@@ -214,8 +258,18 @@ impl PointDrag {
         }
     }
 
-    /// `sketch` without the constraints this drag broke.
+    /// `sketch` without the constraints this drag broke, and while free without the ones it lets go of.
     fn base(&self, sketch: &Sketch) -> Sketch {
+        let mut base = self.unbroken(sketch);
+        if self.free {
+            for id in detached(&base, self.point) {
+                base.apply_change(SketchChange::DeleteConstraint { id });
+            }
+        }
+        base
+    }
+
+    fn unbroken(&self, sketch: &Sketch) -> Sketch {
         let mut base = sketch.clone();
         for id in &self.broken {
             base.apply_change(SketchChange::DeleteConstraint { id: *id });
@@ -227,6 +281,7 @@ impl PointDrag {
         (
             self.held.iter().map(|(id, _)| *id).collect(),
             self.broken.len(),
+            self.free,
         )
     }
 
@@ -357,6 +412,11 @@ impl PointDrag {
         let base = self.base(sketch);
         if is_fixed(&base, self.point) {
             return None;
+        }
+        let snaps = snaps && !self.free;
+        if self.free {
+            self.cooling
+                .extend(self.held.drain(..).map(|(_, constraint)| constraint));
         }
         let reach = drag_inference(&base, self.point, cursor, &[], &mut self.classified);
         let cooling = self.cool(&base, &reach.constraints, cursor);
@@ -655,7 +715,24 @@ impl PointDrag {
             .iter()
             .map(|id| SketchChange::DeleteConstraint { id: *id })
             .collect();
-        changes.extend(drag_release_changes(sketch, preview));
+        let moves = drag_release_changes(sketch, preview);
+        if self.free {
+            let base = self.unbroken(sketch);
+            let mut released = base.clone();
+            for change in &moves {
+                released.apply_change(change.clone());
+            }
+            changes.extend(
+                moved_apart(
+                    &released,
+                    &detached(&base, self.point),
+                    TETHER_PX / self.px_per_world,
+                )
+                .into_iter()
+                .map(|id| SketchChange::DeleteConstraint { id }),
+            );
+        }
+        changes.extend(moves);
         changes.extend(
             self.held
                 .iter()

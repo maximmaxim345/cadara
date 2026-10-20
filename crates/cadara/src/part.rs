@@ -210,6 +210,8 @@ pub struct PartSession {
     pub show_constraints: bool,
     /// Sketches cut away the model in front of their plane, for this session.
     pub sketch_slice: bool,
+    /// Drawing and point drags snap to nothing, for this session.
+    pub snap_off: bool,
     /// Drafts whose preview crashed the app or still waits for its first drawn build.
     pub preview_guards: crate::ui::recovery::PreviewGuards,
 }

@@ -154,6 +154,22 @@ impl App {
                     }
                 }
             }
+            Some("hold") => {
+                let modifiers = parts.fold(iced::keyboard::Modifiers::empty(), |m, word| {
+                    m | match word {
+                        "cmd" => iced::keyboard::Modifiers::LOGO,
+                        "ctrl" => iced::keyboard::Modifiers::CTRL,
+                        "shift" => iced::keyboard::Modifiers::SHIFT,
+                        _ => iced::keyboard::Modifiers::empty(),
+                    }
+                });
+                let changed =
+                    iced::Event::Keyboard(iced::keyboard::Event::ModifiersChanged(modifiers));
+                if let Some(tab) = self.tab() {
+                    tab.viewport.inject_event(changed.clone(), driver.cursor);
+                }
+                driver.ui.push(changed);
+            }
             #[cfg(target_os = "macos")]
             Some("pinch") => {
                 if let Some(magnification) = parts.next().and_then(|v| v.parse().ok()) {

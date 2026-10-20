@@ -104,10 +104,13 @@ impl PartWorkspace {
         if tool_done {
             Self::commit_session(cx, SessionChange::SetTool(SketchTool::Select));
         }
-        let slice = cx.shared.sketch_slice;
+        let (slice, snap_off) = (cx.shared.sketch_slice, cx.shared.snap_off);
         cx.viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.sketch_slice = slice);
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.sketch_slice = slice;
+                s.snap_off = snap_off;
+            });
         let covered =
             self.selected_step.is_some() || Self::session(&cx.read()).active_sketch.is_some();
         let cache = &self.cache;
