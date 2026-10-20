@@ -70,8 +70,6 @@ pub struct Extrude {
     pub extent: ExtrudeExtent,
     /// The mode the user picked, `None` while the depth's sign decides it.
     pub picked_mode: Option<ExtrudeMode>,
-    /// Whether Flip set `picked_mode`, which then clears once the depth's sign gives that mode.
-    pub flip_pinned: bool,
     pub regions: RegionSelection,
     /// Planar body faces extruded along their outward normals instead of sketch regions.
     pub faces: Vec<TopoRef>,
@@ -83,7 +81,6 @@ impl Default for Extrude {
             sketch_id: Uuid::nil(),
             extent: ExtrudeExtent::default(),
             picked_mode: None,
-            flip_pinned: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
         }
@@ -98,10 +95,6 @@ impl Extrude {
         if let Some(mode) = self.picked_mode {
             return mode;
         }
-        self.depth_mode()
-    }
-
-    const fn depth_mode(&self) -> ExtrudeMode {
         match self.extent {
             ExtrudeExtent::Blind { depth } | ExtrudeExtent::Symmetric { depth } if depth < 0.0 => {
                 ExtrudeMode::Subtract
@@ -116,37 +109,16 @@ impl Extrude {
         self.picked_mode.get_or_insert(mode);
     }
 
-    /// Runs a Distance extrude the other way along the profile normal, keeping its mode.
-    pub fn flip(&mut self) {
-        let ExtrudeExtent::Blind { depth } = self.extent else {
-            return;
-        };
-        let mode = self.mode();
-        self.extent = ExtrudeExtent::Blind { depth: -depth };
-        if self.picked_mode.is_none() || self.flip_pinned {
-            let pinned = self.depth_mode() != mode;
-            self.picked_mode = pinned.then_some(mode);
-            self.flip_pinned = pinned;
-        }
-    }
-
-    /// Sets a signed depth, dropping a pin of Flip that its sign now gives.
-    pub fn set_depth(&mut self, depth: f64) {
-        if let ExtrudeExtent::Blind { depth: d } | ExtrudeExtent::Symmetric { depth: d } =
-            &mut self.extent
-        {
-            *d = depth;
-        }
-        if self.flip_pinned && self.picked_mode == Some(self.depth_mode()) {
-            self.picked_mode = None;
-            self.flip_pinned = false;
+    /// Runs a Distance extrude the other way along the profile normal.
+    pub const fn flip(&mut self) {
+        if let ExtrudeExtent::Blind { depth } = &mut self.extent {
+            *depth = -*depth;
         }
     }
 
     /// Picks `mode`, turning a positive Distance depth into the body for Subtract and a negative one out of it for Add.
     pub fn pick_mode(&mut self, mode: ExtrudeMode) {
         self.picked_mode = Some(mode);
-        self.flip_pinned = false;
         if let ExtrudeExtent::Blind { depth } = &mut self.extent {
             let against = match mode {
                 ExtrudeMode::Add => *depth < 0.0,
@@ -167,9 +139,6 @@ impl Extrude {
         );
         if !signed && self.mode() == ExtrudeMode::Subtract {
             self.pin_mode();
-        }
-        if !signed {
-            self.flip_pinned = false;
         }
         self.extent = extent;
     }
@@ -196,7 +165,6 @@ pub enum ExtrudeChange {
     SetSketchId(Uuid),
     SetExtent(ExtrudeExtent),
     SetMode(Option<ExtrudeMode>),
-    SetFlipPinned(bool),
     SetRegions(RegionSelection),
     SetFaces(Vec<TopoRef>),
 }
@@ -209,7 +177,6 @@ impl crate::operation::Operation for Extrude {
             ExtrudeChange::SetSketchId(id) => self.sketch_id = id,
             ExtrudeChange::SetExtent(extent) => self.extent = extent,
             ExtrudeChange::SetMode(m) => self.picked_mode = m,
-            ExtrudeChange::SetFlipPinned(pinned) => self.flip_pinned = pinned,
             ExtrudeChange::SetRegions(r) => self.regions = r,
             ExtrudeChange::SetFaces(faces) => self.faces = faces,
         }
@@ -225,9 +192,6 @@ impl crate::operation::Operation for Extrude {
         }
         if self.picked_mode != target.picked_mode {
             changes.push(ExtrudeChange::SetMode(target.picked_mode));
-        }
-        if self.flip_pinned != target.flip_pinned {
-            changes.push(ExtrudeChange::SetFlipPinned(target.flip_pinned));
         }
         if self.regions != target.regions {
             changes.push(ExtrudeChange::SetRegions(target.regions.clone()));
@@ -245,7 +209,7 @@ impl ExtrudeChange {
         match self {
             Self::SetSketchId(_) => "Set sketch",
             Self::SetExtent(_) => "Set extent",
-            Self::SetMode(_) | Self::SetFlipPinned(_) => "Set mode",
+            Self::SetMode(_) => "Set mode",
             Self::SetRegions(_) => "Set regions",
             Self::SetFaces(_) => "Set faces",
         }

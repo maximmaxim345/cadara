@@ -687,10 +687,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   part has no body yet, and a depth that leaves Distance or Symmetric or
   reads a parameter keeps the mode it has then. Flip in the Extrude dialog
   (Distance only, pressed while the depth is negative) negates the depth,
-  or the expression it reads, and keeps the mode. A mode the sign gave is
-  pinned only while the new sign gives the other one (`flip_pinned`), and
-  that pin clears once the depth's sign gives the pinned mode again, as
-  after a Flip back. Picking Subtract turns a positive Distance depth
+  or the expression it reads, and the mode follows the new sign like Fusion
+  until one is picked, so a Flip into the body cuts. Picking Subtract turns a positive Distance depth
   negative, into the body like Fusion's Cut, and picking Add turns a
   negative one positive. A cut that removes nothing warns in its dialog,
   naming Flip for a Distance extrude.

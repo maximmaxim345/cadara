@@ -176,9 +176,14 @@ impl Number {
     }
 
     /// Writes a parsed value into the operation.
-    pub fn set(self, operation: &mut ModelingOperation, value: f64) {
+    pub const fn set(self, operation: &mut ModelingOperation, value: f64) {
         match (self, operation) {
-            (Self::Depth, ModelingOperation::Extrude(e)) => e.set_depth(value),
+            (Self::Depth, ModelingOperation::Extrude(e)) => match &mut e.extent {
+                ExtrudeExtent::Blind { depth } | ExtrudeExtent::Symmetric { depth } => {
+                    *depth = value;
+                }
+                _ => {}
+            },
             (Self::Depth, ModelingOperation::Hole(h)) => {
                 if let ExtrudeExtent::Blind { depth } = &mut h.extent {
                     *depth = value;

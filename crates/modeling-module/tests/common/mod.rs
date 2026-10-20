@@ -82,7 +82,6 @@ pub fn cube(pd: &mut PersistentData, x0: f64, base: u128) {
             sketch_id: Uuid::from_u128(base),
             extent: ExtrudeExtent::Blind { depth: 1.0 },
             picked_mode: Some(ExtrudeMode::Add),
-            flip_pinned: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
         }),

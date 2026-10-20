@@ -9,7 +9,6 @@ fn ex() -> Extrude {
         sketch_id: Uuid::nil(),
         extent: ExtrudeExtent::Blind { depth: 1.0 },
         picked_mode: Some(ExtrudeMode::Add),
-        flip_pinned: false,
         regions: RegionSelection::All,
         faces: Vec::new(),
     }

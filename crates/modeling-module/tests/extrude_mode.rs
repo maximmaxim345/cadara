@@ -180,8 +180,8 @@ fn leaving_a_signed_extent_keeps_a_cut_the_sign_made() {
 }
 
 #[test]
-fn flip_reverses_the_depth_and_keeps_the_mode() {
-    for (depth, mode) in [(1.0, ExtrudeMode::Add), (-1.0, ExtrudeMode::Subtract)] {
+fn flip_reverses_the_depth_and_the_mode_follows_it() {
+    for (depth, mode) in [(1.0, ExtrudeMode::Subtract), (-1.0, ExtrudeMode::Add)] {
         let mut extrude = blind(depth, None);
         extrude.flip();
         assert_eq!(extrude.extent, ExtrudeExtent::Blind { depth: -depth });
@@ -190,25 +190,10 @@ fn flip_reverses_the_depth_and_keeps_the_mode() {
 }
 
 #[test]
-fn a_depth_whose_sign_gives_the_flipped_mode_hands_the_mode_back() {
-    let mut twice = blind(2.0, None);
-    twice.flip();
-    twice.flip();
-    twice.set_depth(-5.0);
-    assert_eq!(twice.mode(), ExtrudeMode::Subtract);
-    let mut retyped = blind(2.0, None);
-    retyped.flip();
-    retyped.set_depth(3.0);
-    retyped.set_depth(-1.0);
-    assert_eq!(retyped.mode(), ExtrudeMode::Subtract);
-}
-
-#[test]
-fn a_picked_mode_stays_through_flips() {
+fn a_picked_mode_stays_through_a_flip() {
     let mut extrude = blind(2.0, Some(ExtrudeMode::Add));
     extrude.flip();
-    extrude.flip();
-    extrude.set_depth(-5.0);
+    assert_eq!(extrude.extent, ExtrudeExtent::Blind { depth: -2.0 });
     assert_eq!(extrude.mode(), ExtrudeMode::Add);
 }
 

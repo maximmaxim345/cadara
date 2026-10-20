@@ -125,7 +125,6 @@ fn mirror_keeps_a_different_copy_with_the_same_bounds() {
             sketch_id: Uuid::from_u128(CUBE),
             extent: ExtrudeExtent::Blind { depth: 1.0 },
             picked_mode: Some(ExtrudeMode::Add),
-            flip_pinned: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
         }),
