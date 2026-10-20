@@ -176,6 +176,18 @@ impl PartWorkspace {
         )
     }
 
+    /// Ends typing into the box once the draft closes or its number reloads, like after an undo.
+    pub(crate) fn sync_value_box(&mut self, cx: &ViewCx<'_>) {
+        if Self::draft(cx).is_none()
+            || self
+                .value_box
+                .as_ref()
+                .is_some_and(|edit| !self.numbers.contains_key(&edit.number))
+        {
+            self.value_box = None;
+        }
+    }
+
     pub(crate) fn update_value_box(
         &mut self,
         cx: &mut Cx<'_>,

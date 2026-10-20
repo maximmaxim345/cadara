@@ -119,9 +119,7 @@ impl PartWorkspace {
         self.apply_axis_pick(cx);
         self.apply_manipulator_moves(cx);
         self.apply_value_drags(cx);
-        if Self::draft(&cx.read()).is_none() {
-            self.value_box = None;
-        }
+        self.sync_value_box(&cx.read());
         cx.viewport.update(cx.view.clone());
         self.cache.retain(cx.view);
         self.sync_field(cx);
