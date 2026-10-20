@@ -1,7 +1,7 @@
 //! The document tab: the viewport with the shell's header and title box and
 //! the workspace's panels and dialogs floating above it.
 
-use crate::layout::{Page, SizeClass, FLOAT_MARGIN};
+use crate::layout::{Page, SheetMessage, SizeClass, FLOAT_MARGIN};
 use crate::workspaces::WorkspaceMessage;
 use crate::{App, Message, PANEL_TOP};
 use icara::floating::FLOATING_HEIGHT;
@@ -88,9 +88,11 @@ impl App {
             self.file_error_banner()
                 .or_else(|| self.undo_notice_banner(notice_bottom)),
         ];
-        let dialog = panels.dialog.map(|dialog| dialog_layer(page, dialog));
-        let floating =
-            (page.small() && !page.panels).then(|| self.floating_buttons(page, &history));
+        let floating = (page.small() && !page.panels && panels.dialog.is_none())
+            .then(|| self.floating_buttons(page, &history));
+        let dialog = panels
+            .dialog
+            .map(|dialog| self.dialog_layer(page, dialog, &history));
         let switcher_left = if page.dims() {
             page.drawer_width() + FLOAT_MARGIN
         } else {
@@ -223,6 +225,18 @@ impl App {
         page: Page,
         history: &workspace::History<WorkspaceMessage>,
     ) -> iced::Element<'_, Message> {
+        container(self.floating_row(page, history))
+            .align_bottom(Fill)
+            .padding(FLOAT_MARGIN)
+            .into()
+    }
+
+    /// The row of [`App::floating_buttons`] spanning the width it gets.
+    fn floating_row(
+        &self,
+        page: Page,
+        history: &workspace::History<WorkspaceMessage>,
+    ) -> iced::widget::Row<'_, Message> {
         let upright_drawer = page.class == SizeClass::Phone && !page.landscape && page.panels;
         let left = row![shield(icara::panel_button(
             page.panels,
@@ -245,47 +259,73 @@ impl App {
             ]
             .spacing(8)
         });
-        container(
-            row![left, space().width(Fill)]
-                .push(history)
-                .align_y(iced::Alignment::End),
-        )
-        .align_bottom(Fill)
-        .padding(FLOAT_MARGIN)
-        .into()
+        row![left, space().width(Fill)]
+            .push(history)
+            .align_y(iced::Alignment::End)
     }
-}
 
-/// The open dialog where the layout puts it, measured for the workspace that asked for its size.
-fn dialog_layer(
-    page: Page,
-    dialog: workspace::Dialog<'_, WorkspaceMessage>,
-) -> iced::Element<'_, Message> {
-    let workspace::DialogPlace::Float { at, width } = page.layout().dialog else {
-        return iced::widget::space().into();
-    };
-    let placed = shield(dialog.content.map(Message::Workspace).floating(width));
-    let placed: iced::Element<'_, Message> = match dialog.resized {
-        Some(resized) => {
-            let resized = std::rc::Rc::new(resized);
-            let shown = std::rc::Rc::clone(&resized);
-            iced::widget::sensor(placed)
-                .key(dialog.key)
-                .on_show(move |size| Message::Workspace(shown(size)))
-                .on_resize(move |size| Message::Workspace(resized(size)))
-                .into()
+    /// The open dialog where the layout puts it, measured for the workspace
+    /// that asked for its size. A sheet carries the floating buttons on its edge.
+    fn dialog_layer<'a>(
+        &'a self,
+        page: Page,
+        dialog: workspace::Dialog<'a, WorkspaceMessage>,
+        history: &workspace::History<WorkspaceMessage>,
+    ) -> iced::Element<'a, Message> {
+        let content = dialog.content.map(Message::Workspace);
+        let placed = match page.layout().dialog {
+            workspace::DialogPlace::Float { width, .. } => content.floating(width),
+            workspace::DialogPlace::Bottom => content.bottom_sheet(
+                icara::SheetHeight {
+                    inputs: self.sheet.inputs(page),
+                    full: self.sheet.full,
+                    more: self.sheet.more(page),
+                    on_toggle: Message::Sheet(SheetMessage::Toggle),
+                },
+                |height| Message::Sheet(SheetMessage::Measured(height)),
+                |dy| Message::Sheet(SheetMessage::Drag(dy)),
+                |dy| Message::Sheet(SheetMessage::Release(dy)),
+            ),
+            workspace::DialogPlace::Side { width } => content.side_sheet(width),
+        };
+        let placed = shield(placed);
+        let placed: iced::Element<'_, Message> = match dialog.resized {
+            Some(resized) => {
+                let resized = std::rc::Rc::new(resized);
+                let shown = std::rc::Rc::clone(&resized);
+                iced::widget::sensor(placed)
+                    .key(dialog.key)
+                    .on_show(move |size| Message::Workspace(shown(size)))
+                    .on_resize(move |size| Message::Workspace(resized(size)))
+                    .into()
+            }
+            None => placed,
+        };
+        let placed = iced::widget::sensor(placed)
+            .key(dialog.key)
+            .on_show(|_| Message::DialogShown);
+        match page.layout().dialog {
+            workspace::DialogPlace::Float { at, .. } => container(placed)
+                .padding(iced::Padding {
+                    top: at.y,
+                    left: at.x,
+                    right: 0.0,
+                    bottom: crate::COLUMN_MARGIN,
+                })
+                .into(),
+            workspace::DialogPlace::Bottom => column![
+                space().height(Fill),
+                container(self.floating_row(page, history)).padding(FLOAT_MARGIN),
+                placed,
+            ]
+            .into(),
+            workspace::DialogPlace::Side { .. } => row![
+                placed,
+                container(self.floating_row(page, history))
+                    .align_bottom(Fill)
+                    .padding(FLOAT_MARGIN),
+            ]
+            .into(),
         }
-        None => placed,
-    };
-    let placed = iced::widget::sensor(placed)
-        .key(dialog.key)
-        .on_show(|_| Message::DialogShown);
-    container(placed)
-        .padding(iced::Padding {
-            top: at.y,
-            left: at.x,
-            right: 0.0,
-            bottom: crate::COLUMN_MARGIN,
-        })
-        .into()
+    }
 }

@@ -1,9 +1,23 @@
 //! Step and tool dialogs, which float beside the panels or lie as a sheet along a window edge.
 
-use crate::panel::panel;
-use crate::theme::panel_translucent_style;
-use iced::widget::{column, text};
-use iced::Element;
+use crate::floating::{bottom_sheet_style, drawer_style};
+use crate::icon::{inline_icon, Icon};
+use crate::panel::{hairline, heading, panel};
+use crate::theme::{panel_translucent_style, OUTLINE, TEXT_SMALL};
+use iced::widget::{button, column, container, mouse_area, row, scrollable, space, text};
+use iced::{Element, Length};
+
+/// How a bottom sheet shows its inputs.
+pub struct SheetHeight<Message> {
+    /// Most height of the inputs between the title and the footer.
+    pub inputs: f32,
+    /// The sheet shows every input, its button offers fewer.
+    pub full: bool,
+    /// Some inputs lie below the short height.
+    pub more: bool,
+    /// Switches between the short and the full height.
+    pub on_toggle: Message,
+}
 
 /// A dialog's title, inputs and footer, laid out by whoever places it.
 pub struct Dialog<'a, Message> {
@@ -44,5 +58,81 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
             .style(panel_translucent_style)
             .width(width)
             .into()
+    }
+
+    /// The dialog across the bottom of the window, sending `on_measure` of its inputs' whole height.
+    pub fn bottom_sheet(
+        self,
+        height: SheetHeight<Message>,
+        on_measure: impl Fn(f32) -> Message + Clone + 'a,
+        on_drag: impl Fn(f32) -> Message + 'a,
+        on_release: impl Fn(f32) -> Message + 'a,
+    ) -> Element<'a, Message>
+    where
+        Message: Clone,
+    {
+        let (label, chevron) = if height.full {
+            ("Fewer", Icon::ChevronDown)
+        } else {
+            ("All inputs", Icon::ChevronUp)
+        };
+        let toggle = button(
+            row![text(label).size(TEXT_SMALL), inline_icon(chevron, 10.0)]
+                .spacing(4)
+                .align_y(iced::Alignment::Center),
+        )
+        .style(|_theme, status| {
+            crate::theme::button_style(status, false, 1.2, crate::theme::RADIUS_MD)
+        })
+        .padding([
+            crate::density::padding(4.0, crate::density::line(TEXT_SMALL)),
+            10.0,
+        ])
+        .on_press(height.on_toggle.clone());
+        let title: Element<'a, Message> = if height.more {
+            mouse_area(heading(self.title))
+                .on_press(height.on_toggle)
+                .into()
+        } else {
+            heading(self.title).into()
+        };
+        let head = row![title, space().width(Length::Fill)]
+            .push(height.more.then(|| crate::hit_area(toggle)))
+            .align_y(iced::Alignment::Center)
+            .padding([0, 12]);
+        let measured = on_measure.clone();
+        let body = iced::widget::sensor(container(self.body).padding([8, 12]).width(Length::Fill))
+            .on_show(move |size| measured(size.height))
+            .on_resize(move |size| on_measure(size.height));
+        let inputs = container(scrollable(body).width(Length::Fill)).max_height(height.inputs);
+        container(
+            column![
+                crate::drag_bar::drag_bar(on_drag, on_release),
+                head,
+                hairline(OUTLINE),
+                inputs,
+            ]
+            .push(self.footer),
+        )
+        .style(bottom_sheet_style)
+        .width(Length::Fill)
+        .into()
+    }
+
+    /// The dialog down the left side of the window, `width` wide, its inputs scrolling.
+    pub fn side_sheet(self, width: f32) -> Element<'a, Message> {
+        container(
+            column![
+                container(heading(self.title)).padding([8, 12]),
+                hairline(OUTLINE),
+                scrollable(container(self.body).padding([8, 12]).width(Length::Fill))
+                    .height(Length::Fill),
+            ]
+            .push(self.footer),
+        )
+        .style(drawer_style)
+        .width(width)
+        .height(Length::Fill)
+        .into()
     }
 }

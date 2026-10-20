@@ -468,6 +468,11 @@ impl App {
         Some(match head {
             "title_menu" => Message::OpenMenu(crate::tabs::ShellMenu::Title, self.title_menu_at()),
             "drawer" => Message::TogglePanels,
+            "sheet" => Message::Sheet(crate::layout::SheetMessage::Set(match arg {
+                "full" => true,
+                "short" => false,
+                _ => return None,
+            })),
             "docrename" => Message::Title(TitleMessage::StartDocRename),
             "owndoc" if arg.is_empty() => Message::Title(TitleMessage::MoveToOwnDocument),
             "owndoc" => explorer(ExplorerMessage::OwnDocument(self.debug_inline_part(arg)?)),

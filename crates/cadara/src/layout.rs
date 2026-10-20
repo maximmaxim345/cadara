@@ -61,6 +61,98 @@ pub const PANEL_BUTTON_SPACE: f32 = 44.0;
 /// Most width of the drawer on a phone held sideways.
 const LANDSCAPE_DRAWER: f32 = 340.0;
 
+/// Most width of a side sheet.
+const SIDE_SHEET: f32 = 320.0;
+/// Most height of a bottom sheet's inputs at its short height.
+const SHORT_INPUTS: f32 = 200.0;
+/// Part of the window a bottom sheet takes at most.
+const FULL_SHEET: f32 = 0.6;
+/// Height of a bottom sheet's grab bar, title and footer around its inputs.
+const SHEET_FRAME: f32 = 120.0;
+/// Travel of a drag on the grab bar below which it counts as a tap.
+const SHEET_TAP: f32 = 4.0;
+
+/// Bottom sheet messages.
+#[derive(Debug, Clone, Copy)]
+pub enum SheetMessage {
+    /// Switches between the short and the full height.
+    Toggle,
+    /// The grab bar moved this far down since its press.
+    Drag(f32),
+    /// The grab bar lifted this far below its press.
+    Release(f32),
+    /// Sets the full height, or the short one.
+    Set(bool),
+    /// The inputs measured this tall without a cap.
+    Measured(f32),
+}
+
+/// The height of the bottom sheet, which opens short.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Sheet {
+    pub full: bool,
+    /// How far the grab bar moved down while held.
+    drag: Option<f32>,
+    /// Height of every input of the open dialog.
+    content: Option<f32>,
+}
+
+impl Sheet {
+    pub fn update(&mut self, page: Page, message: SheetMessage) {
+        match message {
+            SheetMessage::Toggle => self.full = !self.full,
+            SheetMessage::Set(full) => self.full = full,
+            SheetMessage::Drag(dy) => self.drag = Some(dy),
+            SheetMessage::Measured(height) => self.content = Some(height),
+            SheetMessage::Release(dy) => {
+                self.drag = None;
+                if dy.abs() < SHEET_TAP {
+                    self.full = !self.full;
+                } else {
+                    let (short, full) = self.heights(page);
+                    let height = (self.base(page) - dy).clamp(short, full);
+                    self.full = height - short > full - height;
+                }
+            }
+        }
+    }
+
+    /// Most height of the inputs, following the grab bar while it drags.
+    pub fn inputs(&self, page: Page) -> f32 {
+        let (short, full) = self.heights(page);
+        (self.base(page) - self.drag.unwrap_or_default()).clamp(short, full)
+    }
+
+    /// The dialog has inputs below its short height.
+    pub fn more(&self, page: Page) -> bool {
+        let (short, full) = self.heights(page);
+        full > short
+    }
+
+    fn base(&self, page: Page) -> f32 {
+        let (short, full) = self.heights(page);
+        if self.full {
+            full
+        } else {
+            short
+        }
+    }
+
+    /// The inputs' height at the short and the full height of the sheet.
+    fn heights(&self, page: Page) -> (f32, f32) {
+        let cap = page.window.height.mul_add(FULL_SHEET, -SHEET_FRAME);
+        let content = self.content.unwrap_or(cap);
+        let short = SHORT_INPUTS.min(cap).min(content);
+        (short, content.min(cap).max(short))
+    }
+
+    /// Opens short for a new dialog.
+    pub const fn reset(&mut self) {
+        self.full = false;
+        self.drag = None;
+    }
+}
+
 /// How the document and Projects pages lay out in the window.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Page {
@@ -121,16 +213,22 @@ impl Page {
 
     /// Where the floating panels lie, for the workspace framing the view between them.
     pub fn layout(self) -> workspace::Layout {
-        let left = if self.small() {
-            crate::COLUMN_MARGIN
-        } else if self.panels {
-            crate::DIALOG_LEFT
+        let dialog = if !self.small() {
+            let left = if self.panels {
+                crate::DIALOG_LEFT
+            } else {
+                crate::COLUMN_MARGIN + PANEL_BUTTON_SPACE
+            };
+            workspace::DialogPlace::Float {
+                at: iced::Point::new(left, crate::PANEL_TOP),
+                width: crate::DIALOG_WIDTH,
+            }
+        } else if self.landscape {
+            workspace::DialogPlace::Side {
+                width: (self.window.width * 0.42).min(SIDE_SHEET).round(),
+            }
         } else {
-            crate::COLUMN_MARGIN + PANEL_BUTTON_SPACE
-        };
-        let dialog = workspace::DialogPlace::Float {
-            at: iced::Point::new(left, self.top()),
-            width: crate::DIALOG_WIDTH,
+            workspace::DialogPlace::Bottom
         };
         workspace::Layout {
             top: self.top(),

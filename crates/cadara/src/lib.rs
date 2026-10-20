@@ -93,6 +93,8 @@ struct App {
     density: layout::Density,
     /// The side panels show, as the left column or an open drawer.
     panels_shown: bool,
+    /// The height of the bottom sheet of the open dialog.
+    sheet: layout::Sheet,
     /// File-driven UI automation, `None` outside debug sessions.
     #[cfg(not(target_arch = "wasm32"))]
     debug: Option<debug_driver::DebugDriver>,
@@ -165,6 +167,7 @@ enum Message {
     CloseDrawer,
     /// A dialog came on screen.
     DialogShown,
+    Sheet(layout::SheetMessage),
     WindowResized(iced::Size),
     /// The system keyboard edited a text field.
     #[cfg(target_arch = "wasm32")]
@@ -228,6 +231,7 @@ impl App {
             file_error: None,
             density: layout::Density::default(),
             panels_shown: true,
+            sheet: layout::Sheet::default(),
             #[cfg(not(target_arch = "wasm32"))]
             debug: debug_driver::DebugDriver::from_env(),
         };
@@ -274,10 +278,12 @@ impl App {
             Message::TogglePanels => self.panels_shown = !self.panels_shown,
             Message::CloseDrawer => self.panels_shown = false,
             Message::DialogShown => {
+                self.sheet.reset();
                 if self.page().small() {
                     self.panels_shown = false;
                 }
             }
+            Message::Sheet(message) => self.sheet.update(self.page(), message),
             Message::WindowResized(size) => {
                 #[cfg(target_arch = "wasm32")]
                 web::fit_canvas();
