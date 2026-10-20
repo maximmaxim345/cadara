@@ -367,7 +367,10 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   side and distance of its line, and its value slides along that line.
   Constraint glyphs step away from the pills. Dragging a pill moves its
   value and stores where it was dropped, as one undo step, and from then on
-  it stays there. A press and release in place opens its value.
+  it stays there. A press and release in place opens its value. A length's
+  line runs through its value and a radial line points at it, so a value
+  past an end of the line or outside the circle has the line run on to it
+  (`Ruler::run_on`). An angle's value sits on the middle of its arc.
 - A distance between two points that are not the ends of one line measures
   the way its value is placed (`DistanceAxis::placed`), live while placing
   and dragging: above or below both points horizontally, beside both

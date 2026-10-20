@@ -228,3 +228,13 @@ fn a_driving_dimension_follows_the_drag_preview() {
     let ruler = of_dimension(&sketch, Uuid::from_u128(21), &constraint, &moved, &[]).unwrap();
     assert_eq!((ruler.from, ruler.to), (moved[0].1, moved[1].1));
 }
+
+#[test]
+fn a_length_runs_its_line_on_to_a_value_past_its_end() {
+    let ruler = measure(&sketch(), &[SketchPick::Entity(Uuid::from_u128(11))]).unwrap();
+    let past = Point2D::new(5.2, 8.6);
+    let (from, to) = ruler.run_on(Some(past), 1.0).unwrap();
+    assert!(from.distance(Point2D::new(2.2, 4.6)) < 1e-9, "{from:?}");
+    assert!(to.distance(past) < 1e-9, "{to:?}");
+    assert_eq!(ruler.run_on(Some(Point2D::new(0.7, 2.6)), 1.0), None);
+}

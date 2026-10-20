@@ -175,8 +175,17 @@ fn dimension_segments(
     world_per_px: f32,
 ) -> (Stroke, Vec<Segment>) {
     let lift = |p| lift_vec3(&active.frame, p);
-    let ((a, b), _) = ruler.layout(placed, ruler::OFFSET_PX * f64::from(world_per_px));
-    let mut segments = vec![];
+    let offset = ruler::OFFSET_PX * f64::from(world_per_px);
+    let ((a, b), _) = ruler.layout(placed, offset);
+    let mut segments: Vec<Segment> = ruler
+        .run_on(placed, offset)
+        .map(|(from, to)| Segment {
+            a: lift(from),
+            b: lift(to),
+            width: stroke.width(),
+        })
+        .into_iter()
+        .collect();
     match ruler.measure {
         ruler::Measure::Angle => {
             let arc: Vec<glam::Vec3> = ruler

@@ -199,6 +199,29 @@ impl Ruler {
         (line, label)
     }
 
+    /// Where the dimension line of a length or radial measure runs on past its nearer end to a value beyond it.
+    #[must_use]
+    pub fn run_on(
+        &self,
+        placed: Option<Point2D>,
+        default_offset: f64,
+    ) -> Option<(Point2D, Point2D)> {
+        if self.measure == Measure::Angle {
+            return None;
+        }
+        let ((a, b), label) = self.layout(placed, default_offset);
+        let (dx, dy) = (b.x - a.x, b.y - a.y);
+        let t = (label.x - a.x).mul_add(dx, (label.y - a.y) * dy) / dx.mul_add(dx, dy * dy);
+        let foot = Point2D::new(t.mul_add(dx, a.x), t.mul_add(dy, a.y));
+        if t < 0.0 {
+            Some((a, foot))
+        } else if t > 1.0 {
+            Some((b, foot))
+        } else {
+            None
+        }
+    }
+
     /// The arc of an angle between its lines, through `placed` or near the closer line's midpoint.
     #[must_use]
     pub fn arc(&self, placed: Option<Point2D>) -> Option<Vec<Point2D>> {
