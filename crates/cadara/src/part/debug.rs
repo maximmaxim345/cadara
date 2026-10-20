@@ -102,14 +102,14 @@ impl PartWorkspace {
             });
         let local = crate::part::value_box::local(bounds);
         let step = handle.step_at(handle.value, handle.floor(&s.camera, local, false));
+        let (number, value) = handle.shown(handle.value);
         lines.push(format!(
-            "debug dump value handle: {:?} {:?}={} anchor={:?} step={step} grab={grab:?} hover={} drag={:?}",
+            "debug dump value handle: {:?} {}={value} anchor={:?} step={step} grab={grab:?} hover={} drag={:?}",
             handle.target,
-            handle.number,
-            handle.value,
+            number.label(),
             handle.at(0.0).to_array(),
             s.value_handle_hover,
-            s.value_drag.as_ref().map(|d| (d.value, d.step)),
+            s.value_drag.as_ref().map(|d| (handle.shown(d.value).1, d.step)),
         ));
         if let Some((at, editing)) = self.value_box_at(cx) {
             let bounds = cx.viewport.bounds();

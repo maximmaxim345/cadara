@@ -113,7 +113,7 @@ it. `dump` logs its entries (`debug dump pick list:`).
 
 Value handles: a previewed Extrude (Distance or Symmetric), Revolve, Fillet,
 Chamfer or Shell shows a drag handle on its number (an arrow, or a knob on
-the Revolve arc). `dump` logs its number, value and `grab` point: drag it
+the Revolve arc). `dump` logs the label and value its box shows and its `grab` point: drag it
 with `move`/`press`/`move`/`release` split over several command files. Drags
 snap to steps by value and zoom (see `CLAUDE.md`), Shift drags freely. The
 same line names the handle on the selection (`Selection(Extrude)` or
