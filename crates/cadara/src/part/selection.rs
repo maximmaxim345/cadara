@@ -1416,6 +1416,47 @@ impl PartWorkspace {
         self.sync_field(cx);
     }
 
+    /// Drops the picks of faces, edges, sketch curves, regions and bodies the shown model no longer holds.
+    pub(crate) fn drop_vanished_picks(&mut self, cx: &ViewCx<'_>) {
+        let Some(shown) = self.cache.shown(cx.view, cx.data) else {
+            return;
+        };
+        let model = shown.model();
+        let sketch = |id: Uuid| {
+            model
+                .sketches
+                .iter()
+                .find(|(s, _)| *s == id)
+                .map(|(_, s)| s)
+        };
+        let steps: Vec<Uuid> = Self::steps(cx).iter().map(|s| s.id).collect();
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.selected
+                    .retain(|p| !model.names.resolve(&p.name).is_empty());
+                s.picked_regions.retain(|(id, region)| {
+                    sketch(*id).is_some_and(|sketch| {
+                        !modeling_module::profile::build_profile(*id, sketch)
+                            .covered_by(region)
+                            .is_empty()
+                    })
+                });
+                s.picked_curves.retain(|(id, curve)| {
+                    sketch(*id)
+                        .is_some_and(|sketch| sketch.entities.iter().any(|(e, _)| e == curve))
+                });
+                s.selected_sketch = s.selected_sketch.filter(|sketch| steps.contains(sketch));
+            });
+        if self
+            .body_selected
+            .as_ref()
+            .is_some_and(|body| model.bodies.iter().all(|b| b.id != *body))
+        {
+            self.body_selected = None;
+        }
+    }
+
     /// Stops picking into the draft, keeping what is picked.
     pub(crate) fn deactivate_field(&mut self, cx: &mut Cx<'_>) {
         self.active_field = None;

@@ -82,6 +82,7 @@ impl PartWorkspace {
                 self.pending_step = None;
             }
         }
+        self.drop_vanished_picks(&cx.read());
         notice
     }
 
