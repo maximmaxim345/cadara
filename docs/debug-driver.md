@@ -42,8 +42,23 @@ lines or `up`.
 `msg density:on` turns the touch density setting of the `View` menu on,
 `msg density:off` turns it off and forgets the touches of the session, so
 only a Compact or Phone window keeps touch density. `dump` logs the size
-class, the orientation, the window size and whether touch density is on
-(`debug dump layout:`).
+class, the orientation, the window size, whether touch density is on, the
+side panels (`column`, `hidden`, `drawer open`, `drawer closed`), how step
+dialogs show (`dialog`, `bottom sheet`, `side sheet`) and the tool gallery
+(`closed`, `open from All tools`, `open from More`) (`debug dump layout:`).
+
+## Layout
+
+`resize W H` moves the window between size classes. `msg drawer` presses the
+panel button: it hides or shows the column on Wide and Medium and opens or
+closes the drawer on Compact and Phone, on the Projects page too.
+`msg sheet:full` and `msg sheet:short` set the height of an open bottom
+sheet, a `uipress` on its grab bar followed by `uimove` lines and
+`uirelease` drags it. `msg gallery` opens the tool gallery as `All tools`
+does or closes it, `msg gallery:more` opens it as the suggestion bar's
+`More` does and `msg gallery:close` closes it. `msg searchbutton` presses
+the search button of the Projects page on Phone. The document switcher at
+the bottom left takes `uitouch` taps and swipes like any widget.
 
 Debug sessions install a stand-in for the system keyboard that the web
 build opens for text fields: a field focused after a finger logs

@@ -486,6 +486,40 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   lands where it pressed, on Compact and Phone windows
   (`layout::SizeClass`) and with the `Touch-sized controls` setting of the
   `View` menu, saved in the library state.
+- Size classes (`layout::SizeClass`, `layout::Page`, `docs/specs/ux-core.md`
+  section 5): Wide from 1280 px, Medium from 900, Compact from 600, Phone
+  below, and a window under 560 px tall counts one class smaller. Wide and
+  Medium keep the tab strip, the toolbar and the left column, which the
+  panel button in the title box hides. It then floats at the same spot and
+  a dialog moves beside it. Compact shows the toolbar alone and Phone no
+  header. There the panels open as a drawer over the dimmed view from the
+  round panel button at the bottom left, next to the document switcher (a
+  list of Projects and the open tabs, a sideways swipe switches to the
+  neighbour tab), and Phone floats Undo and Redo at the bottom right and
+  draws the view cube two thirds as large. A tap on the dimmed view, a
+  swipe toward the edge, Esc (with the title menu and a title rename in
+  it) and a dialog opening close the drawer. A window moving between
+  Wide or Medium and Compact or Phone shows the panels by its default.
+  The shell places the workspace's dialog (`Panels::dialog`): floating on
+  Wide and Medium, else a bottom sheet in portrait and a side sheet on the
+  left in landscape, with the floating buttons and the suggestion bar (on
+  Phone else `All tools`) on its edge, and a dialog moving between these
+  places frames the scene again. A bottom sheet
+  opens short and grows to every input (at most 60 % of the window) from
+  `All inputs`, a tap on its title or a drag of its grab bar, which snaps
+  to the nearer height. Medium and Compact hide `Invalid` tools (tools
+  greyed by the selection or an open step stay `Partial`), groups
+  that don't fit scroll sideways inside their border by wheel, touchpad or
+  finger (`icara::side_scroll`) and give up width in proportion down to
+  three tools (`icara::share_row`), and `All tools` at the right opens the
+  tool gallery. The suggestion bar's `More` and on Phone a floating
+  `All tools` open it too: every group with every tool, `Invalid` ones
+  greyed with their reason, `Complete` ones dotted. On Compact and Phone the
+  suggestion bar sits beside or above the floating buttons. The Projects
+  page drops the tab strip on Compact and Phone, lays its cards in 3, 2 or
+  1 columns, puts the Collection or Project panel with its filter in the
+  drawer, and on Phone heads the content with its parent page and searches
+  from a round button at the bottom right.
 - On the web the canvas covers the visual viewport, so the layout follows
   the window and the on-screen keyboard (`web.rs`). A text field wrapped in
   `icara::system_keyboard` and focused after a finger focuses a hidden
@@ -744,12 +778,14 @@ Workspaces define how users interact with data in the application
   data's module (`Tab` in `crates/cadara/src/tabs.rs`, `WorkspaceState` in
   `crates/cadara/src/workspaces.rs`)
 - **Boundary**: the `Workspace` trait (`crates/workspace`) gives the shell the
-  workspace's viewport plugins, toolbar groups, history group, panels,
+  workspace's viewport plugins, toolbar groups, history group, panels (the
+  open dialog in `Panels::dialog`, which the shell places by size class),
   messages, shortcuts, Esc ladder, undo, drafts for the recovery file and
   debug driver messages and dumps
 - **Context**: each call gets a `Context` (write access to the project, view
   and viewport, plus `Shared`, the state all tabs of the workspace share) or
-  a `ViewContext` to read them while drawing. Requests to the shell (a file
+  a `ViewContext` to read them while drawing. Both carry the shell's
+  `workspace::Layout`, where the floating panels and the dialog lie. Requests to the shell (a file
   error, missing thumbnails, opening a tab) go through `Context::request`
 - Example: `PartWorkspace` (`crates/cadara/src/part.rs`) models a part with
   sketches, steps, the Design tree and the Parts and Parameters panels
@@ -873,8 +909,9 @@ Product principles every UI change is judged against:
   tab bar and toolbar groups, the title box over the workspace's side panels,
   the workspace's dialogs and tips). The first toolbar group is the shell's
   history group with Undo and Redo, labeled by the workspace's `History`:
-  `Document` (with Export) in model mode and in an Assembly without an open
-  dialog, `Sketch` with the sketch's own history in sketch mode. The stack
+  `Document` (with Export, which the title box menu also has and Compact
+  and Phone keep only there and in the tool gallery) in model mode and in
+  an Assembly without an open dialog, `Sketch` with the sketch's own history in sketch mode. The stack
   delivers events topmost-first and stops on capture, so buttons never leak
   clicks into the viewport.
 - Build controls from `icara` (`pill_button`, `segment_button`,
