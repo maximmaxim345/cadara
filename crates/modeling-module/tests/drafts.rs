@@ -341,6 +341,7 @@ fn changes_to_reproduce_every_changed_field() {
                 sketch_id: Uuid::from_u128(7),
                 extent: ExtrudeExtent::ThroughAll,
                 picked_mode: Some(ExtrudeMode::Subtract),
+                flip_pinned: false,
                 regions: RegionSelection::Regions(vec![]),
                 faces: vec![TopoRef {
                     name: TopoName {

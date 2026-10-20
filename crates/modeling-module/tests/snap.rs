@@ -115,6 +115,7 @@ fn block_from(min: (f64, f64), max: (f64, f64)) -> BuiltModel {
             sketch_id: Uuid::from_u128(1),
             extent: ExtrudeExtent::Blind { depth: 1.0 },
             picked_mode: Some(ExtrudeMode::Add),
+            flip_pinned: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
         }),

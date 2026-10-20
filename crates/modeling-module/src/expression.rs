@@ -580,6 +580,19 @@ fn evaluate_parameter(
     value
 }
 
+/// Whether every parenthesis of `text` closes after it opens.
+fn balanced(text: &str) -> bool {
+    let mut depth = 0i32;
+    text.chars().all(|c| {
+        depth += match c {
+            '(' => 1,
+            ')' => -1,
+            _ => 0,
+        };
+        depth >= 0
+    }) && depth == 0
+}
+
 /// The value of parameter `name`, with the powers of length and angle it carries.
 ///
 /// # Errors
@@ -628,6 +641,18 @@ impl Expression {
     #[must_use]
     pub fn is_plain(&self) -> bool {
         names(&self.text).is_empty()
+    }
+
+    /// The expression of the opposite value, unwrapping the one an earlier negation made.
+    #[must_use]
+    pub fn negated(&self) -> Self {
+        let negated = self
+            .text
+            .strip_prefix("-(")
+            .and_then(|inner| inner.strip_suffix(')'))
+            .filter(|inner| balanced(inner));
+        let text = negated.map_or_else(|| format!("-({})", self.text), str::to_string);
+        Self::new(text, self.units)
     }
 
     /// The text with units written after its plain numbers, `None` when it does not evaluate.

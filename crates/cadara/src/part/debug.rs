@@ -485,6 +485,12 @@ impl PartWorkspace {
             {
                 Message::Draft(DraftMessage::FlipAxis)
             }
+            "flip"
+                if Self::draft(cx)
+                    .is_some_and(|d| matches!(d.step.operation, ModelingOperation::Extrude(_))) =>
+            {
+                Message::Draft(DraftMessage::FlipExtrude)
+            }
             "looksright" => Message::AcceptRepair,
             "valuebox" => Message::ValueBox(crate::part::value_box::ValueBoxMessage::Edit),
             "suggest" => {

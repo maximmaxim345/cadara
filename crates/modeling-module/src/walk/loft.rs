@@ -78,6 +78,12 @@ impl WalkState<'_> {
                 }
             }
         }
-        self.merge_feature_tool(step, vec![(solid, names)], l.mode, ProfileFeature::Loft);
+        self.merge_feature_tool(
+            step,
+            vec![(solid, names)],
+            l.mode,
+            ProfileFeature::Loft,
+            false,
+        );
     }
 }

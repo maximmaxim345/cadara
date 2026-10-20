@@ -34,6 +34,22 @@ fn with_depth(pd: &mut PersistentData, text: &str) {
 }
 
 #[test]
+fn negating_an_expression_twice_gives_back_its_text() {
+    let parameters = [Parameter::new("depth", "5 mm")];
+    for text in ["depth", "-(depth) + (1)"] {
+        let expression = Expression::new(text, Units::default());
+        let negated = expression.negated();
+        assert_eq!(
+            negated.evaluate(Unit::Millimeter, &parameters),
+            expression
+                .evaluate(Unit::Millimeter, &parameters)
+                .map(|v| -v)
+        );
+        assert_eq!(negated.negated(), expression);
+    }
+}
+
+#[test]
 fn expressions_read_units_parameters_and_the_typed_default_unit() {
     let parameters = [Parameter::new("width", "40 mm"), Parameter::new("n", "4")];
     let eval = |text: &str, unit, units| Expression::new(text, units).evaluate(unit, &parameters);

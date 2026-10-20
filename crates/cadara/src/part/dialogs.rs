@@ -345,14 +345,28 @@ impl PartWorkspace {
                         Some(Message::Draft(DraftMessage::SetExtrudeExtent(kind))),
                     )
                 };
+                let flipped = match extrude.extent {
+                    ExtrudeExtent::Blind { depth } if current == Some(ExtentKind::Blind) => {
+                        Some(depth < 0.0)
+                    }
+                    _ => None,
+                };
                 panel = panel.push(caption(
                     "Extent",
                     row![
-                        extent("Distance", ExtentKind::Blind),
-                        extent("Symmetric", ExtentKind::Symmetric),
-                        extent("All", ExtentKind::ThroughAll),
-                        extent("To face", ExtentKind::UpToFace),
-                    ],
+                        row![
+                            extent("Distance", ExtentKind::Blind),
+                            extent("Symmetric", ExtentKind::Symmetric),
+                            extent("All", ExtentKind::ThroughAll),
+                            extent("To face", ExtentKind::UpToFace),
+                        ],
+                        icara::segment_button(
+                            "Flip",
+                            flipped == Some(true),
+                            flipped.map(|_| Message::Draft(DraftMessage::FlipExtrude)),
+                        ),
+                    ]
+                    .spacing(8),
                 ));
                 if current == Some(ExtentKind::UpToFace) {
                     panel = panel.push(self.pick_field(cx, PickField::EndFace, &step.operation));

@@ -93,7 +93,8 @@ manipulator or `msg value:x=<mm>` / `msg value:rotate_z=<deg>` place it.
 dialog's Plane field (Datum, Mirror, Image), on that origin plane or the
 picked face.
 `msg extent:<blind|symmetric|through|toface>` and
-`msg emode:<add|subtract|newbody>` set the Extrude options.
+`msg emode:<add|subtract|newbody>` set the Extrude options, and `msg flip`
+presses its Flip.
 `msg axis:<x|y|z>` puts that origin axis into the Axis field of a Revolve or
 Pattern, and `msg flip` presses the field's Flip. `dump` logs the drafted
 axis, the axis drawn in the view (`shown`) and the one under the cursor

@@ -65,6 +65,7 @@ fn extrude(sketch_id: Uuid, extent: ExtrudeExtent, mode: ExtrudeMode) -> Modelin
         sketch_id,
         extent,
         picked_mode: Some(mode),
+        flip_pinned: false,
         regions: RegionSelection::All,
         faces: Vec::new(),
     })

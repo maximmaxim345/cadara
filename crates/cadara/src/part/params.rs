@@ -64,6 +64,8 @@ pub enum DraftMessage {
     SetAxis(WorldAxis),
     /// Runs the draft's axis the other way.
     FlipAxis,
+    /// Runs the drafted Distance extrude the other way.
+    FlipExtrude,
     SetPatternKind(PatternKind),
     SetPatternObjects(PatternObjects),
     TogglePatternNewBody,
@@ -112,9 +114,14 @@ impl PartWorkspace {
                 self.clear_field(cx, *field);
             }
             DraftMessage::SetExtrudeExtent(kind) => self.set_extrude_extent(cx, *kind),
+            DraftMessage::SetExtrudeMode(mode)
+                if Self::draft(&cx.read())
+                    .is_some_and(|d| matches!(d.step.operation, ModelingOperation::Extrude(_))) =>
+            {
+                self.edit_extrude_depth(cx, |e| e.pick_mode(*mode));
+            }
             DraftMessage::SetExtrudeMode(mode) => {
                 self.edit_draft(cx, |op| match op {
-                    ModelingOperation::Extrude(e) => e.picked_mode = Some(*mode),
                     ModelingOperation::Revolve(r) => r.mode = *mode,
                     ModelingOperation::Sweep(s) => s.mode = *mode,
                     ModelingOperation::Loft(l) => l.mode = *mode,
@@ -129,6 +136,7 @@ impl PartWorkspace {
                     axis.flip = !axis.flip;
                 }
             }),
+            DraftMessage::FlipExtrude => self.edit_extrude_depth(cx, Extrude::flip),
             DraftMessage::SetPatternKind(kind) => self.set_pattern_kind(cx, *kind),
             DraftMessage::SetEdgeKind(kind) => self.pick_edge_kind(cx, *kind),
             DraftMessage::SetPatternObjects(objects) => self.set_pattern_objects(cx, *objects),
@@ -626,6 +634,32 @@ impl PartWorkspace {
                 e.set_extent(extent);
             }
         });
+        self.load_numbers();
+    }
+
+    /// Edits the drafted extrude, negating the expression its depth reads when the edit turned the depth around.
+    fn edit_extrude_depth(&mut self, cx: &mut Cx<'_>, edit: impl FnOnce(&mut Extrude)) {
+        let Some(step) = Self::draft(&cx.read()).map(|d| d.step.clone()) else {
+            return;
+        };
+        let ModelingOperation::Extrude(before) = &step.operation else {
+            return;
+        };
+        let mut after = before.clone();
+        edit(&mut after);
+        let depth = |e: &Extrude| match e.extent {
+            ExtrudeExtent::Blind { depth } => depth,
+            _ => 0.0,
+        };
+        let input = Input::Number(Number::Depth);
+        let negated = (depth(before) * depth(&after) < 0.0)
+            .then(|| step.expressions.iter().find(|(i, _)| *i == input))
+            .flatten()
+            .map(|(_, expression)| expression.negated());
+        self.edit_draft(cx, |op| *op = ModelingOperation::Extrude(after));
+        if negated.is_some() {
+            Self::set_step_expression(cx, step.id, input, negated);
+        }
         self.load_numbers();
     }
 

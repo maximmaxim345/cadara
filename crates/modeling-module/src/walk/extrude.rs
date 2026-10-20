@@ -53,7 +53,7 @@ impl WalkState<'_> {
             ProfileFeature::Extrude,
             e.sketch_id,
             &e.regions,
-            e.mode(),
+            (e.mode(), matches!(e.extent, ExtrudeExtent::Blind { .. })),
             extrude,
         );
     }
@@ -97,7 +97,8 @@ impl WalkState<'_> {
             };
             parts.push(part);
         }
-        self.merge_feature_tool(step, parts, e.mode(), ProfileFeature::Extrude);
+        let flips = matches!(e.extent, ExtrudeExtent::Blind { .. });
+        self.merge_feature_tool(step, parts, e.mode(), ProfileFeature::Extrude, flips);
     }
 
     /// Resolves a planar body face and names its edges and vertices by their neighbor faces.
@@ -176,13 +177,15 @@ impl WalkState<'_> {
     }
 
     /// Fuses per-region solids and applies the add/subtract mode to the
-    /// body, remapping names through every boolean.
+    /// body, remapping names through every boolean. `flips` tells whether
+    /// the dialog's Flip can turn a cut that removes nothing around.
     pub(super) fn merge_feature_tool(
         &mut self,
         step: Uuid,
         parts: Vec<(Shape, NameRegistry)>,
         mode: ExtrudeMode,
         feature: ProfileFeature,
+        flips: bool,
     ) {
         let mut combined: Option<(Shape, NameRegistry)> = None;
         for (solid, names) in parts {
@@ -222,8 +225,12 @@ impl WalkState<'_> {
                 {
                     self.warnings.push(StepWarning {
                         step,
-                        message: "This cut removes nothing. Flip the depth or the direction."
-                            .into(),
+                        message: if flips {
+                            "This cut removes nothing. Press Flip to cut the other way."
+                        } else {
+                            "This cut removes nothing."
+                        }
+                        .into(),
                         accept: None,
                     });
                 }
@@ -359,7 +366,7 @@ impl WalkState<'_> {
         feature: ProfileFeature,
         sketch_id: Uuid,
         selection: &RegionSelection,
-        mode: ExtrudeMode,
+        (mode, flips): (ExtrudeMode, bool),
         tools: impl FnOnce(
             &mut Self,
             &ResolvedFrame,
@@ -381,7 +388,7 @@ impl WalkState<'_> {
             self.fail(step, ProfileError::MissingRegion(feature));
         }
         match built {
-            Some(Ok(parts)) => self.merge_feature_tool(step, parts, mode, feature),
+            Some(Ok(parts)) => self.merge_feature_tool(step, parts, mode, feature, flips),
             Some(Err(e)) => self.fail(step, e),
             None if matches!(selection, RegionSelection::All) => {
                 self.fail(step, ProfileError::NoRegions(feature));

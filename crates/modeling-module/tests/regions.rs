@@ -182,6 +182,7 @@ fn model_with_selected_region(sketch: Sketch, probe: Point2D) -> PersistentData 
             sketch_id: Uuid::from_u128(SKETCH_STEP),
             extent: ExtrudeExtent::Blind { depth: DEPTH },
             picked_mode: Some(ExtrudeMode::Add),
+            flip_pinned: false,
             regions: RegionSelection::Regions(vec![reference]),
             faces: Vec::new(),
         }),
