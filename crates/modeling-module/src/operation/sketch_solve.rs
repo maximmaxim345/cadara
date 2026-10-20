@@ -619,75 +619,90 @@ pub fn classify_addition(sketch: &Sketch, changes: &[SketchChange]) -> Addition 
     }
 }
 
-/// The representative of `id`'s group in the union-find `parent`.
-fn root(parent: &mut HashMap<Uuid, Uuid>, id: Uuid) -> Uuid {
-    let mut at = id;
-    while parent[&at] != at {
-        at = parent[&at];
+/// The variable geometry of a sketch in groups joined through entities, patterns and constraints.
+struct Groups {
+    variable: HashSet<Uuid>,
+    parent: HashMap<Uuid, Uuid>,
+}
+
+impl Groups {
+    /// Groups `sketch`, joining through the constraints `joins` takes.
+    fn new(sketch: &Sketch, joins: impl Fn(Uuid, &SketchConstraint) -> bool) -> Self {
+        let variable: HashSet<Uuid> = sketch
+            .points
+            .iter()
+            .filter(|(_, p)| !p.fixed)
+            .map(|(id, _)| *id)
+            .chain(
+                sketch
+                    .entities
+                    .iter()
+                    .filter(|(_, e)| !matches!(e, SketchEntity::ProjectedEdge { .. }))
+                    .map(|(id, _)| *id),
+            )
+            .collect();
+        let parent = variable.iter().map(|id| (*id, *id)).collect();
+        let mut groups = Self { variable, parent };
+        for (id, entity) in &sketch.entities {
+            groups.join(std::iter::once(*id).chain(entity.points()));
+        }
+        for (id, constraint) in &sketch.constraints {
+            if joins(*id, constraint) {
+                groups.join(constraint.refs());
+            }
+        }
+        let copies = sketch.pattern_copies();
+        for (pattern_id, pattern) in &sketch.patterns {
+            let mut ids = pattern.sources.clone();
+            ids.extend(pattern.source_points(sketch));
+            ids.extend(
+                copies
+                    .iter()
+                    .filter(|(_, copy)| copy.pattern == *pattern_id)
+                    .map(|(id, _)| *id),
+            );
+            match &pattern.kind {
+                PatternKind::Mirror { axis } => ids.push(*axis),
+                PatternKind::Linear { first, second } => {
+                    ids.push(first.direction);
+                    ids.extend(second.iter().map(|row| row.direction));
+                }
+                PatternKind::Circular { center, .. } => ids.push(*center),
+            }
+            groups.join(ids);
+        }
+        groups
     }
-    parent.insert(id, at);
-    at
+
+    fn join(&mut self, ids: impl IntoIterator<Item = Uuid>) {
+        let roots: Vec<Uuid> = ids.into_iter().filter_map(|id| self.root(id)).collect();
+        if let Some((first, others)) = roots.split_first() {
+            for other in others {
+                self.parent.insert(*other, *first);
+            }
+        }
+    }
+
+    /// The representative of `id`'s group, `None` for geometry that never moves.
+    fn root(&mut self, id: Uuid) -> Option<Uuid> {
+        if !self.variable.contains(&id) {
+            return None;
+        }
+        let mut at = id;
+        while self.parent[&at] != at {
+            at = self.parent[&at];
+        }
+        self.parent.insert(id, at);
+        Some(at)
+    }
 }
 
 /// The geometry of `sketch` that `seeds` connect to through entities,
 /// constraints and patterns, with every fixed point and projected edge.
 fn connected(sketch: &Sketch, seeds: &[Uuid]) -> Sketch {
-    let variable: HashSet<Uuid> = sketch
-        .points
-        .iter()
-        .filter(|(_, p)| !p.fixed)
-        .map(|(id, _)| *id)
-        .chain(
-            sketch
-                .entities
-                .iter()
-                .filter(|(_, e)| !matches!(e, SketchEntity::ProjectedEdge { .. }))
-                .map(|(id, _)| *id),
-        )
-        .collect();
-    let mut parent: HashMap<Uuid, Uuid> = variable.iter().map(|id| (*id, *id)).collect();
-    let mut join = |ids: Vec<Uuid>| {
-        let mut ids = ids.into_iter().filter(|id| variable.contains(id));
-        if let Some(first) = ids.next() {
-            let first = root(&mut parent, first);
-            for id in ids {
-                let other = root(&mut parent, id);
-                parent.insert(other, first);
-            }
-        }
-    };
-    for (id, entity) in &sketch.entities {
-        join(std::iter::once(*id).chain(entity.points()).collect());
-    }
-    for (_, constraint) in &sketch.constraints {
-        join(constraint.refs());
-    }
-    let copies = sketch.pattern_copies();
-    for (pattern_id, pattern) in &sketch.patterns {
-        let mut ids = pattern.sources.clone();
-        ids.extend(pattern.source_points(sketch));
-        ids.extend(
-            copies
-                .iter()
-                .filter(|(_, copy)| copy.pattern == *pattern_id)
-                .map(|(id, _)| *id),
-        );
-        match &pattern.kind {
-            PatternKind::Mirror { axis } => ids.push(*axis),
-            PatternKind::Linear { first, second } => {
-                ids.push(first.direction);
-                ids.extend(second.iter().map(|row| row.direction));
-            }
-            PatternKind::Circular { center, .. } => ids.push(*center),
-        }
-        join(ids);
-    }
-    let roots: HashSet<Uuid> = seeds
-        .iter()
-        .filter(|id| variable.contains(id))
-        .map(|id| root(&mut parent, *id))
-        .collect();
-    let mut inside = |id: &Uuid| variable.contains(id) && roots.contains(&root(&mut parent, *id));
+    let mut groups = Groups::new(sketch, |_, _| true);
+    let roots: HashSet<Uuid> = seeds.iter().filter_map(|id| groups.root(*id)).collect();
+    let mut inside = |id: &Uuid| groups.root(*id).is_some_and(|r| roots.contains(&r));
     let mut sub = sketch.clone();
     sub.points.retain(|(id, p)| p.fixed || inside(id));
     sub.entities
