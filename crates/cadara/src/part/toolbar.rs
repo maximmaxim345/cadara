@@ -36,14 +36,20 @@ impl PartWorkspace {
         let sketching = session.active_sketch.is_some();
         History {
             label: if sketching { "Sketch" } else { "Document" },
-            can_undo: session.draft.as_ref().is_none_or(|d| !d.history.is_empty()),
-            can_redo: session.draft.as_ref().is_none_or(|d| !d.redo.is_empty()),
-            undo_tip: Some(if sketching {
-                SKETCH_UNDO_TIP
+            can_undo: session.draft.as_ref().map_or_else(
+                || cx.project.can_undo_in(cx.data),
+                |d| !d.history.is_empty(),
+            ),
+            can_redo: session
+                .draft
+                .as_ref()
+                .map_or_else(|| cx.project.can_redo_in(cx.data), |d| !d.redo.is_empty()),
+            undo_tip: if sketching {
+                Some(SKETCH_UNDO_TIP)
             } else {
-                OPEN_STEP_TIP
-            }),
-            redo_tip: (!sketching).then_some(OPEN_STEP_TIP),
+                session.draft.is_some().then_some(OPEN_STEP_TIP)
+            },
+            redo_tip: (session.draft.is_some() && !sketching).then_some(OPEN_STEP_TIP),
             export: (!sketching).then_some(Message::Export(export::ExportMessage::Open(None))),
         }
     }

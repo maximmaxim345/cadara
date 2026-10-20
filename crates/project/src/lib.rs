@@ -406,6 +406,8 @@ pub struct Project {
     attachments: AttachmentStore,
     /// Unique identifier to associate a project with its views and [`ChangeBuilder`]s
     uuid: uuid::Uuid,
+    /// What this session can undo and redo, with the log length and session it was read at.
+    history: std::sync::Mutex<Option<(usize, SessionId, Arc<resolve::ScopeHistory>)>>,
 }
 
 impl Default for Project {
@@ -420,6 +422,7 @@ impl Default for Project {
             session_data: HashMap::default(),
             attachments: AttachmentStore::default(),
             uuid: uuid::Uuid::new_v4(),
+            history: std::sync::Mutex::default(),
         }
     }
 }
@@ -622,6 +625,7 @@ impl Project {
             session_data: HashMap::new(),
             attachments: Arc::clone(&self.attachments),
             uuid: self.uuid,
+            history: std::sync::Mutex::default(),
         }
     }
 
@@ -915,6 +919,46 @@ impl Project {
     /// Like [`Project::redo`], but for the entries undone with [`Project::undo_in`] on `scope`.
     pub fn redo_in(&mut self, scope: DataId) {
         self.push_scoped(Some(scope), LogPayload::Redo);
+    }
+
+    /// Whether [`Project::undo_in`] on `scope` would cancel an entry of this session.
+    #[must_use]
+    pub fn can_undo_in(&self, scope: DataId) -> bool {
+        self.session_history()
+            .is_some_and(|history| history.undo.contains(&Some(scope)))
+    }
+
+    /// Whether [`Project::redo_in`] on `scope` would restore an entry of this session.
+    #[must_use]
+    pub fn can_redo_in(&self, scope: DataId) -> bool {
+        self.session_history()
+            .is_some_and(|history| history.redo.contains(&Some(scope)))
+    }
+
+    /// The undo and redo state of this session, walked again only after the log grew.
+    fn session_history(&self) -> Option<Arc<resolve::ScopeHistory>> {
+        let session = self.session?;
+        let len = self.log.len();
+        let cached = self
+            .history
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .filter(|(at, of, _)| *at == len && *of == session)
+            .map(|(.., history)| Arc::clone(history));
+        if cached.is_some() {
+            return cached;
+        }
+        let mut entries: Vec<&LogEntry> =
+            self.log.iter().filter(|e| e.session == session).collect();
+        entries.sort_by_key(|e| e.lamport);
+        let history = Arc::new(resolve::per_session_history(&entries));
+        *self
+            .history
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            Some((len, session, Arc::clone(&history)));
+        Some(history)
     }
 
     fn push_scoped(&mut self, scope: Option<DataId>, payload: LogPayload) {

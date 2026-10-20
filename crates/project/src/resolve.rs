@@ -5,7 +5,7 @@
 use crate::branch::BranchId;
 use crate::oplog::{LogEntry, LogPayload};
 use crate::DataId;
-use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 
 /// Walk a session's entries (already lamport-sorted) and return the indices
 /// (into `entries`) whose effect is currently active.
@@ -22,6 +22,33 @@ use std::collections::{BTreeSet, HashMap, VecDeque};
 /// `Undo` and `Redo` only reach entries with the same `scope` as themselves.
 /// A new entry clears the redo buffer of its `scope`.
 pub fn per_session_active_set(entries: &[&LogEntry]) -> BTreeSet<usize> {
+    per_session_walk(entries).0
+}
+
+/// The scopes an `Undo` and a `Redo` after `entries` would reach an entry of.
+pub fn per_session_history(entries: &[&LogEntry]) -> ScopeHistory {
+    let (active, redo_bufs) = per_session_walk(entries);
+    ScopeHistory {
+        undo: active.iter().map(|&i| entries[i].scope).collect(),
+        redo: redo_bufs
+            .into_iter()
+            .filter(|(_, buffer)| !buffer.is_empty())
+            .map(|(scope, _)| scope)
+            .collect(),
+    }
+}
+
+/// The scopes of one session with something to undo or redo.
+#[derive(Debug, Default)]
+pub struct ScopeHistory {
+    pub undo: HashSet<Option<DataId>>,
+    pub redo: HashSet<Option<DataId>>,
+}
+
+/// The active set of [`per_session_active_set`] and the redo buffer of each scope.
+fn per_session_walk(
+    entries: &[&LogEntry],
+) -> (BTreeSet<usize>, HashMap<Option<DataId>, Vec<usize>>) {
     let mut active: BTreeSet<usize> = BTreeSet::new();
     let mut redo_bufs: HashMap<Option<DataId>, Vec<usize>> = HashMap::new();
 
@@ -52,7 +79,7 @@ pub fn per_session_active_set(entries: &[&LogEntry]) -> BTreeSet<usize> {
         }
     }
 
-    active
+    (active, redo_bufs)
 }
 
 /// Returns true if op `(op_lamport, op_branch)` is visible from `view_branch`

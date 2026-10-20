@@ -602,10 +602,13 @@ impl Workspace for AssemblyWorkspace {
         let draft = Self::draft(cx);
         History {
             label: "Document",
-            can_undo: draft.is_none_or(|d| !d.history.is_empty()),
-            can_redo: draft.is_none_or(|d| !d.redo.is_empty()),
-            undo_tip: Some(OPEN_DIALOG_TIP),
-            redo_tip: Some(OPEN_DIALOG_TIP),
+            can_undo: draft.map_or_else(
+                || cx.project.can_undo_in(cx.data),
+                |d| !d.history.is_empty(),
+            ),
+            can_redo: draft.map_or_else(|| cx.project.can_redo_in(cx.data), |d| !d.redo.is_empty()),
+            undo_tip: draft.is_some().then_some(OPEN_DIALOG_TIP),
+            redo_tip: draft.is_some().then_some(OPEN_DIALOG_TIP),
             export: draft
                 .is_none()
                 .then_some(Message::Export(ExportMessage::Open)),

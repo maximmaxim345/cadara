@@ -277,3 +277,35 @@ fn user_state_neither_takes_undo_nor_clears_redo() {
     project.undo();
     assert_eq!(nums(&project), (0, 5));
 }
+
+#[test]
+fn can_redo_in_follows_the_redo_buffer_of_its_data() {
+    let mut reg = ModuleRegistry::new();
+    reg.register::<MinimalTestModule>();
+    let (mut project, _, [a, b]) = two_data(&reg);
+    set_in(&mut project, &reg, a, 1);
+    set_in(&mut project, &reg, b, 2);
+    assert!(!project.can_redo_in(a));
+
+    project.undo_in(a);
+    assert!(project.can_redo_in(a));
+    assert!(!project.can_redo_in(b));
+
+    set_in(&mut project, &reg, a, 3);
+    assert!(!project.can_redo_in(a));
+}
+
+#[test]
+fn can_undo_in_follows_the_live_changes_of_its_data() {
+    let mut reg = ModuleRegistry::new();
+    reg.register::<MinimalTestModule>();
+    let (mut project, _, [a, b]) = two_data(&reg);
+    assert!(!project.can_undo_in(a));
+
+    set_in(&mut project, &reg, a, 1);
+    assert!(project.can_undo_in(a));
+    assert!(!project.can_undo_in(b));
+
+    project.undo_in(a);
+    assert!(!project.can_undo_in(a));
+}
