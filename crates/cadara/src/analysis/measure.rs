@@ -183,8 +183,8 @@ fn target(built: &BuiltModel, pick: &Pick) -> Option<Target> {
 }
 
 impl Analysis {
-    /// The Measure panel beside the left column.
-    pub fn measure_panel(&self, units: Units) -> Option<iced::Element<'_, AnalysisMessage>> {
+    /// The Measure panel.
+    pub fn measure_panel(&self, units: Units) -> Option<icara::Dialog<'_, AnalysisMessage>> {
         use iced::widget::{column, row, text};
         let tool = self.measure.as_ref()?;
         let mut body = column![text(match tool.picks.len() {
@@ -236,15 +236,11 @@ impl Analysis {
             };
             body = body.push(result_row(label, value));
         }
-        body = body.push(row![icara::pill_button(
-            "Close",
-            Some(AnalysisMessage::ToggleMeasure)
-        )]);
         Some(
-            icara::panel("Measure", body)
-                .style(icara::theme::panel_translucent_style)
-                .width(crate::DIALOG_WIDTH)
-                .into(),
+            icara::Dialog::new("Measure", body).footer(row![icara::pill_button(
+                "Close",
+                Some(AnalysisMessage::ToggleMeasure)
+            )]),
         )
     }
 

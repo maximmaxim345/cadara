@@ -135,55 +135,41 @@ impl PartWorkspace {
 
     /// The document page's layers of the part on screen.
     fn layers<'a>(&'a self, cx: &ViewCx<'a>) -> Panels<'a, Message> {
-        use icara::shield;
         use iced::widget::{container, stack};
         use iced::Length::Fill;
 
-        let dialog_padding = iced::Padding {
-            top: crate::PANEL_TOP,
-            left: crate::DIALOG_LEFT,
-            right: 0.0,
-            bottom: crate::COLUMN_MARGIN,
-        };
         let empty = Self::steps(cx).is_empty() && Self::draft(cx).is_none();
         let (selection, suggestions) = self.suggestion_bar(cx);
-        let overlays: [Option<iced::Element<'a, Message>>; 15] = [
+        let section = || {
+            self.analysis.section_dialog(
+                |plane| Self::section_plane_label(cx, plane),
+                self.number_field(
+                    cx,
+                    Field::SectionOffset,
+                    "Offset",
+                    self.analysis.section_offset_input().unwrap_or_default(),
+                    None,
+                    None,
+                ),
+                Message::Analysis,
+            )
+        };
+        let dialog = self
+            .param_dialog(cx)
+            .or_else(section)
+            .map(|content| {
+                workspace::Dialog::measured(content, &self.dialog_key(cx), Message::DialogResized)
+            })
+            .or_else(|| {
+                self.analysis
+                    .measure_panel(Self::units(cx))
+                    .map(|panel| workspace::Dialog::unmeasured(panel.map(Message::Analysis)))
+            });
+        let overlays: [Option<iced::Element<'a, Message>>; 12] = [
             Some(Self::view_controls()),
             self.ruler_overlay(cx),
             self.pick_tip(cx),
             Self::inference_tip(cx),
-            self.param_dialog(cx).map(|dialog| {
-                let dialog = iced::widget::sensor(shield(dialog))
-                    .key(self.dialog_key(cx))
-                    .on_show(Message::DialogResized)
-                    .on_resize(Message::DialogResized);
-                container(dialog).padding(dialog_padding).into()
-            }),
-            self.analysis
-                .section_dialog(
-                    |plane| Self::section_plane_label(cx, plane),
-                    self.number_field(
-                        cx,
-                        Field::SectionOffset,
-                        "Offset",
-                        self.analysis.section_offset_input().unwrap_or_default(),
-                        None,
-                        None,
-                    ),
-                    Message::Analysis,
-                )
-                .map(|dialog| {
-                    let dialog = iced::widget::sensor(shield(dialog))
-                        .key(self.analysis.section_edited())
-                        .on_show(Message::DialogResized)
-                        .on_resize(Message::DialogResized);
-                    container(dialog).padding(dialog_padding).into()
-                }),
-            self.analysis.measure_panel(Self::units(cx)).map(|panel| {
-                container(shield(panel.map(Message::Analysis)))
-                    .padding(dialog_padding)
-                    .into()
-            }),
             self.menu_layer(cx),
             Self::pick_list_layer(cx),
             self.analysis
@@ -223,6 +209,7 @@ impl PartWorkspace {
                 self.parts_panel(cx),
                 self.parameters_panel(cx),
             ],
+            dialog,
             overlays: overlays
                 .into_iter()
                 .map(|layer| container(layer).into())

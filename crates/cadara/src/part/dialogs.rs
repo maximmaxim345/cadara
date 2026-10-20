@@ -117,11 +117,11 @@ impl PartWorkspace {
         ))
     }
 
-    /// Floating dialog beside the left column with the selected step's parameters.
+    /// The dialog with the selected step's parameters.
     pub(crate) fn param_dialog<'a>(
         &'a self,
         cx: &ViewCx<'a>,
-    ) -> Option<iced::Element<'a, Message>> {
+    ) -> Option<icara::Dialog<'a, Message>> {
         let step = self.selected_step.and_then(|id| Self::step(cx, id))?;
         if let ModelingOperation::Sketch(sketch) = &step.operation {
             if Self::pattern_draft(cx).is_some() {
@@ -130,64 +130,52 @@ impl PartWorkspace {
             let sketch = Self::shown_sketch(cx, step.id, sketch.clone());
             return Self::drafting(cx, step.id).then(|| self.sketch_dialog(cx, step.id, &sketch));
         }
-        Some(
-            icara::panel(
-                match step.operation {
-                    modeling_module::operation::ModelingOperation::Sketch(_) => "Sketch",
-                    modeling_module::operation::ModelingOperation::Extrude(_) => "Extrude",
-                    modeling_module::operation::ModelingOperation::Fillet(_) => "Fillet",
-                    modeling_module::operation::ModelingOperation::Chamfer(_) => "Chamfer",
-                    modeling_module::operation::ModelingOperation::Hole(_) => "Hole",
-                    modeling_module::operation::ModelingOperation::Datum(_) => "Datum",
-                    modeling_module::operation::ModelingOperation::Shell(_) => "Shell",
-                    modeling_module::operation::ModelingOperation::Revolve(_) => "Revolve",
-                    modeling_module::operation::ModelingOperation::Sweep(_) => "Sweep",
-                    modeling_module::operation::ModelingOperation::Loft(_) => "Loft",
-                    modeling_module::operation::ModelingOperation::Pattern(_) => "Pattern",
-                    modeling_module::operation::ModelingOperation::Move(_) => "Move",
-                    modeling_module::operation::ModelingOperation::ReferenceImage(_) => "Image",
-                    modeling_module::operation::ModelingOperation::Import(_) => "Import",
-                },
-                {
-                    let drafting = Self::draft(cx).is_some();
-                    let blocker = drafting
-                        .then(|| self.accept_blocker(&step.operation))
-                        .flatten();
-                    let actions: iced::Element<'_, Message> = if drafting
-                        || (self.pending_step.is_some() && self.pending_step == self.selected_step)
-                    {
-                        icara::dialog_footer(
-                            ("Cancel", Some(Message::Step(StepMessage::CancelStep))),
-                            (
-                                "Accept",
-                                (blocker.is_none()
-                                    && !self.has_invalid_number(cx, &step.operation))
-                                .then_some(Message::Step(StepMessage::AcceptStep)),
-                            ),
-                        )
-                    } else {
-                        icara::pill_button("Close", Some(Message::Step(StepMessage::AcceptStep)))
-                            .into()
-                    };
-                    // An always present wrapper keeps the fields' widget state when the reason clears.
-                    let reason =
-                        iced::widget::container(blocker.filter(|r| !r.is_empty()).map(|reason| {
-                            iced::widget::container(
-                                iced::widget::text(reason)
-                                    .size(icara::theme::TEXT_SMALL)
-                                    .color(icara::theme::DISABLED_INK),
-                            )
-                            .padding(iced::Padding::default().bottom(8))
-                        }));
-                    iced::widget::column![
-                        reason,
-                        iced::widget::column![self.param_panel(cx), actions].spacing(8),
-                    ]
-                },
+        let title = match step.operation {
+            modeling_module::operation::ModelingOperation::Sketch(_) => "Sketch",
+            modeling_module::operation::ModelingOperation::Extrude(_) => "Extrude",
+            modeling_module::operation::ModelingOperation::Fillet(_) => "Fillet",
+            modeling_module::operation::ModelingOperation::Chamfer(_) => "Chamfer",
+            modeling_module::operation::ModelingOperation::Hole(_) => "Hole",
+            modeling_module::operation::ModelingOperation::Datum(_) => "Datum",
+            modeling_module::operation::ModelingOperation::Shell(_) => "Shell",
+            modeling_module::operation::ModelingOperation::Revolve(_) => "Revolve",
+            modeling_module::operation::ModelingOperation::Sweep(_) => "Sweep",
+            modeling_module::operation::ModelingOperation::Loft(_) => "Loft",
+            modeling_module::operation::ModelingOperation::Pattern(_) => "Pattern",
+            modeling_module::operation::ModelingOperation::Move(_) => "Move",
+            modeling_module::operation::ModelingOperation::ReferenceImage(_) => "Image",
+            modeling_module::operation::ModelingOperation::Import(_) => "Import",
+        };
+        let drafting = Self::draft(cx).is_some();
+        let blocker = drafting
+            .then(|| self.accept_blocker(&step.operation))
+            .flatten();
+        let actions: iced::Element<'_, Message> = if drafting
+            || (self.pending_step.is_some() && self.pending_step == self.selected_step)
+        {
+            icara::dialog_footer(
+                ("Cancel", Some(Message::Step(StepMessage::CancelStep))),
+                (
+                    "Accept",
+                    (blocker.is_none() && !self.has_invalid_number(cx, &step.operation))
+                        .then_some(Message::Step(StepMessage::AcceptStep)),
+                ),
             )
-            .style(icara::theme::panel_translucent_style)
-            .width(crate::DIALOG_WIDTH)
-            .into(),
+        } else {
+            icara::pill_button("Close", Some(Message::Step(StepMessage::AcceptStep))).into()
+        };
+        // An always present wrapper keeps the fields' widget state when the reason clears.
+        let reason = iced::widget::container(blocker.filter(|r| !r.is_empty()).map(|reason| {
+            iced::widget::container(
+                iced::widget::text(reason)
+                    .size(icara::theme::TEXT_SMALL)
+                    .color(icara::theme::DISABLED_INK),
+            )
+            .padding(iced::Padding::default().bottom(8))
+        }));
+        Some(
+            icara::Dialog::new(title, iced::widget::column![reason, self.param_panel(cx)])
+                .footer(actions),
         )
     }
 

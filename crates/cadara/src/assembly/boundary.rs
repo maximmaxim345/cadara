@@ -451,42 +451,13 @@ impl AssemblyWorkspace {
     }
 
     fn layers<'a>(&'a self, cx: &ViewCx<'a>) -> Panels<'a, Message> {
-        use icara::shield;
         use iced::widget::container;
-        let dialog_padding = iced::Padding {
-            top: crate::PANEL_TOP,
-            left: crate::DIALOG_LEFT,
-            right: 0.0,
-            bottom: crate::COLUMN_MARGIN,
-        };
         let empty = Self::assembly(cx).instances().is_empty()
             && Self::assembly(cx).parts().is_empty()
             && Self::draft(cx).is_none()
             && self.picker.is_none();
-        let overlays: [Option<iced::Element<'a, Message>>; 8] = [
+        let overlays: [Option<iced::Element<'a, Message>>; 5] = [
             Some(crate::analysis::Analysis::view_controls().map(Message::Analysis)),
-            self.draft_dialog(cx),
-            self.analysis
-                .section_offset_input()
-                .and_then(|text| {
-                    let field = icara::value_field("Offset", text, "mm")
-                        .on_input(Message::SectionOffset)
-                        .error(evaluate(Number::Offset, text).err());
-                    self.analysis
-                        .section_dialog(plane_label, field.into(), Message::Analysis)
-                })
-                .map(|dialog| {
-                    let dialog = iced::widget::sensor(shield(dialog))
-                        .key(self.analysis.section_edited())
-                        .on_show(Message::DialogResized)
-                        .on_resize(Message::DialogResized);
-                    container(dialog).padding(dialog_padding).into()
-                }),
-            self.analysis.measure_panel(UNITS).map(|panel| {
-                container(shield(panel.map(Message::Analysis)))
-                    .padding(dialog_padding)
-                    .into()
-            }),
             self.insert_picker(cx),
             self.export_dialog(),
             self.menu_layer(cx)
@@ -499,6 +470,26 @@ impl AssemblyWorkspace {
                 }),
             crate::view_frame::drag_label(cx.viewport, UNITS),
         ];
+        let dialog = self
+            .draft_dialog(cx)
+            .map(|dialog| (dialog, Self::draft(cx).map(|d| d.item.id())))
+            .or_else(|| {
+                let text = self.analysis.section_offset_input()?;
+                let field = icara::value_field("Offset", text, "mm")
+                    .on_input(Message::SectionOffset)
+                    .error(evaluate(Number::Offset, text).err());
+                self.analysis
+                    .section_dialog(plane_label, field.into(), Message::Analysis)
+                    .map(|dialog| (dialog, self.analysis.section_edited()))
+            })
+            .map(|(content, key)| {
+                workspace::Dialog::measured(content, &key, Message::DialogResized)
+            })
+            .or_else(|| {
+                self.analysis
+                    .measure_panel(UNITS)
+                    .map(|panel| workspace::Dialog::unmeasured(panel.map(Message::Analysis)))
+            });
         let pill = |label, message| icara::pill_button(label, message);
         Panels {
             annotations: vec![
@@ -527,6 +518,7 @@ impl AssemblyWorkspace {
             .into_iter()
             .flatten()
             .collect(),
+            dialog,
             overlays: overlays
                 .into_iter()
                 .map(|layer| container(layer).into())

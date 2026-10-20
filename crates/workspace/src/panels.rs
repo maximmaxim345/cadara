@@ -1,6 +1,7 @@
 //! What a workspace shows inside the shell's document page.
 
 use iced::Element;
+use std::hash::Hasher;
 
 /// The workspace's layers of the document page, around the shell's header and title box.
 pub struct Panels<'a, M> {
@@ -10,6 +11,8 @@ pub struct Panels<'a, M> {
     pub empty_state: Option<Element<'a, M>>,
     /// Under the shell's title box in the left column.
     pub side: Vec<Element<'a, M>>,
+    /// The open dialog, which the shell places beside the panels.
+    pub dialog: Option<Dialog<'a, M>>,
     /// Above the panels, each placed by the workspace and kept in its slot while hidden.
     pub overlays: Vec<Element<'a, M>>,
     /// Entries the title box menu shows after Rename.
@@ -18,6 +21,55 @@ pub struct Panels<'a, M> {
     pub selection: Option<String>,
     /// What the suggestion bar at the bottom of the viewport offers, no bar while empty.
     pub suggestions: Vec<Suggestion<M>>,
+}
+
+/// A dialog of a workspace and how the shell tells it the size it got.
+pub struct Dialog<'a, M> {
+    pub content: icara::Dialog<'a, M>,
+    /// Changes whenever another dialog shows, so the shell measures it anew.
+    pub key: u64,
+    /// The message for the dialog's size, `None` when the workspace doesn't need it.
+    pub resized: Option<Box<dyn Fn(iced::Size) -> M + 'a>>,
+}
+
+impl<'a, M: 'a> Dialog<'a, M> {
+    /// `content` measured again whenever `key` changes, sending `resized` of its size.
+    #[must_use]
+    pub fn measured(
+        content: icara::Dialog<'a, M>,
+        key: &impl std::hash::Hash,
+        resized: impl Fn(iced::Size) -> M + 'a,
+    ) -> Self {
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        key.hash(&mut hasher);
+        Self {
+            content,
+            key: hasher.finish(),
+            resized: Some(Box::new(resized)),
+        }
+    }
+
+    #[must_use]
+    pub const fn unmeasured(content: icara::Dialog<'a, M>) -> Self {
+        Self {
+            content,
+            key: 0,
+            resized: None,
+        }
+    }
+
+    /// The same dialog sending `f` of its messages.
+    pub fn map<B: 'a>(self, f: impl Fn(M) -> B + Clone + 'a) -> Dialog<'a, B> {
+        let resized = self.resized.map(|resized| {
+            let f = f.clone();
+            Box::new(move |size| f(resized(size))) as Box<dyn Fn(iced::Size) -> B + 'a>
+        });
+        Dialog {
+            content: self.content.map(f),
+            key: self.key,
+            resized,
+        }
+    }
 }
 
 /// One action of the suggestion bar.

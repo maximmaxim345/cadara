@@ -205,11 +205,11 @@ impl AssemblyWorkspace {
             .into()
     }
 
-    /// The open draft's dialog beside the left column.
+    /// The open draft's dialog.
     pub(crate) fn draft_dialog<'a>(
         &'a self,
         cx: &ViewCx<'a>,
-    ) -> Option<iced::Element<'a, Message>> {
+    ) -> Option<icara::Dialog<'a, Message>> {
         use iced::widget::{column, container, text};
         let draft = Self::draft(cx)?;
         let new = matches!(draft.origin, DraftOrigin::New);
@@ -241,25 +241,9 @@ impl AssemblyWorkspace {
                     .then_some(Message::Draft(DraftMessage::Accept)),
             ),
         );
-        let panel = icara::panel(
-            title,
-            column![self.status(cx), body, reason, footer].spacing(8),
-        )
-        .style(icara::theme::panel_translucent_style)
-        .width(crate::DIALOG_WIDTH);
-        let panel = iced::widget::sensor(icara::shield(panel))
-            .key(draft.item.id())
-            .on_show(Message::DialogResized)
-            .on_resize(Message::DialogResized);
         Some(
-            container(panel)
-                .padding(iced::Padding {
-                    top: crate::PANEL_TOP,
-                    left: crate::DIALOG_LEFT,
-                    right: 0.0,
-                    bottom: crate::COLUMN_MARGIN,
-                })
-                .into(),
+            icara::Dialog::new(title, column![self.status(cx), body, reason].spacing(8))
+                .footer(footer),
         )
     }
 

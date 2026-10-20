@@ -584,7 +584,7 @@ impl PartWorkspace {
     pub(crate) fn pattern_dialog<'a>(
         &'a self,
         cx: &ViewCx<'a>,
-    ) -> Option<iced::Element<'a, Message>> {
+    ) -> Option<icara::Dialog<'a, Message>> {
         use icara::caption;
         use iced::widget::{column, row};
 
@@ -625,20 +625,20 @@ impl PartWorkspace {
             caption("Type", types),
             pick_field(&sketch, edit, self.pattern_field, PatternField::Curves),
             self.pattern_layout(cx, &sketch, edit),
-            icara::dialog_footer(
-                (
-                    "Cancel",
-                    Some(Message::SketchPattern(PatternMessage::Cancel))
-                ),
-                (
-                    "Accept",
-                    self.pattern_blocker(cx)
-                        .is_none()
-                        .then_some(Message::SketchPattern(PatternMessage::Accept)),
-                ),
-            ),
         ]
         .spacing(8);
+        let footer = icara::dialog_footer(
+            (
+                "Cancel",
+                Some(Message::SketchPattern(PatternMessage::Cancel)),
+            ),
+            (
+                "Accept",
+                self.pattern_blocker(cx)
+                    .is_none()
+                    .then_some(Message::SketchPattern(PatternMessage::Accept)),
+            ),
+        );
         // An always present status slot keeps the fields' widget state when a line comes or goes.
         let body = column![
             iced::widget::container(icara::prompt_line(prompt, self.prompt_blink.is_some()))
@@ -651,10 +651,8 @@ impl PartWorkspace {
             named.patterns.push((edit.id, edit.pattern.clone()));
         }
         Some(
-            icara::panel(pattern_name(&named, edit.id, &edit.pattern.kind), body)
-                .style(icara::theme::panel_translucent_style)
-                .width(crate::DIALOG_WIDTH)
-                .into(),
+            icara::Dialog::new(pattern_name(&named, edit.id, &edit.pattern.kind), body)
+                .footer(footer),
         )
     }
 

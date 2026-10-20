@@ -93,11 +93,13 @@ impl App {
             self.file_error_banner()
                 .or_else(|| self.undo_notice_banner(notice_bottom)),
         ];
+        let dialog = panels.dialog.map(dialog_layer);
         let above: [Option<iced::Element<'_, Message>>; 2] =
             [self.menu_layer(title_entries), self.close_tab_dialog()];
         // A hidden layer keeps its slot, so showing or hiding it never resets the layers above.
         below
             .chain(shell.into_iter().map(|layer| container(layer).into()))
+            .chain([container(dialog).into()])
             .chain(panels.overlays.into_iter().map(map))
             .chain(above.into_iter().map(|layer| container(layer).into()))
             .fold(stack![viewport_shader], iced::widget::Stack::push)
@@ -107,4 +109,34 @@ impl App {
 
 fn map(element: iced::Element<'_, WorkspaceMessage>) -> iced::Element<'_, Message> {
     element.map(Message::Workspace)
+}
+
+/// The open dialog beside the left column, measured for the workspace that asked for its size.
+fn dialog_layer(dialog: workspace::Dialog<'_, WorkspaceMessage>) -> iced::Element<'_, Message> {
+    let placed = icara::shield(
+        dialog
+            .content
+            .map(Message::Workspace)
+            .floating(crate::DIALOG_WIDTH),
+    );
+    let placed: iced::Element<'_, Message> = match dialog.resized {
+        Some(resized) => {
+            let resized = std::rc::Rc::new(resized);
+            let shown = std::rc::Rc::clone(&resized);
+            iced::widget::sensor(placed)
+                .key(dialog.key)
+                .on_show(move |size| Message::Workspace(shown(size)))
+                .on_resize(move |size| Message::Workspace(resized(size)))
+                .into()
+        }
+        None => placed,
+    };
+    iced::widget::container(placed)
+        .padding(iced::Padding {
+            top: PANEL_TOP,
+            left: crate::DIALOG_LEFT,
+            right: 0.0,
+            bottom: crate::COLUMN_MARGIN,
+        })
+        .into()
 }

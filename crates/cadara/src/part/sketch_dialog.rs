@@ -19,7 +19,7 @@ impl PartWorkspace {
         cx: &ViewCx<'a>,
         step: uuid::Uuid,
         sketch: &Sketch,
-    ) -> iced::Element<'a, Message> {
+    ) -> icara::Dialog<'a, Message> {
         use iced::widget::column;
 
         let prompt = if self.plane_pick.is_some() {
@@ -91,20 +91,16 @@ impl PartWorkspace {
         }
         let accept = (self.plane_pick != Some(PlanePick::First) && offset_error.is_none())
             .then_some(Message::Step(StepMessage::AcceptStep));
-        body = body.push(icara::dialog_footer(
-            ("Cancel", Some(Message::Step(StepMessage::CancelStep))),
-            ("Accept", accept),
-        ));
         // Always present prompt and status slots keep the offset field's widget state when they change.
         let body = column![
             iced::widget::container(prompt).padding(iced::Padding::default().bottom(gap)),
             Self::step(cx, step).map(|step| self.step_status(cx, &step)),
             body
         ];
-        icara::panel(&self.rename_draft, body)
-            .style(icara::theme::panel_translucent_style)
-            .width(crate::DIALOG_WIDTH)
-            .into()
+        icara::Dialog::new(&self.rename_draft, body).footer(icara::dialog_footer(
+            ("Cancel", Some(Message::Step(StepMessage::CancelStep))),
+            ("Accept", accept),
+        ))
     }
 
     pub(crate) fn offset_error(&self, cx: &ViewCx<'_>) -> Option<String> {

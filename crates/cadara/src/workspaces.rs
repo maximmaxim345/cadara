@@ -411,6 +411,7 @@ fn map_panels<'a, M: 'a>(
         annotations: panels.annotations.into_iter().map(map).collect(),
         empty_state: panels.empty_state.map(map),
         side: panels.side.into_iter().map(map).collect(),
+        dialog: panels.dialog.map(|dialog| dialog.map(wrap)),
         overlays: panels.overlays.into_iter().map(map).collect(),
         title_menu: panels
             .title_menu

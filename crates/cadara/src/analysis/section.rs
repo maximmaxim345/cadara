@@ -389,7 +389,7 @@ impl Analysis {
         plane_label: impl Fn(&SectionPlane) -> String,
         offset: iced::Element<'a, M>,
         wrap: impl Fn(AnalysisMessage) -> M,
-    ) -> Option<iced::Element<'a, M>> {
+    ) -> Option<icara::Dialog<'a, M>> {
         use iced::widget::{column, row};
         let panel = self.section.as_ref()?;
         let message = |m| wrap(AnalysisMessage::Section(m));
@@ -425,7 +425,7 @@ impl Analysis {
             panel.flip,
             Some(message(SectionMessage::ToggleFlip))
         )]);
-        body = body.push(icara::dialog_footer(
+        let footer = icara::dialog_footer(
             ("Cancel", Some(message(SectionMessage::Cancel))),
             (
                 "OK",
@@ -434,13 +434,8 @@ impl Analysis {
                     .is_some()
                     .then(|| message(SectionMessage::Close)),
             ),
-        ));
-        Some(
-            icara::panel(panel.name.clone(), body)
-                .style(icara::theme::panel_translucent_style)
-                .width(crate::DIALOG_WIDTH)
-                .into(),
-        )
+        );
+        Some(icara::Dialog::new(panel.name.clone(), body).footer(footer))
     }
 
     /// One row per saved section with its eye, `None` while there are none.

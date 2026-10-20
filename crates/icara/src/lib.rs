@@ -12,6 +12,7 @@
 pub mod button;
 pub mod card;
 pub mod density;
+pub mod dialog;
 pub mod dimension_line;
 pub mod explorer;
 pub mod field;
@@ -49,6 +50,7 @@ pub use button::{
     link_button, menu_button, pill_button, quiet_pill_button, segment_button, GlyphButton,
 };
 pub use card::{card, card_row, card_title, display_heading};
+pub use dialog::Dialog;
 pub use dimension_line::dimension_line;
 pub use explorer::{empty_state, empty_state_with, file_row, thumbnail, FileRow, Landing, RowLead};
 pub use field::{checkbox, prompt_line, value_field};
