@@ -209,7 +209,8 @@ drawing tool's next click at the last `move` adds (`Point on curve`,
 point, then `move`s in separate files) `debug dump drag:` logs the dragged
 point, where the preview put it, `gap_px` to the cursor, the `tentative`
 snaps, the constraints `broken` so far, the one `holding` the point and the
-tentative snaps a release now drops (`dropping`).
+tentative snaps a release now drops (`dropping`: outside their catch zone
+or held under 120 ms).
 `key Escape` cancels the drag. `msg selcon:<n>` on an automatic constraint
 clicks its glyph and keeps it, as `msg constraint:<name>` on its geometry
 does.

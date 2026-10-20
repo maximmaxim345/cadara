@@ -1,5 +1,6 @@
 //! Where a drawn or dragged sketch point lands and the constraints that hold it there.
 
+use iced::time::Duration;
 use modeling_module::operation::sketch::{
     Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, ORIGIN, X_AXIS, Y_AXIS,
 };
@@ -21,6 +22,8 @@ const TANGENT_DEGREES: f64 = 8.0;
 pub(super) const HOLD_MARGIN_PX: f64 = 3.0;
 /// Degrees past its catch zone a drag still holds a direction snap, at least `HOLD_MARGIN_PX` on short lines.
 const HOLD_DEGREES: f64 = 1.0;
+/// How long a drag holds a snap before its release stores it, so a flick through a zone stores nothing.
+pub(super) const SNAP_SETTLE: Duration = Duration::from_millis(120);
 /// Logical pixels a direction must be closer by to win over a curve or axis, so rounding never decides a tie.
 const CLOSER_PX: f64 = 1.0;
 

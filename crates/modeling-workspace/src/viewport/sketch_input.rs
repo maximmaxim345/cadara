@@ -101,7 +101,7 @@ pub(super) fn drag_to(
         if let (Some((_, sketch, _)), Some((_, cursor)), Some(drag)) =
             (active_sketch, cursor, state.point_drag.as_mut())
         {
-            if let Some(solved) = drag.update(sketch, cursor) {
+            if let Some(solved) = drag.update(sketch, cursor, now) {
                 state.drag_preview = solved.positions;
                 state.drag_radii = solved.radii;
             }
@@ -382,6 +382,7 @@ pub(super) fn handle_left_release(
     sketches: &[VisibleSketch],
     mesh: &RichMesh,
     bounds: iced::Rectangle,
+    now: Instant,
 ) {
     if state.dragging {
         if state.tool_drag {
@@ -407,7 +408,7 @@ pub(super) fn handle_left_release(
         }
         // A completed point drag commits one batch: its moves, snaps and breaks.
         if let (Some((step_id, sketch, _)), Some(drag)) = (active_sketch, &state.point_drag) {
-            let changes = drag.release_changes(sketch, &state.drag_preview);
+            let changes = drag.release_changes(sketch, &state.drag_preview, now);
             state
                 .pending_changes
                 .extend(changes.into_iter().map(|c| (*step_id, c)));

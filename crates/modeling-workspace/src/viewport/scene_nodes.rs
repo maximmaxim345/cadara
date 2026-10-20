@@ -194,6 +194,9 @@ pub fn run(
         iced::Event::Window(iced::window::Event::RedrawRequested(now)) => *now,
         _ => iced::time::Instant::now(),
     };
+    if let Some(drag) = &mut state.point_drag {
+        drag.settle(now);
+    }
     let gestures = state.recognizer.feed(&event.event, event.cursor, now);
     if let Some(at) = state.pick_list_at.take() {
         pick_list::open(&mut state, &sketches, mesh, at, event.bounds);
@@ -349,6 +352,7 @@ pub fn run(
                         &sketches,
                         mesh,
                         event.bounds,
+                        now,
                     );
                 }
                 state.dragging = false;
@@ -365,6 +369,7 @@ pub fn run(
                     &sketches,
                     mesh,
                     event.bounds,
+                    now,
                 );
             }
             GestureKind::LongPress => {

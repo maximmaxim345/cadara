@@ -1,3 +1,4 @@
+use iced::time::{Duration, Instant};
 use modeling_module::operation::sketch::{
     Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPoint, ORIGIN, Y_AXIS,
 };
@@ -48,7 +49,18 @@ fn line_and_point() -> Sketch {
     }
 }
 
-/// Moves `drag` through `path` on `sketch`, returning the last solve.
+thread_local! {
+    /// Milliseconds since the first move of the test, a move taking one frame.
+    static CLOCK: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// The test's time, `rest` milliseconds after its last move.
+fn now(rest: u64) -> Instant {
+    static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    *START.get_or_init(Instant::now) + Duration::from_millis(CLOCK.get() + rest)
+}
+
+/// Moves `drag` through `path` on `sketch` at a frame per move, returning the last solve.
 fn drag(drag: &mut PointDrag, sketch: &Sketch, path: &[(f64, f64)]) -> DragSolve {
     let mut last = None;
     for (x, y) in path {
@@ -56,7 +68,8 @@ fn drag(drag: &mut PointDrag, sketch: &Sketch, path: &[(f64, f64)]) -> DragSolve
             pos: Point2D::new(*x, *y),
             px_per_world: PX_PER_WORLD,
         };
-        last = drag.update(sketch, cursor).or(last);
+        CLOCK.set(CLOCK.get() + 16);
+        last = drag.update(sketch, cursor, now(0)).or(last);
     }
     last.expect("the drag solves")
 }
@@ -74,9 +87,14 @@ fn held(drag: &PointDrag) -> Vec<SketchConstraint> {
     drag.held.iter().map(|(_, c)| c.clone()).collect()
 }
 
+/// `sketch` after releasing `drag` with the cursor resting where it last moved.
 fn released(drag: &PointDrag, sketch: &Sketch, solved: &DragSolve) -> Sketch {
+    released_after(drag, sketch, solved, 300)
+}
+
+fn released_after(drag: &PointDrag, sketch: &Sketch, solved: &DragSolve, rest: u64) -> Sketch {
     let mut sketch = sketch.clone();
-    for change in drag.release_changes(&sketch.clone(), &solved.positions) {
+    for change in drag.release_changes(&sketch.clone(), &solved.positions, now(rest)) {
         sketch.apply_change(change);
     }
     sketch
@@ -889,4 +907,33 @@ fn what_followed_an_attachment_that_breaks_goes_back_to_where_the_drag_found_it(
     assert_eq!(point_drag.broken, [id(25)]);
     assert!(unmoved(&sketch, &solved, &[5]));
     assert!(at(&solved, 3).distance(Point2D::new(2.0, 2.3)) < 1e-6);
+}
+
+#[test]
+fn a_flick_through_a_snap_stores_nothing_and_a_rest_in_it_stores_it() {
+    let sketch = line_and_point();
+    let mut point_drag = PointDrag::new(id(2));
+    let solved = drag(&mut point_drag, &sketch, &[(1.5, 0.62), (1.96, 0.61)]);
+    assert_eq!(held(&point_drag).len(), 1);
+    assert!(released_after(&point_drag, &sketch, &solved, 40)
+        .constraints
+        .is_empty());
+    let solved = drag(&mut point_drag, &sketch, &[(1.97, 0.61); 8]);
+    assert_eq!(
+        released_after(&point_drag, &sketch, &solved, 0)
+            .constraints
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn a_snap_shows_as_dropped_until_it_settles() {
+    let sketch = line_and_point();
+    let mut point_drag = PointDrag::new(id(2));
+    drag(&mut point_drag, &sketch, &[(1.5, 0.62), (1.96, 0.61)]);
+    assert_eq!(point_drag.dropping.len(), 1);
+    point_drag.settle(now(130));
+    assert!(point_drag.dropping.is_empty());
+    assert!(!point_drag.settling);
 }

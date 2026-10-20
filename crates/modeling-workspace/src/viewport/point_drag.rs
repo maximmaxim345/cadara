@@ -1,5 +1,6 @@
 //! A point drag: the snaps it holds, the automatic constraints it breaks, and its solved preview.
 
+use iced::time::Instant;
 use modeling_module::operation::sketch::{
     Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity,
 };
@@ -9,7 +10,7 @@ use uuid::Uuid;
 
 use super::inference::{
     drag_inference, hold_px, holds_point, is_fixed, mark_automatic, rests_on, target, zone,
-    Classified, Zone,
+    Classified, Zone, SNAP_SETTLE,
 };
 use super::sketch_mode::{drag_release_changes, Cursor};
 
@@ -24,6 +25,8 @@ pub struct PointDrag {
     pub point: Uuid,
     /// Snaps the drag holds, with the ids they get on release.
     pub held: Vec<(Uuid, SketchConstraint)>,
+    /// When each held snap was taken.
+    taken: Vec<(Uuid, Instant)>,
     /// Stored automatic constraints the drag broke.
     pub broken: Vec<Uuid>,
     /// Snaps that broke or gave way, offered again once the cursor left their snap zone.
@@ -35,8 +38,12 @@ pub struct PointDrag {
     pub gap_px: f64,
     /// The automatic constraint that holds the point back from the cursor.
     pub holding: Option<SketchConstraint>,
-    /// The ids of the held snaps a release now drops, the cursor being outside their catch zone.
+    /// The ids of the held snaps a release now drops: outside their catch zone or not held for `SNAP_SETTLE` yet.
     pub dropping: Vec<Uuid>,
+    /// The held snaps the cursor is outside the catch zone of.
+    outside: Vec<Uuid>,
+    /// Whether a held snap was not held for `SNAP_SETTLE` yet at the last [`Self::settle`].
+    pub settling: bool,
     classified: Classified,
     /// Snaps refused, with the state they were refused in, tried again once the cursor left their snap zone.
     refused: Vec<(SketchConstraint, State)>,
@@ -189,6 +196,7 @@ impl PointDrag {
         Self {
             point,
             held: vec![],
+            taken: vec![],
             broken: vec![],
             cooling: vec![],
             cursor: Point2D::default(),
@@ -196,6 +204,8 @@ impl PointDrag {
             gap_px: 0.0,
             holding: None,
             dropping: vec![],
+            outside: vec![],
+            settling: false,
             classified: Classified::default(),
             refused: vec![],
             holder: None,
@@ -308,9 +318,36 @@ impl PointDrag {
         cooling
     }
 
-    /// Snaps, breaks and solves toward the cursor, `None` keeping the last preview.
-    pub fn update(&mut self, sketch: &Sketch, cursor: Cursor) -> Option<DragSolve> {
-        self.step(sketch, cursor, true)
+    /// Snaps, breaks and solves toward the cursor at `now`, `None` keeping the last preview.
+    pub fn update(&mut self, sketch: &Sketch, cursor: Cursor, now: Instant) -> Option<DragSolve> {
+        let solved = self.step(sketch, cursor, true);
+        let held = &self.held;
+        self.taken
+            .retain(|(id, _)| held.iter().any(|(h, _)| h == id));
+        for (id, _) in held {
+            if !self.taken.iter().any(|(t, _)| t == id) {
+                self.taken.push((*id, now));
+            }
+        }
+        self.settle(now);
+        solved
+    }
+
+    /// Updates `dropping` and `settling` for the time `now`.
+    pub fn settle(&mut self, now: Instant) {
+        let unsettled: Vec<Uuid> = self
+            .taken
+            .iter()
+            .filter(|(_, at)| now.duration_since(*at) < SNAP_SETTLE)
+            .map(|(id, _)| *id)
+            .collect();
+        self.settling = !unsettled.is_empty();
+        self.dropping = self.outside.clone();
+        self.dropping.extend(
+            unsettled
+                .into_iter()
+                .filter(|id| !self.outside.contains(id)),
+        );
     }
 
     /// Breaks and solves toward the cursor, taking new snaps only when `snaps`.
@@ -408,7 +445,7 @@ impl PointDrag {
             )?;
         }
         self.gap_px = px(&solved);
-        self.dropping = self.dropped(&self.base(sketch), cursor);
+        self.outside = self.dropped(&self.base(sketch), cursor);
         Some(solved)
     }
 
@@ -562,18 +599,28 @@ impl PointDrag {
         best.map(|(id, constraint, _)| (id, constraint))
     }
 
-    /// The moves of `preview` and the broken deletions, storing the held snaps the cursor is in the catch zone of.
+    /// The moves of `preview` and the broken deletions, storing the snaps settled at `now` in their catch zone.
     #[must_use]
     pub fn release_changes(
         &self,
         sketch: &Sketch,
         preview: &[(Uuid, Point2D)],
+        now: Instant,
     ) -> Vec<SketchChange> {
         let cursor = Cursor {
             pos: self.cursor,
             px_per_world: self.px_per_world,
         };
-        let caught = self.in_zones(&self.base(sketch), cursor, Zone::catches);
+        let settled = |id: &Uuid| {
+            self.taken
+                .iter()
+                .any(|(t, at)| t == id && now.duration_since(*at) >= SNAP_SETTLE)
+        };
+        let caught: Vec<_> = self
+            .in_zones(&self.base(sketch), cursor, Zone::catches)
+            .into_iter()
+            .filter(|(id, _)| settled(id))
+            .collect();
         if caught.len() == self.held.len() {
             return self.changes(sketch, preview);
         }

@@ -42,15 +42,16 @@ pub fn sync_free_frame(viewport: &viewport::Viewport, insets: Option<iced::Paddi
         });
 }
 
-/// The camera turns to a view, a press waits for its long press or the dot
-/// of an ended orbit waits to fade, which needs a frame after every drawn
-/// one while its tab shows.
+/// The camera turns to a view, a press waits for its long press, the dot
+/// of an ended orbit waits to fade or a dragged point's snap settles, which
+/// needs a frame after every drawn one while its tab shows.
 pub fn animating(viewport: &viewport::Viewport) -> bool {
     viewport
         .state
         .with_plugin_state_mut(|s: &mut ModelingViewportState| {
             s.view_animation.is_some()
                 || s.recognizer.waiting()
+                || s.point_drag.as_ref().is_some_and(|d| d.settling)
                 || (s.pivot_dot.is_some() && !s.pivot.is_some_and(|p| p.held))
         })
         .unwrap_or_default()
