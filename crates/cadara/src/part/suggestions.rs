@@ -437,20 +437,7 @@ impl PartWorkspace {
             }
             Suggest::Step(kind, preset) => self.add_step(cx, kind, Some(&preset)),
             Suggest::Measure => {
-                let selected = cx
-                    .viewport
-                    .state
-                    .plugin_state::<ModelingViewportState>()
-                    .map(|s| s.selected)
-                    .unwrap_or_default();
                 self.update_analysis(&cx.read(), crate::analysis::AnalysisMessage::ToggleMeasure);
-                if self.analysis.measuring() {
-                    cx.viewport
-                        .state
-                        .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                            s.selected = selected;
-                        });
-                }
             }
             Suggest::FinishAndExtrude => {
                 let Some((sketch, shown)) = Self::active_sketch(&cx.read()) else {

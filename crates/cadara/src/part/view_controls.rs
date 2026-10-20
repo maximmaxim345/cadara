@@ -108,6 +108,7 @@ impl PartWorkspace {
 
     /// Section, Measure and the view controls, which only open while no draft is open.
     pub(crate) fn update_analysis(&mut self, cx: &ViewCx<'_>, message: AnalysisMessage) {
+        let mut seeds = None;
         if self.analysis.opens(message) {
             if Self::draft(cx).is_some() {
                 return;
@@ -118,6 +119,11 @@ impl PartWorkspace {
                     return;
                 }
                 self.pending_step = None;
+                seeds = cx
+                    .viewport
+                    .state
+                    .plugin_state::<ModelingViewportState>()
+                    .map(|s| s.selected);
                 self.release_fields(cx);
             }
         }
@@ -131,6 +137,11 @@ impl PartWorkspace {
         );
         if closes_measure {
             self.release_fields(cx);
+        }
+        if let Some(selected) = seeds.filter(|_| self.analysis.measuring()) {
+            cx.viewport
+                .state
+                .with_plugin_state_mut(|s: &mut ModelingViewportState| s.selected = selected);
         }
     }
 
