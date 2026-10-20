@@ -316,7 +316,10 @@ pub fn solve_drag(
 - The geometry P's group follows through automatic attachments is held
   still. What the group carries is left out of the two passes and solved
   after them, level by level down the attachments, with everything above
-  held still and circle radii kept. Each carried point that snapped onto
+  held still and circle radii kept, except that a circle whose rim snapped
+  through points resizes to keep passing through them (a two point circle
+  drawn through two corners of a rectangle grows as a corner is dragged
+  away). Each carried point that snapped onto
   a point, a center or a midpoint first moves with it, so a line end on a
   rim rides along with the circle. A level that doesn't converge reports
   its attachments in `stuck`, and the drag breaks them.

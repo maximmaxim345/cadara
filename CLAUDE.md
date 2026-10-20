@@ -395,7 +395,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   Symmetric moves the point with the end it mirrors, which a drag of the
   point holds still, so it breaks past its hold. `solve_drag`
   holds still what the dragged group follows and solves what it carries
-  after it, level by level with radii kept, and breaks at once the
+  after it, level by level with radii kept (a circle drawn through
+  points it follows resizes), and breaks at once the
   attachments of what can't follow (`DragSolve::stuck`). What moved only
   through a breaking constraint returns to where the drag found it. With
   snapping off the drag carries nothing and release deletes the
