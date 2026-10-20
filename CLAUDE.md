@@ -327,8 +327,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   toolbar, and the tool gallery shows a tile per variant. Slot has its own
   button and no key. Each variant draws one shape and hands back to Select.
 - Drawing tools infer constraints (`viewport/inference.rs`): the nearest
-  point or the origin snaps first, then line midpoints, then curves and the
-  axes, then a line's direction snaps horizontal, vertical, or parallel or
+  point or the origin snaps first, then line midpoints, then the other end
+  of a line it ends mirrored in the X or Y axis (Symmetric), then curves
+  and the axes, then a line's direction snaps horizontal, vertical, or parallel or
   perpendicular to a line it starts on (at its end, on its body or its
   midpoint). A direction the cursor is more than 1 px closer to than a curve
   or axis wins over it. Lines ending on circles and arcs starting or ending
@@ -390,7 +391,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   curve, Midpoint, Tangent) carry one way: what snapped follows what it
   snapped onto, never back, down chains (a circle whose center snapped
   onto a free square's edge slides along it and the square stays, dragging
-  the square carries the circle and a line end on its rim). `solve_drag`
+  the square carries the circle and a line end on its rim). An automatic
+  Symmetric moves the point with the end it mirrors, which a drag of the
+  point holds still, so it breaks past its hold. `solve_drag`
   holds still what the dragged group follows and solves what it carries
   after it, level by level with radii kept, and breaks at once the
   attachments of what can't follow (`DragSolve::stuck`). What moved only

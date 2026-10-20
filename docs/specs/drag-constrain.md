@@ -73,6 +73,7 @@ There is no snap without a constraint any more.
 |---|---|---|
 | A stored point, the origin, a fixed or projected point | 10 px | `Coincident { P, target }` |
 | A line midpoint | 10 px | `Midpoint { P, line }` |
+| The other end Q of a line ending at P, mirrored in the sketch X or Y axis | 10 px | `Symmetric { P, Q, axis }` |
 | A curve or a sketch axis | 6 px | `PointOnEntity { P, curve }` |
 | Each line L from A to P horizontal or vertical | 3 degrees | `Horizontal { L }` or `Vertical { L }` |
 | Each line L from A to P parallel or perpendicular to another line at A (ending at A, or with A on its body or midpoint) | 3 degrees | `Parallel` or `Perpendicular { L, other }` |
@@ -87,7 +88,7 @@ There is no snap without a constraint any more.
   cursor is at most 10 px off them, so a short line keeps the angle as its
   limit and a long line the 10 px. Drawing keeps the angle only, since its
   click commits what the glyph shows.
-- At most one point snap (the first three rows) and one direction or
+- At most one point snap (the first four rows) and one direction or
   tangent constraint per line or arc at P, the same limits drawing has.
   A point snap comes first: held direction and tangent snaps it
   contradicts give way to it, and a point or midpoint snap takes the place
@@ -236,7 +237,9 @@ P. It is measured in logical pixels, so it means the same at every zoom.
   circle across the edge, along it the circle stays where it was. Chains
   carry downward (a line end on that circle's rim follows the circle), and
   nothing pulls up. Direction constraints (Horizontal, Vertical, Parallel,
-  Perpendicular) carry nothing and break past their hold as above. User
+  Perpendicular) carry nothing and break past their hold as above. An
+  automatic `Symmetric` moves P mirrored when Q is dragged, and a drag of
+  P is judged with Q held still, so it breaks past its hold. User
   and shape constraints tie both ways.
 - When what is carried can't follow (a user dimension holds it), the
   attachments carrying it break at once and it stays where the drag found
