@@ -1157,3 +1157,17 @@ fn a_tangent_arc_end_dragged_reshapes_the_arc_and_leaves_the_lines_still() {
     assert!(unmoved(&sketch, &solved, &[1, 2, 3]), "{solved:?}");
     assert!(at(&solved, 5).distance(Point2D::new(2.0, 0.5)) < 1e-6);
 }
+
+#[test]
+fn a_joint_turned_off_its_tangent_breaks_it_and_leaves_the_arc_end_still() {
+    let sketch = line_and_tangent_arc();
+    let mut point_drag = PointDrag::new(id(3));
+    let solved = drag(&mut point_drag, &sketch, &steps(&[(1.0, 0.0), (1.1, -0.3)]));
+    assert!(
+        point_drag.broken.contains(&id(23)),
+        "{:?}",
+        point_drag.broken
+    );
+    assert!(unmoved(&sketch, &solved, &[1, 2, 5]), "{solved:?}");
+    assert!(at(&solved, 3).distance(Point2D::new(1.1, -0.3)) < 1e-6);
+}

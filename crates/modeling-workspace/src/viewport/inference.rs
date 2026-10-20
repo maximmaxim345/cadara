@@ -641,6 +641,46 @@ pub(super) fn hold_px(
         .hold
 }
 
+/// The cursor against the zones of a `tangent` between a line and an arc both ending at
+/// `subject`, judged by how far the line to the cursor turns off where the arc left it.
+pub(super) fn joint_zone(
+    sketch: &Sketch,
+    subject: Uuid,
+    tangent: &SketchConstraint,
+    cursor: Cursor,
+) -> Option<Zone> {
+    let SketchConstraint::Tangent { a, b, .. } = tangent else {
+        return None;
+    };
+    let far = |line: Uuid| match sketch.entity(line)? {
+        SketchEntity::Line { start, end } if start == subject => Some(end),
+        SketchEntity::Line { start, end } if end == subject => Some(start),
+        _ => None,
+    };
+    let center = |arc: Uuid| match sketch.entity(arc)? {
+        SketchEntity::Arc { center, start, end } if start == subject || end == subject => {
+            Some(center)
+        }
+        _ => None,
+    };
+    let (far, center) = far(*a)
+        .zip(center(*b))
+        .or_else(|| far(*b).zip(center(*a)))?;
+    let from = point_pos(sketch, far, &[])?;
+    let radial = unit(
+        point_pos(sketch, center, &[])?,
+        point_pos(sketch, subject, &[])?,
+    )?;
+    Some(
+        Zone::along(
+            miss(unit(from, cursor.pos)?, radial, true),
+            TANGENT_DEGREES,
+            dist2d(from, cursor.pos) * cursor.px_per_world,
+        )
+        .capped(),
+    )
+}
+
 /// Whether the `tangent` of a line or arc ending at `subject` touches only because `support` puts `subject` on the other curve.
 pub(super) fn rests_on(
     sketch: &Sketch,

@@ -9,8 +9,8 @@ use modeling_module::operation::Operation;
 use uuid::Uuid;
 
 use super::inference::{
-    drag_inference, hold_px, holds_point, is_fixed, mark_automatic, rests_on, target, zone,
-    Classified, Zone, SNAP_SETTLE,
+    drag_inference, hold_px, holds_point, is_fixed, joint_zone, mark_automatic, rests_on, target,
+    zone, Classified, Zone, SNAP_SETTLE,
 };
 use super::sketch_mode::{drag_release_changes, Cursor};
 
@@ -480,7 +480,19 @@ impl PointDrag {
             None => self.judged_solve(sketch, cursor)?,
         };
         self.holding = None;
-        if px(&solved) > TETHER_PX {
+        // The arc at a joint turns with the line, so its tangent never holds the point back and breaks by how far the line turns instead.
+        let turned = base
+            .constraints
+            .iter()
+            .find(|(id, c)| {
+                base.is_automatic(*id)
+                    && joint_zone(&base, point, c, cursor).is_some_and(|z| !z.holds())
+            })
+            .cloned();
+        if let Some((id, constraint)) = turned {
+            self.break_stored(&base, id, &constraint, cursor);
+            solved = self.judged_solve(sketch, cursor)?;
+        } else if px(&solved) > TETHER_PX {
             let state = self.state();
             let fresh = self
                 .holder
