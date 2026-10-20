@@ -3,7 +3,7 @@
 use crate::density;
 use crate::icon::{inline_icon, Icon};
 use crate::theme::{
-    button_style, ACTIVE_FILL, DANGER, DISABLED_INK, HOVER_FILL, INK, OUTLINE, RADIUS_MD,
+    button_style, ACCENT, ACTIVE_FILL, DANGER, DISABLED_INK, HOVER_FILL, INK, OUTLINE, RADIUS_MD,
     RADIUS_SM, TEXT_BODY, TEXT_TINY, TOOL_ICON,
 };
 use iced::widget::{button, text};
@@ -190,7 +190,22 @@ pub(crate) fn tool_button<'a, Message: Clone + 'a>(
         .align_x(iced::Alignment::Center)
         .spacing(1);
     button(content)
-        .style(move |_theme, status| button_style(status, active, 1.2, RADIUS_MD))
+        .style(move |_theme, status| {
+            let style = button_style(status, active, 1.2, RADIUS_MD);
+            // The accent outline tells an armed tool from a hovered one, whose fills look alike.
+            if active {
+                button::Style {
+                    border: Border {
+                        color: ACCENT,
+                        width: 2.0,
+                        ..style.border
+                    },
+                    ..style
+                }
+            } else {
+                style
+            }
+        })
         .padding([3, 5])
         .on_press_maybe(on_press)
 }
