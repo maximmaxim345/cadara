@@ -244,12 +244,17 @@ fn mirrored_arc_runs_the_other_way() {
 
 /// References to the slot regions at the probes, marked by the pattern they cover.
 fn slot_refs(sketch: &Sketch, probes: &[f64]) -> Vec<RegionRef> {
+    let probes: Vec<Point2D> = probes.iter().map(|x| Point2D::new(*x, 20.0)).collect();
+    region_refs(sketch, &probes)
+}
+
+/// References to the regions at the probes, marked by the pattern they cover.
+fn region_refs(sketch: &Sketch, probes: &[Point2D]) -> Vec<RegionRef> {
     let regions = compute_regions(id(SKETCH), sketch, &ResolvedFrame::world(Plane::XY)).unwrap();
     let profile = build_profile(id(SKETCH), sketch);
     let mut refs: Vec<RegionRef> = probes
         .iter()
-        .map(|x| {
-            let probe = Point2D::new(*x, 20.0);
+        .map(|&probe| {
             let key = profile.region_containing(probe).unwrap().key.clone();
             let hit = regions.iter().find(|r| r.key == key).unwrap();
             RegionRef {
@@ -475,4 +480,44 @@ fn two_directions_together_stay_within_the_instance_cap() {
     };
     assert!(!kind.fits());
     assert!(kind.instances().len() < MAX_INSTANCES as usize);
+}
+
+/// The slot and a 4 x 4 square at x 16 to 20, patterned together `count` times along X.
+fn slot_and_square(count: u32) -> SketchPattern {
+    let mut pattern = linear(count);
+    pattern.sources.extend((51..55).map(id));
+    pattern
+}
+
+#[test]
+fn several_sources_each_follow_the_count() {
+    let mut sketch = plate_with_slots(1);
+    add_rectangle(
+        &mut sketch,
+        41,
+        51,
+        Point2D::new(16.0, 32.0),
+        Point2D::new(20.0, 36.0),
+    );
+    sketch.apply_change(SketchChange::SetPattern {
+        id: id(PATTERN),
+        pattern: slot_and_square(3),
+    });
+    let probes: Vec<Point2D> = [0.0, 15.0, 30.0]
+        .into_iter()
+        .flat_map(|dx| [Point2D::new(12.0 + dx, 20.0), Point2D::new(18.0 + dx, 34.0)])
+        .collect();
+    let refs = region_refs(&sketch, &probes);
+    assert!(refs.iter().all(|r| r.pattern.is_some_and(|p| p.follows)));
+    let mut pd = slot_model(sketch, refs);
+    pd.apply(ModelingTransaction::Edit {
+        step_id: id(SKETCH),
+        change: ModelingChange::Sketch(SketchChange::SetPattern {
+            id: id(PATTERN),
+            pattern: slot_and_square(5),
+        }),
+    });
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert!((built.shape.mass() - 5.0 * (SLOT_AREA + 16.0) * DEPTH).abs() < 1e-6);
 }
