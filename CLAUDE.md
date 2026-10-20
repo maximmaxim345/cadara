@@ -402,7 +402,13 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   `Sketch::apply_change`, and solver points computed from their sources, so
   they add no freedom. Deleting, trimming, extending or toggling construction
   on a copy does nothing. While the pattern dialog is open, sketch clicks go to its
-  active field.
+  active field. A click inside a region away from its curves while Curves
+  picks adds the curves bounding it, or removes them when each is picked
+  already, keeping those of other regions picked whole
+  (`SketchPattern::toggle_region`). Copies and projected edges never become
+  sources. Editing a stored pattern
+  keeps its type: the dialog names it without the Type segment and the
+  other Pattern buttons are greyed.
 - An Assembly exports its shown instances where they are placed, each
   instance's solids separate and sub-assemblies flattened in STL and 3MF,
   nested in STEP. A placed sub-assembly exports as it shows, with every

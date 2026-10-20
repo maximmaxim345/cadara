@@ -211,6 +211,9 @@ Toolbar: a `Pattern` group between Modify and Constrain with `Mirror`,
   toolbar button opens it on its type, switching type keeps the curves. It
   takes the Sketch dialog's place while open and gives it back on Accept or
   Cancel.
+- Editing a stored pattern keeps its type, as in Fusion, since its copies
+  derive from it: the dialog shows the type as text in place of the segment,
+  and the toolbar buttons of the other types are greyed while it is open.
 - Fields: `Curves` (sources), then per type `Mirror line`; `Direction`
   (default X axis), `Count` (3), `Spacing` (10 mm) with `Flip`, and an
   optional `Second direction` that adds `Count 2` and `Spacing 2` once picked;
@@ -220,6 +223,18 @@ Toolbar: a `Pattern` group between Modify and Constrain with `Mirror`,
   Curves toggle, the line and center fields hold one pick. Invalid picks are
   ignored and the prompt blinks: copies and projected edges as curves, the
   pattern's own curves or any copy as line or center.
+- `Curves` takes several curve sets (a slot and a hole, several circles),
+  all copied by the same transform.
+- A click inside a closed region of the sketch, away from its curves, picks
+  the region while `Curves` is active, like picking a profile in Fusion: it
+  adds every curve bounding the region (its holes included) that the
+  pattern may copy. Once the pattern copies each of them, the click removes
+  them, except the curves of every other region the pattern copies whole,
+  so in a rectangle split into A and B, picking A, B and A again keeps all
+  of B, the shared middle line included. Hovering a region highlights the
+  curves the click takes. A region bounded only by copies and projected
+  edges shows no hover and is an invalid pick, and so is a click that
+  changes nothing.
 - Preselection: curves selected before pressing a button fill `Curves`, and
   the next field becomes active.
 - Live preview: every field change replaces the dialog's previous preview
@@ -274,6 +289,12 @@ In the sketch:
 5. Delete the pattern: copies and the constraints on them go, sources stay.
    `msg undo` restores everything.
 6. Saving and reopening keeps patterns and copy ids (`dump` before and after).
+7. Two circles picked into one linear pattern of count 4: `dump` shows 6
+   copies. A click inside a rectangle while Curves picks fills it with the
+   rectangle's four lines, a second click empties it. A click inside a
+   projected face with nothing drawn in it blinks the prompt.
+8. `msg editpat:<n>` on a circular pattern shows "Circular" without the Type
+   segment, and `msg spattern:linear` leaves it circular.
 
 ## Decisions
 
@@ -288,3 +309,6 @@ Open for review:
    by hand, as in Fusion.
 5. The second linear direction: it costs the solver nothing, the dialog two
    more fields. It can be cut without changing the format of the rest.
+6. A region pick takes the curves of its holes too, since Fusion's profile
+   pick selects every curve of the profile. Picking only the outer loop
+   would need a second gesture for the holes.

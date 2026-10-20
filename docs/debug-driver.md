@@ -224,9 +224,11 @@ it into the active sketch, a planar face all its edge loops. It stays armed
 until Esc.
 
 Patterns: `msg spattern:<mirror|linear|circular>` presses a Pattern button
-(opening the pattern dialog, or switching its type), `msg
-spfield:<curves|direction|direction2|center|line>` activates a pick field,
-then clicks on sketch geometry go to it. `msg value:count=5`,
+(opening the pattern dialog, or switching the type of a new pattern), `msg
+spfield:<curves|direction|direction2|center|line>` activates a pick field
+(a new dialog opens with Curves active unless curves were selected before,
+so `spfield:curves` there turns it off), then clicks on sketch geometry go to it, and a click inside a region
+picks the curves bounding it while Curves is active. `msg value:count=5`,
 `msg value:spacing=8`, `msg value:count_2=3`, `msg value:spacing_2=6` and
 `msg value:angle=90` type into its number fields, `msg flip` presses Flip,
 `msg spsecond` / `msg spsecond:off` toggles Second direction and
@@ -234,7 +236,8 @@ then clicks on sketch geometry go to it. `msg value:count=5`,
 the pattern dialog first. `msg selpat:<n>` selects the glyph of the n-th
 pattern of the active sketch (then `msg delcon` deletes the pattern) and
 `msg editpat:<n>` reopens its dialog. `dump` logs every pattern with its
-copy count, and the open dialog's field and what blocks Accept.
+copy count, and the open dialog's field, whether it edits a stored pattern
+(`existing`) and what blocks Accept.
 
 ## Assemblies
 
