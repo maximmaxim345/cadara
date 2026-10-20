@@ -95,6 +95,10 @@ pub enum TabMessage {
     Scroll(bool),
     /// New width of the strip.
     Resized(f32),
+    /// Opens or closes the document switcher's list.
+    ToggleSwitcher,
+    /// A sideways swipe on the document switcher, `true` toward later tabs.
+    Swipe(bool),
 }
 
 /// Tab strip state beyond the tabs themselves.
@@ -108,6 +112,8 @@ pub struct TabStrip {
     pub first: usize,
     /// Width of the strip, as last laid out.
     width: f32,
+    /// The document switcher's list is open.
+    pub switcher: bool,
 }
 
 impl TabStrip {
@@ -380,7 +386,26 @@ impl App {
                 self.tab_strip.reveal(self.active_doc, self.tabs.len());
             }
             TabMessage::Release => self.tab_strip.drag = None,
-            TabMessage::Close(index) => self.close_tab(index, false),
+            TabMessage::ToggleSwitcher => self.tab_strip.switcher = !self.tab_strip.switcher,
+            TabMessage::Swipe(later) => {
+                let count = self.tabs.len() + 1;
+                let current = match self.active_tab {
+                    home::ActiveTab::Projects => 0,
+                    home::ActiveTab::Document => self.active_doc.map_or(0, |a| a + 1),
+                };
+                let next = if later {
+                    (current + 1).min(count - 1)
+                } else {
+                    current.saturating_sub(1)
+                };
+                self.show_tab_slot(next);
+            }
+            TabMessage::Close(index) => {
+                self.close_tab(index, false);
+                if self.tabs.is_empty() {
+                    self.tab_strip.switcher = false;
+                }
+            }
             TabMessage::CloseActive => {
                 if self.active_tab == home::ActiveTab::Document {
                     if let Some(index) = self.active_doc {
@@ -408,7 +433,10 @@ impl App {
                 };
                 self.show_tab_slot(next);
             }
-            TabMessage::Jump(slot) => self.show_tab_slot(slot),
+            TabMessage::Jump(slot) => {
+                self.tab_strip.switcher = false;
+                self.show_tab_slot(slot);
+            }
             TabMessage::CancelDrag => self.cancel_tab_drag(),
             TabMessage::Resized(width) => {
                 self.tab_strip.width = width;
@@ -610,6 +638,106 @@ impl App {
             .on_show(|size| Message::Tab(TabMessage::Resized(size.width)))
             .on_resize(|size| Message::Tab(TabMessage::Resized(size.width)))
             .into()
+    }
+
+    /// The floating button naming the document on screen, or Projects, which opens the switcher.
+    pub(crate) fn switcher_button(&self) -> iced::Element<'_, Message> {
+        let (glyph, name) = match (self.active_tab, self.tab()) {
+            (home::ActiveTab::Document, Some(tab)) => (
+                Kind::placeholder(
+                    self.project_view_of(&tab.path)
+                        .and_then(|view| view.module_of(tab.data))
+                        .and_then(Kind::of),
+                ),
+                self.tab_name(tab),
+            ),
+            _ => (icara::Icon::Folder, "Projects".to_string()),
+        };
+        icara::swipe(
+            icara::floating_menu_button(glyph, name, Message::Tab(TabMessage::ToggleSwitcher)),
+            |later| Message::Tab(TabMessage::Swipe(later)),
+        )
+    }
+
+    /// The open documents above the switcher, `bottom` px above the window's lower edge, with Projects first.
+    pub(crate) fn switcher_list(
+        &self,
+        left: f32,
+        bottom: f32,
+    ) -> Option<iced::Element<'_, Message>> {
+        use iced::widget::{button, container, mouse_area, row, space, text};
+        use iced::Length::Fill;
+        if !self.tab_strip.switcher {
+            return None;
+        }
+        let entry = |lead: iced::Element<'static, Message>,
+                     name: String,
+                     kept: bool,
+                     active: bool,
+                     slot: usize,
+                     close: Option<usize>| {
+            let label = row![lead, text(name).size(icara::theme::TEXT_ROW).width(Fill)]
+                .push(kept.then(|| icara::inline_icon(icara::Icon::Draft, 14.0)))
+                .spacing(8)
+                .align_y(iced::Alignment::Center);
+            let pick = button(label)
+                .style(move |_theme, status| {
+                    icara::theme::button_style(status, active, 0.0, icara::theme::RADIUS_SM)
+                })
+                .padding([icara::density::padding(6.0, 18.0), 8.0])
+                .width(Fill)
+                .on_press(Message::Tab(TabMessage::Jump(slot)));
+            row![icara::finger_tap(pick)]
+                .push(close.map(|index| {
+                    icara::hit_area(icara::icon_button(
+                        icara::Icon::Close,
+                        Some(Message::Tab(TabMessage::Close(index))),
+                    ))
+                }))
+                .spacing(4)
+                .align_y(iced::Alignment::Center)
+                .into()
+        };
+        let on_projects = self.active_tab == home::ActiveTab::Projects;
+        let rows = std::iter::once(entry(
+            icara::inline_icon(icara::Icon::Folder, 18.0),
+            "Projects".into(),
+            false,
+            on_projects,
+            0,
+            None,
+        ))
+        .chain(self.tabs.iter().enumerate().map(|(index, tab)| {
+            entry(
+                self.tab_preview(tab),
+                self.tab_name(tab),
+                self.tab_kept(tab),
+                !on_projects && self.active_doc == Some(index),
+                index + 1,
+                Some(index),
+            )
+        }));
+        let list = container(iced::widget::scrollable(
+            iced::widget::column(rows.collect::<Vec<_>>()).spacing(2),
+        ))
+        .style(icara::theme::panel_style)
+        .padding(6)
+        .width(280)
+        .max_height(420);
+        Some(
+            iced::widget::stack![
+                mouse_area(container(space()).width(Fill).height(Fill))
+                    .on_press(Message::Tab(TabMessage::ToggleSwitcher)),
+                container(icara::shield(list))
+                    .align_bottom(Fill)
+                    .padding(iced::Padding {
+                        left,
+                        bottom,
+                        ..iced::Padding::ZERO
+                    }),
+            ]
+            .into(),
+        )
     }
 
     /// The "discard the open step?" dialog of a tab being closed.

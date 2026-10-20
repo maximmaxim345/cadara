@@ -12,6 +12,17 @@ impl App {
         if self.active_tab != home::ActiveTab::Document {
             return iced::Task::none();
         }
+        if std::mem::take(&mut self.tab_strip.switcher) {
+            return iced::Task::none();
+        }
+        if self.page().dims() {
+            self.panels_shown = false;
+            if let Some(tab) = self.tab_mut() {
+                tab.menu = None;
+                tab.doc_rename = None;
+            }
+            return iced::Task::none();
+        }
         let Some(tab) = self.tab_mut() else {
             return iced::Task::none();
         };

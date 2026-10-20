@@ -10,7 +10,7 @@ use modeling_module::expression::Units;
 use modeling_module::section_view::{SectionChange, SectionView};
 use modeling_workspace::viewport::camera::StandardView;
 use modeling_workspace::viewport::gesture::ScrollInput;
-use modeling_workspace::viewport::navigation::view_cube::{VIEW_CUBE_MARGIN, VIEW_CUBE_SIZE};
+use modeling_workspace::viewport::navigation::view_cube::VIEW_CUBE_MARGIN;
 use modeling_workspace::viewport::state::ModelingViewportState;
 
 /// The Section and Measure tools of one tab.
@@ -135,15 +135,15 @@ impl Analysis {
     }
 
     /// The `View` button centered under the view cube.
-    pub fn view_controls<'a>() -> iced::Element<'a, AnalysisMessage> {
+    pub fn view_controls<'a>(layout: &workspace::Layout) -> iced::Element<'a, AnalysisMessage> {
         let button = icara::menu_button("View", Some(AnalysisMessage::ToggleViewMenu));
         let group = iced::widget::container(icara::shield(icara::toolbar_group(button)))
-            .center_x(VIEW_CUBE_SIZE);
+            .center_x(layout.cube);
         iced::widget::container(group)
             .width(iced::Length::Fill)
             .align_x(iced::alignment::Horizontal::Right)
             .padding(iced::Padding {
-                top: VIEW_MENU_TOP,
+                top: view_menu_top(layout),
                 right: VIEW_CUBE_MARGIN,
                 bottom: 0.0,
                 left: 0.0,
@@ -161,6 +161,7 @@ impl Analysis {
     pub fn view_menu<'a>(
         &self,
         viewport: &viewport::Viewport,
+        layout: &workspace::Layout,
         sketching: bool,
     ) -> Option<iced::Element<'a, AnalysisMessage>> {
         use icara::{menu_item, menu_separator, Icon};
@@ -223,7 +224,7 @@ impl Analysis {
         let window = viewport.bounds();
         let position = iced::Point::new(
             (window.width - VIEW_CUBE_MARGIN - icara::menu::MENU_WIDTH).max(0.0),
-            VIEW_MENU_TOP + icara::density::height(VIEW_BUTTON_HEIGHT) + 8.0 + 4.0,
+            view_menu_top(layout) + icara::density::height(VIEW_BUTTON_HEIGHT) + 8.0 + 4.0,
         );
         Some(icara::bounded_context_menu(
             position,
@@ -237,7 +238,9 @@ impl Analysis {
 }
 
 /// Top of the `View` button under the view cube.
-const VIEW_MENU_TOP: f32 = crate::PANEL_TOP + VIEW_CUBE_SIZE + 4.0;
+fn view_menu_top(layout: &workspace::Layout) -> f32 {
+    layout.top + layout.cube + 4.0
+}
 /// Height of the `View` button inside its outlined group, which adds 8 px.
 const VIEW_BUTTON_HEIGHT: f32 = 26.0;
 

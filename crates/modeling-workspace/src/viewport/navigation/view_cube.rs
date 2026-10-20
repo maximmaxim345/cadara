@@ -8,6 +8,8 @@ use crate::viewport::picking::screen_ray;
 
 /// Side length of the square the cube draws in, in logical pixels.
 pub const VIEW_CUBE_SIZE: f32 = 150.0;
+/// Side length of the cube's square on phones.
+pub const PHONE_VIEW_CUBE_SIZE: f32 = 100.0;
 /// Gap between the cube's square and the right edge of the view.
 pub const VIEW_CUBE_MARGIN: f32 = 10.0;
 /// Width of the edge and corner bands along each face border, for a cube of half size 1.
@@ -68,14 +70,14 @@ impl CubeRegion {
     }
 }
 
-/// Logical screen square the cube draws in, below `top` at the right edge of `bounds`.
+/// Logical screen square `size` wide the cube draws in, below `top` at the right edge of `bounds`.
 #[must_use]
-pub fn cube_rect(bounds: iced::Rectangle, top: f32) -> iced::Rectangle {
+pub fn cube_rect(bounds: iced::Rectangle, top: f32, size: f32) -> iced::Rectangle {
     iced::Rectangle {
-        x: bounds.x + bounds.width - VIEW_CUBE_MARGIN - VIEW_CUBE_SIZE,
+        x: bounds.x + bounds.width - VIEW_CUBE_MARGIN - size,
         y: bounds.y + top,
-        width: VIEW_CUBE_SIZE,
-        height: VIEW_CUBE_SIZE,
+        width: size,
+        height: size,
     }
 }
 

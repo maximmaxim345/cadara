@@ -7,20 +7,29 @@ use modeling_module::persistent_user_data::SavedView;
 use modeling_workspace::viewport::manipulator::Handle;
 use modeling_workspace::viewport::navigation::view_cube::{VIEW_CUBE_MARGIN, VIEW_CUBE_SIZE};
 use modeling_workspace::viewport::state::{FitIfCovered, ModelingViewportState};
+use workspace::DialogPlace;
 
 /// Gap between the floating panels and the window edge.
 pub const MARGIN: f32 = 10.0;
 
-/// Viewport margins under the floating header, the left column, and the view cube.
-pub const COLUMN_INSETS: iced::Padding = iced::Padding {
-    top: crate::PANEL_TOP,
-    left: crate::COLUMN_MARGIN + crate::SIDE_PANEL_WIDTH + MARGIN,
-    right: VIEW_CUBE_MARGIN + VIEW_CUBE_SIZE + MARGIN,
-    bottom: 0.0,
-};
+/// Viewport margins under the floating header, the side panels, the floating buttons and the view cube.
+pub fn column_insets(layout: &workspace::Layout) -> iced::Padding {
+    iced::Padding {
+        top: layout.top,
+        left: layout
+            .column
+            .map_or(MARGIN, |column| column.left + column.width + MARGIN),
+        right: VIEW_CUBE_MARGIN + layout.cube + MARGIN,
+        bottom: layout.bottom,
+    }
+}
 
 /// Tells the viewport which part of it lies inside `insets`, if known, and where the view cube goes.
-pub fn sync_free_frame(viewport: &viewport::Viewport, insets: Option<iced::Padding>) {
+pub fn sync_free_frame(
+    viewport: &viewport::Viewport,
+    layout: &workspace::Layout,
+    insets: Option<iced::Padding>,
+) {
     let bounds = viewport.bounds();
     let frame = insets.and_then(|insets| {
         let (free_width, free_height) = (
@@ -38,7 +47,8 @@ pub fn sync_free_frame(viewport: &viewport::Viewport, insets: Option<iced::Paddi
         .state
         .with_plugin_state_mut(|s: &mut ModelingViewportState| {
             s.free_frame = frame;
-            s.top_inset = crate::PANEL_TOP;
+            s.top_inset = layout.top;
+            s.small_view_cube = layout.cube < VIEW_CUBE_SIZE;
         });
 }
 
@@ -57,36 +67,58 @@ pub fn animating(viewport: &viewport::Viewport) -> bool {
         .unwrap_or_default()
 }
 
-/// Viewport margins while a dialog of `dialog_height` is open beside the
-/// left column: the part beside it or the part below it, whichever is larger.
-/// `None` while the dialog waits for its height.
-pub fn dialog_insets(viewport: &viewport::Viewport, dialog_height: f32) -> Option<iced::Padding> {
+/// Viewport margins while a dialog of `dialog_height` is open: beside or
+/// below a floating one, whichever leaves more, above a bottom sheet or
+/// right of a side sheet. `None` while the dialog waits for its height.
+pub fn dialog_insets(
+    viewport: &viewport::Viewport,
+    layout: &workspace::Layout,
+    dialog_height: f32,
+) -> Option<iced::Padding> {
     if dialog_height <= 0.0 {
         return None;
     }
-    let beside = iced::Padding {
-        left: crate::DIALOG_LEFT + crate::DIALOG_WIDTH + MARGIN,
-        ..COLUMN_INSETS
-    };
-    let below = iced::Padding {
-        top: crate::PANEL_TOP + dialog_height + MARGIN,
-        ..COLUMN_INSETS
-    };
+    let column = column_insets(layout);
     let bounds = viewport.bounds();
-    let area = |p: iced::Padding| {
-        (bounds.width - p.left - p.right).max(0.0) * (bounds.height - p.top - p.bottom).max(0.0)
-    };
-    Some(if area(below) > area(beside) {
-        below
-    } else {
-        beside
+    Some(match layout.dialog {
+        DialogPlace::Float { at, width } => {
+            let beside = iced::Padding {
+                left: at.x + width + MARGIN,
+                ..column
+            };
+            let below = iced::Padding {
+                top: at.y + dialog_height + MARGIN,
+                ..column
+            };
+            let area = |p: iced::Padding| {
+                (bounds.width - p.left - p.right).max(0.0)
+                    * (bounds.height - p.top - p.bottom).max(0.0)
+            };
+            if area(below) > area(beside) {
+                below
+            } else {
+                beside
+            }
+        }
+        DialogPlace::Bottom => iced::Padding {
+            bottom: dialog_height + layout.bottom,
+            ..column
+        },
+        DialogPlace::Side { width } => iced::Padding {
+            left: width + MARGIN,
+            ..column
+        },
     })
 }
 
 /// The floating panels over the view while a dialog of `dialog_height` is
-/// open, in fractions of the view's size: the header, the left column, the
+/// open, in fractions of the view's size: the header, the side panels, the
 /// dialog, and the view cube with the buttons under it.
-pub fn covers(viewport: &viewport::Viewport, dialog_height: f32) -> Vec<iced::Rectangle> {
+pub fn covers(
+    viewport: &viewport::Viewport,
+    layout: &workspace::Layout,
+    dialog_height: f32,
+) -> Vec<iced::Rectangle> {
     /// Height of the view buttons under the view cube, with their gap.
     const VIEW_CONTROLS: f32 = 40.0;
     let bounds = viewport.bounds();
@@ -102,36 +134,41 @@ pub fn covers(viewport: &viewport::Viewport, dialog_height: f32) -> Vec<iced::Re
         .with_plugin_state_mut(|s: &mut ModelingViewportState| (s.header_height, s.column_height))
         .unwrap_or_default();
     let header = if header > 0.0 {
-        header
+        header.min(layout.top)
     } else {
-        crate::PANEL_TOP
+        layout.top
     };
-    let column = if column > 0.0 {
+    let column_height = if column > 0.0 {
         column
     } else {
-        bounds.height - crate::PANEL_TOP
+        bounds.height - layout.top
     };
-    vec![
-        fraction(0.0, 0.0, bounds.width, header),
-        fraction(
-            crate::COLUMN_MARGIN,
-            crate::PANEL_TOP,
-            crate::SIDE_PANEL_WIDTH,
-            column,
-        ),
-        fraction(
-            crate::DIALOG_LEFT,
-            crate::PANEL_TOP,
-            crate::DIALOG_WIDTH,
+    let dialog = match layout.dialog {
+        DialogPlace::Float { at, width } => fraction(at.x, at.y, width, dialog_height),
+        DialogPlace::Bottom => fraction(
+            0.0,
+            bounds.height - dialog_height,
+            bounds.width,
             dialog_height,
         ),
-        fraction(
-            bounds.width - VIEW_CUBE_MARGIN - VIEW_CUBE_SIZE,
-            crate::PANEL_TOP,
-            VIEW_CUBE_SIZE,
-            VIEW_CUBE_SIZE + VIEW_CONTROLS,
-        ),
-    ]
+        DialogPlace::Side { width } => fraction(0.0, 0.0, width, bounds.height),
+    };
+    std::iter::once(fraction(0.0, 0.0, bounds.width, header))
+        .chain(
+            layout
+                .column
+                .map(|c| fraction(c.left, layout.top, c.width, column_height)),
+        )
+        .chain([
+            dialog,
+            fraction(
+                bounds.width - VIEW_CUBE_MARGIN - layout.cube,
+                layout.top,
+                layout.cube,
+                layout.cube + VIEW_CONTROLS,
+            ),
+        ])
+        .collect()
 }
 
 /// Viewport margin the suggestion bar keeps free at the bottom.
@@ -140,10 +177,38 @@ pub const SUGGESTION_BAR_SPACE: f32 = 2.0f32.mul_add(
     icara::suggestion_bar::HEIGHT,
 );
 
-/// The suggestion bar at the bottom center, in fractions of the view's size.
-pub fn suggestion_bar_cover(viewport: &viewport::Viewport) -> iced::Rectangle {
+/// The viewport margin at the bottom with room for the suggestion bar over a margin of `bottom`.
+pub fn bottom_with_suggestion_bar(layout: &workspace::Layout, bottom: f32) -> f32 {
+    if layout.bottom > 0.0 {
+        bottom + SUGGESTION_BAR_SPACE
+    } else {
+        bottom.max(SUGGESTION_BAR_SPACE)
+    }
+}
+
+/// The suggestion bar in fractions of the view's size: at the bottom center,
+/// or among the floating buttons over a dialog of `dialog_height`.
+pub fn suggestion_bar_cover(
+    viewport: &viewport::Viewport,
+    layout: &workspace::Layout,
+    dialog_height: f32,
+) -> iced::Rectangle {
     use icara::suggestion_bar::{HEIGHT, WIDTH};
     let bounds = viewport.bounds();
+    if layout.bottom > 0.0 {
+        let (left, sheet) = match layout.dialog {
+            DialogPlace::Bottom => (0.0, dialog_height),
+            DialogPlace::Side { width } => (width, 0.0),
+            DialogPlace::Float { .. } => (0.0, 0.0),
+        };
+        let height = layout.bottom + SUGGESTION_BAR_SPACE;
+        return iced::Rectangle {
+            x: left / bounds.width,
+            y: (bounds.height - sheet - height) / bounds.height,
+            width: (bounds.width - left) / bounds.width,
+            height: height / bounds.height,
+        };
+    }
     iced::Rectangle {
         x: (bounds.width - WIDTH) / 2.0 / bounds.width,
         y: (bounds.height - crate::document_page::SUGGESTION_BAR_GAP - HEIGHT) / bounds.height,
@@ -153,10 +218,15 @@ pub fn suggestion_bar_cover(viewport: &viewport::Viewport) -> iced::Rectangle {
 }
 
 /// Asks the viewport to frame the scene once `draft` builds, if it reaches under the panels.
-pub fn request_fit(viewport: &viewport::Viewport, draft: Option<uuid::Uuid>, dialog_height: f32) {
+pub fn request_fit(
+    viewport: &viewport::Viewport,
+    layout: &workspace::Layout,
+    draft: Option<uuid::Uuid>,
+    dialog_height: f32,
+) {
     let fit = FitIfCovered {
         draft,
-        covers: covers(viewport, dialog_height),
+        covers: covers(viewport, layout, dialog_height),
         zoom_out: false,
     };
     viewport
@@ -168,14 +238,23 @@ pub fn request_fit(viewport: &viewport::Viewport, draft: Option<uuid::Uuid>, dia
 #[derive(Debug, Default)]
 pub struct DialogFrame<K> {
     shown: K,
+    place: Option<std::mem::Discriminant<workspace::DialogPlace>>,
     pending: bool,
 }
 
 impl<K: PartialEq> DialogFrame<K> {
-    /// Notes the dialog `key` on screen, measuring a newly shown one again and framing beside it when `frames`.
-    pub fn show(&mut self, key: K, frames: bool, dialog_height: &mut f32) {
-        if key != self.shown {
+    /// Notes the dialog `key` on screen and where `layout` places it, measuring a newly shown or moved one again and framing beside it when `frames`.
+    pub fn show(
+        &mut self,
+        key: K,
+        layout: &workspace::Layout,
+        frames: bool,
+        dialog_height: &mut f32,
+    ) {
+        let place = Some(std::mem::discriminant(&layout.dialog));
+        if key != self.shown || place != self.place {
             self.shown = key;
+            self.place = place;
             self.pending = frames;
             *dialog_height = 0.0;
         }
@@ -185,11 +264,12 @@ impl<K: PartialEq> DialogFrame<K> {
     pub fn request(
         &mut self,
         viewport: &viewport::Viewport,
+        layout: &workspace::Layout,
         draft: Option<uuid::Uuid>,
         dialog_height: f32,
     ) {
         if dialog_height > 0.0 && std::mem::take(&mut self.pending) {
-            request_fit(viewport, draft, dialog_height);
+            request_fit(viewport, layout, draft, dialog_height);
         }
     }
 }

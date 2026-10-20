@@ -129,6 +129,10 @@ pub enum Icon {
     ChevronDown,
     ChevronUp,
     ChevronRight,
+    /// A frame with a left column, for showing and hiding the side panels.
+    Panels,
+    /// A grid of squares, for the gallery of every tool.
+    Tools,
 }
 
 impl Icon {
@@ -213,6 +217,8 @@ impl Icon {
             Self::Book => outlines::BOOK,
             Self::ChevronDown | Self::ChevronUp => outlines::CHEVRON_DOWN,
             Self::ChevronRight => outlines::CHEVRON_RIGHT,
+            Self::Panels => outlines::PANELS,
+            Self::Tools => outlines::TOOLS,
         };
         (outline, matches!(self, Self::ChevronUp))
     }

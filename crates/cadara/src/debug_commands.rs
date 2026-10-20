@@ -364,7 +364,7 @@ impl App {
         let Some(state) = tab.viewport.state.plugin_state::<ModelingViewportState>() else {
             return;
         };
-        let rect = view_cube::cube_rect(tab.viewport.bounds(), state.top_inset);
+        let rect = state.view_cube_rect(tab.viewport.bounds());
         let Some(point) =
             view_cube::region_point(&state.camera, rect, view_cube::CubeRegion(region))
         else {
@@ -466,13 +466,8 @@ impl App {
     pub(crate) fn debug_message(&self, name: &str) -> Option<Message> {
         let (head, arg) = name.split_once(':').unwrap_or((name, ""));
         Some(match head {
-            "title_menu" => Message::OpenMenu(
-                crate::tabs::ShellMenu::Title,
-                iced::Point::new(
-                    crate::COLUMN_MARGIN,
-                    crate::PANEL_TOP + self.title_height + 4.0,
-                ),
-            ),
+            "title_menu" => Message::OpenMenu(crate::tabs::ShellMenu::Title, self.title_menu_at()),
+            "drawer" => Message::TogglePanels,
             "docrename" => Message::Title(TitleMessage::StartDocRename),
             "owndoc" if arg.is_empty() => Message::Title(TitleMessage::MoveToOwnDocument),
             "owndoc" => explorer(ExplorerMessage::OwnDocument(self.debug_inline_part(arg)?)),

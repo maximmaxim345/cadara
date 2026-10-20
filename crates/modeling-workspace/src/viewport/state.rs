@@ -248,6 +248,10 @@ pub struct ModelingViewportState {
     pub snap_off: bool,
     /// Height the floating header covers at the top of the view, the view cube sits below it.
     pub top_inset: f32,
+    /// The view cube draws at [`PHONE_VIEW_CUBE_SIZE`], set by the application.
+    ///
+    /// [`PHONE_VIEW_CUBE_SIZE`]: super::navigation::view_cube::PHONE_VIEW_CUBE_SIZE
+    pub small_view_cube: bool,
     /// The view cube face, edge or corner under the cursor.
     pub view_cube_hover: Option<CubeRegion>,
     /// Where a left press on the view cube went down, a drag from it orbits.
@@ -311,6 +315,18 @@ pub struct ShownAxis {
 }
 
 impl ModelingViewportState {
+    /// The logical square the view cube draws in at the right edge of `bounds`.
+    #[must_use]
+    pub fn view_cube_rect(&self, bounds: iced::Rectangle) -> iced::Rectangle {
+        use super::navigation::view_cube::{cube_rect, PHONE_VIEW_CUBE_SIZE, VIEW_CUBE_SIZE};
+        let size = if self.small_view_cube {
+            PHONE_VIEW_CUBE_SIZE
+        } else {
+            VIEW_CUBE_SIZE
+        };
+        cube_rect(bounds, self.top_inset, size)
+    }
+
     /// How far from an edge the pointer picks it.
     #[must_use]
     pub const fn edge_pick_radius(&self) -> f32 {

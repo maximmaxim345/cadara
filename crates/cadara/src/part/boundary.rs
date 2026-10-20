@@ -165,8 +165,7 @@ impl PartWorkspace {
                     .measure_panel(Self::units(cx))
                     .map(|panel| workspace::Dialog::unmeasured(panel.map(Message::Analysis)))
             });
-        let overlays: [Option<iced::Element<'a, Message>>; 12] = [
-            Some(Self::view_controls()),
+        let overlays: [Option<iced::Element<'a, Message>>; 11] = [
             self.ruler_overlay(cx),
             self.pick_tip(cx),
             Self::inference_tip(cx),
@@ -209,6 +208,7 @@ impl PartWorkspace {
                 self.parts_panel(cx),
                 self.parameters_panel(cx),
             ],
+            view_controls: Some(Self::view_controls(cx)),
             dialog,
             overlays: overlays
                 .into_iter()

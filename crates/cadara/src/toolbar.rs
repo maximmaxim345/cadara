@@ -5,22 +5,24 @@ use crate::{App, Message};
 use icara::{Tool, ToolGroup};
 
 impl App {
-    /// Tab bar plus the toolbar groups floating along the top edge.
+    /// The tab bar over the toolbar groups along the top edge, the groups alone without tabs.
     pub(crate) fn header(&self) -> iced::Element<'_, Message> {
         let groups = self.toolbar_groups();
         let band = icara::toolbar_band(&groups, |group, at| {
             Message::OpenMenu(ShellMenu::Toolbar(group), at)
         });
-        icara::tab_strip(
-            self.tab_bar(),
-            iced::widget::container(band)
-                .width(iced::Length::Fill)
-                .padding(8)
-                .style(icara::theme::header_band_style),
-        )
+        let band = iced::widget::container(band)
+            .width(iced::Length::Fill)
+            .padding(8)
+            .style(icara::theme::header_band_style);
+        if self.page().tabs() {
+            icara::tab_strip(self.tab_bar(), band)
+        } else {
+            band.into()
+        }
     }
 
-    /// The history group with Undo, Redo and Export, then the groups of the workspace on screen.
+    /// The history group with Undo, Redo and Export (no Export on Compact and Phone), then the groups of the workspace on screen.
     pub(crate) fn toolbar_groups(&self) -> Vec<ToolGroup<Message>> {
         let Some((workspace, show)) = self.shown_workspace() else {
             return Vec::new();
@@ -48,7 +50,7 @@ impl App {
                 history.redo_tip,
             ),
         ];
-        if let Some(export) = history.export {
+        if let Some(export) = history.export.filter(|_| !self.page().small()) {
             tools.push(Tool::new(
                 icara::Icon::Export,
                 "Export",

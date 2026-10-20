@@ -132,10 +132,7 @@ impl App {
             .width(iced::Length::Fill)
             .into();
         }
-        let below = iced::Point::new(
-            crate::COLUMN_MARGIN,
-            crate::PANEL_TOP + self.title_height + 4.0,
-        );
+        let below = self.title_menu_at();
         let assembly = self
             .tab()
             .and_then(|tab| self.project_view.module_of(tab.data))
@@ -145,14 +142,33 @@ impl App {
             Some((_, _, host)) => Some(format!("in {host}")),
             None => assembly.then(|| crate::workspaces::Kind::Assembly.label().to_string()),
         };
+        let page = self.page();
+        let lead = (!page.small())
+            .then(|| icara::panel_button(true, icara::PanelButton::Inline, Message::TogglePanels));
         iced::widget::sensor(title_box(
             self.document_name(),
             under,
             Message::OpenMenu(ShellMenu::Title, below),
+            lead,
         ))
         .on_show(|size| Message::Title(TitleMessage::TitleResized(size)))
         .on_resize(|size| Message::Title(TitleMessage::TitleResized(size)))
         .into()
+    }
+
+    /// Where the title box menu opens, below the title box in the column or the drawer.
+    pub(crate) fn title_menu_at(&self) -> iced::Point {
+        let page = self.page();
+        let (left, top) = if page.small() {
+            let top = if page.header() { page.top() } else { 0.0 };
+            (
+                crate::layout::FLOAT_MARGIN,
+                top + crate::layout::FLOAT_MARGIN,
+            )
+        } else {
+            (crate::COLUMN_MARGIN, crate::PANEL_TOP)
+        };
+        iced::Point::new(left, top + self.title_height + 4.0)
     }
 
     /// The name in the title box: the document's, or the inline part's.
@@ -171,6 +187,9 @@ impl App {
         entries: Vec<icara::MenuItem<Message>>,
     ) -> Vec<icara::MenuItem<Message>> {
         let inline = self.tab().and_then(|tab| self.inline_of(tab)).is_some();
+        let export = self
+            .shown_workspace()
+            .and_then(|(workspace, show)| workspace.history(show).export);
         let inline_entries = inline
             .then(|| {
                 [
@@ -192,6 +211,12 @@ impl App {
         ))
         .chain(inline_entries)
         .chain(entries)
+        .chain(export.map(|export| {
+            menu_item(
+                "Export",
+                Some(Message::MenuPick(Box::new(Message::Workspace(export)))),
+            )
+        }))
         .chain([
             menu_separator(),
             menu_item(
@@ -205,12 +230,14 @@ impl App {
 
 /// The document title box: plain wrapping text in a translucent panel,
 /// with a hover fill and a chevron hinting at the menu a press opens.
-/// `kind` shows in small type below the name.
-fn title_box<'a>(
+/// `kind` shows in small type below the name, `lead` before it.
+fn title_box(
     label: String,
     kind: Option<String>,
     on_press: Message,
-) -> iced::Element<'a, Message> {
+    lead: Option<iced::Element<'_, Message>>,
+) -> iced::Element<'_, Message> {
+    let padding = if lead.is_some() { [4, 8] } else { [8, 12] };
     let body = move |hovered: bool| {
         let name =
             iced::widget::column![iced::widget::text(label.clone()).size(icara::theme::TEXT_TITLE)]
@@ -231,18 +258,27 @@ fn title_box<'a>(
             ));
         }
         iced::widget::container(content)
-            .style(move |theme| {
-                let mut style = icara::theme::panel_translucent_style(theme);
-                if hovered {
-                    style.background = Some(iced::Background::Color(icara::theme::HOVER_FILL));
-                }
-                style
+            .style(move |_theme| iced::widget::container::Style {
+                background: hovered.then_some(iced::Background::Color(icara::theme::HOVER_FILL)),
+                border: iced::Border::default().rounded(icara::theme::RADIUS_MD),
+                ..iced::widget::container::Style::default()
             })
-            .padding([8, 12])
+            .padding(padding)
             .width(iced::Length::Fill)
     };
-    iced::widget::mouse_area(iced::widget::hover(body(false), body(true)))
+    let name = iced::widget::mouse_area(iced::widget::hover(body(false), body(true)))
         .on_press(on_press)
-        .interaction(iced::mouse::Interaction::Pointer)
-        .into()
+        .interaction(iced::mouse::Interaction::Pointer);
+    let inset = if lead.is_some() { 4 } else { 0 };
+    iced::widget::container(
+        iced::widget::row![]
+            .push(lead)
+            .push(name)
+            .spacing(2)
+            .align_y(iced::Alignment::Center),
+    )
+    .style(icara::theme::panel_translucent_style)
+    .padding(inset)
+    .width(iced::Length::Fill)
+    .into()
 }

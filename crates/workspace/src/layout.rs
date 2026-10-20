@@ -1,0 +1,33 @@
+//! Where the shell lays its floating panels over the view of a document.
+
+/// The shell's floating panels over the view, in logical pixels of the window.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Layout {
+    /// Bottom of the header, where the side panels, a floating dialog and the view cube start.
+    pub top: f32,
+    /// The shown side panels, `None` while they are hidden or dim the view as a drawer.
+    pub column: Option<Column>,
+    /// Where an open dialog shows.
+    pub dialog: DialogPlace,
+    /// Height the floating buttons take along the bottom of the view.
+    pub bottom: f32,
+    /// Side of the square the view cube draws in at the top right corner.
+    pub cube: f32,
+}
+
+/// The side panels' left edge and width.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Column {
+    pub left: f32,
+    pub width: f32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum DialogPlace {
+    /// Floating `width` wide with its top left corner at `at`.
+    Float { at: iced::Point, width: f32 },
+    /// A sheet across the bottom of the window.
+    Bottom,
+    /// A sheet down the left side of the window, `width` wide.
+    Side { width: f32 },
+}

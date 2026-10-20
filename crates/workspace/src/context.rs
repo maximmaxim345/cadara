@@ -35,6 +35,7 @@ pub struct Context<'a, S> {
     pub loading: bool,
     /// The tab is on screen rather than behind the Projects page.
     pub shown: bool,
+    pub layout: crate::Layout,
     pub requests: &'a mut Vec<Request>,
 }
 
@@ -101,6 +102,7 @@ pub struct ViewContext<'a, S> {
     pub loading: bool,
     /// The tab is on screen rather than behind the Projects page.
     pub shown: bool,
+    pub layout: crate::Layout,
 }
 
 impl<S> Clone for ViewContext<'_, S> {
@@ -130,6 +132,7 @@ impl<S> Read<S> for Context<'_, S> {
             thumbnails: self.thumbnails,
             loading: self.loading,
             shown: self.shown,
+            layout: self.layout,
         }
     }
 }

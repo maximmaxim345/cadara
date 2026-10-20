@@ -21,7 +21,6 @@ use modeling_module::operation::{
 use modeling_module::session_data::SketchTool;
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::constrain;
-use modeling_workspace::viewport::navigation::view_cube;
 use modeling_workspace::viewport::sketch_mode::SketchPick;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use modeling_workspace::viewport::value_handle::HandleShape;
@@ -342,7 +341,7 @@ impl PartWorkspace {
             }
             lines.push(format!(
                 "debug dump view cube: rect={:?} hover={:?} camera yaw={} pitch={} projection={:?}",
-                view_cube::cube_rect(cx.viewport.bounds(), s.top_inset),
+                s.view_cube_rect(cx.viewport.bounds()),
                 s.view_cube_hover,
                 s.camera.yaw,
                 s.camera.pitch,

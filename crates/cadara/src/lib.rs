@@ -62,6 +62,8 @@ struct App {
     undo_notice: Option<(String, iced::time::Instant)>,
     /// Measured height of the title box, to open its menu below it.
     title_height: f32,
+    /// Measured height of the toolbar header without tabs, on Compact.
+    toolbar_height: f32,
     /// Which top-level tab is showing.
     active_tab: home::ActiveTab,
     /// Page inside the Projects tab.
@@ -89,6 +91,8 @@ struct App {
     /// Last failed file operation and whether its banner was dismissed.
     file_error: Option<(String, bool)>,
     density: layout::Density,
+    /// The side panels show, as the left column or an open drawer.
+    panels_shown: bool,
     /// File-driven UI automation, `None` outside debug sessions.
     #[cfg(not(target_arch = "wasm32"))]
     debug: Option<debug_driver::DebugDriver>,
@@ -155,6 +159,12 @@ enum Message {
     Thumbnails(thumbnails::Event),
     /// The first finger of the session lifted from the window.
     Touched,
+    /// Shows or hides the side panels.
+    TogglePanels,
+    /// A press on the dimmed view closed the drawer.
+    CloseDrawer,
+    /// A dialog came on screen.
+    DialogShown,
     WindowResized(iced::Size),
     /// The system keyboard edited a text field.
     #[cfg(target_arch = "wasm32")]
@@ -203,6 +213,7 @@ impl App {
             scale_factor: None,
             undo_notice: None,
             title_height: 40.0,
+            toolbar_height: 0.0,
             active_tab: home::ActiveTab::Projects,
             home_view: home::HomeView::default(),
             home: home::HomeState::default(),
@@ -216,6 +227,7 @@ impl App {
             thumbnails: thumbnails::Thumbnails::default(),
             file_error: None,
             density: layout::Density::default(),
+            panels_shown: true,
             #[cfg(not(target_arch = "wasm32"))]
             debug: debug_driver::DebugDriver::from_env(),
         };
@@ -259,16 +271,26 @@ impl App {
             Message::DebugTick => return self.run_debug_commands(),
             Message::Poll | Message::ViewportChanged => {}
             Message::Touched => self.set_density(|d| d.touched = true),
+            Message::TogglePanels => self.panels_shown = !self.panels_shown,
+            Message::CloseDrawer => self.panels_shown = false,
+            Message::DialogShown => {
+                if self.page().small() {
+                    self.panels_shown = false;
+                }
+            }
             Message::WindowResized(size) => {
                 #[cfg(target_arch = "wasm32")]
                 web::fit_canvas();
-                self.set_density(|d| d.window = size);
+                self.resize_window(size);
             }
             #[cfg(target_arch = "wasm32")]
             Message::KeyboardEdited => {}
             Message::HeaderResized(size) | Message::ColumnResized(size) => {
                 use modeling_workspace::viewport::state::ModelingViewportState;
                 let header = matches!(message, Message::HeaderResized(_));
+                if header && !self.page().tabs() {
+                    self.toolbar_height = size.height;
+                }
                 if let Some(tab) = self.tab() {
                     tab.viewport
                         .state

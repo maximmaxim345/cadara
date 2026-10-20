@@ -46,7 +46,12 @@ impl PartWorkspace {
         // An image appears once its plane is picked, so it is framed then.
         // A dialog still waiting for its height frames once it has it.
         if let Some(step) = appeared.filter(|_| cx.shared.dialog_height > 0.0) {
-            crate::view_frame::request_fit(cx.viewport, Some(step), cx.shared.dialog_height);
+            crate::view_frame::request_fit(
+                cx.viewport,
+                &cx.layout,
+                Some(step),
+                cx.shared.dialog_height,
+            );
         }
     }
 

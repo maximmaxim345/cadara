@@ -80,6 +80,7 @@ pub struct Lend<'a> {
     pub thumbnails: &'a HashMap<DataId, iced::widget::image::Handle>,
     pub loading: bool,
     pub shown: bool,
+    pub layout: workspace::Layout,
     pub requests: &'a mut Vec<Request>,
 }
 
@@ -97,6 +98,7 @@ impl Lend<'_> {
             thumbnails: self.thumbnails,
             loading: self.loading,
             shown: self.shown,
+            layout: self.layout,
             requests: self.requests,
         }
     }
@@ -114,6 +116,7 @@ impl Lend<'_> {
             thumbnails: self.thumbnails,
             loading: self.loading,
             shown: self.shown,
+            layout: self.layout,
             requests: self.requests,
         }
     }
@@ -134,6 +137,7 @@ pub struct Show<'a> {
     pub thumbnails: &'a HashMap<DataId, iced::widget::image::Handle>,
     pub loading: bool,
     pub shown: bool,
+    pub layout: workspace::Layout,
 }
 
 impl<'a> Show<'a> {
@@ -150,6 +154,7 @@ impl<'a> Show<'a> {
             thumbnails: self.thumbnails,
             loading: self.loading,
             shown: self.shown,
+            layout: self.layout,
         }
     }
 
@@ -166,6 +171,7 @@ impl<'a> Show<'a> {
             thumbnails: self.thumbnails,
             loading: self.loading,
             shown: self.shown,
+            layout: self.layout,
         }
     }
 }
@@ -411,6 +417,7 @@ fn map_panels<'a, M: 'a>(
         annotations: panels.annotations.into_iter().map(map).collect(),
         empty_state: panels.empty_state.map(map),
         side: panels.side.into_iter().map(map).collect(),
+        view_controls: panels.view_controls.map(map),
         dialog: panels.dialog.map(|dialog| dialog.map(wrap)),
         overlays: panels.overlays.into_iter().map(map).collect(),
         title_menu: panels
@@ -440,6 +447,7 @@ impl App {
         call: impl FnOnce(&mut WorkspaceState, Lend<'_>) -> R,
     ) -> Option<R> {
         let index = self.active_doc?;
+        let layout = self.page().layout();
         let mut requests = Vec::new();
         let result = {
             let tab = &mut self.tabs[index];
@@ -456,6 +464,7 @@ impl App {
                 thumbnails: self.thumbnails.handles(),
                 loading: !self.loading_attachments.is_empty(),
                 shown: self.active_tab == home::ActiveTab::Document,
+                layout,
                 requests: &mut requests,
             };
             call(&mut tab.workspace, lend)
@@ -488,6 +497,7 @@ impl App {
             thumbnails: self.thumbnails.handles(),
             loading: !self.loading_attachments.is_empty(),
             shown: self.active_doc == Some(index) && self.active_tab == home::ActiveTab::Document,
+            layout: self.page().layout(),
         };
         Some((&tab.workspace, show))
     }

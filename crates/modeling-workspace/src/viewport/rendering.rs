@@ -4,7 +4,7 @@ use viewport::ErasedPrimitive;
 
 use super::{
     camera::{Camera, CameraUniform, Projection},
-    navigation::view_cube::{cube_camera, cube_rect},
+    navigation::view_cube::cube_camera,
     reference_images::ImageDrawData,
     rich_mesh::RichMesh,
     section::{cut_outline, Clip},
@@ -556,7 +556,7 @@ impl RenderPipeline {
             0,
             bytemuck::cast_slice(&[CameraUniform::from(&cube_camera)]),
         );
-        let rect = cube_rect(bounds, primitive.state.top_inset);
+        let rect = primitive.state.view_cube_rect(bounds);
         self.view_cube_rect = iced::Rectangle {
             x: (rect.x - bounds.x) * scale_factor,
             y: (rect.y - bounds.y) * scale_factor,

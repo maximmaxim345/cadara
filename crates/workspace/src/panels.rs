@@ -11,7 +11,9 @@ pub struct Panels<'a, M> {
     pub empty_state: Option<Element<'a, M>>,
     /// Under the shell's title box in the left column.
     pub side: Vec<Element<'a, M>>,
-    /// The open dialog, which the shell places beside the panels.
+    /// The controls under the view cube, which the shell's drawer covers.
+    pub view_controls: Option<Element<'a, M>>,
+    /// The open dialog, which the shell places beside the panels or as a sheet.
     pub dialog: Option<Dialog<'a, M>>,
     /// Above the panels, each placed by the workspace and kept in its slot while hidden.
     pub overlays: Vec<Element<'a, M>>,

@@ -7,7 +7,7 @@ use super::{
 };
 use iced::time::{Duration, Instant};
 use uuid::Uuid;
-use view_cube::{cube_rect, region_at};
+use view_cube::region_at;
 
 pub mod view_cube;
 
@@ -325,7 +325,7 @@ pub(super) fn view_cube_gesture(
     gesture: &Gesture,
     bounds: iced::Rectangle,
 ) -> bool {
-    let rect = cube_rect(bounds, state.top_inset);
+    let rect = state.view_cube_rect(bounds);
     let at = gesture.position;
     if !matches!(gesture.kind, GestureKind::Hover) {
         state.view_cube_hover = None;

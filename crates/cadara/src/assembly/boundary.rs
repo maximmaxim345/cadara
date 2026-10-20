@@ -7,7 +7,6 @@ use crate::assembly::joints::SnapField;
 use crate::assembly::panels::RowTarget;
 use crate::assembly::{AssemblyWorkspace, Cx, Shared, ViewCx};
 use crate::ui::recovery::{KEPT_CHECKPOINTS, PREVIEW_HELD};
-use crate::view_frame::COLUMN_INSETS;
 use assembly_module::assembly::{AssemblyTransaction, InstanceChange};
 use assembly_module::joint::{JointAxis, JointKind};
 use assembly_module::session::{AssemblyDraft, SessionChange};
@@ -346,11 +345,11 @@ impl AssemblyWorkspace {
     /// The free part of the view, beside or below the dialog while one is open.
     fn sync_free_frame(&self, cx: &ViewCx<'_>) {
         let insets = if Self::draft(cx).is_some() || self.analysis.section_shown() {
-            crate::view_frame::dialog_insets(cx.viewport, self.dialog_height)
+            crate::view_frame::dialog_insets(cx.viewport, &cx.layout, self.dialog_height)
         } else {
-            Some(COLUMN_INSETS)
+            Some(crate::view_frame::column_insets(&cx.layout))
         };
-        crate::view_frame::sync_free_frame(cx.viewport, insets);
+        crate::view_frame::sync_free_frame(cx.viewport, &cx.layout, insets);
     }
 
     /// Shows the saved camera of a newly shown assembly once its view exists.
@@ -456,8 +455,7 @@ impl AssemblyWorkspace {
             && Self::assembly(cx).parts().is_empty()
             && Self::draft(cx).is_none()
             && self.picker.is_none();
-        let overlays: [Option<iced::Element<'a, Message>>; 5] = [
-            Some(crate::analysis::Analysis::view_controls().map(Message::Analysis)),
+        let overlays: [Option<iced::Element<'a, Message>>; 4] = [
             self.insert_picker(cx),
             self.export_dialog(),
             self.menu_layer(cx)
@@ -465,7 +463,7 @@ impl AssemblyWorkspace {
                 .or_else(|| {
                     self.analysis
                         .section_menu(&Self::user(cx).sections, cx.viewport.bounds())
-                        .or_else(|| self.analysis.view_menu(cx.viewport, false))
+                        .or_else(|| self.analysis.view_menu(cx.viewport, &cx.layout, false))
                         .map(|menu| menu.map(Message::Analysis))
                 }),
             crate::view_frame::drag_label(cx.viewport, UNITS),
@@ -518,6 +516,9 @@ impl AssemblyWorkspace {
             .into_iter()
             .flatten()
             .collect(),
+            view_controls: Some(
+                crate::analysis::Analysis::view_controls(&cx.layout).map(Message::Analysis),
+            ),
             dialog,
             overlays: overlays
                 .into_iter()
@@ -540,12 +541,16 @@ impl AssemblyWorkspace {
             Self::draft(&cx.read()).map(|d| d.item.id()),
             self.analysis.section_edited(),
         );
-        self.dialog_frame
-            .show(key, key != (None, None), &mut self.dialog_height);
+        self.dialog_frame.show(
+            key,
+            &cx.layout,
+            key != (None, None),
+            &mut self.dialog_height,
+        );
         self.sync_free_frame(&cx.read());
         self.restore_view(&cx.read());
         self.dialog_frame
-            .request(cx.viewport, key.0, self.dialog_height);
+            .request(cx.viewport, &cx.layout, key.0, self.dialog_height);
         Self::sync_preview_guard(cx);
         let covered = Self::draft(&cx.read()).is_some();
         let cache = &self.cache;

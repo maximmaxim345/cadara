@@ -15,6 +15,7 @@ fn rect() -> iced::Rectangle {
             height: 700.0,
         },
         140.0,
+        150.0,
     )
 }
 
