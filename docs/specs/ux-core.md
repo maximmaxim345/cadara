@@ -521,9 +521,9 @@ switcher next to the panel button, on the Projects page too (5.6).
   A grab bar above the title drags between the two heights and snaps to
   the nearer one, a tap on it switches. A drag down stops at the short
   height, since a draft closes only with Cancel or Finish.
-- A side sheet is the window's full height and at most 320 px or 42 % of
-  the width wide. It shows every input and scrolls, so it needs no
-  heights.
+- A side sheet runs from under the header (the window's top on Phone) to
+  the bottom and is at most 320 px or 42 % of the width wide. It shows
+  every input and scrolls, so it needs no heights.
 - The footer (Cancel, Finish) stays at the bottom of the sheet. The status
   block sits above the inputs as in the dialog.
 - The camera frames the free area beside or above the sheet
