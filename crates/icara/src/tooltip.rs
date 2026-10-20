@@ -5,20 +5,21 @@ use crate::theme::{panel_style, toolbar_group_style, ACCENT, DISABLED_INK, INK, 
 use iced::widget::{container, row, text};
 use iced::Element;
 
-/// Shows `tip` in a small panel below `content` while it is hovered.
+/// Shows `tip` in a small panel below `content` while it is hovered or held by a finger.
 pub fn tooltip<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,
     tip: impl text::IntoFragment<'a>,
 ) -> Element<'a, Message> {
-    iced::widget::tooltip(
-        content,
-        container(text(tip).size(TEXT_SMALL))
-            .style(panel_style)
-            .padding([4, 8]),
-        iced::widget::tooltip::Position::Bottom,
+    crate::touch_tip::touch_tip(
+        iced::widget::tooltip(
+            content,
+            container(text(tip).size(TEXT_SMALL))
+                .style(panel_style)
+                .padding([4, 8]),
+            iced::widget::tooltip::Position::Bottom,
+        )
+        .gap(4),
     )
-    .gap(4)
-    .into()
 }
 
 /// Small outlined label that follows the cursor, naming what is under it.

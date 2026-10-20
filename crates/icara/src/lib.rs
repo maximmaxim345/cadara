@@ -38,6 +38,7 @@ pub mod timeline;
 pub mod toolbar;
 pub mod tooltip;
 pub mod touch_hover;
+mod touch_tip;
 pub mod tree_row;
 
 pub use button::{
