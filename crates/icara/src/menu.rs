@@ -22,15 +22,15 @@ const DETAIL_ROW_HEIGHT: f32 = 44.0;
 /// One entry of a [`context_menu`].
 #[derive(Debug, Clone)]
 pub struct MenuItem<Message> {
-    label: String,
+    pub(crate) label: String,
     detail: Option<String>,
     shortcut: Option<String>,
-    on_press: Option<Message>,
+    pub(crate) on_press: Option<Message>,
     submenu: Vec<Self>,
     separator: bool,
     highlighted: bool,
     checked: Option<bool>,
-    icon: Option<Icon>,
+    pub(crate) icon: Option<Icon>,
     on_enter: Option<Message>,
 }
 

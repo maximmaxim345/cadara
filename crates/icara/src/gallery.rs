@@ -49,12 +49,29 @@ pub fn tile<'a, Message: Clone + 'a>(
 /// Every group of `groups` captioned above a wrapping row of tiles. Tools
 /// that can't run are greyed with their reason under them, and a dot marks
 /// the tools the selection fills.
+///
+/// A tool with variants shows a tile per variant instead.
 #[must_use]
 pub fn tool_gallery<'a, Message: Clone + 'a>(
     groups: &[ToolGroup<Message>],
 ) -> Element<'a, Message> {
     let group = |group: &ToolGroup<Message>| {
-        let tiles = group.tools.iter().map(|tool| {
+        let tiles = group.tools.iter().flat_map(|tool| {
+            if !tool.variants.is_empty() {
+                return tool
+                    .variants
+                    .iter()
+                    .map(|variant| {
+                        let glyph = inline_icon(variant.icon.unwrap_or(tool.icon), TOOL_ICON);
+                        crate::finger_tap(tile(
+                            glyph,
+                            variant.label.clone(),
+                            None,
+                            variant.on_press.clone(),
+                        ))
+                    })
+                    .collect();
+            }
             let glyph = if tool.on_press.is_some() {
                 inline_icon(tool.icon, TOOL_ICON)
             } else {
@@ -72,9 +89,9 @@ pub fn tool_gallery<'a, Message: Clone + 'a>(
                         border: iced::Border::default().rounded(DOT / 2.0),
                         ..container::Style::default()
                     });
-                stack![tile, container(dot).align_right(Length::Fill).padding(6)].into()
+                vec![stack![tile, container(dot).align_right(Length::Fill).padding(6)].into()]
             } else {
-                tile
+                vec![tile]
             }
         });
         column![
