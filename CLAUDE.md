@@ -661,7 +661,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   fills. A tool needs its fit `Complete`. A tool with a preset, such as a
   circular pattern about a circular edge, is judged with it and also shows
   as `Partial` when it drops nothing. An empty part offers Sketch on XY, XZ
-  and YZ, sketch mode its free count, Finish and extrude and Finish, and
+  and YZ, sketch mode its free count (or what the next click of a drawing
+  tool gives once it has placed a point, `sketch_mode::next_click`), Finish
+  and extrude and Finish, and
   constraints and dimensions for two lines, two circles or a point and a
   line only when they take freedom. The bar keeps room for three tiles, so
   it never moves, and a two-finger undo notice shows above it. It hides

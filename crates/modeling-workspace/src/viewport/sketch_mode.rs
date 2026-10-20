@@ -304,6 +304,30 @@ pub(super) const fn drag_draws(tool: SketchTool) -> bool {
     )
 }
 
+/// What the next click of a drawing tool gives once `clicks` points of its shape are placed.
+#[must_use]
+pub const fn next_click(tool: SketchTool, clicks: usize) -> Option<&'static str> {
+    Some(match (tool, clicks) {
+        (SketchTool::Line, 1) => "Click the line's end",
+        (SketchTool::Rectangle, 1) => "Click the other corner",
+        (SketchTool::CenterRectangle, 1) => "Click a corner",
+        (SketchTool::ThreePointRectangle, 1) => "Click the side's end",
+        (SketchTool::ThreePointRectangle, 2) => "Click the depth",
+        (SketchTool::Circle, 1) => "Click the rim",
+        (SketchTool::TwoPointCircle, 1) => "Click the diameter's end",
+        (SketchTool::ThreePointCircle, 1) => "Click a second point",
+        (SketchTool::ThreePointCircle, 2) => "Click a third point",
+        (SketchTool::Arc | SketchTool::TangentArc, 1) | (SketchTool::CenterArc, 2) => {
+            "Click the arc's end"
+        }
+        (SketchTool::Arc, 2) => "Click a point on the arc",
+        (SketchTool::CenterArc, 1) => "Click the arc's start",
+        (SketchTool::Slot, 1) => "Click the second center",
+        (SketchTool::Slot, 2) => "Click the slot's width",
+        _ => return None,
+    })
+}
+
 /// A point placed toward the current shape, with the changes that add it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Placed {

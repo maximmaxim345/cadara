@@ -111,7 +111,13 @@ pub struct SuggestionCache {
     bar: (Option<String>, Vec<Suggestion<Message>>),
 }
 
-type SuggestionKey = (PickSnapshot, Vec<SketchPick>, Option<BodyId>, Option<Uuid>);
+type SuggestionKey = (
+    PickSnapshot,
+    Vec<SketchPick>,
+    Option<BodyId>,
+    Option<Uuid>,
+    Option<&'static str>,
+);
 
 impl PartWorkspace {
     /// The selection's name and the actions the suggestion bar offers, nothing while a dialog or a drag is open.
@@ -131,6 +137,7 @@ impl PartWorkspace {
             state.sketch_selection.clone(),
             self.body_selected.clone(),
             self.tree_selected,
+            next_click(&state),
         );
         let mut cache = self.suggestion_cache.borrow_mut();
         let current = cache.view.ptr_eq(&Arc::downgrade(cx.view))
@@ -201,7 +208,8 @@ impl PartWorkspace {
             let used = Self::steps(cx)
                 .iter()
                 .any(|s| s.operation.referenced_steps().contains(&id));
-            return Some(sketch_candidates(&sketch, &state.sketch_selection, used));
+            let (label, candidates) = sketch_candidates(&sketch, &state.sketch_selection, used);
+            return Some((next_click(state).map_or(label, Into::into), candidates));
         }
         let picked = !state.selected.is_empty() || !state.picked_regions.is_empty();
         if !picked {
@@ -591,6 +599,13 @@ fn closed_regions(id: Uuid, sketch: &Sketch) -> Vec<RegionRef> {
             pattern: None,
         })
         .collect()
+}
+
+const fn next_click(state: &ModelingViewportState) -> Option<&'static str> {
+    modeling_workspace::viewport::sketch_mode::next_click(
+        state.last_tool,
+        state.tool_state.pending.len(),
+    )
 }
 
 const fn plane_name(plane: Plane) -> &'static str {
