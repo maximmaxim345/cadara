@@ -411,6 +411,7 @@ impl AssemblyWorkspace {
                     self.picker.is_some(),
                     free.then_some(Message::Picker(PickerMessage::Open(None))),
                 )
+                .key("I")
                 .tip(busy_tip),
                 Tool::new(
                     icara::Icon::Joint,
@@ -418,6 +419,7 @@ impl AssemblyWorkspace {
                     Self::draft_joint(cx).is_some(),
                     (free && instances.len() > 1).then_some(Message::AddJoint),
                 )
+                .key("J")
                 .tip(if free {
                     (instances.len() < 2).then_some("Insert two parts to join them")
                 } else {
@@ -429,6 +431,7 @@ impl AssemblyWorkspace {
                     free && grounded,
                     (free && selected.is_some()).then_some(Message::Ground),
                 )
+                .key("G")
                 .tip(if free {
                     selected.is_none().then_some("Select a part to ground it")
                 } else {

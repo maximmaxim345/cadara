@@ -389,14 +389,19 @@ impl PartWorkspace {
                     Fit::Invalid(needs) => Some(needs),
                     Fit::Complete(_) | Fit::Prefix => None,
                 };
-                icara::Tool::new(
+                let tool = icara::Tool::new(
                     constraint_icon(kind),
                     constrain::name(kind),
                     armed == Some(kind),
                     on_press,
                 )
                 .accent(matches!(fit, Fit::Complete(_)))
-                .tip(tip)
+                .tip(tip);
+                if kind == ConstraintKind::Dimension {
+                    tool.key("D")
+                } else {
+                    tool
+                }
             })
             .collect();
         icara::ToolGroup::new("Constrain", tools)

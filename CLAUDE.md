@@ -532,7 +532,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   `Complete` when the selection fills every field the tool needs, `Partial`
   when the tool opens with some or none filled, `Invalid` only when the
   document lacks what the tool needs (no body for Fillet, no sketch or body
-  for Extrude). Invalid tools are greyed with the reason as their tip. A
+  for Extrude). Invalid tools are greyed with the reason as their tip, and
+  a tool with a key names the key after its tip, or else after its name
+  ("Line (L)"). A
   selection never greys a tool: picks no field takes are dropped, and the
   tip says which.
   A press on a greyed tool shows that reason under it for 3 s

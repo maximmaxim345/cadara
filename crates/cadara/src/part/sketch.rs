@@ -308,7 +308,7 @@ impl PartWorkspace {
     ) -> Vec<icara::ToolGroup<Message>> {
         use icara::{Icon, Tool, ToolGroup};
 
-        let tool = |glyph, label, tool: SketchTool| {
+        let tool = |glyph, label, key, tool: SketchTool| {
             let next = if active_tool == tool {
                 SketchTool::Select
             } else {
@@ -320,28 +320,30 @@ impl PartWorkspace {
                 active_tool == tool,
                 Some(Message::Sketch(SketchMessage::SetTool(next))),
             )
+            .key(key)
         };
         let draw = ToolGroup::new(
             "Draw",
             vec![
-                tool(Icon::Line, "Line", SketchTool::Line),
-                tool(Icon::Rectangle, "Rect", SketchTool::Rectangle),
-                tool(Icon::Circle, "Circle", SketchTool::Circle),
-                tool(Icon::Arc, "Arc", SketchTool::Arc),
+                tool(Icon::Line, "Line", "L", SketchTool::Line),
+                tool(Icon::Rectangle, "Rect", "R", SketchTool::Rectangle),
+                tool(Icon::Circle, "Circle", "C", SketchTool::Circle),
+                tool(Icon::Arc, "Arc", "A", SketchTool::Arc),
             ],
         );
         let modify = ToolGroup::new(
             "Modify",
             vec![
-                tool(Icon::Trim, "Trim", SketchTool::Trim),
-                tool(Icon::Extend, "Extend", SketchTool::Extend),
+                tool(Icon::Trim, "Trim", "T", SketchTool::Trim),
+                tool(Icon::Extend, "Extend", "E", SketchTool::Extend),
                 Tool::new(
                     Icon::Construction,
                     "Construction",
                     self.construction_armed,
                     Some(Message::Sketch(SketchMessage::ToggleConstruction)),
-                ),
-                tool(Icon::Project, "Project", SketchTool::Project)
+                )
+                .key("X"),
+                tool(Icon::Project, "Project", "P", SketchTool::Project)
                     .tip(Some("Project model edges into this sketch")),
             ],
         );

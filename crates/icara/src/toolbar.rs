@@ -52,6 +52,8 @@ pub struct Tool<Message> {
     pub on_press: Option<Message>,
     /// Shown on hover, e.g. why the tool is disabled, which a press also shows.
     pub tip: Option<String>,
+    /// The key that runs the tool, shown on hover after the tip or else the label.
+    pub key: Option<&'static str>,
     /// [`Fit::Partial`] for an enabled tool and [`Fit::Invalid`] for a disabled one unless set.
     pub fit: Fit,
 }
@@ -75,6 +77,7 @@ impl<Message> Tool<Message> {
             },
             on_press,
             tip: None,
+            key: None,
         }
     }
 
@@ -87,6 +90,12 @@ impl<Message> Tool<Message> {
     #[must_use]
     pub fn tip(mut self, tip: Option<impl Into<String>>) -> Self {
         self.tip = tip.map(Into::into);
+        self
+    }
+
+    #[must_use]
+    pub const fn key(mut self, key: &'static str) -> Self {
+        self.key = Some(key);
         self
     }
 
@@ -105,6 +114,7 @@ impl<Message> Tool<Message> {
             accent: self.accent,
             on_press: self.on_press.map(f),
             tip: self.tip,
+            key: self.key,
             fit: self.fit,
         }
     }
@@ -163,8 +173,15 @@ impl<Message: Clone> ToolGroup<Message> {
                 Some(tip) if tool.on_press.is_none() => {
                     crate::press_tip::press_tip(crate::tooltip(button, tip.clone()), tip.clone())
                 }
-                Some(tip) => crate::tooltip(button, tip.clone()),
-                None => button,
+                Some(tip) => crate::tooltip(
+                    button,
+                    tool.key
+                        .map_or_else(|| tip.clone(), |key| format!("{tip} ({key})")),
+                ),
+                None => match tool.key {
+                    Some(key) => crate::tooltip(button, format!("{} ({key})", tool.label)),
+                    None => button,
+                },
             }
         });
         captioned_group(self.caption.clone(), row(buttons).spacing(3))

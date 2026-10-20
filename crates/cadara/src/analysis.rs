@@ -122,13 +122,15 @@ impl Analysis {
                 "Section",
                 self.section_shown(),
                 (!locked).then_some(AnalysisMessage::Section(SectionMessage::Toggle)),
-            ),
+            )
+            .key("V"),
             icara::Tool::new(
                 icara::Icon::Measure,
                 "Measure",
                 self.measuring(),
                 (!locked).then_some(AnalysisMessage::ToggleMeasure),
-            ),
+            )
+            .key("U"),
         ]
     }
 
