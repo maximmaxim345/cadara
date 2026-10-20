@@ -284,11 +284,23 @@ use super::inference::{
 };
 use modeling_module::session_data::{ConstraintKind, SketchTool};
 
+mod variants;
+
 /// Tools whose shape can be dragged out in one press-move-release.
 pub(super) const fn drag_draws(tool: SketchTool) -> bool {
     matches!(
         tool,
-        SketchTool::Line | SketchTool::Rectangle | SketchTool::Circle | SketchTool::Arc
+        SketchTool::Line
+            | SketchTool::Rectangle
+            | SketchTool::CenterRectangle
+            | SketchTool::ThreePointRectangle
+            | SketchTool::Circle
+            | SketchTool::TwoPointCircle
+            | SketchTool::ThreePointCircle
+            | SketchTool::Arc
+            | SketchTool::CenterArc
+            | SketchTool::TangentArc
+            | SketchTool::Slot
     )
 }
 
@@ -304,7 +316,7 @@ pub struct Placed {
 }
 
 /// Clicks accumulated toward the current shape plus what the next click adds.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct ToolState {
     /// Points placed toward the current shape.
     pub pending: Vec<Placed>,
@@ -319,6 +331,8 @@ pub struct ToolState {
     /// Ids of the next click's changes, the same on every hover until a click takes them.
     ids: Vec<Uuid>,
     classified: Classified,
+    /// Radians the cursor turned around a center arc's center since its start click, counterclockwise positive.
+    sweep: f64,
 }
 
 /// Transactions produced by one tool interaction.
@@ -494,6 +508,15 @@ fn propose(
         SketchTool::Line | SketchTool::Rectangle | SketchTool::Circle | SketchTool::Arc => {
             draw(tool, state, ids, classified, cursor, sketch, &mut proposal);
         }
+        SketchTool::CenterRectangle
+        | SketchTool::ThreePointRectangle
+        | SketchTool::TwoPointCircle
+        | SketchTool::ThreePointCircle
+        | SketchTool::CenterArc
+        | SketchTool::TangentArc
+        | SketchTool::Slot => {
+            variants::draw(tool, state, ids, classified, cursor, sketch, &mut proposal);
+        }
     }
     proposal
 }
@@ -599,7 +622,7 @@ fn draw(
         SketchTool::Rectangle => {
             proposal.pending = vec![];
             proposal.hints = inference.constraints;
-            if let Some(output) = rectangle(first, &placed, ids) {
+            if let Some((output, _)) = rectangle(first, &placed, ids) {
                 proposal.output = output;
             } else {
                 let (c0, c2) = (first.pos, placed.pos);
@@ -646,8 +669,8 @@ fn line_changes<'a>(
     (changes, inferred)
 }
 
-/// The rectangle with opposite corners `first` and `corner`, `None` when it has no area.
-fn rectangle(first: &Placed, corner: &Placed, ids: &mut Ids) -> Option<ToolOutput> {
+/// The rectangle with opposite corners `first` and `corner` and its corners in order, `None` when it has no area.
+fn rectangle(first: &Placed, corner: &Placed, ids: &mut Ids) -> Option<(ToolOutput, [Uuid; 4])> {
     let (c0, c2) = (first.pos, corner.pos);
     if (c0.x - c2.x).abs() < 1e-12 || (c0.y - c2.y).abs() < 1e-12 {
         return None;
@@ -675,12 +698,15 @@ fn rectangle(first: &Placed, corner: &Placed, ids: &mut Ids) -> Option<ToolOutpu
             constraint,
         });
     }
-    Some(ToolOutput {
-        changes,
-        inferred,
-        committed: true,
-        finished: false,
-    })
+    Some((
+        ToolOutput {
+            changes,
+            inferred,
+            committed: true,
+            finished: false,
+        },
+        [p0, p1, p2, p3],
+    ))
 }
 
 /// Completes a circle at its rim click or an arc at its third click, through the point `on` it landed on.
@@ -816,6 +842,9 @@ pub fn tool_click(
     cursor: Cursor,
     sketch: &Sketch,
 ) -> ToolOutput {
+    if tool == SketchTool::CenterArc {
+        variants::track_sweep(state, cursor.pos);
+    }
     let mut pool = std::mem::take(&mut state.ids);
     let mut classified = std::mem::take(&mut state.classified);
     let proposal = propose(
@@ -832,16 +861,15 @@ pub fn tool_click(
     state.classified = classified;
     state.pending = proposal.pending;
     state.chain_start = proposal.chain_start;
+    if state.pending.len() != 2 {
+        state.sweep = 0.0;
+    }
     let mut out = proposal.output;
     out.changes.extend(mark_automatic(&out.inferred));
     if out.committed {
         state.preview.clear();
     }
-    out.finished |= out.committed
-        && matches!(
-            tool,
-            SketchTool::Rectangle | SketchTool::Circle | SketchTool::Arc
-        );
+    out.finished |= out.committed && drag_draws(tool) && tool != SketchTool::Line;
     out
 }
 
@@ -912,6 +940,9 @@ pub fn tool_hover(
         state.hints.clear();
         state.preview.clear();
         return cursor.pos;
+    }
+    if tool == SketchTool::CenterArc {
+        variants::track_sweep(state, cursor.pos);
     }
     let mut pool = std::mem::take(&mut state.ids);
     let mut classified = std::mem::take(&mut state.classified);

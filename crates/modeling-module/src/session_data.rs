@@ -10,9 +10,26 @@ pub enum SketchTool {
     #[default]
     Select,
     Line,
+    /// A rectangle from two opposite corners.
     Rectangle,
+    /// A rectangle from its center and a corner.
+    CenterRectangle,
+    /// A rectangle from the ends of one side and its depth.
+    ThreePointRectangle,
+    /// A circle from its center and a point on its rim.
     Circle,
+    /// A circle from the ends of a diameter.
+    TwoPointCircle,
+    /// A circle through three points.
+    ThreePointCircle,
+    /// An arc from its ends and a point on it.
     Arc,
+    /// An arc from its center, its start and the angle of its end.
+    CenterArc,
+    /// An arc leaving the end of a line or arc along it.
+    TangentArc,
+    /// A center-to-center slot.
+    Slot,
     Trim,
     Extend,
     /// Projects clicked model edges and faces into the sketch.

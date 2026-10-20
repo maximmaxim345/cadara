@@ -511,6 +511,21 @@ fn trim_near_a_projected_line_trims_the_user_line() {
 }
 
 #[test]
+fn trim_stays_armed_after_a_cut() {
+    let sketch = projected_and_user_line(Point2D::new(-2.0, 0.0), Point2D::new(2.0, 0.0));
+    let out = tool_click(
+        SketchTool::Trim,
+        &mut ToolState::default(),
+        Cursor {
+            pos: Point2D::new(0.03, 0.04),
+            px_per_world: 100.0,
+        },
+        &sketch,
+    );
+    assert!(out.committed && !out.finished);
+}
+
+#[test]
 fn extend_near_a_projected_line_extends_the_user_line() {
     let sketch = projected_and_user_line(Point2D::new(-3.0, 0.0), Point2D::new(-0.05, 0.0));
     let out = tool_click(
