@@ -684,7 +684,7 @@ impl Groups {
     }
 
     /// The representative of `id`'s group, `None` for geometry that never moves.
-    fn root(&mut self, id: Uuid) -> Option<Uuid> {
+    fn root(&self, id: Uuid) -> Option<Uuid> {
         if !self.variable.contains(&id) {
             return None;
         }
@@ -692,7 +692,6 @@ impl Groups {
         while self.parent[&at] != at {
             at = self.parent[&at];
         }
-        self.parent.insert(id, at);
         Some(at)
     }
 }
@@ -700,18 +699,133 @@ impl Groups {
 /// The geometry of `sketch` that `seeds` connect to through entities,
 /// constraints and patterns, with every fixed point and projected edge.
 fn connected(sketch: &Sketch, seeds: &[Uuid]) -> Sketch {
-    let mut groups = Groups::new(sketch, |_, _| true);
+    let groups = Groups::new(sketch, |_, _| true);
     let roots: HashSet<Uuid> = seeds.iter().filter_map(|id| groups.root(*id)).collect();
-    let mut inside = |id: &Uuid| groups.root(*id).is_some_and(|r| roots.contains(&r));
+    let inside = |id: &Uuid| groups.root(*id).is_some_and(|r| roots.contains(&r));
     let mut sub = sketch.clone();
     sub.points.retain(|(id, p)| p.fixed || inside(id));
     sub.entities
         .retain(|(id, e)| matches!(e, SketchEntity::ProjectedEdge { .. }) || inside(id));
-    sub.constraints
-        .retain(|(_, c)| c.refs().iter().any(&mut inside));
-    sub.patterns
-        .retain(|(_, p)| p.sources.iter().any(&mut inside));
+    sub.constraints.retain(|(_, c)| c.refs().iter().any(inside));
+    sub.patterns.retain(|(_, p)| p.sources.iter().any(inside));
     sub
+}
+
+/// The reference of the automatic attachment `id` that snapped onto the others.
+fn follower(sketch: &Sketch, id: Uuid, constraint: &SketchConstraint) -> Option<Uuid> {
+    matches!(
+        constraint,
+        SketchConstraint::Coincident { .. }
+            | SketchConstraint::PointOnEntity { .. }
+            | SketchConstraint::Midpoint { .. }
+            | SketchConstraint::Tangent { .. }
+    )
+    .then(|| sketch.snapped(id))
+    .flatten()
+}
+
+/// Groups joined by all but automatic attachments, with the group of `point` and the attachments between groups.
+fn attachment_groups(sketch: &Sketch, point: Uuid) -> Option<(Groups, Uuid, Vec<Attachment>)> {
+    let groups = Groups::new(sketch, |id, c| follower(sketch, id, c).is_none());
+    let start = groups.root(point)?;
+    let attachments = sketch
+        .constraints
+        .iter()
+        .filter_map(|(id, c)| {
+            let snapped = follower(sketch, *id, c)?;
+            let follows = groups.root(snapped)?;
+            let onto: Vec<Uuid> = c
+                .refs()
+                .into_iter()
+                .filter_map(|r| groups.root(r))
+                .filter(|r| *r != follows)
+                .collect();
+            Some(Attachment {
+                id: *id,
+                snapped,
+                follows,
+                onto,
+            })
+        })
+        .collect();
+    Some((groups, start, attachments))
+}
+
+/// An automatic attachment: the reference that snapped, its group and the groups it snapped onto.
+struct Attachment {
+    id: Uuid,
+    snapped: Uuid,
+    follows: Uuid,
+    onto: Vec<Uuid>,
+}
+
+/// What a drag of `point` holds still: the geometry its group follows
+/// through automatic attachments, and the radii of the circles it carries.
+fn followed(sketch: &Sketch, point: Uuid) -> HashSet<Uuid> {
+    let Some((groups, start, attachments)) = attachment_groups(sketch, point) else {
+        return HashSet::new();
+    };
+    let reach = |undirected: bool| {
+        let mut seen = HashSet::from([start]);
+        let mut queue = vec![start];
+        while let Some(at) = queue.pop() {
+            for a in &attachments {
+                let next: Vec<Uuid> = if a.onto.contains(&at) {
+                    vec![a.follows]
+                } else if undirected && a.follows == at {
+                    a.onto.clone()
+                } else {
+                    vec![]
+                };
+                for group in next {
+                    if seen.insert(group) {
+                        queue.push(group);
+                    }
+                }
+            }
+        }
+        seen
+    };
+    let (moved, reached) = (reach(false), reach(true));
+    let circles: HashSet<Uuid> = sketch
+        .entities
+        .iter()
+        .filter(|(_, e)| matches!(e, SketchEntity::Circle { .. }))
+        .map(|(id, _)| *id)
+        .collect();
+    groups
+        .variable
+        .iter()
+        .copied()
+        .filter(|id| {
+            groups.root(*id).is_some_and(|r| {
+                (reached.contains(&r) && !moved.contains(&r))
+                    || (r != start && moved.contains(&r) && circles.contains(id))
+            })
+        })
+        .collect()
+}
+
+/// The automatic attachments a drag of `point` that carries nothing lets go of.
+#[must_use]
+pub fn detached(sketch: &Sketch, point: Uuid) -> Vec<Uuid> {
+    let Some((_, start, attachments)) = attachment_groups(sketch, point) else {
+        return vec![];
+    };
+    let through = |id: Uuid| {
+        id == point
+            || sketch
+                .entity(id)
+                .is_some_and(|e| e.points().contains(&point))
+    };
+    attachments
+        .into_iter()
+        .filter(|a| {
+            (a.follows == start && through(a.snapped))
+                || (a.follows != start && a.onto.contains(&start))
+        })
+        .map(|a| a.id)
+        .collect()
 }
 
 /// Whether adding `change` takes freedom from `sketch`, judged on the
@@ -775,9 +889,11 @@ fn drag_system(
     held: &[(Uuid, SketchConstraint)],
     frozen: &[Uuid],
 ) -> (Sketch, HashSet<Uuid>) {
+    let followed = followed(sketch, point);
+    let still_by = |id: &Uuid| frozen.contains(id) || followed.contains(id);
     let mut still = sketch.clone();
     for (id, p) in &mut still.points {
-        if *id != point && frozen.contains(id) {
+        if *id != point && still_by(id) {
             p.fixed = true;
         }
     }
@@ -789,7 +905,7 @@ fn drag_system(
         }
     }
     fixed_radii.extend(local.entities.iter().filter_map(|(id, e)| {
-        (frozen.contains(id) && matches!(e, SketchEntity::Circle { .. })).then_some(*id)
+        (still_by(id) && matches!(e, SketchEntity::Circle { .. })).then_some(*id)
     }));
     local.constraints.extend(held.iter().cloned());
     (local, fixed_radii)
@@ -812,7 +928,7 @@ pub fn drag_pinned(
             .is_some_and(|h| translated.sys.determined().point(*h))
 }
 
-/// Solves the geometry `point` connects to with it pulled toward `target`, `held` added and `frozen` held still.
+/// Solves a drag of `point` toward `target` with `held` added and `frozen` and what it follows held still.
 #[must_use]
 pub fn solve_drag(
     sketch: &Sketch,

@@ -504,3 +504,23 @@ fn a_rectangle_holds_its_sides_by_user_constraints() {
     assert_eq!(constraints(&changes).len(), 4);
     assert!(automatic(&changes).is_empty(), "{changes:?}");
 }
+
+#[test]
+fn a_circle_drawn_through_a_point_is_the_side_that_snapped() {
+    let mut sketch = diagonal();
+    let mut state = ToolState::default();
+    let _ = tool_click(SketchTool::Circle, &mut state, at(2.0, 0.5), &sketch);
+    for change in tool_click(SketchTool::Circle, &mut state, at(1.03, 0.98), &sketch).changes {
+        sketch.apply_change(change);
+    }
+    let circle = sketch
+        .entities
+        .iter()
+        .find(|(_, e)| matches!(e, SketchEntity::Circle { .. }))
+        .map(|(id, _)| *id);
+    let (on, _) = sketch
+        .constraints
+        .last()
+        .expect("the rim passes through the point");
+    assert_eq!(sketch.snapped(*on), circle);
+}

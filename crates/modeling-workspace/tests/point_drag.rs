@@ -756,3 +756,137 @@ fn an_arc_end_back_at_its_tangent_on_a_line_body_holds_the_tangent() {
         }]
     );
 }
+
+/// A free 2 x 2 square with a circle 15 whose center 5 snapped onto its top line 13 at (0.6, 2).
+fn circle_on_square() -> Sketch {
+    let mut sketch = Sketch {
+        points: vec![
+            point(1, 0.0, 0.0, false),
+            point(2, 2.0, 0.0, false),
+            point(3, 2.0, 2.0, false),
+            point(4, 0.0, 2.0, false),
+            point(5, 0.6, 2.0, false),
+        ],
+        entities: vec![
+            line(11, 1, 2),
+            line(12, 2, 3),
+            line(13, 3, 4),
+            line(14, 4, 1),
+            (
+                id(15),
+                SketchEntity::Circle {
+                    center: id(5),
+                    radius: 0.3,
+                },
+            ),
+        ],
+        constraints: vec![
+            (id(21), SketchConstraint::Horizontal { line: id(11) }),
+            (id(22), SketchConstraint::Vertical { line: id(12) }),
+            (id(23), SketchConstraint::Horizontal { line: id(13) }),
+            (id(24), SketchConstraint::Vertical { line: id(14) }),
+        ],
+        ..Sketch::default()
+    };
+    for change in [
+        SketchChange::AddConstraint {
+            id: id(25),
+            constraint: SketchConstraint::PointOnEntity {
+                point: id(5),
+                entity: id(13),
+            },
+        },
+        SketchChange::SetAutomatic {
+            id: id(25),
+            snapped: Some(id(5)),
+        },
+    ] {
+        sketch.apply_change(change);
+    }
+    sketch
+}
+
+/// Whether `solved` leaves the points `ids` where `sketch` stores them.
+fn unmoved(sketch: &Sketch, solved: &DragSolve, ids: &[u128]) -> bool {
+    ids.iter().all(|n| {
+        let stored = sketch
+            .points
+            .iter()
+            .find(|(i, _)| *i == id(*n))
+            .map(|(_, p)| p.pos)
+            .expect("the point is stored");
+        solved
+            .positions
+            .iter()
+            .find(|(i, _)| *i == id(*n))
+            .is_none_or(|(_, p)| p.distance(stored) < 1e-9)
+    })
+}
+
+#[test]
+fn a_snapped_circle_slides_along_its_line_and_leaves_the_square_still() {
+    let sketch = circle_on_square();
+    let mut point_drag = PointDrag::new(id(5));
+    let solved = drag(&mut point_drag, &sketch, &[(0.7, 2.02), (0.9, 2.05)]);
+    assert!(unmoved(&sketch, &solved, &[1, 2, 3, 4]));
+    assert!(at(&solved, 5).distance(Point2D::new(0.9, 2.0)) < 1e-6);
+    let solved = drag(&mut point_drag, &sketch, &[(0.9, 2.2)]);
+    assert_eq!(point_drag.broken, [id(25)]);
+    assert!(unmoved(&sketch, &solved, &[1, 2, 3, 4]));
+    assert!(at(&solved, 5).distance(Point2D::new(0.9, 2.2)) < 1e-6);
+}
+
+#[test]
+fn a_line_end_on_the_circle_follows_down_the_chain_and_never_pulls_it_up() {
+    let mut sketch = circle_on_square();
+    sketch
+        .points
+        .extend([point(6, 0.6, 3.0, false), point(7, 0.6, 2.3, false)]);
+    sketch.entities.push(line(16, 6, 7));
+    for change in [
+        SketchChange::AddConstraint {
+            id: id(26),
+            constraint: SketchConstraint::PointOnEntity {
+                point: id(7),
+                entity: id(15),
+            },
+        },
+        SketchChange::SetAutomatic {
+            id: id(26),
+            snapped: Some(id(7)),
+        },
+    ] {
+        sketch.apply_change(change);
+    }
+    let mut corner = PointDrag::new(id(3));
+    let solved = drag(&mut corner, &sketch, &[(2.1, 2.2), (2.2, 2.5)]);
+    assert!(corner.broken.is_empty());
+    assert!(at(&solved, 7).distance(Point2D::new(0.6, 2.8)) < 1e-3);
+    let mut end = PointDrag::new(id(7));
+    let solved = drag(&mut end, &sketch, &[(0.7, 2.31), (0.8, 2.27)]);
+    assert!(unmoved(&sketch, &solved, &[1, 2, 3, 4, 5]));
+    assert!((at(&solved, 7).distance(Point2D::new(0.6, 2.0)) - 0.3).abs() < 1e-6);
+}
+
+#[test]
+fn what_followed_an_attachment_that_breaks_goes_back_to_where_the_drag_found_it() {
+    let mut sketch = circle_on_square();
+    sketch.points.push(point(8, 0.2, 1.3, true));
+    sketch.constraints.push((
+        id(27),
+        SketchConstraint::Distance {
+            a: id(5),
+            b: id(8),
+            value: 0.65_f64.sqrt(),
+            axis: modeling_module::operation::sketch::DistanceAxis::Aligned,
+        },
+    ));
+    let mut point_drag = PointDrag::new(id(3));
+    let solved = drag(&mut point_drag, &sketch, &[(2.0, 2.04), (2.0, 2.08)]);
+    assert!(point_drag.broken.is_empty());
+    assert!(!unmoved(&sketch, &solved, &[5]));
+    let solved = drag(&mut point_drag, &sketch, &[(2.0, 2.3)]);
+    assert_eq!(point_drag.broken, [id(25)]);
+    assert!(unmoved(&sketch, &solved, &[5]));
+    assert!(at(&solved, 3).distance(Point2D::new(2.0, 2.3)) < 1e-6);
+}
