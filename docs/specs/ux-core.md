@@ -284,9 +284,8 @@ suggestion bar can never disagree with the toolbar.
 
 - Every dragged handle (selection handles and the draft handles of
   `value_handle.rs`) shows a value box next to its tip: the field's label,
-  the value and the unit, `Depth 12 mm`, `Radius 2.5 mm`, `Angle 90°`, and
-  under it the current step in small text (`step 0.5 mm`), so the snapping
-  is visible.
+  the value and the unit, `Depth 12 mm`, `Radius 2.5 mm`, `Angle 90°`.
+  The snap step is not shown, it shows in how the value moves.
 - The box sits 16 px beside the tip, on the side away from the arrow's
   screen direction, and stays inside the viewport. On touch it sits above
   the finger.
@@ -296,6 +295,36 @@ suggestion bar can never disagree with the toolbar.
   same value at all times.
 - The box stays after release while the draft is open, and hides once the
   dialog closes.
+
+### 2.4.1 Typing a value
+
+- A step dialog with numbers has one number that takes typing: the
+  step's first number (Extrude depth, Fillet radius, Chamfer distance,
+  Revolve angle, Shell thickness, Hole diameter, Pattern count) when it
+  opens. It takes typing while a pick field picks, so Extrude opens with
+  Profiles picking and its Depth ready. While an Image calibrates no number
+  takes typing, and Enter waits for the measured distance.
+- That number shows it: its value box is outlined in the accent color, or
+  its dialog field when no box shows for it (no handle on screen yet, like
+  before a profile is picked, or a number without a handle).
+- A digit, `.` or `-` typed while no text field has the focus replaces the
+  number with what was typed and keeps typing in the box, or in the dialog
+  field when no box shows for it. Keys that follow add to it, also before
+  the field has the focus. The preview follows each key. Letters
+  stay shortcuts. A click on the box or the field still opens it with its
+  text selected, for an expression.
+- Enter keeps what was typed and ends the typing. Enter with nothing
+  typed finishes the dialog like Finish, so Enter twice types and
+  finishes.
+- Tab keeps what was typed and moves typing to the step's next number,
+  from the last back to the first. The ready outline moves along.
+- Esc while typing puts back the value the number had, one rung of the
+  Esc ladder before the others, and leaves no undo step, so an unchanged
+  dialog still closes on the next Esc. A click inside the field being
+  typed into keeps the typing.
+- The typing is one undo step of the draft, like a drag.
+- While a menu, the pick list or a confirm question is open, digits and
+  Enter do nothing to the dialog behind it.
 
 ### 2.5 Snap steps
 
@@ -312,8 +341,8 @@ suggestion bar can never disagree with the toolbar.
   size, never finer than the hand can hit.
 - An angle step is 15 degrees while the knob's circle is under 150 px in
   radius on screen, 5 degrees under 600 px and 1 degree above.
-- Shift (mouse, touchpad) drags without snapping, shown as `step free`. On
-  touch the user zooms in or types into the value box.
+- Shift (mouse, touchpad) drags without snapping. On touch the user zooms
+  in or types into the value box.
 - The floor is computed when the drag starts and kept for the drag, so
   zooming with the other hand doesn't make the value jump.
 
@@ -664,12 +693,15 @@ Each step in its own command file with a short sleep, as the other specs.
    draft. Drag past the start against the arrow: the title says Chamfer.
    Tap the switch back to Fillet, drag against the arrow again: it stays
    Fillet.
-5. Drag the arrow to about 7 mm: the depth is 7 mm, the step 1 mm. On to
-   about 34 mm: the depth is 30 mm, the step 10 mm. Back to about 4 mm:
-   4 mm, step 1 mm. Zoom out until the box is 30 px wide and drag again:
-   the step near 0 is coarser than 1 mm.
+5. Drag the arrow to about 7 mm: the depth is 7 mm and the step `dump`
+   logs (`debug dump value handle: ... step=`) is 1 mm. On to about 34 mm:
+   the depth is 30 mm, the step 10 mm. Back to about 4 mm: 4 mm, step
+   1 mm. Zoom out until the box is 30 px wide and drag again: the step
+   near 0 is coarser than 1 mm.
 6. Click the value box during a draft, type `12.5`, Enter: the depth field
-   shows 12.5 mm.
+   shows 12.5 mm. Open Extrude on a region and type `12` without a click:
+   the depth is 12 mm, Enter keeps it, Enter again finishes. With Hole or a
+   linear Pattern, Tab moves the outline to the second number.
 7. Select an edge: the Shell tip names the dropped edge, and Shell is not
    in the suggestions.
 8. Empty part: the suggestion bar shows Sketch on XY, XZ, YZ. Extrude is
@@ -794,6 +826,13 @@ The second round, answered on 2026-10-19:
 19. `All tools` stays at the end of the toolbar on Medium and Compact, also
     when every tool fits.
 20. Angle steps stay 15, 5 or 1 degree by the knob's size on screen.
+
+The third round, decided on 2026-10-20:
+
+21. A number takes typing right after its tool opens (2.4.1): digits, `.`
+    and `-` start typing it, letters stay shortcuts, Tab moves to the next
+    number, Enter applies and Enter again finishes, Esc drops the typing.
+22. The value box shows no snap step.
 
 ## Open questions
 
