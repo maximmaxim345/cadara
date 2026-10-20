@@ -155,6 +155,39 @@ fn a_point_line_dimension_refuses_the_line_s_own_endpoint() {
 }
 
 #[test]
+fn a_dimension_between_parallel_lines_measures_their_distance() {
+    let mut sketch = sketch();
+    for (id, x) in [(9, 2.5), (10, 0.5)] {
+        sketch.points.push((
+            Uuid::from_u128(id),
+            SketchPoint {
+                pos: Point2D::new(x, 3.0),
+                fixed: false,
+            },
+        ));
+    }
+    sketch.entities.push((
+        Uuid::from_u128(14),
+        SketchEntity::Line {
+            start: Uuid::from_u128(9),
+            end: Uuid::from_u128(10),
+        },
+    ));
+    assert_eq!(
+        evaluate(
+            ConstraintKind::Dimension,
+            &sketch,
+            &[LINE_A, SketchPick::Entity(Uuid::from_u128(14))]
+        ),
+        Fit::Complete(vec![SketchConstraint::PointLineDistance {
+            point: Uuid::from_u128(10),
+            line: Uuid::from_u128(11),
+            value: 3.0,
+        }])
+    );
+}
+
+#[test]
 fn a_line_can_be_made_parallel_to_an_axis_but_an_axis_not_horizontal() {
     use modeling_module::operation::sketch::X_AXIS;
     let sketch = sketch();

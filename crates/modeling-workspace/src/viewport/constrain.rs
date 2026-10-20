@@ -368,17 +368,41 @@ fn dimension(sketch: &Sketch, roles: &Roles) -> Option<SketchConstraint> {
                 axis: DistanceAxis::Aligned,
             })
         }
-        (0, 2, 0) => {
-            let (radians, reversed) = corner_angle(sketch, roles.lines[0], roles.lines[1])?;
-            Some(SketchConstraint::Angle {
-                a: roles.lines[0],
-                b: roles.lines[1],
-                radians,
-                reversed,
-            })
-        }
+        (0, 2, 0) => corner_angle(sketch, roles.lines[0], roles.lines[1]).map_or_else(
+            || parallel_distance(sketch, roles.lines[0], roles.lines[1]),
+            |(radians, reversed)| {
+                Some(SketchConstraint::Angle {
+                    a: roles.lines[0],
+                    b: roles.lines[1],
+                    radians,
+                    reversed,
+                })
+            },
+        ),
         _ => None,
     }
+}
+
+/// The distance between parallel lines `a` and `b`, measured from the end of `b` nearest the middle of `a`.
+fn parallel_distance(sketch: &Sketch, a: Uuid, b: Uuid) -> Option<SketchConstraint> {
+    let (a0, a1) = line_ends(sketch, a)?;
+    let (a0, a1) = (sketch.point_position(a0)?, sketch.point_position(a1)?);
+    let middle = Point2D::new(f64::midpoint(a0.x, a1.x), f64::midpoint(a0.y, a1.y));
+    let ends: [Uuid; 2] = line_ends(sketch, b)?.into();
+    let point = ends
+        .into_iter()
+        .filter_map(|id| Some((id, sketch.point_position(id)?.distance(middle))))
+        .min_by(|(_, x), (_, y)| x.total_cmp(y))?
+        .0;
+    let p = sketch.point_position(point)?;
+    let (dx, dy) = (a1.x - a0.x, a1.y - a0.y);
+    let length = dx.hypot(dy);
+    let value = dx.mul_add(p.y - a0.y, -(dy * (p.x - a0.x))).abs() / length;
+    (length > 1e-12 && value > 1e-9 * length).then_some(SketchConstraint::PointLineDistance {
+        point,
+        line: a,
+        value,
+    })
 }
 
 /// What to pick next for an armed constraint, as a dialog prompt.
