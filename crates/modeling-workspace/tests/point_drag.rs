@@ -937,3 +937,50 @@ fn a_snap_shows_as_dropped_until_it_settles() {
     assert!(point_drag.dropping.is_empty());
     assert!(!point_drag.settling);
 }
+
+#[test]
+fn a_corner_held_by_two_automatic_directions_breaks_them_and_leaves_its_far_ends() {
+    let mut sketch = Sketch {
+        points: vec![
+            point(1, 0.0, 0.0, false),
+            point(2, 4.0, 0.0, false),
+            point(3, 4.0, 0.8, false),
+            point(4, 0.8, 0.8, false),
+        ],
+        entities: vec![line(11, 1, 2), line(12, 2, 3), line(13, 3, 4)],
+        ..Sketch::default()
+    };
+    for (n, constraint, snapped) in [
+        (
+            21,
+            SketchConstraint::Coincident {
+                a: id(1),
+                b: ORIGIN,
+            },
+            id(1),
+        ),
+        (
+            22,
+            SketchConstraint::PointOnEntity {
+                point: id(2),
+                entity: modeling_module::operation::sketch::X_AXIS,
+            },
+            id(2),
+        ),
+        (23, SketchConstraint::Vertical { line: id(12) }, id(12)),
+        (24, SketchConstraint::Horizontal { line: id(13) }, id(13)),
+    ] {
+        sketch.apply_change(SketchChange::AddConstraint {
+            id: id(n),
+            constraint,
+        });
+        sketch.apply_change(SketchChange::SetAutomatic {
+            id: id(n),
+            snapped: Some(snapped),
+        });
+    }
+    let mut point_drag = PointDrag::new(id(3));
+    let solved = drag(&mut point_drag, &sketch, &steps(&[(4.0, 0.8), (4.2, 0.6)]));
+    assert!(unmoved(&sketch, &solved, &[1, 2, 4]), "{solved:?}");
+    assert!(at(&solved, 3).distance(Point2D::new(4.2, 0.6)) < 1e-6);
+}

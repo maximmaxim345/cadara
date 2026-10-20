@@ -539,7 +539,7 @@ impl PointDrag {
         judged.flatten()
     }
 
-    /// The automatic constraint, held or stored on the point, its lines or their other ends, whose removal at least halves the gap of `solved`.
+    /// The automatic constraint holding the point back most, if removing it or all of them halves the gap.
     fn find_holder(
         &self,
         base: &Sketch,
@@ -580,23 +580,40 @@ impl PointDrag {
                     .copied()
                     .filter(|(_, c)| !on_point(c) && c.refs().iter().any(|r| ends.contains(r))),
             );
+        let candidates: Vec<&(Uuid, SketchConstraint)> = self
+            .held
+            .iter()
+            .chain(stored)
+            .take(BREAK_CANDIDATES)
+            .collect();
+        let without = |ids: &[Uuid]| {
+            let held: Vec<_> = self
+                .held
+                .iter()
+                .filter(|(i, _)| !ids.contains(i))
+                .cloned()
+                .collect();
+            let mut base = base.clone();
+            for id in ids {
+                base.apply_change(SketchChange::DeleteConstraint { id: *id });
+            }
+            judge(&held, &base)
+        };
         let mut best: Option<(Uuid, SketchConstraint, f64)> = None;
-        for (id, constraint) in self.held.iter().chain(stored).take(BREAK_CANDIDATES) {
-            let trial = if self.held.iter().any(|(i, _)| i == id) {
-                let held: Vec<_> = self.held.iter().filter(|(i, _)| i != id).cloned().collect();
-                judge(&held, base)
-            } else {
-                let mut without = base.clone();
-                without.apply_change(SketchChange::DeleteConstraint { id: *id });
-                judge(&self.held, &without)
-            };
-            if let Some(trial) = trial.filter(|t| t.gap <= solved.gap / 2.0) {
+        for (id, constraint) in &candidates {
+            if let Some(trial) = without(&[*id]).filter(|t| t.gap < solved.gap) {
                 if best.as_ref().is_none_or(|(.., gap)| trial.gap < *gap) {
                     best = Some((*id, constraint.clone(), trial.gap));
                 }
             }
         }
-        best.map(|(id, constraint, _)| (id, constraint))
+        let (id, constraint, gap) = best?;
+        // Automatic constraints holding the point together each shrink the gap less than alone, so the one shrinking it most goes first.
+        let together = || {
+            let ids: Vec<Uuid> = candidates.iter().map(|(i, _)| *i).collect();
+            without(&ids).is_some_and(|t| t.gap <= solved.gap / 2.0)
+        };
+        (gap <= solved.gap / 2.0 || together()).then_some((id, constraint))
     }
 
     /// The moves of `preview` and the broken deletions, storing the snaps settled at `now` in their catch zone.
