@@ -362,7 +362,10 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   closest to the cursor, so pulling against them slides. Snaps and breaks
   are judged with the far ends of the point's lines held still where an
   automatic constraint sets the line's direction, so a free line with an
-  automatic Horizontal doesn't just move along. Lines held by user
+  automatic Horizontal doesn't just move along, and with the line or curve
+  an automatic Parallel, Perpendicular or Tangent sets it against, so a
+  pulled Perpendicular breaks instead of turning the other line. An arc
+  through the point keeps its other end. Lines held by user
   constraints keep their far ends free, so a rectangle corner snaps onto a
   point and the rectangle resizes. Past a 2 px gap a dashed tether runs to
   the cursor and the automatic constraint holding the point shows its
@@ -373,7 +376,10 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   hold (a rectangle drawn from the origin lets go of it when a corner is
   pulled 13 px sideways). A Tangent that touches only because the point
   lies on its curve breaks or lets go with that Point on curve or
-  Coincident. When no single automatic constraint halves the gap but all
+  Coincident. A Tangent of a line and an arc both ending at the point
+  breaks once the line to the cursor turns past its hold off the arc's
+  direction there, since the arc turns along and never holds the point
+  back. A center never snaps onto its own rim. When no single automatic constraint halves the gap but all
   of them together do, the one that shrinks it most breaks first, so a
   corner held by automatic Horizontal and Vertical leaves its far ends.
   User constraints never break: the far ends then follow. A broken snap

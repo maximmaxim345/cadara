@@ -101,8 +101,8 @@ There is no snap without a constraint any more.
   meeting off the cursor), and a snap P can't get near because of user
   constraints is not held. In pixels, an angle zone is its width at the
   cursor: the distance from A times the sine of the angle.
-- Excluded targets: P itself, entities that use P, and P's pattern source
-  or copies. A copy point can be dragged and snapped (its constraints drive
+- Excluded targets: P itself, entities that use P, P's pattern source
+  or copies, and for a center the points on its own circle or arc. A copy point can be dragged and snapped (its constraints drive
   the source, `sketch-patterns.md`), but never onto its own source.
 - Only candidates that `classify_addition` calls `Constrains` against the
   sketch plus the constraints this drag already holds are offered. An
@@ -195,6 +195,10 @@ P. It is measured in logical pixels, so it means the same at every zoom.
   because P lies on that curve (`PointOnEntity` or `Coincident` on P)
   breaks or lets go together with that constraint, so a release never
   stores the Tangent with P off its curve.
+- A Tangent of a line and an arc that both end at P never holds P back,
+  since the arc turns along with the line. It breaks once the line from its
+  other end to the cursor turns off the arc's stored direction at P past
+  the tangent hold zone.
 - Hysteresis: a candidate that broke or was left in this drag snaps again
   only after the cursor has been outside its catch zone once. A snap let
   go of while the cursor was already outside its catch zone (a jump of
@@ -212,7 +216,9 @@ P. It is measured in logical pixels, so it means the same at every zoom.
 - Snaps and breaks are judged with the far end held still of every line
   through P whose direction an automatic constraint sets (stored or
   tentative), in the trial solves and in the hold and break test (decided
-  2026-10-16). So an automatic Horizontal on a free line breaks when its
+  2026-10-16). The line or curve an automatic Parallel, Perpendicular or
+  Tangent sets such a line against holds still too, unless it snapped onto
+  P's geometry by that Tangent, and an arc through P keeps its other end. So an automatic Horizontal on a free line breaks when its
   end is pulled up past its hold zone. Lines held by user constraints are
   judged with their far ends free: a rectangle corner snaps onto a point
   and the rectangle resizes, and a free line with a user Horizontal may
