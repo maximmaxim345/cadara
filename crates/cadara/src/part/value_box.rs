@@ -33,11 +33,10 @@ pub struct ValueBoxEdit {
     original: String,
 }
 
-/// What the box shows: the handle, the value, the step and whether a finger drags.
+/// What the box shows: the handle, the value and whether a finger drags.
 struct Shown {
     handle: ValueHandle,
     value: f64,
-    step: Option<f64>,
     finger: Option<iced::Point>,
 }
 
@@ -50,16 +49,13 @@ impl PartWorkspace {
             return Some(Shown {
                 handle: drag.handle,
                 value: drag.value,
-                step: drag.step,
                 finger: drag.touch.then_some(state.cursor_position),
             });
         }
         let handle = state.value_handle?;
-        let floor = handle.floor(&state.camera, local(cx.viewport.bounds()), false);
         Some(Shown {
             handle,
             value: handle.value,
-            step: Some(handle.step_at(handle.value, floor)),
             finger: None,
         })
     }
@@ -140,16 +136,6 @@ impl PartWorkspace {
         } else {
             // A degree sign joins its number, other units stand apart.
             let gap = if unit == "\u{b0}" { "" } else { " " };
-            let step = shown.step.map_or_else(
-                || "step free".to_string(),
-                |step| {
-                    let step_unit = match number.unit() {
-                        Unit::Millimeter | Unit::Degree => number.unit(),
-                        _ => Unit::Count,
-                    };
-                    format!("step {}{gap}{unit}", Self::value_text(cx, step_unit, step))
-                },
-            );
             let value = Self::value_text(cx, number.unit(), value);
             let (value, unit) = if gap.is_empty() {
                 (format!("{value}{unit}"), "")
@@ -160,7 +146,6 @@ impl PartWorkspace {
                 number.label(),
                 value,
                 unit,
-                step,
                 Message::ValueBox(ValueBoxMessage::Edit),
             )
         };

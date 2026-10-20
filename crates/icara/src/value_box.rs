@@ -1,22 +1,21 @@
 //! The value of a dragged handle, shown beside the handle's tip.
 
 use crate::theme::{
-    outline, panel_shadow, DISABLED_INK, INK, PANEL, RADIUS_MD, TEXT_BODY, TEXT_SMALL, TEXT_TINY,
+    outline, panel_shadow, DISABLED_INK, INK, PANEL, RADIUS_MD, TEXT_BODY, TEXT_SMALL,
 };
-use iced::widget::{button, column, container, row, text};
+use iced::widget::{button, container, row, text};
 use iced::{Background, Element};
 
 /// Width the box takes, so it can be placed before it is laid out.
 pub const VALUE_BOX_WIDTH: f32 = 112.0;
 /// Height the box takes, so it can be placed before it is laid out.
-pub const VALUE_BOX_HEIGHT: f32 = 40.0;
+pub const VALUE_BOX_HEIGHT: f32 = 28.0;
 
-/// The box reading `label value unit` with `step` below it, sending `on_press` when clicked.
+/// The box reading `label value unit`, sending `on_press` when clicked.
 pub fn value_box<'a, Message: Clone + 'a>(
     label: &'a str,
     value: String,
     unit: &'a str,
-    step: String,
     on_press: Message,
 ) -> Element<'a, Message> {
     let line = row![
@@ -29,10 +28,7 @@ pub fn value_box<'a, Message: Clone + 'a>(
     ]
     .spacing(4)
     .align_y(iced::Alignment::Center);
-    let content = column![line, text(step).size(TEXT_TINY).color(DISABLED_INK)]
-        .align_x(iced::Alignment::Center)
-        .width(iced::Length::Fill);
-    button(content)
+    button(container(line).center(iced::Length::Fill))
         .on_press(on_press)
         .padding([3, 8])
         .width(VALUE_BOX_WIDTH)
