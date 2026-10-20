@@ -1,10 +1,12 @@
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::sketch::{
     projected_point_ids, DistanceAxis, Plane, Point2D, Sketch, SketchChange, SketchConstraint,
-    SketchEntity, SketchPlane, SketchPoint,
+    SketchEntity, SketchPlane, SketchPoint, Y_AXIS,
 };
+use modeling_module::operation::sketch_pattern::{PatternKind, SketchPattern};
 use modeling_module::operation::{ModelingChange, ModelingOperation, Operation};
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData, StepError};
+use modeling_module::profile::build_profile;
 use modeling_module::step_error::{SketchError, WalkError};
 use modeling_module::topo::name::{
     CapSide, CurveFragmentKey, FragmentStart, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
@@ -352,4 +354,43 @@ fn deleting_a_projected_edge_drops_constraints_on_its_points() {
     };
     boss.apply_change(SketchChange::DeleteEntity { id: id(50) });
     assert!(boss.constraints.is_empty(), "{:?}", boss.constraints);
+}
+
+#[test]
+fn a_region_pick_on_a_shown_face_sketch_takes_no_projected_edges() {
+    let mut pd = prism(unit_square());
+    let mut face = sketch(
+        vec![(60, 0.5, 0.5)],
+        vec![(
+            61,
+            SketchEntity::Circle {
+                center: id(60),
+                radius: 0.2,
+            },
+        )],
+    );
+    face.entities
+        .extend((0..4).map(|i| projected(&pd, 50 + i, 10 + i)));
+    add_step(&mut pd, SKETCH, ModelingOperation::Sketch(face.clone()));
+    let built = pd.build();
+    let walked = &built
+        .sketches
+        .iter()
+        .find(|(s, _)| *s == id(SKETCH))
+        .unwrap()
+        .1;
+    let shown = face.with_projections(walked);
+    let profile = build_profile(id(SKETCH), &shown);
+    let around = profile
+        .region_containing(Point2D::new(0.1, 0.1))
+        .unwrap()
+        .key
+        .boundary
+        .clone();
+    let mut pattern = SketchPattern {
+        sources: Vec::new(),
+        kind: PatternKind::Mirror { axis: Y_AXIS },
+    };
+    assert!(pattern.toggle_region(&shown, &profile, &around));
+    assert_eq!(pattern.sources, [id(61)]);
 }

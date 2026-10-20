@@ -12,6 +12,7 @@ use modeling_module::operation::sketch_pattern::{
     AngleSpread, PatternKind, PatternRow, PatternValue, SketchPattern,
 };
 use modeling_module::operation::sketch_solve::solve_sketch;
+use modeling_module::profile::build_profile;
 use modeling_module::session_data::SessionChange;
 use modeling_workspace::viewport::sketch_mode::SketchPick;
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -420,7 +421,11 @@ impl PartWorkspace {
         self.sketch_pattern = None;
         cx.viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.highlighted.clear());
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.highlighted.clear();
+                s.sketch_region_curves = None;
+                s.sketch_region_hover.clear();
+            });
     }
 
     /// Routes clicked sketch geometry to the active field. Runs after every message.
@@ -433,12 +438,27 @@ impl PartWorkspace {
                 return;
             }
         }
+        let region = cx
+            .viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.sketch_region_clicked.take())
+            .flatten();
         let Some(field) = self.sketch_pattern.as_ref().and_then(|e| e.field) else {
             return;
         };
-        let Some((_, sketch)) = Self::active_sketch(&cx.read()) else {
+        let Some((step, sketch)) = Self::active_sketch(&cx.read()) else {
             return;
         };
+        if let Some(boundary) = region.filter(|_| field == PatternField::Curves) {
+            let profile = build_profile(step, &sketch);
+            let mut toggled = false;
+            self.change_pattern(cx, |pattern, _| {
+                toggled = pattern.toggle_region(&sketch, &profile, &boundary);
+            });
+            if !toggled {
+                self.blink_prompt();
+            }
+        }
         let picks = cx
             .viewport
             .state
@@ -487,16 +507,33 @@ impl PartWorkspace {
                 _ => SketchPick::Entity(reference),
             });
         }
+        let region_curves = (edit.field == Some(PatternField::Curves))
+            .then(|| Self::active_sketch(cx))
+            .flatten()
+            .map(|(_, sketch)| {
+                sketch
+                    .entities
+                    .iter()
+                    .map(|(id, _)| *id)
+                    .filter(|id| edit.pattern.can_copy(&sketch, *id))
+                    .collect::<Vec<Uuid>>()
+            });
         cx.viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.highlighted = picks);
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.highlighted = picks;
+                if region_curves.is_none() {
+                    s.sketch_region_hover.clear();
+                }
+                s.sketch_region_curves = region_curves;
+            });
     }
 
     /// Why the pattern dialog cannot be accepted, `None` when it can.
     pub(crate) fn pattern_blocker(&self, cx: &ViewCx<'_>) -> Option<&'static str> {
         let edit = self.sketch_pattern.as_ref()?;
         if edit.pattern.sources.is_empty() {
-            return Some("Pick the curves to copy.");
+            return Some("Pick the curves or regions to copy.");
         }
         if !complete(&edit.pattern) {
             return Some(match edit.pattern.kind {
@@ -584,7 +621,7 @@ impl PartWorkspace {
         let (step, sketch) = Self::active_sketch(cx)?;
         let kind = type_of(&edit.pattern.kind);
         let prompt = match edit.field {
-            Some(PatternField::Curves) => "Pick the curves to copy.",
+            Some(PatternField::Curves) => "Pick the curves or regions to copy.",
             Some(PatternField::Direction | PatternField::SecondDirection) => {
                 "Pick a line for the direction."
             }

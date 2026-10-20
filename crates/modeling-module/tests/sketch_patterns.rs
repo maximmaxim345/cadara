@@ -521,3 +521,77 @@ fn several_sources_each_follow_the_count() {
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     assert!((built.shape.mass() - 5.0 * (SLOT_AREA + 16.0) * DEPTH).abs() < 1e-6);
 }
+
+/// Clicks the region of `sketch` around `p` into the pattern's sources.
+fn toggle_at(pattern: &mut SketchPattern, sketch: &Sketch, p: Point2D) -> bool {
+    let profile = build_profile(id(SKETCH), sketch);
+    let boundary = profile.region_containing(p).unwrap().key.boundary.clone();
+    pattern.toggle_region(sketch, &profile, &boundary)
+}
+
+fn mirror_of(sources: Vec<Uuid>) -> SketchPattern {
+    SketchPattern {
+        sources,
+        kind: PatternKind::Mirror { axis: Y_AXIS },
+    }
+}
+
+#[test]
+fn region_pick_adds_its_missing_curves_then_removes_them_all() {
+    let sketch = plate_with_slots(3);
+    let slot = Point2D::new(12.0, 20.0);
+    let mut pattern = mirror_of(vec![id(32)]);
+    assert!(toggle_at(&mut pattern, &sketch, slot));
+    assert_eq!(pattern.sources, [32, 31, 33, 34].map(id));
+    assert!(toggle_at(&mut pattern, &sketch, slot));
+    assert!(pattern.sources.is_empty());
+}
+
+#[test]
+fn region_pick_never_takes_copies() {
+    let sketch = plate_with_slots(3);
+    let mut pattern = mirror_of(Vec::new());
+    assert!(!toggle_at(&mut pattern, &sketch, Point2D::new(27.0, 20.0)));
+    assert!(toggle_at(&mut pattern, &sketch, Point2D::new(90.0, 5.0)));
+    let mut sources = pattern.sources.clone();
+    sources.sort_unstable();
+    let mut expected: Vec<Uuid> = (11..15).chain(31..35).map(id).collect();
+    expected.sort_unstable();
+    assert_eq!(sources, expected);
+}
+
+#[test]
+fn unpicking_a_region_keeps_the_curves_of_another_picked_region() {
+    let mut sketch = Sketch::default();
+    add_rectangle(
+        &mut sketch,
+        1,
+        11,
+        Point2D::new(0.0, 0.0),
+        Point2D::new(20.0, 10.0),
+    );
+    for (point, x, y) in [(5, 10.0, 0.0), (6, 10.0, 10.0)] {
+        sketch.apply_change(SketchChange::AddPoint {
+            id: id(point),
+            point: SketchPoint {
+                pos: Point2D::new(x, y),
+                fixed: false,
+            },
+        });
+    }
+    sketch.apply_change(SketchChange::AddEntity {
+        id: id(15),
+        entity: SketchEntity::Line {
+            start: id(5),
+            end: id(6),
+        },
+    });
+    let (a, b) = (Point2D::new(5.0, 5.0), Point2D::new(15.0, 5.0));
+    let mut pattern = mirror_of(Vec::new());
+    assert!(toggle_at(&mut pattern, &sketch, a));
+    assert!(toggle_at(&mut pattern, &sketch, b));
+    assert!(toggle_at(&mut pattern, &sketch, a));
+    let mut sources = pattern.sources.clone();
+    sources.sort_unstable();
+    assert_eq!(sources, [11, 12, 13, 15].map(id));
+}

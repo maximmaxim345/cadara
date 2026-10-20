@@ -127,6 +127,14 @@ pub struct ModelingViewportState {
     pub sketch_clicks: u32,
     /// Sketch element under the cursor (Select tool).
     pub sketch_hover: Option<SketchPick>,
+    /// While clicks inside a region of the active sketch pick it, the curves they may take, set by the application.
+    pub sketch_region_curves: Option<Vec<Uuid>>,
+    /// Curves of `sketch_region_curves` bounding the region under the cursor.
+    pub sketch_region_hover: Vec<Uuid>,
+    /// Boundary of the region a click picked, drained by the application.
+    pub sketch_region_clicked: Option<Vec<CurveFragmentKey>>,
+    /// Profile of the active sketch while clicks pick regions, kept until the sketch changes.
+    pub sketch_region_profile: Option<(Sketch, modeling_module::profile::Profile)>,
     /// Point grabbed by the Select tool while the button is down, and what its drag holds and broke.
     pub point_drag: Option<PointDrag>,
     /// True while a shape tool drags out its shape (press = first click,
@@ -358,6 +366,7 @@ impl ModelingViewportState {
         self.plane_hover = None;
         self.axis_hover = None;
         self.sketch_hover = None;
+        self.sketch_region_hover.clear();
         self.manipulator_hover = None;
         self.value_handle_hover = false;
         self.view_cube_hover = None;

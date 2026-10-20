@@ -2,7 +2,7 @@
 
 use super::sketch::{projected_point_ids, Point2D, Sketch, SketchEntity, SketchPoint};
 use crate::number::Number;
-use crate::profile::RegionRef;
+use crate::profile::{Profile, RegionRef};
 use crate::topo::name::{CurveFragmentKey, FragmentStart};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -324,14 +324,56 @@ impl SketchPattern {
     /// Whether the pattern may copy `id`: a drawn line, circle or arc that is no copy and none of its references.
     #[must_use]
     pub fn can_copy(&self, sketch: &Sketch, id: Uuid) -> bool {
+        let Some((_, entity)) = sketch.entities.iter().find(|(i, _)| *i == id) else {
+            return false;
+        };
+        // A walked sketch shows a projected edge as a curve on these points.
+        let projected = projected_point_ids(id);
         matches!(
-            sketch.entities.iter().find(|(i, _)| *i == id),
-            Some((
-                _,
-                SketchEntity::Line { .. } | SketchEntity::Circle { .. } | SketchEntity::Arc { .. }
-            ))
-        ) && sketch.pattern_copy(id).is_none()
+            entity,
+            SketchEntity::Line { .. } | SketchEntity::Circle { .. } | SketchEntity::Arc { .. }
+        ) && !entity.points().iter().any(|p| projected.contains(p))
+            && sketch.pattern_copy(id).is_none()
             && !self.kind.references().contains(&id)
+    }
+
+    /// The curves bounding a region with `boundary` that the pattern may copy, each once.
+    #[must_use]
+    pub fn region_curves(&self, sketch: &Sketch, boundary: &[CurveFragmentKey]) -> Vec<Uuid> {
+        let mut curves: Vec<Uuid> = Vec::new();
+        for key in boundary {
+            if !curves.contains(&key.entity) && self.can_copy(sketch, key.entity) {
+                curves.push(key.entity);
+            }
+        }
+        curves
+    }
+
+    /// Adds the curves bounding a region of `profile` it may copy, or removes them once it copies each, keeping those of the other regions it copies whole. `false` when the pick changes nothing.
+    pub fn toggle_region(
+        &mut self,
+        sketch: &Sketch,
+        profile: &Profile,
+        boundary: &[CurveFragmentKey],
+    ) -> bool {
+        let mut curves = self.region_curves(sketch, boundary);
+        let before = self.sources.clone();
+        if curves.iter().all(|c| self.sources.contains(c)) {
+            let kept: HashSet<Uuid> = profile
+                .regions
+                .iter()
+                .filter(|region| region.key.boundary != boundary)
+                .map(|region| self.region_curves(sketch, &region.key.boundary))
+                .filter(|other| !other.is_empty() && other.iter().all(|c| self.sources.contains(c)))
+                .flatten()
+                .collect();
+            self.sources
+                .retain(|s| !curves.contains(s) || kept.contains(s));
+        } else {
+            curves.retain(|c| !self.sources.contains(c));
+            self.sources.extend(curves);
+        }
+        self.sources != before
     }
 
     /// Point ids of the sources, each once.

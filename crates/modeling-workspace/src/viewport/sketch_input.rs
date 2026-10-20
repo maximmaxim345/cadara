@@ -1,6 +1,8 @@
 use iced::time::Instant;
 use modeling_module::operation::sketch::{Point2D, ResolvedFrame, Sketch};
+use modeling_module::profile::build_profile;
 use modeling_module::session_data::SketchTool;
+use modeling_module::topo::name::CurveFragmentKey;
 use uuid::Uuid;
 
 use super::camera::Projection;
@@ -242,6 +244,7 @@ fn sketch_hover(
     state.hovered = None;
     if drag_draws(active_tool) {
         state.sketch_hover = None;
+        state.sketch_region_hover.clear();
         if let (Some((_, cursor)), Some((_, sketch, _))) = (
             plane_cursor(state, active_sketch, position, bounds),
             active_sketch,
@@ -255,14 +258,14 @@ fn sketch_hover(
         }
         return;
     }
-    if let (Some((_, hit)), Some((_, sketch, frame))) = (
+    if let (Some((step_id, hit)), Some((_, sketch, frame))) = (
         sketch_snap_at(state, active_sketch, position, bounds),
         active_sketch,
     ) {
         state.sketch_cursor = Some(hit.pos());
         let ray = screen_ray(&state.camera, position, bounds);
-        let pick = cursor_on_plane(&ray, frame)
-            .and_then(|cursor| pick_at(&hit, cursor, px_per_world(state, bounds)));
+        let cursor = cursor_on_plane(&ray, frame);
+        let pick = cursor.and_then(|cursor| pick_at(&hit, cursor, px_per_world(state, bounds)));
         state.sketch_hover = match (pick, active_tool) {
             (Some(pick), SketchTool::Select) => Some(pick),
             (Some(pick), SketchTool::Constrain(kind)) => {
@@ -270,9 +273,46 @@ fn sketch_hover(
             }
             _ => None,
         };
+        state.sketch_region_hover = match (pick, active_tool, cursor) {
+            (None, SketchTool::Select, Some(cursor)) => region_at(state, step_id, sketch, cursor)
+                .map(|boundary| {
+                    let mut curves: Vec<Uuid> = boundary.iter().map(|key| key.entity).collect();
+                    curves.retain(|c| {
+                        state
+                            .sketch_region_curves
+                            .as_ref()
+                            .is_some_and(|pickable| pickable.contains(c))
+                    });
+                    curves
+                })
+                .unwrap_or_default(),
+            _ => Vec::new(),
+        };
     } else {
         state.sketch_hover = None;
+        state.sketch_region_hover.clear();
     }
+}
+
+/// Boundary of the active sketch's region around `cursor`, while clicks pick regions.
+fn region_at(
+    state: &mut ModelingViewportState,
+    step_id: Uuid,
+    sketch: &Sketch,
+    cursor: Point2D,
+) -> Option<Vec<CurveFragmentKey>> {
+    state.sketch_region_curves.as_ref()?;
+    if state
+        .sketch_region_profile
+        .as_ref()
+        .is_none_or(|(cached, _)| cached != sketch)
+    {
+        state.sketch_region_profile = Some((sketch.clone(), build_profile(step_id, sketch)));
+    }
+    let (_, profile) = state.sketch_region_profile.as_ref()?;
+    profile
+        .region_containing(cursor)
+        .map(|region| region.key.boundary.clone())
 }
 
 /// Cursor mapped onto the active sketch plane.
@@ -400,6 +440,16 @@ pub(super) fn handle_left_release(
                     }
                 } else if session.active_tool == SketchTool::Select {
                     let pick = sketch_pick_at(state, active_sketch, &hit, bounds);
+                    if pick.is_none() {
+                        let region =
+                            plane_cursor(state, active_sketch, state.cursor_position, bounds)
+                                .and_then(|(_, cursor)| {
+                                    region_at(state, step_id, sketch, cursor.pos)
+                                });
+                        if region.is_some() {
+                            state.sketch_region_clicked = region;
+                        }
+                    }
                     toggle_sketch_pick(state, pick);
                 } else if let Some((_, cursor)) =
                     plane_cursor(state, active_sketch, state.cursor_position, bounds)

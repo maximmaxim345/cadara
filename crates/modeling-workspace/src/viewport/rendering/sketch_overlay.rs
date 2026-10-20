@@ -61,11 +61,25 @@ fn sketch_stroke(
 ) -> Stroke {
     if state.sketch_selection.contains(pick) || state.constraint_picks.contains(pick) {
         Stroke::Selected
-    } else if state.sketch_hover.as_ref() == Some(pick) || state.highlighted.contains(pick) {
+    } else if state.sketch_hover.as_ref() == Some(pick)
+        || state.highlighted.contains(pick)
+        || in_hovered_region(state, pick)
+    {
         Stroke::Hovered
     } else {
         Stroke::Sketch
     }
+}
+
+/// Whether `pick` is a curve a click on the hovered region picks.
+fn in_hovered_region(
+    state: &ModelingViewportState,
+    pick: &crate::viewport::sketch_mode::SketchPick,
+) -> bool {
+    let crate::viewport::sketch_mode::SketchPick::Entity(id) = pick else {
+        return false;
+    };
+    state.sketch_region_hover.contains(id)
 }
 
 /// Plane axes, dimension leaders, and the tool preview as one line list,
