@@ -262,11 +262,16 @@ impl PartWorkspace {
                 };
                 for (i, (id, constraint)) in sketch.constraints.iter().enumerate() {
                     let class = if sketch.is_driven(*id) {
-                        "driven"
-                    } else if sketch.is_automatic(*id) {
-                        "auto"
+                        "driven".to_string()
+                    } else if let Some(snapped) = sketch.snapped(*id) {
+                        let pick = if sketch.entity(snapped).is_some() {
+                            SketchPick::Entity(snapped)
+                        } else {
+                            SketchPick::Point(snapped)
+                        };
+                        format!("auto snapped:{}", element_name(&sketch, pick))
                     } else {
-                        "user"
+                        "user".to_string()
                     };
                     lines.push(format!(
                         "debug dump constraint: {i} {} {class}",

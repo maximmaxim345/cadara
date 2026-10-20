@@ -201,7 +201,8 @@ separate files and `uirelease`), `msg selcon:<n>`
 selects the n-th constraint and `msg delcon` deletes it. `msg hovercon:<n>`
 hovers the glyph of the n-th constraint of the active sketch, highlighting
 its geometry like a real hover. `dump` lists each constraint of the active
-sketch with its number, kind, the elements it holds and `auto`, `user` or
+sketch with its number, kind, the elements it holds and `auto` (with
+`snapped:` naming the element that snapped onto the others), `user` or
 `driven`, and as `debug dump inferred:` the kinds of the constraints the
 drawing tool's next click at the last `move` adds (`Point on curve`,
 `Coincident`, ...), one glyph each. During a point drag (`press` on a

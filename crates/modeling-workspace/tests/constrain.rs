@@ -385,7 +385,7 @@ fn applying_an_automatic_constraint_again_keeps_it() {
         },
         SketchChange::SetAutomatic {
             id: Uuid::from_u128(21),
-            automatic: true,
+            snapped: Some(Uuid::from_u128(11)),
         },
     ] {
         sketch.apply_change(change);
@@ -394,7 +394,7 @@ fn applying_an_automatic_constraint_again_keeps_it() {
         keep_changes(&sketch, &[horizontal]),
         [SketchChange::SetAutomatic {
             id: Uuid::from_u128(21),
-            automatic: false,
+            snapped: None,
         }]
     );
 }

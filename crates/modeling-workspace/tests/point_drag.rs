@@ -158,7 +158,7 @@ fn horizontal(automatic: bool, anchored: bool) -> Sketch {
     if automatic {
         sketch.apply_change(SketchChange::SetAutomatic {
             id: id(21),
-            automatic: true,
+            snapped: Some(id(11)),
         });
     }
     sketch
@@ -264,7 +264,7 @@ fn an_automatic_origin_coincidence_lets_go_of_a_pulled_end() {
     });
     sketch.apply_change(SketchChange::SetAutomatic {
         id: id(21),
-        automatic: true,
+        snapped: Some(id(1)),
     });
     let mut point_drag = PointDrag::new(id(1));
     let solved = drag(&mut point_drag, &sketch, &[(0.07, 0.07), (0.14, 0.14)]);
@@ -405,7 +405,7 @@ fn a_broken_constraint_stored_the_other_way_round_stays_broken_in_its_zone() {
         },
         SketchChange::SetAutomatic {
             id: id(21),
-            automatic: true,
+            snapped: Some(id(12)),
         },
     ] {
         sketch.apply_change(change);
@@ -611,13 +611,14 @@ fn tangent_on_circle() -> Sketch {
         ],
         ..Sketch::default()
     };
-    for (n, constraint) in [
+    for (n, constraint, snapped) in [
         (
             23,
             SketchConstraint::PointOnEntity {
                 point: id(2),
                 entity: id(11),
             },
+            id(2),
         ),
         (
             24,
@@ -626,6 +627,7 @@ fn tangent_on_circle() -> Sketch {
                 b: id(12),
                 internal: false,
             },
+            id(12),
         ),
     ] {
         sketch.apply_change(SketchChange::AddConstraint {
@@ -634,7 +636,7 @@ fn tangent_on_circle() -> Sketch {
         });
         sketch.apply_change(SketchChange::SetAutomatic {
             id: id(n),
-            automatic: true,
+            snapped: Some(snapped),
         });
     }
     sketch

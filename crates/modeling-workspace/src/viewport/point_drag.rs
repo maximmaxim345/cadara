@@ -600,8 +600,19 @@ impl PointDrag {
                     constraint: constraint.clone(),
                 }),
         );
-        let ids: Vec<Uuid> = self.held.iter().map(|(id, _)| *id).collect();
-        changes.extend(mark_automatic(&ids));
+        let point = self.point;
+        let uses_point = |id: &Uuid| {
+            *id == point
+                || sketch
+                    .entity(*id)
+                    .is_some_and(|e| e.points().contains(&point))
+        };
+        let inferred: Vec<(Uuid, Uuid)> = self
+            .held
+            .iter()
+            .filter_map(|(id, c)| Some((*id, c.refs().into_iter().find(uses_point)?)))
+            .collect();
+        changes.extend(mark_automatic(&inferred));
         changes
     }
 }

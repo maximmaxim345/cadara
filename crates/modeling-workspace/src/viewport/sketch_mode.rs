@@ -299,8 +299,8 @@ pub struct Placed {
     pub pos: Point2D,
     /// Adds the point and the constraint inference gave it, empty for a stored point.
     pub changes: Vec<SketchChange>,
-    /// Constraints of `changes` that inference added.
-    pub inferred: Vec<Uuid>,
+    /// Constraints of `changes` that inference added, with what snapped.
+    pub inferred: Vec<(Uuid, Uuid)>,
 }
 
 /// Clicks accumulated toward the current shape plus what the next click adds.
@@ -323,8 +323,8 @@ pub struct ToolState {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ToolOutput {
     pub changes: Vec<SketchChange>,
-    /// Constraints of `changes` that inference added, as opposed to the shape's own.
-    pub inferred: Vec<Uuid>,
+    /// Constraints of `changes` that inference added, as opposed to the shape's own, and what snapped.
+    pub inferred: Vec<(Uuid, Uuid)>,
     /// True when the shape completed and pending was reset.
     pub committed: bool,
     /// True when the tool is done and hands back to selection.
@@ -400,7 +400,7 @@ fn materialize(sketch: &Sketch, subject: Uuid, inference: &Inference, ids: &mut 
                     id,
                     constraint: constraint.clone(),
                 });
-                inferred.push(id);
+                inferred.push((id, subject));
             }
             Placed {
                 point: subject,
@@ -492,7 +492,7 @@ fn propose(
 /// The changes of the placed points, in order.
 fn placed_changes<'a>(
     placed: impl IntoIterator<Item = &'a Placed>,
-) -> (Vec<SketchChange>, Vec<Uuid>) {
+) -> (Vec<SketchChange>, Vec<(Uuid, Uuid)>) {
     let mut changes = vec![];
     let mut inferred = vec![];
     for p in placed {
@@ -617,7 +617,7 @@ fn line_changes<'a>(
     line: Uuid,
     on_line: impl Iterator<Item = &'a SketchConstraint>,
     ids: &mut Ids,
-) -> (Vec<SketchChange>, Vec<Uuid>) {
+) -> (Vec<SketchChange>, Vec<(Uuid, Uuid)>) {
     let (mut changes, mut inferred) = placed_changes([start, end]);
     changes.push(SketchChange::AddEntity {
         id: line,
@@ -632,7 +632,7 @@ fn line_changes<'a>(
             id,
             constraint: constraint.clone(),
         });
-        inferred.push(id);
+        inferred.push((id, line));
     }
     (changes, inferred)
 }
@@ -769,7 +769,7 @@ fn complete_position_only(
             id,
             constraint: constraint.clone(),
         });
-        inferred.push(id);
+        inferred.push((id, round));
     }
     proposal.hints = kept;
     proposal.output = ToolOutput {

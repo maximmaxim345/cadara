@@ -290,10 +290,7 @@ impl PartWorkspace {
         Self::edit_sketch(
             cx,
             step_id,
-            vec![SketchChange::SetAutomatic {
-                id,
-                automatic: false,
-            }],
+            vec![SketchChange::SetAutomatic { id, snapped: None }],
         );
     }
 

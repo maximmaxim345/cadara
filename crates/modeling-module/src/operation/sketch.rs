@@ -305,8 +305,8 @@ pub struct Sketch {
     pub constraints: Vec<(Uuid, SketchConstraint)>,
     /// Entities excluded from profile regions. They still constrain and snap.
     pub construction: Vec<Uuid>,
-    /// Constraints inference added. A drag pulling clearly away from one breaks it.
-    pub automatic: Vec<Uuid>,
+    /// Constraints inference added, with what snapped. A drag pulling clearly away from one breaks it.
+    pub automatic: Vec<(Uuid, Uuid)>,
     /// Where users placed dimension values, by constraint id. Missing ones place automatically.
     pub dimension_labels: Vec<(Uuid, DimensionPlacement)>,
     /// Dimensions that only show their measured value and never constrain.
@@ -649,9 +649,10 @@ pub enum SketchChange {
         id: Uuid,
         driven: bool,
     },
+    /// Marks constraint `id` automatic with its reference that snapped, `None` makes it a user one.
     SetAutomatic {
         id: Uuid,
-        automatic: bool,
+        snapped: Option<Uuid>,
     },
     /// Puts the value of dimension `id` at `at`.
     PlaceDimension {
@@ -760,10 +761,10 @@ impl Hash for SketchChange {
                 id.hash(state);
                 driven.hash(state);
             }
-            Self::SetAutomatic { id, automatic } => {
+            Self::SetAutomatic { id, snapped } => {
                 17u8.hash(state);
                 id.hash(state);
-                automatic.hash(state);
+                snapped.hash(state);
             }
             Self::SetDistanceAxis { id, axis } => {
                 18u8.hash(state);
@@ -808,7 +809,16 @@ impl Sketch {
 
     #[must_use]
     pub fn is_automatic(&self, id: Uuid) -> bool {
-        self.automatic.contains(&id)
+        self.automatic.iter().any(|(i, _)| *i == id)
+    }
+
+    /// The reference of the automatic constraint `id` that snapped onto the others.
+    #[must_use]
+    pub fn snapped(&self, id: Uuid) -> Option<Uuid> {
+        self.automatic
+            .iter()
+            .find(|(i, _)| *i == id)
+            .map(|(_, snapped)| *snapped)
     }
 
     /// Where the user put the value of dimension `id`.
@@ -1189,10 +1199,16 @@ impl crate::operation::Operation for Sketch {
                     self.driven.push(id);
                 }
             }
-            SketchChange::SetAutomatic { id, automatic } => {
-                self.automatic.retain(|i| *i != id);
-                if automatic && self.constraints.iter().any(|(i, _)| *i == id) {
-                    self.automatic.push(id);
+            SketchChange::SetAutomatic { id, snapped } => {
+                self.automatic.retain(|(i, _)| *i != id);
+                let refs = self
+                    .constraints
+                    .iter()
+                    .find(|(i, _)| *i == id)
+                    .map(|(_, c)| c.refs());
+                if let Some(snapped) = snapped.filter(|s| refs.is_some_and(|refs| refs.contains(s)))
+                {
+                    self.automatic.push((id, snapped));
                 }
             }
             SketchChange::PlaceDimension { id, at } => {
@@ -1242,7 +1258,7 @@ impl crate::operation::Operation for Sketch {
         self.driven
             .retain(|id| constraints.iter().any(|(i, _)| i == id));
         self.automatic
-            .retain(|id| constraints.iter().any(|(i, _)| i == id));
+            .retain(|(id, _)| constraints.iter().any(|(i, _)| i == id));
     }
 
     /// Sketches are only edited change by change, as they're drawn.
@@ -1271,7 +1287,7 @@ impl SketchChange {
             Self::SetCircleRadius { .. } => "Set radius",
             Self::AddConstraint { .. }
             | Self::SetAutomatic {
-                automatic: true, ..
+                snapped: Some(_), ..
             } => "Add constraint",
             Self::DeleteConstraint { .. } => "Del constraint",
             Self::SetConstraintValue { .. } => "Set dimension",

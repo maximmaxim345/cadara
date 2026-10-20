@@ -663,12 +663,14 @@ pub(super) fn rests_on(
     (on(*a) && ends(*b, subject)) || (on(*b) && ends(*a, subject))
 }
 
-/// Marks the inferred constraints `ids` automatic, so a drag can pull them off.
-pub(super) fn mark_automatic(ids: &[Uuid]) -> impl Iterator<Item = SketchChange> + '_ {
-    ids.iter().map(|id| SketchChange::SetAutomatic {
-        id: *id,
-        automatic: true,
-    })
+/// Marks the inferred constraints automatic with what snapped, so a drag can pull them off.
+pub(super) fn mark_automatic(inferred: &[(Uuid, Uuid)]) -> impl Iterator<Item = SketchChange> + '_ {
+    inferred
+        .iter()
+        .map(|(id, snapped)| SketchChange::SetAutomatic {
+            id: *id,
+            snapped: Some(*snapped),
+        })
 }
 
 /// Whether `constraint` holds the point `subject` itself rather than a line through it.

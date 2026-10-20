@@ -536,9 +536,6 @@ pub fn keep_changes(sketch: &Sketch, constraints: &[SketchConstraint]) -> Vec<Sk
         .iter()
         .filter_map(|c| sketch.equivalent(c))
         .filter(|id| sketch.is_automatic(*id))
-        .map(|id| SketchChange::SetAutomatic {
-            id,
-            automatic: false,
-        })
+        .map(|id| SketchChange::SetAutomatic { id, snapped: None })
         .collect()
 }

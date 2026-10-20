@@ -298,7 +298,9 @@ fn hover_and_click(
         .changes
         .iter()
         .filter_map(|c| match c {
-            SketchChange::AddConstraint { id, constraint } if out.inferred.contains(id) => {
+            SketchChange::AddConstraint { id, constraint }
+                if out.inferred.iter().any(|(i, _)| i == id) =>
+            {
                 Some(kind(constraint))
             }
             _ => None,
