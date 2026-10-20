@@ -12,8 +12,10 @@ pub const VIEW_CUBE_SIZE: f32 = 150.0;
 pub const VIEW_CUBE_MARGIN: f32 = 10.0;
 /// Width of the edge and corner bands along each face border, for a cube of half size 1.
 pub const EDGE_BAND: f32 = 0.3;
-/// World height the cube's own orthographic camera spans, room for the cube and its axes.
+/// World height the cube's own camera spans at the cube center, room for the cube and its axes.
 const VIEW_HEIGHT: f32 = 4.6;
+/// Field of view of the cube's camera while the view is in perspective.
+const PERSPECTIVE_FOV: f32 = std::f32::consts::FRAC_PI_6;
 
 /// A face, edge or corner of the view cube, as the direction toward it.
 ///
@@ -77,18 +79,30 @@ pub fn cube_rect(bounds: iced::Rectangle, top: f32) -> iced::Rectangle {
     }
 }
 
-/// Orthographic camera of the cube's square, turned like `camera` and looking at the cube center.
+/// Camera of the cube's square, turned and projecting like `camera` and looking at the cube center.
 #[must_use]
 pub fn cube_camera(camera: &Camera) -> Camera {
+    let (projection, distance) = match camera.projection {
+        Projection::Perspective { .. } => (
+            Projection::Perspective {
+                fov: PERSPECTIVE_FOV,
+            },
+            VIEW_HEIGHT / 2.0 / (PERSPECTIVE_FOV / 2.0).tan(),
+        ),
+        Projection::Orthographic { .. } => (
+            Projection::Orthographic {
+                height: VIEW_HEIGHT,
+            },
+            5.0,
+        ),
+    };
     Camera {
-        pos: -camera.front() * 5.0,
+        pos: -camera.front() * distance,
         target: Vec3::ZERO,
-        projection: Projection::Orthographic {
-            height: VIEW_HEIGHT,
-        },
+        projection,
         aspect: 1.0,
         near: 0.1,
-        far: 10.0,
+        far: distance + 5.0,
         lens_shift: glam::Vec2::ZERO,
         ..camera.clone()
     }
