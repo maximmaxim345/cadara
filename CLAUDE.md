@@ -332,11 +332,15 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   gives way to the next one in range. Hover computes the click's changes
   (`ToolOutput::inferred` names the inferred ones), its glyphs follow the
   cursor and the click commits exactly those. Inferred constraints are
-  automatic (`Sketch::automatic`), the shape's own (a Rectangle's sides),
-  the Constrain tools and dimensions are user constraints. Clicking an
-  automatic constraint's glyph, or applying it again with its Constrain
-  tool, keeps it ("Horizontal kept"). Its glyph draws grey until then, and
-  an automatic Coincident shows one too.
+  automatic (`Sketch::automatic`, with the reference that snapped), the
+  shape's own (a Rectangle's sides), the Constrain tools and dimensions are
+  user constraints. Applying an automatic constraint again with its
+  Constrain tool keeps it ("Horizontal kept"), and clicking its glyph
+  selects it with Keep and Remove beside it. Its glyph draws grey until
+  kept, an automatic Coincident shows one too, and hovering or selecting a
+  curve shows the automatic glyphs on its ends. Holding Cmd (Ctrl off
+  macOS) while drawing or dragging turns snapping off, as does unchecking
+  "Snap and add constraints" in the sketch dialog.
 - A point drag (`viewport/point_drag.rs`) runs the same inference, never
   onto its own lines or pattern relatives, and holds what it snaps to
   tentatively: the point lands on the target, the target holds still and
@@ -362,13 +366,28 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   hold (a rectangle drawn from the origin lets go of it when a corner is
   pulled 13 px sideways). A Tangent that touches only because the point
   lies on its curve breaks or lets go with that Point on curve or
-  Coincident. User constraints never break: the far ends then follow. A
-  broken snap snaps again only after the cursor left its catch zone.
-  Release adds as automatic constraints only the snaps whose catch zone
-  the cursor is in, in the drag's one undo step, and the point lands where
-  the solve puts it without the others, a solve that never adds a snap.
-  In the hold margin the glyph of a snap a release drops draws grey
-  (`PointDrag::dropping`). Esc cancels the drag.
+  Coincident. When no single automatic constraint halves the gap but all
+  of them together do, the one that shrinks it most breaks first, so a
+  corner held by automatic Horizontal and Vertical leaves its far ends.
+  User constraints never break: the far ends then follow. A broken snap
+  snaps again only after the cursor left its catch zone, at once when it
+  was let go of outside it. Automatic attachments (Coincident, Point on
+  curve, Midpoint, Tangent) carry one way: what snapped follows what it
+  snapped onto, never back, down chains (a circle whose center snapped
+  onto a free square's edge slides along it and the square stays, dragging
+  the square carries the circle and a line end on its rim). `solve_drag`
+  holds still what the dragged group follows and solves what it carries
+  after it, level by level with radii kept, and breaks at once the
+  attachments of what can't follow (`DragSolve::stuck`). What moved only
+  through a breaking constraint returns to where the drag found it. With
+  snapping off the drag carries nothing and release deletes the
+  attachments it moved more than 2 px apart. Release adds as automatic
+  constraints only the snaps whose catch zone the cursor is in and that
+  held for `SNAP_SETTLE` (120 ms), in the drag's one undo step, and the
+  point lands where the solve puts it without the others, a solve that
+  never adds a snap. In the hold margin and before it settles the glyph of
+  a snap a release drops draws grey (`PointDrag::dropping`). Esc cancels
+  the drag.
 - Dimension values place themselves (`dimension_layout::layout`): each
   takes the first of a few spots, in constraint order, whose pill overlaps no
   other value and no curve, and never one under a floating panel or the
