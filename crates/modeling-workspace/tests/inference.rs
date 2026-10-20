@@ -541,3 +541,43 @@ fn a_free_line_lands_at_the_cursor_and_infers_nothing() {
         2
     );
 }
+
+#[test]
+fn a_dragged_center_never_snaps_onto_a_point_on_its_own_rim() {
+    use modeling_workspace::viewport::inference::{drag_inference, Classified};
+    let point = |id, x, y| {
+        (
+            Uuid::from_u128(id),
+            SketchPoint {
+                pos: Point2D::new(x, y),
+                fixed: false,
+            },
+        )
+    };
+    let sketch = Sketch {
+        points: vec![point(1, 1.0, 1.0), point(2, 1.2, 1.0)],
+        entities: vec![(
+            Uuid::from_u128(11),
+            SketchEntity::Circle {
+                center: Uuid::from_u128(1),
+                radius: 0.2,
+            },
+        )],
+        constraints: vec![(
+            Uuid::from_u128(21),
+            SketchConstraint::PointOnEntity {
+                point: Uuid::from_u128(2),
+                entity: Uuid::from_u128(11),
+            },
+        )],
+        ..Sketch::default()
+    };
+    let inference = drag_inference(
+        &sketch,
+        Uuid::from_u128(1),
+        at(1.17, 1.02),
+        &[],
+        &mut Classified::default(),
+    );
+    assert!(inference.constraints.is_empty(), "{inference:?}");
+}

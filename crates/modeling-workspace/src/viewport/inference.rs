@@ -687,7 +687,8 @@ pub(super) fn holds_point(constraint: &SketchConstraint, subject: Uuid) -> bool 
 }
 
 /// Where a drag of `point` toward `cursor` lands and what holds it there,
-/// never on its pattern source, copies or their curves, never by `refused`.
+/// never on its pattern source, copies or their curves, a center never on its
+/// own rim, never by `refused`.
 #[must_use]
 pub fn drag_inference(
     sketch: &Sketch,
@@ -709,12 +710,36 @@ pub fn drag_inference(
                 .map(|(id, _)| *id),
         )
         .collect();
+    let rounds: Vec<Uuid> = sketch
+        .entities
+        .iter()
+        .filter(|(_, e)| {
+            matches!(e, SketchEntity::Circle { center, .. } | SketchEntity::Arc { center, .. } if *center == point)
+        })
+        .map(|(id, _)| *id)
+        .collect();
+    // A center on its own rim would shrink the curve to nothing.
+    let rims = sketch
+        .entities
+        .iter()
+        .filter(|(id, _)| rounds.contains(id))
+        .flat_map(|(_, e)| match e {
+            SketchEntity::Arc { start, end, .. } => vec![*start, *end],
+            _ => vec![],
+        })
+        .chain(sketch.constraints.iter().filter_map(|(_, c)| match c {
+            SketchConstraint::PointOnEntity { point, entity } if rounds.contains(entity) => {
+                Some(*point)
+            }
+            _ => None,
+        }));
     let excluded: Vec<Uuid> = sketch
         .entities
         .iter()
         .filter(|(_, e)| e.points().iter().any(|p| relatives.contains(p)))
         .map(|(id, _)| *id)
         .chain(relatives.iter().copied())
+        .chain(rims)
         .collect();
     infer(sketch, point, cursor, &excluded, refused, classified)
 }
