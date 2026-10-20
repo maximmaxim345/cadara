@@ -288,7 +288,7 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   Design tree shows the steps that made the picked faces, edges, regions
   and curves selected, and the Parts panel their bodies.
 - Overlapping picks: a long press, held in place for 0.5 s
-  (`gesture::LONG_PRESS`), or a right click opens the pick list when more
+  (`gesture::LONG_PRESS`) off a drag handle, or a right click opens the pick list when more
   than one thing the pick mode takes lies under it: the edges near the
   cursor, the face in front and in plain selection its body, regions and
   curves of shown sketches and, while a Plane field picks, every plane.
@@ -527,8 +527,45 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   for Extrude). Invalid tools are greyed with the reason as their tip. A
   selection never greys a tool: picks no field takes are dropped, and the
   tip says which.
+  A press on a greyed tool shows that reason under it for 3 s
+  (`icara::press_tip`).
+- Handles on the selection (`viewport/selection_handle.rs`) show while no
+  dialog, sketch, Measure or Section is open and the selection fills Extrude
+  or Fillet completely: an arrow on the last picked flat face or region,
+  a knob with a short arrow at the middle of the last picked edge. The
+  edge arrow points into the material at a convex edge and into the empty
+  corner at a concave one. Dragging opens the draft on the first value
+  away from zero and sets its first number: the face arrow adds outward
+  and subtracts inward, the knob fillets along its arrow and chamfers
+  against it until the dialog's Fillet or Chamfer switch fixes the kind.
+  The dialog stays open after the release and Finish accepts, and the
+  drag's values are the draft's opening state, so Undo never shows the
+  defaults. A drag released at zero drops the draft and keeps the
+  selection, a press and release in place is a plain click. A draft's own
+  knob released at zero keeps the size it had last.
+- Every drag handle of a draft has a value box beside its tip
+  (`part/value_box.rs`) with the number's label, value, unit and step. A
+  click types into it, Enter or a click outside keeps the value, Esc puts
+  the old one back. Lengths snap by size: 0.1 mm below 1 mm, then 1, 10
+  and 100 mm from 1, 10 and 100 mm, never finer than a step that spans
+  4 px on screen (8 px for a finger). Angles snap to 15, 5 or 1
+  degree as the knob's circle has a radius under 150, under 600 or more
+  px. Shift drags freely.
+- The suggestion bar (`part/suggestions.rs`, `Panels::suggestions`) floats
+  at the bottom center: the selection's name and up to three tiles, the
+  first entries of a fixed list per kind of selection that the selection
+  fills. A tool needs its fit `Complete`. A tool with a preset, such as a
+  circular pattern about a circular edge, is judged with it and also shows
+  as `Partial` when it drops nothing. An empty part offers Sketch on XY, XZ
+  and YZ, sketch mode its free count, Finish and extrude and Finish, and
+  constraints and dimensions for two lines, two circles or a point and a
+  line only when they take freedom. The bar keeps room for three tiles, so
+  it never moves, and a two-finger undo notice shows above it. It hides
+  while a dialog, a drag, a menu, a pick list, Measure or Section is open.
 - Esc backs out one level per press: it closes an open pick list, then
-  cancels a point drag, then ends the active tool, then clears the selection, then stops the active pick
+  puts back the value box being typed into, then cancels a handle drag
+  (a drafted value returns to where the drag found it, a draft the drag
+  opened closes), then cancels a point drag, then ends the active tool, then clears the selection, then stops the active pick
   field, then closes the open dialog. A draft with changes (a sketch, a step dialog, the sketch pattern
   dialog or a section) never closes on Esc, only Cancel discards it.
 - Every dialog, the sketch and sketch pattern dialogs included, shows the

@@ -115,7 +115,17 @@ Value handles: a previewed Extrude (Distance or Symmetric), Revolve, Fillet,
 Chamfer or Shell shows a drag handle on its number (an arrow, or a knob on
 the Revolve arc). `dump` logs its number, value and `grab` point: drag it
 with `move`/`press`/`move`/`release` split over several command files. Drags
-snap to 1 mm or 15 degrees, Shift drags freely.
+snap to steps by value and zoom (see `CLAUDE.md`), Shift drags freely. The
+same line names the handle on the selection (`Selection(Extrude)` or
+`Selection(Edge)`) with its anchor and step while no draft is open.
+`dump` logs where the value box sits and whether it is typed into
+(`debug dump value box:`), and `msg valuebox` clicks it.
+`msg edgekind:<fillet|chamfer>` presses the Fillet or Chamfer switch of the
+open edge dialog.
+
+`dump` logs the suggestion bar (`debug dump suggestions:`): the selection's
+name and the tiles in order. `msg suggest:<n>` presses the n-th tile,
+counted from 1.
 
 ## Design panel
 
