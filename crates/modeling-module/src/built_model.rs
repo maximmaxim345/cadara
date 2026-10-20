@@ -1,10 +1,10 @@
 use crate::occurrence::Occurrence;
 use crate::operation::pattern::Axis;
-use crate::operation::sketch::{PlaneFrame, ResolvedFrame, Sketch, SketchEntity};
+use crate::operation::sketch::{PlaneFrame, Point2D, ResolvedFrame, Sketch, SketchEntity};
 use crate::step_error::{AxisError, ProjectionError, StepError, StepWarning};
 use crate::topo::name::{TopoName, TopoRef};
 use crate::topo::registry::NameRegistry;
-use crate::walk::{axis_line, face_frame, project_edge};
+use crate::walk::{axis_line, face_frame, project_edge, project_vertex};
 use nalgebra::Point3;
 use occara::shape::Shape;
 use uuid::Uuid;
@@ -31,6 +31,41 @@ pub struct BuiltModel {
     pub bodies: Vec<crate::body::Body>,
     /// What the draft step the session previews would change.
     pub preview: Option<ToolPreview>,
+}
+
+/// A named model vertex or edge projected into a sketch, as the walk resolves it once the sketch stores it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModelProjection {
+    /// The id the sketch would store it under.
+    pub id: Uuid,
+    /// The [`SketchEntity::Projected`] the sketch would store.
+    pub entity: SketchEntity,
+    /// The fixed points it resolves to.
+    pub points: Vec<(Uuid, Point2D)>,
+    /// The curve of an edge, `None` for a vertex.
+    pub curve: Option<SketchEntity>,
+}
+
+impl ModelProjection {
+    /// Whether `other` resolves to the same geometry, up to rounding.
+    fn overlaps(&self, other: &Self) -> bool {
+        const TOLERANCE: f64 = 1e-6;
+        let at = |p: &Self| p.points.iter().map(|(_, at)| *at).collect::<Vec<_>>();
+        let (a, b) = (at(self), at(other));
+        let same = |a: &[Point2D], b: &[Point2D]| {
+            a.len() == b.len() && a.iter().zip(b).all(|(p, q)| p.distance(*q) <= TOLERANCE)
+        };
+        let reversed: Vec<Point2D> = b.iter().rev().copied().collect();
+        let radius = |p: &Self| match p.curve {
+            Some(SketchEntity::Circle { radius, .. }) => radius,
+            _ => 0.0,
+        };
+        self.curve.as_ref().map(std::mem::discriminant)
+            == other.curve.as_ref().map(std::mem::discriminant)
+            && (radius(self) - radius(other)).abs() <= TOLERANCE
+            && (same(&a, &b)
+                || (matches!(self.curve, Some(SketchEntity::Line { .. })) && same(&a, &reversed)))
+    }
 }
 
 /// A reference image placed in the world.
@@ -161,6 +196,93 @@ impl BuiltModel {
         face.edges()
             .filter_map(|edge| around.reference(&Shape::from_edge(&edge)))
             .collect()
+    }
+
+    /// The named vertices and edges of the model projected into sketch
+    /// `sketch`, nearest its plane first. Where several project onto the same
+    /// geometry only the one nearest the plane is kept. Seams and edges that
+    /// project to a point or can't be projected are left out.
+    #[must_use]
+    pub fn projectable(&self, sketch: Uuid) -> Vec<ModelProjection> {
+        let Some((_, frame)) = self.sketch_frames.iter().find(|(id, _)| *id == sketch) else {
+            return vec![];
+        };
+        let around = self.names.neighbors(&self.shape);
+        let depth = |p: occara::geom::Point| {
+            (Point3::new(p.x(), p.y(), p.z()) - frame.origin)
+                .dot(&frame.normal)
+                .abs()
+        };
+        let projected = |sub: &Shape| {
+            Some(SketchEntity::Projected {
+                reference: Box::new(around.reference(sub)?),
+            })
+        };
+        let mut seen = std::collections::HashSet::new();
+        let mut out: Vec<(f64, ModelProjection)> = Vec::new();
+        for vertex in self.shape.vertices() {
+            let sub = Shape::from_vertex(&vertex);
+            if !seen.insert(sub.identity_hash()) {
+                continue;
+            }
+            let Some(entity) = projected(&sub) else {
+                continue;
+            };
+            let id = Uuid::new_v4();
+            let point = project_vertex(&vertex, frame, id);
+            out.push((
+                depth(vertex.point()),
+                ModelProjection {
+                    id,
+                    entity,
+                    points: vec![point],
+                    curve: None,
+                },
+            ));
+        }
+        let seams: std::collections::HashSet<u64> = self
+            .shape
+            .faces()
+            .flat_map(|face| {
+                face.edges()
+                    .filter(|edge| face.is_seam(edge))
+                    .map(|edge| Shape::from_edge(&edge).identity_hash())
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        for edge in self.shape.edges() {
+            let sub = Shape::from_edge(&edge);
+            if seams.contains(&sub.identity_hash()) || !seen.insert(sub.identity_hash()) {
+                continue;
+            }
+            let Some(entity) = projected(&sub) else {
+                continue;
+            };
+            let id = Uuid::new_v4();
+            let Ok(Some((points, curve))) = project_edge(&edge, frame, id) else {
+                continue;
+            };
+            let Some(middle) = edge.centroid() else {
+                continue;
+            };
+            out.push((
+                depth(middle),
+                ModelProjection {
+                    id,
+                    entity,
+                    points,
+                    curve: Some(curve),
+                },
+            ));
+        }
+        out.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut kept: Vec<ModelProjection> = Vec::with_capacity(out.len());
+        for (_, projection) in out {
+            if !kept.iter().any(|k| k.overlaps(&projection)) {
+                kept.push(projection);
+            }
+        }
+        kept
     }
 
     /// Why `edge` cannot be projected into sketch `sketch`, `None` when it can.

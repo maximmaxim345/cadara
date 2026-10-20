@@ -31,7 +31,7 @@ mod sketch;
 mod sweep;
 
 pub use references::{axis_line, face_frame};
-pub use sketch::project_edge;
+pub use sketch::{project_edge, project_vertex};
 
 impl PersistentData {
     #[must_use]

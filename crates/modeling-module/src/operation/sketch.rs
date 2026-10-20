@@ -1,6 +1,6 @@
 use crate::operation::sketch_pattern::{PatternKind, SketchPattern};
 use crate::profile::{build_profile, FragmentCurve, Profile, ProfileLoop};
-use crate::topo::name::{CurveFragmentKey, FragmentStart, RegionKey, TopoRef};
+use crate::topo::name::{CurveFragmentKey, FragmentStart, RegionKey, SubshapeKind, TopoRef};
 use nalgebra::{Point3, Vector3};
 use occara::geom::{Direction, Point};
 use occara::shape::{Edge, Face, Wire};
@@ -348,8 +348,9 @@ pub enum SketchEntity {
         start: Uuid,
         end: Uuid,
     },
-    /// A model edge projected into the sketch plane. Resolved on every
-    /// rebuild into a fixed line, circle or arc on [`projected_point_ids`].
+    /// A model edge or vertex projected into the sketch plane. Resolved on
+    /// every rebuild: an edge into a fixed line, circle or arc on
+    /// [`projected_point_ids`], a vertex into the fixed point of the first id.
     Projected {
         /// Boxed: a reference dwarfs the other variants.
         reference: Box<TopoRef>,
@@ -944,7 +945,7 @@ impl Sketch {
             let Some((_, resolved)) = walked.entities.iter().find(|(i, _)| i == id) else {
                 continue;
             };
-            let points = resolved.points();
+            let points = projected_point_ids(*id);
             out.points.extend(
                 walked
                     .points
@@ -985,6 +986,17 @@ impl SketchEntity {
             Self::Circle { center, .. } => vec![*center],
             Self::Arc { center, start, end } => vec![*center, *start, *end],
             Self::Projected { .. } => vec![],
+        }
+    }
+
+    /// The fixed point a projected vertex with id `id` resolves to, `None` for other entities.
+    #[must_use]
+    pub fn projected_vertex(&self, id: Uuid) -> Option<Uuid> {
+        match self {
+            Self::Projected { reference } if reference.name.kind == SubshapeKind::Vertex => {
+                Some(projected_point_ids(id)[0])
+            }
+            _ => None,
         }
     }
 }
@@ -1128,7 +1140,7 @@ impl crate::operation::Operation for Sketch {
                 let dead_entities: Vec<Uuid> = self
                     .entities
                     .iter()
-                    .filter(|(_, e)| e.points().contains(&id))
+                    .filter(|(i, e)| e.points().contains(&id) || e.projected_vertex(*i) == Some(id))
                     .map(|(i, _)| *i)
                     .collect();
                 self.constraints.retain(|(_, c)| {
@@ -1280,6 +1292,11 @@ impl SketchChange {
                 SketchEntity::Line { .. } => "Add line",
                 SketchEntity::Circle { .. } => "Add circle",
                 SketchEntity::Arc { .. } => "Add arc",
+                SketchEntity::Projected { reference }
+                    if matches!(reference.name.kind, SubshapeKind::Vertex) =>
+                {
+                    "Project point"
+                }
                 SketchEntity::Projected { .. } => "Project edge",
             },
             Self::DeleteEntity { .. } => "Del entity",

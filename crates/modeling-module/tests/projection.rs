@@ -393,3 +393,109 @@ fn a_region_pick_on_a_shown_face_sketch_takes_no_projected_edges() {
     assert!(pattern.toggle_region(&shown, &profile, &around));
     assert_eq!(pattern.sources, [id(61)]);
 }
+
+/// A unit cube with a circle centered on the projection of its bottom corner at (1, 0).
+fn cube_with_vertex_circle() -> PersistentData {
+    let mut pd = prism(unit_square());
+    let boss = sketch(
+        vec![(60, 1.0, 0.0)],
+        vec![(
+            61,
+            SketchEntity::Circle {
+                center: id(60),
+                radius: 0.25,
+            },
+        )],
+    );
+    add_step(&mut pd, SKETCH, ModelingOperation::Sketch(boss));
+    let corner = pd
+        .build()
+        .projectable(id(SKETCH))
+        .into_iter()
+        .find(|p| p.curve.is_none() && p.points[0].1.distance(Point2D::new(1.0, 0.0)) < 1e-9)
+        .expect("the cube has a corner at (1, 0)");
+    for change in [
+        SketchChange::AddEntity {
+            id: corner.id,
+            entity: corner.entity,
+        },
+        SketchChange::AddConstraint {
+            id: id(62),
+            constraint: SketchConstraint::Coincident {
+                a: id(60),
+                b: corner.points[0].0,
+            },
+        },
+    ] {
+        pd.apply(ModelingTransaction::Edit {
+            step_id: id(SKETCH),
+            change: ModelingChange::Sketch(change),
+        });
+    }
+    add_step(&mut pd, EXTRUDE, extrude(SKETCH, 0.5));
+    pd
+}
+
+#[test]
+fn geometry_on_a_projected_vertex_follows_the_model() {
+    let mut pd = cube_with_vertex_circle();
+    let outside = 0.75 * PI * 0.25 * 0.25 * 0.5;
+    assert_mass(&pd, 1.0 + outside);
+    move_base_point(&mut pd, 2, 1.5, 0.0);
+    move_base_point(&mut pd, 3, 1.5, 1.0);
+    assert_mass(&pd, 1.5 + outside);
+}
+
+#[test]
+fn overlapping_projections_keep_the_one_on_the_sketch_plane() {
+    let mut pd = prism(unit_square());
+    add_step(
+        &mut pd,
+        SKETCH,
+        ModelingOperation::Sketch(sketch(vec![], vec![])),
+    );
+    let built = pd.build();
+    let projections = built.projectable(id(SKETCH));
+    let depth = |entity: &SketchEntity| {
+        let SketchEntity::Projected { reference } = entity else {
+            unreachable!("projectable lists projections");
+        };
+        let shape = built.names.resolve_single(reference).expect("it resolves");
+        let point = match shape.as_vertex() {
+            Some(vertex) => vertex.point(),
+            None => shape.as_edge().and_then(|e| e.centroid()).expect("an edge"),
+        };
+        point.z()
+    };
+    let (vertices, edges): (Vec<_>, Vec<_>) = projections.iter().partition(|p| p.curve.is_none());
+    // The top corners and edges project onto the bottom ones, and the upright edges to points.
+    assert_eq!((vertices.len(), edges.len()), (4, 4));
+    let depths: Vec<f64> = projections.iter().map(|p| depth(&p.entity)).collect();
+    assert!(depths.iter().all(|z| z.abs() < 1e-9), "{depths:?}");
+}
+
+#[test]
+fn deleting_a_projected_point_deletes_its_vertex_projection() {
+    let pd = cube_with_vertex_circle();
+    let ModelingOperation::Sketch(mut boss) = pd
+        .steps()
+        .iter()
+        .find(|s| s.id == id(SKETCH))
+        .expect("the boss sketch was added")
+        .operation
+        .clone()
+    else {
+        unreachable!("step {SKETCH} is a sketch");
+    };
+    let projection = boss
+        .entities
+        .iter()
+        .find(|(_, e)| matches!(e, SketchEntity::Projected { .. }))
+        .map(|(id, _)| *id)
+        .expect("the corner is projected");
+    boss.apply_change(SketchChange::DeletePoint {
+        id: projected_point_ids(projection)[0],
+    });
+    assert!(boss.entities.iter().all(|(e, _)| *e != projection));
+    assert!(boss.constraints.is_empty(), "{:?}", boss.constraints);
+}

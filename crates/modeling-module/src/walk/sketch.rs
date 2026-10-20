@@ -6,7 +6,7 @@ use crate::operation::sketch::{
 use crate::step_error::{ProjectionError, SketchError};
 use nalgebra::{Point3, Vector3};
 use occara::geom::Point;
-use occara::shape::{Edge, Shape};
+use occara::shape::{Edge, Shape, Vertex};
 use std::f64::consts::TAU;
 use uuid::Uuid;
 
@@ -70,7 +70,7 @@ impl WalkState<'_> {
         );
     }
 
-    /// Fixes projected edges at their projected positions, then re-solves the sketch when `solve`.
+    /// Fixes projected edges and vertices at their projected positions, then re-solves the sketch when `solve`.
     fn resolve_projected_edges(
         &mut self,
         step: Uuid,
@@ -83,11 +83,13 @@ impl WalkState<'_> {
             let SketchEntity::Projected { reference } = entity else {
                 continue;
             };
-            let Some(edge) = self
-                .names
-                .resolve_single(reference)
-                .and_then(Shape::as_edge)
-            else {
+            let shape = self.names.resolve_single(reference);
+            if let Some(vertex) = shape.and_then(Shape::as_vertex) {
+                let (pid, pos) = project_vertex(&vertex, frame, *id);
+                out.points.push((pid, SketchPoint { pos, fixed: true }));
+                continue;
+            }
+            let Some(edge) = shape.and_then(Shape::as_edge) else {
                 self.fail(step, SketchError::MissingProjection);
                 continue;
             };
@@ -124,6 +126,16 @@ impl WalkState<'_> {
 
 /// Fixed points and the entity a projected edge resolves to.
 type Projection = (Vec<(Uuid, Point2D)>, SketchEntity);
+
+/// The fixed point a model vertex projects to as the projection `id`.
+#[must_use]
+pub fn project_vertex(vertex: &Vertex, frame: &ResolvedFrame, id: Uuid) -> (Uuid, Point2D) {
+    let p = vertex.point();
+    (
+        crate::operation::sketch::projected_point_ids(id)[0],
+        frame.project(Point3::new(p.x(), p.y(), p.z())),
+    )
+}
 
 /// What a model edge projects to, `None` when it degenerates to a point.
 pub fn project_edge(

@@ -115,7 +115,7 @@ pub enum SketchError {
     Plane(#[from] PlaneError),
     #[error(transparent)]
     Regions(#[from] ComputeRegionsError),
-    #[error("A projected edge reference could not be resolved after rebuilding.")]
+    #[error("A projected edge or vertex reference could not be resolved after rebuilding.")]
     MissingProjection,
     #[error(transparent)]
     Projection(#[from] ProjectionError),
