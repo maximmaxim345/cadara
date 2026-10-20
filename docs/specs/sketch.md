@@ -311,13 +311,21 @@ Extrude flow B, tool first:
 ```
 ┌ Extrude ─────────────────────────┐
 │ Profiles  [ 2 selected       ✕ ] │  active field outlined
-│ Extent    [Distance|Symmetric|All|To face]
+│ Extent    [Distance|Symmetric|All|To face] [Flip]
 │ Depth     [ 10 mm              ] │
 │ Operation [Add|Subtract|New body]│
 ├────────────────┬─────────────────┤
 │    Cancel      │     Accept      │
 └────────────────┴─────────────────┘
 ```
+
+- Flip (Distance only) runs the depth the other way. Until Add, Subtract or
+  New body is picked, the mode follows the depth's sign like in Fusion, so a
+  Flip into the body cuts and a Flip out of it adds. Picking Subtract turns a
+  positive depth into the body, picking Add turns a negative one out of it.
+- An extrude that changes nothing says so in its dialog: "This cut removes
+  nothing." and "This adds nothing.", for Distance followed by a pointer to
+  Flip.
 
 - Picking a planar face of a body extrudes that face (press-pull).
 - Sketch dropdown buttons (`Sketch 1` pills) go away: the sketch is implied by
