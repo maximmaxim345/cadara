@@ -29,6 +29,11 @@ and capped at the point zones in a drag, a point snap wins over the curve
 or axis snap P rides, and release stores only the snaps the cursor is in
 the catch zone of.
 
+Revised 2026-10-20 on the owner's decisions: automatic attachments carry
+one way (what snapped follows what it snapped onto, never back), a held
+key or a dialog switch turns snapping off, a click on an automatic glyph
+offers Keep and Remove, and release stores only snaps held for 120 ms.
+
 ## Today
 
 - Drawing tools infer constraints in `sketch_mode.rs`: `draw_snap` snaps a
@@ -123,19 +128,25 @@ Stored in the sketch, next to `construction`:
 ```rust
 pub struct Sketch {
     // ...
-    /// Constraints inference added. A drag pulling clearly away from one breaks it.
-    pub automatic: Vec<Uuid>,
+    /// Constraints inference added, each with the reference that snapped.
+    /// A drag pulling clearly away from one breaks it.
+    pub automatic: Vec<(Uuid, Uuid)>,
     /// Dimensions that only show their measured value (section 6).
     pub driven: Vec<Uuid>,
 }
 
 pub enum SketchChange {
     // ...
-    SetAutomatic { id: Uuid, automatic: bool },
+    /// `None` keeps the constraint as a user one.
+    SetAutomatic { id: Uuid, snapped: Option<Uuid> },
     SetDriven { id: Uuid, driven: bool },
 }
 ```
 
+- The snapped reference is the one that moved onto the other when the
+  constraint was inferred: the dragged or drawn point, or a circle drawn
+  with its rim through a point. `SetAutomatic` with a reference the
+  constraint doesn't use stores nothing.
 - `apply_change` prunes both lists of deleted constraints, as it does for
   `dimension_labels`. The saved format changes without compatibility code
   (before 0.1).
@@ -144,7 +155,9 @@ pub enum SketchChange {
   keeps it (section 4) or a drag breaks it.
 - Glyphs of automatic constraints draw their symbol in `DISABLED_INK`
   instead of `INK`, with the same visibility rules (`sketch.md` section 5).
-  The tooltip adds a line: "Automatic: a drag can pull it off. Click to keep it."
+  The tooltip adds a line: "Automatic: a drag can pull it off. Click to
+  keep or remove it." Hovering or selecting a curve also shows the
+  automatic glyphs on its end points, so they can be found.
 - The DOF line and the curve colors count automatic constraints like any
   other. A sketch held only by automatic constraints is fully defined.
 
@@ -183,13 +196,17 @@ P. It is measured in logical pixels, so it means the same at every zoom.
   breaks or lets go together with that constraint, so a release never
   stores the Tangent with P off its curve.
 - Hysteresis: a candidate that broke or was left in this drag snaps again
-  only after the cursor has been outside its catch zone once.
+  only after the cursor has been outside its catch zone once. A snap let
+  go of while the cursor was already outside its catch zone (a jump of
+  one frame) catches again as soon as the cursor is back in it.
 - Release stores only the tentative snaps whose catch zone the cursor is
-  in. A snap released in its hold margin is dropped, and P lands where the
-  solve puts it for the cursor without it. That solve only drops snaps: it
-  never adds one no frame showed. While the cursor is in a snap's hold
-  margin, its glyph beside the cursor and above P draws grey, as automatic
-  glyphs do.
+  in and that held for at least 120 ms (`inference.rs`), so a flick
+  through a snap stores nothing. A snap released in its hold margin is
+  dropped, and P lands where the solve puts it for the cursor without it.
+  That solve only drops snaps: it never adds one no frame showed. While the
+  cursor is in a snap's hold margin, and for the first 120 ms a snap holds,
+  its glyph beside the cursor and above P draws grey, as automatic glyphs
+  do.
 - User constraints never break. Pulling against them, P slides along what
   they leave free (section 5) and the gap just grows.
 - Snaps and breaks are judged with the far end held still of every line
@@ -200,11 +217,34 @@ P. It is measured in logical pixels, so it means the same at every zoom.
   judged with their far ends free: a rectangle corner snaps onto a point
   and the rectangle resizes, and a free line with a user Horizontal may
   snap by moving up whole, as in Fusion. User constraints never break.
-- Beyond the far ends, stored automatic constraints resist only when the
-  geometry they tie P to is held by something else (a dimension, a fixed or
-  projected point, the origin). A line end auto coincident with the origin
-  breaks free when pulled. A line end on a free circle drags the circle
-  along, as in Fusion.
+- The holder search tries each candidate alone, and when no single one
+  halves the gap but removing all of them together does, the one whose
+  removal shrinks the gap most is the holder. So a corner held by an
+  automatic Horizontal and an automatic Vertical breaks them one after
+  the other and leaves its far ends where they were.
+- Automatic attachments (`Coincident`, `PointOnEntity`, `Midpoint` and
+  `Tangent` with a snapped reference) carry one way: what snapped follows
+  what it snapped onto, never back. A circle whose center snapped onto a
+  free square's edge slides along the edge when dragged and breaks off
+  past the hold, the square stays still. Dragging the square carries the
+  circle across the edge, along it the circle stays where it was. Chains
+  carry downward (a line end on that circle's rim follows the circle), and
+  nothing pulls up. Direction constraints (Horizontal, Vertical, Parallel,
+  Perpendicular) carry nothing and break past their hold as above. User
+  and shape constraints tie both ways.
+- When what is carried can't follow (a user dimension holds it), the
+  attachments carrying it break at once and it stays where the drag found
+  it. Anything that moved only through a constraint that breaks goes back
+  to where the drag found it.
+- Holding Cmd (Ctrl off macOS, Cmd in a browser on a Mac too) while
+  drawing or dragging turns snapping off: drawing infers nothing and a drag
+  holds no snap. A drag with it held also carries nothing: the automatic
+  attachments P or a curve through it snapped with, and those snapped onto
+  P's geometry, let go, and release deletes those the drag moved more than
+  2 px apart. SolidWorks and Fusion use Ctrl for this, Onshape Shift. Shift already orbits and drags value
+  handles freely, and Ctrl with a click is a right click on macOS. The
+  sketch dialog's "Snap and add constraints" switch does the same for
+  touch, until it is checked again.
 
 While near (gap above 2 px): a dashed tether in `DISABLED_INK` from P to
 the cursor. When an automatic constraint is the one holding P, its glyph
@@ -220,11 +260,12 @@ Applying the same constraint with the Constrain tools keeps it: today's
 rule 17 path ("Already horizontal") finds the automatic equivalent through
 `has_equivalent` and commits `SetAutomatic { automatic: false }` instead,
 with the notice "Horizontal kept". Geometry first and constraint first both
-work, so no new button or menu is needed. Clicking an automatic
-constraint's glyph keeps it too (decided 2026-10-16), so coincident points
-and a point on the origin, which no second pick can reach, can be kept. An
-automatic Coincident shows a glyph for this. Selecting a glyph and pressing
-Delete removes an automatic constraint like any other.
+work. Clicking an automatic constraint's glyph selects it and shows Keep
+and Remove beside it (decided 2026-10-20, replacing the keep on click of
+2026-10-16), so coincident points and a point on the origin, which no
+second pick can reach, can be kept or removed. An automatic Coincident
+shows a glyph for this. Selecting a glyph and pressing Delete removes an
+automatic constraint like any other.
 
 Dimensions are never automatic. Editing a geometry's dimension does not
 touch the automatic constraints on it.
@@ -237,6 +278,8 @@ pub struct DragSolve {
     pub positions: Vec<(Uuid, Point2D)>,
     pub radii: Vec<(Uuid, f64)>,
     pub gap: f64,
+    /// Automatic attachments whose snapped geometry can't follow the drag.
+    pub stuck: Vec<Uuid>,
 }
 
 pub fn solve_drag(
@@ -261,6 +304,13 @@ pub fn solve_drag(
   snap onto them hold.
 - Each move solves from the stored sketch, not the last preview, as today,
   so nothing drifts over a long drag.
+- The geometry P's group follows through automatic attachments is held
+  still. What the group carries is left out of the two passes and solved
+  after them, level by level down the attachments, with everything above
+  held still and circle radii kept. Each carried point that snapped onto
+  a point, a center or a midpoint first moves with it, so a line end on a
+  rim rides along with the circle. A level that doesn't converge reports
+  its attachments in `stuck`, and the drag breaks them.
 - No change in `sketch-solver`: `Drag` and fixed points exist, and
   `analyze` and `determined` already ignore drags.
 
@@ -364,6 +414,10 @@ files (`CLAUDE.md`: batching hides timing bugs). Add:
   point, `gap_px`, the tentative constraints and the constraints broken so
   far.
 - `key Escape` during a drag cancels it (no new message).
+- `hold [cmd|ctrl|shift]...` holds modifiers for the following `move` and
+  `press` lines, `hold` alone lets go. `msg snap` and `msg snap:off` set
+  the dialog's snapping switch, `msg keepcon` keeps the selected automatic
+  glyph.
 - Keeping goes through the existing Constrain path (`uipress` on geometry,
   `msg constraint:<name>`), driven dimensions through `msg dim:<n>`,
   `msg dimval:<v>` and `msg dimcommit`. No other new messages.
