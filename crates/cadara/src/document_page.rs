@@ -439,12 +439,20 @@ impl App {
                 placed,
             ]
             .into(),
-            workspace::DialogPlace::Side { .. } => row![
+            workspace::DialogPlace::Side { .. } => container(row![
                 placed,
                 container(self.floating_column(page, history, middle))
                     .align_bottom(Fill)
                     .padding(FLOAT_MARGIN),
-            ]
+            ])
+            .padding(iced::Padding {
+                top: if page.header() {
+                    page.top() - FLOAT_MARGIN
+                } else {
+                    0.0
+                },
+                ..iced::Padding::ZERO
+            })
             .into(),
         }
     }
