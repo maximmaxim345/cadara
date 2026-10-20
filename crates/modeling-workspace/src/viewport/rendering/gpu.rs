@@ -68,7 +68,7 @@ pub(super) fn create_camera_layout(device: &wgpu::Device) -> wgpu::BindGroupLayo
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("camera_bind_group_layout"),
         entries: &[
-            entry(0, wgpu::ShaderStages::VERTEX),
+            entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT),
             entry(1, wgpu::ShaderStages::FRAGMENT),
         ],
     })

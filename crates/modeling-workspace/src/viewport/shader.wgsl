@@ -28,7 +28,7 @@ fn sectioned(world: vec3<f32>) -> bool {
 }
 
 struct VertexOutput {
-    @builtin(position) clip_position: vec4<f32>,
+    @builtin(position) @invariant clip_position: vec4<f32>,
     @location(0) world_position: vec3<f32>,
 };
 
@@ -74,25 +74,46 @@ const HATCH_DIRECTIONS: array<vec2<f32>, 6> = array<vec2<f32>, 6>(
     vec2<f32>(0.3827, -0.9239),
 );
 
-// The plane whose cut shows the inner side at `world`: the first one the ray toward the camera leaves through.
-fn cap_plane(world: vec3<f32>) -> u32 {
+// Where the ray from `world` toward the camera first leaves through a cut, which shows the inner side there.
+struct CapHit {
+    // `world` itself when the ray never leaves through one.
+    point: vec3<f32>,
+    plane: u32,
+}
+
+fn cap_hit(world: vec3<f32>) -> CapHit {
     var toward = section.eye.xyz;
+    var nearest = 3.4e38;
     if section.eye.w > 0.5 {
         toward = section.eye.xyz - world;
+        nearest = 1.0;
     }
-    var nearest = 3.4e38;
-    var plane = 0u;
+    var hit = CapHit(world, 0u);
     for (var i = 0u; i < 6u; i++) {
         let rate = dot(section.planes[i].xyz, toward);
         if rate > 0.0 {
             let t = (section.planes[i].w - dot(section.planes[i].xyz, world)) / rate;
             if t < nearest {
                 nearest = t;
-                plane = i;
+                hit = CapHit(world + t * toward, i);
             }
         }
     }
-    return plane;
+    return hit;
+}
+
+// Bits of the depth of the nearest kept front face and its normal in 10 bits per axis, 1.0 where there is none.
+@group(1) @binding(1)
+var front_depth: texture_2d<u32>;
+
+@fragment
+fn fs_front_depth(in: VertexOutput) -> @location(0) vec2<u32> {
+    let normal = normalize(cross(dpdy(in.world_position), dpdx(in.world_position)));
+    if sectioned(in.world_position) {
+        discard;
+    }
+    let axes = vec3<u32>(round(normal * 511.5 + 511.5));
+    return vec2<u32>(bitcast<u32>(in.clip_position.z), axes.x | (axes.y << 10u) | (axes.z << 20u));
 }
 
 struct FaceOutput {
@@ -100,9 +121,8 @@ struct FaceOutput {
     @builtin(frag_depth) depth: f32,
 }
 
-// Caps sit nearer than the inner sides they are drawn on by this plus two pixels
-// of their depth slope, so edges and the grid along those sides stay behind the cap.
-const CAP_DEPTH_OFFSET: f32 = 8.0 * LINE_DEPTH_OFFSET;
+// Pixels of its depth slope a cap sits behind its plane, so strokes on the plane draw over it whole.
+const CAP_DEPTH_SLOPES: f32 = 6.0;
 
 @fragment
 fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> FaceOutput {
@@ -110,7 +130,17 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> FaceOutput {
     let dx = dpdx(in.world_position);
     let dy = dpdy(in.world_position);
     let normal = normalize(cross(dy, dx));
-    let slope = fwidth(in.clip_position.z);
+    var cap = CapHit(in.world_position, 0u);
+    var slope = 0.0;
+    var cap_depth = 0.0;
+    var cap_slope = 0.0;
+    if section.style.x > 0.0 {
+        slope = fwidth(in.clip_position.z);
+        cap = cap_hit(in.world_position);
+        let cap_clip = camera.view_proj * vec4<f32>(cap.point, 1.0);
+        cap_depth = cap_clip.z / cap_clip.w;
+        cap_slope = fwidth(cap_depth);
+    }
     if sectioned(in.world_position) {
         discard;
     }
@@ -119,11 +149,21 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> FaceOutput {
     // Inner sides of the solid only show through the cut, drawn as its cap:
     // hatched for a section, a plain light slab under a sketch.
     if !front && section.style.x > 0.0 {
-        out.depth = in.clip_position.z * (1.0 - CAP_DEPTH_OFFSET) - 2.0 * slope;
+        // An inner side no kept face lies clearly in front of is seen through the cut, so its cap takes the plane's depth.
+        let kept = textureLoad(front_depth, vec2<i32>(in.clip_position.xy), 0).xy;
+        let hidden_at = bitcast<f32>(kept.x);
+        let z = in.clip_position.z;
+        // A kept face lying on this inner side, as where two bodies touch, hides it only when clearly in front.
+        let axes = vec3<u32>(kept.y, kept.y >> 10u, kept.y >> 20u) & vec3<u32>(1023u);
+        let touching = dot(vec3<f32>(axes) / 511.5 - 1.0, normal) > 0.98;
+        if hidden_at > z - select(0.0, max(slope, 2.0 * LINE_DEPTH_OFFSET * z), touching) {
+            // Ahead of the kept face behind it and the overlays biased onto it, so also short of the far plane.
+            out.depth = min(cap_depth + CAP_DEPTH_SLOPES * cap_slope, hidden_at * (1.0 - 2.0 * LINE_DEPTH_OFFSET));
+        }
         if section.style.y > 0.0 {
             out.color = SLAB_COLOR;
         } else {
-            let along = dot(in.clip_position.xy, HATCH_DIRECTIONS[cap_plane(in.world_position)]);
+            let along = dot(in.clip_position.xy, HATCH_DIRECTIONS[cap.plane]);
             let stripe = fract(along / 7.0) < 0.14;
             out.color = select(CAP_COLOR, CAP_HATCH_COLOR, stripe);
         }

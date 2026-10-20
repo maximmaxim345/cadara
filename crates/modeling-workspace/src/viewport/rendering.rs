@@ -16,6 +16,7 @@ use modeling_module::topo::name::{NameTag, TopoName};
 
 mod axes;
 mod colors;
+mod front_depth;
 mod ghosts;
 mod gpu;
 mod grid;
@@ -33,6 +34,7 @@ mod view_cube;
 use axes::axis_strokes;
 use colors::Colors;
 pub use colors::AXIS_COLORS;
+use front_depth::FrontDepth;
 use ghosts::GhostBuffers;
 use gpu::{
     color_buffer, create_camera_bind_group, create_camera_layout, create_color_layout,
@@ -230,6 +232,7 @@ struct RenderPipeline {
     overlay: Option<OverlayBuffers>,
     depth_texture: wgpu::Texture,
     depth_texture_view: wgpu::TextureView,
+    front_depth: FrontDepth,
     /// Index spans of faces to tint, recomputed every update.
     hover_face_spans: Vec<std::ops::Range<u32>>,
     selected_face_spans: Vec<std::ops::Range<u32>>,
@@ -308,6 +311,12 @@ impl RenderPipeline {
             bind_group_layouts: &[&camera_bind_group_layout],
             push_constant_ranges: &[],
         });
+        let front_depth = FrontDepth::new(device, &shader, &camera_bind_group_layout);
+        let face_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: None,
+            bind_group_layouts: &[&camera_bind_group_layout, &front_depth.layout],
+            push_constant_ranges: &[],
+        });
         let flat_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
             bind_group_layouts: &[&camera_bind_group_layout, &color_bind_group_layout],
@@ -316,7 +325,7 @@ impl RenderPipeline {
 
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: None,
-            layout: Some(&pipeline_layout),
+            layout: Some(&face_pipeline_layout),
             vertex: wgpu::VertexState {
                 module: &shader,
                 entry_point: Some("vs_main"),
@@ -464,6 +473,7 @@ impl RenderPipeline {
             overlay: None,
             depth_texture,
             depth_texture_view,
+            front_depth,
             hover_face_spans: Vec::new(),
             selected_face_spans: Vec::new(),
             preview_face_spans: (Vec::new(), false),
@@ -608,6 +618,14 @@ impl RenderPipeline {
         // A cut shows the inner sides of the model as caps, which hide every
         // edge whose faces all turn away from the camera.
         self.cutting = !clip.planes().is_empty();
+        self.front_depth.fit(
+            device,
+            if self.cutting {
+                target_size
+            } else {
+                iced::Size::new(1, 1)
+            },
+        );
         let eye = match camera.projection {
             Projection::Perspective { .. } => camera.pos.extend(1.0),
             Projection::Orthographic { .. } => camera.front().extend(0.0),
@@ -772,6 +790,20 @@ impl RenderPipeline {
         target: &wgpu::TextureView,
         viewport: iced::Rectangle<u32>,
     ) {
+        // An empty model produces zero-size buffers whose slices panic.
+        let mesh_drawable = self
+            .mesh
+            .as_ref()
+            .is_some_and(|m| m.vertex.size() > 0 && m.index.size() > 0);
+        if let Some(mesh) = self.mesh.as_ref().filter(|_| mesh_drawable && self.cutting) {
+            self.front_depth.draw(
+                encoder,
+                &self.depth_texture_view,
+                viewport,
+                &self.sectioned_camera_bind_group,
+                mesh,
+            );
+        }
         let mut render_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: None,
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -807,11 +839,7 @@ impl RenderPipeline {
             1.0,
         );
         render_pass.set_bind_group(0, &self.sectioned_camera_bind_group, &[]);
-        // An empty model produces zero-size buffers whose slices panic.
-        let mesh_drawable = self
-            .mesh
-            .as_ref()
-            .is_some_and(|m| m.vertex.size() > 0 && m.index.size() > 0);
+        render_pass.set_bind_group(1, &self.front_depth.bind_group, &[]);
         if let Some(mesh) = self.mesh.as_ref().filter(|_| mesh_drawable) {
             render_pass.set_vertex_buffer(0, mesh.vertex.slice(..));
             render_pass.set_index_buffer(mesh.index.slice(..), wgpu::IndexFormat::Uint32);
