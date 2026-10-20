@@ -107,7 +107,7 @@ impl PartWorkspace {
             Field::Dimension | Field::Calibration => value > 0.0,
             Field::SketchOffset | Field::SectionOffset => true,
             Field::SketchPattern(pattern) => {
-                pattern.accepts(value) && self.pattern_fits(pattern, value)
+                pattern.accepts(value) && Self::pattern_fits(cx, pattern, value)
             }
         };
         if accepted {
@@ -403,7 +403,7 @@ impl PartWorkspace {
             Field::Dimension => self.dimension_edit.as_ref().map(|e| e.input.clone()),
             Field::SketchOffset => Some(self.offset_input.clone()),
             Field::SectionOffset => self.analysis.section_offset_input().map(str::to_string),
-            Field::SketchPattern(value) => self.pattern_field_text(cx, value),
+            Field::SketchPattern(value) => Self::pattern_field_text(cx, value),
             Field::Calibration => self.calibration.as_ref()?.distance.clone(),
         }
     }

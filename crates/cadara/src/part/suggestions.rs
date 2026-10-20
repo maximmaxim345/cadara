@@ -158,7 +158,7 @@ impl PartWorkspace {
             || state.point_drag.is_some()
             || state.dimension_drag.is_some();
         let dialog = if Self::session(cx).active_sketch.is_some() {
-            self.sketch_pattern.is_some()
+            Self::pattern_draft(cx).is_some()
                 || self.dimension_edit.is_some()
                 || Self::armed_constraint(cx).is_some()
         } else {

@@ -347,7 +347,7 @@ impl PartWorkspace {
                     .tip(Some("Project model edges into this sketch")),
             ],
         );
-        let mut groups = vec![draw, modify, self.pattern_group()];
+        let mut groups = vec![draw, modify, Self::pattern_group(cx)];
         groups
             .extend(Self::active_sketch(cx).map(|(_, sketch)| Self::constrain_group(cx, &sketch)));
         groups

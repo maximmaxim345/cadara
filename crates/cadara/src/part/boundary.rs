@@ -293,7 +293,7 @@ impl Workspace for PartWorkspace {
 
     fn undo(&mut self, cx: &mut Cx<'_>, redo: bool) -> Option<String> {
         // The pattern dialog takes Undo as its Cancel, and the delete confirm waits for an answer.
-        if self.sketch_pattern.is_some() {
+        if Self::pattern_draft(&cx.read()).is_some() {
             if redo {
                 return None;
             }

@@ -110,7 +110,7 @@ impl PartWorkspace {
         DialogKey {
             step: self.selected_step,
             sketching: Self::session(cx).active_sketch.is_some(),
-            pattern: self.sketch_pattern.is_some(),
+            pattern: Self::pattern_draft(cx).is_some(),
             section: self.analysis.section_edited(),
         }
     }

@@ -138,7 +138,7 @@ impl PartWorkspace {
     /// The number of the open step dialog that typing goes to: the one Tab moved to, else the first.
     pub(crate) fn typing_target(&self, cx: &ViewCx<'_>) -> Option<Number> {
         if Self::session(cx).active_sketch.is_some()
-            || self.sketch_pattern.is_some()
+            || Self::pattern_draft(cx).is_some()
             || self.calibration.is_some()
             || self.end_face_pending
         {

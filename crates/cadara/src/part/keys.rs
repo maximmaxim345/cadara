@@ -21,7 +21,7 @@ impl PartWorkspace {
         message: &Message,
     ) -> Option<iced::Task<Message>> {
         let confirming_delete = self.confirm_delete_step.is_some();
-        let pattern_open = self.sketch_pattern.is_some();
+        let pattern_open = Self::pattern_draft(&cx.read()).is_some();
         match message {
             // The pattern dialog takes the sketch dialog's keys and footer while it is open.
             Message::Confirm | Message::Step(StepMessage::AcceptStep) if pattern_open => {
@@ -152,10 +152,10 @@ impl PartWorkspace {
         if cancelled {
             return;
         }
-        if self.sketch_pattern.is_some() {
-            if let Some(field) = self.sketch_pattern.as_ref().and_then(|e| e.field) {
+        if Self::pattern_draft(&cx.read()).is_some() {
+            if let Some(field) = self.pattern_field {
                 self.update_sketch_pattern(cx, PatternMessage::Activate(field));
-            } else if !self.pattern_changed() {
+            } else if !Self::pattern_changed(&cx.read()) {
                 self.update_sketch_pattern(cx, PatternMessage::Cancel);
             }
         } else if self.confirm_delete_step.is_some() {

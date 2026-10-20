@@ -306,10 +306,9 @@ impl PartWorkspace {
                 _ => 0.0,
             }),
             Field::SectionOffset | Field::Calibration => None,
-            Field::SketchPattern(value) => self
-                .sketch_pattern
-                .as_ref()
-                .and_then(|e| value.get(&e.pattern.kind)),
+            Field::SketchPattern(value) => {
+                Self::pattern_draft(&cx.read()).and_then(|e| value.get(&e.pattern.kind))
+            }
         }
         .unwrap_or(0.0);
         let units = Self::units(&cx.read());

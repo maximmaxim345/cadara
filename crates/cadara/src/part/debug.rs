@@ -122,16 +122,11 @@ impl PartWorkspace {
     }
 
     /// Sketch pattern messages, `None` for names the pattern dialog does not take.
-    pub(crate) fn debug_pattern_message(
-        &self,
-        cx: &ViewCx<'_>,
-        head: &str,
-        arg: &str,
-    ) -> Option<Message> {
+    pub(crate) fn debug_pattern_message(cx: &ViewCx<'_>, head: &str, arg: &str) -> Option<Message> {
         use crate::part::params::PatternKind;
         use crate::part::sketch_patterns::{PatternField, PatternMessage};
         use modeling_module::operation::sketch_pattern::{AngleSpread, PatternValue};
-        let open = self.sketch_pattern.is_some();
+        let open = Self::pattern_draft(cx).is_some();
         let nth_pattern = || {
             let (_, sketch) = Self::active_sketch(cx)?;
             Some(sketch.patterns.get(arg.parse::<usize>().ok()?)?.0)
@@ -410,7 +405,7 @@ impl PartWorkspace {
     /// Maps a debug command name to a message of the part.
     #[allow(clippy::too_many_lines)]
     fn debug_part_message(&self, cx: &ViewCx<'_>, head: &str, arg: &str) -> Option<Message> {
-        if let Some(message) = self.debug_pattern_message(cx, head, arg) {
+        if let Some(message) = Self::debug_pattern_message(cx, head, arg) {
             return Some(message);
         }
         if let Some(message) = crate::analysis::debug_message(head, arg, &Self::user(cx).sections) {

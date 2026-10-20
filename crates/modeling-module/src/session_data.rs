@@ -290,6 +290,25 @@ impl Draft {
     }
 }
 
+/// The sketch pattern dialog open over the draft's sketch.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct PatternDraft {
+    pub id: Uuid,
+    pub pattern: crate::operation::sketch_pattern::SketchPattern,
+    /// The pattern as the dialog opened with it.
+    pub opened: crate::operation::sketch_pattern::SketchPattern,
+    /// The dialog edits a stored pattern, whose type stays since its copies derive from it.
+    pub existing: bool,
+    /// Each type's layout (mirror, linear, circular), kept while the type changes.
+    pub layouts: [crate::operation::sketch_pattern::PatternKind; 3],
+    /// Text typed into the number fields.
+    pub texts: BTreeMap<crate::operation::sketch_pattern::PatternValue, String>,
+    /// Draft undo steps when the dialog opened, Cancel undoes back to it.
+    pub history: usize,
+    /// Draft undo steps before the dialog's newest preview step, `None` while the draft shows no preview.
+    pub preview_from: Option<usize>,
+}
+
 /// Per-session editing context, not persisted and not undo-tracked.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionData {
@@ -310,6 +329,8 @@ pub struct SessionData {
     pub draft_notice: Option<String>,
     /// Whether a handle is being dragged, which leaves the slow body difference out of the draft's preview.
     pub handle_drag: bool,
+    /// The sketch pattern dialog open over the draft's sketch, which ends with the draft.
+    pub sketch_pattern: Option<PatternDraft>,
 }
 
 impl SessionData {
@@ -428,6 +449,8 @@ pub enum SessionChange {
     SetHandleDrag(bool),
     /// Shows a notice in the open draft's dialog until the draft closes, `None` removes it.
     NoteDraft(Option<String>),
+    /// Opens, changes or closes (`None`) the sketch pattern dialog of the open draft.
+    SetSketchPattern(Option<PatternDraft>),
     CloseDraft,
 }
 
@@ -460,6 +483,7 @@ impl DataSection for SessionData {
             SessionChange::OpenDraft(draft) => {
                 self.draft = Some(draft);
                 self.draft_notice = None;
+                self.sketch_pattern = None;
             }
             SessionChange::EditDraft(edit) => {
                 if let Some(draft) = &mut self.draft {
@@ -504,9 +528,11 @@ impl DataSection for SessionData {
             }
             SessionChange::SetHandleDrag(dragging) => self.handle_drag = dragging,
             SessionChange::NoteDraft(notice) => self.draft_notice = notice,
+            SessionChange::SetSketchPattern(pattern) => self.sketch_pattern = pattern,
             SessionChange::CloseDraft => {
                 self.draft = None;
                 self.draft_notice = None;
+                self.sketch_pattern = None;
             }
         }
     }
@@ -531,6 +557,7 @@ impl DataSection for SessionData {
             SessionChange::SetDraftPreview(_) => "Toggle step preview",
             SessionChange::SetHandleDrag(_) => "Drag handle",
             SessionChange::NoteDraft(_) => "Note in step dialog",
+            SessionChange::SetSketchPattern(_) => "Change sketch pattern dialog",
             SessionChange::CloseDraft => "Close step dialog",
         }
         .into()

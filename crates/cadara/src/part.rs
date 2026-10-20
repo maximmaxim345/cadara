@@ -106,8 +106,8 @@ pub struct PartWorkspace {
     prompt_blink: Option<iced::time::Instant>,
     /// Dimension whose value is being typed.
     dimension_edit: Option<crate::part::dimension::DimensionEdit>,
-    /// The open sketch pattern dialog.
-    sketch_pattern: Option<crate::part::sketch_patterns::PatternEdit>,
+    /// The pick field of the open sketch pattern dialog that clicks go to.
+    pattern_field: Option<crate::part::sketch_patterns::PatternField>,
     /// Constraint glyph under the cursor.
     hovered_glyph: Option<Uuid>,
     /// Sketch clicks already seen, see `ModelingViewportState::sketch_clicks`.
@@ -172,7 +172,7 @@ impl PartWorkspace {
             sketch_notice: None,
             prompt_blink: None,
             dimension_edit: None,
-            sketch_pattern: None,
+            pattern_field: None,
             hovered_glyph: None,
             seen_sketch_clicks: 0,
             reorder_notice: None,
