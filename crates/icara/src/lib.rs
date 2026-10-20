@@ -79,7 +79,7 @@ pub use selection_field::{selection_field, SelectionField};
 pub use shield::shield;
 pub use status::{status_block, StatusLine};
 pub use suggestion_bar::suggestion_bar;
-pub use swipe::swipe;
+pub use swipe::{swipe, swipe_left};
 pub use system_keyboard::system_keyboard;
 pub use tab::{document_tab, tab, tab_strip, DocumentTab};
 pub use tap_area::{tap_area, TapArea};

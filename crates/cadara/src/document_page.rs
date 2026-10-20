@@ -253,14 +253,15 @@ pub fn drawer<'a>(
         )
         .on_press(Message::CloseDrawer),
     );
-    let panels = shield(
+    let panels = shield(icara::swipe_left(
         container(iced::widget::scrollable(
             container(side).padding(FLOAT_MARGIN),
         ))
         .style(icara::floating::drawer_style)
         .width(page.drawer_width())
         .height(Fill),
-    );
+        Message::CloseDrawer,
+    ));
     iced::widget::stack![
         container(scrim).padding(below_header),
         container(panels).padding(below_header),

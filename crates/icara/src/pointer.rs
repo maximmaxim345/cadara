@@ -171,6 +171,11 @@ fn claim(press: &Press) -> bool {
     })
 }
 
+/// Whether a widget took the long press of `finger`.
+pub(crate) fn claimed(finger: touch::Finger) -> bool {
+    CLAIMED.with(|claimed| claimed.get().is_some_and(|(claimed, _)| claimed == finger))
+}
+
 /// Ends the claim of the press of `finger`, which lifted.
 fn release_claim(finger: touch::Finger) {
     CLAIMED.with(|claimed| {

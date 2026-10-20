@@ -18,13 +18,25 @@ pub fn swipe<'a, Message: 'a>(
 ) -> Element<'a, Message> {
     Element::new(Swipe {
         content: crate::finger_tap(content),
-        on_swipe: Box::new(on_swipe),
+        on_swipe: Box::new(move |left| Some(on_swipe(left))),
+    })
+}
+
+/// Wraps `content` so a finger swiping to the left across it sends
+/// `on_swipe`, while every finger event still reaches `content`.
+pub fn swipe_left<'a, Message: Clone + 'a>(
+    content: impl Into<Element<'a, Message>>,
+    on_swipe: Message,
+) -> Element<'a, Message> {
+    Element::new(Swipe {
+        content: content.into(),
+        on_swipe: Box::new(move |left| left.then(|| on_swipe.clone())),
     })
 }
 
 struct Swipe<'a, Message> {
     content: Element<'a, Message>,
-    on_swipe: Box<dyn Fn(bool) -> Message + 'a>,
+    on_swipe: Box<dyn Fn(bool) -> Option<Message> + 'a>,
 }
 
 /// The finger that went down on the content and where.
@@ -121,8 +133,12 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Swipe<'_, Message
             Event::Touch(touch::Event::FingerLifted { id, position }) => {
                 if let Some((_, start)) = state.0.take_if(|(finger, _)| finger == id) {
                     let (dx, dy) = (position.x - start.x, position.y - start.y);
-                    if dx.abs() > SWIPE && dy.abs() < dx.abs() {
-                        shell.publish((self.on_swipe)(dx < 0.0));
+                    let swiped = dx.abs() > SWIPE && dy.abs() < dx.abs();
+                    if let Some(message) = (swiped && !crate::pointer::claimed(*id))
+                        .then(|| (self.on_swipe)(dx < 0.0))
+                        .flatten()
+                    {
+                        shell.publish(message);
                     }
                 }
             }
