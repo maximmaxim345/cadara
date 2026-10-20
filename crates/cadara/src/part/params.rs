@@ -92,80 +92,7 @@ impl PartWorkspace {
     #[allow(clippy::too_many_lines)]
     pub(crate) fn update_params(&mut self, cx: &mut Cx<'_>, message: &DraftMessage) {
         match message {
-            // The toolbar disables adding while a dialog is open.
-            DraftMessage::AddStep(_) if Self::draft(&cx.read()).is_some() => {}
-            DraftMessage::AddStep(kind) => {
-                // The value draft belongs to the previous step's panel.
-                self.value_input.clear();
-                let Some((operation, label)) = Self::new_step_operation(&cx.read(), *kind) else {
-                    return;
-                };
-                let name = Self::next_step_name(&cx.read(), label);
-                let id = Uuid::new_v4();
-                let rollback = Self::session(&cx.read()).rollback;
-                let insert_before = Self::new_step_position(&cx.read());
-                // A face picked before pressing Sketch becomes its plane.
-                let face_plane = matches!(kind, StepKind::Sketch)
-                    .then(|| Self::picked_face_sketch_plane(&cx.read()))
-                    .flatten();
-                let mut operation = operation;
-                if let (ModelingOperation::Sketch(sketch), Some(plane)) =
-                    (&mut operation, &face_plane)
-                {
-                    sketch.plane = plane.clone();
-                }
-                if crate::part::draft::uses_draft(&operation) {
-                    let preselection = self.preselection(&cx.read());
-                    self.body_selected = None;
-                    Self::pick_bodies(&preselection, &mut operation);
-                    self.add_draft_step(cx, operation, id, name, insert_before, &preselection);
-                    if face_plane.is_some() {
-                        cx.viewport
-                            .state
-                            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                                s.selected.clear();
-                            });
-                    }
-                    return;
-                }
-                Self::commit(cx, |data, cb| {
-                    data.apply_persistent(
-                        ModelingTransaction::Create(Create {
-                            id,
-                            before: insert_before,
-                            name: name.clone(),
-                            operation,
-                            part_number: None,
-                        }),
-                        cb,
-                    );
-                    if rollback != Rollback::End {
-                        data.apply_session(SessionChange::SetRollback(Rollback::After(id)), cb);
-                    }
-                    if let Some(plane) = &face_plane {
-                        data.apply_persistent(
-                            ModelingTransaction::Edit {
-                                step_id: id,
-                                change: ModelingChange::Sketch(SketchChange::SetPlane(
-                                    plane.clone(),
-                                )),
-                            },
-                            cb,
-                        );
-                    }
-                    if matches!(kind, StepKind::Sketch) {
-                        data.apply_session(SessionChange::EnterSketch(id), cb);
-                    }
-                });
-                if face_plane.is_some() {
-                    cx.viewport
-                        .state
-                        .with_plugin_state_mut(|s: &mut ModelingViewportState| s.selected.clear());
-                }
-                self.pending_step = (!matches!(kind, StepKind::Sketch)).then_some(id);
-                self.selected_step = Some(id);
-                self.rename_draft = name;
-            }
+            DraftMessage::AddStep(kind) => self.add_step(cx, *kind),
             DraftMessage::ValueInput(text) => {
                 self.params.typing = None;
                 self.value_input.clone_from(text);
@@ -242,6 +169,80 @@ impl PartWorkspace {
                 self.sync_offset_input(&cx.read());
             }
         }
+    }
+
+    /// Opens a new step of `kind` filled from the selection.
+    pub(crate) fn add_step(&mut self, cx: &mut Cx<'_>, kind: StepKind) {
+        // The toolbar disables adding while a dialog is open.
+        if Self::draft(&cx.read()).is_some() {
+            return;
+        }
+        // The value draft belongs to the previous step's panel.
+        self.value_input.clear();
+        let Some((operation, label)) = Self::new_step_operation(&cx.read(), kind) else {
+            return;
+        };
+        let name = Self::next_step_name(&cx.read(), label);
+        let id = Uuid::new_v4();
+        let rollback = Self::session(&cx.read()).rollback;
+        let insert_before = Self::new_step_position(&cx.read());
+        // A face picked before pressing Sketch becomes its plane.
+        let face_plane = matches!(kind, StepKind::Sketch)
+            .then(|| Self::picked_face_sketch_plane(&cx.read()))
+            .flatten();
+        let mut operation = operation;
+        if let (ModelingOperation::Sketch(sketch), Some(plane)) = (&mut operation, &face_plane) {
+            sketch.plane = plane.clone();
+        }
+        if crate::part::draft::uses_draft(&operation) {
+            let preselection = self.preselection(&cx.read());
+            self.body_selected = None;
+            Self::pick_bodies(&preselection, &mut operation);
+            self.add_draft_step(cx, operation, id, name, insert_before, &preselection);
+            if face_plane.is_some() {
+                cx.viewport
+                    .state
+                    .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                        s.selected.clear();
+                    });
+            }
+            return;
+        }
+        Self::commit(cx, |data, cb| {
+            data.apply_persistent(
+                ModelingTransaction::Create(Create {
+                    id,
+                    before: insert_before,
+                    name: name.clone(),
+                    operation,
+                    part_number: None,
+                }),
+                cb,
+            );
+            if rollback != Rollback::End {
+                data.apply_session(SessionChange::SetRollback(Rollback::After(id)), cb);
+            }
+            if let Some(plane) = &face_plane {
+                data.apply_persistent(
+                    ModelingTransaction::Edit {
+                        step_id: id,
+                        change: ModelingChange::Sketch(SketchChange::SetPlane(plane.clone())),
+                    },
+                    cb,
+                );
+            }
+            if matches!(kind, StepKind::Sketch) {
+                data.apply_session(SessionChange::EnterSketch(id), cb);
+            }
+        });
+        if face_plane.is_some() {
+            cx.viewport
+                .state
+                .with_plugin_state_mut(|s: &mut ModelingViewportState| s.selected.clear());
+        }
+        self.pending_step = (!matches!(kind, StepKind::Sketch)).then_some(id);
+        self.selected_step = Some(id);
+        self.rename_draft = name;
     }
 
     /// The operation and name of a new step of `kind`, `None` for kinds that start elsewhere.
@@ -488,12 +489,7 @@ impl PartWorkspace {
                     plane: SketchPlane::World(modeling_module::operation::sketch::Plane::YZ),
                 },
                 (PatternKind::Linear, _) => linear,
-                (PatternKind::Circular, _) => Pattern::Circular {
-                    source,
-                    axis: Axis::world(WorldAxis::Z),
-                    count: 4,
-                    angle: std::f64::consts::TAU,
-                },
+                (PatternKind::Circular, _) => Self::default_circular(source),
             };
         });
         // Every type keeps the Features and Bodies fields, the other fields belong to the old type.
@@ -504,6 +500,16 @@ impl PartWorkspace {
             self.deactivate_field(cx);
         }
         self.load_numbers();
+    }
+
+    /// A new circular pattern of `source`: four copies all around the Z axis.
+    pub(crate) const fn default_circular(source: PatternSource) -> Pattern {
+        Pattern::Circular {
+            source,
+            axis: Axis::world(WorldAxis::Z),
+            count: 4,
+            angle: std::f64::consts::TAU,
+        }
     }
 
     /// Switches what the drafted pattern copies, emptying its picks and picking the new kind.
