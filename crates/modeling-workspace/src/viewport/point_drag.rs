@@ -492,24 +492,32 @@ impl PointDrag {
         if let Some((id, constraint)) = turned {
             self.break_stored(&base, id, &constraint, cursor);
             solved = self.judged_solve(sketch, cursor)?;
-        } else if px(&solved) > TETHER_PX {
-            let state = self.state();
-            let fresh = self
-                .holder
-                .as_ref()
-                .filter(|h| h.state == state && solved.gap <= 2.0 * h.gap);
-            let found = if let Some(holder) = fresh {
-                holder.found.clone()
-            } else {
-                let found = self.find_holder(&base, &solved, judge);
-                self.holder = Some(Holder {
-                    state,
-                    found: found.clone(),
-                    gap: solved.gap,
-                });
-                found
-            };
-            if let Some((id, constraint)) = found {
+        } else {
+            // A break can leave another automatic constraint holding the point, judged against the cursor before the far ends follow.
+            loop {
+                if px(&solved) <= TETHER_PX {
+                    break;
+                }
+                let base = self.base(sketch);
+                let state = self.state();
+                let fresh = self
+                    .holder
+                    .as_ref()
+                    .filter(|h| h.state == state && solved.gap <= 2.0 * h.gap);
+                let found = if let Some(holder) = fresh {
+                    holder.found.clone()
+                } else {
+                    let found = self.find_holder(&base, &solved, judge);
+                    self.holder = Some(Holder {
+                        state,
+                        found: found.clone(),
+                        gap: solved.gap,
+                    });
+                    found
+                };
+                let Some((id, constraint)) = found else {
+                    break;
+                };
                 // Held snaps let go by their zones above, stored ones once the gap passes their hold.
                 let stored = !self.held.iter().any(|(i, _)| *i == id);
                 if stored && px(&solved) > hold_px(&base, point, &constraint, cursor) {
@@ -517,6 +525,7 @@ impl PointDrag {
                     solved = self.judged_solve(sketch, cursor)?;
                 } else {
                     self.holding = Some(constraint);
+                    break;
                 }
             }
         }

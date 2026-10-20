@@ -1012,6 +1012,45 @@ fn a_corner_held_by_two_automatic_directions_breaks_them_and_leaves_its_far_ends
 }
 
 #[test]
+fn a_corner_dragged_slowly_off_two_automatic_directions_never_jumps_back() {
+    let sketch = with_automatic(
+        Sketch {
+            points: vec![
+                point(1, 0.0, 0.0, false),
+                point(2, 2.0, 0.0, false),
+                point(3, 2.0, 2.0, false),
+                point(4, 0.0, 2.0, false),
+            ],
+            entities: vec![
+                line(11, 1, 2),
+                line(12, 2, 3),
+                line(13, 3, 4),
+                line(14, 4, 1),
+            ],
+            ..Sketch::default()
+        },
+        vec![
+            (22, SketchConstraint::Vertical { line: id(12) }, 12),
+            (23, SketchConstraint::Horizontal { line: id(13) }, 13),
+            (24, SketchConstraint::Vertical { line: id(14) }, 14),
+        ],
+    );
+    let mut point_drag = PointDrag::new(id(3));
+    let mut last = Point2D::new(2.0, 2.0);
+    for i in 2..=36 {
+        let to = 2.0 + f64::from(i) * 0.0125;
+        let solved = drag(&mut point_drag, &sketch, &[(to, to)]);
+        let now = at(&solved, 3);
+        assert!(
+            now.x >= last.x - 1e-6 && now.y >= last.y - 1e-6,
+            "move {i}: {last:?} to {now:?}"
+        );
+        last = now;
+    }
+    assert!(last.distance(Point2D::new(2.45, 2.45)) < 1e-6);
+}
+
+#[test]
 fn a_free_drag_leaves_what_snapped_behind_and_lets_go_of_it_only_where_it_moved() {
     let sketch = circle_on_square();
     let mut along = PointDrag::new(id(3));
