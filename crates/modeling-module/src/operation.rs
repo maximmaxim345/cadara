@@ -62,6 +62,10 @@ pub enum ModelingChange {
     Pattern(pattern::PatternChange),
     Move(move_body::MoveBodyChange),
     ReferenceImage(reference_image::ReferenceImageChange),
+    /// Turns a fillet into a chamfer of the same edges and size.
+    ToChamfer,
+    /// Turns a chamfer into a fillet of the same edges and size.
+    ToFillet,
 }
 
 impl ModelingChange {
@@ -81,6 +85,8 @@ impl ModelingChange {
             Self::Pattern(c) => c.undo_name(),
             Self::Move(c) => c.undo_name(),
             Self::ReferenceImage(c) => c.undo_name(),
+            Self::ToChamfer => "Make chamfer",
+            Self::ToFillet => "Make fillet",
         }
     }
 
@@ -127,11 +133,23 @@ impl Operation for ModelingOperation {
             (Self::Pattern(op), ModelingChange::Pattern(c)) => op.apply_change(c),
             (Self::Move(op), ModelingChange::Move(c)) => op.apply_change(c),
             (Self::ReferenceImage(op), ModelingChange::ReferenceImage(c)) => op.apply_change(c),
+            (operation @ Self::Fillet(_), ModelingChange::ToChamfer) => {
+                if let Self::Fillet(fillet) = &*operation {
+                    if let Some(chamfer) = fillet.to_chamfer() {
+                        *operation = Self::Chamfer(chamfer);
+                    }
+                }
+            }
+            (operation @ Self::Chamfer(_), ModelingChange::ToFillet) => {
+                if let Self::Chamfer(chamfer) = &*operation {
+                    *operation = Self::Fillet(chamfer.to_fillet());
+                }
+            }
             _ => {}
         }
     }
 
-    /// Empty when the kinds differ.
+    /// Empty when the kinds differ, except a fillet and a chamfer that convert into each other.
     fn changes_to(&self, target: &Self) -> Vec<ModelingChange> {
         fn wrap<C>(changes: Vec<C>, kind: fn(C) -> ModelingChange) -> Vec<ModelingChange> {
             changes.into_iter().map(kind).collect()
@@ -152,6 +170,14 @@ impl Operation for ModelingOperation {
             (Self::ReferenceImage(a), Self::ReferenceImage(b)) => {
                 wrap(a.changes_to(b), ModelingChange::ReferenceImage)
             }
+            (Self::Fillet(a), Self::Chamfer(b)) => a.to_chamfer().map_or_else(Vec::new, |a| {
+                std::iter::once(ModelingChange::ToChamfer)
+                    .chain(wrap(a.changes_to(b), ModelingChange::Chamfer))
+                    .collect()
+            }),
+            (Self::Chamfer(a), Self::Fillet(b)) => std::iter::once(ModelingChange::ToFillet)
+                .chain(wrap(a.to_fillet().changes_to(b), ModelingChange::Fillet))
+                .collect(),
             _ => vec![],
         }
     }

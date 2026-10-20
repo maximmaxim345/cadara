@@ -783,3 +783,75 @@ fn reverting_a_draft_to_its_opening_leaves_no_changes() {
     );
     assert!(!draft.has_changes(), "a revert leaves nothing to redo");
 }
+
+#[test]
+fn an_edited_fillet_converted_to_a_chamfer_commits_its_edges_size_and_expression() {
+    use modeling_module::operation::chamfer::{Chamfer, ChamferTarget};
+    use modeling_module::operation::fillet::FilletTarget;
+    let mut f = Fixture::new();
+    let id = Uuid::from_u128(2);
+    let edge = TopoRef {
+        name: TopoName {
+            step: Uuid::from_u128(8),
+            kind: SubshapeKind::Edge,
+            tag: NameTag::FaceAmong { index: 0 },
+            parents: vec![],
+        },
+        selector: RefSelector::Single,
+        fingerprint: Fingerprint {
+            centroid: [0.0; 3],
+            size: 1.0,
+            geometry: GeometryKey::Unknown,
+        },
+        adjacency: vec![],
+    };
+    f.commit(|data, cb| {
+        data.apply_persistent(
+            ModelingTransaction::SetParameter(Parameter {
+                name: "r".into(),
+                expression: Expression::new("2", Units::default()),
+            }),
+            cb,
+        );
+    });
+    let mut draft = new_fillet_draft(id);
+    draft.step.operation = ModelingOperation::Fillet(Fillet {
+        radius: 2.0,
+        target: FilletTarget::Edges(vec![edge.clone()]),
+    });
+    f.session(SessionChange::OpenDraft(draft));
+    f.session(SessionChange::EditDraft(
+        ModelingTransaction::SetExpression {
+            step_id: id,
+            input: Input::Number(Number::Radius),
+            expression: Some(Expression::new("r", Units::default())),
+        },
+    ));
+    f.accept();
+    let committed = f.steps().into_iter().find(|s| s.id == id).unwrap();
+    f.session(SessionChange::OpenDraft(Draft {
+        step: committed.clone(),
+        origin: DraftOrigin::Edit { edits: vec![] },
+        preview: true,
+        history: vec![],
+        redo: vec![],
+    }));
+    let chamfer = ModelingOperation::Chamfer(Chamfer {
+        distance: 2.0,
+        target: ChamferTarget::Edges(vec![edge]),
+    });
+    for change in committed.operation.changes_to(&chamfer) {
+        f.session(SessionChange::EditDraft(ModelingTransaction::Edit {
+            step_id: id,
+            change,
+        }));
+    }
+    f.accept();
+
+    let step = f.steps().into_iter().find(|s| s.id == id).unwrap();
+    assert_eq!(step.operation, chamfer);
+    assert_eq!(
+        step.expressions.iter().map(|(i, _)| *i).collect::<Vec<_>>(),
+        [Input::Number(Number::Distance)]
+    );
+}

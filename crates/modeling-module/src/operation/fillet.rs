@@ -17,6 +17,20 @@ impl Hash for Fillet {
     }
 }
 
+impl Fillet {
+    /// A chamfer of the same edges with the radius as its distance, `None` for a target a chamfer can't hold.
+    #[must_use]
+    pub fn to_chamfer(&self) -> Option<crate::operation::chamfer::Chamfer> {
+        let FilletTarget::Edges(edges) = &self.target else {
+            return None;
+        };
+        Some(crate::operation::chamfer::Chamfer {
+            distance: self.radius,
+            target: crate::operation::chamfer::ChamferTarget::Edges(edges.clone()),
+        })
+    }
+}
+
 impl Default for Fillet {
     fn default() -> Self {
         // No target yet: a freshly added fillet stays inert until the user

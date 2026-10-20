@@ -37,7 +37,28 @@ impl Step {
     /// Applies an edit or expression transaction, ignoring every other transaction.
     pub(crate) fn apply_edit(&mut self, edit: ModelingTransaction) {
         match edit {
-            ModelingTransaction::Edit { change, .. } => self.operation.apply_change(change),
+            ModelingTransaction::Edit { change, .. } => {
+                let renamed = match change {
+                    crate::operation::ModelingChange::ToChamfer => {
+                        Some((Number::Radius, Number::Distance))
+                    }
+                    crate::operation::ModelingChange::ToFillet => {
+                        Some((Number::Distance, Number::Radius))
+                    }
+                    _ => None,
+                };
+                self.operation.apply_change(change);
+                // The converted size keeps the expression it was typed as.
+                if let Some((from, to)) =
+                    renamed.filter(|(_, to)| to.get(&self.operation).is_some())
+                {
+                    for (input, _) in &mut self.expressions {
+                        if *input == Input::Number(from) {
+                            *input = Input::Number(to);
+                        }
+                    }
+                }
+            }
             ModelingTransaction::ReplaceReferences { replacements, .. } => {
                 for (from, to) in &replacements {
                     self.operation.replace_reference(from, to);

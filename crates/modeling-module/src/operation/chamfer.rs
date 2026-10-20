@@ -19,6 +19,18 @@ impl Hash for Chamfer {
     }
 }
 
+impl Chamfer {
+    /// A fillet of the same edges with the distance as its radius.
+    #[must_use]
+    pub fn to_fillet(&self) -> crate::operation::fillet::Fillet {
+        let ChamferTarget::Edges(edges) = &self.target;
+        crate::operation::fillet::Fillet {
+            radius: self.distance,
+            target: crate::operation::fillet::FilletTarget::Edges(edges.clone()),
+        }
+    }
+}
+
 impl Default for Chamfer {
     fn default() -> Self {
         Self {
