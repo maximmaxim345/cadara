@@ -36,8 +36,8 @@ pub struct Host {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShellMenu {
     Title,
-    /// The dropdown of the toolbar group at this index.
-    Toolbar(usize),
+    /// A dropdown of the toolbar.
+    Toolbar(icara::Dropdown),
 }
 
 impl Tab {

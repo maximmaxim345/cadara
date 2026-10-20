@@ -9,22 +9,11 @@ impl App {
     /// The tab bar over the toolbar groups along the top edge, the groups alone without tabs.
     pub(crate) fn header(&self) -> iced::Element<'_, Message> {
         let page = self.page();
+        let on_open = |dropdown, at| Message::OpenMenu(ShellMenu::Toolbar(dropdown), at);
+        let groups = self.shown_groups();
         let band = if page.class == SizeClass::Wide {
-            icara::toolbar_band(&self.toolbar_groups(false), |group, at| {
-                Message::OpenMenu(ShellMenu::Toolbar(group), at)
-            })
+            icara::toolbar_band(&groups, on_open)
         } else {
-            let groups: Vec<_> = self
-                .toolbar_groups(false)
-                .into_iter()
-                .map(|mut group| {
-                    if !group.pinned {
-                        group.tools.retain(|tool| tool.fit != icara::Fit::Invalid);
-                    }
-                    group
-                })
-                .filter(|group| !group.tools.is_empty())
-                .collect();
             let open = self.gallery == Some(Gallery::Toolbar);
             icara::scrolling_toolbar(
                 &groups,
@@ -32,6 +21,7 @@ impl App {
                     open,
                     Message::Gallery((!open).then_some(Gallery::Toolbar)),
                 ),
+                on_open,
             )
         };
         let band = iced::widget::container(band)
@@ -43,6 +33,24 @@ impl App {
         } else {
             band.into()
         }
+    }
+
+    /// The groups the header shows, on Compact and Phone windows unpinned ones without the tools that can't run.
+    pub(crate) fn shown_groups(&self) -> Vec<ToolGroup<Message>> {
+        let groups = self.toolbar_groups(false);
+        if self.page().class == SizeClass::Wide {
+            return groups;
+        }
+        groups
+            .into_iter()
+            .map(|mut group| {
+                if !group.pinned {
+                    group.tools.retain(|tool| tool.fit != icara::Fit::Invalid);
+                }
+                group
+            })
+            .filter(|group| !group.tools.is_empty())
+            .collect()
     }
 
     /// The history group, then the groups of the workspace on screen.
@@ -103,10 +111,19 @@ impl App {
         let (target, position) = tab.menu?;
         let items = match target {
             ShellMenu::Title => self.title_menu_items(title_entries),
-            ShellMenu::Toolbar(group) => self
-                .toolbar_groups(false)
+            ShellMenu::Toolbar(icara::Dropdown::Group(group)) => self
+                .shown_groups()
                 .get(group)?
                 .menu_items(|m| Message::MenuPick(Box::new(m))),
+            ShellMenu::Toolbar(icara::Dropdown::Variants { group, tool }) => self
+                .shown_groups()
+                .get(group)?
+                .tools
+                .get(tool)?
+                .variants
+                .iter()
+                .map(|item| item.clone().map(&|m| Message::MenuPick(Box::new(m))))
+                .collect(),
         };
         let window = tab.viewport.bounds();
         let height = icara::menu::menu_height(&items);

@@ -86,7 +86,7 @@ pub use tap_area::{tap_area, TapArea};
 pub use theme::theme;
 pub use timeline::{timeline, RailMark};
 pub use toolbar::{
-    captioned_group, scrolling_toolbar, toolbar_band, toolbar_group, Fit, Tool, ToolGroup,
+    captioned_group, scrolling_toolbar, toolbar_band, toolbar_group, Dropdown, Fit, Tool, ToolGroup,
 };
 pub use tooltip::{accent_icon_tip, icon_tip, tip, tooltip};
 pub use touch_hover::touch_hover;

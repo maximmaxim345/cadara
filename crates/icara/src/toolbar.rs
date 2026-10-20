@@ -6,7 +6,9 @@ use crate::menu::{menu_item, MenuItem};
 use crate::overflow::{anchored, overflow};
 use crate::share_row::{share_row, Cell};
 use crate::side_scroll::side_scroll;
-use crate::theme::{toolbar_group_style, ACCENT, TEXT_CAPTION, TEXT_TINY, TOOL_ICON};
+use crate::theme::{
+    button_style, toolbar_group_style, ACCENT, RADIUS_MD, TEXT_CAPTION, TEXT_TINY, TOOL_ICON,
+};
 use iced::widget::{container, row, scrollable, text};
 use iced::{Element, Point};
 
@@ -61,6 +63,8 @@ pub struct Tool<Message> {
     pub key: Option<&'static str>,
     /// [`Fit::Partial`] for an enabled tool and [`Fit::Invalid`] for a disabled one unless set.
     pub fit: Fit,
+    /// Other ways to run the tool, listed by a chevron beside its button.
+    pub variants: Vec<MenuItem<Message>>,
 }
 
 impl<Message> Tool<Message> {
@@ -83,6 +87,7 @@ impl<Message> Tool<Message> {
             on_press,
             tip: None,
             key: None,
+            variants: Vec::new(),
         }
     }
 
@@ -110,6 +115,12 @@ impl<Message> Tool<Message> {
         self
     }
 
+    #[must_use]
+    pub fn variants(mut self, variants: Vec<MenuItem<Message>>) -> Self {
+        self.variants = variants;
+        self
+    }
+
     /// The same tool sending `f` of its message.
     pub fn map<B>(self, f: impl Fn(Message) -> B) -> Tool<B> {
         Tool {
@@ -117,12 +128,22 @@ impl<Message> Tool<Message> {
             label: self.label,
             active: self.active,
             accent: self.accent,
-            on_press: self.on_press.map(f),
+            on_press: self.on_press.map(&f),
             tip: self.tip,
             key: self.key,
             fit: self.fit,
+            variants: self.variants.into_iter().map(|item| item.map(&f)).collect(),
         }
     }
+}
+
+/// A dropdown a toolbar band opens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Dropdown {
+    /// The tools of a collapsed group.
+    Group(usize),
+    /// The variants of the tool at index `tool` of the group at index `group`.
+    Variants { group: usize, tool: usize },
 }
 
 /// A captioned group of toolbar buttons that collapses into a dropdown when space is short.
@@ -158,57 +179,93 @@ impl<Message: Clone> ToolGroup<Message> {
         }
     }
 
-    fn expanded<'a>(&self) -> Element<'a, Message>
+    fn expanded<'a>(
+        &self,
+        on_open: impl Fn(usize, Point) -> Message + Clone + 'a,
+    ) -> Element<'a, Message>
     where
         Message: 'a,
     {
-        captioned_group(self.caption.clone(), row(self.buttons()).spacing(3))
+        captioned_group(self.caption.clone(), row(self.buttons(on_open)).spacing(3))
     }
 
-    /// A button per tool, in toolbar order.
-    fn buttons<'a>(&self) -> impl Iterator<Item = Element<'a, Message>> + '_
+    /// A button per tool, in toolbar order, with a chevron sending `on_open` of its index where the tool has variants.
+    fn buttons<'a>(
+        &self,
+        on_open: impl Fn(usize, Point) -> Message + Clone + 'a,
+    ) -> Vec<Element<'a, Message>>
     where
         Message: 'a,
     {
-        self.tools.iter().map(|tool| {
-            let icon = if tool.accent {
-                crate::icon(tool.icon, TOOL_ICON, ACCENT)
-            } else {
-                inline_icon(tool.icon, TOOL_ICON)
-            };
-            let button = crate::hit_area(tool_button(
-                icon,
-                text(tool.label.clone()).size(TEXT_TINY).into(),
-                tool.active,
-                tool.on_press.clone(),
-            ));
-            match &tool.tip {
-                Some(tip) if tool.on_press.is_none() => {
-                    crate::press_tip::press_tip(crate::tooltip(button, tip.clone()), tip.clone())
+        self.tools
+            .iter()
+            .enumerate()
+            .map(|(index, tool)| {
+                let icon = if tool.accent {
+                    crate::icon(tool.icon, TOOL_ICON, ACCENT)
+                } else {
+                    inline_icon(tool.icon, TOOL_ICON)
+                };
+                let button: Element<'a, Message> = tool_button(
+                    icon,
+                    text(tool.label.clone()).size(TEXT_TINY).into(),
+                    tool.active,
+                    tool.on_press.clone(),
+                )
+                .into();
+                let button = match &tool.tip {
+                    Some(tip) if tool.on_press.is_none() => crate::press_tip::press_tip(
+                        crate::tooltip(button, tip.clone()),
+                        tip.clone(),
+                    ),
+                    Some(tip) => crate::tooltip(
+                        button,
+                        tool.key
+                            .map_or_else(|| tip.clone(), |key| format!("{tip} ({key})")),
+                    ),
+                    None => match tool.key {
+                        Some(key) => crate::tooltip(button, format!("{} ({key})", tool.label)),
+                        None => button,
+                    },
+                };
+                if tool.variants.is_empty() {
+                    return crate::hit_area(button);
                 }
-                Some(tip) => crate::tooltip(
-                    button,
-                    tool.key
-                        .map_or_else(|| tip.clone(), |key| format!("{tip} ({key})")),
-                ),
-                None => match tool.key {
-                    Some(key) => crate::tooltip(button, format!("{} ({key})", tool.label)),
-                    None => button,
-                },
-            }
-        })
+                let on_open = on_open.clone();
+                let active = tool.active;
+                let chevron = iced::widget::button(
+                    container(inline_icon(Icon::ChevronDown, 10.0)).center_y(iced::Length::Fill),
+                )
+                .style(move |_theme, status| button_style(status, active, 1.2, RADIUS_MD))
+                .padding([3, 1])
+                .height(iced::Length::Fill)
+                .on_press(on_open(index, Point::ORIGIN));
+                crate::hit_area(
+                    row![button, anchored(chevron, move |at| on_open(index, at))]
+                        .spacing(1)
+                        .height(iced::Length::Shrink),
+                )
+            })
+            .collect()
     }
 
     /// The group scrolling its tools sideways when it gets less than their width.
-    fn scrolling<'a>(&self) -> Cell<'a, Message>
+    fn scrolling<'a>(
+        &self,
+        on_open: impl Fn(usize, Point) -> Message + Clone + 'a,
+    ) -> Cell<'a, Message>
     where
         Message: 'a,
     {
-        let tools = row(self.buttons().map(crate::finger_tap)).spacing(3);
+        let tools = row(self
+            .buttons(on_open.clone())
+            .into_iter()
+            .map(crate::finger_tap))
+        .spacing(3);
         let minimum = (!self.pinned && self.tools.len() > MIN_TOOLS).then(|| {
             captioned_group(
                 self.caption.clone(),
-                row(self.buttons().take(MIN_TOOLS)).spacing(3),
+                row(self.buttons(on_open).into_iter().take(MIN_TOOLS)).spacing(3),
             )
         });
         Cell {
@@ -238,23 +295,47 @@ impl<Message: Clone> ToolGroup<Message> {
         captioned_group(self.caption.clone(), anchored(button, on_open))
     }
 
-    /// The group's tools as dropdown entries, each sending `wrap` of its message.
+    /// The group's tools as dropdown entries sending `wrap` of their message, a tool's variants as its submenu.
     pub fn menu_items(&self, wrap: impl Fn(Message) -> Message) -> Vec<MenuItem<Message>> {
         self.tools
             .iter()
-            .map(|tool| menu_item(tool.label.clone(), tool.on_press.clone().map(&wrap)))
+            .map(|tool| {
+                let on_press = tool
+                    .on_press
+                    .clone()
+                    .filter(|_| tool.variants.is_empty())
+                    .map(&wrap);
+                menu_item(tool.label.clone(), on_press).submenu(
+                    tool.variants
+                        .iter()
+                        .map(|item| item.clone().map(&wrap))
+                        .collect(),
+                )
+            })
             .collect()
     }
 }
 
 /// Lays out `groups` in a row whose groups scroll their tools sideways
 /// when it runs out of room, pinned ones never, followed by `end` at its right end.
+///
+/// `on_open` receives the variants dropdown and where it opens.
 pub fn scrolling_toolbar<'a, Message: Clone + 'a>(
     groups: &[ToolGroup<Message>],
     end: Element<'a, Message>,
+    on_open: impl Fn(Dropdown, Point) -> Message + Clone + 'a,
 ) -> Element<'a, Message> {
     share_row(
-        groups.iter().map(ToolGroup::scrolling).collect(),
+        groups
+            .iter()
+            .enumerate()
+            .map(|(index, group)| {
+                let on_open = on_open.clone();
+                group.scrolling(move |tool, at| {
+                    on_open(Dropdown::Variants { group: index, tool }, at)
+                })
+            })
+            .collect(),
         Some(end),
         10.0,
     )
@@ -263,21 +344,23 @@ pub fn scrolling_toolbar<'a, Message: Clone + 'a>(
 /// Lays out `groups` in a row that collapses them into dropdowns until it fits.
 ///
 /// Groups with the most tools collapse first, pinned ones never, and a row
-/// that still does not fit scrolls sideways. `on_open` receives the group
-/// index and where its dropdown opens.
+/// that still does not fit scrolls sideways. `on_open` receives the dropdown
+/// and where it opens.
 pub fn toolbar_band<'a, Message: Clone + 'a>(
     groups: &[ToolGroup<Message>],
-    on_open: impl Fn(usize, Point) -> Message + Clone + 'a,
+    on_open: impl Fn(Dropdown, Point) -> Message + Clone + 'a,
 ) -> Element<'a, Message> {
     let mut by_size: Vec<usize> = (0..groups.len()).filter(|&i| !groups[i].pinned).collect();
     by_size.sort_by_key(|&i| std::cmp::Reverse(groups[i].tools.len()));
     let stage = |collapsed: &[usize]| -> Element<'a, Message> {
         let cells = groups.iter().enumerate().map(|(index, group)| {
+            let on_open = on_open.clone();
             if collapsed.contains(&index) {
-                let on_open = on_open.clone();
-                group.collapsed(move |at| on_open(index, at))
+                group.collapsed(move |at| on_open(Dropdown::Group(index), at))
             } else {
-                group.expanded()
+                group.expanded(move |tool, at| {
+                    on_open(Dropdown::Variants { group: index, tool }, at)
+                })
             }
         });
         row(cells).spacing(10).into()
