@@ -9,6 +9,7 @@ pub mod dialogs;
 pub mod dimension;
 pub mod document;
 pub mod draft;
+pub mod draw_tools;
 pub mod export;
 pub mod glyphs;
 pub mod history;
@@ -208,6 +209,8 @@ pub struct PartSession {
     pub last_sizes: crate::part::draft::LastSizes,
     /// Every constraint glyph shows, kept in the library state for all documents.
     pub show_constraints: bool,
+    /// The variant each Draw button runs, kept in the library state for all documents.
+    pub draw_variants: crate::part::draw_tools::DrawVariants,
     /// Sketches cut away the model in front of their plane, for this session.
     pub sketch_slice: bool,
     /// Drawing and point drags snap to nothing, for this session.

@@ -207,6 +207,7 @@ impl App {
                 dialog_height: 0.0,
                 last_sizes: crate::part::draft::LastSizes::default(),
                 show_constraints: library_state.show_constraints,
+                draw_variants: library_state.draw_variants,
                 sketch_slice: true,
                 snap_off: false,
                 preview_guards: preview_guards.clone(),

@@ -138,6 +138,9 @@ pub struct LibraryState {
     /// Constraint glyphs show on all sketch geometry, not only hovered or selected geometry.
     #[serde(default)]
     pub show_constraints: bool,
+    /// The variant each Draw button of the sketch toolbar runs.
+    #[serde(default)]
+    pub draw_variants: crate::part::draw_tools::DrawVariants,
     /// The Joint dialog's first-use explanation was dismissed.
     #[serde(default)]
     pub joint_intro_dismissed: bool,
@@ -383,6 +386,19 @@ pub fn rename_opened(root: &Path, from: &Path, to: &Path) -> Result<(), SaveStat
 pub fn set_show_constraints(root: &Path, show: bool) -> Result<(), SaveStateError> {
     let mut state = load_state(root);
     state.show_constraints = show;
+    save_state(root, &state)
+}
+
+/// Remembers the variant each Draw button runs.
+///
+/// # Errors
+/// Returns [`SaveStateError`] when the state can not be written.
+pub fn set_draw_variants(
+    root: &Path,
+    variants: crate::part::draw_tools::DrawVariants,
+) -> Result<(), SaveStateError> {
+    let mut state = load_state(root);
+    state.draw_variants = variants;
     save_state(root, &state)
 }
 

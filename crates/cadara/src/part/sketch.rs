@@ -327,16 +327,23 @@ impl PartWorkspace {
             )
             .key(key)
         };
-        let draw = ToolGroup::new(
-            "Draw",
-            vec![
-                tool(Icon::Line, "Line", "L", SketchTool::Line),
-                tool(Icon::Rectangle, "Rect", "R", SketchTool::Rectangle),
-                tool(Icon::Circle, "Circle", "C", SketchTool::Circle),
-                tool(Icon::Arc, "Arc", "A", SketchTool::Arc),
-            ],
+        let mut draw = vec![tool(Icon::Line, "Line", "L", SketchTool::Line)];
+        draw.extend(cx.shared.draw_variants.buttons(active_tool));
+        let slot = Tool::new(
+            Icon::Slot,
+            "Slot",
+            active_tool == SketchTool::Slot,
+            Some(Message::Sketch(SketchMessage::SetTool(
+                if active_tool == SketchTool::Slot {
+                    SketchTool::Select
+                } else {
+                    SketchTool::Slot
+                },
+            ))),
         )
-        .pinned();
+        .tip(Some("Center-to-center slot"));
+        draw.push(slot);
+        let draw = ToolGroup::new("Draw", draw).pinned();
         let modify = ToolGroup::new(
             "Modify",
             vec![
@@ -357,6 +364,19 @@ impl PartWorkspace {
         groups
             .extend(Self::active_sketch(cx).map(|(_, sketch)| Self::constrain_group(cx, &sketch)));
         groups
+    }
+
+    /// Makes `tool` the variant its Draw button runs, for the user.
+    fn remember_variant(cx: &mut Cx<'_>, tool: SketchTool) {
+        if !cx.shared.draw_variants.remember(tool) {
+            return;
+        }
+        let root = crate::ui::library::projects_root();
+        if let Err(e) = crate::ui::library::set_draw_variants(&root, cx.shared.draw_variants) {
+            cx.request(workspace::Request::FileError(format!(
+                "Saving the drawing tool choice failed. {e}"
+            )));
+        }
     }
 
     /// Opens a committed sketch as a draft in sketch mode, ending any pick aimed at another step.
@@ -424,10 +444,14 @@ impl PartWorkspace {
                     self.start_plane_pick(cx, sketch_plane::PlanePick::Change);
                 }
             }
-            SketchMessage::SetTool(tool) => Self::commit_session(cx, SessionChange::SetTool(*tool)),
+            SketchMessage::SetTool(tool) => {
+                Self::remember_variant(cx, *tool);
+                Self::commit_session(cx, SessionChange::SetTool(*tool));
+            }
             SketchMessage::ToolKey(tool) => {
                 if Self::session(&cx.read()).active_sketch.is_some() {
-                    Self::commit_session(cx, SessionChange::SetTool(*tool));
+                    let tool = cx.shared.draw_variants.resolve(*tool);
+                    Self::commit_session(cx, SessionChange::SetTool(tool));
                 }
             }
             SketchMessage::DeleteSelection => self.delete_selection(cx),

@@ -317,6 +317,13 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
 - Reference images never take viewport clicks, picks pass through to the
   faces and regions behind them. While a drafted image calibrates
   (`PickMode::Calibrate`), clicks land on its plane and its manipulator hides.
+- Rect, Circle and Arc are split buttons (`part/draw_tools.rs`): the `▾`
+  lists their variants (`docs/specs/sketch.md` section 8, drawn in
+  `sketch_mode/variants.rs`), a pick arms one and makes it the button's
+  variant for its press and key, remembered per user in the library state.
+  The pinned Draw group keeps the `▾` in the Compact and Phone scrolling
+  toolbar, and the tool gallery shows a tile per variant. Slot has its own
+  button and no key. Each variant draws one shape and hands back to Select.
 - Drawing tools infer constraints (`viewport/inference.rs`): the nearest
   point or the origin snaps first, then line midpoints, then curves and the
   axes, then a line's direction snaps horizontal, vertical, or parallel or

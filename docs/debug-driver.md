@@ -211,7 +211,11 @@ assembly.
 
 ## Sketch
 
-`msg tool:<select|line|rect|circle|arc|trim|project|extend>` picks a tool,
+`msg tool:<select|line|rect|rect-center|rect-3pt|circle|circle-2pt|circle-3pt|arc|arc-center|arc-tangent|slot|trim|project|extend>`
+picks a tool (a Rect, Circle or Arc variant also becomes its button's
+remembered variant), `msg toolmenu:<rect|circle|arc>` opens that button's
+variant menu at the top left of the panels (a real one opens from its
+chevron with `uipress`),
 `msg constraint:<name>` presses a Constrain button (e.g.
 `constraint:parallel`, `constraint:concentric`), `msg dim:<n>` opens the n-th dimension's value,
 `msg dimval:<value>` and `msg dimcommit` type and commit it, `msg dimdrag:<n>:<x>:<y>`

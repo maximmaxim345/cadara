@@ -477,6 +477,24 @@ impl App {
         })
     }
 
+    /// Opens the variants menu of the toolbar button labeled `label`.
+    fn debug_tool_menu(&self, label: &str) -> Option<Message> {
+        let (group, tool) =
+            self.shown_groups()
+                .iter()
+                .enumerate()
+                .find_map(|(group, g)| {
+                    let tool = g.tools.iter().position(|t| {
+                        !t.variants.is_empty() && t.label.eq_ignore_ascii_case(label)
+                    })?;
+                    Some((group, tool))
+                })?;
+        Some(Message::OpenMenu(
+            crate::tabs::ShellMenu::Toolbar(icara::Dropdown::Variants { group, tool }),
+            iced::Point::new(crate::COLUMN_MARGIN, crate::PANEL_TOP),
+        ))
+    }
+
     /// Maps a debug command name to a message of the shell.
     pub(crate) fn debug_message(&self, name: &str) -> Option<Message> {
         let (head, arg) = name.split_once(':').unwrap_or((name, ""));
@@ -485,6 +503,7 @@ impl App {
         }
         Some(match head {
             "title_menu" => Message::OpenMenu(crate::tabs::ShellMenu::Title, self.title_menu_at()),
+            "toolmenu" => self.debug_tool_menu(arg)?,
             "docrename" => Message::Title(TitleMessage::StartDocRename),
             "owndoc" if arg.is_empty() => Message::Title(TitleMessage::MoveToOwnDocument),
             "owndoc" => explorer(ExplorerMessage::OwnDocument(self.debug_inline_part(arg)?)),
