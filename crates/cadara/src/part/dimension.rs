@@ -365,7 +365,7 @@ impl PartWorkspace {
         )
     }
 
-    /// Holds the value of dimension `id` under the cursor until the button comes up.
+    /// Holds the value of dimension `id` under the cursor until the button or finger comes up.
     pub(crate) fn grab_dimension(cx: &ViewCx<'_>, id: Uuid) {
         let Some((_, sketch)) = Self::active_sketch(cx).filter(|(i, _)| Self::drafting(cx, *i))
         else {

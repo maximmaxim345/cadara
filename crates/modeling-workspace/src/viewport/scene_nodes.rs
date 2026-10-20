@@ -222,6 +222,16 @@ pub fn run(
             gesture.kind = GestureKind::Tap;
         }
         let touch = gesture.pointer == PointerKind::Touch;
+        // A finger on a value pill drags the value, and lifting it in place opens it like a click.
+        if touch && state.dimension_drag.is_some() {
+            gesture.kind = match gesture.kind {
+                GestureKind::Tap | GestureKind::DoubleTap | GestureKind::LongPress => {
+                    GestureKind::DragEnd
+                }
+                GestureKind::DragStart { .. } => GestureKind::Drag,
+                kind => kind,
+            };
+        }
         if touch
             && state.gesture_start.is_none()
             && matches!(

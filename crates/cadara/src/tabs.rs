@@ -643,34 +643,37 @@ impl App {
     }
 }
 
-/// Tab shortcuts that no focused field took, and the mouse release ending a tab drag.
+/// Tab shortcuts that no focused field took, and the release ending a tab drag.
 pub fn subscription() -> iced::Subscription<Message> {
+    iced::event::listen_with(|event, status, _window| event_message(&event, status))
+}
+
+/// The tab message bound to an event.
+pub fn event_message(event: &iced::Event, status: iced::event::Status) -> Option<Message> {
     use iced::keyboard::{key::Named, Event as Key, Key as K};
-    iced::event::listen_with(|event, status, _window| {
-        let message = match event {
-            iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left)) => {
-                TabMessage::Release
-            }
-            iced::Event::Keyboard(Key::KeyPressed { key, modifiers, .. })
-                if status == iced::event::Status::Ignored =>
-            {
-                let primary = modifiers.command() || modifiers.control();
-                match key.as_ref() {
-                    K::Named(Named::Escape) => TabMessage::CancelDrag,
-                    K::Named(Named::Tab) if modifiers.control() => {
-                        TabMessage::Cycle(!modifiers.shift())
-                    }
-                    K::Character("w") if primary => TabMessage::CloseActive,
-                    K::Character(digit) if primary => {
-                        TabMessage::Jump(digit.parse::<usize>().ok().filter(|d| *d > 0)?)
-                    }
-                    _ => return None,
+    use iced::touch::Event::{FingerLifted, FingerLost};
+    let message = match event {
+        iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left))
+        | iced::Event::Touch(FingerLifted { .. } | FingerLost { .. }) => TabMessage::Release,
+        iced::Event::Keyboard(Key::KeyPressed { key, modifiers, .. })
+            if status == iced::event::Status::Ignored =>
+        {
+            let primary = modifiers.command() || modifiers.control();
+            match key.as_ref() {
+                K::Named(Named::Escape) => TabMessage::CancelDrag,
+                K::Named(Named::Tab) if modifiers.control() => {
+                    TabMessage::Cycle(!modifiers.shift())
                 }
+                K::Character("w") if primary => TabMessage::CloseActive,
+                K::Character(digit) if primary => {
+                    TabMessage::Jump(digit.parse::<usize>().ok().filter(|d| *d > 0)?)
+                }
+                _ => return None,
             }
-            _ => return None,
-        };
-        Some(Message::Tab(message))
-    })
+        }
+        _ => return None,
+    };
+    Some(Message::Tab(message))
 }
 
 /// First tab shown when `fitting` of `count` tabs fit: `first`, moved just

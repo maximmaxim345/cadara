@@ -3,12 +3,13 @@
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Operation, Tree};
 use iced::advanced::{mouse, renderer, Clipboard, Shell, Widget};
-use iced::{Element, Event, Length, Rectangle, Size, Vector};
+use iced::{touch, Element, Event, Length, Rectangle, Size, Vector};
 
-/// Sends `on_press` for a left press on `content`, keeping the press from it and the viewport.
+/// Sends `on_press` for a left press or a finger press on `content`, keeping the press from it.
 ///
-/// Moves and the release stay uncaptured, so the viewport follows the drag
-/// and decides whether it was a click.
+/// A left press is kept from the viewport too, a finger press reaches it so
+/// the viewport follows that finger. Moves and the release stay uncaptured,
+/// so the viewport follows the drag and decides whether it was a click.
 pub fn grab<'a, Message: Clone + 'a>(
     content: impl Into<Element<'a, Message>>,
     on_press: Message,
@@ -96,14 +97,21 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Grab<'_, M
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
-        if matches!(
-            event,
+        match event {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
-        ) && cursor.is_over(layout.bounds())
-        {
-            shell.publish(self.on_press.clone());
-            shell.capture_event();
-            return;
+                if cursor.is_over(layout.bounds()) =>
+            {
+                shell.publish(self.on_press.clone());
+                shell.capture_event();
+                return;
+            }
+            Event::Touch(touch::Event::FingerPressed { position, .. })
+                if layout.bounds().contains(*position) && !shell.is_event_captured() =>
+            {
+                shell.publish(self.on_press.clone());
+                return;
+            }
+            _ => {}
         }
         self.content.as_widget_mut().update(
             tree, event, layout, cursor, renderer, clipboard, shell, viewport,

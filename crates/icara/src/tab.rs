@@ -100,8 +100,8 @@ pub struct DocumentTab<'a, Message> {
     on_close: Message,
 }
 
-/// A document tab that sends `on_press` on mouse down so a drag can start,
-/// and `on_close` from its close button or a middle click.
+/// A document tab that sends `on_press` on mouse down so a drag can start, on a finger tap,
+/// and when a finger drags it, and `on_close` from its close button or a middle click.
 #[must_use]
 pub fn document_tab<'a, Message>(
     label: impl Into<String>,
@@ -210,9 +210,10 @@ impl<'a, Message: Clone + 'a> From<DocumentTab<'a, Message>> for Element<'a, Mes
                 shadow: Shadow::default(),
                 snap: false,
             });
-        let mut area = iced::widget::mouse_area(body)
-            .on_press(on_press)
-            .on_middle_press(on_close);
+        let body = crate::tap_area(body)
+            .on_press(on_press.clone())
+            .on_finger_drag(on_press);
+        let mut area = iced::widget::mouse_area(body).on_middle_press(on_close);
         if let Some(message) = on_enter {
             area = area.on_enter(message);
         }

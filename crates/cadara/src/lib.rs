@@ -353,7 +353,12 @@ impl App {
             return debug_driver::inject(
                 content,
                 debug.ui.clone(),
-                &[app_event, home::event_message, workspaces::event],
+                &[
+                    app_event,
+                    home::event_message,
+                    tabs::event_message,
+                    workspaces::event,
+                ],
             );
         }
         content

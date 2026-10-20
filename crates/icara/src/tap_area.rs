@@ -5,7 +5,7 @@ use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Operation, Tree};
 use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell, Widget};
 use iced::widget::container;
-use iced::{Element, Event, Length, Rectangle, Size, Vector};
+use iced::{touch, Element, Event, Length, Rectangle, Size, Vector};
 
 /// Wraps `content` so presses on it send messages, like a mouse area that
 /// leaves finger drags to the list it sits in.
@@ -24,6 +24,7 @@ pub fn tap_area<'a, Message>(content: impl Into<Element<'a, Message>>) -> TapAre
         on_double_click: None,
         on_right_press: None,
         on_long_press: None,
+        on_finger_drag: None,
         interaction: None,
         style: None,
     }
@@ -38,6 +39,7 @@ pub struct TapArea<'a, Message> {
     on_double_click: Option<Message>,
     on_right_press: Option<Message>,
     on_long_press: Option<Message>,
+    on_finger_drag: Option<Message>,
     interaction: Option<mouse::Interaction>,
     style: Option<Box<dyn Fn(bool) -> container::Style + 'a>>,
 }
@@ -90,6 +92,14 @@ impl<'a, Message> TapArea<'a, Message> {
     #[must_use]
     pub fn on_long_press_maybe(mut self, message: Option<Message>) -> Self {
         self.on_long_press = message;
+        self
+    }
+
+    /// Sends `message` when a finger pressed on the area travels past the tap slop, to start a
+    /// drag, in place of a scroll of the list around it.
+    #[must_use]
+    pub fn on_finger_drag(mut self, message: Message) -> Self {
+        self.on_finger_drag = Some(message);
         self
     }
 
@@ -219,10 +229,20 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for TapArea<'_
             .or(self.on_click.as_ref());
         let tap = on_tap.is_some();
         let long_press = self.on_long_press.is_some() || self.on_right_press.is_some();
-        match state
+        let pressed = state.tracker.press().copied();
+        let gesture = state
             .tracker
-            .update(event, cursor, bounds, (tap, long_press), shell)
+            .update(event, cursor, bounds, (tap, long_press), shell);
+        if let (Some(message), Some(press), Event::Touch(touch::Event::FingerMoved { id, .. })) =
+            (&self.on_finger_drag, pressed, event)
         {
+            if press.finger == *id && state.tracker.press().is_none() {
+                shell.publish(message.clone());
+                shell.capture_event();
+                return;
+            }
+        }
+        match gesture {
             Some(Gesture::Tap { double, .. }) => {
                 if let Some(message) = on_tap {
                     shell.publish(message.clone());
