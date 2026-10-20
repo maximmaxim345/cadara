@@ -116,6 +116,10 @@ impl PartWorkspace {
         if Self::close_pick_list(cx.viewport) {
             return;
         }
+        if self.value_box.is_some() {
+            let _ = self.update_value_box(cx, &crate::part::value_box::ValueBoxMessage::Cancel);
+            return;
+        }
         let cancelled = cx
             .viewport
             .state

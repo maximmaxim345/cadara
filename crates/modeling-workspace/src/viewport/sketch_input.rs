@@ -42,7 +42,7 @@ pub(super) fn start_drag(
     if !in_sketch_mode
         && state.pick_mode != PickMode::Calibrate
         && (grab_manipulator(state, bounds, state.grab_px(touch))
-            || grab_value_handle(state, bounds, state.grab_px(touch)))
+            || grab_value_handle(state, bounds, state.grab_px(touch), touch))
     {
         return;
     }

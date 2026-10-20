@@ -63,6 +63,7 @@ pub enum Message {
     AcceptRepair,
     DialogResized(iced::Size),
     Export(export::ExportMessage),
+    ValueBox(crate::part::value_box::ValueBoxMessage),
 }
 
 /// The message for a pointer press, given whether a widget captured it.
@@ -123,6 +124,7 @@ impl PartWorkspace {
             Message::AcceptRepair => self.accept_repair(cx),
             Message::Export(message) => self.update_export(cx, message),
             Message::DialogResized(size) => cx.shared.dialog_height = size.height,
+            Message::ValueBox(message) => return self.update_value_box(cx, &message),
         }
         iced::Task::none()
     }
@@ -140,7 +142,7 @@ impl PartWorkspace {
             bottom: crate::COLUMN_MARGIN,
         };
         let empty = Self::steps(cx).is_empty() && Self::draft(cx).is_none();
-        let overlays: [Option<iced::Element<'a, Message>>; 14] = [
+        let overlays: [Option<iced::Element<'a, Message>>; 15] = [
             Some(Self::view_controls()),
             self.ruler_overlay(cx),
             self.pick_tip(cx),
@@ -187,6 +189,7 @@ impl PartWorkspace {
             self.delete_parameter_dialog(cx),
             self.delete_step_dialog(cx),
             Self::drag_label(cx),
+            self.value_box(cx),
         ];
         Panels {
             annotations: vec![

@@ -11,15 +11,55 @@ use super::rich_mesh::{point, RichMesh};
 use super::sketch_picks::to_screen;
 use super::state::ModelingViewportState;
 use glam::{Quat, Vec3};
-use modeling_module::number::Number;
+use modeling_module::number::{Number, Unit};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::HandleAnchor;
 use uuid::Uuid;
 
 /// Half the side of the knob on an arc handle, in logical pixels.
 pub const KNOB_PX: f32 = 6.0;
-const LENGTH_STEP_MM: f64 = 1.0;
-const ANGLE_STEP_DEG: f64 = 15.0;
+/// The finest length steps a zoom allows, in millimeters.
+const LENGTH_FLOORS_MM: [f64; 13] = [
+    0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 50.0, 100.0,
+];
+/// The shortest a length step spans along a handle dragged with a mouse, in logical pixels.
+const MOUSE_STEP_PX: f64 = 4.0;
+/// The shortest a length step spans along a handle dragged with a finger, in logical pixels.
+const TOUCH_STEP_PX: f64 = 8.0;
+
+/// The snap step of a length of `value` millimeters by its size, never finer than `floor`.
+#[must_use]
+pub fn length_step(value: f64, floor: f64) -> f64 {
+    let size: f64 = match value.abs() {
+        v if v < 1.0 => 0.1,
+        v if v < 10.0 => 1.0,
+        v if v < 100.0 => 10.0,
+        _ => 100.0,
+    };
+    size.max(floor)
+}
+
+/// The finest length step that spans at least the hand's reach on screen, at `px_per_mm` along the handle.
+#[must_use]
+pub fn length_floor(px_per_mm: f64, touch: bool) -> f64 {
+    let reach = if touch { TOUCH_STEP_PX } else { MOUSE_STEP_PX };
+    LENGTH_FLOORS_MM
+        .into_iter()
+        .find(|step| step * px_per_mm >= reach)
+        .unwrap_or(100.0)
+}
+
+/// The snap step of an angle whose knob turns on a circle of `radius_px` on screen.
+#[must_use]
+pub fn angle_step(radius_px: f32) -> f64 {
+    if radius_px < 150.0 {
+        15.0
+    } else if radius_px < 600.0 {
+        5.0
+    } else {
+        1.0
+    }
+}
 
 /// A number of the drafted step that the view lets the user drag.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -133,6 +173,59 @@ impl ValueHandle {
         }
     }
 
+    /// The finest step the zoom allows along an arrow, or the angle step of an arc's size on screen.
+    #[must_use]
+    pub fn floor(&self, camera: &Camera, bounds: iced::Rectangle, touch: bool) -> f64 {
+        let at = self.at(self.value);
+        let px = camera.world_per_pixel_at(at, bounds.height);
+        match (self.shape, self.number.unit()) {
+            (HandleShape::Arrow { direction, .. }, Unit::Millimeter) => {
+                let delta = f64::from(ARROW_PX * px / direction.length().max(f32::EPSILON));
+                let ends = (
+                    to_screen(camera, bounds, at),
+                    to_screen(camera, bounds, self.at(self.value + delta)),
+                );
+                match ends {
+                    (Some(a), Some(b)) => length_floor(f64::from(a.distance(b)) / delta, touch),
+                    _ => 1.0,
+                }
+            }
+            (HandleShape::Arc { center, axis, .. }, _) => {
+                let axis = axis.normalize_or_zero();
+                let hub = center + axis * axis.dot(at - center);
+                angle_step(at.distance(hub) / px)
+            }
+            _ => 1.0,
+        }
+    }
+
+    /// The step `value` snaps to with `floor`, see [`ValueHandle::floor`].
+    #[must_use]
+    pub fn step_at(&self, value: f64, floor: f64) -> f64 {
+        match self.number.unit() {
+            Unit::Millimeter => length_step(value, floor),
+            _ => floor,
+        }
+    }
+
+    /// Where the arrow or the knob ends on screen at `value`, and the screen direction it points.
+    #[must_use]
+    pub fn tip_on_screen(
+        &self,
+        value: f64,
+        camera: &Camera,
+        bounds: iced::Rectangle,
+    ) -> Option<(glam::Vec2, glam::Vec2)> {
+        let line = self.outline(value, camera, bounds)?;
+        let screen = line
+            .iter()
+            .map(|p| to_screen(camera, bounds, *p))
+            .collect::<Option<Vec<_>>>()?;
+        let tip = *screen.last()?;
+        let direction = (tip - screen[screen.len().saturating_sub(2)]).normalize_or_zero();
+        Some((tip, direction))
+    }
+
     /// Whether `cursor` lies within `grab_px` of the arrow or the knob.
     #[must_use]
     pub fn grabs(
@@ -172,6 +265,12 @@ pub struct ValueDrag {
     moved: bool,
     /// Degrees turned since the press, unsnapped and without wrapping.
     turned: f64,
+    /// The step the zoom allowed when the drag started, see [`ValueHandle::floor`].
+    floor: f64,
+    /// The step the value snapped to last, `None` while it moves without snapping.
+    pub step: Option<f64>,
+    /// A finger drags the handle.
+    pub touch: bool,
 }
 
 impl ValueDrag {
@@ -181,13 +280,18 @@ impl ValueDrag {
         camera: &Camera,
         bounds: iced::Rectangle,
         cursor: iced::Point,
+        touch: bool,
     ) -> Self {
+        let floor = handle.floor(camera, bounds, touch);
         Self {
             handle,
             press: screen_ray(camera, cursor, bounds),
             value: handle.value,
             moved: false,
             turned: 0.0,
+            floor,
+            step: Some(handle.step_at(handle.value, floor)),
+            touch,
         }
     }
 
@@ -203,16 +307,12 @@ impl ValueDrag {
     ) -> Option<ValueDragged> {
         let ray = screen_ray(camera, cursor, bounds);
         let start = self.handle.value;
-        let value = match self.handle.shape {
+        let raw = match self.handle.shape {
             HandleShape::Arrow { direction, .. } => {
                 let at = self.handle.at(start);
                 let unit = direction.try_normalize()?;
                 let moved = along_axis(&ray, at, unit)? - along_axis(&self.press, at, unit)?;
-                snapped(
-                    start + f64::from(moved / direction.length()),
-                    LENGTH_STEP_MM,
-                    fine,
-                )
+                start + f64::from(moved / direction.length())
             }
             HandleShape::Arc { center, axis, from } => {
                 let axis = axis.try_normalize()?;
@@ -221,13 +321,16 @@ impl ValueDrag {
                 let to = on_plane(&ray, hub, axis)? - hub;
                 let wrapped = f64::from(axis.dot(from.cross(to)).atan2(from.dot(to))).to_degrees();
                 self.turned += (wrapped - self.turned + 180.0).rem_euclid(360.0) - 180.0;
-                snapped(start + self.turned, ANGLE_STEP_DEG, fine)
+                start + self.turned
             }
         };
+        let step = (!fine).then(|| self.handle.step_at(raw, self.floor));
+        let value = step.map_or(raw, |step| (raw / step).round() * step);
         if !self.handle.number.accepts(value) {
             return None;
         }
         self.value = value;
+        self.step = step;
         let first = !self.moved || previous.is_some_and(|p| p.first);
         self.moved = true;
         Some(ValueDragged {
@@ -239,19 +342,12 @@ impl ValueDrag {
     }
 }
 
-fn snapped(value: f64, step: f64, fine: bool) -> f64 {
-    if fine {
-        value
-    } else {
-        (value / step).round() * step
-    }
-}
-
 /// Starts a handle drag when the press lands within `grab_px` of the handle.
 pub(super) fn grab_value_handle(
     state: &mut ModelingViewportState,
     bounds: iced::Rectangle,
     grab_px: f32,
+    touch: bool,
 ) -> bool {
     let Some(handle) = state.value_handle else {
         return false;
@@ -260,7 +356,7 @@ pub(super) fn grab_value_handle(
     if !handle.grabs(&state.camera, bounds, cursor, grab_px) {
         return false;
     }
-    state.value_drag = Some(ValueDrag::new(handle, &state.camera, bounds, cursor));
+    state.value_drag = Some(ValueDrag::new(handle, &state.camera, bounds, cursor, touch));
     // The press belongs to the handle, so its release neither picks nor pans.
     state.press_position = None;
     state.dragging = false;

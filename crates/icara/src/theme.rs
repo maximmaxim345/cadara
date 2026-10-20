@@ -120,7 +120,7 @@ pub fn theme() -> Theme {
     )
 }
 
-fn outline(width: f32, radius: impl Into<Radius>) -> Border {
+pub(crate) fn outline(width: f32, radius: impl Into<Radius>) -> Border {
     Border {
         color: OUTLINE,
         width,
@@ -129,7 +129,7 @@ fn outline(width: f32, radius: impl Into<Radius>) -> Border {
 }
 
 /// Soft drop shadow under floating panels.
-const fn panel_shadow() -> Shadow {
+pub(crate) const fn panel_shadow() -> Shadow {
     Shadow {
         color: Color::from_rgba(0.0, 0.0, 0.0, 0.25),
         offset: Vector::new(0.0, 2.0),

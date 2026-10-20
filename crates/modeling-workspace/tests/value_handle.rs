@@ -241,6 +241,7 @@ fn drag_to(camera: &Camera, handle: ValueHandle, to: f64, fine: bool) -> (ValueD
         camera,
         bounds(),
         screen(camera, handle.at(handle.value)),
+        false,
     );
     let dragged = drag.update(camera, bounds(), screen(camera, handle.at(to)), fine, None);
     (drag, dragged.map(|d| d.value))
@@ -253,14 +254,6 @@ fn a_fine_arrow_drag_follows_the_cursor_along_the_arrow() {
     let (_, value) = drag_to(&camera, handle, 3.3, true);
     let value = value.expect("the view answers the drag");
     assert!((value - 3.3).abs() < 0.05, "{value}");
-}
-
-#[test]
-fn an_arrow_drag_snaps_to_whole_millimeters() {
-    let camera = iso();
-    let handle = arrow(Number::Depth, 2.0, Vec3::Z);
-    let (_, value) = drag_to(&camera, handle, 3.3, false);
-    assert_eq!(value, Some(3.0));
 }
 
 #[test]
@@ -288,4 +281,52 @@ fn an_arc_drag_turns_the_angle_in_15_degree_steps() {
     assert!(close(handle.at(90.0), Vec3::Y));
     let (_, value) = drag_to(&camera, handle, 128.0, false);
     assert_eq!(value, Some(135.0));
+}
+
+/// A front view straight onto XZ that spans `height` millimeters across the view.
+fn front(height: f32) -> Camera {
+    let mut camera = iso();
+    camera.set_view(StandardView::Front);
+    camera.projection = modeling_workspace::viewport::camera::Projection::Orthographic { height };
+    camera
+}
+
+#[test]
+fn an_arrow_drag_snaps_to_the_step_of_its_length() {
+    let camera = front(20.0);
+    let handle = arrow(Number::Depth, 2.0, Vec3::Z);
+    for (to, snapped) in [(0.43, 0.4), (7.4, 7.0), (34.0, 30.0), (240.0, 200.0)] {
+        let (_, value) = drag_to(&camera, handle, to, false);
+        let value = value.expect("the view answers the drag");
+        assert!((value - snapped).abs() < 1e-6, "{to}: {value}");
+    }
+}
+
+#[test]
+fn zoomed_out_an_arrow_drag_snaps_coarser_than_its_length() {
+    let camera = front(4000.0);
+    let handle = arrow(Number::Depth, 2.0, Vec3::Z);
+    let (drag, value) = drag_to(&camera, handle, 13.0, false);
+    assert_eq!(value, Some(20.0));
+    assert_eq!(drag.step, Some(20.0));
+}
+
+#[test]
+fn an_arc_drag_on_a_large_knob_circle_turns_in_5_degree_steps() {
+    let mut camera = iso();
+    camera.set_view(StandardView::Top);
+    camera.projection =
+        modeling_workspace::viewport::camera::Projection::Orthographic { height: 4.0 };
+    let handle = ValueHandle {
+        step: Uuid::nil(),
+        number: Number::Angle,
+        value: 90.0,
+        shape: HandleShape::Arc {
+            center: Vec3::ZERO,
+            axis: Vec3::Z,
+            from: Vec3::X,
+        },
+    };
+    let (_, value) = drag_to(&camera, handle, 128.0, false);
+    assert_eq!(value, Some(130.0));
 }

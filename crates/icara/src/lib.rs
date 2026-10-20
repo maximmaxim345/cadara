@@ -40,6 +40,7 @@ pub mod tooltip;
 pub mod touch_hover;
 mod touch_tip;
 pub mod tree_row;
+pub mod value_box;
 
 pub use button::{
     colored_segment_button, glyph_button, icon_button, icon_pill_button, labeled_button,
@@ -75,3 +76,4 @@ pub use tooltip::{accent_icon_tip, icon_tip, tip, tooltip};
 pub use touch_hover::touch_hover;
 pub(crate) use tree_row::{error_badge, warning_badge};
 pub use tree_row::{tree_row, NameCell, RowIcon, RowState, TreeRow};
+pub use value_box::{value_box, value_box_editor, VALUE_BOX_HEIGHT, VALUE_BOX_WIDTH};

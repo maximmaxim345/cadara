@@ -79,7 +79,12 @@ impl PartWorkspace {
     }
 
     /// Lists the value handle and where a drag should press it.
-    fn dump_value_handle(cx: &ViewCx<'_>, lines: &mut Vec<String>, s: &ModelingViewportState) {
+    fn dump_value_handle(
+        &self,
+        cx: &ViewCx<'_>,
+        lines: &mut Vec<String>,
+        s: &ModelingViewportState,
+    ) {
         let Some(handle) = s.value_handle else {
             return;
         };
@@ -99,8 +104,16 @@ impl PartWorkspace {
             handle.number,
             handle.value,
             s.value_handle_hover,
-            s.value_drag.as_ref().map(|d| d.value),
+            s.value_drag.as_ref().map(|d| (d.value, d.step)),
         ));
+        if let Some((at, editing)) = self.value_box_at(cx) {
+            let bounds = cx.viewport.bounds();
+            lines.push(format!(
+                "debug dump value box: at=({:.0}, {:.0}) editing={editing}",
+                bounds.x + at.x,
+                bounds.y + at.y,
+            ));
+        }
     }
 
     /// Sketch pattern messages, `None` for names the pattern dialog does not take.
@@ -327,7 +340,7 @@ impl PartWorkspace {
                 s.manipulator_hover,
                 s.manipulator_drag.as_ref().map(|d| (d.handle, d.value)),
             ));
-            Self::dump_value_handle(cx, lines, &s);
+            self.dump_value_handle(cx, lines, &s);
             if let Some(list) = &s.pick_list {
                 let entries: Vec<String> = list
                     .candidates
@@ -457,6 +470,7 @@ impl PartWorkspace {
                 Message::Draft(DraftMessage::FlipAxis)
             }
             "looksright" => Message::AcceptRepair,
+            "valuebox" => Message::ValueBox(crate::part::value_box::ValueBoxMessage::Edit),
             "pickchoose" => Message::PickList(PickListMessage::Choose(arg.parse().ok()?)),
             "pickhover" => Message::PickList(PickListMessage::Hover(arg.parse().ok())),
             "plane" => match arg {
