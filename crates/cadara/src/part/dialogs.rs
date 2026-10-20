@@ -382,12 +382,19 @@ impl PartWorkspace {
                 .map(|axis| Self::axis_label(cx, &axis.reference)),
             _ => field.summary(operation),
         };
+        let active = self.active_field == Some(field);
+        let more = (field == PickField::Edges && summary.is_some()).then_some(if active {
+            "Click more edges to add them"
+        } else {
+            "Click the field, then more edges to add them"
+        });
         icara::selection_field(
             field.label(operation),
             summary,
             field.placeholder(operation),
         )
-        .active(self.active_field == Some(field))
+        .hint(more)
+        .active(active)
         .on_activate(Message::Draft(DraftMessage::ActivateField(field)))
         .on_clear(Message::Draft(DraftMessage::ClearField(field)))
         .into()

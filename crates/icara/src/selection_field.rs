@@ -1,8 +1,8 @@
 //! Dialog input filled by picking in the viewport.
 
 use crate::theme::{
-    ghost_button_style, ACCENT, DANGER, DISABLED_INK, INK, OUTLINE, PANEL, RADIUS_MD, TEXT_BODY,
-    TEXT_CAPTION, TEXT_SMALL,
+    ghost_button_style, ACCENT, DANGER, DIMMED_INK, DISABLED_INK, INK, OUTLINE, PANEL, RADIUS_MD,
+    TEXT_BODY, TEXT_CAPTION, TEXT_SMALL,
 };
 use iced::widget::{button, column, container, row, text};
 use iced::{Background, Border, Element, Length};
@@ -19,6 +19,7 @@ pub struct SelectionField<'a, Message> {
     on_activate: Option<Message>,
     on_clear: Option<Message>,
     error: Option<&'a str>,
+    hint: Option<&'a str>,
 }
 
 /// A field showing `summary`, or `placeholder` while nothing is picked.
@@ -36,6 +37,7 @@ pub fn selection_field<'a, Message>(
         on_activate: None,
         on_clear: None,
         error: None,
+        hint: None,
     }
 }
 
@@ -67,6 +69,13 @@ impl<'a, Message> SelectionField<'a, Message> {
         self.error = hint;
         self
     }
+
+    /// Shows `hint` below the chip while no error does.
+    #[must_use]
+    pub const fn hint(mut self, hint: Option<&'a str>) -> Self {
+        self.hint = hint;
+        self
+    }
 }
 
 impl<'a, Message: Clone + 'a> From<SelectionField<'a, Message>> for Element<'a, Message> {
@@ -79,6 +88,7 @@ impl<'a, Message: Clone + 'a> From<SelectionField<'a, Message>> for Element<'a, 
             on_activate,
             on_clear,
             error,
+            hint,
         } = field;
         let picked = summary.is_some();
         let summary = summary.map_or_else(
@@ -131,7 +141,11 @@ impl<'a, Message: Clone + 'a> From<SelectionField<'a, Message>> for Element<'a, 
             .spacing(4)
             .align_y(iced::Alignment::Center);
         column![line]
-            .push(error.map(|hint| text(hint).size(TEXT_CAPTION).color(DANGER)))
+            .push(
+                error
+                    .map(|error| text(error).size(TEXT_CAPTION).color(DANGER))
+                    .or_else(|| hint.map(|hint| text(hint).size(TEXT_CAPTION).color(DIMMED_INK))),
+            )
             .spacing(2)
             .into()
     }
