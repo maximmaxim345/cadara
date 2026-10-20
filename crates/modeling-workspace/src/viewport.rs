@@ -22,6 +22,7 @@ pub mod rich_mesh;
 pub mod ruler;
 pub mod scene_nodes;
 pub mod section;
+pub mod selection_handle;
 mod sketch_input;
 pub mod sketch_mode;
 pub mod sketch_overlay;

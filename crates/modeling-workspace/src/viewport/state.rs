@@ -222,6 +222,12 @@ pub struct ModelingViewportState {
     pub value_drag: Option<super::value_handle::ValueDrag>,
     /// The value the last handle drag move produced, drained by the application.
     pub value_dragged: Option<super::value_handle::ValueDragged>,
+    /// The tool whose handle the selection shows, set by the application from the tool fits.
+    pub handle_offer: Option<super::value_handle::SelectionTool>,
+    /// The face or edge picked last, where the selection's handle sits.
+    pub last_pick: Option<TopoName>,
+    /// The drafted fillet or chamfer an edge knob opened, which keeps the knob and follows its side until cleared.
+    pub knob_draft: Option<(Uuid, super::value_handle::HandleShape)>,
     /// Sections cutting the view together, set by the application.
     pub sections: Vec<modeling_module::section_view::SectionView>,
     /// While sketching, the sketch plane cuts away the model in front of it, set by the application.
@@ -314,6 +320,16 @@ impl ModelingViewportState {
         }
         self.drag_preview.clear();
         self.drag_radii.clear();
+        self.release_pointer();
+        true
+    }
+
+    /// Drops a handle drag, ending its press. `false` when no handle drag is live.
+    pub fn cancel_value_drag(&mut self) -> bool {
+        if self.value_drag.is_none() {
+            return false;
+        }
+        self.value_dragged = None;
         self.release_pointer();
         true
     }

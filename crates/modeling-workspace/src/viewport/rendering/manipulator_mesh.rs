@@ -48,6 +48,21 @@ impl HandleTriangles {
         }
     }
 
+    /// A disc of `radius` around `at`, facing the camera.
+    pub(super) fn disc(&mut self, at: Vec3, radius: f32, color: [f32; 4]) {
+        let Some(right) = self.front.any_orthonormal_vector().try_normalize() else {
+            return;
+        };
+        let up = self.front.cross(right).normalize_or_zero();
+        let rim = |k: u16| {
+            let turn = std::f32::consts::TAU * f32::from(k) / 20.0;
+            at + (right * turn.cos() + up * turn.sin()) * radius
+        };
+        for k in 0..20 {
+            self.push([at, rim(k), rim(k + 1)], color);
+        }
+    }
+
     /// A square around `at` with the half sides `right` and `up`.
     pub(super) fn square(&mut self, at: Vec3, right: Vec3, up: Vec3, color: [f32; 4]) {
         self.push([at - right - up, at + right - up, at + right + up], color);

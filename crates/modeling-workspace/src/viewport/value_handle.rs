@@ -1,6 +1,8 @@
 //! The drag handle on a draft's number: an arrow along an extrude depth, a
 //! fillet or chamfer size or a shell thickness, or a knob on a revolve's arc,
 //! and how dragging it changes the number.
+//!
+//! A selection handle drags the first number of a step the drag opens.
 
 use super::camera::Camera;
 use super::manipulator::{
@@ -18,6 +20,10 @@ use uuid::Uuid;
 
 /// Half the side of the knob on an arc handle, in logical pixels.
 pub const KNOB_PX: f32 = 6.0;
+/// Length of the arrow beside an edge knob, in logical pixels.
+pub const KNOB_ARROW_PX: f32 = 30.0;
+/// A selection handle hides once its arrow shows shorter than this share of its length.
+const SHORTEST_SHOWN: f32 = 0.5;
 /// The finest length steps a zoom allows, in millimeters.
 const LENGTH_FLOORS_MM: [f64; 13] = [
     0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 50.0, 100.0,
@@ -61,10 +67,28 @@ pub fn angle_step(radius_px: f32) -> f64 {
     }
 }
 
-/// A number of the drafted step that the view lets the user drag.
+/// What dragging a handle changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HandleTarget {
+    /// The number of the drafted step.
+    Step(Uuid),
+    /// The first number of a step the drag opens on the selection.
+    Selection(SelectionTool),
+}
+
+/// The tool a selection handle opens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SelectionTool {
+    /// The depth of an Extrude of the selected flat faces or sketch regions.
+    Extrude,
+    /// The size of a Fillet or Chamfer of the selected edges.
+    Edge,
+}
+
+/// A number of the drafted step, or of a step the selection fills, that the view lets the user drag.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ValueHandle {
-    pub step: Uuid,
+    pub target: HandleTarget,
     pub number: Number,
     /// Millimeters or degrees, as the number's field shows it.
     pub value: f64,
@@ -81,16 +105,20 @@ pub enum HandleShape {
         axis: Vec3,
         from: Vec3,
     },
+    /// A knob at `zero + direction * value` with a short arrow along `direction`.
+    Knob { zero: Vec3, direction: Vec3 },
 }
 
 /// A value produced by a drag, drained by the application.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ValueDragged {
-    pub step: Uuid,
+    pub target: HandleTarget,
     pub number: Number,
     pub value: f64,
     /// The first value of its drag.
     pub first: bool,
+    /// The value runs through zero to either sign, see [`ValueHandle::signed`].
+    pub signed: bool,
 }
 
 /// The handle of the drafted `step` running `operation`, where the walk that built `mesh` anchored it.
@@ -114,7 +142,7 @@ pub fn value_handle(
         },
     };
     Some(ValueHandle {
-        step,
+        target: HandleTarget::Step(step),
         number,
         value,
         shape,
@@ -126,7 +154,9 @@ impl ValueHandle {
     #[must_use]
     pub fn at(&self, value: f64) -> Vec3 {
         match self.shape {
-            HandleShape::Arrow { zero, direction } => zero + direction * value as f32,
+            HandleShape::Arrow { zero, direction } | HandleShape::Knob { zero, direction } => {
+                zero + direction * value as f32
+            }
             HandleShape::Arc { center, axis, from } => {
                 let turn = Quat::from_axis_angle(axis.normalize(), (value as f32).to_radians());
                 center + turn * (from - center)
@@ -144,18 +174,27 @@ impl ValueHandle {
     ) -> Option<Vec<Vec3>> {
         let at = self.at(value);
         let view = view_direction(camera, bounds, at);
+        let edge_on = if matches!(self.target, HandleTarget::Selection(_)) {
+            SHORTEST_SHOWN.mul_add(-SHORTEST_SHOWN, 1.0).sqrt()
+        } else {
+            0.97
+        };
         match self.shape {
-            HandleShape::Arrow { direction, .. } => {
+            HandleShape::Arrow { direction, .. } | HandleShape::Knob { direction, .. } => {
                 let unit = direction.try_normalize()?;
-                if unit.dot(view).abs() >= 0.97 {
+                if unit.dot(view).abs() >= edge_on {
                     return None;
                 }
-                let pointing = if value < 0.0 { -unit } else { unit };
+                let (pointing, length) = match self.shape {
+                    HandleShape::Knob { .. } => (unit, KNOB_ARROW_PX),
+                    _ if value < 0.0 => (-unit, ARROW_PX),
+                    _ => (unit, ARROW_PX),
+                };
                 let px = camera.world_per_pixel_at(at, bounds.height);
                 Some(vec![
                     at,
-                    at + pointing * ARROW_PX * px,
-                    at + pointing * (ARROW_PX + ARROW_HEAD_PX) * px,
+                    at + pointing * length * px,
+                    at + pointing * (length + ARROW_HEAD_PX) * px,
                 ])
             }
             HandleShape::Arc { axis, .. } => {
@@ -179,7 +218,10 @@ impl ValueHandle {
         let at = self.at(self.value);
         let px = camera.world_per_pixel_at(at, bounds.height);
         match (self.shape, self.number.unit()) {
-            (HandleShape::Arrow { direction, .. }, Unit::Millimeter) => {
+            (
+                HandleShape::Arrow { direction, .. } | HandleShape::Knob { direction, .. },
+                Unit::Millimeter,
+            ) => {
                 let delta = f64::from(ARROW_PX * px / direction.length().max(f32::EPSILON));
                 let ends = (
                     to_screen(camera, bounds, at),
@@ -205,6 +247,23 @@ impl ValueHandle {
         match self.number.unit() {
             Unit::Millimeter => length_step(value, floor),
             _ => floor,
+        }
+    }
+
+    /// Whether the drag runs through zero to either sign, choosing the step's kind or mode.
+    #[must_use]
+    pub const fn signed(&self) -> bool {
+        matches!(self.target, HandleTarget::Selection(_))
+            || matches!(self.shape, HandleShape::Knob { .. })
+    }
+
+    /// The number and its value the handle shows at `value`: a knob dragged against its arrow sizes a chamfer.
+    #[must_use]
+    pub fn shown(&self, value: f64) -> (Number, f64) {
+        match self.shape {
+            HandleShape::Knob { .. } if value < 0.0 => (Number::Distance, -value),
+            HandleShape::Knob { .. } => (Number::Radius, value),
+            _ => (self.number, value),
         }
     }
 
@@ -239,18 +298,24 @@ impl ValueHandle {
         let Some(line) = self.outline(self.value, camera, bounds) else {
             return false;
         };
-        match self.shape {
-            HandleShape::Arrow { .. } => line
-                .iter()
+        let on_knob = || {
+            to_screen(camera, bounds, self.at(self.value))
+                .is_some_and(|knob| knob.distance(cursor) <= KNOB_PX + grab_px)
+        };
+        let on_arrow = || {
+            line.iter()
                 .map(|p| to_screen(camera, bounds, *p))
                 .collect::<Option<Vec<_>>>()
                 .is_some_and(|points| {
                     points
                         .windows(2)
                         .any(|pair| segment_distance(cursor, pair[0], pair[1]) <= grab_px)
-                }),
-            HandleShape::Arc { .. } => to_screen(camera, bounds, self.at(self.value))
-                .is_some_and(|knob| knob.distance(cursor) <= KNOB_PX + grab_px),
+                })
+        };
+        match self.shape {
+            HandleShape::Arrow { .. } => on_arrow(),
+            HandleShape::Arc { .. } => on_knob(),
+            HandleShape::Knob { .. } => on_knob() || on_arrow(),
         }
     }
 }
@@ -308,7 +373,7 @@ impl ValueDrag {
         let ray = screen_ray(camera, cursor, bounds);
         let start = self.handle.value;
         let raw = match self.handle.shape {
-            HandleShape::Arrow { direction, .. } => {
+            HandleShape::Arrow { direction, .. } | HandleShape::Knob { direction, .. } => {
                 let at = self.handle.at(start);
                 let unit = direction.try_normalize()?;
                 let moved = along_axis(&ray, at, unit)? - along_axis(&self.press, at, unit)?;
@@ -326,7 +391,7 @@ impl ValueDrag {
         };
         let step = (!fine).then(|| self.handle.step_at(raw, self.floor));
         let value = step.map_or(raw, |step| (raw / step).round() * step);
-        if !self.handle.number.accepts(value) {
+        if !self.handle.signed() && !self.handle.number.accepts(value) {
             return None;
         }
         self.value = value;
@@ -334,10 +399,11 @@ impl ValueDrag {
         let first = !self.moved || previous.is_some_and(|p| p.first);
         self.moved = true;
         Some(ValueDragged {
-            step: self.handle.step,
+            target: self.handle.target,
             number: self.handle.number,
             value,
             first,
+            signed: self.handle.signed(),
         })
     }
 }

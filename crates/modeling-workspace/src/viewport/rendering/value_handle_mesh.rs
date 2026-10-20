@@ -44,6 +44,13 @@ pub(super) fn value_handle_triangles(
             let knob = KNOB_PX * unit;
             shapes.square(at, camera.right() * knob, camera.up() * knob, color);
         }
+        HandleShape::Knob { .. } => {
+            shapes.strip(&line[..2], width * 0.6, color);
+            if let [_, base, tip] = line.as_slice() {
+                shapes.arrowhead(*base, *tip, 4.0 * unit, color);
+            }
+            shapes.disc(at, KNOB_PX * unit, color);
+        }
     }
     shapes.triangles
 }

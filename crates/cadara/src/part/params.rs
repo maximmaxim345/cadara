@@ -21,6 +21,7 @@ use modeling_module::placement::Placement;
 use modeling_module::session_data::{Rollback, SessionChange};
 use modeling_module::topo::name::{NameTag, TopoRef};
 use modeling_workspace::viewport::state::ModelingViewportState;
+use modeling_workspace::viewport::value_handle::{HandleTarget, ValueDragged};
 use uuid::Uuid;
 
 /// Extent kinds the extrude dialog can switch to.
@@ -67,6 +68,8 @@ pub enum DraftMessage {
     TogglePatternNewBody,
     /// Puts the sketch being placed, the draft's Plane field or the selected sketch on the plane.
     SetPlane(SketchPlane),
+    /// The Fillet or Chamfer switch of an edge step.
+    SetEdgeKind(StepKind),
 }
 
 impl PartWorkspace {
@@ -199,6 +202,7 @@ impl PartWorkspace {
                 }
             }),
             DraftMessage::SetPatternKind(kind) => self.set_pattern_kind(cx, *kind),
+            DraftMessage::SetEdgeKind(kind) => self.pick_edge_kind(cx, *kind),
             DraftMessage::SetPatternObjects(objects) => self.set_pattern_objects(cx, *objects),
             DraftMessage::TogglePatternNewBody => self.edit_draft(cx, |op| {
                 if let ModelingOperation::Pattern(p) = op {
@@ -320,7 +324,7 @@ impl PartWorkspace {
     }
 
     /// Writes `value` into the draft's `number`, one undo step while it keeps changing.
-    fn set_step_number(&mut self, cx: &mut Cx<'_>, number: Number, value: f64) {
+    pub(crate) fn set_step_number(&mut self, cx: &mut Cx<'_>, number: Number, value: f64) {
         let body_before = Self::draft(&cx.read())
             .is_some_and(|draft| draft.body_before(&Self::steps(&cx.read())));
         self.edit_draft_in(cx, Some(DraftBatch::Number(number)), |op| {
@@ -331,7 +335,7 @@ impl PartWorkspace {
         });
     }
 
-    /// Writes the value a handle was dragged to into the draft, one draft undo step per drag.
+    /// Writes a dragged handle's value into the draft as one undo step per drag, opening the draft a selection handle drags.
     pub(crate) fn apply_value_drags(&mut self, cx: &mut Cx<'_>) {
         let dragging = cx
             .viewport
@@ -341,24 +345,68 @@ impl PartWorkspace {
         if Self::session(&cx.read()).handle_drag != dragging {
             Self::commit_session(cx, SessionChange::SetHandleDrag(dragging));
         }
-        let Some(dragged) = cx
+        let dragged = cx
             .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| s.value_dragged.take())
-            .flatten()
-        else {
-            return;
-        };
-        if Self::draft(&cx.read()).map(|d| d.step.id) != Some(dragged.step) {
-            return;
+            .flatten();
+        match dragged {
+            Some(ValueDragged {
+                target: HandleTarget::Selection(tool),
+                value,
+                ..
+            }) => self.drag_selection_handle(cx, tool, value),
+            Some(
+                dragged @ ValueDragged {
+                    target: HandleTarget::Step(step),
+                    ..
+                },
+            ) if Self::draft(&cx.read()).map(|d| d.step.id) == Some(step) => {
+                if dragged.first {
+                    self.draft_batch = None;
+                    self.load_numbers();
+                    self.value_drag_history = Self::draft(&cx.read()).map(|d| d.history.len());
+                }
+                if dragged.signed {
+                    self.set_edge_size(cx, dragged.value);
+                } else {
+                    self.set_step_number(cx, dragged.number, dragged.value);
+                    // The dragged value replaces the number's expression.
+                    Self::set_step_expression(cx, step, Input::Number(dragged.number), None);
+                }
+            }
+            _ => {}
         }
-        if dragged.first {
-            self.draft_batch = None;
-            self.load_numbers();
+        if !dragging {
+            self.value_drag_history = None;
+            self.end_selection_drag(cx);
+            self.leave_zero(cx);
         }
-        self.set_step_number(cx, dragged.number, dragged.value);
-        // The dragged value replaces the number's expression.
-        Self::set_step_expression(cx, dragged.step, Input::Number(dragged.number), None);
+    }
+
+    /// Esc on a handle drag: puts the draft back as the drag found it, a draft the drag opened closes.
+    pub(crate) fn cancel_value_drag(&mut self, cx: &mut Cx<'_>) -> bool {
+        let cancelled = cx
+            .viewport
+            .state
+            .with_plugin_state_mut(ModelingViewportState::cancel_value_drag)
+            .unwrap_or(false);
+        if !cancelled {
+            return false;
+        }
+        if let Some(drag) = &mut self.selection_drag {
+            drag.cancel();
+        } else if let Some(history) = self.value_drag_history {
+            if Self::draft(&cx.read()).is_some_and(|d| d.history.len() > history) {
+                Self::commit_session(cx, SessionChange::RevertDraft(history));
+            }
+            if let Some(draft) = Self::draft(&cx.read()) {
+                self.rename_draft.clone_from(&draft.step.name);
+            }
+        }
+        self.apply_value_drags(cx);
+        self.load_numbers();
+        true
     }
 
     /// A reference to the single selected face, when there is exactly one.

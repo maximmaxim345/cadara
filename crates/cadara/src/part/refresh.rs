@@ -130,6 +130,7 @@ impl PartWorkspace {
         Self::sync_dimension_widths(&cx.read());
         self.sync_calibration(&cx.read());
         Self::sync_manipulator(&cx.read());
+        self.sync_handle_offer(&cx.read());
         Self::sync_preview_guard(cx);
         self.restore_document(cx);
         self.sync_dialog_frame(cx);

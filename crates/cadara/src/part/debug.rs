@@ -94,15 +94,20 @@ impl PartWorkspace {
             .and_then(|line| match handle.shape {
                 HandleShape::Arrow { .. } => Some(line[0].midpoint(line[1])),
                 HandleShape::Arc { .. } => line.last().copied(),
+                HandleShape::Knob { .. } => line.first().copied(),
             })
             .and_then(|p| {
                 s.camera
                     .world_to_screen(p.to_array().map(f64::from), bounds)
             });
+        let local = crate::part::value_box::local(bounds);
+        let step = handle.step_at(handle.value, handle.floor(&s.camera, local, false));
         lines.push(format!(
-            "debug dump value handle: {:?}={} grab={grab:?} hover={} drag={:?}",
+            "debug dump value handle: {:?} {:?}={} anchor={:?} step={step} grab={grab:?} hover={} drag={:?}",
+            handle.target,
             handle.number,
             handle.value,
+            handle.at(0.0).to_array(),
             s.value_handle_hover,
             s.value_drag.as_ref().map(|d| (d.value, d.step)),
         ));
@@ -438,6 +443,11 @@ impl PartWorkspace {
                 "x" => WorldAxis::X,
                 "y" => WorldAxis::Y,
                 "z" => WorldAxis::Z,
+                _ => return None,
+            })),
+            "edgekind" => Message::Draft(DraftMessage::SetEdgeKind(match arg {
+                "fillet" => StepKind::Fillet,
+                "chamfer" => StepKind::Chamfer,
                 _ => return None,
             })),
             "ptype" => Message::Draft(DraftMessage::SetPatternKind(match arg {

@@ -280,7 +280,7 @@ fn behind_cap(mesh: &RichMesh, edge: &PickableEdge, point: Vec3, view: Vec3) -> 
     met
 }
 
-fn face_triangles<'a>(
+pub(super) fn face_triangles<'a>(
     mesh: &'a RichMesh,
     face: &PickableFace,
 ) -> impl Iterator<Item = [Vec3; 3]> + 'a {
@@ -291,7 +291,7 @@ fn face_triangles<'a>(
         .map(|t| t.map(|i| mesh.mesh.vertices[i as usize].pos))
 }
 
-fn point_segment_distance_3d(p: Vec3, a: Vec3, b: Vec3) -> f32 {
+pub(super) fn point_segment_distance_3d(p: Vec3, a: Vec3, b: Vec3) -> f32 {
     let ab = b - a;
     let along = ((p - a).dot(ab) / ab.length_squared().max(1e-12)).clamp(0.0, 1.0);
     p.distance(a + ab * along)

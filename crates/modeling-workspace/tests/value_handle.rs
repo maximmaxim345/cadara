@@ -13,7 +13,7 @@ use modeling_module::topo::name::{RefSelector, TopoRef};
 use modeling_workspace::viewport::camera::{Camera, StandardView};
 use modeling_workspace::viewport::scene_nodes::{rich_mesh, RichMesh};
 use modeling_workspace::viewport::value_handle::{
-    value_handle, HandleShape, ValueDrag, ValueHandle,
+    value_handle, HandleShape, HandleTarget, ValueDrag, ValueHandle,
 };
 use module::DataSection;
 use uuid::Uuid;
@@ -224,7 +224,7 @@ fn iso() -> Camera {
 
 fn arrow(number: Number, value: f64, direction: Vec3) -> ValueHandle {
     ValueHandle {
-        step: Uuid::nil(),
+        target: HandleTarget::Step(Uuid::nil()),
         number,
         value,
         shape: HandleShape::Arrow {
@@ -269,7 +269,7 @@ fn a_radius_dragged_past_zero_keeps_its_last_value() {
 fn an_arc_drag_turns_the_angle_in_15_degree_steps() {
     let camera = iso();
     let handle = ValueHandle {
-        step: Uuid::nil(),
+        target: HandleTarget::Step(Uuid::nil()),
         number: Number::Angle,
         value: 90.0,
         shape: HandleShape::Arc {
@@ -318,7 +318,7 @@ fn an_arc_drag_on_a_large_knob_circle_turns_in_5_degree_steps() {
     camera.projection =
         modeling_workspace::viewport::camera::Projection::Orthographic { height: 4.0 };
     let handle = ValueHandle {
-        step: Uuid::nil(),
+        target: HandleTarget::Step(Uuid::nil()),
         number: Number::Angle,
         value: 90.0,
         shape: HandleShape::Arc {

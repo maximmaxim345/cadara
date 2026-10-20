@@ -120,6 +120,9 @@ impl PartWorkspace {
             let _ = self.update_value_box(cx, &crate::part::value_box::ValueBoxMessage::Cancel);
             return;
         }
+        if self.cancel_value_drag(cx) {
+            return;
+        }
         let cancelled = cx
             .viewport
             .state

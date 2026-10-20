@@ -14,12 +14,13 @@ use super::{
     pick_list,
     reference_images::ImageDrawData,
     rendering::RenderPrimitive,
+    selection_handle::selection_handle,
     sketch_input::{drag_to, handle_left_release, hover_at, lift_line, start_drag, TOUCH_LIFT_PX},
     sketch_mode::{drag_draws, tessellate_entity, ToolState},
     sketch_overlay::{resolved_sketch, SketchDrawData},
     sketch_picks::visible_sketches,
     state::{DrawnPoints, ModelingViewportState, PickMode, SelectedPick, SharedModel},
-    value_handle::value_handle,
+    value_handle::{value_handle, HandleShape, HandleTarget, SelectionTool, ValueHandle},
 };
 use modeling_module::operation::sketch::ResolvedFrame;
 use modeling_module::session_data::SketchTool;
@@ -156,7 +157,6 @@ pub fn run(
         .collect();
     mirror_walked_sketches(&mut state, &session, persistent.steps(), mesh);
     let in_sketch_mode = session.active_sketch.is_some();
-    sync_value_handle(&mut state, &session, persistent, mesh);
     // The sketch being edited plus its resolved frame, for tool gestures.
     let active_sketch = session.active_sketch.and_then(|step_id| {
         let frame = mesh
@@ -179,6 +179,7 @@ pub fn run(
         mesh,
         &mut state.sketch_profiles,
     );
+    sync_value_handle(&mut state, &session, persistent, mesh);
     if let iced::Event::Keyboard(iced::keyboard::Event::ModifiersChanged(modifiers)) = &event.event
     {
         state.modifiers = *modifiers;
@@ -367,7 +368,11 @@ pub fn run(
                 );
             }
             GestureKind::LongPress => {
-                if pick_list::offered(&state) {
+                // A press held on a handle drags it once it moves.
+                let on_handle = state.value_handle.is_some_and(|h| {
+                    h.grabs(&state.camera, event.bounds, at, state.grab_px(touch))
+                });
+                if pick_list::offered(&state) && !on_handle {
                     pick_list::open(&mut state, &sketches, mesh, at, event.bounds);
                 }
             }
@@ -446,25 +451,48 @@ fn drop_drag(state: &mut ModelingViewportState) {
     state.view_cube_press = None;
 }
 
-/// Places the drag handle on the number of the step drafted outside sketch mode.
+/// Places the drag handle on the drafted step's number outside sketch mode, else on the selection whose tool is offered.
 fn sync_value_handle(
     state: &mut ModelingViewportState,
     session: &modeling_module::session_data::SessionData,
     persistent: &modeling_module::persistent_data::PersistentData,
     mesh: &RichMesh,
 ) {
-    let handle = session
-        .draft
-        .as_ref()
-        .filter(|_| session.active_sketch.is_none())
-        .and_then(|draft| persistent.resolve(&draft.step).ok())
-        .and_then(|step| value_handle(step.id, &step.operation, mesh));
-    // A drag outlives a failed rebuild of its step, but not the step's dialog.
     let drafted = session.draft.as_ref().map(|d| d.step.id);
+    if let (Some(drag), Some(step)) = (&state.value_drag, drafted) {
+        if drag.handle.target == HandleTarget::Selection(SelectionTool::Edge)
+            && state.knob_draft.is_none()
+        {
+            state.knob_draft = Some((step, drag.handle.shape));
+        }
+    }
+    if state
+        .knob_draft
+        .is_some_and(|(step, _)| Some(step) != drafted)
+    {
+        state.knob_draft = None;
+    }
+    let handle = if session.active_sketch.is_some() {
+        None
+    } else if session.draft.is_some() {
+        session
+            .draft
+            .as_ref()
+            .and_then(|draft| persistent.resolve(&draft.step).ok())
+            .and_then(|step| {
+                knob_handle(state.knob_draft, step.id, &step.operation)
+                    .or_else(|| value_handle(step.id, &step.operation, mesh))
+            })
+    } else {
+        state
+            .handle_offer
+            .and_then(|tool| selection_handle(state, mesh, tool))
+    };
+    // A drag outlives a failed rebuild of its step, but not the step's dialog.
     if state
         .value_drag
         .as_ref()
-        .is_some_and(|d| Some(d.handle.step) != drafted)
+        .is_some_and(|d| matches!(d.handle.target, HandleTarget::Step(id) if Some(id) != drafted))
     {
         state.value_drag = None;
     }
@@ -474,6 +502,26 @@ fn sync_value_handle(
     if state.value_handle != handle {
         state.value_handle = handle;
     }
+}
+
+/// The edge knob that opened the drafted fillet or chamfer `step`, at its size on the fillet's side or the chamfer's.
+fn knob_handle(
+    knob: Option<(uuid::Uuid, HandleShape)>,
+    step: uuid::Uuid,
+    operation: &modeling_module::operation::ModelingOperation,
+) -> Option<ValueHandle> {
+    let (_, shape) = knob.filter(|(id, _)| *id == step)?;
+    let value = match operation {
+        modeling_module::operation::ModelingOperation::Fillet(fillet) => fillet.radius,
+        modeling_module::operation::ModelingOperation::Chamfer(chamfer) => -chamfer.distance,
+        _ => return None,
+    };
+    Some(ValueHandle {
+        target: HandleTarget::Step(step),
+        number: modeling_module::number::Number::Radius,
+        value,
+        shape,
+    })
 }
 
 /// Mirrors the sketches the walk solves, as stored and as walked, for the application.

@@ -21,6 +21,7 @@ pub mod parts_panel;
 pub mod pick_list;
 pub mod reference_images;
 pub mod selection;
+pub mod selection_handle;
 pub mod sketch;
 pub mod sketch_dialog;
 pub mod sketch_patterns;
@@ -123,6 +124,12 @@ pub struct PartWorkspace {
     tool_fits: std::cell::RefCell<crate::part::tool_fit::FitCache>,
     /// The value box of the draft's handle while it is typed into.
     value_box: Option<crate::part::value_box::ValueBoxEdit>,
+    /// The drag on the selection's handle in progress.
+    selection_drag: Option<crate::part::selection_handle::SelectionDrag>,
+    /// How many undo steps the open draft had when the handle drag in progress first moved.
+    value_drag_history: Option<usize>,
+    /// The number a handle drag rests at zero on, and whether that turned the draft's preview off.
+    zero_rest: Option<(crate::part::numbers::Number, bool)>,
 }
 
 impl PartWorkspace {
@@ -167,6 +174,9 @@ impl PartWorkspace {
             dialog_frame: crate::view_frame::DialogFrame::default(),
             tool_fits: std::cell::RefCell::default(),
             value_box: None,
+            selection_drag: None,
+            zero_rest: None,
+            value_drag_history: None,
         }
     }
 }

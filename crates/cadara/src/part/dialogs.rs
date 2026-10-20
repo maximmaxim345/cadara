@@ -10,6 +10,7 @@ use crate::part::params::DraftMessage;
 use crate::part::params::{ExtentKind, PatternKind};
 use crate::part::selection::PickField;
 use crate::part::sketch::SketchMessage;
+use crate::part::step_kind::StepKind;
 use modeling_module::operation::{
     chamfer::ChamferTarget,
     extrude::{ExtrudeExtent, ExtrudeMode, RegionSelection},
@@ -216,6 +217,16 @@ impl PartWorkspace {
                 panel = panel.push(self.number_fields(cx, &step.operation));
             }
             ModelingOperation::Chamfer(_) | ModelingOperation::Fillet(_) => {
+                if Self::draft(cx).is_some() {
+                    panel = panel.push(edge_kind_row(&step.operation));
+                    if Self::edge_kind_follows(cx) {
+                        panel = panel.push(
+                            text("Follows the drag until you pick one: along the arrow fillets, against it chamfers.")
+                                .size(icara::theme::TEXT_SMALL)
+                                .color(icara::theme::DISABLED_INK),
+                        );
+                    }
+                }
                 panel = panel.push(self.pick_field(cx, PickField::Edges, &step.operation));
                 panel = panel.push(self.number_fields(cx, &step.operation));
             }
@@ -550,6 +561,28 @@ const fn extent_kind(extent: &ExtrudeExtent) -> Option<ExtentKind> {
         ExtrudeExtent::UpToFace(_) => Some(ExtentKind::UpToFace),
         ExtrudeExtent::TwoSides { .. } | ExtrudeExtent::UpToNext => None,
     }
+}
+
+/// Fillet / Chamfer segment row of an edge step, Chamfer greyed for a fillet of faces.
+fn edge_kind_row<'a>(operation: &ModelingOperation) -> iced::Element<'a, Message> {
+    let seg = |label, kind, active, enabled: bool| {
+        icara::segment_button(
+            label,
+            active,
+            enabled.then_some(Message::Draft(DraftMessage::SetEdgeKind(kind))),
+        )
+    };
+    let (fillet, convertible) = match operation {
+        ModelingOperation::Fillet(f) => (true, f.to_chamfer().is_some()),
+        _ => (false, true),
+    };
+    caption(
+        "Type",
+        iced::widget::row![
+            seg("Fillet", StepKind::Fillet, fillet, true),
+            seg("Chamfer", StepKind::Chamfer, !fillet, convertible),
+        ],
+    )
 }
 
 /// Add / Subtract / New body segment row highlighting the active mode.

@@ -64,7 +64,7 @@ impl PartWorkspace {
         })
     }
 
-    /// Where the box's center sits in the view: beside the handle's tip, above a dragging finger.
+    /// Where the box's center sits in the view: beside the handle's tip, above a dragging finger, below the header.
     fn value_box_center(
         cx: &ViewCx<'_>,
         state: &ModelingViewportState,
@@ -84,9 +84,10 @@ impl PartWorkspace {
             },
             |finger| glam::Vec2::new(finger.x, finger.y - ABOVE_FINGER_PX),
         );
+        let low = half + glam::Vec2::new(0.0, state.top_inset);
         Some(center.clamp(
-            half,
-            (glam::Vec2::new(bounds.width, bounds.height) - half).max(half),
+            low,
+            (glam::Vec2::new(bounds.width, bounds.height) - half).max(low),
         ))
     }
 
@@ -107,7 +108,7 @@ impl PartWorkspace {
         let bounds = cx.viewport.bounds();
         let half = glam::Vec2::new(icara::VALUE_BOX_WIDTH, icara::VALUE_BOX_HEIGHT) / 2.0;
         let center = Self::value_box_center(cx, &state, &shown)?;
-        let number = shown.handle.number;
+        let (number, value) = shown.handle.shown(shown.value);
         let units = Self::units(cx);
         let unit = match number.unit() {
             Unit::Millimeter => units.length.suffix(),
@@ -149,7 +150,7 @@ impl PartWorkspace {
                     format!("step {}{gap}{unit}", Self::value_text(cx, step_unit, step))
                 },
             );
-            let value = Self::value_text(cx, number.unit(), shown.value);
+            let value = Self::value_text(cx, number.unit(), value);
             let (value, unit) = if gap.is_empty() {
                 (format!("{value}{unit}"), "")
             } else {
@@ -188,7 +189,7 @@ impl PartWorkspace {
                 let Some(shown) = Self::value_box_shown(&cx.read(), &state) else {
                     return iced::Task::none();
                 };
-                let number = shown.handle.number;
+                let (number, _) = shown.handle.shown(shown.value);
                 let Some(draft) = Self::draft(&cx.read()).cloned() else {
                     return iced::Task::none();
                 };

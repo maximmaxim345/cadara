@@ -459,6 +459,7 @@ fn apply_model_hit(
             {
                 state.selected.remove(&existing);
             } else {
+                state.last_pick = Some(entry.name.clone());
                 state.selected.insert(entry);
             }
         }
