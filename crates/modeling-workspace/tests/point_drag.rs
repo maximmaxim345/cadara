@@ -3,7 +3,7 @@ use modeling_module::operation::sketch::{
     Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPoint, ORIGIN, Y_AXIS,
 };
 use modeling_module::operation::sketch_pattern::{copy_id, PatternKind, SketchPattern};
-use modeling_module::operation::sketch_solve::DragSolve;
+use modeling_module::operation::sketch_solve::{solve_sketch, DragSolve};
 use modeling_module::operation::Operation;
 use modeling_workspace::viewport::point_drag::PointDrag;
 use modeling_workspace::viewport::sketch_mode::Cursor;
@@ -1287,4 +1287,71 @@ fn a_symmetric_corner_pulled_off_its_mirror_image_breaks_it_and_leaves_its_neigh
     assert_eq!(point_drag.broken.len(), 1, "{:?}", point_drag.broken);
     assert!(at_id(&solved, left).distance(Point2D::new(-2.2, -1.0)) < 1e-6);
     assert!(at_id(&solved, right).distance(Point2D::new(2.0, -1.0)) < 1e-6);
+}
+
+#[test]
+fn a_circle_drawn_through_two_corners_resizes_to_follow_a_dragged_corner() {
+    use modeling_module::session_data::SketchTool;
+    use modeling_workspace::viewport::sketch_mode::{tool_click, ToolState};
+    let mut sketch = Sketch::default();
+    let at = |x, y| Cursor {
+        pos: Point2D::new(x, y),
+        px_per_world: PX_PER_WORLD,
+    };
+    for (tool, clicks) in [
+        (SketchTool::Rectangle, [(0.0, 0.0), (1.2, 1.0)]),
+        (SketchTool::TwoPointCircle, [(0.0, 0.0), (1.2, 1.0)]),
+    ] {
+        let mut state = ToolState::default();
+        for (x, y) in clicks {
+            for change in tool_click(tool, &mut state, at(x, y), &sketch).changes {
+                sketch.apply_change(change);
+            }
+        }
+    }
+    let corner = |x, y| {
+        sketch
+            .points
+            .iter()
+            .find(|(_, p)| p.pos.distance(Point2D::new(x, y)) < 1e-9)
+            .map(|(id, _)| *id)
+            .expect("the rectangle has this corner")
+    };
+    let (start, far) = (corner(0.0, 0.0), corner(1.2, 1.0));
+    let (circle, center) = sketch
+        .entities
+        .iter()
+        .find_map(|(id, e)| match e {
+            SketchEntity::Circle { center, .. } => Some((*id, *center)),
+            _ => None,
+        })
+        .expect("the circle is drawn");
+    let mut point_drag = PointDrag::new(far);
+    let path: Vec<(f64, f64)> = (1..=30)
+        .map(|i| f64::from(i) * 0.005)
+        .map(|t| (1.2 + t, 1.0 + t))
+        .collect();
+    let solved = drag(&mut point_drag, &sketch, &path);
+    assert!(point_drag.broken.is_empty(), "{:?}", point_drag.broken);
+    let radius = solved
+        .radii
+        .iter()
+        .find(|(i, _)| *i == circle)
+        .map(|(_, r)| *r)
+        .expect("the circle resizes");
+    let center = at_id(&solved, center);
+    assert!(at_id(&solved, far).distance(Point2D::new(1.35, 1.15)) < 1e-6);
+    assert!(at_id(&solved, start).distance(Point2D::new(0.0, 0.0)) < 1e-9);
+    for corner in [start, far] {
+        assert!((at_id(&solved, corner).distance(center) - radius).abs() < 1e-6);
+    }
+    let released = released(&point_drag, &sketch, &solved);
+    let settled = solve_sketch(&released, None);
+    let far = settled
+        .positions
+        .iter()
+        .find(|(i, _)| *i == far)
+        .map(|(_, p)| *p)
+        .expect("the corner is solved");
+    assert!(far.distance(Point2D::new(1.35, 1.15)) < 1e-6, "{far:?}");
 }

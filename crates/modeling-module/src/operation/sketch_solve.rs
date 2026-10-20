@@ -1021,11 +1021,17 @@ pub fn solve_drag(
         );
         for group in &level.groups {
             match follow(sketch, &at, level, group, frozen) {
-                Some(followed) => {
-                    for (id, pos) in followed {
+                Some((positions, radii)) => {
+                    for (id, pos) in positions {
                         match solved.positions.iter_mut().find(|(i, _)| *i == id) {
                             Some((_, at)) => *at = pos,
                             None => solved.positions.push((id, pos)),
+                        }
+                    }
+                    for (id, radius) in radii {
+                        match solved.radii.iter_mut().find(|(i, _)| *i == id) {
+                            Some((_, at)) => *at = radius,
+                            None => solved.radii.push((id, radius)),
                         }
                     }
                 }
@@ -1043,7 +1049,7 @@ fn follow(
     level: &Level,
     group: &Carried,
     frozen: &[Uuid],
-) -> Option<Vec<(Uuid, Point2D)>> {
+) -> Option<Solution> {
     let displacement = |p: Uuid| {
         let (to, from) = (at.point_position(p)?, sketch.point_position(p)?);
         Some((to.x - from.x, to.y - from.y))
@@ -1093,10 +1099,16 @@ fn follow(
     }
     let seeds: Vec<Uuid> = group.geometry.iter().copied().collect();
     let local = connected(&level_sketch, &seeds);
+    let through: HashSet<Uuid> = group
+        .carriers
+        .iter()
+        .filter_map(|id| sketch.snapped(*id))
+        .filter(|id| !frozen.contains(id))
+        .collect();
     let circles = local
         .entities
         .iter()
-        .filter(|(_, e)| matches!(e, SketchEntity::Circle { .. }))
+        .filter(|(id, e)| matches!(e, SketchEntity::Circle { .. }) && !through.contains(id))
         .map(|(id, _)| *id)
         .collect();
     let mut translated = translate(&local, &circles);
@@ -1109,13 +1121,17 @@ fn follow(
         .filter(|(_, p)| !p.fixed)
         .map(|(id, _)| *id)
         .collect();
-    Some(
-        read_solution(&local, &translated)
-            .0
+    let (positions, radii) = read_solution(&local, &translated);
+    Some((
+        positions
             .into_iter()
             .filter(|(id, _)| free.contains(id))
             .collect(),
-    )
+        radii
+            .into_iter()
+            .filter(|(id, _)| through.contains(id))
+            .collect(),
+    ))
 }
 
 #[allow(clippy::cast_precision_loss)]
