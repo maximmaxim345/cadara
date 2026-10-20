@@ -8,7 +8,9 @@ use glam::Vec3;
 use modeling_module::topo::name::{Fingerprint, SubshapeKind, TopoName};
 
 /// Cursor-to-edge pick radius in logical pixels.
-const EDGE_PICK_RADIUS: f32 = 12.0;
+pub const EDGE_PICK_RADIUS: f32 = 12.0;
+/// [`EDGE_PICK_RADIUS`] under touch density.
+pub const TOUCH_EDGE_PICK_RADIUS: f32 = 20.0;
 
 /// World distance within which mesh triangles and edge polylines, which
 /// approximate curved geometry to ~0.01, count as touching.
@@ -101,8 +103,21 @@ pub fn pick(
     bounds: iced::Rectangle,
     clip: Clip,
 ) -> Option<PickHit> {
+    pick_within(mesh, camera, cursor, bounds, clip, EDGE_PICK_RADIUS)
+}
+
+/// [`pick`] with edges within `radius` logical pixels of the cursor.
+#[must_use]
+pub fn pick_within(
+    mesh: &RichMesh,
+    camera: &Camera,
+    cursor: iced::Point,
+    bounds: iced::Rectangle,
+    clip: Clip,
+    radius: f32,
+) -> Option<PickHit> {
     let face_hit = face_hit(mesh, &screen_ray(camera, cursor, bounds), clip);
-    let near = near_edges(mesh, camera, cursor, bounds, clip);
+    let near = near_edges(mesh, camera, cursor, bounds, clip, radius);
     let width = face_hit
         .as_ref()
         .and_then(|face| strip_width(mesh, face, &near));
@@ -146,8 +161,8 @@ fn strip_width(mesh: &RichMesh, face: &PickHit, near: &[NearEdge]) -> Option<f32
         .reduce(f32::min)
 }
 
-/// Every edge within the pick radius whose nearest point the model does
-/// not hide, nearest first.
+/// Every edge within `radius` logical pixels whose nearest point the model
+/// does not hide, nearest first.
 #[must_use]
 pub fn near_edges(
     mesh: &RichMesh,
@@ -155,6 +170,7 @@ pub fn near_edges(
     cursor: iced::Point,
     bounds: iced::Rectangle,
     clip: Clip,
+    radius: f32,
 ) -> Vec<NearEdge> {
     let ray = screen_ray(camera, cursor, bounds);
     let view_proj = camera.view_projection_matrix();
@@ -179,7 +195,7 @@ pub fn near_edges(
                 continue;
             };
             let (distance, along) = point_segment_distance(cursor_px, a_px, b_px);
-            if distance > EDGE_PICK_RADIUS {
+            if distance > radius {
                 continue;
             }
             let t = (b_t - a_t).mul_add(along, a_t);

@@ -1,7 +1,7 @@
 //! Choosing an axis in the view: sketch lines, straight and circular edges,
 //! faces with an axis, datum planes and the origin axes.
 
-use super::picking::{face_hit, pick, point_segment_distance, ray_triangle, screen_ray};
+use super::picking::{face_hit, pick_within, point_segment_distance, ray_triangle, screen_ray};
 use super::plane_pick::{datum_half, origin_half, quad};
 use super::rich_mesh::RichMesh;
 use super::sketch_picks::{line_hit, to_screen, VisibleSketch, CURVE_PICK_PX};
@@ -80,7 +80,7 @@ pub fn axis_at(
         planar: hit.planar,
         adjacency: hit.adjacency,
     };
-    if let Some(edge) = pick(mesh, camera, cursor, bounds, clip)
+    if let Some(edge) = pick_within(mesh, camera, cursor, bounds, clip, state.edge_pick_radius())
         .filter(|h| h.kind == SubshapeKind::Edge && own(&h.name))
         .filter(|h| mesh.edges.iter().any(|e| e.name == h.name && e.axial))
     {

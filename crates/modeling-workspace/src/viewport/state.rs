@@ -253,6 +253,9 @@ pub struct ModelingViewportState {
     pub gesture_start: Option<Camera>,
     /// A Scroll input the user chose here, for the application to apply to every tab.
     pub scroll_input_chosen: Option<super::gesture::ScrollInput>,
+    /// The application builds its controls at touch density, so the pointer
+    /// picks edges and grabs handles from farther away.
+    pub touch_density: bool,
     /// Where the last orbit turned.
     pub pivot: Option<super::navigation::OrbitPivot>,
     /// Where the dot of a grabbed pivot draws while its orbit runs.
@@ -286,6 +289,24 @@ pub struct ShownAxis {
 }
 
 impl ModelingViewportState {
+    /// How far from an edge the pointer picks it.
+    #[must_use]
+    pub const fn edge_pick_radius(&self) -> f32 {
+        if self.touch_density {
+            super::picking::TOUCH_EDGE_PICK_RADIUS
+        } else {
+            super::picking::EDGE_PICK_RADIUS
+        }
+    }
+
+    /// How far from a handle a press grabs it, wider for a finger and under touch density.
+    pub(super) const fn grab_px(&self, touch: bool) -> f32 {
+        if touch || self.touch_density {
+            super::manipulator::TOUCH_GRAB_PX
+        } else {
+            super::manipulator::GRAB_PX
+        }
+    }
     /// Drops a point drag without committing it, ending its press. `false` when no point drag is live.
     pub fn cancel_point_drag(&mut self) -> bool {
         if !self.dragging || self.point_drag.take().is_none() {

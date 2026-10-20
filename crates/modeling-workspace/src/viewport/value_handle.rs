@@ -4,7 +4,7 @@
 
 use super::camera::Camera;
 use super::manipulator::{
-    along_axis, on_plane, segment_distance, view_direction, ARROW_HEAD_PX, ARROW_PX, GRAB_PX,
+    along_axis, on_plane, segment_distance, view_direction, ARROW_HEAD_PX, ARROW_PX,
 };
 use super::picking::{screen_ray, Ray};
 use super::rich_mesh::{point, RichMesh};
@@ -287,6 +287,6 @@ pub(super) fn drag_value_handle(
     }
     state.value_handle_hover = state
         .value_handle
-        .is_some_and(|h| h.grabs(&state.camera, bounds, position, GRAB_PX));
+        .is_some_and(|h| h.grabs(&state.camera, bounds, position, state.grab_px(false)));
     false
 }

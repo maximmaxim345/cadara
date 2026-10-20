@@ -3,7 +3,7 @@ use uuid::Uuid;
 
 use super::{
     pick_list::PickCandidate,
-    picking::{face_hit, pick, screen_ray},
+    picking::{face_hit, pick, pick_within, screen_ray},
     rich_mesh::{PickableEdge, PickableFace, RichMesh},
     sketch_picks::{
         curve_hit, near_cursor, point_hit, region_hit, to_screen, VisibleSketch, CURVE_PICK_PX,
@@ -36,7 +36,16 @@ fn model_hit(
     use modeling_module::topo::name::SubshapeKind;
     let camera = &state.camera;
     let clip = state.clip(mesh);
-    let topo = || pick(mesh, camera, position, bounds, clip);
+    let topo = || {
+        pick_within(
+            mesh,
+            camera,
+            position,
+            bounds,
+            clip,
+            state.edge_pick_radius(),
+        )
+    };
     let hit = match state.pick_mode {
         PickMode::Off | PickMode::Plane | PickMode::Axis | PickMode::Calibrate => None,
         PickMode::Edges => topo()
@@ -329,7 +338,8 @@ pub(super) fn project_hit(
     bounds: iced::Rectangle,
 ) -> Option<super::picking::PickHit> {
     let clip = state.clip(mesh);
-    pick(mesh, &state.camera, position, bounds, clip).filter(|hit| hit.planar)
+    let radius = state.edge_pick_radius();
+    pick_within(mesh, &state.camera, position, bounds, clip, radius).filter(|hit| hit.planar)
 }
 
 pub(super) fn selected_pick(hit: super::picking::PickHit) -> SelectedPick {

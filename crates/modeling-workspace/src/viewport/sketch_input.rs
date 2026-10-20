@@ -7,7 +7,7 @@ use super::camera::Projection;
 use super::{
     axis_pick, constrain,
     dimension_layout::DimensionDrag,
-    manipulator::{drag_manipulator, grab_manipulator, GRAB_PX, TOUCH_GRAB_PX},
+    manipulator::{drag_manipulator, grab_manipulator},
     model_picks::{model_hover, project_hit, selected_pick, toggle_model_pick},
     navigation::{orbit, orbiting, pan},
     picking::screen_ray,
@@ -41,8 +41,8 @@ pub(super) fn start_drag(
     state.value_handle_hover = false;
     if !in_sketch_mode
         && state.pick_mode != PickMode::Calibrate
-        && (grab_manipulator(state, bounds, grab_px(touch))
-            || grab_value_handle(state, bounds, grab_px(touch)))
+        && (grab_manipulator(state, bounds, state.grab_px(touch))
+            || grab_value_handle(state, bounds, state.grab_px(touch)))
     {
         return;
     }
@@ -52,15 +52,6 @@ pub(super) fn start_drag(
             Some((_, Snap::Point(id, _))) => Some(PointDrag::new(id)),
             _ => None,
         };
-    }
-}
-
-/// How far from a handle a press still grabs it, wider for a finger.
-const fn grab_px(touch: bool) -> f32 {
-    if touch {
-        TOUCH_GRAB_PX
-    } else {
-        GRAB_PX
     }
 }
 

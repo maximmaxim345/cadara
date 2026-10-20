@@ -412,6 +412,7 @@ pub(super) fn drag_manipulator(
         state.manipulator_drag = Some(drag);
         return true;
     }
-    state.manipulator_hover = handle_at(&state.camera, bounds, &manipulator, position, GRAB_PX);
+    let grab = state.grab_px(false);
+    state.manipulator_hover = handle_at(&state.camera, bounds, &manipulator, position, grab);
     false
 }

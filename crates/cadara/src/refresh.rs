@@ -15,6 +15,7 @@ impl App {
         self.expand_hovered_folder();
         self.close_vanished_tabs();
         self.sync_scroll_input();
+        self.sync_touch_density();
         self.undo_for_tap();
         // The workspace on screen retains the cache itself, between its syncs.
         let Some(task) = self.with_workspace(WorkspaceState::refresh) else {
@@ -23,6 +24,24 @@ impl App {
         };
         self.sync_retained_images();
         task.map(Message::Workspace)
+    }
+
+    /// Tells the view on screen whether the controls are at touch density.
+    fn sync_touch_density(&self) {
+        let touch = self.density.touch();
+        let Some(tab) = self.tab() else {
+            return;
+        };
+        let stale = tab
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .is_some_and(|s| s.touch_density != touch);
+        if stale {
+            tab.viewport
+                .state
+                .with_plugin_state_mut(|s: &mut ModelingViewportState| s.touch_density = touch);
+        }
     }
 
     /// Applies the Scroll input setting, the touchpad guess and the scale factor to the tab on

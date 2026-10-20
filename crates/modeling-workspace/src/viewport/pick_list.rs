@@ -122,7 +122,7 @@ pub fn candidates(
     let mut out = Vec::new();
     if matches!(mode, PickMode::Normal | PickMode::Edges) {
         out.extend(
-            near_edges(mesh, camera, at, bounds, clip)
+            near_edges(mesh, camera, at, bounds, clip, state.edge_pick_radius())
                 .into_iter()
                 .map(|edge| PickCandidate::Pick(edge.hit)),
         );
