@@ -861,8 +861,8 @@ fn a_snapped_circle_slides_along_its_line_and_leaves_the_square_still() {
     assert!(at(&solved, 5).distance(Point2D::new(0.9, 2.2)) < 1e-6);
 }
 
-#[test]
-fn a_line_end_on_the_circle_follows_down_the_chain_and_never_pulls_it_up() {
+/// [`circle_on_square`] with a line end snapped onto the circle.
+fn chain() -> Sketch {
     let mut sketch = circle_on_square();
     sketch
         .points
@@ -883,6 +883,12 @@ fn a_line_end_on_the_circle_follows_down_the_chain_and_never_pulls_it_up() {
     ] {
         sketch.apply_change(change);
     }
+    sketch
+}
+
+#[test]
+fn a_line_end_on_the_circle_follows_down_the_chain_and_never_pulls_it_up() {
+    let sketch = chain();
     let mut corner = PointDrag::new(id(3));
     let solved = drag(&mut corner, &sketch, &[(2.1, 2.2), (2.2, 2.5)]);
     assert!(corner.broken.is_empty());
@@ -891,6 +897,19 @@ fn a_line_end_on_the_circle_follows_down_the_chain_and_never_pulls_it_up() {
     let solved = drag(&mut end, &sketch, &[(0.7, 2.31), (0.8, 2.27)]);
     assert!(unmoved(&sketch, &solved, &[1, 2, 3, 4, 5]));
     assert!((at(&solved, 7).distance(Point2D::new(0.6, 2.0)) - 0.3).abs() < 1e-6);
+}
+
+#[test]
+fn a_circle_dragged_with_a_line_end_on_it_keeps_its_radius_and_the_end_follows() {
+    let sketch = chain();
+    let mut center = PointDrag::new(id(5));
+    let solved = drag(&mut center, &sketch, &[(0.7, 2.01), (1.0, 2.01)]);
+    assert!(unmoved(&sketch, &solved, &[1, 2, 3, 4, 6]));
+    assert!(solved
+        .radii
+        .iter()
+        .all(|(i, r)| *i != id(15) || (r - 0.3).abs() < 1e-9));
+    assert!((at(&solved, 7).distance(at(&solved, 5)) - 0.3).abs() < 1e-6);
 }
 
 #[test]

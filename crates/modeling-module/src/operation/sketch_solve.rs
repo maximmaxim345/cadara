@@ -7,8 +7,10 @@ use super::sketch::{
 use crate::operation::sketch_pattern::{copy_id, row_counts, PatternKind};
 use crate::operation::Operation;
 use sketch_solver::{Constraint, ConstraintState, PointHandle, ScalarHandle, SolveStatus, System};
+use std::collections::hash_map::Entry;
 use std::collections::HashMap;
 use std::collections::HashSet;
+use std::collections::VecDeque;
 use uuid::Uuid;
 
 /// Positions and radii after solving, which the UI commits as `MovePoint` and `SetCircleRadius` changes.
@@ -759,49 +761,104 @@ struct Attachment {
     onto: Vec<Uuid>,
 }
 
-/// What a drag of `point` holds still: the geometry its group follows
-/// through automatic attachments, and the radii of the circles it carries.
+/// How many automatic attachments down from `start` each group a drag carries follows.
+fn depths(start: Uuid, attachments: &[Attachment]) -> HashMap<Uuid, usize> {
+    let mut depth = HashMap::from([(start, 0)]);
+    let mut queue = VecDeque::from([start]);
+    while let Some(at) = queue.pop_front() {
+        let next = depth[&at] + 1;
+        for a in attachments.iter().filter(|a| a.onto.contains(&at)) {
+            if let Entry::Vacant(entry) = depth.entry(a.follows) {
+                entry.insert(next);
+                queue.push_back(a.follows);
+            }
+        }
+    }
+    depth
+}
+
+/// What a drag of `point` holds still: the geometry its group follows through automatic attachments.
 fn followed(sketch: &Sketch, point: Uuid) -> HashSet<Uuid> {
     let Some((groups, start, attachments)) = attachment_groups(sketch, point) else {
         return HashSet::new();
     };
-    let reach = |undirected: bool| {
-        let mut seen = HashSet::from([start]);
-        let mut queue = vec![start];
-        while let Some(at) = queue.pop() {
-            for a in &attachments {
-                let next: Vec<Uuid> = if a.onto.contains(&at) {
-                    vec![a.follows]
-                } else if undirected && a.follows == at {
-                    a.onto.clone()
-                } else {
-                    vec![]
-                };
-                for group in next {
-                    if seen.insert(group) {
-                        queue.push(group);
-                    }
+    let moved = depths(start, &attachments);
+    let mut seen = HashSet::from([start]);
+    let mut queue = vec![start];
+    while let Some(at) = queue.pop() {
+        for a in &attachments {
+            let next = if a.onto.contains(&at) {
+                vec![a.follows]
+            } else if a.follows == at {
+                a.onto.clone()
+            } else {
+                vec![]
+            };
+            for group in next {
+                if seen.insert(group) {
+                    queue.push(group);
                 }
             }
         }
-        seen
-    };
-    let (moved, reached) = (reach(false), reach(true));
-    let circles: HashSet<Uuid> = sketch
-        .entities
-        .iter()
-        .filter(|(_, e)| matches!(e, SketchEntity::Circle { .. }))
-        .map(|(id, _)| *id)
-        .collect();
+    }
     groups
         .variable
         .iter()
         .copied()
         .filter(|id| {
-            groups.root(*id).is_some_and(|r| {
-                (reached.contains(&r) && !moved.contains(&r))
-                    || (r != start && moved.contains(&r) && circles.contains(id))
-            })
+            groups
+                .root(*id)
+                .is_some_and(|r| seen.contains(&r) && !moved.contains_key(&r))
+        })
+        .collect()
+}
+
+/// A group a drag carries and the automatic attachments it follows the groups above it by.
+struct Carried {
+    geometry: HashSet<Uuid>,
+    carriers: Vec<Uuid>,
+}
+
+/// One level of what a drag carries and the attachments that carry what lies below it.
+struct Level {
+    groups: Vec<Carried>,
+    below: Vec<Uuid>,
+}
+
+/// What a drag of `point` carries, level by level down the automatic attachments from its own group.
+fn carried(sketch: &Sketch, point: Uuid) -> Vec<Level> {
+    let Some((groups, start, attachments)) = attachment_groups(sketch, point) else {
+        return vec![];
+    };
+    let depth = depths(start, &attachments);
+    let deepest = depth.values().copied().max().unwrap_or(0);
+    (0..=deepest)
+        .map(|level| Level {
+            groups: depth
+                .iter()
+                .filter(|(_, d)| **d == level)
+                .map(|(root, d)| Carried {
+                    geometry: groups
+                        .variable
+                        .iter()
+                        .copied()
+                        .filter(|id| groups.root(*id) == Some(*root))
+                        .collect(),
+                    carriers: attachments
+                        .iter()
+                        .filter(|a| {
+                            a.follows == *root
+                                && a.onto.iter().any(|o| depth.get(o).is_some_and(|od| od < d))
+                        })
+                        .map(|a| a.id)
+                        .collect(),
+                })
+                .collect(),
+            below: attachments
+                .iter()
+                .filter(|a| depth.get(&a.follows).is_some_and(|d| *d > level))
+                .map(|a| a.id)
+                .collect(),
         })
         .collect()
 }
@@ -850,6 +907,8 @@ pub struct DragSolve {
     pub radii: Vec<(Uuid, f64)>,
     /// Sketch units from the target to where the dragged point landed.
     pub gap: f64,
+    /// The automatic attachments whose snapped geometry can't follow the drag.
+    pub stuck: Vec<Uuid>,
 }
 
 /// Adds the stored point or entity `id` to `local` held still, with the points it uses.
@@ -919,7 +978,7 @@ pub fn drag_pinned(
     held: &[(Uuid, SketchConstraint)],
     frozen: &[Uuid],
 ) -> bool {
-    let (local, fixed_radii) = drag_system(sketch, point, held, frozen);
+    let (local, fixed_radii) = drag_system(&upstream(sketch, point), point, held, frozen);
     let mut translated = translate(&local, &fixed_radii);
     translated.sys.solve().status == SolveStatus::Converged
         && translated
@@ -928,9 +987,147 @@ pub fn drag_pinned(
             .is_some_and(|h| translated.sys.determined().point(*h))
 }
 
+/// `sketch` without what a drag of `point` carries through automatic attachments.
+fn upstream(sketch: &Sketch, point: Uuid) -> Sketch {
+    let mut upstream = sketch.clone();
+    if let Some(level) = carried(sketch, point).first() {
+        upstream
+            .constraints
+            .retain(|(id, _)| !level.below.contains(id));
+    }
+    upstream
+}
+
 /// Solves a drag of `point` toward `target` with `held` added and `frozen` and what it follows held still.
 #[must_use]
 pub fn solve_drag(
+    sketch: &Sketch,
+    point: Uuid,
+    target: Point2D,
+    held: &[(Uuid, SketchConstraint)],
+    frozen: &[Uuid],
+) -> Option<DragSolve> {
+    let mut solved = solve_pulled(&upstream(sketch, point), point, target, held, frozen)?;
+    let mut at = sketch.clone();
+    for level in carried(sketch, point).iter().skip(1) {
+        apply_solution(
+            &mut at,
+            &SolvedSketch {
+                status: SolveStatus::Converged,
+                state: None,
+                positions: solved.positions.clone(),
+                radii: solved.radii.clone(),
+            },
+        );
+        for group in &level.groups {
+            match follow(sketch, &at, level, group, frozen) {
+                Some(followed) => {
+                    for (id, pos) in followed {
+                        match solved.positions.iter_mut().find(|(i, _)| *i == id) {
+                            Some((_, at)) => *at = pos,
+                            None => solved.positions.push((id, pos)),
+                        }
+                    }
+                }
+                None => solved.stuck.extend(group.carriers.iter().copied()),
+            }
+        }
+    }
+    Some(solved)
+}
+
+/// Where `group` of `level` follows its carriers to in `at`, `None` when it can't.
+fn follow(
+    sketch: &Sketch,
+    at: &Sketch,
+    level: &Level,
+    group: &Carried,
+    frozen: &[Uuid],
+) -> Option<Vec<(Uuid, Point2D)>> {
+    let displacement = |p: Uuid| {
+        let (to, from) = (at.point_position(p)?, sketch.point_position(p)?);
+        Some((to.x - from.x, to.y - from.y))
+    };
+    let mut shifts: HashMap<Uuid, Vec<(f64, f64)>> = HashMap::new();
+    for (id, c) in sketch
+        .constraints
+        .iter()
+        .filter(|(id, _)| group.carriers.contains(id))
+    {
+        let moves: Vec<(f64, f64)> = c
+            .refs()
+            .into_iter()
+            .filter(|r| !group.geometry.contains(r))
+            .flat_map(|r| match sketch.entity(r) {
+                None => vec![r],
+                Some(SketchEntity::Circle { center, .. } | SketchEntity::Arc { center, .. }) => {
+                    vec![center]
+                }
+                Some(e) if matches!(c, SketchConstraint::Midpoint { .. }) => e.points(),
+                Some(_) => vec![],
+            })
+            .filter_map(displacement)
+            .collect();
+        let Some(snapped) = sketch.snapped(*id).filter(|_| !moves.is_empty()) else {
+            continue;
+        };
+        let shift = mean(&moves);
+        let points = sketch
+            .entity(snapped)
+            .map_or_else(|| vec![snapped], |e| e.points());
+        for p in points {
+            shifts.entry(p).or_default().push(shift);
+        }
+    }
+    let mut level_sketch = at.clone();
+    level_sketch
+        .constraints
+        .retain(|(id, _)| !level.below.contains(id));
+    for (id, p) in &mut level_sketch.points {
+        if !group.geometry.contains(id) || frozen.contains(id) {
+            p.fixed = true;
+        } else if let Some(shift) = shifts.get(id) {
+            let (dx, dy) = mean(shift);
+            p.pos = Point2D::new(p.pos.x + dx, p.pos.y + dy);
+        }
+    }
+    let seeds: Vec<Uuid> = group.geometry.iter().copied().collect();
+    let local = connected(&level_sketch, &seeds);
+    let circles = local
+        .entities
+        .iter()
+        .filter(|(_, e)| matches!(e, SketchEntity::Circle { .. }))
+        .map(|(id, _)| *id)
+        .collect();
+    let mut translated = translate(&local, &circles);
+    if translated.sys.solve().status != SolveStatus::Converged {
+        return None;
+    }
+    let free: HashSet<Uuid> = local
+        .points
+        .iter()
+        .filter(|(_, p)| !p.fixed)
+        .map(|(id, _)| *id)
+        .collect();
+    Some(
+        read_solution(&local, &translated)
+            .0
+            .into_iter()
+            .filter(|(id, _)| free.contains(id))
+            .collect(),
+    )
+}
+
+#[allow(clippy::cast_precision_loss)]
+fn mean(moves: &[(f64, f64)]) -> (f64, f64) {
+    let count = moves.len() as f64;
+    moves.iter().fold((0.0, 0.0), |(x, y), (dx, dy)| {
+        (x + dx / count, y + dy / count)
+    })
+}
+
+/// [`solve_drag`] without what the drag carries through automatic attachments.
+fn solve_pulled(
     sketch: &Sketch,
     point: Uuid,
     target: Point2D,
@@ -954,6 +1151,7 @@ pub fn solve_drag(
             positions,
             radii,
             gap: Point2D::new(x, y).distance(target),
+            stuck: vec![],
         });
     }
     apply_solution(
@@ -976,6 +1174,7 @@ pub fn solve_drag(
         positions,
         radii,
         gap: Point2D::new(x, y).distance(target),
+        stuck: vec![],
     })
 }
 

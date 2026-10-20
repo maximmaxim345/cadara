@@ -515,6 +515,7 @@ impl PointDrag {
                 &frozen,
             )?;
         }
+        self.broken.extend(&solved.stuck);
         self.gap_px = px(&solved);
         self.outside = self.dropped(&self.base(sketch), cursor);
         Some(solved)
