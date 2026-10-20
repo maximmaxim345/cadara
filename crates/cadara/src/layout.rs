@@ -72,6 +72,15 @@ const SHEET_FRAME: f32 = 120.0;
 /// Travel of a drag on the grab bar below which it counts as a tap.
 const SHEET_TAP: f32 = 4.0;
 
+/// What the open tool gallery hangs from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Gallery {
+    /// `All tools` in the toolbar or on the phone.
+    Toolbar,
+    /// The suggestion bar's `More`.
+    Suggestions,
+}
+
 /// Bottom sheet messages.
 #[derive(Debug, Clone, Copy)]
 pub enum SheetMessage {
@@ -310,6 +319,15 @@ impl App {
         }
     }
 
+    /// Opens a new dialog's sheet short and closes the gallery, and the drawer on Compact and Phone.
+    pub(crate) fn dialog_shown(&mut self) {
+        self.gallery = None;
+        self.sheet.reset();
+        if self.page().small() {
+            self.panels_shown = false;
+        }
+    }
+
     /// Takes the window's new size, showing the panels by default once it changes between
     /// the classes with a column and those with a drawer.
     pub(crate) fn resize_window(&mut self, size: iced::Size) {
@@ -363,8 +381,13 @@ impl App {
             workspace::DialogPlace::Bottom => "bottom sheet",
             workspace::DialogPlace::Side { .. } => "side sheet",
         };
+        let gallery = match self.gallery {
+            None => "closed",
+            Some(Gallery::Toolbar) => "open from All tools",
+            Some(Gallery::Suggestions) => "open from More",
+        };
         log::error!(
-            "debug dump layout: {} {orientation} {}x{} touch density {} panels {panels} dialogs as {dialog}",
+            "debug dump layout: {} {orientation} {}x{} touch density {} panels {panels} dialogs as {dialog} gallery {gallery}",
             SizeClass::of(window).label(),
             window.width,
             window.height,

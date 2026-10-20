@@ -16,6 +16,7 @@ mod debug_driver;
 mod document_page;
 mod explorer;
 pub mod export;
+mod gallery;
 mod history;
 mod home;
 mod keys;
@@ -95,6 +96,7 @@ struct App {
     panels_shown: bool,
     /// The height of the bottom sheet of the open dialog.
     sheet: layout::Sheet,
+    gallery: Option<layout::Gallery>,
     /// File-driven UI automation, `None` outside debug sessions.
     #[cfg(not(target_arch = "wasm32"))]
     debug: Option<debug_driver::DebugDriver>,
@@ -131,6 +133,10 @@ enum Message {
     CloseMenu,
     /// An entry of the title menu or a collapsed toolbar group's dropdown was chosen.
     MenuPick(Box<Self>),
+    /// Opens the tool gallery, or closes it.
+    Gallery(Option<layout::Gallery>),
+    /// A tool of the gallery was chosen.
+    GalleryPick(Box<Self>),
     /// The pointer entered a row of the open menu.
     HoverMenu(Option<usize>),
     Escape,
@@ -232,6 +238,7 @@ impl App {
             density: layout::Density::default(),
             panels_shown: true,
             sheet: layout::Sheet::default(),
+            gallery: None,
             #[cfg(not(target_arch = "wasm32"))]
             debug: debug_driver::DebugDriver::from_env(),
         };
@@ -277,12 +284,12 @@ impl App {
             Message::Touched => self.set_density(|d| d.touched = true),
             Message::TogglePanels => self.panels_shown = !self.panels_shown,
             Message::CloseDrawer => self.panels_shown = false,
-            Message::DialogShown => {
-                self.sheet.reset();
-                if self.page().small() {
-                    self.panels_shown = false;
-                }
+            Message::Gallery(gallery) => self.gallery = gallery,
+            Message::GalleryPick(message) => {
+                self.gallery = None;
+                return self.handle(*message);
             }
+            Message::DialogShown => self.dialog_shown(),
             Message::Sheet(message) => self.sheet.update(self.page(), message),
             Message::WindowResized(size) => {
                 #[cfg(target_arch = "wasm32")]

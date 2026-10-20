@@ -1,5 +1,6 @@
 //! The header: tab bar, the history group and the workspace's toolbar groups.
 
+use crate::layout::{Gallery, SizeClass};
 use crate::tabs::ShellMenu;
 use crate::{App, Message};
 use icara::{Tool, ToolGroup};
@@ -7,30 +8,55 @@ use icara::{Tool, ToolGroup};
 impl App {
     /// The tab bar over the toolbar groups along the top edge, the groups alone without tabs.
     pub(crate) fn header(&self) -> iced::Element<'_, Message> {
-        let groups = self.toolbar_groups();
-        let band = icara::toolbar_band(&groups, |group, at| {
-            Message::OpenMenu(ShellMenu::Toolbar(group), at)
-        });
+        let page = self.page();
+        let band = if page.class == SizeClass::Wide {
+            icara::toolbar_band(&self.toolbar_groups(false), |group, at| {
+                Message::OpenMenu(ShellMenu::Toolbar(group), at)
+            })
+        } else {
+            let groups: Vec<_> = self
+                .toolbar_groups(false)
+                .into_iter()
+                .map(|mut group| {
+                    if !group.pinned {
+                        group.tools.retain(|tool| tool.fit != icara::Fit::Invalid);
+                    }
+                    group
+                })
+                .filter(|group| !group.tools.is_empty())
+                .collect();
+            let open = self.gallery == Some(Gallery::Toolbar);
+            icara::scrolling_toolbar(
+                &groups,
+                icara::all_tools_button(
+                    open,
+                    Message::Gallery((!open).then_some(Gallery::Toolbar)),
+                ),
+            )
+        };
         let band = iced::widget::container(band)
             .width(iced::Length::Fill)
             .padding(8)
             .style(icara::theme::header_band_style);
-        if self.page().tabs() {
+        if page.tabs() {
             icara::tab_strip(self.tab_bar(), band)
         } else {
             band.into()
         }
     }
 
-    /// The history group with Undo, Redo and Export (no Export on Compact and Phone), then the groups of the workspace on screen.
-    pub(crate) fn toolbar_groups(&self) -> Vec<ToolGroup<Message>> {
+    /// The history group, then the groups of the workspace on screen.
+    pub(crate) fn toolbar_groups(&self, gallery: bool) -> Vec<ToolGroup<Message>> {
         let Some((workspace, show)) = self.shown_workspace() else {
             return Vec::new();
         };
         let history = workspace.history(show);
         let tool = |glyph, label, shortcut, message, enabled: bool, tip: Option<&str>| {
-            Tool::new(glyph, label, false, enabled.then_some(message))
-                .tip(Some(tip.filter(|_| !enabled).unwrap_or(shortcut)))
+            Tool::new(glyph, label, false, enabled.then_some(message)).tip(if gallery {
+                tip.filter(|_| !enabled)
+            } else {
+                Some(tip.filter(|_| !enabled).unwrap_or(shortcut))
+            })
         };
         let mut tools = vec![
             tool(
@@ -50,7 +76,7 @@ impl App {
                 history.redo_tip,
             ),
         ];
-        if let Some(export) = history.export.filter(|_| !self.page().small()) {
+        if let Some(export) = history.export.filter(|_| gallery || !self.page().small()) {
             tools.push(Tool::new(
                 icara::Icon::Export,
                 "Export",
@@ -78,7 +104,7 @@ impl App {
         let items = match target {
             ShellMenu::Title => self.title_menu_items(title_entries),
             ShellMenu::Toolbar(group) => self
-                .toolbar_groups()
+                .toolbar_groups(false)
                 .get(group)?
                 .menu_items(|m| Message::MenuPick(Box::new(m))),
         };

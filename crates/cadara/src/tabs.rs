@@ -653,8 +653,19 @@ impl App {
             ),
             _ => (icara::Icon::Folder, "Projects".to_string()),
         };
+        let page = self.page();
+        let max_label = if page.class == crate::layout::SizeClass::Phone && !page.landscape {
+            90.0
+        } else {
+            150.0
+        };
         icara::swipe(
-            icara::floating_menu_button(glyph, name, Message::Tab(TabMessage::ToggleSwitcher)),
+            icara::floating_menu_button(
+                glyph,
+                name,
+                max_label,
+                Message::Tab(TabMessage::ToggleSwitcher),
+            ),
             |later| Message::Tab(TabMessage::Swipe(later)),
         )
     }

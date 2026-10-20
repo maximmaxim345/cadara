@@ -75,16 +75,18 @@ pub fn panel_button<'a, Message: Clone + 'a>(
     )
 }
 
-/// A floating pill naming `label` after `glyph`, with a chevron hinting at the list it opens.
+/// A floating pill naming `label`, clipped at `max_label` wide, after
+/// `glyph`, with a chevron hinting at the list it opens.
 pub fn floating_menu_button<'a, Message: Clone + 'a>(
     glyph: Icon,
     label: impl text::IntoFragment<'a>,
+    max_label: f32,
     on_press: Message,
 ) -> Element<'a, Message> {
     let content = row![
         inline_icon(glyph, 16.0),
         container(text(label).size(TEXT_BODY).wrapping(text::Wrapping::None))
-            .max_width(150)
+            .max_width(max_label)
             .clip(true),
         inline_icon(Icon::ChevronDown, 10.0),
     ]

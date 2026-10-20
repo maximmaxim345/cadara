@@ -123,14 +123,16 @@ impl Analysis {
                 self.section_shown(),
                 (!locked).then_some(AnalysisMessage::Section(SectionMessage::Toggle)),
             )
-            .key("V"),
+            .key("V")
+            .fit(icara::Fit::Partial),
             icara::Tool::new(
                 icara::Icon::Measure,
                 "Measure",
                 self.measuring(),
                 (!locked).then_some(AnalysisMessage::ToggleMeasure),
             )
-            .key("U"),
+            .key("U")
+            .fit(icara::Fit::Partial),
         ]
     }
 

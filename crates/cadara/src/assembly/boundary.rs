@@ -435,6 +435,11 @@ impl AssemblyWorkspace {
                     selected.is_none().then_some("Select a part to ground it")
                 } else {
                     busy_tip
+                })
+                .fit(if free {
+                    icara::Fit::Partial
+                } else {
+                    icara::Fit::Invalid
                 }),
             ],
         );

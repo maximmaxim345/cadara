@@ -19,6 +19,7 @@ pub mod explorer;
 pub mod field;
 pub mod finger_tap;
 pub mod floating;
+pub mod gallery;
 pub mod grab;
 pub mod hit_area;
 pub mod icon;
@@ -32,7 +33,9 @@ pub mod scroll_lock;
 pub mod search;
 mod select_on_focus;
 pub mod selection_field;
+pub mod share_row;
 pub mod shield;
+pub mod side_scroll;
 pub mod status;
 pub mod suggestion_bar;
 pub mod swipe;
@@ -59,6 +62,7 @@ pub use explorer::{empty_state, empty_state_with, file_row, thumbnail, FileRow, 
 pub use field::{checkbox, prompt_line, value_field};
 pub use finger_tap::finger_tap;
 pub use floating::{floating_button, floating_menu_button, panel_button, PanelButton};
+pub use gallery::{all_tools_button, tool_gallery};
 pub use grab::grab;
 pub use hit_area::hit_area;
 pub use icon::{eye_toggle, icon, icon_toggle, inline_icon, Icon};
@@ -81,7 +85,9 @@ pub use tab::{document_tab, tab, tab_strip, DocumentTab};
 pub use tap_area::{tap_area, TapArea};
 pub use theme::theme;
 pub use timeline::{timeline, RailMark};
-pub use toolbar::{captioned_group, toolbar_band, toolbar_group, Fit, Tool, ToolGroup};
+pub use toolbar::{
+    captioned_group, scrolling_toolbar, toolbar_band, toolbar_group, Fit, Tool, ToolGroup,
+};
 pub use tooltip::{accent_icon_tip, icon_tip, tip, tooltip};
 pub use touch_hover::touch_hover;
 pub(crate) use tree_row::{error_badge, warning_badge};

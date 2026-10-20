@@ -119,6 +119,25 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
         .into()
     }
 
+    /// The dialog across the bottom of the window at one height, its inputs scrolling past `max_height`.
+    pub fn full_sheet(self, max_height: f32) -> Element<'a, Message> {
+        container(
+            column![
+                container(heading(self.title)).padding([10, 12]),
+                hairline(OUTLINE),
+                container(
+                    scrollable(container(self.body).padding([8, 12]).width(Length::Fill))
+                        .width(Length::Fill),
+                )
+                .max_height(max_height),
+            ]
+            .push(self.footer),
+        )
+        .style(bottom_sheet_style)
+        .width(Length::Fill)
+        .into()
+    }
+
     /// The dialog down the left side of the window, `width` wide, its inputs scrolling.
     pub fn side_sheet(self, width: f32) -> Element<'a, Message> {
         container(

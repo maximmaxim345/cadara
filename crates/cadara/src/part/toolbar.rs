@@ -73,10 +73,11 @@ impl PartWorkspace {
             Vec::new()
         };
         let add = |label, kind| {
-            let fit = fits
-                .iter()
-                .find(|(k, _)| *k == kind)
-                .map_or(ToolFit::Invalid(OPEN_STEP_TIP), |(_, fit)| fit.clone());
+            let Some(fit) = fits.iter().find(|(k, _)| *k == kind).map(|(_, fit)| fit) else {
+                return Tool::new(step_icon(kind), label, false, None)
+                    .tip(Some(OPEN_STEP_TIP))
+                    .fit(icara::Fit::Partial);
+            };
             Tool::new(
                 step_icon(kind),
                 label,

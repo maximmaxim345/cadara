@@ -1,7 +1,7 @@
 //! The document tab: the viewport with the shell's header and title box and
 //! the workspace's panels and dialogs floating above it.
 
-use crate::layout::{Page, SheetMessage, SizeClass, FLOAT_MARGIN};
+use crate::layout::{Gallery, Page, SheetMessage, SizeClass, FLOAT_MARGIN};
 use crate::workspaces::WorkspaceMessage;
 use crate::{App, Message, PANEL_TOP};
 use icara::floating::FLOATING_HEIGHT;
@@ -11,6 +11,8 @@ use iced::Length::Fill;
 
 /// Inset of the panel button inside the title box, which the floating one keeps.
 const TITLE_INSET: f32 = 4.0;
+/// Most width of the panel button and the document switcher at the bottom left.
+const FLOATING_LEFT: f32 = 264.0;
 /// Gap between the suggestion bar and the bottom of the viewport.
 pub const SUGGESTION_BAR_GAP: f32 = 16.0;
 
@@ -54,26 +56,7 @@ impl App {
         } else {
             SUGGESTION_BAR_GAP
         } + page.layout().bottom;
-        let suggestions = bar_shown.then(|| {
-            let bar = icara::suggestion_bar(
-                panels.selection,
-                panels.suggestions.into_iter().map(|suggestion| {
-                    (
-                        suggestion.icon,
-                        suggestion.label,
-                        Message::Workspace(suggestion.message),
-                    )
-                }),
-            );
-            container(shield(bar))
-                .align_bottom(Fill)
-                .center_x(Fill)
-                .padding(iced::Padding {
-                    bottom: SUGGESTION_BAR_GAP + page.layout().bottom,
-                    ..iced::Padding::ZERO
-                })
-                .into()
-        });
+        let (suggestions, bar) = self.suggestion_bar(page, panels.selection, panels.suggestions);
         let (column_layer, drawer) = self.side_layers(
             page,
             tab.data,
@@ -88,17 +71,19 @@ impl App {
             self.file_error_banner()
                 .or_else(|| self.undo_notice_banner(notice_bottom)),
         ];
+        let mut middle = Some(self.bar_or_all_tools(page, bar));
         let floating = (page.small() && !page.panels && panels.dialog.is_none())
-            .then(|| self.floating_buttons(page, &history));
+            .then(|| self.floating_buttons(page, &history, middle.take()));
         let dialog = panels
             .dialog
-            .map(|dialog| self.dialog_layer(page, dialog, &history));
+            .map(|dialog| self.dialog_layer(page, dialog, &history, middle.take()));
         let switcher_left = if page.dims() {
             page.drawer_width() + FLOAT_MARGIN
         } else {
             FLOAT_MARGIN
         };
-        let above: [Option<iced::Element<'_, Message>>; 3] = [
+        let above: [Option<iced::Element<'_, Message>>; 4] = [
+            self.gallery_layer(page, notice_bottom),
             self.menu_layer(title_entries),
             self.switcher_list(switcher_left, FLOAT_MARGIN + FLOATING_HEIGHT + 8.0),
             self.close_tab_dialog(),
@@ -120,6 +105,48 @@ impl App {
 }
 
 impl App {
+    /// The suggestion bar as its own layer at the bottom center, else for
+    /// the floating buttons on Compact and Phone.
+    fn suggestion_bar(
+        &self,
+        page: Page,
+        selection: Option<String>,
+        suggestions: Vec<workspace::Suggestion<WorkspaceMessage>>,
+    ) -> (
+        Option<iced::Element<'_, Message>>,
+        Option<iced::Element<'_, Message>>,
+    ) {
+        if suggestions.is_empty() {
+            return (None, None);
+        }
+        let more = Message::Gallery(
+            (self.gallery != Some(Gallery::Suggestions)).then_some(Gallery::Suggestions),
+        );
+        let bar = shield(icara::suggestion_bar(
+            selection,
+            suggestions.into_iter().map(|suggestion| {
+                (
+                    suggestion.icon,
+                    suggestion.label,
+                    Message::Workspace(suggestion.message),
+                )
+            }),
+            more,
+            bar_place(page).0,
+        ));
+        if page.small() {
+            return (None, Some(bar));
+        }
+        let layer = container(bar)
+            .align_bottom(Fill)
+            .center_x(Fill)
+            .padding(iced::Padding {
+                bottom: SUGGESTION_BAR_GAP,
+                ..iced::Padding::ZERO
+            });
+        (Some(layer.into()), None)
+    }
+
     /// The side panels under the title box as the left column, or the
     /// floating panel button while they hide, else as a drawer on Compact and Phone.
     fn side_layers<'a>(
@@ -134,9 +161,13 @@ impl App {
     ) {
         let side = column(std::iter::once(self.doc_title()).chain(side)).spacing(10);
         if page.small() {
-            let drawer = page
-                .panels
-                .then(|| drawer(page, side.into(), self.floating_buttons(page, history)));
+            let drawer = page.panels.then(|| {
+                drawer(
+                    page,
+                    side.into(),
+                    self.floating_buttons(page, history, None),
+                )
+            });
             return (None, drawer);
         }
         let layer = if page.panels {
@@ -167,6 +198,29 @@ impl App {
         };
         (Some(layer.into()), None)
     }
+}
+
+/// Whether the suggestion bar on Compact and Phone is narrow, and whether it
+/// sits above the floating buttons, where it doesn't fit between them.
+fn bar_place(page: Page) -> (bool, bool) {
+    let phone = page.class == SizeClass::Phone;
+    let history = if phone {
+        2.0f32.mul_add(FLOATING_HEIGHT, 16.0)
+    } else {
+        0.0
+    };
+    let room = 2.0f32.mul_add(-FLOAT_MARGIN, page.window.width) - FLOATING_LEFT - 8.0 - history;
+    let narrow = phone || room < icara::suggestion_bar::WIDTH;
+    let above = (phone && !page.landscape) || room < icara::suggestion_bar::NARROW_WIDTH;
+    (narrow, above)
+}
+
+/// What sits among the floating buttons.
+enum Middle<'a> {
+    /// Between or right of the left buttons.
+    Between(iced::Element<'a, Message>),
+    /// Above the row, centered across the width.
+    Above(iced::Element<'a, Message>),
 }
 
 fn map(element: iced::Element<'_, WorkspaceMessage>) -> iced::Element<'_, Message> {
@@ -217,26 +271,82 @@ fn drawer<'a>(
 }
 
 impl App {
-    /// The panel button and the document switcher at the bottom left, on
-    /// Phone Undo and Redo at the bottom right. A phone held upright shows
-    /// only the panel button while the drawer is open.
-    fn floating_buttons(
-        &self,
+    /// The floating buttons along the bottom of the window.
+    fn floating_buttons<'a>(
+        &'a self,
         page: Page,
         history: &workspace::History<WorkspaceMessage>,
-    ) -> iced::Element<'_, Message> {
-        container(self.floating_row(page, history))
+        middle: Option<Middle<'a>>,
+    ) -> iced::Element<'a, Message> {
+        container(self.floating_column(page, history, middle))
             .align_bottom(Fill)
             .padding(FLOAT_MARGIN)
             .into()
     }
 
-    /// The row of [`App::floating_buttons`] spanning the width it gets.
-    fn floating_row(
-        &self,
+    fn floating_column<'a>(
+        &'a self,
         page: Page,
         history: &workspace::History<WorkspaceMessage>,
-    ) -> iced::widget::Row<'_, Message> {
+        middle: Option<Middle<'a>>,
+    ) -> iced::widget::Column<'a, Message> {
+        let (middle, above) = match middle {
+            Some(Middle::Above(bar)) => (None, Some(container(bar).center_x(Fill))),
+            Some(Middle::Between(element)) => (Some(element), None),
+            None => (None, None),
+        };
+        column![]
+            .push(above)
+            .push(self.floating_row(page, history, middle))
+            .spacing(8)
+    }
+
+    /// The suggestion bar where it fits among the floating buttons, on a
+    /// phone `All tools` while it shows nothing.
+    fn bar_or_all_tools<'a>(
+        &self,
+        page: Page,
+        bar: Option<iced::Element<'a, Message>>,
+    ) -> Middle<'a> {
+        let phone = page.class == SizeClass::Phone;
+        match bar {
+            Some(bar) if bar_place(page).1 => Middle::Above(bar),
+            Some(bar) => Middle::Between(bar),
+            None if phone => {
+                let open = self.gallery == Some(Gallery::Toolbar);
+                let glyph = icara::inline_icon(icara::Icon::Tools, 18.0);
+                let content: iced::Element<'a, Message> = if page.landscape {
+                    iced::widget::row![
+                        glyph,
+                        iced::widget::text("All tools").size(icara::theme::TEXT_BODY),
+                    ]
+                    .spacing(6)
+                    .align_y(iced::Alignment::Center)
+                    .into()
+                } else {
+                    glyph
+                };
+                Middle::Between(icara::tooltip(
+                    shield(icara::floating_button(
+                        content,
+                        open,
+                        Some(Message::Gallery((!open).then_some(Gallery::Toolbar))),
+                    )),
+                    "All tools",
+                ))
+            }
+            None => Middle::Between(space().into()),
+        }
+    }
+
+    /// The row of [`App::floating_buttons`] spanning the width it gets, with
+    /// `middle` right of the left buttons, on Phone centered between them.
+    fn floating_row<'a>(
+        &'a self,
+        page: Page,
+        history: &workspace::History<WorkspaceMessage>,
+        middle: Option<iced::Element<'a, Message>>,
+    ) -> iced::widget::Row<'a, Message> {
         let upright_drawer = page.class == SizeClass::Phone && !page.landscape && page.panels;
         let left = row![shield(icara::panel_button(
             page.panels,
@@ -259,8 +369,14 @@ impl App {
             ]
             .spacing(8)
         });
-        row![left, space().width(Fill)]
+        let middle = if page.class == SizeClass::Phone {
+            container(middle).center_x(Fill)
+        } else {
+            container(middle).width(Fill)
+        };
+        row![left, middle]
             .push(history)
+            .spacing(8)
             .align_y(iced::Alignment::End)
     }
 
@@ -271,6 +387,7 @@ impl App {
         page: Page,
         dialog: workspace::Dialog<'a, WorkspaceMessage>,
         history: &workspace::History<WorkspaceMessage>,
+        middle: Option<Middle<'a>>,
     ) -> iced::Element<'a, Message> {
         let content = dialog.content.map(Message::Workspace);
         let placed = match page.layout().dialog {
@@ -315,13 +432,13 @@ impl App {
                 .into(),
             workspace::DialogPlace::Bottom => column![
                 space().height(Fill),
-                container(self.floating_row(page, history)).padding(FLOAT_MARGIN),
+                container(self.floating_column(page, history, middle)).padding(FLOAT_MARGIN),
                 placed,
             ]
             .into(),
             workspace::DialogPlace::Side { .. } => row![
                 placed,
-                container(self.floating_row(page, history))
+                container(self.floating_column(page, history, middle))
                     .align_bottom(Fill)
                     .padding(FLOAT_MARGIN),
             ]

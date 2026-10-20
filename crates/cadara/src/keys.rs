@@ -12,7 +12,7 @@ impl App {
         if self.active_tab != home::ActiveTab::Document {
             return iced::Task::none();
         }
-        if std::mem::take(&mut self.tab_strip.switcher) {
+        if self.gallery.take().is_some() || std::mem::take(&mut self.tab_strip.switcher) {
             return iced::Task::none();
         }
         if self.page().dims() {

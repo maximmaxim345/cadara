@@ -335,7 +335,8 @@ impl PartWorkspace {
                 tool(Icon::Circle, "Circle", "C", SketchTool::Circle),
                 tool(Icon::Arc, "Arc", "A", SketchTool::Arc),
             ],
-        );
+        )
+        .pinned();
         let modify = ToolGroup::new(
             "Modify",
             vec![

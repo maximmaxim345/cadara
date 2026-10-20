@@ -4,9 +4,14 @@ use crate::button::tool_button;
 use crate::icon::{inline_icon, Icon};
 use crate::menu::{menu_item, MenuItem};
 use crate::overflow::{anchored, overflow};
+use crate::share_row::{share_row, Cell};
+use crate::side_scroll::side_scroll;
 use crate::theme::{toolbar_group_style, ACCENT, TEXT_CAPTION, TEXT_TINY, TOOL_ICON};
 use iced::widget::{container, row, scrollable, text};
 use iced::{Element, Point};
+
+/// Fewest tools a group that scrolls keeps in view.
+const MIN_TOOLS: usize = 3;
 
 /// An outlined toolbar strip holding a row of buttons.
 pub fn toolbar_group<'a, Message: 'a>(
@@ -157,7 +162,15 @@ impl<Message: Clone> ToolGroup<Message> {
     where
         Message: 'a,
     {
-        let buttons = self.tools.iter().map(|tool| {
+        captioned_group(self.caption.clone(), row(self.buttons()).spacing(3))
+    }
+
+    /// A button per tool, in toolbar order.
+    fn buttons<'a>(&self) -> impl Iterator<Item = Element<'a, Message>> + '_
+    where
+        Message: 'a,
+    {
+        self.tools.iter().map(|tool| {
             let icon = if tool.accent {
                 crate::icon(tool.icon, TOOL_ICON, ACCENT)
             } else {
@@ -183,8 +196,25 @@ impl<Message: Clone> ToolGroup<Message> {
                     None => button,
                 },
             }
+        })
+    }
+
+    /// The group scrolling its tools sideways when it gets less than their width.
+    fn scrolling<'a>(&self) -> Cell<'a, Message>
+    where
+        Message: 'a,
+    {
+        let tools = row(self.buttons().map(crate::finger_tap)).spacing(3);
+        let minimum = (!self.pinned && self.tools.len() > MIN_TOOLS).then(|| {
+            captioned_group(
+                self.caption.clone(),
+                row(self.buttons().take(MIN_TOOLS)).spacing(3),
+            )
         });
-        captioned_group(self.caption.clone(), row(buttons).spacing(3))
+        Cell {
+            content: captioned_group(self.caption.clone(), side_scroll(tools)),
+            minimum,
+        }
     }
 
     fn collapsed<'a>(&self, on_open: impl Fn(Point) -> Message + 'a) -> Element<'a, Message>
@@ -215,6 +245,19 @@ impl<Message: Clone> ToolGroup<Message> {
             .map(|tool| menu_item(tool.label.clone(), tool.on_press.clone().map(&wrap)))
             .collect()
     }
+}
+
+/// Lays out `groups` in a row whose groups scroll their tools sideways
+/// when it runs out of room, pinned ones never, followed by `end` at its right end.
+pub fn scrolling_toolbar<'a, Message: Clone + 'a>(
+    groups: &[ToolGroup<Message>],
+    end: Element<'a, Message>,
+) -> Element<'a, Message> {
+    share_row(
+        groups.iter().map(ToolGroup::scrolling).collect(),
+        Some(end),
+        10.0,
+    )
 }
 
 /// Lays out `groups` in a row that collapses them into dropdowns until it fits.

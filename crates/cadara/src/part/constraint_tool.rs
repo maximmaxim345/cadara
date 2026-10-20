@@ -397,7 +397,12 @@ impl PartWorkspace {
                     on_press,
                 )
                 .accent(matches!(fit, Fit::Complete(_)))
-                .tip(tip);
+                .tip(tip)
+                .fit(if matches!(fit, Fit::Complete(_)) {
+                    icara::Fit::Complete
+                } else {
+                    icara::Fit::Partial
+                });
                 if kind == ConstraintKind::Dimension {
                     tool.key("D")
                 } else {

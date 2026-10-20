@@ -462,17 +462,28 @@ impl App {
         }
     }
 
+    /// Maps a debug command of the drawer, the tool gallery or a sheet to its message.
+    fn debug_layout_message(&self, head: &str, arg: &str) -> Option<Message> {
+        use crate::layout::{Gallery, SheetMessage};
+        Some(match (head, arg) {
+            ("drawer", "") => Message::TogglePanels,
+            ("gallery", "") => Message::Gallery(self.gallery.is_none().then_some(Gallery::Toolbar)),
+            ("gallery", "more") => Message::Gallery(Some(Gallery::Suggestions)),
+            ("gallery", "close") => Message::Gallery(None),
+            ("sheet", "full") => Message::Sheet(SheetMessage::Set(true)),
+            ("sheet", "short") => Message::Sheet(SheetMessage::Set(false)),
+            _ => return None,
+        })
+    }
+
     /// Maps a debug command name to a message of the shell.
     pub(crate) fn debug_message(&self, name: &str) -> Option<Message> {
         let (head, arg) = name.split_once(':').unwrap_or((name, ""));
+        if let Some(message) = self.debug_layout_message(head, arg) {
+            return Some(message);
+        }
         Some(match head {
             "title_menu" => Message::OpenMenu(crate::tabs::ShellMenu::Title, self.title_menu_at()),
-            "drawer" => Message::TogglePanels,
-            "sheet" => Message::Sheet(crate::layout::SheetMessage::Set(match arg {
-                "full" => true,
-                "short" => false,
-                _ => return None,
-            })),
             "docrename" => Message::Title(TitleMessage::StartDocRename),
             "owndoc" if arg.is_empty() => Message::Title(TitleMessage::MoveToOwnDocument),
             "owndoc" => explorer(ExplorerMessage::OwnDocument(self.debug_inline_part(arg)?)),
