@@ -63,6 +63,8 @@ pub struct PatternEdit {
     pub pattern: SketchPattern,
     /// The pattern as the dialog opened with it.
     opened: SketchPattern,
+    /// The dialog edits a stored pattern, whose type stays since its copies derive from it.
+    existing: bool,
     /// Each type's layout, kept while the type changes.
     layouts: [PatternKind; 3],
     pub field: Option<PatternField>,
@@ -167,7 +169,7 @@ impl PartWorkspace {
         let open = self
             .sketch_pattern
             .as_ref()
-            .map(|e| type_of(&e.pattern.kind));
+            .map(|e| (type_of(&e.pattern.kind), e.existing));
         icara::ToolGroup::new(
             "Pattern",
             [
@@ -178,12 +180,14 @@ impl PartWorkspace {
             .into_iter()
             .map(|kind| {
                 let (icon, label) = pattern_symbol(kind);
+                let fixed = open.is_some_and(|(open, existing)| existing && open != kind);
                 icara::Tool::new(
                     icon,
                     label,
-                    open == Some(kind),
-                    Some(Message::SketchPattern(PatternMessage::Open(kind))),
+                    open.is_some_and(|(open, _)| open == kind),
+                    (!fixed).then_some(Message::SketchPattern(PatternMessage::Open(kind))),
                 )
+                .tip(fixed.then_some("A stored pattern keeps its type."))
             })
             .collect(),
         )
@@ -205,6 +209,9 @@ impl PartWorkspace {
                 _ => set_reference(&mut pattern.kind, field, Uuid::nil()),
             }),
             PatternMessage::SetType(kind) => {
+                if self.sketch_pattern.as_ref().is_some_and(|e| e.existing) {
+                    return;
+                }
                 if let Some(edit) = &mut self.sketch_pattern {
                     let current = type_of(&edit.pattern.kind);
                     edit.layouts[slot(current)] = edit.pattern.kind.clone();
@@ -310,11 +317,14 @@ impl PartWorkspace {
         layouts: [PatternKind; 3],
         field: Option<PatternField>,
     ) {
+        let existing =
+            Self::active_sketch(&cx.read()).is_some_and(|(_, stored)| stored.pattern(id).is_some());
         let history = Self::draft(&cx.read()).map_or(0, |d| d.history.len());
         self.sketch_pattern = Some(PatternEdit {
             sketch,
             id,
             opened: pattern.clone(),
+            existing,
             pattern,
             layouts,
             field,
@@ -638,15 +648,20 @@ impl PartWorkspace {
                 Some(Message::SketchPattern(PatternMessage::SetType(kind_of))),
             )
         };
+        let types: iced::Element<'a, Message> = if edit.existing {
+            iced::widget::text(pattern_symbol(kind).1)
+                .size(icara::theme::TEXT_BODY)
+                .into()
+        } else {
+            row![
+                segment("Mirror", PatternType::Mirror),
+                segment("Linear", PatternType::Linear),
+                segment("Circular", PatternType::Circular),
+            ]
+            .into()
+        };
         let body = column![
-            caption(
-                "Type",
-                row![
-                    segment("Mirror", PatternType::Mirror),
-                    segment("Linear", PatternType::Linear),
-                    segment("Circular", PatternType::Circular),
-                ],
-            ),
+            caption("Type", types),
             pick_field(&sketch, edit, PatternField::Curves),
             self.pattern_layout(cx, &sketch, edit),
             icara::dialog_footer(
@@ -799,8 +814,9 @@ impl PartWorkspace {
             .collect();
         let dialog = self.sketch_pattern.as_ref().map(|e| {
             format!(
-                "dialog={:?} field={:?} sources={} blocker={:?}",
+                "dialog={:?} existing={} field={:?} sources={} blocker={:?}",
                 type_of(&e.pattern.kind),
+                e.existing,
                 e.field,
                 e.pattern.sources.len(),
                 self.pattern_blocker(cx)
