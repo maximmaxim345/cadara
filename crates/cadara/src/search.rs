@@ -1,7 +1,7 @@
 //! Header search of the Projects tab: projects, folders and documents
 //! across every collection, or within the page's collection or project.
 
-use crate::home::{project_name, HomeMessage, HomeView, HEADER_HEIGHT, HEADER_PADDING};
+use crate::home::{project_name, HomeMessage, HomeView, HEADER_PADDING};
 use crate::ui::library::{self, ProjectCard};
 use crate::{App, Message};
 
@@ -203,7 +203,7 @@ impl App {
     pub(crate) fn escape_search(&mut self) -> bool {
         let search = &mut self.home.search;
         if search.text.is_empty() {
-            return false;
+            return std::mem::take(&mut self.home.search_open);
         }
         search.text.clear();
         search.highlight = 0;
@@ -211,7 +211,7 @@ impl App {
     }
 
     /// The header search field with its scope chip.
-    pub(crate) fn search_field(&self) -> iced::Element<'_, Message> {
+    pub(crate) fn search_field(&self, width: iced::Length) -> iced::Element<'_, Message> {
         let search = |m: SearchMessage| Message::Home(HomeMessage::Search(m));
         iced::widget::container(
             icara::search_field("Search", &self.home.search.text)
@@ -223,7 +223,7 @@ impl App {
                         .map(|name| (format!("in {name}"), search(SearchMessage::RemoveScope))),
                 ),
         )
-        .width(SEARCH_WIDTH)
+        .width(width)
         .into()
     }
 
@@ -269,16 +269,31 @@ impl App {
                 (title, results)
             })
             .collect();
+        let dropdown = icara::results_dropdown(groups, "Nothing found");
+        let page = self.page();
+        if page.class == crate::layout::SizeClass::Phone {
+            let margin = crate::layout::FLOAT_MARGIN;
+            return Some(
+                iced::widget::container(icara::shield(dropdown))
+                    .width(iced::Length::Fill)
+                    .align_bottom(iced::Length::Fill)
+                    .padding(iced::Padding {
+                        bottom: 2.0f32.mul_add(icara::floating::FLOATING_HEIGHT + 8.0, margin),
+                        left: margin,
+                        right: margin,
+                        top: margin,
+                    })
+                    .into(),
+            );
+        }
         Some(
             iced::widget::container(icara::shield(
-                iced::widget::container(icara::results_dropdown(groups, "Nothing found"))
-                    .width(SEARCH_WIDTH),
+                iced::widget::container(dropdown).width(SEARCH_WIDTH),
             ))
             .width(iced::Length::Fill)
             .align_x(iced::alignment::Horizontal::Right)
             .padding(iced::Padding {
-                top: icara::tab::STRIP_TOP_PADDING + crate::tabs::STRIP_HEIGHT + HEADER_HEIGHT
-                    - HEADER_PADDING.height,
+                top: crate::home::header_bottom(page),
                 right: HEADER_PADDING.width,
                 left: 0.0,
                 bottom: 0.0,

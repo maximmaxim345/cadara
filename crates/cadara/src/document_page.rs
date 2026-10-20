@@ -161,9 +161,15 @@ impl App {
     ) {
         let side = column(std::iter::once(self.doc_title()).chain(side)).spacing(10);
         if page.small() {
+            let top = if page.header() {
+                page.top() - FLOAT_MARGIN
+            } else {
+                0.0
+            };
             let drawer = page.panels.then(|| {
                 drawer(
                     page,
+                    top,
                     side.into(),
                     self.floating_buttons(page, history, None),
                 )
@@ -227,17 +233,13 @@ fn map(element: iced::Element<'_, WorkspaceMessage>) -> iced::Element<'_, Messag
     element.map(Message::Workspace)
 }
 
-/// The side panels as a drawer along the left edge over the dimmed view, with the floating buttons at its right edge.
-fn drawer<'a>(
+/// The side panels as a drawer over the dimmed view `top` px down.
+pub fn drawer<'a>(
     page: Page,
+    top: f32,
     side: iced::Element<'a, Message>,
     buttons: iced::Element<'a, Message>,
 ) -> iced::Element<'a, Message> {
-    let top = if page.header() {
-        page.top() - FLOAT_MARGIN
-    } else {
-        0.0
-    };
     let below_header = iced::Padding {
         top,
         ..iced::Padding::ZERO

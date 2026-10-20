@@ -462,7 +462,7 @@ impl App {
         }
     }
 
-    /// Maps a debug command of the drawer, the tool gallery or a sheet to its message.
+    /// Maps a debug command of the drawer, the tool gallery, a sheet or the phone's search button to its message.
     fn debug_layout_message(&self, head: &str, arg: &str) -> Option<Message> {
         use crate::layout::{Gallery, SheetMessage};
         Some(match (head, arg) {
@@ -472,6 +472,7 @@ impl App {
             ("gallery", "close") => Message::Gallery(None),
             ("sheet", "full") => Message::Sheet(SheetMessage::Set(true)),
             ("sheet", "short") => Message::Sheet(SheetMessage::Set(false)),
+            ("searchbutton", "") => Message::Home(HomeMessage::ToggleSearch),
             _ => return None,
         })
     }

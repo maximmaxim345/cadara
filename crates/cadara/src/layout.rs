@@ -206,6 +206,15 @@ impl Page {
         }
     }
 
+    /// Columns of the Projects page's cards.
+    pub const fn card_columns(self) -> usize {
+        match self.class {
+            SizeClass::Wide => 3,
+            SizeClass::Medium | SizeClass::Compact => 2,
+            SizeClass::Phone => 1,
+        }
+    }
+
     /// Width of the drawer on Compact and Phone.
     pub fn drawer_width(self) -> f32 {
         match (self.class, self.landscape) {

@@ -691,12 +691,16 @@ impl App {
         &self,
         path: &Path,
         folder: Option<&DocPath>,
-    ) -> iced::Element<'_, Message> {
-        use iced::widget::{column, row, text};
+    ) -> (iced::Element<'_, Message>, iced::Element<'_, Message>) {
+        use iced::widget::{column, text};
 
         let Some((project, view)) = self.project_of(path) else {
-            return text("This project could not be opened.").into();
+            return (
+                iced::widget::space().into(),
+                text("This project could not be opened.").into(),
+            );
         };
+        let small = self.page().small();
         let now = crate::ui::library::now_secs();
         let edited: std::collections::HashMap<project::DocumentId, u64> = project
             .document_edit_times(view)
@@ -728,19 +732,14 @@ impl App {
             .spacing(6),
         )
         .width(280);
+        let filter = crate::home::filter_field("Filter documents", &self.home.filter);
+        let (side, filter): (iced::Element<'_, Message>, _) = if small {
+            (column![side, filter].spacing(10).into(), None)
+        } else {
+            (side.into(), Some(filter))
+        };
         let heading = folder.map_or_else(|| name.clone(), |f| f.get_name().into_owned());
-        let actions = row![
-            icara::display_heading(heading),
-            iced::widget::space().width(iced::Length::Fill),
-            new_document_button(&root),
-            icara::pill_button(
-                "+ New folder",
-                Some(explorer(ExplorerMessage::StartNewFolder(root.clone())))
-            ),
-            crate::home::filter_field("Filter documents", &self.home.filter),
-        ]
-        .spacing(10)
-        .align_y(iced::Alignment::Center);
+        let actions = self.project_actions(heading, &root, filter);
         let mut rows: Vec<iced::Element<'_, Message>> = Vec::new();
         let tree = Tree {
             app: self,
@@ -787,12 +786,48 @@ impl App {
         let area = iced::widget::mouse_area(area)
             .on_enter(Message::Home(HomeMessage::DragOverPage(true)))
             .on_exit(Message::Home(HomeMessage::DragOverPage(false)));
-        row![
+        (
             side,
-            column![actions, area].spacing(16).width(iced::Length::Fill)
+            column![actions, area]
+                .spacing(16)
+                .width(iced::Length::Fill)
+                .into(),
+        )
+    }
+
+    /// The page's heading with New document, New folder and `filter`, the buttons under it on Phone.
+    fn project_actions<'a>(
+        &self,
+        heading: String,
+        root: &FolderPath,
+        filter: Option<iced::Element<'a, Message>>,
+    ) -> iced::Element<'a, Message> {
+        use iced::widget::{column, row};
+
+        let buttons = row![
+            new_document_button(root),
+            icara::pill_button(
+                "+ New folder",
+                Some(explorer(ExplorerMessage::StartNewFolder(root.clone())))
+            ),
         ]
-        .spacing(28)
-        .into()
+        .push(filter)
+        .spacing(10)
+        .align_y(iced::Alignment::Center);
+        if self.page().class == crate::layout::SizeClass::Phone {
+            column![icara::display_heading(heading), buttons]
+                .spacing(10)
+                .into()
+        } else {
+            row![
+                icara::display_heading(heading),
+                iced::widget::space().width(iced::Length::Fill),
+                buttons,
+            ]
+            .spacing(10)
+            .align_y(iced::Alignment::Center)
+            .into()
+        }
     }
 }
 

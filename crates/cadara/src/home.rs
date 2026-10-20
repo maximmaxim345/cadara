@@ -3,6 +3,7 @@
 //! `docs/mockups/projects.png`, `collection.png` and `project.png`.
 
 use crate::explorer::Item;
+use crate::layout::{Page, SizeClass};
 use crate::ui::library::{self, Collection, CollectionIcon, ProjectCard};
 use crate::{ui, App, Message};
 use std::path::{Path, PathBuf};
@@ -135,6 +136,8 @@ pub struct HomeState {
     pub search: crate::search::HeaderSearch,
     /// The recent documents dropdown is open.
     pub recent_open: bool,
+    /// The search field shows above the floating buttons on Phone.
+    pub search_open: bool,
     pub drag: Option<crate::explorer::ItemDrag>,
     /// Project card under the cursor, where a press starts a [`ProjectDrag`].
     pub hovered_project: Option<PathBuf>,
@@ -173,6 +176,8 @@ pub enum HomeMessage {
     Explorer(crate::explorer::ExplorerMessage),
     Search(crate::search::SearchMessage),
     ToggleRecent,
+    /// Shows or hides the search field of Phone.
+    ToggleSearch,
     /// A drag entered an explorer row that drops into the folder.
     DragEnter(Item, project::FolderPath),
     DragExit(Item),
@@ -209,6 +214,16 @@ pub const HEADER_HEIGHT: f32 = 64.0;
 pub const HEADER_PADDING: iced::Size = iced::Size::new(16.0, 10.0);
 /// Gap between the controls of the navigation header.
 pub const HEADER_SPACING: f32 = 10.0;
+
+/// Where dropdowns under the navigation header start, below the tab strip on Wide and Medium.
+pub fn header_bottom(page: Page) -> f32 {
+    let strip = if page.tabs() {
+        icara::tab::STRIP_TOP_PADDING + crate::tabs::STRIP_HEIGHT
+    } else {
+        0.0
+    };
+    strip + HEADER_HEIGHT - HEADER_PADDING.height
+}
 
 /// Id of the in-place name field, focused when a draft starts.
 pub const DRAFT_ID: &str = "home-draft";
@@ -374,6 +389,13 @@ impl App {
                 return self.update_explorer(message);
             }
             HomeMessage::Search(message) => return self.update_search(message),
+            HomeMessage::ToggleSearch => {
+                self.home.search_open = !self.home.search_open;
+                if self.home.search_open {
+                    return iced::widget::operation::focus(crate::search::SEARCH_ID);
+                }
+                self.home.search = crate::search::HeaderSearch::default();
+            }
             HomeMessage::ToggleRecent => {
                 self.home.recent_open = !self.home.recent_open;
                 if self.home.recent_open {
@@ -484,6 +506,13 @@ impl App {
 
     /// Esc closes the menu, recents, search results, dialog or name field, else clears the filter.
     fn home_escape(&mut self) {
+        if self.active_tab == ActiveTab::Projects && std::mem::take(&mut self.tab_strip.switcher) {
+            return;
+        }
+        if self.active_tab == ActiveTab::Projects && self.page().dims() {
+            self.panels_shown = false;
+            return;
+        }
         if self.active_tab == ActiveTab::Projects
             && self.home.drag.take().is_none_or(|d| !d.moved)
             && self.home.project_drag.take().is_none_or(|d| !d.moved)
@@ -671,47 +700,51 @@ impl App {
 
     /// The Projects tab: tab strip, navigation header, and the page.
     pub(crate) fn home_page(&self) -> iced::Element<'_, Message> {
-        use iced::widget::{column, container, scrollable};
+        use iced::widget::{column, row};
 
-        let body: iced::Element<'_, Message> = match &self.home_view {
-            HomeView::Overview => self.overview(),
-            HomeView::Collection(name) => self.collection_page(name),
-            HomeView::Project { path, folder } => self.project_page(path, folder.as_ref()),
+        let page = self.page();
+        let phone = page.class == SizeClass::Phone;
+        let (side, body): (
+            Option<iced::Element<'_, Message>>,
+            iced::Element<'_, Message>,
+        ) = match &self.home_view {
+            HomeView::Overview => (None, self.overview()),
+            HomeView::Collection(name) => {
+                let (side, body) = self.collection_page(name);
+                (Some(side), body)
+            }
+            HomeView::Project { path, folder } => {
+                let (side, body) = self.project_page(path, folder.as_ref());
+                (Some(side), body)
+            }
         };
-        let page = container(column![
-            self.home_header(),
-            icara::hairline(icara::theme::OUTLINE),
-            scrollable(icara::scroll_lock(
-                container(body)
-                    .padding(iced::Padding {
-                        top: 18.0,
-                        left: 32.0,
-                        right: 32.0,
-                        bottom: 24.0,
-                    })
-                    .width(iced::Length::Fill),
-                self.home.drag.as_ref().is_some_and(|d| d.touch)
-                    || self.home.project_drag.as_ref().is_some_and(|d| d.touch),
-            ))
-            .height(iced::Length::Fill),
-        ])
-        .style(|_theme| container::Style {
-            background: Some(iced::Background::Color(icara::theme::PANEL)),
-            text_color: Some(icara::theme::INK),
-            ..container::Style::default()
-        })
-        .width(iced::Length::Fill)
-        .height(iced::Length::Fill);
-        let content = iced::widget::sensor(
-            iced::widget::mouse_area(icara::tab_strip(
+        let (side, body) = match side {
+            Some(side) if !page.small() => (None, row![side, body].spacing(28).into()),
+            side => (side, body),
+        };
+        let body = column![]
+            .push(phone.then(|| self.parent_link()).flatten())
+            .push(body)
+            .spacing(8);
+        let page_column = self.home_column(page, body.into());
+        let framed: iced::Element<'_, Message> = if page.tabs() {
+            icara::tab_strip(
                 self.tab_bar(),
-                column![icara::hairline(icara::theme::OUTLINE), page],
-            ))
-            .on_move(|p| Message::Home(HomeMessage::CursorMoved(p))),
+                column![icara::hairline(icara::theme::OUTLINE), page_column],
+            )
+        } else {
+            page_column.into()
+        };
+        let content = iced::widget::sensor(
+            iced::widget::mouse_area(framed)
+                .on_move(|p| Message::Home(HomeMessage::CursorMoved(p))),
         )
         .on_show(|size| Message::Home(HomeMessage::Resized(size)))
         .on_resize(|size| Message::Home(HomeMessage::Resized(size)));
         let mut layers = iced::widget::stack![content];
+        if page.small() {
+            layers = layers.push(self.home_floating(page, side));
+        }
         if let Some(dropdown) = self.search_dropdown() {
             layers = layers.push(dropdown);
         }
@@ -737,10 +770,123 @@ impl App {
         if let Some(banner) = self.file_error_banner() {
             layers = layers.push(banner);
         }
+        if let Some(list) = self.switcher_list(
+            crate::layout::FLOAT_MARGIN,
+            crate::layout::FLOAT_MARGIN + icara::floating::FLOATING_HEIGHT + 8.0,
+        ) {
+            layers = layers.push(list);
+        }
         if let Some(dialog) = self.close_tab_dialog() {
             layers = layers.push(dialog);
         }
         layers.into()
+    }
+
+    /// The navigation header, but on Phone, over the scrolling `body`.
+    fn home_column<'a>(
+        &'a self,
+        page: Page,
+        body: iced::Element<'a, Message>,
+    ) -> iced::widget::Container<'a, Message> {
+        use iced::widget::{column, container, scrollable};
+
+        let phone = page.class == SizeClass::Phone;
+        let sides = if page.small() { 16.0 } else { 32.0 };
+        container(
+            column![]
+                .push(
+                    (!phone).then(|| {
+                        column![self.home_header(), icara::hairline(icara::theme::OUTLINE)]
+                    }),
+                )
+                .push(
+                    scrollable(icara::scroll_lock(
+                        container(body)
+                            .padding(iced::Padding {
+                                top: if phone { 12.0 } else { 18.0 },
+                                left: sides,
+                                right: sides,
+                                bottom: if page.small() { 96.0 } else { 24.0 },
+                            })
+                            .width(iced::Length::Fill),
+                        self.home.drag.as_ref().is_some_and(|d| d.touch)
+                            || self.home.project_drag.as_ref().is_some_and(|d| d.touch),
+                    ))
+                    .height(iced::Length::Fill),
+                ),
+        )
+        .style(|_theme| container::Style {
+            background: Some(iced::Background::Color(icara::theme::PANEL)),
+            text_color: Some(icara::theme::INK),
+            ..container::Style::default()
+        })
+        .width(iced::Length::Fill)
+        .height(iced::Length::Fill)
+    }
+
+    /// On Phone the page above this one, heading the content in place of the breadcrumb.
+    fn parent_link(&self) -> Option<iced::Element<'_, Message>> {
+        let mut segments = self.breadcrumb();
+        segments.pop()?;
+        let (name, open) = segments.pop()?;
+        Some(icara::link_button(format!("\u{2039} {name}"), Some(open)).into())
+    }
+
+    /// The panel button, the document switcher and on Phone the search
+    /// button floating at the bottom, over the drawer of `side` while it is open.
+    fn home_floating<'a>(
+        &'a self,
+        page: Page,
+        side: Option<iced::Element<'a, Message>>,
+    ) -> iced::Element<'a, Message> {
+        use iced::widget::{column, container, row, space};
+        use iced::Length::Fill;
+
+        let phone = page.class == SizeClass::Phone;
+        let open = page.panels && side.is_some();
+        let upright_drawer = open && phone && !page.landscape;
+        let left = row![]
+            .push(side.is_some().then(|| {
+                icara::shield(icara::panel_button(
+                    page.panels,
+                    icara::PanelButton::Round,
+                    Message::TogglePanels,
+                ))
+            }))
+            .push((!upright_drawer).then(|| icara::shield(self.switcher_button())))
+            .spacing(8);
+        let search = (phone && !upright_drawer).then(|| {
+            icara::tooltip(
+                icara::shield(icara::floating_button(
+                    icara::icon(icara::Icon::Search, 20.0, icara::theme::INK),
+                    self.home.search_open,
+                    Some(Message::Home(HomeMessage::ToggleSearch)),
+                )),
+                "Search",
+            )
+        });
+        let field = (phone && self.home.search_open && !open).then(|| {
+            icara::shield(icara::system_keyboard(
+                self.search_field(Fill),
+                &self.home.search.text,
+            ))
+        });
+        let buttons: iced::Element<'a, Message> = container(
+            column![]
+                .push(field)
+                .push(row![left, space().width(Fill)].push(search))
+                .spacing(8),
+        )
+        .align_bottom(Fill)
+        .padding(crate::layout::FLOAT_MARGIN)
+        .into();
+        match side.filter(|_| open) {
+            Some(side) => {
+                let top = if phone { 0.0 } else { HEADER_HEIGHT + 1.0 };
+                crate::document_page::drawer(page, top, side, buttons)
+            }
+            None => buttons,
+        }
     }
 
     /// Breadcrumb segments of the current page.
@@ -807,7 +953,7 @@ impl App {
             iced::widget::space().width(iced::Length::Fill),
             icara::pill_button("Import", Some(Message::ImportProject)),
             self.recent_button(),
-            self.search_field(),
+            self.search_field(iced::Length::Fixed(crate::search::SEARCH_WIDTH)),
         ]
         .spacing(HEADER_SPACING)
         .padding([HEADER_PADDING.height, HEADER_PADDING.width])
@@ -820,6 +966,7 @@ impl App {
     fn overview(&self) -> iced::Element<'_, Message> {
         use iced::widget::{column, text};
 
+        let columns = self.page().card_columns();
         let recent: Vec<iced::Element<'_, Message>> = self
             .home_listing
             .projects
@@ -874,13 +1021,13 @@ impl App {
                     .color(icara::theme::DISABLED_INK),
             )
         } else {
-            sections.push(card_grid(recent))
+            sections.push(card_grid(recent, columns))
         };
         sections
             .push(icara::display_heading("Collections"))
-            .push(card_grid(collections))
+            .push(card_grid(collections, columns))
             .push(icara::display_heading("Learning Center"))
-            .push(card_grid(lessons))
+            .push(card_grid(lessons, columns))
             .into()
     }
 
@@ -1018,9 +1165,14 @@ impl App {
     }
 
     /// The projects of one collection plus a new-project card.
-    fn collection_page(&self, name: &str) -> iced::Element<'_, Message> {
+    /// The collection's panel and its project cards, the filter field in the panel on Compact and Phone.
+    fn collection_page(
+        &self,
+        name: &str,
+    ) -> (iced::Element<'_, Message>, iced::Element<'_, Message>) {
         use iced::widget::{column, row, text};
 
+        let page = self.page();
         let filter = self.home.filter.to_lowercase();
         let in_collection = || {
             self.home_listing
@@ -1055,6 +1207,12 @@ impl App {
                 description: String::new(),
             });
         let side = icara::panel("Collection", collection_card_owned(collection)).width(280);
+        let filter = filter_field("Filter projects", &self.home.filter);
+        let (side, filter): (iced::Element<'_, Message>, _) = if page.small() {
+            (column![side, filter].spacing(10).into(), None)
+        } else {
+            (side.into(), Some(filter))
+        };
         let heading = row![
             icara::display_heading(name.to_string()),
             text(if count == 1 {
@@ -1064,18 +1222,17 @@ impl App {
             })
             .size(icara::theme::TEXT_LARGE),
             iced::widget::space().width(iced::Length::Fill),
-            filter_field("Filter projects", &self.home.filter),
         ]
+        .push(filter)
         .spacing(12)
         .align_y(iced::Alignment::Center);
-        row![
+        (
             side,
-            column![heading, card_grid(cards)]
+            column![heading, card_grid(cards, page.card_columns())]
                 .spacing(18)
                 .width(iced::Length::Fill)
-        ]
-        .spacing(28)
-        .into()
+                .into(),
+        )
     }
 
     /// Entries moving the project at `path` into each collection it is not in.
@@ -1244,14 +1401,17 @@ pub fn filter_field<'a>(placeholder: &'a str, value: &'a str) -> iced::Element<'
     .into()
 }
 
-/// Lays cards out in rows of three, keeping column widths for a short
+/// Lays cards out in rows of `columns`, keeping column widths for a short
 /// last row.
-pub fn card_grid(mut cards: Vec<iced::Element<'_, Message>>) -> iced::Element<'_, Message> {
+pub fn card_grid(
+    mut cards: Vec<iced::Element<'_, Message>>,
+    columns: usize,
+) -> iced::Element<'_, Message> {
     let mut rows = iced::widget::column![].spacing(18);
     while !cards.is_empty() {
-        let take = cards.len().min(3);
+        let take = cards.len().min(columns);
         let chunk: Vec<_> = cards.drain(..take).collect();
-        rows = rows.push(icara::card_row(chunk, 3));
+        rows = rows.push(icara::card_row(chunk, columns));
     }
     rows.into()
 }

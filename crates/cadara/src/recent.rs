@@ -1,6 +1,6 @@
 //! Recent documents dropdown in the Projects header.
 
-use crate::home::{project_name, HomeMessage, HEADER_HEIGHT, HEADER_PADDING, HEADER_SPACING};
+use crate::home::{project_name, HomeMessage, HEADER_PADDING, HEADER_SPACING};
 use crate::search::SEARCH_WIDTH;
 use crate::{App, Message};
 
@@ -114,8 +114,7 @@ impl App {
         .width(iced::Length::Fill)
         .align_x(iced::alignment::Horizontal::Right)
         .padding(iced::Padding {
-            top: icara::tab::STRIP_TOP_PADDING + crate::tabs::STRIP_HEIGHT + HEADER_HEIGHT
-                - HEADER_PADDING.height,
+            top: crate::home::header_bottom(self.page()),
             right: HEADER_PADDING.width + SEARCH_WIDTH + HEADER_SPACING,
             left: 0.0,
             bottom: 0.0,
