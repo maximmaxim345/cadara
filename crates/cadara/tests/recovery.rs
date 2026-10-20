@@ -86,6 +86,88 @@ fn an_open_draft_is_kept_reopened_and_dropped_on_close() {
 }
 
 #[test]
+fn an_open_sketch_pattern_dialog_is_kept_and_reopened_where_it_opened() {
+    use modeling_module::operation::sketch_pattern::{PatternKind, SketchPattern};
+    use modeling_module::session_data::PatternDraft;
+    let mut reg = project::ModuleRegistry::new();
+    reg.register::<ModelingModule>();
+    let mut project = project::Project::new();
+    let view = project.create_view(&reg).unwrap();
+    let mut cb = project::ChangeBuilder::from(&view);
+    let data = view
+        .create_document::<ModelingModule>(&mut cb, "/Part".try_into().unwrap())
+        .primary;
+    project.apply_changes(cb, &reg).unwrap();
+    let dir = std::env::temp_dir().join(format!("cadara-recovery-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    write_project(&log_path(&dir), &project, &reg).unwrap();
+    let mut autosave = Autosave::new(dir.clone(), &project);
+    let id = Uuid::new_v4();
+    let draft = Draft {
+        step: Step {
+            id,
+            name: "Sketch 1".into(),
+            operation: ModelingOperation::Sketch(Sketch::default()),
+            part_number: None,
+            expressions: vec![],
+        },
+        origin: DraftOrigin::New { before: None },
+        preview: true,
+        history: vec![],
+        redo: vec![],
+    };
+    session(&mut project, &reg, data, SessionChange::OpenDraft(draft));
+    session(&mut project, &reg, data, SessionChange::EnterSketch(id));
+    let opened_at = recovery::KEPT_CHECKPOINTS + 1;
+    for _ in 0..=opened_at {
+        session(&mut project, &reg, data, SessionChange::CheckpointDraft);
+    }
+    let mirror = SketchPattern {
+        sources: vec![Uuid::new_v4()],
+        kind: PatternKind::Mirror {
+            axis: Uuid::new_v4(),
+        },
+    };
+    let dialog = PatternDraft {
+        id: Uuid::new_v4(),
+        pattern: mirror.clone(),
+        opened: mirror.clone(),
+        existing: false,
+        layouts: [mirror.kind.clone(), mirror.kind.clone(), mirror.kind],
+        texts: std::collections::BTreeMap::new(),
+        history: opened_at,
+        preview_from: Some(opened_at),
+    };
+    let view = session(
+        &mut project,
+        &reg,
+        data,
+        SessionChange::SetSketchPattern(Some(dialog.clone())),
+    );
+    autosave.flush(&project, &view, &reg).unwrap();
+
+    let kept = recovery::read(&dir, &reg).unwrap();
+    let mut reopened = deserialize_project(&std::fs::read(log_path(&dir)).unwrap(), &reg).unwrap();
+    let mut guards = recovery::PreviewGuards::default();
+    recovery::reopen(&dir, &mut reopened, &reg, kept, &mut guards).unwrap();
+    let view = reopened.create_view(&reg).unwrap();
+    let session_data = view
+        .open_data_by_id::<ModelingModule>(data)
+        .unwrap()
+        .session_data;
+    let dropped = opened_at + 1 - recovery::KEPT_CHECKPOINTS;
+    assert_eq!(
+        session_data.sketch_pattern,
+        Some(PatternDraft {
+            history: opened_at - dropped,
+            preview_from: Some(opened_at - dropped),
+            ..dialog
+        })
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn an_open_joint_draft_of_an_assembly_is_kept_and_reopened() {
     use assembly_module::joint::{Joint, JointKind};
     use assembly_module::session::{AssemblyDraft, DraftItem, DraftOrigin, SessionChange};

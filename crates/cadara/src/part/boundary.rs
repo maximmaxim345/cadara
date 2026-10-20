@@ -11,7 +11,7 @@ use crate::part::{
 };
 use crate::ui::recovery::{KEPT_CHECKPOINTS, PREVIEW_HELD};
 use modeling_module::operation::ModelingOperation;
-use modeling_module::session_data::{Draft, SessionChange};
+use modeling_module::session_data::{Draft, PatternDraft, SessionChange};
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use project::{ChangeBuilder, DataId, ProjectView};
@@ -28,6 +28,8 @@ struct KeptDraft {
     draft: Draft,
     /// The draft's sketch was being edited in sketch mode.
     sketching: bool,
+    /// The sketch pattern dialog open over the sketch.
+    pattern: Option<PatternDraft>,
 }
 
 #[derive(Debug, Clone)]
@@ -356,12 +358,19 @@ impl Workspace for PartWorkspace {
         let Some(mut draft) = data.session_data.draft.clone() else {
             return Ok(None);
         };
+        let dropped = draft.history.len().saturating_sub(KEPT_CHECKPOINTS);
         for steps in [&mut draft.history, &mut draft.redo] {
             steps.drain(..steps.len().saturating_sub(KEPT_CHECKPOINTS));
         }
+        let pattern = data.session_data.sketch_pattern.clone().map(|mut pattern| {
+            pattern.history = pattern.history.saturating_sub(dropped);
+            pattern.preview_from = pattern.preview_from.and_then(|at| at.checked_sub(dropped));
+            pattern
+        });
         let kept = KeptDraft {
             sketching: data.session_data.active_sketch == Some(draft.step.id),
             draft,
+            pattern,
         };
         serde_json::to_value(kept).map(Some)
     }
@@ -393,6 +402,7 @@ impl Workspace for PartWorkspace {
         }
         if let Some(id) = sketch.filter(|_| kept.sketching && !held) {
             data.apply_session(SessionChange::EnterSketch(id), cb);
+            data.apply_session(SessionChange::SetSketchPattern(kept.pattern), cb);
         }
         Ok(())
     }
