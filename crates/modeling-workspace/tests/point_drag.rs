@@ -137,7 +137,7 @@ fn pulling_a_snap_past_the_break_gap_lets_it_go() {
 }
 
 #[test]
-fn a_broken_snap_holds_again_only_after_the_cursor_left_its_zone() {
+fn a_snap_let_go_past_its_hold_catches_again_on_a_jump_back_into_its_zone() {
     let sketch = line_and_point();
     let mut point_drag = PointDrag::new(id(2));
     drag(
@@ -145,10 +145,61 @@ fn a_broken_snap_holds_again_only_after_the_cursor_left_its_zone() {
         &sketch,
         &[(1.95, 0.6), (2.12, 0.6), (2.18, 0.6)],
     );
-    drag(&mut point_drag, &sketch, &[(2.08, 0.6)]);
     assert!(point_drag.held.is_empty(), "{:?}", point_drag.held);
-    drag(&mut point_drag, &sketch, &[(2.12, 0.6), (2.05, 0.6)]);
+    drag(&mut point_drag, &sketch, &[(2.08, 0.6)]);
     assert_eq!(held(&point_drag).len(), 1);
+}
+
+#[test]
+fn a_broken_constraint_stored_the_other_way_round_stays_broken_in_its_zone() {
+    let corner = Point2D::new(-1.5, 3.0 * 0.75f64.sqrt());
+    let off = |dx: f64, dy: f64| (corner.x + dx, corner.y + dy);
+    let mut sketch = Sketch {
+        points: vec![
+            point(1, 0.0, 0.0, false),
+            point(2, corner.x, corner.y, false),
+            point(3, 3.0 * 0.75f64.sqrt(), 1.5, true),
+            point(4, corner.x - 3.0, corner.y, true),
+        ],
+        entities: vec![line(11, 1, 2), line(12, 1, 3), line(13, 2, 4)],
+        constraints: vec![(
+            id(23),
+            SketchConstraint::Coincident {
+                a: id(1),
+                b: ORIGIN,
+            },
+        )],
+        ..Sketch::default()
+    };
+    for (n, constraint, snapped) in [
+        (
+            21,
+            SketchConstraint::Perpendicular {
+                a: id(12),
+                b: id(11),
+            },
+            11,
+        ),
+        (22, SketchConstraint::Horizontal { line: id(13) }, 13),
+    ] {
+        sketch.apply_change(SketchChange::AddConstraint {
+            id: id(n),
+            constraint,
+        });
+        sketch.apply_change(SketchChange::SetAutomatic {
+            id: id(n),
+            snapped: Some(id(snapped)),
+        });
+    }
+    let mut point_drag = PointDrag::new(id(2));
+    drag(
+        &mut point_drag,
+        &sketch,
+        &steps(&[off(0.0, 0.0), off(0.1336, -0.0744)]),
+    );
+    assert_eq!(point_drag.broken, [id(21)]);
+    drag(&mut point_drag, &sketch, &[off(0.02, -0.01)]);
+    assert_eq!(held(&point_drag), [], "{:?}", point_drag.held);
 }
 
 #[test]
@@ -393,50 +444,6 @@ fn a_snap_the_point_cannot_get_close_to_is_not_held() {
     let solved = drag(&mut point_drag, &sketch, &[(2.0, -0.5), (2.0, 0.02)]);
     assert!(point_drag.held.is_empty(), "{:?}", point_drag.held);
     assert!((at(&solved, 3).distance(Point2D::default()) - 1.0).abs() < 1e-6);
-}
-
-#[test]
-fn a_broken_constraint_stored_the_other_way_round_stays_broken_in_its_zone() {
-    let mut sketch = Sketch {
-        points: vec![
-            point(1, 0.0, 0.0, false),
-            point(2, -2.1213, 2.1213, false),
-            point(3, 2.1213, 2.1213, true),
-        ],
-        entities: vec![line(11, 1, 2), line(12, 1, 3)],
-        constraints: vec![(
-            id(22),
-            SketchConstraint::Coincident {
-                a: id(1),
-                b: ORIGIN,
-            },
-        )],
-        ..Sketch::default()
-    };
-    for change in [
-        SketchChange::AddConstraint {
-            id: id(21),
-            constraint: SketchConstraint::Perpendicular {
-                a: id(12),
-                b: id(11),
-            },
-        },
-        SketchChange::SetAutomatic {
-            id: id(21),
-            snapped: Some(id(12)),
-        },
-    ] {
-        sketch.apply_change(change);
-    }
-    let mut point_drag = PointDrag::new(id(2));
-    drag(
-        &mut point_drag,
-        &sketch,
-        &[(-2.0506, 2.192), (-1.9483, 2.2812)],
-    );
-    assert_eq!(point_drag.broken, [id(21)]);
-    drag(&mut point_drag, &sketch, &[(-2.0647, 2.1779)]);
-    assert!(point_drag.held.is_empty(), "{:?}", point_drag.held);
 }
 
 #[test]

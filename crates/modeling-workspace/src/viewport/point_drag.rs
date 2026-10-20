@@ -318,8 +318,21 @@ impl PointDrag {
             .collect()
     }
 
+    /// Offers `constraint` again only once the cursor leaves its catch zone, unless it already is outside.
+    fn start_cooling(&mut self, base: &Sketch, constraint: SketchConstraint, cursor: Cursor) {
+        if zone(base, self.point, &constraint, cursor, cursor.pos).is_none_or(|z| z.catches()) {
+            self.cooling.push(constraint);
+        }
+    }
+
     /// Breaks the stored `constraint` and the stored automatic and held tangents resting on it.
-    fn break_stored(&mut self, base: &Sketch, id: Uuid, constraint: &SketchConstraint) {
+    fn break_stored(
+        &mut self,
+        base: &Sketch,
+        id: Uuid,
+        constraint: &SketchConstraint,
+        cursor: Cursor,
+    ) {
         let point = self.point;
         let resting: Vec<(Uuid, SketchConstraint)> = base
             .constraints
@@ -329,17 +342,15 @@ impl PointDrag {
             .collect();
         for (i, c) in std::iter::once((id, constraint.clone())).chain(resting) {
             self.broken.push(i);
-            self.cooling.push(c);
+            self.start_cooling(base, c, cursor);
         }
-        let (resting, kept) = std::mem::take(&mut self.held)
+        let (resting, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.held)
             .into_iter()
             .partition(|(_, c)| rests_on(base, point, c, constraint));
         self.held = kept;
-        self.cooling.extend(
-            resting
-                .into_iter()
-                .map(|(_, c): (Uuid, SketchConstraint)| c),
-        );
+        for (_, c) in resting {
+            self.start_cooling(base, c, cursor);
+        }
     }
 
     /// Lets go of the held snaps the cursor left the hold zone of.
@@ -347,7 +358,7 @@ impl PointDrag {
         let kept = self.in_zones(base, cursor, Zone::holds);
         for (id, constraint) in std::mem::replace(&mut self.held, kept.clone()) {
             if !kept.iter().any(|(i, _)| *i == id) {
-                self.cooling.push(constraint);
+                self.start_cooling(base, constraint, cursor);
             }
         }
     }
@@ -473,7 +484,7 @@ impl PointDrag {
                 // Held snaps let go by their zones above, stored ones once the gap passes their hold.
                 let stored = !self.held.iter().any(|(i, _)| *i == id);
                 if stored && px(&solved) > hold_px(&base, point, &constraint, cursor) {
-                    self.break_stored(&base, id, &constraint);
+                    self.break_stored(&base, id, &constraint, cursor);
                     let base = self.base(sketch);
                     let frozen = judged_frozen(&base, point, &self.held);
                     solved = pinned_solve(
