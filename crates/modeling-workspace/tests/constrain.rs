@@ -1,10 +1,10 @@
 use modeling_module::operation::sketch::{
-    Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPoint,
+    Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPoint, Y_AXIS,
 };
 use modeling_module::operation::sketch_solve::{apply_solution, solve_sketch};
 use modeling_module::operation::Operation;
 use modeling_module::session_data::ConstraintKind;
-use modeling_workspace::viewport::constrain::{click, evaluate, Click, Fit};
+use modeling_workspace::viewport::constrain::{click, evaluate, placing_pick, Click, Fit};
 use modeling_workspace::viewport::sketch_mode::SketchPick;
 use uuid::Uuid;
 
@@ -397,4 +397,23 @@ fn applying_an_automatic_constraint_again_keeps_it() {
             snapped: None,
         }]
     );
+}
+
+#[test]
+fn a_placing_click_near_an_axis_places_the_dimension() {
+    let sketch = sketch();
+    let y_axis = Some(SketchPick::Entity(Y_AXIS));
+    let pick = |picks: &[SketchPick], x: f64| {
+        placing_pick(
+            ConstraintKind::Dimension,
+            &sketch,
+            picks,
+            y_axis,
+            Point2D::new(x, 0.5),
+            100.0,
+        )
+    };
+    assert_eq!(pick(&[LINE_A], 0.04), None);
+    assert_eq!(pick(&[LINE_A], 0.01), y_axis);
+    assert_eq!(pick(&[], 0.04), y_axis);
 }

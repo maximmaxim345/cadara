@@ -7,7 +7,8 @@
 
 use super::sketch_mode::SketchPick;
 use modeling_module::operation::sketch::{
-    axis_line, DistanceAxis, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity,
+    axis_line, DistanceAxis, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, X_AXIS,
+    Y_AXIS,
 };
 use modeling_module::operation::sketch_solve::touch_point;
 use modeling_module::session_data::ConstraintKind;
@@ -488,6 +489,29 @@ pub fn accepts(
         next.push(pick);
         !matches!(evaluate(kind, sketch, &next), Fit::Invalid(_))
     }
+}
+
+/// How close to an origin axis a click must land to take it while a Dimension waits for its placement.
+pub const PLACING_AXIS_PX: f64 = 2.0;
+
+/// The pick of a click at `cursor`, leaving out an origin axis the click only came near while a Dimension waits for its placement, so the click places it.
+#[must_use]
+pub fn placing_pick(
+    kind: ConstraintKind,
+    sketch: &Sketch,
+    picks: &[SketchPick],
+    pick: Option<SketchPick>,
+    cursor: Point2D,
+    px_per_world: f64,
+) -> Option<SketchPick> {
+    let gap = match pick {
+        Some(SketchPick::Entity(X_AXIS)) => cursor.y.abs(),
+        Some(SketchPick::Entity(Y_AXIS)) => cursor.x.abs(),
+        _ => return pick,
+    };
+    let placing = kind == ConstraintKind::Dimension
+        && matches!(evaluate(kind, sketch, picks), Fit::Complete(_));
+    pick.filter(|_| !placing || gap * px_per_world <= PLACING_AXIS_PX)
 }
 
 /// Applies a click on `pick`, or on empty canvas for `None`.

@@ -1,7 +1,7 @@
 use iced::time::Instant;
 use modeling_module::operation::sketch::{Point2D, ResolvedFrame, Sketch};
 use modeling_module::profile::build_profile;
-use modeling_module::session_data::SketchTool;
+use modeling_module::session_data::{ConstraintKind, SketchTool};
 use modeling_module::topo::name::CurveFragmentKey;
 use uuid::Uuid;
 
@@ -270,9 +270,18 @@ fn sketch_hover(
         let pick = cursor.and_then(|cursor| pick_at(&hit, cursor, px_per_world(state, bounds)));
         state.sketch_hover = match (pick, active_tool) {
             (Some(pick), SketchTool::Select) => Some(pick),
-            (Some(pick), SketchTool::Constrain(kind)) => {
-                constrain::accepts(kind, sketch, &state.constraint_picks, pick).then_some(pick)
-            }
+            (Some(pick), SketchTool::Constrain(kind)) => cursor
+                .and_then(|cursor| {
+                    constrain::placing_pick(
+                        kind,
+                        sketch,
+                        &state.constraint_picks,
+                        Some(pick),
+                        cursor,
+                        px_per_world(state, bounds),
+                    )
+                })
+                .filter(|pick| constrain::accepts(kind, sketch, &state.constraint_picks, *pick)),
             _ => None,
         };
         state.sketch_region_hover = match (pick, active_tool, cursor) {
@@ -361,11 +370,23 @@ fn sketch_pick_at(
     active_sketch: Option<&(Uuid, Sketch, ResolvedFrame)>,
     hit: &Snap,
     bounds: iced::Rectangle,
+    armed: Option<ConstraintKind>,
 ) -> Option<SketchPick> {
-    let (_, _, frame) = active_sketch?;
+    let (_, sketch, frame) = active_sketch?;
     let ray = screen_ray(&state.camera, state.cursor_position, bounds);
     let cursor = cursor_on_plane(&ray, frame)?;
-    pick_at(hit, cursor, px_per_world(state, bounds))
+    let px_per_world = px_per_world(state, bounds);
+    let pick = pick_at(hit, cursor, px_per_world);
+    armed.map_or(pick, |kind| {
+        constrain::placing_pick(
+            kind,
+            sketch,
+            &state.constraint_picks,
+            pick,
+            cursor,
+            px_per_world,
+        )
+    })
 }
 
 /// Screen pixels per sketch unit, for pixel-sized snap radii.
@@ -428,7 +449,7 @@ pub(super) fn handle_left_release(
         {
             if let Some((_, sketch, _)) = active_sketch {
                 if let SketchTool::Constrain(kind) = session.active_tool {
-                    let pick = sketch_pick_at(state, active_sketch, &hit, bounds);
+                    let pick = sketch_pick_at(state, active_sketch, &hit, bounds, Some(kind));
                     match constrain::click(kind, sketch, &mut state.constraint_picks, pick) {
                         constrain::Click::Complete(constraints) => {
                             state.pending_constraints = constraints;
@@ -442,7 +463,7 @@ pub(super) fn handle_left_release(
                         constrain::Click::Ignored | constrain::Click::Changed => {}
                     }
                 } else if session.active_tool == SketchTool::Select {
-                    let pick = sketch_pick_at(state, active_sketch, &hit, bounds);
+                    let pick = sketch_pick_at(state, active_sketch, &hit, bounds, None);
                     if pick.is_none() {
                         let region =
                             plane_cursor(state, active_sketch, state.cursor_position, bounds)

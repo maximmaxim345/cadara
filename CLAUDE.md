@@ -281,7 +281,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   the cap: they neither draw nor pick. Seams (where a cylinder or revolved
   face meets itself) are never drawn or picked.
   In a sketch the origin and the X and Y axes (`X_AXIS`, `Y_AXIS`, never
-  stored) pick like a point and lines for constraints and dimensions.
+  stored) pick like a point and lines for constraints and dimensions,
+  but while a dimension waits for its placement an axis takes the click
+  only within 2 px (`constrain::placing_pick`), else the click places it.
   Outside sketch mode, regions and curves of visible sketches are pickable
   too, a curve within 5 px wins over the region it bounds, and the nearest
   one under the cursor wins over a face it is not behind. A
