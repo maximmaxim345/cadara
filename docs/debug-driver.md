@@ -218,8 +218,9 @@ snaps, the constraints `broken` so far, the one `holding` the point and the
 tentative snaps a release now drops (`dropping`: outside their catch zone
 or held under 120 ms).
 `key Escape` cancels the drag. `msg selcon:<n>` on an automatic constraint
-clicks its glyph and keeps it, as `msg constraint:<name>` on its geometry
-does.
+clicks its glyph, which selects it and offers Keep and Remove beside it.
+`msg keepcon` presses Keep, keeping it as `msg constraint:<name>` on its
+geometry does, and `msg delcon` presses Remove.
 
 `msg value:offset=<mm>` types into the sketch dialog's Offset from plane field
 and `msg offsetcommit` commits it, like Enter.

@@ -119,6 +119,8 @@ pub enum ConstraintMessage {
     /// Leaves a dimension's value at a window point, like a drag of its pill.
     MoveDimension(Uuid, iced::Point),
     SelectConstraint(Uuid),
+    /// Makes the selected automatic constraint a user one.
+    KeepConstraint,
     DeleteConstraint,
     DeleteDimension,
 }
@@ -272,7 +274,7 @@ impl PartWorkspace {
         None
     }
 
-    /// Makes the automatic constraint `id` a user one, as a click on its glyph does.
+    /// Makes the automatic constraint `id` a user one, as Keep beside its selected glyph does.
     pub(crate) fn keep_constraint(&mut self, cx: &mut Cx<'_>, id: Uuid) {
         let Some((step_id, sketch)) =
             Self::active_sketch(&cx.read()).filter(|(id, _)| Self::drafting(&cx.read(), *id))

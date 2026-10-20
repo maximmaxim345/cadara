@@ -191,6 +191,16 @@ impl PartWorkspace {
             .chain(state.sketch_selection.iter().copied())
             .chain(state.constraint_picks.iter().copied())
             .collect();
+        // Automatic constraints on the ends of a focused curve show too, so every one can be found and kept.
+        let ends: Vec<SketchPick> = focus
+            .iter()
+            .filter_map(|pick| match pick {
+                SketchPick::Entity(id) => sketch.entity(*id),
+                SketchPick::Point(_) => None,
+            })
+            .flat_map(|entity| entity.points())
+            .map(SketchPick::Point)
+            .collect();
         let mut out = Vec::new();
         for (id, constraint) in &sketch.constraints {
             let automatic = sketch.is_automatic(*id);
@@ -217,14 +227,15 @@ impl PartWorkspace {
                 || under_cursor
                 || self.hovered_glyph == Some(*id)
                 || self.selected_constraint == Some(*id)
-                || picks.iter().any(|p| focus.contains(p));
+                || picks.iter().any(|p| focus.contains(p))
+                || (automatic && picks.iter().any(|p| ends.contains(p)));
             if !visible {
                 continue;
             }
             let names: Vec<String> = picks.iter().map(|p| element_name(&sketch, *p)).collect();
             let mut tip = format!("{}: {}", constraint_label(constraint), names.join(", "));
             if automatic {
-                tip.push_str("\nAutomatic: a drag can pull it off. Click to keep it.");
+                tip.push_str("\nAutomatic: a drag can pull it off. Click to keep or remove it.");
             }
             out.extend(plates.into_iter().map(|at| Glyph {
                 id: *id,
@@ -405,19 +416,10 @@ impl PartWorkspace {
                             .on_exit(Message::Sketch(SketchMessage::HoverGlyph(None))),
                         glyph.tip,
                     ));
-                    let pattern = Self::active_sketch(cx)
-                        .is_some_and(|(_, sketch)| sketch.pattern(id).is_some());
-                    if selected && pattern {
-                        row = row.push(icara::pill_button(
-                            "Edit",
-                            Some(Message::SketchPattern(PatternMessage::Edit(id))),
-                        ));
-                    }
                     if selected {
-                        row = row.push(icara::icon_pill_button(
-                            Icon::Close,
-                            Some(Message::Constraint(ConstraintMessage::DeleteConstraint)),
-                        ));
+                        let pattern = Self::active_sketch(cx)
+                            .is_some_and(|(_, sketch)| sketch.pattern(id).is_some());
+                        row = row.extend(glyph_actions(id, pattern, glyph.automatic));
                     }
                 }
             }
@@ -434,4 +436,32 @@ impl PartWorkspace {
         }
         overlays
     }
+}
+
+/// The buttons beside a selected glyph: Edit for a pattern, Keep and Remove for an automatic constraint, else delete.
+fn glyph_actions<'a>(id: Uuid, pattern: bool, automatic: bool) -> Vec<iced::Element<'a, Message>> {
+    let mut actions = vec![];
+    if pattern {
+        actions.push(
+            icara::pill_button(
+                "Edit",
+                Some(Message::SketchPattern(PatternMessage::Edit(id))),
+            )
+            .into(),
+        );
+    }
+    let delete = Some(Message::Constraint(ConstraintMessage::DeleteConstraint));
+    if automatic {
+        actions.push(
+            icara::pill_button(
+                "Keep",
+                Some(Message::Constraint(ConstraintMessage::KeepConstraint)),
+            )
+            .into(),
+        );
+        actions.push(icara::pill_button("Remove", delete).into());
+    } else {
+        actions.push(icara::icon_pill_button(Icon::Close, delete).into());
+    }
+    actions
 }

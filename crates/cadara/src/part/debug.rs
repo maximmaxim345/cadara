@@ -736,6 +736,7 @@ impl PartWorkspace {
                 ))
             }
             "delcon" => Message::Constraint(ConstraintMessage::DeleteConstraint),
+            "keepcon" => Message::Constraint(ConstraintMessage::KeepConstraint),
             "hovercon" => {
                 let (_, sketch) = Self::active_sketch(cx)?;
                 Message::Sketch(SketchMessage::HoverGlyph(Some(
