@@ -949,6 +949,7 @@ pub const fn hint(constraint: &SketchConstraint) -> Option<ConstraintKind> {
         SketchConstraint::Parallel { .. } => ConstraintKind::Parallel,
         SketchConstraint::Perpendicular { .. } => ConstraintKind::Perpendicular,
         SketchConstraint::Tangent { .. } => ConstraintKind::Tangent,
+        SketchConstraint::Symmetric { .. } => ConstraintKind::Symmetric,
         _ => return None,
     })
 }

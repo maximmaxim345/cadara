@@ -1210,3 +1210,80 @@ fn a_joint_turned_off_its_tangent_breaks_it_and_leaves_the_arc_end_still() {
     assert!(unmoved(&sketch, &solved, &[1, 2, 5]), "{solved:?}");
     assert!(at(&solved, 3).distance(Point2D::new(1.1, -0.3)) < 1e-6);
 }
+
+/// A rectangle drawn off the origin from (0.5, -1) to (2, 0.5), with its bottom corners.
+fn rectangle_off_origin() -> (Sketch, Uuid, Uuid) {
+    use modeling_module::session_data::SketchTool;
+    use modeling_workspace::viewport::sketch_mode::{tool_click, ToolState};
+    let mut sketch = Sketch::default();
+    let mut state = ToolState::default();
+    let at = |x, y| Cursor {
+        pos: Point2D::new(x, y),
+        px_per_world: PX_PER_WORLD,
+    };
+    let _ = tool_click(SketchTool::Rectangle, &mut state, at(0.5, -1.0), &sketch);
+    let corner = tool_click(SketchTool::Rectangle, &mut state, at(2.0, 0.5), &sketch);
+    for change in corner.changes {
+        sketch.apply_change(change);
+    }
+    let corner = |x, y| {
+        sketch
+            .points
+            .iter()
+            .find(|(_, p)| p.pos.distance(Point2D::new(x, y)) < 1e-9)
+            .map(|(id, _)| *id)
+            .expect("the rectangle has this corner")
+    };
+    let (left, right) = (corner(0.5, -1.0), corner(2.0, -1.0));
+    (sketch, left, right)
+}
+
+/// The rectangle with its bottom left corner dragged onto the mirror image of the bottom right one in the Y axis.
+fn symmetric_rectangle() -> (Sketch, Uuid, Uuid) {
+    let (sketch, left, right) = rectangle_off_origin();
+    let mut point_drag = PointDrag::new(left);
+    let solved = drag(&mut point_drag, &sketch, &[(-1.0, -1.0), (-1.97, -1.01)]);
+    assert!(at_id(&solved, left).distance(Point2D::new(-2.0, -1.0)) < 1e-9);
+    (released(&point_drag, &sketch, &solved), left, right)
+}
+
+fn at_id(solved: &DragSolve, point: Uuid) -> Point2D {
+    solved
+        .positions
+        .iter()
+        .find(|(i, _)| *i == point)
+        .map(|(_, p)| *p)
+        .expect("the point is solved")
+}
+
+#[test]
+fn a_corner_snapped_symmetric_to_its_neighbour_follows_it_mirrored() {
+    let (sketch, left, right) = symmetric_rectangle();
+    let symmetric = SketchConstraint::Symmetric {
+        a: left,
+        b: right,
+        axis: Y_AXIS,
+    };
+    assert!(
+        sketch
+            .constraints
+            .iter()
+            .any(|(i, c)| *c == symmetric && sketch.snapped(*i) == Some(left)),
+        "{:?}",
+        sketch.constraints
+    );
+    let mut point_drag = PointDrag::new(right);
+    let solved = drag(&mut point_drag, &sketch, &[(2.5, -1.1), (3.0, -1.2)]);
+    assert!(point_drag.broken.is_empty(), "{:?}", point_drag.broken);
+    assert!(at_id(&solved, left).distance(Point2D::new(-3.0, -1.2)) < 1e-6);
+}
+
+#[test]
+fn a_symmetric_corner_pulled_off_its_mirror_image_breaks_it_and_leaves_its_neighbour() {
+    let (sketch, left, right) = symmetric_rectangle();
+    let mut point_drag = PointDrag::new(left);
+    let solved = drag(&mut point_drag, &sketch, &[(-2.05, -1.0), (-2.2, -1.0)]);
+    assert_eq!(point_drag.broken.len(), 1, "{:?}", point_drag.broken);
+    assert!(at_id(&solved, left).distance(Point2D::new(-2.2, -1.0)) < 1e-6);
+    assert!(at_id(&solved, right).distance(Point2D::new(2.0, -1.0)) < 1e-6);
+}

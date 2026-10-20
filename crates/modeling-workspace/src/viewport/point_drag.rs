@@ -131,7 +131,8 @@ fn frozen_by(sketch: &Sketch, point: Uuid, held: &[(Uuid, SketchConstraint)]) ->
 
 /// What a judging solve holds still: what `held` references, the other ends of
 /// the arcs through `point` and of the lines through it whose direction an
-/// automatic constraint sets, and the curves that constraint sets it against.
+/// automatic constraint sets, the curves that constraint sets it against, and
+/// the points an automatic Symmetric mirrors `point` from.
 fn judged_frozen(sketch: &Sketch, point: Uuid, held: &[(Uuid, SketchConstraint)]) -> Vec<Uuid> {
     let directs = |c: &SketchConstraint, entity: Uuid| {
         matches!(
@@ -168,6 +169,12 @@ fn judged_frozen(sketch: &Sketch, point: Uuid, held: &[(Uuid, SketchConstraint)]
         })
         .collect();
     let mut frozen = frozen_by(sketch, point, held);
+    frozen.extend(sketch.constraints.iter().filter_map(|(id, c)| match c {
+        SketchConstraint::Symmetric { a, b, .. } if *a == point && sketch.is_automatic(*id) => {
+            Some(*b)
+        }
+        _ => None,
+    }));
     for (entity, far, arc) in &through {
         let directed = directing(*entity);
         if *arc || !directed.is_empty() {

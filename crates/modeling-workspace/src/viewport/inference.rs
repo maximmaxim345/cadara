@@ -150,12 +150,23 @@ fn lines_at(
     ends.chain(bodies)
 }
 
+/// `at` mirrored in the sketch axis `axis`, `None` for any other line.
+fn mirrored(at: Point2D, axis: Uuid) -> Option<Point2D> {
+    match axis {
+        X_AXIS => Some(Point2D::new(at.x, -at.y)),
+        Y_AXIS => Some(Point2D::new(-at.x, at.y)),
+        _ => None,
+    }
+}
+
 /// The snap targets of a point at `cursor` in priority order, each kind
 /// nearest first: the constraint putting `subject` on it and where it lands.
+/// `ends` are the other ends of the lines `subject` ends, which it mirrors in the axes.
 fn point_targets(
     sketch: &Sketch,
     subject: Uuid,
     cursor: Cursor,
+    ends: &[Uuid],
     is_target: impl Fn(Uuid) -> bool,
 ) -> Vec<(SketchConstraint, Point2D)> {
     let at = cursor.pos;
@@ -201,6 +212,24 @@ fn point_targets(
             ))
         })
         .collect();
+    let mirrors = ends
+        .iter()
+        .filter_map(|end| Some((*end, point_pos(sketch, *end, &[])?)))
+        .flat_map(|(end, from)| {
+            [X_AXIS, Y_AXIS].into_iter().filter_map(move |axis| {
+                let to = mirrored(from, axis)?;
+                // A mirror image next to its end would pull the line to nothing.
+                (dist2d(from, to) > point_radius).then_some((
+                    SketchConstraint::Symmetric {
+                        a: subject,
+                        b: end,
+                        axis,
+                    },
+                    to,
+                ))
+            })
+        })
+        .collect();
     let curves = sketch
         .entities
         .iter()
@@ -226,6 +255,7 @@ fn point_targets(
     };
     in_range(points, point_radius)
         .chain(in_range(midpoints, point_radius))
+        .chain(in_range(mirrors, point_radius))
         .chain(in_range(curves, entity_radius))
         .chain(axis)
         .collect()
@@ -384,8 +414,9 @@ fn nearest_direction(
 
 /// Infers where the point `subject` of `sketch` lands near `cursor` and what holds it there.
 ///
-/// The nearest stored point or the origin wins, then a line midpoint, then a
-/// curve or a sketch axis. Without one, the point follows the direction a
+/// The nearest stored point or the origin wins, then a line midpoint, then the
+/// other end of a line through it mirrored in a sketch axis, then a curve or a
+/// sketch axis. Without one, the point follows the direction a
 /// line through it snaps onto. Lines through it then pick up a direction
 /// and, ending on a circle or arc, Tangent.
 /// Arcs ending at it pick up Tangent with a line they leave along.
@@ -431,7 +462,8 @@ pub fn infer(
         }
         kept
     };
-    let target = point_targets(sketch, subject, cursor, |id| {
+    let ends: Vec<Uuid> = through.iter().map(|(_, end)| *end).collect();
+    let target = point_targets(sketch, subject, cursor, &ends, |id| {
         id != subject && !excluded.contains(&id) && !uses_subject(id)
     })
     .into_iter()
@@ -521,6 +553,9 @@ pub(super) fn target(
                 f64::midpoint(a.x, b.x),
                 f64::midpoint(a.y, b.y),
             ))
+        }
+        SketchConstraint::Symmetric { a, b, axis } if *a == subject => {
+            mirrored(point_pos(sketch, *b, &[])?, *axis)
         }
         SketchConstraint::PointOnEntity { point, entity } if *point == subject => match *entity {
             X_AXIS => Some(Point2D::new(at.x, 0.0)),
@@ -719,7 +754,9 @@ pub(super) fn mark_automatic(inferred: &[(Uuid, Uuid)]) -> impl Iterator<Item = 
 /// Whether `constraint` holds the point `subject` itself rather than a line through it.
 pub(super) fn holds_point(constraint: &SketchConstraint, subject: Uuid) -> bool {
     match constraint {
-        SketchConstraint::Coincident { a, .. } => *a == subject,
+        SketchConstraint::Coincident { a, .. } | SketchConstraint::Symmetric { a, .. } => {
+            *a == subject
+        }
         SketchConstraint::Midpoint { point, .. }
         | SketchConstraint::PointOnEntity { point, .. } => *point == subject,
         _ => false,
