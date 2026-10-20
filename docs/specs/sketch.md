@@ -72,7 +72,7 @@ In sketch mode the header replaces the Document and Create groups with:
 ```
  Draw                          Modify                       Constrain
 ┌──────────────────────────┐  ┌───────────────────────┐   ┌────────────────────────────────────────┐
-│ Line Rect Circle Arc     │  │ Trim Extend Constr.   │   │ Dim Coinc Conc Horiz Vert Para Perp    │
+│ Line Rect Circle Arc Slot│  │ Trim Extend Constr.   │   │ Dim Coinc Conc Horiz Vert Para Perp    │
 │  L    R     C    A       │  │  T     E    X   Proj  │   │  D   ...  Tan Equal Mid Sym            │
 └──────────────────────────┘  └───────────────────────┘   └────────────────────────────────────────┘
 ```
@@ -327,6 +327,80 @@ Extrude flow B, tool first:
   `Faces to remove` field, all with the same rules.
 - In sketch mode, model faces and edges are pickable for Project and as
   dimension references, shown with the same hover tint.
+
+## 8. Drawing tool variants
+
+Rect, Circle and Arc each draw one of several variants, Fusion 360's set,
+and the Draw group gains Slot after Arc:
+
+| Button | Variants, the first one the default |
+|---|---|
+| Rect (R) | 2-point rectangle, Center rectangle, 3-point rectangle |
+| Circle (C) | Center circle, 2-point circle, 3-point circle |
+| Arc (A) | 3-point arc, Center arc, Tangent arc |
+| Slot | Center-to-center slot (no key) |
+
+Dropdown: a button with variants is a split button, the tool on the left
+and a narrow `▾` on the right. The `▾` opens a menu of the variants, each
+with its icon, the current one checked. Picking one arms it and makes it
+the button's variant: the button shows its icon and its tip names it
+("Center rectangle (R)"). A press on the button, or its key, arms that
+variant. The choice is remembered per user in the library state, like
+`Show all constraints`, so it survives a relaunch and holds in every
+document. The Draw group never collapses, and on Compact and Phone
+windows the `▾` sits in the scrolling toolbar too, acting on a tap while a
+finger drag along the toolbar scrolls it. The tool gallery (`All tools`)
+shows a tile per variant in place of the button.
+
+Every click places its point the way the plain tools do: it snaps and
+infers what the plain tools infer, and the preview shows the whole shape
+under the cursor once the last click would complete it. Each variant draws
+one shape and hands back to Select, and a drag from the press to the
+release is its first two clicks. The constraints a variant adds are the
+shape's own (user constraints), like a plain Rectangle's sides, inferred
+ones stay automatic.
+
+- 2-point rectangle: opposite corners, as before. Horizontal and Vertical
+  on its sides.
+- Center rectangle: the center, then a corner. Horizontal and Vertical on
+  its sides, two construction diagonals, and the center point is the
+  Midpoint of the first diagonal, so it stays the center when a corner is
+  dragged or a side is dimensioned.
+- 3-point rectangle: the two ends of one side (that side infers Horizontal,
+  Vertical, Parallel or Perpendicular like a line), then a third click whose
+  distance from that side sets the depth, on the side the cursor is. The
+  side is Perpendicular to the next one and both are Parallel to their
+  opposite sides, so the rectangle keeps any angle. The third click only
+  sets the depth, it never snaps.
+- Center circle: the center, then a point on the rim, as before.
+- 2-point circle: the two ends of a diameter.
+- 3-point circle: three points on the rim.
+  The clicks of both are positions on the rim: a click on a stored point
+  or the origin puts that point on the circle (Point on curve). Neither
+  adds points of its own, only the circle and its center.
+- 3-point arc: start, end, then a point on the arc, as before.
+- Center arc: the center, then the start (setting the radius), then the
+  end, which only sets the angle and lands on the circle. The arc runs the
+  way the cursor turned around the center after the start click,
+  counterclockwise when it has not moved. Taps alone give no turn, so a
+  tapped end takes the shorter way. Holding the finger and moving it
+  around before lifting turns it the long way.
+- Tangent arc: the first click must land on the end of a line or arc (where
+  several end, the last drawn one), else it does nothing. Projected curves
+  and the origin don't count, and with snapping off it never starts. The arc starts there along that curve's
+  direction and the second click sets its end. It adds Tangent with that
+  curve, touching from inside when the old arc's center lies on the same
+  side as the new one's. A second click straight ahead draws nothing.
+- Slot (center to center): the first center, then the second (a
+  construction line joins them and infers Horizontal or Vertical like a
+  line), then a third click whose distance from that line sets the width,
+  never snapping. Two lines and two arcs, each line Tangent to both arcs,
+  and Equal radius on the arcs.
+
+Debug driver: `msg tool:<rect|rect-center|rect-3pt|circle|circle-2pt|circle-3pt|arc|arc-center|arc-tangent|slot>`
+arms a variant and remembers it like the menu, `msg toolmenu:<label>` opens
+the `▾` menu of the toolbar button with that label (`rect`, `circle`,
+`arc`).
 
 ## icara mapping
 
