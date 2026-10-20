@@ -255,3 +255,37 @@ fn a_parameter_crossing_zero_keeps_the_mode() {
         "the box grows downward"
     );
 }
+
+#[test]
+fn an_add_that_stays_inside_the_body_warns() {
+    for (depth, warning) in [
+        (
+            0.5,
+            Some("This adds nothing. Press Flip to extrude the other way."),
+        ),
+        (-0.5, None),
+    ] {
+        let mut pd = cube();
+        add(
+            &mut pd,
+            PROFILE,
+            ModelingOperation::Sketch(rect_sketch(
+                SketchPlane::World(Plane::XY),
+                300,
+                (0.5, 0.5),
+                (1.5, 1.5),
+            )),
+        );
+        add(
+            &mut pd,
+            EXTRUDE,
+            ModelingOperation::Extrude(Extrude {
+                sketch_id: Uuid::from_u128(PROFILE),
+                ..blind(depth, Some(ExtrudeMode::Add))
+            }),
+        );
+        let built = pd.build();
+        let messages: Vec<&str> = built.warnings.iter().map(|w| w.message.as_str()).collect();
+        assert_eq!(messages, warning.into_iter().collect::<Vec<_>>(), "{depth}");
+    }
+}

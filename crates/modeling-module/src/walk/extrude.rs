@@ -178,7 +178,7 @@ impl WalkState<'_> {
 
     /// Fuses per-region solids and applies the add/subtract mode to the
     /// body, remapping names through every boolean. `flips` tells whether
-    /// the dialog's Flip can turn a cut that removes nothing around.
+    /// the dialog's Flip can turn an extrude that changes nothing around.
     pub(super) fn merge_feature_tool(
         &mut self,
         step: Uuid,
@@ -210,8 +210,26 @@ impl WalkState<'_> {
             self.fail(step, ProfileError::NoVolume(feature));
             return;
         }
+        let warn = |warnings: &mut Vec<StepWarning>, nothing: &str, other_way: &str| {
+            warnings.push(StepWarning {
+                step,
+                message: if flips {
+                    format!("{nothing} Press Flip to {other_way} the other way.")
+                } else {
+                    nothing.into()
+                },
+                accept: None,
+            });
+        };
         let combined = match mode {
-            ExtrudeMode::Add => self.fuse_into_body(step, tool, new_names).map(drop),
+            ExtrudeMode::Add => {
+                let before = (!body_is_empty(&self.body)).then(|| (self.body.mass(), tool.mass()));
+                self.fuse_into_body(step, tool, new_names).map(|fused| {
+                    if before.is_some_and(|(body, added)| fused.mass() - body <= added * 1e-6) {
+                        warn(&mut self.warnings, "This adds nothing.", "extrude");
+                    }
+                })
+            }
             ExtrudeMode::Subtract if body_is_empty(&self.body) => {
                 self.fail(step, ProfileError::NoBody(feature));
                 return;
@@ -223,16 +241,7 @@ impl WalkState<'_> {
                     .iter()
                     .any(|solid| overlaps(solid, &tool))
                 {
-                    self.warnings.push(StepWarning {
-                        step,
-                        message: if flips {
-                            "This cut removes nothing. Press Flip to cut the other way."
-                        } else {
-                            "This cut removes nothing."
-                        }
-                        .into(),
-                        accept: None,
-                    });
+                    warn(&mut self.warnings, "This cut removes nothing.", "cut");
                 }
                 self.subtract_from_body(step, &tool, new_names)
             }
