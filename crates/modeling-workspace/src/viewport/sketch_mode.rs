@@ -762,12 +762,37 @@ fn complete_position_only(
             point,
             entity: round,
         }));
+    proposal.hints = add_inferred(
+        sketch,
+        std::mem::take(&mut proposal.hints),
+        round,
+        (&mut changes, &mut inferred),
+        ids,
+        classified,
+    );
+    proposal.output = ToolOutput {
+        changes,
+        inferred,
+        committed: true,
+        finished: false,
+    };
+}
+
+/// Adds the `hints` that take freedom from `sketch` with `changes` drawn, inferred for `subject`, returning them.
+fn add_inferred(
+    sketch: &Sketch,
+    hints: Vec<SketchConstraint>,
+    subject: Uuid,
+    (changes, inferred): (&mut Vec<SketchChange>, &mut Vec<(Uuid, Uuid)>),
+    ids: &mut Ids,
+    classified: &mut Classified,
+) -> Vec<SketchConstraint> {
     let mut drawn = sketch.clone();
-    for change in &changes {
+    for change in changes.iter() {
         drawn.apply_change(change.clone());
     }
     let mut kept: Vec<SketchConstraint> = vec![];
-    for constraint in std::mem::take(&mut proposal.hints) {
+    for constraint in hints {
         if classified.takes_freedom(&drawn, &kept, &constraint) {
             kept.push(constraint);
         }
@@ -778,15 +803,9 @@ fn complete_position_only(
             id,
             constraint: constraint.clone(),
         });
-        inferred.push((id, round));
+        inferred.push((id, subject));
     }
-    proposal.hints = kept;
-    proposal.output = ToolOutput {
-        changes,
-        inferred,
-        committed: true,
-        finished: false,
-    };
+    kept
 }
 
 /// Feed one primary click at `cursor` into the active tool.
