@@ -88,6 +88,7 @@ fn overlay_line_list(
     active: &crate::viewport::sketch_overlay::ActiveSketchDraw,
     state: &ModelingViewportState,
     world_per_px: f32,
+    covered: &[(Point2D, Point2D)],
 ) -> (Vec<Vertex>, Vec<(Stroke, Vec<Segment>)>) {
     use crate::viewport::sketch_mode::SketchPick;
     let mut lines: Vec<Vertex> = Vec::new();
@@ -151,7 +152,7 @@ fn overlay_line_list(
             Segment::polyline(&ends, Stroke::Ruler.width()).collect(),
         ));
     }
-    strokes.extend(dimension_strokes(active, state, world_per_px));
+    strokes.extend(dimension_strokes(active, state, world_per_px, covered));
     if let Some(drag) = state
         .point_drag
         .as_ref()
@@ -238,6 +239,7 @@ fn dimension_strokes(
     active: &crate::viewport::sketch_overlay::ActiveSketchDraw,
     state: &ModelingViewportState,
     world_per_px: f32,
+    covered: &[(Point2D, Point2D)],
 ) -> Vec<(Stroke, Vec<Segment>)> {
     let sketch = &active.sketch;
     let mut out: Vec<(Stroke, Vec<Segment>)> = dimension_layout::layout(
@@ -247,6 +249,8 @@ fn dimension_strokes(
         f64::from(world_per_px),
         &state.dimension_widths,
         state.dimension_drag.and_then(|d| Some((d.id, d.at?))),
+        covered,
+        &state.dimension_spots,
     )
     .into_iter()
     .map(|placed| {
@@ -333,7 +337,9 @@ pub(super) fn build_overlay_buffers(
     }
 
     let world_per_px = camera.world_per_pixel(bounds.height.max(1.0));
-    let (mut lines, mut strokes) = overlay_line_list(active, state, world_per_px);
+    let covered =
+        dimension_layout::covered_on_plane(camera, &active.frame, &state.panel_covers, bounds);
+    let (mut lines, mut strokes) = overlay_line_list(active, state, world_per_px, &covered);
 
     // Points as square dots over the curves. Anchored points add two
     // fixed-pixel-size crosses.

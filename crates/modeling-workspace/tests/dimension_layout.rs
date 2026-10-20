@@ -2,7 +2,7 @@ use modeling_module::operation::sketch::{
     DimensionPlacement, DistanceAxis, Point2D, Sketch, SketchConstraint, SketchEntity, SketchPoint,
 };
 use modeling_module::operation::Operation;
-use modeling_workspace::viewport::dimension_layout::{layout, place};
+use modeling_workspace::viewport::dimension_layout::{covered_on_plane, layout, place};
 use uuid::Uuid;
 
 const WORLD_PER_PX: f64 = 0.05;
@@ -62,7 +62,7 @@ fn automatic_values_avoid_each_other_and_the_curves() {
             axis: DistanceAxis::Aligned,
         },
     ));
-    let placed = layout(&sketch, &[], &[], WORLD_PER_PX, &[], None);
+    let placed = layout(&sketch, &[], &[], WORLD_PER_PX, &[], None, &[], &[]);
     let (width, other) = (placed[0].at.unwrap(), placed[2].at.unwrap());
     assert!(
         (width.x - other.x).abs() > 88.0 * WORLD_PER_PX
@@ -79,6 +79,45 @@ fn automatic_values_avoid_each_other_and_the_curves() {
 }
 
 #[test]
+fn automatic_values_keep_clear_of_covered_areas() {
+    let sketch = rectangles(1);
+    let free = layout(&sketch, &[], &[], WORLD_PER_PX, &[], None, &[], &[])[0]
+        .at
+        .unwrap();
+    let placed = layout(
+        &sketch,
+        &[],
+        &[],
+        WORLD_PER_PX,
+        &[],
+        None,
+        &[(free, free)],
+        &[],
+    )[0]
+    .at
+    .unwrap();
+    assert!(
+        (placed.x - free.x).abs() > 44.0 * WORLD_PER_PX
+            || (placed.y - free.y).abs() > 14.0 * WORLD_PER_PX,
+        "the value sits on the covered spot {free:?} at {placed:?}"
+    );
+}
+
+#[test]
+fn a_value_keeps_the_spot_a_panel_moved_it_to_once_the_panel_leaves() {
+    let sketch = rectangles(1);
+    let first = layout(&sketch, &[], &[], WORLD_PER_PX, &[], None, &[], &[])[0].clone();
+    let at = first.at.unwrap();
+    let moved = layout(&sketch, &[], &[], WORLD_PER_PX, &[], None, &[(at, at)], &[])[0].clone();
+    assert_ne!(moved.spot, first.spot);
+    let kept = [(moved.id, moved.spot.unwrap())];
+
+    let placed = layout(&sketch, &[], &[], WORLD_PER_PX, &[], None, &[], &kept)[0].clone();
+
+    assert_eq!(placed.spot, moved.spot);
+}
+
+#[test]
 fn a_clicked_value_keeps_its_side_and_distance() {
     let mut sketch = rectangles(1);
     sketch.dimension_labels.push((
@@ -88,7 +127,7 @@ fn a_clicked_value_keeps_its_side_and_distance() {
             across: 1.5,
         },
     ));
-    let placed = layout(&sketch, &[], &[], WORLD_PER_PX, &[], None);
+    let placed = layout(&sketch, &[], &[], WORLD_PER_PX, &[], None, &[], &[]);
     let offset = placed[1].ruler.offset_through(placed[1].at.unwrap());
     assert!((offset - 1.5).abs() < 1e-9, "offset {offset}");
 }
@@ -135,7 +174,7 @@ fn a_distance_between_two_points_measures_the_way_its_value_is_placed() {
             },
             "placed at {at:?}"
         );
-        let shown = layout(&sketch, &[], &[], WORLD_PER_PX, &[], None)[0]
+        let shown = layout(&sketch, &[], &[], WORLD_PER_PX, &[], None, &[], &[])[0]
             .at
             .unwrap();
         assert!(
@@ -143,4 +182,35 @@ fn a_distance_between_two_points_measures_the_way_its_value_is_placed() {
             "placed at {at:?}, shown at {shown:?}"
         );
     }
+}
+
+#[test]
+fn a_panel_in_the_top_left_covers_the_top_left_of_a_sketch_on_xy() {
+    use modeling_module::operation::sketch::{Plane, ResolvedFrame};
+    let bounds = iced::Rectangle {
+        x: 100.0,
+        y: 50.0,
+        width: 1000.0,
+        height: 600.0,
+    };
+    let frame = ResolvedFrame::world(Plane::XY);
+    let mut camera = modeling_workspace::viewport::camera::Camera::default();
+    camera.set_aspect(bounds.width, bounds.height);
+    camera.align_to(&frame, None);
+    let cover = iced::Rectangle {
+        x: 0.0,
+        y: 0.0,
+        width: 0.5,
+        height: 0.5,
+    };
+
+    let (min, max) = covered_on_plane(&camera, &frame, &[cover], bounds)[0];
+
+    let target = camera.target;
+    let eps = 1e-3;
+    assert!(min.x < max.x && min.y < max.y, "empty box {min:?} {max:?}");
+    assert!(
+        (max.x - f64::from(target.x)).abs() < eps && (min.y - f64::from(target.y)).abs() < eps,
+        "{min:?} {max:?} does not end at the view's center {target}"
+    );
 }

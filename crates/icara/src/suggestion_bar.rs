@@ -21,6 +21,9 @@ const PADDING: f32 = 5.0;
 pub const HEIGHT: f32 = TILE_HEIGHT + 2.0 * PADDING;
 /// How many tiles the bar has room for, so it keeps its place and size whatever it shows.
 pub const SLOTS: usize = 3;
+/// Width of the bar.
+#[allow(clippy::cast_precision_loss)]
+pub const WIDTH: f32 = LABEL_WIDTH + SLOTS as f32 * (TILE_WIDTH + SPACING) + 2.0 * PADDING;
 
 /// The bar reading `selection` followed by a tile per `(icon, label, message)`, at most [`SLOTS`].
 pub fn suggestion_bar<'a, Message: Clone + 'a>(

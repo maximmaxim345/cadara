@@ -32,9 +32,24 @@ impl PartWorkspace {
         crate::view_frame::dialog_insets(cx.viewport, cx.shared.dialog_height)
     }
 
-    /// Tells the viewport which part of it fits, and where the view cube goes.
+    /// The floating panels over the sketch: the header, the left column, the sketch dialog, the view cube and the suggestion bar.
+    fn sketch_covers(cx: &ViewCx<'_>) -> Vec<iced::Rectangle> {
+        let mut covers = crate::view_frame::covers(cx.viewport, cx.shared.dialog_height);
+        covers.push(crate::view_frame::suggestion_bar_cover(cx.viewport));
+        covers
+    }
+
+    /// Tells the viewport which part of it fits, where the view cube goes and which panels cover the sketch.
     pub(crate) fn sync_free_frame(&self, cx: &ViewCx<'_>) {
         crate::view_frame::sync_free_frame(cx.viewport, self.viewport_insets(cx));
+        let covers = if Self::session(cx).active_sketch.is_some() {
+            Self::sketch_covers(cx)
+        } else {
+            vec![]
+        };
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.panel_covers = covers);
     }
 
     /// Saves the camera of the document on screen for this user when it moved since it opened.

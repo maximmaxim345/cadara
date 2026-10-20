@@ -363,11 +363,14 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   (`PointDrag::dropping`). Esc cancels the drag.
 - Dimension values place themselves (`dimension_layout::layout`): each
   takes the first of a few spots, in constraint order, whose pill overlaps no
-  other value and no curve. The creation click of a length only picks the
-  side and distance of its line, and its value slides along that line.
-  Constraint glyphs step away from the pills. Dragging a pill moves its
-  value and stores where it was dropped, as one undo step, and from then on
-  it stays there. A press and release in place opens its value. A length's
+  other value and no curve, and never one under a floating panel or the
+  suggestion bar when another spot is clear of them. A value keeps its spot
+  while the view moves, until a panel, another value or a curve covers it
+  (`ModelingViewportState::dimension_spots`). The creation click of a length
+  only picks the side and distance of its line, and its value slides along
+  that line. Constraint glyphs step away from the pills. Dragging a pill
+  moves its value and stores where it was dropped, as one undo step, and
+  from then on it stays there. A press and release in place opens its value. A length's
   line runs through its value and a radial line points at it, so a value
   past an end of the line or outside the circle has the line run on to it
   (`Ruler::run_on`). An angle's value sits on the middle of its arc.

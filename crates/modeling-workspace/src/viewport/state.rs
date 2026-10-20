@@ -214,6 +214,10 @@ pub struct ModelingViewportState {
     pub framed_zoom: Option<f32>,
     /// The active sketch waits for the free part of the view to look onto its plane.
     pub sketch_view_pending: bool,
+    /// Floating panels over the sketch, in fractions of the view's size, which dimension values keep clear of.
+    pub panel_covers: Vec<iced::Rectangle>,
+    /// The automatic spot each dimension value of the active sketch took, which it keeps while that spot stays clear.
+    pub dimension_spots: Vec<(Uuid, usize)>,
     /// Height of the application's floating header, 0 until it is measured.
     pub header_height: f32,
     /// Height of the application's left column below the header, 0 until it is measured.

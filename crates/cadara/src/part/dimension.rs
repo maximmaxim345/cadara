@@ -352,9 +352,19 @@ impl PartWorkspace {
         let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() else {
             return vec![];
         };
-        let world_per_px = state
-            .camera
-            .world_per_pixel(cx.viewport.bounds().height.max(1.0));
+        let bounds = cx.viewport.bounds();
+        let world_per_px = state.camera.world_per_pixel(bounds.height.max(1.0));
+        let covered = state
+            .last_sketch_frame
+            .as_ref()
+            .map_or_else(Vec::new, |frame| {
+                dimension_layout::covered_on_plane(
+                    &state.camera,
+                    frame,
+                    &state.panel_covers,
+                    bounds,
+                )
+            });
         dimension_layout::layout(
             sketch,
             &state.drag_preview,
@@ -362,6 +372,8 @@ impl PartWorkspace {
             f64::from(world_per_px),
             &state.dimension_widths,
             state.dimension_drag.and_then(|d| Some((d.id, d.at?))),
+            &covered,
+            &state.dimension_spots,
         )
     }
 

@@ -430,7 +430,35 @@ pub fn run(
         }
     }
     update_pivot_dot(&mut state, now);
+    state.dimension_spots = active_sketch
+        .as_ref()
+        .map(|(_, sketch, frame)| dimension_spots(&state, sketch, frame, event.bounds))
+        .unwrap_or_default();
     state
+}
+
+/// The automatic spots of the sketch's dimension values as the view shows them now.
+fn dimension_spots(
+    state: &ModelingViewportState,
+    sketch: &modeling_module::operation::sketch::Sketch,
+    frame: &modeling_module::operation::sketch::ResolvedFrame,
+    bounds: iced::Rectangle,
+) -> Vec<(uuid::Uuid, usize)> {
+    let covered =
+        dimension_layout::covered_on_plane(&state.camera, frame, &state.panel_covers, bounds);
+    dimension_layout::layout(
+        sketch,
+        &state.drag_preview,
+        &state.drag_radii,
+        f64::from(state.camera.world_per_pixel(bounds.height.max(1.0))),
+        &state.dimension_widths,
+        state.dimension_drag.and_then(|d| Some((d.id, d.at?))),
+        &covered,
+        &state.dimension_spots,
+    )
+    .into_iter()
+    .filter_map(|placed| Some((placed.id, placed.spot?)))
+    .collect()
 }
 
 /// Drops the drag in progress without committing it: the first click of a drawn shape, the

@@ -133,6 +133,18 @@ pub fn covers(viewport: &viewport::Viewport, dialog_height: f32) -> Vec<iced::Re
     ]
 }
 
+/// The suggestion bar at the bottom center, in fractions of the view's size.
+pub fn suggestion_bar_cover(viewport: &viewport::Viewport) -> iced::Rectangle {
+    use icara::suggestion_bar::{HEIGHT, WIDTH};
+    let bounds = viewport.bounds();
+    iced::Rectangle {
+        x: (bounds.width - WIDTH) / 2.0 / bounds.width,
+        y: (bounds.height - crate::document_page::SUGGESTION_BAR_GAP - HEIGHT) / bounds.height,
+        width: WIDTH / bounds.width,
+        height: HEIGHT / bounds.height,
+    }
+}
+
 /// Asks the viewport to frame the scene once `draft` builds, if it reaches under the panels.
 pub fn request_fit(viewport: &viewport::Viewport, draft: Option<uuid::Uuid>, dialog_height: f32) {
     let fit = FitIfCovered {

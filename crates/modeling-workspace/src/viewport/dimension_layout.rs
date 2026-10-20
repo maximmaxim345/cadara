@@ -1,9 +1,13 @@
 //! Where dimension values sit: where the user dragged them, else the first
 //! spot free of the other values and the sketch's curves.
 
+use super::camera::Camera;
+use super::picking::screen_ray;
 use super::ruler::{self, Measure, Ruler};
+use super::sketch_mode::cursor_on_plane;
 use modeling_module::operation::sketch::{
-    DimensionPlacement, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity,
+    DimensionPlacement, Point2D, ResolvedFrame, Sketch, SketchChange, SketchConstraint,
+    SketchEntity,
 };
 use uuid::Uuid;
 
@@ -13,6 +17,8 @@ pub struct Placed {
     pub id: Uuid,
     pub ruler: Ruler,
     pub at: Option<Point2D>,
+    /// Which of its automatic spots the value took, `None` where it has at most one.
+    pub spot: Option<usize>,
 }
 
 /// A dimension value held by its pill while the button is down.
@@ -181,6 +187,45 @@ fn curve_segments(sketch: &Sketch) -> Vec<(Point2D, Point2D)> {
     out
 }
 
+/// The boxes on the sketch plane `frame` around what the panels `covers`
+/// hide of the view in `bounds`, the covers given in fractions of its size.
+#[must_use]
+pub fn covered_on_plane(
+    camera: &Camera,
+    frame: &ResolvedFrame,
+    covers: &[iced::Rectangle],
+    bounds: iced::Rectangle,
+) -> Vec<(Point2D, Point2D)> {
+    covers
+        .iter()
+        .filter_map(|cover| {
+            let (left, top) = (
+                cover.x.mul_add(bounds.width, bounds.x),
+                cover.y.mul_add(bounds.height, bounds.y),
+            );
+            let (right, bottom) = (
+                cover.width.mul_add(bounds.width, left),
+                cover.height.mul_add(bounds.height, top),
+            );
+            let corners =
+                [(left, top), (right, top), (right, bottom), (left, bottom)].map(|(x, y)| {
+                    cursor_on_plane(&screen_ray(camera, iced::Point::new(x, y), bounds), frame)
+                });
+            corners
+                .iter()
+                .try_fold(None, |acc: Option<(Point2D, Point2D)>, p| {
+                    let p = (*p)?;
+                    Some(Some(acc.map_or((p, p), |(min, max)| {
+                        (
+                            Point2D::new(min.x.min(p.x), min.y.min(p.y)),
+                            Point2D::new(max.x.max(p.x), max.y.max(p.y)),
+                        )
+                    })))
+                })?
+        })
+        .collect()
+}
+
 /// The value points tried for `ruler`, best first. A single one is fixed.
 fn candidates(
     ruler: &Ruler,
@@ -237,11 +282,13 @@ fn candidates(
 /// Where every dimension of `sketch` shows its value.
 ///
 /// The geometry is moved to `preview` points and `radii`, `widths` holds the
-/// pixel widths of the pills, and `dragged` the value being dragged. Values
-/// the user placed stay put. The others take, in constraint order, the first
-/// spot that overlaps no other value and no curve, else the one that overlaps
-/// the fewest.
+/// pixel widths of the pills, `dragged` the value being dragged and `covered`
+/// the boxes the floating panels hide. Values the user placed stay put. The
+/// others keep their `kept` spot while it overlaps no panel, no other value
+/// and no curve. Else they take, in constraint order, the first such spot,
+/// else the one under the fewest panels that overlaps the fewest.
 #[must_use]
+#[allow(clippy::too_many_arguments)]
 pub fn layout(
     sketch: &Sketch,
     preview: &[(Uuid, Point2D)],
@@ -249,6 +296,8 @@ pub fn layout(
     world_per_px: f64,
     widths: &[(Uuid, f64)],
     dragged: Option<(Uuid, Point2D)>,
+    covered: &[(Point2D, Point2D)],
+    kept: &[(Uuid, usize)],
 ) -> Vec<Placed> {
     let width = |id: Uuid| {
         widths
@@ -275,6 +324,10 @@ pub fn layout(
         })
         .collect();
     let curves = curve_segments(&moved);
+    let covered: Vec<Rect> = covered
+        .iter()
+        .map(|&(min, max)| Rect { min, max })
+        .collect();
     let mut taken: Vec<Rect> = dimensions
         .iter()
         .filter(|(_, _, spots)| spots.len() <= 1)
@@ -289,29 +342,45 @@ pub fn layout(
     dimensions
         .into_iter()
         .map(|(id, ruler, spots)| {
-            let at = if spots.len() <= 1 {
-                spots.first().copied()
+            let (at, spot) = if spots.len() <= 1 {
+                (spots.first().copied(), None)
             } else {
                 let clashes = |at: Point2D| {
                     let pill = Rect::pill(at, world_per_px, width(id));
-                    taken.iter().filter(|t| t.overlaps(&pill)).count()
-                        + curves.iter().filter(|(a, b)| pill.crosses(*a, *b)).count()
+                    (
+                        covered.iter().filter(|c| c.overlaps(&pill)).count(),
+                        taken.iter().filter(|t| t.overlaps(&pill)).count()
+                            + curves.iter().filter(|(a, b)| pill.crosses(*a, *b)).count(),
+                    )
                 };
-                let mut best = (usize::MAX, spots[0]);
-                for at in spots {
-                    let count = clashes(at);
-                    if count < best.0 {
-                        best = (count, at);
+                let held = kept
+                    .iter()
+                    .find(|(k, _)| *k == id)
+                    .map(|(_, spot)| *spot)
+                    .filter(|spot| spots.get(*spot).is_some_and(|at| clashes(*at) == (0, 0)));
+                let spot = held.unwrap_or_else(|| {
+                    let mut best = ((usize::MAX, usize::MAX), 0);
+                    for (n, at) in spots.iter().enumerate() {
+                        let count = clashes(*at);
+                        if count < best.0 {
+                            best = (count, n);
+                        }
+                        if count == (0, 0) {
+                            break;
+                        }
                     }
-                    if count == 0 {
-                        break;
-                    }
-                }
-                let at = best.1;
+                    best.1
+                });
+                let at = spots[spot];
                 taken.push(Rect::pill(at, world_per_px, width(id)));
-                Some(at)
+                (Some(at), Some(spot))
             };
-            Placed { id, ruler, at }
+            Placed {
+                id,
+                ruler,
+                at,
+                spot,
+            }
         })
         .collect()
 }

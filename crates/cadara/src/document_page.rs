@@ -5,7 +5,7 @@ use crate::workspaces::WorkspaceMessage;
 use crate::{App, Message, PANEL_TOP};
 
 /// Gap between the suggestion bar and the bottom of the viewport.
-const SUGGESTION_BAR_GAP: f32 = 16.0;
+pub const SUGGESTION_BAR_GAP: f32 = 16.0;
 
 impl App {
     /// The document tab: the viewport under the shell's and the workspace's layers.
