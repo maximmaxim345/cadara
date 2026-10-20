@@ -105,13 +105,32 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for FingerTap<'_, Mes
                 .downcast_mut::<HeldPress>()
                 .update(event, cursor, layout.bounds(), shell);
         match held {
-            Held::Pressed { .. } => return,
-            Held::Tap { finger, position } => self.content.as_widget_mut().update(
-                &mut tree.children[0],
-                &Event::Touch(touch::Event::FingerPressed {
+            Held::Pressed { .. } => {}
+            Held::Tap { finger, position } => {
+                let press = Event::Touch(touch::Event::FingerPressed {
                     id: finger,
                     position,
-                }),
+                });
+                // A widget skips an event already captured, so the replayed press must not capture the lift.
+                for event in [&press, event] {
+                    let mut messages = Vec::new();
+                    let mut replayed = Shell::new(&mut messages);
+                    self.content.as_widget_mut().update(
+                        &mut tree.children[0],
+                        event,
+                        layout,
+                        cursor,
+                        renderer,
+                        clipboard,
+                        &mut replayed,
+                        viewport,
+                    );
+                    shell.merge(replayed, std::convert::identity);
+                }
+            }
+            Held::Dropped | Held::Pass => self.content.as_widget_mut().update(
+                &mut tree.children[0],
+                event,
                 layout,
                 cursor,
                 renderer,
@@ -119,18 +138,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for FingerTap<'_, Mes
                 shell,
                 viewport,
             ),
-            Held::Dropped | Held::Pass => {}
         }
-        self.content.as_widget_mut().update(
-            &mut tree.children[0],
-            event,
-            layout,
-            cursor,
-            renderer,
-            clipboard,
-            shell,
-            viewport,
-        );
     }
 
     fn mouse_interaction(
