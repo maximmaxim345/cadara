@@ -1,0 +1,251 @@
+//! A tip that a press opens for a few seconds, such as why a greyed tool is greyed.
+
+use crate::theme::{panel_style, TEXT_SMALL};
+use iced::advanced::layout::{self, Layout};
+use iced::advanced::widget::{tree, Operation, Tree};
+use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell, Widget};
+use iced::time::{Duration, Instant};
+use iced::widget::{container, text};
+use iced::{touch, window, Element, Event, Length, Point, Rectangle, Size, Vector};
+
+/// How long a press keeps the tip open.
+const SHOWN_FOR: Duration = Duration::from_secs(3);
+/// Space between the content and the tip below it.
+const GAP: f32 = 4.0;
+
+/// Shows `tip` below `content` for three seconds after a press on it.
+pub fn press_tip<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+    tip: impl text::IntoFragment<'a>,
+) -> Element<'a, Message> {
+    Element::new(PressTip {
+        content: content.into(),
+        tip: container(text(tip).size(TEXT_SMALL))
+            .style(panel_style)
+            .padding([4, 8])
+            .into(),
+    })
+}
+
+struct PressTip<'a, Message> {
+    content: Element<'a, Message>,
+    tip: Element<'a, Message>,
+}
+
+#[derive(Default)]
+struct State {
+    until: Option<Instant>,
+}
+
+impl<Message> Widget<Message, iced::Theme, iced::Renderer> for PressTip<'_, Message> {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<State>()
+    }
+
+    fn state(&self) -> tree::State {
+        tree::State::new(State::default())
+    }
+
+    fn children(&self) -> Vec<Tree> {
+        vec![Tree::new(&self.content), Tree::new(&self.tip)]
+    }
+
+    fn diff(&self, tree: &mut Tree) {
+        tree.diff_children(&[&self.content, &self.tip]);
+    }
+
+    fn size(&self) -> Size<Length> {
+        self.content.as_widget().size()
+    }
+
+    fn size_hint(&self) -> Size<Length> {
+        self.content.as_widget().size_hint()
+    }
+
+    fn layout(
+        &mut self,
+        tree: &mut Tree,
+        renderer: &iced::Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        self.content
+            .as_widget_mut()
+            .layout(&mut tree.children[0], renderer, limits)
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut iced::Renderer,
+        theme: &iced::Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        self.content.as_widget().draw(
+            &tree.children[0],
+            renderer,
+            theme,
+            style,
+            layout,
+            cursor,
+            viewport,
+        );
+    }
+
+    fn operate(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &iced::Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        self.content
+            .as_widget_mut()
+            .operate(&mut tree.children[0], layout, renderer, operation);
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &iced::Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
+        let state = tree.state.downcast_mut::<State>();
+        match event {
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
+            | Event::Touch(touch::Event::FingerPressed { .. })
+                if cursor.is_over(layout.bounds()) =>
+            {
+                let until = Instant::now() + SHOWN_FOR;
+                state.until = Some(until);
+                shell.request_redraw_at(until);
+                shell.invalidate_layout();
+            }
+            Event::Window(window::Event::RedrawRequested(now))
+                if state.until.is_some_and(|until| until <= *now) =>
+            {
+                state.until = None;
+                shell.invalidate_layout();
+                shell.request_redraw();
+            }
+            _ => {
+                if let Some(until) = state.until {
+                    shell.request_redraw_at(until);
+                }
+            }
+        }
+        // The content's own hover tip stays closed while the pressed one shows.
+        let content_cursor = if state.until.is_some() {
+            cursor.levitate()
+        } else {
+            cursor
+        };
+        self.content.as_widget_mut().update(
+            &mut tree.children[0],
+            event,
+            layout,
+            content_cursor,
+            renderer,
+            clipboard,
+            shell,
+            viewport,
+        );
+    }
+
+    fn mouse_interaction(
+        &self,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        renderer: &iced::Renderer,
+    ) -> mouse::Interaction {
+        self.content.as_widget().mouse_interaction(
+            &tree.children[0],
+            layout,
+            cursor,
+            viewport,
+            renderer,
+        )
+    }
+
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut Tree,
+        layout: Layout<'b>,
+        renderer: &iced::Renderer,
+        viewport: &Rectangle,
+        translation: Vector,
+    ) -> Option<overlay::Element<'b, Message, iced::Theme, iced::Renderer>> {
+        let shown = tree.state.downcast_ref::<State>().until.is_some();
+        let [content_tree, tip_tree] = tree.children.as_mut_slice() else {
+            return None;
+        };
+        let content = self.content.as_widget_mut().overlay(
+            content_tree,
+            layout,
+            renderer,
+            viewport,
+            translation,
+        );
+        let tip = shown.then(|| {
+            overlay::Element::new(Box::new(TipOverlay {
+                tip: &mut self.tip,
+                tree: tip_tree,
+                anchor: layout.bounds() + translation,
+            }))
+        });
+        if content.is_none() && tip.is_none() {
+            return None;
+        }
+        Some(overlay::Group::with_children(content.into_iter().chain(tip).collect()).overlay())
+    }
+}
+
+struct TipOverlay<'a, 'b, Message> {
+    tip: &'b mut Element<'a, Message>,
+    tree: &'b mut Tree,
+    anchor: Rectangle,
+}
+
+impl<Message> overlay::Overlay<Message, iced::Theme, iced::Renderer>
+    for TipOverlay<'_, '_, Message>
+{
+    fn layout(&mut self, renderer: &iced::Renderer, bounds: Size) -> layout::Node {
+        let node = self.tip.as_widget_mut().layout(
+            self.tree,
+            renderer,
+            &layout::Limits::new(Size::ZERO, bounds),
+        );
+        let size = node.size();
+        let centered = self.anchor.center_x() - size.width / 2.0;
+        let x = centered.clamp(0.0, (bounds.width - size.width).max(0.0));
+        node.move_to(Point::new(x, self.anchor.y + self.anchor.height + GAP))
+    }
+
+    fn draw(
+        &self,
+        renderer: &mut iced::Renderer,
+        theme: &iced::Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+    ) {
+        self.tip.as_widget().draw(
+            self.tree,
+            renderer,
+            theme,
+            style,
+            layout,
+            cursor,
+            &Rectangle::with_size(Size::INFINITE),
+        );
+    }
+}

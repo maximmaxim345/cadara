@@ -50,7 +50,7 @@ pub struct Tool<Message> {
     pub accent: bool,
     /// Disabled when `None`.
     pub on_press: Option<Message>,
-    /// Shown on hover, e.g. why the tool is disabled.
+    /// Shown on hover, e.g. why the tool is disabled, which a press also shows.
     pub tip: Option<String>,
     /// [`Fit::Partial`] for an enabled tool and [`Fit::Invalid`] for a disabled one unless set.
     pub fit: Fit,
@@ -160,6 +160,9 @@ impl<Message: Clone> ToolGroup<Message> {
                 tool.on_press.clone(),
             ));
             match &tool.tip {
+                Some(tip) if tool.on_press.is_none() => {
+                    crate::press_tip::press_tip(crate::tooltip(button, tip.clone()), tip.clone())
+                }
                 Some(tip) => crate::tooltip(button, tip.clone()),
                 None => button,
             }
