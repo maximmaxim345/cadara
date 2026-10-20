@@ -252,7 +252,12 @@ impl PartWorkspace {
         else {
             return;
         };
-        let preselected: Vec<Uuid> = cx
+        let layouts = default_layouts();
+        let mut pattern = SketchPattern {
+            sources: Vec::new(),
+            kind: layouts[slot(kind)].clone(),
+        };
+        pattern.sources = cx
             .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
@@ -261,15 +266,10 @@ impl PartWorkspace {
             .unwrap_or_default()
             .into_iter()
             .filter_map(|pick| match pick {
-                SketchPick::Entity(id) if valid_source(&sketch, id) => Some(id),
+                SketchPick::Entity(id) if pattern.can_copy(&sketch, id) => Some(id),
                 _ => None,
             })
             .collect();
-        let layouts = default_layouts();
-        let pattern = SketchPattern {
-            sources: preselected,
-            kind: layouts[slot(kind)].clone(),
-        };
         let field = if pattern.sources.is_empty() {
             PatternField::Curves
         } else {
@@ -811,17 +811,6 @@ fn pick_field<'a>(
         .into()
 }
 
-/// Whether `id` is a drawn curve a pattern may copy.
-fn valid_source(sketch: &Sketch, id: Uuid) -> bool {
-    matches!(
-        sketch.entities.iter().find(|(i, _)| *i == id),
-        Some((
-            _,
-            SketchEntity::Line { .. } | SketchEntity::Circle { .. } | SketchEntity::Arc { .. }
-        ))
-    ) && sketch.pattern_copy(id).is_none()
-}
-
 /// The picked line or point of a reference field.
 fn reference(kind: &PatternKind, field: PatternField) -> Option<Uuid> {
     match (kind, field) {
@@ -865,9 +854,7 @@ fn accepts_pick(
             || sketch.pattern_copy(target).is_some()
     };
     match (field, pick) {
-        (PatternField::Curves, SketchPick::Entity(target)) => {
-            valid_source(sketch, target) && !pattern.kind.references().contains(&target)
-        }
+        (PatternField::Curves, SketchPick::Entity(target)) => pattern.can_copy(sketch, target),
         (PatternField::Center, SketchPick::Point(target)) => !own(target),
         (
             PatternField::Direction | PatternField::SecondDirection | PatternField::MirrorLine,

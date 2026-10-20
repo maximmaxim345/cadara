@@ -321,6 +321,19 @@ impl PatternKind {
 }
 
 impl SketchPattern {
+    /// Whether the pattern may copy `id`: a drawn line, circle or arc that is no copy and none of its references.
+    #[must_use]
+    pub fn can_copy(&self, sketch: &Sketch, id: Uuid) -> bool {
+        matches!(
+            sketch.entities.iter().find(|(i, _)| *i == id),
+            Some((
+                _,
+                SketchEntity::Line { .. } | SketchEntity::Circle { .. } | SketchEntity::Arc { .. }
+            ))
+        ) && sketch.pattern_copy(id).is_none()
+            && !self.kind.references().contains(&id)
+    }
+
     /// Point ids of the sources, each once.
     #[must_use]
     pub fn source_points(&self, sketch: &Sketch) -> Vec<Uuid> {
