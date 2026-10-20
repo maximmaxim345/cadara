@@ -129,10 +129,11 @@ fn frozen_by(sketch: &Sketch, point: Uuid, held: &[(Uuid, SketchConstraint)]) ->
     frozen
 }
 
-/// What a judging solve holds still: what `held` references, and the other
-/// ends of the lines through `point` whose direction an automatic constraint sets.
+/// What a judging solve holds still: what `held` references, the other ends of
+/// the arcs through `point` and of the lines through it whose direction an
+/// automatic constraint sets, and the curves that constraint sets it against.
 fn judged_frozen(sketch: &Sketch, point: Uuid, held: &[(Uuid, SketchConstraint)]) -> Vec<Uuid> {
-    let directs = |c: &SketchConstraint, line: Uuid| {
+    let directs = |c: &SketchConstraint, entity: Uuid| {
         matches!(
             c,
             SketchConstraint::Horizontal { .. }
@@ -140,30 +141,56 @@ fn judged_frozen(sketch: &Sketch, point: Uuid, held: &[(Uuid, SketchConstraint)]
                 | SketchConstraint::Parallel { .. }
                 | SketchConstraint::Perpendicular { .. }
                 | SketchConstraint::Tangent { .. }
-        ) && c.refs().contains(&line)
+        ) && c.refs().contains(&entity)
     };
-    let automatic = |line: Uuid| {
-        held.iter().any(|(_, c)| directs(c, line))
-            || sketch
-                .constraints
-                .iter()
-                .any(|(id, c)| sketch.is_automatic(*id) && directs(c, line))
+    let directing = |entity: Uuid| -> Vec<(Uuid, &SketchConstraint)> {
+        held.iter()
+            .map(|(id, c)| (*id, c))
+            .chain(
+                sketch
+                    .constraints
+                    .iter()
+                    .filter(|(id, _)| sketch.is_automatic(*id))
+                    .map(|(id, c)| (*id, c)),
+            )
+            .filter(|(_, c)| directs(c, entity))
+            .collect()
     };
+    let through: Vec<(Uuid, Uuid, bool)> = sketch
+        .entities
+        .iter()
+        .filter_map(|(id, entity)| match entity {
+            SketchEntity::Line { start, end } if *start == point => Some((*id, *end, false)),
+            SketchEntity::Line { start, end } if *end == point => Some((*id, *start, false)),
+            SketchEntity::Arc { start, end, .. } if *start == point => Some((*id, *end, true)),
+            SketchEntity::Arc { start, end, .. } if *end == point => Some((*id, *start, true)),
+            _ => None,
+        })
+        .collect();
     let mut frozen = frozen_by(sketch, point, held);
-    frozen.extend(
-        sketch
-            .entities
+    for (entity, far, arc) in &through {
+        let directed = directing(*entity);
+        if *arc || !directed.is_empty() {
+            frozen.push(*far);
+        }
+        // Directions carry nothing, so the curve a direction is set against holds still, unless a tangent carries it.
+        for other in directed
             .iter()
-            .filter_map(|(id, entity)| match entity {
-                SketchEntity::Line { start, end } if *start == point && automatic(*id) => {
-                    Some(*end)
-                }
-                SketchEntity::Line { start, end } if *end == point && automatic(*id) => {
-                    Some(*start)
-                }
-                _ => None,
-            }),
-    );
+            .flat_map(|(id, c)| {
+                let carried = matches!(c, SketchConstraint::Tangent { .. })
+                    .then(|| sketch.snapped(*id))
+                    .flatten();
+                c.refs().into_iter().filter(move |r| carried != Some(*r))
+            })
+            .filter(|r| through.iter().all(|(e, ..)| e != r))
+        {
+            frozen.push(other);
+            if let Some(curve) = sketch.entity(other) {
+                frozen.extend(curve.points());
+            }
+        }
+    }
+    frozen.retain(|id| *id != point);
     frozen
 }
 

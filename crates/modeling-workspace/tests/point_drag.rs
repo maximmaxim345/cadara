@@ -1062,3 +1062,98 @@ fn a_free_drag_pulls_a_snapped_point_off_at_once() {
     assert!(point_drag.held.is_empty());
     assert!(at(&solved, 2).distance(Point2D::new(1.97, 0.61)) < 1e-9);
 }
+
+/// Applies `constraints` to `sketch`, each automatic with the reference that snapped.
+fn with_automatic(mut sketch: Sketch, constraints: Vec<(u128, SketchConstraint, u128)>) -> Sketch {
+    for (n, constraint, snapped) in constraints {
+        sketch.apply_change(SketchChange::AddConstraint {
+            id: id(n),
+            constraint,
+        });
+        sketch.apply_change(SketchChange::SetAutomatic {
+            id: id(n),
+            snapped: Some(id(snapped)),
+        });
+    }
+    sketch
+}
+
+#[test]
+fn an_automatic_perpendicular_pulled_sideways_breaks_and_leaves_the_other_line_still() {
+    let sketch = with_automatic(
+        Sketch {
+            points: vec![
+                point(1, 0.0, 0.0, false),
+                point(2, 2.0, 0.4, false),
+                point(3, 1.6, 2.4, false),
+            ],
+            entities: vec![line(11, 1, 2), line(12, 2, 3)],
+            ..Sketch::default()
+        },
+        vec![(
+            21,
+            SketchConstraint::Perpendicular {
+                a: id(12),
+                b: id(11),
+            },
+            12,
+        )],
+    );
+    let mut point_drag = PointDrag::new(id(3));
+    let solved = drag(&mut point_drag, &sketch, &steps(&[(1.6, 2.4), (1.2, 2.2)]));
+    assert_eq!(point_drag.broken, [id(21)]);
+    assert!(unmoved(&sketch, &solved, &[1, 2]), "{solved:?}");
+    assert!(at(&solved, 3).distance(Point2D::new(1.2, 2.2)) < 1e-6);
+}
+
+/// A polyline from point 1 up to point 3 with automatic Horizontal and Vertical, and an
+/// arc 13 around point 4 leaving its last line at point 3 with an automatic Tangent.
+fn line_and_tangent_arc() -> Sketch {
+    with_automatic(
+        Sketch {
+            points: vec![
+                point(1, 0.0, 1.0, false),
+                point(2, 0.0, 0.0, false),
+                point(3, 1.0, 0.0, false),
+                point(4, 1.0, 0.8, false),
+                point(5, 1.8, 0.8, false),
+            ],
+            entities: vec![
+                line(11, 1, 2),
+                line(12, 2, 3),
+                (
+                    id(13),
+                    SketchEntity::Arc {
+                        center: id(4),
+                        start: id(3),
+                        end: id(5),
+                    },
+                ),
+            ],
+            ..Sketch::default()
+        },
+        vec![
+            (21, SketchConstraint::Vertical { line: id(11) }, 11),
+            (22, SketchConstraint::Horizontal { line: id(12) }, 12),
+            (
+                23,
+                SketchConstraint::Tangent {
+                    a: id(12),
+                    b: id(13),
+                    internal: false,
+                },
+                13,
+            ),
+        ],
+    )
+}
+
+#[test]
+fn a_tangent_arc_end_dragged_reshapes_the_arc_and_leaves_the_lines_still() {
+    let sketch = line_and_tangent_arc();
+    let mut point_drag = PointDrag::new(id(5));
+    let solved = drag(&mut point_drag, &sketch, &steps(&[(1.8, 0.8), (2.0, 0.5)]));
+    assert!(point_drag.broken.is_empty(), "{:?}", point_drag.broken);
+    assert!(unmoved(&sketch, &solved, &[1, 2, 3]), "{solved:?}");
+    assert!(at(&solved, 5).distance(Point2D::new(2.0, 0.5)) < 1e-6);
+}
