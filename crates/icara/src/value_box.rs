@@ -1,21 +1,22 @@
 //! The value of a dragged handle, shown beside the handle's tip.
 
 use crate::theme::{
-    outline, panel_shadow, DISABLED_INK, INK, PANEL, RADIUS_MD, TEXT_BODY, TEXT_SMALL,
+    outline, panel_shadow, ACCENT, DISABLED_INK, INK, PANEL, RADIUS_MD, TEXT_BODY, TEXT_SMALL,
 };
 use iced::widget::{button, container, row, text};
-use iced::{Background, Element};
+use iced::{Background, Border, Element};
 
 /// Width the box takes, so it can be placed before it is laid out.
 pub const VALUE_BOX_WIDTH: f32 = 112.0;
 /// Height the box takes, so it can be placed before it is laid out.
 pub const VALUE_BOX_HEIGHT: f32 = 28.0;
 
-/// The box reading `label value unit`, sending `on_press` when clicked.
+/// The box reading `label value unit`, sending `on_press` when clicked, outlined in [`ACCENT`] when `ready` for typing.
 pub fn value_box<'a, Message: Clone + 'a>(
     label: &'a str,
     value: String,
     unit: &'a str,
+    ready: bool,
     on_press: Message,
 ) -> Element<'a, Message> {
     let line = row![
@@ -33,10 +34,18 @@ pub fn value_box<'a, Message: Clone + 'a>(
         .padding([3, 8])
         .width(VALUE_BOX_WIDTH)
         .height(VALUE_BOX_HEIGHT)
-        .style(|_theme, _status| button::Style {
+        .style(move |_theme, _status| button::Style {
             background: Some(Background::Color(PANEL)),
             text_color: INK,
-            border: outline(1.5, RADIUS_MD),
+            border: if ready {
+                Border {
+                    color: ACCENT,
+                    width: 2.0,
+                    radius: RADIUS_MD.into(),
+                }
+            } else {
+                outline(1.5, RADIUS_MD)
+            },
             shadow: panel_shadow(),
             snap: false,
         })

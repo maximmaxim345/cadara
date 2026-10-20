@@ -547,13 +547,24 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   selection, a press and release in place is a plain click. A draft's own
   knob released at zero keeps the size it had last.
 - Every drag handle of a draft has a value box beside its tip
-  (`part/value_box.rs`) with the number's label, value, unit and step. A
+  (`part/value_box.rs`) with the number's label, value and unit. A
   click types into it, Enter or a click outside keeps the value, Esc puts
   the old one back. Lengths snap by size: 0.1 mm below 1 mm, then 1, 10
   and 100 mm from 1, 10 and 100 mm, never finer than a step that spans
   4 px on screen (8 px for a finger). Angles snap to 15, 5 or 1
   degree as the knob's circle has a radius under 150, under 600 or more
   px. Shift drags freely.
+- A step dialog's first number takes typing as soon as it opens, also
+  while a pick field picks (`PartWorkspace::typing_target`), not while an
+  Image calibrates: its value box, or its dialog field while no box shows
+  for it, is outlined in `ACCENT`. A digit, `.` or `-` that no text field
+  takes (`keys::shortcut`) replaces the number and keeps typing there,
+  keys that follow append, letters stay shortcuts. Enter keeps the typed
+  value, Enter with nothing typed finishes the dialog, Tab moves typing to
+  the step's next number (after the last to the first). Esc reverts the
+  draft to where typing started, leaving no undo step. A menu, the pick
+  list or the Delete parameter confirm keeps digits and Enter from the
+  draft.
 - The suggestion bar (`part/suggestions.rs`, `Panels::suggestions`) floats
   at the bottom center: the selection's name and up to three tiles, the
   first entries of a fixed list per kind of selection that the selection
@@ -566,7 +577,7 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   it never moves, and a two-finger undo notice shows above it. It hides
   while a dialog, a drag, a menu, a pick list, Measure or Section is open.
 - Esc backs out one level per press: it closes an open pick list, then
-  puts back the value box being typed into, then cancels a handle drag
+  puts back the number being typed into (its value box or dialog field), then cancels a handle drag
   (a drafted value returns to where the drag found it, a draft the drag
   opened closes), then cancels a point drag, then ends the active tool, then clears the selection, then stops the active pick
   field, then closes the open dialog. A draft with changes (a sketch, a step dialog, the sketch pattern

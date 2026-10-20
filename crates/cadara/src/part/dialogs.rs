@@ -468,8 +468,8 @@ impl PartWorkspace {
                 Field::Step(*number),
                 number.label(),
                 text,
-                Some(Message::Step(StepMessage::AcceptStep)),
-                None,
+                Some(Message::Number(crate::part::numbers::NumberMessage::Submit)),
+                Some(crate::part::value_box::step_field_id(*number)),
             ));
         }
         fields.into()

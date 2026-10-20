@@ -61,6 +61,14 @@ pub enum NumberMessage {
     Suggest(Field, Suggestion),
     /// Tab outside widgets that take it.
     TabKey,
+    /// A digit, `.` or `-` typed outside text fields.
+    TypeKey(String),
+    /// Enter in a step's number field.
+    Submit,
+    /// Esc while typing into a step's number, in its value box or dialog field.
+    CancelTyping,
+    /// A number field lost the focus.
+    NumberBlurred(Field),
     SetUnits(Units),
 }
 
@@ -317,9 +325,13 @@ impl PartWorkspace {
         } else {
             vec![]
         };
+        let ready = matches!(field, Field::Step(number) if self.field_ready(cx, number));
         let mut input = icara::value_field(label, text, Self::units(cx).suffix(unit))
             .on_input(move |text| Message::Number(NumberMessage::NumberText(field, text)))
             .on_focus(Message::Number(NumberMessage::NumberFocused(field)))
+            .on_blur(Message::Number(NumberMessage::NumberBlurred(field)))
+            .on_escape(Message::Number(NumberMessage::CancelTyping))
+            .ready(ready)
             .error(evaluated.err().filter(|_| checked))
             .note(note);
         if let Some(message) = on_submit {
@@ -469,18 +481,37 @@ impl PartWorkspace {
                 if let Some(task) = self.tab_in_parameter() {
                     return task;
                 }
-                self.complete_typing(cx);
+                if !self.complete_typing(cx) {
+                    return self.next_number(&cx.read());
+                }
+            }
+            NumberMessage::TypeKey(text) => return self.type_key(cx, &text),
+            NumberMessage::Submit => return self.submit_number(cx),
+            NumberMessage::CancelTyping => self.cancel_typing(cx),
+            NumberMessage::NumberBlurred(field) => {
+                if let Field::Step(number) = field {
+                    self.number_blurred(number);
+                }
             }
             NumberMessage::SetUnits(units) => {
                 if units != Self::units(&cx.read()) {
                     self.set_units(cx, units);
                 }
             }
-            NumberMessage::NumberText(field, text) => self.update_number_text(cx, field, text),
-            NumberMessage::NumberFocused(field) if self.params.typing != Some(field) => {
-                self.params.typing = None;
+            NumberMessage::NumberText(field, text) => {
+                if let Field::Step(number) = field {
+                    self.note_number_edit(&cx.read(), number, false);
+                }
+                self.update_number_text(cx, field, text);
             }
-            NumberMessage::NumberFocused(_) => {}
+            NumberMessage::NumberFocused(field) => {
+                if let Field::Step(number) = field {
+                    self.focused_number = Some(number);
+                }
+                if self.params.typing != Some(field) {
+                    self.params.typing = None;
+                }
+            }
         }
         iced::Task::none()
     }

@@ -10,20 +10,27 @@ use iced::{Element, Event, Length, Point, Rectangle, Size, Vector};
 type InputState = text_input::State<<iced::Renderer as iced::advanced::text::Renderer>::Paragraph>;
 
 /// Wraps a text input so a click or tap that focuses it selects all of its text,
-/// the way CAD dialogs let typing replace a value. Publishes `on_focus` when it gains focus.
+/// the way CAD dialogs let typing replace a value. Publishes `on_focus` when it gains focus,
+/// `on_blur` when it loses it and `on_escape` on Esc while focused.
 pub fn select_on_focus<'a, Message: Clone + 'a>(
     input: text_input::TextInput<'a, Message>,
     on_focus: Option<Message>,
+    on_blur: Option<Message>,
+    on_escape: Option<Message>,
 ) -> Element<'a, Message> {
     Element::new(SelectOnFocus {
         input: input.into(),
         on_focus,
+        on_blur,
+        on_escape,
     })
 }
 
 struct SelectOnFocus<'a, Message> {
     input: Element<'a, Message>,
     on_focus: Option<Message>,
+    on_blur: Option<Message>,
+    on_escape: Option<Message>,
 }
 
 #[derive(Default)]
@@ -113,6 +120,19 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for SelectOnFo
             .state
             .downcast_ref::<InputState>()
             .is_focused();
+        if was_focused
+            && matches!(
+                event,
+                Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                    key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
+                    ..
+                })
+            )
+        {
+            if let Some(message) = self.on_escape.clone() {
+                shell.publish(message);
+            }
+        }
         self.input.as_widget_mut().update(
             &mut tree.children[0],
             event,
@@ -127,7 +147,12 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for SelectOnFo
         let state = tree.state.downcast_mut::<State>();
         if input.is_focused() != state.focused {
             state.focused = input.is_focused();
-            if let Some(message) = self.on_focus.clone().filter(|_| state.focused) {
+            let message = if state.focused {
+                self.on_focus.clone()
+            } else {
+                self.on_blur.clone()
+            };
+            if let Some(message) = message {
                 shell.publish(message);
             }
         }

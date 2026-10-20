@@ -16,9 +16,12 @@ pub struct ValueField<'a, Message> {
     on_input: Option<Box<dyn Fn(String) -> Message + 'a>>,
     on_submit: Option<Message>,
     on_focus: Option<Message>,
+    on_blur: Option<Message>,
+    on_escape: Option<Message>,
     error: Option<Cow<'a, str>>,
     note: Option<Cow<'a, str>>,
     id: Option<iced::widget::Id>,
+    ready: bool,
 }
 
 /// A field for `value` in `unit` with its label on the left, disabled without `on_input`.
@@ -35,9 +38,12 @@ pub fn value_field<'a, Message>(
         on_input: None,
         on_submit: None,
         on_focus: None,
+        on_blur: None,
+        on_escape: None,
         error: None,
         note: None,
         id: None,
+        ready: false,
     }
 }
 
@@ -57,6 +63,26 @@ impl<'a, Message> ValueField<'a, Message> {
     #[must_use]
     pub fn on_focus(mut self, message: Message) -> Self {
         self.on_focus = Some(message);
+        self
+    }
+
+    #[must_use]
+    pub fn on_blur(mut self, message: Message) -> Self {
+        self.on_blur = Some(message);
+        self
+    }
+
+    /// Sends `message` on Esc while the field is focused, before it lets go of the focus.
+    #[must_use]
+    pub fn on_escape(mut self, message: Message) -> Self {
+        self.on_escape = Some(message);
+        self
+    }
+
+    /// Outlines the field in [`ACCENT`](crate::theme::ACCENT) to show that typing goes into it.
+    #[must_use]
+    pub const fn ready(mut self, ready: bool) -> Self {
+        self.ready = ready;
         self
     }
 
@@ -110,9 +136,13 @@ impl<'a, Message: Clone + 'a> From<ValueField<'a, Message>> for Element<'a, Mess
             input = input.on_submit(message);
         }
         let invalid = field.error.is_some();
+        let ready = field.ready && !invalid;
         let boxed = container(
             row![
-                crate::system_keyboard(crate::select_on_focus(input, field.on_focus), &field.value),
+                crate::system_keyboard(
+                    crate::select_on_focus(input, field.on_focus, field.on_blur, field.on_escape),
+                    &field.value
+                ),
                 text(field.unit).size(TEXT_SMALL).color(DISABLED_INK)
             ]
             .spacing(2)
@@ -125,12 +155,14 @@ impl<'a, Message: Clone + 'a> From<ValueField<'a, Message>> for Element<'a, Mess
             border: Border {
                 color: if invalid {
                     DANGER
+                } else if ready {
+                    crate::theme::ACCENT
                 } else if enabled {
                     OUTLINE
                 } else {
                     DISABLED_OUTLINE
                 },
-                width: if invalid { 1.5 } else { 1.0 },
+                width: if invalid || ready { 1.5 } else { 1.0 },
                 radius: RADIUS_SM.into(),
             },
             ..container::Style::default()

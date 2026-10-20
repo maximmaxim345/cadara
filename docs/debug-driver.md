@@ -120,6 +120,12 @@ same line names the handle on the selection (`Selection(Extrude)` or
 `Selection(Edge)`) with its anchor and step while no draft is open.
 `dump` logs where the value box sits and whether it is typed into
 (`debug dump value box:`), and `msg valuebox` clicks it.
+`key 1`, `key .` and `key -` type into the open step dialog's number that
+takes typing like a real key press, `key Tab` moves typing to its next
+number and `key Enter` keeps the typed value or, with nothing typed,
+finishes the dialog. `dump` logs that number, whether its value box or its
+dialog field shows it ready and what is typed into
+(`debug dump typing: target=Some("Depth") ready=box edit=None`).
 `msg edgekind:<fillet|chamfer>` presses the Fillet or Chamfer switch of the
 open edge dialog.
 

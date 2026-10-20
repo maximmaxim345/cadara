@@ -374,6 +374,7 @@ impl PartWorkspace {
                 self.dump_state(cx, &mut lines);
                 Self::dump_draft(cx, &mut lines);
                 lines.push(format!("debug dump patterns: {}", self.pattern_dump(cx)));
+                lines.push(format!("debug dump typing: {}", self.typing_dump(cx)));
                 self.dump_images(cx, &mut lines);
             }
             _ => {}

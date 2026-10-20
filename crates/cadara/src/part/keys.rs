@@ -9,6 +9,7 @@ use crate::part::params::DraftMessage;
 use crate::part::sketch::SketchMessage;
 use crate::part::sketch_patterns::PatternMessage;
 use crate::part::{design_panel, parameters};
+use modeling_module::operation::ModelingOperation;
 use modeling_module::session_data::{Draft, SessionChange, SketchTool};
 use modeling_workspace::viewport::state::ModelingViewportState;
 
@@ -36,7 +37,13 @@ impl PartWorkspace {
             Message::Confirm if confirming_delete => {
                 Some(self.update_tree(cx, &StepMessage::ConfirmDeleteStep))
             }
+            Message::Confirm | Message::Number(NumberMessage::TypeKey(_))
+                if self.params.confirm_delete.is_some() =>
+            {
+                Some(iced::Task::none())
+            }
             Message::Draft(DraftMessage::AddStep(_))
+            | Message::Number(NumberMessage::TypeKey(_))
             | Message::Sketch(
                 SketchMessage::ToolKey(_)
                 | SketchMessage::DeleteSelection
@@ -77,7 +84,7 @@ impl PartWorkspace {
         }
     }
 
-    /// Enter: commits the typed dimension, converts the ruler, else accepts the sketch.
+    /// Enter: commits the typed dimension, converts the ruler, else accepts the sketch or the step dialog.
     pub(crate) fn confirm(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
         if self.dimension_edit.is_some() {
             self.commit_ruler(cx, true);
@@ -89,15 +96,29 @@ impl PartWorkspace {
             .is_some_and(|c| c.distance.is_some())
         {
             self.apply_calibration(cx);
-        } else {
+        } else if self.calibration.is_none() {
             let sketching = Self::session(&cx.read())
                 .active_sketch
                 .is_some_and(|id| Self::drafting(&cx.read(), id));
-            if sketching && self.plane_pick.is_none() && self.offset_error(&cx.read()).is_none() {
+            let step_draft = Self::draft(&cx.read())
+                .is_some_and(|d| !matches!(d.step.operation, ModelingOperation::Sketch(_)));
+            let sketch_done =
+                sketching && self.plane_pick.is_none() && self.offset_error(&cx.read()).is_none();
+            if sketch_done || (step_draft && !self.overlay_open(&cx.read())) {
                 self.accept_draft(cx);
             }
         }
         iced::Task::none()
+    }
+
+    /// Whether a menu or the pick list is open over the draft.
+    pub(crate) fn overlay_open(&self, cx: &crate::part::ViewCx<'_>) -> bool {
+        self.menu.is_some()
+            || cx
+                .viewport
+                .state
+                .plugin_state::<ModelingViewportState>()
+                .is_some_and(|s| s.pick_list.is_some())
     }
 
     /// D: converts the ruler, else arms the Dimension constraint, ignored while a dimension is typed.
@@ -116,8 +137,8 @@ impl PartWorkspace {
         if Self::close_pick_list(cx.viewport) {
             return;
         }
-        if self.value_box.is_some() {
-            let _ = self.update_value_box(cx, &crate::part::value_box::ValueBoxMessage::Cancel);
+        if self.number_edit.is_some() {
+            self.cancel_typing(cx);
             return;
         }
         if self.cancel_value_drag(cx) {
@@ -229,6 +250,12 @@ impl PartWorkspace {
     }
 }
 
+/// Whether a key typing `text` starts typing a number: a digit, `.` or `-`.
+fn starts_number(text: &str) -> bool {
+    let mut chars = text.chars();
+    matches!((chars.next(), chars.next()), (Some(c), None) if c.is_ascii_digit() || c == '.' || c == '-')
+}
+
 /// The part's message bound to a key press no widget captured.
 pub fn shortcut(
     key: &iced::keyboard::Key,
@@ -241,6 +268,9 @@ pub fn shortcut(
         Key::Named(Named::Enter) => Some(Message::Confirm),
         Key::Named(Named::Tab) if !modifiers.shift() => {
             Some(Message::Number(NumberMessage::TabKey))
+        }
+        Key::Character(c) if !primary && !modifiers.alt() && starts_number(c) => {
+            Some(Message::Number(NumberMessage::TypeKey(c.to_string())))
         }
         Key::Character(c) if modifiers.shift() && !primary && c.eq_ignore_ascii_case("c") => {
             Some(Message::Sketch(SketchMessage::ToggleShowConstraints))

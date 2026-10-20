@@ -143,6 +143,9 @@ impl PartWorkspace {
         self.numbers_edited = false;
         self.draft_batch = None;
         self.end_face_pending = false;
+        self.number_target = None;
+        self.number_edit = None;
+        self.focused_number = None;
         self.rename_draft = name;
         self.selected_step = Some(step);
         self.pending_step = None;
