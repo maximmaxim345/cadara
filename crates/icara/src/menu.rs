@@ -246,13 +246,17 @@ fn rows<'a, Message: Clone + 'a>(
                 10.0,
             ])
             .width(Length::Fill)
-            .height(item.height())
-            .on_press_maybe(item.on_press.clone());
+            .height(item.height());
         let hovered = if item.submenu.is_empty() {
             None
         } else {
             Some(index)
         };
+        let entry = entry.on_press_maybe(
+            item.on_press
+                .clone()
+                .or_else(|| hovered.map(|_| on_hover(hovered))),
+        );
         mouse_area(entry)
             .on_enter(item.on_enter.clone().unwrap_or_else(|| on_hover(hovered)))
             .into()
