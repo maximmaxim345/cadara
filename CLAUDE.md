@@ -505,9 +505,11 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   to its end, not while it is hidden or edited. Caps draw warm paper with
   hatching at a different angle per plane, and a dark outline where the
   planes cut the faces and where two caps meet. Caps never pick. A sketch's
-  slice shows a plain light slab instead. An assembly saves its camera per user
-  like a part, and an open assembly draft is kept in `draft.recovery` and
-  guarded by `draft.opening` like a step draft.
+  slice shows a plain light slab instead. Caps and the slab sit just behind
+  their plane in depth: edges on or in front of the plane draw over them,
+  and what lies deeper in the cut solid hides behind them. An assembly
+  saves its camera per user like a part, and an open assembly draft is kept
+  in `draft.recovery` and guarded by `draft.opening` like a step draft.
 - Opening a tool fills its pick fields from the selection
   (`selection::Preselection`): each field in dialog order takes the picks it
   can hold that no earlier field took, picks no field holds are ignored.
