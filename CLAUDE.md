@@ -728,6 +728,7 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   inputs. An error that names a pick input offers Pick again, which
   activates that field. Looks right accepts a pick repaired from its
   neighbors, and that warning stays while a pick field turns the preview off.
+  The draft still builds aside then, so a step that fails says so too.
 - Undo inside a draft steps the draft's own history, Finish makes the whole
   draft one undo step. A sketch with nothing of its own to undo greys out
   Undo and Ctrl+Z only shows a notice.

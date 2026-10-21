@@ -6,6 +6,7 @@ use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, PersistentData, Step};
 use modeling_module::placement::Placement;
 use modeling_module::session_data::{Draft, DraftOrigin, SessionData};
+use modeling_module::step_error::{FilletError, StepError};
 use modeling_module::topo::name::{RefSelector, TopoRef};
 use modeling_module::topo::registry::NameRegistry;
 use occara::shape::Shape;
@@ -107,6 +108,26 @@ fn a_previewed_fillet_shows_the_material_it_rounds_off() {
     assert!((removed - rounded_off).abs() < 1e-4, "{removed}");
     assert!(preview.added.is_empty());
     assert!((built.shape.mass() - (8.0 - rounded_off)).abs() < 1e-4);
+}
+
+#[test]
+fn a_fillet_draft_outside_the_preview_still_reports_its_failure() {
+    let pd = cube();
+    let edge = reference_at(&pd, [2.0, 2.0, 1.0]);
+    let mut session = drafting(ModelingOperation::Fillet(Fillet {
+        radius: 5.0,
+        target: FilletTarget::Edges(vec![edge]),
+    }));
+    session.draft.as_mut().expect("drafting").preview = false;
+    let built = pd.build_session(&session);
+    assert_eq!(
+        built.errors,
+        vec![StepError {
+            step: Uuid::from_u128(9),
+            error: FilletError::Kernel.into(),
+        }]
+    );
+    assert!((built.shape.mass() - 8.0).abs() < 1e-6);
 }
 
 #[test]

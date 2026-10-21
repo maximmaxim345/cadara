@@ -106,7 +106,11 @@ impl PersistentData {
         state.diff_preview = !session.handle_drag;
         for step in &steps {
             if step.id == draft.step.id && !draft.preview {
-                state.check(&self.resolved(step));
+                // Builds the hidden draft aside so its failure still reaches the dialog.
+                let mut trial = state.clone();
+                trial.apply(&self.resolved(step));
+                state.errors = trial.errors;
+                state.warnings = trial.warnings;
                 break;
             }
             state.apply(&self.resolved(step));
@@ -123,6 +127,7 @@ impl PersistentData {
     }
 }
 
+#[derive(Clone)]
 struct SketchOutput {
     frame: ResolvedFrame,
     /// The sketch as built (projected edges resolved), for region merging.
@@ -135,6 +140,7 @@ struct SketchOutput {
     entity_edges: HashMap<Uuid, Edge>,
 }
 
+#[derive(Clone)]
 struct WalkState<'a> {
     sources: &'a dyn ProjectInputs,
     body: Shape,
