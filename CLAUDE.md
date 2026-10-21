@@ -440,7 +440,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   cursor's travel (both ends pulled), a rim changes the radius (a rim point
   pulled, the center and the arc ends faintly kept where the constraints
   leave them free, `solve_curve_drag`), so a rectangle side resizes the
-  rectangle and a dimensioned circle moves. It breaks, carries, lets go
+  rectangle, and a circle or arc whose radius the constraints hold moves
+  by the cursor's travel instead. It breaks, carries, lets go
   with Cmd, cancels on Esc and commits one undo step like a point drag,
   and tethers each pulled end held back, the holding glyph at the end
   farthest back. Projected edges, pattern copies and fixed curves don't

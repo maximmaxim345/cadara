@@ -122,7 +122,8 @@ There is no snap without a constraint any more.
   center in place and the arc ends at their angles while the constraints
   leave them free, so the radius changes (`solve_curve_drag`). A rectangle
   side drags that side and resizes the rectangle, a dimensioned circle
-  moves instead. Breaking (section 3, judged on each pulled end), carrying,
+  or arc moves instead, its center and arc ends led by the cursor's
+  travel. Breaking (section 3, judged on each pulled end), carrying,
   Cmd, Esc and the one undo step work as for a point drag, each pulled end
   that can't follow the cursor gets a tether and the holding glyph shows at
   the end farthest back. A shift drag from a curve orbits. Projected edges,
