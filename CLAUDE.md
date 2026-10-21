@@ -161,10 +161,10 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
 - One recognizer (`viewport/gesture.rs`) turns mouse, touch and touchpad
   input into gestures, and the viewport and the view cube read only those.
   A press drags past 4 px with a mouse, 10 px with a finger, shorter is a
-  click or tap. Mouse: left drag pans (on a handle or sketch point it drags
-  that), right drag or shift + left drag orbits, middle drag pans, the
-  wheel zooms toward the point under the cursor, a right click without
-  travel opens the pick list. Touchpad: two-finger swipes pan, shift +
+  click or tap. Mouse: left drag pans (on a handle, sketch point or sketch
+  curve it drags that), right drag or shift + left drag orbits (also from a
+  sketch curve), middle drag pans, the wheel zooms toward the point under
+  the cursor, a right click without travel opens the pick list. Touchpad: two-finger swipes pan, shift +
   swipe orbits, pinch zooms (the browser sends it as a ctrl + pixel scroll).
   Pixel deltas arrive in physical pixels and move by logical ones. Pixel
   scrolls read as a mouse wheel (zoom) until a plain one moves along both
@@ -427,6 +427,16 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   never adds a snap. In the hold margin and before it settles the glyph of
   a snap a release drops draws grey (`PointDrag::dropping`). Esc cancels
   the drag.
+- A curve drag (`viewport/curve_drag.rs`), a press on a line, circle or
+  arc away from its points, snaps nothing, like Fusion. A line moves by the
+  cursor's travel (both ends pulled), a rim changes the radius (a rim point
+  pulled, the center and the arc ends faintly kept where the constraints
+  leave them free, `solve_curve_drag`), so a rectangle side resizes the
+  rectangle and a dimensioned circle moves. It breaks, carries, lets go
+  with Cmd, cancels on Esc and commits one undo step like a point drag,
+  and tethers each pulled end held back, the holding glyph at the end
+  farthest back. Projected edges, pattern copies and fixed curves don't
+  drag.
 - Dimension values place themselves (`dimension_layout::layout`): each
   takes the first of a few spots, in constraint order, whose pill overlaps no
   other value and no curve, and never one under a floating panel or the
@@ -699,7 +709,7 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
 - Esc backs out one level per press: it closes an open pick list, then
   puts back the number being typed into (its value box or dialog field), then cancels a handle drag
   (a drafted value returns to where the drag found it, a draft the drag
-  opened closes), then cancels a point drag, then ends the active tool, then clears the selection, then stops the active pick
+  opened closes), then cancels a point or curve drag, then ends the active tool, then clears the selection, then stops the active pick
   field, then closes the open dialog. A draft with changes (a sketch, a step dialog, the sketch pattern
   dialog or a section) never closes on Esc, only Cancel discards it.
 - Every dialog, the sketch and sketch pattern dialogs included, shows the

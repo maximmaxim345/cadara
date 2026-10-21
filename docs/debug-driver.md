@@ -238,7 +238,9 @@ point, then `move`s in separate files) `debug dump drag:` logs the dragged
 point, where the preview put it, `gap_px` to the cursor, the `tentative`
 snaps, the constraints `broken` so far, the one `holding` the point and the
 tentative snaps a release now drops (`dropping`: outside their catch zone
-or held under 120 ms).
+or held under 120 ms). During a curve drag (`press` on a line, circle or
+arc away from its points) `debug dump curve drag:` logs the curve,
+`gap_px`, the constraints `broken` so far and the one `holding` it.
 `key Escape` cancels the drag. `msg selcon:<n>` on an automatic constraint
 clicks its glyph, which selects it and offers Keep and Remove beside it.
 `msg keepcon` presses Keep, keeping it as `msg constraint:<name>` on its

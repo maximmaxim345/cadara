@@ -350,6 +350,10 @@ Extrude flow B, tool first:
   dimension waits for its placement only as close as an axis. The added
   constraint projects just the picked vertex or edge with it as one undo
   step, and a pick dropped before that projects nothing.
+- With Select, dragging a line's body moves the line and dragging a circle's
+  or arc's rim changes its radius around its center, through the sketch's
+  constraints like a point drag (`drag-constrain.md` section 1). A press
+  without travel still selects the curve.
 
 ## 8. Drawing tool variants
 

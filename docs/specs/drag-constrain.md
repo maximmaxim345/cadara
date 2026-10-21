@@ -113,8 +113,19 @@ There is no snap without a constraint any more.
   snap and no glyph, the point just follows the cursor. The result is
   cached per candidate, so the trial solves run when the candidate changes,
   not every move.
-- Only point drags exist today (a press on a curve pans). Dragging whole
-  lines or circle rims is out of scope.
+- Curve drags (Select, a press on a curve away from its points, past the
+  click travel) snap nothing, as in Fusion: dragging a whole line onto a
+  point would snap two ends at once, and the user meant to move it. A line
+  drag pulls both ends by the cursor's travel since the press. A rim drag
+  pulls a point on the rim under the press by it, and faint pulls keep the
+  center in place and the arc ends at their angles while the constraints
+  leave them free, so the radius changes (`solve_curve_drag`). A rectangle
+  side drags that side and resizes the rectangle, a dimensioned circle
+  moves instead. Breaking (section 3, judged on each pulled end), carrying,
+  Cmd, Esc and the one undo step work as for a point drag, each pulled end
+  that can't follow the cursor gets a tether and the holding glyph shows at
+  the end farthest back. A shift drag from a curve orbits. Projected edges,
+  pattern copies and fixed curves don't drag.
 
 ## 2. Automatic and user constraints
 
