@@ -38,7 +38,7 @@ const DRAG_START: f32 = 4.0;
 /// A history rail drawn as one piece beside `rows`: origin dot, a
 /// continuous line, a tick per active row, and a bend into the cursor.
 ///
-/// Pressing the [`RailMark::Cursor`] row and dragging reports the gap the
+/// Pressing the [`RailMark::Cursor`] row or its arrow and dragging reports the gap the
 /// cursor is over, counted in rows above it that are not the cursor. Rows
 /// and gaps of a reorder drag are counted the same way. A finger moves the
 /// cursor or a row after a long press, a plain finger drag scrolls.
@@ -205,11 +205,7 @@ impl<'a, Message> Timeline<'a, Message> {
         cursor: mouse::Cursor,
         on_control: bool,
     ) -> Option<TouchTarget> {
-        let over_cursor = self.on_cursor_drag.is_some()
-            && self
-                .cursor_row()
-                .and_then(|i| layout.children().nth(i))
-                .is_some_and(|row| cursor.is_over(row.bounds()));
+        let over_cursor = self.on_cursor_drag.is_some() && self.over_cursor_row(layout, cursor);
         if over_cursor {
             Some(TouchTarget::Cursor)
         } else {
@@ -348,6 +344,21 @@ impl<'a, Message> Timeline<'a, Message> {
                     .as_widget()
                     .mouse_interaction(state, row, cursor, viewport, renderer)
                     != mouse::Interaction::None
+            })
+    }
+
+    /// Whether `cursor` is on the cursor row, its arrow on the rail included.
+    fn over_cursor_row(&self, layout: Layout<'_>, cursor: mouse::Cursor) -> bool {
+        let left = layout.bounds().x;
+        self.cursor_row()
+            .and_then(|i| layout.children().nth(i))
+            .is_some_and(|row| {
+                let row = row.bounds();
+                cursor.is_over(Rectangle {
+                    x: left,
+                    width: row.x + row.width - left,
+                    ..row
+                })
             })
     }
 
@@ -602,11 +613,7 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Timeline<'
         };
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
-                let over_cursor = self
-                    .cursor_row()
-                    .and_then(|i| layout.children().nth(i))
-                    .is_some_and(|row| cursor.is_over(row.bounds()));
-                if over_cursor {
+                if self.over_cursor_row(layout, cursor) {
                     let gap = self.cursor_row().unwrap_or_default();
                     tree.state.downcast_mut::<State>().dragging = Some(gap);
                     shell.capture_event();
@@ -638,11 +645,7 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Timeline<'
         if state.dragging.is_some() || state.moving.is_some() {
             return mouse::Interaction::Grabbing;
         }
-        let over_cursor = self.on_cursor_drag.is_some()
-            && self
-                .cursor_row()
-                .and_then(|i| layout.children().nth(i))
-                .is_some_and(|row| cursor.is_over(row.bounds()));
+        let over_cursor = self.on_cursor_drag.is_some() && self.over_cursor_row(layout, cursor);
         if over_cursor {
             return mouse::Interaction::Grab;
         }
