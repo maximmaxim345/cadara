@@ -645,8 +645,11 @@ impl PartWorkspace {
         let ModelingOperation::Extrude(before) = &step.operation else {
             return;
         };
+        let body_before = Self::draft(&cx.read())
+            .is_some_and(|draft| draft.body_before(&Self::steps(&cx.read())));
         let mut after = before.clone();
         edit(&mut after);
+        after.settle_mode(body_before);
         let depth = |e: &Extrude| match e.extent {
             ExtrudeExtent::Blind { depth } => depth,
             _ => 0.0,
