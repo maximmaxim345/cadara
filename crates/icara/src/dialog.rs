@@ -60,11 +60,12 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
             .into()
     }
 
-    /// The dialog across the bottom of the window, sending `on_measure` of its inputs' whole height.
+    /// The dialog across the bottom of the window, sending `on_measure` of its inputs' whole
+    /// height and of their height down to the first number field, else the first input.
     pub fn bottom_sheet(
         self,
         height: SheetHeight<Message>,
-        on_measure: impl Fn(f32) -> Message + Clone + 'a,
+        on_measure: impl Fn(f32, f32) -> Message + 'a,
         on_drag: impl Fn(f32) -> Message + 'a,
         on_release: impl Fn(f32) -> Message + 'a,
     ) -> Element<'a, Message>
@@ -100,10 +101,11 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
             .push(height.more.then(|| crate::hit_area(toggle)))
             .align_y(iced::Alignment::Center)
             .padding([0, 12]);
-        let measured = on_measure.clone();
-        let body = iced::widget::sensor(container(self.body).padding([8, 12]).width(Length::Fill))
-            .on_show(move |size| measured(size.height))
-            .on_resize(move |size| on_measure(size.height));
+        let body = crate::first_input::measure(
+            container(self.body).padding([8, 12]).width(Length::Fill),
+            4.0,
+            on_measure,
+        );
         let inputs = container(scrollable(body).width(Length::Fill)).max_height(height.inputs);
         container(
             column![

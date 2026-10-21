@@ -63,8 +63,6 @@ const LANDSCAPE_DRAWER: f32 = 340.0;
 
 /// Most width of a side sheet.
 const SIDE_SHEET: f32 = 320.0;
-/// Most height of a bottom sheet's inputs at its short height.
-const SHORT_INPUTS: f32 = 200.0;
 /// Part of the window a bottom sheet takes at most.
 const FULL_SHEET: f32 = 0.6;
 /// Height of a bottom sheet's grab bar, title and footer around its inputs.
@@ -92,8 +90,8 @@ pub enum SheetMessage {
     Release(f32),
     /// Sets the full height, or the short one.
     Set(bool),
-    /// The inputs measured this tall without a cap.
-    Measured(f32),
+    /// The inputs measured this tall without a cap, and this tall down to the first number field.
+    Measured { full: f32, short: f32 },
 }
 
 /// The height of the bottom sheet, which opens short.
@@ -102,8 +100,8 @@ pub struct Sheet {
     pub full: bool,
     /// How far the grab bar moved down while held.
     drag: Option<f32>,
-    /// Height of every input of the open dialog.
-    content: Option<f32>,
+    /// Height of every input of the open dialog and of those down to its first number field.
+    content: Option<(f32, f32)>,
 }
 
 impl Sheet {
@@ -112,7 +110,7 @@ impl Sheet {
             SheetMessage::Toggle => self.full = !self.full,
             SheetMessage::Set(full) => self.full = full,
             SheetMessage::Drag(dy) => self.drag = Some(dy),
-            SheetMessage::Measured(height) => self.content = Some(height),
+            SheetMessage::Measured { full, short } => self.content = Some((full, short)),
             SheetMessage::Release(dy) => {
                 self.drag = None;
                 if dy.abs() < SHEET_TAP {
@@ -150,8 +148,8 @@ impl Sheet {
     /// The inputs' height at the short and the full height of the sheet.
     fn heights(&self, page: Page) -> (f32, f32) {
         let cap = page.window.height.mul_add(FULL_SHEET, -SHEET_FRAME);
-        let content = self.content.unwrap_or(cap);
-        let short = SHORT_INPUTS.min(cap).min(content);
+        let (content, short) = self.content.unwrap_or((cap, cap));
+        let short = short.min(cap);
         (short, content.min(cap).max(short))
     }
 

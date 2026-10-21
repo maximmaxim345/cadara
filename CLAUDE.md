@@ -525,8 +525,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   left in landscape, with the floating buttons and the suggestion bar (on
   Phone else `All tools`) on its edge, and a dialog moving between these
   places frames the scene again. A bottom sheet
-  opens short and grows to every input (at most 60 % of the window) from
-  `All inputs`, a tap on its title or a drag of its grab bar, which snaps
+  opens short, down to its first number field (else its first pick field
+  or checkbox, `icara::first_input`), and grows to every input (both at
+  most 60 % of the window) from `All inputs`, a tap on its title or a drag of its grab bar, which snaps
   to the nearer height. Medium and Compact hide `Invalid` tools (tools
   greyed by the selection or an open step stay `Partial`), groups
   that don't fit scroll sideways inside their border by wheel, touchpad or

@@ -187,7 +187,7 @@ impl<'a, Message: Clone + 'a> From<ValueField<'a, Message>> for Element<'a, Mess
             ),
             (None, None) => None,
         };
-        column![line].push(below).spacing(2).into()
+        crate::first_input::number(column![line].push(below).spacing(2))
     }
 }
 
@@ -206,8 +206,8 @@ pub fn checkbox<'a, Message: 'a>(
     label: impl text::IntoFragment<'a>,
     checked: bool,
     on_toggle: impl Fn(bool) -> Message + 'a,
-) -> iced::widget::Checkbox<'a, Message> {
-    iced::widget::checkbox(checked)
+) -> Element<'a, Message> {
+    let checkbox = iced::widget::checkbox(checked)
         .label(label)
         .on_toggle(on_toggle)
         .size(CHECKBOX_SIZE)
@@ -236,5 +236,6 @@ pub fn checkbox<'a, Message: 'a>(
                 },
                 text_color: Some(INK),
             }
-        })
+        });
+    crate::first_input::input(checkbox)
 }

@@ -402,7 +402,7 @@ impl App {
                     more: self.sheet.more(page),
                     on_toggle: Message::Sheet(SheetMessage::Toggle),
                 },
-                |height| Message::Sheet(SheetMessage::Measured(height)),
+                |full, short| Message::Sheet(SheetMessage::Measured { full, short }),
                 |dy| Message::Sheet(SheetMessage::Drag(dy)),
                 |dy| Message::Sheet(SheetMessage::Release(dy)),
             ),

@@ -140,13 +140,16 @@ impl<'a, Message: Clone + 'a> From<SelectionField<'a, Message>> for Element<'a, 
         let line = row![text(label).size(TEXT_SMALL).width(Length::Fill), chip]
             .spacing(4)
             .align_y(iced::Alignment::Center);
-        column![line]
-            .push(
-                error
-                    .map(|error| text(error).size(TEXT_CAPTION).color(DANGER))
-                    .or_else(|| hint.map(|hint| text(hint).size(TEXT_CAPTION).color(DIMMED_INK))),
-            )
-            .spacing(2)
-            .into()
+        crate::first_input::input(
+            column![line]
+                .push(
+                    error
+                        .map(|error| text(error).size(TEXT_CAPTION).color(DANGER))
+                        .or_else(|| {
+                            hint.map(|hint| text(hint).size(TEXT_CAPTION).color(DIMMED_INK))
+                        }),
+                )
+                .spacing(2),
+        )
     }
 }
