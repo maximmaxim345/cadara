@@ -238,7 +238,11 @@ P. It is measured in logical pixels, so it means the same at every zoom.
   circle across the edge, along it the circle stays where it was. Chains
   carry downward (a line end on that circle's rim follows the circle), and
   nothing pulls up. Direction constraints (Horizontal, Vertical, Parallel,
-  Perpendicular) carry nothing and break past their hold as above. An
+  Perpendicular) carry nothing and break past their hold as above. A
+  carried line they direct keeps the ends no attachment moves still, and
+  they break at once when the carried end can't stay on what it snapped
+  onto with them (a line end on a rim slides along it to stay
+  Horizontal until the circle has moved too far). An
   automatic `Symmetric` moves P mirrored when Q is dragged, and a drag of
   P is judged with Q held still, so it breaks past its hold. User
   and shape constraints tie both ways.
@@ -288,7 +292,7 @@ pub struct DragSolve {
     pub positions: Vec<(Uuid, Point2D)>,
     pub radii: Vec<(Uuid, f64)>,
     pub gap: f64,
-    /// Automatic attachments whose snapped geometry can't follow the drag.
+    /// Automatic attachments whose snapped geometry can't follow the drag, and directions on it.
     pub stuck: Vec<Uuid>,
 }
 

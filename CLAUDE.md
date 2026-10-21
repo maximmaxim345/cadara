@@ -407,7 +407,10 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   holds still what the dragged group follows and solves what it carries
   after it, level by level with radii kept (a circle drawn through
   points it follows resizes), and breaks at once the
-  attachments of what can't follow (`DragSolve::stuck`). What moved only
+  attachments of what can't follow (`DragSolve::stuck`). A carried line
+  keeps the ends no attachment moves still where an automatic direction
+  sets it, and that direction breaks once the line can't follow with it.
+  What moved only
   through a breaking constraint returns to where the drag found it. With
   snapping off the drag carries nothing and release deletes the
   attachments it moved more than 2 px apart. Release adds as automatic
