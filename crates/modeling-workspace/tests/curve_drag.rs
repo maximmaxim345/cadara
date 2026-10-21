@@ -205,6 +205,51 @@ fn a_dimensioned_circle_moves_when_its_rim_is_dragged() {
 }
 
 #[test]
+fn a_dimensioned_arc_moves_by_the_cursors_travel_when_its_rim_is_dragged() {
+    let point = |n: u128, x, y| {
+        (
+            Uuid::from_u128(n),
+            SketchPoint {
+                pos: Point2D::new(x, y),
+                fixed: false,
+            },
+        )
+    };
+    let arc = Uuid::from_u128(10);
+    let sketch = Sketch {
+        points: vec![point(1, 1.0, 1.0), point(2, 2.0, 1.0), point(3, 1.0, 2.0)],
+        entities: vec![(
+            arc,
+            SketchEntity::Arc {
+                center: Uuid::from_u128(1),
+                start: Uuid::from_u128(2),
+                end: Uuid::from_u128(3),
+            },
+        )],
+        constraints: vec![(
+            Uuid::from_u128(99),
+            SketchConstraint::Radius {
+                entity: arc,
+                value: 1.0,
+            },
+        )],
+        ..Sketch::default()
+    };
+    let rim = 1.0 + std::f64::consts::FRAC_1_SQRT_2;
+    let (curve_drag, solved) = drag(
+        &sketch,
+        arc,
+        (rim, rim),
+        &[(rim + 0.1, rim - 0.05), (rim + 0.3, rim - 0.1)],
+    );
+    let after = released(&curve_drag, &sketch, &solved);
+    for (n, x, y) in [(1, 1.3, 0.9), (2, 2.3, 0.9), (3, 1.3, 1.9)] {
+        let at = moved(&after, Uuid::from_u128(n));
+        assert!(near(at, x, y), "point {n} at {at:?}");
+    }
+}
+
+#[test]
 fn a_side_through_the_origin_corner_holds_then_lets_go_of_the_origin() {
     let sketch = draw(&[(SketchTool::Rectangle, &[(0.01, 0.01), (1.0, 1.2)])]);
     let left = line_between(&sketch, (0.0, 0.0), (0.0, 1.2));

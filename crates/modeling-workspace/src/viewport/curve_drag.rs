@@ -34,6 +34,8 @@ pub struct CurveDrag {
     pub pulls: Vec<(Uuid, Point2D)>,
     /// Where a rim drag leads the center and the arc ends while the constraints leave them free.
     guides: Vec<(Uuid, Point2D)>,
+    /// Where a rim drag leads the center and the arc ends while the constraints hold the radius: moved by the cursor's travel.
+    moves: Vec<(Uuid, Point2D)>,
     holder: Option<Holder>,
 }
 
@@ -111,6 +113,7 @@ impl CurveDrag {
             holding: None,
             pulls: vec![],
             guides: vec![],
+            moves: vec![],
             holder: None,
         })
     }
@@ -197,8 +200,17 @@ impl CurveDrag {
             .collect()
     }
 
+    /// Resizes the curve toward the pulls, else moves it when that gets closer.
     fn solve_on(&self, base: &Sketch, frozen: &[Uuid]) -> Option<DragSolve> {
-        solve_curve_drag(base, &self.pulls, &self.guides, frozen)
+        let resized = solve_curve_drag(base, &self.pulls, &self.guides, frozen);
+        if self.moves.is_empty() || resized.as_ref().is_some_and(|s| s.gap <= 1e-9) {
+            return resized;
+        }
+        let moved = solve_curve_drag(base, &self.pulls, &self.moves, frozen);
+        match (resized, moved) {
+            (Some(resized), Some(moved)) if moved.gap < resized.gap => Some(moved),
+            (resized, moved) => resized.or(moved),
+        }
     }
 
     /// The solve judging breaks: each pulled end judged like a dragged point, with the far ends of its automatically directed lines still.
@@ -232,6 +244,17 @@ impl CurveDrag {
             })
             .collect();
         self.guides = self.guides(sketch);
+        self.moves = if self.rim.is_some() {
+            self.points(sketch)
+                .into_iter()
+                .filter_map(|point| {
+                    let at = sketch.point_position(point)?;
+                    Some((point, Point2D::new(at.x + dx, at.y + dy)))
+                })
+                .collect()
+        } else {
+            vec![]
+        };
         let px = |solved: &DragSolve| solved.gap * cursor.px_per_world;
         let mut solved = self.judged(&self.base(&rigged))?;
         self.holding = None;
