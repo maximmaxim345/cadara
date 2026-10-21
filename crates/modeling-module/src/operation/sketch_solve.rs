@@ -1007,7 +1007,18 @@ pub fn solve_drag(
     held: &[(Uuid, SketchConstraint)],
     frozen: &[Uuid],
 ) -> Option<DragSolve> {
-    let mut solved = solve_pulled(&upstream(sketch, point), point, target, held, frozen)?;
+    solve_pulls(sketch, &[(point, target)], held, frozen)
+}
+
+/// [`solve_drag`] of the group of the first of `pulls`, each pulled point toward its target.
+fn solve_pulls(
+    sketch: &Sketch,
+    pulls: &[(Uuid, Point2D)],
+    held: &[(Uuid, SketchConstraint)],
+    frozen: &[Uuid],
+) -> Option<DragSolve> {
+    let (point, _) = *pulls.first()?;
+    let mut solved = solve_pulled(&upstream(sketch, point), pulls, held, frozen)?;
     let mut at = sketch.clone();
     for level in carried(sketch, point).iter().skip(1) {
         apply_solution(
@@ -1181,31 +1192,40 @@ fn mean(moves: &[(f64, f64)]) -> (f64, f64) {
     })
 }
 
-/// [`solve_drag`] without what the drag carries through automatic attachments.
+/// The farthest any of `pulls` is from its target in `translated`.
+fn pull_gap(translated: &Translated, pulls: &[(Uuid, Point2D)]) -> Option<f64> {
+    pulls.iter().try_fold(0.0, |gap: f64, (point, target)| {
+        let (x, y) = translated.sys.point(*translated.points.get(point)?);
+        Some(gap.max(Point2D::new(x, y).distance(*target)))
+    })
+}
+
+/// [`solve_pulls`] without what the drag carries through automatic attachments.
 fn solve_pulled(
     sketch: &Sketch,
-    point: Uuid,
-    target: Point2D,
+    pulls: &[(Uuid, Point2D)],
     held: &[(Uuid, SketchConstraint)],
     frozen: &[Uuid],
 ) -> Option<DragSolve> {
+    let (point, _) = *pulls.first()?;
     let (mut local, fixed_radii) = drag_system(sketch, point, held, frozen);
     let mut pulled = translate(&local, &fixed_radii);
-    let handle = *pulled.points.get(&point)?;
-    pulled.sys.constrain(Constraint::Drag {
-        p: handle,
-        target: (target.x, target.y),
-        weight: 0.05,
-    });
-    // A soft pull first, then an exact solve from there, so the point stops where it gets closest.
+    for (point, target) in pulls {
+        let handle = *pulled.points.get(point)?;
+        pulled.sys.constrain(Constraint::Drag {
+            p: handle,
+            target: (target.x, target.y),
+            weight: 0.05,
+        });
+    }
+    // A soft pull first, then an exact solve from there, so the points stop where they get closest.
     let reached = pulled.sys.solve().status == SolveStatus::Converged;
     let (positions, radii) = read_solution(&local, &pulled);
     if reached {
-        let (x, y) = pulled.sys.point(handle);
         return Some(DragSolve {
             positions,
             radii,
-            gap: Point2D::new(x, y).distance(target),
+            gap: pull_gap(&pulled, pulls)?,
             stuck: vec![],
         });
     }
@@ -1224,11 +1244,10 @@ fn solve_pulled(
         return None;
     }
     let (positions, radii) = read_solution(&local, &exact);
-    let (x, y) = exact.sys.point(exact.points[&point]);
     Some(DragSolve {
         positions,
         radii,
-        gap: Point2D::new(x, y).distance(target),
+        gap: pull_gap(&exact, pulls)?,
         stuck: vec![],
     })
 }
