@@ -328,8 +328,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   button and no key. Each variant draws one shape and hands back to Select.
 - Drawing tools infer constraints (`viewport/inference.rs`): the nearest
   point or the origin snaps first, then line midpoints, then the other end
-  of a line it ends mirrored in the X or Y axis (Symmetric), then curves
-  and the axes, then a line's direction snaps horizontal, vertical, or parallel or
+  of a line it ends mirrored in the X or Y axis (Symmetric), then model
+  vertices, then curves, model edges and the axes, then a line's direction
+  snaps horizontal, vertical, or parallel or
   perpendicular to a line it starts on (at its end, on its body or its
   midpoint). A direction the cursor is more than 1 px closer to than a curve
   or axis wins over it. Lines ending on circles and arcs starting or ending
@@ -339,7 +340,13 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   axis, Coincident only for point on point. Only constraints that take
   freedom from the geometry they touch are inferred, so a direction the
   sketch already defines or contradicts adds nothing, and a refused target
-  gives way to the next one in range. Hover computes the click's changes
+  gives way to the next one in range. Model vertices and edges
+  (`BuiltModel::projectable`, the one nearest the sketch plane where they
+  overlap, `ModelSnaps`) snap in the same zones in drawing and point drags,
+  and a committed constraint on one stores just that vertex or edge as a
+  projection (`SketchEntity::Projected`) in its undo step, linked to the
+  model and fixed like the Project tool's. Hover and a snap a drag lets go
+  of store nothing. Hover computes the click's changes
   (`ToolOutput::inferred` names the inferred ones), its glyphs follow the
   cursor and the click commits exactly those. Inferred constraints are
   automatic (`Sketch::automatic`, with the reference that snapped), the

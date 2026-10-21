@@ -335,6 +335,13 @@ Extrude flow B, tool first:
   `Faces to remove` field, all with the same rules.
 - In sketch mode, model faces and edges are pickable for Project and as
   dimension references, shown with the same hover tint.
+- Drawing and point drags snap onto model vertices and edges as projected
+  onto the sketch plane (Fusion's auto project on reference). A click or
+  release that commits Coincident onto a model vertex or Point on curve
+  onto a model edge projects just that vertex or edge with it, as one undo
+  step, linked to the model like a Project tool projection. Model snaps
+  rank after the sketch's own points, midpoints and curves, in the same
+  zones, and where projections overlap the one nearest the plane wins.
 
 ## 8. Drawing tool variants
 

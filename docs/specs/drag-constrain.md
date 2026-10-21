@@ -74,7 +74,8 @@ There is no snap without a constraint any more.
 | A stored point, the origin, a fixed or projected point | 10 px | `Coincident { P, target }` |
 | A line midpoint | 10 px | `Midpoint { P, line }` |
 | The other end Q of a line ending at P, mirrored in the sketch X or Y axis | 10 px | `Symmetric { P, Q, axis }` |
-| A curve or a sketch axis | 6 px | `PointOnEntity { P, curve }` |
+| A model vertex, projected on commit | 10 px | `Coincident { P, projected point }` |
+| A curve, a model edge (projected on commit) or a sketch axis | 6 px | `PointOnEntity { P, curve }` |
 | Each line L from A to P horizontal or vertical | 3 degrees | `Horizontal { L }` or `Vertical { L }` |
 | Each line L from A to P parallel or perpendicular to another line at A (ending at A, or with A on its body or midpoint) | 3 degrees | `Parallel` or `Perpendicular { L, other }` |
 | A line L ending at P on a circle or arc, touching it | 8 degrees | `Tangent { circle, L }` |
@@ -394,9 +395,14 @@ defines a sketch keeps today's red marking and converts nothing.
   (`Coincident` with a projected point, `PointOnEntity` on a projected edge)
   and frozen targets by definition. A drag on a projected or fixed point
   moves nothing, as today.
-- In-plane model edges that snap with automatic projection (accepted
-  2026-10-11, after `refactor/sketch-tools`) become targets through the
-  shared inference without work here.
+- Model vertices and edges snap with automatic projection, like Fusion's
+  "Auto project edges on reference": every named vertex and edge of the
+  model shown, projected onto the sketch plane, the one nearest the plane
+  where projections overlap. Vertices rank after the sketch's own points,
+  midpoints and mirrors, edges after its curves and before the axes. A
+  release that stores a snap onto one stores just that vertex or edge as a
+  projection in the same undo step, which then holds still like any
+  projected geometry. A snap the drag lets go of stores nothing.
 
 ## 9. What this needs from `refactor/sketch-tools`
 
