@@ -515,9 +515,11 @@ switcher next to the panel button, on the Projects page too (5.6).
 - On Compact and Phone a step dialog becomes a sheet. In a portrait window
   it lies across the bottom, in a landscape window down the left side, so
   the view keeps a square working area.
-- A bottom sheet has two heights: short (title, the first number field and
-  the footer) and full (every input, at most 60 % of the window). It opens
-  short, so the preview stays visible. A labelled button in its header
+- A bottom sheet has two heights: short (title, the status block and the
+  inputs down to the first number field, else the first pick field or
+  checkbox, and the footer) and full (every input). Both take at most 60 %
+  of the window. It opens short, so the preview stays visible. A labelled
+  button in its header
   (`All inputs ⌃`, `Fewer ⌄`) switches, and so does a tap on the title.
   A grab bar above the title drags between the two heights and snaps to
   the nearer one, a tap on it switches. A drag down stops at the short
