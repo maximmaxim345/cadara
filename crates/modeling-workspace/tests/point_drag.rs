@@ -1289,8 +1289,8 @@ fn a_symmetric_corner_pulled_off_its_mirror_image_breaks_it_and_leaves_its_neigh
     assert!(at_id(&solved, right).distance(Point2D::new(2.0, -1.0)) < 1e-6);
 }
 
-#[test]
-fn a_circle_drawn_through_two_corners_resizes_to_follow_a_dragged_corner() {
+/// A rectangle from (0, 0) to (1.2, 1.0) and a two point circle drawn through those corners.
+fn circle_through_two_corners() -> Sketch {
     use modeling_module::session_data::SketchTool;
     use modeling_workspace::viewport::sketch_mode::{tool_click, ToolState};
     let mut sketch = Sketch::default();
@@ -1309,15 +1309,22 @@ fn a_circle_drawn_through_two_corners_resizes_to_follow_a_dragged_corner() {
             }
         }
     }
-    let corner = |x, y| {
-        sketch
-            .points
-            .iter()
-            .find(|(_, p)| p.pos.distance(Point2D::new(x, y)) < 1e-9)
-            .map(|(id, _)| *id)
-            .expect("the rectangle has this corner")
-    };
-    let (start, far) = (corner(0.0, 0.0), corner(1.2, 1.0));
+    sketch
+}
+
+fn corner(sketch: &Sketch, x: f64, y: f64) -> Uuid {
+    sketch
+        .points
+        .iter()
+        .find(|(_, p)| p.pos.distance(Point2D::new(x, y)) < 1e-9)
+        .map(|(id, _)| *id)
+        .expect("the rectangle has this corner")
+}
+
+#[test]
+fn a_circle_drawn_through_two_corners_resizes_to_follow_a_dragged_corner() {
+    let sketch = circle_through_two_corners();
+    let (start, far) = (corner(&sketch, 0.0, 0.0), corner(&sketch, 1.2, 1.0));
     let (circle, center) = sketch
         .entities
         .iter()
