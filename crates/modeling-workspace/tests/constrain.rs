@@ -417,3 +417,26 @@ fn a_placing_click_near_an_axis_places_the_dimension() {
     assert_eq!(pick(&[LINE_A], 0.01), y_axis);
     assert_eq!(pick(&[], 0.04), y_axis);
 }
+
+#[test]
+fn a_placing_click_on_an_axis_places_when_the_axis_adds_nothing() {
+    let mut sketch = sketch();
+    sketch.apply_change(SketchChange::AddConstraint {
+        id: Uuid::from_u128(21),
+        constraint: SketchConstraint::Horizontal {
+            line: Uuid::from_u128(11),
+        },
+    });
+    let y_axis = Some(SketchPick::Entity(Y_AXIS));
+    assert_eq!(
+        placing_pick(
+            ConstraintKind::Dimension,
+            &sketch,
+            &[LINE_A],
+            y_axis,
+            Point2D::new(0.0, 0.5),
+            100.0,
+        ),
+        None
+    );
+}

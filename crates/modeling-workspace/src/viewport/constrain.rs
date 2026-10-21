@@ -10,7 +10,7 @@ use modeling_module::operation::sketch::{
     axis_line, DistanceAxis, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, X_AXIS,
     Y_AXIS,
 };
-use modeling_module::operation::sketch_solve::touch_point;
+use modeling_module::operation::sketch_solve::{classify_addition, touch_point, Addition};
 use modeling_module::session_data::ConstraintKind;
 use uuid::Uuid;
 
@@ -494,7 +494,7 @@ pub fn accepts(
 /// How close to an origin axis a click must land to take it while a Dimension waits for its placement.
 pub const PLACING_AXIS_PX: f64 = 2.0;
 
-/// The pick of a click at `cursor`, leaving out an origin axis the click only came near while a Dimension waits for its placement, so the click places it.
+/// The pick of a click at `cursor`, leaving out an origin axis while a Dimension waits for its placement, so the click places it, unless the click lands on the axis and the axis makes a dimension the sketch does not define yet.
 #[must_use]
 pub fn placing_pick(
     kind: ConstraintKind,
@@ -511,7 +511,26 @@ pub fn placing_pick(
     };
     let placing = kind == ConstraintKind::Dimension
         && matches!(evaluate(kind, sketch, picks), Fit::Complete(_));
-    pick.filter(|_| !placing || gap * px_per_world <= PLACING_AXIS_PX)
+    pick.filter(|axis| {
+        !placing || gap * px_per_world <= PLACING_AXIS_PX && constrains(sketch, picks, *axis)
+    })
+}
+
+/// Whether picking `axis` after `picks` makes a Dimension that takes freedom from the sketch.
+fn constrains(sketch: &Sketch, picks: &[SketchPick], axis: SketchPick) -> bool {
+    let mut next = picks.to_vec();
+    next.push(axis);
+    let Fit::Complete(constraints) = evaluate(ConstraintKind::Dimension, sketch, &next) else {
+        return false;
+    };
+    let changes: Vec<SketchChange> = constraints
+        .into_iter()
+        .map(|constraint| SketchChange::AddConstraint {
+            id: Uuid::new_v4(),
+            constraint,
+        })
+        .collect();
+    classify_addition(sketch, &changes) == Addition::Constrains
 }
 
 /// Applies a click on `pick`, or on empty canvas for `None`.
