@@ -116,9 +116,13 @@ impl PartWorkspace {
             Message::Blur => {
                 // A press anywhere can move focus off the number field being typed into.
                 self.draft_batch = None;
+                self.dropped_typing = false;
                 self.blur_tree();
             }
-            Message::PointerPressed => self.draft_batch = None,
+            Message::PointerPressed => {
+                self.draft_batch = None;
+                self.dropped_typing = false;
+            }
             Message::Draft(DraftMessage::AddStep(StepKind::Image)) => {
                 return self.pick_reference_image(cx);
             }

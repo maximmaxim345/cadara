@@ -139,6 +139,8 @@ pub struct PartWorkspace {
     zero_rest: Option<(crate::part::numbers::Number, bool)>,
     /// A typed dimension changed the sketch, which frames into the free view once no button is down.
     sketch_fit_pending: bool,
+    /// Digits were typed in sketch mode with nothing to take them, so the next Enter only drops them.
+    dropped_typing: bool,
 }
 
 impl PartWorkspace {
@@ -189,6 +191,7 @@ impl PartWorkspace {
             selection_drag: None,
             zero_rest: None,
             sketch_fit_pending: false,
+            dropped_typing: false,
             value_drag_history: None,
         }
     }

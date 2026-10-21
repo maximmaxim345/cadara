@@ -221,6 +221,7 @@ impl PartWorkspace {
             (edit.number, edit.in_box, format!("{typed}{text}"))
         } else {
             let Some(number) = self.typing_target(&cx.read()) else {
+                self.drop_sketch_typing(&cx.read());
                 return iced::Task::none();
             };
             let in_box = Self::box_number(&cx.read()) == Some(number);
