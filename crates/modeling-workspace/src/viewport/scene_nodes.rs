@@ -312,6 +312,7 @@ pub fn run(
                 start_drag(
                     &mut state,
                     lift(from),
+                    gesture.modifiers,
                     touch,
                     in_sketch_mode,
                     tool,
@@ -478,12 +479,12 @@ fn dimension_spots(
 }
 
 /// Drops the drag in progress without committing it: the first click of a drawn shape, the
-/// moves of a point drag, a grabbed handle or dimension.
+/// moves of a point or curve drag, a grabbed handle or dimension.
 fn drop_drag(state: &mut ModelingViewportState) {
     if std::mem::take(&mut state.tool_drag) {
         state.tool_state = ToolState::default();
     }
-    if state.point_drag.take().is_some() {
+    if state.point_drag.take().is_some() || state.curve_drag.take().is_some() {
         state.drag_preview.clear();
         state.drag_radii.clear();
     }

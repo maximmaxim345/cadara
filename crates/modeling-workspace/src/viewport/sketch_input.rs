@@ -8,6 +8,7 @@ use uuid::Uuid;
 use super::camera::Projection;
 use super::{
     axis_pick, constrain,
+    curve_drag::CurveDrag,
     dimension_layout::DimensionDrag,
     inference::ModelSnaps,
     manipulator::{drag_manipulator, grab_manipulator},
@@ -27,10 +28,13 @@ use super::{
 };
 
 /// The primary pointer started dragging at `from`: grabs the manipulator,
-/// the value handle or the sketch point there, whatever the drag then moves.
+/// the value handle or the sketch point or curve there, whatever the drag then
+/// moves. A shift drag that starts on a curve orbits.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn start_drag(
     state: &mut ModelingViewportState,
     from: iced::Point,
+    modifiers: iced::keyboard::Modifiers,
     touch: bool,
     in_sketch_mode: bool,
     active_tool: SketchTool,
@@ -51,10 +55,19 @@ pub(super) fn start_drag(
     }
     state.press_position = Some(from);
     if in_sketch_mode && active_tool == SketchTool::Select {
-        state.point_drag = match sketch_snap_at(state, active_sketch, from, bounds) {
-            Some((_, Snap::Point(id, _))) => Some(PointDrag::new(id)),
-            _ => None,
-        };
+        let hit = sketch_snap_at(state, active_sketch, from, bounds);
+        let press = plane_cursor(state, active_sketch, from, bounds);
+        state.point_drag = None;
+        state.curve_drag = None;
+        match (hit, press, active_sketch) {
+            (Some((_, Snap::Point(id, _))), ..) => state.point_drag = Some(PointDrag::new(id)),
+            (Some((_, Snap::OnEntity(id, _))), Some((_, press)), Some((_, sketch, _)))
+                if !modifiers.shift() =>
+            {
+                state.curve_drag = CurveDrag::new(sketch, id, press.pos);
+            }
+            _ => {}
+        }
     }
 }
 
@@ -107,6 +120,19 @@ pub(super) fn drag_to(
             drag.free = free;
             drag.model = model;
             if let Some(solved) = drag.update(sketch, cursor, now) {
+                state.drag_preview = solved.positions;
+                state.drag_radii = solved.radii;
+            }
+        }
+    } else if state.curve_drag.is_some() {
+        state.dragging = true;
+        let free = !state.snaps();
+        let cursor = plane_cursor(state, active_sketch, position, bounds);
+        if let (Some((_, sketch, _)), Some((_, cursor)), Some(drag)) =
+            (active_sketch, cursor, state.curve_drag.as_mut())
+        {
+            drag.free = free;
+            if let Some(solved) = drag.update(sketch, cursor) {
                 state.drag_preview = solved.positions;
                 state.drag_radii = solved.radii;
             }
@@ -426,7 +452,7 @@ fn px_per_world(state: &ModelingViewportState, bounds: iced::Rectangle) -> f64 {
     }
 }
 
-/// Left release: finish a point drag, apply a tool click, or toggle a pick.
+/// Left release: finish a point or curve drag, apply a tool click, or toggle a pick.
 pub(super) fn handle_left_release(
     state: &mut ModelingViewportState,
     session: &modeling_module::session_data::SessionData,
@@ -459,9 +485,14 @@ pub(super) fn handle_left_release(
                 state.tool_state = super::sketch_mode::ToolState::default();
             }
         }
-        // A completed point drag commits one batch: its moves, snaps and breaks.
-        if let (Some((step_id, sketch, _)), Some(drag)) = (active_sketch, &state.point_drag) {
-            let changes = drag.release_changes(sketch, &state.drag_preview, &state.drag_radii, now);
+        // A completed point or curve drag commits one batch: its moves, snaps and breaks.
+        if let Some((step_id, sketch, _)) = active_sketch {
+            let (preview, radii) = (&state.drag_preview, &state.drag_radii);
+            let changes = match (&state.point_drag, &state.curve_drag) {
+                (Some(drag), _) => drag.release_changes(sketch, preview, radii, now),
+                (None, Some(drag)) => drag.release_changes(sketch, preview, radii),
+                (None, None) => vec![],
+            };
             state
                 .pending_changes
                 .extend(changes.into_iter().map(|c| (*step_id, c)));
@@ -532,6 +563,7 @@ pub(super) fn handle_left_release(
         toggle_model_pick(state, sketches, mesh, bounds);
     }
     state.point_drag = None;
+    state.curve_drag = None;
 }
 
 /// A Select-tool click toggles the snapped element, a miss clears.

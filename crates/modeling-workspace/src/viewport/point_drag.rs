@@ -17,7 +17,7 @@ use super::sketch_mode::{drag_release_changes, Cursor};
 /// Gap in logical pixels past which the tether and the holding constraint show.
 pub const TETHER_PX: f64 = 2.0;
 /// Automatic constraints tried per move to find the one holding the point.
-const BREAK_CANDIDATES: usize = 8;
+pub(super) const BREAK_CANDIDATES: usize = 8;
 
 /// A live drag of one sketch point by the Select tool.
 #[derive(Debug, Clone, PartialEq)]
@@ -60,7 +60,7 @@ pub struct PointDrag {
 }
 
 /// The attachments among `detached` that `sketch` moved more than `slack` apart, with the tangents resting on them.
-fn moved_apart(sketch: &Sketch, detached: &[Uuid], slack: f64) -> Vec<Uuid> {
+pub(super) fn moved_apart(sketch: &Sketch, detached: &[Uuid], slack: f64) -> Vec<Uuid> {
     let attached: Vec<(Uuid, SketchConstraint)> = sketch
         .constraints
         .iter()
@@ -137,7 +137,11 @@ fn frozen_by(sketch: &Sketch, point: Uuid, held: &[(Uuid, SketchConstraint)]) ->
 /// the arcs through `point` and of the lines through it whose direction an
 /// automatic constraint sets, the curves that constraint sets it against, and
 /// the points an automatic Symmetric mirrors `point` from.
-fn judged_frozen(sketch: &Sketch, point: Uuid, held: &[(Uuid, SketchConstraint)]) -> Vec<Uuid> {
+pub(super) fn judged_frozen(
+    sketch: &Sketch,
+    point: Uuid,
+    held: &[(Uuid, SketchConstraint)],
+) -> Vec<Uuid> {
     let directs = |c: &SketchConstraint, entity: Uuid| {
         matches!(
             c,

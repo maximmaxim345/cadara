@@ -313,6 +313,20 @@ impl PartWorkspace {
                         drag.holding.as_ref().map(&named),
                     ));
                 }
+                if let Some(drag) = s.curve_drag.as_ref().filter(|_| s.dragging) {
+                    let broken: Vec<String> = drag
+                        .broken
+                        .iter()
+                        .filter_map(|id| sketch.constraints.iter().find(|(i, _)| i == id))
+                        .map(|(_, c)| named(c))
+                        .collect();
+                    lines.push(format!(
+                        "debug dump curve drag: curve={} gap_px={:.1} broken={broken:?} holding={:?}",
+                        element_name(&sketch, SketchPick::Entity(drag.curve)),
+                        drag.gap_px,
+                        drag.holding.as_ref().map(&named),
+                    ));
+                }
             }
         }
         if let Some(s) = state {

@@ -153,30 +153,34 @@ fn overlay_line_list(
         ));
     }
     strokes.extend(dimension_strokes(active, state, world_per_px, covered));
-    if let Some(drag) = state
+    let tether_px = crate::viewport::point_drag::TETHER_PX;
+    let at =
+        |point| crate::viewport::sketch_mode::point_pos(&active.sketch, point, &state.drag_preview);
+    let point_tether = state
         .point_drag
         .as_ref()
-        .filter(|d| d.gap_px > crate::viewport::point_drag::TETHER_PX)
-    {
-        let at = crate::viewport::sketch_mode::point_pos(
-            &active.sketch,
-            drag.point,
-            &state.drag_preview,
-        );
-        if let Some(at) = at {
-            let ends = [
-                lift_vec3(&active.frame, at),
-                lift_vec3(&active.frame, drag.cursor),
-            ];
-            strokes.push((
-                Stroke::Ruler,
-                Segment::dashed(
-                    &ends,
-                    Stroke::Ruler.width(),
-                    CONSTRUCTION_DASH_PX * world_per_px / 2.0,
-                ),
-            ));
-        }
+        .filter(|d| d.gap_px > tether_px)
+        .and_then(|drag| Some((at(drag.point)?, drag.cursor)));
+    let curve_tethers = state
+        .curve_drag
+        .iter()
+        .filter(|d| d.gap_px > tether_px)
+        .flat_map(|drag| drag.pulls.iter())
+        .filter_map(|(point, cursor)| Some((at(*point)?, *cursor)))
+        .filter(|(at, cursor)| at.distance(*cursor) > tether_px * f64::from(world_per_px));
+    for (at, cursor) in point_tether.into_iter().chain(curve_tethers) {
+        let ends = [
+            lift_vec3(&active.frame, at),
+            lift_vec3(&active.frame, cursor),
+        ];
+        strokes.push((
+            Stroke::Ruler,
+            Segment::dashed(
+                &ends,
+                Stroke::Ruler.width(),
+                CONSTRUCTION_DASH_PX * world_per_px / 2.0,
+            ),
+        ));
     }
     (lines, strokes)
 }

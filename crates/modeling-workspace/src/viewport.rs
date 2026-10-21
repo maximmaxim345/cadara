@@ -5,6 +5,7 @@ pub mod axis_pick;
 pub mod calibration;
 pub mod camera;
 pub mod constrain;
+pub mod curve_drag;
 pub mod dimension_layout;
 pub mod gesture;
 pub mod inference;

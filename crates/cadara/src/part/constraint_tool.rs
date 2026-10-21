@@ -426,7 +426,7 @@ impl PartWorkspace {
         icara::ToolGroup::new("Constrain", tools)
     }
 
-    /// Glyphs of what the next drawing click or the point drag adds, and of the automatic constraint holding the dragged point.
+    /// Glyphs of what the next drawing click or the point drag adds, and of the automatic constraint holding the dragged point or curve.
     pub(crate) fn inference_tip<'a>(cx: &ViewCx<'a>) -> Option<iced::Element<'a, Message>> {
         Self::session(cx).active_sketch?;
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
@@ -458,20 +458,37 @@ impl PartWorkspace {
                     .into(),
             );
         }
-        let holding = drag.and_then(|drag| {
-            let holding = drag.holding.as_ref()?;
-            let icon = glyph_icon(holding, true)?;
-            let dropping = drag
-                .held
-                .iter()
-                .any(|(id, c)| c == holding && drag.dropping.contains(id));
-            let (_, sketch) = Self::active_sketch(cx)?;
-            let pos = state
+        let sketch = Self::active_sketch(cx).map(|(_, sketch)| sketch);
+        let preview_at = |point: Uuid| {
+            state
                 .drag_preview
                 .iter()
-                .find(|(id, _)| *id == drag.point)
+                .find(|(id, _)| *id == point)
                 .map(|(_, p)| *p)
-                .or_else(|| sketch.point_position(drag.point))?;
+                .or_else(|| sketch.as_ref()?.point_position(point))
+        };
+        // A curve drag shows it at the pulled end farthest from the cursor's pull.
+        let curve_drag = state.curve_drag.as_ref().filter(|_| state.dragging);
+        let held_back = drag
+            .and_then(|drag| {
+                let holding = drag.holding.as_ref()?;
+                let dropping = drag
+                    .held
+                    .iter()
+                    .any(|(id, c)| c == holding && drag.dropping.contains(id));
+                Some((holding, drag.point, dropping))
+            })
+            .or_else(|| {
+                let drag = curve_drag?;
+                let gap = |(point, to): &&(Uuid, Point2D)| {
+                    preview_at(*point).map_or(0.0, |at| at.distance(*to))
+                };
+                let (point, _) = drag.pulls.iter().max_by(|a, b| gap(a).total_cmp(&gap(b)))?;
+                Some((drag.holding.as_ref()?, *point, false))
+            });
+        let holding = held_back.and_then(|(holding, point, dropping)| {
+            let icon = glyph_icon(holding, true)?;
+            let pos = preview_at(point)?;
             let world = state.last_sketch_frame.as_ref()?.lift(pos);
             let at = state
                 .camera

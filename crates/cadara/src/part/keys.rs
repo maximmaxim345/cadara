@@ -132,7 +132,7 @@ impl PartWorkspace {
         iced::Task::none()
     }
 
-    /// Esc: the pick list, a point drag, the pattern dialog and the delete confirm take it, then it ends a parameter edit, Section, a menu or a rename, else [`Self::back_out`].
+    /// Esc: the pick list, a point or curve drag, the pattern dialog and the delete confirm take it, then it ends a parameter edit, Section, a menu or a rename, else [`Self::back_out`].
     pub(crate) fn escape_key(&mut self, cx: &mut Cx<'_>) {
         if Self::close_pick_list(cx.viewport) {
             return;
@@ -147,7 +147,7 @@ impl PartWorkspace {
         let cancelled = cx
             .viewport
             .state
-            .with_plugin_state_mut(ModelingViewportState::cancel_point_drag)
+            .with_plugin_state_mut(ModelingViewportState::cancel_sketch_drag)
             .unwrap_or(false);
         if cancelled {
             return;

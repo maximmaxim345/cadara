@@ -163,6 +163,7 @@ impl PartWorkspace {
             || state.value_drag.is_some()
             || state.manipulator_drag.is_some()
             || state.point_drag.is_some()
+            || state.curve_drag.is_some()
             || state.dimension_drag.is_some();
         let dialog = if Self::session(cx).active_sketch.is_some() {
             Self::pattern_draft(cx).is_some()

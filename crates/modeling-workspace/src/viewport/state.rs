@@ -1,4 +1,5 @@
 use super::camera::{Camera, FIT_FILL};
+use super::curve_drag::CurveDrag;
 use super::inference::{ModelSnaps, ENTITY_SNAP_PX, POINT_SNAP_PX};
 use super::navigation::{view_cube::CubeRegion, ViewAnimation};
 use super::plane_pick::PlaneCandidate;
@@ -220,6 +221,8 @@ pub struct ModelingViewportState {
     pub sketch_region_profile: Option<(Sketch, modeling_module::profile::Profile)>,
     /// Point grabbed by the Select tool while the button is down, and what its drag holds and broke.
     pub point_drag: Option<PointDrag>,
+    /// Curve grabbed by the Select tool while the button is down, and what its drag broke.
+    pub curve_drag: Option<CurveDrag>,
     /// True while a shape tool drags out its shape (press = first click,
     /// release = second) instead of panning the camera.
     pub tool_drag: bool,
@@ -461,9 +464,13 @@ impl ModelingViewportState {
             super::manipulator::GRAB_PX
         }
     }
-    /// Drops a point drag without committing it, ending its press. `false` when no point drag is live.
-    pub fn cancel_point_drag(&mut self) -> bool {
-        if !self.dragging || self.point_drag.take().is_none() {
+    /// Drops a point or curve drag without committing it, ending its press. `false` when neither is live.
+    pub fn cancel_sketch_drag(&mut self) -> bool {
+        if !self.dragging {
+            return false;
+        }
+        let point = self.point_drag.take().is_some();
+        if !point && self.curve_drag.take().is_none() {
             return false;
         }
         self.drag_preview.clear();
