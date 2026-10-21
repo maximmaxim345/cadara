@@ -450,12 +450,12 @@ impl PartWorkspace {
             })
             .unwrap_or_default();
         for pick in picks {
-            let accepted = Self::pattern_draft(&cx.read())
-                .is_some_and(|edit| accepts_pick(&sketch, &edit.pattern, field, pick));
-            if !accepted {
+            let Some(pick) = Self::pattern_draft(&cx.read())
+                .and_then(|edit| taken_pick(&sketch, &edit.pattern, field, pick))
+            else {
                 self.blink_prompt();
                 continue;
-            }
+            };
             Self::change_pattern(cx, |edit| match (field, pick) {
                 (PatternField::Curves, SketchPick::Entity(id)) => {
                     if let Some(at) = edit.pattern.sources.iter().position(|s| *s == id) {
@@ -874,25 +874,25 @@ const fn set_reference(kind: &mut PatternKind, field: PatternField, id: Uuid) {
     }
 }
 
-/// Whether a click may fill `field`: curves to copy, or a line or point outside the pattern.
-fn accepts_pick(
+/// What a click fills `field` with: curves to copy, or a line or point outside the pattern.
+fn taken_pick(
     sketch: &Sketch,
     pattern: &SketchPattern,
     field: PatternField,
     pick: SketchPick,
-) -> bool {
-    let own = |target: Uuid| {
-        pattern.sources.contains(&target)
-            || pattern.source_points(sketch).contains(&target)
-            || sketch.pattern_copy(target).is_some()
-    };
-    match (field, pick) {
+) -> Option<SketchPick> {
+    let own =
+        |target: Uuid| pattern.sources.contains(&target) || sketch.pattern_copy(target).is_some();
+    let taken = match (field, pick) {
         (PatternField::Curves, SketchPick::Entity(target)) => pattern.can_copy(sketch, target),
-        (PatternField::Center, SketchPick::Point(target)) => !own(target),
+        (PatternField::Center, SketchPick::Point(target)) => {
+            return pattern.center_pick(sketch, target).map(SketchPick::Point);
+        }
         (
             PatternField::Direction | PatternField::SecondDirection | PatternField::MirrorLine,
             SketchPick::Entity(target),
         ) => matches!(sketch.entity(target), Some(SketchEntity::Line { .. })) && !own(target),
         _ => false,
-    }
+    };
+    taken.then_some(pick)
 }

@@ -1,6 +1,6 @@
 //! Live mirror, linear and circular patterns of sketch curves, with copies the pattern owns.
 
-use super::sketch::{projected_point_ids, Point2D, Sketch, SketchEntity, SketchPoint};
+use super::sketch::{projected_point_ids, Point2D, Sketch, SketchEntity, SketchPoint, ORIGIN};
 use crate::number::Number;
 use crate::profile::{Profile, RegionRef};
 use crate::topo::name::{CurveFragmentKey, FragmentStart};
@@ -398,7 +398,32 @@ impl SketchPattern {
         }
         points
     }
+
+    /// The point a center pick on `picked` takes: `picked` unless it is a source point or a copy, else another point on its spot that is neither.
+    #[must_use]
+    pub fn center_pick(&self, sketch: &Sketch, picked: Uuid) -> Option<Uuid> {
+        let owned = self.source_points(sketch);
+        let free = |id: &Uuid| !owned.contains(id) && sketch.pattern_copy(*id).is_none();
+        if free(&picked) {
+            return Some(picked);
+        }
+        let at = sketch.point_position(picked)?;
+        sketch
+            .points
+            .iter()
+            .map(|(id, _)| *id)
+            .chain([ORIGIN])
+            .filter(|id| {
+                sketch
+                    .point_position(*id)
+                    .is_some_and(|p| p.distance(at) <= SAME_SPOT)
+            })
+            .find(free)
+    }
 }
+
+/// Points closer than this share a spot, as coincident points do after a solve.
+const SAME_SPOT: f64 = 1e-6;
 
 impl Sketch {
     /// Every point and entity the patterns generate, in generation order.

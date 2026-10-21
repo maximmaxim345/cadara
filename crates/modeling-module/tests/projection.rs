@@ -1,7 +1,7 @@
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::sketch::{
     projected_point_ids, DistanceAxis, Plane, Point2D, Sketch, SketchChange, SketchConstraint,
-    SketchEntity, SketchPlane, SketchPoint, Y_AXIS,
+    SketchEntity, SketchPlane, SketchPoint, ORIGIN, Y_AXIS,
 };
 use modeling_module::operation::sketch_pattern::{AngleSpread, PatternKind, SketchPattern};
 use modeling_module::operation::{ModelingChange, ModelingOperation, Operation};
@@ -670,4 +670,53 @@ fn an_edge_end_a_pattern_turns_about_keeps_its_point_at_a_projected_vertex() {
         });
     let center = center.expect("the edge was stored");
     assert!(walked.points.iter().any(|(p, _)| *p == center));
+}
+
+#[test]
+fn a_center_pick_on_a_source_center_takes_the_projected_corner_under_it() {
+    let (_, walked) = cube_with_projections(
+        &[&[(0.0, 0.0), (1.0, 0.0)], &[(1.0, 0.0), (1.0, 1.0)]],
+        |stored| {
+            vec![
+                SketchChange::AddPoint {
+                    id: id(60),
+                    point: SketchPoint {
+                        pos: Point2D::new(1.0, 0.0),
+                        fixed: false,
+                    },
+                },
+                SketchChange::AddEntity {
+                    id: id(61),
+                    entity: SketchEntity::Circle {
+                        center: id(60),
+                        radius: 0.1,
+                    },
+                },
+                SketchChange::AddConstraint {
+                    id: id(62),
+                    constraint: SketchConstraint::Coincident {
+                        a: id(60),
+                        b: point_at(&stored[0], (1.0, 0.0)),
+                    },
+                },
+            ]
+        },
+    );
+    let corner = walked
+        .points
+        .iter()
+        .find(|(p, at)| *p != id(60) && at.pos.distance(Point2D::new(1.0, 0.0)) < 1e-9)
+        .expect("the edges put a point on the corner")
+        .0;
+    let pattern = SketchPattern {
+        sources: vec![id(61)],
+        kind: PatternKind::Circular {
+            center: ORIGIN,
+            count: 3,
+            angle: 2.0 * PI,
+            spread: AngleSpread::Total,
+        },
+    };
+    assert_eq!(pattern.center_pick(&walked, id(60)), Some(corner));
+    assert_eq!(pattern.center_pick(&walked, corner), Some(corner));
 }
