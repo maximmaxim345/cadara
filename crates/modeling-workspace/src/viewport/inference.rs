@@ -303,8 +303,9 @@ fn mirrored(at: Point2D, axis: Uuid) -> Option<Point2D> {
 /// The snap targets of a point at `cursor` in priority order, each kind
 /// nearest first: the constraint putting `subject` on it and where it lands.
 /// `ends` are the other ends of the lines `subject` ends, which it mirrors in
-/// the axes. The `model` vertices rank after the sketch's own point targets
-/// and its edges after the sketch's curves.
+/// the axes. The `model` vertices and then the midpoints of its straight
+/// edges rank after the sketch's own point targets, its edges after the
+/// sketch's curves.
 fn point_targets(
     sketch: &Sketch,
     subject: Uuid,
@@ -339,14 +340,14 @@ fn point_targets(
         .filter(|(id, _)| is_target(*id))
         .map(coincident)
         .collect();
-    let midpoints = sketch
+    let (model_midpoints, midpoints): (Vec<_>, Vec<_>) = sketch
         .entities
         .iter()
         .filter_map(|(id, entity)| {
             let SketchEntity::Line { start, end } = entity else {
                 return None;
             };
-            if !is_target(*id) || model.is_edge(*id) {
+            if !is_target(*id) {
                 return None;
             }
             let (a, b) = (
@@ -361,7 +362,7 @@ fn point_targets(
                 Point2D::new(f64::midpoint(a.x, b.x), f64::midpoint(a.y, b.y)),
             ))
         })
-        .collect();
+        .partition(|(c, _)| c.refs().iter().any(|r| model.is_edge(*r)));
     let mirrors = ends
         .iter()
         .filter_map(|end| Some((*end, point_pos(sketch, *end, &[])?)))
@@ -407,6 +408,7 @@ fn point_targets(
         .chain(in_range(midpoints, point_radius))
         .chain(in_range(mirrors, point_radius))
         .chain(in_range(vertices, point_radius))
+        .chain(in_range(model_midpoints, point_radius))
         .chain(in_range(curves, entity_radius))
         .chain(in_range(edges, entity_radius))
         .chain(axis)

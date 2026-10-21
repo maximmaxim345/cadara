@@ -191,13 +191,30 @@ fn a_line_ending_on_a_model_edge_projects_only_that_edge() {
         &Sketch::default(),
         &cube_snaps(),
         at(1.6, 0.9),
-        at(1.03, 0.5),
+        at(1.03, 0.3),
     );
     assert_eq!(projected(&changes), [SubshapeKind::Edge]);
     assert!(
         constraints(&changes)
             .iter()
             .any(|c| matches!(c, SketchConstraint::PointOnEntity { .. })),
+        "{changes:?}"
+    );
+}
+
+#[test]
+fn a_line_ending_at_a_model_edge_midpoint_projects_that_edge_with_a_midpoint() {
+    let changes = draw_line(
+        &Sketch::default(),
+        &cube_snaps(),
+        at(1.6, 0.9),
+        at(1.04, 0.53),
+    );
+    assert_eq!(projected(&changes), [SubshapeKind::Edge]);
+    assert!(
+        constraints(&changes)
+            .iter()
+            .any(|c| matches!(c, SketchConstraint::Midpoint { .. })),
         "{changes:?}"
     );
 }
