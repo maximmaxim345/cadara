@@ -75,6 +75,7 @@ There is no snap without a constraint any more.
 | A line midpoint | 10 px | `Midpoint { P, line }` |
 | The other end Q of a line ending at P, mirrored in the sketch X or Y axis | 10 px | `Symmetric { P, Q, axis }` |
 | A model vertex, projected on commit | 10 px | `Coincident { P, projected point }` |
+| A straight model edge's midpoint, projected on commit | 10 px | `Midpoint { P, projected edge }` |
 | A curve, a model edge (projected on commit) or a sketch axis | 6 px | `PointOnEntity { P, curve }` |
 | Each line L from A to P horizontal or vertical | 3 degrees | `Horizontal { L }` or `Vertical { L }` |
 | Each line L from A to P parallel or perpendicular to another line at A (ending at A, or with A on its body or midpoint) | 3 degrees | `Parallel` or `Perpendicular { L, other }` |
@@ -414,7 +415,9 @@ defines a sketch keeps today's red marking and converts nothing.
   "Auto project edges on reference": every named vertex and edge of the
   model shown, projected onto the sketch plane, the one nearest the plane
   where projections overlap. Vertices rank after the sketch's own points,
-  midpoints and mirrors, edges after its curves and before the axes. A
+  midpoints and mirrors, then the midpoints of straight edges, edges after
+  its curves and before the axes. Projections meeting at a model vertex
+  share one point. A
   release that stores a snap onto one stores just that vertex or edge as a
   projection in the same undo step, which then holds still like any
   projected geometry. A snap the drag lets go of stores nothing.

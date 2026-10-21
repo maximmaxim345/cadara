@@ -341,9 +341,15 @@ Extrude flow B, tool first:
   onto the sketch plane (Fusion's auto project on reference). A click or
   release that commits Coincident onto a model vertex or Point on curve
   onto a model edge projects just that vertex or edge with it, as one undo
-  step, linked to the model like a Project tool projection. Model snaps
-  rank after the sketch's own points, midpoints and curves, in the same
-  zones, and where projections overlap the one nearest the plane wins.
+  step, linked to the model like a Project tool projection. A straight
+  model edge also snaps at its midpoint (Midpoint onto the projected edge),
+  like Fusion. Model snaps rank after the sketch's own points, midpoints and
+  curves, in the same zones, the midpoints right after the vertices, and
+  where projections overlap the one nearest the plane wins. Projections
+  meeting at a model vertex share one point, so a Coincident on a corner
+  holds both edges' ends, unless a constraint or pattern already holds an
+  edge's own end there. Deleting that point deletes only the projection it
+  came with.
 - Dimension and the Constrain tools pick model vertices and edges the same
   way, like Fusion: after the sketch's own points, curves and origin and
   before its axes, only what the armed constraint can take, and while a

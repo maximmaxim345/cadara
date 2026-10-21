@@ -342,7 +342,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
 - Drawing tools infer constraints (`viewport/inference.rs`): the nearest
   point or the origin snaps first, then line midpoints, then the other end
   of a line it ends mirrored in the X or Y axis (Symmetric), then model
-  vertices, then curves, model edges and the axes, then a line's direction
+  vertices, then midpoints of straight model edges, then curves, model
+  edges and the axes, then a line's direction
   snaps horizontal, vertical, or parallel or
   perpendicular to a line it starts on (at its end, on its body or its
   midpoint). A direction the cursor is more than 1 px closer to than a curve
@@ -358,8 +359,12 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   overlap, `ModelSnaps`) snap in the same zones in drawing and point drags,
   and a committed constraint on one stores just that vertex or edge as a
   projection (`SketchEntity::Projected`) in its undo step, linked to the
-  model and fixed like the Project tool's. Hover and a snap a drag lets go
-  of store nothing. Hover computes the click's changes
+  model and fixed like the Project tool's. Projections meeting at a model
+  vertex share one point: an edge end takes the point a projected vertex or
+  edge already puts there, unless a constraint or pattern holds its own
+  (`resolve_projected_edges`). Deleting the shared point deletes only the
+  projection it came with (`delete_changes`). Hover and a snap a drag lets go of store
+  nothing. Hover computes the click's changes
   (`ToolOutput::inferred` names the inferred ones), its glyphs follow the
   cursor and the click commits exactly those. Inferred constraints are
   automatic (`Sketch::automatic`, with the reference that snapped), the
