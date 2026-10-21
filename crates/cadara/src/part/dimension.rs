@@ -179,6 +179,7 @@ impl PartWorkspace {
         let Some((_, sketch)) = Self::active_sketch(&cx.read()) else {
             return iced::Task::none();
         };
+        let sketch = Self::model_picks(&cx.read()).onto(&sketch);
         constraints
             .first()
             .and_then(|c| Ruler::of(&sketch, &ruler::placed_axis(&sketch, c, at)))
@@ -194,6 +195,8 @@ impl PartWorkspace {
         else {
             return false;
         };
+        let model = Self::model_picks(&cx.read());
+        let sketch = model.onto(&sketch);
         let id = Uuid::new_v4();
         let add = SketchChange::AddConstraint {
             id,
@@ -212,7 +215,7 @@ impl PartWorkspace {
             .into_iter()
             .chain(label)
             .collect();
-        Self::edit_sketch(cx, step_id, changes);
+        Self::edit_sketch(cx, step_id, model.stored_in(changes));
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| s.sketch_selection.clear());

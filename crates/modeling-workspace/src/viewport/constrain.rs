@@ -5,6 +5,7 @@
 //! complete picks produce constraints, so both directions create the same
 //! result for the same entities.
 
+use super::inference::ModelSnaps;
 use super::sketch_mode::SketchPick;
 use modeling_module::operation::sketch::{
     axis_line, DistanceAxis, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, X_AXIS,
@@ -491,7 +492,35 @@ pub fn accepts(
     }
 }
 
-/// How close to an origin axis a click must land to take it while a Dimension waits for its placement.
+/// What a constraining click at `cursor` picks: `pick` of the sketch's own geometry or the origin, else the vertex or edge of `model` there that `kind` accepts after `picks`, held to the placement rule of the axes while a Dimension waits for its placement, else the origin axis `pick` names. `sketch` holds the projections of `model`.
+#[must_use]
+pub fn model_pick(
+    kind: ConstraintKind,
+    sketch: &Sketch,
+    picks: &[SketchPick],
+    pick: Option<SketchPick>,
+    model: &ModelSnaps,
+    cursor: Point2D,
+    px_per_world: f64,
+) -> Option<SketchPick> {
+    if pick.is_some_and(|p| !matches!(p, SketchPick::Entity(id) if axis_line(id).is_some())) {
+        return pick;
+    }
+    let placing = kind == ConstraintKind::Dimension
+        && matches!(evaluate(kind, sketch, picks), Fit::Complete(_));
+    model
+        .pick(cursor, px_per_world)
+        .filter(|(m, gap)| {
+            accepts(kind, sketch, picks, *m)
+                && (!placing
+                    || picks.contains(m)
+                    || gap * px_per_world <= PLACING_AXIS_PX && constrains(sketch, picks, *m))
+        })
+        .map(|(m, _)| m)
+        .or(pick)
+}
+
+/// How close to an origin axis or model geometry a click must land to take it while a Dimension waits for its placement.
 pub const PLACING_AXIS_PX: f64 = 2.0;
 
 /// The pick of a click at `cursor`, leaving out an origin axis while a Dimension waits for its placement, so the click places it, unless the click lands on the axis and the axis makes a dimension the sketch does not define yet.
@@ -516,10 +545,10 @@ pub fn placing_pick(
     })
 }
 
-/// Whether picking `axis` after `picks` makes a Dimension that takes freedom from the sketch.
-fn constrains(sketch: &Sketch, picks: &[SketchPick], axis: SketchPick) -> bool {
+/// Whether picking `pick` after `picks` makes a Dimension that takes freedom from the sketch.
+fn constrains(sketch: &Sketch, picks: &[SketchPick], pick: SketchPick) -> bool {
     let mut next = picks.to_vec();
-    next.push(axis);
+    next.push(pick);
     let Fit::Complete(constraints) = evaluate(ConstraintKind::Dimension, sketch, &next) else {
         return false;
     };

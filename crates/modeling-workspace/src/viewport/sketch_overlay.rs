@@ -7,7 +7,9 @@ use modeling_module::topo::name::CurveFragmentKey;
 use uuid::Uuid;
 use viewport::ProjectState;
 
-use super::{plane_pick, rich_mesh::RichMesh, sketch_mode::tessellate_entity};
+use super::{
+    inference::ModelSnaps, plane_pick, rich_mesh::RichMesh, sketch_mode::tessellate_entity,
+};
 
 /// Overlay data for the sketch being edited, `None` outside sketch mode.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -183,6 +185,23 @@ impl ActiveSketchDraw {
             sketch,
             projected,
         }
+    }
+
+    /// This sketch with the projections of `model` resolved in it, drawn like projected geometry.
+    #[must_use]
+    pub fn with_model(&self, model: &ModelSnaps) -> std::borrow::Cow<'_, Self> {
+        if model.0.is_empty() {
+            return std::borrow::Cow::Borrowed(self);
+        }
+        let mut out = self.clone();
+        out.sketch = model.onto(&self.sketch);
+        out.projected.extend(
+            model
+                .0
+                .iter()
+                .flat_map(|p| std::iter::once(p.id).chain(p.points.iter().map(|(id, _)| *id))),
+        );
+        std::borrow::Cow::Owned(out)
     }
 }
 

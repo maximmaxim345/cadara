@@ -267,6 +267,9 @@ pub struct ModelingViewportState {
     pub model: Option<SharedModel>,
     /// The model geometry the active sketch can snap onto.
     pub projectable: Option<Projectable>,
+    /// Model vertices and edges a constraint pick can take, resolved into the
+    /// sketch until a constraint on them stores them.
+    pub model_picks: ModelSnaps,
     /// World box around the model and visible sketches, `None` when empty.
     pub scene_bounds: SceneBounds,
     /// An image file picked for a draft, drawn until the project stores it.
@@ -400,6 +403,28 @@ pub struct ShownAxis {
 }
 
 impl ModelingViewportState {
+    /// The `model_picks` that the hover, the armed constraint's picks, a
+    /// constraint they completed or the dimension being typed use.
+    #[must_use]
+    pub fn model_refs(&self) -> ModelSnaps {
+        let refs: Vec<Uuid> = self
+            .constraint_picks
+            .iter()
+            .chain(&self.sketch_hover)
+            .map(|pick| match pick {
+                SketchPick::Point(id) | SketchPick::Entity(id) => *id,
+            })
+            .chain(
+                self.pending_constraints
+                    .iter()
+                    .chain(self.dimension_preview.iter().map(|(c, _)| c))
+                    .chain(self.dimension_placed.iter().flat_map(|(cs, _)| cs))
+                    .flat_map(SketchConstraint::refs),
+            )
+            .collect();
+        self.model_picks.used_by(&refs)
+    }
+
     /// The logical square the view cube draws in at the right edge of `bounds`.
     #[must_use]
     pub fn view_cube_rect(&self, bounds: iced::Rectangle) -> iced::Rectangle {

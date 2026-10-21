@@ -242,12 +242,13 @@ impl PartWorkspace {
             });
             let constraints = Self::active_sketch(cx).map(|(_, sketch)| sketch.constraints.len());
             lines.push(format!(
-                "debug dump sketch: armed={:?} picks={:?} selection={:?} hover={:?} at={:?} dof={dof:?} constraints={constraints:?}",
+                "debug dump sketch: armed={:?} picks={:?} selection={:?} hover={:?} at={:?} dof={dof:?} constraints={constraints:?} model_picks={}",
                 Self::armed_constraint(cx),
                 s.constraint_picks,
                 s.sketch_selection,
                 s.sketch_hover,
                 s.sketch_cursor,
+                Self::active_sketch(cx).map_or(0, |(_, sketch)| s.model_refs().unstored(&sketch).0.len()),
             ));
             let inferred: Vec<&str> = s.tool_state.hints.iter().map(constraint_label).collect();
             lines.push(format!("debug dump inferred: {inferred:?}"));

@@ -273,23 +273,20 @@ fn sketch_hover(
         state.sketch_cursor = Some(hit.pos());
         let ray = screen_ray(&state.camera, position, bounds);
         let cursor = cursor_on_plane(&ray, frame);
-        let pick = cursor.and_then(|cursor| pick_at(&hit, cursor, px_per_world(state, bounds)));
-        state.sketch_hover = match (pick, active_tool) {
-            (Some(pick), SketchTool::Select) => Some(pick),
-            (Some(pick), SketchTool::Constrain(kind)) => cursor
-                .and_then(|cursor| {
-                    constrain::placing_pick(
-                        kind,
-                        sketch,
-                        &state.constraint_picks,
-                        Some(pick),
-                        cursor,
-                        px_per_world(state, bounds),
-                    )
+        let px_per_world = px_per_world(state, bounds);
+        let pick = cursor.and_then(|cursor| pick_at(&hit, cursor, px_per_world));
+        state.sketch_hover = match (active_tool, cursor) {
+            (SketchTool::Select, _) => pick,
+            (SketchTool::Constrain(kind), Some(pos)) => {
+                let cursor = Cursor { pos, px_per_world };
+                constraint_pick(state, kind, sketch, pick, cursor).filter(|pick| {
+                    let sketch = &state.model_picks.onto(sketch);
+                    constrain::accepts(kind, sketch, &state.constraint_picks, *pick)
                 })
-                .filter(|pick| constrain::accepts(kind, sketch, &state.constraint_picks, *pick)),
+            }
             _ => None,
         };
+        state.model_picks = state.model_refs();
         state.sketch_region_hover = match (pick, active_tool, cursor) {
             (None, SketchTool::Select, Some(cursor)) => region_at(state, step_id, sketch, cursor)
                 .map(|boundary| {
@@ -380,7 +377,7 @@ pub(super) fn sketch_snap_at(
 
 /// What a selecting or constraining click on `hit` picks.
 fn sketch_pick_at(
-    state: &ModelingViewportState,
+    state: &mut ModelingViewportState,
     active_sketch: Option<&(Uuid, Sketch, ResolvedFrame)>,
     hit: &Snap,
     bounds: iced::Rectangle,
@@ -388,19 +385,37 @@ fn sketch_pick_at(
 ) -> Option<SketchPick> {
     let (_, sketch, frame) = active_sketch?;
     let ray = screen_ray(&state.camera, state.cursor_position, bounds);
-    let cursor = cursor_on_plane(&ray, frame)?;
+    let pos = cursor_on_plane(&ray, frame)?;
     let px_per_world = px_per_world(state, bounds);
-    let pick = pick_at(hit, cursor, px_per_world);
+    let pick = pick_at(hit, pos, px_per_world);
     armed.map_or(pick, |kind| {
-        constrain::placing_pick(
-            kind,
-            sketch,
-            &state.constraint_picks,
-            pick,
-            cursor,
-            px_per_world,
-        )
+        constraint_pick(state, kind, sketch, pick, Cursor { pos, px_per_world })
     })
+}
+
+/// What a constraining click at `cursor` picks, keeping the model geometry near it in `model_picks` to resolve a model pick.
+fn constraint_pick(
+    state: &mut ModelingViewportState,
+    kind: ConstraintKind,
+    sketch: &Sketch,
+    pick: Option<SketchPick>,
+    cursor: Cursor,
+) -> Option<SketchPick> {
+    let model = state.model_picks.with(&model_snaps(state, cursor));
+    let sketch = &model.onto(sketch);
+    let picks = &state.constraint_picks;
+    let pick = constrain::model_pick(
+        kind,
+        sketch,
+        picks,
+        pick,
+        &model,
+        cursor.pos,
+        cursor.px_per_world,
+    );
+    let pick = constrain::placing_pick(kind, sketch, picks, pick, cursor.pos, cursor.px_per_world);
+    state.model_picks = model;
+    pick
 }
 
 /// Screen pixels per sketch unit, for pixel-sized snap radii.
@@ -465,7 +480,9 @@ pub(super) fn handle_left_release(
             if let Some((_, sketch, _)) = active_sketch {
                 if let SketchTool::Constrain(kind) = session.active_tool {
                     let pick = sketch_pick_at(state, active_sketch, &hit, bounds, Some(kind));
-                    match constrain::click(kind, sketch, &mut state.constraint_picks, pick) {
+                    let sketch = &state.model_picks.onto(sketch);
+                    let click = constrain::click(kind, sketch, &mut state.constraint_picks, pick);
+                    match click {
                         constrain::Click::Complete(constraints) => {
                             state.pending_constraints = constraints;
                             state.tool_done = true;
@@ -477,6 +494,7 @@ pub(super) fn handle_left_release(
                         constrain::Click::Rejected => state.pick_rejected = true,
                         constrain::Click::Ignored | constrain::Click::Changed => {}
                     }
+                    state.model_picks = state.model_refs();
                 } else if session.active_tool == SketchTool::Select {
                     let pick = sketch_pick_at(state, active_sketch, &hit, bounds, None);
                     if pick.is_none() {

@@ -5,11 +5,14 @@ use modeling_module::operation::sketch::{
 };
 use modeling_module::operation::{ModelingOperation, Operation};
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
-use modeling_module::session_data::SketchTool;
+use modeling_module::session_data::{ConstraintKind, SketchTool};
 use modeling_module::topo::name::SubshapeKind;
+use modeling_workspace::viewport::constrain::{self, Click, Fit};
 use modeling_workspace::viewport::inference::ModelSnaps;
 use modeling_workspace::viewport::point_drag::PointDrag;
-use modeling_workspace::viewport::sketch_mode::{tool_click, Cursor, ToolState};
+use modeling_workspace::viewport::sketch_mode::{
+    pick_at, snap, tool_click, Cursor, SketchPick, ToolState,
+};
 use module::DataSection;
 use uuid::Uuid;
 
@@ -281,4 +284,137 @@ fn a_trim_near_a_model_edge_crossing_ignores_the_edge() {
         "{changes:?}"
     );
     assert!(projected(&changes).is_empty(), "{changes:?}");
+}
+
+/// What a click of the armed `kind` at `cursor` picks after `picks` with `model` near, as the viewport resolves it.
+fn constraint_pick(
+    kind: ConstraintKind,
+    sketch: &Sketch,
+    model: &ModelSnaps,
+    picks: &[SketchPick],
+    cursor: Cursor,
+) -> Option<SketchPick> {
+    let pick = pick_at(
+        &snap(sketch, cursor.pos, cursor.px_per_world),
+        cursor.pos,
+        cursor.px_per_world,
+    );
+    constrain::model_pick(
+        kind,
+        &model.onto(sketch),
+        picks,
+        pick,
+        model,
+        cursor.pos,
+        cursor.px_per_world,
+    )
+}
+
+#[test]
+fn a_dimension_to_a_model_edge_on_an_axis_measures_to_the_edge_and_projects_it() {
+    let sketch = Sketch {
+        points: vec![point(1, 0.5, 0.4)],
+        ..Sketch::default()
+    };
+    let picks = [SketchPick::Point(Uuid::from_u128(1))];
+    let model = cube_snaps();
+    let edge = constraint_pick(
+        ConstraintKind::Dimension,
+        &sketch,
+        &model,
+        &picks,
+        at(0.5, 0.02),
+    )
+    .expect("the model edge over the X axis is picked");
+    let Fit::Complete(dimension) = constrain::evaluate(
+        ConstraintKind::Dimension,
+        &model.onto(&sketch),
+        &[picks[0], edge],
+    ) else {
+        panic!("a point and a model edge make a dimension");
+    };
+    assert!(
+        matches!(dimension[..], [SketchConstraint::PointLineDistance { value, .. }] if (value - 0.4).abs() < 1e-9),
+        "{dimension:?}"
+    );
+    let changes = model.stored_in(vec![SketchChange::AddConstraint {
+        id: Uuid::from_u128(50),
+        constraint: dimension[0].clone(),
+    }]);
+    assert_eq!(projected(&changes), [SubshapeKind::Edge]);
+}
+
+#[test]
+fn a_sketch_line_wins_over_the_model_edge_under_it() {
+    let sketch = Sketch {
+        points: vec![point(1, 0.0, 1.0), point(2, 1.0, 1.0)],
+        entities: vec![(
+            Uuid::from_u128(11),
+            SketchEntity::Line {
+                start: Uuid::from_u128(1),
+                end: Uuid::from_u128(2),
+            },
+        )],
+        ..Sketch::default()
+    };
+    assert_eq!(
+        constraint_pick(
+            ConstraintKind::Horizontal,
+            &sketch,
+            &cube_snaps(),
+            &[],
+            at(0.5, 1.02)
+        ),
+        Some(SketchPick::Entity(Uuid::from_u128(11)))
+    );
+}
+
+#[test]
+fn a_placing_click_on_a_model_edge_the_dimension_cannot_take_places_it() {
+    let sketch = Sketch {
+        points: vec![point(1, 0.5, 0.5)],
+        entities: vec![(
+            Uuid::from_u128(11),
+            SketchEntity::Circle {
+                center: Uuid::from_u128(1),
+                radius: 0.2,
+            },
+        )],
+        ..Sketch::default()
+    };
+    let mut picks = vec![SketchPick::Entity(Uuid::from_u128(11))];
+    let pick = constraint_pick(
+        ConstraintKind::Dimension,
+        &sketch,
+        &cube_snaps(),
+        &picks,
+        at(1.02, 0.5),
+    );
+    let click = constrain::click(ConstraintKind::Dimension, &sketch, &mut picks, pick);
+    assert!(matches!(click, Click::Place(_)), "{click:?}");
+}
+
+#[test]
+fn a_placing_click_near_a_model_edge_parallel_to_the_dimensioned_line_places_it() {
+    let sketch = Sketch {
+        points: vec![point(1, 0.2, 0.9), point(2, 0.8, 0.9)],
+        entities: vec![(
+            Uuid::from_u128(11),
+            SketchEntity::Line {
+                start: Uuid::from_u128(1),
+                end: Uuid::from_u128(2),
+            },
+        )],
+        ..Sketch::default()
+    };
+    let mut picks = vec![SketchPick::Entity(Uuid::from_u128(11))];
+    let pick = constraint_pick(
+        ConstraintKind::Dimension,
+        &sketch,
+        &cube_snaps(),
+        &picks,
+        at(0.5, 1.04),
+    );
+    let click = constrain::click(ConstraintKind::Dimension, &sketch, &mut picks, pick);
+    assert!(matches!(click, Click::Place(_)), "{click:?}");
 }

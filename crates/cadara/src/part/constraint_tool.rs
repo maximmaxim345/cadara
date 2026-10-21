@@ -10,6 +10,7 @@ use modeling_module::operation::sketch::{Point2D, Sketch, SketchChange, SketchCo
 use modeling_module::operation::sketch_solve::{classify_addition, Addition};
 use modeling_module::session_data::{ConstraintKind, SessionChange, SketchTool};
 use modeling_workspace::viewport::constrain::{self, Fit};
+use modeling_workspace::viewport::inference::ModelSnaps;
 use modeling_workspace::viewport::ruler::Ruler;
 use modeling_workspace::viewport::sketch_mode::SketchPick;
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -141,6 +142,15 @@ impl PartWorkspace {
             .unwrap_or_default()
     }
 
+    /// The model vertices and edges the constraint picks can take, stored by the constraint that uses them.
+    pub(crate) fn model_picks(cx: &ViewCx<'_>) -> ModelSnaps {
+        cx.viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .map(|s| s.model_picks)
+            .unwrap_or_default()
+    }
+
     fn set_sketch_picks(cx: &ViewCx<'_>, selection: Vec<SketchPick>, picks: Vec<SketchPick>) {
         cx.viewport
             .state
@@ -164,6 +174,7 @@ impl PartWorkspace {
         }
         let (selection, picks) = Self::sketch_picks(&cx.read());
         let source = if armed.is_some() { picks } else { selection };
+        let sketch = Self::model_picks(&cx.read()).onto(&sketch);
         match constrain::evaluate(kind, &sketch, &source) {
             // A complete Dimension still waits for the user to place its value.
             Fit::Complete(_) if kind == ConstraintKind::Dimension => {
@@ -207,6 +218,8 @@ impl PartWorkspace {
     ) -> Option<Uuid> {
         let (step_id, sketch) =
             Self::active_sketch(&cx.read()).filter(|(id, _)| Self::drafting(&cx.read(), *id))?;
+        let model = Self::model_picks(&cx.read());
+        let sketch = model.onto(&sketch);
         let kept = constrain::keep_changes(&sketch, &constraints);
         let changes: Vec<SketchChange> = constraints
             .into_iter()
@@ -243,7 +256,7 @@ impl PartWorkspace {
                 Self::edit_sketch(
                     cx,
                     step_id,
-                    changes.into_iter().chain(label).chain(kept).collect(),
+                    model.stored_in(changes.into_iter().chain(label).chain(kept).collect()),
                 );
                 return added;
             }
@@ -356,7 +369,7 @@ impl PartWorkspace {
         let kind = Self::armed_constraint(cx)?;
         let (_, picks) = Self::sketch_picks(cx);
         Some((
-            constrain::prompt(kind, sketch, &picks),
+            constrain::prompt(kind, &Self::model_picks(cx).onto(sketch), &picks),
             self.prompt_blink.is_some(),
         ))
     }

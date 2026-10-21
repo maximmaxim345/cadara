@@ -661,10 +661,10 @@ impl RenderPipeline {
         // sketch mode.
         // ponytail: per-frame buffer rebuild, cache by sketch content and
         // selection if slow
-        self.overlay =
-            primitive.sketch.sketch.as_ref().map(|active| {
-                build_overlay_buffers(device, active, &primitive.state, &camera, bounds)
-            });
+        self.overlay = primitive.sketch.sketch.as_ref().map(|active| {
+            let active = active.with_model(&primitive.state.model_refs());
+            build_overlay_buffers(device, &active, &primitive.state, &camera, bounds)
+        });
 
         // Idle sketch curves and datum quads, rebuilt per frame.
         // ponytail: cache by content if slow

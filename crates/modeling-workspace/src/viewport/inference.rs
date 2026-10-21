@@ -10,7 +10,7 @@ use modeling_module::operation::Operation;
 use modeling_module::persistent_data::ModelProjection;
 use uuid::Uuid;
 
-use super::sketch_mode::{closest_on_entity, dist2d, point_pos, Cursor};
+use super::sketch_mode::{closest_on_entity, dist2d, point_pos, Cursor, SketchPick};
 
 /// Point snap radius in logical pixels.
 pub(super) const POINT_SNAP_PX: f64 = 10.0;
@@ -86,7 +86,7 @@ impl ModelSnaps {
     #[must_use]
     pub fn onto(&self, sketch: &Sketch) -> Sketch {
         let mut out = sketch.clone();
-        for projection in &self.0 {
+        for projection in &self.unstored(sketch).0 {
             out.points.extend(projection.points.iter().map(|(id, pos)| {
                 (
                     *id,
@@ -100,6 +100,18 @@ impl ModelSnaps {
                 .extend(projection.curve.clone().map(|curve| (projection.id, curve)));
         }
         out
+    }
+
+    /// The projections `sketch` does not store yet.
+    #[must_use]
+    pub fn unstored(&self, sketch: &Sketch) -> Self {
+        Self(
+            self.0
+                .iter()
+                .filter(|p| sketch.entities.iter().all(|(id, _)| *id != p.id))
+                .cloned()
+                .collect(),
+        )
     }
 
     fn is_point(&self, id: Uuid) -> bool {
@@ -122,6 +134,34 @@ impl ModelSnaps {
     fn uses(projection: &ModelProjection, refs: &[Uuid]) -> bool {
         refs.iter()
             .any(|r| *r == projection.id || projection.points.iter().any(|(point, _)| point == r))
+    }
+
+    /// The vertex nearest `cursor` in the point snap zone, else the edge nearest it in the curve snap zone, with its distance to `cursor`.
+    #[must_use]
+    pub fn pick(&self, cursor: Point2D, px_per_world: f64) -> Option<(SketchPick, f64)> {
+        let scale = px_per_world.max(1e-9);
+        let nearest = |near: Vec<(Uuid, f64)>, px: f64| {
+            near.into_iter()
+                .filter(|(_, d)| *d * scale <= px)
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+        };
+        let vertices = self
+            .vertices()
+            .map(|(id, at)| (id, dist2d(at, cursor)))
+            .collect();
+        if let Some((id, d)) = nearest(vertices, POINT_SNAP_PX) {
+            return Some((SketchPick::Point(id), d));
+        }
+        let resolved = self.onto(&Sketch::default());
+        let edges = self
+            .0
+            .iter()
+            .filter_map(|p| {
+                let on = closest_on_entity(&resolved, p.curve.as_ref()?, cursor)?;
+                Some((p.id, dist2d(on, cursor)))
+            })
+            .collect();
+        nearest(edges, ENTITY_SNAP_PX).map(|(id, d)| (SketchPick::Entity(id), d))
     }
 
     /// These and `other`'s projections, each once.
