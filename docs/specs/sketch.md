@@ -276,6 +276,8 @@ editing.
   show 2 decimals, trailing zeros trimmed ("10 mm", "12.5 mm").
 - Viewport: when a feature has a drag handle (extrude arrow), the value label
   rides next to the handle with its unit (Fusion).
+- A sketch dimension's value field reads what it measures while it is typed
+  into: `Length`, `Diameter`, `Radius` or `Angle`, like the pill's mark.
 - Hole and Pattern fields in `h_all.png` split into separate labeled fields:
   `Diameter`, `Count`, `Spacing`, never "diameter or x,y;x,y".
 
