@@ -1362,3 +1362,30 @@ fn a_circle_drawn_through_two_corners_resizes_to_follow_a_dragged_corner() {
         .expect("the corner is solved");
     assert!(far.distance(Point2D::new(1.35, 1.15)) < 1e-6, "{far:?}");
 }
+
+#[test]
+fn a_corner_never_snaps_back_onto_a_circle_through_it_that_cannot_follow() {
+    let mut sketch = circle_through_two_corners();
+    let circle = sketch
+        .entities
+        .iter()
+        .find(|(_, e)| matches!(e, SketchEntity::Circle { .. }))
+        .map(|(id, _)| *id)
+        .expect("the circle is drawn");
+    sketch.apply_change(SketchChange::AddConstraint {
+        id: id(99),
+        constraint: SketchConstraint::Radius {
+            entity: circle,
+            value: 1.2_f64.hypot(1.0) / 2.0,
+        },
+    });
+    let far = corner(&sketch, 1.2, 1.0);
+    let mut point_drag = PointDrag::new(far);
+    for i in 1..=15 {
+        let t = f64::from(i) * 0.005;
+        let cursor = Point2D::new(1.2 + t, 1.0 + t);
+        let solved = drag(&mut point_drag, &sketch, &[(cursor.x, cursor.y)]);
+        assert!(point_drag.held.is_empty(), "{:?}", point_drag.held);
+        assert!(at_id(&solved, far).distance(cursor) < 1e-6, "move {i}");
+    }
+}

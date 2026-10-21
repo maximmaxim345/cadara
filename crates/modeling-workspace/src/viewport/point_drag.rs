@@ -387,6 +387,15 @@ impl PointDrag {
         }
     }
 
+    /// Breaks the `stuck` attachments of what can't follow, offered again once the cursor left their catch zone.
+    fn break_stuck(&mut self, sketch: &Sketch, stuck: &[Uuid], cursor: Cursor) {
+        let base = self.base(sketch);
+        for (id, constraint) in base.constraints.iter().filter(|(id, _)| stuck.contains(id)) {
+            self.broken.push(*id);
+            self.start_cooling(&base, constraint.clone(), cursor);
+        }
+    }
+
     /// Lets go of the held snaps the cursor left the hold zone of.
     fn let_go(&mut self, base: &Sketch, cursor: Cursor) {
         let kept = self.in_zones(base, cursor, Zone::holds);
@@ -550,7 +559,7 @@ impl PointDrag {
                 &frozen,
             )?;
         }
-        self.broken.extend(&solved.stuck);
+        self.break_stuck(sketch, &solved.stuck, cursor);
         self.gap_px = px(&solved);
         self.outside = self.dropped(&self.base(sketch), cursor);
         Some(solved)
