@@ -1007,18 +1007,33 @@ pub fn solve_drag(
     held: &[(Uuid, SketchConstraint)],
     frozen: &[Uuid],
 ) -> Option<DragSolve> {
-    solve_pulls(sketch, &[(point, target)], held, frozen)
+    solve_pulls(sketch, &[(point, target)], &[], held, frozen)
+}
+
+/// Solves a drag of a whole curve, its `pulls` pulled toward their targets.
+///
+/// Each of `guides` is led toward its target where the pulls and constraints
+/// leave it free, and `frozen` and what the curve follows hold still.
+#[must_use]
+pub fn solve_curve_drag(
+    sketch: &Sketch,
+    pulls: &[(Uuid, Point2D)],
+    guides: &[(Uuid, Point2D)],
+    frozen: &[Uuid],
+) -> Option<DragSolve> {
+    solve_pulls(sketch, pulls, guides, &[], frozen)
 }
 
 /// [`solve_drag`] of the group of the first of `pulls`, each pulled point toward its target.
 fn solve_pulls(
     sketch: &Sketch,
     pulls: &[(Uuid, Point2D)],
+    guides: &[(Uuid, Point2D)],
     held: &[(Uuid, SketchConstraint)],
     frozen: &[Uuid],
 ) -> Option<DragSolve> {
     let (point, _) = *pulls.first()?;
-    let mut solved = solve_pulled(&upstream(sketch, point), pulls, held, frozen)?;
+    let mut solved = solve_pulled(&upstream(sketch, point), pulls, guides, held, frozen)?;
     let mut at = sketch.clone();
     for level in carried(sketch, point).iter().skip(1) {
         apply_solution(
@@ -1204,6 +1219,7 @@ fn pull_gap(translated: &Translated, pulls: &[(Uuid, Point2D)]) -> Option<f64> {
 fn solve_pulled(
     sketch: &Sketch,
     pulls: &[(Uuid, Point2D)],
+    guides: &[(Uuid, Point2D)],
     held: &[(Uuid, SketchConstraint)],
     frozen: &[Uuid],
 ) -> Option<DragSolve> {
@@ -1217,6 +1233,16 @@ fn solve_pulled(
             target: (target.x, target.y),
             weight: 0.05,
         });
+    }
+    // A pull this faint only decides what the pulls and constraints leave free.
+    for (point, target) in guides {
+        if let Some(&handle) = pulled.points.get(point) {
+            pulled.sys.constrain(Constraint::Drag {
+                p: handle,
+                target: (target.x, target.y),
+                weight: 0.005,
+            });
+        }
     }
     // A soft pull first, then an exact solve from there, so the points stop where they get closest.
     let reached = pulled.sys.solve().status == SolveStatus::Converged;
