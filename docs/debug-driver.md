@@ -228,6 +228,9 @@ its geometry like a real hover. `dump` lists each constraint of the active
 sketch with its number, kind, the elements it holds and `auto` (with
 `snapped:` naming the element that snapped onto the others), `user` or
 `driven`, as `debug dump points:` every stored point with its position,
+as `model_picks` in `debug dump sketch:` how many model vertices and edges
+not stored yet the hover, the armed constraint's picks or the typed
+dimension use,
 and as `debug dump inferred:` the kinds of the constraints the drawing
 tool's next click at the last `move` adds (`Point on curve`,
 `Coincident`, ...), one glyph each. During a point drag (`press` on a

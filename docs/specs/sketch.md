@@ -344,6 +344,12 @@ Extrude flow B, tool first:
   step, linked to the model like a Project tool projection. Model snaps
   rank after the sketch's own points, midpoints and curves, in the same
   zones, and where projections overlap the one nearest the plane wins.
+- Dimension and the Constrain tools pick model vertices and edges the same
+  way, like Fusion: after the sketch's own points, curves and origin and
+  before its axes, only what the armed constraint can take, and while a
+  dimension waits for its placement only as close as an axis. The added
+  constraint projects just the picked vertex or edge with it as one undo
+  step, and a pick dropped before that projects nothing.
 
 ## 8. Drawing tool variants
 
