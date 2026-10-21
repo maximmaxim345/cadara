@@ -184,7 +184,7 @@ pub(super) fn closest_on_entity(
     }
 }
 
-/// What a selecting or constraining click picks, else the origin or an axis under the cursor.
+/// What a selecting or constraining click picks: the origin or the snapped geometry, else an axis under the cursor.
 #[must_use]
 pub fn pick_at(snap: &Snap, cursor: Point2D, px_per_world: f64) -> Option<SketchPick> {
     // Only picks reach the origin, entities can only reference stored points.
@@ -202,13 +202,9 @@ pub fn pick_at(snap: &Snap, cursor: Point2D, px_per_world: f64) -> Option<Sketch
     } else {
         (Y_AXIS, cursor.x.abs())
     };
-    let axis = Some(axis)
-        .filter(|(_, d)| *d <= ENTITY_SNAP_PX / px_per_world.max(1e-9))
-        .filter(|(_, d)| match snap {
-            Snap::Point(..) => false,
-            Snap::OnEntity(_, pos) | Snap::Midpoint(_, pos) => *d < dist2d(cursor, *pos),
-            Snap::Free(_) => true,
-        });
+    let axis = Some(axis).filter(|(_, d)| {
+        matches!(snap, Snap::Free(_)) && *d <= ENTITY_SNAP_PX / px_per_world.max(1e-9)
+    });
     if let Some((id, _)) = axis {
         return Some(SketchPick::Entity(id));
     }

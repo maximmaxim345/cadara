@@ -465,6 +465,22 @@ fn the_origin_beats_a_farther_point_in_snap_range() {
     );
 }
 
+#[test]
+fn a_curve_crossing_an_axis_wins_over_it() {
+    use modeling_module::operation::sketch::X_AXIS;
+    use modeling_workspace::viewport::sketch_mode::{pick_at, SketchPick};
+    let edge = Uuid::from_u128(11);
+    let cursor = Point2D::new(1.02, 0.0);
+    assert_eq!(
+        pick_at(&Snap::OnEntity(edge, Point2D::new(1.0, 0.0)), cursor, 100.0),
+        Some(SketchPick::Entity(edge))
+    );
+    assert_eq!(
+        pick_at(&Snap::Free(cursor), cursor, 100.0),
+        Some(SketchPick::Entity(X_AXIS))
+    );
+}
+
 /// A projected vertical line from (0, -1) to (0, 1) and a user line.
 fn projected_and_user_line(from: Point2D, to: Point2D) -> Sketch {
     let fixed = |x, y| SketchPoint {
