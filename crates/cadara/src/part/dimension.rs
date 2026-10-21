@@ -33,8 +33,10 @@ pub struct DimensionEdit {
     pub existing: Option<Uuid>,
 }
 
-/// Where a dimension's value field sits relative to its anchor, centered over it.
-const FIELD_OFFSET: iced::Vector = iced::Vector::new(-75.0, -14.0);
+/// Width of a dimension's value field with its label.
+const FIELD_WIDTH: f32 = 190.0;
+/// Where a dimension's value field sits relative to its anchor, its box centered over it.
+const FIELD_OFFSET: iced::Vector = iced::Vector::new(-(FIELD_WIDTH - 63.0), -17.0);
 
 /// Where a pill showing `text` sits relative to its anchor, centered over it by its estimated width.
 #[allow(clippy::cast_possible_truncation)]
@@ -53,6 +55,15 @@ const fn constraint_value(constraint: &SketchConstraint) -> Option<f64> {
         | SketchConstraint::Radius { value, .. } => Some(*value),
         SketchConstraint::Angle { radians, .. } => Some(*radians),
         _ => None,
+    }
+}
+
+const fn measure_name(measure: Measure) -> &'static str {
+    match measure {
+        Measure::Length => "Length",
+        Measure::Diameter => "Diameter",
+        Measure::Radius => "Radius",
+        Measure::Angle => "Angle",
     }
 }
 
@@ -467,12 +478,14 @@ impl PartWorkspace {
                 iced::widget::row![iced::widget::container(self.number_field(
                     cx,
                     Field::Dimension,
-                    "",
+                    measure_name(edit.ruler.measure),
                     &edit.input,
                     Some(Message::Sketch(SketchMessage::CommitRuler)),
                     Some(ruler_input_id()),
                 ),)
-                .width(130)]
+                .padding([3, 8])
+                .width(FIELD_WIDTH)
+                .style(icara::theme::panel_style)]
                 .push(edit.existing.map(|_| {
                     icara::icon_pill_button(
                         icara::Icon::Close,
