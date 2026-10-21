@@ -494,7 +494,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   picks adds the curves bounding it, or removes them when each is picked
   already, keeping those of other regions picked whole
   (`SketchPattern::toggle_region`). Copies and projected edges never become
-  sources. Editing a stored pattern
+  sources. A Center click on a point of the pattern's own curves takes
+  another point on its spot, a projected one or the origin
+  (`SketchPattern::center_pick`). Editing a stored pattern
   keeps its type: the dialog names it without the Type segment and the
   other Pattern buttons are greyed.
 - An Assembly exports its shown instances where they are placed, each

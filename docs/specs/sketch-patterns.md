@@ -222,7 +222,10 @@ Toolbar: a `Pattern` group between Modify and Constrain with `Mirror`,
 - Picking follows the selection field rules: clicks go to the active field.
   Curves toggle, the line and center fields hold one pick. Invalid picks are
   ignored and the prompt blinks: copies and projected edges as curves, the
-  pattern's own curves or any copy as line or center.
+  pattern's own curves or any copy as line or center. A center click on a
+  point of the pattern's own curves takes another point on the same spot
+  instead, so a circle centered on a projected corner turns about the corner
+  (`SketchPattern::center_pick`).
 - `Curves` takes several curve sets (a slot and a hole, several circles),
   all copied by the same transform.
 - A click inside a closed region of the sketch, away from its curves, picks
