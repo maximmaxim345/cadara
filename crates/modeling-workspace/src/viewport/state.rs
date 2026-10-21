@@ -151,6 +151,8 @@ pub struct ModelingViewportState {
     /// A two-finger tap asked to undo, until the shell undoes.
     pub undo_requested: bool,
     pub camera: Camera,
+    /// The camera the hover was last computed with, `None` once the hover was cleared.
+    pub hover_camera: Option<Camera>,
     pub hovered: Option<TopoName>,
     pub selected: BTreeSet<SelectedPick>,
     /// The instance selected as a whole part.
@@ -504,6 +506,7 @@ impl ModelingViewportState {
 
     /// Clears what the pointer highlights, once a finger lifts.
     pub fn clear_hover(&mut self) {
+        self.hover_camera = None;
         self.hovered = None;
         self.hovered_region = None;
         self.hovered_curve = None;

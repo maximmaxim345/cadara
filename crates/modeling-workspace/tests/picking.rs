@@ -449,6 +449,63 @@ fn click_toggles_selection() {
 }
 
 #[test]
+fn hover_follows_the_camera_under_a_resting_pointer() {
+    use modeling_workspace::viewport::scene_nodes::UpdateStateNode;
+    use modeling_workspace::viewport::state::ModelingViewportState;
+    use viewport::{ProjectState, ViewportEvent};
+
+    let mut reg = project::ModuleRegistry::new();
+    reg.register::<modeling_module::ModelingModule>();
+    let mut proj = project::Project::new();
+    let view = proj.create_view(&reg).unwrap();
+    let mut cb = project::ChangeBuilder::from(&view);
+    let data_uuid = view
+        .create_document::<modeling_module::ModelingModule>(&mut cb, "/doc".try_into().unwrap())
+        .primary;
+    proj.apply_changes(cb, &reg).unwrap();
+    let view = std::sync::Arc::new(proj.create_view(&reg).unwrap());
+    let (tracked, _recorder) = project::TrackedProjectView::new(view);
+    let project_state = ProjectState::Valid(tracked, 1);
+
+    let mesh = rich_mesh(&demo_box());
+    let node = UpdateStateNode { data_uuid };
+    let bounds = test_bounds();
+    let center = iced::Point::new(400.0, 400.0);
+    let feed = |state: &ModelingViewportState, event: iced::Event| {
+        node.run(
+            &ViewportEvent {
+                event,
+                bounds,
+                cursor: iced::advanced::mouse::Cursor::Available(center),
+            },
+            state,
+            &project_state,
+            &mesh,
+            &modeling_workspace::viewport::state::DrawnPoints::default(),
+        )
+    };
+
+    let mut state = ModelingViewportState {
+        camera: test_camera(),
+        ..ModelingViewportState::default()
+    };
+    state = feed(
+        &state,
+        iced::Event::Mouse(iced::mouse::Event::CursorMoved { position: center }),
+    );
+    assert!(state.hovered.is_some(), "the pointer rests on the box");
+
+    state.camera.pos = Vec3::new(50.0, 50.0, 5.0);
+    state = feed(
+        &state,
+        iced::Event::Window(iced::window::Event::RedrawRequested(
+            iced::time::Instant::now(),
+        )),
+    );
+    assert_eq!(state.hovered, None, "the box moved away from the pointer");
+}
+
+#[test]
 fn rich_mesh_leaves_out_the_seam_of_a_cylinder() {
     let mesh = rich_mesh(&cylinder());
     let tags: Vec<_> = mesh.edges.iter().map(|e| &e.name.tag).collect();

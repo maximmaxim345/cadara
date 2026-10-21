@@ -190,7 +190,10 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   until 300 ms after the orbit ends. The orbit keeps the pivot in place on
   screen and puts the target on the view axis at the pivot's depth. Sketch
   mode rotates too, and `Look at` (`msg lookat`) looks straight onto the
-  sketch plane again.
+  sketch plane again. When the camera moves under a resting mouse (a
+  framing, Fit, a view cube turn, a sketch aligning, a wheel zoom) the
+  hover is computed again where the pointer rests, once per camera change
+  and not while a button is down (`hover_camera`).
 - A double click or double tap within 300 ms and 10 px on empty space
   fits the scene. On a face it opens the step that made the face, on a
   sketch region or curve that sketch, like a double click on its Design

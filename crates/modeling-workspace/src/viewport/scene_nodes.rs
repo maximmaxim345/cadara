@@ -6,7 +6,7 @@ use viewport::{ErasedPrimitive, ProjectState, ViewportEvent};
 
 use super::{
     dimension_layout,
-    gesture::{GestureKind, PointerKind},
+    gesture::{Gesture, GestureKind, PointerKind},
     navigation::{
         end_orbit, fit_if_covered, fit_new_body, navigate, orbit, pan, update_pivot_dot,
         view_cube_gesture, zoom,
@@ -272,6 +272,9 @@ pub fn run(
         {
             state.clear_hover();
         }
+        if gesture.kind == GestureKind::Hover {
+            state.hover_camera = Some(state.camera.clone());
+        }
         if view_cube_gesture(&mut state, &gesture, event.bounds) {
             continue;
         }
@@ -444,6 +447,35 @@ pub fn run(
             )
         {
             state.gesture_start = None;
+        }
+    }
+    // The camera moved under a resting pointer, so the hover names what lies under it now.
+    if state
+        .hover_camera
+        .as_ref()
+        .is_some_and(|camera| *camera != state.camera)
+        && state.pointer_free
+        && state.pick_list.is_none()
+        && state.dimension_drag.is_none()
+        && !state.recognizer.holding()
+    {
+        state.hover_camera = Some(state.camera.clone());
+        let hover = Gesture {
+            kind: GestureKind::Hover,
+            position: state.cursor_position,
+            pointer: PointerKind::Mouse,
+            modifiers: state.modifiers,
+        };
+        if !view_cube_gesture(&mut state, &hover, event.bounds) {
+            hover_at(
+                &mut state,
+                hover.position,
+                tool,
+                active_sketch.as_ref(),
+                &sketches,
+                mesh,
+                event.bounds,
+            );
         }
     }
     update_pivot_dot(&mut state, now);
