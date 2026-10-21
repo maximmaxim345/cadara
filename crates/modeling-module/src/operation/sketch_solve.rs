@@ -907,7 +907,7 @@ pub struct DragSolve {
     pub radii: Vec<(Uuid, f64)>,
     /// Sketch units from the target to where the dragged point landed.
     pub gap: f64,
-    /// The automatic attachments whose snapped geometry can't follow the drag.
+    /// The automatic attachments whose snapped geometry can't follow the drag, and directions on it.
     pub stuck: Vec<Uuid>,
 }
 
@@ -1020,7 +1020,13 @@ pub fn solve_drag(
             },
         );
         for group in &level.groups {
-            match follow(sketch, &at, level, group, frozen) {
+            let directions = carried_directions(sketch, group);
+            let followed = follow(sketch, &at, level, group, frozen, &[]).or_else(|| {
+                let followed = follow(sketch, &at, level, group, frozen, &directions)?;
+                solved.stuck.extend(&directions);
+                Some(followed)
+            });
+            match followed {
                 Some((positions, radii)) => {
                     for (id, pos) in positions {
                         match solved.positions.iter_mut().find(|(i, _)| *i == id) {
@@ -1042,13 +1048,34 @@ pub fn solve_drag(
     Some(solved)
 }
 
-/// Where `group` of `level` follows its carriers to in `at`, `None` when it can't.
+/// The automatic directions on the lines of `group`.
+fn carried_directions(sketch: &Sketch, group: &Carried) -> Vec<Uuid> {
+    sketch
+        .constraints
+        .iter()
+        .filter(|(id, c)| {
+            sketch.is_automatic(*id)
+                && matches!(
+                    c,
+                    SketchConstraint::Horizontal { .. }
+                        | SketchConstraint::Vertical { .. }
+                        | SketchConstraint::Parallel { .. }
+                        | SketchConstraint::Perpendicular { .. }
+                )
+                && c.refs().iter().any(|r| group.geometry.contains(r))
+        })
+        .map(|(id, _)| *id)
+        .collect()
+}
+
+/// Where `group` of `level` follows its carriers to in `at` without `dropped`, `None` when it can't.
 fn follow(
     sketch: &Sketch,
     at: &Sketch,
     level: &Level,
     group: &Carried,
     frozen: &[Uuid],
+    dropped: &[Uuid],
 ) -> Option<Solution> {
     let displacement = |p: Uuid| {
         let (to, from) = (at.point_position(p)?, sketch.point_position(p)?);
@@ -1085,12 +1112,24 @@ fn follow(
             shifts.entry(p).or_default().push(shift);
         }
     }
+    // Directions carry nothing, so the ends of directed lines that no attachment moves hold still.
+    let directions = carried_directions(sketch, group);
+    let directed: HashSet<Uuid> = sketch
+        .constraints
+        .iter()
+        .filter(|(id, _)| directions.contains(id))
+        .flat_map(|(_, c)| c.refs())
+        .filter(|r| group.geometry.contains(r))
+        .filter_map(|r| sketch.entity(r))
+        .flat_map(|e| e.points())
+        .filter(|p| !shifts.contains_key(p))
+        .collect();
     let mut level_sketch = at.clone();
     level_sketch
         .constraints
-        .retain(|(id, _)| !level.below.contains(id));
+        .retain(|(id, _)| !level.below.contains(id) && !dropped.contains(id));
     for (id, p) in &mut level_sketch.points {
-        if !group.geometry.contains(id) || frozen.contains(id) {
+        if !group.geometry.contains(id) || frozen.contains(id) || directed.contains(id) {
             p.fixed = true;
         } else if let Some(shift) = shifts.get(id) {
             let (dx, dy) = mean(shift);

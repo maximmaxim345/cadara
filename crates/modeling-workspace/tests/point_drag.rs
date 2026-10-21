@@ -1146,6 +1146,51 @@ fn an_automatic_perpendicular_pulled_sideways_breaks_and_leaves_the_other_line_s
     assert!(at(&solved, 3).distance(Point2D::new(1.2, 2.2)) < 1e-6);
 }
 
+#[test]
+fn a_circle_carrying_a_horizontal_line_end_leaves_its_far_end_still() {
+    let sketch = with_automatic(
+        Sketch {
+            points: vec![
+                point(5, 5.0, 5.0, false),
+                point(6, 8.0, 5.0, false),
+                point(7, 6.0, 5.0, false),
+            ],
+            entities: vec![
+                (
+                    id(15),
+                    SketchEntity::Circle {
+                        center: id(5),
+                        radius: 1.0,
+                    },
+                ),
+                line(16, 6, 7),
+            ],
+            ..Sketch::default()
+        },
+        vec![
+            (
+                21,
+                SketchConstraint::PointOnEntity {
+                    point: id(7),
+                    entity: id(15),
+                },
+                7,
+            ),
+            (22, SketchConstraint::Horizontal { line: id(16) }, 16),
+        ],
+    );
+    let mut center = PointDrag::new(id(5));
+    let solved = drag(&mut center, &sketch, &steps(&[(5.0, 5.0), (5.5, 5.5)]));
+    assert!(center.broken.is_empty());
+    assert!(unmoved(&sketch, &solved, &[6]), "{solved:?}");
+    assert!((at(&solved, 7).y - 5.0).abs() < 1e-6);
+    assert!((at(&solved, 7).distance(at(&solved, 5)) - 1.0).abs() < 1e-6);
+    let solved = drag(&mut center, &sketch, &steps(&[(5.5, 5.5), (5.5, 6.5)]));
+    assert_eq!(center.broken, [id(22)]);
+    assert!(unmoved(&sketch, &solved, &[6]), "{solved:?}");
+    assert!((at(&solved, 7).distance(at(&solved, 5)) - 1.0).abs() < 1e-6);
+}
+
 /// A polyline from point 1 up to point 3 with automatic Horizontal and Vertical, and an
 /// arc 13 around point 4 leaving its last line at point 3 with an automatic Tangent.
 fn line_and_tangent_arc() -> Sketch {
