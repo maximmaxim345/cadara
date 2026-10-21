@@ -14,7 +14,7 @@ use modeling_module::operation::{
 use modeling_module::persistent_data::{ModelingTransaction, Step};
 use modeling_module::profile::RegionRef;
 use modeling_module::session_data::{Draft, DraftOrigin, SessionChange};
-use modeling_module::topo::name::TopoRef;
+use modeling_module::topo::name::{GeometryKey, TopoRef};
 use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
 
@@ -533,11 +533,14 @@ pub fn default_face_depth(faces: &[TopoRef]) -> f64 {
     }
 }
 
-/// A tenth of the shortest picked edge.
+/// A tenth of the shortest picked edge, a circle or arc counting at most its diameter.
 pub fn default_radius(edges: &[TopoRef]) -> f64 {
     let shortest = edges
         .iter()
-        .map(|e| e.fingerprint.size)
+        .map(|e| match e.fingerprint.geometry {
+            GeometryKey::Circle { radius, .. } => e.fingerprint.size.min(2.0 * radius),
+            _ => e.fingerprint.size,
+        })
         .filter(|size| *size > 0.0)
         .fold(f64::INFINITY, f64::min);
     if shortest.is_finite() {
