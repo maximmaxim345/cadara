@@ -278,6 +278,7 @@ impl PartWorkspace {
                 self.body_selected = Some(body);
             }
             PanelMessage::ToggleStepVisibility(step_id) => {
+                self.menu = None;
                 let change = Self::session(&cx.read())
                     .toggle_step_visibility(Self::persistent(&cx.read()).steps(), step_id);
                 Self::change_visibility(cx, change);

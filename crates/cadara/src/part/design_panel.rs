@@ -310,6 +310,7 @@ impl PartWorkspace {
             StepMessage::DeleteStep
                 if !Self::persistent(cx).dependents(steps[index].id).is_empty() =>
             {
+                self.menu = None;
                 self.confirm_delete_step = Some(steps[index].id);
                 true
             }
