@@ -504,7 +504,8 @@ switcher next to the panel button, on the Projects page too (5.6).
   is open, the dimmed view takes the rest.
 - On Compact and Phone the open drawer dims the view behind it. A tap on
   the dimmed view, a swipe toward the edge, Esc and opening a step dialog
-  close it. The tap only closes, it never picks.
+  close it. Esc closes a row menu open in the drawer first. The tap only
+  closes, it never picks.
 - Selecting a row in the drawer selects in the view as on desktop. Editing
   a step from the drawer (double tap on its row) closes the drawer on
   Compact and Phone.
