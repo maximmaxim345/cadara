@@ -517,7 +517,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   neighbour tab), and Phone floats Undo and Redo at the bottom right and
   draws the view cube two thirds as large. A tap on the dimmed view, a
   swipe toward the edge, Esc (with the title menu and a title rename in
-  it) and a dialog opening close the drawer. A window moving between
+  it, but an open row menu first on its own) and a dialog opening close
+  the drawer. A window moving between
   Wide or Medium and Compact or Phone shows the panels by its default.
   The shell places the workspace's dialog (`Panels::dialog`): floating on
   Wide and Medium, else a bottom sheet in portrait and a side sheet on the

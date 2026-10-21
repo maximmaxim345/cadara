@@ -66,6 +66,8 @@ pub trait Workspace {
     fn undo(&mut self, cx: &mut Context<'_, Self::Shared>, redo: bool) -> Option<String>;
     /// One level of the Esc ladder.
     fn escape(&mut self, cx: &mut Context<'_, Self::Shared>);
+    /// Closes an open row menu of the side panels, `false` when none was open.
+    fn close_menu(&mut self) -> bool;
     /// The tab comes to the front, newly opened or from the background.
     fn enter(&mut self, cx: &mut Context<'_, Self::Shared>);
     /// The tab goes to the background or closes: save the view.

@@ -675,6 +675,10 @@ impl Workspace for AssemblyWorkspace {
         self.escape_key(cx);
     }
 
+    fn close_menu(&mut self) -> bool {
+        self.menu.take().is_some() || self.analysis.close_section_menu()
+    }
+
     fn enter(&mut self, cx: &mut Cx<'_>) {
         if self.restore_pending {
             Self::restore_hidden(cx);

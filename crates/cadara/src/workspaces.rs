@@ -302,6 +302,13 @@ impl WorkspaceState {
         }
     }
 
+    pub fn close_menu(&mut self) -> bool {
+        match self {
+            Self::Part(part) => Workspace::close_menu(part),
+            Self::Assembly(assembly) => Workspace::close_menu(assembly),
+        }
+    }
+
     pub fn enter(&mut self, mut lend: Lend<'_>) {
         match self {
             Self::Part(part) => Workspace::enter(part, &mut lend.part()),

@@ -6,7 +6,7 @@ use crate::{home, App, Message};
 use iced::keyboard::{Key, Modifiers};
 
 impl App {
-    /// Esc: ends the title rename or closes the title or toolbar menu, else backs out of the workspace one level.
+    /// Esc: closes a row menu in the drawer before the drawer, ends the title rename or closes the title or toolbar menu, else backs out of the workspace one level.
     pub(crate) fn escape_key(&mut self) -> iced::Task<Message> {
         // The Projects tab handles its own Esc.
         if self.active_tab != home::ActiveTab::Document {
@@ -16,6 +16,9 @@ impl App {
             return iced::Task::none();
         }
         if self.page().dims() {
+            if self.tab_mut().is_some_and(|tab| tab.workspace.close_menu()) {
+                return iced::Task::none();
+            }
             self.panels_shown = false;
             if let Some(tab) = self.tab_mut() {
                 tab.menu = None;
