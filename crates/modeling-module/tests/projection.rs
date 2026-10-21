@@ -3,9 +3,11 @@ use modeling_module::operation::sketch::{
     projected_point_ids, DistanceAxis, Plane, Point2D, Sketch, SketchChange, SketchConstraint,
     SketchEntity, SketchPlane, SketchPoint, Y_AXIS,
 };
-use modeling_module::operation::sketch_pattern::{PatternKind, SketchPattern};
+use modeling_module::operation::sketch_pattern::{AngleSpread, PatternKind, SketchPattern};
 use modeling_module::operation::{ModelingChange, ModelingOperation, Operation};
-use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData, StepError};
+use modeling_module::persistent_data::{
+    Create, ModelProjection, ModelingTransaction, PersistentData, StepError,
+};
 use modeling_module::profile::build_profile;
 use modeling_module::step_error::{SketchError, WalkError};
 use modeling_module::topo::name::{
@@ -498,4 +500,174 @@ fn deleting_a_projected_point_deletes_its_vertex_projection() {
     });
     assert!(boss.entities.iter().all(|(e, _)| *e != projection));
     assert!(boss.constraints.is_empty(), "{:?}", boss.constraints);
+}
+
+/// The walked empty sketch on the bottom of a unit cube after storing the
+/// projections at `pieces`, each a corner or the two corners an edge runs
+/// between, then the changes `then` makes for the stored projections.
+fn cube_with_projections(
+    pieces: &[&[(f64, f64)]],
+    then: impl FnOnce(&[ModelProjection]) -> Vec<SketchChange>,
+) -> (Vec<Uuid>, Sketch) {
+    let mut pd = prism(unit_square());
+    add_step(
+        &mut pd,
+        SKETCH,
+        ModelingOperation::Sketch(sketch(vec![], vec![])),
+    );
+    let projectable = pd.build().projectable(id(SKETCH));
+    let mut stored = vec![];
+    for piece in pieces {
+        let corners: Vec<Point2D> = piece.iter().map(|(x, y)| Point2D::new(*x, *y)).collect();
+        let projection = projectable
+            .iter()
+            .find(|p| {
+                p.points.len() == corners.len()
+                    && corners
+                        .iter()
+                        .all(|c| p.points.iter().any(|(_, at)| at.distance(*c) < 1e-9))
+            })
+            .expect("the cube has this corner or edge");
+        stored.push(projection.clone());
+    }
+    let changes = stored
+        .iter()
+        .map(|p| SketchChange::AddEntity {
+            id: p.id,
+            entity: p.entity.clone(),
+        })
+        .collect::<Vec<_>>()
+        .into_iter()
+        .chain(then(&stored));
+    for change in changes {
+        pd.apply(ModelingTransaction::Edit {
+            step_id: id(SKETCH),
+            change: ModelingChange::Sketch(change),
+        });
+    }
+    let walked = pd
+        .build()
+        .sketches
+        .into_iter()
+        .find(|(step, _)| *step == id(SKETCH))
+        .expect("the sketch is walked")
+        .1;
+    (stored.iter().map(|p| p.id).collect(), walked)
+}
+
+#[test]
+fn projections_meeting_at_a_model_vertex_share_its_point() {
+    let corner = Point2D::new(1.0, 0.0);
+    let (ids, walked) = cube_with_projections(
+        &[
+            &[(0.0, 0.0), (1.0, 0.0)],
+            &[(1.0, 0.0), (1.0, 1.0)],
+            &[(1.0, 0.0)],
+        ],
+        |_| vec![],
+    );
+    let at_corner: Vec<Uuid> = walked
+        .points
+        .iter()
+        .filter(|(_, p)| p.pos.distance(corner) < 1e-9)
+        .map(|(id, _)| *id)
+        .collect();
+    assert_eq!(at_corner, [projected_point_ids(ids[2])[0]]);
+    for edge in &ids[..2] {
+        let entity = walked.entity(*edge).expect("the edge is walked");
+        assert!(entity.points().contains(&at_corner[0]), "{entity:?}");
+    }
+}
+
+#[test]
+fn a_projected_edge_between_shared_corners_is_no_pattern_source() {
+    let (ids, walked) = cube_with_projections(
+        &[
+            &[(0.0, 0.0), (1.0, 0.0)],
+            &[(1.0, 0.0), (1.0, 1.0)],
+            &[(0.0, 1.0), (0.0, 0.0)],
+            &[(1.0, 1.0), (0.0, 1.0)],
+        ],
+        |_| vec![],
+    );
+    let pattern = SketchPattern {
+        sources: Vec::new(),
+        kind: PatternKind::Mirror { axis: Y_AXIS },
+    };
+    assert_eq!(walked.points.len(), 4);
+    assert!(!pattern.can_copy(&walked, ids[3]));
+}
+
+/// The point projection `p` puts at `at`.
+fn point_at(p: &ModelProjection, at: (f64, f64)) -> Uuid {
+    p.points
+        .iter()
+        .find(|(_, pos)| pos.distance(Point2D::new(at.0, at.1)) < 1e-9)
+        .expect("the projection has a point there")
+        .0
+}
+
+#[test]
+fn an_edge_end_a_constraint_holds_keeps_its_point_at_a_projected_vertex() {
+    let mut end = None;
+    let (_, walked) =
+        cube_with_projections(&[&[(0.0, 0.0), (1.0, 0.0)], &[(1.0, 0.0)]], |stored| {
+            let own = point_at(&stored[0], (1.0, 0.0));
+            end = Some(own);
+            vec![
+                SketchChange::AddPoint {
+                    id: id(60),
+                    point: SketchPoint {
+                        pos: Point2D::new(1.0, 0.0),
+                        fixed: false,
+                    },
+                },
+                SketchChange::AddConstraint {
+                    id: id(61),
+                    constraint: SketchConstraint::Coincident { a: id(60), b: own },
+                },
+            ]
+        });
+    let end = end.expect("the edge was stored");
+    assert!(walked.points.iter().any(|(p, _)| *p == end));
+}
+
+#[test]
+fn an_edge_end_a_pattern_turns_about_keeps_its_point_at_a_projected_vertex() {
+    let mut center = None;
+    let (_, walked) =
+        cube_with_projections(&[&[(0.0, 0.0), (1.0, 0.0)], &[(1.0, 0.0)]], |stored| {
+            let own = point_at(&stored[0], (1.0, 0.0));
+            center = Some(own);
+            vec![
+                SketchChange::AddPoint {
+                    id: id(60),
+                    point: SketchPoint {
+                        pos: Point2D::new(1.5, 0.0),
+                        fixed: false,
+                    },
+                },
+                SketchChange::AddEntity {
+                    id: id(61),
+                    entity: SketchEntity::Circle {
+                        center: id(60),
+                        radius: 0.1,
+                    },
+                },
+                SketchChange::SetPattern {
+                    id: id(70),
+                    pattern: SketchPattern {
+                        sources: vec![id(61)],
+                        kind: PatternKind::Circular {
+                            center: own,
+                            count: 3,
+                            angle: 2.0 * PI,
+                            spread: AngleSpread::Total,
+                        },
+                    },
+                },
+            ]
+        });
+    let center = center.expect("the edge was stored");
+    assert!(walked.points.iter().any(|(p, _)| *p == center));
 }

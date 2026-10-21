@@ -1,12 +1,14 @@
 use super::{SketchOutput, WalkState};
 use crate::operation::datum::DatumPlane;
 use crate::operation::sketch::{
-    compute_regions, Point2D, ResolvedFrame, Sketch, SketchEntity, SketchPoint,
+    compute_regions, projected_point_ids, Point2D, ResolvedFrame, Sketch, SketchEntity, SketchPoint,
 };
 use crate::step_error::{ProjectionError, SketchError};
+use crate::topo::name::SubshapeKind;
 use nalgebra::{Point3, Vector3};
 use occara::geom::Point;
 use occara::shape::{Edge, Shape, Vertex};
+use std::collections::HashSet;
 use std::f64::consts::TAU;
 use uuid::Uuid;
 
@@ -71,6 +73,7 @@ impl WalkState<'_> {
     }
 
     /// Fixes projected edges and vertices at their projected positions, then re-solves the sketch when `solve`.
+    /// An edge end on a point another projection put there takes that point, unless the sketch refers to its own.
     fn resolve_projected_edges(
         &mut self,
         step: Uuid,
@@ -79,32 +82,70 @@ impl WalkState<'_> {
         solve: bool,
     ) -> Sketch {
         let mut out = sketch.clone();
-        for (id, entity) in &mut out.entities {
-            let SketchEntity::Projected { reference } = entity else {
-                continue;
-            };
-            let shape = self.names.resolve_single(reference);
-            if let Some(vertex) = shape.and_then(Shape::as_vertex) {
-                let (pid, pos) = project_vertex(&vertex, frame, *id);
-                out.points.push((pid, SketchPoint { pos, fixed: true }));
-                continue;
-            }
-            let Some(edge) = shape.and_then(Shape::as_edge) else {
-                self.fail(step, SketchError::MissingProjection);
-                continue;
-            };
-            match project_edge(&edge, frame, *id) {
-                Ok(Some((points, projected))) => {
-                    out.points.extend(
-                        points
-                            .into_iter()
-                            .map(|(pid, pos)| (pid, SketchPoint { pos, fixed: true })),
-                    );
-                    *entity = projected;
+        let used: HashSet<Uuid> = sketch
+            .constraints
+            .iter()
+            .flat_map(|(_, c)| c.refs())
+            .chain(
+                sketch
+                    .patterns
+                    .iter()
+                    .flat_map(|(_, p)| p.kind.references()),
+            )
+            .collect();
+        let mut ends: Vec<(Uuid, Point2D)> = Vec::new();
+        // Vertices first, so an edge ending at a projected vertex takes its point.
+        for vertices in [true, false] {
+            for (id, entity) in &mut out.entities {
+                let SketchEntity::Projected { reference } = entity else {
+                    continue;
+                };
+                if (reference.name.kind == SubshapeKind::Vertex) != vertices {
+                    continue;
                 }
-                // An edge seen end-on projects to a single point and draws nothing.
-                Ok(None) => {}
-                Err(e) => self.fail(step, SketchError::Projection(e)),
+                let shape = self.names.resolve_single(reference);
+                if let Some(vertex) = shape.and_then(Shape::as_vertex) {
+                    let (pid, pos) = project_vertex(&vertex, frame, *id);
+                    ends.push((pid, pos));
+                    out.points.push((pid, SketchPoint { pos, fixed: true }));
+                    continue;
+                }
+                let Some(edge) = shape.and_then(Shape::as_edge) else {
+                    self.fail(step, SketchError::MissingProjection);
+                    continue;
+                };
+                match project_edge(&edge, frame, *id) {
+                    Ok(Some((points, mut projected))) => {
+                        let center = projected_point_ids(*id)[2];
+                        for (pid, pos) in points {
+                            let is_end = pid != center;
+                            let shared = ends
+                                .iter()
+                                .find(|(_, at)| at.distance(pos) <= SAME_POINT)
+                                .filter(|_| is_end && !used.contains(&pid));
+                            if let Some((shared, _)) = shared {
+                                if let SketchEntity::Line { start, end }
+                                | SketchEntity::Arc { start, end, .. } = &mut projected
+                                {
+                                    for point in [start, end] {
+                                        if *point == pid {
+                                            *point = *shared;
+                                        }
+                                    }
+                                }
+                                continue;
+                            }
+                            if is_end {
+                                ends.push((pid, pos));
+                            }
+                            out.points.push((pid, SketchPoint { pos, fixed: true }));
+                        }
+                        *entity = projected;
+                    }
+                    // An edge seen end-on projects to a single point and draws nothing.
+                    Ok(None) => {}
+                    Err(e) => self.fail(step, SketchError::Projection(e)),
+                }
             }
         }
         // Copies of projected geometry get their positions once the projections resolve.
@@ -123,6 +164,9 @@ impl WalkState<'_> {
         out
     }
 }
+
+/// Projected points closer than this are one, every projection of a model vertex lands on the same spot.
+const SAME_POINT: f64 = 1e-9;
 
 /// Fixed points and the entity a projected edge resolves to.
 type Projection = (Vec<(Uuid, Point2D)>, SketchEntity);
@@ -143,7 +187,6 @@ pub fn project_edge(
     frame: &ResolvedFrame,
     id: Uuid,
 ) -> Result<Option<Projection>, ProjectionError> {
-    use crate::operation::sketch::projected_point_ids;
     let [start_id, end_id, center_id] = projected_point_ids(id);
     let world = |p: &Point| Point3::new(p.x(), p.y(), p.z());
     let (first, last) = edge.endpoints();

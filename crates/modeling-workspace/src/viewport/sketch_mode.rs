@@ -270,7 +270,7 @@ pub fn edit_snap(sketch: &Sketch, cursor: Point2D, px_per_world: f64) -> Snap {
 }
 
 use modeling_module::operation::sketch::{
-    SketchChange, SketchConstraint, SketchPoint, ORIGIN, X_AXIS, Y_AXIS,
+    projected_point_ids, SketchChange, SketchConstraint, SketchPoint, ORIGIN, X_AXIS, Y_AXIS,
 };
 use modeling_module::operation::Operation;
 
@@ -1098,21 +1098,32 @@ pub fn delete_changes(sketch: &Sketch, picks: &[SketchPick]) -> Vec<SketchChange
             SketchPick::Point(_) | SketchPick::Entity(_) => None,
         })
         .collect();
+    // A point projections share belongs to the one that put it there.
+    let foreign = |point: &Uuid, entity: Uuid| {
+        sketch
+            .entities
+            .iter()
+            .any(|(other, _)| *other != entity && projected_point_ids(*other).contains(point))
+    };
     // A deleted point takes the entities built on it along.
     let entities: Vec<Uuid> = sketch
         .entities
         .iter()
         .filter(|(id, entity)| {
             picks.contains(&SketchPick::Entity(*id))
-                || entity.points().iter().any(|p| points.contains(p))
+                || entity
+                    .points()
+                    .iter()
+                    .any(|p| points.contains(p) && !foreign(p, *id))
         })
         .map(|(id, _)| *id)
         .collect();
-    let deleted_endpoints = sketch
+    let deleted_endpoints: Vec<Uuid> = sketch
         .entities
         .iter()
         .filter(|(id, _)| entities.contains(id))
-        .flat_map(|(_, entity)| entity.points());
+        .flat_map(|(id, entity)| entity.points().into_iter().filter(|p| !foreign(p, *id)))
+        .collect();
     for point in deleted_endpoints {
         let still_used = sketch
             .entities

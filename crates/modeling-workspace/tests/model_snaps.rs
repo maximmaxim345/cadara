@@ -3,7 +3,7 @@ use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, R
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPlane, SketchPoint,
 };
-use modeling_module::operation::{ModelingOperation, Operation};
+use modeling_module::operation::{ModelingChange, ModelingOperation, Operation};
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
 use modeling_module::session_data::{ConstraintKind, SketchTool};
 use modeling_module::topo::name::SubshapeKind;
@@ -11,7 +11,7 @@ use modeling_workspace::viewport::constrain::{self, Click, Fit};
 use modeling_workspace::viewport::inference::ModelSnaps;
 use modeling_workspace::viewport::point_drag::PointDrag;
 use modeling_workspace::viewport::sketch_mode::{
-    pick_at, snap, tool_click, Cursor, SketchPick, ToolState,
+    delete_changes, pick_at, snap, tool_click, Cursor, SketchPick, ToolState,
 };
 use module::DataSection;
 use uuid::Uuid;
@@ -38,6 +38,14 @@ fn point(n: u128, x: f64, y: f64) -> (Uuid, SketchPoint) {
 
 /// The geometry of a unit cube standing on the XY plane, as projected into a sketch on that plane.
 fn cube_snaps() -> ModelSnaps {
+    ModelSnaps(cube().build().projectable(SKETCH))
+}
+
+/// The empty sketch on the plane of the cube's bottom.
+const SKETCH: Uuid = Uuid::from_u128(300);
+
+/// A unit cube standing on the XY plane with an empty sketch on that plane.
+fn cube() -> PersistentData {
     let corners = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];
     let square = Sketch {
         plane: SketchPlane::World(Plane::XY),
@@ -57,7 +65,7 @@ fn cube_snaps() -> ModelSnaps {
             .collect(),
         ..Sketch::default()
     };
-    let (base, sketch) = (Uuid::from_u128(100), Uuid::from_u128(300));
+    let base = Uuid::from_u128(100);
     let mut pd = PersistentData::default();
     for (id, operation) in [
         (base, ModelingOperation::Sketch(square)),
@@ -72,7 +80,7 @@ fn cube_snaps() -> ModelSnaps {
             }),
         ),
         (
-            sketch,
+            SKETCH,
             ModelingOperation::Sketch(Sketch {
                 plane: SketchPlane::World(Plane::XY),
                 ..Sketch::default()
@@ -87,7 +95,7 @@ fn cube_snaps() -> ModelSnaps {
             part_number: None,
         }));
     }
-    ModelSnaps(pd.build().projectable(sketch))
+    pd
 }
 
 /// The kinds of the projections `changes` store, each before its first use.
@@ -417,4 +425,75 @@ fn a_placing_click_near_a_model_edge_parallel_to_the_dimensioned_line_places_it(
     );
     let click = constrain::click(ConstraintKind::Dimension, &sketch, &mut picks, pick);
     assert!(matches!(click, Click::Place(_)), "{click:?}");
+}
+
+/// The cube's sketch walked after storing the cube's projections whose points lie at `pieces`, with their ids.
+fn walked_projections(pieces: &[&[(f64, f64)]]) -> (Vec<Uuid>, Sketch) {
+    let mut pd = cube();
+    let projectable = pd.build().projectable(SKETCH);
+    let mut ids = vec![];
+    for piece in pieces {
+        let projection = projectable
+            .iter()
+            .find(|p| {
+                p.points.len() == piece.len()
+                    && piece.iter().all(|(x, y)| {
+                        p.points
+                            .iter()
+                            .any(|(_, at)| at.distance(Point2D::new(*x, *y)) < 1e-9)
+                    })
+            })
+            .expect("the cube has this corner or edge");
+        ids.push(projection.id);
+        pd.apply(ModelingTransaction::Edit {
+            step_id: SKETCH,
+            change: ModelingChange::Sketch(SketchChange::AddEntity {
+                id: projection.id,
+                entity: projection.entity.clone(),
+            }),
+        });
+    }
+    let walked = pd
+        .build()
+        .sketches
+        .into_iter()
+        .find(|(step, _)| *step == SKETCH)
+        .expect("the sketch is walked")
+        .1;
+    (ids, walked)
+}
+
+/// The id of the point `sketch` holds at `(x, y)`.
+fn point_id_at(sketch: &Sketch, x: f64, y: f64) -> Uuid {
+    sketch
+        .points
+        .iter()
+        .find(|(_, p)| p.pos.distance(Point2D::new(x, y)) < 1e-9)
+        .expect("a point lies there")
+        .0
+}
+
+#[test]
+fn deleting_a_corner_two_projected_edges_share_deletes_only_the_edge_it_came_with() {
+    let (ids, walked) = walked_projections(&[&[(0.0, 0.0), (1.0, 0.0)], &[(1.0, 0.0), (1.0, 1.0)]]);
+    let corner = point_id_at(&walked, 1.0, 0.0);
+    let deleted: Vec<Uuid> = delete_changes(&walked, &[SketchPick::Point(corner)])
+        .into_iter()
+        .filter_map(|c| match c {
+            SketchChange::DeleteEntity { id } => Some(id),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(deleted, [ids[0]]);
+}
+
+#[test]
+fn deleting_a_projected_edge_keeps_the_projected_vertex_at_its_end() {
+    let (ids, walked) = walked_projections(&[&[(0.0, 0.0), (1.0, 0.0)], &[(1.0, 0.0)]]);
+    let corner = point_id_at(&walked, 1.0, 0.0);
+    let changes = delete_changes(&walked, &[SketchPick::Entity(ids[0])]);
+    assert!(
+        !changes.contains(&SketchChange::DeletePoint { id: corner }),
+        "{changes:?}"
+    );
 }

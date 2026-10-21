@@ -327,12 +327,17 @@ impl SketchPattern {
         let Some((_, entity)) = sketch.entities.iter().find(|(i, _)| *i == id) else {
             return false;
         };
-        // A walked sketch shows a projected edge as a curve on these points.
-        let projected = projected_point_ids(id);
+        // A walked sketch shows a projected edge as a curve on points of projections.
+        let projected = |p: &Uuid| {
+            sketch
+                .entities
+                .iter()
+                .any(|(e, _)| projected_point_ids(*e).contains(p))
+        };
         matches!(
             entity,
             SketchEntity::Line { .. } | SketchEntity::Circle { .. } | SketchEntity::Arc { .. }
-        ) && !entity.points().iter().any(|p| projected.contains(p))
+        ) && !entity.points().iter().any(projected)
             && sketch.pattern_copy(id).is_none()
             && !self.kind.references().contains(&id)
     }
