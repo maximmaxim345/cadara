@@ -87,7 +87,8 @@ In sketch mode the header replaces the Document and Create groups with:
   every industry tool (SolidWorks Smart Dimension, Fusion Sketch Dimension).
 - No `Finish sketch` button and no loose sketch name in the header. The name
   lives in the dialog title ("Sketch 2"), finishing is the dialog's `Accept`
-  (Enter when no field has focus), abandoning is `Cancel`. Onshape uses the
+  (Enter when no field has focus, except right after digits nothing
+  took, which say what to do instead), abandoning is `Cancel`. Onshape uses the
   same dialog with check and cross. This follows the owner's extrude.png
   pattern instead of Fusion's "Finish Sketch" toolbar button.
 - Constrain buttons are never greyed just because nothing is selected. They

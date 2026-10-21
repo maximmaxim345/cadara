@@ -700,7 +700,10 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   the step's next number (after the last to the first). Esc reverts the
   draft to where typing started, leaving no undo step. A menu, the pick
   list or the Delete parameter confirm keeps digits and Enter from the
-  draft.
+  draft. In sketch mode a digit nothing takes shows what to do in the
+  dialog ("Pick what to dimension first",
+  `PartWorkspace::drop_sketch_typing`), and the Enter after it only drops
+  it instead of accepting the sketch, unless a press or Esc came between.
 - The suggestion bar (`part/suggestions.rs`, `Panels::suggestions`) floats
   at the bottom center: the selection's name and up to three tiles, the
   first entries of a fixed list per kind of selection that the selection
