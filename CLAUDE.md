@@ -239,7 +239,8 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   the header, the left column, the dialog or the view cube at their
   measured sizes (`view_frame::covers`, `navigation::fit_if_covered`).
   When the user zoomed since the last automatic framing, it only pans the
-  scene into the free area at that zoom. A press or wheel scroll drops the
+  scene into the free area at that zoom, unless the scene reaches behind
+  the camera or past its far plane. A press or wheel scroll drops the
   framing, a camera turn postpones it until the turn ends, and preview
   rebuilds never frame.
 - Entering a sketch aligns the camera orthographically onto the plane and

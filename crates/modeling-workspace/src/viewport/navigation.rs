@@ -73,6 +73,10 @@ pub fn fit_if_covered(
         return;
     };
     let Some(screen) = state.camera.screen_box(points, bounds) else {
+        // Points past the camera's depth range lie out of the view.
+        if !points.is_empty() {
+            state.fit_animated();
+        }
         return;
     };
     let covered = request.covers.iter().any(|cover| {

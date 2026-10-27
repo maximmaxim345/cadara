@@ -560,6 +560,29 @@ fn a_zoom_out_request_keeps_a_zoom_the_scene_fits_at() {
 }
 
 #[test]
+fn a_request_frames_a_scene_reaching_past_the_camera() {
+    let (mut state, mut points) = dialog_over_box();
+    for point in &mut points {
+        if point.z > 0.0 {
+            point.z = 4000.0;
+        }
+    }
+    state.scene_bounds = Some((Vec3::splat(-10.0), Vec3::new(10.0, 10.0, 4000.0)));
+    assert!(state.camera.screen_box(&points, bounds()).is_none());
+
+    frame_for_dialog(&mut state, &points);
+
+    let screen = state
+        .camera
+        .screen_box(&points, bounds())
+        .expect("the framed scene lies in front of the camera");
+    assert!(
+        screen.is_within(&bounds()),
+        "{screen:?} runs out of the view"
+    );
+}
+
+#[test]
 fn a_dialog_opened_during_a_turn_frames_once_it_ends() {
     let (mut state, points) = dialog_over_box();
     state.orient(StandardView::Front.yaw_pitch(), false);
