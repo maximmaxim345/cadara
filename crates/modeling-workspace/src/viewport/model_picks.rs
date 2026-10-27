@@ -118,7 +118,11 @@ fn model_hit(
             let under = face_hit(mesh, &ray, clip);
             return Some(
                 snap_of(mesh, &hit, under.as_ref(), ray.dir, near)
-                    .filter(|snap| near(snap.point.at) <= SNAP_MARKER_PX)
+                    // A click on an edge's middle measures the edge.
+                    .filter(|snap| {
+                        snap.point.kind != SnapKind::EdgeMidpoint
+                            && near(snap.point.at) <= SNAP_MARKER_PX
+                    })
                     .map_or(ModelHit::Pick(hit), |snap| ModelHit::Snap(Box::new(snap))),
             );
         }

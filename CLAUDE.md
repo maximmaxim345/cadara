@@ -629,7 +629,10 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   sets the axis to Y for edge and vertex snaps, Z otherwise, unless the
   axis was chosen. A new joint is named after its type ("Revolute 1").
 - Section, Measure and the view controls are shared by both workspaces
-  (`crates/cadara/src/analysis.rs`). Sections are saved per user in
+  (`crates/cadara/src/analysis.rs`). Measure picks faces, edges and,
+  within 16 px, their ends, centers and face centers as points. A click on
+  an edge's middle measures the edge (length, radius of an arc), like
+  Fusion. Sections are saved per user in
   `PersistentUserData`, outside undo like the camera. Each one is a row
   with an eye in the Sections group under the Design timeline (a Sections
   panel in an Assembly), shown once one exists. Shown sections cut

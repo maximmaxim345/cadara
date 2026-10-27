@@ -521,6 +521,70 @@ fn click_toggles_selection() {
     assert!(state.selected.is_empty(), "second click deselects");
 }
 
+/// Clicks each of `points` on the demo box seen from above with the Measure tool.
+fn measure_clicks(points: &[Vec3]) -> modeling_workspace::viewport::state::ModelingViewportState {
+    use modeling_workspace::viewport::scene_nodes::UpdateStateNode;
+    use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
+    use viewport::{ProjectState, ViewportEvent};
+
+    let mut reg = project::ModuleRegistry::new();
+    reg.register::<modeling_module::ModelingModule>();
+    let mut proj = project::Project::new();
+    let view = proj.create_view(&reg).unwrap();
+    let mut cb = project::ChangeBuilder::from(&view);
+    let data_uuid = view
+        .create_document::<modeling_module::ModelingModule>(&mut cb, "/doc".try_into().unwrap())
+        .primary;
+    proj.apply_changes(cb, &reg).unwrap();
+    let view = std::sync::Arc::new(proj.create_view(&reg).unwrap());
+    let (tracked, _recorder) = project::TrackedProjectView::new(view);
+    let project_state = ProjectState::Valid(tracked, 1);
+
+    let mesh = rich_mesh(&demo_box());
+    let bounds = test_bounds();
+    let camera = test_camera();
+    let mut state = ModelingViewportState {
+        camera: camera.clone(),
+        pick_mode: PickMode::Measure,
+        ..ModelingViewportState::default()
+    };
+    for point in points {
+        let ndc = camera.view_projection_matrix().project_point3(*point);
+        let at = iced::Point::new(
+            (ndc.x + 1.0) / 2.0 * bounds.width,
+            (1.0 - ndc.y) / 2.0 * bounds.height,
+        );
+        for event in [
+            iced::mouse::Event::CursorMoved { position: at },
+            iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left),
+            iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left),
+        ] {
+            state = UpdateStateNode { data_uuid }.run(
+                &ViewportEvent {
+                    event: iced::Event::Mouse(event),
+                    bounds,
+                    cursor: iced::advanced::mouse::Cursor::Available(at),
+                },
+                &state,
+                &project_state,
+                &mesh,
+                &modeling_workspace::viewport::state::DrawnPoints::default(),
+            );
+        }
+    }
+    state
+}
+
+#[test]
+fn measure_takes_an_edge_clicked_in_its_middle() {
+    let state = measure_clicks(&[Vec3::new(0.5, 0.0, 0.3)]);
+    assert!(state.picked_snaps.is_empty(), "{:?}", state.picked_snaps);
+    let [edge] = state.selected.iter().collect::<Vec<_>>()[..] else {
+        panic!("one pick, got {:?}", state.selected);
+    };
+    assert_eq!(edge.kind, SubshapeKind::Edge);
+}
+
 #[test]
 fn hover_follows_the_camera_under_a_resting_pointer() {
     use modeling_workspace::viewport::scene_nodes::UpdateStateNode;

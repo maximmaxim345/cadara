@@ -350,7 +350,7 @@ its row menu and `msg section:delete:<n>` deletes it.
 
 `msg measure` (or key `u`) opens or closes the Measure panel. Its picks use
 `PickMode::Measure`: faces and edges, or a snap point when the cursor is
-within 16 px of it.
+within 16 px of it, except an edge's midpoint, which picks the edge.
 
 Section, Measure, `msg fit`, `msg projection` and `msg view:` work the same
 in Part and Assembly tabs (`crates/cadara/src/analysis.rs`).
