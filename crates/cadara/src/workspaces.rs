@@ -438,6 +438,7 @@ fn map_panels<'a, M: 'a>(
             .into_iter()
             .map(|suggestion| suggestion.map(wrap))
             .collect(),
+        notice: panels.notice,
     }
 }
 

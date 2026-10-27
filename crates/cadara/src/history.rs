@@ -55,26 +55,18 @@ impl App {
         self.undo_notice = Some((text, Instant::now() + NOTICE_TIME));
     }
 
-    /// Bottom-centered notice of the last two-finger tap undo, `bottom` above the edge, until its time runs out.
-    pub(crate) fn undo_notice_banner(&self, bottom: f32) -> Option<iced::Element<'_, Message>> {
-        let (text, _) = self.undo_notice.as_ref()?;
-        let notice = iced::widget::container(
-            iced::widget::text(text.as_str()).size(icara::theme::TEXT_BODY),
-        )
-        .style(icara::theme::panel_style)
-        .padding([6, 12]);
-        Some(
-            iced::widget::container(icara::shield(notice))
-                .width(iced::Length::Fill)
-                .height(iced::Length::Fill)
-                .align_x(iced::alignment::Horizontal::Center)
-                .align_y(iced::alignment::Vertical::Bottom)
-                .padding(iced::Padding {
-                    bottom,
-                    ..iced::Padding::new(16.0)
-                })
-                .into(),
-        )
+    /// The notice of the last two-finger tap undo until its time runs out, else the workspace's `notice`.
+    pub(crate) fn notice(&self, notice: Option<String>) -> Option<iced::Element<'_, Message>> {
+        let text = self
+            .undo_notice
+            .as_ref()
+            .map(|(text, _)| text.clone())
+            .or(notice)?;
+        let notice =
+            iced::widget::container(iced::widget::text(text).size(icara::theme::TEXT_BODY))
+                .style(icara::theme::panel_style)
+                .padding([6, 12]);
+        Some(icara::shield(notice))
     }
 }
 

@@ -23,6 +23,8 @@ pub struct Panels<'a, M> {
     pub selection: Option<String>,
     /// What the suggestion bar at the bottom of the viewport offers, no bar while empty.
     pub suggestions: Vec<Suggestion<M>>,
+    /// A short notice the shell floats above the suggestion bar.
+    pub notice: Option<String>,
 }
 
 /// A dialog of a workspace and how the shell tells it the size it got.

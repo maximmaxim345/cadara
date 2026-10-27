@@ -68,20 +68,38 @@ impl App {
             panels.side.into_iter().map(map).collect(),
             &history,
         );
+        let sheet_shown = panels.dialog.is_some()
+            && !matches!(page.layout().dialog, workspace::DialogPlace::Float { .. });
+        let notice = self.notice(panels.notice);
+        let (notice, sheet_notice) = if sheet_shown {
+            (None, notice)
+        } else {
+            (notice, None)
+        };
         let shell: [Option<iced::Element<'_, Message>>; 4] = [
             page.header()
                 .then(|| measured(shield(self.header()), Message::HeaderResized).into()),
             column_layer,
             suggestions,
-            self.file_error_banner()
-                .or_else(|| self.undo_notice_banner(notice_bottom)),
+            self.file_error_banner().or_else(|| {
+                notice.map(|notice| {
+                    container(notice)
+                        .center_x(Fill)
+                        .align_bottom(Fill)
+                        .padding(iced::Padding {
+                            bottom: notice_bottom,
+                            ..iced::Padding::new(16.0)
+                        })
+                        .into()
+                })
+            }),
         ];
         let mut middle = Some(self.bar_or_all_tools(page, sheet, bar));
         let floating = (page.small() && !page.panels && panels.dialog.is_none())
             .then(|| self.floating_buttons(page, &history, middle.take()));
         let dialog = panels
             .dialog
-            .map(|dialog| self.dialog_layer(page, dialog, &history, middle.take()));
+            .map(|dialog| self.dialog_layer(page, dialog, &history, middle.take(), sheet_notice));
         let switcher_left = if page.dims() {
             page.drawer_width() + FLOAT_MARGIN
         } else {
@@ -400,6 +418,7 @@ impl App {
         dialog: workspace::Dialog<'a, WorkspaceMessage>,
         history: &workspace::History<WorkspaceMessage>,
         middle: Option<Middle<'a>>,
+        notice: Option<iced::Element<'a, Message>>,
     ) -> iced::Element<'a, Message> {
         let content = dialog.content.map(Message::Workspace);
         let placed = match page.layout().dialog {
@@ -433,6 +452,10 @@ impl App {
         let placed = iced::widget::sensor(placed)
             .key(dialog.key)
             .on_show(|_| Message::DialogShown);
+        let floating = column![]
+            .push(notice.map(|notice| container(notice).center_x(Fill)))
+            .push(self.floating_column(page, history, middle))
+            .spacing(8);
         match page.layout().dialog {
             workspace::DialogPlace::Float { at, .. } => container(placed)
                 .padding(iced::Padding {
@@ -444,15 +467,13 @@ impl App {
                 .into(),
             workspace::DialogPlace::Bottom => column![
                 space().height(Fill),
-                container(self.floating_column(page, history, middle)).padding(FLOAT_MARGIN),
+                container(floating).padding(FLOAT_MARGIN),
                 placed,
             ]
             .into(),
             workspace::DialogPlace::Side { .. } => container(row![
                 placed,
-                container(self.floating_column(page, history, middle))
-                    .align_bottom(Fill)
-                    .padding(FLOAT_MARGIN),
+                container(floating).align_bottom(Fill).padding(FLOAT_MARGIN),
             ])
             .padding(iced::Padding {
                 top: if page.header() {

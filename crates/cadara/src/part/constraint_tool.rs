@@ -359,15 +359,12 @@ impl PartWorkspace {
         }
     }
 
-    /// The dialog prompt: a notice, or what the armed constraint needs next.
+    /// The dialog prompt: what the armed constraint needs next.
     pub(crate) fn constraint_prompt(
         &self,
         cx: &ViewCx<'_>,
         sketch: &Sketch,
     ) -> Option<(String, bool)> {
-        if let Some(notice) = &self.sketch_notice {
-            return Some((notice.text.clone(), true));
-        }
         let kind = Self::armed_constraint(cx)?;
         let (_, picks) = Self::sketch_picks(cx);
         Some((

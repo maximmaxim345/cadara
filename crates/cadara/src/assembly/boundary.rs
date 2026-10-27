@@ -532,6 +532,7 @@ impl AssemblyWorkspace {
             title_menu: Vec::new(),
             selection: None,
             suggestions: Vec::new(),
+            notice: None,
         }
     }
 

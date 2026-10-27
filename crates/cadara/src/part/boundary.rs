@@ -221,6 +221,7 @@ impl PartWorkspace {
             title_menu: Self::units_menu_items(cx),
             selection,
             suggestions,
+            notice: self.sketch_notice.as_ref().map(|n| n.text.clone()),
         }
     }
 }
