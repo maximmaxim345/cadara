@@ -113,6 +113,10 @@ impl PartWorkspace {
     /// Enter: commits the typed dimension, converts the ruler, drops typing nothing took, else accepts the sketch or the step dialog.
     pub(crate) fn confirm(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
         let dropped_typing = std::mem::take(&mut self.dropped_typing);
+        // A value box that grew out of the view no longer takes the Enter that keeps its number.
+        if self.number_edit.is_some() {
+            return self.submit_number(cx);
+        }
         if self.dimension_edit.is_some() {
             self.commit_ruler(cx, true);
         } else if Self::ruler(&cx.read()).is_some() {

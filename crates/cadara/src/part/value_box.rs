@@ -176,7 +176,7 @@ impl PartWorkspace {
             .as_ref()
             .is_some_and(|e| !e.in_box && e.number == number)
         {
-            self.number_edit = None;
+            self.end_number_edit();
         }
     }
 
@@ -240,11 +240,20 @@ impl PartWorkspace {
 
     /// Enter in a dialog number field: keeps what was typed, or finishes the dialog when nothing was.
     pub(crate) fn submit_number(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
-        if self.number_edit.take().is_some() {
+        if self.end_number_edit() {
             self.params.typing = None;
             return unfocus();
         }
         self.update_tree(cx, &crate::part::design_panel::StepMessage::AcceptStep)
+    }
+
+    /// Keeps what was typed, framing the scene like a typed dimension when it changed the number.
+    fn end_number_edit(&mut self) -> bool {
+        let Some(edit) = self.number_edit.take() else {
+            return false;
+        };
+        self.typed_fit_pending |= self.numbers.get(&edit.number) != Some(&edit.original);
+        true
     }
 
     /// Esc while typing: reverts the draft to where typing started, leaving no undo step.
@@ -286,7 +295,7 @@ impl PartWorkspace {
         };
         self.number_target = Some(numbers[(index + 1) % numbers.len()]);
         self.params.typing = None;
-        let typing = self.number_edit.take().is_some() || self.focused_number.take().is_some();
+        let typing = self.end_number_edit() || self.focused_number.take().is_some();
         if typing {
             return unfocus();
         }
@@ -404,7 +413,7 @@ impl PartWorkspace {
                     .chain(iced::widget::operation::select_all(VALUE_BOX_FIELD));
             }
             ValueBoxMessage::Commit => {
-                self.number_edit = None;
+                self.end_number_edit();
                 self.params.typing = None;
             }
         }

@@ -688,19 +688,22 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
 - Every drag handle of a draft has a value box beside its tip
   (`part/value_box.rs`) with the number's label, value and unit. A
   click types into it, Enter or a click outside keeps the value, Esc puts
-  the old one back. Lengths snap by size: 0.1 mm below 1 mm, then 1, 10
-  and 100 mm from 1, 10 and 100 mm, never finer than a step that spans
-  4 px on screen (8 px for a finger). Angles snap to 15, 5 or 1
-  degree as the knob's circle has a radius under 150, under 600 or more
-  px. Shift drags freely.
+  the old one back. A kept value that changed the number frames the scene
+  like a typed sketch dimension when the draft reaches under a panel or
+  out of the view, unless a press in the view kept it. Lengths snap by
+  size: 0.1 mm below 1 mm, then 1, 10 and 100 mm from 1, 10 and 100 mm,
+  never finer than a step that spans 4 px on screen (8 px for a finger).
+  Angles snap to 15, 5 or 1 degree as the knob's circle has a radius
+  under 150, under 600 or more px. Shift drags freely.
 - A step dialog's first number takes typing as soon as it opens, also
   while a pick field picks (`PartWorkspace::typing_target`), not while an
   Image calibrates: its value box, or its dialog field while no box shows
   for it, is outlined in `ACCENT`. A digit, `.` or `-` that no text field
   takes (`keys::shortcut`) replaces the number and keeps typing there,
   keys that follow append, letters stay shortcuts. Enter keeps the typed
-  value, Enter with nothing typed finishes the dialog, Tab moves typing to
-  the step's next number (after the last to the first). Esc reverts the
+  value, Enter with nothing typed finishes the dialog, Tab moves typing
+  to the step's next number (after the last to the first). Enter, Tab and
+  leaving the field frame like the value box. Esc reverts the
   draft to where typing started, leaving no undo step. A menu, the pick
   list or the Delete parameter confirm keeps digits and Enter from the
   draft. In sketch mode a digit nothing takes shows what to do in the
