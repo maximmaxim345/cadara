@@ -1274,7 +1274,7 @@ const LOST_CONTENT: &str = "This document lost its content";
 const KIND_GLYPH_SIZE: f32 = 16.0;
 
 /// The pencil before the name of a document that keeps an open draft.
-fn kept_mark(kept: bool) -> Option<iced::Element<'static, Message>> {
+pub fn kept_mark(kept: bool) -> Option<iced::Element<'static, Message>> {
     kept.then(|| icara::icon(icara::Icon::Draft, 14.0, icara::theme::INK))
 }
 

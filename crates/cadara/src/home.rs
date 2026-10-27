@@ -1122,7 +1122,7 @@ impl App {
     }
 
     /// One project card: name, document count, collection, and the
-    /// thumbnail of its most recently edited document.
+    /// thumbnail of its most recently edited document, with a pencil while a document keeps a draft.
     pub(crate) fn project_card<'a>(&'a self, p: &'a ProjectCard) -> iced::Element<'a, Message> {
         let renaming = match &self.home.draft {
             Some(Draft::RenameProject { path, name }) if *path == p.path => Some(name.as_str()),
@@ -1158,8 +1158,17 @@ impl App {
                 None,
             )
         } else {
+            let kept = if self.project_view_of(&p.path).is_some() {
+                p.documents.iter().any(|d| self.keeps_draft(&p.path, d.id))
+            } else {
+                !p.kept.is_empty()
+            };
             icara::card(
-                icara::card_title(p.name.clone()),
+                iced::widget::row![]
+                    .push(crate::explorer::kept_mark(kept))
+                    .push(icara::card_title(p.name.clone()))
+                    .spacing(8)
+                    .align_y(iced::Alignment::Center),
                 body,
                 footer,
                 aside,

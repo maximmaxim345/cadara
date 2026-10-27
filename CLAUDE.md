@@ -224,7 +224,7 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
 - An open step dialog survives closing its tab and quitting: its draft is
   kept in the project's `draft.recovery` and reopens silently with its
   dialog, and the document shows a pencil mark in the tab bar and on the
-  Projects page. Only Finish or Cancel end a draft. While a shown draft
+  Projects page, its project card too. Only Finish or Cancel end a draft. While a shown draft
   waits for its first drawn build, `draft.opening` names it. When that
   build crashed the app, the next open shows that draft with the preview
   off and a note until a value changes, an undo or redo, or Finish.
