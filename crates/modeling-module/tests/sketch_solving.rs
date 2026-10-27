@@ -1,6 +1,6 @@
 use modeling_module::operation::sketch::{
     DistanceAxis, Plane, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity,
-    SketchPlane, SketchPoint, ORIGIN,
+    SketchPlane, SketchPoint, ORIGIN, X_AXIS,
 };
 use modeling_module::operation::sketch_solve::{
     apply_solution, classify_addition, driving_changes, sketch_definition, solve_sketch,
@@ -722,4 +722,62 @@ fn two_points_line_up_horizontally_and_vertically_with_the_origin() {
     let at = |id| solved.positions.iter().find(|(i, _)| *i == id).unwrap().1;
     assert!(at(level).y.abs() < 1e-9, "{:?}", at(level));
     assert!(at(above).x.abs() < 1e-9, "{:?}", at(above));
+}
+
+#[test]
+fn a_tangent_chain_stays_smooth_when_its_arc_grows() {
+    let line = |id, start, end| {
+        (
+            Uuid::from_u128(id),
+            SketchEntity::Line {
+                start: Uuid::from_u128(start),
+                end: Uuid::from_u128(end),
+            },
+        )
+    };
+    let sketch = Sketch {
+        points: vec![
+            at(1, 0.0, 0.0, false),
+            at(2, 6.0, 0.0, false),
+            at(3, 6.0, 7.0, false),
+            at(4, 13.0, 7.0, false),
+            at(5, 13.0, 14.0, false),
+        ],
+        entities: vec![line(11, 1, 2), arc(12, 3, 2, 4), line(13, 4, 5)],
+        constraints: vec![
+            (
+                Uuid::from_u128(21),
+                SketchConstraint::Coincident {
+                    a: Uuid::from_u128(1),
+                    b: ORIGIN,
+                },
+            ),
+            (
+                Uuid::from_u128(22),
+                SketchConstraint::PointOnEntity {
+                    point: Uuid::from_u128(2),
+                    entity: X_AXIS,
+                },
+            ),
+            (Uuid::from_u128(23), tangent(11, 12)),
+            (Uuid::from_u128(24), tangent(13, 12)),
+            (Uuid::from_u128(25), radius(12, 20.0)),
+        ],
+        ..Sketch::default()
+    };
+    let solved = solve_sketch(&sketch, None);
+    assert_eq!(solved.status, SolveStatus::Converged);
+    let at = |id| {
+        let id = Uuid::from_u128(id);
+        solved.positions.iter().find(|(i, _)| *i == id).unwrap().1
+    };
+    let (start, joint, center, end, far) = (at(1), at(2), at(3), at(4), at(5));
+    assert!(joint.x > start.x, "the first line turned back: {joint:?}");
+    // The arc runs counterclockwise, so the line leaving its end turns the radius a quarter left.
+    let (rx, ry) = (end.x - center.x, end.y - center.y);
+    let (dx, dy) = (far.x - end.x, far.y - end.y);
+    assert!(
+        (-ry).mul_add(dx, rx * dy) > 0.0,
+        "the last line folds back over the arc: {end:?} to {far:?}"
+    );
 }

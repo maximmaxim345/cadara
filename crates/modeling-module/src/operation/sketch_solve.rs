@@ -11,6 +11,7 @@ use std::collections::hash_map::Entry;
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::collections::VecDeque;
+use std::f64::consts::FRAC_PI_2;
 use uuid::Uuid;
 
 /// Positions and radii after solving, which the UI commits as `MovePoint` and `SetCircleRadius` changes.
@@ -382,9 +383,23 @@ fn translate_constraint(
                             center,
                             radius,
                         },
-                        |p| Constraint::Perpendicular {
-                            a: l,
-                            b: (center, p),
+                        |p| {
+                            let ((cx, cy), (px, py)) = (sys.point(center), sys.point(p));
+                            let ((ax, ay), (bx, by)) = (sys.point(l.0), sys.point(l.1));
+                            let turn = (px - cx).mul_add(by - ay, -(py - cy) * (bx - ax));
+                            // The line keeps the side it runs to, so a solve never folds it back over the curve.
+                            if turn.abs() > 0.0 {
+                                Constraint::Angle {
+                                    a: (center, p),
+                                    b: l,
+                                    radians: FRAC_PI_2.copysign(turn),
+                                }
+                            } else {
+                                Constraint::Perpendicular {
+                                    a: l,
+                                    b: (center, p),
+                                }
+                            }
                         },
                     ));
                 }
