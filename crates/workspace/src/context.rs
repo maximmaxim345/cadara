@@ -16,6 +16,8 @@ pub enum Request {
     Thumbnails,
     /// Turns the touch density setting on or off.
     ForceTouchDensity(bool),
+    /// Shows a short notice at the bottom of the document page in place of the file error banner.
+    Notice(String),
 }
 
 /// Write access to the data of a tab, for a workspace handling a message.

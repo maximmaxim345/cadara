@@ -515,6 +515,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   (`SketchPattern::center_pick`). Editing a stored pattern
   keeps its type: the dialog names it without the Type segment and the
   other Pattern buttons are greyed.
+- A notice at the bottom names the file an export made ("Exported
+  Untitled 1.stl", "Downloading Untitled 1.stl" on the web) and replaces
+  the error banner, which says why an export made none.
 - An Assembly exports its shown instances where they are placed, each
   instance's solids separate and sub-assemblies flattened in STL and 3MF,
   nested in STEP. A placed sub-assembly exports as it shows, with every

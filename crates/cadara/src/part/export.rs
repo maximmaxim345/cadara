@@ -77,8 +77,8 @@ impl PartWorkspace {
                     .export_solids(&cx.read(), dialog.exported_part())
                     .ok_or(crate::export::ExportError::Empty)
                     .and_then(|shape| crate::export::write(&shape, choices, &path));
-                if let Err(e) = written {
-                    cx.request(workspace::Request::FileError(format!("Export failed. {e}")));
+                if let Some(request) = crate::export::outcome(written.map(Some)) {
+                    cx.request(request);
                 }
             }
             ExportMessage::Close => self.export = None,
@@ -94,8 +94,8 @@ impl PartWorkspace {
         let saved = crate::export::save(&name, dialog.choices, || {
             self.export_solids(&cx.read(), dialog.exported_part())
         });
-        if let Err(e) = saved {
-            cx.request(workspace::Request::FileError(format!("Export failed. {e}")));
+        if let Some(request) = crate::export::outcome(saved) {
+            cx.request(request);
         }
     }
 

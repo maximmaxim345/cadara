@@ -530,6 +530,10 @@ impl App {
                 }
             }
             Request::ForceTouchDensity(forced) => self.force_touch_density(forced),
+            Request::Notice(text) => {
+                self.file_error = None;
+                self.show_notice(text);
+            }
         }
     }
 }

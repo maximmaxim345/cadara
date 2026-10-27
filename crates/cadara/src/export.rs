@@ -91,18 +91,24 @@ pub fn assembly_shape(
     (!shape.solids().is_empty()).then_some(shape)
 }
 
-/// Writes the solids of `shape` to `path` as `choices` say.
+/// Writes the solids of `shape` to `path` as `choices` say, returning the file's name.
 ///
 /// # Errors
 /// Returns [`ExportError`] when the file can't be written.
 #[cfg(not(target_arch = "wasm32"))]
-pub fn write(shape: &Shape, choices: Choices, path: &std::path::Path) -> Result<(), ExportError> {
+pub fn write(
+    shape: &Shape,
+    choices: Choices,
+    path: &std::path::Path,
+) -> Result<String, ExportError> {
     if choices.format == Format::Step {
         shape.write_step(path)?;
-        return Ok(());
+    } else {
+        std::fs::write(path, bytes(shape, choices)?)?;
     }
-    std::fs::write(path, bytes(shape, choices)?)?;
-    Ok(())
+    Ok(path
+        .file_name()
+        .map_or_else(String::new, |name| name.to_string_lossy().into_owned()))
 }
 
 /// The STL or 3MF file of the solids of `shape`.
@@ -120,12 +126,12 @@ fn bytes(shape: &Shape, choices: Choices) -> Result<Vec<u8>, ExportError> {
     Ok(write(&parts))
 }
 
-/// Asks where to save the file `name`, then writes `shape` there, or downloads it in the browser.
+/// Asks where to save the file `name` and writes `shape` there, or downloads it in the browser, naming the file made.
 pub(crate) fn save(
     name: &str,
     choices: Choices,
     shape: impl FnOnce() -> Option<Shape>,
-) -> Result<(), ExportError> {
+) -> Result<Option<String>, ExportError> {
     let file_name = format!("{name}.{}", choices.format.extension());
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -139,15 +145,30 @@ pub(crate) fn save(
             .set_file_name(&file_name)
             .save_file()
         else {
-            return Ok(());
+            return Ok(None);
         };
-        write(&shape().ok_or(ExportError::Empty)?, choices, &path)
+        write(&shape().ok_or(ExportError::Empty)?, choices, &path).map(Some)
     }
     #[cfg(target_arch = "wasm32")]
     {
         let bytes = bytes(&shape().ok_or(ExportError::Empty)?, choices)?;
         crate::ui::download::offer(&file_name, &bytes);
-        Ok(())
+        Ok(Some(file_name))
+    }
+}
+
+/// The notice naming the file an export made, or the error why it made none.
+pub(crate) fn outcome(saved: Result<Option<String>, ExportError>) -> Option<workspace::Request> {
+    match saved {
+        Ok(file) => file.map(|file| {
+            let made = if cfg!(target_arch = "wasm32") {
+                "Downloading"
+            } else {
+                "Exported"
+            };
+            workspace::Request::Notice(format!("{made} {file}"))
+        }),
+        Err(e) => Some(workspace::Request::FileError(format!("Export failed. {e}"))),
     }
 }
 

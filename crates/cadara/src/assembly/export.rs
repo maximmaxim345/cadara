@@ -22,15 +22,15 @@ impl AssemblyWorkspace {
                 self.menu = None;
                 self.picker = None;
                 self.export = Some(Choices::default());
-                Ok(())
+                Ok(None)
             }
             ExportMessage::Choose(choices) => {
                 if let Some(open) = &mut self.export {
                     *open = choices;
                 }
-                Ok(())
+                Ok(None)
             }
-            ExportMessage::Save => self.export.take().map_or(Ok(()), |choices| {
+            ExportMessage::Save => self.export.take().map_or(Ok(None), |choices| {
                 let name = cx
                     .view
                     .open_document(cx.document)
@@ -48,14 +48,15 @@ impl AssemblyWorkspace {
                 crate::export::assembly_shape(&self.cache, cx.view, self.data)
                     .ok_or(crate::export::ExportError::Empty)
                     .and_then(|shape| crate::export::write(&shape, choices, &path))
+                    .map(Some)
             }
             ExportMessage::Close => {
                 self.export = None;
-                Ok(())
+                Ok(None)
             }
         };
-        if let Err(e) = done {
-            cx.request(workspace::Request::FileError(format!("Export failed. {e}")));
+        if let Some(request) = crate::export::outcome(done) {
+            cx.request(request);
         }
     }
 

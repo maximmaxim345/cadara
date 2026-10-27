@@ -45,6 +45,10 @@ impl App {
         let text = self
             .route_undo_redo(true)
             .unwrap_or_else(|| "Nothing to undo".into());
+        self.show_notice(text);
+    }
+
+    pub(crate) fn show_notice(&mut self, text: String) {
         self.shell_notice = Some((text, Instant::now() + NOTICE_TIME));
     }
 
@@ -65,10 +69,13 @@ impl App {
             .as_ref()
             .map(|(text, _)| text.clone())
             .or(notice)?;
-        let notice =
-            iced::widget::container(iced::widget::text(text).size(icara::theme::TEXT_BODY))
-                .style(icara::theme::panel_style)
-                .padding([6, 12]);
+        let notice = iced::widget::container(
+            iced::widget::text(text)
+                .size(icara::theme::TEXT_BODY)
+                .wrapping(iced::widget::text::Wrapping::WordOrGlyph),
+        )
+        .style(icara::theme::panel_style)
+        .padding([6, 12]);
         Some(icara::shield(notice))
     }
 }
