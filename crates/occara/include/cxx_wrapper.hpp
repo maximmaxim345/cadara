@@ -2,6 +2,7 @@
 #include "geom.hpp"
 #include "shape.hpp"
 #include "step.hpp"
+#include <BOPAlgo_ArgumentAnalyzer.hxx>
 #include <BRepTopAdaptor_FClass2d.hxx>
 #include <Precision.hxx>
 #include <Standard_Failure.hxx>
@@ -356,6 +357,24 @@ inline Standard_Boolean Shape_is_closed(const Shape& s) {
 
 inline Standard_Real Shape_mass(const Shape& s) {
     return s.mass();
+}
+
+inline bool Shape_self_intersects(const Shape& s) {
+    try {
+        BOPAlgo_ArgumentAnalyzer analyzer;
+        analyzer.SetShape1(s.shape);
+        analyzer.ArgumentTypeMode() = Standard_False;
+        analyzer.SelfInterMode() = Standard_True;
+        analyzer.Perform();
+        for (const BOPAlgo_CheckResult& result : analyzer.GetCheckResult()) {
+            if (result.GetCheckStatus() == BOPAlgo_SelfIntersect) {
+                return true;
+            }
+        }
+        return false;
+    } catch (const Standard_Failure&) {
+        return false;
+    }
 }
 
 inline bool Shape_bounding_box(const Shape& s, rust::Slice<double> out) {

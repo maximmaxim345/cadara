@@ -192,6 +192,12 @@ impl Shape {
         ffi::Shape_mass(&self.0)
     }
 
+    /// Whether faces or edges of the shape cross each other, `false` when the kernel cannot tell.
+    #[must_use]
+    pub fn self_intersects(&self) -> bool {
+        ffi::Shape_self_intersects(&self.0)
+    }
+
     /// Minimum and maximum corner of the box around the shape, `None` for an empty shape.
     #[must_use]
     pub fn bounding_box(&self) -> Option<([f64; 3], [f64; 3])> {
