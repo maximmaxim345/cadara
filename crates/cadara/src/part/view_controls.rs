@@ -137,9 +137,9 @@ impl PartWorkspace {
     }
 
     /// Frames the sketch beside the dialog after a typed dimension, if it reaches under a panel.
-    pub(crate) fn request_sketch_fit(&mut self, cx: &ViewCx<'_>) {
+    pub(crate) fn request_typed_fit(&mut self, cx: &ViewCx<'_>) {
         if Self::session(cx).active_sketch.is_none() {
-            self.sketch_fit_pending = false;
+            self.typed_fit_pending = false;
             cx.viewport
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| {
@@ -152,8 +152,8 @@ impl PartWorkspace {
             .state
             .plugin_state::<ModelingViewportState>()
             .is_some_and(|s| s.recognizer.holding());
-        if self.sketch_fit_pending && !holding {
-            self.sketch_fit_pending = false;
+        if self.typed_fit_pending && !holding {
+            self.typed_fit_pending = false;
             let fit = FitIfCovered {
                 draft: Self::draft(cx).map(|d| d.step.id),
                 covers: Self::sketch_covers(cx),

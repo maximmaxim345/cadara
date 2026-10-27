@@ -129,7 +129,7 @@ impl PartWorkspace {
         Self::sync_preview_guard(cx);
         self.restore_document(cx);
         self.sync_dialog_frame(cx);
-        self.request_sketch_fit(&cx.read());
+        self.request_typed_fit(&cx.read());
         self.analysis.sync_measure(cx.viewport);
         self.sync_pattern_highlight(&cx.read());
         Self::sync_picked_image(&cx.read());
