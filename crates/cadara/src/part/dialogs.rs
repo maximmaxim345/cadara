@@ -528,7 +528,7 @@ impl PartWorkspace {
             ModelingOperation::Sweep(sw) => {
                 if matches!(&sw.regions, RegionSelection::Regions(list) if list.is_empty()) {
                     "Pick the regions to sweep."
-                } else if sw.path_entity.is_none() {
+                } else if sw.path.is_empty() {
                     "Pick the path to sweep along."
                 } else {
                     return None;

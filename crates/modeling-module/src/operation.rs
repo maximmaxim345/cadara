@@ -14,6 +14,7 @@ pub mod reference_image;
 pub mod revolve;
 pub mod shell;
 pub mod sketch;
+mod sketch_chain;
 pub mod sketch_edit;
 pub mod sketch_pattern;
 pub mod sketch_solve;

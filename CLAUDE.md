@@ -276,6 +276,11 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   names itself, one pick fills the field and ends picking, and Flip runs the
   axis the other way until another axis is picked. While the dialog is open
   its axis draws as a dashed line with an arrow where it points.
+- The Path field of Sweep takes the tangent chain of the curve clicked
+  (`Sketch::tangent_chain`): the drawn lines and arcs joined end to end
+  without a corner, up to a corner, a branch or where the chain closes, like
+  Fusion's chain selection. A click on a curve of the picked chain drops it.
+  A sweep that intersects itself or has no volume fails, naming the cause.
 - A sketch on a model face has its origin at the world origin projected onto
   the face. Datums and images on a face center on the face, holes on the
   first click.

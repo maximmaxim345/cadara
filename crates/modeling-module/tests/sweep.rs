@@ -101,7 +101,7 @@ fn sweep_step() -> ModelingOperation {
         profile_sketch: Uuid::from_u128(PROFILE),
         regions: RegionSelection::All,
         path_sketch: Uuid::from_u128(PATH),
-        path_entity: Some(Uuid::from_u128(PATH_ENTITY)),
+        path: vec![Uuid::from_u128(PATH_ENTITY)],
         mode: ExtrudeMode::Add,
     })
 }
@@ -247,6 +247,96 @@ fn sweep_along_a_path_in_the_profile_plane_says_where_the_profile_belongs() {
     );
 }
 
+/// A line up from the origin, a quarter arc of radius 15 turning right and
+/// a line on, all tangent, then a line up from its end at a corner.
+fn bent_path() -> Sketch {
+    let line = |start: u128, end: u128| SketchEntity::Line {
+        start: Uuid::from_u128(start),
+        end: Uuid::from_u128(end),
+    };
+    Sketch {
+        entities: vec![
+            (Uuid::from_u128(50), line(40, 41)),
+            (
+                Uuid::from_u128(51),
+                SketchEntity::Arc {
+                    center: Uuid::from_u128(42),
+                    start: Uuid::from_u128(43),
+                    end: Uuid::from_u128(41),
+                },
+            ),
+            (Uuid::from_u128(52), line(43, 44)),
+            (Uuid::from_u128(53), line(44, 45)),
+        ],
+        ..path_sketch(
+            vec![
+                (40, (0.0, 0.0)),
+                (41, (0.0, 30.0)),
+                (42, (15.0, 30.0)),
+                (43, (15.0, 45.0)),
+                (44, (30.0, 45.0)),
+                (45, (30.0, 60.0)),
+            ],
+            line(40, 41),
+        )
+    }
+}
+
+#[test]
+fn tangent_chain_runs_end_to_end_until_a_corner() {
+    let path = bent_path();
+    let ids = |ids: &[u128]| {
+        ids.iter()
+            .map(|id| Uuid::from_u128(*id))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(path.tangent_chain(Uuid::from_u128(51)), ids(&[52, 51, 50]));
+    assert_eq!(path.tangent_chain(Uuid::from_u128(53)), ids(&[53]));
+}
+
+#[test]
+fn sweep_along_a_tangent_chain_follows_every_curve() {
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        PROFILE,
+        ModelingOperation::Sketch(disc_profile(5.0)),
+    );
+    add(&mut pd, PATH, ModelingOperation::Sketch(bent_path()));
+    let path = [52, 51, 50].map(Uuid::from_u128).to_vec();
+    add(
+        &mut pd,
+        SWEEP,
+        ModelingOperation::Sweep(Sweep {
+            path: path.clone(),
+            ..match sweep_step() {
+                ModelingOperation::Sweep(sweep) => sweep,
+                _ => unreachable!("sweep_step makes a sweep"),
+            }
+        }),
+    );
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    // Pappus: the disc's area times the length of the path through its center.
+    let expected = 25.0 * std::f64::consts::PI * (30.0 + 15.0 * FRAC_PI_2 + 15.0);
+    assert!(
+        (built.shape.mass() - expected).abs() < expected * 1e-4,
+        "mass: {} vs {expected}",
+        built.shape.mass()
+    );
+    let mut swept_along: Vec<Uuid> = built
+        .shape
+        .faces()
+        .filter_map(|f| match built.names.name_of(&Shape::from_face(&f))?.tag {
+            NameTag::SweepSide { path, .. } => Some(path.entity),
+            _ => None,
+        })
+        .collect();
+    swept_along.sort();
+    swept_along.dedup();
+    assert_eq!(swept_along, [50, 51, 52].map(Uuid::from_u128).to_vec());
+}
+
 #[test]
 fn sweep_side_ref_survives_profile_edit() {
     let mut pd = swept_prism();
@@ -311,7 +401,7 @@ fn sweep_with_missing_path_entity_reports_error() {
             profile_sketch: Uuid::from_u128(PROFILE),
             regions: RegionSelection::All,
             path_sketch: Uuid::from_u128(PATH),
-            path_entity: Some(Uuid::from_u128(999)),
+            path: vec![Uuid::from_u128(999)],
             mode: ExtrudeMode::Add,
         }),
     );

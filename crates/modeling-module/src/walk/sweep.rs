@@ -10,36 +10,45 @@ use crate::topo::name::{
 };
 use crate::topo::registry::NameRegistry;
 use nalgebra::Point3;
-use occara::shape::{Edge, OperationError, Shape, Wire};
+use occara::shape::{AddableToWire, Edge, OperationError, Shape, Wire};
 use std::f64::consts::TAU;
 use uuid::Uuid;
 
 impl WalkState<'_> {
     pub(super) fn apply_sweep(&mut self, step: Uuid, s: &Sweep) {
         // A sweep still missing its profiles or path builds nothing.
-        let Some(path_entity) = s.path_entity else {
-            return;
-        };
-        if matches!(&s.regions, RegionSelection::Regions(r) if r.is_empty()) {
+        if s.path.is_empty() || matches!(&s.regions, RegionSelection::Regions(r) if r.is_empty()) {
             return;
         }
         let Some(path) = self.sketch_outputs.get(&s.path_sketch) else {
             self.fail(step, ProfileError::MissingPathSketch);
             return;
         };
-        let Some(path_edge) = path.entity_edges.get(&path_entity).cloned() else {
+        let Some(path_edges) = s
+            .path
+            .iter()
+            .map(|entity| path.entity_edges.get(entity).cloned())
+            .collect::<Option<Vec<Edge>>>()
+        else {
             self.fail(step, ProfileError::MissingPath);
             return;
         };
-        let path_arc = path
-            .sketch
-            .entity(path_entity)
-            .and_then(|entity| ArcSpan::of(&entity, &path.sketch));
-        let path_frame = path.frame.clone();
-        let path_key = CurveFragmentKey {
-            entity: path_entity,
-            start: FragmentStart::Own,
+        let path_arc = match s.path[..] {
+            [entity] => path
+                .sketch
+                .entity(entity)
+                .and_then(|entity| ArcSpan::of(&entity, &path.sketch)),
+            _ => None,
         };
+        let path_frame = path.frame.clone();
+        let path_keys: Vec<CurveFragmentKey> = s
+            .path
+            .iter()
+            .map(|&entity| CurveFragmentKey {
+                entity,
+                start: FragmentStart::Own,
+            })
+            .collect();
         self.apply_region_feature(
             step,
             ProfileFeature::Sweep,
@@ -50,14 +59,18 @@ impl WalkState<'_> {
                 selected
                     .iter()
                     .map(|region| {
-                        let path_edge = path_arc
-                            .as_ref()
-                            .and_then(|arc| {
-                                onto_profile_plane(arc, &path_frame, profile_frame, region)
-                            })
-                            .unwrap_or_else(|| path_edge.clone());
-                        let spine = Wire::new(&[&path_edge]).map_err(|_| ProfileError::PathWire)?;
-                        let swept = sweep_region(region, step, &spine, &path_edge, path_key)
+                        let turned = path_arc.as_ref().and_then(|arc| {
+                            onto_profile_plane(arc, &path_frame, profile_frame, region)
+                        });
+                        let edges = turned.map_or_else(|| path_edges.clone(), |edge| vec![edge]);
+                        let spine = Wire::new(
+                            &edges
+                                .iter()
+                                .map(|edge| edge as &dyn AddableToWire)
+                                .collect::<Vec<_>>(),
+                        )
+                        .map_err(|_| ProfileError::PathWire)?;
+                        let swept = sweep_region(region, step, &spine, &edges, &path_keys)
                             .map_err(|_| ProfileError::Kernel(ProfileFeature::Sweep))?;
                         if swept.0.solids().iter().any(|solid| solid.mass() <= 1e-9) {
                             return Err(ProfileError::SweepFlat);
@@ -132,13 +145,14 @@ fn onto_profile_plane(
 }
 
 /// Sweeps one region along the spine, naming caps like extrudes and side
-/// faces from (profile fragment, path fragment) pairs.
+/// faces from (profile fragment, path fragment) pairs. `edges` are the path
+/// edges the spine was built from, each keyed by `keys`.
 fn sweep_region(
     region: &SketchRegion,
     step: Uuid,
-    spine: &occara::shape::Wire,
-    path_edge: &Edge,
-    path_key: CurveFragmentKey,
+    spine: &Wire,
+    edges: &[Edge],
+    keys: &[CurveFragmentKey],
 ) -> Result<(Shape, NameRegistry), OperationError> {
     let op = region.face.pipe_op(spine);
     let solid = op.shape()?;
@@ -149,24 +163,41 @@ fn sweep_region(
     if let Some(cap) = op.last_shape() {
         names.insert(cap_name(step, region, CapSide::End), cap);
     }
-    let spine_sub = Shape::from_edge(path_edge);
-    for (boundary, edge) in &region.boundary_edges {
-        for face in op.generated_pipe(&spine_sub, &Shape::from_edge(edge)) {
-            if face.as_face().is_none() {
-                continue;
-            }
-            names.insert(
-                TopoName {
-                    step,
-                    kind: SubshapeKind::Face,
-                    tag: NameTag::SweepSide {
-                        profile: *boundary,
-                        path: path_key,
+    // The wire holds its own copies of the edges, matched back by their centroids.
+    let centroid = |edge: &Edge| edge.centroid().map(|c| Point3::new(c.x(), c.y(), c.z()));
+    let sources: Vec<Option<Point3<f64>>> = edges.iter().map(centroid).collect();
+    for spine_edge in Shape::from_wire(spine).edges() {
+        let Some(at) = centroid(&spine_edge) else {
+            continue;
+        };
+        let Some(path) = sources
+            .iter()
+            .zip(keys)
+            .filter_map(|(c, key)| Some(((c.as_ref()? - at).norm(), key)))
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, key)| *key)
+        else {
+            continue;
+        };
+        let spine_sub = Shape::from_edge(&spine_edge);
+        for (boundary, edge) in &region.boundary_edges {
+            for face in op.generated_pipe(&spine_sub, &Shape::from_edge(edge)) {
+                if face.as_face().is_none() {
+                    continue;
+                }
+                names.insert(
+                    TopoName {
+                        step,
+                        kind: SubshapeKind::Face,
+                        tag: NameTag::SweepSide {
+                            profile: *boundary,
+                            path,
+                        },
+                        parents: vec![],
                     },
-                    parents: vec![],
-                },
-                face,
-            );
+                    face,
+                );
+            }
         }
     }
     Ok((solid, names))

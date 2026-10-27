@@ -1,4 +1,4 @@
-//! Sweep steps: sweep profile regions along one path entity.
+//! Sweep steps: sweep profile regions along a chain of path entities.
 
 use super::extrude::{ExtrudeMode, RegionSelection};
 use serde::{Deserialize, Serialize};
@@ -9,8 +9,8 @@ pub struct Sweep {
     pub profile_sketch: Uuid,
     pub regions: RegionSelection,
     pub path_sketch: Uuid,
-    /// Sketch entity swept along, in the path sketch, `None` until picked.
-    pub path_entity: Option<Uuid>,
+    /// Sketch entities swept along, in the path sketch, end to end. Empty until picked.
+    pub path: Vec<Uuid>,
     pub mode: ExtrudeMode,
 }
 
@@ -20,7 +20,7 @@ impl Default for Sweep {
             profile_sketch: Uuid::nil(),
             regions: RegionSelection::All,
             path_sketch: Uuid::nil(),
-            path_entity: None,
+            path: Vec::new(),
             mode: ExtrudeMode::Add,
         }
     }
@@ -31,7 +31,7 @@ pub enum SweepChange {
     SetProfileSketch(Uuid),
     SetRegions(RegionSelection),
     SetPathSketch(Uuid),
-    SetPathEntity(Option<Uuid>),
+    SetPath(Vec<Uuid>),
     SetMode(ExtrudeMode),
 }
 
@@ -43,7 +43,7 @@ impl crate::operation::Operation for Sweep {
             SweepChange::SetProfileSketch(id) => self.profile_sketch = id,
             SweepChange::SetRegions(r) => self.regions = r,
             SweepChange::SetPathSketch(id) => self.path_sketch = id,
-            SweepChange::SetPathEntity(id) => self.path_entity = id,
+            SweepChange::SetPath(path) => self.path = path,
             SweepChange::SetMode(m) => self.mode = m,
         }
     }
@@ -59,8 +59,8 @@ impl crate::operation::Operation for Sweep {
         if self.path_sketch != target.path_sketch {
             changes.push(SweepChange::SetPathSketch(target.path_sketch));
         }
-        if self.path_entity != target.path_entity {
-            changes.push(SweepChange::SetPathEntity(target.path_entity));
+        if self.path != target.path {
+            changes.push(SweepChange::SetPath(target.path.clone()));
         }
         if self.mode != target.mode {
             changes.push(SweepChange::SetMode(target.mode));
@@ -76,7 +76,7 @@ impl SweepChange {
             Self::SetProfileSketch(_) => "Set profile sketch",
             Self::SetRegions(_) => "Set regions",
             Self::SetPathSketch(_) => "Set path sketch",
-            Self::SetPathEntity(_) => "Set path",
+            Self::SetPath(_) => "Set path",
             Self::SetMode(_) => "Set mode",
         }
     }

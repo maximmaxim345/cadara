@@ -229,7 +229,7 @@ impl PickField {
             (Self::Profiles, ModelingOperation::Extrude(e)) => profile_summary(&e.regions),
             (Self::Profiles, ModelingOperation::Revolve(r)) => profile_summary(&r.regions),
             (Self::Profiles, ModelingOperation::Sweep(s)) => profile_summary(&s.regions),
-            (Self::Path, ModelingOperation::Sweep(s)) => s.path_entity.map(|_| "1 curve".into()),
+            (Self::Path, ModelingOperation::Sweep(s)) => count(s.path.len(), "curve", "curves"),
             (Self::Sections, ModelingOperation::Loft(l)) => {
                 count(l.sections.len(), "sketch", "sketches")
             }
@@ -293,7 +293,7 @@ impl PickField {
             (Self::Profiles, ModelingOperation::Sweep(s)) => {
                 s.regions = RegionSelection::Regions(vec![]);
             }
-            (Self::Path, ModelingOperation::Sweep(s)) => s.path_entity = None,
+            (Self::Path, ModelingOperation::Sweep(s)) => s.path.clear(),
             (Self::Sections, ModelingOperation::Loft(l)) => l.sections.clear(),
             (Self::Features, ModelingOperation::Pattern(p)) => {
                 *p.source_mut() = PatternSource::Features(Vec::new());
@@ -401,9 +401,7 @@ impl PickField {
                 }
             }
             (Self::Path, ModelingOperation::Sweep(s)) => {
-                if let Some(entity) = s.path_entity {
-                    state.picked_curves = vec![(s.path_sketch, entity)];
-                }
+                state.picked_curves = s.path.iter().map(|e| (s.path_sketch, *e)).collect();
             }
             (Self::Sections, ModelingOperation::Loft(l)) => {
                 state.picked_regions = l
@@ -560,13 +558,7 @@ impl PickField {
             (Self::Profiles, ModelingOperation::Sweep(s)) => {
                 (s.profile_sketch, s.regions) = read_profiles(state, s.profile_sketch, steps);
             }
-            (Self::Path, ModelingOperation::Sweep(s)) => {
-                if let Some(&(sketch, entity)) = state.picked_curves.last() {
-                    state.picked_curves = vec![(sketch, entity)];
-                    s.path_sketch = sketch;
-                    s.path_entity = Some(entity);
-                }
-            }
+            (Self::Path, ModelingOperation::Sweep(s)) => read_path(s, state, steps),
             (Self::Sections, ModelingOperation::Loft(l)) => {
                 // One section per sketch, in pick order.
                 let mut sections: Vec<Uuid> = Vec::new();
@@ -1121,6 +1113,29 @@ fn seed_regions(
         }
     }
     seeded
+}
+
+/// A picked curve takes its tangent chain as the path, unpicking a curve of the path drops it.
+fn read_path(
+    sweep: &mut modeling_module::operation::sweep::Sweep,
+    state: &mut ModelingViewportState,
+    steps: &[Step],
+) {
+    let held: Vec<(Uuid, Uuid)> = sweep.path.iter().map(|e| (sweep.path_sketch, *e)).collect();
+    if let Some(&(sketch, entity)) = state.picked_curves.iter().rev().find(|c| !held.contains(c)) {
+        let walked = state
+            .walked_sketches
+            .iter()
+            .find(|(id, _, _)| *id == sketch)
+            .map(|(_, _, walked)| walked);
+        sweep.path_sketch = sketch;
+        sweep.path = walked
+            .or_else(|| sketch_of(steps, sketch))
+            .map_or_else(|| vec![entity], |s| s.tangent_chain(entity));
+    } else if held.iter().any(|c| !state.picked_curves.contains(c)) {
+        sweep.path.clear();
+    }
+    state.picked_curves = sweep.path.iter().map(|e| (sweep.path_sketch, *e)).collect();
 }
 
 fn sketch_of(steps: &[Step], id: Uuid) -> Option<&modeling_module::operation::sketch::Sketch> {

@@ -386,7 +386,7 @@ fn changes_to_reproduce_every_changed_field() {
                 profile_sketch: Uuid::from_u128(7),
                 regions: RegionSelection::Regions(vec![]),
                 path_sketch: Uuid::from_u128(8),
-                path_entity: Some(Uuid::from_u128(9)),
+                path: vec![Uuid::from_u128(9)],
                 mode: ExtrudeMode::Subtract,
             }),
         ),
