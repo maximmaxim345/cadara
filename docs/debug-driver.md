@@ -185,7 +185,8 @@ row), `msg opendoc:<n>` (n-th document of the shown project by name),
 `msg opendata:<n>` (n-th data of the document on screen, in its tab),
 `msg nav:<breadcrumb index>`, `msg home`, `msg tab:<n>` (0 is Projects),
 `msg closetab:<n>`, `msg draft:<text>` and `msg submitdraft` for in-place
-name fields (`_` types a space), `msg search:<text>`, `msg searchdown` and
+name fields (`_` types a space), `msg leavedraft` (a press outside the field
+of a new collection, project or folder), `msg search:<text>`, `msg searchdown` and
 `msg searchenter` for the header search. `msg exportproject:<n>:<path>`
 writes the `.cadara` archive of the n-th listed project to `path` without
 the save dialog, and `msg importproject:<path>` imports a `.cadara` archive

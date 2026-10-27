@@ -581,6 +581,7 @@ impl App {
             ))),
             "draft" => Message::Home(HomeMessage::DraftInput(arg.replace('_', " "))),
             "submitdraft" => Message::Home(HomeMessage::SubmitDraft),
+            "leavedraft" => Message::Home(HomeMessage::LeaveDraft),
             "search" => Message::Home(HomeMessage::Search(SearchMessage::Input(
                 arg.replace('_', " "),
             ))),

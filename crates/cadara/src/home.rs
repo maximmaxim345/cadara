@@ -75,6 +75,18 @@ impl Draft {
             | Self::RenameProject { name, .. } => name,
         }
     }
+
+    /// Whether a press outside the field creates the item, else it drops the draft.
+    fn usable(&self) -> bool {
+        match self {
+            Self::NewCollection(name) | Self::NewProject { name, .. } => {
+                library::valid_name(name.trim())
+            }
+            Self::NewFolder { name, .. }
+            | Self::Rename { name, .. }
+            | Self::RenameProject { name, .. } => !name.trim().is_empty(),
+        }
+    }
 }
 
 /// What a context menu acts on.
@@ -163,6 +175,8 @@ pub enum HomeMessage {
     DraftInput(String),
     SubmitDraft,
     CancelDraft,
+    /// A press outside the name field: creates the item when the name can name it.
+    LeaveDraft,
     CursorMoved(iced::Point),
     Resized(iced::Size),
     OpenMenu(MenuTarget),
@@ -323,6 +337,13 @@ impl App {
             }
             HomeMessage::SubmitDraft => self.submit_draft(),
             HomeMessage::CancelDraft => self.home.draft = None,
+            HomeMessage::LeaveDraft => {
+                if self.home.draft.as_ref().is_some_and(Draft::usable) {
+                    self.submit_draft();
+                } else {
+                    self.home.draft = None;
+                }
+            }
             HomeMessage::CursorMoved(position) => {
                 self.home.cursor = position;
                 self.drag_to(position);
@@ -1080,7 +1101,7 @@ impl App {
                         .size(icara::theme::TEXT_TITLE),
                         &name,
                     ),
-                    Message::Home(HomeMessage::CancelDraft),
+                    Message::Home(HomeMessage::LeaveDraft),
                     Message::Home(HomeMessage::DismissMenu),
                 ),
                 "Enter creates it, Esc cancels.",

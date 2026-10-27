@@ -270,13 +270,22 @@ impl App {
             E::NewDocument(folder, kind) => return self.new_document(&path, &folder, kind),
             E::ImportStep(folder) => return self.pick_step(&path, &folder),
             E::StartNewFolder(parent) => {
+                let taken = |name: &str| {
+                    self.project_view_of(&path).is_some_and(|view| {
+                        DocPath::in_folder(&parent, name).is_ok_and(|p| view.path_taken(&p))
+                    })
+                };
+                let mut name = "New folder".to_string();
+                for n in 2.. {
+                    if !taken(&name) {
+                        break;
+                    }
+                    name = format!("New folder ({n})");
+                }
                 if let FolderPath::Path(parent) = &parent {
                     self.home.expanded.insert((path, parent.clone()));
                 }
-                return self.start_draft(Draft::NewFolder {
-                    parent,
-                    name: "New folder".into(),
-                });
+                return self.start_draft(Draft::NewFolder { parent, name });
             }
             E::CreateFolder(parent, name) => self.create_folder(&parent, &name),
             E::OpenFolder(folder) => self.navigate(HomeView::Project {
@@ -1137,7 +1146,7 @@ impl Tree<'_> {
                     .width(280),
                     name,
                 ),
-                Message::Home(HomeMessage::CancelDraft),
+                Message::Home(HomeMessage::LeaveDraft),
                 Message::Home(HomeMessage::DismissMenu),
             ),
             meta: "Enter creates it, Esc cancels.".to_string(),
