@@ -625,6 +625,7 @@ impl RenderPipeline {
             } else {
                 iced::Size::new(1, 1)
             },
+            clip.planes().len() > 1,
         );
         let eye = match camera.projection {
             Projection::Perspective { .. } => camera.pos.extend(1.0),
