@@ -59,9 +59,13 @@ impl Determination {
 
 const TOLERANCE: f64 = 1e-10;
 const MAX_ITERATIONS: usize = 200;
+const STAGES: u32 = 8;
 
 impl System {
     /// Moves free variables until all constraint residuals vanish.
+    ///
+    /// A system without drags that stalls is solved again from the start with its
+    /// residuals shrinking to zero in stages, which reaches far targets in small steps.
     pub fn solve(&mut self) -> SolveResult {
         let free = self.free_slots();
         if free.is_empty() || self.constraints.is_empty() {
@@ -70,8 +74,28 @@ impl System {
                 residual: 0.0,
             };
         }
+        let start = self.vars.clone();
         let none = DVector::zeros(self.residual_vector().len());
-        let residual = self.descend(&free, &none);
+        let mut residual = self.descend(&free, &none);
+        let drags = self
+            .constraints
+            .iter()
+            .any(|c| matches!(c, crate::Constraint::Drag { .. }));
+        if residual >= TOLERANCE && !drags {
+            let stalled = std::mem::replace(&mut self.vars, start);
+            let initial = self.residual_vector();
+            for stage in (0..STAGES).rev() {
+                residual =
+                    self.descend(&free, &(&initial * (f64::from(stage) / f64::from(STAGES))));
+                if residual >= TOLERANCE {
+                    break;
+                }
+            }
+            if residual >= TOLERANCE {
+                self.vars = stalled;
+                residual = self.residual_vector().amax();
+            }
+        }
         SolveResult {
             status: if residual < TOLERANCE {
                 SolveStatus::Converged
