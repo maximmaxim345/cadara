@@ -462,6 +462,8 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Shape_from_edge(edge: &Edge) -> UniquePtr<Shape>;
         #[namespace = "occara::shape"]
+        fn Shape_from_wire(wire: &Wire) -> UniquePtr<Shape>;
+        #[namespace = "occara::shape"]
         fn Shape_from_vertex(vertex: &Vertex) -> UniquePtr<Shape>;
         #[namespace = "occara::shape"]
         fn Shape_as_face(shape: &Shape) -> UniquePtr<Face>;

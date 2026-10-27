@@ -252,6 +252,11 @@ impl Shape {
     }
 
     #[must_use]
+    pub fn from_wire(wire: &Wire) -> Self {
+        Self(ffi::Shape_from_wire(&wire.0))
+    }
+
+    #[must_use]
     pub fn from_vertex(vertex: &Vertex) -> Self {
         Self(ffi::Shape_from_vertex(&vertex.0))
     }

@@ -420,6 +420,10 @@ inline std::unique_ptr<Shape> Shape_from_edge(const Edge& edge) {
     return std::make_unique<Shape>(Shape::from_edge(edge));
 }
 
+inline std::unique_ptr<Shape> Shape_from_wire(const Wire& wire) {
+    return std::make_unique<Shape>(Shape{wire.wire});
+}
+
 inline std::unique_ptr<Shape> Shape_from_vertex(const Vertex& vertex) {
     return std::make_unique<Shape>(Shape::from_vertex(vertex));
 }
