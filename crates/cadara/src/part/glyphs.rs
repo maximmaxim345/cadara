@@ -399,6 +399,7 @@ impl PartWorkspace {
                     row = row.push(icara::grab(
                         pill,
                         Message::Constraint(ConstraintMessage::GrabDimension(id)),
+                        Message::Constraint(ConstraintMessage::ReleaseDimension),
                     ));
                 }
                 Plate::Glyph(glyph) => {

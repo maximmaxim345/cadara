@@ -431,6 +431,17 @@ impl PartWorkspace {
             });
     }
 
+    /// Opens the grabbed value whose release reached the viewport in the same frame as its press, before the grab.
+    pub(crate) fn release_dimension(cx: &ViewCx<'_>) {
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                if let Some(drag) = s.dimension_drag.take() {
+                    s.dimension_clicked = Some(drag.id);
+                }
+            });
+    }
+
     /// Leaves the value of dimension `id` under window point `at`, as one undo step.
     pub(crate) fn move_dimension(cx: &mut Cx<'_>, id: Uuid, at: iced::Point) {
         let Some((step_id, sketch)) =

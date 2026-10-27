@@ -5,24 +5,30 @@ use iced::advanced::widget::{tree, Operation, Tree};
 use iced::advanced::{mouse, renderer, Clipboard, Shell, Widget};
 use iced::{touch, Element, Event, Length, Rectangle, Size, Vector};
 
-/// Sends `on_press` for a left press or a finger press on `content`, keeping the press from it.
+/// Sends `on_press` for a left press or a finger press on `content`, keeping the press from it,
+/// and `on_release` for a left release over it.
 ///
 /// A left press is kept from the viewport too, a finger press reaches it so
 /// the viewport follows that finger. Moves and the release stay uncaptured,
 /// so the viewport follows the drag and decides whether it was a click.
+/// `on_release` arrives after the viewport saw the release, so a release in
+/// the same frame as the press can still end the grab.
 pub fn grab<'a, Message: Clone + 'a>(
     content: impl Into<Element<'a, Message>>,
     on_press: Message,
+    on_release: Message,
 ) -> Element<'a, Message> {
     Element::new(Grab {
         content: content.into(),
         on_press,
+        on_release,
     })
 }
 
 struct Grab<'a, Message> {
     content: Element<'a, Message>,
     on_press: Message,
+    on_release: Message,
 }
 
 impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Grab<'_, Message> {
@@ -104,6 +110,11 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Grab<'_, M
                 shell.publish(self.on_press.clone());
                 shell.capture_event();
                 return;
+            }
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
+                if cursor.is_over(layout.bounds()) =>
+            {
+                shell.publish(self.on_release.clone());
             }
             Event::Touch(touch::Event::FingerPressed { position, .. })
                 if layout.bounds().contains(*position) && !shell.is_event_captured() =>

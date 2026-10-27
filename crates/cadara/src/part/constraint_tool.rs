@@ -117,6 +117,8 @@ pub enum ConstraintMessage {
     SelectDimension(Uuid),
     /// A press on a dimension's pill, which a drag moves and a release in place opens.
     GrabDimension(Uuid),
+    /// A release over a dimension's pill, which opens it when the viewport saw the release before the press.
+    ReleaseDimension,
     /// Leaves a dimension's value at a window point, like a drag of its pill.
     MoveDimension(Uuid, iced::Point),
     SelectConstraint(Uuid),
