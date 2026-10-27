@@ -178,8 +178,10 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   drew or moved (`GestureKind::DragCancel`) and the two fingers take over.
   In sketch mode with a drawing tool one finger draws and two fingers pan,
   and while a finger drags the point being placed sits 40 px above it with
-  a line down to it. A finger down shows the hover a mouse would, grabs a
-  handle within 22 px, and a tap on a handle clicks what lies under it.
+  a line down to it. The points a shape placed so far show as dots until
+  it is drawn (`ToolState::pending`). A finger down shows the hover a
+  mouse would, grabs a handle within 22 px, and a tap on a handle clicks
+  what lies under it.
   Floating panels take finger presses like mouse presses (`icara::shield`).
   Orbiting turns
   as if grabbing the model (dragging down shows more of the top, like the

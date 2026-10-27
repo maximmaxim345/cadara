@@ -406,6 +406,18 @@ pub(super) fn build_overlay_buffers(
             }],
         ));
     }
+    // A finger leaves no hover behind, so the points a shape placed so far mark themselves.
+    for placed in &state.tool_state.pending {
+        let center = lift_vec3(&active.frame, placed.pos);
+        strokes.push((
+            Stroke::Free,
+            vec![Segment {
+                a: center,
+                b: center,
+                width: Stroke::Free.dot_width(),
+            }],
+        ));
+    }
     let strokes = StrokeBuffer::build(device, strokes);
 
     // Empty buffers are invalid in wgpu, keep one degenerate element.
