@@ -51,6 +51,7 @@ pub fn timeline<'a, Message: Clone + 'a>(
         children,
         marks,
         on_cursor_drag: None,
+        on_cursor_drop: None,
         on_press_outside: None,
         on_reorder: None,
         on_pick_up: None,
@@ -66,6 +67,7 @@ pub struct Timeline<'a, Message> {
     children: Vec<Element<'a, Message>>,
     marks: Vec<RailMark>,
     on_cursor_drag: Option<Box<dyn Fn(usize) -> Message + 'a>>,
+    on_cursor_drop: Option<Message>,
     on_press_outside: Option<Message>,
     on_reorder: Option<Reorder<'a, Message>>,
     on_pick_up: Option<Message>,
@@ -76,6 +78,13 @@ impl<'a, Message> Timeline<'a, Message> {
     #[must_use]
     pub fn on_cursor_drag(mut self, on_drag: impl Fn(usize) -> Message + 'a) -> Self {
         self.on_cursor_drag = Some(Box::new(on_drag));
+        self
+    }
+
+    /// Sends `message` when a drag of the cursor row lets go.
+    #[must_use]
+    pub fn on_cursor_drop(mut self, message: Message) -> Self {
+        self.on_cursor_drop = Some(message);
         self
     }
 
@@ -295,6 +304,11 @@ impl<'a, Message> Timeline<'a, Message> {
                 };
                 let lifted = matches!(event, Event::Touch(touch::Event::FingerLifted { .. }));
                 state.dragging = None;
+                if let (TouchTarget::Cursor, true, Some(message)) =
+                    (drag.target, drag.moving, &self.on_cursor_drop)
+                {
+                    shell.publish(message.clone());
+                }
                 let moved = state.moving.take();
                 if let (true, Some((from, gap)), Some((_, on_drop))) =
                     (lifted, moved, &self.on_reorder)
@@ -591,6 +605,9 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Timeline<'
             )
         {
             tree.state.downcast_mut::<State>().dragging = None;
+            if let Some(message) = &self.on_cursor_drop {
+                shell.publish(message.clone());
+            }
             return;
         }
         if dragging.is_none() {

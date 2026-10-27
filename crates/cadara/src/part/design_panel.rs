@@ -65,6 +65,8 @@ pub enum StepMessage {
     EditStep(Uuid),
     /// The timeline cursor was dragged to the gap after this many steps.
     CursorDrag(usize),
+    /// The timeline cursor drag let go.
+    CursorDropped,
     /// A timeline row dragged from one gap to another, counted in steps.
     ReorderStep(usize, usize),
     DeleteStep,
@@ -149,6 +151,7 @@ impl PartWorkspace {
                         | StepMessage::ClearRowSelection
                         | StepMessage::EditStep(_)
                         | StepMessage::CursorDrag(_)
+                        | StepMessage::CursorDropped
                         | StepMessage::SetRollback(_)
                         | StepMessage::StartRename(_)
                         | StepMessage::TreeKey(_)
@@ -270,6 +273,14 @@ impl PartWorkspace {
                 self.selected_step = None;
             }
             _ => {}
+        }
+        if restructure
+            || matches!(
+                message,
+                StepMessage::SetRollback(_) | StepMessage::CursorDropped
+            )
+        {
+            self.drop_vanished_picks(&cx.read());
         }
         iced::Task::none()
     }
@@ -712,6 +723,7 @@ impl PartWorkspace {
             let design = Self::persistent(cx).clone();
             timeline = timeline
                 .on_cursor_drag(|gap| Message::Step(StepMessage::CursorDrag(gap)))
+                .on_cursor_drop(Message::Step(StepMessage::CursorDropped))
                 .on_reorder(
                     move |from, to| design.order_blocker(from, to).is_none(),
                     |from, to| Message::Step(StepMessage::ReorderStep(from, to)),
