@@ -190,7 +190,7 @@ impl Analysis {
         let mut body = column![text(match tool.picks.len() {
             0 => "Pick a face, edge or point.",
             1 => "Pick a second one to measure between them.",
-            _ => "Pick another to measure from the last one.",
+            _ => "Pick another to start a new measurement.",
         })
         .size(icara::theme::TEXT_SMALL)
         .color(icara::theme::DISABLED_INK)]

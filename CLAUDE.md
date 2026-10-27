@@ -631,9 +631,10 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
 - Section, Measure and the view controls are shared by both workspaces
   (`crates/cadara/src/analysis.rs`). Measure picks faces, edges and,
   within 16 px, their ends, centers and face centers as points. A click on
-  an edge's middle measures the edge (length, radius of an arc), like
-  Fusion. Sections are saved per user in
-  `PersistentUserData`, outside undo like the camera. Each one is a row
+  an edge's middle measures the edge (length, radius of an arc), and a
+  pick after two starts a new measurement, like Fusion. Sections are
+  saved per user in `PersistentUserData`, outside undo like the camera.
+  Each one is a row
   with an eye in the Sections group under the Design timeline (a Sections
   panel in an Assembly), shown once one exists. Shown sections cut
   together, the view keeps what every plane keeps. At most six cut at once,

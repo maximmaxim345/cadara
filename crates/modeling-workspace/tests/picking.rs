@@ -586,6 +586,20 @@ fn measure_takes_an_edge_clicked_in_its_middle() {
 }
 
 #[test]
+fn a_measure_pick_after_a_pair_starts_over() {
+    let third = Vec3::new(0.5, 1.0, 0.3);
+    let state = measure_clicks(&[Vec3::new(0.5, 0.0, 0.3), Vec3::new(1.0, 0.5, 0.3), third]);
+    let [edge] = state.selected.iter().collect::<Vec<_>>()[..] else {
+        panic!("one pick, got {:?}", state.selected);
+    };
+    let [x, y, z] = edge.fingerprint.centroid;
+    assert!(
+        Vec3::new(x as f32, y as f32, z as f32).distance(third) < 1e-4,
+        "{edge:?}"
+    );
+}
+
+#[test]
 fn hover_follows_the_camera_under_a_resting_pointer() {
     use modeling_workspace::viewport::scene_nodes::UpdateStateNode;
     use modeling_workspace::viewport::state::ModelingViewportState;

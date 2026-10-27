@@ -443,6 +443,14 @@ fn apply_model_hit(
     hit: Option<ModelHit>,
     bounds: iced::Rectangle,
 ) {
+    // A pick after a complete pair starts a new measurement, like Fusion.
+    if state.pick_mode == PickMode::Measure
+        && hit.is_some()
+        && state.selected.len() + state.picked_snaps.len() >= 2
+    {
+        state.selected.clear();
+        state.picked_snaps.clear();
+    }
     match hit {
         Some(ModelHit::Pick(hit)) if state.part_click_target(&hit.name).is_some() => {
             state.selected.clear();
