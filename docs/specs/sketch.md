@@ -125,7 +125,8 @@ Tangent between two circles or arcs of different size touches from inside
 when one lies inside the other, or, when they share a point, when both
 centers lie on the same side of it. Otherwise, and always for equal circles,
 it touches from outside. The side is stored with the constraint and kept
-while the geometry moves.
+while the geometry moves. A line tangent to a circle or arc at a point they
+share keeps the side of the radius there that it runs to.
 
 Horizontal and Vertical need 1 line or 2 points, Symmetric 3, all others 2. Equal and
 Horizontal/Vertical accept more than the minimum when geometry comes first

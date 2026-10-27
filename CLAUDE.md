@@ -490,9 +490,10 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
 - Coincident on two circles or arcs adds Concentric. Tangent between two
   circles of different size touches from inside when one lies inside the
   other (or both centers sit on the same side of a point they share), and
-  keeps that side when they move. Selecting two circles or arcs shows their
-  center distance ruler, two lines that are not parallel the angle of the
-  corner they show.
+  keeps that side when they move. A line tangent at a point it shares with a
+  circle or arc keeps the side of the radius there that it runs to. Selecting
+  two circles or arcs shows their center distance ruler, two lines that are
+  not parallel the angle of the corner they show.
 - Trim and Extend act only on the editable line, arc or circle under the
   cursor (within the entity snap radius). Clicks on empty space do nothing.
   Trim removes the piece between the crossings around the click (a circle
