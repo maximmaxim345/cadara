@@ -59,8 +59,8 @@ struct App {
     touchpad_seen: bool,
     /// Physical pixels per logical pixel of the window, once known.
     scale_factor: Option<f32>,
-    /// What the last two-finger tap undid, shown until the time it goes.
-    undo_notice: Option<(String, iced::time::Instant)>,
+    /// The shell's own notice at the bottom of the document page, shown until the time it goes.
+    shell_notice: Option<(String, iced::time::Instant)>,
     /// Measured height of the title box, to open its menu below it.
     title_height: f32,
     /// Measured height of the toolbar header without tabs, on Compact.
@@ -221,7 +221,7 @@ impl App {
             scroll_input: library_state.scroll_input,
             touchpad_seen: false,
             scale_factor: None,
-            undo_notice: None,
+            shell_notice: None,
             title_height: 40.0,
             toolbar_height: 0.0,
             active_tab: home::ActiveTab::Projects,
@@ -413,7 +413,7 @@ impl App {
         ];
         #[cfg(target_arch = "wasm32")]
         subscriptions.push(web::keyboard_edits());
-        if self.waits_on_time() || self.undo_notice.is_some() {
+        if self.waits_on_time() || self.shell_notice.is_some() {
             subscriptions.push(time::every(time::Duration::from_millis(20)).map(|_| Message::Poll));
         }
         if let Some((workspace, show)) = self.shown_workspace() {

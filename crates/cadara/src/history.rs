@@ -31,13 +31,6 @@ impl App {
 
     /// Undoes for a two-finger tap on the view on screen, with a notice naming what it undid.
     pub(crate) fn undo_for_tap(&mut self) {
-        if self
-            .undo_notice
-            .as_ref()
-            .is_some_and(|(_, until)| Instant::now() >= *until)
-        {
-            self.undo_notice = None;
-        }
         let tapped = self.tab().is_some_and(|tab| {
             tab.viewport
                 .state
@@ -52,13 +45,23 @@ impl App {
         let text = self
             .route_undo_redo(true)
             .unwrap_or_else(|| "Nothing to undo".into());
-        self.undo_notice = Some((text, Instant::now() + NOTICE_TIME));
+        self.shell_notice = Some((text, Instant::now() + NOTICE_TIME));
     }
 
-    /// The notice of the last two-finger tap undo until its time runs out, else the workspace's `notice`.
+    pub(crate) fn drop_expired_notice(&mut self) {
+        if self
+            .shell_notice
+            .as_ref()
+            .is_some_and(|(_, until)| Instant::now() >= *until)
+        {
+            self.shell_notice = None;
+        }
+    }
+
+    /// The shell's notice until its time runs out, else the workspace's `notice`.
     pub(crate) fn notice(&self, notice: Option<String>) -> Option<iced::Element<'_, Message>> {
         let text = self
-            .undo_notice
+            .shell_notice
             .as_ref()
             .map(|(text, _)| text.clone())
             .or(notice)?;
@@ -70,7 +73,7 @@ impl App {
     }
 }
 
-/// How long the notice of a two-finger tap undo shows.
+/// How long a notice shows.
 const NOTICE_TIME: Duration = Duration::from_millis(2000);
 
 /// An item an undo or redo may change, with its id and the name the user sees.

@@ -16,6 +16,7 @@ impl App {
         self.close_vanished_tabs();
         self.sync_scroll_input();
         self.sync_touch_density();
+        self.drop_expired_notice();
         self.undo_for_tap();
         // The workspace on screen retains the cache itself, between its syncs.
         let Some(task) = self.with_workspace(WorkspaceState::refresh) else {
