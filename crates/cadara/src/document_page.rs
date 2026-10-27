@@ -56,7 +56,12 @@ impl App {
         } else {
             SUGGESTION_BAR_GAP
         } + page.layout().bottom;
-        let (suggestions, bar) = self.suggestion_bar(page, panels.selection, panels.suggestions);
+        let sheet = match (&panels.dialog, page.layout().dialog) {
+            (Some(_), workspace::DialogPlace::Side { width }) => width,
+            _ => 0.0,
+        };
+        let (suggestions, bar) =
+            self.suggestion_bar(page, sheet, panels.selection, panels.suggestions);
         let (column_layer, drawer) = self.side_layers(
             page,
             tab.data,
@@ -71,7 +76,7 @@ impl App {
             self.file_error_banner()
                 .or_else(|| self.undo_notice_banner(notice_bottom)),
         ];
-        let mut middle = Some(self.bar_or_all_tools(page, bar));
+        let mut middle = Some(self.bar_or_all_tools(page, sheet, bar));
         let floating = (page.small() && !page.panels && panels.dialog.is_none())
             .then(|| self.floating_buttons(page, &history, middle.take()));
         let dialog = panels
@@ -110,6 +115,7 @@ impl App {
     fn suggestion_bar(
         &self,
         page: Page,
+        sheet: f32,
         selection: Option<String>,
         suggestions: Vec<workspace::Suggestion<WorkspaceMessage>>,
     ) -> (
@@ -132,7 +138,7 @@ impl App {
                 )
             }),
             more,
-            bar_place(page).0,
+            bar_place(page, sheet).0,
         ));
         if page.small() {
             return (None, Some(bar));
@@ -207,15 +213,17 @@ impl App {
 }
 
 /// Whether the suggestion bar on Compact and Phone is narrow, and whether it
-/// sits above the floating buttons, where it doesn't fit between them.
-fn bar_place(page: Page) -> (bool, bool) {
+/// sits above the floating buttons, where it doesn't fit between them beside
+/// a side sheet `sheet` px wide.
+fn bar_place(page: Page, sheet: f32) -> (bool, bool) {
     let phone = page.class == SizeClass::Phone;
     let history = if phone {
         2.0f32.mul_add(FLOATING_HEIGHT, 16.0)
     } else {
         0.0
     };
-    let room = 2.0f32.mul_add(-FLOAT_MARGIN, page.window.width) - FLOATING_LEFT - 8.0 - history;
+    let room =
+        2.0f32.mul_add(-FLOAT_MARGIN, page.window.width) - sheet - FLOATING_LEFT - 8.0 - history;
     let narrow = phone || room < icara::suggestion_bar::WIDTH;
     let above = (phone && !page.landscape) || room < icara::suggestion_bar::NARROW_WIDTH;
     (narrow, above)
@@ -309,11 +317,12 @@ impl App {
     fn bar_or_all_tools<'a>(
         &self,
         page: Page,
+        sheet: f32,
         bar: Option<iced::Element<'a, Message>>,
     ) -> Middle<'a> {
         let phone = page.class == SizeClass::Phone;
         match bar {
-            Some(bar) if bar_place(page).1 => Middle::Above(bar),
+            Some(bar) if bar_place(page, sheet).1 => Middle::Above(bar),
             Some(bar) => Middle::Between(bar),
             None if phone => {
                 let open = self.gallery == Some(Gallery::Toolbar);
