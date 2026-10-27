@@ -181,6 +181,12 @@ pub enum ProfileError {
     MissingPath,
     #[error("The sweep path could not form a spine wire.")]
     PathWire,
+    #[error("The sweep has no volume. The profile must sit on the start of the path, across it.")]
+    SweepFlat,
+    #[error(
+        "The sweep intersects itself. Bend the path less tightly than the profile's size, or keep its turns apart."
+    )]
+    SweepSelfIntersects,
     #[error("Each loft section sketch must contain exactly one region.")]
     LoftSection,
     #[error("The loft sections are incompatible or failed in the kernel.")]

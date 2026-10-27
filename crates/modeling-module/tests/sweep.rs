@@ -5,6 +5,7 @@ use modeling_module::operation::sketch::{
 use modeling_module::operation::sweep::Sweep;
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{ModelingTransaction, PersistentData};
+use modeling_module::step_error::{ProfileError, WalkError};
 use modeling_module::topo::name::{NameTag, RefSelector, TopoRef};
 use modeling_module::topo::registry::NameRegistry;
 use module::DataSection;
@@ -174,6 +175,75 @@ fn sweep_along_arc_matches_pappus_volume() {
         (built.shape.mass() - expected).abs() < 1e-4,
         "mass: {} vs {expected}",
         built.shape.mass()
+    );
+}
+
+/// A disc of `radius` centered on the origin of the XY plane.
+fn disc_profile(radius: f64) -> Sketch {
+    Sketch {
+        points: vec![(
+            Uuid::from_u128(10),
+            SketchPoint {
+                pos: Point2D::new(0.0, 0.0),
+                fixed: false,
+            },
+        )],
+        entities: vec![(
+            Uuid::from_u128(20),
+            SketchEntity::Circle {
+                center: Uuid::from_u128(10),
+                radius,
+            },
+        )],
+        ..profile_sketch()
+    }
+}
+
+fn sweep_errors(profile: Sketch, path: Sketch) -> Vec<WalkError> {
+    let mut pd = PersistentData::default();
+    add(&mut pd, PROFILE, ModelingOperation::Sketch(profile));
+    add(&mut pd, PATH, ModelingOperation::Sketch(path));
+    add(&mut pd, SWEEP, sweep_step());
+    pd.build()
+        .errors
+        .into_iter()
+        .filter(|e| e.step == Uuid::from_u128(SWEEP))
+        .map(|e| e.error)
+        .collect()
+}
+
+#[test]
+fn sweep_bending_tighter_than_the_profile_reports_self_intersection() {
+    // Quarter arc of radius 0.4 starting at the origin, under a disc of radius 0.5.
+    let path = path_sketch(
+        vec![(40, (0.4, 0.0)), (41, (0.0, 0.0)), (42, (0.4, -0.4))],
+        SketchEntity::Arc {
+            center: Uuid::from_u128(40),
+            start: Uuid::from_u128(41),
+            end: Uuid::from_u128(42),
+        },
+    );
+    assert_eq!(
+        sweep_errors(disc_profile(0.5), path),
+        vec![WalkError::Profile(ProfileError::SweepSelfIntersects)]
+    );
+}
+
+#[test]
+fn sweep_along_a_path_in_the_profile_plane_says_where_the_profile_belongs() {
+    let path = Sketch {
+        plane: SketchPlane::World(Plane::XY),
+        ..path_sketch(
+            vec![(40, (0.0, 0.0))],
+            SketchEntity::Circle {
+                center: Uuid::from_u128(40),
+                radius: 0.3,
+            },
+        )
+    };
+    assert_eq!(
+        sweep_errors(disc_profile(0.5), path),
+        vec![WalkError::Profile(ProfileError::SweepFlat)]
     );
 }
 

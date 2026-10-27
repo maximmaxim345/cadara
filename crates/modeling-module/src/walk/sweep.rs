@@ -57,8 +57,15 @@ impl WalkState<'_> {
                             })
                             .unwrap_or_else(|| path_edge.clone());
                         let spine = Wire::new(&[&path_edge]).map_err(|_| ProfileError::PathWire)?;
-                        sweep_region(region, step, &spine, &path_edge, path_key)
-                            .map_err(|_| ProfileError::Kernel(ProfileFeature::Sweep))
+                        let swept = sweep_region(region, step, &spine, &path_edge, path_key)
+                            .map_err(|_| ProfileError::Kernel(ProfileFeature::Sweep))?;
+                        if swept.0.solids().iter().any(|solid| solid.mass() <= 1e-9) {
+                            return Err(ProfileError::SweepFlat);
+                        }
+                        if swept.0.self_intersects() {
+                            return Err(ProfileError::SweepSelfIntersects);
+                        }
+                        Ok(swept)
                     })
                     .collect()
             },
