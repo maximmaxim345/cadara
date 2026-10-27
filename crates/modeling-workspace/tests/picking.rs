@@ -125,6 +125,58 @@ fn cylinder() -> BuiltModel {
     built
 }
 
+/// The demo box with a hole of radius 0.2 through its middle.
+fn drilled_box() -> BuiltModel {
+    let mut pd = demo_box_data();
+    let hole = Sketch {
+        plane: SketchPlane::World(Plane::XY),
+        points: vec![(
+            Uuid::from_u128(301),
+            SketchPoint {
+                pos: Point2D::new(0.5, 0.5),
+                fixed: false,
+            },
+        )],
+        entities: vec![(
+            Uuid::from_u128(311),
+            SketchEntity::Circle {
+                center: Uuid::from_u128(301),
+                radius: 0.2,
+            },
+        )],
+        constraints: vec![],
+        construction: vec![],
+        dimension_labels: vec![],
+        driven: vec![],
+        patterns: vec![],
+        automatic: vec![],
+    };
+    for (id, operation) in [
+        (300, ModelingOperation::Sketch(hole)),
+        (
+            400,
+            ModelingOperation::Extrude(Extrude {
+                sketch_id: Uuid::from_u128(300),
+                extent: ExtrudeExtent::ThroughAll,
+                picked_mode: Some(ExtrudeMode::Subtract),
+                regions: RegionSelection::All,
+                faces: Vec::new(),
+            }),
+        ),
+    ] {
+        pd.apply(ModelingTransaction::Create(Create {
+            id: Uuid::from_u128(id),
+            before: None,
+            name: "step".into(),
+            operation,
+            part_number: None,
+        }));
+    }
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    built
+}
+
 fn demo_box() -> BuiltModel {
     let built = demo_box_data().build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);
@@ -320,6 +372,27 @@ fn pick_beside_a_top_edge_skips_the_hidden_edge_below_it() {
     let hit = pick(&mesh, &camera, px, bounds, Clip::default()).expect("edge under cursor");
     assert_eq!(hit.kind, SubshapeKind::Edge);
     assert!((hit.fingerprint.centroid[2] - 0.3).abs() < 1e-9, "{hit:?}");
+}
+
+#[test]
+fn edges_drawn_over_each_other_pick_the_one_in_front() {
+    // Straight from above, the bottom rim of the hole lies under the top one.
+    let camera = Camera {
+        projection: modeling_workspace::viewport::camera::Projection::Orthographic { height: 2.0 },
+        ..test_camera()
+    };
+    let bounds = test_bounds();
+    let mesh = rich_mesh(&drilled_box());
+    let ndc = camera
+        .view_projection_matrix()
+        .project_point3(Vec3::new(0.7, 0.5, 0.3));
+    let px = iced::Point::new(
+        (ndc.x + 1.0) / 2.0 * bounds.width + 3.0,
+        (1.0 - ndc.y) / 2.0 * bounds.height,
+    );
+    let hit = pick(&mesh, &camera, px, bounds, Clip::default()).expect("rim beside cursor");
+    assert_eq!(hit.kind, SubshapeKind::Edge);
+    assert!((hit.fingerprint.centroid[2] - 0.3).abs() < 1e-6, "{hit:?}");
 }
 
 #[test]

@@ -280,7 +280,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
 - Picking: faces by ray-triangle, edges win within 12 px of their polyline
   (20 px under touch density, which also grabs handles from 22 px).
   On a face narrower on screen than that, with its own edges on both sides
-  of the cursor, the face wins in the middle half of its width. While a
+  of the cursor, the face wins in the middle half of its width. Of edges
+  drawn over each other (a hole's rims seen straight on) the one nearest
+  the camera picks. While a
   plane cuts, edges whose faces all turn away from the camera lie behind
   the cap: they neither draw nor pick. Seams (where a cylinder or revolved
   face meets itself) are never drawn or picked.

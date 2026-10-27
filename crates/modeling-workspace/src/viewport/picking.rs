@@ -162,7 +162,8 @@ fn strip_width(mesh: &RichMesh, face: &PickHit, near: &[NearEdge]) -> Option<f32
 }
 
 /// Every edge within `radius` logical pixels whose nearest point the model
-/// does not hide, nearest first.
+/// does not hide, nearest first, and of edges drawn over each other the one
+/// nearest the camera first.
 #[must_use]
 pub fn near_edges(
     mesh: &RichMesh,
@@ -223,8 +224,21 @@ pub fn near_edges(
         near.extend(best);
     }
     near.sort_by(|a, b| a.distance.total_cmp(&b.distance));
+    // Of edges drawn over each other, the one nearest the camera comes first.
+    if let Some(front) = near
+        .iter()
+        .take_while(|e| e.distance - near[0].distance < OVERLAP_PX)
+        .enumerate()
+        .min_by(|(_, a), (_, b)| a.hit.t.total_cmp(&b.hit.t))
+        .map(|(i, _)| i)
+    {
+        near[..=front].rotate_right(1);
+    }
     near
 }
+
+/// Screen distance under which two edges count as drawn over each other.
+const OVERLAP_PX: f32 = 0.5;
 
 /// Nearest face along the ray that `clip` keeps, ignoring edges.
 #[must_use]
