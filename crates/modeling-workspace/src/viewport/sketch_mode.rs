@@ -344,6 +344,8 @@ pub struct ToolState {
     pub preview: Vec<Vec<Point2D>>,
     /// First point of the line chain being drawn.
     pub chain_start: Option<Uuid>,
+    /// Points the line chain passed before its pending end, oldest first.
+    chain: Vec<Uuid>,
     /// Constraints the next click adds, for the glyphs beside the cursor.
     pub hints: Vec<SketchConstraint>,
     /// Places points at the cursor, inferring nothing.
@@ -357,6 +359,47 @@ pub struct ToolState {
     classified: Classified,
     /// Radians the cursor turned around a center arc's center since its start click, counterclockwise positive.
     sweep: f64,
+}
+
+impl ToolState {
+    /// Moves a line chain's pending end back to the last of its points `sketch`
+    /// still has, as after an undo, and drops the shape when none is left.
+    pub fn forget_missing(&mut self, sketch: &Sketch) {
+        let position = |id: Uuid| {
+            sketch
+                .points
+                .iter()
+                .find(|(p, _)| *p == id)
+                .map(|(_, p)| p.pos)
+        };
+        let lost = self
+            .pending
+            .iter()
+            .any(|p| p.changes.is_empty() && position(p.point).is_none())
+            || self.chain_start.is_some_and(|id| position(id).is_none());
+        if !lost {
+            return;
+        }
+        self.preview.clear();
+        self.hints.clear();
+        if self.chain_start.and_then(position).is_some() {
+            while let Some(point) = self.chain.pop() {
+                if let Some(pos) = position(point) {
+                    self.pending = vec![Placed {
+                        point,
+                        pos,
+                        changes: vec![],
+                        inferred: vec![],
+                    }];
+                    return;
+                }
+            }
+        }
+        self.pending.clear();
+        self.chain.clear();
+        self.chain_start = None;
+        self.carried = ModelSnaps::default();
+    }
 }
 
 /// Transactions produced by one tool interaction.
@@ -898,6 +941,13 @@ pub fn tool_click(
         sketch,
     );
     state.classified = classified;
+    match (proposal.chain_start, state.pending.first()) {
+        (None, _) => state.chain.clear(),
+        (Some(_), Some(previous)) if proposal.output.committed => {
+            state.chain.push(previous.point);
+        }
+        _ => {}
+    }
     state.pending = proposal.pending;
     state.chain_start = proposal.chain_start;
     if state.pending.len() != 2 {

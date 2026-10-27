@@ -751,7 +751,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   neighbors, and that warning stays while a pick field turns the preview off.
   The draft still builds aside then, so a step that fails says so too.
 - Undo inside a draft steps the draft's own history, Finish makes the whole
-  draft one undo step. A sketch with nothing of its own to undo greys out
+  draft one undo step. An undo in the middle of a line chain moves the
+  chain's end back to the last of its points left, else restarts the chain
+  (`ToolState::forget_missing`). A sketch with nothing of its own to undo greys out
   Undo and Ctrl+Z only shows a notice.
 - An extrude's depth is signed along the profile normal: outward for faces,
   the sketch plane's normal for sketches. Until the user picks Add, Subtract

@@ -176,6 +176,48 @@ fn line_chain_shares_points() {
 }
 
 #[test]
+fn an_undone_chain_segment_continues_the_chain_from_its_start() {
+    let mut sketch = Sketch::default();
+    let mut state = ToolState::default();
+    let _ = tool_click(SketchTool::Line, &mut state, free(0.0, 0.0), &sketch);
+    let mut undone = sketch.clone();
+    for click in [free(1.0, 0.5), free(2.0, 0.0)] {
+        undone = sketch.clone();
+        let out = tool_click(SketchTool::Line, &mut state, click, &sketch);
+        apply_all(&mut sketch, &out.changes);
+    }
+
+    state.forget_missing(&undone);
+    let next = tool_click(SketchTool::Line, &mut state, free(3.0, 1.0), &undone);
+    apply_all(&mut undone, &next.changes);
+
+    let (_, SketchEntity::Line { end: middle, .. }) = &undone.entities[0] else {
+        panic!("line expected")
+    };
+    let (_, SketchEntity::Line { start, .. }) = &undone.entities[1] else {
+        panic!("line expected")
+    };
+    assert_eq!(
+        start, middle,
+        "the next segment starts where the undone one did"
+    );
+}
+
+#[test]
+fn an_undone_first_segment_restarts_the_chain() {
+    let empty = Sketch::default();
+    let mut state = ToolState::default();
+    let _ = tool_click(SketchTool::Line, &mut state, free(0.0, 0.0), &empty);
+    let _ = tool_click(SketchTool::Line, &mut state, free(1.0, 0.5), &empty);
+
+    state.forget_missing(&empty);
+    let next = tool_click(SketchTool::Line, &mut state, free(2.0, 0.0), &empty);
+
+    assert!(next.changes.is_empty() && !next.committed);
+    assert!(state.chain_start.is_none());
+}
+
+#[test]
 fn closing_click_reuses_snapped_point() {
     let mut sketch = Sketch::default();
     let mut state = ToolState::default();

@@ -5,6 +5,7 @@ use workspace::Read;
 
 use crate::part::selection::PickField;
 use modeling_module::session_data::{SessionChange, SketchTool};
+use modeling_workspace::viewport::state::ModelingViewportState;
 
 /// Why Undo does nothing in a sketch without edits of its own.
 pub const SKETCH_UNDO_TIP: &str =
@@ -32,6 +33,13 @@ impl PartWorkspace {
                 },
             );
             self.draft_batch = None;
+            if let Some((_, sketch)) = Self::active_sketch(&cx.read()) {
+                cx.viewport
+                    .state
+                    .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                        s.tool_state.forget_missing(&sketch);
+                    });
+            }
             let changed = Self::draft(&cx.read()).map(|d| &d.step) != before.as_ref();
             if changed
                 && Self::end_preview_hold(cx)
