@@ -657,6 +657,16 @@ fn hover_follows_the_camera_under_a_resting_pointer() {
 }
 
 #[test]
+fn measure_takes_a_flat_face_clicked_at_its_center() {
+    let state = measure_clicks(&[Vec3::new(0.5, 0.5, 0.3)]);
+    assert!(state.picked_snaps.is_empty(), "{:?}", state.picked_snaps);
+    let [face] = state.selected.iter().collect::<Vec<_>>()[..] else {
+        panic!("one pick, got {:?}", state.selected);
+    };
+    assert_eq!(face.kind, SubshapeKind::Face);
+}
+
+#[test]
 fn rich_mesh_leaves_out_the_seam_of_a_cylinder() {
     let mesh = rich_mesh(&cylinder());
     let tags: Vec<_> = mesh.edges.iter().map(|e| &e.name.tag).collect();
