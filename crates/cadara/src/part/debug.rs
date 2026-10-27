@@ -310,7 +310,7 @@ impl PartWorkspace {
                         "debug dump drag: point={} at={at:?} gap_px={:.1} tentative={held:?} broken={broken:?} holding={:?} dropping={dropping:?}",
                         element_name(&sketch, SketchPick::Point(drag.point)),
                         drag.gap_px,
-                        drag.holding.as_ref().map(&named),
+                        drag.holding.as_ref().map(named),
                     ));
                 }
                 if let Some(drag) = s.curve_drag.as_ref().filter(|_| s.dragging) {
@@ -324,7 +324,7 @@ impl PartWorkspace {
                         "debug dump curve drag: curve={} gap_px={:.1} broken={broken:?} holding={:?}",
                         element_name(&sketch, SketchPick::Entity(drag.curve)),
                         drag.gap_px,
-                        drag.holding.as_ref().map(&named),
+                        drag.holding.as_ref().map(named),
                     ));
                 }
             }

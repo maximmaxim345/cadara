@@ -193,7 +193,6 @@ impl Draft {
                 if before.is_some_and(|b| steps.iter().all(|s| s.id != b)) {
                     self.origin = DraftOrigin::New { before: None };
                 }
-                (self, true)
             }
             DraftOrigin::Edit { edits } => {
                 let Some(committed) = steps.iter().find(|s| s.id == self.step.id) else {
@@ -215,9 +214,9 @@ impl Draft {
                     checkpoint.operation = step.operation;
                     checkpoint.expressions = step.expressions;
                 }
-                (self, true)
             }
         }
+        (self, true)
     }
 
     /// Applies `edit` to the step, recording it when the draft edits a committed step.

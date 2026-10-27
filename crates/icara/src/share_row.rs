@@ -142,12 +142,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for ShareRow<'_, Mess
         let minimum: Vec<f32> = self.minimums[..cells]
             .iter_mut()
             .zip(&natural)
-            .map(|(minimum, natural)| {
-                minimum
-                    .as_mut()
-                    .map_or(*natural, &mut measure)
-                    .min(*natural)
-            })
+            .map(|(minimum, natural)| minimum.as_mut().map_or(*natural, measure).min(*natural))
             .collect();
         let end_width = end
             .as_ref()
