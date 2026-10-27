@@ -312,6 +312,23 @@ fn pixel_scrolls_zoom_until_a_plain_one_moves_along_both_axes_then_pan() {
 }
 
 #[test]
+fn a_large_pixel_wheel_scroll_zooms_by_wheel_lines() {
+    let mut r = Recognizer::default();
+    let now = Instant::now();
+    let lines = |y| {
+        iced::Event::Mouse(mouse::Event::WheelScrolled {
+            delta: mouse::ScrollDelta::Lines { x: 0.0, y },
+        })
+    };
+    let line = feed(&mut r, now, &[lines(1.0)]);
+    let notch = feed(&mut r, now, &[scroll(0.0, 120.0)]);
+    assert_eq!(notch, line, "a browser wheel notch zooms like a native one");
+    let three = feed(&mut r, now, &[lines(-3.0)]);
+    let merged = feed(&mut r, now, &[scroll(0.0, -300.0)]);
+    assert_eq!(merged, three, "merged notches zoom like as many lines");
+}
+
+#[test]
 fn pixel_scrolls_move_by_logical_pixels() {
     let mut r = Recognizer::default();
     r.set_scroll_input(ScrollInput::Touchpad, false);

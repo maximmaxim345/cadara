@@ -25,6 +25,8 @@ const PINCH_DEAD: f32 = 0.04;
 const LINE_ZOOM: f32 = 0.15;
 /// Zoom exponent per scrolled pixel, of a wheel or a pinch.
 pub const PIXEL_ZOOM: f32 = 0.005;
+/// Pixels a wheel pixel scroll counts as one notch once it zooms past a wheel line.
+const NOTCH_PX: f32 = 100.0;
 
 /// What sent a gesture.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -407,7 +409,13 @@ impl Recognizer {
                 // A shifted or tilted wheel scrolls sideways too, only a touchpad moves both ways at once.
                 self.touchpad_seen |= self.modifiers.is_empty() && x != 0.0 && y != 0.0;
                 if !self.reads_touchpad() {
-                    zoom(y * PIXEL_ZOOM)
+                    // A browser sends a wheel notch, or several merged, as one large pixel scroll.
+                    let exponent = y * PIXEL_ZOOM;
+                    if exponent.abs() <= LINE_ZOOM {
+                        zoom(exponent)
+                    } else {
+                        zoom((y.abs() / NOTCH_PX).round().max(1.0).copysign(y) * LINE_ZOOM)
+                    }
                 } else if self.modifiers.shift() {
                     let begins = self
                         .last_swipe_orbit
