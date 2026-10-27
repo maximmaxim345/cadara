@@ -452,7 +452,7 @@ impl PartWorkspace {
         }
     }
 
-    /// Screen position of a dimension value placed at `placed`, or at its default spot.
+    /// Screen position of a dimension value placed at `placed`, or at its free default spot.
     pub(crate) fn dimension_anchor(
         cx: &ViewCx<'_>,
         ruler: &Ruler,
@@ -462,6 +462,15 @@ impl PartWorkspace {
         let frame = state.last_sketch_frame.clone()?;
         let bounds = cx.viewport.bounds();
         let world_per_px = f64::from(state.camera.world_per_pixel(bounds.height.max(1.0)));
+        let placed = placed.or_else(|| {
+            let covered = dimension_layout::covered_on_plane(
+                &state.camera,
+                &frame,
+                &state.panel_covers,
+                bounds,
+            );
+            dimension_layout::ruler_spot(ruler, world_per_px, &covered)
+        });
         let (_, label) = ruler.layout(placed, ruler::OFFSET_PX * world_per_px);
         let world = frame.lift(label);
         state

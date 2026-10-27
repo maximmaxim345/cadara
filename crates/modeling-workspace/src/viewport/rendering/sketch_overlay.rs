@@ -293,6 +293,8 @@ fn dimension_strokes(
         ruler::measure(sketch, &state.sketch_selection).map(|r| (r, None, Stroke::Ruler))
     };
     if let Some((ruler, placed, stroke)) = pending {
+        let placed = placed
+            .or_else(|| dimension_layout::ruler_spot(&ruler, f64::from(world_per_px), covered));
         out.push(dimension_segments(
             active,
             &ruler,

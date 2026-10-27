@@ -453,10 +453,13 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   drag.
 - Dimension values place themselves (`dimension_layout::layout`): each
   takes the first of a few spots, in constraint order, whose pill overlaps no
-  other value and no curve, and never one under a floating panel or the
-  suggestion bar when another spot is clear of them. A value keeps its spot
+  other value and no curve, and never one under a floating panel, the
+  suggestion bar or outside the view when another spot is clear of them.
+  The value of a length's ruler or of a new length being typed takes the
+  other side of its span when its usual spot lies there
+  (`dimension_layout::ruler_spot`). A value keeps its spot
   while the view moves, until a panel, another value or a curve covers it
-  (`ModelingViewportState::dimension_spots`). The creation click of a length
+  or it reaches the view's edge (`ModelingViewportState::dimension_spots`). The creation click of a length
   only picks the side and distance of its line, and its value slides along
   that line. Constraint glyphs step away from the pills. Dragging a pill
   moves its value and stores where it was dropped, as one undo step, and

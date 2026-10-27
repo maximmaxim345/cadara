@@ -188,7 +188,8 @@ fn curve_segments(sketch: &Sketch) -> Vec<(Point2D, Point2D)> {
 }
 
 /// The boxes on the sketch plane `frame` around what the panels `covers`
-/// hide of the view in `bounds`, the covers given in fractions of its size.
+/// hide of the view in `bounds`, the covers given in fractions of its size,
+/// followed by the boxes of the plane outside the view.
 #[must_use]
 pub fn covered_on_plane(
     camera: &Camera,
@@ -196,34 +197,70 @@ pub fn covered_on_plane(
     covers: &[iced::Rectangle],
     bounds: iced::Rectangle,
 ) -> Vec<(Point2D, Point2D)> {
-    covers
-        .iter()
-        .filter_map(|cover| {
-            let (left, top) = (
-                cover.x.mul_add(bounds.width, bounds.x),
-                cover.y.mul_add(bounds.height, bounds.y),
-            );
-            let (right, bottom) = (
-                cover.width.mul_add(bounds.width, left),
-                cover.height.mul_add(bounds.height, top),
-            );
-            let corners =
-                [(left, top), (right, top), (right, bottom), (left, bottom)].map(|(x, y)| {
-                    cursor_on_plane(&screen_ray(camera, iced::Point::new(x, y), bounds), frame)
-                });
-            corners
-                .iter()
-                .try_fold(None, |acc: Option<(Point2D, Point2D)>, p| {
-                    let p = (*p)?;
-                    Some(Some(acc.map_or((p, p), |(min, max)| {
-                        (
-                            Point2D::new(min.x.min(p.x), min.y.min(p.y)),
-                            Point2D::new(max.x.max(p.x), max.y.max(p.y)),
-                        )
-                    })))
-                })?
-        })
-        .collect()
+    let on_plane = |cover: &iced::Rectangle| {
+        let (left, top) = (
+            cover.x.mul_add(bounds.width, bounds.x),
+            cover.y.mul_add(bounds.height, bounds.y),
+        );
+        let (right, bottom) = (
+            cover.width.mul_add(bounds.width, left),
+            cover.height.mul_add(bounds.height, top),
+        );
+        let corners = [(left, top), (right, top), (right, bottom), (left, bottom)].map(|(x, y)| {
+            cursor_on_plane(&screen_ray(camera, iced::Point::new(x, y), bounds), frame)
+        });
+        corners
+            .iter()
+            .try_fold(None, |acc: Option<(Point2D, Point2D)>, p| {
+                let p = (*p)?;
+                Some(Some(acc.map_or((p, p), |(min, max)| {
+                    (
+                        Point2D::new(min.x.min(p.x), min.y.min(p.y)),
+                        Point2D::new(max.x.max(p.x), max.y.max(p.y)),
+                    )
+                })))
+            })?
+    };
+    let view = iced::Rectangle {
+        x: 0.0,
+        y: 0.0,
+        width: 1.0,
+        height: 1.0,
+    };
+    let far = f64::INFINITY;
+    let outside = on_plane(&view).into_iter().flat_map(|(min, max)| {
+        [
+            (Point2D::new(-far, -far), Point2D::new(min.x, far)),
+            (Point2D::new(max.x, -far), Point2D::new(far, far)),
+            (Point2D::new(-far, -far), Point2D::new(far, min.y)),
+            (Point2D::new(-far, max.y), Point2D::new(far, far)),
+        ]
+    });
+    covers.iter().filter_map(on_plane).chain(outside).collect()
+}
+
+/// Where the value of a length nobody placed shows: on the other side of
+/// its span when its usual spot lies under more of the `covered` boxes,
+/// else `None` for the usual spot.
+#[must_use]
+pub fn ruler_spot(
+    ruler: &Ruler,
+    world_per_px: f64,
+    covered: &[(Point2D, Point2D)],
+) -> Option<Point2D> {
+    if ruler.measure != Measure::Length {
+        return None;
+    }
+    let offset = ruler::OFFSET_PX * world_per_px;
+    let clashes = |at: Point2D| {
+        let pill = Rect::pill(at, world_per_px, DEFAULT_PILL_PX);
+        covered
+            .iter()
+            .filter(|&&(min, max)| Rect { min, max }.overlaps(&pill))
+            .count()
+    };
+    let other = ruler.layout(None, -offset).1;
+    (clashes(other) < clashes(ruler.layout(None, offset).1)).then_some(other)
 }
 
 /// The value points tried for `ruler`, best first. A single one is fixed.

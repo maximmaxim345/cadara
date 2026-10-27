@@ -2,7 +2,8 @@ use modeling_module::operation::sketch::{
     DimensionPlacement, DistanceAxis, Point2D, Sketch, SketchConstraint, SketchEntity, SketchPoint,
 };
 use modeling_module::operation::Operation;
-use modeling_workspace::viewport::dimension_layout::{covered_on_plane, layout, place};
+use modeling_workspace::viewport::dimension_layout::{covered_on_plane, layout, place, ruler_spot};
+use modeling_workspace::viewport::ruler::{Ruler, OFFSET_PX};
 use uuid::Uuid;
 
 const WORLD_PER_PX: f64 = 0.05;
@@ -213,4 +214,45 @@ fn a_panel_in_the_top_left_covers_the_top_left_of_a_sketch_on_xy() {
         (max.x - f64::from(target.x)).abs() < eps && (min.y - f64::from(target.y)).abs() < eps,
         "{min:?} {max:?} does not end at the view's center {target}"
     );
+}
+
+#[test]
+fn the_plane_outside_the_view_counts_as_covered() {
+    use modeling_module::operation::sketch::{Plane, ResolvedFrame};
+    let bounds = iced::Rectangle {
+        x: 0.0,
+        y: 0.0,
+        width: 400.0,
+        height: 800.0,
+    };
+    let frame = ResolvedFrame::world(Plane::XY);
+    let mut camera = modeling_workspace::viewport::camera::Camera::default();
+    camera.set_aspect(bounds.width, bounds.height);
+    camera.align_to(&frame, None);
+    let covered = covered_on_plane(&camera, &frame, &[], bounds);
+    let world_per_px = f64::from(camera.world_per_pixel(bounds.height));
+    let center = Point2D::new(f64::from(camera.target.x), f64::from(camera.target.y));
+    let inside = |p: Point2D, (min, max): &(Point2D, Point2D)| {
+        min.x <= p.x && p.x <= max.x && min.y <= p.y && p.y <= max.y
+    };
+    for px in [210.0, 40_000.0] {
+        let left_of_view = Point2D::new(center.x - px * world_per_px, center.y);
+        assert!(
+            covered.iter().any(|b| inside(left_of_view, b)),
+            "{px} px left"
+        );
+    }
+    assert!(!covered.iter().any(|b| inside(center, b)));
+}
+
+#[test]
+fn a_ruler_value_under_a_cover_moves_to_the_other_side() {
+    let sketch = rectangles(1);
+    let ruler = Ruler::of(&sketch, &sketch.constraints[0].1).unwrap();
+    let offset = OFFSET_PX * WORLD_PER_PX;
+    let usual = ruler.layout(None, offset).1;
+    assert_eq!(ruler_spot(&ruler, WORLD_PER_PX, &[]), None);
+    let spot = ruler_spot(&ruler, WORLD_PER_PX, &[(usual, usual)]).unwrap();
+    let other = ruler.layout(None, -offset).1;
+    assert!(spot.distance(other) < 1e-9, "{spot:?} is not {other:?}");
 }
