@@ -274,6 +274,7 @@ impl PartWorkspace {
                 data.apply_persistent(tx, cb);
             }
         });
+        self.drop_vanished_picks(&cx.read());
         let parameters = Self::persistent(&cx.read()).parameters();
         if let Some(from) = renamed.filter(|o| parameters.iter().all(|p| p.name != *o)) {
             self.replace_in_typed(&from, &name);
