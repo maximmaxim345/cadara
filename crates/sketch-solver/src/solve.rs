@@ -70,10 +70,24 @@ impl System {
                 residual: 0.0,
             };
         }
+        let none = DVector::zeros(self.residual_vector().len());
+        let residual = self.descend(&free, &none);
+        SolveResult {
+            status: if residual < TOLERANCE {
+                SolveStatus::Converged
+            } else {
+                SolveStatus::Inconsistent
+            },
+            residual,
+        }
+    }
+
+    /// Damped least-squares steps until the residuals reach `target`, returning the largest gap left.
+    fn descend(&mut self, free: &[usize], target: &DVector<f64>) -> f64 {
         let free_count = free.len();
-        let mut residuals = self.residual_vector();
+        let mut residuals = self.residual_vector() - target;
         let residual_count = residuals.len();
-        let mut jacobian = self.numeric_jacobian(&free, residual_count);
+        let mut jacobian = self.numeric_jacobian(free, residual_count);
         let mut lambda = 1e-3;
 
         for _ in 0..MAX_ITERATIONS {
@@ -89,7 +103,7 @@ impl System {
                 for (col, &slot) in free.iter().enumerate() {
                     self.vars[slot] += step[col];
                 }
-                let trial = self.residual_vector();
+                let trial = self.residual_vector() - target;
                 if trial.norm() < residuals.norm() {
                     residuals = trial;
                     true
@@ -102,7 +116,7 @@ impl System {
             });
             if improved {
                 lambda = (lambda / 10.0).max(1e-12);
-                jacobian = self.numeric_jacobian(&free, residual_count);
+                jacobian = self.numeric_jacobian(free, residual_count);
             } else {
                 lambda *= 10.0;
                 if lambda > 1e10 {
@@ -110,16 +124,7 @@ impl System {
                 }
             }
         }
-
-        let residual = residuals.amax();
-        SolveResult {
-            status: if residual < TOLERANCE {
-                SolveStatus::Converged
-            } else {
-                SolveStatus::Inconsistent
-            },
-            residual,
-        }
+        residuals.amax()
     }
 
     /// Reports degrees of freedom at the current variable values. Call after
