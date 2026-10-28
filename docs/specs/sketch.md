@@ -218,7 +218,11 @@ field (step 2).
 Existing dimensions: always visible while in sketch mode. Drag the value to
 move its placement (no undo entry needed, but saved). Double-click the value
 edits it. Click selects it, Delete removes it. Over-defining dimensions follow
-rule 16.
+rule 16. A typed value, also one typed while the dimension is created or read
+from a parameter, moves the geometry to the nearest shape, unless that fails
+to solve or turns a line more than 45 degrees: then lines keep their direction
+and length and circles and arcs their radius as far as the constraints allow,
+when that turns fewer lines, like in Fusion.
 
 ## 5. Constraint glyphs
 

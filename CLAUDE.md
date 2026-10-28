@@ -491,7 +491,13 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   circles of different size touches from inside when one lies inside the
   other (or both centers sit on the same side of a point they share), and
   keeps that side when they move. A line tangent at a point it shares with a
-  circle or arc keeps the side of the radius there that it runs to. Selecting
+  circle or arc keeps the side of the radius there that it runs to. A value
+  typed into a dimension, new or existing, or a parameter it reads moves the
+  geometry to the nearest shape, unless that fails to solve or turns a line
+  more than 45 degrees: then lines keep their direction and length and
+  circles and arcs their radius as far as the constraints allow, when that
+  turns fewer lines (`solve_typed`), so a typed radius resizes a tangent
+  chain and its lines follow. Selecting
   two circles or arcs shows their center distance ruler, two lines that are
   not parallel the angle of the corner they show.
 - Trim and Extend act only on the editable line, arc or circle under the
