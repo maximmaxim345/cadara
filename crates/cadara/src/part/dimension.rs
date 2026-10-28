@@ -10,7 +10,7 @@ use crate::part::sketch::SketchMessage;
 use modeling_module::expression::Expression;
 use modeling_module::operation::sketch::{Point2D, Sketch, SketchChange, SketchConstraint};
 use modeling_module::operation::sketch_solve::{
-    classify_addition, driving_changes, solve_sketch, Addition,
+    classify_addition, driving_changes, solve_typed, Addition,
 };
 use modeling_module::operation::Operation;
 use modeling_module::session_data::{ConstraintKind, SketchTool};
@@ -312,7 +312,7 @@ impl PartWorkspace {
         };
         let change = SketchChange::SetConstraintValue { id, value };
         sketch.apply_change(change.clone());
-        if solve_sketch(&sketch, None).status == SolveStatus::Converged {
+        if solve_typed(&sketch).status == SolveStatus::Converged {
             Self::edit_sketch(cx, step_id, vec![change]);
             true
         } else {

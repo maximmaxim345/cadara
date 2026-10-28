@@ -9,7 +9,7 @@ use crate::part::sketch_plane;
 use modeling_module::operation::sketch::{
     axis_line, Sketch, SketchChange, SketchConstraint, SketchEntity,
 };
-use modeling_module::operation::sketch_solve::converged_moves;
+use modeling_module::operation::sketch_solve::{converged_moves, typed_moves};
 use modeling_module::operation::Operation;
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::BuiltModel;
@@ -266,6 +266,9 @@ impl PartWorkspace {
         if changes.is_empty() {
             return;
         }
+        let typed = changes
+            .iter()
+            .any(|c| matches!(c, SketchChange::SetConstraintValue { .. }));
         let walked = Self::walked_sketch(&cx.read(), step_id);
         // Solve from where the walk moved the geometry to follow the model and parameters, as shown.
         let followed = walked
@@ -277,10 +280,15 @@ impl PartWorkspace {
         for change in &changes {
             sketch.apply_change(change.clone());
         }
-        let moves = converged_moves(&walked.map_or_else(
+        let solving = walked.map_or_else(
             || sketch.clone(),
             |(_, walked)| sketch.with_projections(&walked),
-        ));
+        );
+        let moves = if typed {
+            typed_moves(&solving)
+        } else {
+            converged_moves(&solving)
+        };
         let to_draft = Self::drafting(&cx.read(), step_id);
         Self::commit(cx, |data, cb| {
             if to_draft {
