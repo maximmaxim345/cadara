@@ -4,7 +4,7 @@ use modeling_module::operation::sketch::{
 };
 use modeling_module::operation::sketch_solve::{
     apply_solution, classify_addition, driving_changes, sketch_definition, solve_sketch,
-    takes_freedom, Addition,
+    solve_typed, takes_freedom, Addition,
 };
 use modeling_module::operation::Operation;
 use sketch_solver::{ConstraintState, SolveStatus};
@@ -792,6 +792,66 @@ fn a_tangent_chain_stays_smooth_when_its_arc_grows() {
         (-ry).mul_add(dx, rx * dy) > 0.0,
         "the last line folds back over the arc: {end:?} to {far:?}"
     );
+}
+
+#[test]
+fn a_typed_radius_resizes_a_tangent_chain_and_its_lines_follow() {
+    for first in [2.0, 6.0, 15.0] {
+        for start in [4.0, 7.0, 20.0] {
+            for sweep in [0.5, 1.5, 2.5] {
+                for second in [3.0, 10.0] {
+                    for typed in [1.0, 4.0, 10.0, 20.0, 40.0] {
+                        let sketch = tangent_chain(first, start, sweep, second, typed);
+                        let solved = solve_typed(&sketch);
+                        let case = (first, start, sweep, second, typed);
+                        assert_eq!(solved.status, SolveStatus::Converged, "{case:?}");
+                        let at = |id| {
+                            let id = Uuid::from_u128(id);
+                            let before = sketch.points.iter().find(|(i, _)| *i == id).unwrap();
+                            let after = solved.positions.iter().find(|(i, _)| *i == id).unwrap();
+                            (before.1.pos, after.1)
+                        };
+                        for (a, b) in [(1, 2), (4, 5)] {
+                            let ((a0, a1), (b0, b1)) = (at(a), at(b));
+                            let (before, after) =
+                                ((b0.x - a0.x, b0.y - a0.y), (b1.x - a1.x, b1.y - a1.y));
+                            let turn = (before.0.mul_add(after.1, -before.1 * after.0))
+                                .atan2(before.0.mul_add(after.0, before.1 * after.1));
+                            assert!(
+                                turn.abs() < std::f64::consts::FRAC_PI_4,
+                                "{case:?}: the line from {a} to {b} turned {turn}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_typed_radius_that_resizes_a_chain_leaves_free_geometry_in_place() {
+    let mut sketch = tangent_chain(6.0, 7.0, 2.5, 3.0, 40.0);
+    let corners = [(31, 30.0, -20.0), (32, 40.0, -20.0), (33, 35.0, -12.0)];
+    for (id, x, y) in corners {
+        sketch.points.push(at(id, x, y, false));
+    }
+    for (id, start, end) in [(41, 31, 32), (42, 32, 33), (43, 33, 31)] {
+        sketch.entities.push((
+            Uuid::from_u128(id),
+            SketchEntity::Line {
+                start: Uuid::from_u128(start),
+                end: Uuid::from_u128(end),
+            },
+        ));
+    }
+    let solved = solve_typed(&sketch);
+    assert_eq!(solved.status, SolveStatus::Converged);
+    for (id, x, y) in corners {
+        let id = Uuid::from_u128(id);
+        let p = solved.positions.iter().find(|(i, _)| *i == id).unwrap().1;
+        assert!(p.distance(Point2D::new(x, y)) < 1e-9, "{id} moved to {p:?}");
+    }
 }
 
 /// The tangent chain's arc, its center held, and a tangent arc of radius `other` turning `turn` right after it.

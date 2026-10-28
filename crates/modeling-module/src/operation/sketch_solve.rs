@@ -6,12 +6,14 @@ use super::sketch::{
 };
 use crate::operation::sketch_pattern::{copy_id, row_counts, PatternKind};
 use crate::operation::Operation;
-use sketch_solver::{Constraint, ConstraintState, PointHandle, ScalarHandle, SolveStatus, System};
+use sketch_solver::{
+    Constraint, ConstraintState, Kept, PointHandle, ScalarHandle, SolveStatus, System,
+};
 use std::collections::hash_map::Entry;
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::collections::VecDeque;
-use std::f64::consts::{FRAC_PI_2, PI};
+use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, PI};
 use uuid::Uuid;
 
 /// Positions and radii after solving, which the UI commits as `MovePoint` and `SetCircleRadius` changes.
@@ -274,6 +276,67 @@ pub fn solve_sketch(sketch: &Sketch, drag: Option<(Uuid, Point2D)>) -> SolvedSke
     }
 }
 
+/// Solves after a typed value, keeping line offsets and radii where the nearest shape stalls or turns a line.
+#[must_use]
+pub fn solve_typed(sketch: &Sketch) -> SolvedSketch {
+    let plain = solve_sketch(sketch, None);
+    let turned = turned_lines(sketch, &plain);
+    if plain.status == SolveStatus::Converged && turned == 0 {
+        return plain;
+    }
+    let mut translated = translate(sketch, &HashSet::new());
+    let kept: Vec<Kept> = sketch
+        .entities
+        .iter()
+        .filter_map(|(id, _)| {
+            line_handles(sketch, &translated.points, *id)
+                .map(|(a, b)| Kept::Offset(a, b))
+                .or_else(|| translated.scalars.get(id).map(|s| Kept::Scalar(*s)))
+        })
+        .collect();
+    if translated.sys.solve_keeping(&kept).status != SolveStatus::Converged {
+        return plain;
+    }
+    let (positions, radii) = read_solution(sketch, &translated);
+    let shaped = SolvedSketch {
+        status: SolveStatus::Converged,
+        state: Some(translated.sys.analyze()),
+        positions,
+        radii,
+    };
+    if plain.status == SolveStatus::Converged && turned_lines(sketch, &shaped) >= turned {
+        return plain;
+    }
+    shaped
+}
+
+/// How many lines of `sketch` collapse or turn more than 45 degrees.
+fn turned_lines(sketch: &Sketch, solved: &SolvedSketch) -> usize {
+    let after: HashMap<Uuid, Point2D> = solved.positions.iter().copied().collect();
+    sketch
+        .entities
+        .iter()
+        .filter_map(|(_, entity)| match entity {
+            SketchEntity::Line { start, end } => Some((*start, *end)),
+            _ => None,
+        })
+        .filter(|(start, end)| {
+            let (Some(from), Some(to), Some(new_from), Some(new_to)) = (
+                sketch.point_position(*start),
+                sketch.point_position(*end),
+                after.get(start),
+                after.get(end),
+            ) else {
+                return false;
+            };
+            let old = (to.x - from.x, to.y - from.y);
+            let new = (new_to.x - new_from.x, new_to.y - new_from.y);
+            old.0.mul_add(new.0, old.1 * new.1)
+                <= FRAC_1_SQRT_2 * old.0.hypot(old.1) * new.0.hypot(new.1)
+        })
+        .count()
+}
+
 #[allow(clippy::too_many_lines, reason = "one arm per constraint kind")]
 fn translate_constraint(
     sketch: &Sketch,
@@ -534,7 +597,16 @@ pub enum Addition {
 /// Solves the sketch and returns `MovePoint`s for the converged positions.
 #[must_use]
 pub fn converged_moves(sketch: &Sketch) -> Vec<SketchChange> {
-    let solved = solve_sketch(sketch, None);
+    moves(sketch, solve_sketch(sketch, None))
+}
+
+/// Like [`converged_moves`], solving with [`solve_typed`].
+#[must_use]
+pub fn typed_moves(sketch: &Sketch) -> Vec<SketchChange> {
+    moves(sketch, solve_typed(sketch))
+}
+
+fn moves(sketch: &Sketch, solved: SolvedSketch) -> Vec<SketchChange> {
     if solved.status != SolveStatus::Converged {
         return Vec::new();
     }
