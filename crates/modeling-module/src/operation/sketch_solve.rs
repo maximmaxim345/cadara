@@ -11,7 +11,7 @@ use std::collections::hash_map::Entry;
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::collections::VecDeque;
-use std::f64::consts::FRAC_PI_2;
+use std::f64::consts::{FRAC_PI_2, PI};
 use uuid::Uuid;
 
 /// Positions and radii after solving, which the UI commits as `MovePoint` and `SetCircleRadius` changes.
@@ -412,9 +412,23 @@ fn translate_constraint(
                             r2,
                             internal,
                         },
-                        |p| Constraint::Parallel {
-                            a: (c1, p),
-                            b: (c2, p),
+                        |p| {
+                            let ((ax, ay), (bx, by)) = (sys.point(c1), sys.point(c2));
+                            let (px, py) = sys.point(p);
+                            let side = (px - ax).mul_add(px - bx, (py - ay) * (py - by));
+                            // The curves keep the side they touch from, inside or outside.
+                            if side.abs() > 0.0 {
+                                Constraint::Angle {
+                                    a: (c1, p),
+                                    b: (c2, p),
+                                    radians: if side > 0.0 { 0.0 } else { PI },
+                                }
+                            } else {
+                                Constraint::Parallel {
+                                    a: (c1, p),
+                                    b: (c2, p),
+                                }
+                            }
                         },
                     ));
                 }

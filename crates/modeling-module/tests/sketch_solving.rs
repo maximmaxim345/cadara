@@ -793,3 +793,55 @@ fn a_tangent_chain_stays_smooth_when_its_arc_grows() {
         "the last line folds back over the arc: {end:?} to {far:?}"
     );
 }
+
+/// The tangent chain's arc, its center held, and a tangent arc of radius `other` turning `turn` right after it.
+fn arc_chain(start: f64, sweep: f64, other: f64, turn: f64, typed: f64) -> Sketch {
+    let mut sketch = tangent_chain(6.0, start, sweep, 0.0, typed);
+    let (sin, cos) = sweep.sin_cos();
+    let (end, out) = (sketch.points[3].1.pos, (sin, -cos));
+    let center = (other.mul_add(out.0, end.x), other.mul_add(out.1, end.y));
+    let (sin, cos) = turn.sin_cos();
+    let back = (-other * out.0, -other * out.1);
+    sketch.points[4] = at(5, center.0, center.1, false);
+    sketch.points.push(at(
+        6,
+        back.0.mul_add(cos, back.1 * sin) + center.0,
+        back.1.mul_add(cos, -back.0 * sin) + center.1,
+        false,
+    ));
+    sketch.entities[2] = arc(13, 5, 6, 4);
+    sketch.constraints[3] = (Uuid::from_u128(24), tangent(12, 13));
+    sketch.points[2].1.fixed = true;
+    sketch.entities.remove(0);
+    sketch.constraints.drain(0..3);
+    sketch
+}
+
+#[test]
+fn two_arcs_tangent_at_their_shared_end_keep_their_sides_at_any_radius() {
+    for start in [4.0, 7.0, 20.0] {
+        for sweep in [1.5, 2.5] {
+            for (other, turn) in [(3.0, 1.0), (10.0, 2.0)] {
+                for typed in [1.0, 10.0, 20.0, 40.0] {
+                    let sketch = arc_chain(start, sweep, other, turn, typed);
+                    let solved = solve_sketch(&sketch, None);
+                    let case = (start, sweep, other, turn, typed);
+                    assert_eq!(solved.status, SolveStatus::Converged, "{case:?}");
+                    let at = |id| {
+                        let id = Uuid::from_u128(id);
+                        solved.positions.iter().find(|(i, _)| *i == id).unwrap().1
+                    };
+                    let (center, end, beyond) = (at(3), at(4), at(5));
+                    let (out, on) = (
+                        (end.x - center.x, end.y - center.y),
+                        (beyond.x - end.x, beyond.y - end.y),
+                    );
+                    assert!(
+                        out.0.mul_add(on.0, out.1 * on.1) > 0.0,
+                        "{case:?}: the second arc turned to the inside of the first"
+                    );
+                }
+            }
+        }
+    }
+}
