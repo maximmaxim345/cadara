@@ -661,9 +661,13 @@ pub fn apply_solution(sketch: &mut Sketch, solved: &SolvedSketch) {
     sketch.place_copies(&patterns);
 }
 
+fn plain(sketch: &Sketch) -> SolvedSketch {
+    solve_sketch(sketch, None)
+}
+
 /// Degrees of freedom left, `None` when the constraints contradict.
-fn freedom(sketch: &Sketch) -> Option<usize> {
-    let solved = solve_sketch(sketch, None);
+fn freedom(sketch: &Sketch, solve: fn(&Sketch) -> SolvedSketch) -> Option<usize> {
+    let solved = solve(sketch);
     if solved.status != SolveStatus::Converged {
         return None;
     }
@@ -682,15 +686,15 @@ enum Trial {
     Inconsistent,
 }
 
-/// How adding `changes` one after another affects the degrees of freedom.
-fn trial(sketch: &Sketch, changes: &[SketchChange]) -> Trial {
-    let Some(mut left) = freedom(sketch) else {
+/// How adding `changes` one after another affects the degrees of freedom, solving with `solve`.
+fn trial(sketch: &Sketch, changes: &[SketchChange], solve: fn(&Sketch) -> SolvedSketch) -> Trial {
+    let Some(mut left) = freedom(sketch, solve) else {
         return Trial::Inconsistent;
     };
     let mut trial = sketch.clone();
     for change in changes {
         trial.apply_change(change.clone());
-        match freedom(&trial) {
+        match freedom(&trial, solve) {
             None => return Trial::Conflicts,
             Some(next) if next >= left => return Trial::Implied,
             Some(next) => left = next,
@@ -702,7 +706,7 @@ fn trial(sketch: &Sketch, changes: &[SketchChange]) -> Trial {
 /// Classifies adding `changes`, naming the constraints a contradiction comes from.
 #[must_use]
 pub fn classify_addition(sketch: &Sketch, changes: &[SketchChange]) -> Addition {
-    match trial(sketch, changes) {
+    match trial(sketch, changes, plain) {
         Trial::Constrains => Addition::Constrains,
         Trial::Implied => Addition::Implied,
         Trial::Inconsistent => Addition::Inconsistent,
@@ -715,7 +719,7 @@ pub fn classify_addition(sketch: &Sketch, changes: &[SketchChange]) -> Addition 
                 .filter(|id| {
                     let mut without = sketch.clone();
                     without.constraints.retain(|(i, _)| i != id);
-                    trial(&without, changes) == Trial::Constrains
+                    trial(&without, changes, plain) == Trial::Constrains
                 })
                 .collect(),
         ),
@@ -994,7 +998,7 @@ pub fn takes_freedom(sketch: &Sketch, change: &SketchChange) -> Option<bool> {
         SketchChange::AddConstraint { constraint, .. } => connected(sketch, &constraint.refs()),
         _ => sketch.clone(),
     };
-    match trial(&local, std::slice::from_ref(change)) {
+    match trial(&local, std::slice::from_ref(change), plain) {
         Trial::Constrains => Some(true),
         Trial::Implied | Trial::Conflicts => Some(false),
         Trial::Inconsistent => None,
