@@ -7,7 +7,7 @@ use workspace::Read;
 
 use iced::time::{Duration, Instant};
 use modeling_module::operation::sketch::{Point2D, Sketch, SketchChange, SketchConstraint};
-use modeling_module::operation::sketch_solve::{classify_addition, Addition};
+use modeling_module::operation::sketch_solve::{classify_addition, classify_typed, Addition};
 use modeling_module::session_data::{ConstraintKind, SessionChange, SketchTool};
 use modeling_workspace::viewport::constrain::{self, Fit};
 use modeling_workspace::viewport::inference::ModelSnaps;
@@ -240,7 +240,12 @@ impl PartWorkspace {
             }
             return None;
         }
-        match classify_addition(&sketch, &changes) {
+        let classify = if kind == ConstraintKind::Dimension {
+            classify_typed
+        } else {
+            classify_addition
+        };
+        match classify(&sketch, &changes) {
             Addition::Constrains => {
                 let label = match (&changes[..], placed) {
                     ([SketchChange::AddConstraint { id, constraint }], Some(at)) => {

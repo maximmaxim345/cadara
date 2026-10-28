@@ -3,8 +3,8 @@ use modeling_module::operation::sketch::{
     SketchPlane, SketchPoint, ORIGIN, X_AXIS,
 };
 use modeling_module::operation::sketch_solve::{
-    apply_solution, classify_addition, driving_changes, sketch_definition, solve_sketch,
-    solve_typed, takes_freedom, Addition,
+    apply_solution, classify_addition, classify_typed, driving_changes, sketch_definition,
+    solve_sketch, solve_typed, takes_freedom, Addition,
 };
 use modeling_module::operation::Operation;
 use sketch_solver::{ConstraintState, SolveStatus};
@@ -805,6 +805,14 @@ fn a_typed_radius_resizes_a_tangent_chain_and_its_lines_follow() {
                         let solved = solve_typed(&sketch);
                         let case = (first, start, sweep, second, typed);
                         assert_eq!(solved.status, SolveStatus::Converged, "{case:?}");
+                        let mut undimensioned = sketch.clone();
+                        let (id, constraint) = undimensioned.constraints.pop().unwrap();
+                        let add = SketchChange::AddConstraint { id, constraint };
+                        assert_eq!(
+                            classify_typed(&undimensioned, &[add]),
+                            Addition::Constrains,
+                            "{case:?}: the new dimension was refused"
+                        );
                         let at = |id| {
                             let id = Uuid::from_u128(id);
                             let before = sketch.points.iter().find(|(i, _)| *i == id).unwrap();

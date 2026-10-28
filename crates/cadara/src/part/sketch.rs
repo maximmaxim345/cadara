@@ -4,6 +4,7 @@ use crate::part::{Cx, Message, PartWorkspace, ViewCx};
 use workspace::Read;
 
 use crate::part::constraint_tool::ConstraintMessage;
+use crate::part::dimension::constraint_value;
 use crate::part::sketch_plane;
 
 use modeling_module::operation::sketch::{
@@ -266,9 +267,13 @@ impl PartWorkspace {
         if changes.is_empty() {
             return;
         }
-        let typed = changes
-            .iter()
-            .any(|c| matches!(c, SketchChange::SetConstraintValue { .. }));
+        let typed = changes.iter().any(|c| match c {
+            SketchChange::SetConstraintValue { .. } => true,
+            SketchChange::AddConstraint { constraint, .. } => {
+                constraint_value(constraint).is_some()
+            }
+            _ => false,
+        });
         let walked = Self::walked_sketch(&cx.read(), step_id);
         // Solve from where the walk moved the geometry to follow the model and parameters, as shown.
         let followed = walked

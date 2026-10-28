@@ -726,6 +726,16 @@ pub fn classify_addition(sketch: &Sketch, changes: &[SketchChange]) -> Addition 
     }
 }
 
+/// Like [`classify_addition`] for a dimension with a typed value, solving with [`solve_typed`].
+#[must_use]
+pub fn classify_typed(sketch: &Sketch, changes: &[SketchChange]) -> Addition {
+    if trial(sketch, changes, solve_typed) == Trial::Constrains {
+        Addition::Constrains
+    } else {
+        classify_addition(sketch, changes)
+    }
+}
+
 /// The variable geometry of a sketch in groups joined through entities, patterns and constraints.
 struct Groups {
     variable: HashSet<Uuid>,

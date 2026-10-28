@@ -48,7 +48,7 @@ const fn ruler_input_id() -> iced::widget::Id {
     iced::widget::Id::new("ruler-input")
 }
 
-const fn constraint_value(constraint: &SketchConstraint) -> Option<f64> {
+pub const fn constraint_value(constraint: &SketchConstraint) -> Option<f64> {
     match constraint {
         SketchConstraint::Distance { value, .. }
         | SketchConstraint::PointLineDistance { value, .. }
