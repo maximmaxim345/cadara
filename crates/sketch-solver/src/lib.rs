@@ -34,5 +34,5 @@ mod system;
 pub mod transform;
 
 pub use constraint::Constraint;
-pub use solve::{ConstraintState, Determination, SolveResult, SolveStatus};
+pub use solve::{ConstraintState, Determination, Kept, SolveResult, SolveStatus};
 pub use system::{PointHandle, ScalarHandle, System};

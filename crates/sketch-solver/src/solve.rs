@@ -57,9 +57,19 @@ impl Determination {
     }
 }
 
+/// A quantity that [`System::solve_keeping`] changes as little as the constraints allow.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kept {
+    /// The offset from the first point to the second.
+    Offset(PointHandle, PointHandle),
+    Scalar(ScalarHandle),
+}
+
 const TOLERANCE: f64 = 1e-10;
 const MAX_ITERATIONS: usize = 200;
 const STAGES: u32 = 8;
+/// Weight of moving a variable against changing a kept quantity.
+const MOVE_WEIGHT: f64 = 1e-2;
 
 impl System {
     /// Moves free variables until all constraint residuals vanish.
@@ -67,6 +77,15 @@ impl System {
     /// A system without drags that stalls is solved again from the start with its
     /// residuals shrinking to zero in stages, which reaches far targets in small steps.
     pub fn solve(&mut self) -> SolveResult {
+        self.solve_in(None)
+    }
+
+    /// Like [`System::solve`], but steps toward the solution that changes `kept` least.
+    pub fn solve_keeping(&mut self, kept: &[Kept]) -> SolveResult {
+        self.solve_in(Some(kept))
+    }
+
+    fn solve_in(&mut self, kept: Option<&[Kept]>) -> SolveResult {
         let free = self.free_slots();
         if free.is_empty() || self.constraints.is_empty() {
             return SolveResult {
@@ -74,9 +93,18 @@ impl System {
                 residual: 0.0,
             };
         }
+        // Steps are damped in this metric, so with `kept` they change those quantities least.
+        let identity = DMatrix::identity(free.len(), free.len());
+        let metric = match kept {
+            Some(kept) => {
+                let shape = self.kept_jacobian(&free, kept);
+                shape.transpose() * shape + &identity * MOVE_WEIGHT
+            }
+            None => identity,
+        };
         let start = self.vars.clone();
         let none = DVector::zeros(self.residual_vector().len());
-        let mut residual = self.descend(&free, &none);
+        let mut residual = self.descend(&free, &none, &metric);
         let drags = self
             .constraints
             .iter()
@@ -85,8 +113,11 @@ impl System {
             let stalled = std::mem::replace(&mut self.vars, start);
             let initial = self.residual_vector();
             for stage in (0..STAGES).rev() {
-                residual =
-                    self.descend(&free, &(&initial * (f64::from(stage) / f64::from(STAGES))));
+                residual = self.descend(
+                    &free,
+                    &(&initial * (f64::from(stage) / f64::from(STAGES))),
+                    &metric,
+                );
                 if residual >= TOLERANCE {
                     break;
                 }
@@ -107,8 +138,7 @@ impl System {
     }
 
     /// Damped least-squares steps until the residuals reach `target`, returning the largest gap left.
-    fn descend(&mut self, free: &[usize], target: &DVector<f64>) -> f64 {
-        let free_count = free.len();
+    fn descend(&mut self, free: &[usize], target: &DVector<f64>, metric: &DMatrix<f64>) -> f64 {
         let mut residuals = self.residual_vector() - target;
         let residual_count = residuals.len();
         let mut jacobian = self.numeric_jacobian(free, residual_count);
@@ -118,8 +148,7 @@ impl System {
             if residuals.amax() < TOLERANCE {
                 break;
             }
-            let damped = jacobian.transpose() * &jacobian
-                + DMatrix::identity(free_count, free_count) * lambda;
+            let damped = jacobian.transpose() * &jacobian + metric * lambda;
             let gradient = jacobian.transpose() * &residuals;
             let improved = damped.cholesky().is_some_and(|cholesky| {
                 let step = cholesky.solve(&(-gradient));
@@ -286,6 +315,25 @@ impl System {
             c.residuals(self, &mut out);
         }
         DVector::from_vec(out)
+    }
+
+    /// How the kept quantities change with each free variable.
+    fn kept_jacobian(&mut self, free: &[usize], kept: &[Kept]) -> DMatrix<f64> {
+        let values = |sys: &Self| {
+            let mut out = Vec::new();
+            for k in kept {
+                match *k {
+                    Kept::Offset(a, b) => {
+                        let ((ax, ay), (bx, by)) = (sys.point(a), sys.point(b));
+                        out.extend([bx - ax, by - ay]);
+                    }
+                    Kept::Scalar(s) => out.push(sys.scalar(s)),
+                }
+            }
+            DVector::from_vec(out)
+        };
+        let rows = values(self).len();
+        self.central_differences(free, rows, values)
     }
 
     /// Central-difference Jacobian over the free variables.
