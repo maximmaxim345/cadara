@@ -290,17 +290,27 @@ impl System {
 
     /// Central-difference Jacobian over the free variables.
     pub(crate) fn numeric_jacobian(&mut self, free: &[usize], m: usize) -> DMatrix<f64> {
+        self.central_differences(free, m, Self::residual_vector)
+    }
+
+    /// Central-difference derivatives of the `m` long `values` over the free variables.
+    fn central_differences(
+        &mut self,
+        free: &[usize],
+        m: usize,
+        values: impl Fn(&Self) -> DVector<f64>,
+    ) -> DMatrix<f64> {
         let mut jacobian = DMatrix::zeros(m, free.len());
         for (col, &slot) in free.iter().enumerate() {
             let original = self.vars[slot];
             let h = 1e-7 * original.abs().max(1.0);
             self.vars[slot] = original + h;
-            let r_plus = self.residual_vector();
+            let plus = values(self);
             self.vars[slot] = original - h;
-            let r_minus = self.residual_vector();
+            let minus = values(self);
             self.vars[slot] = original;
             for row in 0..m {
-                jacobian[(row, col)] = (r_plus[row] - r_minus[row]) / (2.0 * h);
+                jacobian[(row, col)] = (plus[row] - minus[row]) / (2.0 * h);
             }
         }
         jacobian
