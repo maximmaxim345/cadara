@@ -724,8 +724,8 @@ fn two_points_line_up_horizontally_and_vertically_with_the_origin() {
     assert!(at(above).x.abs() < 1e-9, "{:?}", at(above));
 }
 
-#[test]
-fn a_tangent_chain_stays_smooth_when_its_arc_grows() {
+/// A line on the X axis, a tangent arc of radius `start` turning `sweep` left and a tangent line, the radius set to `typed`.
+fn tangent_chain(first: f64, start: f64, sweep: f64, second: f64, typed: f64) -> Sketch {
     let line = |id, start, end| {
         (
             Uuid::from_u128(id),
@@ -735,13 +735,20 @@ fn a_tangent_chain_stays_smooth_when_its_arc_grows() {
             },
         )
     };
-    let sketch = Sketch {
+    let (sin, cos) = sweep.sin_cos();
+    let end = (start.mul_add(sin, first), start.mul_add(-cos, start));
+    Sketch {
         points: vec![
             at(1, 0.0, 0.0, false),
-            at(2, 6.0, 0.0, false),
-            at(3, 6.0, 7.0, false),
-            at(4, 13.0, 7.0, false),
-            at(5, 13.0, 14.0, false),
+            at(2, first, 0.0, false),
+            at(3, first, start, false),
+            at(4, end.0, end.1, false),
+            at(
+                5,
+                second.mul_add(cos, end.0),
+                second.mul_add(sin, end.1),
+                false,
+            ),
         ],
         entities: vec![line(11, 1, 2), arc(12, 3, 2, 4), line(13, 4, 5)],
         constraints: vec![
@@ -761,10 +768,15 @@ fn a_tangent_chain_stays_smooth_when_its_arc_grows() {
             ),
             (Uuid::from_u128(23), tangent(11, 12)),
             (Uuid::from_u128(24), tangent(13, 12)),
-            (Uuid::from_u128(25), radius(12, 20.0)),
+            (Uuid::from_u128(25), radius(12, typed)),
         ],
         ..Sketch::default()
-    };
+    }
+}
+
+#[test]
+fn a_tangent_chain_stays_smooth_when_its_arc_grows() {
+    let sketch = tangent_chain(6.0, 7.0, std::f64::consts::FRAC_PI_2, 7.0, 20.0);
     let solved = solve_sketch(&sketch, None);
     assert_eq!(solved.status, SolveStatus::Converged);
     let at = |id| {
