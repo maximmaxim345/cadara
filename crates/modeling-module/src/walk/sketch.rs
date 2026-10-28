@@ -152,7 +152,7 @@ impl WalkState<'_> {
         let patterns: Vec<Uuid> = out.patterns.iter().map(|(id, _)| *id).collect();
         out.place_copies(&patterns);
         if solve && !out.constraints.is_empty() {
-            let solved = crate::operation::sketch_solve::solve_sketch(&out, None);
+            let solved = crate::operation::sketch_solve::solve_typed(&out);
             if solved.status == sketch_solver::SolveStatus::Converged {
                 crate::operation::sketch_solve::apply_solution(&mut out, &solved);
             } else if sketch.has_projections() {

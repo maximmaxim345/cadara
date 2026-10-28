@@ -382,3 +382,82 @@ fn a_dimension_value_the_sketch_cannot_reach_fails_the_sketch() {
     assert_eq!(built.errors.len(), 1);
     assert_eq!(built.errors[0].step, Uuid::from_u128(SKETCH));
 }
+
+#[test]
+fn a_parameter_resizes_a_tangent_chain_and_its_lines_follow() {
+    let line = |id, start, end| {
+        (
+            Uuid::from_u128(id),
+            SketchEntity::Line {
+                start: Uuid::from_u128(start),
+                end: Uuid::from_u128(end),
+            },
+        )
+    };
+    let tangent = |a, b| SketchConstraint::Tangent {
+        a: Uuid::from_u128(a),
+        b: Uuid::from_u128(b),
+        internal: false,
+    };
+    let (sin, cos) = 2.5_f64.sin_cos();
+    let end = (7.0f64.mul_add(sin, 6.0), 7.0f64.mul_add(-cos, 7.0));
+    let far = (3.0f64.mul_add(cos, end.0), 3.0f64.mul_add(sin, end.1));
+    let sketch = Sketch {
+        points: vec![
+            point(1, 0.0, 0.0, true),
+            point(2, 6.0, 0.0, false),
+            point(3, 6.0, 7.0, false),
+            point(4, end.0, end.1, false),
+            point(5, far.0, far.1, false),
+        ],
+        entities: vec![
+            line(11, 1, 2),
+            (
+                Uuid::from_u128(12),
+                SketchEntity::Arc {
+                    center: Uuid::from_u128(3),
+                    start: Uuid::from_u128(2),
+                    end: Uuid::from_u128(4),
+                },
+            ),
+            line(13, 4, 5),
+        ],
+        constraints: vec![
+            (
+                Uuid::from_u128(21),
+                SketchConstraint::Horizontal {
+                    line: Uuid::from_u128(11),
+                },
+            ),
+            (Uuid::from_u128(22), tangent(11, 12)),
+            (Uuid::from_u128(23), tangent(13, 12)),
+            (
+                Uuid::from_u128(100),
+                SketchConstraint::Radius {
+                    entity: Uuid::from_u128(12),
+                    value: 7.0,
+                },
+            ),
+        ],
+        ..Sketch::default()
+    };
+    let walked = walked(&dimensioned(sketch.clone(), "r", &[("r", "40")]));
+    let offset = |sketch: &Sketch, a: u128, b: u128| {
+        let at = |id| {
+            let id = Uuid::from_u128(id);
+            sketch.points.iter().find(|(i, _)| *i == id).unwrap().1.pos
+        };
+        (at(b).x - at(a).x, at(b).y - at(a).y)
+    };
+    for (a, b) in [(1, 2), (4, 5)] {
+        let (before, after) = (offset(&sketch, a, b), offset(&walked, a, b));
+        let turn = before
+            .0
+            .mul_add(after.1, -before.1 * after.0)
+            .atan2(before.0.mul_add(after.0, before.1 * after.1));
+        assert!(
+            turn.abs() < std::f64::consts::FRAC_PI_4,
+            "the line from {a} to {b} turned {turn}"
+        );
+    }
+}
