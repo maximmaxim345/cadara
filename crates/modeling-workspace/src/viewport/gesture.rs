@@ -4,6 +4,7 @@
 use iced::keyboard::Modifiers;
 use iced::time::{Duration, Instant};
 use iced::{mouse, touch, Point, Vector};
+use std::f32::consts::{PI, TAU};
 
 /// Travel after which a mouse press drags instead of clicking.
 pub const MOUSE_SLOP: f32 = 4.0;
@@ -21,6 +22,8 @@ pub const SWIPE_GAP: Duration = Duration::from_millis(200);
 const ORBIT_DEAD_PX: f32 = 8.0;
 /// Share the distance of two fingers changes before they zoom.
 const PINCH_DEAD: f32 = 0.04;
+/// Radians two fingers twist before they roll the view.
+const TWIST_DEAD: f32 = 0.12;
 /// Zoom exponent per wheel line.
 const LINE_ZOOM: f32 = 0.15;
 /// Zoom exponent per scrolled pixel, of a wheel or a pinch.
@@ -87,12 +90,16 @@ pub enum GestureKind {
     Zoom {
         factor: f32,
     },
+    /// Turns the view about the position by `angle` radians, counterclockwise on screen.
+    Roll {
+        angle: f32,
+    },
     /// A third finger or a lost touch gave up the gesture in progress, so
     /// the camera returns to where it started.
     Cancel,
     /// A second finger took over the one-finger drag in progress, which drops what it drew or moved.
     DragCancel,
-    /// Two fingers touched and lifted within [`LONG_PRESS`] without orbiting or zooming.
+    /// Two fingers touched and lifted within [`LONG_PRESS`] without orbiting, zooming or rolling.
     TwoFingerTap,
 }
 
@@ -145,15 +152,21 @@ impl Press {
     }
 }
 
-/// Two fingers on the view, orbiting with their midpoint and zooming with their distance.
+/// Two fingers on the view, orbiting with their midpoint, zooming with their distance and rolling
+/// with their twist.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct TwoFingers {
     start_mid: Point,
     start_distance: f32,
+    /// How far the fingers twisted counterclockwise since they touched.
+    twist: f32,
     mid: Point,
     distance: f32,
+    /// The screen angle of the line from the first finger to the second.
+    angle: f32,
     orbiting: bool,
     zooming: bool,
+    rolling: bool,
     /// The finger that moved since the last update, read once the other one moves too.
     moved: Option<touch::Finger>,
     /// When the second finger touched, `None` once the fingers can no longer tap.
@@ -470,7 +483,7 @@ impl Recognizer {
                     self.press_released(press, position, now, out);
                 } else if self.fingers.len() < 2 {
                     if let Some(two) = self.two.take() {
-                        if two.orbiting || two.zooming {
+                        if two.orbiting || two.zooming || two.rolling {
                             out.push(self.gesture(
                                 GestureKind::DragEnd,
                                 two.mid,
@@ -529,14 +542,17 @@ impl Recognizer {
                     out.push(self.gesture(GestureKind::DragCancel, position, PointerKind::Touch));
                 }
                 let taps = first.is_none_or(|p| !p.dragging && !p.long);
-                let (mid, distance) = self.spread();
+                let (mid, distance, angle) = self.spread();
                 self.two = Some(TwoFingers {
                     start_mid: mid,
                     start_distance: distance,
+                    twist: 0.0,
                     mid,
                     distance,
+                    angle,
                     orbiting: false,
                     zooming: false,
+                    rolling: false,
                     moved: None,
                     tap_since: taps.then_some(now),
                 });
@@ -550,12 +566,13 @@ impl Recognizer {
         }
     }
 
-    /// Midpoint and distance of the first two fingers.
-    fn spread(&self) -> (Point, f32) {
+    /// Midpoint, distance and the screen angle between the first two fingers.
+    fn spread(&self) -> (Point, f32, f32) {
         let (a, b) = (self.fingers[0].1, self.fingers[1].1);
         (
             Point::new(f32::midpoint(a.x, b.x), f32::midpoint(a.y, b.y)),
             a.distance(b).max(1.0),
+            (b.y - a.y).atan2(b.x - a.x),
         )
     }
 
@@ -563,10 +580,14 @@ impl Recognizer {
         let Some(mut two) = self.two else {
             return;
         };
-        let (mid, distance) = self.spread();
+        let (mid, distance, angle) = self.spread();
         let begins = !two.orbiting && two.start_mid.distance(mid) > ORBIT_DEAD_PX;
         two.orbiting |= begins;
         two.zooming |= (distance / two.start_distance - 1.0).abs() > PINCH_DEAD;
+        // Screen y points down, so a counterclockwise twist lowers the angle.
+        let twist = -((angle - two.angle + PI).rem_euclid(TAU) - PI);
+        two.twist += twist;
+        two.rolling |= two.twist.abs() > TWIST_DEAD;
         if two.orbiting {
             out.push(self.gesture(
                 GestureKind::Orbit {
@@ -586,8 +607,12 @@ impl Recognizer {
                 PointerKind::Touch,
             ));
         }
+        if two.rolling {
+            out.push(self.gesture(GestureKind::Roll { angle: twist }, mid, PointerKind::Touch));
+        }
         two.mid = mid;
         two.distance = distance;
+        two.angle = angle;
         self.two = Some(two);
     }
 }

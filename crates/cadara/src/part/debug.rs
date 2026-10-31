@@ -355,11 +355,12 @@ impl PartWorkspace {
                 lines.push(format!("debug dump picked snap: {:?}", snap.point));
             }
             lines.push(format!(
-                "debug dump view cube: rect={:?} hover={:?} camera yaw={} pitch={} projection={:?}",
+                "debug dump view cube: rect={:?} hover={:?} camera yaw={} pitch={} roll={} projection={:?}",
                 s.view_cube_rect(cx.viewport.bounds()),
                 s.view_cube_hover,
                 s.camera.yaw,
                 s.camera.pitch,
+                s.camera.roll,
                 s.camera.projection,
             ));
             lines.push(format!(

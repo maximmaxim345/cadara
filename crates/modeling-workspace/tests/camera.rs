@@ -1,6 +1,6 @@
 use glam::Vec3;
 use modeling_workspace::viewport::camera::{Camera, Projection, StandardView};
-use modeling_workspace::viewport::navigation::fit_if_covered;
+use modeling_workspace::viewport::navigation::{fit_if_covered, unrolled};
 use modeling_workspace::viewport::picking::screen_ray;
 use modeling_workspace::viewport::state::{FitIfCovered, ModelingViewportState};
 
@@ -610,6 +610,46 @@ fn rotating_around_a_pivot_keeps_it_on_screen_and_takes_its_depth() {
         assert_near(
             world_to_screen(&camera, camera.target),
             world_to_screen(&camera, camera.pos + camera.front() * 50.0),
+        );
+    }
+}
+
+#[test]
+fn a_roll_keeps_its_pivot_in_place_and_turns_the_scene_counterclockwise() {
+    let mut camera = camera();
+    camera.set_orthographic(true);
+    let pivot = camera.target + camera.up() * 0.5;
+    let beside = pivot + camera.right();
+    let (pivot_at, beside_at) = (
+        world_to_screen(&camera, pivot),
+        world_to_screen(&camera, beside),
+    );
+    camera.roll_around(pivot, 0.3);
+    assert_near(world_to_screen(&camera, pivot), pivot_at);
+    let (before, after) = (
+        beside_at - pivot_at,
+        world_to_screen(&camera, beside) - pivot_at,
+    );
+    // Screen y points down, so a counterclockwise turn lowers the angle.
+    let turned = before.y.atan2(before.x) - after.y.atan2(after.x);
+    assert!((turned - 0.3).abs() < 1e-3, "turned {turned}");
+}
+
+#[test]
+fn an_orbit_of_a_rolled_view_moves_the_near_side_with_the_drag() {
+    for drag in [iced::Vector::new(40.0, 0.0), iced::Vector::new(0.0, 40.0)] {
+        let mut camera = camera();
+        camera.roll_around(camera.target, std::f32::consts::FRAC_PI_2);
+        let near = camera.target.lerp(camera.pos, 0.5);
+        let before = world_to_screen(&camera, near);
+        let turn = unrolled(&camera, drag);
+        camera.rotate_around(camera.target, -turn.x * 0.002, -turn.y * 0.002);
+        let moved = world_to_screen(&camera, near) - before;
+        let along = moved.x.mul_add(drag.x, moved.y * drag.y) / drag.x.hypot(drag.y);
+        let across = moved.x.mul_add(drag.y, -moved.y * drag.x) / drag.x.hypot(drag.y);
+        assert!(
+            along > 0.0 && across.abs() < along * 0.05,
+            "{drag:?} moved {moved:?}"
         );
     }
 }

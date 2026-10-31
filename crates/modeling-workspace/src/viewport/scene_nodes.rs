@@ -8,7 +8,7 @@ use super::{
     dimension_layout,
     gesture::{Gesture, GestureKind, PointerKind},
     navigation::{
-        end_orbit, fit_if_covered, fit_new_body, navigate, orbit, pan, update_pivot_dot,
+        end_orbit, fit_if_covered, fit_new_body, navigate, orbit, pan, roll, update_pivot_dot,
         view_cube_gesture, zoom, ORBIT_RATE, TOUCH_ORBIT_RATE,
     },
     pick_list,
@@ -256,6 +256,7 @@ pub fn run(
                     | GestureKind::Orbit { .. }
                     | GestureKind::Pan { .. }
                     | GestureKind::Zoom { .. }
+                    | GestureKind::Roll { .. }
             )
         {
             state.gesture_start = Some(state.camera.clone());
@@ -417,6 +418,7 @@ pub fn run(
             }
             GestureKind::Pan { delta } => pan(&mut state, delta, event.bounds),
             GestureKind::Zoom { factor } => zoom(&mut state, factor, at, mesh, event.bounds),
+            GestureKind::Roll { angle } => roll(&mut state, angle, at, mesh, event.bounds),
             // The first tap picked what lies there, the second opens what made it.
             GestureKind::DoubleTap => {
                 let under = pick_list::candidates(&state, &sketches, mesh, at, event.bounds);
@@ -446,6 +448,7 @@ pub fn run(
                     | GestureKind::Orbit { .. }
                     | GestureKind::Pan { .. }
                     | GestureKind::Zoom { .. }
+                    | GestureKind::Roll { .. }
             )
         {
             state.gesture_start = None;

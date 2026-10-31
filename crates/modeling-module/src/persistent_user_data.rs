@@ -23,6 +23,7 @@ pub struct SavedView {
     pub target: [f32; 3],
     pub yaw: f32,
     pub pitch: f32,
+    pub roll: f32,
     /// Distance from the target, of the perspective view showing as much as an orthographic one.
     pub distance: f32,
     pub orthographic: bool,
@@ -38,6 +39,7 @@ impl SavedView {
             && close(self.distance, other.distance, length)
             && close(self.yaw, other.yaw, 1e-5)
             && close(self.pitch, other.pitch, 1e-5)
+            && close(self.roll, other.roll, 1e-5)
             && (0..3).all(|i| close(self.target[i], other.target[i], length))
     }
 }
@@ -49,6 +51,7 @@ impl Hash for SavedView {
         }
         self.yaw.to_bits().hash(state);
         self.pitch.to_bits().hash(state);
+        self.roll.to_bits().hash(state);
         self.distance.to_bits().hash(state);
         self.orthographic.hash(state);
     }

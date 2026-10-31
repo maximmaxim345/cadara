@@ -407,3 +407,51 @@ fn two_fingers_lifting_soon_without_orbit_or_zoom_tap() {
     );
     assert!(!orbited.contains(&GestureKind::TwoFingerTap));
 }
+
+#[test]
+fn two_fingers_twisting_past_the_dead_zone_roll_with_them_and_never_tap() {
+    let now = Instant::now();
+    let twisted = |degrees: f32| {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        [
+            finger(1, 150.0 - 50.0 * cos, 100.0 + 50.0 * sin, to),
+            finger(2, 150.0 + 50.0 * cos, 100.0 - 50.0 * sin, to),
+        ]
+    };
+    let two_down = [finger(1, 100.0, 100.0, down), finger(2, 200.0, 100.0, down)];
+    let lift = [finger(1, 100.0, 100.0, up), finger(2, 200.0, 100.0, up)];
+
+    let mut r = Recognizer::default();
+    feed(&mut r, now, &two_down);
+    let wobble = feed(&mut r, now, &twisted(4.0));
+    assert!(wobble.is_empty(), "a small twist rolls nothing: {wobble:?}");
+    let tapped = feed(&mut r, now + Duration::from_millis(100), &lift);
+    assert_eq!(tapped, vec![GestureKind::TwoFingerTap]);
+
+    let mut r = Recognizer::default();
+    feed(&mut r, now, &two_down);
+    let mut gestures = Vec::new();
+    for step in 1..=10u8 {
+        gestures.extend(feed(&mut r, now, &twisted(f32::from(step) * 3.0)));
+    }
+    assert!(
+        gestures
+            .iter()
+            .all(|k| matches!(k, GestureKind::Roll { angle } if *angle > 0.0)),
+        "a counterclockwise twist only rolls counterclockwise: {gestures:?}"
+    );
+    let rolled: f32 = gestures
+        .iter()
+        .map(|k| match k {
+            GestureKind::Roll { angle } => *angle,
+            _ => 0.0,
+        })
+        .sum();
+    assert!(
+        (rolled - 24f32.to_radians()).abs() < 1e-3,
+        "rolls by the twist past the dead zone: {}",
+        rolled.to_degrees()
+    );
+    let lifted = feed(&mut r, now + Duration::from_millis(100), &lift);
+    assert_eq!(lifted, vec![GestureKind::DragEnd]);
+}

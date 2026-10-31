@@ -1,4 +1,4 @@
-use glam::{Mat4, Vec2, Vec3};
+use glam::{Mat4, Quat, Vec2, Vec3};
 use modeling_module::operation::sketch::ResolvedFrame;
 
 /// Closest the camera gets to its target.
@@ -30,6 +30,8 @@ pub struct Camera {
     pub pos: Vec3,
     pub yaw: f32,
     pub pitch: f32,
+    /// Turn about the view axis, counterclockwise on screen.
+    pub roll: f32,
     /// Orbit center: rotation pivots around this point.
     pub target: Vec3,
     pub projection: Projection,
@@ -85,6 +87,7 @@ impl Default for Camera {
             pos: Vec3::ZERO,
             yaw,
             pitch,
+            roll: 0.0,
             target: Vec3::ZERO,
             projection: Projection::Perspective { fov: FOV },
             aspect: 1.0,
@@ -109,12 +112,12 @@ impl Camera {
         Vec3::new(cy * cp, sy * cp, sp).normalize()
     }
 
-    /// Horizontal and derived from yaw alone, so the view stays continuous
-    /// through straight top-down and bottom-up views.
+    /// Horizontal before the roll and derived from yaw alone, so the view
+    /// stays continuous through straight top-down and bottom-up views.
     #[must_use]
     pub fn right(&self) -> Vec3 {
         let (sy, cy) = self.yaw.sin_cos();
-        Vec3::new(sy, -cy, 0.0)
+        Quat::from_axis_angle(self.front(), self.roll) * Vec3::new(sy, -cy, 0.0)
     }
 
     #[must_use]
@@ -200,6 +203,7 @@ impl Camera {
     pub fn set_view(&mut self, view: StandardView) {
         let distance = self.distance();
         (self.yaw, self.pitch) = view.yaw_pitch();
+        self.roll = 0.0;
         self.set_distance(distance);
     }
 
@@ -352,6 +356,7 @@ impl Camera {
         } else {
             front.y.atan2(front.x)
         };
+        self.roll = 0.0;
         self.projection = Projection::Orthographic {
             height: 0.75 * DEFAULT_VIEW_SIZE,
         };
@@ -475,6 +480,15 @@ impl Camera {
             .clamp(-std::f32::consts::FRAC_PI_2, std::f32::consts::FRAC_PI_2);
         self.pos = pivot - (self.right() * right + self.up() * up + self.front() * front);
         self.target = self.pos + self.front() * front.max(MIN_DISTANCE);
+    }
+
+    /// Turns the camera by `angle` about the view axis through `pivot`,
+    /// which keeps its place on screen. The scene turns counterclockwise.
+    pub fn roll_around(&mut self, pivot: Vec3, angle: f32) {
+        let turn = Quat::from_axis_angle(self.front(), angle);
+        self.pos = pivot + turn * (self.pos - pivot);
+        self.target = pivot + turn * (self.target - pivot);
+        self.roll += angle;
     }
 }
 

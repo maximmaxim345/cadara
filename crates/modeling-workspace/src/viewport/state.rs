@@ -597,7 +597,7 @@ impl ModelingViewportState {
     pub fn orient(&mut self, (yaw, pitch): (f32, f32), straight: bool) {
         let from = self.camera.clone();
         let distance = self.camera.distance();
-        (self.camera.yaw, self.camera.pitch) = (yaw, pitch);
+        (self.camera.yaw, self.camera.pitch, self.camera.roll) = (yaw, pitch, 0.0);
         self.camera.set_distance(distance);
         if self.last_active_sketch.is_none() {
             self.camera.set_orthographic(straight || self.orthographic);
@@ -740,7 +740,7 @@ impl ModelingViewportState {
         self.view_animation = None;
         self.camera.set_orthographic(false);
         self.camera.target = glam::Vec3::from_array(view.target);
-        (self.camera.yaw, self.camera.pitch) = (view.yaw, view.pitch);
+        (self.camera.yaw, self.camera.pitch, self.camera.roll) = (view.yaw, view.pitch, view.roll);
         self.camera.set_distance(view.distance);
         self.camera.set_orthographic(view.orthographic);
         self.camera.center_in(self.fit_frame());
@@ -805,6 +805,7 @@ fn view_of(camera: &Camera, orthographic: bool) -> SavedView {
         target: camera.target.to_array(),
         yaw: camera.yaw,
         pitch: camera.pitch,
+        roll: camera.roll,
         distance: camera.distance(),
         orthographic,
     }

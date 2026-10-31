@@ -220,8 +220,29 @@ pub(super) fn orbit(
         }
         None => state.camera.target,
     };
+    let delta = unrolled(&state.camera, delta);
     state.orbit_around(point, -delta.x * rate, -delta.y * rate);
     state.camera.clip_to(state.scene_bounds);
+}
+
+/// Turns the camera by `angle` about the view axis through the model point under `at`, or
+/// through the focal plane where `at` misses the model. The scene turns counterclockwise.
+pub(super) fn roll(
+    state: &mut ModelingViewportState,
+    angle: f32,
+    at: iced::Point,
+    mesh: &RichMesh,
+    bounds: iced::Rectangle,
+) {
+    let clip = state.clip(mesh);
+    let camera = &mut state.camera;
+    let ray = screen_ray(camera, at, bounds);
+    let point = pick(mesh, camera, at, bounds, clip).map_or_else(
+        || camera.focal_point(ray.origin, ray.dir),
+        |hit| ray.origin + ray.dir * hit.t,
+    );
+    camera.roll_around(point, angle);
+    camera.clip_to(state.scene_bounds);
 }
 
 /// Whether a held orbit is in progress.
@@ -267,6 +288,7 @@ impl ViewAnimation {
     pub(super) fn new(from: Camera, mut to: Camera) -> Self {
         use std::f32::consts::{PI, TAU};
         to.yaw = from.yaw + (to.yaw - from.yaw + PI).rem_euclid(TAU) - PI;
+        to.roll = from.roll + (to.roll - from.roll + PI).rem_euclid(TAU) - PI;
         Self {
             from,
             to,
@@ -292,6 +314,7 @@ impl ViewAnimation {
         let mut camera = Camera {
             yaw: lerp(from.yaw, to.yaw),
             pitch: lerp(from.pitch, to.pitch),
+            roll: lerp(from.roll, to.roll),
             target: from.target.lerp(to.target, eased),
             lens_shift: from.lens_shift.lerp(to.lens_shift, eased),
             ..to.clone()
@@ -385,8 +408,19 @@ pub(super) fn view_cube_gesture(
     }
 }
 
+/// A pointer travel on screen as it runs on the view before the camera's roll, which orbits turn
+/// by.
+#[must_use]
+pub fn unrolled(camera: &Camera, delta: iced::Vector) -> iced::Vector {
+    let (sin, cos) = camera.roll.sin_cos();
+    iced::Vector::new(
+        delta.x.mul_add(cos, -delta.y * sin),
+        delta.x.mul_add(sin, delta.y * cos),
+    )
+}
+
 fn cube_orbit(state: &mut ModelingViewportState, to: iced::Point) {
-    let c = to - state.cursor_position;
+    let c = unrolled(&state.camera, to - state.cursor_position);
     state.orbit(-c.x * CUBE_ORBIT_RATE, -c.y * CUBE_ORBIT_RATE);
     state.cursor_position = to;
 }
