@@ -663,3 +663,117 @@ fn internally_tangent_circles_build_the_crescent_without_the_disk() {
     assert!((areas[0] - PI).abs() < 1e-3, "{areas:?}");
     assert!((areas[1] - 3.0 * PI).abs() < 1e-3, "{areas:?}");
 }
+
+/// A closed polygon through `corners`, point ids from `base`, line ids from `base + 50`.
+fn polygon(base: u128, corners: &[(f64, f64)]) -> Sketch {
+    let count = corners.len() as u128;
+    Sketch {
+        points: corners
+            .iter()
+            .zip(base..)
+            .map(|(&(x, y), id)| (Uuid::from_u128(id), pt(x, y)))
+            .collect(),
+        entities: (0..count)
+            .map(|i| {
+                (
+                    Uuid::from_u128(base + 50 + i),
+                    SketchEntity::Line {
+                        start: Uuid::from_u128(base + i),
+                        end: Uuid::from_u128(base + (i + 1) % count),
+                    },
+                )
+            })
+            .collect(),
+        ..Sketch::default()
+    }
+}
+
+fn sketch_warnings(sketch: Sketch) -> Vec<String> {
+    let mut pd = PersistentData::default();
+    add_step(&mut pd, 1, ModelingOperation::Sketch(sketch));
+    pd.build()
+        .warnings
+        .into_iter()
+        .filter(|w| w.step == Uuid::from_u128(1))
+        .map(|w| w.message)
+        .collect()
+}
+
+#[test]
+fn a_closed_profile_crossing_itself_warns_on_its_sketch() {
+    // A stepped profile whose step grew past the side it starts from.
+    let crossing = polygon(
+        1,
+        &[
+            (0.0, 0.0),
+            (4.0, 0.0),
+            (4.0, 2.0),
+            (-1.0, 2.0),
+            (-1.0, 5.0),
+            (0.0, 5.0),
+        ],
+    );
+    let warnings = sketch_warnings(crossing);
+    assert!(
+        warnings.iter().any(|w| w.contains("crosses itself")),
+        "{warnings:?}"
+    );
+}
+
+#[test]
+fn profiles_crossing_each_other_do_not_warn() {
+    let mut overlapping = polygon(1, &[(0.0, 0.0), (2.0, 0.0), (2.0, 2.0), (0.0, 2.0)]);
+    let other = polygon(100, &[(1.0, 1.0), (3.0, 1.0), (3.0, 3.0), (1.0, 3.0)]);
+    overlapping.points.extend(other.points);
+    overlapping.entities.extend(other.entities);
+    assert_eq!(sketch_warnings(overlapping), Vec::<String>::new());
+}
+
+#[test]
+fn a_slot_joined_by_tangent_arcs_does_not_warn() {
+    let id = Uuid::from_u128;
+    let slot = Sketch {
+        points: vec![
+            (id(1), pt(0.0, 0.0)),
+            (id(2), pt(4.0, 0.0)),
+            (id(3), pt(4.0, 2.0)),
+            (id(4), pt(0.0, 2.0)),
+            (id(5), pt(4.0, 1.0)),
+            (id(6), pt(0.0, 1.0)),
+        ],
+        entities: vec![
+            (
+                id(11),
+                SketchEntity::Line {
+                    start: id(1),
+                    end: id(2),
+                },
+            ),
+            (
+                id(12),
+                SketchEntity::Arc {
+                    center: id(5),
+                    start: id(2),
+                    end: id(3),
+                },
+            ),
+            (
+                id(13),
+                SketchEntity::Line {
+                    start: id(3),
+                    end: id(4),
+                },
+            ),
+            (
+                id(14),
+                SketchEntity::Arc {
+                    center: id(6),
+                    start: id(4),
+                    end: id(1),
+                },
+            ),
+        ],
+        ..Sketch::default()
+    };
+    assert_eq!(sketch_warnings(slot), Vec::<String>::new());
+}

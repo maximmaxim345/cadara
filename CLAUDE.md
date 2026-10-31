@@ -775,6 +775,9 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   activates that field. Looks right accepts a pick repaired from its
   neighbors, and that warning stays while a pick field turns the preview off.
   The draft still builds aside then, so a step that fails says so too.
+  A sketch whose closed profile (curves joined end to end without a
+  branch) crosses or touches itself warns "The profile crosses itself,
+  check its dimensions." (`profile::chain_crosses_itself`).
 - Undo inside a draft steps the draft's own history, Finish makes the whole
   draft one undo step. An undo in the middle of a line chain moves the
   chain's end back to the last of its points left, else restarts the chain

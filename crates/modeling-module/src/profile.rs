@@ -605,6 +605,91 @@ fn split_parameters(geoms: &[(Uuid, EntityGeom)]) -> (Vec<Vec<Cut>>, Vec<Point2D
     (split_params, crossing_points)
 }
 
+/// Whether a closed chain of drawn curves, joined end to end without a branch, crosses or touches itself.
+#[must_use]
+pub(crate) fn chain_crosses_itself(sketch: &Sketch) -> bool {
+    let geoms: Vec<EntityGeom> = sketch
+        .entities
+        .iter()
+        .filter(|(id, _)| !sketch.construction.contains(id))
+        .filter_map(|(_, entity)| entity_geom(sketch, entity))
+        .filter(|geom| !geom.is_full_circle())
+        .collect();
+    let mut joints: Vec<Point2D> = Vec::new();
+    let mut joint = |p: Point2D| {
+        joints
+            .iter()
+            .position(|q| q.distance(p) < POINT_TOLERANCE)
+            .unwrap_or_else(|| {
+                joints.push(p);
+                joints.len() - 1
+            })
+    };
+    let ends: Vec<[usize; 2]> = geoms
+        .iter()
+        .map(|g| [joint(g.point_at(0.0)), joint(g.point_at(g.param_end()))])
+        .collect();
+    let mut degree = vec![0; joints.len()];
+    let mut chain: Vec<usize> = (0..joints.len()).collect();
+    let root = |chain: &[usize], mut j: usize| {
+        while chain[j] != j {
+            j = chain[j];
+        }
+        j
+    };
+    for &[a, b] in &ends {
+        degree[a] += 1;
+        degree[b] += 1;
+        let (ra, rb) = (root(&chain, a), root(&chain, b));
+        chain[ra] = rb;
+    }
+    let mut open = vec![false; joints.len()];
+    for (j, d) in degree.iter().enumerate() {
+        if *d != 2 {
+            open[root(&chain, j)] = true;
+        }
+    }
+    let mut closed: std::collections::BTreeMap<usize, Vec<&EntityGeom>> =
+        std::collections::BTreeMap::new();
+    for (geom, [end, _]) in geoms.iter().zip(&ends) {
+        let r = root(&chain, *end);
+        if !open[r] {
+            closed.entry(r).or_default().push(geom);
+        }
+    }
+    closed.values().any(|curves| {
+        curves
+            .iter()
+            .enumerate()
+            .any(|(i, a)| curves[i + 1..].iter().any(|b| meet_apart(a, b)))
+    })
+}
+
+/// Whether two curves meet anywhere but at an end they share.
+fn meet_apart(a: &EntityGeom, b: &EntityGeom) -> bool {
+    let shared = |p: Point2D| {
+        [a, b].iter().all(|g| {
+            g.ends()
+                .iter()
+                .any(|(end, _)| end.distance(p) < POINT_TOLERANCE)
+        })
+    };
+    let crossings = intersections(a, b).into_iter().filter(|p| {
+        a.param_of(*p, POINT_TOLERANCE).is_some() && b.param_of(*p, POINT_TOLERANCE).is_some()
+    });
+    let touches = a
+        .ends()
+        .into_iter()
+        .filter(|(end, _)| b.touch_param(*end).is_some())
+        .chain(
+            b.ends()
+                .into_iter()
+                .filter(|(end, _)| a.touch_param(*end).is_some()),
+        )
+        .map(|(end, _)| end);
+    crossings.chain(touches).any(|p| !shared(p))
+}
+
 /// Orders the two crossings of full circles by the side of the line from `own` to `other` they lie on.
 fn side_of(own: Point2D, other: Point2D, p: Point2D) -> f64 {
     let cross = (other.x - own.x).mul_add(p.y - own.y, -((other.y - own.y) * (p.x - own.x)));

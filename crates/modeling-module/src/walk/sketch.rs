@@ -3,7 +3,7 @@ use crate::operation::datum::DatumPlane;
 use crate::operation::sketch::{
     compute_regions, projected_point_ids, Point2D, ResolvedFrame, Sketch, SketchEntity, SketchPoint,
 };
-use crate::step_error::{ProjectionError, SketchError};
+use crate::step_error::{ProjectionError, SketchError, StepWarning};
 use crate::topo::name::SubshapeKind;
 use nalgebra::{Point3, Vector3};
 use occara::geom::Point;
@@ -43,6 +43,13 @@ impl WalkState<'_> {
                 Vec::new()
             }
         };
+        if crate::profile::chain_crosses_itself(sketch) {
+            self.warnings.push(StepWarning {
+                step: step_id,
+                message: "The profile crosses itself, check its dimensions.".into(),
+                accept: None,
+            });
+        }
         let lines = sketch
             .entities
             .iter()
