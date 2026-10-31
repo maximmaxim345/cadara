@@ -455,6 +455,43 @@ arms a variant and remembers it like the menu, `msg toolmenu:<label>` opens
 the `▾` menu of the toolbar button with that label (`rect`, `circle`,
 `arc`).
 
+## 9. Live size while drawing
+
+The 2-point rectangle, the center rectangle and the center circle show
+their size while the shape follows the cursor, and take a typed size, like
+Fusion 360. Other tools show no size yet.
+
+- Values: a rectangle shows its width and height, a circle its diameter,
+  as grey rulers with value pills placed like a new dimension's (section
+  4), clear of each other and of the panels where a side allows. A
+  rectangle measures on the sides away from the cursor, so moving toward
+  a pill never pushes it away. Right after the first click, before the
+  cursor moves, they read 0 beside that point.
+- Typing: a digit, `.` or `-` that no field takes types into the first
+  value (width, diameter), which is outlined in `ACCENT` while it takes
+  typing. Tab keeps what was typed and moves typing to the next value
+  (height, then back to width). A click or tap on a pill types into it,
+  with the on-screen keyboard on touch. The shape holds still while the
+  mouse is over a pill or a panel. A value reads units and parameters
+  like a dimension's field and keeps the number they give.
+- A typed value holds that size on the side of the first point the cursor
+  is on, and the cursor sets the rest. While a size is held the second
+  click snaps nothing. Like a typed dimension it never moves the camera,
+  and the value being typed stays inside the view.
+- Enter or a click places the shape. Each typed value becomes a driving
+  dimension in the same undo step: the width on a horizontal side, the
+  height on a vertical one, the circle's diameter. Untyped sizes stay
+  free. While a size reads 0 a click places nothing and Enter moves typing
+  to that size. Text a value does not take shows why on Enter or a click
+  and places nothing.
+- Esc puts the value being typed back to live, else every held size, and
+  with none held ends the tool as before. Enter with no size held stays
+  in the sketch, and a digit while no shape follows the cursor still says
+  what to do.
+
+Debug driver: `msg drawsize:<n>` types into value `n` (0 for the width or
+diameter) like a click on its pill.
+
 ## icara mapping
 
 Existing: `panel` (Sketch, Extrude), `captioned_group` + `labeled_button`
