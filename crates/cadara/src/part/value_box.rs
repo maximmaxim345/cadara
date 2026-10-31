@@ -234,7 +234,7 @@ impl PartWorkspace {
         } else {
             step_field_id(number)
         };
-        iced::widget::operation::focus(id.clone())
+        icara::system_keyboard::focus(id.clone())
             .chain(iced::widget::operation::move_cursor_to_end(id))
     }
 
@@ -322,11 +322,16 @@ impl PartWorkspace {
             .is_some_and(|e| e.in_box && e.number == number);
         let content = if editing {
             let text = self.numbers.get(&number).cloned().unwrap_or_default();
-            let field = icara::inline_text(
-                VALUE_BOX_FIELD,
+            let field = icara::system_keyboard(
+                icara::inline_text(
+                    VALUE_BOX_FIELD,
+                    &text,
+                    move |text| {
+                        Message::Number(NumberMessage::NumberText(Field::Step(number), text))
+                    },
+                    Message::ValueBox(ValueBoxMessage::Commit),
+                ),
                 &text,
-                move |text| Message::Number(NumberMessage::NumberText(Field::Step(number), text)),
-                Message::ValueBox(ValueBoxMessage::Commit),
             );
             icara::commit_outside(
                 icara::value_box_editor(
@@ -409,7 +414,7 @@ impl PartWorkspace {
                     .cloned()
                     .unwrap_or_else(|| Self::step_field_text(&cx.read(), &draft.step, number));
                 self.numbers.insert(number, text);
-                return iced::widget::operation::focus(VALUE_BOX_FIELD)
+                return icara::system_keyboard::focus(VALUE_BOX_FIELD)
                     .chain(iced::widget::operation::select_all(VALUE_BOX_FIELD));
             }
             ValueBoxMessage::Commit => {
