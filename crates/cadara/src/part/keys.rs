@@ -84,7 +84,7 @@ impl PartWorkspace {
         }
     }
 
-    /// Typing in sketch mode that no value takes: says what to do and keeps the next Enter from accepting the sketch.
+    /// Typing in sketch mode that no value takes: says what to do.
     pub(crate) fn drop_sketch_typing(&mut self, cx: &crate::part::ViewCx<'_>) {
         let sketching = Self::session(cx)
             .active_sketch
@@ -107,12 +107,10 @@ impl PartWorkspace {
             "Press D, then pick what to dimension"
         };
         self.notify(hint.into());
-        self.dropped_typing = true;
     }
 
-    /// Enter: commits the typed dimension, converts the ruler, drops typing nothing took, else accepts the sketch or the step dialog.
+    /// Enter: commits the typed dimension, converts the ruler, else accepts the step dialog, never the sketch.
     pub(crate) fn confirm(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
-        let dropped_typing = std::mem::take(&mut self.dropped_typing);
         // A value box that grew out of the view no longer takes the Enter that keeps its number.
         if self.number_edit.is_some() {
             return self.submit_number(cx);
@@ -127,19 +125,12 @@ impl PartWorkspace {
             .is_some_and(|c| c.distance.is_some())
         {
             self.apply_calibration(cx);
-        } else if self.calibration.is_none() {
-            let sketching = Self::session(&cx.read())
-                .active_sketch
-                .is_some_and(|id| Self::drafting(&cx.read(), id));
-            let step_draft = Self::draft(&cx.read())
-                .is_some_and(|d| !matches!(d.step.operation, ModelingOperation::Sketch(_)));
-            let sketch_done = sketching
-                && !dropped_typing
-                && self.plane_pick.is_none()
-                && self.offset_error(&cx.read()).is_none();
-            if sketch_done || (step_draft && !self.overlay_open(&cx.read())) {
-                self.accept_draft(cx);
-            }
+        } else if self.calibration.is_none()
+            && Self::draft(&cx.read())
+                .is_some_and(|d| !matches!(d.step.operation, ModelingOperation::Sketch(_)))
+            && !self.overlay_open(&cx.read())
+        {
+            self.accept_draft(cx);
         }
         iced::Task::none()
     }
@@ -167,7 +158,6 @@ impl PartWorkspace {
 
     /// Esc: the pick list, a point or curve drag, the pattern dialog and the delete confirm take it, then it ends a parameter edit, Section, a menu or a rename, else [`Self::back_out`].
     pub(crate) fn escape_key(&mut self, cx: &mut Cx<'_>) {
-        self.dropped_typing = false;
         if Self::close_pick_list(cx.viewport) {
             return;
         }

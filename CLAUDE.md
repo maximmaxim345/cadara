@@ -739,16 +739,15 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   for it, is outlined in `ACCENT`. A digit, `.` or `-` that no text field
   takes (`keys::shortcut`) replaces the number and keeps typing there,
   keys that follow append, letters stay shortcuts. Enter keeps the typed
-  value, Enter with nothing typed finishes the dialog, Tab moves typing
-  to the step's next number (after the last to the first). Enter, Tab and
-  leaving the field frame like the value box. Esc reverts the
-  draft to where typing started, leaving no undo step. A menu, the pick
-  list or the Delete parameter confirm keeps digits and Enter from the
-  draft. In sketch mode a digit nothing takes shows what to do ("Pick
-  what to dimension first", `PartWorkspace::drop_sketch_typing`), and the
-  Enter after it only drops it instead of accepting the sketch, unless a
-  press or Esc came between. Sketch notices like this float above the
-  suggestion bar (`Panels::notice`), so the dialog never moves.
+  value, Enter with nothing typed finishes the dialog (the sketch stays
+  open), Tab moves typing to the step's next number (after the last to the
+  first). Enter, Tab and leaving the field frame like the value box. Esc
+  reverts the draft to where typing started, leaving no undo step. A menu,
+  the pick list or the Delete parameter confirm keeps digits and Enter
+  from the draft. In sketch mode a digit nothing takes shows what to do
+  ("Pick what to dimension first", `PartWorkspace::drop_sketch_typing`).
+  Sketch notices like this float above the suggestion bar
+  (`Panels::notice`), so the dialog never moves.
 - The suggestion bar (`part/suggestions.rs`, `Panels::suggestions`) floats
   at the bottom center: the selection's name and up to three tiles, the
   first entries of a fixed list per kind of selection that the selection
