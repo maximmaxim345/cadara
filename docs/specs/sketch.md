@@ -420,8 +420,13 @@ ones stay automatic.
 - 3-point circle: three points on the rim.
   The clicks of both are positions on the rim: a click on a stored point
   or the origin puts that point on the circle (Point on curve). Neither
-  adds points of its own, only the circle and its center.
-- 3-point arc: start, end, then a point on the arc, as before.
+  adds points of its own, only the circle and its center. The last click
+  on a line, circle or arc where the circle touches it adds Tangent with
+  it, like the Center circle's rim click and the 3-point arc's third
+  click (`drag-constrain.md` section 1).
+- 3-point arc: start, end, then a point on the arc, as before. A start or
+  end on another arc's end, leaving along that arc, adds Tangent with it,
+  as does a center arc's start.
 - Center arc: the center, then the start (setting the radius), then the
   end, which only sets the angle and lands on the circle. The arc runs the
   way the cursor turned around the center after the start click,

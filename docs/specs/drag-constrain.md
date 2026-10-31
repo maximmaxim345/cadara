@@ -90,6 +90,14 @@ There is no snap without a constraint any more.
   cursor is at most 10 px off them, so a short line keeps the angle as its
   limit and a long line the 10 px. Drawing keeps the angle only, since its
   click commits what the glyph shows.
+- Drawing alone adds two more Tangents, which a drag never infers. The
+  Circle rim click, the last click of a 2-point or 3-point circle and a
+  3-point arc's third click on a line, circle or arc where the two touch
+  (8 degrees at the click, judged at the smaller radius, at most 10 px)
+  add `Tangent { curve, round }` (`rim_tangent`), touching from inside
+  when both centers lie on the same side. A 3-point arc's start or end
+  click or a center arc's start click on another arc's end, leaving along
+  that arc, adds `Tangent { other arc, arc }` (`end_tangent`).
 - At most one point snap (the first four rows) and one direction or
   tangent constraint per line or arc at P, the same limits drawing has.
   A point snap comes first: held direction and tangent snaps it
@@ -105,7 +113,8 @@ There is no snap without a constraint any more.
   constraints is not held. In pixels, an angle zone is its width at the
   cursor: the distance from A times the sine of the angle.
 - Excluded targets: P itself, entities that use P, P's pattern source
-  or copies, and for a center the points on its own circle or arc. A copy point can be dragged and snapped (its constraints drive
+  or copies, and for a center the points on its own circle or arc and
+  the geometry its drag carries through turned attachments (section 3). A copy point can be dragged and snapped (its constraints drive
   the source, `sketch-patterns.md`), but never onto its own source.
 - Only candidates that `classify_addition` calls `Constrains` against the
   sketch plus the constraints this drag already holds are offered. An
@@ -250,8 +259,15 @@ P. It is measured in logical pixels, so it means the same at every zoom.
   past the hold, the square stays still. Dragging the square carries the
   circle across the edge, along it the circle stays where it was. Chains
   carry downward (a line end on that circle's rim follows the circle), and
-  nothing pulls up. Direction constraints (Horizontal, Vertical, Parallel,
-  Perpendicular) carry nothing and break past their hold as above. A
+  nothing pulls up. One exception, as in Fusion: when the automatic Point
+  on curve of points on the rim of a circle or arc alone pin its center,
+  and those points' geometry moves freely, a drag of the center turns them
+  around and carries that geometry (`sketch_solve::turned`, found once per
+  drag). A 3-point circle drawn through a free triangle's corners then
+  carries the triangle. Every other automatic attachment still breaks
+  when pulled, and a rim drag of that circle still breaks. Direction
+  constraints (Horizontal, Vertical, Parallel, Perpendicular) carry
+  nothing and break past their hold as above. A
   carried line they direct keeps the ends no attachment moves still, and
   they break at once when the carried end can't stay on what it snapped
   onto with them (a line end on a rim slides along it to stay
