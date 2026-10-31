@@ -435,7 +435,14 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   curve, Midpoint, Tangent) carry one way: what snapped follows what it
   snapped onto, never back, down chains (a circle whose center snapped
   onto a free square's edge slides along it and the square stays, dragging
-  the square carries the circle and a line end on its rim). An automatic
+  the square carries the circle and a line end on its rim). Only a drag
+  of a circle's or arc's center turns attachments around: when the
+  automatic Point on curve of points on its rim alone pin the center and
+  those points' geometry moves freely, the drag carries that geometry
+  instead (`sketch_solve::turned`), so a 3-point circle drawn through a
+  free triangle's corners carries the triangle, like Fusion, and the
+  carried geometry takes no snaps. Every other automatic attachment still
+  breaks when pulled, and a rim drag of that circle still breaks. An automatic
   Symmetric moves the point with the end it mirrors, which a drag of the
   point holds still, so it breaks past its hold. `solve_drag`
   holds still what the dragged group follows and solves what it carries

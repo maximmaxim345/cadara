@@ -4,13 +4,15 @@ use iced::time::Instant;
 use modeling_module::operation::sketch::{
     Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity,
 };
-use modeling_module::operation::sketch_solve::{detached, drag_pinned, solve_drag, DragSolve};
+use modeling_module::operation::sketch_solve::{
+    detached, drag_pinned, solve_drag, turned, DragSolve, Turn,
+};
 use modeling_module::operation::Operation;
 use uuid::Uuid;
 
 use super::inference::{
     drag_inference, hold_px, holds_point, is_fixed, joint_zone, mark_automatic, rests_on, target,
-    zone, Classified, ModelSnaps, Zone, SNAP_SETTLE,
+    zone, Classified, Inference, ModelSnaps, Zone, SNAP_SETTLE,
 };
 use super::sketch_mode::{drag_release_changes, Cursor};
 
@@ -57,6 +59,8 @@ pub struct PointDrag {
     /// The judged and the shown solve of a state, kept while it pins the point.
     judged: Option<Pinned>,
     shown: Option<Pinned>,
+    /// The rim attachments the drag turns around, found on its first move.
+    turn: Option<Turn>,
 }
 
 /// The attachments among `detached` that `sketch` moved more than `slack` apart, with the tangents resting on them.
@@ -299,12 +303,19 @@ impl PointDrag {
             holder: None,
             judged: None,
             shown: None,
+            turn: None,
         }
     }
 
-    /// `sketch` without the constraints this drag broke, and while free without the ones it lets go of.
+    /// `sketch` without the constraints this drag broke, its turned attachments turned, and while free without the ones it lets go of.
     fn base(&self, sketch: &Sketch) -> Sketch {
         let mut base = self.unbroken(sketch);
+        for (id, on) in self.turn.iter().flat_map(|turn| &turn.snapped) {
+            base.apply_change(SketchChange::SetAutomatic {
+                id: *id,
+                snapped: Some(*on),
+            });
+        }
         if self.free {
             for id in detached(&base, self.point) {
                 base.apply_change(SketchChange::DeleteConstraint { id });
@@ -439,6 +450,9 @@ impl PointDrag {
 
     /// Snaps, breaks and solves toward the cursor at `now`, `None` keeping the last preview.
     pub fn update(&mut self, sketch: &Sketch, cursor: Cursor, now: Instant) -> Option<DragSolve> {
+        if self.turn.is_none() {
+            self.turn = Some(turned(&self.unbroken(sketch), self.point));
+        }
         self.model = self.model.with(&self.carried);
         let solved = self.step(&self.model.onto(sketch), cursor, true);
         let refs: Vec<Uuid> = self.held.iter().flat_map(|(_, c)| c.refs()).collect();
@@ -485,12 +499,12 @@ impl PointDrag {
             self.cooling
                 .extend(self.held.drain(..).map(|(_, constraint)| constraint));
         }
-        let (point, model) = (self.point, self.model.clone());
-        let reach = drag_inference(&base, point, cursor, &[], &model, &mut self.classified);
+        let point = self.point;
+        let reach = self.inference(&base, cursor, &[]);
         let cooling = self.cool(&base, &reach.constraints, cursor);
         self.refused.retain(|(c, _)| reach.constraints.contains(c));
         self.let_go(&base, cursor);
-        let inferred = drag_inference(&base, point, cursor, &cooling, &model, &mut self.classified);
+        let inferred = self.inference(&base, cursor, &cooling);
         let px = |solved: &DragSolve| solved.gap * cursor.px_per_world;
         // Snaps and breaks are judged with the far ends of automatically directed lines still, so such a line can't dodge them by moving along.
         let judge = |held: &[(Uuid, SketchConstraint)], base: &Sketch| {
@@ -576,6 +590,25 @@ impl PointDrag {
         self.gap_px = px(&solved);
         self.outside = self.dropped(&self.base(sketch), cursor);
         Some(solved)
+    }
+
+    /// Where the cursor would put the point on `base`, never by `refused`.
+    fn inference(
+        &mut self,
+        base: &Sketch,
+        cursor: Cursor,
+        refused: &[SketchConstraint],
+    ) -> Inference {
+        let carried = self.turn.as_ref().map_or(&[][..], |turn| &turn.carried);
+        drag_inference(
+            base,
+            self.point,
+            cursor,
+            refused,
+            carried,
+            &self.model,
+            &mut self.classified,
+        )
     }
 
     /// The judging solve of the held snaps on `sketch` without what the drag broke.

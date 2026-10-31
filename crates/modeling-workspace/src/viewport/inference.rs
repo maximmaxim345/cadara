@@ -923,13 +923,14 @@ pub(super) fn holds_point(constraint: &SketchConstraint, subject: Uuid) -> bool 
 /// never on its pattern source, copies or their curves, a center never on its
 /// own rim, never by `refused`.
 ///
-/// `sketch` holds the `model` projections.
+/// `sketch` holds the `model` projections, and `carried` moves along with the drag, so it takes no snaps.
 #[must_use]
 pub fn drag_inference(
     sketch: &Sketch,
     point: Uuid,
     cursor: Cursor,
     refused: &[SketchConstraint],
+    carried: &[Uuid],
     model: &ModelSnaps,
     classified: &mut Classified,
 ) -> Inference {
@@ -976,6 +977,7 @@ pub fn drag_inference(
         .map(|(id, _)| *id)
         .chain(relatives.iter().copied())
         .chain(rims)
+        .chain(carried.iter().copied())
         .collect();
     infer(sketch, point, cursor, &excluded, refused, model, classified)
 }

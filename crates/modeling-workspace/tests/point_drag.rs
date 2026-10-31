@@ -1434,3 +1434,104 @@ fn a_corner_never_snaps_back_onto_a_circle_through_it_that_cannot_follow() {
         assert!(at_id(&solved, far).distance(cursor) < 1e-6, "move {i}");
     }
 }
+
+/// A free triangle with corners (1, 1), (3, 1) and (2, 2.5) and a 3-point circle drawn through them.
+fn circle_through_triangle() -> Sketch {
+    use modeling_module::session_data::SketchTool;
+    use modeling_workspace::viewport::sketch_mode::{tool_click, ToolState};
+    let corners = [(1.0, 1.0), (3.0, 1.0), (2.0, 2.5)];
+    let mut sketch = Sketch::default();
+    let at = |(x, y)| Cursor {
+        pos: Point2D::new(x, y),
+        px_per_world: PX_PER_WORLD,
+    };
+    for (tool, clicks) in [
+        (SketchTool::Line, [&corners[..], &corners[..1]].concat()),
+        (SketchTool::ThreePointCircle, corners.to_vec()),
+    ] {
+        let mut state = ToolState::default();
+        for click in clicks {
+            for change in tool_click(tool, &mut state, at(click), &sketch).changes {
+                sketch.apply_change(change);
+            }
+        }
+    }
+    sketch
+}
+
+/// Drags the center of [`circle_through_triangle`] by `(dx, dy)` in 40 steps and checks the triangle moved along on the circle.
+fn drag_circle_through_triangle(dx: f64, dy: f64) {
+    let sketch = circle_through_triangle();
+    let (circle, center, radius) = sketch
+        .entities
+        .iter()
+        .find_map(|(id, e)| match e {
+            SketchEntity::Circle { center, radius } => Some((*id, *center, *radius)),
+            _ => None,
+        })
+        .expect("the circle is drawn");
+    let rims = sketch
+        .constraints
+        .iter()
+        .filter(|(id, c)| {
+            sketch.is_automatic(*id)
+                && matches!(c, SketchConstraint::PointOnEntity { entity, .. } if *entity == circle)
+        })
+        .count();
+    assert_eq!(rims, 3, "{:?}", sketch.constraints);
+    let corners = [(1.0, 1.0), (3.0, 1.0), (2.0, 2.5)];
+    let corner_ids: Vec<Uuid> = corners
+        .iter()
+        .map(|(x, y)| corner(&sketch, *x, *y))
+        .collect();
+    let from = sketch.point_position(center).expect("the center is stored");
+    let path: Vec<(f64, f64)> = (1..=40)
+        .map(|i| f64::from(i) / 40.0)
+        .map(|t| (dx.mul_add(t, from.x), dy.mul_add(t, from.y)))
+        .collect();
+    let mut point_drag = PointDrag::new(center);
+    let solved = drag(&mut point_drag, &sketch, &path);
+    assert!(point_drag.broken.is_empty(), "{:?}", point_drag.broken);
+    assert!(point_drag.held.is_empty(), "{:?}", point_drag.held);
+    let moved = Point2D::new(from.x + dx, from.y + dy);
+    assert!(at_id(&solved, center).distance(moved) < 1e-6);
+    for (n, (x, y)) in corner_ids.iter().zip(corners) {
+        let expected = Point2D::new(x + dx, y + dy);
+        assert!(at_id(&solved, *n).distance(expected) < 1e-6, "{n}");
+    }
+    let settled = solve_sketch(&released(&point_drag, &sketch, &solved), None);
+    let settled_at = |point: Uuid| {
+        settled
+            .positions
+            .iter()
+            .find(|(i, _)| *i == point)
+            .map(|(_, p)| *p)
+            .expect("the point is solved")
+    };
+    for n in &corner_ids {
+        assert!((settled_at(*n).distance(settled_at(center)) - radius).abs() < 1e-6);
+    }
+}
+
+#[test]
+fn a_circle_its_rim_snaps_pin_carries_the_triangle_when_its_center_is_dragged() {
+    drag_circle_through_triangle(0.4, -0.2);
+}
+
+#[test]
+fn a_carried_triangle_never_snaps_the_center_dragged_across_where_its_side_was() {
+    drag_circle_through_triangle(0.0, -0.5);
+}
+
+#[test]
+fn a_corner_released_onto_a_free_point_pulls_off_it_again() {
+    let sketch = line_and_point();
+    let mut onto = PointDrag::new(id(2));
+    let solved = drag(&mut onto, &sketch, &[(1.5, 0.62), (2.0, 0.6)]);
+    let sketch = released(&onto, &sketch, &solved);
+    let mut off = PointDrag::new(id(2));
+    let solved = drag(&mut off, &sketch, &[(2.0, 0.7), (2.0, 0.9)]);
+    assert_eq!(off.broken.len(), 1, "{:?}", sketch.constraints);
+    assert!(at(&solved, 2).distance(Point2D::new(2.0, 0.9)) < 1e-9);
+    assert!(unmoved(&sketch, &solved, &[3]));
+}

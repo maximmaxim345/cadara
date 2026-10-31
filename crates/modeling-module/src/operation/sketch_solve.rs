@@ -868,6 +868,116 @@ fn attachment_groups(sketch: &Sketch, point: Uuid) -> Option<(Groups, Uuid, Vec<
     Some((groups, start, attachments))
 }
 
+/// The automatic rim attachments a drag of a circle's or arc's center turns around, and the geometry they then carry.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Turn {
+    /// Each turned attachment with the point on the rim, which then follows.
+    pub snapped: Vec<(Uuid, Uuid)>,
+    pub carried: Vec<Uuid>,
+}
+
+/// What a drag of `point` turns around: the automatic Point on curve of free
+/// points on the rim of a circle or arc centered at `point`, when they alone pin it.
+#[must_use]
+pub fn turned(sketch: &Sketch, point: Uuid) -> Turn {
+    let Some((groups, start, attachments)) = attachment_groups(sketch, point) else {
+        return Turn::default();
+    };
+    let centered = |entity: Uuid| matches!(sketch.entity(entity), Some(SketchEntity::Circle { center, .. } | SketchEntity::Arc { center, .. }) if center == point);
+    let rim: Vec<(&Attachment, Uuid)> = attachments
+        .iter()
+        .filter(|a| a.follows == start && a.onto.len() == 1 && centered(a.snapped))
+        .filter_map(|a| {
+            let (_, constraint) = sketch.constraints.iter().find(|(id, _)| *id == a.id)?;
+            match constraint {
+                SketchConstraint::PointOnEntity { point, entity } if *entity == a.snapped => {
+                    Some((a, *point))
+                }
+                _ => None,
+            }
+        })
+        .collect();
+    let rim_ids: Vec<Uuid> = rim.iter().map(|(a, _)| a.id).collect();
+    let others: Vec<Uuid> = attachments
+        .iter()
+        .filter(|a| !rim_ids.contains(&a.id))
+        .map(|a| a.id)
+        .collect();
+    let followers: Vec<Uuid> = attachments
+        .iter()
+        .filter(|a| a.follows != start && a.onto.contains(&start))
+        .map(|a| a.id)
+        .collect();
+    let without_rim: Vec<Uuid> = followers.iter().chain(&rim_ids).copied().collect();
+    if rim.is_empty()
+        || !pinned_in(sketch, &groups, start, &others, &[point])
+        || pinned_in(sketch, &groups, start, &without_rim, &[point])
+    {
+        return Turn::default();
+    }
+    let onto: HashSet<Uuid> = rim.iter().map(|(a, _)| a.onto[0]).collect();
+    let held = onto.iter().any(|group| {
+        let points: Vec<Uuid> = sketch
+            .points
+            .iter()
+            .map(|(id, _)| *id)
+            .filter(|id| groups.root(*id) == Some(*group))
+            .collect();
+        let dropped: Vec<Uuid> = attachments
+            .iter()
+            .filter(|a| rim_ids.contains(&a.id) || a.onto.contains(group))
+            .map(|a| a.id)
+            .collect();
+        pinned_in(sketch, &groups, *group, &dropped, &points)
+    });
+    if held {
+        return Turn::default();
+    }
+    Turn {
+        snapped: rim.iter().map(|(a, on)| (a.id, *on)).collect(),
+        carried: groups
+            .variable
+            .iter()
+            .copied()
+            .filter(|id| groups.root(*id).is_some_and(|r| onto.contains(&r)))
+            .collect(),
+    }
+}
+
+/// Whether any of `points` can't move while only the group `moving` moves, without the constraints `dropped`.
+fn pinned_in(
+    sketch: &Sketch,
+    groups: &Groups,
+    moving: Uuid,
+    dropped: &[Uuid],
+    points: &[Uuid],
+) -> bool {
+    let moves = |id: &Uuid| groups.root(*id) == Some(moving);
+    let mut still = sketch.clone();
+    still.constraints.retain(|(id, _)| !dropped.contains(id));
+    for (id, p) in &mut still.points {
+        p.fixed |= !moves(id);
+    }
+    let local = connected(&still, points);
+    let fixed_radii = local
+        .entities
+        .iter()
+        .filter(|(id, e)| matches!(e, SketchEntity::Circle { .. }) && !moves(id))
+        .map(|(id, _)| *id)
+        .collect();
+    let mut translated = translate(&local, &fixed_radii);
+    if translated.sys.solve().status != SolveStatus::Converged {
+        return false;
+    }
+    let determined = translated.sys.determined();
+    points.iter().any(|p| {
+        translated
+            .points
+            .get(p)
+            .is_some_and(|h| determined.point(*h))
+    })
+}
+
 /// An automatic attachment: the reference that snapped, its group and the groups it snapped onto.
 struct Attachment {
     id: Uuid,
