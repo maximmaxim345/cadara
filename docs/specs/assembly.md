@@ -126,14 +126,8 @@ Moving a part later:
   Move draft with the same manipulator and fields. Accept is one undo entry
   and edits the part's placement, it does not add a timeline row (the insert
   row holds the placement). See decision 1.
-- Direct drag in the viewport: Alt/Option+drag on an inserted part (more than
-  4 px) moves it. A free part (not grounded, no joints) moves in the view
-  plane, one undo entry on release. A jointed part moves only along its
-  remaining freedom (spin a revolute part, Fusion "drag to animate"), and this
-  motion is session-only with no undo entry. A grounded or rigidly jointed part
-  does not move and the cursor shows not-allowed.
-- Plain drag keeps its existing meaning everywhere (pan, right-drag and
-  Shift-drag orbit), so the camera behaves the same in every document.
+- Direct drag in the viewport: a plain drag on a part moves it along the
+  motion it has left, see section 7.
 
 ## 3. Joints
 
@@ -250,6 +244,79 @@ rows are drag sources for Path B. Collapses after a drop.
   so the user sees what is still loose (SolidWorks `(-)` under-defined marker,
   shown gently).
 
+## 7. Dragging parts
+
+Like Fusion, a part drags along the motion its joints leave it, and the
+drag edits the assembly in place. This replaces the Alt-drag of section 2
+and decision 3 below, as `joint-alignment.md` section 6 decided.
+
+When: no dialog is open (Insert, Move, Joint, Measure, Section, the
+picker), no field picks and no menu or pick list shows. A left press on a
+part that can move and a travel past the drag slop (4 px mouse, 10 px
+finger) drag it. A press and release in place stays a click (part, then
+face selection). A drag on empty space or on a part that can't move pans
+as today. Right drag and Shift + left drag orbit, the middle button pans,
+also on parts. A drag leaves the selection as it was.
+
+What moves, from `BuiltAssembly::freedom` of the pressed part:
+
+| Part | Drag |
+|---|---|
+| Revolute | turns about the joint axis |
+| Slider | slides along the joint axis |
+| Cylindrical | turns about and slides along the joint axis |
+| Free (no joint, not grounded), or in a group with no grounded part | the whole group moves in the view plane |
+| Grounded, Rigid on a grounded group, in a loop | nothing, the drag pans |
+
+A joint's motion wins over the group: a Revolute part in a loose group
+turns, the group's other parts drag the group.
+
+- The grabbed point follows the cursor as closely as the motion allows:
+  on its circle about the axis, its line along the axis, its cylinder, or
+  the view plane through it. When the grabbed point sits on the axis, the
+  cursor's angle about the axis on screen turns it.
+- Chains: only the joint that placed the dragged part changes. Parts
+  jointed onto it follow, the joints between it and ground stay. A part
+  is draggable along its joint when exactly one joint placed it
+  (`joint_moves` names it) and that joint leaves motion, whatever joints
+  place other parts on it. A part placed by two joints or in a group with
+  a loop doesn't move. Dragging a chain through several joints at once is after
+  0.1.
+- A free part or group moves its root instance's placement
+  (`EditInstance { SetPlacement }`), translation only. A jointed part
+  changes its joint's stored Angle and Offset (`Joint::dragged`, `SetAngle`
+  and `SetOffset`), the same numbers its dialog shows.
+- Snapping: the angle snaps to 15, 5 or 1 degree and the offset to the
+  round step a draft's value handle takes (at most a fifth of the distance
+  dragged and a tenth of the value, never finer than 4 px on screen, 8 px
+  for a finger). Shift held during the drag drags
+  freely. A free drag never snaps (Move gives exact numbers).
+- Joints have no limits in 0.1: a Slider slides without end, a Revolute
+  turns past full turns (the angle keeps its value, 400 degrees stays 400).
+- While dragging, the session previews the part and what follows it, and
+  nothing reaches the log. Release commits one undo step, named like the
+  joint or instance edit. A drag that ends on the values it started from
+  stores nothing.
+- The view shows the joint axis as in the Joint dialog (dashed `ACCENT`
+  line, turn arc, slide arrows) and a label beside the cursor with the
+  stored value: "Angle 35°", "Offset 12 mm", both for a Cylindrical. A
+  free drag shows "Moved 24.5 mm". Hovering a part that can be dragged
+  outlines it as today.
+- Esc during the drag, or a second finger, puts the part back and stores
+  nothing. The second finger then pans and orbits as usual. Undo, or a
+  dialog, field, menu or analysis opening during the drag, or a change
+  that leaves the part another motion (Ground), cancels it the same way.
+- Touch: one finger dragging on a part that can move moves it, on empty
+  space or a held part it pans. A long press without travel still opens
+  the pick list.
+- `dump` logs the part drag (instance, the angle and offset it sets, or
+  shift).
+
+After 0.1: dragging through chains and loops with a solver pull (like
+sketch point drags), joint limits, Planar and Ball, turning a free part by
+drag, snapping a free drag onto faces, a reason shown when a held part
+won't move.
+
 ## icara mapping
 
 Existing: `panel` (Insert, Move, Joint), `segment_button` (motion type),
@@ -283,9 +350,8 @@ Phase 1 (smallest version that feels right):
   selection, first-time empty state.
 - Conversion of existing Fixed, Fastened and Distance mates.
 
-Phase 2: Alt-drag moving and drag to animate, drag and drop from the `+ Insert` browser and the ghost snap onto
-faces, Cylindrical, Planar and Ball joints, joint limits, drag to animate on
-jointed parts, local axes for the manipulator, `Replace with...`, free-part markers.
+Phase 2: dragging parts (section 7), drag and drop from the `+ Insert` browser and the ghost snap onto
+faces, Cylindrical, Planar and Ball joints, joint limits, local axes for the manipulator, `Replace with...`, free-part markers.
 
 Phase 3: in-context modeling on inserted geometry, motion studies, contact
 sets, exploded views, bill of materials.
@@ -335,6 +401,6 @@ The owner accepted every recommendation below on 2026-09-28.
    has no own parts, with the toast offering `Unground`.
 3. Should joint motion drags (spinning a revolute part) persist? Recommendation:
    no, session-only preview in phase 2, a saved "rest position" comes with
-   joint limits later.
+   joint limits later. (Replaced by section 7.)
 4. Which part moves in a joint: first pick (Fusion) or second pick?
    Recommendation: first pick, as Fusion, with the grounded exception above.
