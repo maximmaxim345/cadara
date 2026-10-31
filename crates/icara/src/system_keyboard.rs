@@ -34,6 +34,8 @@ pub trait Keyboard {
     /// A finger went down on a field at `bounds` in window coordinates and focuses it if it
     /// lifts in place, or with `None`, it won't.
     fn prepare(&self, _bounds: Option<Rectangle>) {}
+    /// The app is about to focus a field, so the finger lifting now opens the keyboard.
+    fn expect(&self) {}
     /// Opens the keyboard for a field at `bounds` in window coordinates, dropping edits made
     /// before.
     fn show(&self, bounds: Rectangle);
@@ -52,6 +54,13 @@ thread_local! {
 /// Makes text fields a finger focuses use `keyboard`.
 pub fn install(keyboard: impl Keyboard + 'static) {
     KEYBOARD.with(|k| *k.borrow_mut() = Some(Box::new(keyboard)));
+}
+
+/// Focuses the text input `id` like [`iced::widget::operation::focus`], opening the system
+/// keyboard with the tap that asked for it.
+pub fn focus<T>(id: impl Into<iced::widget::Id>) -> iced::Task<T> {
+    with_keyboard(|k| k.expect());
+    iced::widget::operation::focus(id)
 }
 
 fn with_keyboard<T>(f: impl FnOnce(&dyn Keyboard) -> T) -> Option<T> {

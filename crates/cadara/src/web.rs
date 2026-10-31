@@ -136,10 +136,18 @@ struct Shared {
     wanted: Cell<bool>,
     /// A finger is down on a field, which takes the keyboard if it lifts in place.
     prepared: Cell<bool>,
+    /// The app focuses a field for the finger lifting now.
+    expected: Cell<bool>,
     /// Where the field the input stands in for lies, in the canvas's coordinates.
     field: Cell<Option<iced::Rectangle>>,
     /// The app blurs the input itself, so the blur dismisses nothing.
     hiding: Cell<bool>,
+    /// A field showed the keyboard since the last [`Shared::settle`].
+    shown: Cell<bool>,
+    /// A field gave up the keyboard since the last [`Shared::settle`].
+    hidden: Cell<bool>,
+    /// A [`Shared::settle`] waits to run.
+    settling: Cell<bool>,
     /// The text and selection the field holds, as far as the input knows.
     known: RefCell<(String, Range<usize>)>,
 }
@@ -165,6 +173,32 @@ impl Shared {
             selection: read.1,
         });
         wake();
+    }
+
+    /// Runs [`Self::settle`] once the app finished handling the current event.
+    fn settle_later(self: &Rc<Self>, input: &web_sys::HtmlInputElement) {
+        if self.settling.replace(true) {
+            return;
+        }
+        let (shared, input) = (self.clone(), input.clone());
+        let settle = Closure::once_into_js(move || shared.settle(&input));
+        if let Some(window) = web_sys::window() {
+            let _ = window.set_timeout_with_callback(settle.unchecked_ref());
+        }
+    }
+
+    /// Hides the keyboard a field gave up unless another field took it in the same event, so
+    /// moving between fields keeps it open.
+    fn settle(&self, input: &web_sys::HtmlInputElement) {
+        self.settling.set(false);
+        let shown = self.shown.replace(false);
+        if self.hidden.replace(false) && !shown {
+            self.edit.borrow_mut().take();
+            self.wanted.set(false);
+            self.prepared.set(false);
+            self.field.set(None);
+            self.blur(input);
+        }
     }
 
     /// Blurs `input` without dismissing the keyboard.
@@ -255,6 +289,10 @@ impl WebKeyboard {
             });
         }
         {
+            let shared = shared.clone();
+            listen(&document, "touchstart", move |_| shared.expected.set(false));
+        }
+        {
             // Browsers open the keyboard only for a focus inside the handler of a tap, and an
             // input focused before the tap may hold no keyboard.
             let (input_ref, shared) = (input.clone(), shared.clone());
@@ -263,7 +301,8 @@ impl WebKeyboard {
                 let on_field = lifted_at(&event)
                     .zip(shared.field.get())
                     .is_some_and(|(at, field)| reach(field).contains(at));
-                if (shared.wanted.get() || prepared) && on_field {
+                if shared.expected.replace(false) || ((shared.wanted.get() || prepared) && on_field)
+                {
                     shared.blur(&input_ref);
                     focus(&input_ref);
                 }
@@ -325,6 +364,10 @@ impl WebKeyboard {
 }
 
 impl Keyboard for WebKeyboard {
+    fn expect(&self) {
+        self.shared.expected.set(true);
+    }
+
     fn prepare(&self, bounds: Option<iced::Rectangle>) {
         self.shared.prepared.set(bounds.is_some());
         match bounds {
@@ -335,6 +378,8 @@ impl Keyboard for WebKeyboard {
     }
 
     fn show(&self, bounds: iced::Rectangle) {
+        self.shared.shown.set(true);
+        self.shared.settle_later(&self.input);
         self.place(bounds);
         self.shared.edit.borrow_mut().take();
         self.shared.prepared.set(false);
@@ -354,11 +399,8 @@ impl Keyboard for WebKeyboard {
     }
 
     fn hide(&self) {
-        self.shared.edit.borrow_mut().take();
-        self.shared.wanted.set(false);
-        self.shared.prepared.set(false);
-        self.shared.field.set(None);
-        self.shared.blur(&self.input);
+        self.shared.hidden.set(true);
+        self.shared.settle_later(&self.input);
     }
 
     fn take(&self) -> Option<Edit> {

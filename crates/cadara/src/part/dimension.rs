@@ -161,7 +161,7 @@ impl PartWorkspace {
         });
         Self::set_dimension_preview(&cx.read(), Some((constraint, placed)));
         iced::Task::batch([
-            iced::widget::operation::focus(ruler_input_id()),
+            icara::system_keyboard::focus(ruler_input_id()),
             iced::widget::operation::select_all(ruler_input_id()),
         ])
     }

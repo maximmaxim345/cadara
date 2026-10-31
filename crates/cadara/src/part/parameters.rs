@@ -68,7 +68,7 @@ impl PartWorkspace {
                     expression: String::new(),
                 });
                 cx.shared.params_collapsed = false;
-                return iced::widget::operation::focus(NAME_FIELD);
+                return icara::system_keyboard::focus(NAME_FIELD);
             }
             ParamMessage::Edit(name) => {
                 self.menu = None;
@@ -84,7 +84,7 @@ impl PartWorkspace {
                     name: parameter.name.clone(),
                     expression: parameter.expression.text.clone(),
                 });
-                return iced::widget::operation::focus(NAME_FIELD)
+                return icara::system_keyboard::focus(NAME_FIELD)
                     .chain(iced::widget::operation::select_all(NAME_FIELD));
             }
             ParamMessage::Select(name) => {
@@ -176,7 +176,7 @@ impl PartWorkspace {
     /// Tab in the name field of a parameter row moves to its expression.
     pub(crate) fn tab_in_parameter(&self) -> Option<iced::Task<Message>> {
         self.params.edit.as_ref()?;
-        Some(iced::widget::operation::focus(EXPRESSION_FIELD))
+        Some(icara::system_keyboard::focus(EXPRESSION_FIELD))
     }
 
     /// Why the typed row cannot be saved, `None` when it can.

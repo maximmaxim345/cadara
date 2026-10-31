@@ -480,7 +480,7 @@ impl AssemblyWorkspace {
                     RowTarget::Part(part) => Self::source_name(&cx.read(), part),
                 };
                 self.renaming = Some((target, text));
-                return iced::widget::operation::focus(RENAME_FIELD)
+                return icara::system_keyboard::focus(RENAME_FIELD)
                     .chain(iced::widget::operation::select_all(RENAME_FIELD));
             }
             RowMessage::RenameInput(text) => {

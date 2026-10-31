@@ -626,7 +626,12 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   `icara::system_keyboard` and focused after a finger focuses a hidden
   `<input>` the browser opens its keyboard for, and takes its edits and
   caret moves. A finger focuses a field on lift, so a drag starting on a
-  field scrolls. Text typed while no field has the keyboard is dropped.
+  field scrolls. Browsers open the keyboard only for a focus inside the
+  `touchend` handler, so the page focuses the input there when the finger
+  lifts on the field the app last placed it over, or when the tap asked
+  the app to focus a field (`icara::system_keyboard::focus`, used for
+  every programmatic focus of such a field, such as Rename or a dimension
+  value). Text typed while no field has the keyboard is dropped.
 - `New part` in an Assembly makes an inline part "Part N" (a part data of
   the assembly's document, listed in its `parts`) with one instance at the
   origin, as one undo step, and opens it in its own tab "Part 1 (in

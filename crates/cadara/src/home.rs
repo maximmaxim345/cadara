@@ -303,8 +303,7 @@ impl App {
 
     pub(crate) fn start_draft(&mut self, draft: Draft) -> iced::Task<Message> {
         self.home.draft = Some(draft);
-        iced::widget::operation::focus(DRAFT_ID)
-            .chain(iced::widget::operation::select_all(DRAFT_ID))
+        icara::system_keyboard::focus(DRAFT_ID).chain(iced::widget::operation::select_all(DRAFT_ID))
     }
 
     #[allow(clippy::too_many_lines)]
@@ -428,7 +427,7 @@ impl App {
             HomeMessage::ToggleSearch => {
                 self.home.search_open = !self.home.search_open;
                 if self.home.search_open {
-                    return iced::widget::operation::focus(crate::search::SEARCH_ID);
+                    return icara::system_keyboard::focus(crate::search::SEARCH_ID);
                 }
                 self.home.search = crate::search::HeaderSearch::default();
             }

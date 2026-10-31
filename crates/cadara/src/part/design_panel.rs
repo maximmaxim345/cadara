@@ -340,7 +340,7 @@ impl PartWorkspace {
             RenameTarget::Part(part) => Self::part_title(cx, part),
         };
         self.renaming = Some(Renaming { target, text });
-        iced::widget::operation::focus(RENAME_FIELD)
+        icara::system_keyboard::focus(RENAME_FIELD)
             .chain(iced::widget::operation::select_all(RENAME_FIELD))
     }
 

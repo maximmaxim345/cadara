@@ -31,7 +31,7 @@ impl App {
                 let tab = &mut self.tabs[index];
                 tab.menu = None;
                 tab.doc_rename = Some(name);
-                return iced::widget::operation::focus(DOC_TITLE_ID)
+                return icara::system_keyboard::focus(DOC_TITLE_ID)
                     .chain(iced::widget::operation::select_all(DOC_TITLE_ID));
             }
             TitleMessage::DocRenameDraft(draft) => self.tabs[index].doc_rename = Some(draft),

@@ -350,6 +350,14 @@ impl DebugKeyboard {
 }
 
 impl icara::system_keyboard::Keyboard for DebugKeyboard {
+    fn prepare(&self, bounds: Option<iced::Rectangle>) {
+        log::error!("debug keyboard: prepare {bounds:?}");
+    }
+
+    fn expect(&self) {
+        log::error!("debug keyboard: expect");
+    }
+
     fn show(&self, bounds: iced::Rectangle) {
         KEYBOARD_SHOWN.set(true);
         KEYBOARD_EDIT.with(|edit| edit.borrow_mut().take());

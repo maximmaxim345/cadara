@@ -189,7 +189,7 @@ impl App {
                     return self.update_search(SearchMessage::Open(Box::new(hit.open)));
                 }
             }
-            SearchMessage::Focus => return iced::widget::operation::focus(SEARCH_ID),
+            SearchMessage::Focus => return icara::system_keyboard::focus(SEARCH_ID),
             SearchMessage::Open(open) => {
                 self.home.search = HeaderSearch::default();
                 return self.update_home(*open);
