@@ -679,20 +679,11 @@ impl App {
                 }
             }
         };
-        let body = iced::widget::column![
-            iced::widget::text(question).size(icara::theme::TEXT_BODY),
-            iced::widget::row![
-                icara::pill_button("Cancel", Some(explorer(ExplorerMessage::CancelDelete))),
-                icara::pill_button("Delete", Some(explorer(ExplorerMessage::ConfirmDelete))),
-            ]
-            .spacing(8),
-        ]
-        .spacing(12);
-        Some(
-            iced::widget::container(icara::shield(icara::panel("Delete", body).width(420)))
-                .center(iced::Length::Fill)
-                .into(),
-        )
+        Some(delete_confirm(
+            question,
+            explorer(ExplorerMessage::CancelDelete),
+            explorer(ExplorerMessage::ConfirmDelete),
+        ))
     }
 
     /// The project page: project panel and the explorer tree.
@@ -1293,4 +1284,24 @@ fn new_document_button(folder: &FolderPath) -> iced::Element<'static, Message> {
         icara::pill_button("+ New document", Some(open(iced::Point::ORIGIN))),
         open,
     )
+}
+
+/// The Delete panel centered over the page, asking `question`.
+pub fn delete_confirm<'a>(
+    question: String,
+    cancel: Message,
+    delete: Message,
+) -> iced::Element<'a, Message> {
+    let body = iced::widget::column![
+        iced::widget::text(question).size(icara::theme::TEXT_BODY),
+        iced::widget::row![
+            icara::pill_button("Cancel", Some(cancel)),
+            icara::pill_button("Delete", Some(delete)),
+        ]
+        .spacing(8),
+    ]
+    .spacing(12);
+    iced::widget::container(icara::shield(icara::panel("Delete", body).width(420)))
+        .center(iced::Length::Fill)
+        .into()
 }
