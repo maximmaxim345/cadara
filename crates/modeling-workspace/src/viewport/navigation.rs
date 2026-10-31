@@ -16,7 +16,9 @@ const VIEW_ANIMATION: Duration = Duration::from_millis(350);
 /// How long the dot of a grabbed pivot stays after its orbit ends.
 pub const PIVOT_DOT_AFTER: Duration = Duration::from_millis(300);
 /// Orbit radians per pixel of pointer travel.
-const ORBIT_RATE: f32 = 0.003;
+pub(super) const ORBIT_RATE: f32 = 0.003;
+/// Orbit radians per pixel of two fingers' travel, so half a phone screen turns about half a turn.
+pub(super) const TOUCH_ORBIT_RATE: f32 = 0.016;
 /// Orbit radians per pixel of a drag on the view cube, faster than a drag
 /// in the view since the cube is small.
 const CUBE_ORBIT_RATE: f32 = 0.01;
@@ -191,11 +193,12 @@ pub fn pivot_at(
     }
 }
 
-/// Turns the camera by a pointer travel of `delta` pixels around the pivot taken at `start`, or
-/// around the pivot of the orbit in progress.
+/// Turns the camera by a pointer travel of `delta` pixels at `rate` radians per pixel around the
+/// pivot taken at `start`, or around the pivot of the orbit in progress.
 pub(super) fn orbit(
     state: &mut ModelingViewportState,
     delta: iced::Vector,
+    rate: f32,
     start: Option<iced::Point>,
     mesh: &RichMesh,
     bounds: iced::Rectangle,
@@ -217,7 +220,7 @@ pub(super) fn orbit(
         }
         None => state.camera.target,
     };
-    state.orbit_around(point, -delta.x * ORBIT_RATE, -delta.y * ORBIT_RATE);
+    state.orbit_around(point, -delta.x * rate, -delta.y * rate);
     state.camera.clip_to(state.scene_bounds);
 }
 

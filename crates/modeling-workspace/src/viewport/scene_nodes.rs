@@ -9,7 +9,7 @@ use super::{
     gesture::{Gesture, GestureKind, PointerKind},
     navigation::{
         end_orbit, fit_if_covered, fit_new_body, navigate, orbit, pan, update_pivot_dot,
-        view_cube_gesture, zoom,
+        view_cube_gesture, zoom, ORBIT_RATE, TOUCH_ORBIT_RATE,
     },
     pick_list,
     reference_images::ImageDrawData,
@@ -405,6 +405,7 @@ pub fn run(
                 orbit(
                     &mut state,
                     delta,
+                    if touch { TOUCH_ORBIT_RATE } else { ORBIT_RATE },
                     begins.then_some(at),
                     mesh,
                     event.bounds,

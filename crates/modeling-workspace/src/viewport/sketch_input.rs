@@ -13,7 +13,7 @@ use super::{
     inference::ModelSnaps,
     manipulator::{drag_manipulator, grab_manipulator},
     model_picks::{model_hover, project_hit, selected_pick, toggle_model_pick},
-    navigation::{orbit, orbiting, pan},
+    navigation::{orbit, orbiting, pan, ORBIT_RATE},
     picking::screen_ray,
     plane_pick,
     point_drag::PointDrag,
@@ -176,6 +176,7 @@ pub(super) fn drag_to(
         orbit(
             state,
             position - state.cursor_position,
+            ORBIT_RATE,
             start,
             mesh,
             bounds,
