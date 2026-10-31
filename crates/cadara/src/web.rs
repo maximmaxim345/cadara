@@ -136,6 +136,8 @@ struct Shared {
     wanted: Cell<bool>,
     /// A finger is down on a field, which takes the keyboard if it lifts in place.
     prepared: Cell<bool>,
+    /// Where the field the input stands in for lies, in the canvas's coordinates.
+    field: Cell<Option<iced::Rectangle>>,
     /// The app blurs the input itself, so the blur dismisses nothing.
     hiding: Cell<bool>,
     /// The text and selection the field holds, as far as the input knows.
@@ -256,8 +258,12 @@ impl WebKeyboard {
             // Browsers open the keyboard only for a focus inside the handler of a tap, and an
             // input focused before the tap may hold no keyboard.
             let (input_ref, shared) = (input.clone(), shared.clone());
-            listen(&document, "touchend", move |_| {
-                if shared.wanted.get() || shared.prepared.get() {
+            listen(&document, "touchend", move |event| {
+                let prepared = shared.prepared.replace(false);
+                let on_field = lifted_at(&event)
+                    .zip(shared.field.get())
+                    .is_some_and(|(at, field)| reach(field).contains(at));
+                if (shared.wanted.get() || prepared) && on_field {
                     shared.blur(&input_ref);
                     focus(&input_ref);
                 }
@@ -265,6 +271,31 @@ impl WebKeyboard {
         }
         Some(Self { input, shared })
     }
+}
+
+/// Where the finger of a `touchend` lifted, in the canvas's coordinates.
+fn lifted_at(event: &web_sys::Event) -> Option<iced::Point> {
+    let touch = event
+        .dyn_ref::<web_sys::TouchEvent>()?
+        .changed_touches()
+        .get(0)?;
+    let canvas = canvas()?.get_bounding_client_rect();
+    #[allow(clippy::cast_possible_truncation)]
+    Some(iced::Point::new(
+        (f64::from(touch.client_x()) - canvas.left()) as f32,
+        (f64::from(touch.client_y()) - canvas.top()) as f32,
+    ))
+}
+
+/// The area around a field a finger takes it in, as `icara::hit_area` grows it.
+fn reach(field: iced::Rectangle) -> iced::Rectangle {
+    let grow = |size: f32| (icara::density::TOUCH_TARGET - size).max(0.0) / 2.0;
+    field.expand(iced::Padding {
+        top: grow(field.height),
+        bottom: grow(field.height),
+        left: grow(field.width),
+        right: grow(field.width),
+    })
 }
 
 fn is_focused(input: &web_sys::HtmlInputElement) -> bool {
@@ -282,6 +313,7 @@ fn focus(input: &web_sys::HtmlInputElement) {
 
 impl WebKeyboard {
     fn place(&self, bounds: iced::Rectangle) {
+        self.shared.field.set(Some(bounds));
         let _ = self.input.set_attribute(
             "style",
             &format!(
@@ -325,6 +357,7 @@ impl Keyboard for WebKeyboard {
         self.shared.edit.borrow_mut().take();
         self.shared.wanted.set(false);
         self.shared.prepared.set(false);
+        self.shared.field.set(None);
         self.shared.blur(&self.input);
     }
 
