@@ -928,10 +928,10 @@ fn followed(sketch: &Sketch, point: Uuid) -> HashSet<Uuid> {
         .collect()
 }
 
-/// A group a drag carries and the automatic attachments it follows the groups above it by.
+/// A group a drag carries and the automatic attachments it follows the groups above it by, with the reference of each that follows.
 struct Carried {
     geometry: HashSet<Uuid>,
-    carriers: Vec<Uuid>,
+    carriers: Vec<(Uuid, Uuid)>,
 }
 
 /// One level of what a drag carries and the attachments that carry what lies below it.
@@ -965,7 +965,7 @@ fn carried(sketch: &Sketch, point: Uuid) -> Vec<Level> {
                             a.follows == *root
                                 && a.onto.iter().any(|o| depth.get(o).is_some_and(|od| od < d))
                         })
-                        .map(|a| a.id)
+                        .map(|a| (a.id, a.snapped))
                         .collect(),
                 })
                 .collect(),
@@ -1182,7 +1182,9 @@ fn solve_pulls(
                         }
                     }
                 }
-                None => solved.stuck.extend(group.carriers.iter().copied()),
+                None => solved
+                    .stuck
+                    .extend(group.carriers.iter().map(|(id, _)| *id)),
             }
         }
     }
@@ -1223,11 +1225,10 @@ fn follow(
         Some((to.x - from.x, to.y - from.y))
     };
     let mut shifts: HashMap<Uuid, Vec<(f64, f64)>> = HashMap::new();
-    for (id, c) in sketch
-        .constraints
-        .iter()
-        .filter(|(id, _)| group.carriers.contains(id))
-    {
+    for (id, c) in &sketch.constraints {
+        let Some(&(_, snapped)) = group.carriers.iter().find(|(carrier, _)| carrier == id) else {
+            continue;
+        };
         let moves: Vec<(f64, f64)> = c
             .refs()
             .into_iter()
@@ -1242,9 +1243,9 @@ fn follow(
             })
             .filter_map(displacement)
             .collect();
-        let Some(snapped) = sketch.snapped(*id).filter(|_| !moves.is_empty()) else {
+        if moves.is_empty() {
             continue;
-        };
+        }
         let shift = mean(&moves);
         let points = sketch
             .entity(snapped)
@@ -1282,7 +1283,7 @@ fn follow(
     let through: HashSet<Uuid> = group
         .carriers
         .iter()
-        .filter_map(|id| sketch.snapped(*id))
+        .map(|(_, snapped)| *snapped)
         .filter(|id| !frozen.contains(id))
         .collect();
     let circles = local
