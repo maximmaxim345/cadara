@@ -199,6 +199,7 @@ impl PartWorkspace {
                     operation,
                     part_number,
                     expressions: vec![],
+                    suppressed: false,
                 },
                 origin: DraftOrigin::New { before },
                 preview: true,
@@ -234,11 +235,12 @@ impl PartWorkspace {
         filled
     }
 
-    /// Binds a new step to the latest sketch and sizes it from the last accepted step or the scene.
+    /// Binds a new step to the latest unsuppressed sketch and sizes it from the last accepted step or the scene.
     fn start_values(cx: &ViewCx<'_>, operation: &mut ModelingOperation) {
         let last_sketch = Self::steps(cx)
             .into_iter()
             .rev()
+            .filter(|s| !s.suppressed)
             .find_map(|s| match s.operation {
                 ModelingOperation::Sketch(sketch) => Some((s.id, sketch)),
                 _ => None,
@@ -312,7 +314,7 @@ impl PartWorkspace {
         let steps = Self::steps(cx);
         if steps
             .iter()
-            .any(|s| s.operation.referenced_steps().contains(&sketch_id))
+            .any(|s| !s.suppressed && s.operation.referenced_steps().contains(&sketch_id))
         {
             return;
         }
@@ -328,7 +330,7 @@ impl PartWorkspace {
     }
 
     /// The part number for a new step at `before`: above every part shown and
-    /// every part number of the steps after it.
+    /// every part number of the steps after it or suppressed.
     fn next_part_number(cx: &ViewCx<'_>, before: Option<Uuid>) -> u32 {
         let steps = Self::steps(cx);
         let later = before
@@ -338,6 +340,12 @@ impl PartWorkspace {
             .into_iter()
             .map(|(_, number)| number)
             .chain(later.iter().filter_map(|s| s.part_number))
+            .chain(
+                steps
+                    .iter()
+                    .filter(|s| s.suppressed)
+                    .filter_map(|s| s.part_number),
+            )
             .max()
             .unwrap_or(0)
             + 1

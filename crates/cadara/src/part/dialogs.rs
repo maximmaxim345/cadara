@@ -73,11 +73,9 @@ impl PartWorkspace {
         let mut lines = Vec::new();
         for error in errors.into_iter().filter(|e| e.step == step.id) {
             let line = match self.failed_input(cx, &error.error, step) {
-                Some((label, repair)) => {
-                    icara::StatusLine::error(format!("{label}: {}", error.error))
-                        .action("Pick again", repair)
-                }
-                None => icara::StatusLine::error(error.error.to_string()),
+                Some((label, repair)) => icara::StatusLine::error(format!("{label}: {error}"))
+                    .action("Pick again", repair),
+                None => icara::StatusLine::error(error.to_string()),
             };
             lines.push(line);
         }

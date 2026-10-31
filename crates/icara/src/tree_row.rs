@@ -80,7 +80,11 @@ fn row_content<'a, Message: Clone + 'a>(
     state: RowState,
     badge: Option<Element<'a, Message>>,
 ) -> Element<'a, Message> {
-    let ink = state.ink();
+    let ink = if matches!(name, NameCell::Struck(_)) && state == RowState::Normal {
+        DISABLED_INK
+    } else {
+        state.ink()
+    };
     let icon: Element<'a, Message> = match glyph {
         RowIcon::Icon(glyph) => crate::icon(glyph, ICON_SIZE, ink),
         RowIcon::Linked(glyph) => {
@@ -99,6 +103,13 @@ fn row_content<'a, Message: Clone + 'a>(
     };
     let icon = container(icon).width(22);
     let name: Element<'a, Message> = match name {
+        NameCell::Struck(label) => {
+            iced::widget::rich_text([iced::widget::span::<(), _>(label).strikethrough(true)])
+                .size(TEXT_ROW)
+                .color(ink)
+                .wrapping(text::Wrapping::None)
+                .into()
+        }
         NameCell::Label(label) => {
             let mut label = text(label)
                 .size(TEXT_ROW)
@@ -158,6 +169,8 @@ pub enum NameCell<'a, Message> {
     Label(String),
     /// A name followed by a secondary note.
     Noted(String, String),
+    /// A name struck through, grey in a normal row.
+    Struck(String),
     Editor(Element<'a, Message>),
 }
 

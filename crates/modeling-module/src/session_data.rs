@@ -115,11 +115,15 @@ impl Draft {
         }
     }
 
-    /// Whether a step before the draft in `steps` puts material into the own body.
+    /// Whether a step before the draft in `steps` puts material into the own
+    /// body, leaving suppressed steps out for a new step.
     #[must_use]
     pub fn body_before(&self, steps: &[Step]) -> bool {
         let mut steps = steps.to_vec();
         self.splice_into(&mut steps);
+        if matches!(self.origin, DraftOrigin::New { .. }) {
+            steps.retain(|s| !s.suppressed);
+        }
         crate::dependencies::body_before(&steps, self.step.id)
     }
 
@@ -432,7 +436,7 @@ impl SessionData {
 fn consumed(built: &[Step], sketch: Uuid) -> bool {
     built
         .iter()
-        .any(|s| s.operation.consumed_sketches().contains(&sketch))
+        .any(|s| !s.suppressed && s.operation.consumed_sketches().contains(&sketch))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]

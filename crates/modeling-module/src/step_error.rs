@@ -8,6 +8,17 @@ use uuid::Uuid;
 pub struct StepError {
     pub step: Uuid,
     pub error: WalkError,
+    /// Name of a suppressed step the failed step reads, which the message names instead.
+    pub suppressed: Option<String>,
+}
+
+impl std::fmt::Display for StepError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.suppressed {
+            Some(name) => write!(f, "{name} is suppressed."),
+            None => self.error.fmt(f),
+        }
+    }
 }
 
 /// A step that applied but likely not as meant.

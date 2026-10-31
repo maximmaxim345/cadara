@@ -12,6 +12,11 @@ pub enum ModelingTransaction {
     Delete(Delete),
     Rename(Rename),
     Reorder(Reorder),
+    /// Makes the walk skip a step, or build it again.
+    Suppress {
+        step_id: Uuid,
+        suppressed: bool,
+    },
     RenameBody(RenameBody),
     Edit {
         step_id: Uuid,
@@ -88,6 +93,7 @@ impl ModelingTransaction {
             | Self::Delete(_)
             | Self::Rename(_)
             | Self::Reorder(_)
+            | Self::Suppress { .. }
             | Self::RenameBody(_)
             | Self::SetParameter(_)
             | Self::RenameParameter { .. }
@@ -126,6 +132,12 @@ impl ModelingTransaction {
             Self::Rename(_) => "Rename",
             Self::RenameBody(_) => "Rename part",
             Self::Reorder(_) => "Reorder",
+            Self::Suppress {
+                suppressed: true, ..
+            } => "Suppress",
+            Self::Suppress {
+                suppressed: false, ..
+            } => "Unsuppress",
             Self::Edit { change, .. } => change.undo_name(),
             Self::SetExpression { .. } => "Set expression",
             Self::SetParameter(_) => "Set parameter",

@@ -217,6 +217,7 @@ fn a_negative_depth_adds_while_there_is_no_body() {
             operation: ModelingOperation::Extrude(extrude),
             part_number: None,
             expressions: vec![],
+            suppressed: false,
         },
         origin: DraftOrigin::New { before: None },
         preview: true,

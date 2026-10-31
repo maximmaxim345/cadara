@@ -206,9 +206,10 @@ impl PartWorkspace {
         state: &ModelingViewportState,
     ) -> Option<(String, Vec<Candidate>)> {
         if let Some((id, sketch)) = Self::active_sketch(cx) {
-            let used = Self::steps(cx)
-                .iter()
-                .any(|s| s.operation.referenced_steps().contains(&id));
+            let used = Self::steps(cx).iter().any(|s| {
+                (s.id == id && s.suppressed)
+                    || (!s.suppressed && s.operation.referenced_steps().contains(&id))
+            });
             let (label, candidates) = sketch_candidates(&sketch, &state.sketch_selection, used);
             return Some((next_click(state).map_or(label, Into::into), candidates));
         }

@@ -61,6 +61,7 @@ fn showing_a_used_sketch_sticks_when_another_step_uses_it() {
         operation: extrude_of(SKETCH),
         part_number: None,
         expressions: vec![],
+        suppressed: false,
     });
     assert!(!session.step_hidden(&steps, Uuid::from_u128(SKETCH)));
 }

@@ -22,6 +22,8 @@ pub struct Step {
     pub part_number: Option<u32>,
     /// Inputs typed as expressions, which the walk evaluates over the operation's values.
     pub expressions: Vec<(Input, Expression)>,
+    /// Whether the walk skips this step.
+    pub suppressed: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -135,6 +137,7 @@ impl DataSection for PersistentData {
                         operation: c.operation,
                         part_number: c.part_number,
                         expressions: vec![],
+                        suppressed: false,
                     },
                 );
             }
@@ -144,6 +147,14 @@ impl DataSection for PersistentData {
             ModelingTransaction::Rename(Rename { id, new_name }) => {
                 if let Some(s) = self.steps.iter_mut().find(|s| s.id == id) {
                     s.name = new_name;
+                }
+            }
+            ModelingTransaction::Suppress {
+                step_id,
+                suppressed,
+            } => {
+                if let Some(s) = self.steps.iter_mut().find(|s| s.id == step_id) {
+                    s.suppressed = suppressed;
                 }
             }
             ModelingTransaction::RenameBody(RenameBody { id, new_name }) => {

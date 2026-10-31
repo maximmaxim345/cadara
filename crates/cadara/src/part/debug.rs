@@ -235,6 +235,12 @@ impl PartWorkspace {
             .map(|(kind, fit)| format!("{kind:?}={fit:?}"))
             .collect();
         lines.push(format!("debug dump tools: {}", fits.join(" ")));
+        let suppressed: Vec<String> = Self::steps(cx)
+            .into_iter()
+            .filter(|s| s.suppressed)
+            .map(|s| s.name)
+            .collect();
+        lines.push(format!("debug dump suppressed: {suppressed:?}"));
         if let Some(s) = &state {
             let dof = Self::active_sketch(cx).map(|(_, sketch)| {
                 let solved = modeling_module::operation::sketch_solve::solve_sketch(&sketch, None);
@@ -545,6 +551,9 @@ impl PartWorkspace {
             "select" | "edit" => Message::Step(StepMessage::EditStep(nth_step(arg)?)),
             "row" => Message::Step(StepMessage::SelectRow(nth_step(arg)?)),
             "eye" => Message::Panel(PanelMessage::ToggleStepVisibility(nth_step(arg)?)),
+            "suppress" | "unsuppress" => {
+                Message::Step(StepMessage::Suppress(nth_step(arg)?, head == "suppress"))
+            }
             "rename" => Message::Step(StepMessage::StartRename(
                 crate::part::design_panel::RenameTarget::Step(nth_step(arg)?),
             )),

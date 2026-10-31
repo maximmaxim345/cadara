@@ -76,6 +76,7 @@ fn drafting(operation: ModelingOperation) -> SessionData {
                 operation,
                 part_number: None,
                 expressions: vec![],
+                suppressed: false,
             },
             origin: DraftOrigin::New { before: None },
             preview: true,
@@ -125,6 +126,7 @@ fn a_fillet_draft_outside_the_preview_still_reports_its_failure() {
         vec![StepError {
             step: Uuid::from_u128(9),
             error: FilletError::Kernel.into(),
+            suppressed: None,
         }]
     );
     assert!((built.shape.mass() - 8.0).abs() < 1e-6);

@@ -348,6 +348,20 @@ IHDR/IDAT/IEND PNG), then read the PNG to actually inspect the UI state.
   `PersistentUserData`, outside undo like the camera, and copied into the
   session (`SessionData::step_visibility`, `hidden_parts`,
   `AssemblySession::hidden`) when the document opens.
+- Suppress and Unsuppress in a step row's menu (`StepMessage::Suppress`,
+  `ModelingTransaction::Suppress`, `Step::suppressed`) are one undo step
+  each, saved with the design. The walk skips a suppressed step, so later
+  steps reading it fail as after a Delete, their error naming it
+  (`StepError::suppressed`, "Sketch 1 is suppressed."), and build again on
+  Unsuppress. Its row stays in place grey and struck through, without eye.
+  A suppressed sketch draws nothing, a new step never binds to it and Finish
+  and extrude leaves it out. A sketch only suppressed steps build from shows
+  and a new Extrude or Revolve picks its only region (`seed_only_region`).
+  A new step never reuses a suppressed body's part number. A new Extrude's
+  mode leaves suppressed bodies out (`Draft::body_before`), an edited one
+  counts them. The Delete prompt leaves suppressed users out. Editing a
+  suppressed step builds its draft as if it were not suppressed, and Finish
+  keeps it suppressed. Like Delete it is refused while a draft is open.
 - Reference images never take viewport clicks, picks pass through to the
   faces and regions behind them. While a drafted image calibrates
   (`PickMode::Calibrate`), clicks land on its plane and its manipulator hides.

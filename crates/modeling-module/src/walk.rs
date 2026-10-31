@@ -73,7 +73,9 @@ impl PersistentData {
         let mut state = WalkState::new(sources, &self.steps);
         if rollback != Rollback::Start {
             for step in &self.steps {
-                state.apply(&self.resolved(step));
+                if !step.suppressed {
+                    state.apply(&self.resolved(step));
+                }
                 if rollback == Rollback::After(step.id) {
                     break;
                 }
@@ -105,6 +107,9 @@ impl PersistentData {
         state.preview_step = draft.preview.then_some(draft.step.id);
         state.diff_preview = !session.handle_drag;
         for step in &steps {
+            if step.suppressed && step.id != draft.step.id {
+                continue;
+            }
             if step.id == draft.step.id && !draft.preview {
                 // Builds the hidden draft aside so its failure still reaches the dialog.
                 let mut trial = state.clone();
@@ -153,6 +158,8 @@ struct WalkState<'a> {
     images: Vec<(Uuid, crate::built_model::PlacedImage)>,
     /// Body after each step walked so far, in step order, for patterns.
     snapshots: Vec<(Uuid, Shape)>,
+    /// Names of the suppressed steps, for the errors of steps reading them.
+    suppressed: HashMap<Uuid, String>,
     bodies: crate::body::BodyTracker,
     /// The draft step shown as a preview, whose additions stay out of the body.
     preview_step: Option<Uuid>,
@@ -173,6 +180,11 @@ impl<'a> WalkState<'a> {
             datum_frames: HashMap::new(),
             images: Vec::new(),
             snapshots: Vec::new(),
+            suppressed: steps
+                .iter()
+                .filter(|s| s.suppressed)
+                .map(|s| (s.id, s.name.clone()))
+                .collect(),
             bodies: crate::body::BodyTracker::new(
                 steps.iter().filter_map(|s| s.part_number).collect(),
             ),
@@ -227,6 +239,7 @@ impl<'a> WalkState<'a> {
         self.errors.push(StepError {
             step,
             error: error.into(),
+            suppressed: None,
         });
     }
 
@@ -353,6 +366,7 @@ impl<'a> WalkState<'a> {
             return;
         }
         let before = self.body.clone();
+        let failed_before = self.errors.len();
         match &step.operation {
             ModelingOperation::Sketch(s) => self.apply_sketch(step.id, s, step.solves_in_walk()),
             ModelingOperation::Extrude(e) => self.apply_extrude(step.id, e),
@@ -368,6 +382,16 @@ impl<'a> WalkState<'a> {
             ModelingOperation::Move(m) => self.apply_move(step.id, m),
             ModelingOperation::ReferenceImage(i) => self.apply_reference_image(step.id, i),
             ModelingOperation::Import(i) => self.apply_import(step.id, i),
+        }
+        if let Some(name) = step
+            .operation
+            .referenced_steps()
+            .iter()
+            .find_map(|id| self.suppressed.get(id))
+        {
+            for error in &mut self.errors[failed_before..] {
+                error.suppressed = Some(name.clone());
+            }
         }
         self.preview_diff(step.id, &before);
         if self

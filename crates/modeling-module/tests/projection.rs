@@ -318,6 +318,7 @@ fn a_projection_the_constraints_cannot_follow_is_a_problem() {
         pd.build().errors.contains(&StepError {
             step: id(SKETCH),
             error: WalkError::Sketch(SketchError::ProjectionsUnsolved),
+            suppressed: None,
         }),
         "the stretched edge cannot keep the circle one unit from its end"
     );

@@ -69,6 +69,8 @@ pub enum StepMessage {
     CursorDropped,
     /// A timeline row dragged from one gap to another, counted in steps.
     ReorderStep(usize, usize),
+    /// Sets whether the walk skips a step.
+    Suppress(Uuid, bool),
     DeleteStep,
     ConfirmDeleteStep,
     CancelDeleteStep,
@@ -153,6 +155,7 @@ impl PartWorkspace {
                         | StepMessage::CursorDrag(_)
                         | StepMessage::CursorDropped
                         | StepMessage::SetRollback(_)
+                        | StepMessage::Suppress(..)
                         | StepMessage::StartRename(_)
                         | StepMessage::TreeKey(_)
                 ))
@@ -191,6 +194,16 @@ impl PartWorkspace {
             StepMessage::SetRollback(rollback) => {
                 self.menu = None;
                 Self::commit_session(cx, SessionChange::SetRollback(*rollback));
+            }
+            StepMessage::Suppress(id, suppressed) => {
+                self.menu = None;
+                Self::commit_tx(
+                    cx,
+                    ModelingTransaction::Suppress {
+                        step_id: *id,
+                        suppressed: *suppressed,
+                    },
+                );
             }
             StepMessage::TreeKey(key) => return self.tree_key(cx, *key),
             StepMessage::EditStep(id) => self.edit_step_from_tree(cx, *id),
@@ -277,7 +290,9 @@ impl PartWorkspace {
         if restructure
             || matches!(
                 message,
-                StepMessage::SetRollback(_) | StepMessage::CursorDropped
+                StepMessage::SetRollback(_)
+                    | StepMessage::CursorDropped
+                    | StepMessage::Suppress(..)
             )
         {
             self.drop_vanished_picks(&cx.read());
@@ -415,7 +430,7 @@ impl PartWorkspace {
             }
             TreeKey::ToggleVisibility => {
                 if let Some(step) = steps.iter().find(|s| Some(s.id) == selected) {
-                    if has_eye(step_kind(&step.operation)) {
+                    if has_eye(step_kind(&step.operation)) && !step.suppressed {
                         let change =
                             Self::session(&cx.read()).toggle_step_visibility(&steps, step.id);
                         Self::change_visibility(cx, change);
@@ -519,7 +534,7 @@ impl PartWorkspace {
             )
             .shortcut("F2"),
         ];
-        if has_eye(step_kind(&step.operation)) {
+        if has_eye(step_kind(&step.operation)) && !step.suppressed {
             let hidden = Self::session(cx).step_hidden(Self::persistent(cx).steps(), id);
             items.push(
                 menu_item(
@@ -540,6 +555,14 @@ impl PartWorkspace {
             ));
         }
         items.push(menu_separator());
+        items.push(menu_item(
+            if step.suppressed {
+                "Unsuppress"
+            } else {
+                "Suppress"
+            },
+            Some(Message::Step(StepMessage::Suppress(id, !step.suppressed))),
+        ));
         items.push(
             menu_item("Delete", Some(Message::Step(StepMessage::DeleteStep))).shortcut("Del"),
         );
@@ -690,7 +713,7 @@ impl PartWorkspace {
             let error = step_errors
                 .iter()
                 .find(|e| e.step == step.id)
-                .map(|e| e.error.to_string());
+                .map(ToString::to_string);
             let warning = step_warnings
                 .iter()
                 .find(|w| w.step == step.id)
@@ -766,7 +789,7 @@ impl PartWorkspace {
             RailMark::Active if drafting && !feature_pick => RowState::Disabled,
             RailMark::Active => RowState::Normal,
         };
-        let eye = (has_eye(kind) && mark != RailMark::Draft).then(|| {
+        let eye = (has_eye(kind) && mark != RailMark::Draft && !step.suppressed).then(|| {
             let hidden = Self::session(cx).step_hidden(Self::persistent(cx).steps(), step.id);
             icara::eye_toggle(
                 hidden,
@@ -789,6 +812,9 @@ impl PartWorkspace {
                     Message::Step(StepMessage::CommitRename),
                     Message::Escape,
                 ))
+            }
+            _ if step.suppressed && mark != RailMark::Draft => {
+                icara::NameCell::Struck(step.name.clone())
             }
             _ => step.name.clone().into(),
         };
