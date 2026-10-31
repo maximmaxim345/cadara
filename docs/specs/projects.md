@@ -59,7 +59,10 @@ responsive grid (3 columns at 1200 px and above, 2 below, 1 under 700 px).
   thumbnail (the most recently edited document, 72x48 px, top right), name,
   description (2 lines, ellipsis), `in <Collection>` bottom right. Click opens
   the project page. Right-click: `Open`, `Rename`, `Move to collection ▸`,
-  `Remove from recents`.
+  `Remove from recents`, `Delete`. Delete asks first, naming the project
+  and how many documents it holds, moves its folder to the Trash (on the
+  web it removes it, and the confirm says it can't be undone) and closes
+  its tabs. A project that can't be opened deletes the same way.
 - Collections: one card per collection with its line icon (`projects.png`
   person, bulb, graduate). Click opens the collection page. The last card is a
   `+ New collection` card: click turns its title into a text field, Enter
